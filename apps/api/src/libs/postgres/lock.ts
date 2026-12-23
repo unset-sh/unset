@@ -28,6 +28,8 @@ export const LockNamespace = {
    */
   memberRows: 13,
   signIn: 14,
+  /** Held by the one process that reads Tap's channel, for as long as it does (wiring/index-reader.ts). */
+  indexReader: 15,
 } as const;
 export type LockNamespace = (typeof LockNamespace)[keyof typeof LockNamespace];
 
@@ -143,7 +145,8 @@ export const REQUEST_QUEUE_MS = 20_000;
  * connection to hold it with (`lock.timeout`); any other failure to take it is `lock.unavailable`. Only then has `fn` not
  * run, and it never starts later: its own errors are thrown as they are. `fn` past `holdMs` is logged, not aborted; the
  * transaction's idle timeout (`holdMs` + 5 s) ends
- * it, which releases the lock. `keepAlive` disables that idle timeout for bounded multi-call operations.
+ * it, which releases the lock. `keepAlive` disables that idle timeout for bounded multi-call operations, and `endless`
+ * the log line too, for work that is meant to go on.
  * `queueMs` gives the wait for a connection a time of its own, so that `waitMs` is only what others' work on the same key
  * may take: nobody is told that their own work is in the way when it is other members'.
  * When the connection or the commit fails once `fn` has started, `fn`'s outcome still
@@ -155,7 +158,7 @@ export async function withAdvisoryLock<T>(
   namespace: LockNamespace,
   key: string,
   fn: (ask: () => Promise<boolean>) => Promise<T>,
-  options: LockTimes & { askMs?: number; keepAlive?: boolean; onLost?: () => void } = {},
+  options: LockTimes & { askMs?: number; keepAlive?: boolean; endless?: boolean; onLost?: () => void } = {},
 ): Promise<T> {
   const waitMs = milliseconds(options.waitMs ?? 10_000);
   const holdMs = milliseconds(options.holdMs ?? 30_000);
@@ -183,7 +186,7 @@ export async function withAdvisoryLock<T>(
       // The role's own statement_timeout (2 s on `backend`) would cancel a longer wait first with 57014, so the wait
       // gets what is left of `waitMs` + 1 s, and the role's value comes back once the lock is held. set_config takes bound values.
       await tx`SELECT set_config('lock_timeout', ${`${leftMs}ms`}, true),
-                      set_config('idle_in_transaction_session_timeout', ${options.keepAlive ? "0" : `${holdMs + 5000}ms`}, true)`;
+                      set_config('idle_in_transaction_session_timeout', ${options.keepAlive || options.endless ? "0" : `${holdMs + 5000}ms`}, true)`;
       const roleTimeout = await tx<{ value: string }[]>`SELECT current_setting('statement_timeout') AS value`;
       await tx`SELECT set_config('statement_timeout', ${`${leftMs + 1000}ms`}, true)`;
       try {
@@ -204,7 +207,7 @@ export async function withAdvisoryLock<T>(
         if (!answered) markLost();
         return answered;
       };
-      running = runWatched(lock.log, namespace, () => fn(ask), holdMs);
+      running = runWatched(lock.log, namespace, () => fn(ask), options.endless ? undefined : holdMs);
       await running;
     });
   } catch (error) {
@@ -256,12 +259,12 @@ async function answeredWithin(query: PromiseLike<unknown>, ms: number): Promise<
   return Promise.race([answer, late]).finally(() => clearTimeout(timer));
 }
 
-/** Runs `fn` to its outcome, logging `lock.hold_exceeded` once if it is still running at `holdMs`. */
-async function runWatched<T>(log: Logger, namespace: LockNamespace, fn: () => Promise<T>, holdMs: number) {
-  const watchdog = setTimeout(
-    () => log.warn("lock.hold_exceeded", { kind: namespaceName(namespace), ms: holdMs }),
-    holdMs,
-  );
+/** Runs `fn` to its outcome, logging `lock.hold_exceeded` once if it is still running at `holdMs`, when given. */
+async function runWatched<T>(log: Logger, namespace: LockNamespace, fn: () => Promise<T>, holdMs?: number) {
+  const watchdog =
+    holdMs === undefined
+      ? undefined
+      : setTimeout(() => log.warn("lock.hold_exceeded", { kind: namespaceName(namespace), ms: holdMs }), holdMs);
   try {
     return { ok: true, value: await fn() } as const;
   } catch (error) {

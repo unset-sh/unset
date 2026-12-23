@@ -173,8 +173,8 @@ const WRITES: readonly Write[] = [
     into: "appview.record.did",
     by: "indexer",
     whileGoing: true,
-    write: (pool) =>
-      createIndexWriter(pool).apply({
+    write: async (pool) =>
+      (await createIndexWriter(pool).takeTurn(async () => true)).apply({
         id: 1,
         type: "record",
         did: DID,
@@ -189,8 +189,8 @@ const WRITES: readonly Write[] = [
     into: "appview.account.did",
     by: "indexer",
     whileGoing: true,
-    write: (pool) =>
-      createIndexWriter(pool).apply({
+    write: async (pool) =>
+      (await createIndexWriter(pool).takeTurn(async () => true)).apply({
         id: 1,
         type: "identity",
         did: DID,
