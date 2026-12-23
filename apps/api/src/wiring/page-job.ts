@@ -30,7 +30,7 @@ type PageWorkDeps = {
   readonly log: Logger;
   readonly pool: Pool;
   readonly pageChanges: PageChanges;
-  readonly pageLease: Pick<PageCards["pageLease"], "held" | "run">;
+  readonly pageLease: Pick<ReturnType<typeof wirePageLease>, "held" | "run">;
   readonly finishPage: PageCards["finishPage"];
   readonly confirmPage: PageCards["confirmPage"];
   readonly unpublished: Pick<PageCards["unpublished"], "forget">;

@@ -296,7 +296,12 @@ A delete, an edit or a layout that arrives after a later batch is refused whole,
 Before a card's other copy goes, the page of the copy that stays is written, which ends the fence every older batch was
 built on.
 A change to one card that is answered `busy` has begun nothing, so a card the member wanted to close stays as visible as
-it was. Only the whole page's level holds before its turn (`level-turns.ts`).
+it was. Only the whole page's level holds before its turn (`level-turns.ts`). It also stops what has the turn: a save, a
+card being opened or a change to a picture asks before each write whether the member chose again who sees the page, and
+then writes nothing more. A save answers its drafts as `unsaved`, so the editor keeps them. Neither waits long for the
+other: a change to fewer people is in effect at once and answered after about five seconds without the turn, and a
+save gives the turn up at its next write. A write already sent cannot be called back; the closing then takes it out of
+the public repo. The profile and the look are public on a closed page too, so they are not stopped.
 
 A member whose sign-in is older than the permission to write the fence ends none (each such batch logs
 `pds.space_unfenced`). Their turn therefore also takes the page's lock, which a sleeping process keeps, before it reads
@@ -401,8 +406,9 @@ without those cards.
 A new picture becomes a draft: the image worker (`apps/image-worker`) turns it into the WebP a library image holds,
 and the draft keeps that file for a day, owned by the member, until a save publishes it to their PDS
 (`sh.unset.embed.image`) or it expires. Nothing reaches the PDS at upload time: a blob no record uses is never removed
-by the PDS, so an abandoned upload stays on our side. A member makes at most 50 drafts a UTC day
-([Limits](libs.md#limits)).
+by the PDS, so an abandoned upload stays on our side. A member sends at most 50 pictures a UTC day
+([Limits](libs.md#limits)), counted before the worker has them: one it refuses or fails on counts too, and one it had no
+place for does not.
 
 Right before a draft is kept, the session that sent the picture is read again (`StillSignedIn`): a member who signed
 out everywhere or deleted their account while it was converted gets `no_session`, and no draft is left behind.
@@ -422,6 +428,11 @@ it needs no place in memory, but it takes the member's one place and a place to 
 places and then gets `busy`. A picture has 20 seconds to arrive; past them the read ends with `invalid_request`. Both
 places are given back once the request is over, however it ended, and a caller who leaves is out of both lines at once.
 
+Link previews have places of their own (`createPreviewPlaces` in `modules/page/link-previews`), as a page and its picture
+stay in memory until they are answered. One API process reads four at once, and a member has one at a time. A preview
+waits up to 2 seconds for a place and then gets `busy`, as does a member's second. A member who leaves ends the read. Of
+a tag's text only the beginning is read, as much as a card can hold.
+
 Every picture passes a check (`PictureCheck`: our Ozone's labels, `libs/ozone`) before the worker sees it. The
 check fails closed: no check mounted means no uploads, and a check that throws or cannot answer refuses. Without Ozone
 configured, the only check is `skipCheckForTestAccounts`, mounted only on the closed list of web origins whose
@@ -433,16 +444,25 @@ gets their own private pictures, to see, move or remove them. Ozone cannot label
 labels that count are the account's and those of a public copy under the same key.
 
 An avatar another app wrote as PNG or JPEG is converted once and the WebP kept in the API's memory, 32 MiB in all
-(`libs/image-worker/kept.ts`), so readers do not take the worker's places from uploads. Every read still asks for the
-profile, the file and the check, so a removed or blocked avatar is gone at once.
+(`libs/image-worker/kept.ts`). Avatars not kept yet, members' and communities', are converted one at a time: at most 16
+are under way in an API process, each account has one of them, and one waits at most 5 seconds. The worker's two places
+are for uploads alone. It converts an avatar only while no upload is there, and stops it for the first that comes
+(apps/image-worker/docs/design.md). Without a turn the read answers 503 and the page shows the generated avatar; nothing
+keeps that answer, so the next view asks again. A file the worker failed on is left alone for a minute. Every read still
+asks for the profile, the file and the check, so a removed or blocked avatar is gone at once.
 
 ### The known-abuse screen
 
 The last step before a draft is kept is the screen (`modules/image/safety.ts`), so drafts, private pictures and public
-ones are all covered. The worker answers the PDQ hash of the very WebP it wrote, and the API matches it in memory
-against the held list (`PICTURE_HASH_LIST`, one hash per line with its list's name): at most 31 bits apart is a match,
-and a hash of quality under 50 matches nothing. No picture or hash leaves unset for this check. A picture reused from
-the library is screened the same way; the worker only hashes it, and the stored file is kept as it is.
+ones are all covered. The worker answers the PDQ hashes of the very WebP it wrote, and the API matches them in memory
+against the held list (`PICTURE_HASH_LIST`, one hash per line with its list's name): at most 31 bits apart is a match.
+A picture without transparency has one hash. One with transparency has three, of its stored colours, on white and on
+black, and any of them can match, so it is judged as people see it on a light or a dark page. A faint picture is judged
+by the quality it has with its contrast stretched. A hash of quality under 50 after that matches nothing: the picture is
+close to one plain colour or a plain slope. No picture or hash leaves unset for this check. A picture reused from
+the library is screened the same way; the worker only hashes it, and the stored file is kept as it is. Pictures are
+screened when they are added or reused, not again later: a published one is not looked at when the list or the hashing
+changes.
 
 On a match nothing is kept or published, and the member sees `refused`, the same answer as any other refusal. The API
 seals an evidence package (`modules/image/evidence.ts`): the picture, the DID and the handle, the upload time, the
@@ -469,7 +489,16 @@ holds.
 Every card a save writes, on a member's page, in their personal space or on a community tab, passes the automatic text
 checks (`shared/text-safety`) on unset's own servers; no words are sent anywhere else. The checks read every string a
 record holds except types, links to records and blobs, CIDs and dates, and the web addresses in it, alone or inside
-words, with or without `http(s)://`.
+words, with or without `http(s)://`, and with any number of slashes after the scheme, as browsers read them. A string
+counts as only an address, or as a record link, when all of it is one; otherwise its words are read too.
+
+The other texts a member shows to others pass the same checks through `saveScreened` (`screen.ts`): the profile's name
+and description, the search title and description, a new community's name and description, a community's join form,
+and the answers sent with a request to join. `app-tests/text-checks.test.ts` lists every route that takes free text, and
+fails on one that is neither checked nor listed with who reads its text.
+
+Only what a member sends is checked, when they send it. What was saved before stays as it is and stays readable: it
+is not checked again until its member changes that text, and a card changes place or audience without a new check.
 
 - **Known-abuse addresses** (`lists.ts`): an address that matches the list exactly, whatever its scheme (or none), host
   case, trailing dots on the host, leading `www.` or fragment, keeps the card from being written. The save refuses it
@@ -511,8 +540,8 @@ the resource. A write that waited its turn is checked again right before it is
 made, in the turn a removal's delete also takes; a notice is checked again right before it is delivered. A member with an erasure on record (`app.erasure_pending`) has no
 installation to these checks, so runs stop calling Core as soon as it begins. A run holds one of the member's places as
 a lease of its own on Valkey, which expires with the longest run. Installing is one write, the record, which is in force at once. Installs and removals of one plugin for
-one member run one at a time, so that a removal never deletes what another tab has just installed. That lock comes from its own pool,
-apart from the plugin-data locks a removal takes inside it.
+one member run one at a time, so that a removal never deletes what another tab has just installed. They take turns by a lease of a minute at most, which holds no connection while the
+member's data server answers ([decision 0026](../../../docs/decisions/0026-long-work-holds-a-lease.md)). A removal switches the plugin off before it waits for its turn.
 Removing switches the plugin off in the
 record, deletes the plugin's stored values, then the record; a step that fails leaves the plugin
 installed but off, and removing again finishes the job.
@@ -562,9 +591,15 @@ accounts may still found one. The rules live in the API, so web, chat and a futu
 
 The limits lift early once two of four ways are met: a passkey or a proven authenticator app; real public history
 elsewhere on the network (an account at least 90 days old with 10 posts and 10 followers, read from Bluesky's public
-AppView by DID, never from the member's PDS); an accepted friend who is established; and a published page with a name, a
-description and a card. A review looks at the ways again: `GET /me/trust` always, a gated action when the last review is
+AppView by DID, never from the member's PDS); a friend who joined unset at least seven days ago and is not limited; and a
+published page with a name, a description and a card. A friend counts once both of them accepted, each by the record in
+their own space, as chat asks it (`areFriends`): the member's own friends list only says whom to ask, at most five of
+the first twenty it names. A review looks at the ways again: `GET /me/trust` always, a gated action when the last review is
 over ten minutes old.
+
+A change of standing names the states it may come from and is one statement, so a review that began before a report or a
+moderator's decision writes nothing over it. A report holds a member who was limited when it came, even when their
+limits lift at that moment.
 
 Only the resulting standing is stored (`app.member_trust`): `limited`, `held`, `restricted` or `lifted`, when the
 seven days end and when the ways were last looked at. The ways themselves are never stored. Today's use of each
@@ -572,12 +607,13 @@ allowance is a counter in Valkey that expires after two days (`libs/valkey/daily
 only dev and test may leave out, one API process counts alone. When Valkey does not answer, the action is refused
 ([Valkey](libs.md#valkey-libsvalkey)). An action that was charged and then fails is given its
 charge back, to the day it was made on: a follow or friend request that failed, and an upload when the image
-worker is busy or down or the day's 50 drafts are used. A picture the check refused stays charged. An action that was not
+worker is busy or down or the day's 50 pictures are used. A picture the check refused stays charged. An action that was not
 charged, because the limits had lifted by then, gives nothing back.
 
 A report sent through unset (`POST /reports`, a chat report) holds a limited member: the seven days no longer lift the
 limits and the page way stops counting, but the other three ways still do, so one report alone cannot keep someone
-limited for good. A report about an established member changes nothing here. A moderator's `restrict` puts any member
+limited for good. `GET /me/trust` says nothing of it until the seven days are over, since the moment of a report would tell
+the member who sent it: until then it answers as for any new member, the page way included. A report about an established member changes nothing here. A moderator's `restrict` puts any member
 back under the limits until a moderator's `release` (moderation, handoff item 9). A member who is limited because they
 are new or reported carries `newMember` on their profile (`GET /users/:actor/profile`), on their requests in the inbox
 (`GET /me/inbox`) and on their chat name (`POST /chat-door/names`); a moderator's restriction does not show.
@@ -626,7 +662,7 @@ A member who has a way to confirm must use it to delete. One who can no longer u
 signed in within ten minutes once `DELETE_WAIT_S` (72 hours) has passed and for `DELETE_WINDOW_S` (seven days) after,
 and stays until the erasure begins, so a deletion that never began can be tried again. The start uses it up in the
 transaction that records the erasure (`app.take_deletion_request`), so a cancelled request begins nothing, even when the
-lock below was lost, and a cancel after the start answers `deletion_begun`. With `records=delete` the first step that
+lease below was lost, and a cancel after the start answers `deletion_begun`. With `records=delete` the first step that
 cannot be undone comes before the erasure, on the member's own server. So the request is marked as begun before it
 (`DeletionClaim.commit`), by one statement that a cancel's delete either precedes or finds done. From then on a cancel
 answers `deletion_begun` and the request does not lapse; when the records do not all go, the account is still there and
@@ -637,7 +673,7 @@ again and deletes the account within ten minutes, with `records=delete` or witho
 their records can be deleted only with their own sign-in, and only they can say whether those should still go. Asking sends
 `account_deletion_requested` to every session but the asking one, sessions signed in later included, and the asking
 session cannot hide it for 24 hours; with mail configured, it also goes to their security email, once: a warning the mail server refuses or never answers for is logged (`account.deletion_mail_failed`) and not sent again. When the notice cannot
-be stored the request is removed again and the call fails, so no request waits unannounced. Any session can cancel it, by its id: a page opened before a newer request leaves that one, and a notice that fails takes back only the request it was for. A cancel waits for a deletion already under way (one advisory lock per member, `LockNamespace.deletionRequest`, held with keep-alive on its own `deletion-lock` pool for the whole deletion, records clear and erasure included, and around the cancel; a lock that cannot be taken fails the call), so it never answers ok for a deletion it could not stop, and the security email is told again once the account is gone. Whoever
+be stored the request is removed again and the call fails, so no request waits unannounced. Any session can cancel it, by its id: a page opened before a newer request leaves that one, and a notice that fails takes back only the request it was for. A cancel waits for a deletion already under way (one lease per member, `LockNamespace.deletionRequest`, held for the whole deletion, records clear and erasure included, and around the cancel; a lease that cannot be taken fails the call), so it never answers ok for a deletion it could not stop, and the security email is told again once the account is gone. Whoever
 holds the member's PDS sign-in can ask too, so the wait, the notice and the cancel are the guard. Changes to the ways to
 confirm run under a per-member advisory lock (`LockNamespace.confirmationMethods`), so a member with none cannot get two
 first methods past the ten-minute sign-in at once.

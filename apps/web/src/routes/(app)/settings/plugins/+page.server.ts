@@ -40,6 +40,7 @@ export const load: PageServerLoad = async ({ locals, cookies }) => {
       valuesStay: read.valuesStay,
       /** Null when it cannot be read: the page says so, and never that there is nothing. */
       stored: stored.ok ? stored.stored : null,
+      moreStored: stored.ok && stored.more,
       confirm,
     };
   const code = refusalCode(read, cookies);

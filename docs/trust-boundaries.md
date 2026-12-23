@@ -143,8 +143,12 @@ which `scripts/staging-networks.test.ts` pins. That is an accepted risk until k3
 mutual TLS to the runner. On [K3s staging](../deploy/environments/k3s-staging/README.md#what-runs-where) network rules
 take the place of that network; the runner still has no mutual TLS there.
 
-**Plugin frames.** A plugin's UI loads in an iframe with `sandbox="allow-scripts"` and no same-origin access
-(`apps/web/src/routes/(app)/plugins/[name]/+page.svelte`), from content-hashed files.
+**Plugin frames.** A plugin's UI loads in an iframe with `sandbox="allow-scripts"` and no same-origin access, from
+content-hashed files. Around it is a wrapper page of ours
+(`apps/web/src/routes/(app)/plugins/[name]/wrapper/[ui]/+server.ts`) whose `frame-src` admits that one page, since what a frame may navigate to
+is decided by the page around it. The wrapper hands it one message port for each opening. Both answer only a request for a frame
+(`Sec-Fetch-Dest: iframe`); a browser that does not send the header is refused. WebRTC is not covered by any of this
+([Known limits](plugins.md#known-limits)).
 
 **API to image worker.** Mutual TLS in both directions. The worker decodes each job apart from every API credential
 and database.
@@ -152,7 +156,8 @@ and database.
 **API to PDS and PLC.** The member's AT Protocol OAuth grant; every caller-influenced outbound connection goes
 through the egress guard (`apps/api/src/libs/egress/`), which vets the resolved address. Link previews and
 agents' client metadata, whose addresses a member or an agent picks, use a guard without the `INTERNAL_HOSTS`
-exception, so they never reach unset's own PDS.
+exception, so they never reach unset's own PDS. The API reads four previews at once and one for each member, since each
+holds a page and a picture in memory.
 
 **Account status.** An inactive event hides an account at once. Only its PDS's own answer shows it again, because a
 replayed or late event could otherwise lift a restriction (`apps/api/docs/libs.md`, AppView indexer).

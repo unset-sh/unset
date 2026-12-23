@@ -18,8 +18,8 @@ const pages: Record<string, string> = {
   "/home": `<title>Home</title><main><h1>Home</h1><img src="https://example.com/tracker.png" alt="">
     <button onclick="this.textContent='Following'; console.error('follow failed quietly')">Follow Theo</button>
     <button onclick="window.open('/setup', '_blank', 'noopener')">Set up Messages</button></main>`,
-  "/setup": `<title>Setup</title><main><h1>Save your recovery key</h1><p aria-hidden="true">EsTc abcd 1234 WXYZ</p>
-    <input aria-label="Recovery key" readonly value="EsTc abcd 1234 WXYZ"></main>`,
+  "/setup": `<title>Setup</title><main><h1>Save your recovery key</h1><p aria-hidden="true">EsTc abcd 1234 WXYZ 9f9f</p>
+    <input aria-label="Recovery key" readonly value="EsTc abcd 1234 WXYZ 9f9f"></main>`,
 };
 const site = Bun.serve({
   hostname: "127.0.0.1",
@@ -44,10 +44,16 @@ afterAll(async () => {
 
 type Answer = { status: number; text: string; isError: boolean; images: number };
 
-function testerFor(dir: string, persona: Persona, events: string[], origin = web) {
+function testerFor(
+  dir: string,
+  persona: Persona,
+  events: string[],
+  origin = web,
+  chat = new URL("https://staging.unset.cc"),
+) {
   const tester = createTester({
     browser,
-    origins: { web: origin, pds: new URL("https://staging.unset.ac"), chat: new URL("https://staging.unset.cc") },
+    origins: { web: origin, pds: new URL("https://staging.unset.ac"), chat },
     allowed: ["127.0.0.1"],
     stateDir: dir,
     now: () => new Date(),
@@ -153,8 +159,21 @@ test("a Grok Bot visits on Maya's phone: follows, notes a bug, leaves and writes
   expect(reports.map((report) => report.source).sort()).toEqual(["page", "persona", "persona"]);
   expect(reports.find((report) => report.title === "Key screen")?.screenshot).toBeNull();
   expect(reports.find((report) => report.title === "No confirmation")?.screenshot).not.toBeNull();
-  expect((await loadSecrets(dir, "maya"))?.passkeys).toEqual({ phone: [] });
+  const kept = await loadSecrets(dir, "maya");
+  expect(kept?.passkeys).toEqual({ phone: [] });
+  // That key was shown on a page of unset, not on the Messages site.
+  expect(kept?.recoveryKey).toBeUndefined();
   expect(await Bun.file(join(dir, "browser", "maya-phone.json")).exists()).toBe(true);
+});
+
+test("a new recovery key is saved when the Messages site shows it", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "personas-"));
+  await saveSecrets(dir, "maya", { handle: "maya-okafor.staging.unset.ac", password: "never-shown" });
+  const call = testerFor(dir, maya, [], web, web);
+  await call("start_visit", { device: "computer" });
+  await call("click", { role: "button", name: "Set up Messages" });
+  await call("end_visit", { reason: "done", diary: "Saved my key.", people: [], goals: [] });
+  expect((await loadSecrets(dir, "maya"))?.recoveryKey).toBe("EsTc abcd 1234 WXYZ 9f9f");
 });
 
 test("a visit closed by its step limit still takes the diary once", async () => {

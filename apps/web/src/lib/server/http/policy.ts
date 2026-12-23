@@ -36,8 +36,11 @@ export type RoutePolicy = Readonly<{
   takesAnyMember?: Readonly<Record<string, string>>;
   /** A page unset.sh's own chat box frame may show (`frame-ancestors 'self'`); every other page refuses any frame. */
   framable?: true;
-  /** A plugin's own UI page: served under PLUGIN_FRAME_CSP, a sandbox with no origin and no network, framed by this origin only. */
-  pluginFrame?: true;
+  /**
+   * `page`: a plugin's own UI page, served under PLUGIN_FRAME_CSP, a sandbox with no origin. `wrapper`: our page around
+   * it, under the policy its route names. Both are framed by this origin only.
+   */
+  pluginFrame?: "page" | "wrapper";
   /** /health only: no host check and no rate limit, so the container probe always reaches it. */
   probe?: true;
 }>;

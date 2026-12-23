@@ -107,7 +107,7 @@ export async function startSetupApp(
     }),
   );
   const none = () => Promise.resolve({ ok: false, reason: "not_found" } as const);
-  const { pages, copies, pageLease, levelTurns, finishPage } = wirePageCards(
+  const { pages, copies, levelTurns, finishPage } = wirePageCards(
     {
       log,
       pool,
@@ -194,7 +194,7 @@ export async function startSetupApp(
         pictures: { draft: () => Promise.resolve(undefined), upload: () => Promise.reject(new Error("no picture")) },
       }),
       pages,
-      audiences: { ...copies, run: pageLease.run, held: pageLease.held, choose: levelTurns.choose },
+      audiences: { ...copies, ...levelTurns },
       trust: { ...testDeps().trust, newcomer: () => Promise.resolve(false) },
     }),
   );

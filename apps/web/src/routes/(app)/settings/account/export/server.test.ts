@@ -2,8 +2,11 @@ import { describe, expect, test, vi } from "vitest";
 import { GET } from "./+server.ts";
 const { exportData } = vi.hoisted(() => ({ exportData: vi.fn() }));
 vi.mock("#lib/server/compose.ts", () => ({ services: () => ({ accounts: { exportData } }) }));
-const event = (signedIn: boolean) =>
+const event = (signedIn: boolean, site?: string) =>
   ({
+    request: new Request("https://unset.test/settings/account/export", {
+      headers: site === undefined ? {} : { "sec-fetch-site": site },
+    }),
     locals: { member: signedIn ? { token: "session-token" } : undefined, deadline: AbortSignal.timeout(5000) },
     cookies: { delete: vi.fn(), set: vi.fn() },
   }) as unknown as Parameters<typeof GET>[0];
@@ -25,6 +28,20 @@ describe("data export download", () => {
     );
     expect(response.headers.get("cache-control")).toBe("private, no-store");
     expect(await response.json()).toEqual(data);
+  });
+
+  test("only a page of ours starts an export: anything else lands on Settings › Account and nothing is asked", async () => {
+    exportData.mockClear();
+    for (const site of ["cross-site", "same-site", "none"])
+      await expect(GET(event(true, site))).rejects.toMatchObject({
+        status: 303,
+        location: "/settings/account#your-data",
+      });
+    expect(exportData).not.toHaveBeenCalled();
+    for (const site of ["same-origin", undefined]) {
+      exportData.mockResolvedValueOnce({ ok: true, data: {} });
+      expect((await GET(event(true, site))).status).toBe(200);
+    }
   });
 
   test("a refusal goes back to Settings › Account to say why, never as a file", async () => {

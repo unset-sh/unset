@@ -167,18 +167,23 @@ export async function spacesOf(find: SpaceFind, list: SpaceList, did: Did): Prom
 
 /** What plugins stored in the member's data server, a space for each; one entry that says so when not all can be read. */
 export async function pluginSpacesOf(
-  kept: (did: Did) => Promise<readonly { readonly key: string; readonly values: Readonly<Record<string, unknown>> }[]>,
+  kept: (did: Did) => Promise<{
+    readonly kept: readonly { readonly key: string; readonly values: Readonly<Record<string, unknown>> }[];
+    readonly more: boolean;
+  }>,
   did: Did,
 ): Promise<HeldSpace[]> {
   const type = "sh.unset.space.plugin";
   // The export says it is missing, as for any space the data server does not answer for.
   const found = await kept(did).catch(() => null);
   if (found === null) return [{ space: type, available: false }];
-  return found.map(({ key, values }) => ({
+  const spaces: HeldSpace[] = found.kept.map(({ key, values }) => ({
     space: `${type}/${key}`,
     available: true,
     records: Object.entries(values).map(([rkey, value]) => ({ collection: "sh.unset.plugin.value", rkey, value })),
   }));
+  // Beside those that are here, the export says that some are missing.
+  return found.more ? [...spaces, { space: type, available: false }] : spaces;
 }
 
 /** A signed-in browser as the sessions list gives it (modules/session SessionSummary). */

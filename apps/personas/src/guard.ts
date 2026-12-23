@@ -1,10 +1,16 @@
 // Staging only: every host a persona's browser may reach carries a `staging` label, and every other request is aborted.
-import type { BrowserContext } from "@playwright/test";
+import type { BrowserContext, Frame } from "@playwright/test";
 
 /** An entry is an exact host, or a suffix when it starts with a dot (".staging.unset.ac" covers handle hosts). */
 export function isAllowed(host: string, allowed: readonly string[]): boolean {
   const name = host.toLowerCase();
   return allowed.some((entry) => (entry.startsWith(".") ? name.endsWith(entry) : name === entry));
+}
+
+/** Whether `frame` shows a page of exactly `site`: its scheme, host and port, and not an address that begins like it. */
+export function isOn(frame: Frame, site: URL): boolean {
+  const url = URL.parse(frame.url());
+  return url !== null && url.origin === site.origin;
 }
 
 /** Why this setup could reach something other than staging, or null when it cannot. */

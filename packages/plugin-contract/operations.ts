@@ -15,8 +15,8 @@ export const LIMITS = {
   runMs: 10_000,
   /** Core calls one run may make. */
   callsPerRun: 50,
-  /** Runs of any plugin one member may have going at once. */
-  runsAtOnce: 2,
+  /** Runs of any plugin one member may have going at once; another waits a moment for its turn. */
+  runsAtOnce: 1,
   /** What one plugin stores for one member, together, as JSON bytes. */
   storedBytes: 256 * 1024,
   /** Notices one plugin may send one member in an hour. */

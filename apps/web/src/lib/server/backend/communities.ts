@@ -14,6 +14,7 @@ const COMMUNITY = {
   not_allowed: "community.not_allowed",
   handle_taken: "community.handle_taken",
   name_reserved: "community.name_reserved",
+  content_refused: "profile.text_refused",
   invalid_request: "community.unavailable",
   failed: "community.unavailable",
   incomplete: "community.incomplete",
@@ -78,6 +79,7 @@ const MEMBER = {
   join_closed: "community.join_closed",
   last_admin: "community.last_admin",
   answers_needed: "community.answers_needed",
+  content_refused: "profile.text_refused",
   invalid_request: "http.not_found",
   failed: "community.unreachable",
   authorization_unavailable: "community.unreachable",
@@ -128,6 +130,7 @@ const AVATAR = {
 
 const JOIN_FORM_EDIT = {
   ...TAB_EDIT,
+  content_refused: "profile.text_refused",
   forbidden: "community.settings_forbidden",
   invalid_request: "community.join_form_invalid",
 } as const satisfies Record<CodesOf<Api["communities"][":actor"]["join-form"]["put"]>, ErrorCode>;

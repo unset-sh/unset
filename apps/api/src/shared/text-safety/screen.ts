@@ -55,6 +55,24 @@ export const OPEN_SCREEN: TextScreen = {
   settled: () => Promise.resolve(),
 };
 
+/**
+ * Saves a text that is no card, such as a name, a description or a join form: `save` runs only when `screen` lets
+ * `write` through, and what was saved is then checked in the background, as a card is (documents/own-documents.ts).
+ * `write` holds only what the member sends now, so a text saved before is never judged again. `cidOf` gives the saved
+ * record's version, for a report that names it.
+ */
+export async function saveScreened<T extends { readonly ok: boolean }>(
+  screen: TextScreen,
+  write: Written,
+  save: () => Promise<T>,
+  cidOf: (saved: T) => string = () => "",
+): Promise<T | "refused"> {
+  if (screen.refuses(write)) return "refused";
+  const saved = await save();
+  if (saved.ok) void screen.saved(write, cidOf(saved));
+  return saved;
+}
+
 export type TextSafetyDeps = {
   readonly lists: () => SafetyLists;
   readonly classifier?: { readonly classify: TextClassifier; readonly policy: ClassifierPolicy };

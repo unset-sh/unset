@@ -43,7 +43,7 @@ describe("createPictureScreen", () => {
   test("a_picture_off_the_list_is_clear_and_nothing_is_kept", async () => {
     const kept: MatchedUpload[] = [];
     const screen = createPictureScreen({ list, keep: (u) => Promise.resolve(void kept.push(u)), flag: undefined });
-    expect(await screen({ did, image, pdq: pdq(near(40)), context })).toBe("clear");
+    expect(await screen({ did, image, pdqs: [pdq(near(40))], context })).toBe("clear");
     expect(kept).toEqual([]);
   });
 
@@ -57,10 +57,20 @@ describe("createPictureScreen", () => {
       flag: (d) => Promise.resolve((flagged.push(d), "filed")),
       events: { matched: (k, f) => events.push([k, f]) },
     });
-    expect(await screen({ did, image, pdq: pdq(near(3)), context })).toBe("refused");
+    expect(await screen({ did, image, pdqs: [pdq(near(3))], context })).toBe("refused");
     expect(kept.map((u) => u.match)).toEqual([{ list: "held", hash: LISTED, distance: 3 }]);
     expect(flagged).toEqual([did]);
     expect(events).toEqual([[true, true]]);
+  });
+
+  test("a_match_of_any_of_its_hashes_is_refused_and_the_nearest_is_kept", async () => {
+    const kept: MatchedUpload[] = [];
+    const screen = createPictureScreen({ list, keep: (u) => Promise.resolve(void kept.push(u)), flag: undefined });
+    const pdqs = [pdq(LISTED, 0), pdq(near(9)), pdq(near(2))];
+    expect(await screen({ did, image, pdqs, context })).toBe("refused");
+    expect(kept).toEqual([
+      { did, image, context, pdq: pdq(near(2)), match: { list: "held", hash: LISTED, distance: 2 } },
+    ]);
   });
 
   test("a_match_stays_refused_when_keeping_or_flagging_fails", async () => {
@@ -71,7 +81,7 @@ describe("createPictureScreen", () => {
       flag: () => Promise.resolve("unavailable"),
       events: { matched: (k, f) => events.push([k, f]) },
     });
-    expect(await screen({ did, image, pdq: pdq(LISTED), context })).toBe("refused");
+    expect(await screen({ did, image, pdqs: [pdq(LISTED)], context })).toBe("refused");
     expect(events).toEqual([[false, false]]);
   });
 });

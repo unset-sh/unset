@@ -14,9 +14,9 @@ Use `test-engineer` for its tests and `platform-engineer` for its image and Comp
 
 - Staging only. Every origin and allowed host must carry a `staging` label (`src/guard.ts`); the service refuses to
   start otherwise, and each browser aborts requests to any other host. Never add a production host or a way around it.
-- The model never sees a secret: sign-in is scripted (`src/sign-in.ts`), the recovery key is filled by a tool, and
-  `src/redact.ts` strips password and key values from what the persona reads. Never send a password, key, token or
-  the vault's contents in a tool answer, log or report.
+- The model never sees a secret: sign-in is scripted (`src/sign-in.ts`), the recovery key is filled by a tool on the
+  Messages site's own origin alone, and `src/redact.ts` strips password and key values from what the persona reads.
+  Never send a password, key, token or the vault's contents in a tool answer, log or report.
 - `/mcp` answers only the persona's own bearer token (`PERSONAS_MCP_TOKEN_FILE`), compared in constant time. One
   container serves one persona; never let one container act as another.
 - It calls no Unset API and reads no database: personas act only through the pages, as members do. Account creation

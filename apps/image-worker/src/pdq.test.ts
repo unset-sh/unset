@@ -56,6 +56,21 @@ describe("pdq", () => {
     expect(pdq(new Uint8Array(32 * 32 * 4).fill(200), 32, 32, 4).quality).toBe(0);
   });
 
+  test("a_faint_picture_has_its_hash_and_with_its_contrast_stretched_its_quality", () => {
+    const strong = pattern(97, 61);
+    const faint = strong.map((value) => 200 + Math.round(value / 32));
+    const { hash, quality } = pdq(faint, 97, 61, 3, { stretched: true });
+    expect(quality).toBe(100);
+    expect(distance(hash, pdq(strong, 97, 61, 3).hash)).toBeLessThanOrEqual(31);
+    expect(pdq(faint, 97, 61, 3).quality).toBeLessThan(50);
+  });
+
+  test("a_picture_of_one_shade_has_no_quality_however_it_is_stretched", () => {
+    const flat = new Uint8Array(32 * 32 * 3).fill(200);
+    flat[0] = 201;
+    expect(pdq(flat, 32, 32, 3, { stretched: true }).quality).toBe(0);
+  });
+
   test("pixels_short_of_the_picture_are_refused", () => {
     expect(() => pdq(new Uint8Array(10), 4, 4, 3)).toThrow(RangeError);
   });
@@ -67,7 +82,7 @@ describe("pdq", () => {
     const job = (bytes: Uint8Array) => runJob({ bytes });
     const [a, b, c] = await Promise.all([job(original), job(copy), job(other)]);
     if (!a.ok || !b.ok || !c.ok) throw new Error("not converted");
-    expect(distance(a.pdq.hash, b.pdq.hash)).toBeLessThanOrEqual(31);
-    expect(distance(a.pdq.hash, c.pdq.hash)).toBeGreaterThan(31);
+    expect(distance(a.pdqs[0]?.hash ?? "", b.pdqs[0]?.hash ?? "")).toBeLessThanOrEqual(31);
+    expect(distance(a.pdqs[0]?.hash ?? "", c.pdqs[0]?.hash ?? "")).toBeGreaterThan(31);
   });
 });

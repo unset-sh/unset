@@ -77,7 +77,8 @@ Redirects are followed only when a GET asks for them, and each hop is vetted aga
 
 One deadline covers the whole call: the upload, DNS, every hop and the answer's body. A body is capped twice, as it
 arrives and as it decodes, and one sent in several encodings at once is refused. Whatever ends a call early closes its
-connection.
+connection. Bun itself refuses an endless header or chunk extension. It passes over any number of interim answers (`103`)
+without telling the guard, so only the deadline bounds those.
 
 A GET, PUT or DELETE gives the first address five seconds to answer, and goes to the second only after that time or a
 connection that failed or was lost. It may do so once in the whole call, whichever hop of a redirect needs it. An answer
@@ -291,7 +292,7 @@ refused, and at 11:05 the count is gone.
 | Limit                     | Window                              | Key                                                 |
 | ------------------------- | ----------------------------------- | --------------------------------------------------- |
 | New members' allowances   | The UTC day                         | `trust-day:<action>:<did>:<date>`                   |
-| Picture drafts            | The UTC day                         | `image-drafts-day:<did>:<date>`                     |
+| Pictures sent for drafts  | The UTC day                         | `image-drafts-day:<did>:<date>`                     |
 | Agent calls               | An hour from the connection's first | `agent-budget:<member>:<hash of the client id>`     |
 | Plugin notices, bookmarks | An hour from the plugin's first     | `plugin-notices:…`, `plugin-bookmarks:<did>:<hash>` |
 

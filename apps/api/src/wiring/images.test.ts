@@ -80,13 +80,14 @@ describe("an avatar in another format", () => {
   const PNG_CID = "bafkreihq2ouapkad4vx6yblobxr3mjbx3xn2mpvrnbhgbkjuegpkcf7zzq";
   const WEBP = new TextEncoder().encode("RIFF\x04\x00\x00\x00WEBP");
   /** What the network and the worker answer now, and how often the worker converted. */
-  const now = { avatar: true, labels: [] as string[], conversions: 0, busy: false };
-  beforeEach(() => void Object.assign(now, { avatar: true, labels: [], conversions: 0, busy: false }));
+  const now = { avatar: true, labels: [] as string[], conversions: 0, busy: false, uploads: 0 };
+  beforeEach(() => void Object.assign(now, { avatar: true, labels: [], conversions: 0, busy: false, uploads: 0 }));
   const worker = Bun.serve({
     port: 0,
     hostname: "127.0.0.1",
-    async fetch() {
+    async fetch(request) {
       now.conversions += 1;
+      if (!request.headers.has("picture-reading")) now.uploads += 1;
       await Bun.sleep(20);
       if (now.busy) return Response.json({ code: "busy" }, { status: 503 });
       const headers = {
@@ -140,7 +141,7 @@ describe("an avatar in another format", () => {
     const read = reader();
     const together = await Promise.all([read(), read(), read()]);
     for (const answer of [...together, await read()]) expect(answer).toEqual({ ok: true, bytes: WEBP });
-    expect(now.conversions).toBe(1);
+    expect([now.conversions, now.uploads]).toEqual([1, 0]);
   });
 
   test("is gone as soon as its owner removes it or moderators label it", async () => {

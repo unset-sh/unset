@@ -28,7 +28,7 @@ import * as spaceSync from "./shared/ingestion/space-sync/index.ts";
 import * as style from "./modules/page/style/index.ts";
 import * as trust from "./modules/account/trust/index.ts";
 import type { Logger } from "./shared/log/index.ts";
-import { BUSY_RETRY_S, isBusy } from "./shared/busy.ts";
+import { BUSY_RETRY_S, isBusy, TurnOverError } from "./shared/busy.ts";
 import { PROBLEM_CONTENT_TYPE, problem } from "./shared/http/problem.ts";
 import { StoreError } from "./shared/store-error.ts";
 import { createUploadPlaces, type UploadPlaces } from "./shared/http/upload-places.ts";
@@ -49,7 +49,7 @@ export type InternalApiDeps = health.HealthDeps &
   notifications.NotificationDeps &
   notificationSettings.NotificationSettingsDeps &
   search.SearchDeps &
-  linkPreviews.LinkPreviewDeps &
+  Omit<linkPreviews.LinkPreviewDeps, "previewPlaces"> &
   reports.ReportDeps &
   communities.CommunityDeps &
   official.OfficialDeps &
@@ -81,7 +81,12 @@ function withDecision(authorizer: Authorizer): Authorizer {
   };
 }
 
-export function internalApi(deps: InternalApiDeps, log?: Logger, uploadPlaces: UploadPlaces = createUploadPlaces()) {
+export function internalApi(
+  deps: InternalApiDeps,
+  log?: Logger,
+  uploadPlaces: UploadPlaces = createUploadPlaces(),
+  previewPlaces: linkPreviews.PreviewPlaces = linkPreviews.createPreviewPlaces(),
+) {
   const given = { ...deps, authorizer: withDecision(deps.authorizer) };
   // Filled after the routes mount. A response-schema log may name one of these templates, never the request path.
   const templates = new Set<string>();
@@ -115,7 +120,7 @@ export function internalApi(deps: InternalApiDeps, log?: Logger, uploadPlaces: U
     })
     .onError("global", ({ error, set, status }) => {
       set.headers["content-type"] = PROBLEM_CONTENT_TYPE;
-      if (isBusy(error)) {
+      if (isBusy(error) || error instanceof TurnOverError) {
         set.headers["retry-after"] = String(BUSY_RETRY_S);
         // Only the routes that change a page name this answer in their types; web shows it as unavailable for any other.
         return status(503, problem(503, "busy")) as never;
@@ -159,7 +164,7 @@ export function internalApi(deps: InternalApiDeps, log?: Logger, uploadPlaces: U
     .use(notifications.plugin(given))
     .use(notificationSettings.plugin(given))
     .use(search.plugin(given))
-    .use(linkPreviews.plugin(given))
+    .use(linkPreviews.plugin({ ...given, previewPlaces }))
     .use(reports.plugin(given))
     .use(communities.plugin(given))
     .use(chat.plugin(given))

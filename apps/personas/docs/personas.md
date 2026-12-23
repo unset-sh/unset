@@ -25,7 +25,8 @@ connector at the container's `/mcp`, sending a bearer token that only that Bot h
 routines from `src/personas/`.
 
 Grok never sees a password, recovery key or passkey. Sign-in is scripted (`src/sign-in.ts`), the recovery key is
-filled from the vault, and `src/redact.ts` strips such values from every page outline. Every Bot on one X account
+filled from the vault, only on a page or frame whose origin is exactly the Messages site's (`PERSONAS_CHAT_ORIGIN`), and
+saved from nowhere else, and `src/redact.ts` strips such values from every page outline. Every Bot on one X account
 shares one computer, so each Bot is kept to its own connector by its instructions, not by Grok.
 
 ## A visit
@@ -127,12 +128,26 @@ Bot out until the next one. They cannot run a visit or spend Grok's budget, beca
 
 **Egress (accepted risk).** `personas-egress` is a plain Docker bridge like the other `*-egress` networks, so the
 container itself can reach any address, including the VM's gateway. The only limit to staging's own sites is the
-browsers' host allow-list in `src/guard.ts`, which aborts every other request inside Chromium. A Chromium sandbox escape
-or a bug in that guard would therefore reach the internet and the host. We accept that for the staging pilot: the
-containers hold no secret but each tester's own staging account, run as UID 65532 with no capabilities, a read-only
+browsers' host allow-list in `src/guard.ts`, which aborts every other request inside Chromium. Code that
+breaks out of a page, or a bug in that guard, would therefore reach the internet and the host. We accept that for the
+staging pilot: the containers hold no secret but each tester's own staging account, run as UID 65532 with no capabilities, a read-only
 root and no data, app or PDS network. Closing it means a host firewall rule that lets `10.250.38.80/28` reach only the
 Pangolin edge and Docker's DNS, or an allow-listing forward proxy for Chromium. Either should land before testers run
 anywhere but staging.
+
+**Chromium runs without its own sandbox (open risk).** Playwright adds `--no-sandbox` unless `chromiumSandbox` is set
+(`playwright-core` 1.64.1, `types/types.d.ts`), and `src/main.ts` does not set it. The container is then the only wall
+around a page: what breaks out of Chromium's page process runs as UID 65532 beside this tester's volume (its account's
+password, recovery key and passkeys), its connector token and the egress above. It gets no other tester's volume or
+token, and no capability on the host.
+
+The sandbox needs new user namespaces. Docker's default seccomp profile refuses them to a container without
+capabilities: under the limits in `unset.override.yaml` (UID 65532, `cap_drop: ALL`, `no-new-privileges`), `unshare
+--user` answers "Operation not permitted" (Docker's `builtin` profile, 2026-12-23), and `no-new-privileges` rules out
+Chromium's setuid helper. Turning it on takes a seccomp profile of our own that also allows `clone`, `setns` and `unshare`,
+as [Playwright's Docker page](https://playwright.dev/docs/docker) describes, and a host that lets unprivileged
+processes make user namespaces. That opens more of the host's kernel to the container, so it is a decision of its own
+and not made here.
 
 **Not yet checked on the VM:** that the testers' containers reach `staging.unset.sh` and the other staging hosts through
 the public path, and that Chromium runs under the container's limits for a full visit. Their networks, 10.250.38.96/28
