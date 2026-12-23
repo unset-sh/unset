@@ -5,7 +5,7 @@
 // The row is Better Auth's verification table's: the nonce's hash, the open sign-in and the session it made, for an hour.
 // Better Auth deletes the expired ones. The statement that stores a grant asks again (migration sign_in_races).
 import { session, verification } from "@unset-sh/db/auth-schema";
-import { and, eq, gt, sql } from "drizzle-orm";
+import { and, eq, gt, inArray, sql } from "drizzle-orm";
 import { createHash } from "node:crypto";
 import type { Did } from "../../shared/identity/index.ts";
 import { browserKey } from "../atproto/oauth/grant.ts";
@@ -29,6 +29,13 @@ export type SignInAttempts = {
    * no session is the late one: undefined, and nothing changes, as whoever is signed in signs out first.
    */
   begin(nonce: string, held: string | undefined): Promise<Started | undefined>;
+  /**
+   * The first use of the session `id`, by a browser that sends `nonce` with it. Two first visits at once give a browser two
+   * nonces, one after the other, and a sign-in started with each. What the present one has open ends here: its sign-in,
+   * and a session of it not used yet. When the browser has used that one already, the later answer took its place unasked.
+   * Another account's: both sessions end. The same member's: the earlier one does. False when `id` is over.
+   */
+  arrive(id: string, nonce: string | undefined): Promise<boolean>;
   /**
    * For a browser that signs out: the open sign-in can sign in no more, and a session it made that the browser does not
    * send ends, used or not.
@@ -81,6 +88,36 @@ export function createSignInAttempts({ db }: AuthDatabase): SignInAttempts {
       .where(and(eq(session.id, id), gt(session.expiresAt, sql`now()`)));
     return live.length > 0;
   };
+  /** Marks the session `id` as used. False when there is none. */
+  const markUsed = async (tx: Pick<Tx, "update">, id: string): Promise<boolean> => {
+    // Its time stays: that it arrived is no renewal, and a question that counts as no use can be the first.
+    const used = { arrived: true, updatedAt: sql`${session.updatedAt}` };
+    const marked = await tx.update(session).set(used).where(eq(session.id, id)).returning({ did: session.did });
+    return marked.length > 0;
+  };
+  /** Whether the sessions `one` and `other` are of the same member. */
+  const sameMember = async (tx: Tx, one: string, other: string): Promise<boolean> => {
+    const found = await tx
+      .select({ did: session.did })
+      .from(session)
+      .where(inArray(session.id, [one, other]));
+    return new Set(found.map(({ did }) => did)).size === 1;
+  };
+  const arrive: SignInAttempts["arrive"] = (id, nonce) => {
+    if (nonce === undefined) return markUsed(db, id);
+    const key = browserKey(nonce);
+    return locked(key, async (tx) => {
+      const before = await read(tx, key);
+      if (before?.session === id) return markUsed(tx, id);
+      if (before?.session !== undefined && (await inUse(tx, before.session))) {
+        const same = await sameMember(tx, id, before.session);
+        await tx.delete(session).where(inArray(session.id, same ? [before.session] : [before.session, id]));
+      }
+      // Nobody is told this name, so what was open is not any more, and a late start finds the session in use.
+      await write(tx, key, { attempt: crypto.randomUUID(), session: id });
+      return markUsed(tx, id);
+    });
+  };
   const begin: SignInAttempts["begin"] = (nonce, held) =>
     locked(browserKey(nonce), async (tx) => {
       const before = await read(tx, browserKey(nonce));
@@ -97,6 +134,7 @@ export function createSignInAttempts({ db }: AuthDatabase): SignInAttempts {
     });
   return {
     begin,
+    arrive,
     end: (nonce, held) =>
       locked(browserKey(nonce), async (tx) => {
         const before = await read(tx, browserKey(nonce));

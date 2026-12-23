@@ -377,8 +377,13 @@ only, and the account's other browsers stay signed in.
 The gate asks backend whose a session is, then reuses that answer for page reads by the same token for up to
 `SESSION_FRESH_MS` (10 seconds), so a sign-out in another browser reaches an open tab within that time. A form post
 always asks backend, and the next page read asks again, so signing out, agreeing to the terms or confirming an email
-takes effect at once. `__Host-sid` is sent again only when backend moves the session's end, which it does at most once
-a day.
+takes effect at once. `__Host-sid` is sent again when backend moves the session's end, which it does at most once
+a day, with each form post, and with the first page after web has started or let go of what it kept of that session.
+
+A limit: an answer that sends it again and arrives late, after another tab has signed in anew, puts the earlier session
+back. The browser is then signed out when that session has ended, as it does at a new sign-in (`completeSignIn`), and
+signs in again. Only when ending it failed does the browser go on with it, as the member it was for. Leaving the cookie
+out while the end stays would make this rarer, not close it: the browser needs the new end once a day.
 
 One browser has one session, so signing in as another account in one tab changes who every open tab sends its forms as.
 Every post therefore names the member its page was drawn for (`src/lib/shell/opened-for.ts` `asOpened`). The gate

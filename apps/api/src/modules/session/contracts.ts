@@ -91,6 +91,12 @@ export type SessionSummary = {
  */
 export const SESSION_USE = "session-use";
 
+/**
+ * The request header with the browser's sign-in nonce, which web sends with a question about the session. Only a
+ * session's first use looks at it, so that one browser has one account (libs/auth/sign-in-attempts.ts).
+ */
+export const BROWSER_NONCE_HEADER = "browser-nonce";
+
 export type SessionsPort = {
   /**
    * `nonce`: the browser's own, the same at each of its starts. A start ends the sign-in this browser had open, whose
