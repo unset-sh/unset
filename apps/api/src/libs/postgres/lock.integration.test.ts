@@ -291,7 +291,8 @@ describe("advisory lock", () => {
     const { lock } = await replica();
     expect(await withAdvisoryLock(lock, LockNamespace.oauth, "a lock name", async () => 7)).toBe(7);
     const rows = await side<unknown[]>`
-      SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND classid = ${LockNamespace.oauth} AND objsubid = 2`;
+      SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND classid = ${LockNamespace.oauth} AND objsubid = 2
+        AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`;
     expect(rows.length).toBe(0);
   });
 

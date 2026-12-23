@@ -331,7 +331,11 @@ async function overlapping(
       const waiting = async (requests: number, answered: () => boolean) => {
         while (
           !answered() &&
-          (await tx<{ pid: number }[]>`SELECT pid FROM pg_locks WHERE NOT granted`).length < requests
+          (
+            await tx<{ pid: number }[]>`
+            SELECT pid FROM pg_locks WHERE NOT granted AND pid IN
+              (SELECT pid FROM pg_locks WHERE database = (SELECT oid FROM pg_database WHERE datname = current_database()))`
+          ).length < requests
         );
       };
       await tx`SELECT pg_advisory_xact_lock(${HELD})`;
