@@ -32,6 +32,7 @@ const server = Bun.serve({
       return new Response(null, { headers: { etag: etagOf(text) } });
     }
     if (request.method === "DELETE") {
+      if (!meets(request, held)) return new Response("<Error><Code>PreconditionFailed</Code></Error>", { status: 412 });
       stored.delete(url.pathname);
       return new Response(null, { status: 204 });
     }
@@ -68,7 +69,7 @@ test("a member's values live in one signed object under the plugin's prefix, unt
   await data.write(ALICE, "notes", { cursor: { at: 4 } }, await versionNow(data, "notes"));
   expect((await data.read(ALICE, "notes")).values).toEqual({ cursor: { at: 4 } });
   expect(await data.read(ALICE, "other")).toEqual(NOTHING);
-  await data.remove(ALICE, "notes");
+  expect(await data.remove(ALICE, "notes", await versionNow(data, "notes"))).toBe(true);
   expect(await data.read(ALICE, "notes")).toEqual(NOTHING);
   expect(new Set(seen.filter((line) => line.includes(OBJECT)))).toEqual(
     new Set([`GET ${OBJECT} true`, `PUT ${OBJECT} true`, `DELETE ${OBJECT} true`]),
@@ -80,7 +81,7 @@ test("a write is refused once the copy it read was replaced or removed, the same
   const version = await versionNow(data, "notes");
   await data.write(ALICE, "notes", { a: {} }, version);
   await expect(data.write(ALICE, "notes", { late: {} }, version)).rejects.toThrow();
-  await data.remove(ALICE, "notes");
+  await data.remove(ALICE, "notes", await versionNow(data, "notes"));
   await expect(data.write(ALICE, "notes", { late: {} }, version)).rejects.toThrow();
   expect(await data.read(ALICE, "notes")).toEqual(NOTHING);
   await data.write(ALICE, "notes", { a: {} }, await data.create(ALICE, "notes"));
@@ -96,7 +97,20 @@ test("a refusal, or an object that is not values, throws", async () => {
   await expect(data.read(ALICE, "notes")).rejects.toThrow();
   await expect(data.create(ALICE, "notes")).rejects.toThrow();
   await expect(data.write(ALICE, "notes", { a: {} }, '"x"')).rejects.toThrow();
-  await expect(data.remove(ALICE, "notes")).rejects.toThrow();
+  await expect(data.version(ALICE, "notes")).rejects.toThrow();
+  await expect(data.remove(ALICE, "notes", '"x"')).rejects.toThrow();
+});
+
+test("a delete takes the copy it names and no other, and one that is not values can go too", async () => {
+  expect(await data.version(ALICE, "notes")).toBeNull();
+  const version = await data.create(ALICE, "notes");
+  expect(await data.version(ALICE, "notes")).toBe(version);
+  await data.write(ALICE, "notes", { newer: {} }, version);
+  expect(await data.remove(ALICE, "notes", version)).toBe(false);
+  expect((await data.read(ALICE, "notes")).values).toEqual({ newer: {} });
+  stored.set(OBJECT, "[1]");
+  expect(await data.remove(ALICE, "notes", (await data.version(ALICE, "notes")) ?? "none")).toBe(true);
+  expect(await data.version(ALICE, "notes")).toBeNull();
 });
 
 test("through the egress guard with its own policy, the store can be read, written and deleted", async () => {
@@ -117,6 +131,7 @@ test("through the egress guard with its own policy, the store can be read, writt
   await guarded.write(ALICE, "guarded", { b: {} }, version);
   await expect(guarded.write(ALICE, "guarded", { late: {} }, version)).rejects.toThrow();
   expect((await guarded.read(ALICE, "guarded")).values).toEqual({ b: {} });
-  await guarded.remove(ALICE, "guarded");
+  expect(await guarded.remove(ALICE, "guarded", version)).toBe(false);
+  expect(await guarded.remove(ALICE, "guarded", await versionNow(guarded, "guarded"))).toBe(true);
   expect(await guarded.read(ALICE, "guarded")).toEqual(NOTHING);
 });

@@ -48,11 +48,12 @@ export function createStoredValues(ports: StoredPorts) {
 
     /**
      * Deletes what every plugin stored for the member. Throws while any of it may be left, so it goes before the
-     * installations, which name it; repeating is harmless.
+     * installations, which name it; repeating is harmless. `still` says whether what is stored now is the erased
+     * account's; once it is not, this deletes nothing more and throws.
      */
-    async forget(did: Did): Promise<void> {
+    async forget(did: Did, still: () => Promise<boolean>): Promise<void> {
       const { names } = await named(did);
-      if (data !== undefined) await Promise.all(names.map((name) => data.clear(did, name)));
+      if (data !== undefined) await Promise.all(names.map((name) => data.clear(did, name, still)));
     },
   };
 }

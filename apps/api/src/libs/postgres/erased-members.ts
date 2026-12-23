@@ -108,6 +108,11 @@ export function createErasedMembers(pool: Pool, lock: LockPool, signIns: SignInE
         SELECT 1 FROM app.erasure_pending WHERE did = ${did} AND kind = 'deletion'`);
       return rows.length > 0;
     },
+    async onRecord(did, erasure) {
+      const rows = await db.execute(sql`
+        SELECT 1 FROM app.erasure_pending WHERE did = ${did} AND since = ${erasure}::timestamptz`);
+      return rows.length > 0;
+    },
     async leaving(did) {
       return (await db.execute(sql`SELECT 1 FROM app.account_leaving WHERE did = ${did}`)).length > 0;
     },
@@ -144,11 +149,26 @@ export function createErasedMembers(pool: Pool, lock: LockPool, signIns: SignInE
       const once = (did: Did) =>
         exclusive(did, async () => {
           // A member who came back since keeps what they stored: `returned` waits for this lock.
-          const [still] = await db.execute<{ late: boolean }>(sql`
-            SELECT erased_at <= now() - ${SETTLED_AFTER}::interval AS late FROM app.erased_member WHERE did = ${did}`);
-          if (still === undefined) return;
-          await work(did);
-          if (still.late) await db.execute(sql`UPDATE app.erased_member SET settled = true WHERE did = ${did}`);
+          const [gone] = await db.execute<{ late: boolean; at: string }>(sql`
+            SELECT erased_at <= now() - ${SETTLED_AFTER}::interval AS late, erased_at::text AS at
+              FROM app.erased_member WHERE did = ${did}`);
+          if (gone === undefined) return;
+          let back = false;
+          // The row goes in the transaction in which they agree to the terms, before anything of theirs is stored.
+          const still = async () => {
+            const rows = await db.execute(sql`SELECT 1 FROM app.erased_member WHERE did = ${did}`);
+            back = rows.length === 0;
+            return !back;
+          };
+          try {
+            await work(did, still);
+          } catch (cause) {
+            if (back) return;
+            throw cause;
+          }
+          if (gone.late)
+            await db.execute(sql`
+              UPDATE app.erased_member SET settled = true WHERE did = ${did} AND erased_at = ${gone.at}::timestamptz`);
           count += 1;
         });
       // The time stays Postgres's own text: a Date would drop its microseconds and pass over members.

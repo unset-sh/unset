@@ -80,7 +80,7 @@ export function wireAuth(
         chatAccounts,
         eraseChat: chatLifecycle?.erase,
         chatUnconfigured: () => log.warn("account.erase_chat_unconfigured", {}),
-        forgetPlugins: (did) => storedValues.forget(did),
+        forgetPlugins: (did, still) => storedValues.forget(did, still),
         rows: createMemberRows(pool),
         erased: erasedMembers,
         stillAlone: signInLock.stillHeld,

@@ -1,7 +1,7 @@
 // A plugin's write against its removal and its member's erasure, across two API replicas on one Postgres: each has its
 // own pools, and only the database's locks and rows tell them of each other. The object store and the
 // member's bookmarks stand in, shared by both, and an authorizer that allows everything, so the record has to refuse. Fails, never skips, without Postgres.
-import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import type { Manifest } from "@unset-sh/plugin-contract";
 import type { Did } from "../../shared/identity/index.ts";
 import { asUser } from "../../shared/identity/test-user.ts";
@@ -19,6 +19,7 @@ import { startTestPostgres, type TestPostgres } from "./test-database.ts";
 const ALICE = `did:plc:${"a".repeat(24)}` as Did;
 const WRITE = "sh.unset.plugin.storage.write";
 const NOTE = { key: "note", value: { text: "kept" } };
+const NEWER = { key: "note", value: { text: "stored since" } };
 const AUTHOR = "did:web:unset.sh";
 const QUIET = { key: "quiet", label: "Quiet", kind: "toggle" };
 const manifest = {
@@ -54,7 +55,16 @@ const stored = async () => (await memory.read(ALICE, "notes")).values;
 let answering: () => Promise<void>;
 let creating: () => Promise<void>;
 let writing: () => Promise<void>;
+/** Awaited by a clean-up before it learns which copy is stored, and before it deletes that one. */
+let looking: () => Promise<void>;
+let removing: () => Promise<void>;
 const nothing = async () => {};
+/** Ends every lock held now, as when its connections went. */
+const cutLocks = () =>
+  postgres.sql(
+    database,
+    "SELECT pg_terminate_backend(pid) FROM pg_locks WHERE locktype = 'advisory' AND granted AND database = (SELECT oid FROM pg_database WHERE datname = current_database())",
+  );
 
 beforeEach(async () => {
   await postgres.empty(database);
@@ -63,6 +73,8 @@ beforeEach(async () => {
   answering = nothing;
   creating = nothing;
   writing = nothing;
+  looking = nothing;
+  removing = nothing;
 });
 
 const data: PluginData = {
@@ -74,6 +86,14 @@ const data: PluginData = {
   write: async (...sent) => {
     await writing();
     await memory.write(...sent);
+  },
+  version: async (...object) => {
+    await looking();
+    return await memory.version(...object);
+  },
+  remove: async (...copy) => {
+    await removing();
+    return await memory.remove(...copy);
   },
 };
 
@@ -203,10 +223,7 @@ test.each([
     await install(writer.store);
     const writes = write(writer);
     await sent.reached;
-    await postgres.sql(
-      database,
-      "SELECT pg_terminate_backend(pid) FROM pg_locks WHERE locktype = 'advisory' AND granted AND database = (SELECT oid FROM pg_database WHERE datname = current_database())",
-    );
+    await cutLocks();
     const other = replica(1);
     expect(await other.plugins.remove(asUser(ALICE), "notes")).toBe("removed");
     await install(other.store);
@@ -244,12 +261,85 @@ test("a write allowed before its member's erasure began stores nothing once the 
   await checked.reached;
   const other = replica(1);
   await other.erased.begin(ALICE);
-  await other.storedValues.forget(ALICE);
+  await other.storedValues.forget(ALICE, async () => true);
   checked.open();
   expect(await run).toBeNull();
   expect(workedOut).toEqual({ ok: false, error: "denied" });
   expect(await stored()).toEqual({});
 });
+
+describe.each(["before it looks what is stored", "before it deletes what it saw"])(
+  "a clean-up that lost its locks %s, with new values stored since",
+  (where) => {
+    /** Runs `cleanUp` up to `where`, cuts its locks, lets `meanwhile` happen, and lets it go on. */
+    const overtaken = async <T>(cleanUp: () => Promise<T>, meanwhile: () => Promise<unknown>): Promise<T> => {
+      const at = gate();
+      if (where.includes("looks")) looking = at.wait;
+      else removing = at.wait;
+      const cleaning = cleanUp();
+      await at.reached;
+      await cutLocks();
+      await meanwhile();
+      at.open();
+      return await cleaning;
+    };
+    const again = async () => {
+      const back = replica(1, (call) => call(WRITE, NEWER));
+      await install(back.store);
+      await back.plugins.invoke(ALICE, "notes", null);
+      expect(workedOut).toEqual({ ok: true, value: {} });
+    };
+    const OLD = { old: { from: "the account before" } };
+
+    test("the hourly pass over erased members keeps those of one who came back", async () => {
+      values.set(`${ALICE}/notes`, OLD);
+      await postgres.sql(database, `INSERT INTO app.erased_member (did) VALUES ('${ALICE}')`);
+      const { erased, storedValues } = replica(0);
+      const pass = () => erased.again((did, still) => storedValues.forget(did, still), new AbortController().signal);
+      const done = await overtaken(pass, async () => {
+        await postgres.sql(database, `SELECT app.come_back('${ALICE}')`);
+        await again();
+      });
+      expect(done).toBe(0);
+      expect(Object.keys(await stored())).toContain("note");
+    });
+
+    test("an erasure keeps those of the account made since", async () => {
+      values.set(`${ALICE}/notes`, OLD);
+      const { erased, storedValues } = replica(0);
+      const erasure = await erased.begin(ALICE);
+      const forget = () =>
+        storedValues
+          .forget(ALICE, () => erased.onRecord(ALICE, erasure))
+          .then(
+            () => "deleted",
+            () => "stopped",
+          );
+      const done = await overtaken(forget, async () => {
+        await replica(1).erased.returned(ALICE, true);
+        await again();
+      });
+      expect(done).toBe("stopped");
+      expect(Object.keys(await stored())).toContain("note");
+    });
+
+    test("a removal keeps those of the plugin installed since", async () => {
+      values.set(`${ALICE}/notes`, OLD);
+      const { plugins, store } = replica(0);
+      await install(store);
+      const done = await overtaken(
+        () => plugins.remove(asUser(ALICE), "notes"),
+        async () => {
+          expect(await replica(1).plugins.remove(asUser(ALICE), "notes")).toBe("removed");
+          await again();
+        },
+      );
+      expect(done).toBe("data_unavailable");
+      expect(await stored()).toEqual({ note: NEWER.value });
+      expect((await store.get(ALICE, "notes"))?.enabled).toBe(true);
+    });
+  },
+);
 
 test("a member whose erasure was called off has their plugins back", async () => {
   const { plugins, store, erased } = replica(0);

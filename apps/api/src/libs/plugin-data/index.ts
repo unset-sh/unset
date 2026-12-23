@@ -6,7 +6,7 @@
 //
 // A write sent and then given up on may still reach the store after the values were removed. So each write replaces the
 // one copy it read (`If-Match` with its ETag), and the first replaces an empty object made for it; the store refuses a
-// write whose copy is gone. Every object holds a random mark, so no two copies ever have the same ETag.
+// write whose copy is gone. A delete names the copy it read too, so it never takes one stored since. Every object holds a random mark, so no two copies ever have the same ETag.
 import { S3Client } from "bun";
 import type { PluginData } from "../../modules/plugins/broker.ts";
 import { internalPolicy, type Fetch, type Policy } from "../egress/index.ts";
@@ -77,9 +77,19 @@ export function createPluginData(options: {
     async write(member, plugin, values, version) {
       await put(objectOf(member, plugin), values, { "if-match": version });
     },
-    async remove(member, plugin) {
-      const { status } = await send(objectOf(member, plugin), "DELETE");
-      if (status !== 200 && status !== 204 && status !== 404) throw new Error(`plugin data delete answered ${status}`);
+    async version(member, plugin) {
+      const response = await send(objectOf(member, plugin), "GET");
+      await response.body?.cancel();
+      if (response.status === 404) return null;
+      if (response.status !== 200) throw new Error(`plugin data read answered ${response.status}`);
+      return etagOf(response);
+    },
+    async remove(member, plugin, version) {
+      // RustFS 1.0.7 answers 412, and deletes nothing, when another copy is stored or none.
+      const { status } = await send(objectOf(member, plugin), "DELETE", undefined, { "if-match": version });
+      if (status === 412 || status === 404) return false;
+      if (status !== 200 && status !== 204) throw new Error(`plugin data delete answered ${status}`);
+      return true;
     },
   };
 }

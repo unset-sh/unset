@@ -712,6 +712,12 @@ plugin's, but its name holds the member's DID, so the hourly job `plugin-leftove
 the values of erased members again, the earliest first. Each stays due until that has succeeded a day or more after they
 were erased (`app.erased_member.settled`), however long the queue or the store was away.
 
+A clean-up's lock goes with its connection, and by then the member may be back and have stored new values. The store
+cannot join a transaction, so each delete names its copy: a clean-up reads the copy's ETag, then asks Postgres whether the
+erasure (or the removal of the plugin) it works for still stands, then deletes with `If-Match`. An account can store
+nothing before its DID is off `app.erased_member` and `app.erasure_pending`, so a copy read before that answer is the
+old account's, and one stored since has another ETag and stays: the store answers 412 (measured on RustFS 1.0.7).
+
 [`plugin-events.integration.test.ts`](../src/wiring/plugin-events.integration.test.ts) stops, kills and doubles the
 process, takes the queue away and changes permissions during runs.
 
