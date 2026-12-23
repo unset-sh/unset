@@ -22,6 +22,7 @@ import { createAuthExport } from "../libs/auth/member-user.ts";
 import { agentClientMetadata, guardedFetch } from "../libs/egress/index.ts";
 import { createMail } from "../libs/mail/create.ts";
 import { createErasedMembers } from "../libs/postgres/erased-members.ts";
+import { createInactiveAccounts } from "../libs/postgres/inactive-accounts.ts";
 import { LockNamespace, withAdvisoryLock } from "../libs/postgres/lock.ts";
 import { createMemberExport } from "../libs/postgres/member-export.ts";
 import { createMemberRows } from "../libs/postgres/member-rows.ts";
@@ -136,6 +137,7 @@ export function wireAuth(
     log,
     chatAccount: chatAccountMaker === undefined ? undefined : (did) => chatAccountMaker.now(did),
     memberLists,
+    active: createInactiveAccounts(stores.pool).active,
     accountChecks: stores.accountChecks,
     page: { runPageMutation, settlePage, publishAudiences },
     recordSignIn: (viewer, userAgent) => notifications.recordSignIn(viewer, userAgent),

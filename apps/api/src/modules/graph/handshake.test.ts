@@ -711,6 +711,37 @@ describe("a member who has not agreed to these records yet", () => {
     expect(await requests(w, B)).toEqual([A]);
   });
 
+  test.each(["active", "inactive"])(
+    "has what ended said while a yes waits for that, their account %s",
+    async (account) => {
+      // Friends by the records before these: ending that needs no permission for the new ones.
+      const w = world();
+      const old = createGraph({ ...w.ports, portable: false });
+      expect(await old.ask(C, B, "friend")).toMatchObject({ ok: true });
+      expect(await old.answer(B, C, true)).toMatchObject({ ok: true });
+      await old.reconcile(C);
+      w.earlier.add(B);
+      await asks(w, A, B);
+      expect(await w.graph.answer(B, A, true)).toEqual({ ok: false, failure: "scope_missing" });
+      const away = () => Promise.resolve({ ok: false as const, failure: "pds_unreachable" as const });
+      await createGraph({ ...w.ports, foreign: { ...w.ports.foreign, put: away } }).end(B, C, "friend");
+      const ends = () =>
+        Object.values(left(w, B, C, OLD_NOTICE)).filter((notice) => field(notice, "kind") === "friend-ended");
+      expect(ends()).toEqual([]);
+      if (account === "inactive") w.inactive.add(B);
+      await visit(w, B);
+      expect(ends()).toHaveLength(1);
+      expect(left(w, B, A, RESPONSE)).toEqual({});
+      // Signing in again gives the yes only for someone whose account is active.
+      w.earlier.clear();
+      await visit(w, B, B);
+      expect(Object.keys(left(w, B, A, RESPONSE))).toHaveLength(account === "active" ? 1 : 0);
+      w.inactive.clear();
+      await visit(w, B, A);
+      expect(await states(w)).toEqual(FRIENDLY);
+    },
+  );
+
   test("is asked to sign in again to accept, lets nobody in before, and is friends once they did", async () => {
     const w = world();
     w.earlier.add(B);
@@ -790,6 +821,22 @@ describe("next to the records before them", () => {
     await w.graph.end(B, A, "friend");
     await visit(w, A, B, A, B);
     expect(await states(w)).toEqual(APART);
+  });
+
+  test("friends of before are carried over by neither while their account is inactive, and after it by both", async () => {
+    const w = await before();
+    w.inactive.add(A);
+    await visit(w, A, A);
+    expect(left(w, A, B, REQUEST)).toEqual({});
+    w.inactive.delete(A);
+    await visit(w, A);
+    w.inactive.add(B);
+    await visit(w, B, B);
+    expect(left(w, B, A, RESPONSE)).toEqual({});
+    w.inactive.delete(B);
+    await visit(w, B);
+    expect(Object.values(left(w, B, A, RESPONSE))).toMatchObject([{ status: "accepted" }]);
+    expect(await states(w)).toEqual(FRIENDLY);
   });
 
   test("a friendship only one of them carried over so far is ended for both", async () => {

@@ -18,7 +18,7 @@ export const LinkPreviewAnswer = closed({
 
 export const LinkPreviewRefused = {
   401: Problem(401, ["no_session"]),
-  403: Problem(403, ["untrusted_origin"]),
+  403: Problem(403, ["untrusted_origin", "forbidden"]),
   502: Problem(502, ["link_unreadable"]),
-  503: Problem(503, ["link_unavailable", "busy"]),
+  503: Problem(503, ["authorization_unavailable", "link_unavailable", "busy"]),
 } as const;

@@ -18,6 +18,7 @@ import { createIndexWriter } from "../libs/postgres/appview-ingest.ts";
 import { createAppviewIndex } from "../libs/postgres/appview-index.ts";
 import { createPostgresAuthorizer, createProfileLevels, createStandings } from "../libs/postgres/authorizer.ts";
 import { createErasedMembers } from "../libs/postgres/erased-members.ts";
+import { createInactiveAccounts } from "../libs/postgres/inactive-accounts.ts";
 import { createMembers } from "../libs/postgres/members.ts";
 import { createPageNarrowings } from "../libs/postgres/page-narrowings.ts";
 import type { TestPostgres } from "../libs/postgres/test-database.ts";
@@ -159,6 +160,7 @@ export async function startSetupApp(
     log,
     chatAccount: undefined,
     memberLists: { ensure: (...args) => following(ensure(...args)) },
+    active: (did) => following(createInactiveAccounts(pool).active(did)),
     accountChecks: createAccountChecks(pool),
     page: {
       runPageMutation: (...args) => following(levelTurns.run(...args)),

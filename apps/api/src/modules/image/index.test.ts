@@ -598,28 +598,27 @@ describe("a library image", () => {
     expect(asked).toEqual([[DID, VERSION]]);
   });
 
-  test("a_did_unset_does_not_know_is_asked_of_the_group_host_as_a_community_with_the_viewer", async () => {
+  test("a_did_unset_does_not_know_is_asked_of_the_group_host_as_a_community_with_an_active_viewer", async () => {
     const VIEWER = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb";
-    const asked: unknown[][] = [];
-    const app = (viewer: string | null) =>
-      internalApi(
+    const answers = async (viewer: string | null, active: "allow" | "deny" | "unavailable") => {
+      const asked: unknown[][] = [];
+      const app = internalApi(
         testDeps({
           members: { has: async () => false, standing: async () => "unknown" },
           sessions: { current: async () => (viewer === null ? null : { did: viewer as Did, expiresAt: new Date() }) },
+          authorizer: { may: async () => active },
           communityImages: async (...args) => {
             asked.push(args);
             return args[3] === undefined ? { ok: false, reason: "not_found" } : { ok: true, bytes: FILE };
           },
         }),
       );
-    const visitor = await read(app(null));
-    expect(visitor.status).toBe(404);
-    const member = await read(app(VIEWER));
-    expect(member.status).toBe(200);
-    expect(new Uint8Array(await member.arrayBuffer())).toEqual(FILE);
-    expect(asked).toEqual([
-      [DID, RKEY, VERSION, undefined],
-      [DID, RKEY, VERSION, VIEWER],
-    ]);
+      return [(await read(app)).status, ...asked];
+    };
+    expect(await answers(null, "allow")).toEqual([404, [DID, RKEY, VERSION, undefined]]);
+    expect(await answers(VIEWER, "allow")).toEqual([200, [DID, RKEY, VERSION, VIEWER]]);
+    // Someone whose account is inactive is a visitor to it, and while that cannot be told nothing is asked.
+    expect(await answers(VIEWER, "deny")).toEqual([404, [DID, RKEY, VERSION, undefined]]);
+    expect(await answers(VIEWER, "unavailable")).toEqual([503]);
   });
 });

@@ -69,6 +69,7 @@ function graphWith(gate: Promise<void>, listsAtOnce: boolean) {
     },
     ended: createAccessEnded(pool),
     isMember: async () => true,
+    active: async () => true,
     tell: async () => undefined,
     newKey: () => "k",
     now: () => "2026-12-02T00:00:00Z",

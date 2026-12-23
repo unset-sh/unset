@@ -126,10 +126,15 @@ export const StandingRefused = {
   404: Problem(404, ["not_found"]),
   409: Problem(409, ["join_closed", "last_admin"]),
   502: Problem(502, ["failed"]),
-  503: Problem(503, ["host_unreachable", "communities_unavailable"]),
+  503: Problem(503, ["authorization_unavailable", "host_unreachable", "communities_unavailable"]),
 } as const;
 /** Another save of the tab may keep its turn too. */
-export const TabSaveBusy = Problem(503, ["host_unreachable", "communities_unavailable", "busy"]);
+export const TabSaveBusy = Problem(503, [
+  "authorization_unavailable",
+  "host_unreachable",
+  "communities_unavailable",
+  "busy",
+]);
 
 export const MembersQuery = t.Object({ cursor: t.Optional(t.String({ minLength: 1, maxLength: 2200 })) });
 

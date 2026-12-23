@@ -26,6 +26,7 @@ function api(linkPreview: LinkPreviewPort, signedIn = true) {
       sessions: {
         current: async () => (signedIn ? { did: DID, expiresAt: new Date() } : null),
       },
+      authorizer: { may: async () => "allow" },
       linkPreview: (uri, signal) => {
         asked.push(uri);
         return linkPreview(uri, signal);
@@ -114,6 +115,7 @@ describe("previews at once", () => {
             expiresAt: new Date(),
           }),
         },
+        authorizer: { may: async () => "allow" },
         linkPreview: (_uri, signal) =>
           new Promise((resolve) => {
             reading.push({ signal, end: () => resolve({ ok: true, preview: { title: "Tide" } }) });

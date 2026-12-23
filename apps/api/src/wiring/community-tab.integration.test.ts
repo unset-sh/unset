@@ -126,6 +126,7 @@ function groupHost(
     const api = internalApi(
       testDeps({
         sessions: { current: async () => ({ did: admin, expiresAt: new Date() }) },
+        authorizer: { may: () => Promise.resolve("allow") },
         communities: async () => ({ ok: true, community: { did: GROUP, handle: "riders.c.unset.test" } }),
         tabStore: tabStores[at] as (typeof tabStores)[number],
         tabLease: leases[at] as (typeof leases)[number],

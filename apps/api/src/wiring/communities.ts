@@ -25,6 +25,7 @@ import { checkedRead } from "../modules/image/served.ts";
 import { communitySource } from "../modules/preferences/notification-settings/settings.ts";
 import { IMAGE_COLLECTION } from "../shared/documents/page-commit.ts";
 import { createPageLease } from "../shared/documents/page-lease.ts";
+import { createInactiveAccounts } from "../libs/postgres/inactive-accounts.ts";
 import { LockNamespace, lockOn, REQUEST_QUEUE_MS } from "../libs/postgres/lock.ts";
 import { warnOnFailure } from "../shared/log/index.ts";
 import type { GraphWiring } from "./graph.ts";
@@ -200,6 +201,7 @@ export function wireCommunities(
       listedCommunities: (limit: number) => groupGrants.newest(limit),
       membership: communityMembership,
       memberHandle: identity.handleOf,
+      inactiveAmong: createInactiveAccounts(stores.pool).among,
       tabs: communityTabs,
       tabStore: communityTabStore,
       tabLease,

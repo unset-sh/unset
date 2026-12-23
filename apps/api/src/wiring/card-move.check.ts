@@ -135,7 +135,11 @@ async function member(start: Place) {
         resume: () => Promise.resolve(true),
         sync: () => Promise.resolve(true),
       };
-      const rest = { publish: () => Promise.resolve(true), owed: () => Promise.resolve(false) };
+      const rest = {
+        publish: () => Promise.resolve(true),
+        owed: () => Promise.resolve(false),
+        active: () => Promise.resolve(true),
+      };
       const dropAvatar = () => Promise.reject(new Error("no avatar here"));
       return finishPage({ moves, pages, ...rest, dropAvatar }, did);
     },

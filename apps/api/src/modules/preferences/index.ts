@@ -37,7 +37,7 @@ export function plugin({ sessions, preferences, authorizer }: PreferencesDeps) {
     .get(
       "/me/preferences",
       {
-        authz: { resource: "profile", action: "read" },
+        authz: { resource: "profile", action: "read", whileInactive: "own account" },
         response: responses,
         detail: {
           summary: "The caller's preferences",

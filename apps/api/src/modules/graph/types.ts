@@ -192,6 +192,11 @@ export type GraphPorts = {
   /** Whether the account uses unset, so it has an inbox a request can reach. */
   readonly isMember: (did: Did) => Promise<boolean>;
   /**
+   * Whether the host of `did`'s account serves it. While it does not, nobody is let in to what is theirs, nothing of
+   * theirs is sent or published, and what takes away goes on; the rest is done in the visit their return asks for.
+   */
+  readonly active: (did: Did) => Promise<boolean>;
+  /**
    * Tells `to` in unset's own notification list that `about` did something they should see (a request, an answer, an
    * ending). Only a pointer: the inbox stays the record. Never fails the step that sent it. `event` names what happened,
    * so `to` is told of it once.

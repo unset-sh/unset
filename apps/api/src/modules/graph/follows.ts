@@ -77,7 +77,8 @@ export function createFollows({
     const shut = await hasBlocked(me, other);
     if (!shut.ok) return fail(shut.failure);
     if (shut.value) return fail("blocked");
-    if (!(await ports.isMember(other))) return fail("inbox_missing");
+    // Nobody is told which: someone away has no page here either.
+    if (!(await ports.isMember(other)) || !(await ports.active(other))) return fail("inbox_missing");
     const removalIn = (ended: readonly Closing[]) =>
       ended.filter(isEnded).find((each) => each.actor === other && each.action === "remove_follower");
     const before = await endings.between(me, other);
