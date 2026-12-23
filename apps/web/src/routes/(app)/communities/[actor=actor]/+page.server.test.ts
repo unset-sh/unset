@@ -190,10 +190,10 @@ test("a member's Activity tab reads the community's activity at the cursor given
   });
   accounts.communityMembers.mockResolvedValue({ ok: true, members: [] });
   const entries = [{ kind: "joined", did: MEMBER.did, at: "2026-12-01T00:00:00.000Z" }];
-  accounts.communityActivity.mockResolvedValue({ ok: true, entries, cursor: "next" });
+  accounts.communityActivity.mockResolvedValue({ ok: true, entries, cursor: "next", limited: true });
   expect(await visit("riders.c.unset.test", MEMBER, "?tab=activity&cursor=c1")).toMatchObject({
     tab: "activity",
-    activity: { entries, cursor: "next" },
+    activity: { entries, cursor: "next", limited: true },
     cards: null,
   });
   expect(accounts.communityActivity).toHaveBeenCalledWith("t", GROUP.did, "c1", expect.anything());

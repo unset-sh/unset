@@ -142,8 +142,25 @@ test("people are linked by DID; the last known name serves in a list, never for 
   expect(screen.getByRole("button", { name: `Let ${BEN} in` })).toBeInTheDocument();
   asking.unmount();
   const entries = people.map((each) => ({ ...each, kind: "joined", at }));
-  page(community, { shell: { signedIn: true }, standing, tab: "activity", activity: { entries, cursor: null } });
+  page(community, {
+    shell: { signedIn: true },
+    standing,
+    tab: "activity",
+    activity: { entries, cursor: null, limited: false },
+  });
   linked();
+});
+
+test("the Activity tab says when older entries are not shown", () => {
+  const standing = { status: "member", tabs: ["public", "members"], admits: false };
+  const entries = [{ kind: "joined", did: "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa", at: "2026-12-09T01:00:00.000Z" }];
+  const activity = (limited: boolean) =>
+    page(GROUP, { shell: { signedIn: true }, standing, tab: "activity", activity: { entries, cursor: null, limited } });
+  const whole = activity(false);
+  expect(screen.queryByText("Some older activity may not be shown.")).toBeNull();
+  whole.unmount();
+  activity(true);
+  expect(screen.getByText("Some older activity may not be shown.")).toBeInTheDocument();
 });
 
 test("the Public tab shows its cards, and the Members tab tells a stranger it is for members", () => {

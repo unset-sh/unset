@@ -75,6 +75,7 @@ export const load: PageServerLoad = async ({ params, url, locals, setHeaders, co
       ? {
           entries: activity.entries.map((entry) => only(entry, "kind", "did", "handle", "lastHandle", "at", "message")),
           cursor: activity.cursor ?? null,
+          limited: activity.limited === true,
         }
       : null,
     activityProblem: activity !== null && !activity.ok,

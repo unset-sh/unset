@@ -518,6 +518,8 @@ describe("a member and their communities", () => {
   test("activity lists joins to members, adds waiting requests for admins, and is forbidden to others", async () => {
     let admits = true;
     let member = true;
+    let more = false;
+    let moreRequests = false;
     const app = internalApi(
       testDeps({
         sessions: signedIn,
@@ -525,7 +527,7 @@ describe("a member and their communities", () => {
         membership: membership({
           joined: async () =>
             member
-              ? { ok: true, value: [{ did: ME, createdAt: "2026-12-01T00:00:00.000Z" }] }
+              ? { ok: true, value: { joined: [{ did: ME, createdAt: "2026-12-01T00:00:00.000Z" }], more } }
               : { ok: false, failure: "forbidden" },
           standing: async () => ({
             ok: true,
@@ -535,6 +537,7 @@ describe("a member and their communities", () => {
                   admits: true,
                   tabs: ["public", "members", "admins"],
                   requests: [{ did: OTHER, createdAt: "2026-12-02T00:00:00.000Z", message: "Hello" }],
+                  ...(moreRequests ? { moreRequests: true as const } : {}),
                 }
               : { status: "member", admits: false, tabs: ["public", "members"] },
           }),
@@ -548,7 +551,12 @@ describe("a member and their communities", () => {
         { kind: "joined", did: ME, at: "2026-12-01T00:00:00.000Z" },
       ],
     });
-    admits = false;
+    for ([more, moreRequests] of [
+      [true, false],
+      [false, true],
+    ] as const)
+      expect(await (await read()).json()).toMatchObject({ limited: true });
+    [admits, moreRequests] = [false, false];
     expect(await (await read()).json()).toEqual({
       data: [{ kind: "joined", did: ME, at: "2026-12-01T00:00:00.000Z" }],
     });
@@ -577,7 +585,10 @@ describe("a member and their communities", () => {
         },
         membership: membership({
           members: async () => ({ ok: true, value: { members: everyone.map((did) => ({ did, roles: ["member"] })) } }),
-          joined: async () => ({ ok: true, value: everyone.map((did) => ({ did, createdAt: at })) }),
+          joined: async () => ({
+            ok: true,
+            value: { joined: everyone.map((did) => ({ did, createdAt: at })), more: false },
+          }),
           standing: async () => ({
             ok: true,
             value: {
@@ -638,7 +649,10 @@ describe("a member and their communities", () => {
         sessions: signedIn,
         communities: riders,
         membership: membership({
-          joined: async () => ({ ok: true, value: [{ did: ME, createdAt: "2026-12-01T10:00:00.000Z" }] }),
+          joined: async () => ({
+            ok: true,
+            value: { joined: [{ did: ME, createdAt: "2026-12-01T10:00:00.000Z" }], more: false },
+          }),
           standing: async () => ({ ok: false, failure: "host_unreachable" }),
           join: async () => {
             joins += 1;
@@ -658,7 +672,10 @@ describe("a member and their communities", () => {
         sessions: signedIn,
         communities: riders,
         membership: membership({
-          joined: async () => ({ ok: true, value: [{ did: ME, createdAt: "2026-12-01T10:00:00.000Z" }] }),
+          joined: async () => ({
+            ok: true,
+            value: { joined: [{ did: ME, createdAt: "2026-12-01T10:00:00.000Z" }], more: false },
+          }),
           members: async () => ({ ok: true, value: { members: [] } }),
           standing: async () => ({
             ok: true,
@@ -666,10 +683,7 @@ describe("a member and their communities", () => {
               status: "member",
               admits: true,
               tabs: ["public", "members", "admins"],
-              requests: [
-                { did: OTHER, createdAt: "2026-12-01T09:00:00Z" },
-                { did: OTHER, createdAt: "not a time" },
-              ],
+              requests: [{ did: OTHER, createdAt: "2026-12-01T09:00:00Z" }],
             },
           }),
         }),

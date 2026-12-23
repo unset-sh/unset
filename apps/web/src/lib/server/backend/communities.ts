@@ -199,7 +199,11 @@ export function createCommunities(client: BackendClient) {
             .communities({ actor })
             .activity.get({ ...as(token, deadline), query: cursor === undefined ? {} : { cursor } }),
         MEMBER,
-        ({ data, cursor: next }) => ({ entries: data, ...(next === undefined ? {} : { cursor: next }) }),
+        ({ data, cursor: next, limited }) => ({
+          entries: data,
+          ...(next === undefined ? {} : { cursor: next }),
+          ...(limited === undefined ? {} : { limited }),
+        }),
       ),
 
     /** A community tab's cards with the keys a save names them by, for a member who may edit the tab as the group. */

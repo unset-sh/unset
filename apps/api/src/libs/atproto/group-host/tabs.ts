@@ -64,7 +64,11 @@ export async function readTab(
         if (!records.has(key)) records.set(key, { value, cid });
       }
     });
-    if (failure === "no_space") return { ok: true, exists: false, records: new Map() };
+    // After another collection was read there, the space is not one that was never made: it went meanwhile.
+    if (failure === "no_space")
+      return collection === collections[0]
+        ? { ok: true, exists: false, records: new Map() }
+        : { ok: false, failure: "failed" };
     if (failure !== undefined) return { ok: false, failure };
   }
   return { ok: true, exists: true, records };

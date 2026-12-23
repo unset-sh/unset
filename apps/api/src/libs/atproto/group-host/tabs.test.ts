@@ -106,6 +106,21 @@ describe("a community's tabs", () => {
     });
   });
 
+  test.each([
+    ["a later page of its first list", (query: URLSearchParams) => query.has("cursor")],
+    ["a list after its first", (query: URLSearchParams) => query.get("collection") === CARD_COLLECTION],
+  ])("a space that goes at %s fails the tab, and is not an empty one", async (_when, gone) => {
+    const { read } = tabs((query) =>
+      gone(query)
+        ? Response.json({ error: "NotFound" }, { status: 400 })
+        : Response.json({
+            records: [inSpace("public", GROUP, PAGE_COLLECTION, "self", page)],
+            ...(gone(new URLSearchParams("cursor=next")) ? { cursor: "next" } : {}),
+          }),
+    );
+    expect(await read(GROUP, { tab: "public" })).toEqual({ ok: false, failure: "failed" });
+  });
+
   test("Members asks a member signed in before unset read tab pictures to sign in again", async () => {
     const empty = () => Response.json({ records: [] });
     expect(await tabs(empty, [GET_SPACE_BLOB]).read(GROUP, { tab: "members", member: ME })).toEqual({

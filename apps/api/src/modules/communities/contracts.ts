@@ -120,6 +120,9 @@ export type CommunityMember = {
   readonly roles: readonly string[];
 };
 
+/** Who joined, newest first; `more` when others joined before them. */
+export type JoinedList = { readonly joined: readonly Joined[]; readonly more: boolean };
+
 export type MemberPage = { readonly members: readonly CommunityMember[]; readonly cursor?: string };
 
 /** The first thousand communities a member is in; `more` when they are in others too. */
@@ -140,7 +143,7 @@ export type MembershipPort =
       /** A page of a hundred, by their DIDs' order; `cursor` leads on to the next. */
       readonly members: (member: Did, group: Did, cursor?: string) => Promise<MemberResult<MemberPage>>;
       /** When each member joined, from the membership records in the members space, read as the member: the newest five thousand. */
-      readonly joined: (member: Did, group: Did) => Promise<MemberResult<readonly Joined[]>>;
+      readonly joined: (member: Did, group: Did) => Promise<MemberResult<JoinedList>>;
       /** Lets `requester` in, or turns them away: `forbidden` when the member may not admit, or nobody waits. */
       readonly answer: (member: Did, group: Did, requester: Did, admit: boolean) => Promise<MemberResult<null>>;
       /** Changes how people join, as the group: `forbidden` unless the member's roles write its config. */

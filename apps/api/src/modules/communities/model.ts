@@ -157,6 +157,8 @@ export const ActivityBody = closed({
     { maxItems: 50 },
   ),
   cursor: t.Optional(t.String()),
+  /** Set when the host holds, or may hold, older joins or requests than these entries were made from. */
+  limited: t.Optional(t.Literal(true)),
 });
 
 /** A community tab's cards, in page order, each with its layout there. Text is the document source, not HTML. */

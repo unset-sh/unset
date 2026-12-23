@@ -60,7 +60,8 @@ export type SpaceIndex = {
 
 /**
  * Hands `take` each page of `collection` in `space`, newest first, until the last or until it answers false. `no_space`:
- * the group has no such space.
+ * the group has no such space, as the first page says it. On a later page the same answer means that the space went while it
+ * was read, which is a failure.
  */
 export async function readIndex(
   index: SpaceIndex,
@@ -68,6 +69,7 @@ export async function readIndex(
   take: (records: readonly IndexedRecord[]) => boolean | void,
 ): Promise<MemberFailure | "no_space" | undefined> {
   const left = listingAllowance();
+  let begun = false;
   const ask = async ({ limit, ...cursor }: PageQuery) => {
     const params = new URLSearchParams({ ...at, limit: String(limit), ...cursor });
     let response: Response;
@@ -91,11 +93,13 @@ export async function readIndex(
     return { entries: records, cursor: next };
   };
   try {
-    for await (const records of pagesOf(ask, isIndexed, left))
+    for await (const records of pagesOf(ask, isIndexed, left)) {
+      begun = true;
       if (take(records as unknown as readonly IndexedRecord[]) === false) return undefined;
+    }
     return undefined;
   } catch (error) {
     if (!(error instanceof NoPage)) return "failed";
-    return error.error === "NotFound" ? "no_space" : error.failure;
+    return error.error === "NotFound" && !begun ? "no_space" : error.failure;
   }
 }

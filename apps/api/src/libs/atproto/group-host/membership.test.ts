@@ -16,6 +16,8 @@ type Asked = {
   body: unknown;
 };
 
+/** The host's viewerState of someone with no part in a group: its three required fields. */
+const OUTSIDE = { member: false, roles: [], actions: [] };
 const ASKER = parseDid("did:plc:bbbbbbbbbbbbbbbbbbbbbbbb") as Did;
 
 function membership(
@@ -81,7 +83,7 @@ describe("a member's dealings with groups", () => {
   test("each call is signed by the member's PDS for that one method, to the host", async () => {
     const { port, asked, signed } = membership(() =>
       Response.json({
-        groups: [{ did: GROUP, handle: "riders.c.unset.test", displayName: "Riders" }, { did: "x" }],
+        groups: [{ did: GROUP, handle: "riders.c.unset.test", displayName: "Riders" }],
       }),
     );
     expect(await port.communitiesOf(ME)).toEqual({
@@ -94,9 +96,10 @@ describe("a member's dealings with groups", () => {
   });
 
   test("standing reads the viewer's membership, request and whether they admit", async () => {
-    const answer = (viewer: unknown) => () =>
+    const answer = (viewer: object) => () =>
       Response.json({
-        group: { did: GROUP, joinPolicy: "approval", memberCount: 3, viewer },
+        group: { did: GROUP, joinPolicy: "approval", memberCount: 3, viewer: { ...OUTSIDE, ...viewer } },
+        joinRequests: [],
       });
     expect(
       await membership(
@@ -132,7 +135,7 @@ describe("a member's dealings with groups", () => {
   test("one who admits sees the requests waiting beside the group, with what each wrote and not the handle the host says", async () => {
     const { port } = membership(() =>
       Response.json({
-        group: { did: GROUP, viewer: { member: true, actions: ["admit"] } },
+        group: { did: GROUP, viewer: { member: true, roles: [], actions: ["admit"] } },
         joinRequests: [
           {
             member: ASKER,
@@ -140,7 +143,6 @@ describe("a member's dealings with groups", () => {
             actor: { did: ASKER, handle: "b.unset.test" },
             message: "Why join?\nFun",
           },
-          { member: "nobody", createdAt: "2026-12-09T01:00:00.000Z" },
         ],
       }),
     );
@@ -441,17 +443,20 @@ describe("a member's dealings with groups", () => {
     });
     const { port, asked } = membership((_method, call) =>
       call.query.get("cursor") === null
-        ? Response.json({ records: [record(ME, "2026-12-01T00:00:00.000Z"), record(ASKER, "soon")], cursor: "next" })
+        ? Response.json({ records: [record(ME, "2026-12-01T00:00:00.000Z")], cursor: "next" })
         : call.query.get("cursor") === "next"
           ? Response.json({ records: [record(ASKER, "2026-12-02T00:00:00Z")], cursor: "last" })
           : Response.json({ records: [record(ASKER, "2026-12-03T00:00:00.000Z", ME)] }),
     );
     expect(await port.joined(ME, GROUP)).toEqual({
       ok: true,
-      value: [
-        { did: ME, createdAt: "2026-12-01T00:00:00.000Z" },
-        { did: ASKER, createdAt: "2026-12-02T00:00:00.000Z" },
-      ],
+      value: {
+        joined: [
+          { did: ME, createdAt: "2026-12-01T00:00:00.000Z" },
+          { did: ASKER, createdAt: "2026-12-02T00:00:00.000Z" },
+        ],
+        more: false,
+      },
     });
     expect(asked.map((call) => [call.method, call.query.get("space"), call.query.get("collection")])).toEqual([
       ["org.atgrp.internal.listSpaceRecords", space, "org.atgrp.membership"],
@@ -475,9 +480,71 @@ describe("a member's dealings with groups", () => {
     }
   });
 
+  test("a list with one entry the host shaped wrongly is a failure, not the list without it", async () => {
+    const failed = { ok: false, failure: "failed" } as const;
+    const answers = (body: unknown) => membership(() => Response.json(body)).port;
+    const community = { did: ME, handle: "a.c.unset.test" };
+    for (const wrong of ["text", null, {}, { ...community, did: "x" }, { did: ME }])
+      expect([wrong, await answers({ groups: [community, wrong] }).communitiesOf(ME)]).toEqual([wrong, failed]);
+    const person = { actor: { did: ME }, roles: [{ role: "member" }] };
+    for (const wrong of ["text", null, { ...person, roles: undefined }, { ...person, roles: [{ role: 7 }] }])
+      expect([wrong, await answers({ members: [person, wrong] }).members(ME, GROUP)]).toEqual([wrong, failed]);
+    const admin = { member: true, roles: [{ role: "admin" }], actions: ["admit"] };
+    const asking = { member: ASKER, createdAt: "2026-12-09T01:00:00.000Z" };
+    const requests = (joinRequests: unknown, viewer: object = admin) =>
+      answers({ group: { did: GROUP, viewer }, joinRequests }).standing(ME, GROUP);
+    for (const wrong of [
+      "text",
+      { ...asking, member: "nobody" },
+      { ...asking, createdAt: "soon" },
+      { ...asking, message: 7 },
+    ])
+      expect([wrong, await requests([asking, wrong])]).toEqual([wrong, failed]);
+    expect(await requests(undefined)).toEqual(failed);
+    for (const wrong of [{ roles: undefined }, { roles: [{}] }, { actions: undefined }])
+      expect([wrong, await requests([], { ...admin, ...wrong })]).toEqual([wrong, failed]);
+    const space = `at:space/${GROUP}/org.atgrp.members/self/${GROUP}/org.atgrp.membership`;
+    const joining = (did: string, createdAt: unknown) => ({
+      uri: `${space}/${did}`,
+      cid: "bafy",
+      repo: GROUP,
+      value: { createdAt },
+    });
+    for (const wrong of [
+      joining("nobody", "2026-12-01T00:00:00.000Z"),
+      joining(ASKER, "soon"),
+      joining(ASKER, undefined),
+    ])
+      expect(await answers({ records: [joining(ME, "2026-12-01T00:00:00.000Z"), wrong] }).joined(ME, GROUP)).toEqual(
+        failed,
+      );
+  });
+
+  test.each([
+    [5_000, false],
+    [5_001, true],
+  ])(
+    "of %d who joined, the newest five thousand are listed, and it says whether others came before",
+    async (count, more) => {
+      const { port } = membership((_method, { query }) => {
+        const from = Number(query.get("cursor") ?? 0);
+        const length = Math.min(Number(query.get("limit")), count - from);
+        const records = Array.from({ length }, () => ({
+          uri: `at:space/${GROUP}/org.atgrp.members/self/${GROUP}/org.atgrp.membership/${ASKER}`,
+          cid: "bafy",
+          repo: GROUP,
+          value: { createdAt: "2026-12-01T00:00:00.000Z" },
+        }));
+        return Response.json({ records, ...(from + length < count ? { cursor: String(from + length) } : {}) });
+      });
+      const listed = await port.joined(ME, GROUP);
+      expect(listed.ok && [listed.value.joined.length, listed.value.more]).toEqual([5_000, more]);
+    },
+  );
+
   test("where someone stands is read from the group asked about, and only when the host says it", async () => {
     const read = (group: unknown) => membership(() => Response.json({ group })).port.standing(ME, GROUP);
-    const viewer = { member: true, roles: [{ role: "admin" }] };
+    const viewer = { member: true, roles: [{ role: "admin" }], actions: [] };
     expect(await read({ did: ASKER, viewer })).toEqual({ ok: false, failure: "failed" });
     expect(await read({ did: GROUP })).toEqual({ ok: false, failure: "failed" });
     expect((await read({ did: GROUP, viewer })).ok).toBe(true);

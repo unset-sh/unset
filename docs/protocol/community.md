@@ -153,7 +153,8 @@ for the group are not told yet.
 
 A community's Activity tab (`?tab=activity`, `GET /communities/:actor/activity`) shows members what happened, newest
 first, fifty at a time: who joined, from the `org.atgrp.membership` records in its members space (read as the member
-with `listSpaceRecords`, so only those the host lets read it see it; the newest five thousand), and, to whoever may admit, the requests waiting.
+with `listSpaceRecords`, so only those the host lets read it see it; the newest five thousand), and, to whoever may admit,
+the newest hundred requests waiting. When there are or may be older ones, the answer says `limited` and the page says so.
 Nothing is stored for it: the group host's own records are the history. Turned-down requests and people who left are
 not shown, because the host keeps no record of them; keeping one needs an admin-only space and a lexicon of our own.
 
@@ -192,8 +193,10 @@ a space unset made before tabs held pictures or a join form: an admin adds those
 ### When the host answers late, short or not at all
 
 One answer to a member has ten seconds, their PDS's signature and every page of a list included; after that it is
-`host_unreachable`. A list that is missing, repeats a cursor or holds one that is no text is a failure, never the end of
-the list: read as the end, it would show a tab without some of its cards, and save the page over without them
+`host_unreachable`. A list that is missing, holds an entry unset cannot read, repeats a cursor or holds one that is no text
+is a failure, never the end of the list or a shorter one. The host's `NotFound` means a tab whose space was never made only
+as the first answer of a read; later it means that the space went meanwhile, and fails the read. Read as the end,
+it would show a tab without some of its cards, and save the page over without them
 (`libs/atproto/group-host/space-index.ts`). The activity is refused whole when the host does not say who is asking to
 join.
 

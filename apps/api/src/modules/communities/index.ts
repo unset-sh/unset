@@ -739,7 +739,8 @@ export function plugin({
           description:
             "What happened in the community `actor` names, newest first, fifty at a time: who joined, from the " +
             "membership records in its members space (the newest five thousand), read as the caller, so `forbidden` unless the group host lets " +
-            "them read it; and, to a caller whose roles let them admit people, the requests waiting to join.",
+            "them read it; and, to a caller whose roles let them admit people, the newest hundred requests waiting to join. " +
+            "`limited` is set when there are, or may be, older ones than those.",
           tags: ["communities"],
         },
       },
@@ -756,11 +757,12 @@ export function plugin({
         if (!joined.ok) return refuseMember(status, joined.failure);
         // Without it the page would say nobody is asking to join, when the host has not said.
         if (!standing.ok) return refuseMember(status, standing.failure);
-        const entries = activityEntries(joined.value, standing.value.requests ?? []);
+        const entries = activityEntries(joined.value.joined, standing.value.requests ?? []);
         const page = activityPage(entries, query.cursor);
         return {
           data: await named(page.entries),
           ...(page.cursor === undefined ? {} : { cursor: page.cursor }),
+          ...(joined.value.more || standing.value.moreRequests ? { limited: true as const } : {}),
         };
       },
     )

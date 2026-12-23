@@ -199,6 +199,9 @@
             class="self-start">Older</Button
           >
         {/if}
+        {#if data.activity.limited}
+          <p class="text-sm text-muted-foreground">Some older activity may not be shown.</p>
+        {/if}
       {/if}
     {:else if data.editProblem !== null && editing === null && !data.signInAgain}
       <LoadProblem title="This page's cards couldn't be loaded for editing" />
