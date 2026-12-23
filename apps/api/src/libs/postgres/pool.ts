@@ -2,7 +2,7 @@
 // environment variable. Queries go through Drizzle (packages/db `createDb`), which binds each value as a parameter; Bun
 // sends parameters as text, so a raw query casts where the column needs a type.
 import { SQL } from "bun";
-import type { Logger } from "../../shared/log/index.ts";
+import { type Logger, warnSparingly } from "../../shared/log/index.ts";
 import type { Connection } from "./config.ts";
 import { observed } from "./refusals.ts";
 
@@ -22,7 +22,7 @@ export type PoolOptions = {
 };
 
 export function createPool(options: PoolOptions): Pool {
-  const { log } = options;
+  const warn = warnSparingly(options.log);
   const pool = new SQL({
     adapter: "postgres",
     ...options.connection,
@@ -33,7 +33,7 @@ export function createPool(options: PoolOptions): Pool {
     connection: { ...options.settings, application_name: options.service },
   });
   return observed(pool, ({ sqlstate, constraint }) =>
-    log.warn("database.refused", { sqlstate, ...(constraint === undefined ? {} : { constraint }) }),
+    warn("database.refused", { sqlstate, ...(constraint === undefined ? {} : { constraint }) }),
   );
 }
 

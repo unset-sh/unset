@@ -5,7 +5,7 @@ import { createIndexWriter } from "../libs/postgres/appview-ingest.ts";
 import { LockError, LockNamespace, withAdvisoryLock } from "../libs/postgres/lock.ts";
 import type { Pool } from "../libs/postgres/pool.ts";
 import { type ConsumeLog, consume, type Store } from "../libs/tap/consume.ts";
-import type { Logger } from "../shared/log/index.ts";
+import { type Logger, warnSparingly } from "../shared/log/index.ts";
 
 const EVENTS = {
   store_failed: "index.store_failed",
@@ -41,6 +41,8 @@ export type IndexReaderOptions = {
 export function createIndexReader(options: IndexReaderOptions) {
   const { log, pool, lockPool, beat, waitMs = 10_000, rereadQuietMs = REREAD_QUIET_MS } = options;
   const writer = createIndexWriter(pool);
+  // Tap sends an event that was not stored again and again, for each account that has one.
+  const warn = warnSparingly(log);
   let reading = false;
   /** When Tap last answered this process, while it reads. */
   let answered = performance.now();
@@ -84,7 +86,7 @@ export function createIndexReader(options: IndexReaderOptions) {
         first = false;
       }
       if (event === "channel_open" || event === "channel_closed") log.info(EVENTS[event], fields);
-      else log.warn(EVENTS[event], fields);
+      else warn(EVENTS[event], fields);
     };
     const flush = setInterval(() => {
       for (const since of [rereads, stuck])

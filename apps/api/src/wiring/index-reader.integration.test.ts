@@ -261,9 +261,14 @@ test("an event that cannot be stored is counted until it is, holds nobody else u
   expect(await stored()).toBe(KEYS.join(","));
 });
 
-test("an account is compared though its event is sent again without a pause and fails each time", async () => {
+test("an account is compared though its event is sent again without a pause and fails each time, and that is one line", async () => {
   const compared: string[] = [];
-  await start({ rereadQuietMs: 500, onReread: (did) => void compared.push(did) });
+  const warned: string[] = [];
+  await start({
+    rereadQuietMs: 500,
+    onReread: (did) => void compared.push(did),
+    log: { ...silent, warn: (event) => void warned.push(event) },
+  });
   await until(() => tap.open() === 1);
   await postgres.sql(database, `ALTER TABLE appview.record ADD CONSTRAINT mistake CHECK (rkey <> '${KEYS[0]}')`);
   const again = setInterval(tap.resend, 50);
@@ -272,6 +277,7 @@ test("an account is compared though its event is sent again without a pause and 
     // And again while it goes on: a page may have been made private behind it since.
     await until(() => compared.length > 1);
     expect(new Set(compared)).toEqual(new Set([DID]));
+    expect(warned).toEqual(["index.store_failed"]);
   } finally {
     clearInterval(again);
     await postgres.sql(database, "ALTER TABLE appview.record DROP CONSTRAINT mistake");
