@@ -241,12 +241,11 @@ async function sideOf(
   const repo = stores[name];
   const head = await repo.latestCommit(did);
   if (!head.ok) return { ok: false, reason: head.failure };
-  const page = await repo.loadPage(did);
+  // Both after the head. The card is asked of the store itself: a page that no longer names it does not mean it is gone.
+  const [page, card] = await Promise.all([repo.loadPage(did), repo.loadCard(did, rkey)]);
   if (!page.ok) return { ok: false, reason: page.failure };
   const { entries, at } = entriesOf(did, page.value, rkey);
   const found = { name, repo, head: head.cid, page: page.value, entries };
-  // Asked of the store itself: a page that no longer names the card does not mean the record is gone.
-  const card = await repo.loadCard(did, rkey);
   if (!card.ok && card.failure !== "not_found") return { ok: false, reason: card.failure };
   const entry = at === undefined ? { uri: `at://${did}/${CARD_COLLECTION}/${rkey}` } : (entries[at] as Entry);
   const copy = card.ok ? { at: at ?? UNLISTED, entry, value: card.value, cid: card.cid } : undefined;
@@ -438,11 +437,13 @@ export async function setCardVisibility(
       ? recordUnread(moves, did, { rkey, cid, level }, row, by, reason)
       : { ok: false, reason };
 
-  const openSide = await sideOf(stores, "public", did, rkey);
+  const [openSide, closedSide] = await Promise.all([
+    sideOf(stores, "public", did, rkey),
+    sideOf(stores, "private", did, rkey),
+  ]);
   if (!openSide.ok) return unread(openSide);
   const pageLevel = readVisibility(heldPage(did, openSide.side.page, recorded));
   const asked = cardVisibility(pageLevel, level ?? undefined);
-  const closedSide = await sideOf(stores, "private", did, rkey);
   // A grant without the space permission has no private cards; it cannot make one either.
   if (!closedSide.ok && (closedSide.reason !== "scope_missing" || asked !== "public")) return unread(closedSide);
   const open = openSide.side;
