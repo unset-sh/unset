@@ -133,6 +133,21 @@ describe("a change left unfinished", () => {
     }
   });
 
+  test("gets its turn behind any number that never finish", async () => {
+    const narrowings = createPageNarrowings(pool);
+    // Two and a half times what one look wakes, all due for longer.
+    await postgres.sql(
+      database,
+      `INSERT INTO app.page_narrowing (did, card, level, state, due_at)
+       SELECT 'did:plc:' || translate(lpad(to_hex(n), 24, 'q'), '0189', 'wxyz'), 'card', 'followers', 'moving',
+         now() - interval '1 hour' FROM generate_series(1, 250) n`,
+    );
+    await narrowings.begin(DID, ask("only-me"));
+    await pass("30 seconds");
+    for (let look = 0; look < 3; look += 1) await narrowings.wake();
+    expect(await createPageChanges(pool).due(500)).toContain(DID);
+  });
+
   test("brings one member's page once for all their cards, and each member's", async () => {
     const narrowings = createPageNarrowings(pool);
     for (const card of ["one", "two", ""]) await narrowings.begin(DID, ask("only-me", card));

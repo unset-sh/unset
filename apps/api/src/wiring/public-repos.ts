@@ -10,7 +10,7 @@ import type { Did } from "../shared/identity/index.ts";
 export function wirePublicRepos(guard: NetGuard, identity: Pick<Identity, "pdsOf">) {
   const publicRepos: PublicRepos = {
     fetch: boundAtprotoFetch(libraryFetch(guard)),
-    pdsOf: (did) => identity.pdsOf(did, { noCache: true }),
+    pdsOf: (did, options) => identity.pdsOf(did, { ...options, noCache: true }),
   };
   return {
     publicRepos,

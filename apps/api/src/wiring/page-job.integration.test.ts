@@ -563,7 +563,7 @@ test("an outage of Postgres is over once it is over: the job goes on, and nothin
 
 test("an account that was hidden and is reported active again is shown once its own PDS says so", async () => {
   const alice = await member();
-  const indexer = createIndexWriter(indexerPool);
+  const indexer = await createIndexWriter(indexerPool).takeTurn(async () => true);
   const says = (active: boolean, status: string) =>
     indexer.apply({ id: 1, type: "identity", did: alice.did, handle: "alice.test", active, status });
   const standing = () => createAppviewIndex(pool).standing(alice.did);
