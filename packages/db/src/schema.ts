@@ -116,8 +116,13 @@ export const notification = app.table(
       .notNull()
       .default(sql`now()`),
     seenAt: timestamp("seen_at", { withTimezone: true, mode: "date" }),
-    /** The session whose action sent it, which neither sees nor dismisses it for its first day. */
+    /** The session whose action sent it, which does not see it for its first day and never dismisses it. */
     requesterSessionId: uuid("requester_session_id"),
+    /** The sessions that dismissed a notice about the account's security: it is gone for them and stays for the others. */
+    dismissedBy: uuid("dismissed_by")
+      .array()
+      .notNull()
+      .default(sql`'{}'`),
     /** False for a sender the member keeps off the badge: listed, never counted. */
     counted: boolean("counted").notNull().default(true),
   },

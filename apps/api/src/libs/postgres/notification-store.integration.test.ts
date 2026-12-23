@@ -145,17 +145,44 @@ describe("notification store", () => {
     expect(await store.list(requester, 10)).toEqual([]);
     expect(await store.dismiss(requester, [entry.id])).toEqual([]);
     expect(await store.dismissUpTo(requester, entry.id)).toEqual([]);
-    // Dismiss all from the requester, up to an entry of its own sent after, leaves the notice too.
-    const mine = (await sent(requester, [20])).at(-1);
+    // Dismiss all from the requester, up to an ordinary entry sent after, leaves the notice too.
+    await store.insert(requester.userId, { reason: "new_follower", topic: "bob.test" }, at(20));
+    const mine = (await store.list(requester, 1))[0]?.id;
     if (mine === undefined) throw new Error("not stored");
     expect((await store.dismissUpTo(requester, mine)).map((e) => e.id)).toEqual([mine]);
     expect((await store.list(other, 10)).map((e) => e.id)).toEqual([entry.id]);
-    // After a day the requester may see it like any other session; and another session may dismiss it at once.
+    // After a day the requester sees it like any other session, and still cannot dismiss it.
     await admin(`UPDATE app.notification SET created_at = now() - interval '25 hours' WHERE id = '${entry.id}'`);
+    expect((await store.list(requester, 10)).map((e) => [e.id, e.own])).toEqual([[entry.id, true]]);
+    expect(await store.dismiss(requester, [entry.id])).toEqual([]);
+    expect(await store.dismissUpTo(requester, entry.id)).toEqual([]);
     expect((await store.list(requester, 10)).map((e) => e.id)).toEqual([entry.id]);
-    await admin(`UPDATE app.notification SET created_at = now() - interval '1 hour' WHERE id = '${entry.id}'`);
+    // Another session dismisses it at once, for itself alone.
     expect((await store.dismiss(other, [entry.id])).map((e) => e.id)).toEqual([entry.id]);
-    expect(await store.list(later, 10)).toEqual([]);
+    expect(await store.list(other, 10)).toEqual([]);
+    expect((await store.list(later, 10)).map((e) => [e.id, e.own])).toEqual([[entry.id, false]]);
+  });
+
+  test("a security notice one session dismisses stays for the member's other sessions", async () => {
+    const store = listingEntries();
+    const mine = member(at(0));
+    const other = member(at(5), mine.userId);
+    const asking = member(at(6), mine.userId);
+    const { userId } = mine;
+    await store.insert(userId, { reason: "sign_in", olderSessionsOnly: true }, asking.sessionCreatedAt);
+    for (const reason of ["account_deletion_requested", "chat_key_reset", "chat_history_deleted"] as const)
+      await store.insert(userId, { reason, requesterSessionId: asking.sessionId }, at(10));
+    await store.insert(userId, { reason: "new_follower", topic: "bob.test" }, at(11));
+    const all = await store.list(mine, 10);
+    expect(all).toHaveLength(5);
+    const [ordinary, ...security] = all.map((entry) => entry.id);
+    if (ordinary === undefined) throw new Error("not stored");
+    // One by its id, the rest with everything up to the newest; the ordinary one goes for every session.
+    expect(await store.dismiss(other, security.slice(0, 1))).toHaveLength(1);
+    expect(await store.dismissUpTo(other, ordinary)).toHaveLength(4);
+    expect(await store.list(other, 10)).toEqual([]);
+    expect(await store.dismiss(other, security)).toEqual([]);
+    expect((await store.list(mine, 10)).map((entry) => entry.id)).toEqual(security);
   });
 
   test("a sign-in alert is hidden from the browser that signed in and shown to older ones", async () => {

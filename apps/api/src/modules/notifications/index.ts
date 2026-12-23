@@ -26,6 +26,7 @@ const bodyOf = (entry: {
   readonly place: string | null;
   readonly sentAt: Date;
   readonly seen: boolean;
+  readonly own: boolean;
 }) => ({
   id: entry.id,
   reason: entry.reason,
@@ -37,6 +38,7 @@ const bodyOf = (entry: {
   place: entry.place,
   sentAt: entry.sentAt.toISOString(),
   seen: entry.seen,
+  ...(entry.own ? { own: true as const } : {}),
 });
 
 export function plugin({ sessions, notifications, authorizer }: NotificationDeps) {
@@ -126,7 +128,9 @@ export function plugin({ sessions, notifications, authorizer }: NotificationDeps
           description:
             "`ids` deletes those entries. `upTo` deletes every visible entry sent no later than that one, which " +
             "is the newest the page showed, so one sent after stays. An id that is gone, another member's, or one " +
-            "this browser may not see deletes nothing. Sending either twice deletes nothing the second time.",
+            "this browser may not see deletes nothing. Sending either twice deletes nothing the second time. A notice " +
+            "about the account's security goes for this browser alone and stays for the caller's others; one this " +
+            "browser asked for itself (`own`) stays here too.",
           tags: ["notifications"],
         },
       },

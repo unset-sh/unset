@@ -3,6 +3,7 @@
 // already filled often is not.
 import { render, screen } from "@testing-library/svelte";
 import { expect, test, vi } from "vitest";
+import { viewOf } from "#lib/notifications/view.ts";
 import Page from "./+page.svelte";
 
 const at = vi.hoisted(() => ({ url: new URL("https://unset.test/notifications") }));
@@ -36,6 +37,21 @@ test("an inbox holding notifications back says so, and never that there are none
     "href",
     "/settings/notifications",
   );
+});
+
+test("a notice this browser asked for itself says that it stays, in place of the button to dismiss it", () => {
+  const notice = { id: "e1", reason: "account_deletion_requested", topic: null, text: null, plugin: null, place: null };
+  const shown = (own: { own?: true }) => {
+    const entries = [viewOf({ ...notice, sentAt: "2026-12-01T00:00:00.000Z", seen: true, ...own })];
+    const page = { ...data, inbox: { entries, more: false }, requests: [], request: null, chosen: "e1" };
+    return render(Page, { props: { data: page, form: null } as unknown as Props });
+  };
+  const { unmount } = shown({});
+  expect(screen.getByRole("button", { name: "Dismiss notification" })).toBeInTheDocument();
+  unmount();
+  shown({ own: true });
+  expect(screen.queryByRole("button", { name: "Dismiss notification" })).not.toBeInTheDocument();
+  expect(screen.getByText(/can't be dismissed here/)).toBeInTheDocument();
 });
 
 test("the status line is on the page, empty, before the request is answered", () => {

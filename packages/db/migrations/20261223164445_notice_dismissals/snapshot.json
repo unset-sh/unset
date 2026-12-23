@@ -1,0 +1,47 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "7f7f25b1-bd1a-4cde-abd7-01458e2a5abe",
+  "prevIds": [
+    "ac354264-45dc-4085-9772-ff32aeaa6bef"
+  ],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "app",
+        "notification",
+        "dismissed_by"
+      ],
+      "writes": [
+        "s|col|app.notification.dismissed_by",
+        "n|col|app.notification.dismissed_by",
+        "e|col|app.notification.dismissed_by"
+      ],
+      "reads": [
+        "n|tbl|app.notification",
+        "n|sch|app"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "notification",
+        "name": "dismissed_by",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 1,
+        "default": "'{}'",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    }
+  ]
+}
