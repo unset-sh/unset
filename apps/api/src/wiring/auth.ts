@@ -169,12 +169,17 @@ export function wireAuth(
         },
         sendMail,
         mailFailed: (warning, result) => log.warn("account.deletion_mail_failed", { kind: warning, reason: result }),
-        alone: (userId, work) =>
-          withAdvisoryLock({ pool: outerLockPool, log }, LockNamespace.deletionRequest, userId, work, {
-            waitMs: 30_000,
-            holdMs: 90_000,
-            keepAlive: true,
-          }),
+        alone: (userId, work) => {
+          const lost = new AbortController();
+          return withAdvisoryLock(
+            { pool: outerLockPool, log },
+            LockNamespace.deletionRequest,
+            userId,
+            () => work(lost.signal),
+            { waitMs: 30_000, holdMs: 90_000, keepAlive: true, onLost: () => lost.abort() },
+          );
+        },
+        leaving: (did) => erasedMembers.leaving(did),
       }),
       exportOf: (did: Did, headers: Headers) =>
         exportMember(

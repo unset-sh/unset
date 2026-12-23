@@ -1,10 +1,9 @@
 // Audience replicas contain cumulative cards, and removal finishes before any broader copy is written.
 import { describe, expect, test } from "bun:test";
 import type { Did } from "../shared/identity/index.ts";
-import type { CardRepo } from "../shared/documents/card-repo.ts";
-import type { DocumentWrite } from "../shared/documents/page-commit.ts";
 import { publishAudience, withdrawAudience } from "../modules/page/audience-copies.ts";
 import { createProfileVisibility } from "../modules/profile/operations.ts";
+import { pageStore as store } from "./test-page-store.ts";
 
 const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
 const CARD = "sh.unset.card";
@@ -17,49 +16,6 @@ const page = (levels: Record<string, string>) => ({
 });
 const records = (keys: readonly string[]) =>
   Object.fromEntries(keys.map((key) => [key, { $type: CARD, kind: "text", text: key }]));
-
-function store(initialPage: unknown, initialCards: Record<string, unknown> = {}, name = "", events: string[] = []) {
-  let currentPage = initialPage;
-  const cards = new Map(Object.entries(initialCards));
-  const writes: DocumentWrite[][] = [];
-  const controls = { failWrites: false, rev: "rev", onHead: () => {} };
-  const repo: CardRepo = {
-    latestCommit: async () => {
-      controls.onHead();
-      return { ok: true, cid: controls.rev };
-    },
-    loadPage: async () => ({ ok: true, value: currentPage }),
-    loadCard: async (_did, rkey) =>
-      cards.has(rkey) ? { ok: true, value: cards.get(rkey), cid: "c" } : { ok: false, failure: "not_found" },
-    listRecords: async (_did, collection) => ({
-      ok: true,
-      records: collection === CARD ? [...cards].map(([rkey, value]) => ({ rkey, value, cid: "c" })) : [],
-    }),
-    allocateRkey: () => {
-      throw new Error("not used");
-    },
-    uploadPicture: async () => {
-      throw new Error("not used");
-    },
-    recordCid: async () => "cid",
-    applyWrites: async (_did, batch) => {
-      events.push(`${name}:${batch.every((write) => write.op === "delete") ? "remove" : "publish"}`);
-      writes.push([...batch]);
-      if (controls.failWrites) return { ok: false, failure: "pds_unreachable" };
-      // A space refuses the whole batch when one write names a record that is gone, or creates one that is there.
-      const there = (write: DocumentWrite) =>
-        write.collection === PAGE ? currentPage !== null : cards.has(write.rkey);
-      if (batch.some((write) => there(write) === (write.op === "create"))) return { ok: false, failure: "conflict" };
-      for (const write of batch) {
-        if (write.collection === PAGE) currentPage = write.op === "delete" ? null : write.record;
-        else if (write.op === "delete") cards.delete(write.rkey);
-        else cards.set(write.rkey, write.record);
-      }
-      return { ok: true, records: [] };
-    },
-  };
-  return { repo, writes, controls, cards, keys: () => [...cards.keys()].sort(), page: () => currentPage };
-}
 
 function world(levels: Record<string, string>, old: Record<string, string> = {}) {
   const events: string[] = [];

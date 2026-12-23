@@ -80,6 +80,13 @@ export type SessionSummary = {
   readonly address: string | null;
 };
 
+/**
+ * The request header by which web says that a question about the session is no use of it (`none`): an open tab asks by
+ * itself, and that alone must not keep its member signed in. A header, since the guard reads the session before the
+ * route does (shared/http/route-guards.ts).
+ */
+export const SESSION_USE = "session-use";
+
 export type SessionsPort = {
   start(handle: string, nonce: string): Promise<{ ok: true; url: string } | { ok: false; reason: StartFailure }>;
   /** A new account at the sign-up server: its creation page's URL, signed in at the same callback. */
@@ -94,6 +101,7 @@ export type SessionsPort = {
     userAgent: string | undefined,
     address: string | undefined,
   ): Promise<{ ok: true; sessionToken: string; expiresAt: Date } | { ok: false; reason: CompleteFailure }>;
+  /** With `SESSION_USE` set to `none` in `headers` the read, and every other of the request, leaves the session's end. */
   current(headers: Headers): Promise<{ readonly did: Did; readonly expiresAt: Date } | null>;
   /** The caller with their user, for a write that is only theirs to make. Null when there is no session. */
   viewer(headers: Headers): Promise<AccountUser | null>;

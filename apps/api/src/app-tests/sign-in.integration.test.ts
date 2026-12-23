@@ -26,7 +26,7 @@ import { createMemberExport } from "../libs/postgres/member-export.ts";
 import { createMemberRows } from "../libs/postgres/member-rows.ts";
 import { createErasedMembers } from "../libs/postgres/erased-members.ts";
 import { createErasureRetry, createSignUpSweep, createUserErasure } from "../libs/auth/user-erasure.ts";
-import { LockNamespace } from "../libs/postgres/lock.ts";
+import { LockNamespace, withAdvisoryLock } from "../libs/postgres/lock.ts";
 import { END_LEASES, endHolders, deletionStartsFirst } from "../libs/postgres/test-locks.ts";
 import { createRequestLock, createSignInTurn, LeaseError } from "../libs/postgres/work-lease.ts";
 import { createOAuthSessionStore, oauthSessionExists } from "../libs/postgres/oauth-stores.ts";
@@ -127,6 +127,9 @@ const recordsCleared: Did[] = [];
 /** How their PDS clears them. */
 let clearing = async (): Promise<"ok" | "session_ended" | "refused" | "failed"> => "ok";
 const announced: string[] = [];
+/** Where a deletion request is locked: a call from another copy of the API has its own connections. */
+let requestLocks: Pool;
+let otherCopy: Pool;
 const deactivated: Localpart[] = [];
 let chatDown = false;
 /** Whether this stack has chat: only then does a sign-up draw a chat row (wiring/auth.ts `drawChatAccount`). */
@@ -190,6 +193,8 @@ beforeAll(async () => {
   authDatabaseOf = () => authDatabase;
   const store = createOAuthSessionStore<SavedSession>({ pool: backend, sealer: createSealer(keyring), log });
   const lockPool = await postgres.connectAs(database, "backend");
+  requestLocks = lockPool;
+  otherCopy = await postgres.connectAs(database, "backend");
   const signInLockPool = await postgres.connectAs(database, "backend");
   const requestLock = createRequestLock({ pool: lockPool, log });
   const turn = createSignInTurn({ pool: signInLockPool, log }, { pool: lockPool, log });
@@ -306,7 +311,16 @@ beforeAll(async () => {
         announce: async (userId) => void announced.push(userId),
         sendMail: undefined,
         mailFailed: () => undefined,
-        alone: (_userId, work) => work(),
+        // Its loss is not told, as when the connection went without a word: only the database can say no then.
+        alone: (userId, work) =>
+          withAdvisoryLock(
+            { pool: requestLocks, log },
+            LockNamespace.deletionRequest,
+            userId,
+            () => work(new AbortController().signal),
+            { keepAlive: true },
+          ),
+        leaving: (did) => erasedMembers.leaving(did),
       }),
       clearRecords: async (did) => {
         recordsCleared.push(did);
@@ -1439,6 +1453,71 @@ describe("deleting the account", () => {
     ended.length = 0;
   });
 
+  describe("a deletion by request that loses its lock, and a cancel from another copy", () => {
+    /** A member whose request has waited its 72 hours, signed in just now. */
+    async function mayDelete() {
+      const token = await signIn(DID_C);
+      const userId = await userIdOf(DID_C);
+      await withMethod(userId);
+      const asked = await call("POST", "/me/account/deletion-request", { headers: bearer(token) });
+      const { id } = (await asked.json()) as { id: string };
+      await admin(`UPDATE auth.verification SET value = to_char((now() - interval '73 hours') AT TIME ZONE 'UTC',
+        'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') || ' ${id}' WHERE identifier = 'account-delete-request:${userId}'`);
+      const cancel = async () => {
+        requestLocks = otherCopy;
+        const response = await call("DELETE", `/me/account/deletion-request?id=${id}`, { headers: bearer(token) });
+        return response.ok ? [response.status] : [response.status, ((await response.json()) as { code: string }).code];
+      };
+      return { token, userId, cancel };
+    }
+    let own: Pool;
+    beforeEach(() => void (own = requestLocks));
+    const loseLock = () => admin(endHolders(LockNamespace.deletionRequest));
+    afterEach(async () => {
+      requestLocks = own;
+      clearing = async () => "ok";
+      forgotten.length = 0;
+      ended.length = 0;
+      await signOutEverywhere(DID_C);
+    });
+
+    test("does not begin once the cancel was answered", async () => {
+      const { token, userId, cancel } = await mayDelete();
+      let cancelled: unknown;
+      clearing = async () => {
+        await loseLock();
+        cancelled = await cancel();
+        return "ok";
+      };
+      const deleted = await remove(token, "?records=delete");
+      expect(cancelled).toEqual([204]);
+      expect(deleted).toEqual([503, "failed"]);
+      expect(await userIdOf(DID_C)).toBe(userId);
+      expect(await whoami(token)).toBe(DID_C);
+      expect(await admin(`SELECT count(*) FROM app.erasure_pending WHERE did = '${DID_C}'`)).toBe("0");
+    });
+
+    test("once begun, tells the cancel so, and goes on", async () => {
+      const { token, cancel } = await mayDelete();
+      let cancelling: Promise<unknown> | undefined;
+      clearing = async () => {
+        cancelling = cancel();
+        const waits = `SELECT count(*) FROM pg_locks
+          WHERE locktype = 'advisory' AND classid = ${LockNamespace.deletionRequest} AND NOT granted`;
+        while ((await admin(waits)) === "0") await Bun.sleep(5);
+        return "ok";
+      };
+      let cancelled: unknown;
+      endingGroups = async () => {
+        await loseLock();
+        cancelled ??= await cancelling;
+      };
+      expect(await remove(token, "?records=delete")).toEqual([204]);
+      expect(cancelled).toEqual([409, "deletion_begun"]);
+      expect(await userIdOf(DID_C)).toBe("");
+    });
+  });
+
   test("a confirmation kept for another member does not count", async () => {
     recordsCleared.length = 0;
     const token = await signIn(DID_C);
@@ -2006,6 +2085,31 @@ describe("deleting the account", () => {
     expect(await pendingRow(DID_C)).toBe("0");
   });
 
+  test("sign-ups whose erasure keeps failing do not hold up newer ones", async () => {
+    const sweep = createSignUpSweep({
+      database: authDatabaseOf(),
+      erased: erasedMembers,
+      sweptFrom: new Date(Date.now() - 60 * 24 * 60 * 60 * 1000),
+      perRun: 1,
+    });
+    for (const [did, days] of [
+      [DID_C, 40],
+      [DID_D, 35],
+    ] as const) {
+      await signIn(did);
+      await admin(`
+        UPDATE auth."user" SET "createdAt" = now() - interval '${days} days', "legalAcceptedAt" = NULL
+          WHERE id = '${await userIdOf(did)}';
+        UPDATE auth.account SET "updatedAt" = now() - interval '${days} days' WHERE "accountId" = '${did}'`);
+    }
+    expect(await sweep()).toBe(1);
+    expect([await pendingRow(DID_C), await pendingRow(DID_D)]).toEqual(["1", "0"]);
+    expect(await sweep()).toBe(1);
+    expect(await pendingRow(DID_D)).toBe("1");
+    expect(await sweep()).toBe(0);
+    for (const did of [DID_C, DID_D]) await erasedMembers.returned(did, false);
+  });
+
   test("the sweep queuing a failing erasure again keeps its spacing between tries", async () => {
     await signIn(DID_C);
     await admin(`UPDATE auth.account SET "updatedAt" = now() - interval '31 days' WHERE "accountId" = '${DID_C}'`);
@@ -2124,6 +2228,29 @@ describe("sign-in and session", () => {
     // Past its end: refused.
     await admin(`UPDATE auth.session SET "expiresAt" = now() - interval '1 second' WHERE token = '${stored}'`);
     expect(await whoami(token)).toBe(401);
+  });
+
+  test("a check that is no use of the session leaves its end where it is, however often it is asked", async () => {
+    const token = await signIn(DID_B);
+    const stored = String(token.split(".")[0]);
+    const end = () =>
+      admin(`SELECT "expiresAt"::text || ' ' || "updatedAt"::text FROM auth.session WHERE token = '${stored}'`);
+    const check = async (headers: Record<string, string>) => {
+      const response = await call("GET", "/me/session", { headers: { ...bearer(token), ...headers } });
+      return response.status === 200 ? ((await response.json()) as { expiresAt: string }).expiresAt : response.status;
+    };
+    // Two days after its renewal, when any use renews it.
+    await admin(`UPDATE auth.session SET "expiresAt" = now() + interval '5 days' WHERE token = '${stored}'`);
+    const before = await end();
+    const answers = new Set<unknown>();
+    for (let asked = 0; asked < 20; asked += 1) answers.add(await check({ "session-use": "none" }));
+    expect(await end()).toBe(before);
+    expect(answers.size).toBe(1);
+    // The same question as a use renews it.
+    await check({});
+    expect(await end()).not.toBe(before);
+    await admin(`UPDATE auth.session SET "expiresAt" = now() - interval '1 second' WHERE token = '${stored}'`);
+    expect(await check({ "session-use": "none" })).toBe(401);
   });
 
   test("web gets a signed token; the raw token stored in the database is refused on its own", async () => {

@@ -97,6 +97,14 @@ describe("a choice for the whole page, recorded outside its turn", () => {
     expect(await createPageNarrowings(pool).of(DID)).toEqual([second as NonNullable<typeof second>]);
   });
 
+  test("is not put back over a row that has been cleared since", async () => {
+    const narrowings = createPageNarrowings(pool);
+    const held = await narrowings.begin(DID, ask("friends", ""));
+    await narrowings.clear(DID, held);
+    expect(await recordLevel(pool, DID, "friends", held.version)).toBeNull();
+    expect((await narrowings.of(DID)).filter(({ card }) => card === "")).toEqual([]);
+  });
+
   test("is not recorded once its time is over", async () => {
     expect(await recordLevel(pool, DID, "only-me", null, () => false)).toBeNull();
     expect(await createPageNarrowings(pool).of(DID)).toEqual([]);

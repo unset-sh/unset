@@ -1,6 +1,7 @@
 // What the graph steps share: the lexicon names, the ports a caller supplies, and the outcome and record shapes.
 import { sh } from "@unset-sh/lexicons";
 import type { Did } from "../../shared/identity/index.ts";
+import type { Audience } from "../../shared/records/audience.ts";
 import type { StoreFailure } from "../../shared/store-failure.ts";
 import type { AccessEnded } from "./contracts.ts";
 
@@ -28,6 +29,13 @@ export const spaceOf = (did: string, type: ListSpace) => `at:space/${did}/${type
 
 export type Kind = "follow" | "friend";
 export type State = "none" | "pending" | "accepted";
+/** What lets a viewer read an owner's audience spaces, before those spaces are asked. */
+export type Access = {
+  /** Whatever the records say. */
+  readonly closed: ReadonlySet<Audience>;
+  /** The viewer's own sides; a failure leaves the people chosen, whose list is the owner's alone. */
+  readonly sides: Outcome<Readonly<Record<Kind, State>>>;
+};
 /** A notice that changes the recipient's side and is never shown to them. */
 export const DECLINED = "friend-declined";
 /** `follow-accepted` is only read, for one an earlier version left: follows need no answer. */
@@ -90,6 +98,11 @@ export type GraphPorts = {
   /** The member's own records in their private space. */
   readonly own: {
     get(did: Did, collection: string, rkey: string): Done<{ readonly value: unknown } | null>;
+    /** Each of `keys` in that order, null where there is none; all of them or a failure. */
+    getAll(
+      did: Did,
+      keys: readonly (readonly [collection: string, rkey: string])[],
+    ): Done<readonly ({ readonly value: unknown } | null)[]>;
     list(did: Did, collection: string): Done<readonly { readonly rkey: string; readonly value: unknown }[]>;
     put(did: Did, collection: string, rkey: string, record: Readonly<Record<string, unknown>>): Done<unknown>;
     remove(did: Did, collection: string, rkey: string): Done<unknown>;

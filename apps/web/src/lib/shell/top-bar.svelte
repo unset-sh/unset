@@ -10,7 +10,6 @@
 -->
 <script lang="ts">
   import { asOpened } from "#lib/shell/opened-for.ts";
-  import { focusReturn } from "#lib/components/confirm/focus-return.ts";
   import IconButton from "#lib/components/icon-button.svelte";
   import Logo from "#lib/components/logo.svelte";
   import MemberAvatar from "#lib/components/avatar/member-avatar.svelte";
@@ -18,10 +17,9 @@
   import { Button } from "@unset-sh/ui/components/ui/button/index.js";
   import { Input } from "@unset-sh/ui/components/ui/input/index.js";
   import { NativePopover } from "@unset-sh/ui/components/native-popover/index.js";
-  import * as AlertDialog from "@unset-sh/ui/components/ui/alert-dialog/index.js";
-  import { pendingSave, signOut } from "#lib/shell/unsaved.ts";
   import BottomBar from "./bottom-bar.svelte";
   import ChatDock from "./chat-dock.svelte";
+  import SignOutNote from "./sign-out-note.svelte";
   import { menuKeys } from "./menu-keys.ts";
   import SearchPalette from "./search-palette.svelte";
   import ShortcutsDialog from "./shortcuts-dialog.svelte";
@@ -218,31 +216,6 @@
   // A menu row. A link row also takes brand's nav-link role, so it reads as a row, not as underlined text.
   const row =
     "flex items-center gap-3 rounded-md px-3 py-2 text-foreground pointer-coarse:min-h-11 hover:bg-muted aria-[current=page]:bg-muted aria-[current=page]:font-medium";
-
-  // Sign out with unsaved edits asks first: save and sign out, sign out anyway, or keep editing (D006).
-  let signOutForm = $state<HTMLFormElement>();
-  let askingSave = $state(false);
-  const saveFocus = focusReturn();
-  let savingFirst = $state(false);
-  function signingOut(event: SubmitEvent) {
-    if (signOut.leaving || pendingSave() === null) return;
-    event.preventDefault();
-    saveFocus.from(document.querySelector<HTMLElement>(`[popovertarget="${ACCOUNT}"]`));
-    askingSave = true;
-  }
-  function leave() {
-    askingSave = false;
-    signOut.leaving = true;
-    signOutForm?.requestSubmit();
-  }
-  async function saveThenLeave() {
-    savingFirst = true;
-    const saved = (await pendingSave()?.()) ?? true;
-    savingFirst = false;
-    // A save that did not go through keeps the member signed in, with the page showing why and their edits.
-    if (saved) leave();
-    else askingSave = false;
-  }
 </script>
 
 <svelte:window onkeydown={shortcut} />
@@ -542,14 +515,7 @@
         </a>
       </li>
     </ul>
-    <form
-      method="POST"
-      autocomplete="off"
-      action={asOpened("/logout")}
-      class="mt-1 border-t pt-1"
-      bind:this={signOutForm}
-      onsubmit={signingOut}
-    >
+    <form method="POST" autocomplete="off" action={asOpened("/logout")} class="mt-1 border-t pt-1">
       <Button
         type="submit"
         variant="ghost"
@@ -557,20 +523,7 @@
       >
         <Icon name="signout" size={20} /><span>{T.signOut}</span>
       </Button>
+      <div class="px-3 pb-2"><SignOutNote /></div>
     </form>
   </NativePopover>
 {/if}
-
-<AlertDialog.Root bind:open={askingSave}>
-  <AlertDialog.Content onCloseAutoFocus={saveFocus.restore}>
-    <AlertDialog.Header>
-      <AlertDialog.Title>Save your changes before signing out?</AlertDialog.Title>
-      <AlertDialog.Description>This page has changes that are not saved yet.</AlertDialog.Description>
-    </AlertDialog.Header>
-    <AlertDialog.Footer>
-      <AlertDialog.Cancel disabled={savingFirst}>Keep editing</AlertDialog.Cancel>
-      <Button variant="outline" disabled={savingFirst} onclick={leave}>Sign out without saving</Button>
-      <Button disabled={savingFirst} onclick={saveThenLeave}>{savingFirst ? "Saving…" : "Save and sign out"}</Button>
-    </AlertDialog.Footer>
-  </AlertDialog.Content>
-</AlertDialog.Root>

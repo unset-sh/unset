@@ -13,7 +13,7 @@ const leave = () => Promise.resolve();
 function world(more: Partial<LevelTurnDeps> = {}) {
   let row: Narrowing | undefined;
   let mayGo = () => Promise.resolve(true);
-  const slow = { ofMs: 0 };
+  const slow = { ofMs: 0, writeMs: 0 };
   const begin = async (_did: Did, ask: Ask): Promise<Narrowing> =>
     (row = { ...ask, version: crypto.randomUUID(), state: "moving", rev: null } as Narrowing);
   const turns = createLevelTurns({
@@ -28,9 +28,14 @@ function world(more: Partial<LevelTurnDeps> = {}) {
         await Bun.sleep(slow.ofMs);
         return row === undefined ? [] : [row];
       },
-      begin,
-      update: async (_did, held, to) => (row = { ...held, ...to } as Narrowing),
-      clear: async () => void (row = undefined),
+    },
+    write: async (change) => {
+      await Bun.sleep(slow.writeMs);
+      return change({
+        begin,
+        update: async (_did, held, to) => (row = { ...held, ...to } as Narrowing),
+        clear: async () => void (row = undefined),
+      });
     },
     record: (did, level, _over, inTime) =>
       inTime()
@@ -87,6 +92,27 @@ test("an opening whose time is over does not lift what holds others, and is not 
   expect(chosen).toEqual({ kind: "stopped" });
   expect(w.row()?.level).toBe("only-me");
 });
+
+test.each(["clear", "update"] as const)(
+  "a %s that waited past its time for its transaction changes nothing",
+  async (step) => {
+    const w = world();
+    const chosen = await w.turns.choose(
+      DID,
+      "public",
+      async () => {
+        const ask = { card: "", level: "only-me", ownLevel: null, withPage: false, sourceCid: null } as const;
+        const held = await w.turns.narrowings.begin(DID, ask);
+        w.slow.writeMs = 170;
+        if (step === "clear") await w.turns.narrowings.clear(DID, held);
+        else await w.turns.narrowings.update(DID, held, { level: "public" });
+      },
+      leave,
+    );
+    expect(chosen).toEqual({ kind: "stopped" });
+    expect(w.row()?.level).toBe("only-me");
+  },
+);
 
 test.each<[string, Partial<LevelTurnDeps>]>([
   ["the first look at what is on record", { shownLevel: never }],

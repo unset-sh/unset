@@ -237,15 +237,15 @@ describe("toSend", () => {
     const moved = draftsAfterMove([openedDraft(first), { ...openedDraft(second), text: "Edited" }], second.rkey, "up");
     expect(moved?.map((draft) => draft.id)).toEqual([second.rkey, first.rkey]);
     expect(toSend(moved ?? [], [])).toEqual([
-      { id: second.rkey, rkey: second.rkey, cid: second.cid, text: "Edited", layout: full(0) },
-      { id: first.rkey, rkey: first.rkey, cid: first.cid, place: true, layout: full(2) },
+      { id: second.rkey, rkey: second.rkey, cid: second.cid, text: "Edited", layout: full(0), from: [null] },
+      { id: first.rkey, rkey: first.rkey, cid: first.cid, place: true, layout: full(2), from: [null] },
     ]);
   });
 
   test("an emptied saved card is deleted by the save, even when it was also moved or restyled", () => {
     const moved = draftsAfterMove([{ ...openedDraft(first), text: "  " }, openedDraft(second)], second.rkey, "up");
     expect(toSend(moved ?? [], [])).toEqual([
-      { id: second.rkey, rkey: second.rkey, cid: second.cid, place: true, layout: full(0) },
+      { id: second.rkey, rkey: second.rkey, cid: second.cid, place: true, layout: full(0), from: [null] },
       { id: first.rkey, rkey: first.rkey, cid: first.cid, delete: true },
     ]);
     expect(toSend([{ ...openedDraft(first), text: "", surface: "plain" }], [])).toEqual([
@@ -263,8 +263,16 @@ describe("toSend", () => {
       "down",
     );
     expect(toSend(moved ?? [], [])).toEqual([
-      { id: second.rkey, rkey: second.rkey, cid: second.cid, place: true, layout: full(0) },
-      { id: first.rkey, rkey: first.rkey, cid: first.cid, restyle: true, surface: "plain", layout: full(2) },
+      { id: second.rkey, rkey: second.rkey, cid: second.cid, place: true, layout: full(0), from: [null] },
+      {
+        id: first.rkey,
+        rkey: first.rkey,
+        cid: first.cid,
+        restyle: true,
+        surface: "plain",
+        layout: full(2),
+        from: [null],
+      },
     ]);
   });
 
@@ -291,7 +299,8 @@ describe("toSend", () => {
     const moved = draftsAfterMove(opened, first.rkey, "up");
     const placed = toSend(moved ?? [], [skills, other, first]);
     expect(placed.map((entry) => entry.id)).toEqual(moved?.map((draft) => draft.id));
-    for (const entry of placed) expect(Object.keys(entry).sort()).toEqual(["cid", "id", "layout", "place", "rkey"]);
+    for (const entry of placed)
+      expect(Object.keys(entry).sort()).toEqual(["cid", "from", "id", "layout", "place", "rkey"]);
   });
 });
 
@@ -358,6 +367,30 @@ describe("draftsAfterDelete", () => {
       [second.rkey, { x: 1, y: 0, w: 2, h: 2 }, false],
       [first.rkey, left, true],
     ]);
+  });
+});
+
+describe("where a moved card was", () => {
+  const at = (x: number) => ({ x, y: 0, w: 2, h: 2 });
+  const [opened, now, later] = [at(0), at(1), at(2)];
+  const moved = { ...openedDraft(first), openedLayout: opened, layout: now };
+
+  test("goes with its new place, also when it had none", () => {
+    expect(toSend([moved], [first])).toMatchObject([{ layout: now, from: [opened] }]);
+    expect(toSend([{ ...moved, openedLayout: null }], [first])).toMatchObject([{ layout: now, from: [null] }]);
+  });
+
+  test("names the place an unanswered save may have put it at too", () => {
+    const out = new Map([
+      [first.rkey, { id: first.rkey, rkey: first.rkey, cid: first.cid, place: true as const, layout: now }],
+    ]);
+    expect(toSend([{ ...moved, layout: later }], [first], out)).toMatchObject([{ layout: later, from: [opened, now] }]);
+  });
+
+  test("is not said of a card that is new or stays", () => {
+    const [stays] = toSend([{ ...moved, layout: opened ?? null, text: "New words" }], [first]);
+    expect(stays).not.toHaveProperty("from");
+    expect(toSend([{ ...addedDraft([], "draft-0"), text: "Hello" }], [])[0]).not.toHaveProperty("from");
   });
 });
 
@@ -555,8 +588,22 @@ describe("draftsAfterResize", () => {
       [second.rkey, { x: 3, y: 0, w: 2, h: 2 }],
     ]);
     expect(toSend(next ?? [], [])).toEqual([
-      { id: first.rkey, rkey: first.rkey, cid: first.cid, place: true, layout: { x: 0, y: 0, w: 3, h: 3 } },
-      { id: second.rkey, rkey: second.rkey, cid: second.cid, place: true, layout: { x: 3, y: 0, w: 2, h: 2 } },
+      {
+        id: first.rkey,
+        rkey: first.rkey,
+        cid: first.cid,
+        place: true,
+        layout: { x: 0, y: 0, w: 3, h: 3 },
+        from: [null],
+      },
+      {
+        id: second.rkey,
+        rkey: second.rkey,
+        cid: second.cid,
+        place: true,
+        layout: { x: 3, y: 0, w: 2, h: 2 },
+        from: [null],
+      },
     ]);
   });
 });
@@ -668,7 +715,7 @@ describe("a card's items", () => {
       { id: links.rkey, rkey: links.rkey, cid: links.cid, content: changed },
     ]);
     expect(toSend([{ ...draft, content: changed, layout: full(0) }], [links])).toEqual([
-      { id: links.rkey, rkey: links.rkey, cid: links.cid, content: changed, layout: full(0) },
+      { id: links.rkey, rkey: links.rkey, cid: links.cid, content: changed, layout: full(0), from: [null] },
     ]);
   });
 

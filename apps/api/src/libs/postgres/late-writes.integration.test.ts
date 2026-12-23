@@ -246,7 +246,12 @@ async function settledOrWaiting(work: Promise<unknown>) {
   let over = false;
   // How it ended is the caller's to see.
   void work.catch(() => undefined).finally(() => (over = true));
-  while (!over && (await admin("SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted")) === "0")
+  while (
+    !over &&
+    (await admin(
+      "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted AND database = (SELECT oid FROM pg_database WHERE datname = current_database())",
+    )) === "0"
+  )
     await Bun.sleep(5);
 }
 /** A write that is refused may say so. */

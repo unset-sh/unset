@@ -275,3 +275,18 @@ Staging runs it as the plugin image's one-shot service (`compose.yaml`), with th
 the publisher key (`PLUGIN_STORE_ACCESS_KEY_FILE`, `PLUGIN_STORE_SECRET_KEY_FILE`), whose policy is put and get on this
 bucket only. Nothing here is trusted: the API reads a file only when its bytes hash to the name it asked by, so a wrong
 upload can fail a package but never change one.
+
+### Go back to an earlier image with plugins
+
+Which package of a plugin may run is kept in the database, not in the image
+([Approving a plugin](../docs/plugins.md#approving-a-plugin-and-switching-it-off-for-everyone)). An image that reads it runs
+no other package, however old the image is. An API built before that rule cannot be held to it: it reads neither the
+approval nor the switch, and offers whatever its `PLUGIN_PACKAGES` names, also a version that was replaced or switched
+off for a fault. So before going back to one:
+
+1. Look at how each plugin stands: `SELECT DISTINCT ON (author, plugin) author, plugin, off, package, reason FROM
+app.plugin_switch ORDER BY author, plugin, change DESC`.
+2. Take every package that is off, or is not the approved one, out of that release's `PLUGIN_PACKAGES`. Empty, it offers
+   none. The K3s `deploy.sh` sets the list itself, so there stop the plugin runner as soon as the older release is up
+   (`kubectl scale deployment/plugin-runner --replicas=0`): no plugin runs without it. Until then one can.
+3. Once a build with the rule runs again, the approvals and switches made before hold again by themselves.

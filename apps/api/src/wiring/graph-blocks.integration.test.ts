@@ -55,6 +55,13 @@ function servers(): Pick<GraphPorts, "own" | "foreign" | "members" | "reader"> {
         const value = records.get(at(did, type, key));
         return ok(value === undefined ? null : { value });
       },
+      getAll: (did, keys) =>
+        ok(
+          keys.map(([type, key]) => {
+            const value = records.get(at(did, type, key));
+            return value === undefined ? null : { value };
+          }),
+        ),
       list: (did, type) => ok(under(at(did, type))),
       put: (did, type, key, value) => ok(records.set(at(did, type, key), value)),
       remove: (did, type, key) => ok(records.delete(at(did, type, key))),

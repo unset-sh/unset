@@ -18,7 +18,7 @@ import { fakeCore } from "@unset-sh/plugin-sdk/testing";
 import { type Did, parseDid } from "../shared/identity/index.ts";
 import { createBookmarks } from "../modules/bookmarks/service.ts";
 import { createPlugins } from "../modules/plugins/broker.ts";
-import { memoryData } from "../modules/plugins/test-ports.ts";
+import { memoryData, neverOff } from "../modules/plugins/test-ports.ts";
 import { startTestMembers } from "../libs/auth/test-members.ts";
 import { createPluginRunner } from "../libs/plugin-sandbox/index.ts";
 import { startTestRunner, type TestRunner } from "../libs/plugin-sandbox/test-runner.ts";
@@ -138,6 +138,7 @@ beforeAll(async () => {
         },
         packages: { file: async (name) => files.get(name) ?? null },
         store: createPluginInstallations(pool),
+        switches: neverOff,
         runner: createPluginRunner({ url: runner.url, timeoutMs: LIMITS.runMs }),
         authorizer,
         blockedBy: async () => false,

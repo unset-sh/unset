@@ -37,7 +37,13 @@ function graphWith(gate: Promise<void>, listsAtOnce: boolean) {
   const at = (did: Did) => (did === SLOW || did === SLOWER ? gate : Promise.resolve());
   const ports: GraphPorts = {
     serialize: (did, work) => lockOn({ pool: lockPool, log }, LockNamespace.graph)(did, work),
-    own: { get: async (did) => (await at(did), ok(null)), list: async () => ok([]), put: done, remove: done },
+    own: {
+      get: async (did) => (await at(did), ok(null)),
+      getAll: async (did) => (await at(did), ok([])),
+      list: async () => ok([]),
+      put: done,
+      remove: done,
+    },
     foreign: { put: done, remove: done },
     members: {
       ensure: async () => ok(""),

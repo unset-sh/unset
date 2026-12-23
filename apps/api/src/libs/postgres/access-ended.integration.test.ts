@@ -48,33 +48,37 @@ test.each([
   expect(await rows()).toBe(0);
 });
 
-test.each([ACTOR, OTHER])(
-  "an erasure and an ask about the same person leave no row, whichever is first: %s",
-  async (did) => {
-    // The ask's own transaction, held open after it wrote: the erasure's delete would not see that row.
-    const [wrote, commit] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
-    const slow = {
-      options: pool.options,
-      begin: (work: (tx: Pool) => Promise<unknown>) =>
-        pool.begin(async (tx) => {
-          const done = await work(tx);
-          wrote.resolve();
-          await commit.promise;
-          return done;
-        }),
-    } as unknown as Pool;
-    const asking = createAccessEnded(slow).begin(ask());
-    await wrote.promise;
-    const erasing = erase(did);
-    while ((await sql("SELECT count(*) FROM pg_locks WHERE NOT granted")) === "0") {
-      if ((await sql(`SELECT count(*) FROM app.erased_member`)) === "1") break;
-      await Bun.sleep(5);
-    }
-    commit.resolve();
-    await Promise.all([asking, erasing]);
-    expect(await rows()).toBe(0);
-  },
-);
+test.each([
+  ["whoever asked", "goes with them", ACTOR, 0],
+  ["whoever it is about", "stays for whoever asked", OTHER, 1],
+] as const)("an ask not yet committed as %s is erased %s", async (_who, _what, did, left) => {
+  // The ask's own transaction, held open after it wrote: the erasure's delete would not see that row.
+  const [wrote, commit] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+  const slow = {
+    options: pool.options,
+    begin: (work: (tx: Pool) => Promise<unknown>) =>
+      pool.begin(async (tx) => {
+        const done = await work(tx);
+        wrote.resolve();
+        await commit.promise;
+        return done;
+      }),
+  } as unknown as Pool;
+  const asking = createAccessEnded(slow).begin(ask());
+  await wrote.promise;
+  const erasing = erase(did);
+  while (
+    (await sql(
+      "SELECT count(*) FROM pg_locks JOIN pg_stat_activity USING (pid) WHERE NOT granted AND datname = current_database()",
+    )) === "0"
+  ) {
+    if ((await sql(`SELECT count(*) FROM app.erased_member`)) === "1") break;
+    await Bun.sleep(5);
+  }
+  commit.resolve();
+  await Promise.all([asking, erasing]);
+  expect(await rows()).toBe(left);
+});
 
 test("the version of who asked is new after each ask, and stays when the row is gone", async () => {
   const ended = createAccessEnded(pool);

@@ -67,6 +67,30 @@ describe("the AppView index", () => {
     expect(await index.readAll(DID, card, ["a", "gone"])).toEqual([{ state: "hidden" }, { state: "hidden" }]);
   });
 
+  test("opens a page with its account's standing, each record under the collection it was asked for", async () => {
+    const [profile, page, style] = ["sh.unset.actor.profile", "sh.unset.actor.page", "sh.unset.actor.style"];
+    await indexAda();
+    await postgres.sql(
+      database,
+      `INSERT INTO appview.record (did, collection, rkey, cid, rev, value)
+         VALUES ('${DID}', '${style}', 'self', 'cid-style', '3n3pfgfshrz2d', '{}'),
+           ('${DID}', '${page}', 'other', 'cid-other', '3n3pfgfshrz2d', '{}')`,
+    );
+    const open = () => index.open(DID, "self", [page, style, profile]);
+    const records = [{ state: "missing" }, { state: "found", cid: "cid-style" }, { state: "found", cid: "bafy" }];
+    expect(await open()).toMatchObject({ standing: "unrecorded", records });
+    await postgres.sql(database, `INSERT INTO appview.account (did, active, status) VALUES ('${DID}', true, 'active')`);
+    expect(await open()).toMatchObject({ standing: "active", records });
+    const hidden = Array.from({ length: 3 }, () => ({ state: "hidden" }));
+    await postgres.sql(database, `UPDATE appview.account SET active = false WHERE did = '${DID}'`);
+    expect(await open()).toEqual({ standing: "inactive", records: hidden } as never);
+    await postgres.sql(
+      database,
+      `UPDATE appview.account SET active = true WHERE did = '${DID}'; INSERT INTO app.erased_member (did) VALUES ('${DID}')`,
+    );
+    expect(await open()).toEqual({ standing: "erased", records: hidden } as never);
+  });
+
   test("hides an account its host stopped serving, whether or not it holds the record asked for", async () => {
     await indexAda();
     await postgres.sql(
@@ -91,6 +115,10 @@ describe("the AppView index", () => {
       state: "unavailable",
     });
     expect(await down.standing(DID)).toBe("unavailable");
+    expect(await down.open(DID, "self", ["sh.unset.actor.page"])).toEqual({
+      standing: "unavailable",
+      records: [{ state: "unavailable" }],
+    });
   });
 
   test("finds people by handle, name or description, whatever their page audience", async () => {

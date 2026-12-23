@@ -11,6 +11,7 @@ type Entry = {
   content?: string;
   key?: string;
   audience?: string;
+  from?: string;
 };
 
 const links = { kind: "links", items: [{ uri: "https://a.example/", label: "A" }] } as const;
@@ -28,6 +29,7 @@ function form(...entries: Entry[]): FormData {
     data.append("content", entry.content ?? "");
     data.append("key", entry.key ?? "");
     data.append("audience", entry.audience ?? "");
+    data.append("from", entry.from ?? "");
   }
   return data;
 }
@@ -61,6 +63,26 @@ describe("the key of a new card", () => {
     uneven.delete("key");
     uneven.append("key", KEY);
     expect(draftsOfForm(uneven)).toBeNull();
+  });
+});
+
+describe("where the editor opened a card it moves", () => {
+  const at = { x: 1, y: 0, w: 2, h: 2 };
+  test("goes with the new place, as every place the card may be at", () => {
+    const moved = (from: string) =>
+      draftsOfForm(form({ op: "place", rkey: "3a", cid: "c1", layout: "0,0,2,2", from }))?.[0];
+    expect(moved("1,0,2,2")).toMatchObject({ from: [at] });
+    expect(moved("none")).toMatchObject({ from: [null] });
+    expect(moved("none;1,0,2,2")).toMatchObject({ from: [null, at] });
+    expect(moved("")).not.toHaveProperty("from");
+    for (const bad of ["1,0", "none;", "none;none;none"]) expect(moved(bad)).toBeUndefined();
+  });
+
+  test("is refused without a new place, and may be missing from an older page's form", () => {
+    expect(draftsOfForm(form({ op: "place", rkey: "3a", cid: "c1", from: "none" }))).toBeNull();
+    const old = form({ op: "place", rkey: "3a", cid: "c1", layout: "1,0,2,2" });
+    old.delete("from");
+    expect(draftsOfForm(old)).toEqual([{ rkey: "3a", cid: "c1", place: true, layout: at }]);
   });
 });
 
