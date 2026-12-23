@@ -291,18 +291,26 @@ describe("a sign-in that gives no session leaves the old one working", () => {
     expect(await sessions()).toEqual(["first"]);
     expect(live(2)).toEqual(["1"]);
   });
+});
 
+describe("an old grant that does not open keeps nobody out", () => {
   test.each([
     ["a missing key", "k2", 8],
     ["a wrong key", "k1", 8],
-  ])("the old one does not open, with %s: it is not overwritten", async (_name, kid, fill) => {
-    const api = await signedIn();
-    const other = await replica(undefined, undefined, sealerWith(kid, fill));
-    expect(await other.finish(await other.start(), "second")).toBe("failed");
-    expect(await api.works()).toBe("ok");
-    expect(await sessions()).toEqual(["first"]);
-    expect(live(2)).toEqual(["1"]);
-  });
+  ])(
+    "with %s: the sign-in goes on, no session goes, and the old one is ended once it opens",
+    async (_name, kid, fill) => {
+      const api = await signedIn();
+      const other = await replica(undefined, undefined, sealerWith(kid, fill));
+      expect(await other.finish(await other.start(), "second")).toBe("signed in");
+      expect(await other.works()).toBe("ok");
+      expect(await sessions()).toEqual(["first", "second"]);
+      expect(live(2)).toEqual(["1", "2"]);
+      expect(await api.cleanUp()).toBe(1);
+      expect(live(2)).toEqual(["2"]);
+      expect(await other.works()).toBe("ok");
+    },
+  );
 });
 
 describe("the old grant is ended last", () => {
