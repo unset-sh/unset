@@ -1108,7 +1108,8 @@ export function createPlugins(ports: PluginPorts) {
      * Runs the plugin for an event Core raised for the installation `version` names and the `release` it was then; null
      * when either is another by now, or the plugin is off or does not hold the event, as read now. `elsewhere`: both
      * still stand, but the release is of a package this copy of the API does not offer, as while images are rolled out,
-     * so only a copy that offers it can tell. `busy`: the member's other run is still going. Once `signal` aborts the run is stopped and answers `unavailable`.
+     * so only a copy that offers it can tell. `busy`: the member's other run is still going. Once `signal` aborts the
+     * run is stopped and answers `unavailable`.
      */
     async runEvent(
       raised: {
