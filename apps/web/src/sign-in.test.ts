@@ -1218,6 +1218,21 @@ describe("signing in", () => {
     expect(browser.jar.get("__Host-oauth_nonce")).toBe("Z".repeat(43));
   });
 
+  test("a_callback_after_the_browser's_nonce_expired_goes_to_a_form_that_signs_in", async () => {
+    const browser = await atTheForm();
+    await browser.call("/login", { form: { handle: "alice.example.com" } });
+    browser.jar.delete("__Host-oauth_nonce");
+    const back = "/auth/callback?code=c&state=s&iss=https%3A%2F%2Fpds.example";
+    const late = await browser.call(back);
+    expect(late.headers.location).toBe("/login?error=login.state_mismatch");
+    const page = await browser.call("/login?error=login.state_mismatch");
+    expect(page.body).toContain("Start again here.");
+    expect(page.body).toContain('name="handle"');
+    await browser.call("/login", { form: { handle: "alice.example.com" } });
+    await browser.call(back);
+    expect(browser.jar.has("__Host-sid")).toBe(true);
+  });
+
   test("refusals_go_back_to_the_form_with_their_text", async () => {
     const browser = await atTheForm();
     const typo = await browser.call("/login", { form: { handle: "not a handle" } });

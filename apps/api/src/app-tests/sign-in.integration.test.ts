@@ -112,6 +112,8 @@ let factsDown = false;
 /** Sign-in cannot record that the member is back. */
 let returnDown = false;
 /** Holds an erasure at its last step. */
+/** Runs as a sign-in, a sign-out or a deletion asks for its account's turn. */
+let askedForTurn = (): void => undefined;
 let beforeForgetting: () => Promise<void> = async () => undefined;
 /** Awaited between a deletion's last look at its lock and the end of the user. */
 let beforeUserGoes: () => Promise<void> = async () => undefined;
@@ -231,7 +233,10 @@ beforeAll(async () => {
   const signInLock = createSignInLock({
     store: { ...store, keyOf: keyOfSet },
     lock: (...asked) => (lockDown ? Promise.reject(new LeaseError("lease.busy")) : requestLock(...asked)),
-    turn: (...asked) => (lockDown ? Promise.reject(new LeaseError("lease.busy")) : turn(...asked)),
+    turn: (...asked) => {
+      askedForTurn();
+      return lockDown ? Promise.reject(new LeaseError("lease.busy")) : turn(...asked);
+    },
   });
   signInLockOf = () => signInLock;
   const grant = standInGrant(signInLock);
@@ -2224,11 +2229,17 @@ describe("deleting the account", () => {
       };
       const removing = remove(phone, "?records=delete");
       await reached.promise;
-      // Each gets long enough to finish, were nothing to hold it back.
-      const second = remove(laptop, "?records=delete");
-      await Promise.race([second, Bun.sleep(300)]);
-      const again = refusedSignIn(DID_C);
-      await Promise.race([again, Bun.sleep(300)]);
+      // Each has asked for the account's turn before the first one goes on. Given it, the second would clear them too.
+      const asking = async <T>(work: () => Promise<T>) => {
+        const asked = Promise.withResolvers<void>();
+        askedForTurn = asked.resolve;
+        const answer = work();
+        await asked.promise;
+        askedForTurn = () => undefined;
+        return { answer };
+      };
+      const { answer: second } = await asking(() => remove(laptop, "?records=delete"));
+      const { answer: again } = await asking(() => refusedSignIn(DID_C));
       released.resolve();
       expect(await removing).toEqual([204]);
       expect(await second).toEqual([401, "no_session"]);
