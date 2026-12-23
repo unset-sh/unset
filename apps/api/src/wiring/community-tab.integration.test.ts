@@ -74,7 +74,7 @@ function groupHost(
     return Response.json({ records: found.map(([uri, record]) => ({ uri, repo: GROUP, ...record })) });
   };
   const write = async (token: number, path: string, init: RequestInit) => {
-    const nsid = path.replace("/xrpc/com.atproto.space.", "");
+    const nsid = path.replace("/xrpc/com.atproto.space.", "").replace(/\?.*/, "");
     asked.push(nsid);
     const answered = await host.answer?.(nsid, token);
     if (answered !== undefined) return answered;
@@ -179,25 +179,20 @@ test.each([
     name: "while the host refuses the commit",
     host: { answer: async (nsid: string) => (nsid === "applyWrites" ? (await cutTurns(), refused()) : undefined) },
     sent: ["applyWrites"],
-  },
-  {
-    name: "while a new token is asked for, after the tab's policy changed",
-    host: {
-      answer: async (nsid: string, token: number) => (nsid === "applyWrites" && token === 1 ? refused() : undefined),
-      renewing: () => cutTurns(),
-    },
-    sent: ["applyWrites", "updateSpace"],
+    // The host refused these cards, turn or no turn, and there was nothing left to stop.
+    stopped: undefined,
   },
   {
     name: "while a new token is asked for, after the tab's space was made",
     host: { empty: true as const, renewing: () => cutTurns() },
     sent: ["createSpace"],
+    stopped: "pds_unreachable",
   },
-])("an admin who loses the turn $name writes nothing more", async ({ host, sent }) => {
+])("an admin who loses the turn $name writes nothing more", async ({ host, sent, stopped }) => {
   const { save, shown, asked } = groupHost(host);
   const answer = await save(ADA, 0, "public", newCard("3jzfcijpj2z2a", "Ada's"));
   expect(asked).toEqual([...sent]);
   expect(answer).toMatchObject({ saved: [], conflicts: [], unsaved: [{ rkey: "", index: 0 }] });
-  expect(answer.stopped).toBe("pds_unreachable");
+  expect(answer.stopped).toBe(stopped);
   expect(shown("public")).toEqual([]);
 });

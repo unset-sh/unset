@@ -74,7 +74,8 @@ coverage rounded down to 5%; raise one when the tests do. Generated lexicon code
 `iphone`, `pixel`) and the real-PDS checks (space copy, spaces, PDS contract), against
 `deploy/environments/chatbrowser` on the images published for the commit (a run started by hand on another branch builds
 its own), and, in a second job, the Synapse suites (`./apps/chat-server-policy/test` and `./apps/chat/test`), so they run even
-when nothing in chat changed.
+when nothing in chat changed. A job of its own runs `bun run check:communities` on a real group host, and another runs `check:fence`, `check:pds-away`,
+`check:removals` and `check:audiences` on real PDS.
 It runs on every push to `staging`, nightly at 04:41 UTC and by hand (`workflow_dispatch`), never on pull requests,
 by Alex's decision.
 
@@ -136,6 +137,10 @@ the chatbrowser stack (`deploy/environments/chatbrowser`), and the nightly full-
 each level on a page at each level, also while something the answer rests on cannot be read. The expected answers are in
 `apps/api/src/wiring/test-audience-table.ts`, each with the document it comes from. Change one only together with that document.
 A cell marked `open` is one the documents do not settle; it is not checked.
+`bun run with:pds <command>` starts a PDS for one command and removes it after, so `bun run with:pds bun run check:fence` and
+`bun run with:pds bun run check:pds-away` need only a Postgres.
+`bun run check:communities` starts a group host of its own and shows where a person's rights in a community end
+([communities](protocol/community.md#running-the-check)); the nightly run has a job for it.
 `pds-contract.check.ts` holds each JSON answer to its output lexicon with `lexicons.assertValidXrpcOutput` from
 `@atproto/api`, and reads it with the API's own adapters.
 `new-card-race.check.ts` sends two creates at one record key to the PDS together, in the repo and in the personal space,
@@ -145,16 +150,17 @@ and expects one card and one save told that it did not make it. It has no commun
 | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | PDS repo and blob calls: `com.atproto.repo.*` (`uploadBlob`, `putRecord`, `getRecord`, `createRecord`, `applyWrites`, `deleteRecord`), `com.atproto.sync.getBlob`, `getLatestCommit`, `getRepoStatus` | `apps/api/src/libs/atproto/pds/*.test.ts`, `public-image.test.ts`, `libs/egress/request-caps.test.ts`                      | `apps/api/src/libs/atproto/pds-contract.check.ts`; through a real sign-in, `space-grant.check.ts` (`bun run check:fence`)                                                                                                                          |
 | PDS spaces: `com.atproto.space.*`                                                                                                                                                                     | `libs/atproto/pds/space-repo.test.ts`, `space-reader.test.ts`, `app-tests/space-sync.test.ts`, `app.test.ts`               | `apps/api/src/libs/atproto/spaces.check.ts`, `space-reader.check.ts`, `space-fence.check.ts`, `space-grant.check.ts` and `apps/api/src/wiring/pds-away.check.ts` (by hand, with a Postgres), `deploy/environments/chatbrowser/space-copy.check.ts` |
-| The member's PDS as OAuth server: sign-in, renewal, revocation, tokens bound to a key                                                                                                                 | `apps/api/src/libs/atproto/oauth/test-oauth-server.ts`                                                                     | `apps/api/src/wiring/second-sign-in.check.ts` (`bun run check:fence`, by hand, with a Postgres)                                                                                                                                                    |
+| The member's PDS as OAuth server: sign-in, renewal, revocation, tokens bound to a key                                                                                                                 | `apps/api/src/libs/atproto/oauth/test-oauth-server.ts`                                                                     | `apps/api/src/wiring/second-sign-in.check.ts` (`bun run check:fence`, with a Postgres; nightly too)                                                                                                                                                |
 | PLC directory documents and `com.atproto.identity.resolveHandle`                                                                                                                                      | `libs/atproto/identity*.test.ts`, `libs/atproto/identity.fake.ts`, `libs/atproto/oauth/*.test.ts`, `libs/egress/*.test.ts` | `pds-contract.check.ts`                                                                                                                                                                                                                            |
 | Ozone: `com.atproto.moderation.createReport` through the member's PDS, `com.atproto.label.queryLabels`                                                                                                | `libs/ozone/*.test.ts`, `libs/atproto/oauth/scopes.test.ts`                                                                | `pds-contract.check.ts`                                                                                                                                                                                                                            |
+| Group host: `org.atgrp.internal.*` for members, `getGroupAuth`, and `com.atproto.space.*` as the group                                                                                                | `libs/atproto/group-host/*.test.ts`, `apps/api/src/wiring/community-tab.integration.test.ts`                               | `apps/api/src/wiring/community-rights.check.ts` (`bun run check:communities`, with a Postgres; nightly too)                                                                                                                                        |
 | Plugin call answers (`sh.unset.plugin.*`)                                                                                                                                                             | `modules/plugins/broker.test.ts`, `libs/plugin-sandbox/runner.integration.test.ts`                                         | `lexiconCheckedCall` in `apps/api/src/shared/xrpc-output.ts`: every answer the tests see meets its output lexicon                                                                                                                                  |
 
 `bun run check:pds-away` stops and starts the PDS container that `PDS_CONTAINER` names, to check that a choice of fewer
 people, or a deletion, holds while the PDS is away. Give it a container nobody else uses.
 
-No check yet: the group host's `com.atproto.space.*` and `resolveHandle` (`libs/atproto/group-host/*.test.ts`), since
-the chatbrowser stack runs no group host, and `app.bsky.actor.getProfile` (`libs/atproto/network-history.test.ts`),
+No check yet: the group host's `resolveHandle`, `provisionGroup` and picture calls (`libs/atproto/group-host/*.test.ts`),
+since `check:communities` makes its communities without a sign-in and saves no pictures, and `app.bsky.actor.getProfile` (`libs/atproto/network-history.test.ts`),
 since it runs no Bluesky app view. OpenFGA has no fake: its tests use a real OpenFGA.
 
 ## In CI

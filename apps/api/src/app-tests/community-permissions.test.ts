@@ -31,13 +31,19 @@ type Case = {
   readonly tabs: Readonly<Record<TabName, string>>;
 };
 
-const role = (...roles: string[]) => roles.map((each) => ({ role: each }));
+/** The host's viewerState: membership, roles and actions are in every answer, also about someone with no part in it. */
+const seen = (member: boolean, roles: readonly string[] = [], more: object = {}) => ({
+  member,
+  roles: roles.map((role) => ({ role })),
+  actions: [],
+  ...more,
+});
 
 const CASES: readonly Case[] = [
   {
     who: "a visitor",
     signedIn: false,
-    viewer: {},
+    viewer: seen(false),
     admits: [],
     standing: "401 no_session",
     tabs: { public: "read", members: "401 no_session", admins: "401 no_session" },
@@ -45,7 +51,7 @@ const CASES: readonly Case[] = [
   {
     who: "someone never in it",
     signedIn: true,
-    viewer: {},
+    viewer: seen(false),
     admits: [],
     standing: ["public"],
     tabs: { public: "read", members: "403 forbidden", admins: "403 forbidden" },
@@ -53,7 +59,7 @@ const CASES: readonly Case[] = [
   {
     who: "someone waiting to be let in",
     signedIn: true,
-    viewer: { member: false, request: {} },
+    viewer: seen(false, [], { request: {} }),
     admits: [],
     standing: ["public"],
     tabs: { public: "read", members: "403 forbidden", admins: "403 forbidden" },
@@ -61,7 +67,7 @@ const CASES: readonly Case[] = [
   {
     who: "a member",
     signedIn: true,
-    viewer: { member: true, roles: role("member") },
+    viewer: seen(true, ["member"]),
     admits: ["members"],
     standing: ["public", "members"],
     tabs: { public: "read", members: "read", admins: "403 forbidden" },
@@ -69,7 +75,7 @@ const CASES: readonly Case[] = [
   {
     who: "an admin",
     signedIn: true,
-    viewer: { member: true, roles: role("member", "admin") },
+    viewer: seen(true, ["member", "admin"]),
     admits: ["members", "admins"],
     standing: ["public", "members", "admins"],
     tabs: { public: "read", members: "read", admins: "read" },
@@ -77,7 +83,7 @@ const CASES: readonly Case[] = [
   {
     who: "a former admin, now a member",
     signedIn: true,
-    viewer: { member: true, roles: role("member") },
+    viewer: seen(true, ["member"]),
     admits: ["members"],
     standing: ["public", "members"],
     tabs: { public: "read", members: "read", admins: "403 forbidden" },
@@ -85,7 +91,7 @@ const CASES: readonly Case[] = [
   {
     who: "a former admin who left, with the role still listed",
     signedIn: true,
-    viewer: { member: false, roles: role("member", "admin") },
+    viewer: seen(false, ["member", "admin"]),
     admits: [],
     standing: ["public"],
     tabs: { public: "read", members: "403 forbidden", admins: "403 forbidden" },
