@@ -3,6 +3,7 @@
 // the desktop's order: one that does not fit wraps, and cards whose content reflows stretch into the holes beside and below.
 
 import type { CardRules } from "@unset-sh/card-grid";
+import { runOn } from "@unset-sh/card-grid/arrange";
 import { type CardLayout, Cells, type Placed } from "./layout.ts";
 
 /** Five columns on a desktop, three on a tablet, two on a phone. */
@@ -16,24 +17,8 @@ function spanned({ w, h }: CardLayout, columns: Columns): { w: number; h: number
 /** The cards of `placed` (the desktop's display order), each at its place on a board `columns` wide, top row first then left to right. `rulesOf` bounds a stretch. */
 export function pack<T>(placed: readonly Placed<T>[], columns: Columns, rulesOf: (item: T) => CardRules): Placed<T>[] {
   const cells = new Cells();
-  const out: { item: T; index: number; place: CardLayout }[] = [];
-  const fits = (place: CardLayout) => place.x + place.w <= columns && cells.free(place);
-  let x = 0;
-  let y = 0;
-  const next = () => {
-    x += 1;
-    if (x >= columns) {
-      x = 0;
-      y += 1;
-    }
-  };
-  for (const { item, index, place } of placed) {
-    // Every card is at most `columns` wide, so it fits at the start of an empty row at the latest.
-    while (!fits({ x, y, ...spanned(place, columns) })) next();
-    const at = { x, y, ...spanned(place, columns) };
-    cells.take(at);
-    out.push({ item, index, place: at });
-  }
+  const out = runOn(placed, columns, (place) => spanned(place, columns)).map((card) => ({ ...card }));
+  for (const { place } of out) cells.take(place);
   const rows = Math.max(0, ...out.map(({ place }) => place.y + place.h));
   // Two passes over the cards, last first.
   for (let pass = 0; pass < 2; pass += 1) {

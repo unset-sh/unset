@@ -1,6 +1,6 @@
 import { inReadTime, READ_MS } from "../../shared/change-time.ts";
 import { audienceIncludes } from "@unset-sh/authz/visibility";
-import { presentCards, uniqueCards } from "../../shared/documents/public-page.ts";
+import { placedAlone, presentCards, uniqueCards } from "../../shared/documents/public-page.ts";
 // The caller's own profile: read it, and edit its display name and description. Each route asks the authorizer before it acts.
 // Anyone's public profile record, which needs no session and no decision.
 import { Elysia } from "elysia";
@@ -242,8 +242,8 @@ export function plugin({
             "cards in the member's personal space the authorizer lets them see. A page whose visibility keeps it from " +
             "the caller answers its profile with no cards and `restricted`. Cards come " +
             "by `kind`; a kind this version does not know, or a card with nothing to show, is omitted. " +
-            "Each carries its grid `layout` when the page gives one; the reader places a " +
-            "card without one, or one that overlaps another, in the next free full-width row. A member with a page and no profile record " +
+            "The owner's carry the grid `layout` the page gives them; a card without one, or one that overlaps another, " +
+            "goes in the next free full-width row. Everyone else's carry the places these cards take without the ones kept from the caller. A member with a page and no profile record " +
             "has no name or description. A member with neither record has their handle and no cards; an unknown actor, or an account with neither record that never signed in or opened chat, is not_found. A lookup that could not finish is pds_unreachable. " +
             "`search` says whether the page may be indexed and carries the member's search title and description " +
             "(app data, `GET /me/discoverability`); only a public page whose member opted in has either. " +
@@ -295,7 +295,7 @@ export function plugin({
                 if (as === "public" || result.noLevel === true)
                   return {
                     ...shown,
-                    cards: presentCards(result.cards, result.cards),
+                    cards: presentCards(placedAlone(result.cards), result.cards),
                   };
                 const extra = await privatePages.read(owner, (ref) =>
                   audienceIncludes(as, levelHeld(visibility, ref, held)),
@@ -304,7 +304,7 @@ export function plugin({
                 return {
                   ...shown,
                   cards: presentCards(
-                    uniqueCards([...(visibility === "public" ? result.cards : []), ...extra.cards]),
+                    placedAlone(uniqueCards([...(visibility === "public" ? result.cards : []), ...extra.cards])),
                     result.cards,
                   ),
                 };
@@ -324,7 +324,7 @@ export function plugin({
               const answer = {
                 ...shown,
                 ...(address === undefined ? {} : { address }),
-                cards: presentCards(seen.cards, seen.open ?? result.cards),
+                cards: presentCards(isOwner ? seen.cards : placedAlone(seen.cards), seen.open ?? result.cards),
                 ...(seen.restricted ? { restricted: true as const } : {}),
                 // A page kept from this reader is never offered to search, whatever its record says.
                 ...(seen.restricted ? { search: { ...searchPresence("only-me", DISCOVERABILITY_OFF) } } : {}),

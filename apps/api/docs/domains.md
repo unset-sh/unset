@@ -271,6 +271,10 @@ made once the PDS answers, replaces it as any other. A card's own level follows 
   gets no list but `scope_missing`, and the editor asks for a new sign-in. A save names the cards it changes, so one
   made from an older list leaves every other card as it is.
 - If Postgres cannot say what is unfinished, everyone but the member gets 503.
+- Everyone but the owner gets the places their cards take on their own (`public-page.ts` `placedAlone`, by the function web
+  draws with), not the stored ones, whose gaps tell of cards kept from them. One limit stays: the public cards' stored
+  places are in the page record of the public repo, and those of an audience's copies in its space, where anyone who may
+  read that record finds the gaps.
 - A request already on its way when the member closes a page or card does not show what was closed. Before anyone else is
   answered with cards or a picture, one statement asks Postgres whether a change began since the page was read, whether the
   owner's account is gone or inactive, and whether the reader's became inactive (`modules/profile/visible-cards.ts`

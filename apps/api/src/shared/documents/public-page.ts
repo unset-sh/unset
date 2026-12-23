@@ -1,5 +1,7 @@
 // The cards an unsigned visitor sees on an account's main page. Name and description stay public whatever the page's
 // visibility; GET /users/:actor/profile (modules/profile) decides per caller whether they see the cards at all.
+import { CARD_TYPES } from "@unset-sh/card-grid";
+import { arrangeAlone } from "@unset-sh/card-grid/arrange";
 import { fromJson, sh } from "@unset-sh/lexicons";
 import type { ImageUse } from "../records/document.ts";
 import type { Did } from "../identity/index.ts";
@@ -47,6 +49,20 @@ export function presentCards(cards: readonly PublicCard[], public_: readonly Pub
       ? { ...card, rkey: sourceUri.slice(sourceUri.lastIndexOf("/") + 1) }
       : { ...card, ...(address === undefined ? {} : { address }) },
   );
+}
+
+/**
+ * `cards` as a reader other than the owner gets them: at the places web draws these cards in on their own. The stored
+ * places are those of the owner's whole page, and their gaps would tell of cards the reader is not shown.
+ */
+export function placedAlone(cards: readonly PublicCard[]): readonly PublicCard[] {
+  // With no place stored there is none to tell anything, and web works them out.
+  if (cards.every((card) => card.layout === undefined)) return cards;
+  return arrangeAlone(
+    cards,
+    (card) => card.layout ?? null,
+    (card) => CARD_TYPES[card.kind],
+  ).map(({ item, place }) => ({ ...item, layout: place }));
 }
 
 /** Identity for deduplication: equal content in two different cards is still two cards; the first source wins. */
