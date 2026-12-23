@@ -371,7 +371,9 @@ two before it counts the request, applies the setup gates or reads the body, and
 with 409 `account.changed`: nothing is sent to backend, and an editor keeps its words. The page editor, a member's or a
 community tab's, names the member it was opened by (`target.ts` `member`) for as long as it stays on screen: a reload
 after the switch reads the root layout for the new member, while the editor still holds the first one's words. Signing in to the page's own
-account again lets the same window save. A new route that takes a member's post must set `openedFor`, or be listed with
+account again lets the same window save. The terms are agreed to only by the member they were shown to. A form drawn for
+a visitor, such as a report, names nobody and is refused once somebody signed in; one drawn for a member and sent after
+they signed out goes to `/login`, never on as a visitor's. A new route that takes a member's post must set `openedFor`, or be listed with
 its reason in `src/lib/server/http/routes.test.ts`. This guards against a mix-up, not an attack: backend still
 authorises every operation by the session.
 
