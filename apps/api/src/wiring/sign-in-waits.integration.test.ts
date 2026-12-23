@@ -135,6 +135,7 @@ function api() {
     { notificationSettings: { known: async () => true } } as never,
     {} as never,
     { storedValues: { forget: async () => undefined } } as never,
+    undefined,
   );
   return {
     ...auth,

@@ -15,6 +15,8 @@ const WAITING = 16;
 const WAIT_MS = 5_000;
 /** How long a file is left alone after the worker failed on it, which it may do again after as much work. */
 const FAILED_MS = 60_000;
+/** How long the worker's refusal of a file stands: a new release of the worker, or another try, may read it. */
+const REFUSED_MS = 60 * 60 * 1000;
 
 type Converted = Awaited<ReturnType<ImageConverter>>;
 
@@ -44,8 +46,8 @@ export function keepConversions(
   }
 
   function keep(key: string, result: Converted) {
-    const failed = !result.ok && result.code === "unavailable";
-    kept.set(key, { result, until: failed ? now() + FAILED_MS : Infinity });
+    const lasts = result.ok ? Infinity : result.code === "unavailable" ? FAILED_MS : REFUSED_MS;
+    kept.set(key, { result, until: now() + lasts });
     held += sizeOf(result);
     for (const oldest of kept.keys()) {
       if (held <= most) return;

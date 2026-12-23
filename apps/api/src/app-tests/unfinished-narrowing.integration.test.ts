@@ -866,7 +866,11 @@ async function world(cards: readonly Card[], levels: Levels = memoryLevels()) {
         }),
       },
       privateImages: { read: meanwhile.at("the picture's file", closed.image) },
-      images: { ...testDeps().images, draft: async () => ({ webp: BYTES, width: 4, height: 3 }) },
+      images: {
+        ...testDeps().images,
+        draft: async () => ({ webp: BYTES, width: 4, height: 3 }),
+        saved: async () => undefined,
+      },
       members: { has: async () => true, standing: () => standing() },
       discoverability: {
         get: async () => ({ searchEngines: true, aiSearch: false, title: "Found by this", description: "" }),

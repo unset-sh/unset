@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import type { DocumentDraft, DocumentSave } from "../accounts/index.ts";
 import type { Accounts } from "./accounts.ts";
-import { deadline, over, problem, respondWith, TOKEN } from "./accounts-test-fixtures.ts";
+import { deadline, over, problem, respondWith, TOKEN, unreachable } from "./accounts-test-fixtures.ts";
 
 const RKEY = "3jzfcijpj2z2a";
 const DRAFT_ID = "0b9c4f9e-3a52-4d8e-9a7f-1c2d3e4f5a6b";
@@ -176,7 +176,7 @@ describe("backend cards", () => {
     },
   ])("$name_throws_when_the_transport_fails", async ({ run }) => {
     const { accounts } = respondWith(() => {
-      throw new TypeError("synthetic backend unavailable");
+      throw unreachable();
     });
     await expect(run(accounts, deadline())).rejects.toThrow("service.unavailable");
   });

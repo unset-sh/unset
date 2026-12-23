@@ -145,6 +145,7 @@ function api() {
     { notificationSettings: { known: async () => true } } as never,
     {} as never,
     plugins,
+    undefined,
   );
   if (plugins.plugins === undefined) throw new Error("plugins are not on");
   return { plugins: plugins.plugins, deletionRequests: auth.routes.deletionRequests };

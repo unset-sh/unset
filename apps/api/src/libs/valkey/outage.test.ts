@@ -82,7 +82,9 @@ test("a spend fails soon while Valkey is down, never lands later, and works once
 /** A picture counted, then kept as a draft. */
 async function put(drafts: DraftStore, did: Did, image: ConvertedImage) {
   const started = await drafts.start(did);
-  return started.ok ? started.draft.keep(image, signedIn) : started;
+  return started.ok
+    ? started.draft.keep(image, { file: "0f".repeat(32), pdqs: [{ hash: "0".repeat(64), quality: 90 }] }, signedIn)
+    : started;
 }
 
 test("no limit counts for free while Valkey is away or silent, a report still goes, and each counts again after", async () => {

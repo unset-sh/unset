@@ -133,9 +133,9 @@ export type AccessEnded = {
    * Records that `person` is about to be put on a list, with a visit to `owner` by the graph job in case the caller is
    * cut off; null, and nothing recorded, when either ended something since `since` (`versions`) or their account is
    * being erased. `stands`, asked once the list was written, is whether neither ended it meanwhile. If so it is
-   * forgotten, as it is by `takenOff`, once the person is off the list again. Where another attempt at the same is under
-   * way or was left behind, or this one is not `settled` because a write of it may still land, it stays, and the graph
-   * job looks at the list.
+   * forgotten, as it is by `takenOff`, once the person is off the list again or, where they stay, was told of. Where
+   * another attempt at the same is under way or was left behind, or this one is not `settled` because a write of it may
+   * still land or its notice is not out yet, it stays, and the graph job looks at the list.
    */
   readonly admitting: (ask: Admission & { readonly since: string }) => Promise<{
     readonly stands: (settled: boolean) => Promise<boolean>;

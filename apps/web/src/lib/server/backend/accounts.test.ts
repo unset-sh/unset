@@ -6,6 +6,7 @@ import { describe, expect, test } from "vitest";
 import { AppError } from "../../errors/index.ts";
 import { type Accounts, createBackendAccounts } from "./accounts.ts";
 import type { ServerApp } from "./client.ts";
+import { unreachable } from "./accounts-test-fixtures.ts";
 
 const NONCE = `${"A".repeat(42)}Q`;
 const TOKEN = "s".repeat(32);
@@ -457,7 +458,7 @@ describe("backend accounts", () => {
         a.dismissNotificationsUpTo(TOKEN, signal, "00000000-0000-4000-8000-000000000001"),
     ],
   ] as const)("notification_%s_transport_failure_is_unavailable", async (_operation, run) => {
-    const fetcher = Object.assign(async () => Promise.reject(new TypeError("synthetic backend unavailable")), {
+    const fetcher = Object.assign(async () => Promise.reject(unreachable()), {
       preconnect: fetch.preconnect,
     });
     const accounts = createBackendAccounts({ url: "http://backend.internal:3000", fetcher });
@@ -773,7 +774,7 @@ describe("backend accounts", () => {
   test("a_backend_that_does_not_answer_is_unavailable_with_its_cause_unsent", async () => {
     const down = createBackendAccounts({
       url: "http://backend.internal:3000",
-      fetcher: (async () => Promise.reject(new TypeError("connect ECONNREFUSED"))) as unknown as typeof fetch,
+      fetcher: (async () => Promise.reject(unreachable())) as unknown as typeof fetch,
     });
     const refused = down.startSignIn("alice.example.com", NONCE, deadline());
     await expect(refused).rejects.toThrow(AppError);
@@ -822,12 +823,13 @@ describe("backend accounts", () => {
   });
 
   test.each([
-    ["read", (a: Accounts, signal: AbortSignal) => a.profile(TOKEN, signal)],
+    ["read", "service.unavailable", (a: Accounts, signal: AbortSignal) => a.profile(TOKEN, signal)],
     [
       "write",
+      "http.outcome_unknown",
       (a: Accounts, signal: AbortSignal) => a.addBookmark(TOKEN, { subject: "at://did:plc:a/b/c", key: "k" }, signal),
     ],
-  ] as const)("a_%s_left_while_backend_is_silent_stops_once_and_has_no_known_outcome", async (_kind, run) => {
+  ] as const)("a_%s_left_while_backend_is_silent_stops_once_and_has_no_known_outcome", async (_kind, code, run) => {
     const leaving = new AbortController();
     const asked: string[] = [];
     let stopped = 0;
@@ -845,7 +847,7 @@ describe("backend accounts", () => {
     );
     const outcome = run(createBackendAccounts({ url: "http://backend.internal:3000", fetcher }), leaving.signal);
     // Thrown, never a refusal: a refusal says the write did not happen, and nobody knows that here.
-    await expect(outcome).rejects.toMatchObject({ code: "service.unavailable" });
+    await expect(outcome).rejects.toMatchObject({ code });
     expect({ asked: asked.length, stopped }).toEqual({ asked: 1, stopped: 1 });
   });
 

@@ -41,6 +41,7 @@ import { createNotifications } from "../modules/notifications/service.ts";
 import { warnOnFailure } from "../shared/log/index.ts";
 import type { ChatAccounts } from "./chat-accounts.ts";
 import type { GraphWiring } from "./graph.ts";
+import type { JobsWiring } from "./jobs.ts";
 import type { PageWiring } from "./pages.ts";
 import type { PluginWiring } from "./plugins.ts";
 import { createSignInFollowUps, withFollowUps } from "./sign-in-follow-ups.ts";
@@ -52,6 +53,7 @@ export function wireAuth(
   { memberLists, spaceReader, notificationSettings }: GraphWiring,
   { runPageMutation, settlePage, publishAudiences }: PageWiring,
   { storedValues, spaceValues }: PluginWiring,
+  jobs: JobsWiring,
 ) {
   const { config, log, pool, lockPool, ownStoreLockPool, authDatabase, pdsCall, facts, identity, memberUser } = stores;
   const { sessionStore, signInParts, signInLock, groupGrantEnds, publicGuard } = stores;
@@ -130,6 +132,41 @@ export function wireAuth(
     page: { runPageMutation, settlePage, publishAudiences },
     recordSignIn: (viewer, userAgent) => notifications.recordSignIn(viewer, userAgent),
   });
+  const deletionRequests = createDeletionRequests(auth, {
+    announce: async (userId, sessionId) => {
+      const sent = await notify(
+        { insert: (notification) => notificationStore.insert(userId, notification, undefined) },
+        { reason: "account_deletion_requested", requesterSessionId: sessionId },
+      );
+      if (!sent.ok) throw new Error("notification.account_deletion_requested_refused");
+    },
+    sendMail,
+    mailFailed: (warning, result) => log.warn("account.deletion_mail_failed", { kind: warning, reason: result }),
+    // One the queue does not take is not sent again; that it failed is logged by now.
+    // ast-grep-ignore: no-silent-catch
+    warningOwed: (userId) => void warnings?.enqueue(userId).catch(() => undefined),
+    // A lease, as the whole deletion runs inside and waits for the member's server. Its own statements on the request
+    // refuse what comes late, and the sign-in's lock inside it keeps the account to one deletion.
+    alone: (userId, work) =>
+      withLease(
+        { pool: lockPool, log },
+        LockNamespace.deletionRequest,
+        userId,
+        ({ signal }) => work(signal),
+        // Outlasts what the sign-in's turn inside it may take, and its wait for it.
+        { waitMs: 30_000, totalMs: 6 * 60_000 },
+      ),
+    leaving: (did) => erasedMembers.leaving(did),
+  });
+  const warnings = jobs?.start({
+    name: "deletion-warning",
+    timeoutMs: 20_000,
+    // Some four hours, of the three days the member has to answer the warning.
+    attempts: 15,
+    run: async (userId, signal) => {
+      if ((await deletionRequests.warnAgain(userId, signal)) === "failed") throw new Error("deletion_warning.not_sent");
+    },
+  });
   return {
     grant,
     erasedMembers,
@@ -157,29 +194,7 @@ export function wireAuth(
       confirmations: createConfirmations(auth, sendMail, createCodeAttempts(authDatabase), methodChanges),
       accounts: createAccounts(auth, log, signInLock.exclusive),
       clearRecords: createMemberRecordsCleanup(underLease(pdsCall, signInLock)),
-      deletionRequests: createDeletionRequests(auth, {
-        announce: async (userId, sessionId) => {
-          const sent = await notify(
-            { insert: (notification) => notificationStore.insert(userId, notification, undefined) },
-            { reason: "account_deletion_requested", requesterSessionId: sessionId },
-          );
-          if (!sent.ok) throw new Error("notification.account_deletion_requested_refused");
-        },
-        sendMail,
-        mailFailed: (warning, result) => log.warn("account.deletion_mail_failed", { kind: warning, reason: result }),
-        // A lease, as the whole deletion runs inside and waits for the member's server. Its own statements on the request
-        // refuse what comes late, and the sign-in's lock inside it keeps the account to one deletion.
-        alone: (userId, work) =>
-          withLease(
-            { pool: lockPool, log },
-            LockNamespace.deletionRequest,
-            userId,
-            ({ signal }) => work(signal),
-            // Outlasts what the sign-in's turn inside it may take, and its wait for it.
-            { waitMs: 30_000, totalMs: 6 * 60_000 },
-          ),
-        leaving: (did) => erasedMembers.leaving(did),
-      }),
+      deletionRequests,
       exportOf: (did: Did, headers: Headers) =>
         exportMember(
           {

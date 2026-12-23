@@ -9,6 +9,8 @@ import {
   skipCheckForTestAccounts as clears,
   uploadsAllowed,
 } from "./upload.ts";
+import type { FileHashes } from "./contracts.ts";
+import { fileKey } from "./found-pictures.ts";
 import type { PictureScreen } from "./safety.ts";
 
 const did = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
@@ -40,6 +42,7 @@ function storing(kept: unknown[] = []): DraftStore {
   return {
     start: () => Promise.resolve({ ok: true, draft: { keep, giveBack: () => Promise.resolve() } }),
     take: () => Promise.resolve(undefined),
+    hashes: () => Promise.resolve(undefined),
   };
 }
 const keeps = storing();
@@ -200,20 +203,39 @@ describe("createImageUploads", () => {
     expect(put).toEqual([]);
   });
 
-  test("a_kept_picture_is_named_as_cleared_and_a_refused_one_is_not", async () => {
-    const cleared: unknown[] = [];
-    const send = (screen: PictureScreen) =>
-      createImageUploads({
-        check: clears,
-        convert: converts,
-        screen,
-        drafts: keeps,
-        cleared: async (...file) => (cleared.push(file), Promise.reject(new Error("down"))),
-      }).upload(did, image.webp, context, signedIn);
-    expect((await send(() => Promise.resolve("refused"))).ok).toBe(false);
-    expect(cleared).toEqual([]);
-    expect((await send(passes)).ok).toBe(true);
-    expect(cleared).toEqual([[image.webp, pdqs]]);
+  test("the hashes of a picture are kept once it is saved in a record, not while it is only a draft", async () => {
+    const held = new Map<string, FileHashes>();
+    const drafts: DraftStore = {
+      ...keeps,
+      start: async () => ({
+        ok: true,
+        draft: {
+          keep: async (_image, hashes) => (held.set(`${did} one`, hashes), { ok: true, id: "one" }),
+          giveBack: async () => undefined,
+        },
+      }),
+      hashes: async (owner, id) => (id === "down" ? Promise.reject(new Error("down")) : held.get(`${owner} ${id}`)),
+    };
+    const kept: unknown[] = [];
+    const uploads = createImageUploads({
+      check: clears,
+      convert: converts,
+      screen: passes,
+      drafts,
+      hashes: { keep: async (...row) => void kept.push(row) },
+    });
+    expect((await uploads.upload(did, image.webp, context, signedIn)).ok).toBe(true);
+    await uploads.saved(did, ["gone", "down"]);
+    expect(kept).toEqual([]);
+    await uploads.saved(did, ["down", "one"]);
+    expect(kept).toEqual([[fileKey(image.webp), pdqs]]);
+  });
+
+  test("a store of hashes that is away does not fail the save", async () => {
+    const drafts: DraftStore = { ...keeps, hashes: async () => ({ file: "0f".repeat(32), pdqs }) };
+    const hashes = { keep: () => Promise.reject(new Error("down")) };
+    const uploads = createImageUploads({ check: clears, convert: converts, screen: passes, drafts, hashes });
+    expect(await uploads.saved(did, ["one"])).toBeUndefined();
   });
 
   /** A day of `most` pictures, and what `send` answers for each picture and how often the worker had one. */

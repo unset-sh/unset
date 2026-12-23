@@ -150,7 +150,7 @@ describe("a sign-in under way", () => {
 
 describe("a database from before sign-ins had names, brought up to date", () => {
   /** The newest migration such a database has. */
-  const NEWEST = "20261223170041_picture_hash";
+  const NEWEST = "20261223174843_picture_hash_count";
   const migrateOn = async (): Promise<unknown> =>
     postgres.migrate({
       connection: {

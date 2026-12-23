@@ -226,6 +226,7 @@ test.each([
       { notificationSettings: {} } as never,
       {} as never,
       { storedValues: { forget: async () => undefined } } as never,
+      undefined,
     );
     expect(await routes.accounts.delete(new Headers({ authorization: `Bearer ${token}` }))).toBe(outcome);
     const kept = await postgres.sql(

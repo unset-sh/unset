@@ -193,7 +193,11 @@ export async function startSetupApp(
         now: () => new Date().toISOString(),
         privateSpace: createPrivateSpace(pdsCall),
         official: () => false,
-        pictures: { draft: () => Promise.resolve(undefined), upload: () => Promise.reject(new Error("no picture")) },
+        pictures: {
+          draft: () => Promise.resolve(undefined),
+          saved: () => Promise.resolve(),
+          upload: () => Promise.reject(new Error("no picture")),
+        },
       }),
       pages,
       audiences: { ...copies, ...levelTurns },

@@ -1,5 +1,5 @@
 import { describe, expect, test, vi } from "vitest";
-import { deadline, over, problem, respondWith, TOKEN } from "./accounts-test-fixtures.ts";
+import { deadline, over, problem, respondWith, TOKEN, unreachable } from "./accounts-test-fixtures.ts";
 
 const NONCE = `${"A".repeat(42)}Q`;
 const LEGAL = { terms: "2026-12-01", privacy: "2026-12-02" };
@@ -32,7 +32,7 @@ describe("backend session", () => {
       expect(await over(status, problem(status, code)).accounts.signInServer(TOKEN, deadline())).toBeNull();
     }
     const { accounts } = respondWith(() => {
-      throw new TypeError("synthetic backend unavailable");
+      throw unreachable();
     });
     expect(await accounts.signInServer(TOKEN, deadline())).toBeNull();
   });
@@ -67,7 +67,7 @@ describe("backend session", () => {
       );
     }
     const down = respondWith(() => {
-      throw new TypeError("synthetic backend unavailable");
+      throw unreachable();
     });
     await expect(down.accounts.acceptLegal(TOKEN, LEGAL, deadline())).rejects.toThrow("service.unavailable");
   });
@@ -125,7 +125,7 @@ describe("backend session", () => {
       "service.unavailable",
     );
     const down = respondWith(() => {
-      throw new TypeError("synthetic backend unavailable");
+      throw unreachable();
     });
     await expect(down.accounts.signOut(TOKEN, deadline())).rejects.toThrow("service.unavailable");
     await expect(over(503).accounts.signOut(TOKEN, deadline())).rejects.toThrow("service.unavailable");

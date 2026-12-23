@@ -1,8 +1,10 @@
 // Eden Treaty: every call answers `{ data, error }`,
 // with `error.status` and `error.value` typed per status. A fetch that fails (backend down, the deadline) does not
-// reject: it answers status 503 with the thrown error as its value, which carries no code, so it is unavailable here.
+// reject: it answers status 503 with the thrown error as its value. `LostAnswer` says a change may have been done all
+// the same; any other carries no code, so it is unavailable here.
 import { AppError, type ErrorCode } from "../../errors/index.ts";
 import type { Refusal } from "../accounts/index.ts";
+import { LostAnswer } from "./client.ts";
 
 /**
  * The problem codes a route's refusals can carry, read from the server's type. `untrusted_origin` is left out: web sends
@@ -33,21 +35,22 @@ export function fieldOf<F extends string>(error: { value: unknown }, fields: Rea
   return typeof value?.field === "string" && fields.has(value.field) ? (value.field as F) : null;
 }
 
-/** A refusal for `error` from `table`, or unavailable for anything outside it. */
+/** A refusal for `error` from `table`, or unavailable for anything outside it; a lost answer is thrown as it is. */
 export function mapped(error: { value: unknown }, table: Readonly<Record<string, ErrorCode>>): Refusal {
+  if (error.value instanceof LostAnswer) throw error.value;
   const code = codeOf(error);
   const known = code !== null && Object.hasOwn(table, code) ? table[code] : undefined;
   if (known === undefined) throw new AppError("service.unavailable");
   return refusal(known, code === NO_SESSION);
 }
 
-/** Runs one call; anything that throws on the way (a body Eden cannot read) is `service.unavailable`, cause kept. */
+/** Runs one call; anything that throws on the way (a body Eden cannot read) is `service.unavailable`, or of unknown outcome where a change's answer was lost; cause kept. */
 export async function call<T>(run: () => Promise<T>): Promise<T> {
   try {
     return await run();
   } catch (cause) {
     if (cause instanceof AppError) throw cause;
-    throw new AppError("service.unavailable", { cause });
+    throw new AppError(cause instanceof LostAnswer ? "http.outcome_unknown" : "service.unavailable", { cause });
   }
 }
 

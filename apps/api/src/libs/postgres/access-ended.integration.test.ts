@@ -131,6 +131,21 @@ test("a write to a list is noted before it and forgotten after, and leaves no vi
   expect([await rows(), await sql("SELECT count(*) FROM app.graph_due")]).toEqual([0, "0"]);
 });
 
+test("one kept until its notice is out leaves its visit too, and nothing after it, also when it is ended meanwhile", async () => {
+  const ended = createAccessEnded(pool);
+  const asked = await ended.admitting(admission(await ended.versions(ACTOR, OTHER)));
+  expect(await asked?.stands(false)).toBe(true);
+  expect([await rows(), await sql("SELECT did FROM app.graph_due")]).toEqual([1, OTHER]);
+  await asked?.takenOff();
+  expect([await rows(), await sql("SELECT count(*) FROM app.graph_due")]).toEqual([0, "0"]);
+  const next = await ended.admitting(admission(await ended.versions(ACTOR, OTHER)));
+  await next?.stands(false);
+  await ended.begin({ actor: OTHER, other: ACTOR, actions: ["remove_follower"], askedAt: new Date().toISOString() });
+  expect(await ended.admissions(OTHER)).toMatchObject([{ person: ACTOR, stale: true }]);
+  await next?.takenOff();
+  expect(await ended.admissions(OTHER)).toEqual([]);
+});
+
 test("one that overlaps another leaves the list to be looked at, and what ended the first holds for it", async () => {
   const ended = createAccessEnded(pool);
   const first = await ended.admitting(admission(await ended.versions(ACTOR, OTHER)));
