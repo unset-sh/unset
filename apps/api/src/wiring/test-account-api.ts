@@ -1,6 +1,7 @@
 // Test support for account-leaving.integration.test.ts and sign-in-routes.integration.test.ts: one copy of the API as far as signing in and deleting an
 // account go, over real Postgres. It can stop dead after a step of a deletion, as a killed process does: that step is
 // done, nothing after it runs, and its connections and locks are gone. The systems outside unset stand in and outlive it.
+import { usedSessions } from "../libs/postgres/test-account.ts";
 import { Secret } from "@unset-sh/server-kit";
 import { createJweSealer, parseKeyring } from "@unset-sh/seal";
 import { createGrant } from "../libs/atproto/oauth/grant.ts";
@@ -172,7 +173,9 @@ export async function startAccountApi(
     /** Signs `did` in on one more browser; its token, or null when the sign-in is refused. */
     async signIn(did: Did): Promise<string | null> {
       const result = await sessions.complete(`code=c&state=s&sub=${did}`, NONCE, undefined, undefined);
-      return result.ok ? result.sessionToken : null;
+      if (!result.ok) return null;
+      await usedSessions((text) => postgres.sql(database, text));
+      return result.sessionToken;
     },
     /** Who `token` is signed in as; null when its session is refused. */
     signedInAs: async (token: string) => (await sessions.current(headersOf(token)))?.did ?? null,

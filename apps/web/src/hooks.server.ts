@@ -34,7 +34,7 @@ import { cookieValue, dropCookie, putCookie, SITE_PATH } from "#lib/server/sign-
 import { loginAttemptSigningKey, mintLoginAttempt, verifiedLoginAttempt } from "#lib/server/sign-in/login-attempt.ts";
 import { themeOr } from "#lib/theme.ts";
 import { accessOf, accessWords } from "#lib/accessibility.ts";
-import { forgetSession, memberOf } from "#lib/server/sign-in/session.ts";
+import { forgetSession, memberOf, UNFINISHED } from "#lib/server/sign-in/session.ts";
 import { AGREED_VERSIONS } from "#lib/legal/documents.ts";
 import { emailGate, TERMS_PATH, termsGate, VERIFY_EMAIL_PATH } from "#lib/server/sign-in/email-gate.ts";
 import { FRAME_SOURCES } from "#lib/embeds/providers.ts";
@@ -175,7 +175,11 @@ async function sessionProblem(
 ): Promise<Refusal | undefined> {
   if (policy.session === undefined) return undefined;
   deadline.throwIfAborted();
-  const member = await timed("session", () => memberOf(event, deadline, policy.sessionCheck));
+  const asking = await timed("session", () => memberOf(event, deadline, policy.sessionCheck));
+  // Said on any page, also one a visitor may read: whoever opens it believes they have just signed in.
+  if (asking === UNFINISHED && event.request.method === "GET" && wantsPage(event.request, event.isDataRequest))
+    redirect(303, withErrorParam("/login", "login.unfinished"));
+  const member = asking === UNFINISHED ? undefined : asking;
   const membersOwn = needsItsMember(event.request.method, event.url, policy);
   if (member === undefined) {
     // A member's window, posted once they signed out, is not a visitor's: they sign in again first.

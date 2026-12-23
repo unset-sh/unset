@@ -138,6 +138,30 @@ describe("the session cookie", () => {
   });
 });
 
+describe("a session made for another browser, or before this one signed out", () => {
+  test.each(["/setup/continue", "/home", "/"])(
+    "%s says that the sign-in did not finish here, and offers one",
+    async (path) => {
+      let over = false;
+      special = (call) => {
+        if (call.path !== "/me/session") return undefined;
+        const answer = problem(401, "no_session");
+        if (over) return answer;
+        over = true;
+        return { ...answer, headers: { ...answer.headers, "sign-in": "unfinished" } };
+      };
+      const headers = { ...cookieOf(tokenOf("anna")), accept: "text/html" };
+      const answer = await web.call(path, { headers });
+      expect([answer.status, answer.headers.location]).toEqual([303, "/login?error=login.unfinished"]);
+      expect(sessionCookies(answer)).toEqual([]);
+      const form = await web.call("/login?error=login.unfinished", { headers });
+      expect(form.status).toBe(200);
+      expect(form.body).toContain("didn't finish in this browser, so nobody is signed in here. Sign in again.");
+      expect(form.body).toContain('name="handle"');
+    },
+  );
+});
+
 describe("two members at the same time", () => {
   test("each page shows only its own member's data", async () => {
     // Neither profile is answered before both are asked for, so the two pages are being built side by side.

@@ -5,7 +5,7 @@
 import type { RequestEvent } from "@sveltejs/kit";
 import type { EmailStatus, LegalVersions } from "../accounts/index.ts";
 import { services } from "../compose.ts";
-import { cookieValue } from "./cookies.ts";
+import { cookieValue, nonceOf } from "./cookies.ts";
 
 /** A signed-in member: their DID, the token every call for them carries, whether their email is confirmed, and the
  * legal versions they last agreed to. */
@@ -19,10 +19,13 @@ export type Member = {
 /** Only a page read may reuse a kept answer; a form post may change the session, so it asks and the next read does too. */
 const reads = (request: Request): boolean => request.method === "GET" || request.method === "HEAD";
 
+/** A new session that was made for another browser, or for this one before it signed out; it is over. */
+export const UNFINISHED = "unfinished";
+
 type Asking = Pick<RequestEvent, "request">;
 
 /**
- * The member this request's session cookie belongs to, or undefined; throws when backend cannot say. `checks`: the
+ * The member this request's session cookie belongs to, undefined for nobody, or `UNFINISHED`; throws when backend cannot say. `checks`: the
  * request only asks whether they are signed in (RoutePolicy `sessionCheck`), so no kept answer will do, and it does not
  * renew the session. Any other question does: backend moves the session's end, with nothing for the browser to keep.
  */
@@ -30,16 +33,15 @@ export async function memberOf(
   { request }: Asking,
   deadline: AbortSignal,
   checks = false,
-): Promise<Member | undefined> {
+): Promise<Member | typeof UNFINISHED | undefined> {
   const token = cookieValue(request.headers.get("cookie"), "session");
   if (token === null) return undefined;
   const { accounts, sessions } = services();
   const kept = reads(request) && !checks ? sessions.fresh(token) : undefined;
-  const nonce = cookieValue(request.headers.get("cookie"), "nonce");
-  const found = kept ?? (await accounts.memberOf(token, deadline, !checks, nonce));
-  if (found === null) {
+  const found = kept ?? (await accounts.memberOf(token, nonceOf(request), deadline, !checks));
+  if (found === null || found === UNFINISHED) {
     sessions.forget(token);
-    return undefined;
+    return found ?? undefined;
   }
   if (kept === undefined && !checks) {
     if (reads(request)) sessions.keep(token, found);

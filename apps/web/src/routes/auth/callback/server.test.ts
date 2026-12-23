@@ -176,6 +176,6 @@ describe("GET /auth/callback", () => {
     await start("member");
     expect(await answer("member")).toBe("/setup/continue");
     expect(jar.get(SESSION)).toBe("session-of-member");
-    expect(signOut).toHaveBeenCalledWith("session-before", expect.anything());
+    expect(signOut).toHaveBeenCalledWith("session-before", jar.get("__Host-oauth_nonce"), expect.anything());
   });
 });

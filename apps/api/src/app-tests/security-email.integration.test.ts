@@ -101,8 +101,8 @@ afterAll(async () => {
 /** A browser of the member's that signed in just now: its session's token. */
 async function signIn(): Promise<string> {
   const token = randomUUID();
-  await admin(`INSERT INTO auth."session" ("expiresAt", token, "updatedAt", "userId", did)
-    VALUES (now() + interval '1 day', '${token}', now(), '${userId}', '${DID}')`);
+  await admin(`INSERT INTO auth."session" ("expiresAt", token, "updatedAt", "userId", did, arrived)
+    VALUES (now() + interval '1 day', '${token}', now(), '${userId}', '${DID}', true)`);
   return token;
 }
 /** Asks as the member, from `browser` or else each time from a browser that signed in just now, so only the day's limit can refuse. */

@@ -74,8 +74,8 @@ async function member(did: Did, name: string): Promise<string> {
     `INSERT INTO app.oauth_session (did, sealed, client_kid, updated_at) VALUES ('${did}', 's1.k1.x', 'k1', now())`,
   );
   const token = `token-${name}`;
-  await admin(`INSERT INTO auth."session" ("expiresAt", token, "updatedAt", "userId", did)
-    SELECT now() + interval '1 day', '${token}', now(), id, '${did}' FROM auth."user" WHERE name = '${name}'`);
+  await admin(`INSERT INTO auth."session" ("expiresAt", token, "updatedAt", "userId", did, arrived)
+    SELECT now() + interval '1 day', '${token}', now(), id, '${did}', true FROM auth."user" WHERE name = '${name}'`);
   return `${token}.${await makeSignature(token, SECRET)}`;
 }
 

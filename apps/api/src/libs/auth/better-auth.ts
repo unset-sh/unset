@@ -16,7 +16,7 @@ import { jwt } from "better-auth/plugins/jwt";
 import { twoFactor } from "better-auth/plugins/two-factor";
 import { inArray, like, or } from "drizzle-orm";
 import { CONSENT_SCOPES } from "../../modules/agents/contracts.ts";
-import { SESSION_USE } from "../../modules/session/contracts.ts";
+import { BROWSER_NONCE_HEADER, SESSION_USE } from "../../modules/session/contracts.ts";
 import type { Fetch } from "../egress/index.ts";
 import { type Did, parseDid } from "../../shared/identity/index.ts";
 import { StoreError } from "../../shared/store-error.ts";
@@ -205,6 +205,8 @@ export function createAuth(options: AuthOptions) {
       additionalFields: {
         did: { type: "string", required: true, input: false },
         arrived: { type: "boolean", required: true, input: false, defaultValue: false },
+        // Until then: the key of the browser it was made for (oauth/grant.ts `browserKey`), the only one it arrives in.
+        browser: { type: "string", required: false, input: false, returned: false },
       },
       // Sliding expiry written out so an upgrade cannot change it: a session ends after SESSION_EXPIRES_IN_S without
       // use, and a use after SESSION_UPDATE_AGE_S since the last renewal moves its end forward.
@@ -305,13 +307,40 @@ export const PASSKEY_ALGORITHMS = [-8, -7, -257];
 
 export type Auth = ReturnType<typeof createAuth>;
 
+/** How the first use of the session these headers bring was settled: `unfinished`, it was made for another browser. */
+const firstUses = new WeakMap<Headers, "arrived" | "unfinished">();
+
+/** Whether the session these headers brought ended because its sign-in was not this browser's. */
+export const signInUnfinished = (headers: Headers): boolean => firstUses.get(headers) === "unfinished";
+
 /**
- * The caller's session, or null when there is none. Always read from the database, so one that ended elsewhere is seen
+ * The caller's session, or null when there is none. The request that brings a session for the first time settles whether
+ * it is this browser's (sign-in-attempts.ts `arrive`); one that does not say which browser it comes from gets null.
+ * Throws StoreError as `lookAtSession` does.
+ */
+export async function readSession(auth: Auth, headers: Headers) {
+  const found = await lookAtSession(auth, headers);
+  if (found === null) return null;
+  if (!found.session.arrived) {
+    const browser = headers.get(BROWSER_NONCE_HEADER);
+    const answer = await auth.api
+      .atprotoArrived({ body: { session: found.session.id, ...(browser === null ? {} : { browser }) } })
+      .catch((cause: unknown) => Promise.reject(new StoreError("store.unavailable", { cause })));
+    if (answer === "other_browser") firstUses.set(headers, "unfinished");
+    if (answer !== "arrived") return null;
+  }
+  firstUses.set(headers, "arrived");
+  return found;
+}
+
+/**
+ * The session these headers bring as it is stored, with no question about the browser: for a look of the API's own.
+ * Always read from the database, so one that ended elsewhere is seen
  * on the next request. Throws StoreError when the database cannot say, which is not "no session": Better Auth 1.7.30
  * answers whatever its adapter threw with a server error of its own (dist/api/routes/session.mjs, `getSession`).
  * `disableRefresh` answers before the write there that moves the session's end.
  */
-export async function readSession(auth: Auth, headers: Headers) {
+export async function lookAtSession(auth: Auth, headers: Headers) {
   try {
     return await auth.api.getSession({
       headers,
@@ -334,6 +363,9 @@ const SESSIONLESS = new Set<unknown>(["UNAUTHORIZED", "SESSION_REQUIRED", "INVAL
  * that refusal stands only once the database says so too; otherwise this throws StoreError.
  */
 export async function asCaller<T>(auth: Auth, headers: Headers, call: () => Promise<T>): Promise<T> {
+  // Better Auth's own read asks nothing about the browser, so a session's first use is settled before it.
+  if (firstUses.get(headers) !== "arrived" && (await readSession(auth, headers)) === null)
+    throw new APIError("UNAUTHORIZED", { code: "UNAUTHORIZED", message: "No session" });
   try {
     return await call();
   } catch (error) {

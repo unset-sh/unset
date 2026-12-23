@@ -361,8 +361,11 @@ The callback clears neither of the last two. When its answer lands, the browser 
 in another tab, and an old, repeated or broken callback must not cancel that one. They expire by themselves, and backend
 takes each sign-in once.
 
-Two sign-ins whose callbacks are both under way can finish in either order, and the browser keeps the session of the one
-that answers last.
+Two sign-ins whose callbacks are both under way can finish in either order. Backend takes a new session only from the
+browser it was made for: the first call with a session says which nonce the browser has, or `none`
+(`src/lib/server/backend/session.ts` `fromBrowser`). That is the gate's question before a page, and the callback and
+`/logout`, which have no gate; `src/posts.test.ts` sends a new session to every route and checks it. Where the nonce is
+another by then, the page goes to `/login`, which says that the sign-in did not finish in this browser.
 
 `/login` takes a handle and sends the browser to that account's server, which sends it back to `/auth/callback`. Its "Create an account" posts to `/login/create`, which sends the browser to the API's sign-up server (`SIGN_UP_SERVER`, prompt=create) instead, back through the same callback. Sign-up is closed unless the API has that setting: the button is still shown, and pressing it answers "Creating an account here isn't open yet."
 A member whose sign-in predates a permission unset now asks for gets "Sign in again", a form posting to `/login/again`, taken only from that member's own window: it starts the authorization for the member's own DID, keeps this browser's session until the new sign-in is there, and brings them back to the page they were on (`next`).

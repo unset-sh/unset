@@ -10,12 +10,12 @@ import {
 } from "../../shared/identity/email.ts";
 import { deviceLabel, storedDevice } from "../../utils/device-label.ts";
 import { askedBy, type Did, parseDid } from "../../shared/identity/index.ts";
-import { BROWSER_NONCE_HEADER, type SessionSummary } from "../../modules/session/contracts.ts";
+import type { SessionSummary } from "../../modules/session/contracts.ts";
 import type { Logger } from "../../shared/log/index.ts";
 import { StoreError } from "../../shared/store-error.ts";
-import { BROWSER_NONCE, type StartResult } from "../atproto/oauth/grant.ts";
+import type { StartResult } from "../atproto/oauth/grant.ts";
 import type { CompleteResult } from "./atproto-plugin.ts";
-import { asCaller, type Auth, readSession } from "./better-auth.ts";
+import { asCaller, type Auth, lookAtSession, readSession, signInUnfinished } from "./better-auth.ts";
 
 export { createAuth, TELEMETRY_VARIABLES, telemetryVariablesSet } from "./better-auth.ts";
 export { createAuthDatabase } from "./database.ts";
@@ -62,6 +62,8 @@ export type Sessions = {
   ): Promise<CompleteResult>;
   /** The caller's session, from its `Authorization: Bearer` token; null when there is none or it ended. */
   current(headers: Headers): Promise<{ readonly did: Did; readonly expiresAt: Date } | null>;
+  /** Whether `current` just answered null because the session was made by a sign-in of another browser, and ended it. */
+  unfinished(headers: Headers): boolean;
   /**
    * The session a sign-in just made, for the API's own look at it: whose it is and what they agreed to (as `legal`). No
    * use of the session, which the browser has yet to get: only a request of the browser's own says that it arrived. Null
@@ -134,23 +136,8 @@ export function createSessions(auth: Auth, options: SessionsOptions): Sessions {
   // One session read per request: the authz macro's `current` and a route's own `email` share it, keyed by the
   // request's Headers object. Each asks the database, so a session ended elsewhere is seen on the next request.
   const reads = new WeakMap<Headers, ReturnType<typeof readSession>>();
-  /**
-   * The session a browser's request brings. The first use that names the browser marks it as arrived and ends what else
-   * this browser has open, or finds that it is over itself (sign-in-attempts.ts `arrive`). One that names none, or by
-   * text that is no nonce, settles nothing: web sends the nonce when it asks who is there, before any page.
-   */
-  const used = async (headers: Headers) => {
-    const found = await readSession(auth, headers);
-    if (found === null || found.session.arrived) return found;
-    const nonce = headers.get(BROWSER_NONCE_HEADER);
-    if (nonce === null || !BROWSER_NONCE.test(nonce)) return found;
-    const lives = await auth.api
-      .atprotoArrived({ body: { session: found.session.id, nonce } })
-      .catch((cause: unknown) => Promise.reject(new StoreError("store.unavailable", { cause })));
-    return lives ? found : null;
-  };
   const get = async (headers: Headers) => {
-    const read = reads.get(headers) ?? used(headers);
+    const read = reads.get(headers) ?? readSession(auth, headers);
     reads.set(headers, read);
     const found = await read;
     const viewer = found === null ? null : viewerOf(found);
@@ -182,7 +169,7 @@ export function createSessions(auth: Auth, options: SessionsOptions): Sessions {
     return found === null ? undefined : agreedBy(found);
   }
   /** The session of `token` as it is, with nothing marked: `get` is for what a browser sends. */
-  const lookAt = (token: string) => readSession(auth, new Headers({ authorization: `Bearer ${token}` }));
+  const lookAt = (token: string) => lookAtSession(auth, new Headers({ authorization: `Bearer ${token}` }));
   async function acceptLegal(headers: Headers, versions: LegalVersions): Promise<boolean> {
     const found = await get(headers);
     const did = found === null ? null : parseDid(found.session.did);
@@ -202,6 +189,7 @@ export function createSessions(auth: Auth, options: SessionsOptions): Sessions {
   }
   return {
     legal,
+    unfinished: signInUnfinished,
     acceptLegal,
     start: (handle, nonce, held) =>
       auth.api.atprotoSignIn({ body: { handle, nonce, ...(held === undefined ? {} : { held }) } }),

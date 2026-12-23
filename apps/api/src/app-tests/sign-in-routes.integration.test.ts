@@ -42,6 +42,8 @@ beforeAll(async () => {
 afterAll(() => postgres.stop());
 afterEach(() => api.kill());
 
+/** The browser each session was made in, whose nonce web sends with it. */
+const browsers = new Map<string, string>();
 type Asked = { readonly body?: unknown; readonly token?: string; readonly headers?: Record<string, string> };
 async function call(method: string, path: string, { body, token, headers = {} }: Asked = {}) {
   const response = await app.handle(
@@ -49,7 +51,9 @@ async function call(method: string, path: string, { body, token, headers = {} }:
       method,
       headers: {
         ...(body === undefined ? {} : { "content-type": "application/json" }),
-        ...(token === undefined ? {} : { authorization: `Bearer ${token}` }),
+        ...(token === undefined
+          ? {}
+          : { authorization: `Bearer ${token}`, "browser-nonce": browsers.get(token) ?? "none" }),
         ...headers,
       },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
@@ -68,7 +72,9 @@ async function begin(nonce: string, did: Did = ann, token?: string): Promise<str
 const held = (token: string | undefined) => (token === undefined ? {} : { token });
 const comeBack = async (query: string, nonce: string) => {
   const { status, answer } = await call("POST", "/auth/sign-in/atproto/callback", { body: { query, nonce } });
-  return { status, code: answer.code, token: String(answer.sessionToken) };
+  const token = String(answer.sessionToken);
+  if (status === 200) browsers.set(token, nonce);
+  return { status, code: answer.code, token };
 };
 async function signIn(nonce: string, did?: Did): Promise<string> {
   const { status, token } = await comeBack(await begin(nonce, did), nonce);

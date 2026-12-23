@@ -89,6 +89,12 @@ export function dropSignedIn(cookies: Cookies): void {
   for (const cookie of ["session", "nonce", "target", "next", "agent", "chat"] as const) dropCookie(cookies, cookie);
 }
 
+/** This browser's sign-in nonce, or null: every tab has the same, so backend knows which sign-ins are one browser's. */
+export const nonceOf = (request: Request): string | null => {
+  const nonce = cookieValue(request.headers.get("cookie"), "nonce");
+  return nonce !== null && NONCE.test(nonce) ? nonce : null;
+};
+
 /** The value of `cookie`, URI-decoded, when exactly one is sent and it has the cookie's shape, else null. */
 export function cookieValue(header: string | null, cookie: BrowserCookie): string | null {
   const name = COOKIES[cookie].name;

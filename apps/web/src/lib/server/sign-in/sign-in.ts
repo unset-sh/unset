@@ -13,8 +13,8 @@ import {
   decodeTarget,
   dropCookie,
   encodeTarget,
-  NONCE,
   newNonce,
+  nonceOf,
   putCookie,
   putSessionCookie,
   SITE_PATH,
@@ -37,16 +37,7 @@ export function single(form: FormData, name: string): string | null {
   return values.length === 1 && typeof values[0] === "string" ? values[0] : null;
 }
 
-/**
- * This browser's nonce, or null: every tab starts with the same, so backend knows which sign-ins are one browser's and
- * lets only the last one started finish.
- */
-const nonceOf = (request: Request): string | null => {
-  const nonce = cookieValue(request.headers.get("cookie"), "nonce");
-  return nonce !== null && NONCE.test(nonce) ? nonce : null;
-};
-
-/** The same, or a new one. Each start of a signed-in browser and each visit to the form keeps it for longer. */
+/** This browser's nonce, or a new one. Each start of a signed-in browser and each visit to the form keeps it for longer. */
 const browserNonce = (request: Request): string => nonceOf(request) ?? newNonce();
 
 /**
@@ -172,7 +163,7 @@ export async function completeSignIn(
   // The same member's session this browser held before ends now: one browser, one session. Best effort, so a failure
   // here never costs the member the sign-in; backend's expiry ends it otherwise.
   if (held !== null && held !== completed.token) {
-    await accounts.signOut(held, deadline).catch(() => log.warn("auth.replaced_session_kept", {}));
+    await accounts.signOut(held, nonce, deadline).catch(() => log.warn("auth.replaced_session_kept", {}));
   }
   putSessionCookie(cookies, completed.token);
   log.info("auth.login_succeeded", {});

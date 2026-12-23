@@ -54,17 +54,22 @@ const posts = await readPosts();
 const listed = ({ route, action }: Post) => Object.hasOwn(policyOf(route)?.takesAnyMember ?? {}, action);
 
 let writes: string[] = [];
+/** What each call with a session no page has brought before (`first-`) said of its browser, in order. */
+let brought: unknown[] = [];
 let api: Awaited<ReturnType<typeof startApi>>;
 let web: Awaited<ReturnType<typeof startWeb>>;
 
 beforeAll(async () => {
-  api = await startApi(({ method, path, token }: ApiCall) => {
+  api = await startApi(({ method, path, token, headers }: ApiCall) => {
     if (method !== "GET") writes.push(`${method} ${path}`);
+    if (token?.startsWith("first-") === true) brought.push(headers["browser-nonce"]);
+    if (path === "/auth/sign-in/atproto/callback")
+      return json({ sessionToken: "x".repeat(32), expiresAt: new Date(Date.now() + 86_400_000).toISOString() });
     if (/^\/auth\/sign-(in|up)\/atproto$/.test(path)) return json({ url: "https://pds.example/authorize" });
     if (path === "/auth/sign-out") return { status: 204 };
     if (path === "/me/notification-settings") return problem(403, "scope_missing");
     if (path !== "/me/session") return problem(404, "not_found");
-    const did = MEMBERS[token ?? ""];
+    const did = token?.startsWith("first-") === true ? BEN : MEMBERS[token ?? ""];
     if (did === undefined) return problem(401, "no_session");
     const expiresAt = new Date(Date.now() + 86_400_000).toISOString();
     return json({ did, expiresAt, email: "confirmed", legal: AGREED_VERSIONS });
@@ -91,10 +96,10 @@ async function send(address: string, cookie?: string, accept = "*/*", fields: Re
     },
     body,
   });
-  // Each cookie the answer sets, `-` before one it drops. The session's own is sent again as it was, so only its end counts.
-  const cookies = (answer.headers["set-cookie"] ?? [])
-    .map((line) => `${line.includes("Max-Age=0") ? "-" : ""}${line.split("=")[0]}`)
-    .filter((name) => name !== "__Host-sid");
+  // Each cookie the answer sets, `-` before one it drops.
+  const cookies = (answer.headers["set-cookie"] ?? []).map(
+    (line) => `${line.includes("Max-Age=0") ? "-" : ""}${line.split("=")[0]}`,
+  );
   return { status: answer.status, body: answer.body.trim(), location: answer.headers.location, writes, cookies };
 }
 
@@ -226,4 +231,35 @@ test('Ada\'s "Sign in again", with no script, leaves Ben signed in and starts no
   const own = await send(action, ADAS_TOKEN, "text/html", { next: "/settings/notifications" });
   expect(own).toMatchObject({ status: 303, location: "/login/continue" });
   expect(own.writes).toContain("POST /auth/sign-in/atproto");
+});
+
+// The API signs in with a new session only where its first use says which browser it is in (apps/api, sign-in-attempts.ts),
+// so every way there is to bring one says it, or that the browser has no nonce.
+describe("the first call with a session names its browser", () => {
+  const pages = Object.keys(
+    import.meta.glob(["./routes/**/+page.svelte", "./routes/**/+page.server.ts", "./routes/**/+server.ts"]),
+  ).map((file) => file.slice("./routes".length, file.lastIndexOf("/")) || "/");
+  const ways = [
+    ...[...new Set(pages)].map((route) => ({ method: "GET", address: addressOf(route) })),
+    ...posts.map((post) => ({ method: "POST", address: naming(post.address, BEN) })),
+  ].map((way) => (way.address === "/auth/callback" ? { ...way, address: "/auth/callback?code=c&state=s" } : way));
+  let sent = 0;
+  const bringing: string[] = [];
+
+  test.each(ways)("$method $address", async ({ method, address }) => {
+    for (const nonce of ["n".repeat(43), undefined]) {
+      brought = [];
+      const cookie = `__Host-sid=first-${"x".repeat(32)}${sent++}${nonce === undefined ? "" : `; __Host-oauth_nonce=${nonce}`}`;
+      const post = { origin: ORIGIN, "content-type": "application/x-www-form-urlencoded", "content-length": "0" };
+      await web.call(address, { method, headers: { cookie, accept: "text/html", ...(method === "POST" ? post : {}) } });
+      if (brought.length > 0) {
+        expect(brought[0]).toBe(nonce ?? "none");
+        bringing.push(`${method} ${address.split("?")[0]}`);
+      }
+    }
+  });
+
+  test("and those that ask no gate first were among them", () => {
+    expect(bringing).toEqual(expect.arrayContaining(["GET /setup/continue", "GET /auth/callback", "POST /logout"]));
+  });
 });

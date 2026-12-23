@@ -40,6 +40,7 @@ export const ERROR_CODES = {
   /** The browser started another sign-in after this one, which only that one can finish. */
   "login.replaced": { status: 403, public: true },
   "login.session_ended": { status: 401, public: true },
+  "login.unfinished": { status: 401, public: true },
   /** Signed in here, but the member's own server ended unset's access (routes/login/reconnect). */
   "login.reconnect": { status: 401, public: true },
   "logout.failed": { status: 503, public: true },
