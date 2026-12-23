@@ -672,7 +672,7 @@ function pausedPds() {
         }),
     },
     attempt: (use) => use(),
-    endSessions: async () => undefined,
+    forgetGrant: async () => undefined,
     tokenSetRemains: async () => true,
     sameAccount: async (did) => askerOf(did)?.userId === account,
     log,

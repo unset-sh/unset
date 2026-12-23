@@ -5,13 +5,13 @@
 import { and, desc, eq, gt, inArray, min, sql } from "drizzle-orm";
 import { askerOf } from "../../shared/identity/index.ts";
 import { compile, createDb, groupGrant } from "@unset-sh/db";
-import { SealError, type Sealer } from "@unset-sh/seal";
+import type { JweSealer } from "@unset-sh/seal";
 import type { Logger } from "../../shared/log/index.ts";
 import { failingAsStore, keepTrying, type SealedStore } from "./oauth-stores.ts";
 import { StoreError } from "../../shared/store-error.ts";
 import type { Pool } from "./pool.ts";
 import { untilAbort } from "./until-abort.ts";
-import { sealedContext } from "./sealed-columns.ts";
+import { createJweRows, isMarked, type JweRow, whyClosed } from "./jwe-row.ts";
 
 type BoundToKey = { readonly authMethod: { readonly method: string; readonly kid?: string } };
 
@@ -37,8 +37,6 @@ export type GroupGrantStores<V> = {
 };
 
 const keyOf = (group: string, member: string) => `${group} ${member}`;
-/** What a grant in the row `key` is sealed to, for as long as it is kept as it was. */
-export const grantContext = (key: string) => sealedContext("app.group_grant.sealed", key);
 
 /**
  * A grant's value, or why there is none: `key_missing`, it is under a key this process does not have; `unreadable`, it
@@ -46,51 +44,51 @@ export const grantContext = (key: string) => sealedContext("app.group_grant.seal
  */
 export type OpenedGrant<V> = { readonly value: V } | { readonly closed: "unreadable" | "key_missing" };
 
-export function openedGrant<V>(
-  log: Logger,
-  kind: "group_grant" | "group_grant_end",
-  unseal: () => unknown,
-): OpenedGrant<V> {
-  try {
-    return { value: unseal() as V };
-  } catch (error) {
-    if (!(error instanceof SealError)) throw error;
-    const missing = error.code === "seal.unknown_kid";
-    log.warn(missing ? "oauth.unseal_key_missing" : "oauth.unseal_failed", { kind });
-    return { closed: missing ? "key_missing" : "unreadable" };
-  }
-}
+/** Opens the grant of the row `key`; undefined for one that an earlier release stored, which no key opens here. */
+export const grantOpener = <V>(sealer: JweSealer, log: Logger) => {
+  const stored = createJweRows<V>({ kind: "group_grant", sealer, log });
+  return async (key: string, row: JweRow): Promise<OpenedGrant<V> | undefined> => {
+    if (row.jwe === null || !isMarked(row.sealed)) return undefined;
+    try {
+      return { value: await stored.open(key, row) };
+    } catch (error) {
+      const closed = whyClosed(error);
+      if (closed === undefined) throw error;
+      return { closed };
+    }
+  };
+};
 
 export function createGroupGrantStores<V extends BoundToKey>(options: {
   readonly pool: Pool;
-  readonly sealer: Sealer;
+  readonly sealer: JweSealer;
   readonly log: Logger;
 }): GroupGrantStores<V> {
   const { pool, sealer, log } = options;
   const db = createDb(pool);
+  const stored = createJweRows<V>({ kind: "group_grant", sealer, log });
 
   /**
-   * `known` holds the ciphertexts each group's grant was last read as here and written as since: no two are alike.
+   * `known` holds the marks (jwe-row.ts) each group's grant was last read as here and written as since: no two are alike.
    */
   const storeOf = (member: string, known: Map<string, readonly string[]>): GroupGrantStore<V> =>
     failingAsStore({
       async get(group) {
         const key = keyOf(group, member);
-        const rows = await compile<{ sealed: string }[]>(
+        const [row] = await compile<JweRow[]>(
           pool,
-          db.select({ sealed: groupGrant.sealed }).from(groupGrant).where(eq(groupGrant.key, key)),
+          db.select({ sealed: groupGrant.sealed, jwe: groupGrant.jwe }).from(groupGrant).where(eq(groupGrant.key, key)),
         );
-        const sealed = rows[0]?.sealed;
-        if (sealed === undefined) return undefined;
-        const opened = openedGrant<V>(log, "group_grant", () => sealer.unsealJson(sealed, grantContext(key)));
-        // Kept: a wrong key and a damaged value look alike, and a corrected key ring would open the first.
-        if ("closed" in opened) throw new StoreError("store.unavailable");
-        known.set(group, [sealed]);
-        return opened.value;
+        if (row === undefined) return undefined;
+        // One that does not open is kept: a wrong key and a damaged value look alike, and a corrected key ring would open
+        // the first.
+        const value = await stored.open(key, row);
+        known.set(group, [row.sealed]);
+        return value;
       },
       async set(group, value, until = performance.now() + SAVE_MS) {
         const key = keyOf(group, member);
-        const sealed = sealer.sealJson(value, grantContext(key));
+        const { sealed, jwe } = await stored.seal(key, value);
         const clientKid = value.authMethod.kid ?? "";
         const replaces = known.get(group);
         // Before the first try: one may land although its answer was lost, and then counts as stored.
@@ -100,8 +98,8 @@ export function createGroupGrantStores<V extends BoundToKey>(options: {
             ? compile<{ count: number }>(
                 pool,
                 db.execute(sql`
-                  INSERT INTO app.group_grant (key, group_did, member_did, sealed, client_kid, updated_at)
-                  SELECT ${key}, ${group}, ${member}, ${sealed}, ${clientKid}, now()
+                  INSERT INTO app.group_grant (key, group_did, member_did, sealed, jwe, client_kid, updated_at)
+                  SELECT ${key}, ${group}, ${member}, ${sealed}, ${jwe}, ${clientKid}, now()
                    WHERE app.hold_account(${member}, ${askerOf(member)?.userId ?? null}::uuid) = 'here'
                   ON CONFLICT (key) DO UPDATE SET updated_at = excluded.updated_at
                    WHERE group_grant.sealed = excluded.sealed`),
@@ -110,11 +108,11 @@ export function createGroupGrantStores<V extends BoundToKey>(options: {
                 pool,
                 db
                   .update(groupGrant)
-                  .set({ sealed, clientKid, updatedAt: sql`now()` })
+                  .set({ sealed, jwe, clientKid, updatedAt: sql`now()` })
                   .where(and(eq(groupGrant.key, key), inArray(groupGrant.sealed, [...replaces, sealed]))),
               );
-        const stored = await keepTrying(until, (signal) => untilAbort(send(), signal));
-        if (stored.count === 0) throw new StoreError("store.superseded");
+        const landed = await keepTrying(until, (signal) => untilAbort(send(), signal));
+        if (landed.count === 0) throw new StoreError("store.superseded");
       },
       async del(group) {
         const only = known.get(group);

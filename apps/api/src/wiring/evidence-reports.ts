@@ -2,7 +2,7 @@
 // when Ozone did not take it, its evidence package says so, and this sends it again, with growing waits, until Ozone did.
 // It ends otherwise only with the package (docs/domains.md). A report that Ozone took and whose answer was lost comes
 // twice, so one sent again is marked.
-import { SealError, type Sealer } from "@unset-sh/seal";
+import { type JweSealer, SealError } from "@unset-sh/seal";
 import type { EvidencePackages, UnreportedMatch } from "../libs/postgres/evidence-store.ts";
 import { sealedContext } from "../libs/postgres/sealed-columns.ts";
 import { parseDid, type Did } from "../shared/identity/index.ts";
@@ -17,7 +17,7 @@ const context = (id: string) => sealedContext("evidence.package.unreported", id)
 
 type Deps = {
   readonly log: Logger;
-  readonly sealer: Pick<Sealer, "seal" | "unseal">;
+  readonly sealer: Pick<JweSealer, "seal" | "unseal">;
   readonly packages: Pick<EvidencePackages, "takeUnreported" | "reported">;
   readonly report: NonNullable<ServiceReportPort>;
   readonly now?: () => Date;
@@ -32,16 +32,16 @@ export function createEvidenceReports({ log, sealer, packages, report, now = () 
       automated: true,
       again,
     });
-  const accountOf = ({ id, unreported }: UnreportedMatch): Did | undefined => {
+  const accountOf = async ({ id, unreported }: UnreportedMatch): Promise<Did | undefined> => {
     try {
-      return parseDid(new TextDecoder().decode(sealer.unseal(unreported, context(id)))) ?? undefined;
+      return parseDid(new TextDecoder().decode(await sealer.unseal(unreported, context(id)))) ?? undefined;
     } catch (error) {
       if (!(error instanceof SealError)) throw error;
       return undefined;
     }
   };
   const again = async (match: UnreportedMatch) => {
-    const did = accountOf(match);
+    const did = await accountOf(match);
     // Kept: another copy, or a corrected key ring, may open it.
     if (did === undefined) return "unreadable";
     const answer = await send(did, true);

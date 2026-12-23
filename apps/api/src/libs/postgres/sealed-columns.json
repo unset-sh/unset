@@ -1,15 +1,40 @@
 {
-  "app.group_grant.sealed": {
+  "app.group_grant.jwe": {
     "rowKey": "key"
   },
-  "app.group_grant_end.sealed": {
+  "app.group_grant.sealed": {
+    "rowKey": "key",
+    "retired": true
+  },
+  "app.group_grant_end.jwe": {
     "rowKey": "id"
   },
-  "app.oauth_session.sealed": {
+  "app.group_grant_end.sealed": {
+    "rowKey": "id",
+    "retired": true
+  },
+  "app.oauth_session.jwe": {
     "rowKey": "did"
   },
-  "app.oauth_state.sealed": {
+  "app.oauth_session.sealed": {
+    "rowKey": "did",
+    "retired": true
+  },
+  "app.oauth_state.jwe": {
     "rowKey": "key"
+  },
+  "app.oauth_state.sealed": {
+    "rowKey": "key",
+    "retired": true
+  },
+  "app.replaced_grant.jwe": {
+    "rowKey": "id",
+    "owner": "did"
+  },
+  "app.replaced_grant.stored_jwe": {
+    "rowKey": "id",
+    "owner": "did",
+    "from": "app.oauth_session.jwe"
   },
   "door.browser.lock_key": {
     "rowKey": "id"

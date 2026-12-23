@@ -5,7 +5,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { generateKeyPairSync } from "node:crypto";
 import { connect, createServer, type AddressInfo } from "node:net";
-import { createSealer, openSealed, parseKeyring, sealTo } from "@unset-sh/seal";
+import { createJweSealer, openSealed, parseKeyring, sealTo } from "@unset-sh/seal";
 import { type Did, parseDid } from "../shared/identity/index.ts";
 import { createEvidenceKeeper } from "../modules/image/evidence.ts";
 import { createPictureScreen, parseHeldList } from "../modules/image/safety.ts";
@@ -85,7 +85,7 @@ let resent: ServiceReport[];
 let clock: number;
 const keyring = parseKeyring(JSON.stringify({ active: "k1", keys: { k1: Buffer.alloc(32, 7).toString("base64") } }));
 if (keyring === undefined) throw new Error("test keyring did not parse");
-const sealer = createSealer(keyring);
+const sealer = createJweSealer(keyring);
 const reports = () =>
   createEvidenceReports({
     log: silent,
@@ -310,7 +310,14 @@ describe("a picture on the known-abuse list that Ozone did not hear of", () => {
   test("waits for a key the process does not have", async () => {
     answered = "unavailable";
     await upload();
-    await postgres.sql(database, "UPDATE evidence.package SET unreported = 's1.k9.AAAA'");
+    const other = parseKeyring(JSON.stringify({ active: "k9", keys: { k9: Buffer.alloc(32, 9).toString("base64") } }));
+    if (other === undefined) throw new Error("test keyring did not parse");
+    const id = await postgres.sql(database, "SELECT id FROM evidence.package");
+    const lost = await createJweSealer(other).seal(
+      new TextEncoder().encode(ME),
+      sealedContext("evidence.package.unreported", id),
+    );
+    await postgres.sql(database, `UPDATE evidence.package SET unreported = '${lost}'`);
     await passes(10);
     expect([resent, (await createEvidenceStore(backend).unreported()).count]).toEqual([[], 1]);
   });
@@ -383,7 +390,7 @@ describe("an upload still running when its session ends", () => {
 
 describe("an upload that is turned away", () => {
   test("without a session, or once the session ends, nothing is looked at", async () => {
-    await postgres.sql(database, `DELETE FROM app.oauth_session WHERE did = '${ME}'`);
+    await postgres.sql(database, `DELETE FROM auth.session WHERE did = '${ME}'`);
     expect(await upload()).toBe("401 no_session");
     expect(await upload("nobody")).toBe("401 no_session");
     expect([used, await drafts()]).toEqual([0, 0]);

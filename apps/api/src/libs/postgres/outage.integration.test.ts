@@ -2,7 +2,7 @@
 // threw, since the OAuth library takes a TypeError for credentials it must delete. The adapters and Postgres are real;
 // each failure is made on the server or by closing the pool, except the driver's own bug, which cannot be provoked.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { createSealer, parseKeyring } from "@unset-sh/seal";
+import { createJweSealer, parseKeyring } from "@unset-sh/seal";
 import type { Logger } from "../../shared/log/index.ts";
 import { StoreError } from "../../shared/store-error.ts";
 import { createGroupGrantStores } from "./group-grants.ts";
@@ -15,7 +15,7 @@ const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
 const log: Logger = { info: () => {}, warn: () => {}, error: () => {}, logError: () => {} };
 const keyring = parseKeyring(JSON.stringify({ active: "k1", keys: { k1: Buffer.alloc(32, 7).toString("base64") } }));
 if (keyring === undefined) throw new Error("test keyring did not parse");
-const sealer = createSealer(keyring);
+const sealer = createJweSealer(keyring);
 
 let postgres: TestPostgres;
 let database: string;

@@ -50,7 +50,7 @@ export function createEvidenceKeeper(deps: {
   readonly seal: EvidenceSeal;
   readonly store: EvidenceStore;
   /** Seals the account a report is owed about, bound to the package's id. Undefined where there is nobody to report to. */
-  readonly owe?: ((id: string, did: Did) => string) | undefined;
+  readonly owe?: ((id: string, did: Did) => Promise<string>) | undefined;
   readonly handleOf?: (did: Did) => Promise<string | undefined>;
   readonly now?: () => Date;
   readonly newId?: () => string;
@@ -82,7 +82,7 @@ export function createEvidenceKeeper(deps: {
       id,
       sealed,
       manifest: { v: 1, id, kind: "picture_match", sealedAt, sealed: sha256(sealed), items: hashes },
-      unreported: deps.owe?.(id, upload.did),
+      unreported: await deps.owe?.(id, upload.did),
     });
     return id;
   };

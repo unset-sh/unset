@@ -44,7 +44,7 @@ const PORTABLE_FRIENDSHIPS = false;
 
 /** A member's spaces and public repo, as follows and friendships write them. */
 export const memberSpaces = (pdsCall: PdsCall, log: Pick<Logger, "warn">) => ({
-  own: createFencedRecords(pdsCall, log),
+  own: createFencedRecords(pdsCall),
   published: createPublicRecords(pdsCall),
   foreign: createForeignSpaceWrites(pdsCall),
   members: createMemberLists(pdsCall, log),

@@ -101,7 +101,7 @@ function api(ignore = () => Promise.resolve(true), log = silent) {
         }),
     },
     attempt: (use) => use(),
-    endSessions: async () => undefined,
+    forgetGrant: async () => undefined,
     tokenSetRemains: async () => true,
     log: silent,
   });

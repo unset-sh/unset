@@ -256,7 +256,7 @@ export const callsTo = (
       },
     },
     attempt: (use) => use(),
-    endSessions: () => Promise.resolve(),
+    forgetGrant: () => Promise.resolve(),
     tokenSetRemains: (did) => Promise.resolve(members.some((member) => member.did === did)),
     log,
     callTimeoutMs: 60_000,

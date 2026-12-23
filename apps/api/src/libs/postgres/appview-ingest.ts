@@ -83,6 +83,9 @@ async function writeRecord(db: Tx, event: RecordEvent, limit?: Limit): Promise<b
   return written.length > 0;
 }
 
+/** The account's lock, before any row of theirs: an erasure takes it first too, and then deletes the rows. */
+const holdAccount = (tx: Tx, did: string) => tx.execute(sql`SELECT app.hold_account(${did})`);
+
 /** `writeRecord` for a main page; a change of who may see it is queued for the page job in the same transaction. */
 async function writeMainPage(tx: Tx, event: RecordEvent, limit?: Limit): Promise<void> {
   if (limit) await within(limit, tx);
@@ -151,6 +154,7 @@ export function createIndexWriter(pool: Pool) {
         .for("share");
       if (mine === undefined) throw new ReaderReplacedError();
       if (event.type === "record") {
+        await holdAccount(tx, event.did);
         await (isMainPage(event.collection, event.rkey) ? writeMainPage(tx, event) : writeRecord(tx, event));
         return;
       }
@@ -317,6 +321,7 @@ export function createIndexWriter(pool: Pool) {
       const some = async (after: RecordKey | undefined): Promise<RecordKey | undefined> => {
         const changed = { removed: 0, corrected: 0 };
         const last = await transactionWithin(db, limit, async (tx) => {
+          await holdAccount(tx, did);
           const rows = await tx
             .select({
               collection: appviewRecord.collection,

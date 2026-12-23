@@ -366,7 +366,7 @@ export function realPorts(members: readonly Placed[], directory: number, pool: P
   const reading = { pdsCall, fetch: send, identity: { documentOf: identity.documentOf, pdsOf } };
   const newReader = () => createSpaceReader(reading);
   const ports: GraphPorts = {
-    own: createFencedRecords(pdsCall, log),
+    own: createFencedRecords(pdsCall),
     published: createPublicRecords(pdsCall),
     foreign: createForeignSpaceWrites(pdsCall),
     members: createMemberLists(pdsCall, log),

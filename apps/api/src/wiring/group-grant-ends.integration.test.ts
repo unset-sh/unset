@@ -1,12 +1,13 @@
 // What becomes of a member's community grants once they delete their account, over real Postgres and the real OAuth
 // client; the communities' servers stand in, and the test moves the clock.
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
-import { createSealer, parseKeyring, sealContext } from "@unset-sh/seal";
+import { createJweSealer, parseKeyring, sealContext } from "@unset-sh/seal";
 import { createGrantRevocation, type EndedGrant, endedGrantOf } from "../libs/atproto/group-host/revoke.ts";
 import { createOAuthClient, type SavedSession } from "../libs/atproto/oauth/oauth-client.ts";
 import { dpopJwk, identity, PDS, signingKeyset, standInServer } from "../libs/atproto/oauth/test-oauth-server.ts";
 import { createGroupGrantEnds, KEPT_MS } from "../libs/postgres/group-grant-ends.ts";
 import { createGroupGrantStores } from "../libs/postgres/group-grants.ts";
+import { createMemberRows } from "../libs/postgres/member-rows.ts";
 import type { Pool } from "../libs/postgres/pool.ts";
 import { signUp } from "../libs/postgres/test-account.ts";
 import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
@@ -33,7 +34,7 @@ const sealerWith = (id: string, fill: number) => {
   const keys = { [id]: Buffer.alloc(32, fill).toString("base64") };
   const keyring = parseKeyring(JSON.stringify({ active: id, keys }));
   if (keyring === undefined) throw new Error("test keyring did not parse");
-  return createSealer(keyring);
+  return createJweSealer(keyring);
 };
 const sealer = sealerWith("k1", 7);
 const logged: unknown[] = [];
@@ -132,8 +133,16 @@ test("a deletion takes the member's grants out of use at once, asking no server,
   expect(await grantsOf(MEMBER).get(GROUP)).toBeUndefined();
   expect((await grantsOf(OTHER).get(GROUP))?.tokenSet.refresh_token).toBe("rt-other");
   const row = await admin(`SELECT to_jsonb(e)::text FROM app.group_grant_end e`);
-  expect(row).toContain("sealed");
+  expect(row).toContain("jwe");
   for (const named of [MEMBER, GROUP, "one.test", "rt-one"]) expect(row).not.toContain(named);
+});
+
+test("a grant an earlier release stored goes with the deletion, and leaves nothing to revoke", async () => {
+  await admin(`INSERT INTO app.group_grant (key, group_did, member_did, sealed, client_kid, updated_at)
+    VALUES ('${GROUP} ${MEMBER}', '${GROUP}', '${MEMBER}', 's1.k1.x', 'held', now())`);
+  await leaves(MEMBER);
+  expect(await admin(`SELECT count(*) FROM app.group_grant`)).toBe("0");
+  expect(await kept()).toBe("0");
 });
 
 test("the next pass revokes each once at its own server, and nothing is kept", async () => {
@@ -193,6 +202,46 @@ test("one its server refuses for good is dropped, and one never tried is told ap
   ]);
 });
 
+test("a grant stored while the rows are deleted stops that try; the next one finishes, and the grant is revoked", async () => {
+  await admin(`INSERT INTO app.discoverability (did, search_engines, ai_search, updated_at)
+    VALUES ('${MEMBER}', true, false, now())`);
+  const rows = () =>
+    admin(`SELECT (SELECT count(*) FROM app.discoverability), (SELECT count(*) FROM app.erased_member)`);
+  let erasure = "";
+  const erase = async () => {
+    await endsUnder().retire(MEMBER, erasure);
+    await createMemberRows(backend).forget({ userId: crypto.randomUUID(), did: MEMBER, sessionIds: [], erasure });
+  };
+  let first: Promise<string> | undefined;
+  await backend.begin(async (tx) => {
+    // The store's own transaction is this one, so the grant is written and not yet committed.
+    const under = new Proxy(tx, {
+      get: (target, key) =>
+        key === "begin"
+          ? (work: (sql: Pool) => Promise<unknown>) => work(target)
+          : (Reflect.get(target, key, target) as unknown),
+    });
+    await createGroupGrantStores<SavedSession>({ pool: under, sealer, log })
+      .forMember(MEMBER)
+      .set(GROUP, grantAt("https://one.test", "rt-late"));
+    erasure = await admin(`INSERT INTO app.erasure_pending (did, next_at, kind)
+      VALUES ('${MEMBER}', now(), 'deletion') RETURNING since::text`);
+    first = erase().then(() => "finished", String);
+    while ((await admin("SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted")) === "0")
+      await Bun.sleep(5);
+  });
+  expect(await first).toContain("a community grant was stored since");
+  expect(await rows()).toBe("1|0");
+  expect((await grantsOf(MEMBER).get(GROUP))?.tokenSet.refresh_token).toBe("rt-late");
+
+  await erase();
+  expect(await rows()).toBe("0|1");
+  const { asked, pass } = await servers();
+  await pass();
+  expect(asked).toEqual(["rt-late"]);
+  expect(await kept()).toBe("0");
+});
+
 test("a grant refused for good is reported also when another of its batch fails", async () => {
   await grantsOf(MEMBER).set(GROUP, grantAt("https://no.test", "rt-no"));
   await grantsOf(MEMBER).set(SECOND, grantAt("https://two.test", "rt-two"));
@@ -236,8 +285,8 @@ test("a grant that does not open waits for the key that opens it, also when a ke
   await pass(80);
   expect(asked).toEqual(["rt-one"]);
   expect(await kept()).toBe("0");
-  const moved = sealer.sealJson({}, sealContext("app.group_grant_end.sealed", "another-row"));
-  await admin(`INSERT INTO app.group_grant_end (id, sealed, expires_at)
+  const moved = await sealer.sealJson({}, sealContext("app.group_grant_end.jwe", "another-row"));
+  await admin(`INSERT INTO app.group_grant_end (id, jwe, expires_at)
     VALUES (gen_random_uuid(), '${moved}', now() + interval '1 day')`);
   await pass();
   expect(await kept()).toBe("1");
@@ -464,10 +513,10 @@ test.each([
   ["under another key of the same id", () => sealerWith("k1", 8), "oauth.unseal_failed"],
 ])("a deletion moves a grant %s as it is, and it is revoked once it opens", async (_what, wrong, event) => {
   await grantsOf(MEMBER).set(GROUP, grantAt("https://one.test", "rt-one"));
-  const before = await admin("SELECT sealed::text FROM app.group_grant");
+  const before = await admin("SELECT jwe::text FROM app.group_grant");
   await leaves(MEMBER, endsUnder(wrong()));
   expect(await admin("SELECT count(*) FROM app.group_grant")).toBe("0");
-  expect(await admin("SELECT sealed::text || ' ' || sealed_as FROM app.group_grant_end")).toBe(
+  expect(await admin("SELECT jwe::text || ' ' || sealed_as FROM app.group_grant_end")).toBe(
     `${before} ${GROUP} ${MEMBER}`,
   );
   const { asked, pass } = await servers();

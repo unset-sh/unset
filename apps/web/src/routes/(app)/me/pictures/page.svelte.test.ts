@@ -63,7 +63,7 @@ test.each([
 
 test.each([
   [{ again: true, reason: "pds_unreachable" }, /unset keeps trying/],
-  [{ again: true, reason: "session_ended" }, /after you sign in again/],
+  [{ again: true, reason: "session_ended" }, /after you reconnect/],
   [{ again: false, reason: "failed" }, /refused to delete it/],
   [{ again: false, reason: "scope_missing" }, /Sign in again, then delete it again/],
   [{ again: false, reason: "card_kept" }, /nobody else sees that card either/],

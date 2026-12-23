@@ -23,15 +23,20 @@ import {
 
 const app = pgSchema("app");
 
-// The domains migrations 0003 and 0004 create in schema `types`. Their checks live in the database; the column type
+// The domains migrations 0003, 0004 and `sign_in_jwe` create in schema `types`. Their checks live in the database; the column type
 // is the domain's name, so a column that holds a DID or a seal envelope is found by type in pg_catalog.
 const did = customType<{ data: string }>({ dataType: () => "types.did" });
 const sealed = customType<{ data: string }>({ dataType: () => "types.sealed" });
 const transactionId = customType<{ data: string }>({ dataType: () => "xid8" });
+const jwe = customType<{ data: string }>({ dataType: () => "types.jwe" });
+
+// The OAuth tables hold their value in `jwe`. Where there is a `sealed` too, it is from the releases before it: a row without the mark that
+// libs/postgres/jwe-row.ts puts there was last written by one of those, and its `jwe`, if any, is out of date.
 
 export const oauthState = app.table("oauth_state", {
   key: text().primaryKey(),
   sealed: sealed().notNull(),
+  jwe: jwe(),
   expiresAt: timestamp("expires_at", {
     withTimezone: true,
     mode: "date",
@@ -41,12 +46,35 @@ export const oauthState = app.table("oauth_state", {
 export const oauthSession = app.table("oauth_session", {
   did: did().primaryKey(),
   sealed: sealed().notNull(),
+  jwe: jwe(),
   clientKid: text("client_kid").notNull(),
   updatedAt: timestamp("updated_at", {
     withTimezone: true,
     mode: "date",
   }).notNull(),
+  /** When the hourly cleanup last tried to end the grant or asked about it: the ones longest without a try go first. */
+  triedAt: timestamp("tried_at", { withTimezone: true, mode: "date" }),
 });
+
+/**
+ * A grant out of use, until it is ended at the member's server (apps/api replaced-grants.ts): a new sign-in took its place
+ * or its last browser signed out. It is written in the statement that takes it out of use, so a process that stops leaves
+ * a record of what is still to end. It holds one of the two: `jwe`, or `stored_jwe` when it did not open then, as it was
+ * in `oauth_session` and sealed to that row.
+ */
+export const replacedGrant = app.table(
+  "replaced_grant",
+  {
+    id: uuid().primaryKey(),
+    did: did().notNull(),
+    jwe: jwe(),
+    replacedAt: timestamp("replaced_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
+    storedJwe: jwe("stored_jwe"),
+    /** When the hourly cleanup last asked the server to end it: the ones longest without a try go first. */
+    triedAt: timestamp("tried_at", { withTimezone: true, mode: "date" }),
+  },
+  (table) => [check("replaced_grant_one_value", sql`num_nonnulls(${table.jwe}, ${table.storedJwe}) = 1`)],
+);
 
 /**
  * unset's OAuth grant on a community (an Atmosphere Group) through one member, the token set
@@ -61,6 +89,7 @@ export const groupGrant = app.table(
     groupDid: did("group_did").notNull(),
     memberDid: did("member_did").notNull(),
     sealed: sealed().notNull(),
+    jwe: jwe(),
     clientKid: text("client_kid").notNull(),
     updatedAt: timestamp("updated_at", {
       withTimezone: true,
@@ -86,7 +115,8 @@ export const groupGrantEnd = app.table(
   "group_grant_end",
   {
     id: uuid().primaryKey(),
-    sealed: sealed().notNull(),
+    sealed: sealed(),
+    jwe: jwe(),
     sealedAs: text("sealed_as"),
     expiresAt: timestamp("expires_at", { withTimezone: true, mode: "date" }).notNull(),
     nextAt: timestamp("next_at", { withTimezone: true, mode: "date" })
@@ -334,6 +364,8 @@ export const erasurePending = app.table(
     attempts: integer().notNull().default(0),
     /** "deletion" when the member asked, "abandoned" when the sign-up sweep queued it. */
     kind: text().notNull().default("deletion"),
+    /** Whose account it is about, written by the database itself; null for one recorded before this was kept. */
+    userId: uuid("user_id"),
   },
   (table) => [
     index("erasure_pending_next_at").on(table.nextAt),
@@ -1031,7 +1063,7 @@ export const evidencePackage = evidence.table(
       .default(sql`now()`),
     notifiedAt: timestamp("notified_at", { withTimezone: true, mode: "date" }),
     heldUntil: timestamp("held_until", { withTimezone: true, mode: "date" }),
-    unreported: sealed(),
+    unreported: jwe(),
     /** Not before the first report, sent as the package is kept, has had its time. */
     reportNextAt: timestamp("report_next_at", { withTimezone: true, mode: "date" })
       .notNull()

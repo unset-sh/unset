@@ -7,6 +7,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   symlinkSync,
@@ -18,20 +19,27 @@ import { join } from "node:path";
 const root = new URL("..", import.meta.url).pathname;
 const K3S = "deploy/environments/k3s-staging";
 const API = "deploy/services/unset/kubernetes.yaml";
+const MIGRATIONS = "packages/db/migrations";
+/** The API's mark in this repository's manifest. */
+const marked = (mark: string) =>
+  new RegExp(`${mark}: "?([a-z0-9-]+)`).exec(readFileSync(join(root, API), "utf8"))?.[1] ?? "";
+/** The migration this repository names as the last that an earlier API must not run on. */
+const SCHEMA = marked("unset.sh/schema");
 const made: string[] = [];
 let repo = "";
 let log = "";
 
 // Answers as the cluster FAKE_UID names. A pod or lock that exists cannot be created again. It stops a deployment at
-// the first thing applied, and writes down what that was; with FAKE_JOBS it lets one run to its end. FAKE_LOCKS and
-// FAKE_PLUGINS are what the running API is marked with.
+// the first thing applied, and writes down what that was; with FAKE_JOBS it lets one run to its end. FAKE_LOCKS,
+// FAKE_SCHEMA and FAKE_PLUGINS are what the running API is marked with.
 const KUBECTL = `#!/usr/bin/env bash
 printf '%s \\n' "\${*//$'\\n'/ }" >> "$FAKE_LOG"
 case "$*" in
   *"get namespace kube-system"*) printf %s "$FAKE_UID" ;;
-  *"kustomize "*) for last; do :; done; [[ $last == */edge ]] || sed -nE 's/.*newName: ([^,]*), digest: "(.*)" .*/image: \\1@\\2/p' "$last/kustomization.yaml" | tee -a "$FAKE_LOG"; [[ $last == */edge ]] || grep -E "PG_DATABASE|PLUGIN_PACKAGES|components" "$last/kustomization.yaml" >> "$FAKE_LOG"; [[ $last == */edge ]] || grep -hE "member-locks|plugin-source|phase: app" "$last/../../../../services/unset/kubernetes.yaml" || true ;;
+  *"kustomize "*) for last; do :; done; [[ $last == */edge ]] || sed -nE 's/.*newName: ([^,]*), digest: "(.*)" .*/image: \\1@\\2/p' "$last/kustomization.yaml" | tee -a "$FAKE_LOG"; [[ $last == */edge ]] || grep -E "PG_DATABASE|PLUGIN_PACKAGES|components" "$last/kustomization.yaml" >> "$FAKE_LOG"; [[ $last == */edge ]] || grep -hE "member-locks|plugin-source|unset.sh/schema|phase: app" "$last/../../../../services/unset/kubernetes.yaml" || true ;;
   *"get deployment/"*"spec.replicas"*) printf 2 ;;
   *"get deployment/api --ignore-not-found"*plugin-source*) [[ \${FAKE_PLUGINS:-} != unread ]] || exit 1; printf %s "\${FAKE_PLUGINS:-}" ;;
+  *"get deployment/api --ignore-not-found"*"sh/schema"*) [[ \${FAKE_SCHEMA:-} != unread ]] || exit 1; printf %s "\${FAKE_SCHEMA:-}" ;;
   *"get deployment/api --ignore-not-found"*) [[ \${FAKE_LOCKS:-} != unread ]] || exit 1; printf %s "\${FAKE_LOCKS:-}" ;;
   # As kubectl: an absent object is an error, unless --ignore-not-found makes it an empty answer.
   *"get configmap $FAKE_UNREAD"*) echo "Unable to connect to the server" >&2; exit 1 ;;
@@ -102,6 +110,8 @@ beforeEach(() => {
   cpSync(join(root, API), join(repo, API));
   mkdirSync(join(repo, "packages/lexicons/lexicons/sh/unset"), { recursive: true });
   writeFileSync(join(repo, "packages/lexicons/lexicons/sh/unset/x.json"), "{}");
+  mkdirSync(join(repo, MIGRATIONS, `${SCHEMA}_x`), { recursive: true });
+  writeFileSync(join(repo, MIGRATIONS, `${SCHEMA}_x/migration.sql`), "");
   mkdirSync(join(repo, "bin"));
   writeFileSync(join(repo, "bin/kubectl"), KUBECTL);
   // The registry's check opens connections; its answer is this test's to give.
@@ -292,12 +302,9 @@ test("deploy.sh takes the database and the plugin package the cluster names, and
   expect(calls().some((call) => call.startsWith("applied: "))).toBe(true);
 });
 
-/** The API's mark in this repository's manifest. */
-const marked = (mark: string) =>
-  new RegExp(`${mark}: ([a-z-]+)`).exec(readFileSync(join(root, API), "utf8"))?.[1] ?? "";
 /**
  * Deploys the API as this repository marks it, or as `mark` makes it, beside a running one whose locks are marked `live`
- * and whose plugins `plugins`.
+ * and whose plugins `plugins`; its schema is the same unless `env` says otherwise.
  */
 async function deployBeside(
   live: string,
@@ -309,12 +316,20 @@ async function deployBeside(
   chmodSync(join(repo, K3S, "secrets.sh"), 0o755);
   writeFileSync(join(repo, API), mark(readFileSync(join(root, API), "utf8")));
   release(commit(), digests());
-  return run(script("deploy.sh"), { FAKE_APPLY: "0", FAKE_JOBS: "1", FAKE_LOCKS: live, FAKE_PLUGINS: plugins, ...env });
+  return run(script("deploy.sh"), {
+    FAKE_APPLY: "0",
+    FAKE_JOBS: "1",
+    FAKE_LOCKS: live,
+    FAKE_SCHEMA: SCHEMA,
+    FAKE_PLUGINS: plugins,
+    ...env,
+  });
 }
 const at = (words: string) => calls().findIndex((call) => call.includes(words));
 const unmarked = (manifest: string) => manifest.replace(/^.*member-locks: .*\n/m, "");
 const narrowKeys = (manifest: string) => manifest.replace(/member-locks: [a-z-]+/, "member-locks: leases-page-look");
 const withoutApprovals = (manifest: string) => manifest.replace(/^.*plugin-source: .*\n/m, "");
+const withoutSchema = (manifest: string) => manifest.replace(/^.*unset\.sh\/schema: .*\n/m, "");
 /** How this repository marks its locks. */
 const LOCKS = marked("member-locks");
 
@@ -335,6 +350,11 @@ test.each([
   {
     how: "a release that installs plugins under leases",
     live: "leases-wide-keys-page-look-inbox-choices-notice-events",
+    mark: undefined,
+  },
+  {
+    how: "a release whose sign-ins take leases",
+    live: "leases-wide-keys-page-look-inbox-choices-notice-events-plugin-leases",
     mark: undefined,
   },
   {
@@ -359,6 +379,76 @@ test.each([
   ].map(at);
   expect(order).not.toContain(-1);
   expect(order).toEqual(order.toSorted((a, b) => a - b));
+});
+
+/** What the cluster kept: `applied` is the last such migration of each database. */
+const kept = (applied: Record<string, string>, database?: string) =>
+  JSON.stringify({
+    data: {
+      ...Object.fromEntries(Object.entries(applied).map(([name, schema]) => [`SCHEMA.${name}`, schema])),
+      ...(database === undefined ? {} : { PG_DATABASE: database }),
+    },
+  });
+
+test("the schema the manifest names is one of this repository's migrations", () => {
+  expect(SCHEMA).toMatch(/^[0-9]{14}$/);
+  expect(readdirSync(join(root, MIGRATIONS)).filter((name) => name.startsWith(`${SCHEMA}_`))).toHaveLength(1);
+});
+
+test("a schema that earlier copies cannot run on: every running API is gone, and the schema kept, before the migration", async () => {
+  const { code, out, err } = await deployBeside(LOCKS, undefined, undefined, { FAKE_SCHEMA: "" });
+  expect({ code, err }).toEqual({ code: 0, err: "" });
+  expect(out).toContain("Stopping the running API: its schemas");
+  const order = [
+    "delete deployment/api --ignore-not-found --cascade=foreground --wait",
+    `"SCHEMA.unset": "${SCHEMA}"`,
+    "delete job migrate",
+    "-l unset.sh/phase=app ",
+  ].map(at);
+  expect(order).not.toContain(-1);
+  expect(order).toEqual(order.toSorted((a, b) => a - b));
+});
+
+/** Makes the next commit one from before the migration. */
+const fromBefore = () => git("rm", "-rq", MIGRATIONS);
+
+test.each([
+  { which: "the first", ids: kept({ unset: SCHEMA }) },
+  { which: "a later", ids: kept({ next: SCHEMA }, "next") },
+])(
+  "a rollback to a release from before the schema of $which database in use is refused, and nothing stops",
+  async ({ ids }) => {
+    fromBefore();
+    const { code, err } = await deployBeside(LOCKS, withoutSchema, undefined, { FAKE_IDS: ids, FAKE_NAMESPACE: "yes" });
+    expect(code).not.toBe(0);
+    expect(err).toContain(`Nothing was changed: the database has migration ${SCHEMA}`);
+    expect([at("delete deployment/api"), at("applied:"), at("delete job")]).toEqual([-1, -1, -1]);
+    // Another deployment may start.
+    expect(at("delete configmap deploy-lock")).not.toBe(-1);
+  },
+);
+
+test.each([
+  { where: "a database that has never had the schema", ids: kept({ unset: SCHEMA }, "next") },
+  { where: "a cluster that kept none", ids: kept({}) },
+])("such a release still goes on $where", async ({ ids }) => {
+  fromBefore();
+  const { code, err } = await deployBeside(LOCKS, withoutSchema, undefined, { FAKE_IDS: ids, FAKE_SCHEMA: "" });
+  expect({ code, err }).toEqual({ code: 0, err: "" });
+  expect(at("delete job migrate")).not.toBe(-1);
+});
+
+test("a release that has the schema goes over it", async () => {
+  const { code, err } = await deployBeside(LOCKS, undefined, undefined, { FAKE_IDS: kept({ unset: SCHEMA }) });
+  expect({ code, err }).toEqual({ code: 0, err: "" });
+  expect(at("delete deployment/api")).toBe(-1);
+});
+
+test("deploy.sh migrates nothing when it cannot read which schema the running API has", async () => {
+  const { code, err } = await deployBeside(LOCKS, undefined, undefined, { FAKE_SCHEMA: "unread" });
+  expect(code).not.toBe(0);
+  expect(err).toContain("Could not read which schemas");
+  expect([at("delete deployment/api"), at("delete job migrate")]).toEqual([-1, -1]);
 });
 
 test("deploy.sh replaces the API's copies one after the other when both take the same locks", async () => {
@@ -580,7 +670,7 @@ echo "its own deploy.sh: $1, $(cat "$(dirname "$0")/local/cluster" | head -1)"
     writeFileSync(settings, `${kept}${mode}\n`);
     writeFileSync(deploySh(), ownDeploy);
     const api = readFileSync(join(repo, API), "utf8");
-    writeFileSync(join(repo, API), withoutApprovals(unmarked(api)));
+    writeFileSync(join(repo, API), withoutSchema(withoutApprovals(unmarked(api))));
     const commit_ = commit();
     writeFileSync(join(repo, API), api);
     writeFileSync(settings, kept);
@@ -617,6 +707,22 @@ echo "its own deploy.sh: $1, $(cat "$(dirname "$0")/local/cluster" | head -1)"
     expect(code).toBe(0);
     expect(git("worktree", "list").split("\n")).toHaveLength(1);
     expect(existsSync(join(repo, K3S, "local/cluster"))).toBe(true);
+  });
+
+  test("is refused once the database has a schema from after it, before anything stops", async () => {
+    fromBefore();
+    const { code, err } = await run(script("deploy.sh", earlier("AUTHZ_MODE=postgres")), {
+      FAKE_LOCKS: LOCKS,
+      FAKE_LOCK: "0",
+      FAKE_NAMESPACE: "yes",
+      FAKE_IDS: kept({ unset: SCHEMA }),
+    });
+    expect(code).not.toBe(0);
+    expect(err).toContain(`Nothing was changed: the database has migration ${SCHEMA}`);
+    expect(changes().map((call) => / (?:create|delete|apply) .*/.exec(call)?.[0].split(" --")[0]?.trim())).toEqual([
+      "create configmap deploy-lock",
+      "delete configmap deploy-lock",
+    ]);
   });
 
   test("stops nothing while another deployment runs", async () => {

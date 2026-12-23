@@ -189,6 +189,12 @@ of already or that was taken back (`notice-events`,
 [One event, one notice](../../../docs/protocol/notification-settings.md#one-event-one-notice)). Use this `deploy.sh` for going back too: that
 commit's own does not stop them.
 
+Some migrations take away what a running API relies on. The manifest has the number of the last one like that
+(`unset.sh/schema`), and when the running copies have another, or none, `deploy.sh` stops both before it migrates. The site is then away until
+the new copies are ready, and stays away if the migration fails: correct it and run it again. The first is
+`20261223175205`, which takes the foreign key that earlier copies sign browsers out by. Whoever adds such a migration
+puts its number in [kubernetes.yaml](../../services/unset/kubernetes.yaml), in the same commit.
+
 The manifest also names where the API's plugins come from and that an operator approves them (`unset.sh/plugin-source`).
 When that name differs, in either direction, both copies are gone before the script changes a Secret, a setting or the
 database, because the earlier copies may still read what goes. The site is then away until the new copies are ready,
@@ -349,9 +355,9 @@ it off, delete the Secret and run `deploy.sh`: that takes the login and the way 
   at the PDS counts by it: 6 at once and 2 a minute at each node, because each node's edge counts alone. The three
   together allow no more than staging's one. With another number of nodes, change it in `edge/routes.yaml`.
 - **Two copies of web and of the API.** Each edge pod keeps to one copy of web, whose session answers live ten seconds in
-  its own memory. Each copy of the API can open 25 connections, and the `backend` role may hold 112: enough for two
+  its own memory. Each copy of the API can open 20 connections, and the `backend` role may hold 112: enough for two
   new copies and two that are still stopping. With everything else that connects, CloudNativePG included, that adds up
-  to 142 of the 200 Postgres admits. A rollout stops the second copy 50 seconds after the first new one is ready, so
+  to 122 of the 200 Postgres admits. A rollout stops the second copy 50 seconds after the first new one is ready, so
   that there are seldom more than three. It takes about 100 seconds longer than the copies need to start; so does
   going back to an earlier commit.
 - **Between nodes** the pod network is not encrypted. Postgres, Valkey, the API and the image worker use TLS
@@ -530,7 +536,13 @@ the same gaps the other way round.
 
 Run `./deploy.sh <earlier commit>`. It applies that commit's images, manifests and set-up scripts together. If its release is
 no longer in `local/releases/`, build it first with `./images.sh <earlier commit>`. Migrations only go forward, so this works only when the earlier
-version can use the newer database. The queue Valkey does not go back below 9.2.2: an older one cannot read its file, and
+version can use the newer database. `deploy.sh` keeps
+the last migration that an earlier API cannot run on (`unset.sh/schema`) in the ConfigMap `ids`, as `SCHEMA.<database>`, and
+refuses a commit without it before anything stops. The first is `20261223175205`: it takes the foreign key from `auth.session`
+that an API from before it relies on to sign browsers out. The number is kept just before the migration, so it stays when that
+fails. To go back then, look first whether the database has it:
+`SELECT name FROM drizzle.__drizzle_migrations WHERE name LIKE '20261223175205%'`. Only if there is no row, take the key out of
+`ids` and deploy the earlier commit. The queue Valkey does not go back below 9.2.2: an older one cannot read its file, and
 the API is not ready beside one that answers. Going back and forth between two commits with the same migrations has been tried here; a
 restore has not.
 

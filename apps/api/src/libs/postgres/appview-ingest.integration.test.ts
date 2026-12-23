@@ -4,6 +4,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test
 import { handle } from "../tap/consume.ts";
 import type { TapEvent } from "../tap/event.ts";
 import { createIndexWriter } from "./appview-ingest.ts";
+import { LockNamespace } from "./lock.ts";
 import type { Did } from "../../shared/identity/index.ts";
 import { createPageChanges } from "./page-changes.ts";
 import { createPool, type Pool } from "./pool.ts";
@@ -272,6 +273,10 @@ describe("the index compared with a member's PDS", () => {
   type Compare = Parameters<ReturnType<typeof store>["compare"]>;
   const compare = (did: Compare[0], rev: Compare[1], collections: Compare[2], records: Compare[3]) =>
     store().compare(did, rev, collections, records, inTime());
+  const waiting = async () =>
+    (await db.backend`
+      SELECT 1 FROM pg_locks JOIN pg_stat_activity USING (pid)
+      WHERE NOT granted AND datname = current_database()`) as unknown[];
   const KEYS = { gone: "3n3nteahpxc2a", edited: "3n3nteahpxc2b", same: "3n3nteahpxc2c", later: "3n3nteahpxc2d" };
 
   afterEach(async () => {
@@ -433,6 +438,32 @@ describe("the index compared with a member's PDS", () => {
     expect(await pageChanges()).toBe(1);
   });
 
+  test.each([
+    [
+      "a comparison",
+      () =>
+        compare(
+          OWNER,
+          READ,
+          ["sh.unset.actor.page"],
+          [listed("sh.unset.actor.page", "self", page("only-me"), OTHER_CID)],
+        ),
+    ],
+    ["a change of the main page", () => apply(at("sh.unset.actor.page", "self", READ, page("only-me")))],
+  ] as const)("%s holds no row an erasure is about to delete", async (_name, write) => {
+    await apply(at("sh.unset.actor.page", "self", OLD, page("public")));
+    let writing: Promise<unknown> | undefined;
+    // As an erasure does it (member-rows.ts): the account's lock, then the rows.
+    await db.owner.begin(async (tx) => {
+      await tx`SET LOCAL lock_timeout = '500ms'`;
+      await tx`SELECT pg_advisory_xact_lock(${LockNamespace.memberRows}::int4, hashtext(${OWNER}))`;
+      writing = write();
+      while ((await waiting()).length === 0) await Bun.sleep(20);
+      await tx`DELETE FROM appview.record WHERE did = ${OWNER}`;
+    });
+    await writing;
+  });
+
   test("many records are compared in several transactions; one that is ended part-way keeps to what is right", async () => {
     const rkeys = Array.from({ length: 250 }, (_, at) => `k${String(at).padStart(3, "0")}`);
     const fill = () => db.indexer`
@@ -461,10 +492,6 @@ describe("the index compared with a member's PDS", () => {
         () => "whole",
         () => "ended",
       );
-    const waiting = async () =>
-      (await db.backend`
-        SELECT 1 FROM pg_locks JOIN pg_stat_activity USING (pid)
-        WHERE NOT granted AND datname = current_database()`) as unknown[];
     while ((await waiting()).length === 0) await Bun.sleep(20);
     stop.abort();
     release.resolve();

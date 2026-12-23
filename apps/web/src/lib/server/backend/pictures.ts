@@ -25,7 +25,7 @@ const LIBRARY_IMAGE = {
 } as const satisfies Record<LibraryImageCodes, ErrorCode>;
 const PICTURES = {
   no_session: "login.session_ended",
-  session_ended: "login.session_ended",
+  session_ended: "login.reconnect",
   scope_missing: "profile.sign_in_again",
   forbidden: "profile.forbidden",
   authorization_unavailable: "service.unavailable",
@@ -42,7 +42,7 @@ const PICTURES = {
 } as const satisfies Record<PictureCodes, ErrorCode>;
 const LIBRARY_DRAFT = {
   no_session: "login.session_ended",
-  session_ended: "login.session_ended",
+  session_ended: "login.reconnect",
   forbidden: "picture.forbidden",
   authorization_unavailable: "picture.unavailable",
   uploads_off: "picture.off",
@@ -62,7 +62,7 @@ const LIBRARY_DRAFT = {
 } as const satisfies Record<LibraryDraftCodes, ErrorCode>;
 const IMAGES = {
   no_session: "login.session_ended",
-  session_ended: "login.session_ended",
+  session_ended: "login.reconnect",
   forbidden: "picture.forbidden",
   authorization_unavailable: "picture.unavailable",
   uploads_off: "picture.off",

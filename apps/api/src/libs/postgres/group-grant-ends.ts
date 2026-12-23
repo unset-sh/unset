@@ -7,12 +7,13 @@
 // also finds one that could not be moved.
 // Raw SQL: rows are claimed with SKIP LOCKED, and the clock and the locks are Postgres's own.
 import { createDb, type Pool } from "@unset-sh/db";
-import type { Sealer } from "@unset-sh/seal";
+import { type JweSealer, SealError } from "@unset-sh/seal";
 import { sql } from "drizzle-orm";
 import type { ErasureId } from "../../modules/account/contracts.ts";
 import type { Did } from "../../shared/identity/index.ts";
 import type { Logger } from "../../shared/log/index.ts";
-import { grantContext, type OpenedGrant, openedGrant } from "./group-grants.ts";
+import { grantOpener, type OpenedGrant } from "./group-grants.ts";
+import type { JweRow } from "./jwe-row.ts";
 import { sealedContext } from "./sealed-columns.ts";
 
 const MINUTE_MS = 60_000;
@@ -80,35 +81,44 @@ export function createGroupGrantEnds<V, E>({
   keep,
 }: {
   readonly pool: Pool;
-  readonly sealer: Sealer;
+  readonly sealer: JweSealer;
   readonly log: Logger;
   readonly keep: (grant: V) => E;
 }): GroupGrantEnds<E> {
   const db = createDb(pool);
-  const context = (id: string) => sealedContext("app.group_grant_end.sealed", id);
-  const open = (id: string, sealed: string, sealedAs: string | null): OpenedGrant<E> =>
-    openedGrant(log, "group_grant_end", () =>
-      sealedAs === null
-        ? sealer.unsealJson(sealed, context(id))
-        : keep(sealer.unsealJson(sealed, grantContext(sealedAs)) as V),
-    );
+  const openGrant = grantOpener<V>(sealer, log);
+  const context = (id: string) => sealedContext("app.group_grant_end.jwe", id);
+  const open = async (id: string, jwe: string | null, sealedAs: string | null): Promise<OpenedGrant<E>> => {
+    // Written by a release before `sign_in_jwe`, which can still read it.
+    if (jwe === null) return { closed: "key_missing" };
+    try {
+      if (sealedAs === null) return { value: (await sealer.unsealJson(jwe, context(id))) as E };
+      return { value: keep((await sealer.unsealJson(jwe, sealedContext("app.group_grant.jwe", sealedAs))) as V) };
+    } catch (error) {
+      if (!(error instanceof SealError)) throw error;
+      const missing = error.code === "seal.unknown_kid";
+      log.warn(missing ? "oauth.unseal_key_missing" : "oauth.unseal_failed", { kind: "group_grant_end" });
+      return { closed: missing ? "key_missing" : "unreadable" };
+    }
+  };
   type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
   const insert = async (on: Transaction | typeof db, grant: E, notBefore: Date | null = null) => {
     const id = crypto.randomUUID();
     await on.execute(sql`
-      INSERT INTO app.group_grant_end (id, sealed, expires_at, next_at)
-      VALUES (${id}::uuid, ${sealer.sealJson(grant, context(id))}, now() + ${KEPT_MS} * interval '1 millisecond',
+      INSERT INTO app.group_grant_end (id, jwe, expires_at, next_at)
+      VALUES (${id}::uuid, ${await sealer.sealJson(grant, context(id))}, now() + ${KEPT_MS} * interval '1 millisecond',
         greatest(now(), ${notBefore}::timestamptz))`);
   };
-  const insertAsItIs = (tx: Transaction, sealed: string, key: string) =>
+  const insertAsItIs = (tx: Transaction, jwe: string | null, key: string) =>
     tx.execute(sql`
-      INSERT INTO app.group_grant_end (id, sealed, sealed_as, expires_at)
-      VALUES (${crypto.randomUUID()}::uuid, ${sealed}, ${key}, now() + ${KEPT_MS} * interval '1 millisecond')`);
-  const move = async (tx: Transaction, held: readonly { readonly key: string; readonly sealed: string }[]) => {
-    for (const { key, sealed } of held) {
-      const opened = openedGrant<V>(log, "group_grant", () => sealer.unsealJson(sealed, grantContext(key)));
-      if ("closed" in opened) await insertAsItIs(tx, sealed, key);
-      else await insert(tx, keep(opened.value));
+      INSERT INTO app.group_grant_end (id, jwe, sealed_as, expires_at)
+      VALUES (${crypto.randomUUID()}::uuid, ${jwe}, ${key}, now() + ${KEPT_MS} * interval '1 millisecond')`);
+  type HeldRow = JweRow & { readonly key: string };
+  const move = async (tx: Transaction, held: readonly HeldRow[]) => {
+    for (const { key, ...row } of held) {
+      const opened = await openGrant(key, row);
+      if (opened !== undefined && "closed" in opened) await insertAsItIs(tx, row.jwe, key);
+      else if (opened !== undefined) await insert(tx, keep(opened.value));
       await tx.execute(sql`DELETE FROM app.group_grant WHERE key = ${key}`);
     }
   };
@@ -119,15 +129,15 @@ export function createGroupGrantEnds<V, E>({
           SELECT 1 FROM app.erasure_pending WHERE did = ${member} AND since = ${erasure}::timestamptz FOR SHARE`);
         if (onRecord.length === 0) throw new Error("erasure: not on record");
         // A renewal on its way lands first, or finds no grant and has what it was given revoked by the library.
-        const held = await tx.execute<{ key: string; sealed: string }>(sql`
-          SELECT key, sealed FROM app.group_grant WHERE member_did = ${member} ORDER BY key FOR UPDATE`);
+        const held = await tx.execute<HeldRow>(sql`
+          SELECT key, sealed, jwe FROM app.group_grant WHERE member_did = ${member} ORDER BY key FOR UPDATE`);
         await move(tx, held);
       });
     },
     async retireOne(member, group) {
       await db.transaction(async (tx) => {
-        const held = await tx.execute<{ key: string; sealed: string }>(sql`
-          SELECT key, sealed FROM app.group_grant
+        const held = await tx.execute<HeldRow>(sql`
+          SELECT key, sealed, jwe FROM app.group_grant
            WHERE member_did = ${member} AND group_did = ${group} FOR UPDATE`);
         await move(tx, held);
       });
@@ -164,7 +174,7 @@ export function createGroupGrantEnds<V, E>({
     },
     add: (grant, notBefore) => insert(db, grant, notBefore),
     async take(now, limit) {
-      const rows = await db.execute<{ id: string; sealed: string; sealed_as: string | null }>(sql`
+      const rows = await db.execute<{ id: string; jwe: string | null; sealed_as: string | null }>(sql`
         UPDATE app.group_grant_end AS held
            SET attempts = held.attempts + 1,
              next_at = coalesce(
@@ -175,8 +185,8 @@ export function createGroupGrantEnds<V, E>({
                  ORDER BY next_at, id LIMIT ${limit}
                  FOR UPDATE SKIP LOCKED) AS due
          WHERE held.id = due.id
-        RETURNING held.id, held.sealed, held.sealed_as`);
-      return rows.map(({ id, sealed, sealed_as }) => ({ id, ...open(id, sealed, sealed_as) }));
+        RETURNING held.id, held.jwe, held.sealed_as`);
+      return Promise.all(rows.map(async ({ id, jwe, sealed_as }) => ({ id, ...(await open(id, jwe, sealed_as)) })));
     },
     async drop(id) {
       await db.execute(sql`DELETE FROM app.group_grant_end WHERE id = ${id}::uuid`);

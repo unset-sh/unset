@@ -31,10 +31,19 @@ export const ERROR_MESSAGES: Record<PublicCode, string> = {
   "login.state_mismatch": "That sign-in was started in another browser or tab. Start again here.",
   "login.consent_denied": "Sign-in was cancelled at the account's server.",
   "login.scope_insufficient": "Your account provider did not grant what unset needs. Try again and allow access.",
+  "login.spaces_unsupported":
+    "Your account provider doesn't support private spaces yet, and unset needs them. You can still look around without signing in.",
   "login.account_mismatch": "You signed in as a different account than the one you typed. Try again.",
+  "login.other_account":
+    "This browser was signed in to another account. Sign out there first, then sign in here again.",
+  "login.already_signed_in":
+    "This browser was signed in from another tab in the meantime. Go on there, or try again here if you are signed out.",
+  "login.replaced":
+    "You started another sign-in in this browser after that one, so that one was stopped. Finish the newer one, or start again here.",
   "login.deleting":
     "This unset account is still being deleted. You can sign in to start a new one once that has finished.",
   "login.session_ended": "That sign-in ended. Sign in again.",
+  "login.reconnect": "unset is no longer connected to your account's server. Reconnect, then try again.",
   "logout.failed": "Could not sign you out, try again.",
   "email.unavailable": "Your account provider did not answer just now. Try again in a minute.",
   "prefs.invalid": "Choose one of the options and save again.",
@@ -47,7 +56,7 @@ export const ERROR_MESSAGES: Record<PublicCode, string> = {
   "profile.forbidden": "Your account is not allowed to see or change this page.",
   "profile.pds_unavailable": "Your account provider is not answering. The save may be incomplete. Try again.",
   "profile.sign_in_again":
-    "Your pictures were not saved: unset needs a fresh sign-in for them. Sign in again, then save.",
+    "Your changes were not saved: unset needs a fresh sign-in for your page. Sign in again, then save.",
   "picture.off": "Pictures can't be added here yet.",
   "picture.forbidden": "Your account is not allowed to add pictures.",
   "picture.too_large":
@@ -75,6 +84,8 @@ export const ERROR_MESSAGES: Record<PublicCode, string> = {
   "style.sign_in_again": "To save your page's look, unset needs a fresh sign-in. Sign in again, then save.",
   // Nothing was saved (server PUT /me/discoverability records the page's level before it saves).
   "discoverability.unavailable": "Your Search and AI choices could not be read or saved right now. Try again.",
+  "graph.sign_in_again":
+    "Nothing was changed: unset needs a fresh sign-in for this. Sign in again, then try once more.",
   "graph.inbox_missing": "This member can't take requests yet. They will once they next open unset.",
   "graph.blocked": "You can't follow this member or ask to be friends.",
   "graph.requests_closed": "This member isn't taking friend requests from you.",

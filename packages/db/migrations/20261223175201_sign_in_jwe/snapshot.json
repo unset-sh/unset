@@ -1,0 +1,279 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "6395f559-4ae5-42c1-b89b-08ceb46fcca8",
+  "prevIds": [
+    "fe6f47a2-005e-4bc0-9728-2e280942ab42"
+  ],
+  "footprints": [
+    {
+      "statementType": "create_table",
+      "statementTarget": [
+        "table",
+        "app",
+        "replaced_grant"
+      ],
+      "writes": [
+        "s|tbl|app.replaced_grant",
+        "n|tbl|app.replaced_grant",
+        "e|tbl|app.replaced_grant",
+        "n|rel|app.replaced_grant",
+        "n|type|app.replaced_grant",
+        "n|rel|app.replaced_grant_pkey"
+      ],
+      "reads": [
+        "n|sch|app"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "app",
+        "group_grant",
+        "jwe"
+      ],
+      "writes": [
+        "s|col|app.group_grant.jwe",
+        "n|col|app.group_grant.jwe",
+        "e|col|app.group_grant.jwe"
+      ],
+      "reads": [
+        "n|tbl|app.group_grant",
+        "n|sch|app"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "app",
+        "group_grant_end",
+        "jwe"
+      ],
+      "writes": [
+        "s|col|app.group_grant_end.jwe",
+        "n|col|app.group_grant_end.jwe",
+        "e|col|app.group_grant_end.jwe"
+      ],
+      "reads": [
+        "n|tbl|app.group_grant_end",
+        "n|sch|app"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "app",
+        "oauth_session",
+        "jwe"
+      ],
+      "writes": [
+        "s|col|app.oauth_session.jwe",
+        "n|col|app.oauth_session.jwe",
+        "e|col|app.oauth_session.jwe"
+      ],
+      "reads": [
+        "n|tbl|app.oauth_session",
+        "n|sch|app"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "app",
+        "oauth_state",
+        "jwe"
+      ],
+      "writes": [
+        "s|col|app.oauth_state.jwe",
+        "n|col|app.oauth_state.jwe",
+        "e|col|app.oauth_state.jwe"
+      ],
+      "reads": [
+        "n|tbl|app.oauth_state",
+        "n|sch|app"
+      ]
+    },
+    {
+      "statementType": "alter_column",
+      "statementTarget": [
+        "column",
+        "app",
+        "group_grant_end",
+        "sealed"
+      ],
+      "writes": [
+        "s|colprop|app.group_grant_end.sealed.notNull"
+      ],
+      "reads": [
+        "n|tbl|app.group_grant_end",
+        "n|sch|app",
+        "n|col|app.group_grant_end.sealed"
+      ],
+      "sqlHash": "01fe370b969fc667"
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "name": "replaced_grant",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "group_grant",
+        "name": "jwe",
+        "type": "types.jwe",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "group_grant_end",
+        "name": "jwe",
+        "type": "types.jwe",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "oauth_session",
+        "name": "jwe",
+        "type": "types.jwe",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "oauth_state",
+        "name": "jwe",
+        "type": "types.jwe",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "replaced_grant",
+        "name": "id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "replaced_grant",
+        "name": "did",
+        "type": "types.did",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "replaced_grant",
+        "name": "jwe",
+        "type": "types.jwe",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "replaced_grant",
+        "name": "replaced_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "replaced_grant",
+        "name": "replaced_grant_pkey",
+        "columns": [
+          "id"
+        ],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "columns\u0000[\"app\",\"group_grant_end\",\"sealed\"]",
+      "set": {
+        "notNull": false
+      }
+    }
+  ]
+}

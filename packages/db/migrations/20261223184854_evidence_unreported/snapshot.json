@@ -69,7 +69,7 @@
         "schema": "evidence",
         "table": "package",
         "name": "unreported",
-        "type": "types.sealed",
+        "type": "types.jwe",
         "typeSchema": null,
         "notNull": false,
         "dimensions": 0,

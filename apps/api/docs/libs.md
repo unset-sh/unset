@@ -365,45 +365,137 @@ Postgres.
 
 ## Sign-in lock (`libs/atproto/oauth/sign-in-lock.ts`)
 
-The OAuth library's `callback` revokes the account's stored token set and deletes it before it stores the new one.
-Every unset.sh session rides on its DID's token set and is deleted with it (migration 0006). Without a lock:
+All browsers of a member use one token set, the one stored for their DID. A browser's session does not end with it: a
+sign-out, an erasure and the session sweep delete sessions themselves. The OAuth library's own `callback` ends the account's stored token set and deletes it before anyone could refuse the new
+one, so a sign-in does not run it over our store. Nor does an ending: it calls the library's `revoke` on a client whose
+only store is its own memory, holding the one set to end (`oauth-client.ts` `endSaved`). A sign-in goes in this order (`oauth/grant.ts` `finish`), and everything that can refuse comes before
+the stored set is touched:
 
-- a sign-in on a second browser would delete the first browser's session and every other session of the account;
-- a last browser signing out at the same moment could count no sessions and then revoke the set the new sign-in had
-  just stored.
+1. Read the sign-in's state without spending it. None: `expired`.
+2. Compare the browser's nonce. Another browser: `state_mismatch`, and the one that started it can still finish.
+3. Take the state in one statement, so of two equal answers one goes on, and exchange the code. The new set is in memory.
+4. The account is the one the handle named, else `account_mismatch`.
+5. Ask the member's PDS, with the new set, to list their private space, which membership needs. Left out by the member:
+   `scope_missing`. A server that says it does not know the call: `spaces_unsupported`. Any other answer is no answer:
+   `pds_unreachable`. The official PDS before 0.6.0 has no spaces and never says so in its metadata; `private-space-check.ts`
+   lists the answers it gives instead.
+6. Take the account's turn and read the stored set. If the read fails, the sign-in fails. A set that is read but does not
+   open, with its key missing or wrong or the row damaged, does not keep the member out: step 8 sets it aside as it is.
+7. Refuse while the browser is signed in to another account (`other_account`): one browser, one account, and whoever is
+   in it signs out first. A session that ended counts for nothing, and one that cannot be read fails the sign-in. Refuse
+   too when this browser has started another sign-in since (`replaced`, below). Then make the browser's session
+   (`admit`), or for a reconnect look once more that the session which asked is still there, and refuse it then if the
+   browser started another sign-in in the meantime. "Sign in again", started from a session, needs that session alive
+   too, and a sign-in started before the member asked for a deletion makes no account after it: both are `expired`.
+8. Store the new set over the old one in one statement, which also puts the old one in `app.replaced_grant`. The same
+   transaction asks again whether this sign-in is still the browser's open one and its session is still there
+   (`app.admits_grant`), so one that was overtaken since step 7 stores nothing. It locks the browser, then the member,
+   then the session, the order a deletion takes them in.
+9. Let go of the turn, end the old set at its server and delete its row there.
 
-So a sign-in (`during`) and a last-browser sign-out (`exclusive`) each hold the account's turn from first use until the
-scope ends (`createSignInTurn`). It is two things: a lock that stays held while its process sleeps, which sign-ins and
-whatever ends a grant exclude each other by, and inside it the lease the library takes around every token read, which
-keeps renewals out. Inside a scope, the library's lock calls for that account reuse what the scope holds, so one scope
-takes its turn once however often the library asks. A delete inside a sign-in waits for the
-scope to end and is dropped when a store follows it, so the old set is replaced in place. An `exclusive` scope deletes at
-once; its lease is renewed for up to five minutes. An account's
+**A browser has one sign-in open** (`auth/sign-in-attempts.ts`), so two answers under way cannot give it two accounts,
+whichever lands last. Web keeps one nonce for the browser (an hour after its last visit to the form), and
+every start names itself under the nonce's hash in `auth.verification`. A start ends the sign-in open before it. When
+that one has made a session the start does not bring, its form was sent before the browser had the session, and nothing
+in it says whether the browser has it by now. The session's first use does (`auth.session` `arrived`). One not used yet
+ends there: its answer was still on the way. One in use stays, and a start without any session is refused as
+`already_signed_in`: it was late, and whoever is signed in signs out first. Between the answer and its first use lies
+one redirect (`/auth/callback` to `/setup/continue`), and a start that lands just then still wins, before anyone was
+shown as signed in. A browser that lost its session but kept the nonce looks the same, so web answers that refusal with a
+new nonce, and the next try goes through. A callback makes a session only while its sign-in is the open one, which is asked and written under one lock.
+Signing out ends the open one first (`endSignIns`), so an answer still on its way signs nobody in.
+
+Two first visits at once are given two nonces, and the browser keeps the one that lands last. Web takes a form only with
+that one. When it lands after the first tab's sign-in has started, there are two sign-ins under two nonces, which know
+nothing of each other. The first use of a session settles it (`arrive`), as web sends the nonce the browser has by then:
+
+- The sign-in open under that nonce ends, and so does a session it made that has not been used. The browser has the account
+  it was shown first, and a start that comes late is refused as `already_signed_in`.
+- When a session of that nonce is in use already, this one's answer has just taken its place in the browser. For another
+  account both end, and the browser is signed out; for the same member the earlier one ends. A start keeps the session it
+  comes from beside its name (`using`), so this holds while the member reconnects or signs in again for a permission.
+
+What remains: an answer that lands before the other session's first use replaces it unseen, and one whose session
+ended leaves the browser signed out. The session whose cookie was replaced then has no browser. It is listed
+with the member's devices, and they can end it there; else it ends by itself seven days later.
+When the ended one's answer still reaches the browser after the newer one's, it carries a session that is over: the
+browser is then signed out, not signed in as someone else, and its next start ends the session it lost.
+A sign-in that began on a release without this has no name; it is taken while the browser has started none here.
+
+**A reconnect's state has a version of its own** (2; a sign-in's is 1). A release from before reconnecting refuses it,
+where it would otherwise finish as a new sign-in for a session that may be over.
+
+A refusal or failure before step 8 removes the session and ends the new set alone. After it, only the old set is left to
+end. What a process that dies leaves behind:
+
+| It dies                    | The member's other browsers | What is left over                                                                       |
+| -------------------------- | --------------------------- | --------------------------------------------------------------------------------------- |
+| before step 7              | work on the old set         | the new set at the server, whose tokens nobody has                                      |
+| between steps 7 and 8      | work on the old set         | the same, and a session whose token no browser got: seven days, see below               |
+| between step 8 and the end | work on the new set         | the old set, alive at the server until the hourly cleanup ends it (`grant.endReplaced`) |
+
+A session left over so lists as a sign-in and counts as a browser still signed in, until it ends seven days later. Its
+`arrived` stays false, so a shorter time for sessions no browser has used could tell it from the others; no pass does that
+yet. A last sign-out meanwhile therefore leaves the member's grant in place; the first hourly pass after the session's end deletes the
+session and ends the grant.
+
+A failure whose outcome nobody knows, such as a lost answer to the write of step 8, ends neither set: the row in
+`app.replaced_grant` exists exactly when the new one is stored. The cleanup asks a server that is away again every hour, those longest without a try first and at most 50 in one run; it
+notes the try before it makes it, so servers that never answer do not keep the others from their turn. A last sign-out
+puts its set there too (`retire`) before it asks the server, outside the account's turn: a set whose server is away can
+only be ended from then on, never used. An account's deletion asks for each once and keeps none.
+
+**A set is selected for at most seven days, and removed at the next hourly pass**, before that pass asks any server. So
+the row is gone within about an hour of its time, or once the passes are back.
+
+**A limit:** a grant whose server gave it, but whose answer or whose process was lost before the set was stored, is unknown
+here. It ends at the server by the server's own rules.
+
+**A set that does not open is set aside there too**, by a sign-in, a last sign-out or the hourly pass over sessions: its
+ciphertext unchanged and still sealed to the row it came from (`stored_jwe`). It is ended like the others if it opens
+while it is still selected, because the key is back or another copy has it. Each logs `oauth.grant_set_aside` once, as an
+error with the reason, and every hourly run logs how many still wait (`oauth.grants_unopened`). With a wrong key for
+everybody, that is one error for every member who signs in or out. What they store meanwhile is sealed with the wrong key:
+keep it in the key ring beside the right one until `seal:rewrap` has moved those, or these members reconnect once.
+
+A signed-in member whose grant ended reconnects (`grant.reconnect`) in the same order, but keeps their session. The state
+names the session that asked, and step 7 makes none: it goes on only while this browser still holds that one, else
+`expired`. So reconnecting never makes a session younger and confirms nothing.
+
+An account's first sign-in goes in the same order. Between steps 7 and 8 it has a session and no set, which can do nothing
+that needs the member's data server.
+
+Without a lock, a last browser signing out at that moment could count no sessions and then revoke the set the new sign-in
+had just stored.
+
+So a sign-in (`during`, from step 6 on) and a last-browser sign-out (`exclusive`) each hold the account's turn until the
+scope ends (`createSignInTurn`). It is the lease the library takes around every token read, held for longer, so it keeps
+renewals out too and uses no connection while a member's server answers. Inside a scope, the library's lock calls for that account reuse what the scope holds, so one scope
+takes its turn once however often the library asks. An `exclusive` scope's lease is renewed for up to five minutes. An account's
 deletion holds an `exclusive` scope too, until its user is gone (`libs/auth/accounts.ts`), and stops before its next step
-when `lost` says the lock went.
+when `lost` says the turn went ([decision 0026](../../../docs/decisions/0026-long-work-holds-a-lease.md)).
 
-A renewal holds the lease alone, so it uses no connection while the member's server answers ([decision 0026](../../../docs/decisions/0026-long-work-holds-a-lease.md)).
-Right before a refresh token is sent, it asks whether it still has the lease (`renewals.ts`): a server that sees a token twice
+Right before a refresh token is sent, a renewal asks whether it still has the lease (`renewals.ts`): a server that sees a token twice
 ends the whole grant.
 
-Holding it is not enough on its own. A lease ends when its process sleeps, a lock when its connection goes, and the work
-under either may run on; and
+Holding it is not enough on its own. A lease ends when its process sleeps, and the work under it may run on; and
 every other use of a token set, a restore or one call to the member's PDS (an `attempt`), has let go of it before it
 deletes a set that failed. By then another replica may have finished a sign-in. So each scope remembers the versions it
 read or wrote, by their ciphertext, and names them in everything it stores or deletes:
 
 | Work                                      | May store over                                           | May delete                   |
 | ----------------------------------------- | -------------------------------------------------------- | ---------------------------- |
-| A sign-in that read a set                 | only that set; not at all once it knows its lock is lost | that set, and its own        |
+| A sign-in that found a set                | only that set; not at all once it knows its lock is lost | its own                      |
 | A sign-in that found none                 | nothing: it stores only where there is still none        | its own                      |
 | A renewal                                 | only the set it read                                     | the same                     |
 | A sign-out, or the deletion of an account | does not store                                           | the set stored when it began |
 
-So a sign-in fails when the set it read is gone, because the member signed out or deleted their account meanwhile. They
+So a sign-in fails when the set it found is gone, because the member signed out or deleted their account meanwhile. They
 can sign in again. A set that turns out dead and is deleted in that moment has the same effect.
 
 A sign-out or a deletion never hands the OAuth library another set than the one it began with, or the library would revoke
-it. If a newer set is stored at the end, it fails: a sign-out keeps its session, and a deletion is tried again. For example:
+it. If a newer set is stored at the end, it fails: a sign-out leaves that set alone, and a deletion is tried again. For
+example:
 
 ```mermaid
 sequenceDiagram
@@ -465,8 +557,10 @@ With a server that answers within five seconds, the other replica always gets it
 which costs a retry and never a login. The longest renewal after the token is sent is about 18 seconds, inside the 20 a
 stop allows. If Postgres is away for longer than the table allows, the member signs in again.
 
-A sign-out that cannot take the lock, count the other sessions or end the grant fails and keeps its session, so the member
-can try again. The hourly session sweep ends a grant that no session names once it is an hour old.
+A sign-out ends its browser's session first. It then ends the grant if no other browser of the account is signed in. If
+it cannot take the lock, count the sessions or end the grant, the member is signed out all the same, and the hourly
+session sweep ends the grant. The sweep takes up to 50 grants a run that no live session names and that were stored more
+than an hour ago, and goes on where the last run stopped.
 
 What a sign-in beside the deletion of its account does is under [Account erasure](domains.md#account-erasure).
 
@@ -484,6 +578,26 @@ Tests: [`member-grants.integration.test.ts`](../src/wiring/member-grants.integra
 one database, and [`outage.integration.test.ts`](../src/libs/postgres/outage.integration.test.ts) for the errors.
 [`second-sign-in.check.ts`](../src/wiring/second-sign-in.check.ts) runs second sign-ins against a real PDS, every night (`bun run check:fence`).
 Specification: [OAuth for AT Protocol](https://atproto.com/specs/oauth).
+
+### How a token set is stored (`libs/postgres/jwe-row.ts`)
+
+The OAuth state, the members' token sets and the community grants are each a JWE in the column `jwe`, bound to their row.
+The header names the key by the start of the key's own hash, not by its name in the keyring file, so a wrong key reads as
+a missing one. Neither deletes a row: the call answers `store.unavailable`, and the member can try again.
+
+`sealed`, the column of the releases before, stays for as long as one of them may run again. This release writes a mark
+there that names no key, new with each write, and it is the version a renewal compares.
+
+| Who reads                | what                   | gets                                                                        |
+| ------------------------ | ---------------------- | --------------------------------------------------------------------------- |
+| a release before         | a row with a mark      | "try again"; the row stays. A sign-in there writes over it                  |
+| this release             | a row without a mark   | `store.old_format`: the member signs in again, which replaces it            |
+| this release, going on   | a state without a mark | nothing: that sign-in is `expired`                                          |
+| this release, at erasure | a grant without a mark | nothing to revoke: it is deleted, and lives at the server until it runs out |
+
+So the first start of this release asks every member to sign in again, and going back answers "try again" to whoever
+signed in since. A community grant is made when the community is founded, and a sign-in does not make it
+again. A later migration drops `sealed`.
 
 ## Founding a community (`libs/atproto/group-host/provision.ts`)
 
@@ -584,7 +698,8 @@ flowchart TD
   once it was closed because nobody could read it for a day: nobody is shown it, and a PDS may be gone for good.
 - **A member whose account is inactive** gets only what takes away: withdrawals, deletions and moves to fewer people. Before
   anything is opened to more people or published, the try asks whether the account is active
-  (`libs/postgres/inactive-accounts.ts`), and again before each write that gives an audience more. What it keeps back stays recorded, the try ends as `page.sync_waits`, and the
+  (`libs/postgres/inactive-accounts.ts`), and again before each write that gives an audience more. A choice of who sees the page
+  asks the same once it has the page's turn, and right before it writes a level for more people; one for fewer goes on. What it keeps back stays recorded, the try ends as `page.sync_waits`, and the
   counts leave the page out as above. When the account is active again the same statement queues the page
   (`libs/postgres/account-checks.ts`), and that try does the rest.
 - **A member being erased** gets no new row, and a row they have waits. Whether they still may be worked for

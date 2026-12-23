@@ -2,9 +2,9 @@
 // passkeys. Only the authorization server is a stand-in: `grant` plays the OAuth client's part.
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { createHmac } from "node:crypto";
-import { createGrant, type FinishResult, type Grant } from "../libs/atproto/oauth/grant.ts";
-import { keyOfSet, type SavedSession } from "../libs/atproto/oauth/oauth-client.ts";
-import { grantCovers } from "../libs/atproto/oauth/scopes.ts";
+import { BROWSER_NONCE, createGrant, type Grant } from "../libs/atproto/oauth/grant.ts";
+import { unknownState } from "../libs/atproto/oauth/test-oauth-server.ts";
+import { keyOfSet, type NewGrant, type SavedSession } from "../libs/atproto/oauth/oauth-client.ts";
 import { createSignInLock } from "../libs/atproto/oauth/sign-in-lock.ts";
 import { placeholderEmail } from "../libs/auth/atproto-plugin.ts";
 import { SESSION_EXPIRES_IN_S, SESSION_UPDATE_AGE_S } from "../libs/auth/better-auth.ts";
@@ -20,25 +20,33 @@ import {
   createSessions,
   disconnectAllAgents,
 } from "../libs/auth/index.ts";
+import { deletingWith } from "../libs/auth/deletion-claim.ts";
 import { createChatAccountStore } from "../libs/postgres/chat-account-store.ts";
 import { createChatSessionEndStore } from "../libs/postgres/chat-session-end-store.ts";
 import { createMemberExport } from "../libs/postgres/member-export.ts";
 import { createMemberRows } from "../libs/postgres/member-rows.ts";
 import { createErasedMembers } from "../libs/postgres/erased-members.ts";
-import { createErasureRetry, createSignUpSweep, createUserErasure } from "../libs/auth/user-erasure.ts";
+import {
+  createErasureRetry,
+  createSessionsEnd,
+  createSignUpSweep,
+  createUserErasure,
+} from "../libs/auth/user-erasure.ts";
 import { LockNamespace, withAdvisoryLock } from "../libs/postgres/lock.ts";
 import { deletionStartsFirst, END_LEASES, endHolders, lockedOn } from "../libs/postgres/test-locks.ts";
 import { createRequestLock, createSignInTurn, LeaseError } from "../libs/postgres/work-lease.ts";
 import { createOAuthSessionStore, oauthSessionExists } from "../libs/postgres/oauth-stores.ts";
+import { createReplacedGrantStore } from "../libs/postgres/replaced-grants.ts";
 import type { Pool } from "../libs/postgres/pool.ts";
+import { signUp } from "../libs/postgres/test-account.ts";
 import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
-import { createSealer, parseKeyring } from "@unset-sh/seal";
+import { createJweSealer, parseKeyring } from "@unset-sh/seal";
 import { eraseMember } from "../modules/account/erasure.ts";
 import { exportMember, spacesOf } from "../modules/account/export.ts";
 import type { Localpart } from "../domains/chat/account.ts";
 import type { EmailAnswer } from "../shared/identity/email.ts";
 import { routeAuthz } from "../shared/http/route-guards.ts";
-import { type Did, IdentityError, parseDid } from "../shared/identity/index.ts";
+import { type Did, IdentityError } from "../shared/identity/index.ts";
 import { Secret } from "@unset-sh/server-kit";
 import { createChat } from "../modules/chat/service.ts";
 import { createChatAccountMaker, LOCALPART } from "../domains/chat/account.ts";
@@ -61,6 +69,7 @@ const DID_D = "did:plc:dddddddddddddddddddddddd" as Did;
 const HANDLE_A = "alice.example.com";
 const keyring = parseKeyring(JSON.stringify({ active: "k1", keys: { k1: Buffer.alloc(32, 7).toString("base64") } }));
 if (keyring === undefined) throw new Error("test keyring did not parse");
+const sealer = createJweSealer(keyring);
 
 let postgres: TestPostgres;
 let database: string;
@@ -75,7 +84,7 @@ const log = createLogger({
 let app: ReturnType<typeof createServer>;
 let closeAuth: () => Promise<void>;
 let authDatabaseOf: () => ReturnType<typeof createAuthDatabase>;
-let signInLockOf: () => ReturnType<typeof createSignInLock>;
+let signInLockOf: () => ReturnType<typeof createSignInLock<SavedSession>>;
 let erasedMembers: ReturnType<typeof createErasedMembers>;
 let eraseUser: ReturnType<typeof createUserErasure>;
 /** The hourly retry, run as if 16 minutes had passed, so a failure just now is past its 15-minute wait. */
@@ -90,15 +99,21 @@ const OTHER_NONCE = `${"B".repeat(42)}Q`;
 /** Every token a test was handed, for the log check. */
 const tokens: string[] = [];
 const ended: Did[] = [];
+/** The accounts whose new grant a refused sign-in ended, and nothing else with it. */
+const refusedGrants: string[] = [];
 /** No lock can be had in time, as when every lock connection is taken. */
 let lockDown = false;
-/** When set, the stand-in revoke and the token-set delete both fail, so ending a grant throws. */
+/** The authorization server does not end a grant. */
+let serverDown = false;
+/** The database fails whatever takes a stored grant away, so ending one throws. */
 let grantDown = false;
 /** The erasure's last step, on the member's permissions, fails. */
 let factsDown = false;
 /** Sign-in cannot record that the member is back. */
 let returnDown = false;
 /** Holds an erasure at its last step. */
+/** Runs as a sign-in, a sign-out or a deletion asks for its account's turn. */
+let askedForTurn = (): void => undefined;
 let beforeForgetting: () => Promise<void> = async () => undefined;
 /** Awaited between a deletion's last look at its lock and the end of the user. */
 let beforeUserGoes: () => Promise<void> = async () => undefined;
@@ -111,6 +126,8 @@ const doorEnded: string[] = [];
 let doorDown = false;
 let agentsDown = false;
 let sessionEnds: ReturnType<typeof createSessionEnds>;
+/** What the reconnect under way sealed with the server; the next callback spends it. */
+let reconnecting: string | undefined;
 /** What the stand-in PDS answers about the member's email (libs/atproto/pds/email-check.ts), and how often asked. */
 let pdsEmail: EmailAnswer = "unknown_scope";
 let emailAsks = 0;
@@ -138,26 +155,51 @@ let chatDown = false;
 /** Whether this stack has chat: only then does a sign-up draw a chat row (wiring/auth.ts `drawChatAccount`). */
 let chatConfigured = true;
 
+/** The tokens the stand-in server gave and the account they are for: what it is asked to end is told by them. */
+const newGrantOf = (did: string): NewGrant => ({
+  did,
+  saved: () => ({ authMethod: { method: "none" }, tokenSet: { sub: did } }) as unknown as SavedSession,
+  fetchHandler: () => Promise.reject(new Error("no PDS here")),
+  end: async () => void refusedGrants.push(did),
+});
+
 /**
- * The authorization server's part. `finish` reads the DID from the query (`sub=`), as if the server had vouched for
- * it, then does what the OAuth client's `callback` does with the store: deletes the account's old token set,
- * then stores the new one. Everything else is the real grant; its revoke deletes the set, as the library's does.
+ * The real grant with the authorization server and the PDS standing in: the callback's query names the DID the server
+ * vouches for (`sub=`) and, in `spaces=no`, that the member left private spaces out.
  */
-function standInGrant(lock: ReturnType<typeof createSignInLock>): Grant {
-  const client = {
-    revoke: async (did: string) => {
-      if (grantDown) throw new Error("authorization server down");
-      ended.push(did as Did);
-      await lock.tokenSets.del(did);
-    },
-  };
+function standInGrant(lock: ReturnType<typeof createSignInLock<SavedSession>>): Grant {
+  let left = "";
   const real = createGrant({
-    client: client as never,
-    dropTokenSet: async (did) => {
-      if (grantDown) throw new Error("db down");
-      await lock.tokenSets.del(did);
+    client: {
+      authorize: async (_account: string, { state }: { state: string }) => {
+        reconnecting = state;
+        return new URL("https://pds.example/oauth/authorize?request_uri=reconnect");
+      },
     },
-    scopes: lock,
+    // Without a start it is a browser of its own, whose nonce the state names; NONCE's otherwise. It starts now, so one
+    // beside a deletion starts after that was asked for (wiring/sign-in-races.integration.test.ts has the earlier ones).
+    pending: async (state) =>
+      reconnecting ??
+      JSON.stringify({
+        v: 1,
+        nonce: BROWSER_NONCE.test(state) ? state : NONCE,
+        did: null,
+        startedAt: await admin("SELECT clock_timestamp()::text"),
+      }),
+    exchange: async (query) => {
+      reconnecting = undefined;
+      const did = query.get("sub");
+      if (did === null) throw unknownState(query);
+      left = query.get("spaces") ?? "";
+      return newGrantOf(did);
+    },
+    endSaved: async (did) => {
+      if (serverDown) throw new Error("authorization server down");
+      ended.push(did);
+    },
+    replaced: createReplacedGrantStore({ pool: backend, sealer, log }),
+    askForSpaces: async () => (left === "no" ? "not_allowed" : "allowed"),
+    scopes: { ...lock, retire: (did) => (grantDown ? Promise.reject(new Error("db down")) : lock.retire(did)) },
     resolveHandle: () => Promise.reject(new IdentityError("not_found")),
     log,
   });
@@ -167,19 +209,6 @@ function standInGrant(lock: ReturnType<typeof createSignInLock>): Grant {
       handle === HANDLE_A && nonce === NONCE
         ? { ok: true, url: "https://pds.example/oauth/authorize?request_uri=x" }
         : { ok: false, reason: "handle_unverified" },
-    async finish(query, nonce): Promise<FinishResult> {
-      const did = parseDid(query.get("sub") ?? "");
-      if (did === null) return { ok: false, reason: "expired" };
-      await lock.tokenSets.del(did);
-      await lock.tokenSets.set(did, { authMethod: { method: "none" }, tokenSet: { sub: did } });
-      // The real grant compares the sealed nonce and DID with this browser's (grant.test.ts); the library has stored
-      // the server's grant by then, so a refusal names it. `scope` stands in for the token's scope: a grant that
-      // does not cover what sign-in requires is the same kind of refusal, named for endIfLast rather than revoked.
-      if (nonce !== NONCE) return { ok: false, reason: "state_mismatch", stray: did };
-      const scope = query.get("scope");
-      if (scope !== null && !grantCovers(scope).ok) return { ok: false, reason: "scope_missing", stray: did };
-      return { ok: true, did };
-    },
   };
 }
 
@@ -195,17 +224,19 @@ beforeAll(async () => {
   });
   closeAuth = authDatabase.close;
   authDatabaseOf = () => authDatabase;
-  const store = createOAuthSessionStore<SavedSession>({ pool: backend, sealer: createSealer(keyring), log });
+  const store = createOAuthSessionStore<SavedSession>({ pool: backend, sealer, log });
   const lockPool = await postgres.connectAs(database, "backend");
   requestLocks = lockPool;
   otherCopy = await postgres.connectAs(database, "backend");
-  const signInLockPool = await postgres.connectAs(database, "backend");
   const requestLock = createRequestLock({ pool: lockPool, log });
-  const turn = createSignInTurn({ pool: signInLockPool, log }, { pool: lockPool, log });
+  const turn = createSignInTurn({ pool: lockPool, log });
   const signInLock = createSignInLock({
     store: { ...store, keyOf: keyOfSet },
     lock: (...asked) => (lockDown ? Promise.reject(new LeaseError("lease.busy")) : requestLock(...asked)),
-    turn: (...asked) => (lockDown ? Promise.reject(new LeaseError("lease.busy")) : turn(...asked)),
+    turn: (...asked) => {
+      askedForTurn();
+      return lockDown ? Promise.reject(new LeaseError("lease.busy")) : turn(...asked);
+    },
   });
   signInLockOf = () => signInLock;
   const grant = standInGrant(signInLock);
@@ -232,6 +263,7 @@ beforeAll(async () => {
         rows: createMemberRows(backend),
         erased: erasedMembers,
         stillAlone: signInLock.stillHeld,
+        endSessions: createSessionsEnd(authDatabase),
         endGrant: (did, signal) => grant.end(did, signal),
         endGroupGrants: () => endingGroups(),
         facts,
@@ -282,7 +314,7 @@ beforeAll(async () => {
     serializeErasure: (did, work) => erasedMembers.serialize(did, work),
     askEmail: async (did) => {
       emailAsks += 1;
-      // A dead grant: pdsCall deletes the token set, which ends every session on it (migration 0006).
+      // A dead grant: pdsCall deletes the token set.
       if (pdsEmail === "ended") await postgres.sql(database, `DELETE FROM app.oauth_session WHERE did = '${did}'`);
       return pdsEmail;
     },
@@ -384,6 +416,7 @@ afterAll(async () => {
 beforeEach(async () => {
   await postgres.empty(database);
   for (const list of [ended, doorEnded, forgotten, recordsCleared, deactivated]) list.length = 0;
+  serverDown = false;
   grantDown = false;
   factsDown = false;
   returnDown = false;
@@ -395,6 +428,7 @@ beforeEach(async () => {
   chatConfigured = true;
   pdsEmail = "unknown_scope";
   emailAsks = 0;
+  reconnecting = undefined;
 });
 
 const call = (method: string, path: string, options: { body?: unknown; headers?: Record<string, string> } = {}) =>
@@ -415,8 +449,9 @@ const signed = (stored: string) => `${stored}.${createHmac("sha256", AUTH_SECRET
 
 /** A complete sign-in for `did`: the session token web would keep. `userAgent`: the browser's, as web passes it on. */
 async function signIn(did: Did, userAgent?: string, address?: string): Promise<string> {
+  const nonce = b64url(crypto.getRandomValues(new Uint8Array(32)));
   const response = await call("POST", "/auth/sign-in/atproto/callback", {
-    body: { query: `code=c&state=s&sub=${did}`, nonce: NONCE, ...(address === undefined ? {} : { address }) },
+    body: { query: `code=c&state=${nonce}&sub=${did}`, nonce, ...(address === undefined ? {} : { address }) },
     ...(userAgent === undefined ? {} : { headers: { "user-agent": userAgent } }),
   });
   expect(response.status).toBe(200);
@@ -1260,6 +1295,17 @@ describe("devices", () => {
     }
   });
 
+  test("a browser signed out while its copy is gathered gets none of it", async () => {
+    const asking = await signIn(DID_A);
+    whileExporting = () => signOutEverywhere(DID_A);
+    try {
+      const answer = await call("GET", "/me/export", { headers: bearer(asking) });
+      expect(await code(answer)).toEqual([401, "no_session"]);
+    } finally {
+      whileExporting = async () => undefined;
+    }
+  });
+
   test("a member with a way to confirm exports once per fresh confirmation of their own session", async () => {
     const token = await signIn(DID_A);
     const other = await signIn(DID_A);
@@ -1342,11 +1388,11 @@ describe("an ended unset.sh session ends its chat devices", () => {
     expect(await queued()).toBe("0");
   });
 
-  test("any delete of a session row queues it, as backend_auth or by cascade, and backend cannot add one", async () => {
+  test("any delete of a session row queues it, and backend cannot add one", async () => {
     const token = await signIn(DID_B);
     const id = await idOf(token);
     doorDown = true;
-    await admin(`DELETE FROM app.oauth_session WHERE did = '${DID_B}'`);
+    await admin(`DELETE FROM auth.session WHERE id = '${id}'`);
     expect(await admin(`SELECT session_id FROM app.chat_session_end`)).toBe(id);
     doorDown = false;
     expect(await sessionEnds.sweep()).toBe(1);
@@ -1402,37 +1448,35 @@ describe("a new member's chat account", () => {
   });
 });
 
+const userIdOf = (did: Did) => admin(`SELECT "userId" FROM auth.account WHERE "accountId" = '${did}'`);
+const remove = async (token: string, search = "") => {
+  const response = await call("DELETE", `/me/account${search}`, { headers: bearer(token) });
+  return response.ok ? [response.status] : [response.status, ((await response.json()) as { code: string }).code];
+};
+/** The member's rows backend keeps: notification, account mark, session marks and the chat account. */
+const rowsOf = async (userId: string) =>
+  admin(`SELECT
+    (SELECT count(*) FROM app.notification WHERE user_id = '${userId}'),
+    (SELECT count(*) FROM app.notification_account_seen WHERE user_id = '${userId}'),
+    (SELECT count(*) FROM app.notification_session_seen s
+      WHERE s.session_id IN (SELECT id FROM auth.session WHERE "userId" = '${userId}')),
+    (SELECT count(*) FROM app.chat_account WHERE did = '${DID_C}')`);
+const LOCAL = "c".repeat(24) as Localpart;
+
+const sessionIdOf = (token: string) => admin(`SELECT id FROM auth.session WHERE token = '${token.split(".")[0]}'`);
+const aged = (token: string, interval: string) =>
+  admin(`UPDATE auth.session SET "createdAt" = now() - interval '${interval}' WHERE token = '${token.split(".")[0]}'`);
+/** A proven address for codes, so the member has a way to confirm (confirmations.ts `hasMethod`). */
+const withMethod = (userId: string) =>
+  admin(`UPDATE auth."user" SET "securityEmail" = 'member@example.invalid', "securityEmailVerifiedAt" = now()
+    WHERE id = '${userId}'`);
+/** A confirmation kept under the session, as a passkey or code keeps it (better-auth.ts `stepUpKey`). */
+const confirmedAs = async (token: string, userId: string) =>
+  admin(`INSERT INTO auth.verification (id, identifier, value, "expiresAt", "createdAt", "updatedAt")
+    VALUES (gen_random_uuid(), 'passkey-step-up:${await sessionIdOf(token)}', '${userId}',
+      now() + interval '5 minutes', now(), now())`);
+
 describe("deleting the account", () => {
-  const userIdOf = (did: Did) => admin(`SELECT "userId" FROM auth.account WHERE "accountId" = '${did}'`);
-  const remove = async (token: string, search = "") => {
-    const response = await call("DELETE", `/me/account${search}`, { headers: bearer(token) });
-    return response.ok ? [response.status] : [response.status, ((await response.json()) as { code: string }).code];
-  };
-  /** The member's rows backend keeps: notification, account mark, session marks and the chat account. */
-  const rowsOf = async (userId: string) =>
-    admin(`SELECT
-      (SELECT count(*) FROM app.notification WHERE user_id = '${userId}'),
-      (SELECT count(*) FROM app.notification_account_seen WHERE user_id = '${userId}'),
-      (SELECT count(*) FROM app.notification_session_seen s
-        WHERE s.session_id IN (SELECT id FROM auth.session WHERE "userId" = '${userId}')),
-      (SELECT count(*) FROM app.chat_account WHERE did = '${DID_C}')`);
-  const LOCAL = "c".repeat(24) as Localpart;
-
-  const sessionIdOf = (token: string) => admin(`SELECT id FROM auth.session WHERE token = '${token.split(".")[0]}'`);
-  const aged = (token: string, interval: string) =>
-    admin(
-      `UPDATE auth.session SET "createdAt" = now() - interval '${interval}' WHERE token = '${token.split(".")[0]}'`,
-    );
-  /** A proven address for codes, so the member has a way to confirm (confirmations.ts `hasMethod`). */
-  const withMethod = (userId: string) =>
-    admin(`UPDATE auth."user" SET "securityEmail" = 'member@example.invalid', "securityEmailVerifiedAt" = now()
-      WHERE id = '${userId}'`);
-  /** A confirmation kept under the session, as a passkey or code keeps it (better-auth.ts `stepUpKey`). */
-  const confirmedAs = async (token: string, userId: string) =>
-    admin(`INSERT INTO auth.verification (id, identifier, value, "expiresAt", "createdAt", "updatedAt")
-      VALUES (gen_random_uuid(), 'passkey-step-up:${await sessionIdOf(token)}', '${userId}',
-        now() + interval '5 minutes', now(), now())`);
-
   test("with no way to confirm, a sign-in over ten minutes ago is refused and clears no records", async () => {
     recordsCleared.length = 0;
     const token = await signIn(DID_C);
@@ -1675,6 +1719,81 @@ describe("deleting the account", () => {
     expect(await remove(laptop)).toEqual([401, "no_session"]);
   });
 
+  test("a second browser's sign-in leaves the first one's confirmation, and has none itself", async () => {
+    const laptop = await signIn(DID_C);
+    const userId = await userIdOf(DID_C);
+    await withMethod(userId);
+    await confirmedAs(laptop, userId);
+    const phone = await signIn(DID_C);
+    expect(await remove(phone)).toEqual([403, "passkey_required"]);
+    expect(await whoami(laptop)).toBe(DID_C);
+    expect(await remove(laptop)).toEqual([204]);
+  });
+
+  test("a PDS that does not answer signs no browser out and takes no confirmation", async () => {
+    const [laptop, phone] = [await signIn(DID_C), await signIn(DID_C)];
+    const userId = await userIdOf(DID_C);
+    await withMethod(userId);
+    await confirmedAs(laptop, userId);
+    pdsEmail = "unavailable";
+    expect((await call("POST", "/me/email/check", { headers: bearer(laptop) })).status).toBe(503);
+    pdsEmail = "unknown_scope";
+    expect([await whoami(laptop), await whoami(phone)]).toEqual([DID_C, DID_C]);
+    expect(await remove(laptop)).toEqual([204]);
+  });
+
+  test("a grant the PDS shows revoked asks to reconnect, keeps every browser, and changes no confirmation", async () => {
+    const [laptop, phone] = [await signIn(DID_C), await signIn(DID_C)];
+    const userId = await userIdOf(DID_C);
+    await withMethod(userId);
+    await confirmedAs(laptop, userId);
+    const ages = () => admin(`SELECT id, "createdAt" FROM auth.session WHERE did = '${DID_C}' ORDER BY id`);
+    const before = await ages();
+    pdsEmail = "ended";
+    const checked = await call("POST", "/me/email/check", { headers: bearer(laptop) });
+    expect([checked.status, ((await checked.json()) as { code: string }).code]).toEqual([401, "session_ended"]);
+    expect(await oauthSessionExists(backend, DID_C)).toBe(false);
+    expect([await whoami(laptop), await whoami(phone)]).toEqual([DID_C, DID_C]);
+    expect(await ages()).toBe(before);
+    // The one that confirmed may still act, and the one that did not still has to.
+    expect(await remove(phone)).toEqual([403, "passkey_required"]);
+    // Without a grant the account can still be deleted, and both browsers lose access at once.
+    expect(await remove(laptop)).toEqual([204]);
+    expect([await whoami(laptop), await whoami(phone)]).toEqual([401, 401]);
+  });
+
+  test("a deletion ends a grant no browser is signed in on any more, too", async () => {
+    const laptop = await signIn(DID_C);
+    const userId = await userIdOf(DID_C);
+    await admin(`DELETE FROM auth.session WHERE did = '${DID_C}'`);
+    expect([await whoami(laptop), await oauthSessionExists(backend, DID_C)]).toEqual([401, true]);
+    await signInLockOf().exclusive(DID_C, () => deletingWith({ request: undefined }, () => eraseUser(userId)));
+    expect(await oauthSessionExists(backend, DID_C)).toBe(false);
+    await admin(`DELETE FROM auth."user" WHERE id = '${userId}'`);
+  });
+
+  test("a deletion signs every browser out before its first step", async () => {
+    const [laptop, phone] = [await signIn(DID_C), await signIn(DID_C)];
+    const during: (string | number)[] = [];
+    endingGroups = async () => void during.push(await whoami(phone));
+    beforeForgetting = async () => void during.push(await whoami(phone));
+    expect(await remove(laptop)).toEqual([204]);
+    // The communities are cleared once before the grant ends and once after; the permissions last.
+    expect(during).toEqual([401, 401, 401]);
+  });
+
+  test("a deletion whose grant cannot end has signed both browsers out, and the retry finishes it", async () => {
+    const [laptop, phone] = [await signIn(DID_C), await signIn(DID_C)];
+    const userId = await userIdOf(DID_C);
+    grantDown = true;
+    expect(await remove(laptop)).toEqual([202]);
+    expect([await whoami(laptop), await whoami(phone)]).toEqual([401, 401]);
+    expect(await userIdOf(DID_C)).toBe(userId);
+    grantDown = false;
+    expect(await retryErasures()).toBe(1);
+    expect(await admin(`SELECT count(*) FROM auth."user" WHERE id = '${userId}'`)).toBe("0");
+  });
+
   test("when their permissions cannot be cleared nobody signs in to the account until the retry has deleted it", async () => {
     forgotten.length = 0;
     const token = await signIn(DID_C);
@@ -1821,6 +1940,70 @@ describe("deleting the account", () => {
     await admin(`UPDATE app.erasure_pending SET next_at = now() - interval '1 hour' WHERE did = '${DID_C}'`);
     expect(await retryErasures()).toBe(1);
     await erasedMembers.returned(DID_C, false);
+  });
+
+  describe.each([
+    ["behind", "createdAt - interval '10 minutes'"],
+    ["ahead of", "createdAt + interval '10 minutes'"],
+  ])("with the database's clock %s the API's", (_name, startedAt) => {
+    /** As if the deletion had been recorded by that clock, and its retry is due. */
+    const recordedAt = () =>
+      admin(`UPDATE app.erasure_pending SET next_at = now() - interval '1 hour', since =
+        (SELECT u.${startedAt.replace("createdAt", '"createdAt"')} FROM auth."user" u JOIN auth.account a ON a."userId" = u.id
+          WHERE a."accountId" = '${DID_C}') WHERE did = '${DID_C}'`);
+
+    test("the retry finishes the deletion of whoever asked for it", async () => {
+      await signIn(DID_C);
+      const userId = await userIdOf(DID_C);
+      await erasedMembers.begin(DID_C);
+      await recordedAt();
+      expect(await retryErasures()).toBe(1);
+      expect(await admin(`SELECT count(*) FROM auth."user" WHERE id = '${userId}'`)).toBe("0");
+      expect([await pendingRow(DID_C), await erasedRow()]).toEqual(["0", "1"]);
+    });
+
+    test("the retry leaves whoever signed up after it", async () => {
+      await signIn(DID_C);
+      await erasedMembers.begin(DID_C);
+      await admin(`DELETE FROM auth."user" WHERE id = '${await userIdOf(DID_C)}'`);
+      const [userId] = await signUp(admin, DID_C);
+      await recordedAt();
+      expect(await retryErasures()).toBe(0);
+      expect(await userIdOf(DID_C)).toBe(String(userId));
+      expect(await pendingRow(DID_C)).toBe("0");
+    });
+
+    test("the retry deletes an abandoned sign-up, and leaves one who came back", async () => {
+      await signIn(DID_C);
+      const userId = await userIdOf(DID_C);
+      const unseen = (days: number) =>
+        admin(`UPDATE auth.account SET "updatedAt" = now() - interval '${days} days' WHERE "userId" = '${userId}'`);
+      await unseen(31);
+      expect(await erasedMembers.queueAbandoned(DID_C)).toBe(true);
+      await recordedAt();
+      await unseen(0);
+      expect(await retryErasures()).toBe(0);
+      expect([await userIdOf(DID_C), await pendingRow(DID_C)]).toEqual([userId, "0"]);
+      await unseen(31);
+      expect(await erasedMembers.queueAbandoned(DID_C)).toBe(true);
+      await recordedAt();
+      expect(await retryErasures()).toBe(1);
+      expect(await userIdOf(DID_C)).toBe("");
+    });
+  });
+
+  test("a deletion asked for twice stays about the account it began with, until that is gone", async () => {
+    const about = () => admin(`SELECT user_id FROM app.erasure_pending WHERE did = '${DID_C}'`);
+    await signIn(DID_C);
+    const first = await userIdOf(DID_C);
+    await erasedMembers.begin(DID_C);
+    await erasedMembers.begin(DID_C);
+    expect(await about()).toBe(first);
+    await admin(`DELETE FROM auth."user" WHERE id = '${first}'`);
+    const [second] = await signUp(admin, DID_C);
+    await erasedMembers.begin(DID_C);
+    expect(await about()).toBe(String(second));
+    await admin(`DELETE FROM app.erasure_pending WHERE did = '${DID_C}'`);
   });
 
   test("a sign-in waits for a retry already running on the account, and a retry after it finds nothing due", async () => {
@@ -1989,7 +2172,7 @@ describe("deleting the account", () => {
     test.each([
       ["failed", 503, "records_failed"],
       ["refused", 403, "records_refused"],
-      ["session_ended", 401, "no_session"],
+      ["session_ended", 401, "session_ended"],
     ] as const)("a clean-up that ends as %s deletes nothing on unset.sh", async (outcome, status, code) => {
       const token = await signIn(DID_C);
       const userId = await userIdOf(DID_C);
@@ -2036,7 +2219,7 @@ describe("deleting the account", () => {
       expect(recordsCleared).toEqual([DID_C]);
     });
 
-    test("a sign-in and a second deletion wait, and only the account there was is cleared and deleted", async () => {
+    test("a sign-in and a second deletion wait: only the account there was is deleted, and the next sign-in makes a new one", async () => {
       const [reached, released] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
       const [phone, laptop] = [await signIn(DID_C), await signIn(DID_C)];
       const old = await userIdOf(DID_C);
@@ -2047,16 +2230,24 @@ describe("deleting the account", () => {
       };
       const removing = remove(phone, "?records=delete");
       await reached.promise;
-      // Each gets long enough to finish, were nothing to hold it back.
-      const second = remove(laptop, "?records=delete");
-      await Promise.race([second, Bun.sleep(300)]);
-      const again = signIn(DID_C);
-      await Promise.race([again, Bun.sleep(300)]);
+      // Each has asked for the account's turn before the first one goes on. Given it, the second would clear them too.
+      const asking = async <T>(work: () => Promise<T>) => {
+        const asked = Promise.withResolvers<void>();
+        askedForTurn = asked.resolve;
+        const answer = work();
+        await asked.promise;
+        askedForTurn = () => undefined;
+        return { answer };
+      };
+      const { answer: second } = await asking(() => remove(laptop, "?records=delete"));
+      const { answer: again } = await asking(() => refusedSignIn(DID_C));
       released.resolve();
       expect(await removing).toEqual([204]);
       expect(await second).toEqual([401, "no_session"]);
       expect(recordsCleared).toEqual([DID_C]);
-      expect(await whoami(await again)).toBe(DID_C);
+      // The deletion is on record only once the records are gone, and this sign-in had started by then.
+      expect(await again).toEqual([400, "expired"]);
+      expect(await whoami(await signIn(DID_C))).toBe(DID_C);
       expect(await userIdOf(DID_C)).not.toBe(old);
       await signOutEverywhere(DID_C);
     });
@@ -2077,8 +2268,7 @@ describe("deleting the account", () => {
   });
 
   /** Takes the locks held now from their process, as when its connections went. */
-  const cutLocks = () =>
-    admin(endHolders(LockNamespace.signIn, `@atproto-oauth-client-${DID_C}`)).then(() => admin(END_LEASES));
+  const cutLocks = () => admin(END_LEASES);
 
   test("a deletion whose lock ran out stops there, and the retry finishes it", async () => {
     const token = await signIn(DID_C);
@@ -2133,21 +2323,22 @@ describe("deleting the account", () => {
     await signOutEverywhere(DID_C);
   });
 
-  test("a member who signs in again while a deletion sleeps before its last step keeps what they then get", async () => {
+  test("while a deletion sleeps before its last step nobody signs in to the account it ends, and the one made after stays", async () => {
     const token = await signIn(DID_C);
     const old = await userIdOf(DID_C);
-    let again: Promise<string> | undefined;
+    let refused: unknown;
     beforeUserGoes = async () => {
-      // As after a sleep: every lease is over, and only what a sleeping process keeps still holds.
+      // As after a sleep: every lease is over.
       await admin(END_LEASES);
-      again = signIn(DID_C);
-      // Longer than a process takes to notice that its lease is gone.
-      await Promise.race([again, Bun.sleep(6_000)]);
+      refused = await refusedSignIn(DID_C);
     };
     expect(await remove(token)).toEqual([204]);
-    const back = String(await again);
+    expect(refused).toEqual([400, "deleting"]);
+    const back = await signIn(DID_C);
     expect(await whoami(back)).toBe(DID_C);
     expect(await userIdOf(DID_C)).not.toBe(old);
+    expect(await retryErasures()).toBe(0);
+    expect(await whoami(back)).toBe(DID_C);
     expect(await oauthSessionExists(backend, DID_C)).toBe(true);
     expect([await pendingRow(DID_C), await erasedRow()]).toEqual(["0", "1"]);
     await signOutEverywhere(DID_C);
@@ -2437,7 +2628,8 @@ describe("sign-in and session", () => {
     expect(await admin("SELECT count(*) FROM auth.session")).toBe("0");
   });
 
-  test("a callback with another browser's nonce makes no session, and its grant ends with no session on it", async () => {
+  test("a callback with another browser's nonce makes no session and stores no grant", async () => {
+    await signOutEverywhere(DID_A);
     ended.length = 0;
     const response = await call("POST", "/auth/sign-in/atproto/callback", {
       body: { query: `code=c&state=s&sub=${DID_A}`, nonce: OTHER_NONCE },
@@ -2445,8 +2637,78 @@ describe("sign-in and session", () => {
     expect(response.status).toBe(400);
     expect(((await response.json()) as { code: string }).code).toBe("state_mismatch");
     expect(await admin("SELECT count(*) FROM auth.session")).toBe("0");
-    expect(ended).toEqual([DID_A]);
+    expect(ended).toEqual([]);
     expect(await oauthSessionExists(backend, DID_A)).toBe(false);
+  });
+
+  describe("in a browser that is signed in already", () => {
+    /** The callback's answer for `did` in a browser that holds `held`. */
+    const signInHolding = async (did: Did, held: string) => {
+      const response = await call("POST", "/auth/sign-in/atproto/callback", {
+        body: { query: `code=c&state=s&sub=${did}`, nonce: NONCE },
+        headers: bearer(held),
+      });
+      const { code, sessionToken } = (await response.json()) as { code?: string; sessionToken?: string };
+      return { status: response.status, code, sessionToken };
+    };
+    const sessionsOf = (did: Did) => admin(`SELECT count(*) FROM auth.session WHERE did = '${did}'`);
+
+    test("as someone else: that session stays, and the newcomer gets no session, grant or account", async () => {
+      const held = await signIn(DID_A);
+      await admin(
+        `DELETE FROM auth."user" WHERE id IN (SELECT "userId" FROM auth.account WHERE "accountId" = '${DID_C}')`,
+      );
+      refusedGrants.length = 0;
+      expect(await signInHolding(DID_C, held)).toMatchObject({ status: 400, code: "other_account" });
+      expect(await whoami(held)).toBe(DID_A);
+      expect(await sessionsOf(DID_C)).toBe("0");
+      expect(await oauthSessionExists(backend, DID_C)).toBe(false);
+      expect(await admin(`SELECT count(*) FROM auth.account WHERE "accountId" = '${DID_C}'`)).toBe("0");
+      expect(refusedGrants).toEqual([DID_C]);
+    });
+
+    test("as someone else: the newcomer stays signed in elsewhere, on the grant they had", async () => {
+      const elsewhere = await signIn(DID_B);
+      const before = await admin(`SELECT updated_at FROM app.oauth_session WHERE did = '${DID_B}'`);
+      const held = await signIn(DID_A);
+      ended.length = 0;
+      expect((await signInHolding(DID_B, held)).code).toBe("other_account");
+      expect(await whoami(elsewhere)).toBe(DID_B);
+      expect(await admin(`SELECT updated_at FROM app.oauth_session WHERE did = '${DID_B}'`)).toBe(before);
+      expect(ended).toEqual([]);
+    });
+
+    test("as the same member: they are signed in anew", async () => {
+      const again = await signInHolding(DID_A, await signIn(DID_A));
+      expect(again.status).toBe(200);
+      expect(await whoami(again.sessionToken ?? "")).toBe(DID_A);
+    });
+
+    test("a session that ended, ran out or was never one holds nobody up", async () => {
+      const out = await signIn(DID_A);
+      expect((await call("POST", "/auth/sign-out", { headers: bearer(out) })).status).toBe(204);
+      expect((await signInHolding(DID_B, out)).status).toBe(200);
+      const old = await signIn(DID_A);
+      await admin(`UPDATE auth.session SET "expiresAt" = now() - interval '1 second'
+        WHERE token = '${old.slice(0, old.lastIndexOf("."))}'`);
+      expect((await signInHolding(DID_B, old)).status).toBe(200);
+      const live = await signIn(DID_A);
+      const forged = `${live.slice(0, live.lastIndexOf("."))}.${"A".repeat(43)}=`;
+      for (const token of [forged, "nonsense", "."]) expect((await signInHolding(DID_B, token)).status).toBe(200);
+    });
+
+    test("a session that cannot be read refuses the sign-in", async () => {
+      const held = await signIn(DID_A);
+      await signOutEverywhere(DID_B);
+      await admin('ALTER TABLE auth.session RENAME COLUMN "ipAddress" TO away');
+      try {
+        expect((await signInHolding(DID_B, held)).code).toBe("failed");
+      } finally {
+        await admin('ALTER TABLE auth.session RENAME COLUMN away TO "ipAddress"');
+      }
+      expect(await sessionsOf(DID_B)).toBe("0");
+      expect(await oauthSessionExists(backend, DID_B)).toBe(false);
+    });
   });
 
   test("a member owns their profile and account before their session exists", async () => {
@@ -2473,7 +2735,7 @@ describe("sign-in and session", () => {
   test("a sign-in whose return cannot be recorded makes no session, and its grant ends", async () => {
     const fresh = "did:plc:cccccccccccccccccccccccc" as Did;
     const before = await admin("SELECT count(*) FROM auth.session");
-    ended.length = 0;
+    refusedGrants.length = 0;
     returnDown = true;
     try {
       const response = await call("POST", "/auth/sign-in/atproto/callback", {
@@ -2483,7 +2745,7 @@ describe("sign-in and session", () => {
       expect(((await response.json()) as { code: string }).code).toBe("failed");
       expect(await admin("SELECT count(*) FROM auth.session")).toBe(before);
       expect(await oauthSessionExists(backend, fresh)).toBe(false);
-      expect(ended).toEqual([fresh]);
+      expect(refusedGrants).toEqual([fresh]);
     } finally {
       returnDown = false;
     }
@@ -2537,13 +2799,13 @@ describe("sign-in and session", () => {
     expect(await response.text()).not.toContain(id);
   });
 
-  test("a session ends with its token set", async () => {
-    const token = await signIn(DID_B);
-    expect(await whoami(token)).toBe(DID_B);
-    // A failed refresh or a revoke elsewhere deletes the token set; every session on it goes with it.
+  test("a browser stays signed in without a grant, and can sign out", async () => {
+    const [laptop, phone] = [await signIn(DID_B), await signIn(DID_B)];
     await admin(`DELETE FROM app.oauth_session WHERE did = '${DID_B}'`);
-    expect(await whoami(token)).toBe(401);
-    expect(await admin(`SELECT count(*) FROM auth.session WHERE did = '${DID_B}'`)).toBe("0");
+    expect([await whoami(laptop), await whoami(phone)]).toEqual([DID_B, DID_B]);
+    expect((await call("POST", "/auth/sign-out", { headers: bearer(laptop) })).status).toBe(204);
+    expect([await whoami(laptop), await whoami(phone)]).toEqual([401, DID_B]);
+    await signOutEverywhere(DID_B);
   });
 
   test("a sign-in on another browser leaves the account's other sessions", async () => {
@@ -2553,25 +2815,27 @@ describe("sign-in and session", () => {
     expect(await whoami(second)).toBe(DID_A);
   });
 
-  test("a narrow grant with no other session is refused and that grant ends", async () => {
+  test("a sign-in without private spaces is refused, and its grant ends unstored", async () => {
     await signOutEverywhere(DID_B);
     ended.length = 0;
+    refusedGrants.length = 0;
     const response = await call("POST", "/auth/sign-in/atproto/callback", {
-      body: { query: `code=c&state=s&sub=${DID_B}&scope=atproto`, nonce: NONCE },
+      body: { query: `code=c&state=s&sub=${DID_B}&spaces=no`, nonce: NONCE },
     });
     expect(response.status).toBe(400);
     expect(((await response.json()) as { code: string }).code).toBe("scope_missing");
     expect(await admin(`SELECT count(*) FROM auth.session WHERE did = '${DID_B}'`)).toBe("0");
-    expect(ended).toEqual([DID_B]);
+    expect(ended).toEqual([]);
+    expect(refusedGrants).toEqual([DID_B]);
     expect(await oauthSessionExists(backend, DID_B)).toBe(false);
   });
 
-  test("a narrow grant on a second sign-in returns scope_missing and leaves the first session", async () => {
+  test("a second sign-in without private spaces is refused and leaves the first session", async () => {
     await signOutEverywhere(DID_A);
     const first = await signIn(DID_A);
     ended.length = 0;
     const response = await call("POST", "/auth/sign-in/atproto/callback", {
-      body: { query: `code=c&state=s&sub=${DID_A}&scope=atproto`, nonce: NONCE },
+      body: { query: `code=c&state=s&sub=${DID_A}&spaces=no`, nonce: NONCE },
     });
     expect(response.status).toBe(400);
     expect(((await response.json()) as { code: string }).code).toBe("scope_missing");
@@ -2621,41 +2885,45 @@ describe("sign-in and session", () => {
     expect(await oauthSessionExists(backend, DID_A)).toBe(false);
   });
 
-  test("a last sign-out whose grant cannot end keeps the session, so the retry ends the grant", async () => {
+  test("a last sign-out while the authorization server is away takes the grant out of use, and keeps it to be ended", async () => {
+    await signOutEverywhere(DID_B);
+    const token = await signIn(DID_B);
+    ended.length = 0;
+    serverDown = true;
+    expect((await call("POST", "/auth/sign-out", { headers: bearer(token) })).status).toBe(204);
+    expect(await whoami(token)).toBe(401);
+    // What `endReplaced` ends later (wiring/sign-in-races.integration.test.ts).
+    expect(await oauthSessionExists(backend, DID_B)).toBe(false);
+    expect(await admin(`SELECT count(*) FROM app.replaced_grant WHERE did = '${DID_B}'`)).toBe("1");
+    expect(ended).toEqual([]);
+  });
+
+  test("a last sign-out while the database fails the grant's end signs the browser out, and leaves it to the sweep", async () => {
     await signOutEverywhere(DID_B);
     const token = await signIn(DID_B);
     ended.length = 0;
     grantDown = true;
-    try {
-      expect((await call("POST", "/auth/sign-out", { headers: bearer(token) })).status).toBe(503);
-    } finally {
-      grantDown = false;
-    }
-    // The session that would carry the retry is still there, and so is the grant.
-    expect(await whoami(token)).toBe(DID_B);
-    expect(await oauthSessionExists(backend, DID_B)).toBe(true);
     expect((await call("POST", "/auth/sign-out", { headers: bearer(token) })).status).toBe(204);
-    expect(ended).toEqual([DID_B]);
-    expect(await oauthSessionExists(backend, DID_B)).toBe(false);
     expect(await whoami(token)).toBe(401);
+    // What session-sweep.integration.test.ts ends: a stored grant no session names.
+    expect(await oauthSessionExists(backend, DID_B)).toBe(true);
+    expect(ended).toEqual([]);
   });
 
-  test("a sign-out that cannot take the account's lock leaves the other browser signed in, and can be tried again", async () => {
+  test("a sign-out that cannot take the account's lock ends that browser's session, and no other nor the grant", async () => {
     await signOutEverywhere(DID_B);
     const [phone, laptop] = [await signIn(DID_B), await signIn(DID_B)];
     ended.length = 0;
     lockDown = true;
     try {
-      expect((await call("POST", "/auth/sign-out", { headers: bearer(phone) })).status).toBe(503);
+      expect((await call("POST", "/auth/sign-out", { headers: bearer(phone) })).status).toBe(204);
     } finally {
       lockDown = false;
     }
+    expect(await whoami(phone)).toBe(401);
     expect(await whoami(laptop)).toBe(DID_B);
     expect(ended).toEqual([]);
     expect(await oauthSessionExists(backend, DID_B)).toBe(true);
-    expect((await call("POST", "/auth/sign-out", { headers: bearer(phone) })).status).toBe(204);
-    expect(await whoami(phone)).toBe(401);
-    expect(await whoami(laptop)).toBe(DID_B);
   });
 
   test("the last two browsers signing out at once end the grant", async () => {
@@ -2769,17 +3037,135 @@ describe("confirmed email", () => {
     expect(await response.json()).toEqual({ email: "unknown" });
   });
 
-  test("a grant the PDS shows revoked ends the session", async () => {
+  test("a grant the PDS shows revoked asks to reconnect, and the browser stays signed in", async () => {
     pdsEmail = "confirmed";
     const token = await signIn(DID_D);
     pdsEmail = "ended";
     expect((await check(token)).status).toBe(401);
-    expect((await call("GET", "/me/session", { headers: bearer(token) })).status).toBe(401);
+    expect(await emailOf(token)).toBe("confirmed");
     pdsEmail = "unknown_scope";
   });
 
   test("no session is 401", async () => {
     expect((await call("POST", "/me/email/check")).status).toBe(401);
+  });
+});
+
+describe("reconnecting a member whose grant ended", () => {
+  const sessionsOf = (did: Did) =>
+    admin(`SELECT id, token, "createdAt", "expiresAt" FROM auth.session WHERE did = '${did}' ORDER BY id`);
+  const start = (token?: string) =>
+    call("POST", "/me/reconnect", { body: { nonce: NONCE }, headers: token === undefined ? {} : bearer(token) });
+  /** The callback, from a browser that holds `held`; its status and its token or refusal. */
+  async function finish(held: string | undefined, vouched: Did = DID_C, nonce = NONCE) {
+    const response = await call("POST", "/auth/sign-in/atproto/callback", {
+      body: { query: `code=c&state=s&sub=${vouched}`, nonce },
+      headers: held === undefined ? {} : bearer(held),
+    });
+    const { sessionToken, code } = (await response.json()) as { sessionToken?: string; code?: string };
+    return [response.status, sessionToken ?? code];
+  }
+  /** Two browsers of one member, whose grant is gone. */
+  async function disconnected() {
+    const [laptop, phone] = [await signIn(DID_C), await signIn(DID_C)];
+    await admin(`DELETE FROM app.oauth_session WHERE did = '${DID_C}'`);
+    refusedGrants.length = 0;
+    return { laptop, phone, userId: await userIdOf(DID_C) };
+  }
+
+  test("gives both browsers their server back, in the sessions they had", async () => {
+    const { laptop, phone } = await disconnected();
+    const before = await sessionsOf(DID_C);
+    const started = await start(laptop);
+    expect([started.status, await started.json()]).toEqual([
+      200,
+      { url: "https://pds.example/oauth/authorize?request_uri=reconnect" },
+    ]);
+    expect(await finish(laptop)).toEqual([200, laptop]);
+    expect(await sessionsOf(DID_C)).toBe(before);
+    expect(await oauthSessionExists(backend, DID_C)).toBe(true);
+    expect([await whoami(laptop), await whoami(phone)]).toEqual([DID_C, DID_C]);
+  });
+
+  test("confirms nothing: a browser that did not confirm still has to, and one signed in too long still signs in again", async () => {
+    const { laptop, phone, userId } = await disconnected();
+    await withMethod(userId);
+    await start(laptop);
+    expect(await finish(laptop)).toEqual([200, laptop]);
+    expect(await remove(laptop)).toEqual([403, "passkey_required"]);
+    await admin(`UPDATE auth.session SET "createdAt" = now() - interval '2 days' WHERE did = '${DID_C}'`);
+    await start(phone);
+    expect(await finish(phone)).toEqual([200, phone]);
+    const listed = await call("GET", "/me/sessions", { headers: bearer(phone) });
+    expect([listed.status, ((await listed.json()) as { code: string }).code]).toEqual([403, "sign_in_again"]);
+  });
+
+  test("keeps what this browser had confirmed", async () => {
+    const { laptop, userId } = await disconnected();
+    await withMethod(userId);
+    await confirmedAs(laptop, userId);
+    await start(laptop);
+    expect(await finish(laptop)).toEqual([200, laptop]);
+    expect(await remove(laptop)).toEqual([204]);
+  });
+
+  test.each([
+    ["the member's other browser", ({ phone }: { phone: string }) => phone],
+    ["a browser that is not signed in", () => undefined],
+  ])("is refused for %s, and ends the new grant alone", async (_which, holder) => {
+    const browsers = await disconnected();
+    const before = await sessionsOf(DID_C);
+    await start(browsers.laptop);
+    expect(await finish(holder(browsers))).toEqual([400, "expired"]);
+    expect(await sessionsOf(DID_C)).toBe(before);
+    expect(await oauthSessionExists(backend, DID_C)).toBe(false);
+    expect(refusedGrants).toEqual([DID_C]);
+  });
+
+  test("is refused once the session that asked is over, whichever way it ended", async () => {
+    for (const over of ["signed out", "deleted by another browser", "expired"]) {
+      const { laptop, phone } = await disconnected();
+      await start(laptop);
+      if (over === "signed out") await call("POST", "/auth/sign-out", { headers: bearer(laptop) });
+      else {
+        const token = laptop.slice(0, laptop.lastIndexOf("."));
+        if (over === "expired")
+          await admin(`UPDATE auth.session SET "expiresAt" = now() - interval '1 minute' WHERE token = '${token}'`);
+        else await admin(`DELETE FROM auth.session WHERE token = '${token}'`);
+      }
+      expect([over, await finish(laptop)]).toEqual([over, [400, "expired"]]);
+      expect([await whoami(laptop), await whoami(phone)]).toEqual([401, DID_C]);
+      expect(await oauthSessionExists(backend, DID_C)).toBe(false);
+      await admin(`DELETE FROM auth.session WHERE did = '${DID_C}'`);
+    }
+  });
+
+  test("is refused for another account than the member's, and by another nonce", async () => {
+    const { laptop } = await disconnected();
+    await start(laptop);
+    expect(await finish(laptop, DID_B)).toEqual([400, "account_mismatch"]);
+    await start(laptop);
+    expect(await finish(laptop, DID_C, OTHER_NONCE)).toEqual([400, "state_mismatch"]);
+    expect(await oauthSessionExists(backend, DID_C)).toBe(false);
+    expect(await whoami(laptop)).toBe(DID_C);
+  });
+
+  test("brings nobody back into an account that is being deleted", async () => {
+    const { laptop } = await disconnected();
+    await start(laptop);
+    grantDown = true;
+    factsDown = true;
+    expect(await remove(laptop)).toEqual([202]);
+    [grantDown, factsDown] = [false, false];
+    const [status, code] = await finish(laptop);
+    expect([status, code]).toEqual([400, "expired"]);
+    expect(await sessionsOf(DID_C)).toBe("");
+    expect(await oauthSessionExists(backend, DID_C)).toBe(false);
+    expect(await retryErasures()).toBe(1);
+  });
+
+  test("needs a session", async () => {
+    expect((await start()).status).toBe(401);
   });
 });
 

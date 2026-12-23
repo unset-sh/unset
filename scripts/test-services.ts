@@ -27,6 +27,7 @@ export const SERVICES: Record<Service, ServiceInfo> = {
       "apps/api/src/app-tests/profile-permissions.integration.test.ts",
       "apps/api/src/app-tests/profile-visibility.integration.test.ts",
       "apps/api/src/app-tests/security-email.integration.test.ts",
+      "apps/api/src/app-tests/sign-in-routes.integration.test.ts",
       "apps/api/src/app-tests/sign-in.integration.test.ts",
       "apps/api/src/app-tests/unfinished-narrowing.integration.test.ts",
       "apps/api/src/app-tests/uploads.integration.test.ts",

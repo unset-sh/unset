@@ -113,6 +113,16 @@ some whose server never answers cannot keep the others waiting. A run may take a
 each grant it ends is a revoke call to the member's server. Look for `session.sweep_done` and
 `session.sweep_failed`, which carry `phase` and `ms`, with the `count` or a fixed `reason`.
 
+## Replaced grants
+
+A new sign-in takes the place of the member's stored grant and then ends the old one at their server; a last sign-out
+ends it too. If the server is away or the API stops first, the old one waits in `app.replaced_grant`. The API asks again
+at startup and hourly, for up to 50 of them, those longest without a try first. A row is selected for at most seven days and
+removed at the next hourly pass. A grant that does not open waits there too: `oauth.grant_set_aside` is an error for
+each, with `key_missing` or `unreadable` as `reason`, and `oauth.grants_unopened` counts them every hour. More than one
+or two at once means that the key ring is wrong. Look for `oauth.replaced_sweep_done` with the `count` that
+went, and `oauth.replaced_sweep_failed`. A server that did not end one logs `oauth.revoke_failed`.
+
 ## Contracts and consumers
 
 `apps/web` calls the internal operations and does not import this folder. The contract is the route schemas.

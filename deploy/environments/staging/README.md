@@ -559,7 +559,10 @@ spend one refresh token at once. An API from before `inbox-choices` was in the n
 and leaves the member's row in `app.notification_choices` behind when it deletes their account
 ([0031](../../../docs/decisions/0031-the-inbox-reads-what-a-member-hides-from-postgres.md)). One from before
 `notice-events` tells a member again of what they dismissed or what was taken back, and leaves their rows in
-`app.notification_event` behind in the same way. Coolify does not stop them for you, as the K3s environment's `deploy.sh` does. The site
+`app.notification_event` behind in the same way. Do the same when `unset.sh/schema` differs there: it
+is the last migration that an API without it cannot run on, so no old copy may be there when the migrations run, and an
+image from before it is not started again.
+Coolify does not stop them for you, as the K3s environment's `deploy.sh` does. The site
 answers with errors in between. Do it after step 1 above:
 
 1. Stop and remove the old API and check that none is left:
@@ -1055,22 +1058,41 @@ file the container was created with.
 one ([keyring parser](../../../packages/seal/src/keyring.ts)). The two keyrings never share a key.
 
 1. Add: write 32 random bytes to a private file, `(umask 077; openssl rand -base64 32 > next-seal-key)`, and put
-   them under a new kid beside the existing keys as the `active` one without printing them:
-   `(umask 077; jq --arg kid <new-kid> --rawfile key next-seal-key '.keys[$kid] = ($key | rtrimstr("\n")) | .active = $kid' seal-keyring.json > seal-keyring.next.json)`,
-   then move the new file over the old one and delete `next-seal-key`. Recreate every service that reads the keyring:
-   the API for `seal-keyring.json`, the chat door for `door-seal-keyring.json`. New values seal
-   under the new kid, and every listed kid still opens. Rewrap only once all of them run with the new keyring, or one
-   still on the old keyring cannot open what the others seal and keeps sealing under the old kid.
-2. Rewrap: `docker exec <api> bun src/libs/postgres/rewrap-cli.ts` and `docker exec <chat-door> bun src/rewrap.ts`
+   them under a new kid (never `jwe`, which is reserved) beside the existing keys without printing them. `active` stays:
+   `(umask 077; jq --arg kid <new-kid> --rawfile key next-seal-key '.keys[$kid] = ($key | rtrimstr("\n"))' seal-keyring.json > seal-keyring.next.json)`,
+   then move the new file over the old one and delete `next-seal-key`. Recreate every copy of what reads the keyring:
+   the API for `seal-keyring.json`, the chat door for `door-seal-keyring.json`.
+   **Every copy must know the new key before any seals with it.** A copy that does not cannot open what another sealed,
+   so what needs a member's data server fails there. Go on only when no copy from before this step runs.
+2. Switch: `(umask 077; jq --arg kid <new-kid> '.active = $kid' seal-keyring.json > seal-keyring.next.json)`, move it over
+   the old one and recreate them again. New values are sealed with the new key, and every listed one still opens, so
+   old and new copies may run side by side here. Rewrap only once all of them have switched, or one that has not keeps
+   sealing under the old kid.
+3. Rewrap: `docker exec <api> bun src/libs/postgres/rewrap-cli.ts` and `docker exec <chat-door> bun src/rewrap.ts`
    (the `seal:rewrap` scripts' entry points; package scripts fail with `MissingShell` in the distroless images). Each run
-   re-wraps every sealed value's data key under the active kid without decrypting the data, logs
+   moves every sealed value to the active key, logs
    `seal.rewrap_moved`, `seal.rewrap_failed` and `seal.rewrap_left` per column and kid, and exits 0 only when nothing
-   is left under another kid. A run can be interrupted and run again.
-3. Retire: remove the old kid only after a run reports zero left. Removing it earlier makes those values unreadable.
+   is left under another key. The API's run opens each value and seals it again, and its log names a key by the start of
+   the key's hash; the door's re-wraps the data key alone and names the kid. A run can be interrupted and run again.
+4. Retire: remove the old kid only after a run reports zero left. Removing it earlier makes those values unreadable.
 
-What a run does not prove: it does not check the data's AEAD tag, so a value is shown readable only when the
+What the door's run does not prove: it does not check the data's AEAD tag, so a value is shown readable only when the
 service later unseals it. Form columns (the API's evidence packages) are skipped: those are sealed to Alex's offline
-box key (`sealTo`), not to the keyring, so no keyring rotation touches them and a run cannot report on them.
+box key (`sealTo`), not to the keyring, so no keyring rotation touches them and a run cannot report on them. A run also skips `sealed` of the API's OAuth tables, which it no
+longer reads.
+
+**A key of the API's that is really lost** cannot be made again; put it back from the restricted backup if there is one.
+Otherwise add a new key as the `active` one. Nobody is locked out:
+
+- Members stay signed in, but what needs their data server is unavailable. The page does not ask them to reconnect, as
+  the API cannot tell a lost key from one that is still to come. Each member signs out and in once, and that works.
+- The grant they had is set aside as it is (`oauth.grant_set_aside`, `key_missing`). The API cannot end it at their
+  server. It is selected for at most seven days, in case the key turns up, and removed at the next hourly pass. A member
+  can withdraw it at their server.
+- A community's grant stays closed and is kept, so what needs it is unavailable until the key is back.
+- Sign-ins under way start again.
+
+Keep the kid of a lost key for that key: another key under the same name reads as damaged values, not as a missing key.
 
 ### Chat envelope signing keys
 

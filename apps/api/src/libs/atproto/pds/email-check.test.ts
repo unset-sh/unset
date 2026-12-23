@@ -19,7 +19,7 @@ function check(respond: () => Promise<Response>, timeoutMs?: number) {
   const { pdsCall } = createPdsCall({
     client: { restore: async () => ({ fetchHandler: () => respond() }) },
     attempt: (use) => use(),
-    endSessions: async (did) => {
+    forgetGrant: async (did) => {
       ended.push(did);
     },
     tokenSetRemains: async () => false,

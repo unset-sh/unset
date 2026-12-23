@@ -1,7 +1,7 @@
-// Every `types.sealed` column has a registry row, and
+// Every `types.sealed` or `types.jwe` column has a registry row, and
 // every row with a `form` names a real non-sealed text or bytea column. The catalog is the list.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { createSealer, type Keyring, parseKeyring, sealContext } from "@unset-sh/seal";
+import { createJweSealer, createSealer, type Keyring, parseKeyring, sealContext } from "@unset-sh/seal";
 import type { Pool } from "./pool.ts";
 import { sqlstateOf } from "./pool.ts";
 import { SEALED_COLUMNS, type SealedRegistry, sealedColumns } from "./sealed-columns.ts";
@@ -28,7 +28,7 @@ async function migratedWith(sql: string): Promise<string> {
 /** Each problem between the catalog and `registry`, one readable line each. */
 async function registryProblems(pool: Pool, registry: SealedRegistry = SEALED_COLUMNS): Promise<string[]> {
   const catalog = await sealedColumns(pool);
-  const sealed = catalog.filter((c) => c.type === "sealed").map((c) => c.key);
+  const sealed = catalog.filter((c) => c.type === "sealed" || c.type === "jwe").map((c) => c.key);
   const plain = new Set(catalog.filter((c) => c.type === "text" || c.type === "bytea").map((c) => c.key));
   const entries = Object.entries(registry);
   // A value is opened and rewritten by its row key, so the row key must be unique on its own (primary key or unique).
@@ -58,10 +58,10 @@ const keyring = parseKeyring(
   JSON.stringify({ active: "k1", keys: { k1: Buffer.alloc(32, 1).toString("base64") } }),
 ) as Keyring;
 
-/** The SQLSTATE casting `value` to types.sealed fails with as `backend`, or "ok". */
-async function asBackend(value: string): Promise<string> {
+/** The SQLSTATE casting `value` to the domain fails with as `backend`, or "ok". */
+async function asBackend(value: string, domain: "sealed" | "jwe" = "sealed"): Promise<string> {
   try {
-    await backend`SELECT ${value}::types.sealed`;
+    await backend`SELECT ${value}::${backend(`types.${domain}`)}`;
     return "ok";
   } catch (error) {
     return sqlstateOf(error) ?? String(error);
@@ -110,6 +110,20 @@ describe("sealed columns", () => {
     expect(await asBackend(value)).toBe("ok");
     for (const bad of ["plain", "s1..x", "s1.K1.x", "s1.abcdefghijklmnopq.x", "a1.k1.x", "s1c.k1.x"]) {
       expect(await asBackend(bad), bad).toBe("23514");
+    }
+  });
+
+  test("the jwe domain takes a token of ours and no other form", async () => {
+    const value = await createJweSealer(keyring).seal(Buffer.from("x"), sealContext("app.t.c", "1"));
+    expect(await asBackend(value, "jwe")).toBe("ok");
+    const [header, , iv, text, tag] = value.split(".");
+    for (const bad of [
+      "s1.k1.a.b.c.d",
+      `${header}.key.${iv}.${text}.${tag}`,
+      `${header}..${iv}.${text}.`,
+      `${value}\n`,
+    ]) {
+      expect(await asBackend(bad, "jwe"), bad).toBe("23514");
     }
   });
 });

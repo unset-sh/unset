@@ -77,11 +77,16 @@ const EVENTS = [
   // Leases unused for an hour, deleted by their job (wiring/housekeeping.ts): count and duration only.
   "lease.sweep_done",
   // The OAuth stores: a stored value whose seal did not open (moved to another row, damaged, or under another key of the
-  // same id). The kind is `state` or `session`, whose row is deleted, or `group_grant` or `group_grant_end`, whose row is
-  // kept; never the key.
+  // same id). The kind says which store: `state`, `session`, `replaced`, `group_grant` or `group_grant_end`. The value is kept;
+  // never the key.
   "oauth.unseal_failed",
   // A stored value sealed under a key id the key ring lacks: the row is kept and the read fails as unavailable.
   "oauth.unseal_key_missing",
+  // A member's grant that did not open when a sign-in replaced it or their last browser signed out: an error for each,
+  // once, with why as reason (key_missing or unreadable). It waits up to a week to open and be ended. No DID.
+  "oauth.grant_set_aside",
+  // How many of those still wait, at each hourly pass that finds any.
+  "oauth.grants_unopened",
   // Community grants of deleted accounts, of members who left and of foundings that could not save theirs
   // (wiring/group-grant-ends.ts): how many their communities' servers took back, and how many were dropped without that,
   // by reason: refused, expired, never_tried or never_kept. Never whose or where.
@@ -99,6 +104,8 @@ const EVENTS = [
   "plugin.overdue_unread",
   // Expired sign-in state deleted by its job (wiring/housekeeping.ts): count and duration only.
   "oauth.state_sweep_done",
+  "oauth.replaced_sweep_done",
+  "oauth.replaced_sweep_failed",
   // Background jobs (libs/valkey/jobs.ts), by the job's name: a run that will be tried again or a queue command that
   // failed (the part as phase, the error's class as kind, and what ended the run as reason: stopping, timeout, lost,
   // queue or error), a job out of attempts, the queue out of reach and back, and a stop that did not wait for the last run. `off` is a dev or test API without a queue. Never an identifier.
@@ -146,9 +153,6 @@ const EVENTS = [
   "pds.unexpected",
   // A call the member's grant does not cover (a session from before the app asked for a permission). No field.
   "pds.scope_missing",
-  // A batch to a member's private or audience space sent without the fence, their sign-in being older than it (decision
-  // 0024). One line for each batch, no field: none for long enough means the fallback can go.
-  "pds.space_unfenced",
   // A member's report that did not reach the moderation service: the failure's kind, and the transient code or the
   // XRPC error name and status as reason and status. No reporter, subject or text.
   "report.failed",
