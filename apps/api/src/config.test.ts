@@ -336,6 +336,7 @@ describe("the indexer's Tap password file", () => {
         PG_SSLMODE: "disable",
         PG_PASSWORD_FILE: other,
         TAP_URL: "http://tap:2480",
+        WEB_ORIGIN: "http://localhost:3000",
         TAP_ADMIN_PASSWORD_FILE: file,
       }).TAP_ADMIN_PASSWORD.reveal();
   };

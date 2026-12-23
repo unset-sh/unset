@@ -76,6 +76,8 @@ pair mailpit edge-ca serverAuth "$(service mailpit)"
 pair edge edge-ca serverAuth "DNS:k3s.unset.sh,DNS:k3s.unset.ac,DNS:plc.k3s.unset.ac,DNS:ozone.k3s.unset.ac,DNS:groups.k3s.unset.ac,DNS:*.k3s.unset.name,DNS:*.c.k3s.unset.name"
 
 for role in migrator backend backend_auth door indexer plc ozone; do create "pg_${role}_password" random; done
+# Empty: nobody logs in as `plugin_operator` until somebody puts a password in `material` (README.md).
+[[ -e pg_plugin_operator_password ]] || : > pg_plugin_operator_password
 for name in better_auth_secret space_notify_key rate_limit_key tap_admin_password pds_jwt_secret \
   pds_admin_password ozone_admin_password valkey_password valkey_queue_api_password valkey_queue_web_password; do
   create "$name" random
@@ -141,7 +143,8 @@ basic pg_ozone_password ozone
 give unset postgres-server-ca ca.crt=data-ca.crt
 for db in postgres plc-db ozone-db; do give unset "$db-server-tls" type=kubernetes.io/tls "tls.crt=$db.crt" "tls.key=$db.key"; done
 kubectl -n unset label --overwrite secret postgres-server-ca postgres-server-tls plc-db-server-tls ozone-db-server-tls cnpg.io/reload=true >/dev/null
-give unset migrate data-ca.crt pg_migrator_password pg_backend_password pg_backend_auth_password pg_door_password pg_indexer_password
+give unset migrate data-ca.crt pg_migrator_password pg_backend_password pg_backend_auth_password pg_door_password pg_indexer_password \
+  pg_plugin_operator_password
 give unset valkey valkey.conf data-ca.crt tls.crt=valkey.crt tls.key=valkey.key
 give unset valkey-queue valkey.conf=valkey-queue.conf data-ca.crt tls.crt=valkey-queue.crt tls.key=valkey-queue.key
 give unset rustfs rustfs_access_key rustfs_secret_key

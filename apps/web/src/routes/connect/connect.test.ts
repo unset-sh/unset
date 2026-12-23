@@ -5,7 +5,15 @@ import { beforeEach, describe, expect, test, vi } from "vitest";
 import type { Accounts } from "#lib/server/backend/accounts.ts";
 
 const TOKEN = "s".repeat(32);
-const QUERY = "client_id=https%3A%2F%2Fagent.example%2Fc.json&scope=profile.read&exp=1&sig=abc";
+const RETURN = "http://127.0.0.1:3334/callback";
+/** A signed request that names these return addresses. */
+const queryTo = (...addresses: string[]) =>
+  [
+    "client_id=https%3A%2F%2Fagent.example%2Fc.json",
+    ...addresses.map((address) => `redirect_uri=${encodeURIComponent(address)}`),
+    "scope=profile.read&exp=1&sig=abc",
+  ].join("&");
+const QUERY = queryTo(RETURN);
 
 let asked: Awaited<ReturnType<Accounts["agentRequest"]>>;
 let consented: Awaited<ReturnType<Accounts["agentConsent"]>>;
@@ -112,6 +120,22 @@ describe("the consent page", () => {
     const body = new URLSearchParams({ oauth_query: QUERY, answer: "refuse" });
     await run(actions.default, event("https://unset.test/connect", true, { method: "POST", body }).event);
     expect(answers).toEqual([false]);
+  });
+
+  test.each([
+    ["script", queryTo("javascript:alert(1)")],
+    ["another host without https", queryTo("http://agent.example/callback")],
+    ["a name and password in it", queryTo("https://a:b@agent.example/callback")],
+    ["no address", queryTo()],
+    ["two addresses", queryTo(RETURN, "javascript:alert(1)")],
+  ])("a request to return to %s is refused before the answer is recorded", async (_what, query) => {
+    for (const answer of ["allow", "refuse"]) {
+      const body = new URLSearchParams({ oauth_query: query, answer });
+      const { event: e } = event("https://unset.test/connect", true, { method: "POST", body });
+      const outcome = await run(actions.default, e);
+      expect(isActionFailure(outcome) && outcome.status).toBe(400);
+    }
+    expect(answers).toEqual([]);
   });
 
   test("an answer that would send the browser to script is refused", async () => {

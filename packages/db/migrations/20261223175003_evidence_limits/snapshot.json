@@ -1,0 +1,38 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "c94a3a6d-e145-4c0d-851f-ca983767b50a",
+  "prevIds": [
+    "dc2fe8dc-6621-4d9f-a046-d5c6c34469b0"
+  ],
+  "footprints": [
+    {
+      "statementType": "alter_check",
+      "statementTarget": [
+        "table",
+        "evidence",
+        "access"
+      ],
+      "writes": [
+        "s|ck|evidence.access.access_action"
+      ],
+      "reads": [
+        "n|tbl|evidence.access",
+        "n|sch|evidence",
+        "n|col|evidence.access.action",
+        "e|col|evidence.access.action"
+      ],
+      "sqlHash": "66e20515fe659b7a"
+    }
+  ],
+  "deltas": [
+    {
+      "op": "alter",
+      "key": "checks\u0000[\"evidence\",\"access\",\"access_action\"]",
+      "set": {
+        "value": "\"action\" IN ('open', 'notified', 'held', 'dismissed', 'destroyed', 'notify_attempt', 'hold_attempt', 'dismiss_attempt')"
+      }
+    }
+  ]
+}

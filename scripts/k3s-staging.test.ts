@@ -314,6 +314,23 @@ test("every node keeps the image of each of our services, so a pod can move whil
   expect(ours(named(workloads, "images")).toSorted()).toEqual([...needed].toSorted());
 });
 
+test("the indexer goes by the API's own word on whether members are real", async () => {
+  const from = (key: string) => ({ valueFrom: { configMapKeyRef: { name: "api", key } } });
+  const env = named(workloads, "indexer").template?.spec.containers[0]?.env;
+  expect(env).toContainEqual({ name: "WEB_ORIGIN", ...from("WEB_ORIGIN") } as never);
+  const optional = { valueFrom: { configMapKeyRef: { name: "api", key: "PICTURE_CHECK", optional: true } } };
+  expect(env).toContainEqual({ name: "PICTURE_CHECK", ...optional } as never);
+  const compose = YAML.parse(await Bun.file(`${root}deploy/environments/staging/compose.coolify.yaml`).text()) as {
+    services: Record<string, { environment: Record<string, string> }>;
+  };
+  const word = (service: string) => {
+    const { WEB_ORIGIN, PICTURE_CHECK } = compose.services[service]?.environment ?? {};
+    return { WEB_ORIGIN, PICTURE_CHECK };
+  };
+  expect(word("api").WEB_ORIGIN).toStartWith("https://");
+  expect(word("indexer")).toEqual(word("api"));
+});
+
 test("one indexer reads Tap", () => {
   expect(named(workloads, "indexer")).toMatchObject({
     replicas: 1,

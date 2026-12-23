@@ -188,6 +188,9 @@ spec:
             - { name: PG_USER, value: indexer }
             - { name: PG_PASSWORD_FILE, value: /run/secrets/pg_indexer_password }
             - { name: TAP_URL, value: "http://tap:2480" }
+            # Whether members are real, by the API's own settings: the database's rights are checked by it.
+            - { name: WEB_ORIGIN, valueFrom: { configMapKeyRef: { name: api, key: WEB_ORIGIN } } }
+            - { name: PICTURE_CHECK, valueFrom: { configMapKeyRef: { name: api, key: PICTURE_CHECK, optional: true } } }
             - { name: TAP_ADMIN_PASSWORD_FILE, value: /run/secrets/tap_admin_password }
           readinessProbe:
             exec:

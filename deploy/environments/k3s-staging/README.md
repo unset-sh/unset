@@ -383,6 +383,11 @@ one out first, and restart the edge after the deployment:
 
 ## Approve a plugin, or switch it off
 
+Nobody logs in as `plugin_operator` here: `secrets.sh` gives the migration an empty `pg_plugin_operator_password`, and the
+commands below run as `migrator`. To give that login a password, put one of at least 16 characters under that name in
+`material` (namespace `unset-keys`) and run `deploy.sh`; empty it there again to take it away
+([why empty and not gone](../../../docs/plugins.md#approving-a-plugin-and-switching-it-off-for-everyone)).
+
 The API offers the plugins in its image (`PLUGIN_SOURCE=bundle`), each only once its package id is approved in the
 database, so on a new cluster, and after a deployment with another version of one, it is off until this is done. The id is
 its `hash` in `packages/plugins/approved.json` of the deployed commit. [What the two commands do](../../../docs/plugins.md#approving-a-plugin-and-switching-it-off-for-everyone).
@@ -473,7 +478,7 @@ While the refactor's migrations still move, a commit can no longer fit the datab
 then take an empty database and keep the old one beside it. **Only for made-up members:** it is not a clean start.
 
 1. Create it with a `Database` of the CloudNativePG operator in `unset`: cluster `postgres`, owner `migrator`, template
-   `template0`, both locales `en_US.utf8`, and `databaseReclaimPolicy: retain`. That setting keeps the database when the
+   `template1`, both locales `en_US.utf8`, and `databaseReclaimPolicy: retain`. That setting keeps the database when the
    `Database` object is removed. It does not protect the volume.
 2. Name it for this cluster: `./cluster.sh kubectl -n unset patch configmap ids --type=merge -p '{"data":{"PG_DATABASE":"<name>"}}'`.
 3. Run `deploy.sh`. The migration fills it, takes every right from `PUBLIC` and lets each service's role connect. Then every
@@ -484,6 +489,28 @@ then take an empty database and keep the old one beside it. **Only for made-up m
    ```sh
    ./cluster.sh kubectl -n unset exec postgres-1 -c postgres -- psql -XAtc "select datacl from pg_database where datname = '<name>'"
    ```
+
+The template takes advisory locks from every login that needs none, and large objects from all.
+
+**Once, for a cluster made before 2026-12-24, right before the first deployment with this in it.** Its manifest had no
+`postInitTemplateSQL`, and the operator runs that only for a new cluster. This cluster has a known-abuse list, so the API
+takes its members for real ones and does not start on a database left open: the deployment would stop at its new copies
+with `database.schema_refused` and `rights_open`, while the earlier ones go on serving. The earlier release keeps every
+lock it uses.
+
+1. Find the primary: `./cluster.sh kubectl -n unset get cluster postgres -o jsonpath='{.status.currentPrimary}'`.
+2. From a checkout of the commit to deploy, run the script on the database in use (`PG_DATABASE` in the ConfigMap `ids`,
+   else `unset`), on `template1`, from which later ones are made, and on each older database you may go back to. Each
+   answers `COMMIT`, and running it again changes nothing:
+
+   ```sh
+   for database in <the database in use> template1; do
+     ./cluster.sh kubectl -n unset exec -i <the primary> -c postgres -- \
+       psql -X -v ON_ERROR_STOP=1 -d "$database" < ../../services/postgres/close-public-rights.sql
+   done
+   ```
+
+3. Run `deploy.sh`. Neither the API nor the indexer logs `database.rights_open`.
 
 These keep what they had, and nothing brings them in line with the empty database:
 
@@ -509,6 +536,10 @@ restore has not.
 An approval does not go back with the commit: a plugin whose older version is in the older image stays off until that
 version is approved again. A commit from before approvals does not ask for one, so `deploy.sh` gives it no plugins at all:
 [going back to an earlier image with plugins](../../README.md#go-back-to-an-earlier-image-with-plugins).
+
+The Secrets are the exception: `deploy.sh` makes them with this checkout's `secrets.sh`, which gives the migration an empty
+`pg_plugin_operator_password`. A commit without the migration `lock_rights` refuses an empty one, so `deploy.sh` stops at
+its migration. To go back to one, check it out and run its own `deploy.sh`.
 
 Of the commits that still run OpenFGA, `deploy.sh` takes one alone: see [Take OpenFGA away](#take-openfga-away). It
 refuses one that runs a plugin worker, before it changes anything. To go back to one, check it out and run its own `deploy.sh`,

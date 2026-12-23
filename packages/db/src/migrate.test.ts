@@ -218,6 +218,42 @@ describe("migrate", () => {
       file: `${t.name("0001_b")}/migration.sql`,
     });
     expect(await t.query("SELECT to_regclass('b') IS NULL")).toBe("t");
+    // The start check names it too: `behind` would send the reader to the command that has just refused.
+    const { connection, dir } = t.options;
+    expect(await schemaState({ connection, dir, retryDelaysMs: [] })).toEqual({
+      ok: false,
+      reason: "out_of_order",
+      count: 1,
+    });
+  });
+
+  test("a recorded migration whose file is gone stops the run and the start check, also with others to apply", async () => {
+    const t = await setup();
+    t.write("0000_a", TABLE_A);
+    t.write("0001_b", TABLE_B);
+    t.write("0002_c", "-- phase: expand\nCREATE TABLE c (id int);\n");
+    await migrate(t.options);
+    const gone = t.name("0001_b");
+    t.remove("0001_b");
+    const file = `${gone}/migration.sql`;
+    expect(await migrate(t.options)).toMatchObject({ ok: false, exit: 3, reason: "applied_file_missing", file });
+    const { connection, dir } = t.options;
+    const state = () => schemaState({ connection, dir, retryDelaysMs: [] });
+    expect(await state()).toEqual({ ok: false, reason: "applied_file_missing", count: 1 });
+    t.write("0003_d", "-- phase: expand\nCREATE TABLE d (id int);\n");
+    expect(await migrate(t.options)).toMatchObject({ ok: false, exit: 3, reason: "applied_file_missing", file });
+    expect(await state()).toEqual({ ok: false, reason: "applied_file_missing", count: 1 });
+    expect(await t.query("SELECT to_regclass('d') IS NULL")).toBe("t");
+  });
+
+  test("a recorded migration of the old ledger whose file is gone stops the run", async () => {
+    const t = await setup();
+    await seedLegacy(t, [
+      { tag: "0000_a", sql: TABLE_A, when: 1_700_000_001_000, id: 1 },
+      { tag: "0001_b", sql: TABLE_B, when: 1_700_000_002_000, id: 2 },
+    ]);
+    t.remove("0000_a");
+    expect(await migrate(t.options)).toMatchObject({ ok: false, exit: 3, reason: "applied_file_missing" });
   });
 
   test("database_ahead_exit_0", async () => {

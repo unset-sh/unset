@@ -19,8 +19,12 @@ export function createEvidenceStore(pool: Pool): {
       );
     },
     async expire() {
-      const [row] = await db.execute<{ count: number }>(sql`SELECT evidence.expire() AS count`);
-      return row?.count ?? 0;
+      // Each call destroys one batch in a transaction of its own.
+      for (let destroyed = 0; ;) {
+        const [row] = await db.execute<{ count: number }>(sql`SELECT evidence.expire() AS count`);
+        if (!row?.count) return destroyed;
+        destroyed += row.count;
+      }
     },
     /** Packages kept over 7 days ago that no moderator has notified or dismissed yet. */
     async stale() {

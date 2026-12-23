@@ -211,7 +211,7 @@ describe("reconnecting while the account is inactive", () => {
 
 describe("a database from before sign-ins had names, brought up to date", () => {
   /** The newest migration such a database has. */
-  const NEWEST = "20261223174843_picture_hash_count";
+  const NEWEST = "20261223175004_notice_arrival";
   const migrateOn = async (): Promise<unknown> =>
     postgres.migrate({
       connection: {

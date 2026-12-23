@@ -1,7 +1,7 @@
 // The events about a member that Core raises for their plugins, one background job each (modules/plugins/plugin-events.ts).
 import type { EventName } from "@unset-sh/plugin-contract";
 import type { Did } from "../shared/identity/index.ts";
-import { raiseFor } from "../modules/plugins/events.ts";
+import { raiseFor, sameChange } from "../modules/plugins/events.ts";
 import type { HeldInstallations, Plugins } from "../modules/plugins/broker.ts";
 import { pluginEventRun } from "../modules/plugins/plugin-events.ts";
 import type { Logger } from "../shared/log/index.ts";
@@ -21,6 +21,8 @@ export function wirePluginEvents({ log, installations, plugins }: PluginEventsDe
   const { enqueue } = jobs.start({
     name: "plugin-event",
     once: true,
+    // A member who saves often has one event waiting for each plugin, however many saves it stands for.
+    alike: sameChange,
     run: pluginEventRun({ runEvent: plugins.runEvent, log }),
     // Longer than a run may take. Two at once leave half the runner's places to members' own runs.
     timeoutMs: 30_000,

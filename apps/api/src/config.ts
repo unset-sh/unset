@@ -208,14 +208,16 @@ const textSafetyFields = {
   TEXT_CLASSIFIER_CHILD_LABELS: list(LABEL, { default: [] }),
 };
 
+/** Whether members here are real people: what starts only with every safeguard in place goes by this. */
+export const membersAreReal = (config: { readonly WEB_ORIGIN: string; readonly PICTURE_CHECK?: string | undefined }) =>
+  !uploadsAllowed(config.WEB_ORIGIN, config.PICTURE_CHECK === "skip");
 /**
  * The known-abuse screen's hash list and the key its evidence packages are sealed to: both or neither, and neither only
  * where every account is a test account.
  */
 const screenHolds = (config: Readonly<Record<string, unknown>>): boolean =>
   (config.PICTURE_HASH_LIST === undefined) === (config.EVIDENCE_PUBLIC_KEY === undefined) &&
-  (config.PICTURE_HASH_LIST !== undefined ||
-    uploadsAllowed(config.WEB_ORIGIN as string, config.PICTURE_CHECK === "skip"));
+  (config.PICTURE_HASH_LIST !== undefined || !membersAreReal(config as { WEB_ORIGIN: string; PICTURE_CHECK?: string }));
 const screenFields = {
   /**
    * The PDQ hash list every new picture is matched against (modules/image/safety.ts): one hash per line, optionally
@@ -414,6 +416,9 @@ export const indexerConfig = defineEntrypointConfig("indexer", {
   /** Tap's HTTP and WebSocket base, http://tap:2480 on the internal network. */
   TAP_URL: url({ protocols: ["http:", "https:"] }),
   TAP_ADMIN_PASSWORD: withRule({ ...secretFile({ minBytes: 64 }), allowed: "64 hexadecimal characters" }, tapPassword),
+  /** Both as the API has them, for `membersAreReal` alone. */
+  WEB_ORIGIN: origin({ protocols: ["http:", "https:"] }),
+  PICTURE_CHECK: optionalStr({ pattern: /skip/ }),
   ...postgresFieldsAs("indexer"),
   ...indexerPoolFields,
   /** The image's health probe: plain HTTP on 127.0.0.1 inside the container (server-kit `probeAnswer`). */
