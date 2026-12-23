@@ -1071,28 +1071,89 @@ describe("blocks and mutes", () => {
     expect([...list(A, "barred")]).toEqual([B]);
   });
 
-  test("a follow-ended notice whose second read fails puts the follower back and is read again", async () => {
-    const { graph, list, gone, ports } = world();
+  /** B's visit that takes A off for an ended follow, and `meanwhile` before A's server stops answering. */
+  async function takenOffThenAway(meanwhile: (w: World) => Promise<unknown>, elsewhere = false) {
+    const w = world();
+    const { graph, own, gone, spaces, ports } = w;
     await graph.ask(A, B, "follow");
-    gone.add(B);
-    await graph.end(A, B, "follow");
-    gone.delete(B);
+    if (elsewhere) {
+      // Another app ended it, so nothing here says so but the notice.
+      own.delete(`${A} sh.unset.graph.follow ${B}`);
+      spaces.set(`${inboxOf(B)} ${A} sh.unset.graph.notice n`, {
+        $type: "sh.unset.graph.notice",
+        subject: B,
+        kind: "follow-ended",
+        createdAt: ports.now(),
+      });
+    } else {
+      gone.add(B);
+      await graph.end(A, B, "follow");
+      gone.delete(B);
+    }
     const members = ports.members as { remove: GraphPorts["members"]["remove"] };
-    const own = ports.own as { get: GraphPorts["own"]["get"] };
+    const store = ports.own as { get: GraphPorts["own"]["get"] };
     const { remove } = members;
-    const get = own.get;
+    const { get } = store;
     members.remove = async (did, type, dids) => {
       members.remove = remove;
-      expect(await graph.ask(A, B, "follow")).toEqual({ ok: true, value: "accepted" });
-      own.get = (d, collection, rkey) =>
+      await meanwhile(w);
+      store.get = (d, collection, rkey) =>
         d === A ? Promise.resolve({ ok: false, failure: "pds_unreachable" }) : get(d, collection, rkey);
       return remove(did, type, dids);
     };
     expect(await graph.reconcile(B)).toEqual({ ok: false, failure: "pds_unreachable" });
-    expect([...list(B, "sh.unset.space.followers")]).toEqual([A]);
-    own.get = get;
+    // Nobody knows of a newer follow, so they stay off, however often it is tried.
+    expect([...w.list(B, "sh.unset.space.followers")]).toEqual([]);
+    expect(await graph.reconcile(B)).toEqual({ ok: false, failure: "pds_unreachable" });
+    expect([...w.list(B, "sh.unset.space.followers")]).toEqual([]);
+    return { ...w, back: () => void (store.get = get) };
+  }
+  const followAgain = async ({ graph }: World) =>
+    expect(await graph.ask(A, B, "follow")).toEqual({ ok: true, value: "accepted" });
+
+  test.each([
+    ["here", false],
+    ["with another app", true],
+  ])(
+    "someone taken off for a follow they ended %s stays off until a newer one is seen, and is listed again then",
+    async (_where, elsewhere) => {
+      const { graph, list, back, pending } = await takenOffThenAway(followAgain, elsewhere);
+      expect(pending).toContain(B);
+      back();
+      expect((await graph.reconcile(B)).ok).toBe(true);
+      expect([...list(B, "sh.unset.space.followers")]).toEqual([A]);
+      // That is over with it: a visit finds nothing more to do.
+      const next = await graph.reconcile(B);
+      expect(next.ok && typeof next.value).toBe("string");
+    },
+  );
+
+  test.each([
+    ["here", false],
+    ["with another app", true],
+  ])("someone who only ended their follow %s is off for good once their server is back", async (_where, elsewhere) => {
+    const { graph, list, back } = await takenOffThenAway(() => Promise.resolve(), elsewhere);
+    back();
     expect((await graph.reconcile(B)).ok).toBe(true);
-    expect([...list(B, "sh.unset.space.followers")]).toEqual([A]);
+    expect([...list(B, "sh.unset.space.followers")]).toEqual([]);
+    expect(await graph.side(A, B, "follow")).toEqual({ ok: true, value: "none" });
+  });
+
+  test.each<[string, (graph: Graph) => Promise<unknown>]>([
+    ["took them off", (graph) => graph.removeFollower(B, A)],
+    [
+      "blocked them for a while",
+      async (graph) => {
+        await graph.block(B, A);
+        await graph.unblock(B, A);
+      },
+    ],
+  ])("a newer follow lists nobody again once the member %s while their server was away", async (_how, end) => {
+    const { graph, list, back } = await takenOffThenAway(followAgain);
+    await end(graph);
+    back();
+    expect((await graph.reconcile(B)).ok).toBe(true);
+    expect([...list(B, "sh.unset.space.followers")]).toEqual([]);
   });
 
   test("a follow made again while its old follow-ended notice is applied stays listed", async () => {
