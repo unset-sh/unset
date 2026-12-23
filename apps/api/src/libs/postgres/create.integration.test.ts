@@ -36,6 +36,13 @@ test("a new copy is not ready while others leave it too few connections, and is 
   expect(await ready()).toBe(false);
   for (const each of held) void each.release();
   await others.close();
-  expect(await ready()).toBe(true);
+  // Postgres counts a connection for a moment longer than its client has it, so a copy is asked again, as its probe does.
+  const until = performance.now() + 10_000;
+  let isReady = await ready();
+  while (!isReady && performance.now() < until) {
+    await Bun.sleep(50);
+    isReady = await ready();
+  }
+  expect(isReady).toBe(true);
   for (const pool of Object.values(pools)) await pool.close();
 }, 30_000);
