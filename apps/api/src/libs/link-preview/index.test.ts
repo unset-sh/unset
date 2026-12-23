@@ -1,7 +1,10 @@
 import { expect, test } from "bun:test";
 import { type EgressEvent, type GuardedRequest, type NetGuard, NetGuardError, type Policy } from "../egress/index.ts";
 import { createNetGuardWith } from "../egress/request.ts";
-import { createLinkPreview, decodeEntities, pageTags, previewOf } from "./index.ts";
+import { createLinkPreview, decodeEntities, MAX_TAG_TEXT, pageTags, previewOf } from "./index.ts";
+
+/** A caller who does not leave. */
+const STAYS = new AbortController().signal;
 
 const PAGE = `<!doctype html><html><head><meta charset="utf-8">
 <title>Plain &amp; simple</title>
@@ -42,6 +45,29 @@ test("a_page_without_og_tags_falls_back_to_its_title_and_names_no_picture_over_h
     picture: undefined,
     pictureAlt: undefined,
   });
+});
+
+test("of a long text only the beginning is kept, however it is written", async () => {
+  const long = "a &amp; ".repeat(200_000);
+  const tags = await pageTags(`<title>${long}</title><meta name="description" content="${long}">`);
+  for (const text of [tags.title, tags.meta.get("description") ?? ""]) {
+    expect(text).toStartWith("a & a & a");
+    expect(text.length).toBeLessThanOrEqual(MAX_TAG_TEXT);
+  }
+});
+
+test("a caller who leaves ends the read of the page and of its picture", async () => {
+  const signals: (AbortSignal | undefined)[] = [];
+  const guard: NetGuard = {
+    request: async (_policy, { signal }) => {
+      signals.push(signal);
+      return { status: 200, headers: new Headers({ "content-type": "text/html" }), body: Buffer.from(PAGE) };
+    },
+  };
+  const leaving = new AbortController();
+  const read = createLinkPreview({ guard, timeoutMs: 1, pageBytes: 1, pictureBytes: 1 });
+  await read("https://news.example/a", leaving.signal);
+  expect(signals).toEqual([leaving.signal, leaving.signal]);
 });
 
 test("numeric_and_unknown_references", () => {
@@ -96,7 +122,7 @@ test("the_page_goes_under_link_page_and_its_picture_under_picture_source", async
         }
       : { status: 200, headers: { "content-type": "image/jpeg" }, body: jpeg },
   );
-  const result = await read("https://news.example/2026/tide");
+  const result = await read("https://news.example/2026/tide", STAYS);
   expect(result).toEqual({
     ok: true,
     preview: {
@@ -130,7 +156,7 @@ test("a_picture_that_fails_or_is_not_a_picture_leaves_the_rest", async () => {
       };
     return { status: 200, body: new TextEncoder().encode(PAGE) };
   });
-  const result = await read("https://news.example/2026/tide");
+  const result = await read("https://news.example/2026/tide", STAYS);
   expect(result.ok && result.preview.picture).toBeUndefined();
   expect(result.ok && result.preview.title).toBe("Tide & time — a walk");
 });
@@ -146,21 +172,21 @@ test("a_latin1_page_is_read_in_its_own_charset", async () => {
     headers: { "content-type": "text/html; charset=iso-8859-1" },
     body: bytes,
   }));
-  const result = await read("https://cafe.example/");
+  const result = await read("https://cafe.example/", STAYS);
   expect(result.ok && result.preview.title).toBe("Café");
 });
 
 test("refusals_are_unreadable_and_network_failures_unavailable", async () => {
   for (const code of ["egress.private_address", "egress.too_large", "egress.content_type"] as const) {
     const { read } = guardAnswering(() => Promise.reject(new NetGuardError(code)));
-    expect(await read("https://x.example/")).toEqual({
+    expect(await read("https://x.example/", STAYS)).toEqual({
       ok: false,
       reason: "unreadable",
     });
   }
   for (const code of ["egress.timeout", "egress.dns_failed"] as const) {
     const { read } = guardAnswering(() => Promise.reject(new NetGuardError(code)));
-    expect(await read("https://x.example/")).toEqual({
+    expect(await read("https://x.example/", STAYS)).toEqual({
       ok: false,
       reason: "unavailable",
     });
@@ -169,7 +195,7 @@ test("refusals_are_unreadable_and_network_failures_unavailable", async () => {
     status: 404,
     body: new Uint8Array(),
   })).read;
-  expect(await missing("https://x.example/")).toEqual({
+  expect(await missing("https://x.example/", STAYS)).toEqual({
     ok: false,
     reason: "unreadable",
   });
@@ -177,7 +203,7 @@ test("refusals_are_unreadable_and_network_failures_unavailable", async () => {
     status: 503,
     body: new Uint8Array(),
   })).read;
-  expect(await down("https://x.example/")).toEqual({
+  expect(await down("https://x.example/", STAYS)).toEqual({
     ok: false,
     reason: "unavailable",
   });
@@ -190,8 +216,8 @@ test("a_preview_without_the_internal_hosts_exception_never_reaches_unset's_own_p
     { lookup: async () => [{ address: "10.10.0.243", family: 4 }] },
   );
   const read = createLinkPreview({ guard, timeoutMs: 1_000, pageBytes: 1_000, pictureBytes: 1_000 });
-  expect(await read("https://staging.unset.ac/")).toEqual({ ok: false, reason: "unreadable" });
-  expect(await read("https://pds/")).toEqual({ ok: false, reason: "unreadable" });
+  expect(await read("https://staging.unset.ac/", STAYS)).toEqual({ ok: false, reason: "unreadable" });
+  expect(await read("https://pds/", STAYS)).toEqual({ ok: false, reason: "unreadable" });
   expect(events.map((event) => "code" in event && event.code)).toEqual([
     "egress.private_address",
     "egress.internal_name",

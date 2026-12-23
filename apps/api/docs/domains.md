@@ -422,6 +422,11 @@ it needs no place in memory, but it takes the member's one place and a place to 
 places and then gets `busy`. A picture has 20 seconds to arrive; past them the read ends with `invalid_request`. Both
 places are given back once the request is over, however it ended, and a caller who leaves is out of both lines at once.
 
+Link previews have places of their own (`createPreviewPlaces` in `modules/page/link-previews`), as a page and its picture
+stay in memory until they are answered. One API process reads four at once, and a member has one at a time. A preview
+waits up to 2 seconds for a place and then gets `busy`, as does a member's second. A member who leaves ends the read. Of
+a tag's text only the beginning is read, as much as a card can hold.
+
 Every picture passes a check (`PictureCheck`: our Ozone's labels, `libs/ozone`) before the worker sees it. The
 check fails closed: no check mounted means no uploads, and a check that throws or cannot answer refuses. Without Ozone
 configured, the only check is `skipCheckForTestAccounts`, mounted only on the closed list of web origins whose
