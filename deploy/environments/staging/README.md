@@ -548,6 +548,11 @@ answers with errors in between. Do it after step 1 above:
 
 2. Deploy. Migrations run first, then the new API starts alone.
 
+**`page-look` in that name** means the API saves a member's look in their page
+([0032](../../../docs/decisions/0032-a-look-is-part-of-its-page.md)). An older copy left running saves it in a record of
+its own, which nobody reads once the page has one, so that save is lost. Going back needs an image that reads both
+places: an older one shows the default look for every look saved since.
+
 Going back to an older image is the same, the other way round: stop the newer API first. Updates that keep the name need
 none of this.
 

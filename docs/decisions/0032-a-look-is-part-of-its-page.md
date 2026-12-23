@@ -22,10 +22,10 @@ for older versions, and an entry each in the index, the export and the erasure.
   changed look is a conflict, as before.
 - **A look that moves leaves nothing behind.** The commit that puts a look in the page deletes the earlier record, when
   the member's grant allows it. Left there, an old look would show again once the page is deleted, for good.
-- **Old copies of the API stop first.** One from before this decision saves into the earlier record, which nobody reads
-  once the page carries a look, so the member's save would be lost. The K3s manifest names this with the member locks
-  (decision 0026); on Compose and Coolify it is done by hand. Going back needs a version that
-  reads both places: an older one shows the default look for every look saved since.
+- **Old copies of the API stop first.** One from before this decision saves into the earlier record, which nobody
+  reads once the page carries a look, so the member's save would be lost. The K3s manifest names this with the member
+  locks ([0026](0026-long-work-holds-a-lease.md)); on Compose and Coolify it is done by hand. Going back needs a
+  version that reads both places: an older one shows the default look for every look saved since.
 - **Readers come before writers.** The earlier record goes only when every reader and writer in use knows the page's
   `style`. No job rewrites members' repos.
 
