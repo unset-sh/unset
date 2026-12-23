@@ -130,7 +130,9 @@ export function createHandshake(ports: Pick<GraphPorts, "foreign" | "portable">)
     ]);
     if (!asked.ok && asked.reason !== "not_found") return asked;
     if (!old.ok && old.reason !== "not_found") return old;
-    return newestRequest(me, from, old, asked.ok ? asked.records : []);
+    // Its version names a request that has no id, which only the new records need: off, times decide as they did.
+    const earlier: Read = portable || !old.ok ? old : { ok: true, value: old.value };
+    return newestRequest(me, from, earlier, asked.ok ? asked.records : []);
   }
 
   /** Every notice `from` left `me`, their responses among them. */
@@ -205,7 +207,7 @@ export function createHandshake(ports: Pick<GraphPorts, "foreign" | "portable">)
     return OK;
   }
 
-  return { readRequest, readNotices, restsOn, ask, accept, decline, takeBack };
+  return { portable, readRequest, readNotices, restsOn, ask, accept, decline, takeBack };
 }
 
 /** That of `refs` which is the request `id`. */

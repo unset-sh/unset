@@ -465,6 +465,7 @@ export function createFriendships({
    * responses are left again on each visit: they may be lost, with a data server that was moved. True when one was carried.
    */
   async function carryOver(me: Did): Promise<Outcome<boolean>> {
+    if (!handshake.portable) return OK_UNMOVED;
     const [records, answers] = [await own.list(me, FRIEND), await own.list(me, ANSWER)];
     if (!records.ok) return fail(records.failure);
     if (!answers.ok) return fail(answers.failure);
