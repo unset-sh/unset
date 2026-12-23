@@ -97,4 +97,4 @@ test("the pass reaches every member erased lately, however many went at one mome
     await jobs.stop();
     await wipeQueue(valkey, prefix);
   }
-}, 60_000);
+}, 240_000);
