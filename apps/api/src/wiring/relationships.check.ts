@@ -84,7 +84,7 @@ async function pair() {
       }),
     inbox: async (me: Did) => (await one.send(me, "GET", "/me/inbox")).body,
     visit: async (...who: Did[]) => {
-      for (const did of who) await one.graph.reconcile(did);
+      for (const did of who) expect(await one.graph.reconcile(did)).toMatchObject({ ok: true });
     },
     /** Each side's record and each host's lists. */
     state: async () => {
@@ -98,16 +98,22 @@ async function pair() {
     },
     left: async (from: Did, collection: string) => {
       const read = await ports.reader.list(other(from), spaceOf(other(from), INBOX), from, collection);
+      if (!read.ok && read.reason !== "not_found") throw new Error(read.reason);
       return read.ok ? read.records : [];
     },
-    /** `from`'s own repo in the other's inbox loses what it left there. */
+    /** `from`'s own repo in the other's inbox loses what it left there: something, or the case shows nothing. */
     lose: async (from: Did, collection: string) => {
       const space = spaceOf(other(from), INBOX);
       const read = await ports.reader.list(other(from), space, from, collection);
-      for (const { rkey } of read.ok ? (read.records as readonly { rkey: string }[]) : [])
+      const records = read.ok ? (read.records as readonly { rkey: string }[]) : [];
+      expect(records).not.toEqual([]);
+      for (const { rkey } of records)
         await pdsCall(context(), from, (_agent, client) => deleteRecord(client, space, { collection, rkey }), {
           idempotent: false,
         });
+      expect(await ports.reader.list(other(from), space, from, collection)).not.toMatchObject({
+        records: [expect.anything()],
+      });
     },
   };
 }
@@ -158,7 +164,9 @@ test("an old request is not answered again: not a refused one, and not a withdra
   await p.set(p.ben, "friend");
   await p.set(p.ben, "friend", false);
   if (old === undefined) throw new Error("no request was sent");
-  await p.ports.foreign.put(p.ben, spaceOf(p.ana, INBOX), FRIEND_REQUEST, "self", { ...old.value });
+  const put = await p.ports.foreign.put(p.ben, spaceOf(p.ana, INBOX), FRIEND_REQUEST, "self", { ...old.value });
+  expect(put).toMatchObject({ ok: true });
+  expect(await p.left(p.ben, FRIEND_REQUEST)).toMatchObject([{ value: old.value }]);
   expect(await p.inbox(p.ana)).toMatchObject({ requests: [] });
   expect((await p.answer(p.ana, true)).status).toBe(502);
   expect(await p.state()).toEqual({ ana: NONE, ben: NONE });
@@ -207,7 +215,14 @@ test("a block during an acceptance wins, and the grant's job put back later lets
   };
   for (const blocked of [true, false]) {
     if (!blocked) await p.set(p.ana, "block", false);
-    await p.ports.own.put(p.ana, DELIVERY, p.ports.newKey(), grant);
+    const key = p.ports.newKey();
+    expect(await p.ports.own.put(p.ana, DELIVERY, key, grant)).toMatchObject({ ok: true });
+    expect(await p.ports.own.get(p.ana, DELIVERY, key)).toMatchObject({
+      value: { value: { kind: "friend-accepted" } },
+    });
+    // This visit throws the job away. One that was not delivered has the job look again, so it does not say it is done.
+    expect(await p.one.graph.reconcile(p.ana)).toMatchObject({ ok: false, failure: "pds_unreachable" });
+    expect(await p.ports.own.get(p.ana, DELIVERY, key)).toEqual({ ok: true, value: null });
     await visits(p);
     expect(await p.state()).toEqual({ ana: NONE, ben: NONE });
   }
@@ -226,6 +241,71 @@ test("an unblock brings back no follower and no friend, before or after anyone v
   expect(await p.state()).toEqual({ ana: NONE, ben: NONE });
 }, 300_000);
 
+test("what someone did while blocked lets them in nowhere after the unblock, until they do it anew", async () => {
+  const p = await pair();
+  await p.set(p.ana, "block");
+  expect((await p.set(p.ana, "follow")).status).toBe(403);
+  expect((await p.set(p.ben, "follow")).body).toEqual({ state: "accepted" });
+  expect((await p.set(p.ben, "friend")).body).toEqual({ state: "pending" });
+  await visits(p);
+  await p.set(p.ana, "block", false);
+  const looks = { ana: NONE, ben: { ...PENDING, follow: "accepted" } };
+  expect(await p.state()).toEqual(looks);
+  await visits(p);
+  // The asker's visit did send it, and the owner is not shown it.
+  expect(await p.left(p.ben, FRIEND_REQUEST)).toHaveLength(1);
+  expect(await p.inbox(p.ana)).toMatchObject({ requests: [] });
+  expect((await p.answer(p.ana, true)).status).toBe(502);
+  expect(await p.state()).toEqual(looks);
+  for (const what of ["follow", "friend"] as const) {
+    await p.set(p.ben, what, false);
+    await p.set(p.ben, what);
+  }
+  expect(await p.inbox(p.ana)).toMatchObject({ requests: [{ did: p.ben }] });
+  expect((await p.state()).ana).toEqual({ ...NONE, followers: true });
+}, 300_000);
+
+test("a friend whose place on the list failed gets it on the next visit, and not after a block", async () => {
+  const p = await pair();
+  for (const blocks of [false, true]) {
+    await befriend(p);
+    await p.lose(p.ana, NOTICE);
+    const adding = servers.reader.gate.holdNext(
+      (method, body) => method === "com.atproto.memberspace.putMembers" && body.includes("space.friends"),
+    );
+    const visit = p.one.graph.reconcile(p.ben);
+    await adding.reached;
+    servers.reader.gate.cut(true);
+    adding.release();
+    expect(await visit).toMatchObject({ ok: false });
+    servers.reader.gate.cut(false);
+    expect((await p.state()).ben).toEqual({ ...FRIENDS, friends: false });
+    if (blocks) {
+      await p.set(p.ben, "block");
+      await p.set(p.ben, "block", false);
+    }
+    await visits(p);
+    expect((await p.state()).ben).toEqual(blocks ? NONE : FRIENDS);
+    if (!blocks) await p.set(p.ben, "friend", false);
+    await visits(p);
+  }
+}, 300_000);
+
+test("a server that does not answer holds up no block while a visit asks it about a request", async () => {
+  const p = await pair();
+  await befriend(p);
+  await p.lose(p.ana, NOTICE);
+  // The first read of Ana's friend record is the visit asking; what a block of someone else needs is not on her server.
+  const asking = servers.owner.gate.holdNext((method) => method === "com.atproto.space.getRecord");
+  const visit = p.one.graph.reconcile(p.ben);
+  await asking.reached;
+  const someone = await servers.reader.newMember();
+  const blocked = await Promise.race([p.two.graph.block(p.ben, someone.did), Bun.sleep(4_000).then(() => "stuck")]);
+  asking.release();
+  await visit;
+  expect(blocked).toMatchObject({ ok: true, value: { waiting: false } });
+}, 300_000);
+
 test("an acceptance whose notice was lost reaches the asker on their next visit", async () => {
   const p = await pair();
   await befriend(p);
@@ -240,8 +320,9 @@ test("someone who arrives at a new server without their records asks again, and 
   await befriend(p);
   await p.visit(p.ben);
   // What a move that carries no private space or inbox leaves behind.
-  await p.ports.own.remove(p.ben, FRIEND, p.ana);
-  await p.ports.members.remove(p.ben, "sh.unset.space.friends", [p.ana]);
+  expect(await p.ports.own.remove(p.ben, FRIEND, p.ana)).toMatchObject({ ok: true });
+  expect(await p.ports.members.remove(p.ben, "sh.unset.space.friends", [p.ana])).toMatchObject({ ok: true });
+  expect((await p.state()).ben).toEqual(NONE);
   await p.lose(p.ben, FRIEND_REQUEST);
   await visits(p);
   expect(await p.state()).toEqual({ ana: FRIENDS, ben: NONE });
@@ -282,7 +363,8 @@ test("nobody's follows or friends are published until they say so, and a block t
   await visits(p);
   expect(await published()).toEqual([[], []]);
   const preferences = "sh.unset.actor.preferences";
-  await p.ports.own.put(p.ana, preferences, "self", { $type: preferences, publicFollows: true, publicFriends: true });
+  const chosen = { $type: preferences, publicFollows: true, publicFriends: true };
+  expect(await p.ports.own.put(p.ana, preferences, "self", chosen)).toMatchObject({ ok: true });
   await p.visit(p.ana);
   expect(await published()).toEqual([[p.ben], [p.ben]]);
   await p.set(p.ana, "block");

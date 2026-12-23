@@ -214,10 +214,10 @@ describe("blocking someone who asked to be friends", () => {
     expect(await announced()).toEqual([]);
   });
 
-  test("announces the request once the block is lifted", async () => {
+  test("announces nothing once the block is lifted, until they ask anew", async () => {
     await requestFrom(ASKER);
     await block(ASKER);
     expect((await ask(ME, "DELETE", `/users/${ASKER}/block`)).status).toBe(200);
-    expect(await announced()).toEqual(["friend_request asker.test"]);
+    expect(await announced()).toEqual([]);
   });
 });

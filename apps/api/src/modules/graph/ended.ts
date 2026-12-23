@@ -39,6 +39,15 @@ export const madeSince = (at: unknown, askedAt: string): boolean =>
   typeof at === "string" && Date.parse(at) > Date.parse(askedAt);
 
 /**
+ * Whether the member's `answer` to someone covers everything they asked until then, so what they sent at `sentAt` too: it
+ * names no request. Lifting a block leaves one, as nothing from before that comes back.
+ */
+export const answersAll = (answer: unknown, sentAt: unknown): boolean => {
+  const at = field(answer, "createdAt");
+  return typeof at === "string" && idOf(answer) === undefined && typeof sentAt === "string" && !madeSince(sentAt, at);
+};
+
+/**
  * Whether `me`'s follow of `other`, made at `createdAt`, has ended whatever the record says: `me` ended it, or `other`
  * took them off or blocked them. After the latter two a new follow is a new one: anyone may follow anyone, and one who
  * is blocked is not told.

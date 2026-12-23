@@ -46,7 +46,7 @@ export function createGraph(ports: GraphPorts) {
   const ctx = createContext(ports);
   const follows = createFollows(ctx);
   const friendships = createFriendships(ctx);
-  const blocks = createBlocks(ctx, follows, friendships);
+  const blocks = createBlocks(ctx, follows);
   const inbox = createInbox(ctx, friendships, blocks);
   const chosen = createChosen(ctx);
   const removals = createRemovals(ctx, {
@@ -217,6 +217,7 @@ export function createGraph(ports: GraphPorts) {
       const removed = await locked(removals.finishAll)(me);
       const sent = await locked(graph.sendPending)(me);
       const fetched = sent.ok ? await inbox.fetchNext(me, sent.value.space, place).catch(() => fail("failed")) : sent;
+      const accepted = sent.ok && fetched.ok ? await inbox.fetchAcceptances(me, sent.value) : [];
       let next = place;
       let againMs: number | null = null;
       const settle = async (): Promise<Outcome<string | null>> => {
@@ -226,7 +227,7 @@ export function createGraph(ports: GraphPorts) {
           next = undefined;
           return fetched;
         }
-        const visit = await inbox.settleNext(me, sent.value, fetched.value, place);
+        const visit = await inbox.settleNext(me, sent.value, fetched.value, accepted, place);
         next = visit.place;
         return visit;
       };

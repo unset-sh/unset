@@ -5,8 +5,8 @@ import { PREFERENCES_COLLECTION, PREFERENCES_KEY, readPreferences } from "../../
 import type { Blocks } from "./blocks.ts";
 import type { Context } from "./context.ts";
 import type { LeftAdmission, Ended } from "./contracts.ts";
-import { ofAttempt } from "./ended.ts";
-import type { Friendships } from "./friendships.ts";
+import { answersAll, ofAttempt } from "./ended.ts";
+import type { Acceptance, Friendships } from "./friendships.ts";
 import {
   ANSWER,
   DECLINED,
@@ -144,7 +144,8 @@ export type Visit = Outcome<string | null> & { readonly place?: string; readonly
 /** What `reconcile` sent before it reads the inbox. */
 type Sent = {
   readonly space: string;
-  readonly waiting: readonly string[];
+  /** Whom the member still waits on, and with which request. */
+  readonly waiting: readonly { readonly other: Did; readonly request: string }[];
   readonly delivered: boolean;
   readonly pending: boolean;
 };
@@ -155,7 +156,7 @@ export function createInbox(
   blocks: Blocks,
 ) {
   const { hidden } = blocks;
-  const { acceptedBy, applyFriend, deliver, sendRequest } = friendships;
+  const { applyFriend, deliver, endBlocked, sendRequest } = friendships;
   /**
    * Brings the member's records in line with one notice from `from`, sent at `at`. Answers whether the notice is one
    * this version knows and that matches something the member did; any other is ignored, as the lexicon says. A
@@ -401,13 +402,10 @@ export function createInbox(
       if (request.ok && typeof sentAt === "string" && field(request.value, "subject") === me) {
         const answered = await own.get(me, ANSWER, `friend:${writer}`);
         if (!answered.ok) return fail(answered.failure);
-        const at = field(answered.value?.value, "createdAt");
         const requestId = idOf(request.value);
-        const answeredId = idOf(answered.value?.value);
         const handled =
-          requestId === undefined
-            ? answeredId === undefined && typeof at === "string" && at >= sentAt
-            : requestId === answeredId;
+          (requestId !== undefined && requestId === idOf(answered.value?.value)) ||
+          answersAll(answered.value?.value, sentAt);
         if (!handled) asked = { createdAt: sentAt, requestId };
       }
       for (const record of newest(left)) {
@@ -467,8 +465,8 @@ export function createInbox(
   }
 
   /**
-   * Takes anyone the member blocked off their followers, friends and people chosen, and bars them from the inbox, where
-   * a block stopped before it got that far. Answers whether anything was repaired.
+   * Takes anyone the member blocked off their followers, friends and people chosen, ends their friendship, and bars them
+   * from the inbox: a block may have stopped before it got that far, or another app made it. Answers whether anything was repaired.
    */
   async function repairLists(me: Did): Promise<Outcome<boolean>> {
     const shut = await hidden(me);
@@ -482,6 +480,14 @@ export function createInbox(
       if (stray.length === 0) continue;
       const removed = await members.remove(me, type, stray);
       if (!removed.ok) return fail(removed.failure);
+      moved = true;
+    }
+    const friends = await own.list(me, FRIEND);
+    if (!friends.ok) return fail(friends.failure);
+    for (const { rkey, value } of friends.value) {
+      if (!shut.value.blocked.has(rkey) || field(value, "state") === "ended") continue;
+      const over = await endBlocked(me, rkey as Did);
+      if (!over.ok) return over;
       moved = true;
     }
     const barred = await members.barred(me);
@@ -507,13 +513,13 @@ export function createInbox(
     }
     const friends = await own.list(me, FRIEND);
     if (!friends.ok) return fail(friends.failure);
-    const waiting: string[] = [];
+    const waiting: { other: Did; request: string }[] = [];
     for (const record of friends.value) {
       if (field(record.value, "state") !== "pending") continue;
       const id = idOf(record.value);
       const at = field(record.value, "createdAt");
       if (id !== undefined && typeof at === "string") {
-        waiting.push(`${record.rkey}:${id}`);
+        waiting.push({ other: record.rkey as Did, request: id });
         const sent = await sendRequest(me, record.rkey as Did, id, at);
         if (!sent.ok && grantGone(sent.failure)) return sent;
         if (!sent.ok) pending = true;
@@ -525,18 +531,33 @@ export function createInbox(
   }
 
   /**
-   * Looks whether those the member still waits on accepted, once every notice was applied: theirs may be lost. True when
-   * one had, so the member's side moved.
+   * Asks those the member still waits on whether they accepted: the notice may be lost. Other people's servers answer, so
+   * it runs outside the lock, for as long as one inbox read may. Where it begins differs from visit to visit, so servers
+   * that never answer do not keep the ones after them from being asked. One not reached counts as not accepted.
    */
-  async function settleWaiting(me: Did): Promise<Outcome<boolean>> {
-    const friends = await own.list(me, FRIEND);
-    if (!friends.ok) return fail(friends.failure);
+  async function fetchAcceptances(me: Did, { waiting }: Sent): Promise<readonly Acceptance[]> {
+    const until = Date.now() + READ_BUDGET_MS;
+    const first = waiting.length === 0 ? 0 : Date.now() % waiting.length;
+    const order = [...waiting.slice(first), ...waiting.slice(0, first)];
+    const found: Acceptance[] = [];
+    for (let at = 0; at < order.length && Date.now() < until; at += READ_BATCH) {
+      const asked = order
+        .slice(at, at + READ_BATCH)
+        .map(({ other, request }) =>
+          within(friendships.readAcceptance(me, other, request), PAGE_PATIENCE_MS, null).catch(() => null),
+        );
+      for (const each of await Promise.all(asked)) if (each !== null) found.push(each);
+    }
+    return found;
+  }
+
+  /** Applies what `fetchAcceptances` found, once every notice was. True when the member's side moved. */
+  async function settleAcceptances(me: Did, found: readonly Acceptance[]): Promise<Outcome<boolean>> {
     let moved = false;
-    for (const { rkey, value } of friends.value) {
-      if (field(value, "state") !== "pending") continue;
-      const accepted = await acceptedBy(me, rkey as Did, value);
-      if (!accepted.ok) return accepted;
-      moved ||= accepted.value;
+    for (const each of found) {
+      const applied = await friendships.applyAcceptance(me, each);
+      if (!applied.ok) return applied;
+      moved ||= applied.value;
     }
     return { ok: true, value: moved };
   }
@@ -551,7 +572,13 @@ export function createInbox(
    * still waiting on the other side. Null when a delivery went out, a list was repaired or writers are left, so the
    * next visit should come soon, and then `place` is where; UNREAD when a writer could not be read or settled.
    */
-  async function settleNext(me: Did, sent: Sent, fetched: Fetched, from: string | undefined): Promise<Visit> {
+  async function settleNext(
+    me: Did,
+    sent: Sent,
+    fetched: Fetched,
+    acceptances: readonly Acceptance[],
+    from: string | undefined,
+  ): Promise<Visit> {
     const settled = await settleInbox(me, fetched);
     if (!settled.ok) return { ...settled, ...(from === undefined ? {} : { place: from }) };
     const before = readPlace(from);
@@ -562,15 +589,17 @@ export function createInbox(
     const repaired = await repairLists(me);
     if (!repaired.ok) return { ...repaired, ...rest };
     if (cursor !== undefined) return { ok: true, value: null, ...rest };
-    const accepted = sent.waiting.length === 0 ? { ok: true as const, value: false } : await settleWaiting(me);
+    const accepted = await settleAcceptances(me, acceptances);
     if (!accepted.ok) return accepted;
+    const mended = await friendships.mendFriends(me);
+    if (!mended.ok) return mended;
     if (sent.pending || later) return fail("pds_unreachable");
-    if (sent.delivered || repaired.value || accepted.value) return { ok: true, value: null };
+    if (sent.delivered || repaired.value || accepted.value || mended.value) return { ok: true, value: null };
     if (unread) return { ok: true, value: UNREAD };
     const seen = [...settled.value.requests, ...settled.value.notices].map(
       (item) => `${item.did}:${item.kind}:${item.createdAt}`,
     );
-    return { ok: true, value: JSON.stringify([sent.waiting, seen]) };
+    return { ok: true, value: JSON.stringify([sent.waiting.map(({ other, request }) => `${other}:${request}`), seen]) };
   }
 
   /**
@@ -633,6 +662,7 @@ export function createInbox(
     settleInbox,
     sendPending,
     fetchNext,
+    fetchAcceptances,
     settleNext,
     noticesFrom,
     applyNotices,
