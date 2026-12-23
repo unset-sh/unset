@@ -1,6 +1,7 @@
 // The migration lint: expand-then-contract, every index names the query it serves, and a contract file says why a
-// long lock is fine. It reads SQL as text, so a
-// keyword inside a string or a function body also counts: the lint fails closed rather than parse SQL.
+// long lock is fine. It reads SQL as text with
+// the comments taken out, so a keyword inside a string or a function body also counts. It does not parse SQL: words a
+// statement puts together while it runs go unseen, and a person still reads the file.
 import { existsSync } from "node:fs";
 import { isAbsolute, relative, resolve } from "node:path";
 
@@ -105,8 +106,57 @@ const renamed = (file: string): string => {
 };
 const WHY_LINE = /^\s*--\s*why:\s*(?:unique|foreign-key|speed)\s*$/;
 
-/** The SQL with `--` comments blanked, so offsets and line numbers stay those of the file. */
-const withoutComments = (sql: string): string => sql.replace(/--[^\n]*/g, (comment) => " ".repeat(comment.length));
+/**
+ * What the next comment, string or quoted name starts with (PostgreSQL 18, 4.1 Lexical Structure). A dollar sign or an E
+ * inside a name starts nothing.
+ */
+const NEXT_TOKEN =
+  /--|\/\*|(?<![\w$\u0080-\uffff])[eE]'|['"]|(?<![\w$\u0080-\uffff])\$(?:[A-Za-z_\u0080-\uffff][\w\u0080-\uffff]*)?\$/g;
+
+/** Where the block comment that opens at `start` ends; they nest. */
+function blockCommentEnd(sql: string, start: number): number {
+  let depth = 0;
+  for (const m of sql.slice(start).matchAll(/\/\*|\*\//g)) {
+    depth += m[0] === "/*" ? 1 : -1;
+    if (depth === 0) return start + m.index + 2;
+  }
+  return sql.length;
+}
+
+/** The SQL with its comments blanked, also those in a function body, so offsets and line numbers stay those of the file. */
+function withoutComments(sql: string): string {
+  let code = "";
+  let at = 0;
+  const upTo = (end: number, text = sql.slice(at, end)) => {
+    code += text;
+    at = end;
+  };
+  const past = (end: RegExp, from: number) => {
+    end.lastIndex = from;
+    return end.exec(sql) === null ? sql.length : end.lastIndex;
+  };
+  for (;;) {
+    NEXT_TOKEN.lastIndex = at;
+    const next = NEXT_TOKEN.exec(sql);
+    if (next === null) return code + sql.slice(at);
+    const [token] = next;
+    upTo(next.index);
+    const inside = at + token.length;
+    if (token === "--" || token === "/*") {
+      const end = token === "--" ? past(/(?=\n)/g, at) : blockCommentEnd(sql, at);
+      upTo(end, sql.slice(at, end).replace(/[^\n]/g, " "));
+    } else if (token === "'") upTo(past(/'/g, inside));
+    else if (token === '"') upTo(past(/"/g, inside));
+    else if (token.endsWith("'")) upTo(past(/(?:[^'\\]|\\[^]|'')*'/y, inside));
+    else {
+      const close = sql.indexOf(token, inside);
+      const end = close === -1 ? sql.length : close;
+      upTo(inside);
+      upTo(end, withoutComments(sql.slice(inside, end)));
+      upTo(Math.min(end + token.length, sql.length));
+    }
+  }
+}
 
 const lineAt = (sql: string, offset: number): number => sql.slice(0, offset).split("\n").length;
 
