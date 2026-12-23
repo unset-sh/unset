@@ -13,6 +13,7 @@ import { createJobs, type Jobs } from "../libs/valkey/jobs.ts";
 import { PAGE_COLLECTION } from "../shared/documents/visibility.ts";
 import type { Logger } from "../shared/log/index.ts";
 import { createIndexReader } from "./index-reader.ts";
+import type { JobsWiring } from "./jobs.ts";
 import { LOOK, LOOKS } from "./index-reads.ts";
 import { wirePublicIndex } from "./public-index.ts";
 
@@ -103,6 +104,30 @@ afterEach(async () => {
   await tap.stop();
 });
 
+/**
+ * `jobs`, whose passes over everyone end with `over`. The API makes two as it begins to read, and one that meets an
+ * account half-way through its events has its newest records wait, which is right and not what is counted here.
+ */
+function withPasses(jobs: Jobs): { readonly jobs: JobsWiring; readonly over: () => Promise<void> } {
+  let [underWay, ended] = [0, false];
+  const start: Jobs["start"] = (job) =>
+    jobs.start({
+      ...job,
+      run: async (id, signal) => {
+        if (id !== "everyone") return job.run(id, signal);
+        if (ended) return;
+        underWay += 1;
+        await job.run(id, signal).finally(() => (underWay -= 1));
+      },
+    });
+  const over = () =>
+    until(() => {
+      ended = underWay === 0;
+      return ended;
+    });
+  return { jobs: { ...jobs, start }, over };
+}
+
 const READERS = [{ reader: "the indexer" }, { reader: "the API" }] as const;
 /** Starts what reads the channel, and the API, which asks PDSes for what is in doubt. */
 async function start(reader: (typeof READERS)[number]["reader"], looks = SOON): Promise<void> {
@@ -135,7 +160,8 @@ async function start(reader: (typeof READERS)[number]["reader"], looks = SOON): 
   // Our own PDS, so every account may be read at once.
   const config = { INTERNAL_HOSTS: ["127.0.0.1"], ...(reader === "the API" ? reads : {}) };
   const identity = { pdsOf: () => Promise.resolve(pds.url) };
-  const index = wirePublicIndex({ config, log: silent, guard, pool: backend, identity } as never, jobs, looks);
+  const passes = withPasses(jobs);
+  const index = wirePublicIndex({ config, log: silent, guard, pool: backend, identity } as never, passes.jobs, looks);
   ends.push(async () => index?.stop());
   if (reader === "the indexer") {
     const lockPool = await postgres.connectAs(database, "indexer", 1);
@@ -149,8 +175,9 @@ async function start(reader: (typeof READERS)[number]["reader"], looks = SOON): 
     });
   }
   await until(() => tap.open() === 1);
-  // Who begins to read has everyone compared. That is not what is counted here, so it is over with this one account.
-  if (reader === "the API") await until(() => asked.has(BEFORE));
+  if (reader !== "the API") return;
+  await until(() => asked.has(BEFORE));
+  await passes.over();
 }
 const until = async (done: () => boolean | Promise<boolean>) => {
   const deadline = performance.now() + 40_000;
