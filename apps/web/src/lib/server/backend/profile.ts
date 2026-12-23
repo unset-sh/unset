@@ -55,6 +55,7 @@ const PREFERENCES = {
   no_session: "login.session_ended",
   scope_missing: "privacy.sign_in_again",
   forbidden: "profile.forbidden",
+  conflict: "prefs.conflict",
   invalid_request: "profile.invalid",
   pds_unreachable: "privacy.unavailable",
   failed: "privacy.unavailable",

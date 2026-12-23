@@ -36,6 +36,8 @@ export const ERROR_CODES = {
   /** The member's sign-in server did not answer whether their email is confirmed (POST /me/email/check). */
   "email.unavailable": { status: 503, public: true },
   "prefs.invalid": { status: 400, public: true },
+  /** The same choice was changed elsewhere while this one was saved (PATCH /me/preferences `conflict`). */
+  "prefs.conflict": { status: 409, public: true },
   "profile.invalid": { status: 400, public: true },
   "profile.too_long": { status: 400, public: true },
   "profile.name_reserved": { status: 400, public: true },

@@ -37,6 +37,7 @@ export const ERROR_MESSAGES: Record<PublicCode, string> = {
   "logout.failed": "Could not sign you out, try again.",
   "email.unavailable": "Your account provider did not answer just now. Try again in a minute.",
   "prefs.invalid": "Choose one of the options and save again.",
+  "prefs.conflict": "This choice changed somewhere else since you opened this. Reload, then choose again.",
   "profile.invalid": "Something on your page could not be read. Check it and try again.",
   "profile.too_long": "Part of your page is too long.",
   "profile.name_reserved": "That name is kept for unset's own accounts. Choose another.",

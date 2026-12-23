@@ -70,3 +70,4 @@ export const PreferencesRefused = {
 } as const;
 export const PreferencesFailed = Problem(502, ["failed"]);
 export const BadBody = Problem(400, ["invalid_request"]);
+export const PreferencesConflict = Problem(409, ["conflict"]);
