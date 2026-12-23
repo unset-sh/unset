@@ -197,6 +197,8 @@ async function world() {
   const facts = {
     readingNow: () => levels.readingNow(),
     recordProfileVisibility: (...asked: Parameters<typeof levels.record>) => levels.record(...asked),
+    newestRevision: (did: Did) => levels.newestRevision(did),
+    narrowProfileVisibility: (...level: Parameters<typeof levels.narrow>) => levels.narrow(...level),
   };
   const notFound = () => Promise.resolve({ ok: false, reason: "not_found" });
   const noPicture = { read: notFound, readStored: notFound };

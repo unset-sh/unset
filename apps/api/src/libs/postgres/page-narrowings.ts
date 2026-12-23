@@ -188,15 +188,16 @@ export function createPageNarrowings(pool: Pool): Narrowings &
     },
     async wake(limit = 100) {
       await db.execute(sql`
-        WITH due AS (
-          UPDATE app.page_narrowing
+        WITH due AS MATERIALIZED (
+          SELECT did, card FROM app.page_narrowing
+           WHERE state IN ('moving', 'settling') AND due_at <= now()
+           ORDER BY due_at LIMIT ${limit} FOR UPDATE SKIP LOCKED),
+        taken AS (
+          UPDATE app.page_narrowing AS held
           SET attempts = attempts + 1, due_at = now() + ${FIRST_WAIT}::interval * power(2, least(attempts + 1, ${DOUBLINGS}))
-          WHERE (did, card) IN (
-            SELECT did, card FROM app.page_narrowing
-             WHERE state IN ('moving', 'settling') AND due_at <= now()
-             ORDER BY due_at LIMIT ${limit} FOR UPDATE SKIP LOCKED)
-          RETURNING did)
-        INSERT INTO appview.page_change (did) SELECT DISTINCT did FROM due
+          FROM due WHERE held.did = due.did AND held.card = due.card
+          RETURNING held.did)
+        INSERT INTO appview.page_change (did) SELECT DISTINCT did FROM taken
         ON CONFLICT (did) DO UPDATE SET due_at = now(), version = pg_catalog.gen_random_uuid()`);
     },
   };

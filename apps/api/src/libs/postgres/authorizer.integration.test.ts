@@ -245,7 +245,12 @@ describe("a member being erased", () => {
         applyWrites: async () => ({ ok: false, failure: "pds_unreachable" }),
       },
       narrowings: createPageNarrowings(pool),
-      facts: { readingNow: () => levels.readingNow(), recordProfileVisibility: (...level) => levels.record(...level) },
+      facts: {
+        readingNow: () => levels.readingNow(),
+        recordProfileVisibility: (...level) => levels.record(...level),
+        newestRevision: (did: Did) => levels.newestRevision(did),
+        narrowProfileVisibility: (...level: Parameters<typeof levels.narrow>) => levels.narrow(...level),
+      },
       now: () => "2026-12-22T12:00:00.000Z",
       pause: async () => undefined,
     });

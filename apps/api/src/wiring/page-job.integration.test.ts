@@ -12,7 +12,7 @@ import { CARD_COLLECTION } from "../shared/documents/public-page.ts";
 import { type Narrowing, WHOLE_PAGE } from "../shared/documents/narrowing.ts";
 import type { LevelTimes } from "../modules/page/level-turns.ts";
 import { PAGE_COLLECTION, readVisibility } from "../shared/documents/visibility.ts";
-import { principalOf } from "../shared/authz/index.ts";
+import { ownProfile, principalOf } from "../shared/authz/index.ts";
 import { createPublicPages } from "../shared/authz/public-page.ts";
 import { handle } from "../libs/tap/consume.ts";
 import { createIndexComparison } from "./index-comparison.ts";
@@ -831,10 +831,11 @@ test.each(["public", undefined])(
     const alice = await publicPage(before);
     const bad = { everyone: true };
     await alice.nowSays(bad);
+    const rev = await alice.rev();
     pds.setDown(true);
     const record = { $type: PAGE_COLLECTION, createdAt: NOW, visibility: bad, note: "a\0b" };
     const cid = await recordCid({ $type: PAGE_COLLECTION, createdAt: NOW });
-    const event = { live: true, did: alice.did, rev: LATER, collection: PAGE_COLLECTION };
+    const event = { live: true, did: alice.did, rev, collection: PAGE_COLLECTION };
     const store = await createIndexWriter(indexerPool).takeTurn(async () => true);
     const raw = JSON.stringify({
       id: 9,
@@ -893,6 +894,88 @@ test.each(["in", "out"])(
   },
   60_000,
 );
+
+/** What a plugin of another member asks before it is given the member's profile: no page record is part of it. */
+async function pluginMayRead({ did }: Member) {
+  const authorizer = createPostgresAuthorizer({ pool, log, timeoutMs: 5_000 });
+  return authorizer.may(principalOf({ did: `did:plc:${"z".repeat(24)}` as typeof did }), "read", ownProfile(did));
+}
+
+test.each(["in", "out"])(
+  "a page the PDS has in an older version, open to more, is not opened by it, its member signed %s",
+  async (signed) => {
+    const alice = await member();
+    await alice.saysInPublic("owner-only");
+    const first = start("before");
+    await confirmed(alice, first);
+    await first.kill();
+    expect([await level(alice), await alice.publicHas()]).toEqual(["owner-only true", []]);
+    if (signed === "out") await signedOut(alice);
+    // The PDS is put back to when the page was public; what was deleted since tells of the later revision.
+    await alice.nowSays("public");
+    await sql(`INSERT INTO appview.deletion (did, rev) VALUES ('${alice.did}', '${LATER}')`);
+    await createPageChanges(pool).enqueue(alice.did);
+    const app = start("only");
+    await until(() => app.logged("page.sync_failed").length > 0);
+    expect([await level(alice), await pluginMayRead(alice), await alice.publicHas()]).toEqual([
+      "owner-only true",
+      "deny",
+      [],
+    ]);
+    expect(app.logged("page.sync_failed")[0]).toMatchObject({ reason: "cards" });
+    // Its next write is later than all that is known of it.
+    await sql(`UPDATE appview.deletion SET rev = '${KEY}' WHERE did = '${alice.did}'`);
+    await makeDue();
+    await until(async () => !(await queued(alice)));
+    expect([await level(alice), await pluginMayRead(alice)]).toEqual(["public true", "allow"]);
+  },
+  60_000,
+);
+
+test("a page the PDS has in an older version, open to fewer, is held to it", async () => {
+  const alice = await publicPage();
+  await alice.nowSays("signed-in");
+  await sql(`INSERT INTO appview.deletion (did, rev) VALUES ('${alice.did}', '${LATER}')`);
+  await createPageChanges(pool).enqueue(alice.did);
+  start("only");
+  await until(async () => (await level(alice)) === "signed-in true");
+  expect(await visitorSees(alice)).toBe("deny");
+}, 60_000);
+
+test("a page closed since nobody could read it stays closed to an older version of it", async () => {
+  const alice = await publicPage();
+  await sql(`UPDATE app.profile_level SET visibility = 'owner-only', verified = false WHERE did = '${alice.did}';
+    INSERT INTO appview.deletion (did, rev) VALUES ('${alice.did}', '${LATER}')`);
+  await createPageChanges(pool).enqueue(alice.did);
+  const app = start("only");
+  await until(() => app.logged("page.sync_failed").length > 0);
+  expect([await level(alice), await visitorSees(alice)]).toEqual(["owner-only false", "deny"]);
+}, 60_000);
+
+test("an older version of a page publishes nothing to its audiences until the PDS has caught up", async () => {
+  const alice = await publicPage();
+  await sql(`INSERT INTO appview.deletion (did, rev) VALUES ('${alice.did}', '${LATER}')`);
+  await alice.owe();
+  const app = start("only");
+  await until(() => app.logged("page.sync_failed").length > 0);
+  expect(await alice.friendsHave()).toEqual([]);
+  await sql(`UPDATE appview.deletion SET rev = '${KEY}' WHERE did = '${alice.did}'`);
+  await makeDue();
+  await settles(alice, "first");
+}, 60_000);
+
+test("an older version of a page ends no change to who sees it", async () => {
+  const alice = await publicPage();
+  await sql(`INSERT INTO appview.deletion (did, rev) VALUES ('${alice.did}', '${LATER}')`);
+  const narrowings = createPageNarrowings(pool);
+  const ask = { card: WHOLE_PAGE, level: "only-me", ownLevel: null, withPage: false, sourceCid: null } as const;
+  await narrowings.update(alice.did, await narrowings.begin(alice.did, ask), { state: "settling" });
+  await createPageChanges(pool).enqueue(alice.did);
+  const app = start("only");
+  await until(() => app.logged("page.sync_failed").length > 0);
+  const page = (await narrowings.of(alice.did)).filter(({ card }) => card === WHOLE_PAGE);
+  expect(page.map(({ state }) => state)).toEqual(["settling"]);
+}, 60_000);
 
 test("a page the index never had, closed while Tap was away, is closed by the daily look", async () => {
   const alice = await member();

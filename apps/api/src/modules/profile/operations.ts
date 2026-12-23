@@ -1,5 +1,6 @@
 // The profile operations for the signed-in member: read their profile, edit its name and description, and choose who
 // sees it. The record lives in their repo behind the ProfileStore port (./store.ts).
+import type { PageReconciled } from "./contracts.ts";
 import type { AuthzFacts, ReadAt } from "../../shared/authz/index.ts";
 import type { Did } from "../../shared/identity/index.ts";
 import type { DraftPicture, DraftPictures } from "../../shared/documents/own-documents.ts";
@@ -189,7 +190,10 @@ export type VisibilityFailure = StoreFailure | "conflict" | "authorization_unava
 
 export type VisibilityOptions = {
   readonly store: PageStore;
-  readonly facts: Pick<AuthzFacts, "readingNow" | "recordProfileVisibility">;
+  readonly facts: Pick<
+    AuthzFacts,
+    "readingNow" | "recordProfileVisibility" | "newestRevision" | "narrowProfileVisibility"
+  >;
   readonly narrowings: Narrowings;
   /** Whether the member's account is active, asked right before the page is opened to more people. */
   readonly active: (did: Did) => Promise<boolean>;
@@ -252,6 +256,33 @@ export function createProfileVisibility(options: VisibilityOptions) {
     if (saved.ok) return undefined;
     return saved.failure === "unconfirmed" ? "pds_unreachable" : saved.failure;
   };
+  /**
+   * Reconciles the authorizer with the page: records the level its record holds now, or the stricter one of an
+   * unfinished change, so a failed write or a change another app made takes effect. A repo in an older state than one
+   * known here, as from a backup, may still have the page from before it was closed, so it only takes away.
+   */
+  async function reconcile(did: Did): Promise<PageReconciled> {
+    const readAt = await readingNow();
+    if (readAt === null) return "unread";
+    // Known before the PDS is asked, and its revision before the page: the page is then no older than it.
+    // Told as a page nobody could read, which the page job reports and tries again.
+    // ast-grep-ignore: no-silent-catch
+    const newest = await facts.newestRevision(did).catch(() => undefined);
+    if (newest === undefined) return "unread";
+    const head = newest === null ? undefined : await store.latestCommit(did);
+    const current = newest === null || (head?.ok === true && head.rev !== undefined && head.rev >= newest);
+    const loaded = await store.loadPage(did);
+    if (!loaded.ok) return "unread";
+    const held = heldFor(await narrowings.of(did), WHOLE_PAGE);
+    const stored = readVisibility(loaded.value);
+    const level = held === undefined ? stored : stricter(stored, held.level);
+    if (current) return (await recorded(did, level, readAt)) ? "now" : "unread";
+    return facts.narrowProfileVisibility(did, authzLevel(level)).then(
+      (narrowed) => (narrowed ? "older" : "kept"),
+      () => "unread",
+    );
+  }
+
   /**
    * `set` when the page itself cannot be read. A change to fewer people is recorded all the same, and the page job
    * writes it later; one to more people changes nothing. When neither is certain the level is recorded too, since it
@@ -383,19 +414,11 @@ export function createProfileVisibility(options: VisibilityOptions) {
       return (await save(did, stricter(readVisibility(loaded.value), held.level), loaded)) === undefined;
     },
 
-    /**
-     * Reconciles the authorizer with the page: records the level its record holds now, or the stricter one of an
-     * unfinished change, so a failed write or a change another app made takes effect. False when the page or the
-     * authorizer could not answer.
-     */
+    reconcile,
+
+    /** `reconcile`, for who only asks whether the page and the authorizer answered. */
     async sync(did: Did): Promise<boolean> {
-      const readAt = await readingNow();
-      if (readAt === null) return false;
-      const loaded = await store.loadPage(did);
-      if (!loaded.ok) return false;
-      const held = heldFor(await narrowings.of(did), WHOLE_PAGE);
-      const stored = readVisibility(loaded.value);
-      return recorded(did, held === undefined ? stored : stricter(stored, held.level), readAt);
+      return (await reconcile(did)) !== "unread";
     },
   };
 }
