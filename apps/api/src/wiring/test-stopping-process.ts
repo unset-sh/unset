@@ -28,10 +28,7 @@ const telling = Object.assign((strings: TemplateStringsArray, ...values: unknown
   begin: stores.begin.bind(stores),
   options: stores.options,
 }) as unknown as Pool;
-const grants = await memberGrants(
-  { pool: telling, lockPool: pool("grants-lock"), signInLockPool: pool("grants-sign-in") },
-  server,
-);
+const grants = await memberGrants({ pool: telling, lockPool: pool("grants-lock") }, server);
 serve(
   createServer(testDeps(), silent),
   () => Promise.resolve(true),

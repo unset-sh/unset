@@ -8,20 +8,25 @@ import { createDraftStore } from "../libs/valkey/image-drafts.ts";
 import { createEvidenceKeeper } from "../modules/image/evidence.ts";
 import { createPictureScreen } from "../modules/image/safety.ts";
 import { createImageUploads } from "../modules/image/upload.ts";
-import { REASON_TYPES } from "../shared/reports/report.ts";
-import { warnOnFailure } from "../shared/log/index.ts";
+import { warnOf, warnOnFailure } from "../shared/log/index.ts";
+import { createEvidenceReports } from "./evidence-reports.ts";
 import type { HeldPictures } from "./held-pictures.ts";
 import type { Images } from "./images.ts";
 import type { Stores } from "./stores.ts";
 
 export function wireUploads(
-  { config, log, pool, valkey, queueValkey, identity }: Stores,
+  { config, log, pool, sealer, valkey, queueValkey, identity }: Stores,
   { pictureCheck, imageConverter }: Images,
   { list, reports, hashes }: HeldPictures,
 ) {
   // Evidence is sealed to the offline key into the write-only evidence schema.
   const evidenceStore = createEvidenceStore(pool);
   const evidenceKey = config.EVIDENCE_PUBLIC_KEY === undefined ? undefined : boxPublicKey(config.EVIDENCE_PUBLIC_KEY);
+  // Undefined where there is no Ozone or no identity to report with: nothing is owed then.
+  const evidenceReports =
+    reports === undefined
+      ? undefined
+      : createEvidenceReports({ log, sealer, packages: evidenceStore, report: reports });
   const pictureScreen =
     list === undefined
       ? undefined
@@ -33,22 +38,14 @@ export function wireUploads(
               return sealTo(evidenceKey, bytes, sealedContext("evidence.package.sealed", id));
             },
             store: evidenceStore.keep,
+            owe: evidenceReports?.owe,
             handleOf: warnOnFailure(log, "evidence.handle_failed", async (did) => {
               const verdict = await identity.handleOf(did);
               return verdict.status === "verified" ? verdict.handle : undefined;
             }),
           }),
-          flag:
-            reports === undefined
-              ? undefined
-              : (did) =>
-                  reports({
-                    subject: { kind: "account", did },
-                    reasonType: REASON_TYPES.childSafetyCsam,
-                    comment:
-                      "A new picture matched the known-abuse hash list. Its evidence is sealed; it was not kept.",
-                    automated: true,
-                  }),
+          flag: evidenceReports?.first,
+          reported: (id) => evidenceStore.reported(id).catch(warnOf(log, "evidence.report_unmarked")),
           events: {
             matched: (kept, flagged) =>
               log.warn("picture.screen_matched", {
@@ -59,6 +56,7 @@ export function wireUploads(
         });
   return {
     evidenceStore,
+    evidenceReports,
     images: createImageUploads({
       check: pictureCheck,
       convert: imageConverter,

@@ -13,6 +13,7 @@ const Nonce = t.String({ pattern: "^[A-Za-z0-9_-]{43}$" });
 /** A handle, or the account's DID for signing in again (the longest is a did:web). */
 export const SignInBody = closed({ handle: t.String({ minLength: 1, maxLength: MAX_ACCOUNT_NAME }), nonce: Nonce });
 export const SignUpBody = closed({ nonce: Nonce });
+export const EndSignInsBody = closed({ nonce: Nonce });
 export const SignInStarted = closed({ url: t.String({ format: "uri" }) });
 /** The callback URL's query exactly as the authorization server sent it, without the `?`. */
 export const CallbackBody = closed({
@@ -49,19 +50,30 @@ export const SessionInfo = closed({
 });
 /** The answer of a check the member asked for. */
 export const EmailInfo = closed({ email: EmailStatus });
+/** `session_ended`: the member's AT Protocol grant is gone; this browser stays signed in. */
+export const EmailRefused = Problem(401, ["no_session", "session_ended"]);
 /** The PDS did not answer in time; the cached answer stays. */
 export const EmailUnavailable = Problem(503, ["pds_unreachable"]);
 
-/** unset's own did:web document (libs/atproto/service-identity.ts): its `#atproto` key, public by design. */
+/** unset's own did:web document (libs/atproto/service-identity.ts): its `#atproto` key, handle and PDS, public by design. */
 export const ServiceDidDocument = closed({
   "@context": t.Array(t.String({ format: "uri" }), { minItems: 1 }),
   id: t.String({ pattern: "^did:web:[a-z0-9.-]+$" }),
+  alsoKnownAs: t.Array(t.String({ pattern: "^at://[a-z0-9.-]+$" }), { minItems: 1, maxItems: 1 }),
   verificationMethod: t.Array(
     closed({
       id: t.String({ pattern: "^did:web:[a-z0-9.-]+#atproto$" }),
       type: t.Literal("Multikey"),
       controller: t.String({ pattern: "^did:web:[a-z0-9.-]+$" }),
       publicKeyMultibase: t.String({ pattern: "^z[1-9A-HJ-NP-Za-km-z]+$" }),
+    }),
+    { minItems: 1, maxItems: 1 },
+  ),
+  service: t.Array(
+    closed({
+      id: t.Literal("#atproto_pds"),
+      type: t.Literal("AtprotoPersonalDataServer"),
+      serviceEndpoint: t.String({ pattern: "^https://[a-z0-9.:-]+$" }),
     }),
     { minItems: 1, maxItems: 1 },
   ),
@@ -113,6 +125,7 @@ export const START_STATUS = {
   pds_unreachable: 503,
   failed: 502,
   sign_up_closed: 400,
+  already_signed_in: 400,
 } as const satisfies Record<StartFailure, 400 | 502 | 503>;
 /** The same for the callback. A declined scope is the member's choice at consent, so it is 400 here; a session that
  * lacks a scope on a later route is that route's 403. */
@@ -122,7 +135,10 @@ export const COMPLETE_STATUS = {
   state_mismatch: 400,
   account_mismatch: 400,
   deleting: 400,
+  other_account: 400,
+  replaced: 400,
   scope_missing: 400,
+  spaces_unsupported: 400,
   pds_unreachable: 503,
   failed: 502,
 } as const satisfies Record<CompleteFailure, 400 | 502 | 503>;

@@ -13,6 +13,7 @@ import {
   PreferencesConflict,
   PreferencesEditBody,
   PreferencesFailed,
+  PreferencesNotNow,
   PreferencesRefused,
 } from "./model.ts";
 import type { PreferencesPort } from "./contracts.ts";
@@ -74,13 +75,13 @@ export function plugin({ sessions, preferences, authorizer }: PreferencesDeps) {
         authz: { resource: "profile", action: "update" },
         parse: "json",
         body: PreferencesEditBody,
-        response: { ...responses, 400: BadBody, 409: PreferencesConflict },
+        response: { ...responses, 503: PreferencesNotNow, 400: BadBody, 409: PreferencesConflict },
         detail: {
           summary: "Change the caller's preferences",
           description:
             "Sets the preferences given and keeps the rest, including what this version does not manage. `reset` takes the " +
             "caller's own choice away, so the default applies again. `was` is what the caller was shown for those: a " +
-            "choice made since then stays, and the answer is conflict. Answers " +
+            "choice made since then stays, and the answer is conflict. Too many large edits at once is `busy`. Answers " +
             "every normalized preference. Search settings share the private preference record; no search history is stored.",
           tags: ["preferences"],
         },

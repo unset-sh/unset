@@ -135,6 +135,9 @@ const world = (pageLevel?: string) => {
   return { open, closed, moves };
 };
 
+/** For a member whose account is active. */
+const rehomed = (moves: Parameters<typeof rehomeCards>[0]) => rehomeCards(moves, DID, new Set(), async () => true);
+
 describe("changing a card's level", () => {
   test("a public card made owner-only moves into the space with its layout, and out of the repo", async () => {
     const w = world();
@@ -206,7 +209,7 @@ describe("changing a card's level", () => {
     });
     expect(w.closed.has(`card/${RKEY}`)).toBe(true);
     expect(w.open.get("page/self")).not.toHaveProperty("visibility");
-    expect((await rehomeCards(w.moves(NO_FILES), DID)).unmoved).toBe(0);
+    expect((await rehomed(w.moves(NO_FILES))).unmoved).toBe(0);
     expect([...w.open.keys()]).toEqual(["page/self"]);
   });
 
@@ -258,12 +261,12 @@ describe("a move that failed part way", () => {
 describe("after the page's own level changes", () => {
   test("a card that follows the page goes private with it, and comes back when the page is public again", async () => {
     const w = world("owner-only");
-    expect((await rehomeCards(w.moves(NO_FILES), DID)).unmoved).toBe(0);
+    expect((await rehomed(w.moves(NO_FILES))).unmoved).toBe(0);
     expect(w.closed.get(`card/${RKEY}`)).toEqual(CARD);
     expect(w.open.has(`card/${RKEY}`)).toBe(false);
     const page = w.open.get("page/self") as Record<string, unknown>;
     w.open.set("page/self", { ...page, visibility: "public" });
-    expect((await rehomeCards(w.moves(NO_FILES), DID)).unmoved).toBe(0);
+    expect((await rehomed(w.moves(NO_FILES))).unmoved).toBe(0);
     expect(w.open.get(`card/${RKEY}`)).toEqual(CARD);
     expect(w.closed.has(`card/${RKEY}`)).toBe(false);
   });
@@ -273,17 +276,17 @@ describe("after the page's own level changes", () => {
     ["made again with no level chosen", { $type: "sh.unset.actor.page", cards: [], createdAt: NOW }],
   ])("a closed page whose record was %s elsewhere publishes none of its cards", async (_how, record) => {
     const w = world("owner-only");
-    await rehomeCards(w.moves(NO_FILES), DID);
+    await rehomed(w.moves(NO_FILES));
     w.open.clear();
     if (record !== null) w.open.set("page/self", record);
-    expect((await rehomeCards(w.moves(NO_FILES), DID)).unmoved).toBe(0);
+    expect((await rehomed(w.moves(NO_FILES))).unmoved).toBe(0);
     expect([...w.open.keys()].filter((key) => key.startsWith("card/"))).toEqual([]);
     expect(w.closed.get(`card/${RKEY}`)).toEqual(CARD);
   });
 
   test("a card already where its level puts it stays", async () => {
     const w = world();
-    expect((await rehomeCards(w.moves(NO_FILES), DID)).unmoved).toBe(0);
+    expect((await rehomed(w.moves(NO_FILES))).unmoved).toBe(0);
     expect(w.closed.size).toBe(0);
   });
 });
@@ -309,10 +312,10 @@ describe("a page sync after a level change", () => {
     });
     w.open.set(`card/${PICTURES}`, PICTURE_CARD("pic", "repo-image/pic"));
     w.open.set("image/pic", IMAGE);
-    expect((await rehomeCards(w.moves(NO_FILES), DID)).unmoved).toBe(1);
+    expect((await rehomed(w.moves(NO_FILES))).unmoved).toBe(1);
     expect(w.closed.get(`card/${RKEY}`)).toEqual(CARD);
     expect(w.open.has(`card/${PICTURES}`)).toBe(true);
-    expect((await rehomeCards(w.moves(FILES), DID)).unmoved).toBe(0);
+    expect((await rehomed(w.moves(FILES))).unmoved).toBe(0);
     expect(w.open.has(`card/${PICTURES}`)).toBe(false);
     expect(w.closed.get(`card/${PICTURES}`)).toEqual(PICTURE_CARD("space-new", "space-image-cid"));
   });
@@ -342,7 +345,7 @@ describe("a page sync after a level change", () => {
         ),
         private: async () => ({ ok: false }),
       });
-      expect((await rehomeCards(w.moves(files), DID)).unmoved).toBe(1);
+      expect((await rehomed(w.moves(files))).unmoved).toBe(1);
       expect(w.open.has(`card/${PICTURES}`)).toBe(true);
       expect(w.closed.has(`card/${PICTURES}`)).toBe(false);
     }
@@ -437,5 +440,31 @@ describe("a card's pictures", () => {
     });
     expect([...w.open.keys()]).toEqual(["page/self"]);
     expect(w.closed.has(`card/${RKEY}`)).toBe(true);
+  });
+
+  test("a page that opens opens no card once its member's account is no longer active, however far the card has come", async () => {
+    const w = world("public");
+    w.open.delete(`card/${RKEY}`);
+    w.open.set("page/self", { $type: "sh.unset.actor.page", cards: [], visibility: "public", createdAt: NOW });
+    w.closed.set("page/self", { $type: "sh.unset.actor.page", cards: [{ uri: URI }], createdAt: NOW });
+    w.closed.set(`card/${RKEY}`, PICTURE_CARD("pic", "space-image/pic"));
+    w.closed.set("image/pic", IMAGE);
+    let active = true;
+    // It ends as the card's picture is read, after the question the move began with.
+    const files: { read: PictureFiles["read"] } = {
+      read: async () => {
+        active = false;
+        return FILE_BYTES;
+      },
+    };
+    const move = () => rehomeCards(w.moves(files), DID, new Set(), async () => active);
+    expect(await move()).toEqual({ unmoved: 0, moved: [], waiting: 1 });
+    expect([...w.open.keys()]).toEqual(["page/self"]);
+    expect(w.closed.has(`card/${RKEY}`)).toBe(true);
+    // Active again, the next try opens it.
+    files.read = async () => FILE_BYTES;
+    active = true;
+    expect(await move()).toEqual({ unmoved: 0, moved: [], waiting: 0 });
+    expect(w.open.has(`card/${RKEY}`)).toBe(true);
   });
 });

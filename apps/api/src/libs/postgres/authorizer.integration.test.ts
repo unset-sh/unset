@@ -255,6 +255,7 @@ describe("a member being erased", () => {
     const did = await member("public");
     const [reading, resume] = [Promise.withResolvers<undefined>(), Promise.withResolvers<undefined>()];
     const pages = createProfileVisibility({
+      active: async () => true,
       store: {
         latestCommit: async () => ({ ok: true, cid: "head" }),
         loadPage: async () => {

@@ -3,6 +3,7 @@
 import { type Cookies, redirect } from "@sveltejs/kit";
 import { ERROR_CODES, type ErrorCode, messageOf, withErrorParam } from "#lib/errors/index.ts";
 import type { Refusal } from "#lib/server/accounts/index.ts";
+import { requestPage } from "#lib/server/request.ts";
 import { dropCookie } from "#lib/server/sign-in/cookies.ts";
 import type { Member } from "#lib/server/sign-in/session.ts";
 
@@ -12,8 +13,14 @@ export function memberOf(locals: App.Locals): Member {
   return locals.member;
 }
 
-/** The refusal's code, after sending a member whose session ended to sign in again. */
+/** Sends a member whose AT Protocol grant ended to reconnect, and back to the page they were on after. */
+export function toReconnect(): never {
+  redirect(303, `/login/reconnect?${new URLSearchParams({ next: requestPage() })}`);
+}
+
+/** The refusal's code, after sending a member whose session ended to sign in again, or whose grant ended to reconnect. */
 export function refusalCode(refusal: Refusal, cookies: Cookies): ErrorCode {
+  if (refusal.code === "login.reconnect") toReconnect();
   if (refusal.sessionEnded) {
     dropCookie(cookies, "session");
     redirect(303, withErrorParam("/login", refusal.code));

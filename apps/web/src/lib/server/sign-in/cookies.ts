@@ -19,8 +19,8 @@ export const SITE_PATH = /^\/(?![/\\])[\x21-\x7e]{0,511}$/;
 const COOKIES = {
   /** The member's session token from the callback. Lax, so a link from another site arrives signed in; the API sets its expiry. */
   session: { name: "__Host-sid", sameSite: "lax" },
-  /** The sign-in's nonce. Lax, so the authorization server's redirect back (a top-level GET from another site) has it. */
-  nonce: { name: "__Host-oauth_nonce", sameSite: "lax", maxAge: 600, shape: BASE64URL },
+  /** The sign-in's nonce, an hour from the form's last visit. Lax, so the authorization server's redirect back (a top-level GET from another site) has it. */
+  nonce: { name: "__Host-oauth_nonce", sameSite: "lax", maxAge: 3600, shape: BASE64URL },
   /**
    * Anonymous identity for the sign-in rate limiter in socket mode, kept a day. Lax so the callback redirect sends it.
    * Signed by web (login-attempt.ts); not a session and never logged.

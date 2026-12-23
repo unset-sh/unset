@@ -17,7 +17,13 @@ export type EvidenceManifest = {
   readonly items: Readonly<Record<string, string>>;
 };
 
-export type EvidencePackage = { readonly id: string; readonly sealed: string; readonly manifest: EvidenceManifest };
+export type EvidencePackage = {
+  readonly id: string;
+  readonly sealed: string;
+  readonly manifest: EvidenceManifest;
+  /** The account, sealed for the job that reports the match again, until its report is taken (safety.ts). */
+  readonly unreported?: string | undefined;
+};
 
 /** Seals a package's bytes to the offline key, bound to its id. */
 export type EvidenceSeal = (id: string, plaintext: Uint8Array) => string;
@@ -43,6 +49,8 @@ function itemsOf(upload: MatchedUpload, handle: string | undefined) {
 export function createEvidenceKeeper(deps: {
   readonly seal: EvidenceSeal;
   readonly store: EvidenceStore;
+  /** Seals the account a report is owed about, bound to the package's id. Undefined where there is nobody to report to. */
+  readonly owe?: ((id: string, did: Did) => Promise<string>) | undefined;
   readonly handleOf?: (did: Did) => Promise<string | undefined>;
   readonly now?: () => Date;
   readonly newId?: () => string;
@@ -74,6 +82,8 @@ export function createEvidenceKeeper(deps: {
       id,
       sealed,
       manifest: { v: 1, id, kind: "picture_match", sealedAt, sealed: sha256(sealed), items: hashes },
+      unreported: await deps.owe?.(id, upload.did),
     });
+    return id;
   };
 }

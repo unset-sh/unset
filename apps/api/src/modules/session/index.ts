@@ -14,6 +14,7 @@ import {
   CurrentSession,
   DevicesRefused,
   EmailInfo,
+  EmailRefused,
   EmailUnavailable,
   LegalAccepted,
   SignInServer,
@@ -27,6 +28,7 @@ import {
   ServiceDidDocument,
   SessionToken,
   SignInBody,
+  EndSignInsBody,
   SignUpBody,
   SignInStarted,
   SignOutFailed,
@@ -53,6 +55,10 @@ export type SessionDeps = {
   /** The OAuth issuer that signed the member in (their sign-in server), from their saved token set; null if none. */
   readonly signInServer: (did: Did) => Promise<string | null>;
 };
+
+/** The session token a browser that may have none sends along. */
+const bearerOf = (request: Request): string | undefined =>
+  /^Bearer (.+)$/i.exec(request.headers.get("authorization") ?? "")?.[1];
 
 const body = (s: SessionSummary) => ({
   ...s,
@@ -120,12 +126,14 @@ export function plugin({
           summary: "Start a sign-in: the authorization server's URL for a handle",
           description:
             "Wraps Better Auth's `auth.api.atprotoSignIn` (backend's server-only atproto plugin), so web codes " +
-            "against this contract and this error shape, not Better Auth's routes, which are not mounted.",
+            "against this contract and this error shape, not Better Auth's routes, which are not mounted. `nonce` is " +
+            "the browser's own, the same at each start: a new start ends the sign-in it had open. A browser that has a " +
+            "session sends it as `Authorization: Bearer`, and it stays until the new one is in.",
           tags: ["auth"],
         },
       },
-      async ({ body, status }) => {
-        const result = await sessions.start(body.handle, body.nonce);
+      async ({ request, body, status }) => {
+        const result = await sessions.start(body.handle, body.nonce, bearerOf(request));
         if (result.ok) return { url: result.url };
         // One branch per status, so each answer is checked against that status's schema; a reason with no status
         // left is `never`, so a new one fails the type check until it has a status.
@@ -169,6 +177,42 @@ export function plugin({
       },
     )
     .post(
+      "/me/reconnect",
+      {
+        // The caller's own grant, at their own server: no resource to authorize.
+        caller: { whileInactive: "signing in" },
+        parse: "json",
+        body: SignUpBody,
+        response: {
+          200: SignInStarted,
+          401: NoSession,
+          403: UNTRUSTED_ORIGIN,
+          502: StartRefused[502],
+          503: StartRefused[503],
+          ...ALWAYS,
+          400: StartRefused[400],
+        },
+        detail: {
+          summary: "Start reconnecting the caller's AT Protocol account: its authorization server's URL",
+          description:
+            "For a member whose grant ended (`session_ended`) while this browser stayed signed in. It finishes at " +
+            "`POST /auth/sign-in/atproto/callback`, which answers this same session: its age, and what the member " +
+            "confirmed in it, stay as they are. Only this browser, still signed in with this session, can finish it.",
+          tags: ["auth"],
+        },
+      },
+      async ({ request, body, status }) => {
+        const result = await sessions.reconnect(request.headers, body.nonce);
+        if (result === "no_session") return status(401, problem(401, result));
+        if (result.ok) return { url: result.url };
+        const { reason } = result;
+        if (answers(START_STATUS, reason, 400)) return status(400, problem(400, reason));
+        if (answers(START_STATUS, reason, 502)) return status(502, problem(502, reason));
+        if (answers(START_STATUS, reason, 503)) return status(503, problem(503, reason));
+        return unreachable(reason);
+      },
+    )
+    .post(
       "/auth/sign-in/atproto/callback",
       {
         public: true,
@@ -189,7 +233,10 @@ export function plugin({
             "Wraps Better Auth's `auth.api.atprotoCallback`: it finds or creates the member for the DID the " +
             "authorization server vouched for and starts a Better Auth session tied to that DID's token set. Web " +
             "sends the member's browser's `User-Agent` as this request's own; the session keeps only its browser and " +
-            "system name, and `address`, the IP address web saw the sign-in come from, for about a month.",
+            "system name, and `address`, the IP address web saw the sign-in come from, for about a month. A browser " +
+            "that already has a session sends it as `Authorization: Bearer`: `other_account` while that is a live session " +
+            "of another account, which then stays, and nothing is made for the new one. `replaced` when this browser " +
+            "has started another sign-in since: only the last one it started can finish.",
           tags: ["auth"],
         },
       },
@@ -199,6 +246,7 @@ export function plugin({
           body.nonce,
           request.headers.get("user-agent") ?? undefined,
           body.address,
+          bearerOf(request),
         );
         if (result.ok) return { sessionToken: result.sessionToken, expiresAt: result.expiresAt.toISOString() };
         // One branch per status, so each answer is checked against that status's schema; a reason with no status
@@ -208,6 +256,28 @@ export function plugin({
         if (answers(COMPLETE_STATUS, reason, 502)) return status(502, problem(502, reason));
         if (answers(COMPLETE_STATUS, reason, 503)) return status(503, problem(503, reason));
         return unreachable(reason);
+      },
+    )
+    .post(
+      "/auth/sign-in/atproto/end",
+      {
+        // A browser whose session is over has sign-ins to end too: its nonce says which, as at a start.
+        public: true,
+        parse: "json",
+        body: EndSignInsBody,
+        response: { 204: t.Undefined(), 403: UNTRUSTED_ORIGIN, ...ALWAYS },
+        detail: {
+          summary: "End the sign-ins a browser has open, as it signs out",
+          description:
+            "Their callbacks are then refused as `replaced`. Web asks for it before `POST /auth/sign-out`, so no " +
+            "sign-in under way in another tab signs the browser in again. The browser's session, if it has one, comes " +
+            "as `Authorization: Bearer` and stays; one that a sign-in made and the browser does not send ends.",
+          tags: ["auth"],
+        },
+      },
+      async ({ request, body, status }) => {
+        await sessions.endSignIns(body.nonce, bearerOf(request));
+        return status(204, undefined);
       },
     )
     .post(
@@ -258,10 +328,8 @@ export function plugin({
           sessions.email(request.headers, false),
           sessions.legal(request.headers),
         ]);
-        // The session ended between the two reads, or the PDS showed its grant was revoked (which ended it).
-        if (checked === null || checked.status === "ended" || legal === undefined) {
-          return status(401, problem(401, "no_session"));
-        }
+        // The session ended between the two reads.
+        if (checked === null || legal === undefined) return status(401, problem(401, "no_session"));
         return { did: session.did, expiresAt: session.expiresAt.toISOString(), email: checked.status, legal };
       },
     )
@@ -316,20 +384,22 @@ export function plugin({
         // no dependency on the authorizer, so an authorizer outage cannot hold a member on the verify page.
         caller: { whileInactive: "signing in" },
         body: NoBody,
-        response: { 200: EmailInfo, 401: NoSession, 403: UNTRUSTED_ORIGIN, 503: EmailUnavailable, ...ALWAYS },
+        response: { 200: EmailInfo, 401: EmailRefused, 403: UNTRUSTED_ORIGIN, 503: EmailUnavailable, ...ALWAYS },
         detail: {
           summary: "Ask the caller's PDS again whether their email is confirmed",
           description:
             "Reads `emailConfirmed` from the member's PDS (com.atproto.server.getSession) now, whatever the cached " +
             "answer's age, and stores the answer on Better Auth's user (`emailVerified`, `emailCheckedAt`); the " +
             "address itself is never read or kept. `unknown`: the grant does not allow `account:email`. " +
-            "`pds_unreachable`: the PDS did not answer in time, and the cached answer stays.",
+            "`pds_unreachable`: the PDS did not answer in time, and the cached answer stays. `session_ended`: unset " +
+            "has no working grant from the member, who reconnects; this browser stays signed in.",
           tags: ["auth"],
         },
       },
       async ({ request, status }) => {
         const checked = await sessions.email(request.headers, true);
-        if (checked === null || checked.status === "ended") return status(401, problem(401, "no_session"));
+        if (checked === null) return status(401, problem(401, "no_session"));
+        if (checked.asked === "ended") return status(401, problem(401, "session_ended"));
         if (checked.asked === "unavailable") return status(503, problem(503, "pds_unreachable"));
         return { email: checked.status };
       },

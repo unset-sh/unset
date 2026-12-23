@@ -191,7 +191,7 @@ test("while OpenFGA leaves, only the API reaches it and only it is let into Post
   expect(leaving.some(({ metadata }) => "labels" in metadata)).toBe(false);
 });
 
-test("the PDS can confirm and tell of changes in a member's inbox at the site's own name", async () => {
+test("the PDS and Ozone reach what they ask of the site at its own name, and nothing else", async () => {
   type Routes = {
     http: {
       routers: Record<string, { entryPoints: string[]; rule: string; service: string }>;
@@ -205,6 +205,8 @@ test("the PDS can confirm and tell of changes in a member's inbox at the site's 
   // The paths the web serves without a session (apps/web/src/lib/server/agents/paths.ts).
   for (const name of ["confirmRegistration", "notifySpaceUpdate"])
     expect(rules).toContain(`Path(\`/xrpc/com.atproto.space.${name}\`)`);
+  // Who unset is as a reporter: its document, and where the handle in it leads.
+  for (const name of ["did.json", "atproto-did"]) expect(rules).toContain(`Path(\`/.well-known/${name}\`)`);
   // Nothing else of the site is open to the pods.
   expect(rules).not.toContain("PathPrefix");
   expect(inner.every(({ rule }) => rule.includes("Path(") && rule.includes("Method("))).toBe(true);

@@ -72,11 +72,16 @@ metadata:
   # deployment that changes it stops the old ones first (deploy.sh). Change it with the locks (docs/decisions/0026), and
   # when a copy would save something where the others no longer read it: `page-look` is a look saved in the page (0032), and
   # `inbox-choices` a sender hidden in Postgres, which an older copy still lists (0031), and `notice-events` what a member
-  # was told of, which an older copy tells of again (docs/protocol/notification-settings.md). `plugin-leases`: plugin
-  # installs and requests to delete the account take leases, where an older copy takes locks (0026).
-  # The other is where its plugins come from and whether an operator approves them; one from before approvals has none.
+  # was told of, which an older copy tells of again (docs/protocol/notification-settings.md). `plugin-leases` and
+  # `sign-in-leases`: plugin installs and requests to delete the account, and sign-ins and erasures, take leases, where an
+  # older copy takes locks (0026).
+  # `schema` is the number of the last migration that an API from before it cannot run on: a deployment stops those before
+  # it migrates, and goes back to none of them. The next migration like that puts its number here. 20261223175205 took a
+  # foreign key they sign browsers out by.
+  # The last is where its plugins come from and whether an operator approves them; one from before approvals has none.
   annotations:
-    unset.sh/member-locks: leases-wide-keys-page-look-inbox-choices-notice-events-plugin-leases
+    unset.sh/member-locks: leases-wide-keys-page-look-inbox-choices-notice-events-plugin-leases-sign-in-leases
+    unset.sh/schema: "20261223175205"
     unset.sh/plugin-source: approved-with-store
 spec:
   replicas: 2

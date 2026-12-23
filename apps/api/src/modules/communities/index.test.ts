@@ -1,3 +1,4 @@
+import { changeTime } from "../../shared/change-time.ts";
 import type { CardRepo } from "../../shared/documents/card-repo.ts";
 import { describe, expect, test } from "bun:test";
 import { type Did, type Handle, type HandleVerdict, parseDid } from "../../shared/identity/index.ts";
@@ -901,6 +902,41 @@ describe("a member and their communities", () => {
       [ME, GROUP, WEBP, "about-1"],
       [ME, GROUP, null, "about-1"],
     ]);
+  });
+
+  test("an avatar change has one time, from its first look at the community to its last wait", async () => {
+    const ends: (number | undefined)[] = [];
+    const seen = () => ends.push(changeTime()?.deadlineAt);
+    const app = internalApi(
+      testDeps({
+        sessions: signedIn,
+        authorizer: ownWrites,
+        communities: async () => {
+          seen();
+          return riders();
+        },
+        tabLease: {
+          run: (_name, save) => {
+            seen();
+            return save();
+          },
+          guard: (store) => store,
+        },
+        membership: membership({
+          setAvatar: async () => {
+            seen();
+            return { ok: true, value: null };
+          },
+        }),
+      }),
+    );
+    const removed = await app.handle(
+      new Request("http://backend/communities/riders.c.unset.test/avatar?cid=about-1", { method: "DELETE" }),
+    );
+    expect(removed.status).toBe(204);
+    expect(ends).toHaveLength(3);
+    expect(typeof ends[0]).toBe("number");
+    expect(new Set(ends).size).toBe(1);
   });
 
   test("avatar changes sent at once take turns, so only the first is made over the version both name", async () => {

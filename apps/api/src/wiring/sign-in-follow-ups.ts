@@ -24,6 +24,10 @@ export type SignInFollowUps = {
 export const createSignInFollowUps = (deps: SignInFollowUps) => {
   const { log, page } = deps;
   return {
+    /** When a signed-in member's grant is a new one: no sign-in to tell them of. */
+    reconnected(did: Did): void {
+      void deps.accountChecks.request(did).catch(warnOf(log, "sign_in.account_check_failed"));
+    },
     /** On every sign-in. */
     async signedIn(viewer: InboxViewer, userAgent: string | undefined): Promise<void> {
       // Not awaited: the homeserver never slows a sign-in; a failed try is the sweep's.
@@ -41,8 +45,8 @@ export const createSignInFollowUps = (deps: SignInFollowUps) => {
       // their first visit to Notifications makes it if this fails.
       const inbox = async () => void ((await deps.active(did)) && (await deps.memberLists.ensure(did, INBOX)));
       void inbox().catch(warnOf(log, "sign_in.inbox_failed"));
-      // The level the page is held to reconciled with its record, so one that failed to land or that another app wrote
-      // takes effect, and the cards moved to match it; then a page for an audience made before pages were copied to its
+      // The level held for the page read again from its record, so one that failed to land or one another app wrote
+      // counts, and the cards moved to match it; then a page for an audience made before pages were copied to its
       // space gets copied.
       void page
         .runPageMutation(did, async () => {
@@ -71,7 +75,8 @@ export const withFollowUps = (
       else {
         // An older version counts: the terms page asks for the new one, and their profile stays as it is meanwhile.
         if (await sessions.legal(headers)) followUps.member(viewer.did);
-        await followUps.signedIn(viewer, userAgent);
+        if (result.reconnected) followUps.reconnected(viewer.did);
+        else await followUps.signedIn(viewer, userAgent);
       }
     } catch {
       // The sign-in already succeeded. The next one can send the alert; this line carries no identifier.

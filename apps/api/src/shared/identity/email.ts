@@ -46,9 +46,9 @@ export function isFresh(cache: EmailCache, nowMs: number, recheckS = EMAIL_RECHE
 
 /**
  * The status after asking: a real answer replaces the cache, a grant without the scope empties it, and a PDS that did
- * not answer keeps the last answer.
+ * not answer, or cannot be asked without a grant, keeps the last answer.
  */
-export function statusAfter(answer: EmailAnswer, cache: EmailCache): EmailStatus | "ended" {
+export function statusAfter(answer: EmailAnswer, cache: EmailCache): EmailStatus {
   switch (answer) {
     case "confirmed":
     case "unconfirmed":
@@ -56,9 +56,8 @@ export function statusAfter(answer: EmailAnswer, cache: EmailCache): EmailStatus
     case "unknown_scope":
       return "unknown";
     case "unavailable":
-      return cachedStatus(cache);
     case "ended":
-      return "ended";
+      return cachedStatus(cache);
     default: {
       const unexpected: never = answer;
       return unexpected;
@@ -69,7 +68,7 @@ export function statusAfter(answer: EmailAnswer, cache: EmailCache): EmailStatus
 /** Seconds before the PDS is asked again for this member after `answer`, or null when the cache decides. */
 export function holdAfter(answer: EmailAnswer, recheckS = EMAIL_RECHECK_S): number | null {
   if (answer === "unknown_scope") return recheckS;
-  if (answer === "unavailable") return EMAIL_RETRY_S;
+  if (answer === "unavailable" || answer === "ended") return EMAIL_RETRY_S;
   return null;
 }
 
@@ -88,7 +87,7 @@ export type EmailPorts = {
 };
 
 /** What one check found: the status, and the PDS's answer when it was asked (null when the cache decided). */
-export type EmailCheck = { readonly status: EmailStatus | "ended"; readonly asked: EmailAnswer | null };
+export type EmailCheck = { readonly status: EmailStatus; readonly asked: EmailAnswer | null };
 
 export function createEmailConfirmation(ports: EmailPorts) {
   const now = ports.now ?? Date.now;
@@ -110,9 +109,9 @@ export function createEmailConfirmation(ports: EmailPorts) {
     const write =
       answer === "confirmed" || answer === "unconfirmed"
         ? { confirmed: answer === "confirmed", checkedAt: new Date(now()) }
-        : (answer === "unknown_scope" || answer === "ended") && member.cache.checkedAt !== null
-          ? null // a dead grant must not keep serving its old answer: the next check asks first, and ends the session
-          : undefined;
+        : answer === "unknown_scope" && member.cache.checkedAt !== null
+          ? null
+          : undefined; // a member without a grant keeps their answer: giving it up must not open the gate
     let after = holdAfter(answer, recheckS);
     if (write !== undefined) {
       try {

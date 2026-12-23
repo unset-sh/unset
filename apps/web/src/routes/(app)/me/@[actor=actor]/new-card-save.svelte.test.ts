@@ -679,6 +679,31 @@ test("after an incomplete save, a refusal for another account says so in place o
   expect(cards()).toEqual(["Clay"]);
 });
 
+test.each([
+  ["signed_out", "Sign in", "/login"],
+  ["session_ended", "Reconnect", "/login/reconnect"],
+])("a save stopped by %s keeps the words and links to %s", async (stopped, name, href) => {
+  open("public", skills());
+  await addSkill("Weaving");
+  const save = { saved: [], deleted: [], conflicts: [], refused: [], unsaved: [], stopped };
+  server.submit = async (form) => {
+    sent.push(entriesOf(form));
+    return {
+      result: { type: "failure", status: 401 },
+      update: () => view.rerender({ data: dataNow(), form: { error: "", save } } as never),
+    };
+  };
+  await pressSave();
+  const alert = (await screen.findByText("Not saved")).closest<HTMLElement>("#save-notice");
+  if (alert === null) throw new Error("no notice");
+  expect(within(alert).getByRole("link", { name })).toHaveAttribute(
+    "href",
+    expect.stringMatching(new RegExp(`${href}$`)),
+  );
+  expect(alert).toHaveTextContent("Your words are still here");
+  expect(cards()).toEqual(["Clay"]);
+});
+
 test("unanswered, and the page cannot be read: nothing is sent again without a press, and Save stays on offer", async () => {
   await typeWords("Half a thought");
   fates = ["lose"];

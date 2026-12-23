@@ -1,6 +1,7 @@
 // The sealed column registry. A seal context is never a free string: it comes only from a column
 // listed in sealed-columns.json and that row's key, so two call sites can never share or drift on one. Every column of
-// type `types.sealed` (migration 0004) has a row; a row with a `form` registers a text or bytea column that names a
+// type `types.sealed` (migration 0004) or `types.jwe` (`sign_in_jwe`) has a row; a `retired` one is no longer read
+// (jwe-row.ts); one with an `owner` is sealed to that column's value as well as to the row; one with a `from` holds what was moved unopened from that column, and is still sealed to the row its `owner` names there; a row with a `form` registers a text or bytea column that names a
 // stream-sealed object or holds a public-key record. The catalog query is
 // what the registry test compares against.
 // Raw SQL, since it reads Postgres's own catalog.
@@ -11,7 +12,13 @@ import type { Pool } from "./pool.ts";
 import registry from "./sealed-columns.json" with { type: "json" };
 
 export type SealedForm = "sealStream" | "sealToStream" | "sealTo";
-export type SealedRow = { readonly rowKey: string; readonly form?: SealedForm };
+export type SealedRow = {
+  readonly rowKey: string;
+  readonly owner?: string;
+  readonly from?: string;
+  readonly form?: SealedForm;
+  readonly retired?: true;
+};
 export type SealedRegistry = Readonly<Record<string, SealedRow>>;
 /** A registered column, `<schema>.<table>.<column>`: the keys of sealed-columns.json, typed with no generator. */
 export type SealedColumnId = keyof typeof registry;
@@ -25,10 +32,14 @@ const FORMS: readonly string[] = ["sealStream", "sealToStream", "sealTo"];
 function rowProblem(key: string, row: unknown): string | undefined {
   if (!COLUMN.test(key)) return `${key} is not <schema>.<table>.<column>`;
   if (typeof row !== "object" || row === null) return `${key} has no row`;
-  const { rowKey, form, ...rest } = row as Record<string, unknown>;
+  const { rowKey, owner, from, form, retired, ...rest } = row as Record<string, unknown>;
   if (typeof rowKey !== "string" || !ROW_KEY.test(rowKey)) return `${key} needs a rowKey column name`;
+  if (owner !== undefined && (typeof owner !== "string" || !ROW_KEY.test(owner))) return `${key} has an unusable owner`;
+  if (from !== undefined && (typeof from !== "string" || !COLUMN.test(from) || owner === undefined))
+    return `${key} has an unusable from`;
   if (form !== undefined && (typeof form !== "string" || !FORMS.includes(form))) return `${key} has an unknown form`;
-  if (Object.keys(rest).length > 0) return `${key} has a field other than rowKey and form`;
+  if (retired !== undefined && retired !== true) return `${key} is retired or has no such field`;
+  if (Object.keys(rest).length > 0) return `${key} has a field other than rowKey, owner, from, form and retired`;
   return undefined;
 }
 
@@ -51,23 +62,31 @@ export function contextIn(registry_: SealedRegistry, column: string, rowKey: str
   return sealContext(column, rowKey);
 }
 
+/** The context of the value under `key` (`ownedKey` for a column with an `owner`), which may still be that of the row it came from. */
+export function storedContextIn(registry_: SealedRegistry, column: string, key: string): SealContext {
+  const from = registry_[column]?.from;
+  return from === undefined ? contextIn(registry_, column, key) : contextIn(registry_, from, key.split(" ")[0] ?? "");
+}
+
 /** The seal context of one row of a registered column. */
 export const sealedContext = (column: SealedColumnId, rowKey: string): SealContext =>
   contextIn(SEALED_COLUMNS, column, rowKey);
 
-export type CatalogColumn = { readonly key: string; readonly type: "sealed" | "text" | "bytea" };
+/** The row key of a column with an `owner`. */
+export const ownedKey = (owner: string, rowKey: string): string => `${owner} ${rowKey}`;
 
-/** Columns of tables in every schema that are `types.sealed`, or plain text or bytea a `form` row may name. */
+export type CatalogColumn = { readonly key: string; readonly type: "sealed" | "jwe" | "text" | "bytea" };
+
+/** Columns of tables in every schema that are `types.sealed` or `types.jwe`, or plain text or bytea a `form` row may name. */
 export async function sealedColumns(pool: Pool): Promise<CatalogColumn[]> {
   return await createDb(pool).execute<CatalogColumn>(sql`
     SELECT n.nspname || '.' || c.relname || '.' || a.attname AS key,
-           CASE WHEN t.typname = 'sealed' AND t.typnamespace = 'types'::regnamespace THEN 'sealed' ELSE t.typname END
-             AS type
+           t.typname AS type
       FROM pg_catalog.pg_attribute a
       JOIN pg_catalog.pg_class c ON c.oid = a.attrelid
       JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
       JOIN pg_catalog.pg_type t ON t.oid = a.atttypid
-     WHERE ((t.typname = 'sealed' AND t.typnamespace = 'types'::regnamespace)
+     WHERE ((t.typname IN ('sealed', 'jwe') AND t.typnamespace = 'types'::regnamespace)
             OR t.oid IN ('text'::regtype, 'bytea'::regtype))
        AND c.relkind IN ('r', 'p')
        AND a.attnum > 0 AND NOT a.attisdropped

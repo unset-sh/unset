@@ -4,6 +4,12 @@
 // names the error by its code on the message's first line (src/messages/internal/server.js).
 import { getRequestEvent } from "$app/server";
 
+/** The page this request is for, as a path to come back to: a read's whole address, a form's without its action. */
+export function requestPage(): string {
+  const { request, url } = getRequestEvent();
+  return request.method === "GET" ? url.pathname + url.search : url.pathname;
+}
+
 const OUTSIDE_A_REQUEST = /^request_event_unavailable\n/;
 
 export function requestLocals(): App.Locals | undefined {

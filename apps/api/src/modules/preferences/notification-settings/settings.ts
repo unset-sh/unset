@@ -4,6 +4,7 @@
 // that are not of their kind, changes nothing: what was last read stands. With nothing read yet, or not since the record
 // may have changed, what the member hides is not known, and their notices wait unlisted.
 import { fromJson, sh } from "@unset-sh/lexicons";
+import { inOwnTime, untilChangeEnds } from "../../../shared/change-time.ts";
 import type { Did } from "../../../shared/identity/index.ts";
 import { isCommunityReason, type Notification, SECURITY_REASONS } from "../../../shared/notifications.ts";
 import { PREFERENCES_COLLECTION } from "../../../shared/records/preferences.ts";
@@ -223,7 +224,7 @@ export function createNotificationSettings({ store, choices, serialize, watch, n
   // The watch logs its own failures (wiring/notification-settings.ts); without it a change elsewhere is read later.
   const watched = (did: Did) => {
     // ast-grep-ignore: no-silent-catch
-    void watch(did).catch(() => undefined);
+    void inOwnTime(() => watch(did)).catch(() => undefined);
   };
 
   /**
@@ -322,12 +323,13 @@ export function createNotificationSettings({ store, choices, serialize, watch, n
       let underway = reading.get(member.userId);
       if (underway === undefined) {
         // Another change to their settings that holds the lock too long counts as a server that did not answer.
-        underway = readIfDue(member)
+        // It is everyone's who waits, so it does not end with the change that asked first.
+        underway = inOwnTime(() => readIfDue(member))
           .catch(() => choices.failed(member.userId))
           .finally(() => reading.delete(member.userId));
         reading.set(member.userId, underway);
       }
-      await underway;
+      await untilChangeEnds(underway);
     }
     return await choices.of(member.userId);
   };

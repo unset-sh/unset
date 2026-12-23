@@ -36,7 +36,7 @@ test("a listing cut off by the limit asks for no further page, and nothing else 
   const { pdsCall } = createPdsCall({
     client: { restore: async () => ({ ...session }) },
     attempt: (use) => use(),
-    endSessions: async () => undefined,
+    forgetGrant: () => Promise.resolve(),
     tokenSetRemains: async () => true,
     log: { info: () => {}, warn: () => {}, error: () => {}, logError: () => {} },
   });

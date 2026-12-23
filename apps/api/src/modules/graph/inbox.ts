@@ -3,11 +3,24 @@ import { within } from "../../utils/within.ts";
 import type { Did } from "../../shared/identity/index.ts";
 import { PREFERENCES_COLLECTION, PREFERENCES_KEY, readPreferences } from "../../shared/records/preferences.ts";
 import type { Blocks } from "./blocks.ts";
-import type { Context } from "./context.ts";
+import type { Context, Watch } from "./context.ts";
 import type { LeftAdmission, Ended } from "./contracts.ts";
 import { type Ref, refOf } from "./handshake.ts";
-import { isAnswered, nameOf, ofAttempt, unnamed } from "./ended.ts";
+import {
+  DONE,
+  type Finished,
+  followsSince,
+  isAnswered,
+  isEnded,
+  lostFollowers,
+  nameOf,
+  ofAttempt,
+  STANDS,
+  unnamed,
+} from "./ended.ts";
 import type { Acceptance, Friendships } from "./friendships.ts";
+import { type Away, awayFrom, type Stopped } from "./place.ts";
+import { NOTICE_MS } from "./follows.ts";
 import {
   ANSWER,
   DECLINED,
@@ -46,6 +59,9 @@ const READ_BATCH = 8;
  * PAGE_PATIENCE_MS and the askers' names (modules/graph), a page load stays below the web's 30 s for a request.
  */
 const READ_BUDGET_MS = 8_000;
+
+/** When a follow the member could not be told of is told of again. */
+const TELL_AGAIN_MS = 10 * 60_000;
 
 /** How long a page load waits for one batch of writers; a host slower than that is left to `reconcile`. */
 export const PAGE_PATIENCE_MS = 5_000;
@@ -95,7 +111,8 @@ function used(value: unknown): Readonly<Record<string, unknown>> {
 const usedOf = (read: Read): Read => (read.ok ? { ok: true, value: used(read.value) } : read);
 
 /**
- * What a visit to the inbox found. `later`: a notice waits on a host that could not be reached. `unread`: a writer
+ * What a visit to the inbox found. `later`: a notice waits on a host that could not be reached, and nothing else sees to
+ * it (./place.ts). `unread`: a writer
  * could not be read. `cursor`: where to go on, when writers are left.
  */
 type Settled = {
@@ -105,24 +122,6 @@ type Settled = {
   readonly unread: boolean;
   readonly cursor?: string;
 };
-
-/**
- * Where a member's `reconcile` goes on, and what its runs so far could not finish: text the caller keeps for the next
- * run (libs/postgres/graph-due.ts). It names no writer.
- */
-type Place = { readonly cursor?: string; readonly later: boolean; readonly unread: boolean };
-function readPlace(text: string | undefined): Place {
-  const start = { later: false, unread: false };
-  if (text === undefined) return start;
-  try {
-    const place: unknown = JSON.parse(text);
-    const cursor = field(place, "cursor");
-    if (typeof cursor !== "string") return start;
-    return { cursor, later: field(place, "later") === true, unread: field(place, "unread") === true };
-  } catch {
-    return start;
-  }
-}
 
 /** The notices that only take away. */
 const ENDINGS: ReadonlySet<unknown> = new Set(["friend-ended", "follow-ended", "follower-removed", DECLINED]);
@@ -163,10 +162,13 @@ function newest<T extends Stored>(records: readonly T[], attempts: ReadonlySet<s
 }
 
 /**
- * What `reconcile` answers; `place` is where the next one goes on, when writers are left, and `againMs` when a list has
- * to be looked at once more.
+ * What `reconcile` answers; `place` is what the next one goes on from (./place.ts), and `againMs` when a list has to be
+ * looked at once more, or a server asked again.
  */
 export type Visit = Outcome<string | null> & { readonly place?: string; readonly againMs?: number };
+
+/** The same of the part that reads the inbox; `stopped` is where, when writers are left. */
+type Part = Outcome<string | null> & { readonly stopped?: Stopped };
 
 /** What `reconcile` sent before it reads the inbox. */
 type Sent = {
@@ -193,6 +195,7 @@ export function createInbox(
     blocked: hasBlocked,
     followers: followersOf,
     watch,
+    watchFrom,
     admit,
     tell,
     handshake,
@@ -217,6 +220,8 @@ export function createInbox(
     requestId?: string,
     peerRequestId?: string,
     ref?: Ref,
+    until?: number,
+    away?: Away,
   ): Promise<Outcome<boolean | "later" | "quiet" | "waits">> {
     if (ref !== undefined && requestId !== undefined && (kind === "friend-accepted" || kind === "friend-ended")) {
       const notice = await friendships.noticeOf(me, from, kind, requestId, ref);
@@ -230,7 +235,7 @@ export function createInbox(
     if (kind === "friend-accepted" || kind === "friend-ended" || kind === DECLINED) {
       return applyFriend(me, from, kind, at, requestId, peerRequestId);
     }
-    if (kind === "follow-ended") return followEnded(me, from, at);
+    if (kind === "follow-ended") return followEnded(me, from, at, away, until);
     const held = await own.get(me, FOLLOW, from);
     if (!held.ok) return fail(held.failure);
     const created = field(held.value?.value, "createdAt");
@@ -251,70 +256,131 @@ export function createInbox(
     return { ok: true, value: false };
   }
 
+  const readFollow = async (from: Did, to: Did) => {
+    const held = await own.get(from, FOLLOW, to);
+    return held.ok ? held : fail(held.failure);
+  };
+
   /**
    * Takes `from` off the member's followers once their follow ended at `at`, which `end` does at once unless the
    * member's grant was gone. Follows need no answer, so the follower's own record says whether the notice is history:
-   * a follow made again since keeps them listed. An unreachable host fails, so the notice is read again; any other
+   * an accepted follow made again since keeps them listed, one still pending or without a date does not. An unreachable host fails, so the notice is read again; any other
    * read failure, such as a grant that is gone, changes nothing. "later" leaves the notice for the next visit, without
-   * holding up the rest of it. `sure`: it is known that the follow of then is gone (`settleUnfollow`).
+   * holding up the rest of it. `known`: what says that the follow of then is gone (`settleUnfollow`).
+   *
+   * They may follow again while they are being taken off, so their record is read once more after that. Unread, they
+   * stay off: nobody is let in on a follow that nobody saw. That this is still to be seen is on record then, and the
+   * visit that reads it lists them again.
+   *
+   * Anyone may leave such a notice, and the server that is asked is theirs. So one from somebody who is not listed, and
+   * whose follow did not end here either, asks it nothing, and a server is not waited for past `until`. One that did
+   * not answer is asked again when `away` says.
    */
-  async function followEnded(me: Did, from: Did, at: string, sure = false): Promise<Outcome<boolean | "later">> {
+  async function followEnded(
+    me: Did,
+    from: Did,
+    at: string,
+    away = awayFrom(me),
+    until = Date.now() + READ_BUDGET_MS,
+    known?: Ended,
+  ): Promise<Outcome<boolean | "later">> {
+    const late = fail("pds_unreachable");
+    const theirFollow = () =>
+      away.ask(from, async () => {
+        const left = until - Date.now();
+        return left <= 0 ? late : within(readFollow(from, me), left, late);
+      });
     const watching = await watch(me, from);
-    const theirs = await own.get(from, FOLLOW, me);
-    if (!theirs.ok && (!sure || theirs.failure === "pds_unreachable"))
-      return { ok: true, value: theirs.failure === "pds_unreachable" ? "later" : false };
-    const since = theirs.ok ? field(theirs.value?.value, "createdAt") : undefined;
-    if (theirs.ok && theirs.value !== null && (typeof since !== "string" || since > at))
-      return { ok: true, value: false };
     const listed = await members.list(me, "sh.unset.space.followers");
     if (!listed.ok) return fail(listed.failure);
     const wasListed = listed.value.includes(from);
+    if (known === undefined && !wasListed && !lostFollowers(await ended.of(me), me).has(from))
+      return { ok: true, value: false };
+    const theirs = await theirFollow();
+    if (!theirs.ok && (known === undefined || theirs.failure === "pds_unreachable"))
+      return { ok: true, value: theirs.failure === "pds_unreachable" ? "later" : false };
+    if (theirs.ok && followsSince(theirs.value?.value, at))
+      return known === undefined || known.attempt === null || wasListed
+        ? { ok: true, value: false }
+        : followsAgain(me, from, watchFrom(me, from, known.attempt));
     const dropped = await members.remove(me, "sh.unset.space.followers", [from]);
     if (!dropped.ok) return fail(dropped.failure);
-    const again = await own.get(from, FOLLOW, me);
-    if (!again.ok && sure) return { ok: true, value: true };
+    const again = await theirFollow();
     if (!again.ok) {
-      if (wasListed) {
-        const back = await admit(me, from, "sh.unset.space.followers", watching);
-        if (!back.ok) return fail(back.failure);
-      }
-      return { ok: true, value: again.failure === "pds_unreachable" ? "later" : false };
+      if (again.failure !== "pds_unreachable") return { ok: true, value: true };
+      if (wasListed) await seeLater(me, from, at, watching);
+      return { ok: true, value: "later" };
     }
-    const remade = field(again.value?.value, "createdAt");
-    if (typeof remade !== "string" || remade <= at) return { ok: true, value: true };
+    if (!followsSince(again.value?.value, at)) return { ok: true, value: true };
+    return followsAgain(me, from, watching);
+  }
+
+  /** Lists `from` again for a follow that is there, unless either ended anything since `watching` was taken. */
+  async function followsAgain(me: Did, from: Did, watching: Watch): Promise<Outcome<true>> {
     const blocked = await hasBlocked(me, from);
     if (!blocked.ok) return fail(blocked.failure);
-    if (blocked.value) return { ok: true, value: true };
+    if (blocked.value || !(await watching.unchanged())) return { ok: true, value: true };
     const restored = await admit(me, from, "sh.unset.space.followers", watching);
     return restored.ok ? { ok: true, value: true } : fail(restored.failure);
   }
 
-  /** Takes whoever unfollowed the member off their list, where the follower's own request could not. */
-  async function settleUnfollow({ actor, other: me, askedAt }: Ended): Promise<Outcome> {
-    const applied = await followEnded(me, actor, askedAt, true);
+  /**
+   * Records that `from`, whose follow ended at `at`, is off the member's list and may follow again: as their own ending
+   * of it, which waits for the member's visit, with what had ended by then (`Watch`). One that either ended since stands.
+   */
+  async function seeLater(me: Did, from: Did, at: string, { since }: Watch): Promise<void> {
+    // The port logs its own failure; the look at everyone who has something unfinished finds it anyway.
+    // ast-grep-ignore: no-silent-catch
+    await ports.pending?.(me).catch(() => undefined);
+    const held = (await ended.between(from, me))
+      .filter(isEnded)
+      .find((each) => each.actor === from && each.action === "unfollow");
+    if (held !== undefined) {
+      if (held.state === "settling") await ended.update(held, { state: "settling", attempt: since });
+      return;
+    }
+    // Whoever wrote the notice chose its time.
+    const today = now();
+    const askedAt = Date.parse(at) <= Date.parse(today) ? at : today;
+    const begun = await ended.begin({ actor: from, other: me, actions: ["unfollow"], askedAt, since });
+    if (begun === null || !begun.kept) return;
+    for (const each of begun.ended) await ended.update(each, { state: "settling", attempt: begun.since });
+    await begun.finished();
+  }
+
+  /**
+   * Takes whoever unfollowed the member off their list, where the follower's own request could not. It stands while their
+   * server does not answer.
+   */
+  async function settleUnfollow(known: Ended, away: Away): Promise<Outcome<Finished>> {
+    const applied = await followEnded(known.other, known.actor, known.askedAt, away, undefined, known);
     if (!applied.ok) return applied;
-    return applied.value === "later" ? fail("pds_unreachable") : OK;
+    if (applied.value !== "later") return DONE;
+    return away.has(known.actor) ? STANDS : fail("pds_unreachable");
   }
 
   /** Whether both still want what `admission` gives, by their records; someone chosen is wanted until taken off. */
-  async function wanted({ owner, person, list, stale }: LeftAdmission): Promise<Outcome<boolean>> {
+  async function wanted({ owner, person, list, stale }: LeftAdmission, away: Away): Promise<Outcome<boolean | "away">> {
     if (stale) return { ok: true, value: false };
     if (list === "sh.unset.space.chosen") return { ok: true, value: true };
     if (list === "sh.unset.space.friends") {
       const held = await own.get(owner, FRIEND, person);
       return held.ok ? { ok: true, value: field(held.value?.value, "state") === "accepted" } : fail(held.failure);
     }
-    const held = await own.get(person, FOLLOW, owner);
+    const held = await away.ask(person, () => readFollow(person, owner));
     if (held.ok) return { ok: true, value: held.value !== null && stateOf(held.value.value) === "accepted" };
     // The follow was made before the list was written, and nobody can have ended it here without that grant.
-    return held.failure === "pds_unreachable" ? fail(held.failure) : { ok: true, value: true };
+    if (held.failure !== "pds_unreachable") return { ok: true, value: true };
+    return away.has(person) ? { ok: true, value: "away" } : fail(held.failure);
   }
 
   /** Takes off again a follow that `stale` made and that ended before it was finished. */
-  async function dropFollow({ owner, person, made }: LeftAdmission): Promise<Outcome> {
+  async function dropFollow({ owner, person, made }: LeftAdmission, away: Away): Promise<Outcome<"away" | undefined>> {
     if (made === null) return OK;
-    const held = await own.get(person, FOLLOW, owner);
-    if (!held.ok) return held.failure === "pds_unreachable" ? fail(held.failure) : OK;
+    const held = await away.ask(person, () => readFollow(person, owner));
+    if (!held.ok && held.failure === "pds_unreachable")
+      return away.has(person) ? { ok: true, value: "away" } : fail(held.failure);
+    if (!held.ok) return OK;
     if (field(held.value?.value, "createdAt") !== made) return OK;
     const removed = await own.remove(person, FOLLOW, owner);
     return removed.ok || removed.failure !== "pds_unreachable" ? OK : fail(removed.failure);
@@ -322,21 +388,29 @@ export function createInbox(
 
   /**
    * Takes whoever is not wanted off the list `admission` is about, and tells `owner` of a follow in case nobody has yet:
-   * its event is told of once. When to look again; null once it is forgotten.
+   * its event is told of once. One that cannot be told now is tried again for a week. When to look again; null once it is forgotten, or when it waits for the server of whoever
+   * was let in (`away`).
    */
-  async function settleAdmission(admission: LeftAdmission): Promise<Outcome<number | null>> {
+  async function settleAdmission(admission: LeftAdmission, away: Away): Promise<Outcome<number | null>> {
     const { owner, person, list, made, stale, againMs } = admission;
-    const keep = await wanted(admission);
+    const keep = await wanted(admission, away);
     if (!keep.ok) return keep;
+    if (keep.value === "away") return { ok: true, value: null };
     if (!keep.value) {
       const off = await members.remove(owner, list, [person]);
       if (!off.ok) return fail(off.failure);
       const listed = await members.list(owner, list);
       if (!listed.ok) return fail(listed.failure);
       if (listed.value.includes(person)) return fail("failed");
-      const dropped = stale ? await dropFollow(admission) : OK;
+      const dropped = stale ? await dropFollow(admission, away) : OK;
       if (!dropped.ok) return dropped;
-    } else if (made !== null) await tell(owner, "new_follower", person, followEvent(person, owner, made));
+      if (dropped.value === "away") return { ok: true, value: null };
+    } else if (made !== null) {
+      const told = await tell(owner, "new_follower", person, followEvent(person, owner, made), { kept: true });
+      // Not a failure of the visit: it can be the follower's own sign-in that is over, and nobody else is to wait for that.
+      if (told === "not_now" && Date.parse(now()) - Date.parse(made) < NOTICE_MS)
+        return { ok: true, value: Math.min(TELL_AGAIN_MS, againMs ?? Infinity) };
+    }
     if (againMs !== null) return { ok: true, value: againMs };
     // One that was ended meanwhile is looked at again.
     return { ok: true, value: (await ended.forget(admission)) ? null : 0 };
@@ -346,10 +420,10 @@ export function createInbox(
    * Checks the member's lists for whoever was being let in when the process died, and takes off who is not wanted
    * there. Nobody is ever added. When to look again; one that fails does not hold up the others.
    */
-  async function settleAdmissions(me: Did): Promise<Outcome<number | null>> {
+  async function settleAdmissions(me: Did, away: Away): Promise<Outcome<number | null>> {
     let result: Outcome<number | null> = { ok: true, value: null };
     for (const admission of await ended.admissions(me)) {
-      const done = await settleAdmission(admission);
+      const done = await settleAdmission(admission, away);
       if (!done.ok) result = done;
       else if (result.ok && done.value !== null)
         result = { ok: true, value: Math.min(done.value, result.value ?? done.value) };
@@ -443,7 +517,7 @@ export function createInbox(
    * their lock; past its time it leaves the writers it has not begun for the next visit. A writer whose request or
    * notices fail to settle is tried again later, and holds up nobody else.
    */
-  async function settleInbox(me: Did, fetched: Fetched): Promise<Outcome<Settled>> {
+  async function settleInbox(me: Did, fetched: Fetched, away = awayFrom(me)): Promise<Outcome<Settled>> {
     const shut = await hidden(me);
     if (!shut.ok) return shut;
     const { blocked, muted } = shut.value;
@@ -498,9 +572,11 @@ export function createInbox(
             ? String(field(record.value, "peerRequestId"))
             : undefined,
           field(record.value, "portable") === true ? refOf(record.value) : undefined,
+          until,
+          away,
         );
         if (!applied.ok) return applied;
-        if (applied.value === "later") later = true;
+        if (applied.value === "later" && !away.has(writer)) later = true;
         if (applied.value === "waits") unread = true;
         if (applied.value !== true || muted.has(writer) || kind === DECLINED) continue;
         notices.push({ did: writer, kind: kind as NoticeKind, createdAt });
@@ -678,30 +754,26 @@ export function createInbox(
     return { ok: true, value: { moved, waits } };
   }
 
-  /** What the next writers left for `reconcile`, from `place`, where its last run stopped. */
-  const fetchNext = (me: Did, space: string, place: string | undefined): Promise<Outcome<Fetched>> =>
-    fetchInbox(me, space, readPlace(place).cursor);
-
   /**
    * The last part of `reconcile`, under the member's lock: applies what `fetchNext` read and takes blocked accounts off
    * the member's lists. Its value says what the visit saw when nothing moved: unanswered requests, notices and requests
    * still waiting on the other side. Null when a delivery went out, a list was repaired or writers are left, so the
-   * next visit should come soon, and then `place` is where; UNREAD when a writer could not be read or settled.
+   * next visit should come soon, and then `stopped` is where; UNREAD when a writer could not be read or settled.
    */
   async function settleNext(
     me: Did,
     sent: Sent,
     fetched: Fetched,
     acceptances: readonly Acceptance[],
-    from: string | undefined,
-  ): Promise<Visit> {
-    const settled = await settleInbox(me, fetched);
-    if (!settled.ok) return { ...settled, ...(from === undefined ? {} : { place: from }) };
-    const before = readPlace(from);
-    const later = settled.value.later || before.later;
-    const unread = settled.value.unread || before.unread;
+    from: Stopped | undefined,
+    away: Away,
+  ): Promise<Part> {
+    const settled = await settleInbox(me, fetched, away);
+    if (!settled.ok) return { ...settled, ...(from === undefined ? {} : { stopped: from }) };
+    const later = settled.value.later || from?.later === true;
+    const unread = settled.value.unread || from?.unread === true;
     const { cursor } = settled.value;
-    const rest = cursor === undefined ? {} : { place: JSON.stringify({ cursor, later, unread } satisfies Place) };
+    const rest = cursor === undefined ? {} : { stopped: { cursor, later, unread } };
     const repaired = await repairLists(me);
     if (!repaired.ok) return { ...repaired, ...rest };
     if (cursor !== undefined) return { ok: true, value: null, ...rest };
@@ -783,7 +855,6 @@ export function createInbox(
     fetchInbox,
     settleInbox,
     sendPending,
-    fetchNext,
     fetchAcceptances,
     settleNext,
     noticesFrom,

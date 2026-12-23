@@ -4,8 +4,7 @@ Packages we've already weighed and expect to need. A few are already dependencie
 Nodemailer, ipaddr.js and BullMQ (API), Noble hashes (avatar), and LayerChart and TanStack Table (brand's gallery). The rest are not installed. Look here before you add a
 package or write code for a general problem, then follow
 [0022](decisions/0022-built-ins-and-proven-packages-first.md): built-ins first, a proven package next, our own code
-last. C1 and other row names are explained in
-[rules that are changing](current-status.md#rules-that-are-changing). Before adopting one, confirm its licence and Bun support in its own docs, and record the choice in the PR.
+last. Before adopting one, confirm its licence and Bun support in its own docs, and record the choice in the PR.
 
 | Need                                      | Built-in first                                                          | Candidates                                                                                                                                      | Not a fit                                 |
 | ----------------------------------------- | ----------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------- |

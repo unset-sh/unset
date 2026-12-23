@@ -58,7 +58,7 @@ function servers({
       },
     },
     attempt: (use) => use(),
-    endSessions: () => Promise.resolve(),
+    forgetGrant: () => Promise.resolve(),
     tokenSetRemains: () => Promise.resolve(true),
     log: { info: never, warn: never, error: never, logError: never },
   });

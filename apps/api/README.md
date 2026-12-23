@@ -23,7 +23,7 @@ index and builds nothing else.
 | `src/app-tests/`    |         | Tests of the whole app, and the test app they use                                                        |
 | `src/modules/`      | 16      | One feature each: routes (`index.ts`), schemas (`model.ts`), rules and contracts                         |
 | `src/domains/chat/` |         | Chat's rules, which stay here until chat is released for change                                          |
-| `src/libs/`         | 23      | Vendor SDKs, Postgres, Valkey, the PDS and other outside systems                                         |
+| `src/libs/`         | 21      | Vendor SDKs, Postgres, Valkey, the PDS and other outside systems                                         |
 | `src/wiring/`       |         | One `wire<Area>` per area: stores, images, uploads, pages, graph, chat, ...                              |
 
 | Belongs here                                                    | Boundary                                                 |

@@ -54,6 +54,7 @@ export const OPEN_WHILE_INACTIVE: Readonly<Record<WhileInactive, readonly string
     "GET /me/sign-in-server",
     "POST /auth/sign-out",
     "POST /me/email/check",
+    "POST /me/reconnect",
     "PUT /me/legal",
   ],
   "leaving a community": ["DELETE /me/communities/:actor", "GET /me/communities", "GET /me/communities/:actor"],

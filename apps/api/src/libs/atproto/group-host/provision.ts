@@ -164,11 +164,15 @@ export function createGroupFounding(options: GroupFoundingOptions) {
 
   const founders = createGroupFounders(options);
 
-  /** Two tries; a host that still keeps the member as a founder is logged, and asked again later (wiring/founder-ends.ts). */
+  /**
+   * Ends the status unset's admission gave, and no other. Two tries; a host that still keeps the member as a founder, or
+   * does not say who let them in, is logged, and asked again later (wiring/founder-ends.ts).
+   */
   const endFounder = async (member: Did): Promise<void> => {
     let kept: Record<string, string | number> = {};
     for (let attempt = 0; attempt < 2; attempt += 1) {
       try {
+        if (!(await founders.admits(member))) return;
         const status = await founders.end(member);
         if (status >= 200 && status < 300) return;
         kept = { status };

@@ -140,6 +140,22 @@ test("a glance at another tab covers nothing, and still asks", async () => {
   expect(asked).toHaveBeenCalledTimes(1);
 });
 
+test("beside a page opened for a member it asks, uncovered, and leaves only for another account", async () => {
+  const opened = async () => {
+    asked.mockClear();
+    other.postMessage("opened");
+    await vi.waitFor(() => expect(asked).toHaveBeenCalledTimes(1));
+    await settled();
+  };
+  await opened();
+  answers = "nothing";
+  await opened();
+  expect([covered(), words(), replace.mock.calls]).toEqual([false, "Ada's words", []]);
+  answers = 409;
+  await opened();
+  expect(replace).toHaveBeenCalledWith("/");
+});
+
 test("in view it asks every two minutes, and is covered once no yes is five minutes old", async () => {
   await vi.advanceTimersByTimeAsync(2 * MINUTE);
   expect(asked).toHaveBeenCalledTimes(1);

@@ -64,7 +64,7 @@ async function signedIn(method: string, answer: (token: string | null) => Respon
   const { pdsCall } = createPdsCall({
     client,
     attempt: (use) => use(),
-    endSessions: () => Promise.resolve(),
+    forgetGrant: () => Promise.resolve(),
     tokenSetRemains: () => Promise.resolve(true),
     log: silent,
   });

@@ -6,7 +6,7 @@ import { createPreferences } from "./modules/preferences/preferences.ts";
 import { MAX_PREFERENCES_BODY_BYTES } from "./modules/preferences/model.ts";
 import { MAX_UPLOAD_BYTES } from "./modules/image/model.ts";
 import { MAX_REQUEST_BODY_BYTES } from "@unset-sh/server-kit";
-import { API_IDLE_TIMEOUT_S, apiListen, createServer } from "./serve.ts";
+import { API_IDLE_TIMEOUT_S, apiListen, createServer, LARGE_BODIES_HELD } from "./serve.ts";
 import { PLUGIN_RUN_TIMEOUT_MS, RUN_GRACE_MS } from "./modules/plugins/broker.ts";
 import { readiness, testClients } from "./libs/testing/index.ts";
 import { testDeps, WEB_ORIGIN } from "./app-tests/test-deps/index.ts";
@@ -129,6 +129,71 @@ test("larger body routes each have their own cap; other routes retain 32 KiB", a
   expect((await declared("/chat-door/space-copies", "POST", 7_000_000)).status).toBe(413);
   expect((await declared("/chat-door/space-copies/read", "POST", MAX_REQUEST_BODY_BYTES + 1)).status).toBe(413);
   await settle();
+});
+
+/** A body that declares `bytes`, of which only the first arrive until `finish`. */
+function slowBody(path: string, method: string, bytes: number) {
+  const { promise, resolve: finish } = Promise.withResolvers<void>();
+  const seen = { read: false };
+  const body = new ReadableStream<Uint8Array>(
+    {
+      async pull(controller) {
+        seen.read = true;
+        controller.enqueue(new TextEncoder().encode("{"));
+        await promise;
+        controller.enqueue(new TextEncoder().encode("}"));
+        controller.close();
+      },
+    },
+    { highWaterMark: 0 },
+  );
+  const headers = { "content-type": "application/json", "content-length": String(bytes) };
+  return { request: new Request(`http://backend${path}`, { method, headers, body }), seen, finish };
+}
+
+test.each([
+  ["/chat-door/space-copies", "POST"],
+  ["/me/preferences", "PATCH"],
+])("only so many large bodies to %s are held at once, and the next waits its turn", async (path, method) => {
+  const { log } = capture();
+  const app = createServer(testDeps({ sessions: { current: () => Promise.resolve(null) } }), log, { waitMs: 100 });
+  const LARGE = MAX_REQUEST_BODY_BYTES + 1;
+  const slow = Array.from({ length: LARGE_BODIES_HELD }, () => slowBody(path, method, LARGE));
+  const answers = slow.map(({ request }) => app.handle(request));
+  await Bun.sleep(20);
+  expect(slow.every(({ seen }) => seen.read)).toBe(true);
+
+  const refused = slowBody(path, method, LARGE);
+  const answer = await app.handle(refused.request);
+  expect(answer.status).toBe(503);
+  expect(await answer.json()).toMatchObject({ status: 503, code: "busy" });
+  expect(refused.seen.read).toBe(false);
+  // A body that declares no length may be as large. An ordinary one, and another route's, waits for nobody.
+  const undeclared = new Request(`http://backend${path}`, { method, body: slowBody(path, method, 2).request.body });
+  expect((await app.handle(undeclared)).status).toBe(503);
+  const small = slowBody(path, method, 2);
+  small.finish();
+  expect((await app.handle(small.request)).status).not.toBe(503);
+
+  const next = slowBody(path, method, LARGE);
+  next.finish();
+  const waiting = app.handle(next.request);
+  slow[0]?.finish();
+  expect((await waiting).status).not.toBe(503);
+  for (const { finish } of slow) finish();
+  for (const each of answers) expect((await each).status).not.toBe(503);
+  // Every place was given back, however its request ended.
+  const again = Array.from({ length: LARGE_BODIES_HELD }, () => slowBody(path, method, LARGE));
+  for (const { finish } of again) finish();
+  for (const each of again.map(({ request }) => app.handle(request))) expect((await each).status).not.toBe(503);
+});
+
+test("a large body that does not arrive gives its place back", async () => {
+  const { log } = capture();
+  const app = createServer(testDeps(), log, { waitMs: 1_000, bodyMs: 50 });
+  const slow = () => app.handle(slowBody("/chat-door/space-copies", "POST", 6_990_000).request);
+  const answers = await Promise.all(Array.from({ length: 2 * LARGE_BODIES_HELD }, slow));
+  expect(answers.map(({ status }) => status)).toEqual(answers.map(() => 400));
 });
 
 test("an oversized body is a problem document", async () => {

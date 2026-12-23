@@ -321,7 +321,8 @@ export const backendConfig = defineEntrypointConfig("backend", {
    */
   /**
    * The PDS where "Create an account" sends a new member (prompt=create, which its OAuth metadata must list in
-   * prompt_values_supported). Unset leaves sign-up closed without it.
+   * prompt_values_supported). Unset leaves sign-up closed without it. Every other server gets one place at a time
+   * where changes wait on members' servers (docs/decisions/0026).
    */
   SIGN_UP_SERVER: optionalUrl({ protocols: ["https:"] }),
   GROUP_HOST_URL: withRule(
