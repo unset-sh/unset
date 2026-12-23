@@ -113,9 +113,14 @@ export const notification = app.table(
     pluginPlace: text("plugin_place"),
     dedupeKey: text("dedupe_key"),
     olderSessionsOnly: boolean("older_sessions_only").notNull().default(false),
+    /** When what it tells of happened, which is what a member reads. */
     createdAt: timestamp("created_at", { withTimezone: true, mode: "date" })
       .notNull()
       .default(sql`now()`),
+    /** When it was stored: what the list goes by and how far a member has seen it, as it can tell of something earlier. */
+    arrivedAt: timestamp("arrived_at", { withTimezone: true, mode: "date" })
+      .notNull()
+      .default(sql`clock_timestamp()`),
     /** When a sign-in alert was marked seen for every session. Kept for rows that have it: nothing writes or reads it to list. */
     seenAt: timestamp("seen_at", { withTimezone: true, mode: "date" }),
     /** The session whose action sent it, which does not see it for its first day and never dismisses it. */
@@ -211,7 +216,7 @@ export const notificationChoices = app.table(
   ],
 );
 
-/** How far this browser has marked the inbox seen. One row per Better Auth session id; the session row is not referenced. */
+/** How far this browser has marked the inbox seen, by when entries arrived. One row per Better Auth session id; the session row is not referenced. */
 export const notificationSessionSeen = app.table("notification_session_seen", {
   sessionId: uuid("session_id").primaryKey(),
   seenAt: timestamp("seen_at", { withTimezone: true, mode: "date" }).notNull(),

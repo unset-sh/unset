@@ -126,7 +126,7 @@ export function plugin({ sessions, notifications, authorizer }: NotificationDeps
         detail: {
           summary: "Dismiss notifications this browser may see",
           description:
-            "`ids` deletes those entries. `upTo` deletes every visible entry sent no later than that one, which " +
+            "`ids` deletes those entries. `upTo` deletes every visible entry that arrived no later than that one, which " +
             "is the newest the page showed, so one sent after stays. An id that is gone, another member's, or one " +
             "this browser may not see deletes nothing. Sending either twice deletes nothing the second time. A notice " +
             "about the account's security goes for this browser alone and stays for the caller's others; one this " +
