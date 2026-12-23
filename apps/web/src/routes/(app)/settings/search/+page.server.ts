@@ -1,3 +1,4 @@
+import { only } from "#lib/server/only.ts";
 import { fail } from "@sveltejs/kit";
 import { AppError, ERROR_CODES } from "#lib/errors/index.ts";
 import { searchSourceOverrides } from "#lib/search-sources.ts";
@@ -12,10 +13,18 @@ export const load: PageServerLoad = async ({ locals, cookies }) => {
   const member = memberOf(locals);
   const preferences = await searchPreferences(member, locals.deadline, cookies);
   if (!preferences.ok) return { preferences: null, capabilities: null };
+  const saved = only(
+    preferences.preferences,
+    "searchCategory",
+    "searchLanguage",
+    "searchFreshness",
+    "searchSafeSearch",
+    "searchEnabledEngines",
+    "searchDisabledEngines",
+  );
   const capabilities = await searchCapabilities(member, locals.deadline, cookies);
-  if (!capabilities.ok || capabilities.categories.length === 0)
-    return { preferences: preferences.preferences, capabilities: null };
-  return { preferences: preferences.preferences, capabilities };
+  if (!capabilities.ok || capabilities.categories.length === 0) return { preferences: saved, capabilities: null };
+  return { preferences: saved, capabilities };
 };
 
 export const actions = {

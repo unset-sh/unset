@@ -1,9 +1,9 @@
+import type { SearchFilters } from "../../search.ts";
+import type { SearchCategory } from "../../search.ts";
 import { AppError, type ErrorCode } from "../../errors/index.ts";
-import type { Accounts } from "../accounts/index.ts";
+import type { PeopleOrder } from "../accounts/index.ts";
 import type { Api, BackendClient } from "./client.ts";
-import { call, type CodesOf, mapped } from "./responses.ts";
-
-type SearchMethods = "searchWeb" | "searchCapabilities" | "searchMedia" | "searchPeople";
+import { answer, call, type CodesOf, mapped } from "./responses.ts";
 
 type SearchCodes = CodesOf<Api["search"]["web"]["get"]>;
 type PeopleCodes = CodesOf<Api["search"]["people"]["get"]>;
@@ -20,11 +20,19 @@ const PEOPLE = {
   failed: "people.unavailable",
 } as const satisfies Record<PeopleCodes, ErrorCode>;
 
-export function createSearch(client: BackendClient): Pick<Accounts, SearchMethods> {
+export function createSearch(client: BackendClient) {
   const { api, as } = client;
 
   return {
-    searchWeb: (token, deadline, query, page = 1, category = "web", filters = {}) =>
+    /** Up to 10 results from the wider web for `query` (1 to 256 characters). */
+    searchWeb: (
+      token: string,
+      deadline: AbortSignal,
+      query: string,
+      page = 1,
+      category: SearchCategory = "web",
+      filters: Partial<SearchFilters> = {},
+    ) =>
       call(async () => {
         const { engines, ...options } = filters;
         const result = await api.search.web.get({
@@ -39,20 +47,20 @@ export function createSearch(client: BackendClient): Pick<Accounts, SearchMethod
         });
         if (result.error) return mapped(result.error, SEARCH);
         return {
-          ok: true,
+          ok: true as const,
           results: result.data.data,
           partial: result.data.partial,
         };
       }),
 
-    searchCapabilities: (token, deadline) =>
-      call(async () => {
-        const result = await api.search.capabilities.get(as(token, deadline));
-        if (result.error) return mapped(result.error, SEARCH);
-        return { ok: true, ...result.data };
-      }),
+    searchCapabilities: (token: string, deadline: AbortSignal) =>
+      answer(
+        () => api.search.capabilities.get(as(token, deadline)),
+        SEARCH,
+        (data) => data,
+      ),
 
-    searchMedia: (token, deadline, path) =>
+    searchMedia: (token: string, deadline: AbortSignal, path: string) =>
       call(async () => {
         const result = await api.search.media.get({ query: { path }, ...as(token, deadline) });
         if (result.error) return mapped(result.error, SEARCH);
@@ -63,10 +71,20 @@ export function createSearch(client: BackendClient): Pick<Accounts, SearchMethod
           !["image/jpeg", "image/png", "image/webp", "image/gif"].includes(contentType)
         )
           throw new AppError("service.unavailable");
-        return { ok: true, bytes: result.data, contentType };
+        return { ok: true as const, bytes: result.data, contentType };
       }),
 
-    searchPeople: (token, deadline, query, page, order = "updated") =>
+    /**
+     * Up to 24 members whose handle, name or description holds `query`; null lists the latest profile edits. A visitor passes no
+     * token. `next` is the page after `page`, while there is one.
+     */
+    searchPeople: (
+      token: string | undefined,
+      deadline: AbortSignal,
+      query: string | null,
+      page: number,
+      order: PeopleOrder = "updated",
+    ) =>
       call(async () => {
         const asked = {
           ...(query === null ? {} : { q: query }),
@@ -80,7 +98,7 @@ export function createSearch(client: BackendClient): Pick<Accounts, SearchMethod
         );
         if (result.error) return mapped(result.error, PEOPLE);
         const { data, cursor } = result.data;
-        return { ok: true, results: data, next: cursor === undefined ? null : Number(cursor) };
+        return { ok: true as const, results: data, next: cursor === undefined ? null : Number(cursor) };
       }),
   };
 }

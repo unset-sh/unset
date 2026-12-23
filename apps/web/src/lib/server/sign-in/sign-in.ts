@@ -4,7 +4,7 @@
 import { type Cookies, error, redirect } from "@sveltejs/kit";
 import { isDev } from "@unset-sh/server-kit";
 import { AppError, ERROR_CODES, type ErrorCode, withErrorParam } from "../../errors/index.ts";
-import type { Accounts } from "../accounts/index.ts";
+import type { Accounts } from "../backend/accounts.ts";
 import { services } from "../compose.ts";
 import { config } from "../runtime.ts";
 import {

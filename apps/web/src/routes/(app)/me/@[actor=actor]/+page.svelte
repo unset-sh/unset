@@ -53,7 +53,7 @@
         <ProfileHeader
           name={shown.name}
           handle={profile.handle}
-          lastHandle={profile.lastHandle}
+          lastHandle={"lastHandle" in profile ? profile.lastHandle : undefined}
           did={profile.did}
           description={profile.description}
           avatar={profile.avatar}

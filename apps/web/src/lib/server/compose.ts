@@ -3,9 +3,8 @@
 // Built once by the `init` hook (hooks.server.ts), before server.ts listens.
 import { watchCertificate } from "@unset-sh/server-kit";
 import { dev } from "$app/env";
-import type { Accounts } from "./accounts/index.ts";
 import { createAgentLane } from "./agents/lane.ts";
-import { createBackendAccounts } from "./backend/accounts.ts";
+import { type Accounts, createBackendAccounts } from "./backend/accounts.ts";
 import { createAgentForwarder } from "./backend/agents.ts";
 import { createBackendClient } from "./backend/client.ts";
 import { type ClientIp, createClientIpResolver, createHealth, createRateLimiter } from "./http/index.ts";

@@ -3,7 +3,8 @@
 // lands on the signed-out page.
 import { isActionFailure, isRedirect } from "@sveltejs/kit";
 import { beforeEach, describe, expect, test, vi } from "vitest";
-import type { Accounts, Refusal } from "#lib/server/accounts/index.ts";
+import type { Refusal } from "#lib/server/accounts/index.ts";
+import type { Accounts } from "#lib/server/backend/accounts.ts";
 import { messageOf } from "#lib/errors/index.ts";
 
 const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";

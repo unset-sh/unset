@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
-import type { Accounts, DocumentDraft, DocumentSave } from "../accounts/index.ts";
+import type { DocumentDraft, DocumentSave } from "../accounts/index.ts";
+import type { Accounts } from "./accounts.ts";
 import { deadline, over, problem, respondWith, TOKEN } from "./accounts-test-fixtures.ts";
 
 const RKEY = "3jzfcijpj2z2a";

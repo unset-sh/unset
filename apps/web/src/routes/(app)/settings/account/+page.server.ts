@@ -6,7 +6,9 @@
 import { type Cookies, fail, redirect } from "@sveltejs/kit";
 import { confirmsDeletion, type ShownAccount } from "#lib/account/confirm-delete.ts";
 import { ERROR_CODES, type ErrorCode, messageOf } from "#lib/errors/index.ts";
+import type { Trust } from "#lib/server/accounts/index.ts";
 import { services } from "#lib/server/compose.ts";
+import { only } from "#lib/server/only.ts";
 import { codeCheck, confirmCodeSend, confirmMethods, passkeyCheck, passkeyOptions } from "#lib/server/passkey-check.ts";
 import { dropCookie } from "#lib/server/sign-in/cookies.ts";
 import type { Member } from "#lib/server/sign-in/session.ts";
@@ -32,6 +34,9 @@ const EXPORT_ERRORS = new Set<ErrorCode>([
   "export.unavailable",
 ]);
 
+const trustOf = (trust: Trust) =>
+  trust.limited ? only(trust, "limited", "reason", "liftsAt", "waysNeeded", "ways", "today") : only(trust, "limited");
+
 export const load: PageServerLoad = async ({ locals, cookies, url }) => {
   const asked = url.searchParams.get("export_error");
   const exportError = EXPORT_ERRORS.has(asked as ErrorCode) ? messageOf(asked as ErrorCode) : null;
@@ -44,11 +49,11 @@ export const load: PageServerLoad = async ({ locals, cookies, url }) => {
       .catch(() => null),
     services()
       .accounts.trust(member.token, locals.deadline)
-      .then((read) => (read.ok ? read.trust : null))
+      .then((read) => (read.ok ? trustOf(read.trust) : null))
       .catch(() => null),
     services()
       .accounts.deletionState(member.token, locals.deadline)
-      .then((read) => (read.ok ? read.state : null))
+      .then((read) => (read.ok ? only(read.state, "request", "waitS", "windowS", "deleted", "kept") : null))
       .catch(() => null),
   ]);
   return {
