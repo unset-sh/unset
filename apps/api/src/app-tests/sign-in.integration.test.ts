@@ -1220,6 +1220,17 @@ describe("devices", () => {
     }
   });
 
+  test("a browser signed out while its copy is gathered gets none of it", async () => {
+    const asking = await signIn(DID_A);
+    whileExporting = () => signOutEverywhere(DID_A);
+    try {
+      const answer = await call("GET", "/me/export", { headers: bearer(asking) });
+      expect(await code(answer)).toEqual([401, "no_session"]);
+    } finally {
+      whileExporting = async () => undefined;
+    }
+  });
+
   test("a member with a way to confirm exports once per fresh confirmation of their own session", async () => {
     const token = await signIn(DID_A);
     const other = await signIn(DID_A);
