@@ -1,14 +1,9 @@
 // The backend process's composition root: load the configuration (refusing to start on a missing or invalid key),
 // build each area once in dependency order (src/wiring/), and hand what they built to the server.
-import { LIMITS } from "@unset-sh/plugin-contract";
 import { bootOrExit, ConfigError, exitOnConfigError } from "@unset-sh/server-kit";
 import { STOP_WITHIN_MS } from "./libs/atproto/oauth/renewals.ts";
-import { createPrivateRecords, newRecordKey } from "./libs/atproto/pds/space-repo.ts";
 import { connectionOf } from "./libs/postgres/config.ts";
-import { LockNamespace, REQUEST_QUEUE_MS, withAdvisoryLock } from "./libs/postgres/lock.ts";
 import { requireSchema } from "./libs/postgres/require-schema.ts";
-import { createNoticeLimit } from "./libs/valkey/plugin-notices.ts";
-import { createBookmarks } from "./modules/bookmarks/service.ts";
 import { isReady } from "./shared/http/health/service.ts";
 import { telemetryVariablesSet } from "./libs/auth/index.ts";
 import { backendConfig } from "./config.ts";
@@ -16,6 +11,7 @@ import type { InternalApiDeps } from "./app.ts";
 import { createServer, serve } from "./serve.ts";
 import { createLogger } from "./shared/log/index.ts";
 import { wireAuth } from "./wiring/auth.ts";
+import { wireBookmarks } from "./wiring/bookmarks.ts";
 import { wireChat } from "./wiring/chat.ts";
 import { wireChatAccounts } from "./wiring/chat-accounts.ts";
 import { wireCommunities } from "./wiring/communities.ts";
@@ -27,7 +23,6 @@ import { wireModeration } from "./wiring/moderation.ts";
 import { wirePageCards } from "./wiring/page-cards.ts";
 import { wirePageJob } from "./wiring/page-job.ts";
 import { wirePages } from "./wiring/pages.ts";
-import { pluginBookmarkLimit } from "./wiring/plugin-bookmarks.ts";
 import { wirePlugins } from "./wiring/plugins.ts";
 import { wirePublicIndex } from "./wiring/public-index.ts";
 import { wireSearch } from "./wiring/search.ts";
@@ -50,23 +45,7 @@ const jobs = wireJobs(stores);
 const graph = wireGraph(stores, chatAccounts.chatBlocks, jobs);
 const uploads = await wireUploads(stores, images);
 const communities = wireCommunities(stores, images, graph);
-// Bookmarks in the member's private space, each member's changes taking turns across replicas.
-const bookmarks = createBookmarks({
-  own: createPrivateRecords(stores.pdsCall),
-  now: () => new Date().toISOString(),
-  newKey: newRecordKey,
-  pluginLimit: pluginBookmarkLimit(
-    log,
-    stores.queueValkey === undefined
-      ? undefined
-      : createNoticeLimit(stores.queueValkey, LIMITS.bookmarksPerHour, "plugin-bookmarks"),
-  ),
-  serialize: (did, work) =>
-    withAdvisoryLock({ pool: stores.memberServerLockPool, log }, LockNamespace.bookmarks, did, work, {
-      keepAlive: true,
-      queueMs: REQUEST_QUEUE_MS,
-    }),
-});
+const bookmarks = wireBookmarks(stores);
 const plugins = wirePlugins(stores, graph, bookmarks, communities, jobs);
 const pageJob = wirePageJob(stores, images, jobs, stores.config.TAP_URL !== undefined);
 const pages = wirePages(stores, images, uploads, wirePageCards(stores, images), plugins, pageJob);
