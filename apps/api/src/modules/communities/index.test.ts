@@ -633,6 +633,27 @@ describe("a member and their communities", () => {
     expect((await call(app, "GET", "/communities/riders.c.unset.test/activity")).status).toBe(503);
   });
 
+  test("while the host does not say where someone stands, no activity is shown and nobody joins past the questions", async () => {
+    let joins = 0;
+    const app = internalApi(
+      testDeps({
+        sessions: signedIn,
+        communities: riders,
+        membership: membership({
+          joined: async () => ({ ok: true, value: [{ did: ME, createdAt: "2026-12-01T10:00:00.000Z" }] }),
+          standing: async () => ({ ok: false, failure: "host_unreachable" }),
+          join: async () => {
+            joins += 1;
+            return { ok: true, value: "pending" };
+          },
+        }),
+      }),
+    );
+    expect((await call(app, "GET", "/communities/riders.c.unset.test/activity")).status).toBe(503);
+    expect((await call(app, "PUT", "/me/communities/riders.c.unset.test")).status).toBe(503);
+    expect(joins).toBe(0);
+  });
+
   test("activity orders joins and requests by when they happened, whatever form the host wrote the time in", async () => {
     const app = internalApi(
       testDeps({
