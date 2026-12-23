@@ -1,6 +1,7 @@
 // Test support: installations and stored values kept in memory, as the real stores answer them.
 import type { PluginDeletions, PluginSpaces } from "./space-values.ts";
-import type { HeldInstallation, InstallationState, PluginData, PluginSwitch } from "./broker.ts";
+import type { AccountUser } from "../../shared/identity/index.ts";
+import type { HeldInstallation, InstallationState, InstallationStore, PluginData, PluginSwitch } from "./broker.ts";
 
 /** A record as the store reads it. What was saved stands for its version here, so another object is another version. */
 const versions = new WeakMap<InstallationState, string>();
@@ -100,4 +101,15 @@ export function memoryDeletions() {
       ),
   };
   return { deletions, marked };
+}
+
+/** Writes an installation whatever stood before, as a test sets one up. The API's own writes name what they were decided on. */
+export async function putInstallation(
+  store: Pick<InstallationStore, "get" | "save">,
+  who: AccountUser,
+  plugin: string,
+  state: InstallationState,
+): Promise<void> {
+  const since = (await store.get(who.did, plugin))?.version ?? null;
+  if ((await store.save(who, plugin, state, since)) === null) throw new Error("the installation changed meanwhile");
 }

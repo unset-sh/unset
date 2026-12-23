@@ -15,7 +15,7 @@ import { Relay } from "../libs/valkey/test-relay.ts";
 import { wipeQueue } from "../libs/valkey/test-wipe.ts";
 import { AUTHOR, CHANGED, NOTIFY, packageOf, type PluginAppOptions, PLUGINS, READ } from "./test-plugin-app.ts";
 import { startProcess, until } from "./test-process.ts";
-import { putInstallation } from "../libs/postgres/test-installations.ts";
+import { putInstallation } from "../modules/plugins/test-ports.ts";
 
 const url = process.env.VALKEY_URL;
 const password = process.env.VALKEY_PASSWORD;

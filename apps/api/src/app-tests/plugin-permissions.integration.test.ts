@@ -24,7 +24,7 @@ import {
   type RunCall,
 } from "../modules/plugins/broker.ts";
 import { createConsentUpkeep } from "../modules/plugins/consents.ts";
-import { memoryData, neverOff } from "../modules/plugins/test-ports.ts";
+import { memoryData, neverOff, putInstallation } from "../modules/plugins/test-ports.ts";
 import { startTestMembers } from "../libs/auth/test-members.ts";
 import { createNotificationStore } from "../libs/postgres/notification-store.ts";
 import { createPluginInstallations } from "../libs/postgres/plugin-installations.ts";
@@ -37,7 +37,6 @@ import { createLogger } from "../shared/log/index.ts";
 import { pluginNotices } from "../wiring/plugin-notices.ts";
 import { internalApi } from "../app.ts";
 import { testDeps, WEB_ORIGIN } from "./test-deps/index.ts";
-import { putInstallation } from "../libs/postgres/test-installations.ts";
 
 const ME = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;
 const OTHER = parseDid("did:plc:bbbbbbbbbbbbbbbbbbbbbbbb") as Did;

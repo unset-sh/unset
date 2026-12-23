@@ -23,7 +23,7 @@ import { eraseRows } from "./test-erasure.ts";
 import { createPluginInstallations } from "./plugin-installations.ts";
 import { createPool } from "./pool.ts";
 import { startTestPostgres } from "./test-database.ts";
-import { putInstallation } from "./test-installations.ts";
+import { putInstallation } from "../../modules/plugins/test-ports.ts";
 
 type Implementation = {
   /** Records what happened to `did`, as the running system would before the next decision. */

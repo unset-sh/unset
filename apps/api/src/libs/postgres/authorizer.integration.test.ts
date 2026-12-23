@@ -15,7 +15,7 @@ import { createPageNarrowings } from "./page-narrowings.ts";
 import { createPluginInstallations } from "./plugin-installations.ts";
 import type { Pool } from "./pool.ts";
 import { startTestPostgres, type TestPostgres } from "./test-database.ts";
-import { putInstallation } from "./test-installations.ts";
+import { putInstallation } from "../../modules/plugins/test-ports.ts";
 
 let postgres: TestPostgres;
 let database: string;

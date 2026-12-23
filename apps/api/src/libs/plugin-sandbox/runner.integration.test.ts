@@ -23,9 +23,8 @@ import { createPool, type Pool } from "../postgres/pool.ts";
 import { startTestPostgres, type TestPostgres } from "../postgres/test-database.ts";
 import { createPluginCatalog } from "../plugin-store/catalog.ts";
 import { createPluginRunner } from "./index.ts";
-import { memoryData, neverOff } from "../../modules/plugins/test-ports.ts";
+import { memoryData, neverOff, putInstallation } from "../../modules/plugins/test-ports.ts";
 import { startTestRunner, type TestRunner } from "./test-runner.ts";
-import { putInstallation } from "../postgres/test-installations.ts";
 
 /** Core's bookmark operations for a test that calls none of them. */
 const noBookmarks = {

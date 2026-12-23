@@ -16,13 +16,12 @@ import {
   type RunOutcome,
 } from "../../modules/plugins/broker.ts";
 import { createStoredValues } from "../../modules/plugins/stored.ts";
-import { memoryData } from "../../modules/plugins/test-ports.ts";
+import { memoryData, putInstallation } from "../../modules/plugins/test-ports.ts";
 import { createPluginInstallations } from "./plugin-installations.ts";
 import { createPluginSwitch } from "./plugin-switch.ts";
 import type { Pool } from "./pool.ts";
 import { signUpAs } from "./test-account.ts";
 import { startTestPostgres, type TestPostgres } from "./test-database.ts";
-import { putInstallation } from "./test-installations.ts";
 
 const [ALICE, BOB] = ["a", "b"].map((letter) => `did:plc:${letter.repeat(24)}`) as [Did, Did];
 const [READ, WRITE] = ["sh.unset.plugin.storage.read", "sh.unset.plugin.storage.write"] as const;

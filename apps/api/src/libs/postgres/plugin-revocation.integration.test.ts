@@ -7,7 +7,7 @@ import type { Did } from "../../shared/identity/index.ts";
 import { asUser } from "../../shared/identity/test-user.ts";
 import { createPlugins, type PluginData, type RunCall, type Serialize } from "../../modules/plugins/broker.ts";
 import { createStoredValues } from "../../modules/plugins/stored.ts";
-import { memoryData, neverOff } from "../../modules/plugins/test-ports.ts";
+import { memoryData, neverOff, putInstallation } from "../../modules/plugins/test-ports.ts";
 import { createLogger } from "../../shared/log/index.ts";
 import { createErasedMembers } from "./erased-members.ts";
 import { LockNamespace, withAdvisoryLock } from "./lock.ts";
@@ -15,7 +15,6 @@ import { createPluginInstallations } from "./plugin-installations.ts";
 import type { Pool } from "./pool.ts";
 import { signUpAs } from "./test-account.ts";
 import { startTestPostgres, type TestPostgres } from "./test-database.ts";
-import { putInstallation } from "./test-installations.ts";
 
 const ALICE = `did:plc:${"a".repeat(24)}` as Did;
 const WRITE = "sh.unset.plugin.storage.write";

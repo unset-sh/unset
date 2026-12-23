@@ -20,7 +20,7 @@ import { asUser } from "../shared/identity/test-user.ts";
 import type { Logger } from "../shared/log/index.ts";
 import { wireAuth } from "./auth.ts";
 import { wirePlugins } from "./plugins.ts";
-import { putInstallation } from "../libs/postgres/test-installations.ts";
+import { putInstallation } from "../modules/plugins/test-ports.ts";
 
 const log: Logger = {
   info: () => {},

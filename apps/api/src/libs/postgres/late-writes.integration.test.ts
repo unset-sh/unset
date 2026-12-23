@@ -26,7 +26,7 @@ import { signUp } from "./test-account.ts";
 import { eraseRows } from "./test-erasure.ts";
 import { startTestPostgres, type TestPostgres } from "./test-database.ts";
 import { createTrustStore } from "./trust-store.ts";
-import { putInstallation } from "./test-installations.ts";
+import { putInstallation } from "../../modules/plugins/test-ports.ts";
 
 let postgres: TestPostgres;
 let database: string;
