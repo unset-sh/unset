@@ -2,6 +2,7 @@
 // (modules/communities) take the same shapes.
 import { t } from "elysia";
 import { SURFACES } from "../records/card-kinds.ts";
+import type { OwnedSave } from "../documents/own-documents.ts";
 import { CONTENT_FIELD } from "../documents/save-content.ts";
 import { VISIBILITIES } from "../documents/visibility.ts";
 import { closed, Layout } from "./schema.ts";
@@ -196,3 +197,13 @@ export function namesEachCardOnce(
   }
   return true;
 }
+
+/** A save's outcome as `SavedDocumentsBody` takes it, in lists the body may own. */
+export const savedBody = ({ saved, deleted, conflicts, refused, unsaved, stopped }: OwnedSave) => ({
+  saved: saved.map((document) => ({ ...document })),
+  deleted: deleted.map((document) => ({ ...document })),
+  conflicts: conflicts.map((document) => ({ ...document })),
+  refused: refused.map((document) => ({ ...document })),
+  unsaved: unsaved.map((document) => ({ ...document })),
+  ...(stopped === undefined ? {} : { stopped }),
+});
