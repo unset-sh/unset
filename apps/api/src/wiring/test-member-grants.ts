@@ -15,11 +15,13 @@ import { type Did, IdentityError } from "../shared/identity/index.ts";
 import { createMemberGrants, type GrantPools } from "./atproto-runtime.ts";
 
 export const silent: Logger = { info: () => {}, warn: () => {}, error: () => {}, logError: () => {} };
-/** A sealer with one key, `kid`, whose bytes are all `fill`. */
-export function sealerWith(kid: string, fill: number) {
-  const keyring = parseKeyring(
-    JSON.stringify({ active: kid, keys: { [kid]: Buffer.alloc(32, fill).toString("base64") } }),
-  );
+/** A sealer that seals with `kid`, whose bytes are all `fill`, and opens what one of `others` sealed too. */
+export function sealerWith(kid: string, fill: number, others: Readonly<Record<string, number>> = {}) {
+  const keys = Object.entries({ ...others, [kid]: fill }).map(([name, byte]) => [
+    name,
+    Buffer.alloc(32, byte).toString("base64"),
+  ]);
+  const keyring = parseKeyring(JSON.stringify({ active: kid, keys: Object.fromEntries(keys) }));
   if (keyring === undefined) throw new Error("test keyring did not parse");
   return createJweSealer(keyring);
 }

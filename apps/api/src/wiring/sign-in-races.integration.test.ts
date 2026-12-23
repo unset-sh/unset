@@ -8,6 +8,7 @@ import { createAuthDatabase, createSessionSweep } from "../libs/auth/index.ts";
 import { createErasedMembers } from "../libs/postgres/erased-members.ts";
 import type { Pool } from "../libs/postgres/pool.ts";
 import { signUp } from "../libs/postgres/test-account.ts";
+import { END_LEASES } from "../libs/postgres/test-locks.ts";
 import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
 import { createLogger } from "../shared/log/index.ts";
 import { grantOver, memberGrants, sealer, sealerWith, sessionsOver, silent } from "./test-member-grants.ts";
@@ -143,6 +144,48 @@ const sessionsLeft = () => count('auth."session"');
 const [stored, waiting] = [() => count("app.oauth_session"), () => count("app.replaced_grant")];
 /** The sign-ins at the server, by number, whose grant it was told to end. */
 const revoked = () => server.revoked.map((each) => each.split("-")[1]);
+
+describe("a session left over by a process that stopped before it stored the grant", () => {
+  /** Signs in on a process that stops there; its browser got no answer. */
+  async function leftOver() {
+    const reached = Promise.withResolvers<void>();
+    const dead = await replica(() => {
+      reached.resolve();
+      return new Promise(() => {});
+    });
+    void dead.finish(await dead.start(undefined, OTHER_BROWSER), undefined, OTHER_BROWSER).catch(() => undefined);
+    await reached.promise;
+    await sql(END_LEASES);
+  }
+
+  test("holds the grant past the member's last sign-out, until it ends by itself; then the hourly pass ends both", async () => {
+    const api = await replica();
+    const anns = token(await api.finish(await api.start()));
+    await leftOver();
+    expect([await sessionsLeft(), await stored()]).toEqual([2, 1]);
+    expect(await api.signOut(anns)).toBe("ok");
+    // It counts as a browser still signed in, for as long as a session lives without use.
+    const lives = await sql(`SELECT "expiresAt" BETWEEN now() + interval '6 days 23 hours' AND now() + interval '7 days'
+      FROM auth."session"`);
+    expect([lives, await stored(), revoked()]).toEqual(["t", 1, []]);
+    await api.sweep();
+    expect([await sessionsLeft(), await stored(), revoked()]).toEqual([1, 1, []]);
+    await sql(`UPDATE auth."session" SET "expiresAt" = now()`);
+    await api.sweep();
+    expect([await sessionsLeft(), await stored(), revoked()]).toEqual([0, 0, ["1"]]);
+  });
+
+  test("gone by then, leaves the last sign-out to end the grant", async () => {
+    const api = await replica();
+    const anns = token(await api.finish(await api.start()));
+    await leftOver();
+    await sql(`UPDATE auth."session" SET "expiresAt" = now() WHERE NOT arrived AND token <> '${anns.split(".")[0]}'`);
+    expect(await api.signOut(anns)).toBe("ok");
+    expect([await stored(), revoked()]).toEqual([0, ["1"]]);
+    await api.sweep();
+    expect(await sessionsLeft()).toBe(0);
+  });
+});
 
 describe("a grant its server did not end at the last sign-out", () => {
   test("is kept, only to be ended, until the server says that it did", async () => {

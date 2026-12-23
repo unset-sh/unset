@@ -8,9 +8,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { MIGRATIONS } from "@unset-sh/db/migrate";
 import { did as ann, otherDid as bob, PDS, standInServer } from "../libs/atproto/oauth/test-oauth-server.ts";
+import { createPostgresAuthorizer } from "../libs/postgres/authorizer.ts";
 import { signUp } from "../libs/postgres/test-account.ts";
 import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
 import { createServer } from "../serve.ts";
+import type { Authorizer } from "../shared/authz/index.ts";
 import type { Did } from "../shared/identity/index.ts";
 import { AUTH_SECRET, startAccountApi } from "../wiring/test-account-api.ts";
 import { silent } from "../wiring/test-member-grants.ts";
@@ -29,12 +31,12 @@ const sql = (text: string) => postgres.sql(database, text);
 const count = async (from: string) => Number(await sql(`SELECT count(*) FROM ${from}`));
 
 /** One API over `database`, with its own routes. */
-async function start() {
+async function start(authorizer: Pick<Authorizer, "may"> = { may: async () => "allow" }) {
   server = standInServer();
   api = await startAccountApi(postgres, database, undefined, server);
   const { sessions, accounts, passkeys } = api;
-  // Who may delete an account is the authorizer's to decide (profile-permissions.integration.test.ts); here all may.
-  const deps = testDeps({ authorizer: { may: async () => "allow" } });
+  // Who may do what is the authorizer's to decide (profile-permissions.integration.test.ts); here all may unless asked.
+  const deps = testDeps({ authorizer });
   app = createServer({ ...deps, sessions, accounts, passkeys }, silent);
 }
 
@@ -161,6 +163,49 @@ describe("a sign-in under way", () => {
     // The grant it was given is ended as well, and one started since makes a new account.
     expect(server.revoked.map((each) => each.split("-")[1])).toEqual(["1", "2"]);
     expect(await whoIs(await signIn(LAPTOP))).toBe(ann);
+  });
+});
+
+describe("reconnecting while the account is inactive", () => {
+  const save = async (token: string) => {
+    const answers: unknown[] = [];
+    for (const [method, path, body] of [
+      ["PATCH", "/me/profile", { displayName: "Ann", cid: "" }],
+      ["PATCH", "/me/page/documents", { documents: [] }],
+      ["POST", "/me/plugins/notes/invoke", { input: null, opened: "1/p.0" }],
+      ["PUT", `/users/${bob}/follow`, undefined],
+    ] as const) {
+      const { status, answer } = await call(method, path, { token, body });
+      answers.push(status === 403 ? answer.code : "let through");
+    }
+    return answers;
+  };
+
+  test("gives the grant back, and still nothing is published, no plugin runs and nobody is followed", async () => {
+    database = await postgres.migratedDatabase();
+    await signUp(sql, ann);
+    const pool = await postgres.connectAs(database, "backend", 2);
+    try {
+      await start(createPostgresAuthorizer({ pool, log: silent }));
+      const laptop = await signIn(LAPTOP);
+      // What is behind these routes is not built here: getting past the refusal is all an active member shows.
+      expect(await save(laptop)).toEqual(Array(4).fill("let through"));
+
+      await sql(`INSERT INTO appview.account (did, active, status) VALUES ('${ann}', false, 'deactivated')`);
+      await sql("DELETE FROM app.oauth_session");
+      const refused = await save(laptop);
+      expect(refused).toEqual(Array(4).fill("forbidden"));
+      expect((await call("POST", "/me/reconnect", { token: laptop, body: { nonce: LAPTOP } })).status).toBe(200);
+      const query = String(new URLSearchParams({ code: "code", iss: PDS, state: server.lastState }));
+      const back = await call("POST", "/auth/sign-in/atproto/callback", {
+        token: laptop,
+        body: { query, nonce: LAPTOP },
+      });
+      expect([back.status, back.answer.sessionToken, await count("app.oauth_session")]).toEqual([200, laptop, 1]);
+      expect(await save(laptop)).toEqual(refused);
+    } finally {
+      await pool.close();
+    }
   });
 });
 

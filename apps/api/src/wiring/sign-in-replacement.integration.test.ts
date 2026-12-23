@@ -275,7 +275,11 @@ describe("a sign-in that gives no session leaves the old one working", () => {
     await gone();
     expect(await api.works()).toBe("ok");
     expect(live(1)).toEqual(["1"]);
+    // One it made is left over: its token reached nobody.
+    const left = at === "after" ? ["first", "second"] : ["first"];
+    expect(await sessions()).toEqual(left);
     expect(await api.finish(await api.start(), "third")).toBe("signed in");
+    expect(await sessions()).toEqual([...left, "third"]);
     expect(await api.works()).toBe("ok");
   });
 
@@ -313,6 +317,24 @@ describe("an old grant that does not open keeps nobody out", () => {
   );
 });
 
+describe("a key change while two copies serve", () => {
+  test("once both know both keys, each serves the member whoever of them signed in, and nothing is set aside", async () => {
+    const [before, after] = [
+      await replica(undefined, undefined, sealerWith("k1", 7, { k2: 8 })),
+      await replica(undefined, undefined, sealerWith("k2", 8, { k1: 7 })),
+    ];
+    const setAside = () => sql("SELECT count(*) FROM app.replaced_grant");
+    let round = 0;
+    for (const copy of [before, after, before, after]) {
+      round += 1;
+      expect(await copy.finish(await copy.start(), `browser ${round}`)).toBe("signed in");
+      expect([await before.works(), await after.works()]).toEqual(["ok", "ok"]);
+      // The grant before it was opened by whichever copy came next, so it was ended there and then.
+      expect([live(round), await setAside()]).toEqual([[String(round)], "0"]);
+    }
+  });
+});
+
 describe("the old grant is ended last", () => {
   const waiting = async () => Number(await sql("SELECT count(*) FROM app.replaced_grant"));
 
@@ -324,6 +346,7 @@ describe("the old grant is ended last", () => {
     await death.reached;
     await gone();
     expect(await api.works()).toBe("ok");
+    expect(await sessions()).toEqual(["first", "second"]);
     expect(live(1)).toEqual(["1"]);
     expect(await waiting()).toBe(at === "after" ? 1 : 0);
     // Not before a sign-in still at work has had the time to do it itself.
@@ -433,6 +456,7 @@ describe("a first sign-in that fails leaves nothing", () => {
     await death.reached;
     await gone();
     expect(await api.works()).toBe("auth_dead");
+    expect(await sessions()).toEqual(["first"]);
     expect(await api.finish(await api.start(), "second")).toBe("signed in");
     expect(await api.works()).toBe("ok");
   });
