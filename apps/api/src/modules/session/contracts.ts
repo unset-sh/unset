@@ -91,13 +91,22 @@ export const SESSION_USE = "session-use";
 
 export type SessionsPort = {
   start(handle: string, nonce: string): Promise<{ ok: true; url: string } | { ok: false; reason: StartFailure }>;
+  /**
+   * A new AT Protocol grant for the signed-in caller, whose own ended, from their authorization server. It finishes at
+   * the same callback, in this browser only, and the session stays the same one.
+   */
+  reconnect(
+    headers: Headers,
+    nonce: string,
+  ): Promise<{ ok: true; url: string } | { ok: false; reason: StartFailure } | "no_session">;
   /** A new account at the sign-up server: its creation page's URL, signed in at the same callback. */
   create(nonce: string): Promise<{ ok: true; url: string } | { ok: false; reason: StartFailure }>;
   /**
    * `userAgent`: the member's browser, as web passes it on, named with the session so Security can tell it apart.
    * `address`: the IP address web saw the sign-in come from, when web knows the visitor's own.
    * `held`: the session token that browser already has. While it is a live session of another account, the sign-in is
-   * refused as `other_account`: one browser is signed in to one account.
+   * refused as `other_account`: one browser is signed in to one account. A reconnect needs it, and answers it again
+   * (`reconnected`); once that session is over the answer is `expired`.
    */
   complete(
     query: string,
@@ -105,7 +114,9 @@ export type SessionsPort = {
     userAgent: string | undefined,
     address: string | undefined,
     held?: string,
-  ): Promise<{ ok: true; sessionToken: string; expiresAt: Date } | { ok: false; reason: CompleteFailure }>;
+  ): Promise<
+    { ok: true; sessionToken: string; expiresAt: Date; reconnected: boolean } | { ok: false; reason: CompleteFailure }
+  >;
   /** With `SESSION_USE` set to `none` in `headers` the read, and every other of the request, leaves the session's end. */
   current(headers: Headers): Promise<{ readonly did: Did; readonly expiresAt: Date } | null>;
   /** The caller with their user, for a write that is only theirs to make. Null when there is no session. */

@@ -29,11 +29,12 @@ export const BROWSER_NONCE = /^[A-Za-z0-9_-]{43}$/;
 /**
  * What a sign-in seals in the library's appState: the browser's nonce and the DID the typed handle named, so the
  * callback accepts only that browser and only that account. A new account has no DID yet: null takes the account the
- * server made, still only for that browser.
+ * server made, still only for that browser. `session`: a signed-in member reconnects, and it is the id of the session
+ * that asked, the only one the callback may go on with.
  */
-type SignInState = { readonly nonce: string; readonly did: Did | null };
+type SignInState = { readonly nonce: string; readonly did: Did | null; readonly session?: string };
 
-const sealState = (state: SignInState): string => JSON.stringify({ v: 1, nonce: state.nonce, did: state.did });
+const sealState = (state: SignInState): string => JSON.stringify({ v: 1, ...state });
 
 /** The state `sealState` wrote, or null for anything else (an older sign-in's fixed value included). */
 function openState(text: string | null): SignInState | null {
@@ -44,12 +45,14 @@ function openState(text: string | null): SignInState | null {
     return null;
   }
   if (typeof value !== "object" || value === null) return null;
-  const { v, nonce, did } = value as Record<string, unknown>;
+  const { v, nonce, did, session } = value as Record<string, unknown>;
   if (v !== 1 || typeof nonce !== "string" || !BROWSER_NONCE.test(nonce)) return null;
-  if (did === null) return { nonce, did: null };
+  if (did === null) return session === undefined ? { nonce, did: null } : null;
   if (typeof did !== "string") return null;
   const parsed = parseDid(did);
-  return parsed === null ? null : { nonce, did: parsed };
+  if (parsed === null) return null;
+  if (session === undefined) return { nonce, did: parsed };
+  return typeof session === "string" && session !== "" ? { nonce, did: parsed, session } : null;
 }
 
 /** Equal nonces, compared in constant time. */
@@ -76,13 +79,22 @@ export type Admitted<T> = { readonly result: T; readonly undo: () => Promise<voi
 /** Whether an account lets its member in: `admit` makes the browser's session. */
 export type Entry<T> =
   | { readonly ok: true; readonly admit: () => Promise<Admitted<T>> }
-  | { readonly ok: false; readonly reason: "failed" | "deleting" | "other_account" };
+  | { readonly ok: false; readonly reason: EntryRefusal };
+/** `expired`: the session that asked to reconnect is over, or is not this browser's. */
+type EntryRefusal = "failed" | "deleting" | "other_account" | "expired";
+/** Prepares the account of `did`, or refuses it. `session`: the one that reconnects, which stays the browser's. */
+export type Enter<T> = (did: Did, session: string | undefined) => Promise<Entry<T>>;
 export type FinishResult<T> =
   { readonly ok: true; readonly result: T } | { readonly ok: false; readonly reason: FinishFailure };
 
 export type Grant = {
   /** The authorization server's URL for `handle`, where web sends the browser, bound to `nonce` (BROWSER_NONCE). */
   start(handle: string, nonce: string, deadline: AbortSignal): Promise<StartResult>;
+  /**
+   * The same for a member who is signed in and whose grant ended: `session` is the id of the session that asks, and the
+   * callback hands it to `enter`.
+   */
+  reconnect(did: Did, nonce: string, session: string, deadline: AbortSignal): Promise<StartResult>;
   /** The sign-up server's account creation page (prompt=create), bound to `nonce`; `sign_up_closed` without one. */
   create(nonce: string, deadline: AbortSignal): Promise<StartResult>;
   /**
@@ -93,7 +105,7 @@ export type Grant = {
    * another account than the handle named, and a grant without private spaces. It holds the account's lock from before
    * `enter` until both are stored (sign-in-lock.ts `during`), so no sign-out can end the grant in between.
    */
-  finish<T>(query: URLSearchParams, nonce: string, enter: (did: Did) => Promise<Entry<T>>): Promise<FinishResult<T>>;
+  finish<T>(query: URLSearchParams, nonce: string, enter: Enter<T>): Promise<FinishResult<T>>;
   /**
    * Under the account's lock, ends the grant when `remaining` counts no live session of `did` and it is still stored,
    * so two browsers signing out at once end it once. When the lock is lost or the lock, the count or ending the grant
@@ -207,13 +219,13 @@ export function createGrant(options: GrantOptions): Grant {
   async function keep<T>(
     did: Did,
     grant: NewGrant,
-    enter: (did: Did) => Promise<Entry<T>>,
-  ): Promise<{ ok: true; result: T } | { ok: false; reason: "failed" | "deleting" | "other_account" }> {
+    enter: () => Promise<Entry<T>>,
+  ): Promise<{ ok: true; result: T } | { ok: false; reason: EntryRefusal }> {
     let known = true;
     const undoing: (() => Promise<void>)[] = [() => endNewGrant(grant, log)];
     try {
       const old = await options.scopes.stored(did);
-      const entry = await enter(did);
+      const entry = await enter();
       if (!entry.ok) {
         await endNewGrant(grant, log);
         return entry;
@@ -235,7 +247,7 @@ export function createGrant(options: GrantOptions): Grant {
   }
 
   /** A callback, in the order of docs/libs.md, "Sign-in lock". */
-  async function complete<T>(query: URLSearchParams, nonce: string, enter: (did: Did) => Promise<Entry<T>>) {
+  async function complete<T>(query: URLSearchParams, nonce: string, enter: Enter<T>) {
     const refuse = (reason: FinishFailure, kind: string = reason) => {
       log.warn("oauth.callback_failed", { kind });
       return { ok: false, reason } as const;
@@ -257,8 +269,14 @@ export function createGrant(options: GrantOptions): Grant {
       await endNewGrant(grant, log);
       return refuse(refusal);
     }
-    const kept = await keep(did, grant, enter);
+    const kept = await keep(did, grant, () => enter(did, state.session));
     return kept.ok ? ({ ...kept, did } as const) : kept;
+  }
+
+  /** Sends the browser to `account`'s authorization server with `state` sealed in the library's store. */
+  async function begin(account: string, state: SignInState, deadline: AbortSignal): Promise<StartResult> {
+    const result = await authorize(client, account, { appState: sealState(state), deadline, log });
+    return result.ok ? { ok: true, url: result.url.href } : result;
   }
 
   return {
@@ -280,9 +298,11 @@ export function createGrant(options: GrantOptions): Grant {
           return { ok: false, reason: identityReason(known) };
         }
       }
-      const appState = sealState({ nonce, did });
-      const result = await authorize(client, handle, { appState, deadline, log });
-      return result.ok ? { ok: true, url: result.url.href } : result;
+      return begin(handle, { nonce, did }, deadline);
+    },
+    async reconnect(did, nonce, session, deadline) {
+      if (!BROWSER_NONCE.test(nonce)) throw new RangeError("grant.reconnect: the nonce is not 32 bytes of base64url");
+      return begin(did, { nonce, did, session }, deadline);
     },
     async create(nonce, deadline) {
       if (!BROWSER_NONCE.test(nonce)) throw new RangeError("grant.create: the nonce is not 32 bytes of base64url");

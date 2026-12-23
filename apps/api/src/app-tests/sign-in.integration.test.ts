@@ -121,6 +121,8 @@ const doorEnded: string[] = [];
 let doorDown = false;
 let agentsDown = false;
 let sessionEnds: ReturnType<typeof createSessionEnds>;
+/** What the reconnect under way sealed with the server; the next callback spends it. */
+let reconnecting: string | undefined;
 /** What the stand-in PDS answers about the member's email (libs/atproto/pds/email-check.ts), and how often asked. */
 let pdsEmail: EmailAnswer = "unknown_scope";
 let emailAsks = 0;
@@ -163,14 +165,19 @@ function standInGrant(lock: ReturnType<typeof createSignInLock<SavedSession>>): 
   let left = "";
   const real = createGrant({
     client: {
+      authorize: async (_account: string, { state }: { state: string }) => {
+        reconnecting = state;
+        return new URL("https://pds.example/oauth/authorize?request_uri=reconnect");
+      },
       revoke: async (did: string) => {
         if (grantDown) throw new Error("authorization server down");
         ended.push(did as Did);
         await lock.tokenSets.del(did);
       },
-    } as never,
-    pending: async () => JSON.stringify({ v: 1, nonce: NONCE, did: null }),
+    },
+    pending: async () => reconnecting ?? JSON.stringify({ v: 1, nonce: NONCE, did: null }),
     exchange: async (query) => {
+      reconnecting = undefined;
       const did = query.get("sub");
       if (did === null) throw unknownState(query);
       left = query.get("spaces") ?? "";
@@ -408,6 +415,7 @@ beforeEach(async () => {
   chatConfigured = true;
   pdsEmail = "unknown_scope";
   emailAsks = 0;
+  reconnecting = undefined;
 });
 
 const call = (method: string, path: string, options: { body?: unknown; headers?: Record<string, string> } = {}) =>
@@ -1400,37 +1408,35 @@ describe("a new member's chat account", () => {
   });
 });
 
+const userIdOf = (did: Did) => admin(`SELECT "userId" FROM auth.account WHERE "accountId" = '${did}'`);
+const remove = async (token: string, search = "") => {
+  const response = await call("DELETE", `/me/account${search}`, { headers: bearer(token) });
+  return response.ok ? [response.status] : [response.status, ((await response.json()) as { code: string }).code];
+};
+/** The member's rows backend keeps: notification, account mark, session marks and the chat account. */
+const rowsOf = async (userId: string) =>
+  admin(`SELECT
+    (SELECT count(*) FROM app.notification WHERE user_id = '${userId}'),
+    (SELECT count(*) FROM app.notification_account_seen WHERE user_id = '${userId}'),
+    (SELECT count(*) FROM app.notification_session_seen s
+      WHERE s.session_id IN (SELECT id FROM auth.session WHERE "userId" = '${userId}')),
+    (SELECT count(*) FROM app.chat_account WHERE did = '${DID_C}')`);
+const LOCAL = "c".repeat(24) as Localpart;
+
+const sessionIdOf = (token: string) => admin(`SELECT id FROM auth.session WHERE token = '${token.split(".")[0]}'`);
+const aged = (token: string, interval: string) =>
+  admin(`UPDATE auth.session SET "createdAt" = now() - interval '${interval}' WHERE token = '${token.split(".")[0]}'`);
+/** A proven address for codes, so the member has a way to confirm (confirmations.ts `hasMethod`). */
+const withMethod = (userId: string) =>
+  admin(`UPDATE auth."user" SET "securityEmail" = 'member@example.invalid', "securityEmailVerifiedAt" = now()
+    WHERE id = '${userId}'`);
+/** A confirmation kept under the session, as a passkey or code keeps it (better-auth.ts `stepUpKey`). */
+const confirmedAs = async (token: string, userId: string) =>
+  admin(`INSERT INTO auth.verification (id, identifier, value, "expiresAt", "createdAt", "updatedAt")
+    VALUES (gen_random_uuid(), 'passkey-step-up:${await sessionIdOf(token)}', '${userId}',
+      now() + interval '5 minutes', now(), now())`);
+
 describe("deleting the account", () => {
-  const userIdOf = (did: Did) => admin(`SELECT "userId" FROM auth.account WHERE "accountId" = '${did}'`);
-  const remove = async (token: string, search = "") => {
-    const response = await call("DELETE", `/me/account${search}`, { headers: bearer(token) });
-    return response.ok ? [response.status] : [response.status, ((await response.json()) as { code: string }).code];
-  };
-  /** The member's rows backend keeps: notification, account mark, session marks and the chat account. */
-  const rowsOf = async (userId: string) =>
-    admin(`SELECT
-      (SELECT count(*) FROM app.notification WHERE user_id = '${userId}'),
-      (SELECT count(*) FROM app.notification_account_seen WHERE user_id = '${userId}'),
-      (SELECT count(*) FROM app.notification_session_seen s
-        WHERE s.session_id IN (SELECT id FROM auth.session WHERE "userId" = '${userId}')),
-      (SELECT count(*) FROM app.chat_account WHERE did = '${DID_C}')`);
-  const LOCAL = "c".repeat(24) as Localpart;
-
-  const sessionIdOf = (token: string) => admin(`SELECT id FROM auth.session WHERE token = '${token.split(".")[0]}'`);
-  const aged = (token: string, interval: string) =>
-    admin(
-      `UPDATE auth.session SET "createdAt" = now() - interval '${interval}' WHERE token = '${token.split(".")[0]}'`,
-    );
-  /** A proven address for codes, so the member has a way to confirm (confirmations.ts `hasMethod`). */
-  const withMethod = (userId: string) =>
-    admin(`UPDATE auth."user" SET "securityEmail" = 'member@example.invalid', "securityEmailVerifiedAt" = now()
-      WHERE id = '${userId}'`);
-  /** A confirmation kept under the session, as a passkey or code keeps it (better-auth.ts `stepUpKey`). */
-  const confirmedAs = async (token: string, userId: string) =>
-    admin(`INSERT INTO auth.verification (id, identifier, value, "expiresAt", "createdAt", "updatedAt")
-      VALUES (gen_random_uuid(), 'passkey-step-up:${await sessionIdOf(token)}', '${userId}',
-        now() + interval '5 minutes', now(), now())`);
-
   test("with no way to confirm, a sign-in over ten minutes ago is refused and clears no records", async () => {
     recordsCleared.length = 0;
     const token = await signIn(DID_C);
@@ -2955,6 +2961,124 @@ describe("confirmed email", () => {
 
   test("no session is 401", async () => {
     expect((await call("POST", "/me/email/check")).status).toBe(401);
+  });
+});
+
+describe("reconnecting a member whose grant ended", () => {
+  const sessionsOf = (did: Did) =>
+    admin(`SELECT id, token, "createdAt", "expiresAt" FROM auth.session WHERE did = '${did}' ORDER BY id`);
+  const start = (token?: string) =>
+    call("POST", "/me/reconnect", { body: { nonce: NONCE }, headers: token === undefined ? {} : bearer(token) });
+  /** The callback, from a browser that holds `held`; its status and its token or refusal. */
+  async function finish(held: string | undefined, vouched: Did = DID_C, nonce = NONCE) {
+    const response = await call("POST", "/auth/sign-in/atproto/callback", {
+      body: { query: `code=c&state=s&sub=${vouched}`, nonce },
+      headers: held === undefined ? {} : bearer(held),
+    });
+    const { sessionToken, code } = (await response.json()) as { sessionToken?: string; code?: string };
+    return [response.status, sessionToken ?? code];
+  }
+  /** Two browsers of one member, whose grant is gone. */
+  async function disconnected() {
+    const [laptop, phone] = [await signIn(DID_C), await signIn(DID_C)];
+    await admin(`DELETE FROM app.oauth_session WHERE did = '${DID_C}'`);
+    refusedGrants.length = 0;
+    return { laptop, phone, userId: await userIdOf(DID_C) };
+  }
+
+  test("gives both browsers their server back, in the sessions they had", async () => {
+    const { laptop, phone } = await disconnected();
+    const before = await sessionsOf(DID_C);
+    const started = await start(laptop);
+    expect([started.status, await started.json()]).toEqual([
+      200,
+      { url: "https://pds.example/oauth/authorize?request_uri=reconnect" },
+    ]);
+    expect(await finish(laptop)).toEqual([200, laptop]);
+    expect(await sessionsOf(DID_C)).toBe(before);
+    expect(await oauthSessionExists(backend, DID_C)).toBe(true);
+    expect([await whoami(laptop), await whoami(phone)]).toEqual([DID_C, DID_C]);
+  });
+
+  test("confirms nothing: a browser that did not confirm still has to, and one signed in too long still signs in again", async () => {
+    const { laptop, phone, userId } = await disconnected();
+    await withMethod(userId);
+    await start(laptop);
+    expect(await finish(laptop)).toEqual([200, laptop]);
+    expect(await remove(laptop)).toEqual([403, "passkey_required"]);
+    await admin(`UPDATE auth.session SET "createdAt" = now() - interval '2 days' WHERE did = '${DID_C}'`);
+    await start(phone);
+    expect(await finish(phone)).toEqual([200, phone]);
+    const listed = await call("GET", "/me/sessions", { headers: bearer(phone) });
+    expect([listed.status, ((await listed.json()) as { code: string }).code]).toEqual([403, "sign_in_again"]);
+  });
+
+  test("keeps what this browser had confirmed", async () => {
+    const { laptop, userId } = await disconnected();
+    await withMethod(userId);
+    await confirmedAs(laptop, userId);
+    await start(laptop);
+    expect(await finish(laptop)).toEqual([200, laptop]);
+    expect(await remove(laptop)).toEqual([204]);
+  });
+
+  test.each([
+    ["the member's other browser", ({ phone }: { phone: string }) => phone],
+    ["a browser that is not signed in", () => undefined],
+  ])("is refused for %s, and ends the new grant alone", async (_which, holder) => {
+    const browsers = await disconnected();
+    const before = await sessionsOf(DID_C);
+    await start(browsers.laptop);
+    expect(await finish(holder(browsers))).toEqual([400, "expired"]);
+    expect(await sessionsOf(DID_C)).toBe(before);
+    expect(await oauthSessionExists(backend, DID_C)).toBe(false);
+    expect(refusedGrants).toEqual([DID_C]);
+  });
+
+  test("is refused once the session that asked is over, whichever way it ended", async () => {
+    for (const over of ["signed out", "deleted by another browser", "expired"]) {
+      const { laptop, phone } = await disconnected();
+      await start(laptop);
+      if (over === "signed out") await call("POST", "/auth/sign-out", { headers: bearer(laptop) });
+      else {
+        const token = laptop.slice(0, laptop.lastIndexOf("."));
+        if (over === "expired")
+          await admin(`UPDATE auth.session SET "expiresAt" = now() - interval '1 minute' WHERE token = '${token}'`);
+        else await admin(`DELETE FROM auth.session WHERE token = '${token}'`);
+      }
+      expect([over, await finish(laptop)]).toEqual([over, [400, "expired"]]);
+      expect([await whoami(laptop), await whoami(phone)]).toEqual([401, DID_C]);
+      expect(await oauthSessionExists(backend, DID_C)).toBe(false);
+      await admin(`DELETE FROM auth.session WHERE did = '${DID_C}'`);
+    }
+  });
+
+  test("is refused for another account than the member's, and by another nonce", async () => {
+    const { laptop } = await disconnected();
+    await start(laptop);
+    expect(await finish(laptop, DID_B)).toEqual([400, "account_mismatch"]);
+    await start(laptop);
+    expect(await finish(laptop, DID_C, OTHER_NONCE)).toEqual([400, "state_mismatch"]);
+    expect(await oauthSessionExists(backend, DID_C)).toBe(false);
+    expect(await whoami(laptop)).toBe(DID_C);
+  });
+
+  test("brings nobody back into an account that is being deleted", async () => {
+    const { laptop } = await disconnected();
+    await start(laptop);
+    grantDown = true;
+    factsDown = true;
+    expect(await remove(laptop)).toEqual([202]);
+    [grantDown, factsDown] = [false, false];
+    const [status, code] = await finish(laptop);
+    expect([status, code]).toEqual([400, "expired"]);
+    expect(await sessionsOf(DID_C)).toBe("");
+    expect(await oauthSessionExists(backend, DID_C)).toBe(false);
+    expect(await retryErasures()).toBe(1);
+  });
+
+  test("needs a session", async () => {
+    expect((await start()).status).toBe(401);
   });
 });
 

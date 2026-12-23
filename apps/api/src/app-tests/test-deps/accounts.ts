@@ -38,6 +38,7 @@ export function accountDeps(overrides: AccountOverrides) {
   const sessions: SessionsPort = {
     start: unused("sessions.start"),
     create: unused("sessions.create"),
+    reconnect: unused("sessions.reconnect"),
     complete: unused("sessions.complete"),
     current: unused("sessions.current"),
     // One user for each member, unless the test says who.

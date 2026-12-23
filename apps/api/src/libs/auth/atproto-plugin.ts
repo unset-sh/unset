@@ -48,7 +48,13 @@ async function tokenIn(value: string, secret: string): Promise<string | null> {
 }
 
 export type CompleteResult =
-  | { readonly ok: true; readonly sessionToken: string; readonly expiresAt: Date }
+  | {
+      readonly ok: true;
+      readonly sessionToken: string;
+      readonly expiresAt: Date;
+      /** The session the browser already had, whose member reconnected; false for a new one. */
+      readonly reconnected: boolean;
+    }
   | { readonly ok: false; readonly reason: FinishFailure };
 export type SignOutResult = { readonly ok: true } | { readonly ok: false; readonly reason: "failed" };
 
@@ -155,6 +161,21 @@ export function atproto(
           grant.create(ctx.body.nonce, ctx.request?.signal ?? AbortSignal.timeout(15_000)),
       ),
       /**
+       * Starts a new grant for the signed-in caller, whose session stays the same one: nothing about its age or what
+       * the member confirmed changes. The account and the session are the caller's own, never the request's.
+       */
+      atprotoReconnect: createAuthEndpoint.serverOnly(
+        { method: "POST", body: nonceOnly, use: [sessionMiddleware] },
+        async (ctx): Promise<StartResult> => {
+          const { session } = ctx.context.session;
+          const stored = (session as { did?: unknown }).did;
+          const did = typeof stored === "string" ? parseDid(stored) : null;
+          if (did === null) return { ok: false, reason: "failed" };
+          const deadline = ctx.request?.signal ?? AbortSignal.timeout(15_000);
+          return grant.reconnect(did, ctx.body.nonce, session.id, deadline);
+        },
+      ),
+      /**
        * Completes a sign-in from the callback's query: the account found by its DID, or a new user and account, then a
        * session. Matching is on the DID alone (`providerId` atproto, `accountId` the DID).
        */
@@ -162,29 +183,44 @@ export function atproto(
         { method: "POST", body: callbackBody },
         async (ctx): Promise<CompleteResult> => {
           const adapter = ctx.context.internalAdapter;
-          /** Whether this browser is signed in as someone other than `did`. Throws when that cannot be read. */
-          const heldByOther = async (did: Did): Promise<boolean> => {
+          /** The live session this browser already has. Throws when that cannot be read. */
+          const heldSession = async () => {
             const token = ctx.body.held === undefined ? null : await tokenIn(ctx.body.held, ctx.context.secret);
             // Not `getSession`, whose failed read looks like no session (better-auth 1.7.30, api/routes/session).
             const session = token === null ? undefined : (await adapter.findSession(token))?.session;
-            return (
-              session !== undefined &&
-              new Date(session.expiresAt).getTime() > Date.now() &&
-              (session as { did?: unknown }).did !== did
-            );
+            return session !== undefined && new Date(session.expiresAt).getTime() > Date.now() ? session : undefined;
           };
+          const unfinishedDeletion = (did: Did) => deleting(did).catch(warnOf(log, "auth.deletion_unread"));
           /**
            * The account of `did`, made on their first sign-in, unless its member's own deletion has not finished or the
-           * browser is signed in as someone else, who signs out first.
+           * browser is signed in as someone else, who signs out first. A member who reconnects keeps the session that
+           * asked, while this browser still has it.
            */
-          const enter = async (did: Did): Promise<Entry<CompleteResult & { ok: true }>> => {
-            if (await heldByOther(did)) return { ok: false, reason: "other_account" };
+          const enter = async (
+            did: Did,
+            reconnecting: string | undefined,
+          ): Promise<Entry<CompleteResult & { ok: true }>> => {
+            const held = await heldSession();
+            if (held !== undefined && (held as { did?: unknown }).did !== did)
+              return { ok: false, reason: "other_account" };
+            if (reconnecting !== undefined) {
+              if (held?.id !== reconnecting) return { ok: false, reason: "expired" };
+              const unfinished = await unfinishedDeletion(did);
+              if (unfinished !== false) return { ok: false, reason: unfinished === undefined ? "failed" : "deleting" };
+              const result = {
+                ok: true,
+                sessionToken: await signedToken(held.token, ctx.context.secret),
+                expiresAt: held.expiresAt,
+                reconnected: true,
+              } as const;
+              return { ok: true, admit: () => Promise.resolve({ result, undo: () => Promise.resolve() }) };
+            }
             const key = { providerId: PROVIDER_ID, accountId: did };
             let account = await adapter.findAccountByKey(key);
             const signedUp = account === null;
             // Until the old account is gone, whoever deleted it cannot come back to it.
             if (account !== null) {
-              const unfinished = await deleting(did).catch(warnOf(log, "auth.deletion_unread"));
+              const unfinished = await unfinishedDeletion(did);
               if (unfinished !== false) return { ok: false, reason: unfinished === undefined ? "failed" : "deleting" };
             }
             if (account === null) {
@@ -219,6 +255,7 @@ export function atproto(
                   ok: true,
                   sessionToken: await signedToken(session.token, ctx.context.secret),
                   expiresAt: session.expiresAt,
+                  reconnected: false,
                 },
                 undo: () => adapter.deleteSession(session.token),
               };

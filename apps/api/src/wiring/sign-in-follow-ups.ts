@@ -22,6 +22,10 @@ export type SignInFollowUps = {
 export const createSignInFollowUps = (deps: SignInFollowUps) => {
   const { log, page } = deps;
   return {
+    /** When a signed-in member's grant is a new one: no sign-in to tell them of. */
+    reconnected(did: Did): void {
+      void deps.accountChecks.request(did).catch(warnOf(log, "sign_in.account_check_failed"));
+    },
     /** On every sign-in. */
     async signedIn(viewer: InboxViewer, userAgent: string | undefined): Promise<void> {
       // Not awaited: the homeserver never slows a sign-in; a failed try is the sweep's.
@@ -65,7 +69,8 @@ export const withFollowUps = (
       else {
         // An older version counts: the terms page asks for the new one, and their profile stays as it is meanwhile.
         if (await sessions.legal(headers)) followUps.member(viewer.did);
-        await followUps.signedIn(viewer, userAgent);
+        if (result.reconnected) followUps.reconnected(viewer.did);
+        else await followUps.signedIn(viewer, userAgent);
       }
     } catch {
       // The sign-in already succeeded. The next one can send the alert; this line carries no identifier.

@@ -48,6 +48,8 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 export type Sessions = {
   start(handle: string, nonce: string): Promise<StartResult>;
   create(nonce: string): Promise<StartResult>;
+  /** A new grant for the signed-in caller, whose session stays (atproto-plugin.ts `atprotoReconnect`). */
+  reconnect(headers: Headers, nonce: string): Promise<StartResult | "no_session">;
   complete(
     query: string,
     nonce: string,
@@ -175,6 +177,14 @@ export function createSessions(auth: Auth, options: SessionsOptions): Sessions {
     acceptLegal,
     start: (handle, nonce) => auth.api.atprotoSignIn({ body: { handle, nonce } }),
     create: (nonce) => auth.api.atprotoSignUp({ body: { nonce } }),
+    async reconnect(headers, nonce) {
+      try {
+        return await asCaller(auth, headers, () => auth.api.atprotoReconnect({ headers, body: { nonce } }));
+      } catch (error) {
+        if (unauthorized(error)) return "no_session";
+        throw error;
+      }
+    },
     // The session keeps the browser's name, never its whole User-Agent, and the address web saw it sign in from. No
     // header goes with the call: it stays a server call with no origin to check.
     async complete(query, nonce, userAgent, address, held) {

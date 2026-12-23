@@ -169,6 +169,42 @@ export function plugin({
       },
     )
     .post(
+      "/me/reconnect",
+      {
+        // The caller's own grant, at their own server: no resource to authorize.
+        caller: true,
+        parse: "json",
+        body: SignUpBody,
+        response: {
+          200: SignInStarted,
+          401: NoSession,
+          403: UNTRUSTED_ORIGIN,
+          502: StartRefused[502],
+          503: StartRefused[503],
+          ...ALWAYS,
+          400: StartRefused[400],
+        },
+        detail: {
+          summary: "Start reconnecting the caller's AT Protocol account: its authorization server's URL",
+          description:
+            "For a member whose grant ended (`session_ended`) while this browser stayed signed in. It finishes at " +
+            "`POST /auth/sign-in/atproto/callback`, which answers this same session: its age, and what the member " +
+            "confirmed in it, stay as they are. Only this browser, still signed in with this session, can finish it.",
+          tags: ["auth"],
+        },
+      },
+      async ({ request, body, status }) => {
+        const result = await sessions.reconnect(request.headers, body.nonce);
+        if (result === "no_session") return status(401, problem(401, result));
+        if (result.ok) return { url: result.url };
+        const { reason } = result;
+        if (answers(START_STATUS, reason, 400)) return status(400, problem(400, reason));
+        if (answers(START_STATUS, reason, 502)) return status(502, problem(502, reason));
+        if (answers(START_STATUS, reason, 503)) return status(503, problem(503, reason));
+        return unreachable(reason);
+      },
+    )
+    .post(
       "/auth/sign-in/atproto/callback",
       {
         public: true,

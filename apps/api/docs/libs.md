@@ -398,6 +398,10 @@ A failure whose outcome nobody knows, such as a lost answer to the write of step
 `app.replaced_grant` exists exactly when the new one is stored. The cleanup asks a server that is away again every hour,
 and after seven days deletes the row anyway. The last sign-out and an erasure take waiting rows with them.
 
+A signed-in member whose grant ended reconnects (`grant.reconnect`) in the same order, but keeps their session. The state
+names the session that asked, and step 7 makes none: it goes on only while this browser still holds that one, else
+`expired`. So reconnecting never makes a session younger and confirms nothing.
+
 An account's first sign-in goes in the same order. Between steps 7 and 8 it has a session and no set, which can do nothing
 that needs the member's data server.
 
