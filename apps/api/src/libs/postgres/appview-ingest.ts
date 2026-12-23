@@ -295,7 +295,7 @@ export function createIndexWriter(pool: Pool, { quietMs = QUIET_MS }: { readonly
         SELECT ${event.did}, ${event.handle}, ${event.active}, ${event.status}, now()
          WHERE app.hold_account(${event.did}) <> 'gone'
         ON CONFLICT (did) DO UPDATE
-          SET handle = EXCLUDED.handle, updated_at = now(), check_attempts = 0,
+          SET handle = coalesce(EXCLUDED.handle, a.handle), updated_at = now(), check_attempts = 0,
             active = a.active AND EXCLUDED.active,
             status = CASE WHEN EXCLUDED.active AND NOT a.active THEN a.status ELSE EXCLUDED.status END,
             check_due_at = CASE WHEN EXCLUDED.active AND NOT a.active THEN now() END`);
