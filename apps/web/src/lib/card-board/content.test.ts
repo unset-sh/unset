@@ -77,7 +77,7 @@ describe("contentOf and sameContent", () => {
 
 describe("withShow", () => {
   test("puts show where the owner's read has it, so the read after a save compares equal", () => {
-    // The read: kind, title, show, items (apps/api src/domains/page/card-kinds.ts).
+    // The read: kind, title, show, items (apps/api src/shared/records/card-kinds.ts).
     const read: LinksContent = { kind: "links", title: "Elsewhere", show: "icons", items: links.items };
     expect(JSON.stringify(withShow(links, "icons"))).toBe(JSON.stringify(read));
     expect(sameContent(withShow(links, "icons"), read)).toBe(true);

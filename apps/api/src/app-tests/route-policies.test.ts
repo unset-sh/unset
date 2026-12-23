@@ -1,6 +1,6 @@
 // What each route asks of its caller. A route added without a policy, or with another one than is written here, fails;
 // so does one removed and left here. The public ones are listed in public-routes.test.ts. That a route asks what it
-// declares is proved in internal-api.test.ts, and what each answer does in profile-permissions.integration.test.ts.
+// declares is proved in app.test.ts, and what each answer does in profile-permissions.integration.test.ts.
 import { expect, test } from "bun:test";
 import { internalApi } from "../app.ts";
 import { type Did, parseDid } from "../shared/identity/index.ts";

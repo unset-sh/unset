@@ -474,7 +474,7 @@ already exists by then, and is refused while the founder's account is being dele
 
 Tests: [`member-grants.integration.test.ts`](../src/wiring/member-grants.integration.test.ts) with two processes' wiring on
 one database, and [`outage.integration.test.ts`](../src/libs/postgres/outage.integration.test.ts) for the errors.
-[`second-sign-in.check.ts`](../src/wiring/second-sign-in.check.ts) runs second sign-ins against a real PDS, by hand.
+[`second-sign-in.check.ts`](../src/wiring/second-sign-in.check.ts) runs second sign-ins against a real PDS, every night (`bun run check:fence`).
 Specification: [OAuth for AT Protocol](https://atproto.com/specs/oauth).
 
 ## Founding a community (`libs/atproto/group-host/provision.ts`)
