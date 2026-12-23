@@ -135,6 +135,29 @@ export const REASON_SCREENS = {
     icon: "warning",
     href: "/(app)/settings/account",
   },
+  // A space of the member's that another app opened. The topic is what is in it.
+  space_open: {
+    title: "Others can read something you didn't make public",
+    topicTitle: "Others can read {topic}",
+    hint: "Another app changed who can read it. Treat it as public.",
+    body: "Another app you gave access to your account changed who can read something you keep there. Treat what is in it as public. unset saves nothing there while others can read it. Where unset can close it, it does, and you get a second notice. If none comes, only an app allowed to change this can close it, such as the one that opened it, or the service that hosts your account. Once it's closed, take that app's access away there.",
+    topicBody:
+      "Another app you gave access to your account changed who can read {topic}. Treat what is in it as public. unset saves nothing there while others can read it. Where unset can close it, it does, and you get a second notice. If none comes, only an app allowed to change this can close it, such as the one that opened it, or the service that hosts your account. Once it's closed, take that app's access away there.",
+    action: "Open Security",
+    icon: "warning",
+    href: "/(app)/settings/security",
+  },
+  space_closed: {
+    title: "Something others could read is closed again",
+    topicTitle: "Closed again: {topic}",
+    hint: "Others may have read what was in it before.",
+    body: "unset closed something another app had opened to others. Someone may have read or copied what was in it before. If you don't know the app that did it, take its access away where your account is hosted.",
+    topicBody:
+      "unset closed {topic}, which another app had opened to others. Someone may have read or copied what was in it before. If you don't know the app that did it, take its access away where your account is hosted.",
+    action: "Open Security",
+    icon: "warning",
+    href: "/(app)/settings/security",
+  },
 } as const satisfies Record<string, ReasonScreen>;
 
 export type NotificationReason = keyof typeof REASON_SCREENS;
