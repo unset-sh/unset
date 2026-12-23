@@ -32,6 +32,7 @@ spec:
           runAsGroup: 65534,
           fsGroup: 65534,
           seccompProfile: { type: RuntimeDefault },
+          sysctls: [{ name: net.ipv4.ping_group_range, value: "1 0" }],
         }
       containers:
         - name: traefik

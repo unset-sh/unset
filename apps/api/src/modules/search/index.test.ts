@@ -584,6 +584,45 @@ describe("search filter validation", () => {
     expect((await request("category=map&engines=map%20opt-in")).status).toBe(200);
     expect(asked[1]).toEqual(["garden", 1, "map", { engines: ["map opt-in"] }]);
   });
+  test("one search asks at most twelve sources, chosen or by default", async () => {
+    const asked: (readonly string[] | undefined)[] = [];
+    const sources = (count: number, defaultEnabled: boolean) =>
+      Array.from({ length: count }, (_, i) => ({
+        name: `${defaultEnabled ? "default" : "extra"} ${i}`,
+        defaultEnabled,
+        available: true,
+        paging: true,
+        categories: ["web"] as const,
+        languages: [],
+        language: false,
+        freshness: false,
+        safeSearch: false,
+      }));
+    const over = (defaults: number) =>
+      internalApi(
+        testDeps({
+          sessions: signedIn,
+          authorizer: active,
+          searchCapabilities: async () => ({
+            ...SEARCH_CAPS,
+            engines: [...sources(defaults, true), ...sources(60, false)],
+          }),
+          searchWeb: async (...args) => {
+            asked.push(args[3]?.engines);
+            return { ok: true, results: [], partial: false };
+          },
+        }),
+      );
+    const extras = (count: number) =>
+      new URLSearchParams({ q: "garden", engines: Array.from({ length: count }, (_, i) => `extra ${i}`).join(",") });
+    const app = over(3);
+    expect((await app.handle(new Request(`http://backend/search/web?${extras(13).toString()}`))).status).toBe(422);
+    expect(asked).toEqual([]);
+    expect((await app.handle(new Request(`http://backend/search/web?${extras(12).toString()}`))).status).toBe(200);
+    expect(asked[0]).toHaveLength(12);
+    expect((await over(13).handle(new Request("http://backend/search/web?q=garden"))).status).toBe(200);
+    expect(asked[1]).toHaveLength(12);
+  });
   test("unavailable capabilities fail recoverably before search", async () => {
     let calls = 0;
     const app = internalApi(

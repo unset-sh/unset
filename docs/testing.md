@@ -183,8 +183,8 @@ two real PDS, which it starts and removes, and to a stand-in group host, and the
 for one another. It needs a Postgres started with `-c shared_preload_libraries=pg_stat_statements`, as the one in the root `compose.yaml` is, and fails when a
 count changes.
 
-No check yet: the group host's `resolveHandle`, `provisionGroup` and picture calls (`libs/atproto/group-host/*.test.ts`),
-since `check:communities` makes its communities without a sign-in and saves no pictures, and `app.bsky.actor.getProfile` (`libs/atproto/network-history.test.ts`),
+No check yet: the group host's `provisionGroup` as unset's own client, whose metadata the host reads only over public
+https (`check:communities` founds with an app of the host's own kind), its avatar calls (`libs/atproto/group-host/*.test.ts`), and `app.bsky.actor.getProfile` (`libs/atproto/network-history.test.ts`),
 since it runs no Bluesky app view.
 
 ## In CI

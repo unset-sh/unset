@@ -43,13 +43,17 @@ source=$tree/deploy/environments/k3s-staging
 # The rendered environment: the commit's app/ with this deployment's image digests and ids, and its edge/.
 # It stays in this run's own folder, so another run cannot change what this one applies.
 render() {
+  local outside
   read_kept
+  # Whether mail goes to the outside too (secrets.sh, mail/).
+  outside=$(k get secret mail-relay --ignore-not-found -o name) || { echo "Could not read whether mail goes out; stopped" >&2; exit 1; }
   mkdir -p "$source/local/app"
   {
     echo "apiVersion: kustomize.config.k8s.io/v1beta1"
     echo "kind: Kustomization"
     echo "namespace: unset"
     echo "resources: [../../app]"
+    if [[ -d $source/mail && -n $outside ]]; then echo "components: [../../mail]"; fi
     echo "configMapGenerator:"
     echo "  - name: release"
     echo "    behavior: merge"
@@ -188,9 +192,18 @@ fi
 # Nor may the plugin worker, which no release that this script deploys has. Events still in its stream are dropped.
 k delete deployment/plugin-worker --ignore-not-found --cascade=foreground --wait
 k delete networkpolicy/plugin-worker secret/plugin-worker --ignore-not-found
+# A release from before search keeps neither its pods nor their way to the internet.
+search=()
+if grep -q "name: searxng$" "$tree/app.yaml"; then
+  search=(deployment/smokescreen deployment/searxng)
+else
+  k delete deployment/searxng deployment/smokescreen --ignore-not-found --cascade=foreground --wait
+  k delete service/searxng service/smokescreen networkpolicy/searxng networkpolicy/smokescreen --ignore-not-found
+fi
+if ! grep -q "name: mailpit-outside$" "$tree/app.yaml"; then k delete networkpolicy/mailpit-outside --ignore-not-found; fi
 phase config
 phase data
-k wait --for=condition=Ready cluster.postgresql.cnpg.io/postgres cluster.postgresql.cnpg.io/plc-db --timeout=900s
+k wait --for=condition=Ready cluster.postgresql.cnpg.io/postgres cluster.postgresql.cnpg.io/plc-db cluster.postgresql.cnpg.io/ozone-db --timeout=900s
 rolled_out deployment/valkey statefulset/valkey-queue statefulset/rustfs deployment/mailpit
 
 phase identity
@@ -222,7 +235,8 @@ phase config
 stop_other member-locks locks
 phase app
 rolled_out deployment/api deployment/web deployment/image-worker deployment/plugin-runner \
-  statefulset/tap deployment/indexer
+  statefulset/tap deployment/indexer deployment/ozone statefulset/group-host deployment/group-host-console \
+  ${search[@]+"${search[@]}"}
 # A copy that is replaced still finishes its requests, which a rollout does not wait for. OpenFGA goes after the last one.
 # Its database, its role and its values in `material` stay (README, Take OpenFGA away).
 if [[ -n $leaving ]]; then

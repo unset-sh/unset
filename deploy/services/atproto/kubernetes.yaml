@@ -36,6 +36,7 @@ spec:
           runAsGroup: 65532,
           fsGroup: 65532,
           seccompProfile: { type: RuntimeDefault },
+          sysctls: [{ name: net.ipv4.ping_group_range, value: "1 0" }],
         }
       initContainers:
         # An environment may switch off its guard against private addresses, and then only the network rules hold it. So
@@ -97,6 +98,8 @@ spec:
   enablePDB: false
   imageName: ghcr.io/cloudnative-pg/postgresql:18-standard-trixie@sha256:098d55e73d851849dc7eb0cc4d7f2c93c33c57696bcccccedbde746641e21b54
   enableSuperuserAccess: false
+  # The operator adds only the user, the group and the seccomp profile to what stands here, so the rest is named.
+  podSecurityContext: { runAsNonRoot: true, fsGroup: 26, sysctls: [{ name: net.ipv4.ping_group_range, value: "1 0" }] }
   certificates:
     serverCASecret: postgres-server-ca
     serverTLSSecret: plc-db-server-tls
@@ -151,6 +154,7 @@ spec:
           runAsGroup: 65532,
           fsGroup: 65532,
           seccompProfile: { type: RuntimeDefault },
+          sysctls: [{ name: net.ipv4.ping_group_range, value: "1 0" }],
         }
       containers:
         - name: plc
@@ -214,6 +218,7 @@ spec:
           runAsGroup: 65532,
           fsGroup: 65532,
           seccompProfile: { type: RuntimeDefault },
+          sysctls: [{ name: net.ipv4.ping_group_range, value: "1 0" }],
         }
       containers:
         - name: tap
@@ -285,7 +290,13 @@ spec:
       automountServiceAccountToken: false
       enableServiceLinks: false
       securityContext:
-        { runAsNonRoot: true, runAsUser: 65532, runAsGroup: 65532, seccompProfile: { type: RuntimeDefault } }
+        {
+          runAsNonRoot: true,
+          runAsUser: 65532,
+          runAsGroup: 65532,
+          seccompProfile: { type: RuntimeDefault },
+          sysctls: [{ name: net.ipv4.ping_group_range, value: "1 0" }],
+        }
       containers:
         - name: handle-dns
           image: oven/bun:1.5.0-slim@sha256:87bb0c95059d336a4f0eeb75385e4035a6027e7323ac0d91587c2fa83e44123d
@@ -301,3 +312,116 @@ spec:
       volumes:
         - { name: files, configMap: { name: handle-dns-files } }
         - { name: tmp, emptyDir: { sizeLimit: 32Mi } }
+---
+# The group host and its console, one image (compose.yaml). /data holds the communities' repositories, blobs and signing
+# keys (host-secrets.json), and nothing can make those again: back that volume up.
+apiVersion: v1
+kind: Service
+metadata:
+  name: group-host
+  namespace: unset
+  labels: { unset.sh/phase: app }
+spec:
+  selector: { app: group-host }
+  ports: [{ port: 2600 }]
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: group-host
+  namespace: unset
+  labels: { unset.sh/phase: app }
+spec:
+  # Its data is SQLite files, so there is never a second one.
+  replicas: 1
+  serviceName: group-host
+  selector: { matchLabels: { app: group-host } }
+  template:
+    metadata:
+      labels: { app: group-host }
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        {
+          runAsNonRoot: true,
+          runAsUser: 65532,
+          runAsGroup: 65532,
+          fsGroup: 65532,
+          seccompProfile: { type: RuntimeDefault },
+          sysctls: [{ name: net.ipv4.ping_group_range, value: "1 0" }],
+        }
+      terminationGracePeriodSeconds: 30
+      containers:
+        - name: group-host
+          image: ghcr.io/bluesky-social/group-host@sha256:9d16c0e1245e305000f61be137b8e4901bf24ce0079f7ecf930491494f2b5e5b
+          securityContext:
+            { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+          command: [group-host]
+          envFrom: [{ configMapRef: { name: group-host } }]
+          ports: [{ containerPort: 2600 }]
+          readinessProbe: { httpGet: { path: /xrpc/_health, port: 2600 }, timeoutSeconds: 5 }
+          livenessProbe:
+            { httpGet: { path: /xrpc/_health, port: 2600 }, timeoutSeconds: 5, periodSeconds: 20, failureThreshold: 6 }
+          resources: { requests: { cpu: 50m, memory: 64Mi }, limits: { cpu: "1", memory: 2Gi } }
+          volumeMounts: [{ name: data, mountPath: /data }, { name: tmp, mountPath: /tmp }]
+      volumes:
+        - { name: tmp, emptyDir: { sizeLimit: 256Mi } }
+  volumeClaimTemplates:
+    - metadata: { name: data }
+      spec: { accessModes: [ReadWriteOnce], resources: { requests: { storage: 2Gi } } }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: group-host-console
+  namespace: unset
+  labels: { unset.sh/phase: app }
+spec:
+  selector: { app: group-host-console }
+  ports: [{ port: 2601 }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: group-host-console
+  namespace: unset
+  labels: { unset.sh/phase: app }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: group-host-console } }
+  template:
+    metadata:
+      labels: { app: group-host-console }
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        {
+          runAsNonRoot: true,
+          runAsUser: 65532,
+          runAsGroup: 65532,
+          fsGroup: 65532,
+          seccompProfile: { type: RuntimeDefault },
+          sysctls: [{ name: net.ipv4.ping_group_range, value: "1 0" }],
+        }
+      terminationGracePeriodSeconds: 35
+      containers:
+        - name: group-host-console
+          image: ghcr.io/bluesky-social/group-host@sha256:9d16c0e1245e305000f61be137b8e4901bf24ce0079f7ecf930491494f2b5e5b
+          securityContext:
+            { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+          command: [node, /app/build]
+          env:
+            - { name: HOST, value: 0.0.0.0 }
+            - { name: PORT, value: "2601" }
+            - { name: GROUP_HOST, value: "http://group-host:2600" }
+            - { name: BODY_SIZE_LIMIT, value: "52428800" }
+            - { name: ORIGIN, valueFrom: { configMapKeyRef: { name: group-host, key: PUBLIC_URL } } }
+          ports: [{ containerPort: 2601 }]
+          readinessProbe: { httpGet: { path: /, port: 2601 }, timeoutSeconds: 5 }
+          livenessProbe: { tcpSocket: { port: 2601 }, periodSeconds: 20, failureThreshold: 6 }
+          resources: { requests: { cpu: 50m, memory: 160Mi }, limits: { cpu: 500m, memory: 512Mi } }
+          volumeMounts: [{ name: tmp, mountPath: /tmp }]
+      volumes:
+        - { name: tmp, emptyDir: { sizeLimit: 256Mi } }

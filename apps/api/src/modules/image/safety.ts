@@ -70,6 +70,16 @@ export function parseHeldList(text: string, fallbackList = "held"): HeldList {
   };
 }
 
+/** The nearest match of any of a picture's hashes, with the hash that made it. */
+export function nearestMatch(list: HeldList, pdqs: readonly Pdq[]) {
+  return pdqs
+    .flatMap((pdq) => {
+      const match = list.match(pdq);
+      return match === undefined ? [] : [{ pdq, match }];
+    })
+    .sort((a, b) => a.match.distance - b.match.distance)[0];
+}
+
 /** What unset already holds about the upload as it arrives: nothing is collected for a match that is not here. */
 export type UploadContext = {
   readonly at: Date;
@@ -110,12 +120,7 @@ export function createPictureScreen(deps: {
   readonly events?: ScreenEvents;
 }): PictureScreen {
   return async ({ pdqs, ...upload }) => {
-    const [nearest] = pdqs
-      .flatMap((pdq) => {
-        const match = deps.list.match(pdq);
-        return match === undefined ? [] : [{ pdq, match }];
-      })
-      .sort((a, b) => a.match.distance - b.match.distance);
+    const nearest = nearestMatch(deps.list, pdqs);
     if (nearest === undefined) return "clear";
     const [kept, flagged] = await Promise.all([
       deps.keep({ ...upload, ...nearest }).then(

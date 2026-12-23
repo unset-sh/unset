@@ -1,5 +1,6 @@
-// What is left to revoke of community grants whose member deleted their account (schema `group_grant_end`). The
-// deletion moves them here as it starts, so nothing finds one again to use, and it waits for no community's server. Only
+// What is left to revoke of community grants whose member deleted their account or left the community, or that could
+// not be saved (schema `group_grant_end`). A deletion moves them here as it starts, and leaving moves the one, so
+// nothing finds one again to use, and neither waits for a community's server. Only
 // the pass that revokes them reads this (wiring/group-grant-ends.ts), and each goes within KEPT_MS, revoked or not.
 // Raw SQL: rows are claimed with SKIP LOCKED, and the clock and the locks are Postgres's own.
 import { createDb, type Pool } from "@unset-sh/db";
@@ -18,8 +19,8 @@ export const KEPT_MS = 24 * 60 * MINUTE_MS;
 export const GAPS_MS = [15, 60, 120, 240, 480, 480].map((minutes) => minutes * MINUTE_MS);
 
 /**
- * One to revoke now, or why it can't be: `unreadable`, its seal does not open and never will; `key_missing`, it is under
- * a key this process does not have, which another copy may.
+ * One to revoke now, or why it can't be yet: `key_missing`, it is under a key this process does not have; `unreadable`,
+ * it does not open, damaged or under another key of the same id. Another copy, or a corrected key ring, may open either.
  */
 export type GrantEnd<E> = { readonly id: string } & (
   { readonly value: E } | { readonly closed: "unreadable" | "key_missing" }
@@ -31,6 +32,10 @@ export type GroupGrantEnds<E> = {
    * again, and what they have now is theirs.
    */
   retire(member: Did, erasure: ErasureId): Promise<void>;
+  /** Moves the member's grant on `group` here, if they hold one. */
+  retireOne(member: Did, group: Did): Promise<void>;
+  /** Keeps a grant that no row holds. */
+  add(grant: E): Promise<void>;
   /**
    * Up to `limit` due at `now`, the longest due first. Each has its next try set as it is taken, so a process that stops
    * here, or another beside it, does not ask the same server again at once.
@@ -66,7 +71,23 @@ export function createGroupGrantEnds<V, E>({
       return { id, value: sealer.unsealJson(sealed, context(id)) as E };
     } catch (error) {
       if (!(error instanceof SealError)) throw error;
-      return { id, closed: error.code === "seal.unknown_kid" ? "key_missing" : "unreadable" };
+      const missing = error.code === "seal.unknown_kid";
+      log.warn(missing ? "oauth.unseal_key_missing" : "oauth.unseal_failed", { kind: "group_grant_end" });
+      return { id, closed: missing ? "key_missing" : "unreadable" };
+    }
+  };
+  type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
+  const insert = async (on: Transaction | typeof db, grant: E) => {
+    const id = crypto.randomUUID();
+    await on.execute(sql`
+      INSERT INTO app.group_grant_end (id, sealed, expires_at)
+      VALUES (${id}::uuid, ${sealer.sealJson(grant, context(id))}, now() + ${KEPT_MS} * interval '1 millisecond')`);
+  };
+  const move = async (tx: Transaction, held: readonly { readonly key: string; readonly sealed: string }[]) => {
+    for (const { key, sealed } of held) {
+      const grant = openGrant(sealed, key);
+      if (grant !== undefined) await insert(tx, keep(grant));
+      await tx.execute(sql`DELETE FROM app.group_grant WHERE key = ${key}`);
     }
   };
   return {
@@ -78,19 +99,18 @@ export function createGroupGrantEnds<V, E>({
         // A renewal on its way lands first, or finds no grant and has what it was given revoked by the library.
         const held = await tx.execute<{ key: string; sealed: string }>(sql`
           SELECT key, sealed FROM app.group_grant WHERE member_did = ${member} ORDER BY key FOR UPDATE`);
-        for (const { key, sealed } of held) {
-          const grant = openGrant(sealed, key);
-          if (grant !== undefined) {
-            const id = crypto.randomUUID();
-            await tx.execute(sql`
-              INSERT INTO app.group_grant_end (id, sealed, expires_at)
-              VALUES (${id}::uuid, ${sealer.sealJson(keep(grant), context(id))},
-                      now() + ${KEPT_MS} * interval '1 millisecond')`);
-          }
-          await tx.execute(sql`DELETE FROM app.group_grant WHERE key = ${key}`);
-        }
+        await move(tx, held);
       });
     },
+    async retireOne(member, group) {
+      await db.transaction(async (tx) => {
+        const held = await tx.execute<{ key: string; sealed: string }>(sql`
+          SELECT key, sealed FROM app.group_grant
+           WHERE member_did = ${member} AND group_did = ${group} FOR UPDATE`);
+        await move(tx, held);
+      });
+    },
+    add: (grant) => insert(db, grant),
     async take(now, limit) {
       const rows = await db.execute<{ id: string; sealed: string }>(sql`
         UPDATE app.group_grant_end AS held

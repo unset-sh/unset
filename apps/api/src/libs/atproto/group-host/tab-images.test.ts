@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { type Did, parseDid } from "../../../shared/identity/index.ts";
 import type { PdsCall } from "../pds/repo-record.ts";
 import type { ServiceIdentity } from "../service-identity.ts";
+import type { HostedGroups } from "./hosted.ts";
 import { createTabImages } from "./tab-images.ts";
 import { LIST_RECORDS } from "./space-index.ts";
 import { GET_SPACE_BLOB, tabSpace } from "./tabs.ts";
@@ -46,6 +47,8 @@ type Host = {
   unread?: readonly Tab[];
   /** Those who write the tabs as the group. */
   editors?: readonly Did[] | "unavailable";
+  /** What the host lets an editor write on a tab, else its cards. */
+  editorsWrite?: string;
 };
 
 const CARD = `at://${GROUP}/sh.unset.card/${RKEY}`;
@@ -66,7 +69,7 @@ const cardWith = (...pictures: { rkey: string; cid: string }[]) => ({
   },
 });
 
-function images(host: Host = {}) {
+function images(host: Host = {}, hosted: HostedGroups = async () => ({ ok: true, handle: "riders.c.unset.test" })) {
   const asked: { lxm: string; tab: Tab; auth: string | null; query: URLSearchParams }[] = [];
   const pdsCall = (async (_ctx, did, op) => {
     expect(did).toBe(ME);
@@ -111,12 +114,19 @@ function images(host: Host = {}) {
     url: new URL("https://groups.unset.test"),
     did: HOST,
     identity,
+    hosted,
     pdsCall,
     asGroup: async (member, _group, space) => {
       asked.push({ lxm: "asGroup", tab: space.split("/").at(-1) as Tab, auth: null, query: new URLSearchParams() });
       if (host.editors === "unavailable") return { ok: false, failure: "host_unreachable" };
       return host.editors?.includes(member) === true
-        ? { ok: true, value: {} as never }
+        ? {
+            ok: true,
+            value: {
+              fetchHandler: () => Promise.reject(new Error("nothing is written")),
+              scope: `atproto space:sh.unset.community?authority=${GROUP}&skey=${space.split("/").at(-1)}&${host.editorsWrite ?? "collection=sh.unset.card&action=create"}`,
+            },
+          }
         : { ok: false, failure: "forbidden" };
     },
     fetch,
@@ -128,6 +138,14 @@ function images(host: Host = {}) {
 const notHere = () => Response.json({ records: [] });
 
 describe("a community tab's picture", () => {
+  test("an account that is not this host's has none here, and the host is not asked", async () => {
+    for (const reason of ["not_found", "unavailable"] as const) {
+      const { read, asked } = images({}, async () => ({ ok: false, reason }));
+      expect(await read(GROUP, RKEY, VERSION, ME)).toEqual({ ok: false, reason });
+      expect(asked).toEqual([]);
+    }
+  });
+
   test("a Public picture is read as unset, by its URI, and its file comes from the host without metadata", async () => {
     const { read, asked } = images();
     const shown = await read(GROUP, RKEY, VERSION, undefined);
@@ -255,6 +273,13 @@ describe("a community picture opened by its address", () => {
   test.each(closed)("%s opens for someone who edits the tab, as in its picture chooser", async (_where, host) => {
     expect(await open({ ...host, editors: [ME] }, ME)).toBe(200);
     expect(await open({ ...host, editors: "unavailable" }, ME)).toBe(404);
+    // Someone who writes other records there, or only deletes cards, shows no picture and is shown none.
+    for (const editorsWrite of [
+      "collection=com.example.other&action=create",
+      "collection=sh.unset.card&action=delete",
+      "action=read",
+    ])
+      expect(await open({ ...host, editors: [ME], editorsWrite }, ME)).toBe(404);
   });
 
   test("a card on a tab for fewer people shows a picture kept on a wider one, to those who read both", async () => {
