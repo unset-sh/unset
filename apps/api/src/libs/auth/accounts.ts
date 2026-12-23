@@ -40,6 +40,10 @@ export function createAccounts(
         const member = await memberOf();
         if (member?.did !== asked.did) return "no_session";
         const stop = claim === undefined ? lost : AbortSignal.any([lost, claim.lost]);
+        // What goes from the member's server does not come back, so from here on a cancel is told it is too late.
+        const request =
+          claim === undefined || clearRecords === undefined ? claim?.request : ((await claim.commit()) ?? undefined);
+        if (claim !== undefined && request === undefined) throw new Error("account: the deletion request is gone");
         const cleared = await clearRecords?.(member.did, stop);
         if (cleared === "session_ended") return "no_session";
         if (stop.aborted) throw new Error("account: a lock is lost");
@@ -52,7 +56,7 @@ export function createAccounts(
           value: member.userId,
           expiresAt: new Date(Date.now() + DELETE_TOKEN_S * 1000),
         });
-        await deletingWith({ request: claim?.request }, () =>
+        await deletingWith({ request }, () =>
           asCaller(auth, headers, () => auth.api.deleteUser({ headers, body: { token } })),
         );
         return "ok";

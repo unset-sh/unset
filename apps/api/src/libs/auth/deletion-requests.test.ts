@@ -46,6 +46,13 @@ function world(
           });
           return row !== undefined && matches ? Number(kept.delete(id)) : 0;
         },
+        updateMany: ({ where, update }: { where: { field: string; value: unknown }[]; update: object }) => {
+          const id = where.find((w) => w.field === "identifier")?.value as string;
+          const row = kept.get(id);
+          if (row === undefined || row.value !== where.find((w) => w.field === "value")?.value) return 0;
+          kept.set(id, { ...row, ...update });
+          return 1;
+        },
       },
       internalAdapter: {
         findVerificationValue: (key: string) => kept.get(key) ?? null,
@@ -147,6 +154,7 @@ describe("asking to delete without a confirmation", () => {
         requestedAt: START,
         deletableFrom: new Date(START.getTime() + DELETE_WAIT_S * 1000),
         expiresAt: new Date(START.getTime() + (DELETE_WAIT_S + DELETE_WINDOW_S) * 1000),
+        begun: false,
       },
     });
     expect(DELETE_WAIT_S).toBe(72 * HOUR_S);
@@ -339,5 +347,23 @@ describe("deleting with a request", () => {
     expect(await requests.current(h)).toEqual(asked.ok ? asked.request : null);
     expect(await cancelNow(requests)).toBe("ok");
     expect(await requests.current(h)).toBeNull();
+  });
+
+  test("one whose deletion has begun is kept past its lapse, cannot be cancelled and is used by the next try", async () => {
+    const { requests, after, signIn } = world();
+    await requests.request(h);
+    after(73 * HOUR_S);
+    signIn("s2");
+    const stopped = await requests.deleteWith(h, async (claim) => [await claim.commit(), await claim.commit()]);
+    const kept = stopped.ok ? stopped.result : [];
+    expect(kept[0]).toMatch(/ begun$/);
+    expect(kept[1]).toBe(kept[0] ?? "");
+    expect(await cancelNow(requests)).toBe("begun");
+    after(DELETE_WINDOW_S * 2);
+    signIn("s3");
+    expect(await requests.current(h)).toMatchObject({ begun: true });
+    expect(await requests.request(h)).toMatchObject({ ok: true, created: false, request: { begun: true } });
+    expect(await cancelNow(requests)).toBe("begun");
+    expect(await requests.deleteWith(h, async ({ request }) => request)).toMatchObject({ ok: true, result: kept[0] });
   });
 });
