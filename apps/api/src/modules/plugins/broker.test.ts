@@ -14,7 +14,7 @@ import {
   type RunCall,
   type RunOutcome,
 } from "./broker.ts";
-import { heldAs, memoryData } from "./test-ports.ts";
+import { heldAs, memoryData, neverOff } from "./test-ports.ts";
 import { lexiconCheckedCall } from "../../shared/xrpc-output.ts";
 
 /** The plugins domain, with every answer to a plugin's call held to the method's output lexicon. */
@@ -51,6 +51,7 @@ test("a run that throws is answered unavailable, and its error is logged", async
       save: async () => {},
       remove: async () => {},
     },
+    switches: neverOff,
     projection: { project: async () => {} },
     runner: {
       timeoutMs: 1_000,
@@ -81,6 +82,7 @@ test(`a member past ${MAX_RUNS_PER_MEMBER} runs at once is answered unavailable,
       save: async () => {},
       remove: async () => {},
     },
+    switches: neverOff,
     projection: { project: async () => {} },
     runner: {
       timeoutMs: 1_000,
@@ -126,6 +128,7 @@ describe("a run's calls to Core", () => {
       save: async () => {},
       remove: async () => {},
     },
+    switches: neverOff,
     projection: { project: async () => {} },
     runner: {
       timeoutMs: 1_000,
@@ -320,6 +323,7 @@ describe("storage", () => {
         save: async () => {},
         remove: async (_did, name) => void removed.push(name),
       },
+      switches: neverOff,
       projection: options.projection ?? { project: async () => {} },
       runner: {
         timeoutMs: 1_000,
@@ -589,6 +593,7 @@ describe("notify", () => {
         save: async () => {},
         remove: async () => {},
       },
+      switches: neverOff,
       projection: { project: async () => {} },
       runner: {
         timeoutMs: 1_000,
@@ -666,7 +671,7 @@ describe("notify", () => {
 describe("an event run", () => {
   const CHANGED = "sh.unset.plugin.event.profileChanged";
   const notes = { name: "notes", author: AUTHOR, title: "Notes", operations: [CHANGED] } as unknown as Manifest;
-  const raised = { did: ALICE, plugin: "notes", event: CHANGED, version: "1" } as const;
+  const raised = { did: ALICE, plugin: "notes", event: CHANGED, version: "1", release: "p.0" } as const;
   const setup = (granted: string[], fga = "allow") => {
     const inputs: unknown[] = [];
     /** What Core answers the plugin when it calls the event itself. */
@@ -685,6 +690,7 @@ describe("an event run", () => {
         save: async () => {},
         remove: async () => {},
       },
+      switches: neverOff,
       projection: { project: async () => {} },
       runner: {
         timeoutMs: 1_000,
@@ -716,6 +722,7 @@ describe("an event run", () => {
     });
     expect(await yes.plugins.runEvent({ ...raised, plugin: "other" }, {})).toBeNull();
     expect(await yes.plugins.runEvent({ ...raised, version: "2" }, {})).toBeNull();
+    expect(await yes.plugins.runEvent({ ...raised, release: "another.0" }, {})).toBeNull();
   });
 });
 
@@ -735,6 +742,7 @@ test("syncing a member writes each installation they hold to the authorizer agai
       save: async () => {},
       remove: async () => {},
     },
+    switches: neverOff,
     projection: { project: async (did, name, state) => void projected.push([did, name, state]) },
     runner: { timeoutMs: 1_000, run: async () => ({ ok: true, value: null }) },
     data: memoryData(new Map()),
@@ -776,6 +784,7 @@ describe("bookmarks", () => {
         save: async () => {},
         remove: async (_did, name) => void removed.push(name),
       },
+      switches: neverOff,
       projection: { project: async () => {} },
       runner: {
         timeoutMs: 1_000,
@@ -898,6 +907,7 @@ describe("installing when the authorizer write fails", () => {
           records.delete(name);
         },
       },
+      switches: neverOff,
       projection: {
         project: async (_did, _name, state) => {
           if (failing.project && projected.length === 0) {
@@ -977,6 +987,7 @@ describe("installing when the authorizer write fails", () => {
         save: async (_did, name, state) => void records.set(name, state),
         remove: async (_did, name) => void records.delete(name),
       },
+      switches: neverOff,
       projection: {
         project: async () => {
           throw new Error("authorizer down");
@@ -1011,6 +1022,7 @@ describe("installing when the authorizer write fails", () => {
         save: async (_did, name, state) => void records.set(name, state),
         remove: async (_did, name) => void records.delete(name),
       },
+      switches: neverOff,
       projection: {
         project: () => {
           calls += 1;
@@ -1071,6 +1083,7 @@ describe("an author change", () => {
           row = null;
         },
       },
+      switches: neverOff,
       projection: { project: async () => {} },
       runner: {
         timeoutMs: 1_000,
@@ -1126,6 +1139,7 @@ describe("an author change", () => {
         save: async () => {},
         remove: async () => {},
       },
+      switches: neverOff,
       projection: { project: async () => {} },
       runner: { timeoutMs: 1_000, run: async () => ({ ok: true, value: null }) },
       data: memoryData(new Map()),
@@ -1145,7 +1159,9 @@ describe("an author change", () => {
     const changed = { enabled: true, operations: [READ, CHANGED], author: OLD } as InstallationState;
     const { plugins } = setup(changed);
     const { version = "" } = heldAs(changed) ?? {};
-    expect(await plugins.runEvent({ did: ALICE, plugin: "hello", event: CHANGED, version }, null)).toBeNull();
+    expect(
+      await plugins.runEvent({ did: ALICE, plugin: "hello", event: CHANGED, version, release: "p.0" }, null),
+    ).toBeNull();
     expect(await plugins.settings(ALICE, "hello")).toBeNull();
 
     let answer: unknown;

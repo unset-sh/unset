@@ -7,32 +7,38 @@ const ALICE = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;
 const PROFILE = "sh.unset.plugin.event.profileChanged";
 const AT = "2026-12-08T01:02:03.000Z";
 
-test("an event about a member asks for one run for each enabled installation that holds it", async () => {
+test("an event about a member asks for one run for each enabled installation that holds it, unless its plugin is off for everyone", async () => {
   const installed = new Map<string, HeldInstallation>([
     ["notes", { enabled: true, operations: [PROFILE], version: "7.5" }],
     ["off", { enabled: false, operations: [PROFILE], version: "1" }],
+    ["stopped", { enabled: true, operations: [PROFILE], version: "1" }],
     ["quiet", { enabled: true, operations: ["sh.unset.plugin.notify"], version: "1" }],
   ]);
   const asked: string[] = [];
   const ports = {
     installations: { held: async () => installed },
+    release: async (plugin: string) => (plugin === "stopped" ? null : "abc.2"),
     enqueue: async (id: string) => void asked.push(id),
   };
   await raiseFor(ports, ALICE, PROFILE, AT);
-  expect(asked.map(parseOccurrence)).toEqual([{ did: ALICE, plugin: "notes", event: PROFILE, at: AT, version: "7.5" }]);
+  expect(asked.map(parseOccurrence)).toEqual([
+    { did: ALICE, plugin: "notes", event: PROFILE, at: AT, version: "7.5", release: "abc.2" },
+  ]);
 });
 
 test.each([
   "",
-  `${PROFILE}/${AT}/notes/7.5`,
+  `${PROFILE}/${AT}/notes/7.5/abc.2`,
+  `${PROFILE}/${AT}/notes/7.5/${ALICE}`,
+  `${PROFILE}/${AT}/notes/7.5/abc/${ALICE}`,
   `${PROFILE}/${AT}/notes/${ALICE}`,
-  `${PROFILE}/${AT}/notes/a b/${ALICE}`,
-  `${PROFILE}/${AT}/notes/7.5/${ALICE}/more`,
-  `${PROFILE}/${AT}/notes/7.5/alice`,
-  `${PROFILE}/${AT}/No Notes/7.5/${ALICE}`,
-  `${PROFILE}/yesterday/notes/7.5/${ALICE}`,
-  `sh.unset.plugin.notify/${AT}/notes/7.5/${ALICE}`,
-  `sh.unset.plugin.event.gone/${AT}/notes/7.5/${ALICE}`,
+  `${PROFILE}/${AT}/notes/a b/abc.2/${ALICE}`,
+  `${PROFILE}/${AT}/notes/7.5/abc.2/${ALICE}/more`,
+  `${PROFILE}/${AT}/notes/7.5/abc.2/alice`,
+  `${PROFILE}/${AT}/No Notes/7.5/abc.2/${ALICE}`,
+  `${PROFILE}/yesterday/notes/7.5/abc.2/${ALICE}`,
+  `sh.unset.plugin.notify/${AT}/notes/7.5/abc.2/${ALICE}`,
+  `sh.unset.plugin.event.gone/${AT}/notes/7.5/abc.2/${ALICE}`,
 ])("an id that names no event of a member's is none: %p", (id) => {
   expect(parseOccurrence(id)).toBeNull();
 });

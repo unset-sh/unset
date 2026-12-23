@@ -9,6 +9,7 @@ import { memoryData } from "../modules/plugins/test-ports.ts";
 import { createPluginRunner } from "../libs/plugin-sandbox/index.ts";
 import { createPostgresAuthorizer } from "../libs/postgres/authorizer.ts";
 import { createPluginInstallations } from "../libs/postgres/plugin-installations.ts";
+import { createPluginSwitch } from "../libs/postgres/plugin-switch.ts";
 import { createPool } from "../libs/postgres/pool.ts";
 import type { ValkeyOptions } from "../libs/valkey/client.ts";
 import { createJobs } from "../libs/valkey/jobs.ts";
@@ -57,6 +58,7 @@ if (import.meta.main) {
     },
     packages: { file: () => Promise.resolve("module") },
     store: installations,
+    switches: createPluginSwitch(pool),
     projection: { project: nothing },
     runner: createPluginRunner({ url: options.runner, timeoutMs: 20_000 }),
     authorizer: createPostgresAuthorizer({ pool, log, timeoutMs: 2_000 }),

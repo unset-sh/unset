@@ -19,7 +19,17 @@ export const load: PageServerLoad = async ({ locals, cookies }) => {
   if (read.ok)
     return {
       plugins: read.plugins.map((plugin) => ({
-        ...only(plugin, "name", "version", "title", "description", "author", "operations", "installation"),
+        ...only(
+          plugin,
+          "name",
+          "version",
+          "title",
+          "description",
+          "author",
+          "operations",
+          "installation",
+          "switchedOff",
+        ),
         notAllowed: notAllowed(plugin),
         by: authorLabel(plugin),
         openable: isOpenable(plugin),

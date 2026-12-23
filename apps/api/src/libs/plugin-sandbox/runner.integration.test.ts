@@ -21,7 +21,7 @@ import { lexiconCheckedCall } from "../../shared/xrpc-output.ts";
 import { createOpenFgaAuthz } from "../openfga/index.ts";
 import { createPluginCatalog } from "../plugin-store/catalog.ts";
 import { createPluginRunner } from "./index.ts";
-import { memoryData } from "../../modules/plugins/test-ports.ts";
+import { memoryData, neverOff } from "../../modules/plugins/test-ports.ts";
 import { startTestRunner, type TestRunner } from "./test-runner.ts";
 
 /** Core's bookmark operations for a test that calls none of them. */
@@ -91,6 +91,7 @@ const plugins = (timeoutMs = 10_000, authorizer = () => access.authorizer) =>
     catalog: createPluginCatalog(packages, catalogIds, log),
     packages,
     store,
+    switches: neverOff,
     projection: access.plugins,
     runner: checkedRunner(timeoutMs),
     authorizer: authorizer(),

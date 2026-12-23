@@ -17,7 +17,7 @@ import type { Authorizer } from "../shared/authz/index.ts";
 import { createPublicPages, type PublicPages } from "../shared/authz/public-page.ts";
 import { type Did, parseDid } from "../shared/identity/index.ts";
 import { createPlugins, type InstallationStore, type RunCall } from "../modules/plugins/broker.ts";
-import { memoryData } from "../modules/plugins/test-ports.ts";
+import { memoryData, neverOff } from "../modules/plugins/test-ports.ts";
 import { startTestMembers } from "../libs/auth/test-members.ts";
 import { startTestOpenFga } from "../libs/openfga/test-store.ts";
 import { createNotificationStore } from "../libs/postgres/notification-store.ts";
@@ -201,6 +201,7 @@ beforeAll(async () => {
         await store.remove(...gone);
       },
     },
+    switches: neverOff,
     projection: {
       project: async (...projected) => {
         stopping("the grants");
@@ -409,7 +410,12 @@ describe.each(DECIDERS)("decided by %s", (by) => {
         expect(await authorizerSays(step)).toBe(unrevoked ? "allow" : "deny");
         expect(await run(ME)).toBe("404 not_found");
         const version = (await store.get(ME, "one"))?.version ?? "";
-        expect(await plugins.runEvent({ did: ME, plugin: "one", event, version }, {})).toBeNull();
+        expect(
+          await plugins.runEvent(
+            { did: ME, plugin: "one", event, version, release: (await plugins.release("one")) ?? "" },
+            {},
+          ),
+        ).toBeNull();
         stopsAt = null;
         expect(await plugins.remove(ME, "one")).toBe("removed");
         expect(await store.get(ME, "one")).toBeNull();
@@ -431,7 +437,16 @@ describe.each(DECIDERS)("decided by %s", (by) => {
 
   describe.each(EVENTS)("a run for %s", (event) => {
     const raise = async () =>
-      plugins.runEvent({ did: ME, plugin: "one", event, version: (await store.get(ME, "one"))?.version ?? "" }, {});
+      plugins.runEvent(
+        {
+          did: ME,
+          plugin: "one",
+          event,
+          version: (await store.get(ME, "one"))?.version ?? "",
+          release: (await plugins.release("one")) ?? "",
+        },
+        {},
+      );
     const others = OPERATION_NAMES.filter((name) => name !== event);
     let ran = 0;
     beforeEach(() => {

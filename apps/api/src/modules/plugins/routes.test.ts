@@ -46,6 +46,7 @@ function app(
     signedIn?: boolean;
     gate?: () => Gate;
     manifest?: Manifest;
+    off?: () => boolean;
   } = {},
 ) {
   const stored = new Map<string, Readonly<Record<string, object>>>();
@@ -66,6 +67,7 @@ function app(
       save: async (_did, plugin, state) => void records.set(plugin, state),
       remove: async (_did, plugin) => void records.delete(plugin),
     },
+    switches: { read: async () => ({ off: setup.off?.() ?? false, change: setup.off?.() ? 1 : 0 }) },
     projection: {
       project: async () => {
         if (setup.projectionFails) throw new Error("down");
@@ -114,6 +116,7 @@ describe("/me/plugins", () => {
           author: "did:web:unset.sh",
           operations: [{ id: "sh.unset.plugin.profile.read", consent: "Read profiles you can see, your own included" }],
           ui: UI_HASH,
+          switchedOff: false,
         },
       ],
     });
@@ -221,6 +224,22 @@ describe("/me/plugins", () => {
     expect(gated()).toBe(before + 1);
     expect(records.get("hello")?.author).toBe("did:web:unset.sh");
     expect((await call("GET", "/me/plugins/hello/ui")).status).toBe(200);
+  });
+
+  test("a plugin switched off for everyone is listed as off, runs for nobody and is not added, and can be removed", async () => {
+    let off = false;
+    const { call, records } = app({ off: () => off });
+    const READ = "sh.unset.plugin.profile.read";
+    expect((await call("PUT", "/me/plugins/hello", { operations: [], author: AUTHOR })).status).toBe(204);
+    off = true;
+    expect(await (await call("GET", "/me/plugins")).json()).toMatchObject({ data: [{ switchedOff: true }] });
+    expect((await call("GET", "/me/plugins/hello/ui")).status).toBe(404);
+    expect((await call("GET", "/me/plugins/hello/settings")).status).toBe(404);
+    expect((await call("POST", "/me/plugins/hello/invoke", { input: 1 })).status).toBe(404);
+    const more = await call("PUT", "/me/plugins/hello", { operations: [READ], author: AUTHOR });
+    expect([more.status, await more.json()]).toMatchObject([409, { code: "switched_off" }]);
+    expect((await call("DELETE", "/me/plugins/hello")).status).toBe(204);
+    expect(records.size).toBe(0);
   });
 
   test("an installed plugin's options: read with defaults, set, refused when a value does not fit", async () => {

@@ -220,6 +220,31 @@ it, nothing is requested from that site.
 - **Stored values.** The API starts with plugins only when it also has its key to their stored values
   (`PLUGIN_DATA_ACCESS_KEY_FILE`, `PLUGIN_DATA_SECRET_KEY_FILE`): without it, nothing could be deleted.
 
+## Switching a plugin off for everyone
+
+`bun packages/db/src/plugin-switch-cli.ts off <author DID> <plugin> --by <operator> --reason <text>`, run with the
+migrator's credentials as the migrations are, switches one author's plugin off everywhere; `on` in place of `off` ends
+it. Each change is a row of `app.plugin_switch` with who, why, when and the database login, and the rows are the audit:
+the API's own login can only read them. Every API process reads the switch at each check, so nothing is restarted:
+
+- No run starts, no page opens and no option is saved. The plugin is listed as switched off and cannot be added or
+  given more.
+- A run under way has its next call refused and is then stopped. One that calls nothing more ends by itself, within the
+  run limit. Either way its result is dropped. A call Core had already allowed when the switch was made may still finish.
+- An event waiting in the queue is not run, nor is it once the plugin is on again; a run under way does not go on either.
+- Members can still take back permissions, export what it stored and remove it.
+
+While the switch cannot be read, calls answer `unavailable`.
+
+## Approved packages in the image
+
+The API's image also carries the plugins in `packages/plugins`, as listed in `packages/plugins/approved.json`: folder,
+author, name, version and package id. With `PLUGIN_SOURCE=bundle` the API offers those instead of the package store's; no
+environment sets it yet. A package that differs from its line in the list in any byte, or that the list does not name,
+is not offered, and the API logs `plugin.package_refused`; the others stay. After changing a plugin, print its new id with
+`publish.ts <folder> --print` and put it in the list: `apps/api/src/libs/plugin-bundle/index.test.ts` fails until the two
+agree, and when a new plugin's files are missing from the image.
+
 ## Where the plugin code lives
 
 | Folder                                                                                                            | Role                                                                                 |
@@ -235,6 +260,8 @@ it, nothing is requested from that site.
 | `apps/api/src/modules/plugins/plugin-events.ts`, `apps/api/src/wiring/plugin-events.ts`                           | The background job that runs plugins for an event                                    |
 | `apps/api/src/libs/plugin-sandbox`                                                                                | The API's connection to the runner, which also carries a run's calls to Core         |
 | `apps/api/src/libs/plugin-store`                                                                                  | Reads package files by hash from the store and holds the catalog (`PLUGIN_PACKAGES`) |
+| `apps/api/src/libs/plugin-bundle`                                                                                 | Reads the approved packages in the image (`PLUGIN_SOURCE=bundle`)                    |
+| `apps/api/src/libs/postgres/plugin-switch.ts`, `packages/db/src/plugin-switch-cli.ts`                             | Whether a plugin is switched off for everyone, and the command that does it          |
 | `apps/api/src/libs/plugin-data`                                                                                   | Plugins' stored values in the `plugin-data` bucket                                   |
 | `apps/api/src/libs/postgres/plugin-installations.ts`                                                              | Members' installations and grants                                                    |
 | `apps/web/src/routes/(app)/plugins`                                                                               | The page that shows an installed plugin's UI                                         |

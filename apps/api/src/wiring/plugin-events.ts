@@ -10,7 +10,7 @@ import type { JobsWiring } from "./jobs.ts";
 export type PluginEventsDeps = {
   readonly log: Logger;
   readonly installations: HeldInstallations;
-  readonly plugins: Pick<Plugins, "runEvent">;
+  readonly plugins: Pick<Plugins, "runEvent" | "release">;
 };
 
 /** Starts the job, and answers how to raise an event that happened at `at`. */
@@ -26,7 +26,7 @@ export function wirePluginEvents({ log, installations, plugins }: PluginEventsDe
   // One that could not be queued is logged and dropped: the member's own action has already succeeded, and no row says
   // the event is owed.
   return (did: Did, event: EventName, at: Date): void => {
-    raiseFor({ installations, enqueue }, did, event, at.toISOString()).catch(() =>
+    raiseFor({ installations, release: plugins.release, enqueue }, did, event, at.toISOString()).catch(() =>
       log.warn("plugin.event_raise_failed"),
     );
   };

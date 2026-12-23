@@ -9,9 +9,9 @@ import { ALWAYS, problem } from "../../shared/http/problem.ts";
 import type { PasskeysPort } from "../security/passkey/contracts.ts";
 import type { SessionsPort } from "../session/contracts.ts";
 import {
-  AuthorChanged,
   InstallationChanged,
   InstallBody,
+  InstallConflict,
   InstallRefused,
   InvokeBody,
   NotRequested,
@@ -61,7 +61,7 @@ export function plugin({ sessions, authorizer, passkeys, plugins }: PluginDeps) 
       },
       async ({ session }) => ({
         data: (plugins === undefined ? [] : await plugins.list(session.did)).map(
-          ({ manifest, ui, installation, authorChanged, authorHandle }) => ({
+          ({ manifest, ui, installation, authorChanged, switchedOff, authorHandle }) => ({
             name: manifest.name,
             version: manifest.version,
             title: manifest.title,
@@ -73,6 +73,7 @@ export function plugin({ sessions, authorizer, passkeys, plugins }: PluginDeps) 
               consent: consentOf(id),
             })),
             ui,
+            switchedOff,
             ...(installation === null
               ? {}
               : {
@@ -101,14 +102,14 @@ export function plugin({ sessions, authorizer, passkeys, plugins }: PluginDeps) 
           503: Refused[503],
           ...ALWAYS,
           400: NotRequested,
-          409: AuthorChanged,
+          409: InstallConflict,
         },
         detail: {
           summary: "Install a plugin, or change its grants",
           description:
             "Enables the plugin with exactly the operations given, each one it asks for (`not_requested` otherwise), " +
             "by the author the member was shown (`author_changed` once the plugin offered is by another). An " +
-            "operation left out is revoked. A plugin added since is `not_found`. Installing, enabling, granting an " +
+            "operation left out is revoked. A plugin switched off for everyone is given nothing (`switched_off`). Installing, enabling, granting an " +
             "operation it did not hold, or consenting to an author not yet recorded needs a confirmation from the last " +
             "five minutes, as deleting the account does (`passkey_required`, or `sign_in_again` for a member with no " +
             "way to confirm); revoking alone does not.",
@@ -131,6 +132,7 @@ export function plugin({ sessions, authorizer, passkeys, plugins }: PluginDeps) 
         if (result.ok) return status(204, undefined);
         if (result.reason === "unknown") return status(404, problem(404, "not_found"));
         if (result.reason === "author_changed") return status(409, problem(409, "author_changed"));
+        if (result.reason === "switched_off") return status(409, problem(409, "switched_off"));
         if (result.reason === "not_requested") return status(400, problem(400, "not_requested"));
         return status(503, problem(503, "authorization_unavailable"));
       },

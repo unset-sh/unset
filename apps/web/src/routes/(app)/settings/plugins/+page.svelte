@@ -82,6 +82,14 @@
           {/if}
         </div>
         <p class="text-sm">{plugin.description}</p>
+        {#if plugin.switchedOff}
+          <Alert.Root>
+            <Alert.Description>
+              {`${plugin.title} is switched off for everyone right now. It does nothing and can't be added.`}
+              {#if plugin.installation}You can still take back what it may do, or remove it.{/if}
+            </Alert.Description>
+          </Alert.Root>
+        {/if}
         {#if plugin.installation?.authorChanged}
           <Alert.Root>
             <Alert.Description>
@@ -120,6 +128,7 @@
             <Button
               type="submit"
               name="adding"
+              disabled={plugin.switchedOff && !plugin.installation}
               value={plugin.installation && !plugin.installation.authorChanged ? "no" : "yes"}
               >{plugin.installation && !plugin.installation.authorChanged
                 ? "Save permissions"
