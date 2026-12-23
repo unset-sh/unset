@@ -84,7 +84,11 @@ describe("member rows", () => {
 
   test("nothing goes once the member signed in again, which took their erasure off the record", async () => {
     const back = await seed("i");
-    await expect(createMemberRows(backend).forget(back)).rejects.toThrow("not on record");
+    const erasure = "2026-12-22 12:00:00.123456+00";
+    await expect(createMemberRows(backend).forget({ ...back, erasure })).rejects.toThrow("not on record");
+    // Nor for an erasure they asked for since: it is another one.
+    await admin(`INSERT INTO app.erasure_pending (did, next_at) VALUES ('${back.did}', now())`);
+    await expect(createMemberRows(backend).forget({ ...back, erasure })).rejects.toThrow("not on record");
     expect(await countsOf(back)).toBe("1|1|2|1|1|1|1|1|1|2|1|1|1");
   });
 

@@ -200,6 +200,18 @@ describe("signInLock", () => {
     expect(seen).toBe(true);
   });
 
+  test("an_exclusive_scope_ends_only_what_was_stored_when_it_began", async () => {
+    const { rows, tokenSets, requestLock, exclusive } = world();
+    rows.set(DID, "old");
+    await exclusive(DID, async () => {
+      // Stored by another process, whose turn this one's sleep made room for.
+      rows.set(DID, "new");
+      await expect(requestLock(NAME, () => tokenSets.get(DID))).rejects.toThrow("another token set");
+      await tokenSets.del(DID);
+    });
+    expect(rows.get(DID)).toBe("new");
+  });
+
   test("a_revoke_that_outlives_its_ending_is_not_handed_a_newer_token_set", async () => {
     // A revoke the logout deadline gave up on can still go on after the scope has ended, when another sign-in's set may
     // be the one stored.

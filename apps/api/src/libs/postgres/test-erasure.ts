@@ -4,9 +4,14 @@ import { createMemberRows } from "./member-rows.ts";
 import type { Pool } from "./pool.ts";
 
 export async function eraseRows(pool: Pool, member: Pick<ErasedMember, "did"> & Partial<ErasedMember>): Promise<void> {
-  await pool`
+  const [begun] = (await pool`
     INSERT INTO app.erasure_pending (did, next_at) VALUES (${member.did}, now() + interval '15 minutes')
-    ON CONFLICT (did) DO NOTHING`;
-  await createMemberRows(pool).forget({ userId: crypto.randomUUID(), sessionIds: [], ...member });
+    ON CONFLICT (did) DO UPDATE SET next_at = excluded.next_at RETURNING since::text AS id`) as { id: string }[];
+  await createMemberRows(pool).forget({
+    userId: crypto.randomUUID(),
+    sessionIds: [],
+    ...member,
+    erasure: String(begun?.id),
+  });
   await pool`DELETE FROM app.erasure_pending WHERE did = ${member.did}`;
 }

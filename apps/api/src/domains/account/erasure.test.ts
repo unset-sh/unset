@@ -44,6 +44,7 @@ function ports(
     erased: {
       begin: async () => {
         if (options.fail === "start") throw new Error("start down");
+        return "first";
       },
     },
   };
@@ -83,7 +84,7 @@ describe("eraseMember", () => {
   test("one that no longer keeps sign-ins out does not go on record", async () => {
     const { given } = ports(null, { lostAt: 0 });
     const begun: Did[] = [];
-    const erased = { begin: async (did: Did) => void begun.push(did) };
+    const erased = { begin: async (did: Did) => String(begun.push(did)) };
     expect(await stepOf(eraseMember({ ...given, erased }, MEMBER, deadline()))).toBe("start");
     expect(begun).toEqual([]);
   });
@@ -97,13 +98,28 @@ describe("eraseMember", () => {
     ["facts", 9, [`deactivate ${LOCAL}`, "groups", "plugins", "rows", "grant", "groups", "plugins", "rows", "facts"]],
   ])("one that no longer keeps sign-ins out stops before %s, after %i calls", async (step, lostAt, done) => {
     const { given, calls } = ports({ localpart: LOCAL, state: "ready" }, { lostAt });
-    expect(await stepOf(eraseMember(given, { ...MEMBER, queued: true }, deadline()))).toBe(step);
+    expect(await stepOf(eraseMember(given, { ...MEMBER, erasure: "first" }, deadline()))).toBe(step);
     expect(calls).toEqual(done);
   });
 
   test("an erasure already on record is not begun again, so the retry keeps its kind and start", async () => {
     const { given } = ports(null, { fail: "start" });
-    expect(await stepOf(eraseMember(given, { ...MEMBER, queued: true }, deadline()))).toBe("done");
+    expect(await stepOf(eraseMember(given, { ...MEMBER, erasure: "first" }, deadline()))).toBe("done");
+  });
+
+  test.each([
+    ["begun here", MEMBER, "first"],
+    ["already on record", { ...MEMBER, erasure: "second" }, "second"],
+  ])("the rows and the community grants go for the erasure %s", async (_which, member, erasure) => {
+    const { given } = ports(null);
+    const named: string[] = [];
+    const naming = {
+      ...given,
+      rows: { forget: async (asked: { erasure: string }) => void named.push(asked.erasure) },
+      endGroupGrants: async (_did: Did, asked: string) => void named.push(asked),
+    };
+    expect(await stepOf(eraseMember(naming, member, deadline()))).toBe("done");
+    expect(named).toEqual([erasure, erasure, erasure, erasure]);
   });
 
   test("the cached DID document and handle are dropped once every step is done, and not before", async () => {

@@ -1843,6 +1843,25 @@ describe("deleting the account", () => {
     await signOutEverywhere(DID_C);
   }, 20_000);
 
+  test.each(["done", "returned", "failed"] as const)(
+    "a try that ends as %s changes nothing about an erasure asked for since it began",
+    async (outcome) => {
+      const row = () => admin("SELECT since, next_at, attempts, kind FROM app.erasure_pending");
+      await admin(
+        `INSERT INTO app.erasure_pending (did, since, next_at) VALUES ('${DID_C}', now() - interval '1 hour', now() - interval '1 hour')`,
+      );
+      let asked = "";
+      const ended = await erasedMembers.retry(DID_C, new Date(), async ({ id }) => {
+        expect(await erasedMembers.begin(DID_C)).not.toBe(id);
+        asked = await row();
+        return outcome;
+      });
+      expect(ended).toBe("skipped");
+      expect([await row(), await erasedRow()]).toEqual([asked, "0"]);
+      await admin(`DELETE FROM app.erasure_pending WHERE did = '${DID_C}'`);
+    },
+  );
+
   test("a sign-up made before the terms step, or with a sign-in in the last 30 days, stays", async () => {
     await signIn(DID_C);
     const userId = await userIdOf(DID_C);

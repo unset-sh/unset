@@ -53,7 +53,7 @@ type Held = {
 type Scope = {
   /** The versions the work may replace or delete: what it read under the account's lock and wrote since. */
   known: readonly string[] | undefined;
-  /** The work ends the grant it began with (`ending`), so it is handed no other version. */
+  /** The work may end the grant it began with (`exclusive`, `ending`), so it is handed no other version. */
   ends: boolean;
   /** The library runs under the account's lock now, so what it reads is what it will use. */
   locked: boolean;
@@ -162,7 +162,7 @@ export function createSignInLock<V>(options: {
       if (scope?.ends === true && !versions(value).every((version) => scope.known?.includes(version)))
         throw new Error("sign-in lock: another token set is stored than the one to end");
       // The library reads once more after its lock, to see whether there is a set to delete: that one it never used.
-      if (scope?.locked === true) scope.known = versions(value);
+      if (scope?.locked === true && !scope.ends) scope.known = versions(value);
       return value;
     },
     async set(did, value) {
@@ -263,6 +263,9 @@ export function createSignInLock<V>(options: {
       async () => {
         const scope = scopes.getStore() as Scope;
         await hold(scope, lockName(did));
+        // Fixed here, so that whatever this ends is what was stored when it began.
+        await knownBy(scope, did);
+        scope.ends = true;
         return fn(scope.lost.signal);
       },
       false,

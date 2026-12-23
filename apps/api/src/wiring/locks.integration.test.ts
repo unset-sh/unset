@@ -190,7 +190,7 @@ test.each([
         client: { revoke: () => sessionStore.del(member) },
         sessionStore,
         signInLock: signInLockOf(pools),
-        groupGrants: { groupsOf: async () => [] },
+        groupGrants: { toEnd: async () => ({ groups: [], store: {} }) },
         identity: { forget: () => undefined },
         facts: { forgetMember: async () => undefined },
       } as never,

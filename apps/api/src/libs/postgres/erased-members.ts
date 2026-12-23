@@ -2,7 +2,7 @@
 // by member-rows.ts) after. A retry holds the account's sign-in lock, then the erasure lock; a sign-in holds the same
 // sign-in lock from its callback to its session and takes the erasure lock inside it, so a member signing in again
 // never races the retry that would erase them. Both locks stay held while the process is paused.
-import type { ErasedMembers, ErasureKind } from "../../domains/account/erasure.ts";
+import type { ErasedMembers, ErasureId, ErasureKind, RetryOutcome } from "../../domains/account/erasure.ts";
 import { type Did, parseDid } from "../../domains/identity/index.ts";
 import { type LockPool, LockNamespace, lockOn } from "./lock.ts";
 import type { Pool } from "./pool.ts";
@@ -30,19 +30,50 @@ const comeBack = (tx: Pool, did: Did) => tx`
   ON CONFLICT (did) DO UPDATE
     SET visibility = excluded.visibility, verified = excluded.verified, read_at = excluded.read_at`;
 
+type Pending = { readonly id: ErasureId; readonly since: Date; readonly attempts: number; readonly kind: ErasureKind };
+
 /** Runs `work` holding the account's sign-in lock (the OAuth sign-in lock's `exclusive`). */
 export type SignInExclusive = <T>(did: Did, work: (lost: AbortSignal) => Promise<T>) => Promise<T>;
 
 export function createErasedMembers(pool: Pool, lock: LockPool, signIns: SignInExclusive): ErasedMembers {
   // An erasure takes up to a minute with the calls it makes; a sign-in meanwhile waits for half of one.
   const exclusive = lockOn(lock, LockNamespace.erasure, { waitMs: 30_000, holdMs: 60_000 });
+  /**
+   * Records how a try at `erasure` ended, if that one is still on record: a member may have come back, or asked again,
+   * since. Answers whether it was.
+   */
+  const settle = (did: Did, erasure: Pending, outcome: RetryOutcome, at: Date): Promise<boolean> =>
+    pool.begin(async (tx) => {
+      if (outcome === "failed") {
+        const waits = await tx<unknown[]>`
+          UPDATE app.erasure_pending
+             SET attempts = attempts + 1,
+               next_at = ${at}::timestamptz + ${`${backoff(erasure.attempts)} hours`}::interval
+           WHERE did = ${did} AND since = ${erasure.id}::timestamptz AND attempts = ${erasure.attempts} RETURNING 1`;
+        return waits.length > 0;
+      }
+      const ended = await tx<unknown[]>`
+        DELETE FROM app.erasure_pending WHERE did = ${did} AND since = ${erasure.id}::timestamptz RETURNING 1`;
+      if (ended.length === 0) return false;
+      if (outcome === "returned") await comeBack(tx, did);
+      else {
+        await tx`INSERT INTO app.erased_member (did) VALUES (${did}) ON CONFLICT (did) DO NOTHING`;
+        await tx`DELETE FROM app.profile_level WHERE did = ${did}`;
+      }
+      return true;
+    }) as Promise<boolean>;
   return {
     async begin(did, kind = "deletion") {
-      await pool`
-        INSERT INTO app.erasure_pending (did, next_at, kind) VALUES (${did}, now() + ${FIRST_RETRY}::interval, ${kind})
+      const [row] = (await pool`
+        INSERT INTO app.erasure_pending AS held (did, next_at, kind)
+        VALUES (${did}, now() + ${FIRST_RETRY}::interval, ${kind})
         ON CONFLICT (did) DO UPDATE
-          SET since = now(), next_at = LEAST(app.erasure_pending.next_at, EXCLUDED.next_at), kind = 'deletion'
-          WHERE EXCLUDED.kind = 'deletion'`;
+          SET since = CASE WHEN EXCLUDED.kind = 'deletion' THEN now() ELSE held.since END,
+            next_at = CASE WHEN EXCLUDED.kind = 'deletion' THEN LEAST(held.next_at, EXCLUDED.next_at) ELSE held.next_at END,
+            kind = CASE WHEN EXCLUDED.kind = 'deletion' THEN 'deletion' ELSE held.kind END
+        RETURNING since::text AS id`) as { id: ErasureId }[];
+      if (row === undefined) throw new Error("erasure not recorded");
+      return row.id;
     },
     async due(at, limit) {
       const rows = (await pool`
@@ -59,32 +90,12 @@ export function createErasedMembers(pool: Pool, lock: LockPool, signIns: SignInE
           did,
           async () => {
             const [row] = (await pool`
-          SELECT since, attempts, kind FROM app.erasure_pending WHERE did = ${did} AND next_at <= ${at}`) as {
-              since: Date;
-              attempts: number;
-              kind: ErasureKind;
-            }[];
+              SELECT since::text AS id, since, attempts, kind FROM app.erasure_pending
+               WHERE did = ${did} AND next_at <= ${at}`) as Pending[];
             if (row === undefined) return "skipped";
             const held = AbortSignal.any([signInLost, erasureLost.signal]);
-            const outcome = await work({ since: row.since, kind: row.kind, attempt: row.attempts + 1, held }).catch(
-              () => "failed" as const,
-            );
-            if (outcome === "done")
-              await pool.begin(async (tx) => {
-                await tx`DELETE FROM app.erasure_pending WHERE did = ${did}`;
-                await tx`INSERT INTO app.erased_member (did) VALUES (${did}) ON CONFLICT (did) DO NOTHING`;
-                await tx`DELETE FROM app.profile_level WHERE did = ${did}`;
-              });
-            else if (outcome === "returned")
-              await pool.begin(async (tx) => {
-                await tx`DELETE FROM app.erasure_pending WHERE did = ${did}`;
-                await comeBack(tx, did);
-              });
-            else
-              await pool`
-            UPDATE app.erasure_pending
-               SET attempts = attempts + 1, next_at = ${at}::timestamptz + ${`${backoff(row.attempts)} hours`}::interval
-             WHERE did = ${did}`;
+            const outcome = await work({ ...row, attempt: row.attempts + 1, held }).catch(() => "failed" as const);
+            if (!(await settle(did, row, outcome, at))) return "skipped";
             return outcome;
           },
           () => erasureLost.abort(),

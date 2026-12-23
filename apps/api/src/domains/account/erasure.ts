@@ -12,9 +12,12 @@ export type ErasedMember = {
   readonly did: Did;
   /** Every session the member has, so rows keyed by a session id go too. */
   readonly sessionIds: readonly string[];
-  /** The erasure is already on record (the retry runs it), so it is not begun again and keeps its kind and start. */
-  readonly queued?: boolean;
+  /** The erasure already on record (the retry runs it), so it is not begun again and keeps its kind and start. */
+  readonly erasure?: ErasureId;
 };
+
+/** Names one erasure of a DID: when it began, as Postgres wrote it. One begun again, or later, has another. */
+export type ErasureId = string;
 
 /** Why an erasure was queued: the member deleted their account, or the sign-up sweep found it abandoned. */
 export type ErasureKind = "deletion" | "abandoned";
@@ -28,21 +31,28 @@ export type RetryOutcome = "done" | "returned" | "failed";
 export type ErasedMembers = {
   /**
    * Records that `did`'s erasure began. A member's own deletion starts it again now and stays a deletion; the sweep
-   * queuing one already queued changes nothing, so a failing erasure keeps its spacing between tries.
+   * queuing one already queued changes nothing, so a failing erasure keeps its spacing between tries. Answers which
+   * erasure is on record now.
    */
-  begin(did: Did, kind?: ErasureKind): Promise<void>;
+  begin(did: Did, kind?: ErasureKind): Promise<ErasureId>;
   /** DIDs whose retry is due at `at`, the longest waiting first, at most `limit`. */
   due(at: Date, limit: number): Promise<readonly Did[]>;
   /**
    * Runs `work` on the erasure (when and why it began, and which try this is), unless it is no longer due. "done"
    * forgets it and keeps the DID erased; "returned" forgets both, the member being back; "failed" (or a throw) waits
    * longer before the next try. `held` aborts if either lock is lost, and `work` stops then. Answers
-   * the outcome, or "skipped".
+   * the outcome, or "skipped", also when another erasure, or none, is on record by then: nothing is changed.
    */
   retry(
     did: Did,
     at: Date,
-    work: (erasure: { since: Date; kind: ErasureKind; attempt: number; held: AbortSignal }) => Promise<RetryOutcome>,
+    work: (erasure: {
+      id: ErasureId;
+      since: Date;
+      kind: ErasureKind;
+      attempt: number;
+      held: AbortSignal;
+    }) => Promise<RetryOutcome>,
   ): Promise<RetryOutcome | "skipped">;
   /**
    * Forgets that `did` was erased: it signed in again, or `signedUp` as a new user after its old one was deleted. A
@@ -63,9 +73,9 @@ export type ErasedMembers = {
 
 /**
  * The rows the API's own role keeps about a member, all deleted in one transaction (libs/postgres), which throws when
- * the erasure is no longer on record: a member who signed in again took it off.
+ * that erasure is no longer on record: a member who signed in again took it off.
  */
-export type MemberRows = { forget(member: ErasedMember): Promise<void> };
+export type MemberRows = { forget(member: ErasedMember & { readonly erasure: ErasureId }): Promise<void> };
 
 export type ErasurePorts = {
   readonly chatAccounts: Pick<ChatAccountStore, "find">;
@@ -93,9 +103,9 @@ export type ErasurePorts = {
   readonly endGrant: (did: Did, deadline: AbortSignal) => Promise<void>;
   /**
    * Revokes unset's grants on communities that came through the member, at each group's host (libs/atproto/group-
-   * host/revoke.ts); the groups stay theirs.
+   * host/revoke.ts), as `erasure` finds them; the groups stay theirs.
    */
-  readonly endGroupGrants: (did: Did, deadline: AbortSignal) => Promise<void>;
+  readonly endGroupGrants: (did: Did, erasure: ErasureId, deadline: AbortSignal) => Promise<void>;
   readonly facts: Pick<AuthzFacts, "forgetMember">;
   /**
    * Drops this process's cached DID document and handle verdict for the member once the erasure is done; other
@@ -116,9 +126,9 @@ export class ErasureIncomplete extends Error {
   }
 }
 
-async function stepOf(name: ErasureStep, run: () => Promise<void>): Promise<void> {
+async function stepOf<T>(name: ErasureStep, run: () => Promise<T>): Promise<T> {
   try {
-    await run();
+    return await run();
   } catch (cause) {
     throw cause instanceof ErasureIncomplete ? cause : new ErasureIncomplete(name, { cause });
   }
@@ -130,7 +140,8 @@ export async function eraseMember(ports: ErasurePorts, member: ErasedMember, dea
     if (!(await ports.stillAlone())) throw new Error("erasure: the sign-in lock is lost");
   };
   // On record, it would be finished later: also for a member who signed in again since they asked for it.
-  if (member.queued !== true) await stepOf("start", () => alone().then(() => ports.erased.begin(member.did)));
+  const erasure: ErasureId =
+    member.erasure ?? (await stepOf("start", () => alone().then(() => ports.erased.begin(member.did))));
   // Each later step starts only within the deadline, which a retry also ends when it loses its locks.
   const step = (name: ErasureStep, run: () => Promise<void>) =>
     stepOf(name, async () => {
@@ -149,11 +160,11 @@ export async function eraseMember(ports: ErasurePorts, member: ErasedMember, dea
       if (ports.eraseChat === undefined) return void ports.chatUnconfigured?.();
       if (!(await ports.eraseChat(member.did))) throw new ErasureIncomplete("chat");
     });
-    await step("groups", () => ports.endGroupGrants(member.did, deadline));
+    await step("groups", () => ports.endGroupGrants(member.did, erasure, deadline));
     // Before the rows, whose installations a plugin's run needs.
     const forgetPlugins = ports.forgetPlugins;
     if (forgetPlugins !== undefined) await step("plugins", () => forgetPlugins(member.did));
-    await step("rows", () => ports.rows.forget(member));
+    await step("rows", () => ports.rows.forget({ ...member, erasure }));
   };
   await chatAndRows();
   await step("grant", () => ports.endGrant(member.did, deadline));
