@@ -1,7 +1,7 @@
 // Runs a command with a PDS of its own, and says where it is in the variables the .check.ts files read:
 //   bun run with:pds bun run check:fence
 // It starts the PDS every environment runs and a stand-in for the PLC directory, and removes them after.
-import { startServers } from "./test-real-pds.ts";
+import { startServers } from "../src/wiring/test-real-pds.ts";
 
 const [command, ...args] = process.argv.slice(2);
 if (command === undefined) throw new Error("name the command to run");

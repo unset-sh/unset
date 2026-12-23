@@ -46,8 +46,9 @@ flowchart LR
   indexer -->|writes projections| pg[(Postgres x3)]
   tap -->|reads repositories| pds[PDS]
   tap -->|account documents| plc[PLC directory]
-  pds -->|registers accounts| edge[Traefik x3]
+  pds -->|registers accounts, tells of changes in spaces| edge[Traefik x3]
   edge -->|plc name, cluster only| plc
+  edge -->|changes in spaces, cluster only| web[Web x2]
   plc --> plcdb[(PLC Postgres)]
   api[API x2] -->|account documents| plc
   api -->|page, graph and plugin event jobs| queue[(Valkey: queue)]
