@@ -11,6 +11,7 @@ import { createSpaceReader, onePerCall } from "./space-reader.ts";
 
 const NOTE = "sh.unset.test.note";
 const FRIENDS = "sh.unset.space.friends";
+const INBOX = "sh.unset.space.inbox";
 const newAccount = async (): Promise<Did> => (await newTestAccount()).did;
 const lists = createMemberLists(pdsCall, { warn: () => undefined });
 const foreign = createForeignSpaceWrites(pdsCall);
@@ -163,6 +164,31 @@ test("every request goes through unset's fetch to the host it vouches for, those
   expect((await reader.list(friend, space, owner, NOTE)).ok).toBe(true);
   expect(asked("listRecords")).toBe(2);
   expect(seen.every(({ origin, signal }) => origin === new URL(PDS).origin && signal)).toBe(true);
+}, 60_000);
+
+test("an inbox whose host cannot reach unset's address for updates is read all the same", async () => {
+  const owner = await newAccount();
+  const made = await lists.ensure(owner, INBOX);
+  if (!made.ok) throw new Error("no inbox");
+  expect((await foreign.put(owner, made.value, NOTE, "a", note("a request"))).ok).toBe(true);
+  const answers: string[] = [];
+  const { options } = network(async (request, send) => {
+    const sent = await send();
+    if (request.url.includes("authorizeSpaceSync"))
+      answers.push(sent.ok ? "ok" : String(((await sent.clone().json()) as { error?: string }).error));
+    return sent;
+  });
+  const unconfirmed: string[] = [];
+  const reader = createSpaceReader({
+    ...options,
+    // Nothing listens there.
+    notify: () => ({ endpoint: "https://unset.invalid", token: "t" }),
+    unconfirmed: (_viewer, space) => void unconfirmed.push(space),
+  });
+  const listed = await reader.list(owner, made.value, owner, NOTE);
+  expect(answers).toEqual(["RegistrationNotConfirmed", "ok"]);
+  expect(listed.ok && listed.records.map(({ rkey }) => rkey)).toEqual(["a"]);
+  expect(unconfirmed).toEqual([made.value]);
 }, 60_000);
 
 test("a host that keeps refusing is asked twice at most, and one too large is not read", async () => {

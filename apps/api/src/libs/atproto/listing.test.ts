@@ -36,13 +36,14 @@ const LISTINGS = ["repo.listRecords", "space.listRecords", "memberspace.listMemb
 /** The member's own PDS, whose listings `pages` answers, and how many pages were asked for. */
 function memberPds(pages: Pages, { callTimeoutMs, most = 300 }: { callTimeoutMs?: number; most?: number } = {}) {
   const asked = { pages: 0 };
+  let tokens = 0;
   const answer = async (input: string | URL | Request) => {
     const url = new URL(input instanceof Request ? input.url : input);
     const method = url.pathname.slice("/xrpc/com.atproto.".length);
     if (method === "space.listSpaces") {
       return Response.json({ spaces: [{ space: `at:space/${ME}/${url.searchParams.get("spaceType")}/self` }] });
     }
-    if (method === "space.getDelegationToken") return Response.json({ token: "delegation" });
+    if (method === "space.getDelegationToken") return Response.json({ token: `delegation-${(tokens += 1)}` });
     if (LISTINGS.includes(method)) {
       asked.pages += 1;
       // A read without a bound must fail the test, not hang it.

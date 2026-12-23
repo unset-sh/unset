@@ -142,9 +142,10 @@ export function createSpaceReader(options: SpaceReaderOptions) {
     const held = credentials.get(viewer);
     if (held !== undefined) return held;
     const made = SpaceCredentialProviderCache.for(async (space, { renew } = {}) => {
-      const token = await delegation(viewer, space);
-      const authorize = (notify?: { readonly endpoint: string; readonly token: string }) =>
-        buildSpaceCredentialProvider({
+      /** One exchange, with a delegation token of its own: a space host takes each token once, refused or not. */
+      const authorize = async (notify?: { readonly endpoint: string; readonly token: string }) => {
+        const token = await delegation(viewer, space);
+        return buildSpaceCredentialProvider({
           fetch: asLibraryFetch(guarded),
           didResolver,
           delegationTokenProvider: () => Promise.resolve(token),
@@ -154,6 +155,7 @@ export function createSpaceReader(options: SpaceReaderOptions) {
           signal: AbortSignal.timeout(CALL_DEADLINE_MS),
           ...(renew === undefined ? {} : { renew }),
         });
+      };
       const address = space.toString();
       const notify = spaceAuthority(address) === viewer ? options.notify?.(address) : undefined;
       try {

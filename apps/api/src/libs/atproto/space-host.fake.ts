@@ -12,7 +12,12 @@ const headersOf = ({ input, init }: Asked) =>
 
 export async function spaceHost() {
   const keypair = await P256Keypair.create();
+  let issued = 0;
+  const taken = new Set<string>();
   return {
+    /** A delegation token no one has used, as the viewer's PDS answers each request for one. */
+    delegation: () => `delegation-${(issued += 1)}`,
+
     /** The key an account's document names for the MACs on its records. */
     verificationMethod: (did: string) => ({
       id: `${did}#atproto_kem`,
@@ -21,10 +26,17 @@ export async function spaceHost() {
       publicKeyMultibase: keypair.did().slice("did:key:".length),
     }),
 
-    /** The answer to `authorizeSpaceSync`. */
-    async credential({ input, init }: Asked): Promise<Response> {
+    /** The answer to `authorizeSpaceSync`, or `refusal`. As on a PDS, either takes the token, and each is good once. */
+    async credential({ input, init }: Asked, refusal?: Response): Promise<Response> {
       const request = input instanceof Request ? new Request(input, init) : new Request(String(input), init);
-      const { space, credentialKey } = (await request.json()) as { space: string; credentialKey: string };
+      const { space, credentialKey, delegationToken } = (await request.json()) as Record<
+        "space" | "credentialKey" | "delegationToken",
+        string
+      >;
+      if (taken.has(delegationToken))
+        return Response.json({ error: "InvalidDelegationToken", message: "used before" }, { status: 400 });
+      taken.add(delegationToken);
+      if (refusal !== undefined) return refusal;
       type Made = Parameters<typeof createSpaceCredential>[0];
       const credential = await createSpaceCredential({
         iss: space.split("/")[1],

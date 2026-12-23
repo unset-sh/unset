@@ -121,7 +121,7 @@ describe("an inbox writer's records", () => {
     });
     return createSpaceReader(
       online({
-        pdsCall: (async () => ({ kind: "ok", value: "delegation" })) as never,
+        pdsCall: (async () => ({ kind: "ok", value: host.delegation() })) as never,
         fetch: async (input, init) => {
           const url = new URL(input instanceof Request ? input.url : String(input));
           if (url.host === "plc.test") {
@@ -173,7 +173,7 @@ describe("a scan of many pages", () => {
         pdsCall: (async () => {
           count.delegations += 1;
           await Bun.sleep(5);
-          return { kind: "ok", value: "delegation" };
+          return { kind: "ok", value: host.delegation() };
         }) as never,
         fetch: async (input, init) => {
           init?.signal?.throwIfAborted(); // as the guard does
@@ -223,7 +223,7 @@ describe("registering for an inbox's updates", () => {
     const unconfirmed: Did[] = [];
     const reader = createSpaceReader(
       online({
-        pdsCall: (async () => ({ kind: "ok", value: "delegation" })) as never,
+        pdsCall: (async () => ({ kind: "ok", value: host.delegation() })) as never,
         fetch: async (input, init) => {
           const url = new URL(input instanceof Request ? input.url : String(input));
           if (url.host === "plc.test")
@@ -236,7 +236,7 @@ describe("registering for an inbox's updates", () => {
           if (url.pathname.endsWith("authorizeSpaceSync")) {
             const { notify } = JSON.parse(init?.body as string) as { notify?: unknown };
             sent.push(notify);
-            return refusal(notify) ?? host.credential({ input, init });
+            return host.credential({ input, init }, refusal(notify));
           }
           return Response.json({ records: [] });
         },

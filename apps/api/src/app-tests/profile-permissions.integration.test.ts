@@ -730,7 +730,7 @@ describe("a page with something missing", () => {
     // The owner's host as a PDS is: it looks at its list when it gives a credential, and not when it answers with one.
     const list = new Set<string>([viewer]);
     const host = await spaceHost();
-    const session = (by: Did) => ({ fetchHandler: async () => Response.json({ token: by }) });
+    const session = (by: Did) => ({ fetchHandler: async () => Response.json({ token: `${by} ${host.delegation()}` }) });
     const reading = online<SpaceReaderOptions>({
       pdsCall: async (_context, by, op) => ({
         kind: "ok",
@@ -748,7 +748,7 @@ describe("a page with something missing", () => {
         if (url.pathname.endsWith("authorizeSpaceSync")) {
           const request = input instanceof Request ? new Request(input, init) : new Request(String(input), init);
           const { delegationToken } = (await request.clone().json()) as { delegationToken: string };
-          return list.has(delegationToken)
+          return list.has(delegationToken.split(" ")[0] ?? "")
             ? host.credential({ input: request })
             : Response.json({ error: "NotAuthorized", message: "not on the list" }, { status: 403 });
         }
