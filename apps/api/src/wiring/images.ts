@@ -2,11 +2,10 @@
 // (modules/image/served.ts), with the check's verdicts cached in Valkey when there is one.
 import { createPublicImages } from "../libs/atproto/public-image.ts";
 import { createPrivateImages } from "../libs/atproto/pds/space-repo.ts";
-import { atproto, guardedFetch, libraryFetch } from "../libs/egress/index.ts";
+import { atproto, guardedFetch, libraryFetch, PICTURE_READ_BYTES } from "../libs/egress/index.ts";
 import { createImageWorker } from "../libs/image-worker/create.ts";
 import { keepConversions } from "../libs/image-worker/kept.ts";
 import { createCheckVerdicts } from "../libs/valkey/image-drafts.ts";
-import { MAX_FILE_BYTES } from "../shared/records/image.ts";
 import { checkedRead } from "../modules/image/served.ts";
 import { IMAGE_COLLECTION } from "../shared/documents/page-commit.ts";
 import { PROFILE_COLLECTION } from "../shared/records/profile.ts";
@@ -53,10 +52,10 @@ export function wireImages({ config, log, guard, identity, pdsCall, valkey }: Im
   const screenedPicture = screened("card", "A picture on this account's cards");
   const publicImages = createPublicImages({
     fetch: libraryFetch(guard),
-    // The file's own cap: the lexicon's largest file, over atproto's 1 MiB for everything else.
+    // The file's own cap: the largest picture, over atproto's 1 MiB for everything else.
     fileFetch: guardedFetch(guard, atproto, {
       timeoutMs: 10_000,
-      maxBytes: MAX_FILE_BYTES,
+      maxBytes: PICTURE_READ_BYTES,
     }),
     identity,
     avatar: screenedAvatar,
