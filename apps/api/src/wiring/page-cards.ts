@@ -92,22 +92,20 @@ export function wirePageCards(
   const recorded = createPageNarrowings(pool);
   const levels = createLevelTurns({
     lease: pageLease,
-    narrowings: {
-      ...recorded,
-      // Each write is one with the look at the turn: a process that slept past its lease changes nothing that whoever had
-      // the turn since has read or written.
-      begin: pageLease.only((...ask: Parameters<typeof recorded.begin>) =>
-        written((tx) => createPageNarrowings(tx).begin(...ask)),
-      ),
-      update: (...step) => written((tx) => createPageNarrowings(tx).update(...step)),
-      clear: (...gone) => written((tx) => createPageNarrowings(tx).clear(...gone)),
-    },
+    narrowings: recorded,
+    // One with the look at the turn: a process that slept past its lease changes nothing that whoever had the turn since
+    // has read or written.
+    write: (change) => written((tx) => change(createPageNarrowings(tx))),
     record: (...asked) => recordLevel(pool, ...asked),
     taken,
     shownLevel: publicProfiles === undefined ? undefined : (did, card) => publicProfiles.shownLevel(did, card),
     times: deps.levelTimes,
   });
-  const narrowings: typeof recorded = { ...recorded, ...levels.narrowings };
+  const narrowings: typeof recorded = {
+    ...recorded,
+    ...levels.narrowings,
+    begin: pageLease.only(levels.narrowings.begin),
+  };
   const pageCards = { public: pageLease.guard(createCardRepo(pdsCall)), private: guardedSpace(PRIVATE_SPACE) };
   const profiles = createProfileStore(pdsCall);
   const dropAvatar: PictureDeletion["dropAvatar"] = async (did, file) =>

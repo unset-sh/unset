@@ -707,12 +707,8 @@ async function world(cards: readonly Card[], levels: Levels = memoryLevels()) {
   };
   const levelTurns = createLevelTurns({
     lease,
-    narrowings: {
-      ...stored,
-      begin: lease.only((...args: Parameters<Narrowings["begin"]>) => ours(() => stored.begin(...args))),
-      update: (...args) => ours(() => stored.update(...args)),
-      clear: (...args) => ours(() => stored.clear(...args)),
-    },
+    narrowings: stored,
+    write: (change) => ours(() => change(stored)),
     record: (...asked) => ours(() => recordLevel(pool, ...asked)),
     taken: async (member) =>
       ((await pool`SELECT 1 FROM app.work_lease WHERE key = ${member} AND expires_at > clock_timestamp()`) as unknown[])
@@ -720,7 +716,7 @@ async function world(cards: readonly Card[], levels: Levels = memoryLevels()) {
     times: levelTimes,
     shownLevel: (member, card) => profiles.shownLevel(member, card),
   });
-  const { narrowings } = levelTurns;
+  const narrowings: Narrowings = { ...levelTurns.narrowings, begin: lease.only(levelTurns.narrowings.begin) };
   const pages = createProfileVisibility({
     store: cardStores.public,
     facts: {
@@ -983,9 +979,9 @@ async function world(cards: readonly Card[], levels: Levels = memoryLevels()) {
     },
     /** The page job some hours on: it looks for what was left undone, and works only on a page it finds. */
     look: async () => {
-      await sql(`UPDATE app.page_unpublished SET since = since - interval '2 hours';
-        UPDATE app.page_narrowing SET due_at = due_at - interval '2 hours';
-        UPDATE appview.page_change SET due_at = due_at - interval '2 hours'`);
+      await sql(`UPDATE app.page_unpublished SET since = since - interval '2 hours' WHERE did = '${owner}';
+        UPDATE app.page_narrowing SET due_at = due_at - interval '2 hours' WHERE did = '${owner}';
+        UPDATE appview.page_change SET due_at = due_at - interval '2 hours' WHERE did = '${owner}'`);
       await stored.wake();
       await unpublished.wake();
       const queue = createPageChanges(pool);
@@ -997,11 +993,12 @@ async function world(cards: readonly Card[], levels: Levels = memoryLevels()) {
     deliver: async (records: Events, resynced?: "resynced") => {
       const head = await open.repo.latestCommit(owner);
       const now = head.ok ? (head.rev ?? "") : "";
+      const reader = await createIndexWriter(indexer).takeTurn(async () => true);
       for (const [path, { value, rev }] of records) {
         const [collection = "", rkey = ""] = path.split("/");
         const write = { action: "create", cid: await recordCid(value), value } as const;
         const at = resynced === undefined ? rev : now;
-        await createIndexWriter(indexer).apply({ id: 1, type: "record", did: owner, collection, rkey, rev: at, write });
+        await reader.apply({ id: 1, type: "record", did: owner, collection, rkey, rev: at, write });
       }
     },
     /** Resolves once someone waits for the page's lock. */

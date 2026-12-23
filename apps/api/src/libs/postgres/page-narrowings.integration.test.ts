@@ -97,6 +97,14 @@ describe("a choice for the whole page, recorded outside its turn", () => {
     expect(await createPageNarrowings(pool).of(DID)).toEqual([second as NonNullable<typeof second>]);
   });
 
+  test("is not put back over a row that has been cleared since", async () => {
+    const narrowings = createPageNarrowings(pool);
+    const held = await narrowings.begin(DID, ask("friends", ""));
+    await narrowings.clear(DID, held);
+    expect(await recordLevel(pool, DID, "friends", held.version)).toBeNull();
+    expect((await narrowings.of(DID)).filter(({ card }) => card === "")).toEqual([]);
+  });
+
   test("is not recorded once its time is over", async () => {
     expect(await recordLevel(pool, DID, "only-me", null, () => false)).toBeNull();
     expect(await createPageNarrowings(pool).of(DID)).toEqual([]);
@@ -123,6 +131,21 @@ describe("a change left unfinished", () => {
       await pass("65 minutes");
       expect(await given()).toEqual([DID]);
     }
+  });
+
+  test("gets its turn behind any number that never finish", async () => {
+    const narrowings = createPageNarrowings(pool);
+    // Two and a half times what one look wakes, all due for longer.
+    await postgres.sql(
+      database,
+      `INSERT INTO app.page_narrowing (did, card, level, state, due_at)
+       SELECT 'did:plc:' || translate(lpad(to_hex(n), 24, 'q'), '0189', 'wxyz'), 'card', 'followers', 'moving',
+         now() - interval '1 hour' FROM generate_series(1, 250) n`,
+    );
+    await narrowings.begin(DID, ask("only-me"));
+    await pass("30 seconds");
+    for (let look = 0; look < 3; look += 1) await narrowings.wake();
+    expect(await createPageChanges(pool).due(500)).toContain(DID);
   });
 
   test("brings one member's page once for all their cards, and each member's", async () => {

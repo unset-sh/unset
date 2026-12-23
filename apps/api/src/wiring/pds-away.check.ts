@@ -141,7 +141,7 @@ async function world() {
   const index = async () => {
     const now = await repo.latestCommit(owner);
     if (!now.ok) throw new Error(now.failure);
-    const writer = createIndexWriter(indexer);
+    const writer = await createIndexWriter(indexer).takeTurn(() => Promise.resolve(true));
     const page = await repo.loadPage(owner);
     if (!page.ok) throw new Error(page.failure);
     const event = { id: 1, type: "record", did: owner, rev: now.rev ?? "" } as const;
@@ -168,7 +168,9 @@ async function world() {
       });
     }
   };
-  await createIndexWriter(indexer).apply({
+  await (
+    await createIndexWriter(indexer).takeTurn(() => Promise.resolve(true))
+  ).apply({
     id: 1,
     type: "identity",
     did: owner,
@@ -222,7 +224,7 @@ async function world() {
       pdsCall,
       guard: createNetGuard({ internalHosts: [], allowLoopback: true, commit: "a".repeat(40) }),
       identity,
-      queued: { facts, repair: () => Promise.resolve() },
+      facts,
       accountChecks: createAccountChecks(pool),
     } as never,
     images as never,

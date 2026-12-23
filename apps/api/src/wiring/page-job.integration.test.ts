@@ -8,6 +8,8 @@ import { internalApi } from "../app.ts";
 import { testDeps } from "../app-tests/test-deps/index.ts";
 import type { CardRepo } from "../shared/documents/card-repo.ts";
 import { CARD_COLLECTION } from "../shared/documents/public-page.ts";
+import { type Narrowing, WHOLE_PAGE } from "../shared/documents/narrowing.ts";
+import type { LevelTimes } from "../modules/page/level-turns.ts";
 import { PAGE_COLLECTION } from "../shared/documents/visibility.ts";
 import { AUDIENCE_SPACES } from "../shared/records/audience.ts";
 import { createCardRepo } from "../libs/atproto/pds/card-repo.ts";
@@ -189,7 +191,7 @@ test("a change whose process died before it told the queue is finished by the ne
 }, 60_000);
 
 /** What a process with the connections `on` changes pages with. */
-function pageCardsOn(on: Pool, call: ReturnType<typeof callsTo>) {
+function pageCardsOn(on: Pool, call: ReturnType<typeof callsTo>, levelTimes?: LevelTimes) {
   const none = () => Promise.resolve({ ok: false, reason: "not_found" } as const);
   return wirePageCards(
     {
@@ -203,6 +205,7 @@ function pageCardsOn(on: Pool, call: ReturnType<typeof callsTo>) {
         readingNow: () => createProfileLevels(pool).readingNow(),
         recordProfileVisibility: () => Promise.resolve(),
       },
+      levelTimes,
     } as unknown as Parameters<typeof wirePageCards>[0],
     { libraryImages: { read: none }, privateImages: { read: none } } as unknown as Parameters<typeof wirePageCards>[1],
   );
@@ -231,6 +234,38 @@ test.each([
       await expect(slow.narrowings.clear(did, read)).rejects.toThrow("lease.lost");
       expect(await next.narrowings.of(did)).toEqual([left as NonNullable<typeof left>]);
     });
+  },
+  30_000,
+);
+
+test.each(["clear", "update"] as const)(
+  "a %s of the page's own change that waits for the lease until its time is over changes nothing",
+  async (step) => {
+    const { did } = await member();
+    const times = { turnMs: 700, waitMs: 5_000, answerMs: 8_000 };
+    const { levelTurns, narrowings } = pageCardsOn(pool, callsTo(pds.url, members, log), times);
+    let held: Narrowing | undefined;
+    const change = async () => {
+      const ask = { card: WHOLE_PAGE, level: "only-me", ownLevel: null, withPage: false, sourceCid: null } as const;
+      held = await narrowings.begin(did, ask);
+      const [locked, over] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+      const other = pool.begin(async (tx) => {
+        await tx`SELECT 1 FROM app.work_lease WHERE key = ${did} FOR UPDATE`;
+        locked.resolve();
+        await over.promise;
+      });
+      await locked.promise;
+      setTimeout(over.resolve, 900);
+      try {
+        if (step === "clear") await narrowings.clear(did, held);
+        else await narrowings.update(did, held, { level: "public" });
+      } finally {
+        await other;
+      }
+    };
+    expect(await levelTurns.choose(did, "public", change, () => Promise.resolve())).toEqual({ kind: "stopped" });
+    expect(held).toBeDefined();
+    expect(await narrowings.of(did)).toEqual([held as Narrowing]);
   },
   30_000,
 );
@@ -528,7 +563,7 @@ test("an outage of Postgres is over once it is over: the job goes on, and nothin
 
 test("an account that was hidden and is reported active again is shown once its own PDS says so", async () => {
   const alice = await member();
-  const indexer = createIndexWriter(indexerPool);
+  const indexer = await createIndexWriter(indexerPool).takeTurn(async () => true);
   const says = (active: boolean, status: string) =>
     indexer.apply({ id: 1, type: "identity", did: alice.did, handle: "alice.test", active, status });
   const standing = () => createAppviewIndex(pool).standing(alice.did);
