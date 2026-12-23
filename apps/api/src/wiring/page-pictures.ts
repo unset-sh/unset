@@ -1,7 +1,7 @@
 // The known-abuse screen of pictures on cards, and the job for those that had no turn (modules/image/page-pictures.ts).
 import { createScreenCounts, type ScreenLimits } from "../libs/valkey/image-drafts.ts";
 import type { CommunityImagesPort } from "../modules/image/contracts.ts";
-import { createPagePictureScreen, screenLater } from "../modules/image/page-pictures.ts";
+import { createPagePictureScreen, screenLater, SCREENS_AT_ONCE } from "../modules/image/page-pictures.ts";
 import { warnOnFailure } from "../shared/log/index.ts";
 import type { Images } from "./images.ts";
 import type { JobsWiring } from "./jobs.ts";
@@ -11,7 +11,7 @@ import type { Stores } from "./stores.ts";
 const ATTEMPTS = 8;
 
 export function wirePagePictures(
-  { config, log, queueValkey }: Pick<Stores, "config" | "log" | "queueValkey">,
+  { config, log, identity, queueValkey }: Pick<Stores, "config" | "log" | "identity" | "queueValkey">,
   {
     screenedPicture,
     libraryImages,
@@ -30,6 +30,12 @@ export function wirePagePictures(
           run: screenLater({
             screen: screenedPicture,
             counts: createScreenCounts(queueValkey, limits),
+            // Without an answer the read fails for the same reason, and counts.
+            serverOf: (member) =>
+              identity.pdsOf(member).then(
+                (server) => server.hostname,
+                () => undefined,
+              ),
             limited: (kind) => log.warn("picture.screen_limited", { kind }),
             read: async (at) => {
               if (at.store === "tab")
@@ -45,6 +51,7 @@ export function wirePagePictures(
             },
           }),
           timeoutMs: 60_000,
+          concurrency: SCREENS_AT_ONCE,
           attempts: ATTEMPTS,
         });
   return {
