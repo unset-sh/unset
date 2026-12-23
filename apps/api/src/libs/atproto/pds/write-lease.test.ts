@@ -49,7 +49,7 @@ function pds({ loses, spaces = true, status = 200 }: { loses?: string; spaces?: 
         }),
     },
     attempt: (use) => use(),
-    endSessions: async () => undefined,
+    forgetGrant: async () => undefined,
     tokenSetRemains: async () => true,
     log: silent,
   });
@@ -176,7 +176,7 @@ test.each([
       },
     },
     attempt: (use) => use(),
-    endSessions: async () => undefined,
+    forgetGrant: async () => undefined,
     tokenSetRemains: async () => true,
     log: silent,
   });

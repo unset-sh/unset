@@ -5,6 +5,7 @@ import { answer, call, codeOf, type CodesOf, mapped, refusal } from "./responses
 
 type StartCodes = CodesOf<Api["auth"]["sign-in"]["atproto"]["post"]>;
 type SignUpCodes = CodesOf<Api["auth"]["sign-up"]["atproto"]["post"]>;
+type ReconnectCodes = CodesOf<Api["me"]["reconnect"]["post"]>;
 type CompleteCodes = CodesOf<Api["auth"]["sign-in"]["atproto"]["callback"]["post"]>;
 type EmailCodes = CodesOf<Api["me"]["email"]["check"]["post"]>;
 
@@ -16,22 +17,31 @@ const START = {
   pds_unreachable: "login.pds_unreachable",
   failed: "login.failed",
   sign_up_closed: "login.sign_up_closed",
+  already_signed_in: "login.already_signed_in",
   invalid_request: "login.handle_invalid",
 } as const satisfies Record<StartCodes, ErrorCode>;
 const SIGN_UP = { ...START, invalid_request: "login.failed" } as const satisfies Record<SignUpCodes, ErrorCode>;
+const RECONNECT = {
+  ...SIGN_UP,
+  no_session: "login.session_ended",
+} as const satisfies Record<ReconnectCodes, ErrorCode>;
 const COMPLETE = {
   consent_denied: "login.consent_denied",
   expired: "login.expired",
   state_mismatch: "login.state_mismatch",
   account_mismatch: "login.account_mismatch",
   deleting: "login.deleting",
+  other_account: "login.other_account",
+  replaced: "login.replaced",
   pds_unreachable: "login.pds_unreachable",
   failed: "login.failed",
   scope_missing: "login.scope_insufficient",
+  spaces_unsupported: "login.spaces_unsupported",
   invalid_request: "login.expired",
 } as const satisfies Record<CompleteCodes, ErrorCode>;
 const EMAIL = {
   no_session: "login.session_ended",
+  session_ended: "login.reconnect",
   pds_unreachable: "email.unavailable",
   invalid_request: "email.unavailable",
   failed: "email.unavailable",
@@ -73,12 +83,17 @@ export function createSession(client: BackendClient) {
 
     /** The DID of a live session, when it ends unless used again, whether the member's email is confirmed, and the
      * legal versions they last agreed to (null: never), or null for none. Throws an AppError when backend cannot answer.
-     * With `use` false the question is no use of the session, whose end stays (the API's `SESSION_USE`). */
-    memberOf: (token: string, deadline: AbortSignal, use = true) =>
+     * With `use` false the question is no use of the session, whose end stays (the API's `SESSION_USE`). `nonce`: the
+     * one this browser sent with it, for the session's first use (the API's `BROWSER_NONCE_HEADER`). */
+    memberOf: (token: string, deadline: AbortSignal, use = true, nonce: string | null = null) =>
       call(async () => {
         const { headers, fetch } = as(token, deadline);
         const result = await api.me.session.get({
-          headers: use ? headers : { ...headers, "session-use": "none" },
+          headers: {
+            ...headers,
+            ...(use ? {} : { "session-use": "none" }),
+            ...(nonce === null ? {} : { "browser-nonce": nonce }),
+          },
           fetch,
         });
         if (!result.error) {
@@ -97,10 +112,14 @@ export function createSession(client: BackendClient) {
         return result.error ? null : result.data.server;
       }),
 
-    /** The authorization server's URL for `handle`, bound to this browser's `nonce`. */
-    startSignIn: (handle: string, nonce: string, deadline: AbortSignal) =>
+    /** The authorization server's URL for `handle`, bound to this browser's `nonce`. `held`: the session it has. */
+    startSignIn: (handle: string, nonce: string, deadline: AbortSignal, held?: string) =>
       answer(
-        () => api.auth["sign-in"].atproto.post({ handle, nonce }, { fetch: { signal: deadline } }),
+        () =>
+          api.auth["sign-in"].atproto.post(
+            { handle, nonce },
+            held === undefined ? { fetch: { signal: deadline } } : as(held, deadline),
+          ),
         START,
         (data) => ({ url: data.url }),
       ),
@@ -113,15 +132,28 @@ export function createSession(client: BackendClient) {
         (data) => ({ url: data.url }),
       ),
 
+    /** The member's own authorization server, for a new grant; the same callback answers this same session. */
+    startReconnect: (token: string, nonce: string, deadline: AbortSignal) =>
+      answer(
+        () => api.me.reconnect.post({ nonce }, as(token, deadline)),
+        RECONNECT,
+        (data) => ({ url: data.url }),
+      ),
+
     /**
      * The opaque token and expiry for the callback's `query`, when `nonce` is the one the sign-in started with.
      * `browser.userAgent`: the member's browser's, named with the session so Settings › Security can tell it apart.
      * `browser.address`: the address the sign-in came from, where web knows the visitor's own.
+     * `browser.held`: the session token it already has: while that is another account's, the sign-in is refused.
      */
     completeSignIn: (
       query: string,
       nonce: string,
-      { userAgent, address }: { readonly userAgent: string | null; readonly address: string | null },
+      {
+        userAgent,
+        address,
+        held,
+      }: { readonly userAgent: string | null; readonly address: string | null; readonly held: string | null },
       deadline: AbortSignal,
     ) =>
       call(async () => {
@@ -130,13 +162,29 @@ export function createSession(client: BackendClient) {
           { query, nonce, ...(address === null ? {} : { address }) },
           {
             fetch: { signal: deadline },
-            ...(userAgent ? { headers: { "user-agent": userAgent } } : {}),
+            headers: {
+              ...(userAgent ? { "user-agent": userAgent } : {}),
+              ...(held !== null && isSessionToken(held) ? { authorization: `Bearer ${held}` } : {}),
+            },
           },
         );
         if (result.error) return mapped(result.error, COMPLETE);
         const { sessionToken, expiresAt } = result.data;
         if (!isSessionToken(sessionToken) || !futureExpiry(expiresAt)) throw new AppError("service.unavailable");
         return { ok: true as const, token: sessionToken, expiresAt };
+      }),
+
+    /**
+     * Ends the sign-ins this browser has open in other tabs, so none signs it in again. `held`: the session it has.
+     * Throws when nobody knows whether they are over.
+     */
+    endSignIns: (nonce: string, deadline: AbortSignal, held?: string) =>
+      call(async () => {
+        const result = await api.auth["sign-in"].atproto.end.post(
+          { nonce },
+          held === undefined ? { fetch: { signal: deadline } } : as(held, deadline),
+        );
+        if (result.error) throw new AppError("service.unavailable");
       }),
 
     /** Ends this session only; `ended` when there was none to end. */

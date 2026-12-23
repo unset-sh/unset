@@ -19,6 +19,14 @@ if (loaded === undefined) throw new Error("no identity");
 const identity = loaded;
 const GROUP = parseDid("did:plc:cccccccccccccccccccccccc") as Did;
 const quiet: Logger = { info: () => {}, warn: () => {}, error: () => {}, logError: () => {} };
+const LIST = "/xrpc/org.atgrp.internal.listFounders";
+/** The host's list with the member on it, let in by `admittedBy`, or by an invite code. */
+const founderBy = (admittedBy?: string) =>
+  Response.json({
+    founders: [
+      { did: MEMBER, admittedAt: "2026-12-23T12:00:00.000Z", ...(admittedBy === undefined ? {} : { admittedBy }) },
+    ],
+  });
 /** The host as an authorization server, and the group's document naming it. */
 const authorizationServer = standInServer();
 const client = await testClient(
@@ -51,6 +59,7 @@ function founding(
   pds: PdsResult<string>,
   host: (path: string, init?: RequestInit) => Response,
   withClient: OAuthClient = client,
+  founders?: "by host",
 ) {
   const asked: { path: string; auth?: string | null; body?: unknown }[] = [];
   const logged: [string, unknown][] = [];
@@ -77,7 +86,9 @@ function founding(
       const url = new URL(input instanceof Request ? input.url : input);
       const body = typeof init?.body === "string" ? (JSON.parse(init.body) as unknown) : undefined;
       asked.push({ path: url.pathname, auth: new Headers(init?.headers).get("authorization"), body });
-      return host(url.pathname, init);
+      const answer = host(url.pathname, init);
+      // Unless a test says otherwise, unset's own admission made the member a founder.
+      return url.pathname === LIST && founders === undefined ? founderBy("did:web:unset.test") : answer;
     },
   });
   return { found, asked, logged, ended };
@@ -219,6 +230,38 @@ describe("founding a community on the group host", () => {
       const removal = asked.find((call) => call.path === "/xrpc/org.atgrp.internal.removeFounder");
       expect(removal?.body).toEqual({ did: MEMBER });
     }
+  });
+
+  test("a member the host's operator or an invite code let in stays a founder, however the admission was answered", async () => {
+    for (const admittedBy of ["did:web:operator.test", undefined])
+      for (const redeemed of [200, 502]) {
+        const { found, asked, logged } = founding(
+          { kind: "ok", value: "service-auth" },
+          (path) => {
+            if (path === LIST) return founderBy(admittedBy);
+            if (path.endsWith("redeemAdmission")) return Response.json({}, { status: redeemed });
+            return describeServer(path) ?? Response.json({});
+          },
+          client,
+          "by host",
+        );
+        await found(MEMBER, { name: "riders", displayName: "Riders", joinPolicy: "open" });
+        expect(asked.map(({ path }) => path)).toContain(LIST);
+        expect(asked.map(({ path }) => path)).not.toContain("/xrpc/org.atgrp.internal.removeFounder");
+        expect(logged.map(([event]) => event)).not.toContain("community.founder_kept");
+      }
+  });
+
+  test("a founder is left to the later pass while the host does not say who let them in", async () => {
+    const { found, asked, logged } = founding(
+      { kind: "ok", value: "service-auth" },
+      (path) => (path === LIST ? new Response(null, { status: 502 }) : (describeServer(path) ?? Response.json({}))),
+      client,
+      "by host",
+    );
+    await found(MEMBER, { name: "riders", displayName: "Riders", joinPolicy: "open" });
+    expect(asked.map(({ path }) => path)).not.toContain("/xrpc/org.atgrp.internal.removeFounder");
+    expect(logged).toContainEqual(["community.founder_kept", { kind: "Error" }]);
   });
 
   test("what founding needs from the host's metadata is asked for before the admission is redeemed", async () => {

@@ -46,12 +46,7 @@ async function signedIn() {
       cid: "bafyreidfayvfuwqa7qlnopdjiqrxzs6blmoeu4rujcjtnci5beludirz2a",
     });
   };
-  const grants = await memberGrants(
-    { pool: backend, lockPool: backend, signInLockPool: backend },
-    { answer },
-    undefined,
-    userOf,
-  );
+  const grants = await memberGrants({ pool: backend, lockPool: backend }, { answer }, undefined, undefined, userOf);
   const signIn = async () => {
     await grants.client.authorize(PDS, { scope: SCOPE });
     await grants.client.callback(new URLSearchParams({ code: "code", iss: PDS, state: server.lastState }));

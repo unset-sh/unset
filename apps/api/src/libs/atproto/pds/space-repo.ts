@@ -111,11 +111,10 @@ function readHead(head: string): { readonly rev: string; readonly fence: Fence }
   return { rev, fence: { begun: begun === "begun", newest: newest === "" ? undefined : newest } };
 }
 
-/** `unfenced` is asked whether a batch may go without the fence, once the grant turned out not to allow one. */
+/** A grant that may not write the fence saves nothing here: `scope_missing`, until the member signs in again. */
 export function createSpaceCardRepo(
   pdsCall: PdsCall,
   type: SpaceType = PRIVATE_SPACE,
-  unfenced: () => boolean = () => false,
   known: () => Map<string, string> | undefined = () => undefined,
 ): SpaceCardRepo {
   const together = new AsyncLocalStorage<Map<string, string>>();
@@ -223,14 +222,7 @@ export function createSpaceCardRepo(
         async (client) => {
           const space = await spaceFor(did, () => ensureSpace(client, did, type));
           if ((await revOf(client, space)) !== rev) return { kind: "conflict" as const };
-          try {
-            return { kind: "saved" as const, records: await send(client, space, [...writes, ...pass.writes]) };
-          } catch (error) {
-            // A sign-in from before the fence may not write it, and the refusal wrote nothing. The member keeps their
-            // page, with the protection it had before, until they sign in again. Decision 0024 says when this goes.
-            if (opFailure(error).kind !== "scope_missing" || !unfenced()) throw error;
-            return { kind: "saved" as const, records: await send(client, space, writes) };
-          }
+          return { kind: "saved" as const, records: await send(client, space, [...writes, ...pass.writes]) };
         },
         false,
       );
@@ -721,7 +713,7 @@ const FENCED_TRIES = 5;
  * (space-fence.ts). The fence is read first and the lease is asked as the batch leaves: whoever holds the lease next
  * writes later than that, and what is still on its way is refused from their first batch on.
  */
-export function createFencedRecords(pdsCall: PdsCall, log: Pick<Logger, "warn">) {
+export function createFencedRecords(pdsCall: PdsCall) {
   /** Ends the fence with `write` in the same batch. Without `write`, and for a delete of what is not there, on its own. */
   const change = async (did: Did, write?: Upsert | Removal) => {
     const result = await pdsCall(
@@ -730,10 +722,6 @@ export function createFencedRecords(pdsCall: PdsCall, log: Pick<Logger, "warn">)
       async (_agent, client) => {
         const space = write?.op === "put" ? await ensureSpace(client, did) : await findSpace(client, did);
         if (space === undefined) return;
-        const plain = async () => {
-          if (write?.op === "put") await putRecord(client, space, write, write.record);
-          else if (write !== undefined) await deleteRecord(client, space, write);
-        };
         for (let tried = 1; ; tried += 1) {
           try {
             const fence = await readFence(client, space);
@@ -742,11 +730,6 @@ export function createFencedRecords(pdsCall: PdsCall, log: Pick<Logger, "warn">)
             return;
           } catch (error) {
             const failure = opFailure(error);
-            // A sign-in from before the fence: as before it, until they sign in again (decision 0024).
-            if (failure.kind === "scope_missing") {
-              log.warn("pds.space_unfenced");
-              return plain();
-            }
             const overtaken = failure.kind === "rejected" && REFUSED_FENCE.has(failure.xrpcError);
             if (!overtaken || tried === FENCED_TRIES) throw error;
           }
@@ -1062,7 +1045,7 @@ function onlyRefused(there: readonly string[], refused: ReadonlySet<string>): vo
  * a collection in one space or in the public repo, or another person's inbox. A later try cannot find such an inbox once
  * the records that name it are gone, so `leaving` puts on record that something stays before the first of them goes.
  *
- * Once `stop` aborts, as when the sign-in lock is lost, or the time is up, no further call is sent, whichever step it
+ * Once `stop` aborts, as when the sign-in turn is lost, or the time is up, no further call is sent, whichever step it
  * had reached (pds-call.ts `stop`); one already sent may still be carried out.
  */
 export function createMemberRecordsCleanup(

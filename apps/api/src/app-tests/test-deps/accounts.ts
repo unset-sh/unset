@@ -38,6 +38,7 @@ export function accountDeps(overrides: AccountOverrides) {
   const sessions: SessionsPort = {
     start: unused("sessions.start"),
     create: unused("sessions.create"),
+    reconnect: unused("sessions.reconnect"),
     complete: unused("sessions.complete"),
     current: unused("sessions.current"),
     // One user for each member, unless the test says who.
@@ -48,6 +49,7 @@ export function accountDeps(overrides: AccountOverrides) {
     email: unused("sessions.email"),
     legal: unused("sessions.legal"),
     acceptLegal: unused("sessions.acceptLegal"),
+    endSignIns: unused("sessions.endSignIns"),
     signOut: unused("sessions.signOut"),
     list: unused("sessions.list"),
     end: unused("sessions.end"),

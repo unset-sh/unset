@@ -95,6 +95,12 @@ describe("evidence store", () => {
     expect(await refused(() => backend`SELECT sealed FROM evidence.package`)).toBe(true);
     expect(await refused(() => backend`UPDATE evidence.package SET notified_at = now()`)).toBe(true);
     expect(await refused(() => backend`DELETE FROM evidence.package`)).toBe(true);
+    // Of a package it reads and changes only whether its match is still to be reported.
+    for (const column of ["manifest", "notified_at", "held_until"])
+      expect(await refused(() => backend.unsafe(`SELECT ${column} FROM evidence.package`))).toBe(true);
+    expect(await refused(() => backend`UPDATE evidence.package SET sealed = sealed`)).toBe(true);
+    expect(await refused(() => backend`UPDATE evidence.package SET held_until = NULL`)).toBe(true);
+    expect((await createEvidenceStore(backend).unreported()).count).toBe(0);
     expect(await refused(() => backend`SELECT * FROM evidence.access`)).toBe(true);
     expect(await refused(() => backend`SELECT * FROM evidence.open(${id}::uuid, 'x', 'y')`)).toBe(true);
     expect(await refused(() => backend`SELECT evidence.ask(${id}::uuid, 'y')`)).toBe(true);

@@ -14,12 +14,14 @@ import { createSpaceReader, onePerCall, type SpaceReaderOptions } from "../libs/
 import { libraryFetch } from "../libs/egress/index.ts";
 import { createAccessEnded } from "../libs/postgres/access-ended.ts";
 import { createGraphDue } from "../libs/postgres/graph-due.ts";
-import { LockNamespace, lockOn, REQUEST_QUEUE_MS } from "../libs/postgres/lock.ts";
+import { LockNamespace } from "../libs/postgres/lock.ts";
 import { createInactiveAccounts } from "../libs/postgres/inactive-accounts.ts";
 import { createMembers } from "../libs/postgres/members.ts";
 import type { Did } from "../shared/identity/index.ts";
 import { createGraph } from "../modules/graph/graph.ts";
 import { createPageLease } from "../shared/documents/page-lease.ts";
+import { eachInChangeTime, fetchInTime } from "../shared/change-time.ts";
+import { memberTurns } from "./member-turns.ts";
 import { createSpaceNotify, watchedSpace } from "../shared/ingestion/space-notify.ts";
 import { createPreferences, publishedPreferences } from "../modules/preferences/preferences.ts";
 import { UNNOTIFIED_SWEEP_MS } from "../modules/graph/graph-visit.ts";
@@ -42,7 +44,7 @@ const PORTABLE_FRIENDSHIPS = false;
 
 /** A member's spaces and public repo, as follows and friendships write them. */
 export const memberSpaces = (pdsCall: PdsCall, log: Pick<Logger, "warn">) => ({
-  own: createFencedRecords(pdsCall, log),
+  own: createFencedRecords(pdsCall),
   published: createPublicRecords(pdsCall),
   foreign: createForeignSpaceWrites(pdsCall),
   members: createMemberLists(pdsCall, log),
@@ -62,7 +64,8 @@ export function wireGraph(deps: GraphDeps, chatBlocks: ChatAccounts["chatBlocks"
     identity,
   } = deps;
   const spaces = memberSpaces(pdsCall, log);
-  const spaceFetch = libraryFetch(guard);
+  const turns = memberTurns(deps);
+  const spaceFetch = fetchInTime(libraryFetch(guard));
   const spaceNotify =
     config.SPACE_NOTIFY_KEY === undefined
       ? undefined
@@ -100,7 +103,7 @@ export function wireGraph(deps: GraphDeps, chatBlocks: ChatAccounts["chatBlocks"
   };
   const spaceReader = onePerCall(readerOptions);
   // Not on graphLockPool: work there may hold all of its connections while its notices ask for this lock.
-  const preferencesRecord = memberPreferencesRecord(pdsCall, { pool: memberServerLockPool, log });
+  const preferencesRecord = memberPreferencesRecord(pdsCall, turns, memberServerLockPool);
   // Which senders' notifications the member wants shown and counted, from their private space, as last read.
   const notificationSettings = memberNotificationSettings(
     preferencesRecord,
@@ -113,7 +116,7 @@ export function wireGraph(deps: GraphDeps, chatBlocks: ChatAccounts["chatBlocks"
     reader: spaceReader,
     ended: createAccessEnded(pool),
     isMember: (did) => createMembers(pool).has(did),
-    active: createInactiveAccounts(pool).active,
+    active: warnOnFailure(log, "graph.account_check_failed", createInactiveAccounts(pool).active),
     ...graphNotices({ log, memberUser, identity, settings: notificationSettings, store: notificationStore }),
     pending: warnOnFailure(log, "graph.pending_failed", changed),
     ahead,
@@ -124,26 +127,32 @@ export function wireGraph(deps: GraphDeps, chatBlocks: ChatAccounts["chatBlocks"
   // One change at a time to whom a member follows, admits or blocks, in every process. Only
   // the member's own records refuse a write that comes late (`createFencedRecords`), so the lock is one that a paused
   // process keeps.
-  const lease = createPageLease(
-    lockOn({ pool: graphLockPool, log }, LockNamespace.graph, { queueMs: REQUEST_QUEUE_MS }),
-  );
+  const lease = createPageLease(turns(graphLockPool, LockNamespace.graph, { leaves: 1, removalsLeave: 0 }));
   const leasedCall = underLease(pdsCall, lease);
-  const graph = createGraph({
+  const requests = createGraph({
     ...ports,
     ...memberSpaces(leasedCall, log),
-    serialize: lease.run,
+    serialize: (did, work, about) => lease.run(did, work, undefined, about),
+    isElsewhere: turns.isElsewhere,
     // Letting someone write again asks as that change is made, as each write to a member's server does. A newer block
     // waits for the member's list in chat and closes it after (./chat-accounts.ts).
     chat: (me, other, on) => chatBlocks.keep(me, other, on, on ? undefined : lease.stillHeld),
   });
+  // One change may take several turns, which share its time.
+  const graph = eachInChangeTime(requests);
   const job = wireGraphJob(
     {
       log,
       pool,
       graphDue,
       notified: spaceNotify !== undefined,
-      ports: (lease) => ({ ...ports, ...memberSpaces(underLease(pdsCall, lease), log) }),
-      hold: lockOn({ pool: memberServerLockPool, log }, LockNamespace.graph),
+      ports: (lease) => ({
+        ...ports,
+        ...memberSpaces(underLease(pdsCall, lease), log),
+        chat: (me, other, on) => chatBlocks.keep(me, other, on, () => lease.stillHeld(me)),
+      }),
+      // It leaves a place to the members' own changes, and one more to those whose server is ours.
+      hold: turns(memberServerLockPool, LockNamespace.graph, { leaves: 1, job: true }),
       memberUser,
       pdsOf: (did) => identity.pdsOf(did),
     },
@@ -176,7 +185,8 @@ export function wireGraph(deps: GraphDeps, chatBlocks: ChatAccounts["chatBlocks"
       },
       graph,
       audiencePages: createAudiencePages(() => createSpaceReader(readerOptions)),
-      preferences: publishedPreferences(memberPreferences, publicPreferences, graph.publish, ahead),
+      // One that publishes is a save and what follows from it, in one time.
+      preferences: eachInChangeTime(publishedPreferences(memberPreferences, publicPreferences, graph.publish, ahead)),
     },
   };
 }
@@ -187,19 +197,15 @@ export function graphNotices({ log, memberUser, identity, settings, store }: Gra
   return {
     // A pointer in the other member's notification list to the actor's DID; the list names them (modules/notifications).
     // The event, when it is named, is told of once and taken back alone.
-    tell: async (to, reason, about, sourceKey) => {
-      try {
-        // A did:web longer than a topic may be is in `about` alone.
-        await tellMember(to, {
-          reason,
-          about,
-          ...(about.length <= 64 ? { topic: about } : {}),
-          ...(sourceKey === undefined ? {} : { sourceKey }),
-        });
-      } catch {
-        log.warn("graph.tell_failed", { reason });
-      }
-    },
+    tell: warnOnFailure(log, "graph.tell_failed", (to, reason, about, sourceKey) =>
+      // A did:web longer than a topic may be is in `about` alone.
+      tellMember(to, {
+        reason,
+        about,
+        ...(about.length <= 64 ? { topic: about } : {}),
+        ...(sourceKey === undefined ? {} : { sourceKey }),
+      }),
+    ),
     untell: warnOnFailure(log, "graph.untell_failed", async (to, reason, about, what) => {
       const userId = await memberUser(to);
       if (userId === null) return;

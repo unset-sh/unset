@@ -1,6 +1,6 @@
 // Deleting an account when the API is killed on the way, over real Postgres and the real sign-in, sessions and erasure:
 // after each step, what a member can still do and what another copy of the API finishes. The PDS, the chat server, the
-// communities' hosts, the plugins' store and the permissions stand in (test-account-api.ts).
+// communities' hosts and the plugins' store stand in (test-account-api.ts).
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
 import { END_LEASES } from "../libs/postgres/test-locks.ts";
@@ -37,14 +37,14 @@ async function start(stopAfter?: ErasureStep) {
 }
 async function signedIn(api: Api, did: Did): Promise<string> {
   const token = await api.signIn(did);
-  if (token === null) throw new Error("the sign-in was refused");
+  if (token === null) throw new Error(`the sign-in was refused: ${logged.slice(-3).join(" ")}`);
   return token;
 }
 const userOf = (did: Did) => admin(`SELECT "userId" FROM auth.account WHERE "accountId" = '${did}'`);
 
 /** Gives `did` something in each place a deletion clears. */
 async function settle(did: Did): Promise<void> {
-  for (const known of [outside.matrix, outside.communities, outside.plugins, outside.permissions]) known.add(did);
+  for (const known of [outside.matrix, outside.communities, outside.plugins]) known.add(did);
   await admin(`
     INSERT INTO app.chat_account (did, localpart, state) VALUES ('${did}', '${did.slice(-24)}', 'ready');
     INSERT INTO app.plugin_installation (did, plugin, enabled, operations, updated_at) VALUES ('${did}', 'hello', true, '[]', now());
@@ -214,6 +214,18 @@ describe("someone who deleted their account and signs in again", () => {
     expect(await api.sweepSignUps()).toBe(1);
     expect(await api.finishDeletions()).toBe(1);
     expect([await namedIn(MEMBER), await standing()]).toEqual([[], "gone"]);
+  });
+
+  test("and never agrees is signed out as their grant ends, by the clean-up itself", async () => {
+    const { api, token } = await returned();
+    await monthOld();
+    expect(await api.sweepSignUps()).toBe(1);
+    const cleaning = await start("grant");
+    void cleaning.finishDeletions().catch(() => undefined);
+    await cleaning.stopped;
+    expect(await admin(`SELECT count(*) FROM app.oauth_session`)).toBe("0");
+    expect(await admin(`SELECT count(*) FROM auth.session`)).toBe("0");
+    expect(await api.signedInAs(token)).toBeNull();
   });
 
   test("a sign-up whose clean-up began, and who agrees instead, is here again", async () => {

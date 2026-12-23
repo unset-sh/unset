@@ -96,6 +96,14 @@ describe("a picture as people see it", () => {
     expect(await nearest(await stored((shade) => [255, 255, 255, shade]))).toBeLessThanOrEqual(31);
   });
 
+  test("one that shows on neither light nor dark matches by how it shows between them", async () => {
+    const between = (shade: number) =>
+      shade >= 128
+        ? ([255, 255, 255, (shade - 128) * 2] as const)
+        : ([0, 0, 0, Math.min(255, (128 - shade) * 2)] as const);
+    expect(await nearest(await stored(between))).toBeLessThanOrEqual(31);
+  });
+
   test("one with other colours under its transparency is still hashed by those", async () => {
     expect(await nearest(await stored((shade) => [shade, shade, shade, 1]))).toBeLessThanOrEqual(31);
   });

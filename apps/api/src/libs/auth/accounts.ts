@@ -52,7 +52,7 @@ export function createAccounts(
           // False when an earlier try has it on record already.
           await internalAdapter.reserveVerificationValue({ identifier, value: "left", expiresAt: NEVER });
         });
-        if (cleared === "session_ended") return "no_session";
+        if (cleared === "session_ended") return "session_ended";
         if (stop.aborted) throw new Error("account: a lock is lost");
         if (cleared === "refused") return "records_refused";
         if (cleared === "failed") return "records_failed";

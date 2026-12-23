@@ -4,17 +4,21 @@
 //
 // TOTP is a step-up method only (confirmations.ts), never a sign-in factor: the two-factor plugin gates only the
 // email, username and phone-number sign-in paths, not a session made here.
-import { createHash } from "node:crypto";
+import { createHash, timingSafeEqual } from "node:crypto";
 import { isIP } from "node:net";
-import type { BetterAuthPlugin, StandardSchemaV1 } from "better-auth";
+import type { AuthContext, BetterAuthPlugin, StandardSchemaV1 } from "better-auth";
 import { createAuthEndpoint, sessionMiddleware } from "better-auth/api";
 import { makeSignature } from "better-auth/crypto";
 import { type Did, MAX_ACCOUNT_NAME, parseDid } from "../../shared/identity/index.ts";
 import { type Logger, warnOf } from "../../shared/log/index.ts";
+import type { SignInAttempts } from "./sign-in-attempts.ts";
 import {
+  type Admitted,
+  type Asked,
   BROWSER_NONCE,
+  type Entry,
+  type EntryRefused,
   type FinishFailure,
-  type FinishResult,
   type Grant,
   type StartResult,
 } from "../atproto/oauth/grant.ts";
@@ -38,9 +42,23 @@ export const placeholderEmail = (did: Did): string => `${createHash("sha256").up
 const signedToken = async (token: string, secret: string): Promise<string> =>
   `${token}.${await makeSignature(token, secret)}`;
 
+/** The token in a value `signedToken` made with this secret, or null for any other. */
+async function tokenIn(value: string, secret: string): Promise<string | null> {
+  const token = value.slice(0, Math.max(value.lastIndexOf("."), 0));
+  if (token === "") return null;
+  const [given, own] = [Buffer.from(value), Buffer.from(await signedToken(token, secret))];
+  return given.length === own.length && timingSafeEqual(given, own) ? token : null;
+}
+
 export type CompleteResult =
-  | { readonly ok: true; readonly sessionToken: string; readonly expiresAt: Date }
-  | { readonly ok: false; readonly reason: FinishFailure | "deleting" };
+  | {
+      readonly ok: true;
+      readonly sessionToken: string;
+      readonly expiresAt: Date;
+      /** The session the browser already had, whose member reconnected; false for a new one. */
+      readonly reconnected: boolean;
+    }
+  | { readonly ok: false; readonly reason: FinishFailure };
 export type SignOutResult = { readonly ok: true } | { readonly ok: false; readonly reason: "failed" };
 
 /**
@@ -70,11 +88,35 @@ function withNonce<K extends string>(key: K, max: number): StandardSchemaV1<Reco
 /** The longest browser name a session keeps (utils/device-label.ts). */
 const DEVICE_MAX = 100;
 
-type CallbackBody = { query: string; nonce: string; device?: string; address?: string };
+type CallbackBody = { query: string; nonce: string; device?: string; address?: string; held?: string };
+/** The longest session token looked at; a real one is under 100 characters. */
+const HELD_MAX = 512;
+/** What is wrong with the session token a browser says it holds. */
+const heldIssue = (held: unknown): string | undefined =>
+  held === undefined || (typeof held === "string" && held.length <= HELD_MAX)
+    ? undefined
+    : `held: at most ${HELD_MAX} characters`;
+
+/** `withNonce("handle")`, and the session token the browser already holds. */
+const signInBody: StandardSchemaV1<{ handle: string; nonce: string; held?: string }> = {
+  "~standard": {
+    version: 1,
+    vendor: "unset",
+    async validate(value) {
+      const checked = await withNonce("handle", MAX_ACCOUNT_NAME)["~standard"].validate(value);
+      if (checked.issues) return checked;
+      const { held } = value as { held?: string };
+      const issue = heldIssue(held);
+      if (issue !== undefined) return { issues: [{ message: issue }] };
+      return { value: { ...checked.value, ...(held === undefined ? {} : { held }) } };
+    },
+  },
+};
 
 /**
- * The callback's body: `withNonce("query")`, the browser's name, and the address web saw it sign in from, a literal IP
- * address with no port. Web sends an address only where it knows the visitor's own.
+ * The callback's body: `withNonce("query")`, the browser's name, the address web saw it sign in from, a literal IP
+ * address with no port, and the session token the browser already holds. Web sends an address only where it knows the
+ * visitor's own.
  */
 const callbackBody: StandardSchemaV1<CallbackBody> = {
   "~standard": {
@@ -85,6 +127,9 @@ const callbackBody: StandardSchemaV1<CallbackBody> = {
       if (checked.issues) return checked;
       const body = value as Record<string, unknown>;
       const { device, address } = body;
+      const { held } = value as { held?: string };
+      const issue = heldIssue(held);
+      if (issue !== undefined) return { issues: [{ message: issue }] };
       if (device !== undefined && (typeof device !== "string" || device.length > DEVICE_MAX)) {
         return { issues: [{ message: `device: at most ${DEVICE_MAX} characters` }] };
       }
@@ -94,10 +139,27 @@ const callbackBody: StandardSchemaV1<CallbackBody> = {
       return {
         value: {
           ...checked.value,
+          ...(held === undefined ? {} : { held }),
           ...(device === undefined ? {} : { device }),
           ...(address === undefined ? {} : { address }),
         },
       };
+    },
+  },
+};
+
+/** `nonceOnly`, and the session token the browser already holds. */
+const nonceAndHeld: StandardSchemaV1<{ nonce: string; held?: string }> = {
+  "~standard": {
+    version: 1,
+    vendor: "unset",
+    async validate(value) {
+      const checked = await nonceOnly["~standard"].validate(value);
+      if (checked.issues) return checked;
+      const { held } = value as { held?: string };
+      const issue = heldIssue(held);
+      if (issue !== undefined) return { issues: [{ message: issue }] };
+      return { value: { ...checked.value, ...(held === undefined ? {} : { held }) } };
     },
   },
 };
@@ -117,118 +179,213 @@ const nonceOnly: StandardSchemaV1<{ nonce: string }> = {
   },
 };
 
+/** A session's id, and the nonce of the browser that sent it, if it sent one. */
+const arrivedBody: StandardSchemaV1<{ session: string; nonce?: string }> = {
+  "~standard": {
+    version: 1,
+    vendor: "unset",
+    validate(value) {
+      const { session, nonce } = value as { session?: unknown; nonce?: unknown };
+      if (typeof session !== "string") return { issues: [{ message: "session: an id" }] };
+      // Any other text names no browser that started anything.
+      return { value: typeof nonce === "string" && BROWSER_NONCE.test(nonce) ? { session, nonce } : { session } };
+    },
+  },
+};
+
+/** The browser has been signed in since this start left it (sign-in-attempts.ts `begin`). */
+const SIGNED_IN = { ok: false, reason: "already_signed_in" } as const;
+
 export function atproto(
   grant: Grant,
   returned: (did: Did, signedUp: boolean) => Promise<void>,
   deleting: (did: Did) => Promise<boolean>,
+  attempts: SignInAttempts,
   log: Logger,
 ) {
+  /** The live session whose signed token is `held`. Throws when that cannot be read. */
+  const liveSession = async ({ internalAdapter, secret }: AuthContext, held: string | undefined) => {
+    const token = held === undefined ? null : await tokenIn(held, secret);
+    // Not `getSession`, whose failed read looks like no session (better-auth 1.7.30, api/routes/session).
+    const session = token === null ? undefined : (await internalAdapter.findSession(token))?.session;
+    return session !== undefined && new Date(session.expiresAt).getTime() > Date.now() ? session : undefined;
+  };
   return {
     id: "atproto",
     endpoints: {
       /** Starts a sign-in for a handle and answers the authorization server's URL. */
       atprotoSignIn: createAuthEndpoint.serverOnly(
-        { method: "POST", body: withNonce("handle", MAX_ACCOUNT_NAME) },
-        async (ctx): Promise<StartResult> =>
-          grant.start(ctx.body.handle, ctx.body.nonce, ctx.request?.signal ?? AbortSignal.timeout(15_000)),
+        { method: "POST", body: signInBody },
+        async (ctx): Promise<StartResult> => {
+          const { handle, nonce, held } = ctx.body;
+          const deadline = ctx.request?.signal ?? AbortSignal.timeout(15_000);
+          const from = (await liveSession(ctx.context, held))?.id;
+          // Signed out in another tab since: signing in again would undo that.
+          if (held !== undefined && from === undefined) return { ok: false, reason: "failed" };
+          const begun = await attempts.begin(nonce, from);
+          if (begun === undefined) return SIGNED_IN;
+          return grant.start(handle, nonce, deadline, { ...begun, ...(from === undefined ? {} : { from }) });
+        },
       ),
       /** Starts creating an account at the sign-up server and answers its URL; the callback signs the new account in. */
       atprotoSignUp: createAuthEndpoint.serverOnly(
         { method: "POST", body: nonceOnly },
-        async (ctx): Promise<StartResult> =>
-          grant.create(ctx.body.nonce, ctx.request?.signal ?? AbortSignal.timeout(15_000)),
+        async (ctx): Promise<StartResult> => {
+          const deadline = ctx.request?.signal ?? AbortSignal.timeout(15_000);
+          const begun = await attempts.begin(ctx.body.nonce, undefined);
+          return begun === undefined ? SIGNED_IN : grant.create(ctx.body.nonce, deadline, begun);
+        },
+      ),
+      /** A session's first use (sign-in-attempts.ts `arrive`). False when that finds it over. */
+      atprotoArrived: createAuthEndpoint.serverOnly(
+        { method: "POST", body: arrivedBody },
+        async (ctx): Promise<boolean> => attempts.arrive(ctx.body.session, ctx.body.nonce),
+      ),
+      /**
+       * Ends the sign-ins the browser with this nonce has open, for one that signs out: none of them signs it in again.
+       * One that made a session this browser does not send, as its answer is still on the way, loses that too.
+       */
+      atprotoEndSignIns: createAuthEndpoint.serverOnly(
+        { method: "POST", body: nonceAndHeld },
+        async (ctx): Promise<void> => attempts.end(ctx.body.nonce, (await liveSession(ctx.context, ctx.body.held))?.id),
+      ),
+      /**
+       * Starts a new grant for the signed-in caller, whose session stays the same one: nothing about its age or what
+       * the member confirmed changes. The account and the session are the caller's own, never the request's.
+       */
+      atprotoReconnect: createAuthEndpoint.serverOnly(
+        { method: "POST", body: nonceOnly, use: [sessionMiddleware] },
+        async (ctx): Promise<StartResult> => {
+          const { session } = ctx.context.session;
+          const stored = (session as { did?: unknown }).did;
+          const did = typeof stored === "string" ? parseDid(stored) : null;
+          if (did === null) return { ok: false, reason: "failed" };
+          const deadline = ctx.request?.signal ?? AbortSignal.timeout(15_000);
+          const begun = await attempts.begin(ctx.body.nonce, session.id);
+          if (begun === undefined) return SIGNED_IN;
+          return grant.reconnect(did, ctx.body.nonce, session.id, deadline, begun);
+        },
       ),
       /**
        * Completes a sign-in from the callback's query: the account found by its DID, or a new user and account, then a
-       * session on that DID's token set. Matching is on the DID alone (`providerId` atproto, `accountId` the DID).
+       * session. Matching is on the DID alone (`providerId` atproto, `accountId` the DID).
        */
       atprotoCallback: createAuthEndpoint.serverOnly(
         { method: "POST", body: callbackBody },
         async (ctx): Promise<CompleteResult> => {
           const adapter = ctx.context.internalAdapter;
-          const outcome = await grant.signingIn(
-            async (): Promise<
-              | CompleteResult
-              | Exclude<FinishResult, { ok: true }>
-              | { ok: false; reason: "failed" | "deleting"; stray: Did }
-            > => {
-              const finished = await grant.finish(new URLSearchParams(ctx.body.query), ctx.body.nonce);
-              if (!finished.ok) return finished;
-              const { did } = finished;
-              const key = { providerId: PROVIDER_ID, accountId: did };
-              let account = await adapter.findAccountByKey(key);
-              const signedUp = account === null;
-              // Until the old account is gone, whoever deleted it cannot come back to it. The new grant ends below.
-              if (account !== null) {
-                const unfinished = await deleting(did).catch(warnOf(log, "auth.deletion_unread"));
-                if (unfinished !== false)
-                  return { ok: false, reason: unfinished === undefined ? "failed" : "deleting", stray: did };
-              }
-              if (account === null) {
-                try {
-                  const created = await adapter.createOAuthUser(
-                    { name: "", email: placeholderEmail(did), emailVerified: false },
-                    { providerId: PROVIDER_ID, accountId: did },
-                  );
-                  account = created.account;
-                } catch (cause) {
-                  // A second callback for the same new DID created it first; the unique key (migration 0006) refused ours.
-                  account = await adapter.findAccountByKey(key);
-                  if (account === null) throw cause;
-                }
-              }
-              const { id: accountId, userId } = account;
-              // The account row makes the member the owner of their profile and account (libs/postgres/authorizer.ts).
-              // Before any session exists an erasure on record is forgotten, so people search lists them again and the
-              // retry leaves them, and the account's updatedAt marks the sign-in for the abandoned sign-up sweep,
-              // outliving the session. A failure gives no session, and the erasure stays.
+          const { nonce } = ctx.body;
+          /** The session this browser already has. */
+          const heldSession = () => liveSession(ctx.context, ctx.body.held);
+          const unfinishedDeletion = (did: Did) => deleting(did).catch(warnOf(log, "auth.deletion_unread"));
+          /**
+           * The account of `did`, made on their first sign-in, unless its member's own deletion has not finished or the
+           * browser is signed in as someone else, who signs out first, or has started another sign-in or signed out since.
+           * A sign-in started before its account's deletion was asked for makes no account after it. A member who
+           * reconnects keeps the session that asked, while this browser still has it; one who signs in again needs it.
+           */
+          const enter = async (
+            did: Did,
+            { attempt, startedAt, from, session: reconnecting }: Asked,
+          ): Promise<Entry<CompleteResult & { ok: true }>> => {
+            const held = await heldSession();
+            if (held !== undefined && (held as { did?: unknown }).did !== did)
+              return { ok: false, reason: "other_account" };
+            // Asked again as the session is admitted; here so that nothing is made for one that is over already.
+            if (!(await attempts.isOpen(nonce, attempt))) return { ok: false, reason: "replaced" };
+            if (from !== undefined && held?.id !== from) return { ok: false, reason: "expired" };
+            if (reconnecting !== undefined) {
+              if (held?.id !== reconnecting) return { ok: false, reason: "expired" };
+              const unfinished = await unfinishedDeletion(did);
+              if (unfinished !== false) return { ok: false, reason: unfinished === undefined ? "failed" : "deleting" };
+              const result = {
+                ok: true,
+                sessionToken: await signedToken(held.token, ctx.context.secret),
+                expiresAt: held.expiresAt,
+                reconnected: true,
+              } as const;
+              const admit = async () => {
+                // Another browser can have ended it since.
+                if ((await heldSession())?.id !== reconnecting) return { ok: false, reason: "expired" } as const;
+                const answer = await attempts.admit(nonce, attempt, reconnecting);
+                if (answer !== "ok") return { ok: false, reason: answer } as const;
+                return {
+                  result,
+                  session: reconnecting,
+                  undo: () => Promise.resolve(),
+                  replaced: () => attempts.overtaken(nonce, attempt),
+                };
+              };
+              return { ok: true, admit };
+            }
+            const key = { providerId: PROVIDER_ID, accountId: did };
+            let account = await adapter.findAccountByKey(key);
+            const signedUp = account === null;
+            // Until the old account is gone, whoever deleted it cannot come back to it.
+            if (account !== null) {
+              const unfinished = await unfinishedDeletion(did);
+              if (unfinished !== false) return { ok: false, reason: unfinished === undefined ? "failed" : "deleting" };
+            }
+            if (await attempts.deletedSince(did, startedAt)) return { ok: false, reason: "expired" };
+            if (account === null) {
               try {
-                await adapter.updateAccount(accountId, { updatedAt: new Date() });
-                await returned(did, signedUp);
-              } catch {
-                // The grant is already stored. End it after this scope when no other session rides on it.
-                return { ok: false, reason: "failed", stray: did };
+                const created = await adapter.createOAuthUser(
+                  { name: "", email: placeholderEmail(did), emailVerified: false },
+                  { providerId: PROVIDER_ID, accountId: did },
+                );
+                account = created.account;
+              } catch (cause) {
+                // A second callback for the same new DID created it first; the unique key (migration 0006) refused ours.
+                account = await adapter.findAccountByKey(key);
+                if (account === null) throw cause;
               }
+            }
+            const { id: accountId, userId } = account;
+            // The account row makes the member the owner of their profile and account (libs/postgres/authorizer.ts).
+            // Before any session exists an erasure on record is forgotten, so people search lists them again and the
+            // retry leaves them, and the account's updatedAt marks the sign-in for the abandoned sign-up sweep,
+            // outliving the session. A failure gives no session, and the erasure stays.
+            await adapter.updateAccount(accountId, { updatedAt: new Date() });
+            await returned(did, signedUp);
+            /** A session, and how to take it back if its grant is not stored after all. */
+            const admit = async (): Promise<Admitted<CompleteResult & { ok: true }> | EntryRefused> => {
               const session = await adapter.createSession(userId, false, {
                 did,
                 userAgent: ctx.body.device ?? "",
                 ipAddress: ctx.body.address ?? "",
               });
+              const undo = () => adapter.deleteSession(session.token);
+              const answer = await attempts.admit(nonce, attempt, session.id, from).catch(async (cause: unknown) => {
+                await undo();
+                throw cause;
+              });
+              if (answer !== "ok") {
+                await undo();
+                return { ok: false, reason: answer };
+              }
               return {
-                ok: true,
-                sessionToken: await signedToken(session.token, ctx.context.secret),
-                expiresAt: session.expiresAt,
+                result: {
+                  ok: true,
+                  sessionToken: await signedToken(session.token, ctx.context.secret),
+                  expiresAt: session.expiresAt,
+                  reconnected: false,
+                },
+                session: session.id,
+                undo,
+                replaced: () => attempts.overtaken(nonce, attempt),
               };
-            },
-          );
-          if (outcome.ok) return outcome;
-          // A refused callback's grant (a mismatch, or one missing a required scope) ends only if no session of that
-          // account rides on it. A narrow grant is a failed attempt, not evidence the other browsers are compromised.
-          // Run after the sign-in's scope, which still held that account's lock.
-          if ("stray" in outcome) {
-            const stray = outcome.stray;
-            const remaining = async () => {
-              const owner = (await adapter.findAccountByKey({ providerId: PROVIDER_ID, accountId: stray }))?.userId;
-              if (owner === undefined) return 0;
-              return (await adapter.listSessions(owner, { onlyActiveSessions: true })).filter(
-                (s) => (s as { did?: unknown }).did === stray,
-              ).length;
             };
-            // A failure here leaves a grant with no session; the next sign-in for that account replaces it.
-            // ast-grep-ignore: no-silent-catch
-            await grant
-              .endIfLast(stray, remaining, ctx.request?.signal ?? AbortSignal.timeout(15_000))
-              .catch(() => undefined);
-          }
-          return { ok: false, reason: outcome.reason };
+            return { ok: true, admit };
+          };
+          const finished = await grant.finish(new URLSearchParams(ctx.body.query), nonce, enter);
+          return finished.ok ? finished.result : finished;
         },
       ),
 
       /**
-       * Ends the caller's session only. The grant it rides on ends with the account's last session, since deleting the
-       * token set would end every other session of the account (migration 0006). The grant is settled before the
-       * session row goes: if ending it fails the session stays and the caller gets `failed`, so web's retry still
-       * reaches this endpoint.
+       * Ends the caller's session only. The session goes first, so the browser is out whatever its PDS does. The
+       * grant ends after it, with the account's last session, since the others still use it. A grant that could not be taken
+       * out of use then is the session sweep's, and one its server did not end the hourly cleanup's.
        */
       atprotoSignOut: createAuthEndpoint.serverOnly(
         { method: "POST", use: [sessionMiddleware] },
@@ -237,24 +394,23 @@ export function atproto(
           const stored = (session as { did?: unknown }).did;
           const did = typeof stored === "string" ? parseDid(stored) : null;
           const adapter = ctx.context.internalAdapter;
-          if (did !== null) {
-            // The account's other live sessions: Better Auth's `listSessions` returns expired rows unless
-            // `onlyActiveSessions` is set. This session is left out of the count.
-            const others = async () =>
-              (await adapter.listSessions(session.userId, { onlyActiveSessions: true })).filter(
-                (s) => (s as { did?: unknown }).did === did && s.token !== session.token,
-              ).length;
-            try {
-              // The row goes under the account's lock, after the count, so a concurrent sign-out counts it.
-              await grant.endIfLast(did, others, ctx.request?.signal ?? AbortSignal.timeout(15_000), () =>
-                adapter.deleteSession(session.token),
-              );
-            } catch {
-              return { ok: false, reason: "failed" };
-            }
-            return { ok: true };
+          // The browser is out before anything that can wait or fail.
+          try {
+            await adapter.deleteSession(session.token);
+          } catch {
+            return { ok: false, reason: "failed" };
           }
-          await adapter.deleteSession(session.token);
+          if (did === null) return { ok: true };
+          // Better Auth's `listSessions` returns expired rows unless `onlyActiveSessions` is set.
+          const remaining = async () =>
+            (await adapter.listSessions(session.userId, { onlyActiveSessions: true })).filter(
+              (s) => (s as { did?: unknown }).did === did,
+            ).length;
+          // What fails is logged there, and an hourly pass ends the grant.
+          // ast-grep-ignore: no-silent-catch
+          await grant
+            .endIfLast(did, remaining, ctx.request?.signal ?? AbortSignal.timeout(15_000))
+            .catch(() => undefined);
           return { ok: true };
         },
       ),

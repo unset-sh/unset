@@ -16,6 +16,7 @@ import {
   resting,
 } from "./handshake.ts";
 import { DONE, type Finished, friendEndedBy, isAnswered, madeElsewhere, ofAttempt, seenOf, STANDS } from "./ended.ts";
+import { askElsewhere, isOwnPart } from "./own-part.ts";
 import {
   ANSWER,
   DECLINED,
@@ -25,6 +26,8 @@ import {
   INBOX,
   NOTICE,
   OK,
+  UNREACHED,
+  UNREAD_NOW,
   acceptanceEvent,
   fail,
   field,
@@ -324,24 +327,21 @@ export function createFriendships({
       const admitted = await admit(me, did, "sh.unset.space.friends", watching);
       if (!admitted.ok) return { local: fail(admitted.failure), delivered: false };
     }
+    // Only ending something is held to a few seconds: the member's own part of that is done.
+    const asking = <T>(call: () => Promise<T>, unasked: Awaited<T>) =>
+      kind === "friend-ended" ? askElsewhere(call, unasked) : call();
     if (said === undefined) {
-      const told = await respond(me, did, value, at);
+      const told = await asking(() => respond(me, did, value, at), UNREACHED);
       if (!told.ok) return { local: OK, delivered: false, waits: told.failure === "scope_missing" };
       said = told.value === "notice" ? "notice" : "said";
     }
     if (said === "notice") {
-      const sent = await foreign.put(me, spaceOf(did, INBOX), NOTICE, key, {
-        $type: NOTICE,
-        subject: did,
-        kind,
-        createdAt: at,
-        ...version(requestId),
-        ...peer,
-      });
+      const notice = { $type: NOTICE, subject: did, kind, createdAt: at, ...version(requestId), ...peer };
+      const sent = await asking(() => foreign.put(me, spaceOf(did, INBOX), NOTICE, key, notice), UNREACHED);
       if (!sent.ok) return { local: OK, delivered: false };
     }
     if (kind === "friend-ended" && sameAttempt(current, requestId)) {
-      const withdrawn = await foreign.remove(me, spaceOf(did, INBOX), FRIEND_REQUEST, "self");
+      const withdrawn = await asking(() => foreign.remove(me, spaceOf(did, INBOX), FRIEND_REQUEST, "self"), UNREACHED);
       if (!withdrawn.ok && withdrawn.failure !== "failed") return { local: OK, delivered: false };
     }
     const removed = await own.remove(me, DELIVERY, key);
@@ -395,7 +395,7 @@ export function createFriendships({
     const { local, delivered } = await deliver(me, key, value, asked);
     // The port logs its own failure; the graph job's look at everyone finds the delivery anyway.
     // ast-grep-ignore: no-silent-catch
-    if (!local.ok || !delivered) await ports.pending?.(me).catch(() => undefined);
+    if ((!local.ok || !delivered) && !isOwnPart()) await ports.pending?.(me).catch(() => undefined);
     return local;
   }
 
@@ -719,7 +719,7 @@ export function createFriendships({
     if (state === "pending") await untell(other, me, requestEvent(other, me, idOf(record)), ended.askedAt);
     const attempt = idOf(record);
     if (attempt === undefined || !(await ports.isMember(other))) return DONE;
-    const theirs = await own.get(other, FRIEND, me);
+    const theirs = await askElsewhere(() => own.get(other, FRIEND, me), UNREACHED);
     if (theirs.ok && !holdsAttempt(theirs.value?.value, attempt)) return DONE;
     // They accepted, so a request of their own that crossed this one is spent, and is not there to be answered later.
     const spent = await spend(me, other);
@@ -729,7 +729,7 @@ export function createFriendships({
 
   /** Marks the request `other` left in `me`'s inbox as answered, with a no. */
   async function spend(me: Did, other: Did): Promise<Outcome> {
-    const left = await readRequest(reader, me, other);
+    const left = await askElsewhere(() => readRequest(reader, me, other), UNREAD_NOW);
     if (!left.ok) return left.reason === "unavailable" ? fail("pds_unreachable") : OK;
     const kept = await own.put(me, ANSWER, `friend:${other}`, {
       $type: ANSWER,
@@ -751,12 +751,12 @@ export function createFriendships({
   };
 
   /** Ends the side of the friend whose friendship someone else ended, for a notice that did not. */
-  async function settleEnd({ actor, other: me, attempt, askedAt }: Ended): Promise<Outcome> {
+  async function settleEnd({ actor, other: me, attempt, askedAt }: Ended): Promise<Outcome<Finished>> {
     const held = await own.get(me, FRIEND, actor);
     if (!held.ok) return fail(held.failure);
-    if (attempt === null || !holdsAttempt(held.value?.value, attempt)) return OK;
+    if (attempt === null || !holdsAttempt(held.value?.value, attempt)) return DONE;
     const applied = await applyFriend(me, actor, "friend-ended", askedAt, attempt);
-    return applied.ok ? OK : applied;
+    return applied.ok ? DONE : applied;
   }
 
   /**

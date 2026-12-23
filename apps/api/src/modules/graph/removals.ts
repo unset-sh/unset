@@ -4,8 +4,10 @@ import { within } from "../../utils/within.ts";
 import type { Did } from "../../shared/identity/index.ts";
 import type { Context } from "./context.ts";
 import type { Ended, EndedAction, Seen } from "./contracts.ts";
-import { type Finished, isEnded } from "./ended.ts";
-import { fail, grantGone, OK, type Outcome } from "./types.ts";
+import { DONE, type Finished, isEnded } from "./ended.ts";
+import type { Away } from "./place.ts";
+import { isLeftForLater, ownPart } from "./own-part.ts";
+import { type Failure, fail, grantGone, OK, type Outcome } from "./types.ts";
 
 /** How long an ask waits to read which record it is about. */
 const MEANT_PATIENCE_MS = 2_000;
@@ -21,24 +23,49 @@ type Finisher = {
   readonly finish: (ended: Ended) => Promise<Outcome<Finished>>;
   /** Names the record the member means, before it is recorded that they ended it. */
   readonly see?: (me: Did, other: Did) => Promise<Seen | undefined>;
+  /**
+   * What it changes besides the records, asked once everything is off the lists, and again until it is done. Letting the
+   * other person in again undoes it, so that does not wait for it.
+   */
+  readonly last?: (ended: Ended) => Promise<Outcome>;
   /** Brings the records of `ended.other` in line, in their own visit; the row goes once that is done. */
-  readonly settle?: (ended: Ended) => Promise<Outcome>;
+  readonly settle?: (ended: Ended, away: Away) => Promise<Outcome<Finished>>;
   /** The other person did what they may do again while it was being finished, so what that gave them is put back. */
   readonly overtaken?: (ended: Ended) => Promise<Outcome>;
 };
+
+/** The `attempt` of one whose records are done, and whose `last` is not. */
+const LAST = "last";
 
 export function createRemovals({ ended, now }: Context, finishers: Readonly<Record<EndedAction, Finisher>>) {
   const standing = async ({ actor, other, action }: Pick<Ended, "actor" | "other" | "action">) =>
     (await ended.between(actor, other)).filter(isEnded).find((each) => each.actor === actor && each.action === action);
 
-  /** Finishes `each` and forgets it, unless it was asked for again meanwhile, which is not finished then. */
+  /**
+   * Brings the records in line with `each` and forgets it, unless `finishLast` has to follow, other people's servers are
+   * still to be asked (./own-part.ts), or it was asked for again meanwhile, which is not finished then.
+   */
   async function finish(each: Ended): Promise<Outcome> {
-    const { finish: bring, overtaken } = finishers[each.action];
+    const { finish: bring, last, overtaken } = finishers[each.action];
+    if (last !== undefined && each.attempt === LAST) return OK;
     const done = await bring(each);
     if (!done.ok) return done;
+    if (isLeftForLater()) return OK;
+    if (last !== undefined)
+      return (await ended.update(each, { state: "pending", attempt: LAST })) ? OK : fail("failed");
     if (done.value === "stands" || (await ended.clear(each))) return OK;
     if ((await standing(each)) !== undefined) return fail("failed");
     return overtaken === undefined ? OK : overtaken(each);
+  }
+
+  const lastOf = async (each: Ended): Promise<Outcome> => (await finishers[each.action].last?.(each)) ?? OK;
+  /** The `last` of `each`, whether or not its records are done; both done, it is forgotten. `said`: what it came to. */
+  async function finishLast(each: Ended, said?: Outcome): Promise<Outcome> {
+    const done = said ?? (await lastOf(each));
+    if (!done.ok) return done;
+    const held = await standing(each);
+    if (held?.version !== each.version || held.attempt !== LAST) return OK;
+    return (await ended.clear(held)) ? OK : fail("failed");
   }
 
   /** Everything `me` ended and is not finished; one that fails does not hold up the others. */
@@ -46,20 +73,22 @@ export function createRemovals({ ended, now }: Context, finishers: Readonly<Reco
     let result: Outcome = OK;
     for (const each of (await ended.of(me)).filter(isEnded)) {
       if (each.actor !== me || each.state !== "pending") continue;
-      const done = await finish(each);
-      if (!done.ok) result = done;
+      for (const step of [finish, finishLast]) {
+        const done = await step(each);
+        if (!done.ok) result = done;
+      }
     }
     return result;
   }
 
   /** Brings `me`'s own records in line with what others ended with them and have finished on their side. */
-  async function settleAll(me: Did): Promise<Outcome> {
+  async function settleAll(me: Did, away: Away): Promise<Outcome> {
     let result: Outcome = OK;
     for (const each of (await ended.of(me)).filter(isEnded)) {
       if (each.other !== me || each.state !== "settling") continue;
-      const done = (await finishers[each.action].settle?.(each)) ?? OK;
-      if (done.ok) await ended.clear(each);
-      else result = done;
+      const done = (await finishers[each.action].settle?.(each, away)) ?? DONE;
+      if (!done.ok) result = done;
+      else if (done.value === "done") await ended.clear(each);
     }
     return result;
   }
@@ -77,11 +106,19 @@ export function createRemovals({ ended, now }: Context, finishers: Readonly<Reco
       if (!done.ok) return done;
     }
     const left = await standing(held);
-    return left?.state !== "conflict" || (await ended.clear(left)) ? OK : fail("failed");
+    if (left === undefined || (left.state !== "conflict" && left.attempt !== LAST)) return OK;
+    return (await ended.clear(left)) ? OK : fail("failed");
   }
 
   type Begun = NonNullable<Awaited<ReturnType<typeof ended.begin>>>;
   type Locked = (work: (me: Did) => Promise<Outcome>) => (me: Did) => Promise<Outcome>;
+  /**
+   * `own`: for what only the member's own server is asked, or everything unless `apart`: then what waits for the other
+   * person's server as well comes in `elsewhere`.
+   */
+  type Turns = { readonly own: Locked; readonly elsewhere: Locked; readonly apart: () => Promise<boolean> };
+  /** Whether the rest would meet the same, so it is left. */
+  const stops = (failure: Failure): boolean => failure === "pds_unreachable" || grantGone(failure);
 
   /**
    * Records that `me` ends each of `actions` with `other`. Null when that failed, or either ended something after
@@ -98,19 +135,49 @@ export function createRemovals({ ended, now }: Context, finishers: Readonly<Reco
     return ended.begin(since === undefined ? ask : { ...ask, since }).catch(() => null);
   }
 
-  /** Finishes what `begin` recorded, within `locked`. */
-  async function complete(begun: Begun, me: Did, locked: Locked): Promise<Outcome<Removed>> {
-    const done = await locked(async () => {
+  /**
+   * Finishes what `begin` recorded; without `last` when the caller is about to undo that. Where the
+   * other person's server is not ours, what the member's own keeps comes first, all of it, and then, in a turn of its
+   * own, what that one has to do (./own-part.ts).
+   */
+  async function complete(begun: Begun, me: Did, turns: Turns, last = true): Promise<Outcome<Removed>> {
+    const lasts = new Map<string, Outcome>();
+    let left = false;
+    const bring = async (each: Ended): Promise<Outcome> => {
+      if (begun.kept) return finish(each);
+      const done = await finishers[each.action].finish(each);
+      return done.ok ? OK : done;
+    };
+    const bringOwn = async (each: Ended): Promise<Outcome> => {
+      const part = await ownPart(() => bring(each));
+      left ||= part.left;
+      // Whatever it came to without them, it is gone through again with them.
+      return part.left && (part.value.ok || !grantGone(part.value.failure)) ? OK : part.value;
+    };
+    const through = (step: typeof bring) => async (): Promise<Outcome> => {
       let result: Outcome = OK;
       for (const each of begun.ended) {
         const held = begun.kept ? await standing(each) : each;
         if (held?.version !== each.version) continue;
-        const done = begun.kept ? await finish(held) : await finishers[each.action].finish(held);
+        const done = await step(held);
         if (!done.ok) result = done;
-        if (!done.ok && (done.failure === "pds_unreachable" || grantGone(done.failure))) break;
+        if (!done.ok && stops(done.failure)) break;
+      }
+      for (const each of last ? begun.ended : []) {
+        // Not once the member took it back, or asked anew, meanwhile.
+        if (begun.kept && (await standing(each))?.version !== each.version) continue;
+        const said = lasts.get(each.version) ?? (await lastOf(each));
+        lasts.set(each.version, said);
+        const done = await finishLast(each, said);
+        if (!done.ok && result.ok) result = done;
       }
       return result;
-    })(me);
+    };
+    const first = await turns.own(through((await turns.apart()) ? bringOwn : bring))(me);
+    // What chat did not take keeps nobody from being told.
+    const goesOn = left && (first.ok || !stops(first.failure));
+    const rest = goesOn ? await turns.elsewhere(through(bring))(me) : OK;
+    const done = first.ok ? rest : first;
     // With no row nothing finishes it later.
     if (!done.ok) return grantGone(done.failure) || !begun.kept ? done : { ok: true, value: { waiting: true } };
     // The port logs its own failure; the visit then finds nothing left to do.
@@ -121,16 +188,16 @@ export function createRemovals({ ended, now }: Context, finishers: Readonly<Reco
 
   /**
    * Ends each of `actions` between `me` and `other`: recorded first, all at once, which waits for no lock and for the
-   * member's data server only a moment, to name what they mean, then finished within `locked`. When only that fails the
+   * member's data server only a moment, to name what they mean, then finished in `turns`. When only that fails the
    * member is told it is waiting, unless they have to sign in again for it. A server that is away is asked once: the
    * graph job goes on with the rest.
    */
   const remove =
-    (actions: readonly EndedAction[], locked: Locked) =>
+    (actions: readonly EndedAction[], turns: (other: Did) => Turns) =>
     async (me: Did, other: Did): Promise<Outcome<Removed>> => {
       if (me === other) return fail("self");
       const begun = await begin(actions, me, other);
-      return begun === null ? fail("failed") : complete(begun, me, locked);
+      return begun === null ? fail("failed") : complete(begun, me, turns(other));
     };
 
   return { finishAll, settleAll, finishFirst, begin, complete, remove };

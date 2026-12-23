@@ -66,7 +66,7 @@ describe("backend bookmarks", () => {
     ).toMatchObject({ ok: false, code: "bookmarks.changed" });
     expect(await over(401, problem(401, "session_ended")).accounts.bookmarks(TOKEN, {}, deadline())).toMatchObject({
       ok: false,
-      code: "login.session_ended",
+      code: "login.reconnect",
     });
     expect(
       await over(503, problem(503, "pds_unreachable")).accounts.removeBookmark(TOKEN, RECORDS, deadline()),

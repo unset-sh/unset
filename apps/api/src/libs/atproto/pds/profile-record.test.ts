@@ -24,7 +24,7 @@ function load(answer: (url: URL) => Response) {
       }),
     },
     attempt: (use) => use(),
-    endSessions: async () => undefined,
+    forgetGrant: async () => undefined,
     tokenSetRemains: async () => true,
     log,
   });
@@ -73,7 +73,7 @@ function save(answer: (url: URL, body: unknown) => Response) {
       }),
     },
     attempt: (use) => use(),
-    endSessions: async () => undefined,
+    forgetGrant: async () => undefined,
     tokenSetRemains: async () => true,
     log,
   });
@@ -143,7 +143,7 @@ test("a refused build writes nothing", async () => {
       }),
     },
     attempt: (use) => use(),
-    endSessions: async () => undefined,
+    forgetGrant: async () => undefined,
     tokenSetRemains: async () => true,
     log,
   });

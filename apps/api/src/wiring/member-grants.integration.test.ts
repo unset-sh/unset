@@ -1,20 +1,18 @@
 // Two API replicas over one real Postgres, each with the wiring that ships, when one fails to use a member's old
 // credentials while the member signs in again on the other. The failed replica is stopped right before a delete it is
 // about to send, the new sign-in finishes, and the delete goes on. Only the authorization server, the PDS and the PLC
-// directory are stand-ins; the OAuth library, the stores, the locks and the cascade to browser sessions are real.
+// directory are stand-ins; the OAuth library, the stores, the locks and the browser sessions are real.
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { createGrant } from "../libs/atproto/oauth/grant.ts";
 import type { SavedSession } from "../libs/atproto/oauth/oauth-client.ts";
 import { SCOPE } from "../libs/atproto/oauth/scopes.ts";
-import { IdentityError } from "../shared/identity/index.ts";
 import { did, PDS, standInServer } from "../libs/atproto/oauth/test-oauth-server.ts";
 import type { PdsOperation } from "../libs/atproto/pds/repo-record.ts";
 import { createGroupGrantStores } from "../libs/postgres/group-grants.ts";
-import { LockNamespace } from "../libs/postgres/lock.ts";
 import type { Pool } from "../libs/postgres/pool.ts";
+import { signUp } from "../libs/postgres/test-account.ts";
 import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
-import { END_LEASES, endHolders } from "../libs/postgres/test-locks.ts";
-import { memberGrants, sealer, silent } from "./test-member-grants.ts";
+import { END_LEASES } from "../libs/postgres/test-locks.ts";
+import { grantOver, memberGrants, sealer, signInOver, silent } from "./test-member-grants.ts";
 import { until } from "./test-process.ts";
 
 const PAST = "2026-01-01T00:00:00.000Z";
@@ -32,9 +30,7 @@ beforeAll(async () => {
 afterAll(() => postgres.stop());
 beforeEach(async () => {
   await postgres.empty(database);
-  await sql(
-    `INSERT INTO auth."user" (name, email, "emailVerified") VALUES ('', '${"0".repeat(64)}@did.invalid', false)`,
-  );
+  await signUp(sql, did);
   server = standInServer();
 });
 afterEach(async () => {
@@ -45,6 +41,9 @@ const sql = (text: string) => postgres.sql(database, text);
 /** The browsers signed in as the member, oldest first. */
 const browsers = async () =>
   (await sql(`SELECT token FROM auth."session" WHERE did = '${did}' ORDER BY "createdAt"`)).split("\n").filter(Boolean);
+
+/** The statement a sign-in stores its credentials with: over the old ones, or where none are. */
+const STORES_A_SIGN_IN = /^\s*(insert into|with "changed" as \(update) "app"\."oauth_session"/i;
 
 /** Stops a replica right before the `nth` DELETE, or other `statement`, it sends: `reached`, then `resume`, then `sent`. */
 function pauseAt(nth: number, statement = /^\s*delete/i) {
@@ -97,17 +96,15 @@ function breakable(pool: Pool, broken: Broken, part: "store" | "lock"): Pool {
 }
 
 async function replica(pause?: ReturnType<typeof pauseAt>, broken: Broken = {}) {
-  const [pool, lockPool, signInLockPool] = [
-    await postgres.connectAs(database, "backend", 2),
+  const [pool, lockPool] = [
     await postgres.connectAs(database, "backend", 2),
     await postgres.connectAs(database, "backend", 2),
   ];
-  open.push(pool, lockPool, signInLockPool);
+  open.push(pool, lockPool);
   const grants = await memberGrants(
     {
       pool: breakable(pause === undefined ? pool : pause.wrap(pool), broken, "store"),
       lockPool: breakable(lockPool, broken, "lock"),
-      signInLockPool,
     },
     server,
   );
@@ -116,13 +113,15 @@ async function replica(pause?: ReturnType<typeof pauseAt>, broken: Broken = {}) 
     groupGrants: createGroupGrantStores<SavedSession>({ pool: breakable(pool, broken, "store"), sealer, log: silent }),
     /** A whole sign-in, from the PDS's page to the browser's session row, as the sign-in route runs one. */
     async signIn(browser: string) {
-      await grants.client.authorize(PDS, { scope: SCOPE });
-      const callback = new URLSearchParams({ code: "code", iss: PDS, state: server.lastState });
-      await grants.signInLock.during(async () => {
-        await grants.client.callback(callback);
-        await sql(`INSERT INTO auth."session" ("expiresAt", token, "updatedAt", "userId", did)
-          SELECT now() + interval '7 days', '${browser}', now(), id, '${did}' FROM auth."user"`);
-      });
+      await signInOver(
+        grants,
+        did,
+        async () => new URLSearchParams({ code: "code", iss: PDS, state: server.lastState }),
+        (session) =>
+          sql(`INSERT INTO auth."session" (id, "expiresAt", token, "updatedAt", "userId", did)
+            SELECT '${session}', now() + interval '7 days', '${browser}', now(), id, '${did}' FROM auth."user"`),
+        () => sql(`DELETE FROM auth."session" WHERE token = '${browser}'`),
+      );
     },
     callPds: () => grants.pdsCall(null, did, (xrpc) => xrpc.com.atproto.server.getSession(), { idempotent: true }),
   };
@@ -137,6 +136,12 @@ async function restored(on: Replica, change: (saved: SavedSession) => unknown) {
 }
 const expire = (on: Replica) =>
   restored(on, (saved) => ({ ...saved, tokenSet: { ...saved.tokenSet, expires_at: PAST } }));
+
+/** Every browser of the member is signed out, as a sign-out and an erasure do before they end the credentials. */
+const signedOut = async () => {
+  await sql(`DELETE FROM auth."session" WHERE did = '${did}'`);
+  return 0;
+};
 
 /** How the first sign-in's credentials fail, and which of the failing replica's deletes come after its lock is gone. */
 const failures: { name: string; deletes: number[]; spoil: (on: Replica) => Promise<void> }[] = [
@@ -168,13 +173,17 @@ const failures: { name: string; deletes: number[]; spoil: (on: Replica) => Promi
 
 for (const { name, deletes, spoil } of failures) {
   describe(`credentials that ${name}`, () => {
-    test("are deleted with their browser sessions when nobody signs in again", async () => {
+    test("are deleted when nobody signs in again, and the browser stays signed in", async () => {
       const a = await replica();
       await a.signIn("old");
       await spoil(a);
       expect(await a.callPds()).toEqual({ kind: "auth_dead" });
       expect(await a.sessionStore.get(did)).toBeUndefined();
-      expect(await browsers()).toEqual([]);
+      expect(await browsers()).toEqual(["old"]);
+      // Nothing more is asked of the PDS for them.
+      const calls = server.revoked.length;
+      expect(await a.callPds()).toEqual({ kind: "auth_dead" });
+      expect(server.revoked).toHaveLength(calls);
     });
 
     for (const nth of deletes) {
@@ -271,7 +280,7 @@ for (const where of ["the same process", "another process"] as const) {
       expect((await a.callPds()).kind).toBe("ok");
     });
 
-    test("ends every session when the new credentials are dead too", async () => {
+    test("ends the new credentials when they are dead too, and both browsers stay signed in", async () => {
       const { a, b } = await pair();
       const signInThenRevoke = async () => {
         await b.signIn("second");
@@ -280,14 +289,14 @@ for (const where of ["the same process", "another process"] as const) {
       };
       expect(await callAround(a, signInThenRevoke)).toEqual({ kind: "auth_dead" });
       expect(await access(b)).toBeUndefined();
-      expect(await browsers()).toEqual([]);
+      expect(await browsers()).toEqual(["first", "second"]);
     });
 
     test("gets no further once the member has signed out everywhere", async () => {
       const { a, b } = await pair();
       const signInThenOut = async () => {
         await b.signIn("second");
-        await grantOf(b).endIfLast(did, async () => 0, AbortSignal.timeout(5_000));
+        await grantOf(b).endIfLast(did, signedOut, AbortSignal.timeout(5_000));
       };
       expect((await callAround(a, signInThenOut)).kind).not.toBe("ok");
       expect(await browsers()).toEqual([]);
@@ -354,12 +363,13 @@ describe("a renewal whose answer is lost after the server spent the refresh toke
     return { a, b };
   };
 
-  test("asks to try again, and then ends the member's sessions, since no working credentials are left", async () => {
+  test("asks to try again, and then ends the credentials, since none that work are left; the browser stays signed in", async () => {
     const { a } = await lostAnswer();
     expect((await a.callPds()).kind).toBe("transient");
     expect(await browsers()).toEqual(["first"]);
     expect(await a.callPds()).toEqual({ kind: "auth_dead" });
-    expect(await browsers()).toEqual([]);
+    expect(await a.sessionStore.get(did)).toBeUndefined();
+    expect(await browsers()).toEqual(["first"]);
   });
 
   test("keeps every browser signed in when the member signs in again before the next try", async () => {
@@ -439,13 +449,12 @@ for (const part of ["store", "lock"] as const) {
 }
 
 test("a sign-out's revoke that answers too late leaves the next sign-in alone", async () => {
-  const pause = pauseAt(2);
-  const [a, b] = [await replica(pause), await replica()];
+  const [a, b] = [await replica(), await replica()];
   await b.signIn("old");
   const revoked = Promise.withResolvers<void>();
   server.revoking = revoked.promise;
   const patience = new AbortController();
-  const ending = grantOf(a).endIfLast(did, async () => 0, patience.signal);
+  const ending = grantOf(a).endIfLast(did, signedOut, patience.signal);
   await until(() => server.revoked.length > 0);
   patience.abort();
   await ending;
@@ -453,10 +462,10 @@ test("a sign-out's revoke that answers too late leaves the next sign-in alone", 
   server.revoking = Promise.resolve();
   await b.signIn("new");
   revoked.resolve();
-  await pause.reached;
-  pause.resume();
-  await pause.sent;
+  await Bun.sleep(200);
   expect(await browsers()).toEqual(["new"]);
+  // That sign-in asked again for the old one to be ended.
+  expect(await sql("SELECT count(*) FROM app.replaced_grant")).toBe("0");
   expect((await b.callPds()).kind).toBe("ok");
 });
 
@@ -541,7 +550,9 @@ describe("a renewed token set that cannot be stored at once", () => {
   });
 
   test("never brings back credentials a sign-out deleted meanwhile, and ends at the server", async () => {
-    const b = await whileWaiting((other) => other.signInLock.exclusive(did, () => other.signInLock.tokenSets.del(did)));
+    const b = await whileWaiting((other) =>
+      other.signInLock.exclusive(did, () => signedOut().then(() => other.signInLock.tokenSets.del(did))),
+    );
     expect(await access(b)).toBeUndefined();
     expect(await browsers()).toEqual([]);
     expect(server.revoked).toContain("rt-1-1");
@@ -563,17 +574,9 @@ test("a stored key the library cannot load is an outage, not the end of the memb
 });
 
 /** Every replica loses its sign-in locks, as when its connections went. */
-const loseLocks = () =>
-  sql(endHolders(LockNamespace.signIn, `@atproto-oauth-client-${did}`)).then(() => sql(END_LEASES));
+const loseLocks = () => sql(END_LEASES);
 
-const grantOf = (on: Replica) =>
-  createGrant({
-    client: on.client,
-    dropTokenSet: (account) => on.signInLock.tokenSets.del(account),
-    scopes: on.signInLock,
-    resolveHandle: () => Promise.reject(new IdentityError("not_found")),
-    log: silent,
-  });
+const grantOf = (on: Replica) => grantOver(on);
 
 // The lock of a sign-in or a sign-out can go while the work goes on. What it still writes or deletes
 // must then leave alone what the other replica stored since. Each case runs with either replica as the one that fails.
@@ -602,35 +605,36 @@ for (const failing of ["first", "second"] as const) {
       return working;
     }
 
-    test("in a sign-in, it does not write over a newer sign-in", async () => {
+    test("in a sign-in that has stored its credentials, both it and a newer sign-in stay", async () => {
       const { a, b } = await pair();
       await b.signIn("old");
       expect(
         await revokingAt(
-          () => a.signIn("stale"),
+          () => a.signIn("earlier"),
           () => b.signIn("new"),
         ),
-      ).toBe("failed");
+      ).toBe("done");
       expect(await access(b)).toBe("at-3-0");
-      expect(await browsers()).toEqual(["old", "new"]);
+      expect((await browsers()).sort()).toEqual(["earlier", "new", "old"]);
       expect((await b.callPds()).kind).toBe("ok");
     });
 
-    test("in a sign-in that cannot store its credentials, it deletes nothing newer", async () => {
-      const broken: Broken = {};
-      const { a, b } = await pair(broken);
+    test("right before a sign-in stores its credentials, it does not write over a newer sign-in", async () => {
+      const pause = pauseAt(1, STORES_A_SIGN_IN);
+      const { a, b } = await pair({}, pause);
       await b.signIn("old");
-      expect(
-        await revokingAt(
-          () => a.signIn("stale"),
-          async () => {
-            broken.writes = "before";
-            await b.signIn("new");
-          },
-        ),
-      ).toBe("failed");
+      const stale = a.signIn("stale").then(
+        () => "done",
+        () => "failed",
+      );
+      await pause.reached;
+      await loseLocks();
+      await b.signIn("new");
+      pause.resume();
+      expect(await stale).toBe("failed");
       expect(await access(b)).toBe("at-3-0");
       expect(await browsers()).toEqual(["old", "new"]);
+      expect((await b.callPds()).kind).toBe("ok");
     });
 
     test("in a sign-in, it brings nothing back after a sign-out", async () => {
@@ -638,14 +642,14 @@ for (const failing of ["first", "second"] as const) {
       await b.signIn("old");
       await revokingAt(
         () => a.signIn("stale"),
-        () => grantOf(b).endIfLast(did, async () => 0, AbortSignal.timeout(5_000)),
+        () => grantOf(b).endIfLast(did, signedOut, AbortSignal.timeout(5_000)),
       );
       expect(await access(b)).toBeUndefined();
       expect(await browsers()).toEqual([]);
     });
 
     test("right before a sign-in stores its credentials, it brings nothing back after a sign-out", async () => {
-      const pause = pauseAt(1, /^\s*(insert into|update) "app"\."oauth_session"/i);
+      const pause = pauseAt(1, STORES_A_SIGN_IN);
       const { a, b } = await pair({}, pause);
       await b.signIn("old");
       const late = a.signIn("late").then(
@@ -654,7 +658,7 @@ for (const failing of ["first", "second"] as const) {
       );
       await pause.reached;
       await loseLocks();
-      await grantOf(b).endIfLast(did, async () => 0, AbortSignal.timeout(5_000));
+      await grantOf(b).endIfLast(did, signedOut, AbortSignal.timeout(5_000));
       pause.resume();
       expect(await late).toBe("failed");
       expect(await access(b)).toBeUndefined();
@@ -665,7 +669,7 @@ for (const failing of ["first", "second"] as const) {
       const { a, b } = await pair();
       await b.signIn("old");
       await revokingAt(
-        () => grantOf(a).endIfLast(did, async () => 0, AbortSignal.timeout(5_000)),
+        () => grantOf(a).endIfLast(did, signedOut, AbortSignal.timeout(5_000)),
         () => b.signIn("new"),
       );
       expect(await access(b)).toBe("at-2-0");
@@ -677,7 +681,7 @@ for (const failing of ["first", "second"] as const) {
       const { a, b } = await pair();
       await b.signIn("old");
       const patience = new AbortController();
-      const ending = grantOf(a).endIfLast(did, async () => 0, patience.signal);
+      const ending = grantOf(a).endIfLast(did, signedOut, patience.signal);
       const revoked = Promise.withResolvers<void>();
       server.revoking = revoked.promise;
       await until(() => server.revoked.length > 0);
@@ -696,11 +700,87 @@ for (const failing of ["first", "second"] as const) {
   });
 }
 
+// The other replica has read the old credentials and is about to store its own when the sign-out that lost its lock goes
+// on: it takes out of use only the ones it began with, and never what is stored since.
+describe("a sign-out that lost the account's lock, while another replica is about to store a sign-in", () => {
+  let resume = () => {};
+  // A test that failed leaves nobody waiting.
+  afterEach(() => resume());
+  async function pair() {
+    const pause = pauseAt(1, STORES_A_SIGN_IN);
+    resume = pause.resume;
+    const [a, b] = [await replica(), await replica(pause)];
+    await a.signIn("old");
+    let signingIn: Promise<string> | undefined;
+    /** `a` loses its lock, and `b` begins to sign in and stops before it stores anything. */
+    const overtake = async () => {
+      await loseLocks();
+      signingIn = b.signIn("new").then(
+        () => "done",
+        () => "failed",
+      );
+      await pause.reached;
+    };
+    const signedIn = async () => {
+      pause.resume();
+      const outcome = await signingIn;
+      return { outcome, access: (await b.sessionStore.get(did))?.tokenSet.access_token, browsers: await browsers() };
+    };
+    return { a, overtake, signedIn };
+  }
+  const NEW = { outcome: "done", access: "at-2-0", browsers: ["new"] };
+
+  test("after it counted no session, asks the server for nothing and deletes nothing", async () => {
+    const { a, overtake, signedIn } = await pair();
+    const ending = grantOf(a).endIfLast(
+      did,
+      () =>
+        signedOut()
+          .then(overtake)
+          .then(() => 0),
+      AbortSignal.timeout(20_000),
+    );
+    await expect(ending).rejects.toThrow("lost");
+    expect(server.revoked).toEqual([]);
+    expect(await signedIn()).toEqual(NEW);
+  });
+
+  test("while the server revokes the old credentials, deletes nothing", async () => {
+    const { a, overtake, signedIn } = await pair();
+    const revoked = Promise.withResolvers<void>();
+    server.revoking = revoked.promise;
+    const ending = grantOf(a).endIfLast(did, signedOut, AbortSignal.timeout(60_000));
+    await until(() => server.revoked.length > 0);
+    server.revoking = Promise.resolve();
+    await overtake();
+    revoked.resolve();
+    await ending;
+    expect(await signedIn()).toEqual(NEW);
+  });
+
+  test("when it stops waiting for the server, deletes nothing, then or once the server answers", async () => {
+    const { a, overtake, signedIn } = await pair();
+    const revoked = Promise.withResolvers<void>();
+    server.revoking = revoked.promise;
+    const patience = new AbortController();
+    const ending = grantOf(a).endIfLast(did, signedOut, patience.signal);
+    await until(() => server.revoked.length > 0);
+    server.revoking = Promise.resolve();
+    await overtake();
+    patience.abort();
+    await ending;
+    revoked.resolve();
+    await Bun.sleep(100);
+    expect(await signedIn()).toEqual(NEW);
+  });
+});
+
 test("a deleted account's revoke, which holds no sign-in lock, leaves a newer sign-in alone when it answers late", async () => {
   const [a, b] = [await replica(), await replica()];
   await b.signIn("old");
   const revoked = Promise.withResolvers<void>();
   server.revoking = revoked.promise;
+  await signedOut();
   await grantOf(a).end(did, AbortSignal.timeout(300));
   expect(await a.sessionStore.get(did)).toBeUndefined();
   server.revoking = Promise.resolve();
@@ -711,23 +791,26 @@ test("a deleted account's revoke, which holds no sign-in lock, leaves a newer si
   expect((await b.callPds()).kind).toBe("ok");
 });
 
-test("a deleted account's revoke that reads only after it gave up does not end the sign-in since", async () => {
+test("a deleted account's end that reads only after a newer sign-in does not end that one", async () => {
   const pause = pauseAt(2, /^\s*select .*"oauth_session"/i);
   const [a, b] = [await replica(pause), await replica()];
   await b.signIn("old");
-  await grantOf(a).end(did, AbortSignal.timeout(300));
+  await signedOut();
+  const ending = grantOf(a)
+    .end(did, AbortSignal.timeout(5_000))
+    .catch(() => undefined);
+  await pause.reached;
   await loseLocks();
   await b.signIn("new");
   const revoked = [...server.revoked];
   pause.resume();
-  await pause.sent;
-  await Bun.sleep(200);
+  await ending;
   expect(server.revoked).toEqual(revoked);
   expect(await browsers()).toEqual(["new"]);
   expect((await b.callPds()).kind).toBe("ok");
 });
 
-test("a sign-in under way while the account's credentials are ended fails, and leaves none", async () => {
+test("the account's credentials are ended while a sign-in still ends the old ones: none are left", async () => {
   const [a, b] = [await replica(), await replica()];
   await b.signIn("old");
   const revoked = Promise.withResolvers<void>();
@@ -737,12 +820,15 @@ test("a sign-in under way while the account's credentials are ended fails, and l
     () => "failed",
   );
   await until(() => server.revoked.length > 0);
+  await signedOut();
   await grantOf(a).end(did, AbortSignal.timeout(300));
   server.revoking = Promise.resolve();
   revoked.resolve();
-  expect(await signingIn).toBe("failed");
+  // It had come first, with its session, and both are gone.
+  expect(await signingIn).toBe("done");
   expect(await a.sessionStore.get(did)).toBeUndefined();
   expect(await browsers()).toEqual([]);
+  expect(await sql("SELECT count(*) FROM app.replaced_grant")).toBe("0");
 });
 
 test("a deleted account's revoke does not take a sign-in that finished before it could read", async () => {
@@ -750,6 +836,7 @@ test("a deleted account's revoke does not take a sign-in that finished before it
   const [a, b] = [await replica(pause), await replica()];
   await b.signIn("old");
   // The first read tells which credentials are to end, the second is the library's, for the ones to revoke.
+  await signedOut();
   const ending = grantOf(a)
     .end(did, AbortSignal.timeout(5_000))
     .then(
@@ -923,15 +1010,18 @@ describe("a write under a lease on the member's page", () => {
     );
   let renewed: number;
   let arrived: number;
-  beforeEach(() => {
+  /** A member just signed in, from whom on every renewal and request is counted. */
+  async function signedIn() {
+    const one = await replica();
+    await one.signIn("first");
     [renewed, arrived] = [0, 0];
     server.refreshed = async () => void (renewed += 1);
     server.called = async () => void (arrived += 1);
-  });
+    return one;
+  }
 
   test("is not sent when the lease goes while its token is renewed, and the renewal is kept", async () => {
-    const one = await replica();
-    await one.signIn("first");
+    const one = await signedIn();
     await expire(one);
     const asked: number[] = [];
     const stillHeld = async () => {
@@ -950,8 +1040,7 @@ describe("a write under a lease on the member's page", () => {
   });
 
   test("asks again before the request goes out with a renewed token", async () => {
-    const one = await replica();
-    await one.signIn("first");
+    const one = await signedIn();
     server.refused.add("1");
     let asked = 0;
     expect((await write(one, async () => ++asked === 1)).kind).toBe("transient");

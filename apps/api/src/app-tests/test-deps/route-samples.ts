@@ -4,7 +4,9 @@ import { NONCE, PICTURE, requestBody } from "./requests.ts";
 
 const BODIES: Record<string, unknown> = {
   "POST /auth/sign-in/atproto": { handle: "alice.example.com", nonce: NONCE },
+  "POST /auth/sign-in/atproto/end": { nonce: NONCE },
   "POST /auth/sign-up/atproto": { nonce: NONCE },
+  "POST /me/reconnect": { nonce: NONCE },
   "POST /auth/sign-in/atproto/callback": {
     query: "code=x&state=y",
     nonce: NONCE,

@@ -276,8 +276,8 @@ before web starts, then web before Traefik. `dc logs api` should show `graph.syn
 
 Create the Pangolin HTTPS resource only with the verified upstream transport described in the TLS guide.
 Its target is `traefik:8443`, with Host and certificate name `staging.unset.sh`. Allow anonymous access to
-the exact `/oauth-client-metadata.json` and `/.well-known/did.json` paths so authorization servers and the
-group host can fetch HTTP 200 JSON without a redirect. It contains public keys only. Other paths may retain Pangolin authentication. The callback is
+the exact `/oauth-client-metadata.json`, `/.well-known/did.json` and `/.well-known/atproto-did` paths so authorization
+servers, the group host and Ozone can fetch them with HTTP 200 and no redirect. They hold public keys, names and addresses only. Other paths may retain Pangolin authentication. The callback is
 the browser route `/auth/callback`; test expiry/re-authentication preserving the callback query and nonce
 before relying on that gate. Do not require public client certificates on the metadata hostname.
 
@@ -507,6 +507,10 @@ and `ozone-db-password` in `STAGING_SECRETS_DIR`, readable by UID 1000: Compose 
 Set `OZONE_ADMIN_DIDS` in Coolify to the DIDs of the staging accounts that moderate (comma-separated). They sign in
 at `https://ozone.staging.unset.ac` with their staging account.
 
+Ozone keeps a DID document for an hour, at most a day. After the first deployment of a commit that changes unset's own
+(`apps/api/src/libs/atproto/service-identity.ts`), restart Ozone once, or reports in unset's own name wait that long:
+`dc restart ozone`.
+
 After deploying, check `https://ozone.staging.unset.ac/.well-known/did.json` names the labeler endpoint, report an
 account from staging, and find the report in the queue.
 
@@ -557,7 +561,10 @@ spend one refresh token at once. An API from before `inbox-choices` was in the n
 and leaves the member's row in `app.notification_choices` behind when it deletes their account
 ([0031](../../../docs/decisions/0031-the-inbox-reads-what-a-member-hides-from-postgres.md)). One from before
 `notice-events` tells a member again of what they dismissed or what was taken back, and leaves their rows in
-`app.notification_event` behind in the same way. Coolify does not stop them for you, as the K3s environment's `deploy.sh` does. The site
+`app.notification_event` behind in the same way. Do the same when `unset.sh/schema` differs there: it
+is the last migration that an API without it cannot run on, so no old copy may be there when the migrations run, and an
+image from before it is not started again.
+Coolify does not stop them for you, as the K3s environment's `deploy.sh` does. The site
 answers with errors in between. Do it after step 1 above:
 
 1. Stop and remove the old API and check that none is left:
@@ -778,6 +785,28 @@ definitions, and add `TAP_ADMIN_PASSWORD_FILE` and the secret to the older `inde
 indexer image of `af8d07d0` already reads that variable. Without it that indexer starts and at first reports healthy
 although Tap refuses it, so check that its log says `channel_open`.
 
+An API image from before migration `20261223175101_grant_ends_kept` can't open a community grant moved with `sealed_as`,
+and uses up its tries; it also asks nobody about members who were leaving, so their grants would stay. A new installation
+starts empty and has neither; do not run both versions side by side on one that is not. Before restoring such an image:
+
+1. Stop `web`, so nobody starts to leave or deletes an account, and leave `api` running.
+2. Have those who were leaving cleared up now. Each is asked about once more, and one without an answer loses the grant:
+
+   ```sh
+   dc exec postgres psql -U postgres -d unset -c \
+     "UPDATE app.group_grant SET leaving_since = least(leaving_since, now() - interval '7 days'), leave_check_at = now()
+       WHERE leaving_since IS NOT NULL"
+   ```
+
+3. Count what is left, until both are 0. Grants moved as they were take up to 24 hours, unless the key that opens them
+   is back:
+
+   ```sh
+   dc exec postgres psql -U postgres -d unset -c \
+     "SELECT (SELECT count(*) FROM app.group_grant WHERE leaving_since IS NOT NULL) AS leaving,
+             (SELECT count(*) FROM app.group_grant_end WHERE sealed_as IS NOT NULL) AS unopened"
+   ```
+
 Before restoring an API image from before migration `20261222102933_page_narrowing`, finish the changes to fewer people
 that are under way. That image does not read `app.page_narrowing`, so it would show the public copy of a card whose
 member was told it is hidden ([decision 0023](../../../docs/decisions/0023-a-pending-change-only-removes-access.md)):
@@ -956,6 +985,16 @@ could not be stored, which Tap sends again, and `indexSilentS` the seconds since
 the process that reads. `indexWaiting` stays out while another process reads and when Tap does not say within half a
 second. None turns the check unhealthy.
 
+`evidenceUnreportedS` is how many seconds the oldest match on the known-abuse list has waited for Ozone to take its report. A job
+sends it again, at most 6 hours apart. Above an hour, look at Ozone first (`dc logs ozone`), then at `evidence.unreported` in
+the API's log: `unavailable` is an Ozone that did not answer or failed, `refused` one that will not take it, and
+`unreadable` a missing `SEAL_KEYRING` key. The package's id is in the database, and Alex can open the package itself:
+
+```sh
+dc exec postgres psql -U postgres -d unset -c \
+  "SELECT id, created_at, report_tries, report_next_at FROM evidence.package WHERE unreported IS NOT NULL ORDER BY created_at"
+```
+
 `grantsOverdue` counts what is left to revoke of the community grants of members who left or were deleted, past its 24 hours. A job drops each in
 time, every minute, so a number above 0 means that the job does not run: look at `queueAway` and `jobs.failed` with
 `job: community-grant-ends`. The rows go by themselves in its next run.
@@ -1021,22 +1060,41 @@ file the container was created with.
 one ([keyring parser](../../../packages/seal/src/keyring.ts)). The two keyrings never share a key.
 
 1. Add: write 32 random bytes to a private file, `(umask 077; openssl rand -base64 32 > next-seal-key)`, and put
-   them under a new kid beside the existing keys as the `active` one without printing them:
-   `(umask 077; jq --arg kid <new-kid> --rawfile key next-seal-key '.keys[$kid] = ($key | rtrimstr("\n")) | .active = $kid' seal-keyring.json > seal-keyring.next.json)`,
-   then move the new file over the old one and delete `next-seal-key`. Recreate every service that reads the keyring:
-   the API for `seal-keyring.json`, the chat door for `door-seal-keyring.json`. New values seal
-   under the new kid, and every listed kid still opens. Rewrap only once all of them run with the new keyring, or one
-   still on the old keyring cannot open what the others seal and keeps sealing under the old kid.
-2. Rewrap: `docker exec <api> bun src/libs/postgres/rewrap-cli.ts` and `docker exec <chat-door> bun src/rewrap.ts`
+   them under a new kid (never `jwe`, which is reserved) beside the existing keys without printing them. `active` stays:
+   `(umask 077; jq --arg kid <new-kid> --rawfile key next-seal-key '.keys[$kid] = ($key | rtrimstr("\n"))' seal-keyring.json > seal-keyring.next.json)`,
+   then move the new file over the old one and delete `next-seal-key`. Recreate every copy of what reads the keyring:
+   the API for `seal-keyring.json`, the chat door for `door-seal-keyring.json`.
+   **Every copy must know the new key before any seals with it.** A copy that does not cannot open what another sealed,
+   so what needs a member's data server fails there. Go on only when no copy from before this step runs.
+2. Switch: `(umask 077; jq --arg kid <new-kid> '.active = $kid' seal-keyring.json > seal-keyring.next.json)`, move it over
+   the old one and recreate them again. New values are sealed with the new key, and every listed one still opens, so
+   old and new copies may run side by side here. Rewrap only once all of them have switched, or one that has not keeps
+   sealing under the old kid.
+3. Rewrap: `docker exec <api> bun src/libs/postgres/rewrap-cli.ts` and `docker exec <chat-door> bun src/rewrap.ts`
    (the `seal:rewrap` scripts' entry points; package scripts fail with `MissingShell` in the distroless images). Each run
-   re-wraps every sealed value's data key under the active kid without decrypting the data, logs
+   moves every sealed value to the active key, logs
    `seal.rewrap_moved`, `seal.rewrap_failed` and `seal.rewrap_left` per column and kid, and exits 0 only when nothing
-   is left under another kid. A run can be interrupted and run again.
-3. Retire: remove the old kid only after a run reports zero left. Removing it earlier makes those values unreadable.
+   is left under another key. The API's run opens each value and seals it again, and its log names a key by the start of
+   the key's hash; the door's re-wraps the data key alone and names the kid. A run can be interrupted and run again.
+4. Retire: remove the old kid only after a run reports zero left. Removing it earlier makes those values unreadable.
 
-What a run does not prove: it does not check the data's AEAD tag, so a value is shown readable only when the
+What the door's run does not prove: it does not check the data's AEAD tag, so a value is shown readable only when the
 service later unseals it. Form columns (the API's evidence packages) are skipped: those are sealed to Alex's offline
-box key (`sealTo`), not to the keyring, so no keyring rotation touches them and a run cannot report on them.
+box key (`sealTo`), not to the keyring, so no keyring rotation touches them and a run cannot report on them. A run also skips `sealed` of the API's OAuth tables, which it no
+longer reads.
+
+**A key of the API's that is really lost** cannot be made again; put it back from the restricted backup if there is one.
+Otherwise add a new key as the `active` one. Nobody is locked out:
+
+- Members stay signed in, but what needs their data server is unavailable. The page does not ask them to reconnect, as
+  the API cannot tell a lost key from one that is still to come. Each member signs out and in once, and that works.
+- The grant they had is set aside as it is (`oauth.grant_set_aside`, `key_missing`). The API cannot end it at their
+  server. It is selected for at most seven days, in case the key turns up, and removed at the next hourly pass. A member
+  can withdraw it at their server.
+- A community's grant stays closed and is kept, so what needs it is unavailable until the key is back.
+- Sign-ins under way start again.
+
+Keep the kid of a lost key for that key: another key under the same name reads as damaged values, not as a missing key.
 
 ### Chat envelope signing keys
 

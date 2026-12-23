@@ -1,0 +1,136 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "ae09514a-9c78-4ae7-a043-7873263b46bf",
+  "prevIds": [
+    "b1f5cac4-323c-49bc-b5c6-e2dd09274e85"
+  ],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "app",
+        "replaced_grant",
+        "stored_jwe"
+      ],
+      "writes": [
+        "s|col|app.replaced_grant.stored_jwe",
+        "n|col|app.replaced_grant.stored_jwe",
+        "e|col|app.replaced_grant.stored_jwe"
+      ],
+      "reads": [
+        "n|tbl|app.replaced_grant",
+        "n|sch|app"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "app",
+        "replaced_grant",
+        "tried_at"
+      ],
+      "writes": [
+        "s|col|app.replaced_grant.tried_at",
+        "n|col|app.replaced_grant.tried_at",
+        "e|col|app.replaced_grant.tried_at"
+      ],
+      "reads": [
+        "n|tbl|app.replaced_grant",
+        "n|sch|app"
+      ]
+    },
+    {
+      "statementType": "alter_column",
+      "statementTarget": [
+        "column",
+        "app",
+        "replaced_grant",
+        "jwe"
+      ],
+      "writes": [
+        "s|colprop|app.replaced_grant.jwe.notNull"
+      ],
+      "reads": [
+        "n|tbl|app.replaced_grant",
+        "n|sch|app",
+        "n|col|app.replaced_grant.jwe"
+      ],
+      "sqlHash": "ade8ba260e423bf9"
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": [
+        "table",
+        "app",
+        "replaced_grant"
+      ],
+      "writes": [
+        "s|ck|app.replaced_grant.replaced_grant_one_value",
+        "n|ck|app.replaced_grant.replaced_grant_one_value",
+        "e|ck|app.replaced_grant.replaced_grant_one_value",
+        "n|con|app.replaced_grant.replaced_grant_one_value"
+      ],
+      "reads": [
+        "n|tbl|app.replaced_grant",
+        "n|sch|app",
+        "n|col|app.replaced_grant.jwe",
+        "n|col|app.replaced_grant.stored_jwe"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "replaced_grant",
+        "name": "stored_jwe",
+        "type": "types.jwe",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "replaced_grant",
+        "name": "tried_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "replaced_grant",
+        "name": "replaced_grant_one_value",
+        "value": "num_nonnulls(\"jwe\", \"stored_jwe\") = 1",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "columns\u0000[\"app\",\"replaced_grant\",\"jwe\"]",
+      "set": {
+        "notNull": false
+      }
+    }
+  ]
+}

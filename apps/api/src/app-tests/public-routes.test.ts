@@ -26,6 +26,7 @@ const PUBLIC_ROUTES = [
   "POST /api/auth/oauth2/token",
   "POST /auth/sign-in/atproto",
   "POST /auth/sign-in/atproto/callback",
+  "POST /auth/sign-in/atproto/end",
   "POST /auth/sign-up/atproto",
   "POST /chat-door/blocks",
   "POST /chat-door/contacts",

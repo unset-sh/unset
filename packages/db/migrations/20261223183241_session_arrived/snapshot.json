@@ -1,0 +1,47 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "e4ba76a2-9f1b-4c60-9491-14a5507000ae",
+  "prevIds": [
+    "ae09514a-9c78-4ae7-a043-7873263b46bf"
+  ],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "auth",
+        "session",
+        "arrived"
+      ],
+      "writes": [
+        "s|col|auth.session.arrived",
+        "n|col|auth.session.arrived",
+        "e|col|auth.session.arrived"
+      ],
+      "reads": [
+        "n|tbl|auth.session",
+        "n|sch|auth"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "auth",
+        "table": "session",
+        "name": "arrived",
+        "type": "boolean",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "false",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    }
+  ]
+}

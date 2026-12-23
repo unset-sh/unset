@@ -62,9 +62,8 @@ export async function startSetupApp(
   const erasedMembers = createErasedMembers(pool, { pool: lockPool, log }, (_did, work) =>
     work(new AbortController().signal),
   );
-  const grant: Pick<Grant, "signingIn" | "finish"> = {
-    signingIn: (work) => work(),
-    finish: async (query) => {
+  const grant: Pick<Grant, "finish"> = {
+    finish: async (query, _nonce, enter) => {
       const did = parseDid(query.get("sub") ?? "");
       if (did === null) return { ok: false, reason: "expired" };
       await postgres.sql(
@@ -72,7 +71,10 @@ export async function startSetupApp(
         `INSERT INTO app.oauth_session (did, sealed, client_kid, updated_at) VALUES ('${did}', 's1.k1.x', 'k1', now())
            ON CONFLICT (did) DO NOTHING`,
       );
-      return { ok: true, did };
+      const entry = await enter(did, {});
+      if (!entry.ok) return entry;
+      const admitted = await entry.admit();
+      return "reason" in admitted ? admitted : { ok: true, result: admitted.result };
     },
   };
   const auth = createAuth({

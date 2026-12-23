@@ -57,6 +57,7 @@ function refusal<S extends (code: never, body: never) => unknown>(status: S, fai
       return send(409, problem(409, failure));
     case "failed":
       return send(502, problem(502, failure));
+    case "busy":
     case "pds_unreachable":
       return send(503, problem(503, failure));
     default:

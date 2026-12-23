@@ -15,7 +15,7 @@ import { agentOf, newAccount, type TestAccount } from "./accounts.check.ts";
 import { agree, issuer, toPds } from "./browser-sign-in.check.ts";
 import { didDocument } from "./identity.fake.ts";
 import { createOAuthClient, runtimeImplementation, type SavedSession, type SavedState } from "./oauth/oauth-client.ts";
-import { PRIVATE_SPACE, SCOPE } from "./oauth/scopes.ts";
+import { COMING_SPACE_SCOPES, PRIVATE_SPACE, SCOPE } from "./oauth/scopes.ts";
 import { createWebpUpload } from "./pds/blob-upload.ts";
 import { createCardRepo } from "./pds/card-repo.ts";
 import { createPdsCall } from "./pds/pds-call.ts";
@@ -108,16 +108,11 @@ async function signedIn(scope: string) {
   const { pdsCall } = createPdsCall({
     client,
     attempt: (use) => use(),
-    endSessions: () => Promise.resolve(),
+    forgetGrant: () => Promise.resolve(),
     tokenSetRemains: () => Promise.resolve(true),
     log,
   });
-  let unfenced = 0;
-  const space = (type: (typeof TYPES)[number]) =>
-    createSpaceCardRepo(pdsCall, type, () => {
-      unfenced += 1;
-      return true;
-    });
+  const space = (type: (typeof TYPES)[number]) => createSpaceCardRepo(pdsCall, type);
   return {
     did,
     pdsCall,
@@ -125,7 +120,6 @@ async function signedIn(scope: string) {
     logged,
     statuses,
     space,
-    unfenced: () => unfenced,
     cleanUp: () => createMemberRecordsCleanup(pdsCall)(did),
     revoke: () => client.revoke(did),
     hold(method: "applyWrites" | "putRecord" = "applyWrites") {
@@ -179,19 +173,17 @@ describe("a sign-in, with our lexicons published nowhere", () => {
       expect(await firstCard(m.space(type), m.did)).toMatchObject({ ok: true });
       expect(await keysOf(m.space(type), m.did, FENCE_COLLECTION)).toHaveLength(2);
     }
-    expect(m.unfenced()).toBe(0);
   }, 60_000);
 
-  test("from before the fence still saves, without it, and each batch is counted", async () => {
+  test("from before the fence saves nothing in any space, and says why", async () => {
     expect(BEFORE_FENCE).not.toContain(FENCE_COLLECTION);
     const m = await signedIn(BEFORE_FENCE);
     for (const type of TYPES) {
-      expect(await firstCard(m.space(type), m.did)).toMatchObject({ ok: true });
+      expect(await firstCard(m.space(type), m.did)).toEqual({ ok: false, failure: "scope_missing" });
       expect(await keysOf(m.space(type), m.did, FENCE_COLLECTION)).toEqual([]);
-      expect(await keysOf(m.space(type), m.did, CARD_COLLECTION)).toEqual([KEY]);
+      expect(await keysOf(m.space(type), m.did, CARD_COLLECTION)).toEqual([]);
     }
-    expect(m.unfenced()).toBe(TYPES.length);
-    expect(m.logged).not.toContain("pds.scope_missing");
+    expect(m.logged).toContain("pds.scope_missing");
   }, 60_000);
 });
 
@@ -590,9 +582,11 @@ describe("deleting what a member wrote, with the grant a sign-in gives", () => {
   describe("friendship records of the kind that is switched off", () => {
     const PORTABLE = ["sh.unset.friendship.request", "sh.unset.friendship.response"];
     const stay = PORTABLE.map((collection) => `${collection}/${KEY}`);
-    const ON = SCOPE.replaceAll(/space:sh\.unset\.space\.inbox\?\S*/g, (scope) =>
-      PORTABLE.reduce((all, collection) => `${all}&collection=${collection}`, scope),
-    );
+    const coming: readonly string[] = COMING_SPACE_SCOPES;
+    /** Of a sign-in from before it asked for them. */
+    const BEFORE = SCOPE.split(" ")
+      .filter((scope) => !coming.includes(scope))
+      .join(" ");
 
     test(
       "do not stop it in the member's own spaces, and are left",
@@ -608,13 +602,13 @@ describe("deleting what a member wrote, with the grant a sign-in gives", () => {
     );
 
     test.each<[string, string, string, "ok" | "refused" | { left: number }, readonly string[]]>([
-      ["go with the permission for them", ON, ON, "ok", []],
-      ["are left while no sign-in asks for it", SCOPE, SCOPE, { left: 1 }, stay],
-      ["wait for a new sign-in once one asks for it", SCOPE, ON, "refused", stay],
+      ["go with the permission for them", SCOPE, SCOPE, "ok", []],
+      ["are left while no sign-in asks for it", BEFORE, BEFORE, { left: 1 }, stay],
+      ["wait for a new sign-in once one asks for it", BEFORE, SCOPE, "refused", stay],
     ])(
       "in another's inbox %s",
       async (_what, scope, today, outcome, stays) => {
-        expect(ON).not.toBe(SCOPE);
+        expect(BEFORE).not.toBe(SCOPE);
         const m = await signedIn(scope);
         const inbox = inboxOf(await follows(m));
         for (const collection of PORTABLE) await written(m.did, collection, inbox);

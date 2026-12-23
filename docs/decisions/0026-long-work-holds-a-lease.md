@@ -28,9 +28,12 @@ exclude each other always use the same one.
 | A change to fewer people, in Postgres                  | lease          | begun in one transaction with the look at the lease, or for the whole page without it; each step names the version it follows | nothing                                                                                                  |
 | A page's level                                         | lease          | in Postgres, the time the page was read                                                                                       | nothing                                                                                                  |
 | A stored sign-in or community grant, renewed           | lease          | the version that was read                                                                                                     | nothing                                                                                                  |
-| Sign-in, last sign-out, account deletion               | lock and lease | the lock; revoking and deleting name the version stored when the work began                                                   | a connection that goes while the process sleeps: the user row can still be deleted                       |
-| A member's rows, and the end of an erasure             | lock           | the exact erasure the work began with, checked in the same transaction                                                        | nothing                                                                                                  |
-| Community grants an erasure ends                       | lock           | the exact erasure the work began with, checked in the same transaction                                                        | nothing                                                                                                  |
+| Sign-in, last sign-out                                 | lease          | the version of the token set it read; Postgres stores none and makes no session while a deletion is on record                 | nothing                                                                                                  |
+| Account deletion                                       | lease          | it names its user, whom nobody can sign in as once it is on record; its start and the end of the grant name what they read    | one request already on its way, see below                                                                |
+| A member's rows, and the end of an erasure             | lease          | the exact erasure the work began with, checked in the same transaction                                                        | nothing                                                                                                  |
+| Community grants an erasure ends                       | lease          | the exact erasure the work began with, checked in the same transaction                                                        | nothing                                                                                                  |
+| What plugins stored, after an erasure                  | lease          | the version of the stored copy                                                                                                | nothing                                                                                                  |
+| The user of an abandoned sign-up                       | lease          | deleted only if still abandoned, with their rows locked                                                                       | a sign-in made just before can be ended again                                                            |
 | Follows, friends, blocks, lists, preferences           | lock           | the lock                                                                                                                      | a connection that goes while the process sleeps                                                          |
 | A community's tab                                      | lock           | the lock                                                                                                                      | the same                                                                                                 |
 | Notification settings, bookmarks, plugin data          | lock           | the lock                                                                                                                      | the same                                                                                                 |
@@ -45,10 +48,16 @@ exclude each other always use the same one.
 - **`lease.within`** locks and checks the lease's own row in the transaction that writes, so nobody can take the lease
   before that write is committed. It is for our own tables only and never spans a call to another server.
 - **One mechanism on both sides of a sign-in** (`createSignInTurn`). A sign-in from its callback to its session, a last
-  sign-out and a deletion with its retries take the lock, and inside it the lease that renewals take. A renewal never waits
-  for the lock and holds no connection.
-- **A sign-in from before the fence** is not asked for a new permission. Its turn takes the page's lock inside its lease,
-  before anything is read. A turn that can write the fence first waits until nobody holds that lock.
+  sign-out and a deletion with its retries take the same lease as a renewal, for up to five minutes. They took a held lock
+  too while a deletion that woke late could still delete the user of a member who was back. Now the record of a deletion
+  names its user, Postgres refuses that user a session and a grant from then on, and a new sign-up is another user. The
+  start of a deletion is refused once the account is another user's.
+- **What a deletion that slept can still do.** Clearing the member's records asks for its lease, and whether the account is
+  still theirs, right before each request. One request that has left can delete records the member asked to delete, also one
+  they saved again in those seconds. The lock did not prevent that either: their other browsers save pages without it.
+- **A sign-in from before the fence** saves nothing in a space (decision 0024). Its turn takes the page's lock inside its lease,
+  before anything is read. A turn that can write the fence first waits until nobody holds that lock. That matters only
+  beside an API copy that still saves without the fence, so the lock can go once none runs.
 - **A page that stays busy** for five seconds answers 503 `busy` with `Retry-After`, and so does any request whose turn
   does not come in time. The member reads that another change is being saved, never that their server is away.
 - **Order:** the page first, then the sign-in, then the erasure. No page work starts inside a sign-in and waits for it.
@@ -67,18 +76,46 @@ in the manifest too.
 
 Each lock costs a connection for as long as the member's server takes. The pools are small and separate by what the work
 waits on: a member's server, the chat server, or only our own stores. A lock that is taken inside another never comes from
-the same pool, so no two wait for each other's connection (`libs/postgres/create.ts`). Slow members' servers can hold up
-bookmarks, community tabs, preferences, follows and blocks, and the graph job of others, but no saved page that has the
-fence. They can also hold up others' sign-ins, last sign-outs and account deletions: three such turns at once have all
-connections of `sign-in-lock`, and two erasures those of `erasure-lock`. A plugin's install or removal and a request to
-delete the account hold a lease, so no slow server keeps others from those. A request waits up to 20
-seconds for a connection, apart from the time it waits for others' work on the same thing, so other members' work never
-reads as "another change is being saved" on one's own page. A page saved with a sign-in from before the
-fence keeps a connection for all of its change, so on a slow server a few of them at once still make the next ones wait
-in vain, until those members have signed in again.
+the same pool, so no two wait for each other's connection (`libs/postgres/create.ts`). None of it holds up a sign-in, a
+sign-out, the deletion of an account, the install or removal of a plugin, or a saved page that has the fence: those hold a
+lease.
 
-One API copy may open 25 connections as `backend`, and that role may hold 112. During a rollout two copies that are
-stopping may live on beside two new ones, and those four may open 100. Kubernetes does not count a copy that is
+Follows, friends, blocks, lists, preferences, bookmarks and community tabs share their places so that slow servers do not
+hold up everyone (`apps/api/src/wiring/member-turns.ts`):
+
+- **A change has 20 seconds,** counted once, from where its request comes in. Everything it waits for gets the smaller of
+  its own limit and what is left of them: its calls and their tries, a connection, and the same member's lock in another
+  API copy. Then every request it has open ends, and it fails. Work that goes on after the answer, such as a notice,
+  has its own 20 seconds. A visit of the graph job has five minutes instead, since a member may have many records, and its requests end
+  as soon as the job is stopped.
+- **A server that is not ours has one place at a time** in each pool, whether it is the member's or that of the person
+  they follow. Ours is the one in `SIGN_UP_SERVER`; without that setting no server has a share. Servers nobody can name
+  count as one. The graph job counts its visits apart from the requests.
+- **The last places are kept.** In the pool for follows and blocks, one is for blocks and removals, wherever the member's
+  server is, and for anything else members on other servers leave one more. In the other pool they leave one, and so does a community's tab. The graph job always leaves
+  one, and two for a member on another server.
+- **Who gets no place in three seconds is told `busy`,** and nothing was changed. The three seconds are the wait for a
+  connection alone, not for the same member's other changes, which may take longer. A block or removal is on record by then
+  and holds in unset; the graph job finishes it. A visit of the job waits ten seconds and is made again later.
+
+A removal does its own part first. Where the other person's server is not ours, that is a turn by itself, which asks
+nobody but the member's own server and may have the last place. What the other server has to do comes in a turn after
+it, which counts for that server and leaves the last place to others. Each thing it asks there may take three seconds,
+and the graph job, which gives it more, does what is left, also when there was no place. Before the first turn unset
+looks up for half a second at most where the other person is; not knowing counts as not ours.
+
+These places are counted in each API copy, and nothing adds them up: with two copies a slow server can have two at a time
+in each pool.
+
+So members on one other server take turns in each API copy, also when that server is well, and at most one member on
+another server at a time follows or befriends someone there. Both pools can grow if that is felt.
+
+A page saved with a sign-in from before the fence keeps a connection of the second pool for all of its change, for up to
+five minutes, and waits up to 20 seconds for it. It leaves one place, but a few of them on slow servers still make
+bookmarks and preferences of members on other servers `busy`, until those members have signed in again.
+
+One API copy may open 20 connections as `backend`, and that role may hold 112. During a rollout two copies that are
+stopping may live on beside two new ones, and those four may open 80. Kubernetes does not count a copy that is
 stopping and promises no time by which it has gone, so `minReadySeconds`, longer than the grace period, only makes four
 at once rare. A new copy is not ready until it could open all its connections once. On Coolify one copy runs, and
 Compose stops it before it starts the next. Another pool needs a higher limit first. Leases share one pool of three,
@@ -108,7 +145,9 @@ Postgres keeps a member's identifier in a lease row for one to two hours after t
 ## Alternatives considered
 
 - **Leases for everything.** It frees the most connections. A process that sleeps at the wrong moment could then undo a
-  block, take someone back onto a list or end the grant of a member who had just come back.
+  block or take someone back onto a list.
+- **A held lock for sign-ins and deletions, with a share for each server.** Three members on three slow servers would
+  still have kept everyone else from signing in, or the work would have needed a hard end in the middle of a deletion.
 - **More connections for the old lock.** It moves the limit and costs Postgres memory for work that only waits.
 - **Locks in Valkey.** Losing it must cost time and never work ([jobs](../../apps/api/docs/libs.md)), and it has no
   transaction with the rows the work writes.

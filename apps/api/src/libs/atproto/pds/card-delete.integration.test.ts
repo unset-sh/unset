@@ -113,7 +113,7 @@ function pds(credentials: Credentials, holding: Readonly<Record<string, unknown>
       },
     },
     attempt: (use) => use(),
-    endSessions: async () => undefined,
+    forgetGrant: async () => undefined,
     tokenSetRemains: credentialsRemain[credentials],
     log: { info: () => undefined, warn: () => undefined, error: () => undefined, logError: () => undefined },
   });
@@ -163,6 +163,7 @@ function member(credentials: Credentials = "gone") {
     held: () => true,
   };
   const pages = createProfileVisibility({
+    active: async () => true,
     store: theirs.repo,
     facts: { readingNow: async () => NOW as ReadAt, recordProfileVisibility: async () => undefined },
     narrowings,

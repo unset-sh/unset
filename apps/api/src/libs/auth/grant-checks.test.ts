@@ -16,6 +16,7 @@ function world(answers: (did: Did, signal: AbortSignal) => Promise<GrantCheck>) 
   const asked: Did[] = [];
   const grants: Parameters<typeof createGrantChecks>[0] = {
     notRefreshedSince: async (dids, _olderThanS, limit) => dids.slice(0, limit),
+    tried: async () => undefined,
     check: async (one, signal) => {
       asked.push(one);
       return answers(one, signal);

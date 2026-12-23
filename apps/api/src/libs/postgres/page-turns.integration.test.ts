@@ -70,13 +70,6 @@ test("a turn that waits in vain for such a save tells its caller to try again, a
   expect(await sleptOut(turns(0, false), turns(1, true, 500))).toEqual({ order: ["late save"], next: "lease.busy" });
 });
 
-test("a turn says whether it holds the page's lock, and none is held outside one", async () => {
-  const [without, fenced] = [turns(0, false), turns(0, true)];
-  expect(await without.hold(newMember(), async () => without.locked())).toBe(true);
-  expect(await fenced.hold(newMember(), async () => fenced.locked())).toBe(false);
-  expect(without.locked()).toBe(false);
-});
-
 test("a change to fewer people is recorded only by the turn that is still on", async () => {
   const [mine, did] = [turns(0, true), newMember()];
   const narrow = (level: "only-me" | "friends") =>

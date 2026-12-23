@@ -56,6 +56,11 @@ export type IdentityOptions = {
   readonly plcUrl: URL;
   /** INTERNAL_HOSTS: our own PDS, whose address may be private. */
   readonly internalHosts?: readonly string[];
+  /**
+   * unset's own did:web. Its document reads like an account's (service-identity.ts), and it is none: nobody opens a page
+   * of it, follows it or signs in as it, by DID or by the site's own name.
+   */
+  readonly ownDid?: string | undefined;
   /** IDENTITY_CACHE_TTL_S, in milliseconds. */
   readonly ttlMs: number;
   /** IDENTITY_ABSENT_TTL_S, in milliseconds: how long a refusal is remembered. */
@@ -253,6 +258,7 @@ export function createIdentity(options: IdentityOptions) {
   async function documentOf(did: Did, freshness: Freshness = {}): Promise<AtprotoDidDocument> {
     // Parsed again: a DID that is none, or names a reserved host, is refused before anything is sent.
     if (parseDid(did) === null || !isAtprotoDid(did)) throw new IdentityError("invalid_doc");
+    if (did === options.ownDid) throw new IdentityError("not_found");
     const refused = freshness.noCache ? undefined : refusalOf(did);
     if (refused !== undefined) throw new IdentityError(refused);
     return ask(documentLookups, did, freshness, async (asked) => {

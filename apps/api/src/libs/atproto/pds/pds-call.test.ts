@@ -3,6 +3,7 @@
 
 import { describe, expect, test } from "bun:test";
 import { AuthMethodUnsatisfiableError, TokenInvalidError, TokenRefreshError } from "@atproto/oauth-client";
+import { changeTime, eachInChangeTime, inChangeTime } from "../../../shared/change-time.ts";
 import type { Did } from "../../../shared/identity/index.ts";
 import type { LogEvent, Logger } from "../../../shared/log/index.ts";
 import { createPdsCall, type PdsContext } from "./pds-call.ts";
@@ -44,7 +45,7 @@ function harness(
           : world.restore(),
     },
     attempt: (use) => use(),
-    endSessions: async (did) => {
+    forgetGrant: async (did) => {
       ended.push(did);
     },
     tokenSetRemains: async () => world.token !== false && ended.length === 0,
@@ -79,6 +80,37 @@ describe("pdsCall", () => {
     );
     expect(result).toEqual({ kind: "transient", code: "pds_unavailable" });
     expect(calls).toBe(1);
+  });
+
+  test("a change ends with its time: its calls are neither waited for nor tried again after it", async () => {
+    let calls = 0;
+    const { pdsCall } = harness();
+    const never = async () => {
+      calls += 1;
+      return new Promise<never>(() => undefined);
+    };
+    const start = performance.now();
+    const results = await inChangeTime(
+      async () => [await pdsCall(null, DID, never, IDEMPOTENT), await pdsCall(null, DID, never, IDEMPOTENT)],
+      100,
+    );
+    expect(results).toMatchObject([{ kind: "transient" }, { kind: "transient" }]);
+    expect(calls).toBe(1);
+    expect(performance.now() - start).toBeLessThan(1_000);
+  });
+
+  test("a change does not wait past its time for a grant to be renewed", async () => {
+    const { pdsCall } = harness({ restore: () => new Promise(() => undefined) });
+    const start = performance.now();
+    const result = await inChangeTime(() => pdsCall(null, DID, async () => "sent", IDEMPOTENT), 100);
+    expect(result).toMatchObject({ kind: "transient" });
+    expect(performance.now() - start).toBeLessThan(1_000);
+  });
+
+  test("a change made of several turns has one time for all of them", async () => {
+    const group = eachInChangeTime({ whole: async () => inChangeTime(async () => changeTime()?.deadlineAt, 1) });
+    const start = performance.now();
+    expect(await group.whole()).toBeGreaterThan(start + 1_000);
   });
 
   test("pdsCall.retries_inside_the_request_deadline", async () => {
@@ -169,13 +201,8 @@ describe("pdsCall", () => {
 
   test("pdsCall.401_auth_dead", async () => {
     const { pdsCall, ended, ctx } = harness({ token: false });
-    const cleared = { value: false };
-    const context = ctx(far());
-    context.clearSession = () => {
-      cleared.value = true;
-    };
     const result = await pdsCall(
-      context,
+      ctx(far()),
       DID,
       async () => {
         throw httpError(401, "InvalidToken");
@@ -183,9 +210,8 @@ describe("pdsCall", () => {
       { idempotent: true },
     );
     expect(result).toEqual({ kind: "auth_dead" });
-    // The set is gone already, and the sessions on it with it (migration 0006): nothing is left to end.
+    // The set is gone already: nothing is left to forget.
     expect(ended).toEqual([]);
-    expect(cleared.value).toBe(true);
   });
 
   test("pdsCall.401_refresh_throws_is_transient", async () => {
@@ -275,12 +301,11 @@ describe("pdsCall", () => {
         throw Object.assign(new Error("Missing required scope"), {
           name: "ScopeMissingError",
           status: 403,
-          scope: "account:email",
         });
       },
       { idempotent: true },
     );
-    expect(missing).toEqual({ kind: "scope_missing", scope: "account:email" });
+    expect(missing).toEqual({ kind: "scope_missing" });
     const wrong = await pdsCall(
       null,
       DID,
@@ -312,7 +337,7 @@ describe("pdsCall", () => {
         }),
       { idempotent: false },
     );
-    expect(result).toEqual({ kind: "scope_missing", scope });
+    expect(result).toEqual({ kind: "scope_missing" });
     expect(lines).toEqual(["pds.scope_missing"]);
   });
 
