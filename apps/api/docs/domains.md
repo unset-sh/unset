@@ -260,7 +260,10 @@ These rules cover what unset shows. The member's own PDS answers anyone directly
 another app may keep what it has already read.
 
 The behaviour is tested by interrupting each step in
-[`unfinished-narrowing.integration.test.ts`](../src/app-tests/unfinished-narrowing.integration.test.ts). To count
+[`unfinished-narrowing.integration.test.ts`](../src/app-tests/unfinished-narrowing.integration.test.ts), and on a real PDS
+in [`card-move.check.ts`](../src/libs/atproto/card-move.check.ts). One case stays open there: when a card is opened to
+everyone, a change another app makes to the private copy in the one trip between the last look and its deletion is lost,
+as a space takes no swap. To count
 cards stored twice, without printing content or changing anything, run `bun run duplicates:count <did>` or
 `bun run duplicates:count --all` in `apps/api`.
 
