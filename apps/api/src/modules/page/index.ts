@@ -13,7 +13,16 @@ import {
   rehomeCards,
   chooseCardVisibility,
 } from "./card-visibility.ts";
-import { heldFor, type Narrowings, pictureRow, type ShownLevel, stricter } from "../../shared/documents/narrowing.ts";
+import {
+  heldFor,
+  holds,
+  type Narrowings,
+  pictureFile,
+  pictureRow,
+  type ShownLevel,
+  stricter,
+  WHOLE_PAGE,
+} from "../../shared/documents/narrowing.ts";
 import type { LibraryImagesPort, PrivateImagesPort } from "../image/contracts.ts";
 import { addPicture, listPictures } from "./pictures.ts";
 import { holdPicture, keepPicture, type PictureDeletion, tryPicture } from "./picture-deletion.ts";
@@ -582,8 +591,13 @@ export function plugin({
         switch (chosen.kind) {
           case "held":
             return { visibility: body.visibility, unfinished: "moving" as const };
-          case "opened":
-            return { visibility: body.visibility, late: true as const };
+          case "opened": {
+            // A card with a change of its own can need the member's choice, so it is never only late.
+            const waiting = (await narrowings.of(did)).filter(
+              (row) => holds(row) && row.card !== WHOLE_PAGE && pictureFile(row) === undefined && row.deletes !== true,
+            ).length;
+            return { visibility: body.visibility, ...(waiting > 0 ? { unmoved: waiting } : { late: true as const }) };
+          }
           case "replaced":
             return status(409, problem(409, "conflict"));
           case "stopped":
