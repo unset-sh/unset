@@ -259,6 +259,12 @@ export function createNotificationSettings({ store, choices, serialize, watch, n
   /** The reads under way in this process, by user. */
   const reading = new Map<string, Promise<unknown>>();
 
+  /** Asked again here: another notice's read may have ended since this one was found due. */
+  const readIfDue = async (member: Member): Promise<void> => {
+    const held = await choices.of(member.userId);
+    if (held.due) await read(member, held);
+  };
+
   /**
    * Brings what is held up to date when it is due; a failure leaves it as it was. Notices that come together wait for
    * one read. If the record changed during it, what it found is not held, so it is read once more.
@@ -270,7 +276,7 @@ export function createNotificationSettings({ store, choices, serialize, watch, n
       let underway = reading.get(member.userId);
       if (underway === undefined) {
         // Another change to their settings that holds the lock too long counts as a server that did not answer.
-        underway = read(member, held)
+        underway = readIfDue(member)
           .catch(() => choices.failed(member.userId))
           .finally(() => reading.delete(member.userId));
         reading.set(member.userId, underway);
