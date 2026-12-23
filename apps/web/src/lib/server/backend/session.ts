@@ -17,6 +17,7 @@ const START = {
   pds_unreachable: "login.pds_unreachable",
   failed: "login.failed",
   sign_up_closed: "login.sign_up_closed",
+  already_signed_in: "login.already_signed_in",
   invalid_request: "login.handle_invalid",
 } as const satisfies Record<StartCodes, ErrorCode>;
 const SIGN_UP = { ...START, invalid_request: "login.failed" } as const satisfies Record<SignUpCodes, ErrorCode>;

@@ -12,6 +12,7 @@ import { deviceLabel, storedDevice } from "../../utils/device-label.ts";
 import { askedBy, type Did, parseDid } from "../../shared/identity/index.ts";
 import type { SessionSummary } from "../../modules/session/contracts.ts";
 import type { Logger } from "../../shared/log/index.ts";
+import { StoreError } from "../../shared/store-error.ts";
 import type { StartResult } from "../atproto/oauth/grant.ts";
 import type { CompleteResult } from "./atproto-plugin.ts";
 import { asCaller, type Auth, readSession } from "./better-auth.ts";
@@ -122,8 +123,19 @@ export function createSessions(auth: Auth, options: SessionsOptions): Sessions {
   // One session read per request: the authz macro's `current` and a route's own `email` share it, keyed by the
   // request's Headers object. Each asks the database, so a session ended elsewhere is seen on the next request.
   const reads = new WeakMap<Headers, ReturnType<typeof readSession>>();
+  /** The session a browser's request brings. Its first use marks it as arrived, or finds that a later start ended it. */
+  const used = async (headers: Headers) => {
+    const found = await readSession(auth, headers);
+    if (found === null || found.session.arrived) return found;
+    const { internalAdapter } = await auth.$context;
+    // Its time stays: that it arrived is no renewal, and a question that counts as no use can be the first.
+    const marked = await internalAdapter
+      .updateSession(found.session.token, { arrived: true, updatedAt: found.session.updatedAt })
+      .catch((cause: unknown) => Promise.reject(new StoreError("store.unavailable", { cause })));
+    return marked === null ? null : found;
+  };
   const get = async (headers: Headers) => {
-    const read = reads.get(headers) ?? readSession(auth, headers);
+    const read = reads.get(headers) ?? used(headers);
     reads.set(headers, read);
     const found = await read;
     const viewer = found === null ? null : viewerOf(found);
@@ -144,8 +156,8 @@ export function createSessions(auth: Auth, options: SessionsOptions): Sessions {
     },
     saveFailed: () => options.log.warn("email.save_failed", {}),
   });
-  async function email(headers: Headers, fresh: boolean): Promise<EmailCheck | null> {
-    const found = await get(headers);
+  const email = async (headers: Headers, fresh: boolean) => emailOf(await get(headers), fresh);
+  async function emailOf(found: Awaited<ReturnType<typeof readSession>>, fresh: boolean): Promise<EmailCheck | null> {
     if (found === null) return null;
     const member = emailMemberOf(found);
     return member === null ? null : confirmation.check(member, fresh);
@@ -206,7 +218,8 @@ export function createSessions(auth: Auth, options: SessionsOptions): Sessions {
       // A new grant may hold `account:email` where the last did not, so a sign-in always asks afresh. The sign-in has
       // already succeeded: a failure here leaves the answer to the next session read.
       try {
-        await email(new Headers({ authorization: `Bearer ${result.sessionToken}` }), true);
+        // Our own read: the browser has yet to use the session.
+        await emailOf(await readSession(auth, new Headers({ authorization: `Bearer ${result.sessionToken}` })), true);
       } catch {
         options.log.warn("email.check_failed", { reason: "sign_in" });
       }

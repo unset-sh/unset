@@ -179,6 +179,9 @@ const nonceOnly: StandardSchemaV1<{ nonce: string }> = {
   },
 };
 
+/** The browser has been signed in since this start left it (sign-in-attempts.ts `begin`). */
+const SIGNED_IN = { ok: false, reason: "already_signed_in" } as const;
+
 export function atproto(
   grant: Grant,
   returned: (did: Did, signedUp: boolean) => Promise<void>,
@@ -206,6 +209,7 @@ export function atproto(
           // Signed out in another tab since: signing in again would undo that.
           if (held !== undefined && from === undefined) return { ok: false, reason: "failed" };
           const begun = await attempts.begin(nonce, from);
+          if (begun === undefined) return SIGNED_IN;
           return grant.start(handle, nonce, deadline, { ...begun, ...(from === undefined ? {} : { from }) });
         },
       ),
@@ -214,7 +218,8 @@ export function atproto(
         { method: "POST", body: nonceOnly },
         async (ctx): Promise<StartResult> => {
           const deadline = ctx.request?.signal ?? AbortSignal.timeout(15_000);
-          return grant.create(ctx.body.nonce, deadline, await attempts.begin(ctx.body.nonce, undefined));
+          const begun = await attempts.begin(ctx.body.nonce, undefined);
+          return begun === undefined ? SIGNED_IN : grant.create(ctx.body.nonce, deadline, begun);
         },
       ),
       /**
@@ -238,6 +243,7 @@ export function atproto(
           if (did === null) return { ok: false, reason: "failed" };
           const deadline = ctx.request?.signal ?? AbortSignal.timeout(15_000);
           const begun = await attempts.begin(ctx.body.nonce, session.id);
+          if (begun === undefined) return SIGNED_IN;
           return grant.reconnect(did, ctx.body.nonce, session.id, deadline, begun);
         },
       ),

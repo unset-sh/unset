@@ -25,8 +25,8 @@ export const load: PageServerLoad = async ({ request, url, locals, cookies, setH
       .accounts.identity(did, token, locals.deadline)
       .catch(() => null);
     return {
-      // The page's own words say this one, now that it knows who is signed in.
-      error: error === "login.other_account" ? null : messageOf(error),
+      // The page's own words say these two, now that it knows who is signed in.
+      error: error === "login.other_account" || error === "login.already_signed_in" ? null : messageOf(error),
       signedInAs: { handle: found?.ok ? found.handle : null },
     };
   }

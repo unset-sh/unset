@@ -116,7 +116,12 @@ export async function startReconnect(
 }
 
 function go(started: Awaited<ReturnType<Accounts["startSignIn"]>>, cookies: Cookies): never {
-  if (!started.ok) back(started.code);
+  if (!started.ok) {
+    // The browser's last sign-in went through, but it sent no session. One that lost its session needs a new nonce, or it
+    // would be refused again and again; from one that has it by now this takes nothing.
+    if (started.code === "login.already_signed_in") putCookie(cookies, "nonce", newNonce());
+    back(started.code);
+  }
   const target = allowed(started.url);
   if (target === null) {
     services().log.warn("oauth.authorize_failed", { kind: "insecure_target" });

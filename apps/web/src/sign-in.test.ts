@@ -106,6 +106,8 @@ const freshState = () => ({
   callbackResult: undefined as Record<string, unknown> | undefined,
   /** The callback vouches for another account than the one this browser is signed in to. */
   callbackIsOther: false,
+  /** The nonce of the browser that uses the session its last sign-in made: a start without that session is late. */
+  arrivedFor: undefined as string | undefined,
   /** When every session ends, as `/me/session` answers it: 3 days from each test. */
   expiresAt: new Date(Date.now() + 3 * 86_400_000).toISOString(),
   /** Set to make every route refuse: 500 as a backend that has failed, 503 as one whose database is away. */
@@ -210,6 +212,7 @@ function answer(
   if (method === "GET" && path === "/auth/oauth-client-metadata") return json(200, CLIENT_METADATA);
   if (method === "POST" && path === "/auth/sign-in/atproto") {
     if (body.handle === "gone.example.com") return problem(400, "handle_not_found");
+    if (state.arrivedFor === body.nonce) return problem(400, "already_signed_in");
     state.started.push({ handle: body.handle ?? "", nonce: body.nonce ?? "" });
     return json(200, { url: AUTHORIZE });
   }
@@ -220,6 +223,7 @@ function answer(
   }
   if (method === "POST" && path === "/auth/sign-up/atproto") {
     if (state.signUpClosed) return problem(400, "sign_up_closed");
+    if (state.arrivedFor === body.nonce) return problem(400, "already_signed_in");
     state.started.push({ handle: "", nonce: body.nonce ?? "" });
     return json(200, { url: AUTHORIZE });
   }
@@ -1293,6 +1297,38 @@ describe("signing in", () => {
     const other = new Browser();
     await other.call("/login");
     expect(other.jar.get("__Host-oauth_nonce")).not.toBe(nonce);
+  });
+
+  test("a_form_that_was_late_keeps_the_account_that_came_in_meanwhile_and_says_who_it_is", async () => {
+    const browser = await signedIn();
+    const held = browser.jar.get("__Host-sid") ?? "";
+    // Sent before the browser had its session.
+    const late = await atTheForm();
+    state.arrivedFor = late.jar.get("__Host-oauth_nonce");
+    const refused = await late.call("/login", { form: { handle: "bob.example.com" } });
+    expect(refused.headers.location).toBe("/login?error=login.already_signed_in");
+    expect([cookieLine(refused, "__Host-sid"), late.jar.has("__Host-login_target")]).toEqual([undefined, false]);
+    // The browser sends the session it has by now with the next request.
+    late.jar.set("__Host-sid", held);
+    const page = parsed(await late.call("/login?error=login.already_signed_in"));
+    expect(page.querySelector("main")?.textContent?.replace(/\s+/g, " ")).toContain(
+      "This browser is signed in as @alice.example.com. Sign out first to use another account.",
+    );
+  });
+
+  test("a_browser_that_lost_its_session_but_not_its_nonce_can_sign_in_at_the_second_try", async () => {
+    for (const [address, form] of [
+      ["/login", { handle: "alice.example.com" }],
+      ["/login/create", {}],
+    ] as const) {
+      const browser = await atTheForm();
+      const before = browser.jar.get("__Host-oauth_nonce");
+      state.arrivedFor = before;
+      expect((await browser.call(address, { form })).headers.location).toBe("/login?error=login.already_signed_in");
+      expect(browser.jar.get("__Host-oauth_nonce")).not.toBe(before);
+      expect((await browser.call("/login?error=login.already_signed_in")).body).toContain("or try again here");
+      expect((await browser.call(address, { form })).headers.location).toBe("/login/continue");
+    }
   });
 
   test("another_account_in_a_signed_in_browser_is_told_who_is_signed_in_and_how_to_sign_out", async () => {

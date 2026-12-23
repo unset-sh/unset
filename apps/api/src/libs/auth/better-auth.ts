@@ -201,7 +201,11 @@ export function createAuth(options: AuthOptions) {
     account: { accountLinking: { enabled: false, disableImplicitLinking: true } },
     // The member's DID. Their grant is another matter: it may end and be renewed while the session goes on.
     session: {
-      additionalFields: { did: { type: "string", required: true, input: false } },
+      // `arrived`: the browser has used the session, so the answer that brought it is there (sign-in-attempts.ts).
+      additionalFields: {
+        did: { type: "string", required: true, input: false },
+        arrived: { type: "boolean", required: true, input: false, defaultValue: false },
+      },
       // Sliding expiry written out so an upgrade cannot change it: a session ends after SESSION_EXPIRES_IN_S without
       // use, and a use after SESSION_UPDATE_AGE_S since the last renewal moves its end forward.
       expiresIn: SESSION_EXPIRES_IN_S,

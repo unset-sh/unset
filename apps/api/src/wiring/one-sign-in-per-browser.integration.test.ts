@@ -64,6 +64,15 @@ async function replica(deleting: () => Promise<void> = () => Promise.resolve()) 
     /** The browser asks to sign in as `account`, holding the session `held`. */
     start: async (account: Did, held?: string, browser = BROWSER) =>
       answerTo(await sessions.start(account, browser, held)),
+    /** What the API says to a start: a refusal has no answer to wait for. */
+    asks: async (account: Did, held?: string, browser = BROWSER) => {
+      const started = await sessions.start(account, browser, held);
+      return started.ok ? "started" : started.reason;
+    },
+    asksForAccount: async () => {
+      const started = await sessions.create(BROWSER);
+      return started.ok ? "started" : started.reason;
+    },
     reconnect: async (held: string) => answerTo(await sessions.reconnect(bearer(held), BROWSER)),
     /** The callback, for which the member picked `account`. */
     async finish(answer: string, account: Did, held?: string, browser = BROWSER) {
@@ -175,6 +184,56 @@ describe("two sign-ins in one browser, neither answer there yet", () => {
     expect(await api.finish(forAnn, ann)).toEqual({ refused: "replaced" });
     expect(await sql(`SELECT count(*) FROM auth.account WHERE "accountId" = '${ann}'`)).toBe("0");
   });
+});
+
+// Both of these forms were sent before the browser had a session, so neither says whether it has one by now. The first
+// request that brings the session does.
+describe("a start that was on its way while another tab signed in", () => {
+  test("changes nothing once the browser has used its session, and is refused", async () => {
+    const [one, two] = [await replica(), await replica()];
+    const anns = token(await one.finish(await one.start(ann), ann));
+    expect(await one.whoIs(anns)).toBe(ann);
+    expect(await two.asks(bob)).toBe("already_signed_in");
+    expect(await two.asksForAccount()).toBe("already_signed_in");
+    expect(await two.whoIs(anns)).toBe(ann);
+    expect(await signedIn()).toEqual([ann]);
+    expect(await one.works(ann)).toBe("ok");
+    // Whoever is signed in signs out first, and then it may start.
+    await one.endAs(anns);
+    expect(await two.whoIs(token(await two.finish(await two.start(bob), bob)))).toBe(bob);
+  });
+
+  test("goes on when the session has ended elsewhere, or is past its time", async () => {
+    const api = await replica();
+    for (const over of [`DELETE FROM auth."session"`, `UPDATE auth."session" SET "expiresAt" = now()`]) {
+      const anns = token(await api.finish(await api.start(ann), ann));
+      expect(await api.whoIs(anns)).toBe(ann);
+      await sql(over);
+      expect(await api.whoIs(token(await api.finish(await api.start(bob), bob)))).toBe(bob);
+      await sql(`DELETE FROM auth."session"; DELETE FROM auth.verification`);
+    }
+  });
+
+  test("a browser that lost its session is let in again under a new name, and no other browser's account ends", async () => {
+    const api = await replica();
+    const anns = token(await api.finish(await api.start(ann), ann));
+    expect(await api.whoIs(anns)).toBe(ann);
+    expect(await api.asks(bob)).toBe("already_signed_in");
+    const answer = await api.start(bob, undefined, OTHER_BROWSER);
+    expect(await api.whoIs(token(await api.finish(answer, bob, undefined, OTHER_BROWSER)))).toBe(bob);
+    expect(await api.whoIs(anns)).toBe(ann);
+  });
+
+  test("arriving with the session's first use: the session stays, or it is over; never both accounts", async () => {
+    const [one, two] = [await replica(), await replica()];
+    for (let round = 0; round < 20; round += 1) {
+      const anns = token(await one.finish(await one.start(ann), ann));
+      const [who, asked] = await Promise.all([one.whoIs(anns), Bun.sleep(round % 4).then(() => two.asks(bob))]);
+      expect([who, asked]).toEqual(who === null ? [null, "started"] : [ann, "already_signed_in"]);
+      expect(await two.whoIs(anns)).toBe(who);
+      await sql(`DELETE FROM auth."session"; DELETE FROM auth.verification`);
+    }
+  }, 60_000);
 });
 
 describe("what a start leaves alone", () => {

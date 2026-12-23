@@ -35,6 +35,8 @@ export const ERROR_CODES = {
   "login.deleting": { status: 403, public: true },
   /** The browser is signed in as someone else, who signs out first (routes/login shows how). */
   "login.other_account": { status: 403, public: true },
+  /** The browser was signed in, in another tab, while this start was on its way. */
+  "login.already_signed_in": { status: 403, public: true },
   /** The browser started another sign-in after this one, which only that one can finish. */
   "login.replaced": { status: 403, public: true },
   "login.session_ended": { status: 401, public: true },

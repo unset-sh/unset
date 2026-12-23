@@ -121,6 +121,22 @@ describe("a sign-in under way", () => {
     expect((await endSignIns(LAPTOP, undefined, { cookie: "__Host-sid=x", origin: WEB_ORIGIN })).status).toBe(204);
   });
 
+  test("does not start when it comes late: the account that came in meanwhile stays, until it signs out", async () => {
+    const laptop = await signIn(LAPTOP);
+    expect(await whoIs(laptop)).toBe(ann);
+    for (const [path, body] of [
+      ["/auth/sign-in/atproto", { handle: ann, nonce: LAPTOP }],
+      ["/auth/sign-up/atproto", { nonce: LAPTOP }],
+    ] as const) {
+      const late = await call("POST", path, { body });
+      expect([late.status, late.answer.code]).toEqual([400, "already_signed_in"]);
+    }
+    expect(await whoIs(laptop)).toBe(ann);
+    expect((await endSignIns(LAPTOP, laptop)).status).toBe(204);
+    expect((await call("POST", "/auth/sign-out", { token: laptop })).status).toBe(204);
+    expect(await whoIs(await signIn(LAPTOP))).toBe(ann);
+  });
+
   test("signs nobody in once its browser signed out, and every other device stays signed in", async () => {
     const [phone, laptop] = [await signIn(PHONE), await signIn(LAPTOP)];
     const underWay = await begin(LAPTOP, ann, laptop);

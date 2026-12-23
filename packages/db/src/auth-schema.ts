@@ -72,6 +72,7 @@ export const session = authSchema.table(
     userAgent: text("userAgent"),
     userId: uuid("userId").notNull(),
     did: text("did").notNull(),
+    arrived: boolean("arrived").default(false).notNull(),
   },
   (table) => [
     unique("session_token_key").on(table.token),

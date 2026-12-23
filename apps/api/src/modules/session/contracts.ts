@@ -52,6 +52,7 @@ export const START_FAILURES = [
   "pds_unreachable",
   "failed",
   "sign_up_closed",
+  "already_signed_in",
 ] as const;
 export const COMPLETE_FAILURES = [
   "consent_denied",
@@ -94,8 +95,9 @@ export type SessionsPort = {
   /**
    * `nonce`: the browser's own, the same at each of its starts. A start ends the sign-in this browser had open, whose
    * callback is then refused as `replaced`. `held`: the session token the browser has, which stays until the new one is
-   * in; one that a sign-in of this browser made and that it does not have ends. Signing in again from a session needs it
-   * alive at the callback too.
+   * in. One that a sign-in of this browser made and that it does not send ends, unless the browser has used it: then
+   * this start is late, and refused as `already_signed_in`. Signing in again from a session needs it alive at the
+   * callback too.
    */
   start(
     handle: string,

@@ -116,6 +116,7 @@ export const START_STATUS = {
   pds_unreachable: 503,
   failed: 502,
   sign_up_closed: 400,
+  already_signed_in: 400,
 } as const satisfies Record<StartFailure, 400 | 502 | 503>;
 /** The same for the callback. A declined scope is the member's choice at consent, so it is 400 here; a session that
  * lacks a scope on a later route is that route's 403. */

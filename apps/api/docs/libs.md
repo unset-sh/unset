@@ -396,8 +396,13 @@ the stored set is touched:
 **A browser has one sign-in open** (`auth/sign-in-attempts.ts`), so two answers under way cannot give it two accounts,
 whichever lands last. Web keeps one nonce for the browser (an hour after its last visit to the form), and
 every start names itself under the nonce's hash in `auth.verification`. A start ends the sign-in open before it. When
-that one has just made a session the browser does not send along, its answer is still on the way, and the session ends
-there. A callback makes a session only while its sign-in is the open one, which is asked and written under one lock.
+that one has made a session the start does not bring, its form was sent before the browser had the session, and nothing
+in it says whether the browser has it by now. The session's first use does (`auth.session` `arrived`). One not used yet
+ends there: its answer was still on the way. One in use stays, and a start without any session is refused as
+`already_signed_in`: it was late, and whoever is signed in signs out first. Between the answer and its first use lies
+one redirect (`/auth/callback` to `/setup/continue`), and a start that lands just then still wins, before anyone was
+shown as signed in. A browser that lost its session but kept the nonce looks the same, so web answers that refusal with a
+new nonce, and the next try goes through. A callback makes a session only while its sign-in is the open one, which is asked and written under one lock.
 Signing out ends the open one first (`endSignIns`), so an answer still on its way signs nobody in. Web takes a sign-in
 form only with the nonce the browser kept, so two first visits at once end up as one browser.
 When the ended one's answer still reaches the browser after the newer one's, it carries a session that is over: the

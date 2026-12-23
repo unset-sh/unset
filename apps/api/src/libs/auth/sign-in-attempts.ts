@@ -23,12 +23,16 @@ type Tx = Parameters<Parameters<AuthDatabase["db"]["transaction"]>[0]>[0];
 
 export type SignInAttempts = {
   /**
-   * Starts a sign-in in the browser with `nonce`, and names it. The one open before can sign in no more. When that one
-   * has made a session the browser does not send, its answer is still on the way: the session ends here. `held` is the id
-   * of the session the browser did send.
+   * Starts a sign-in in the browser with `nonce`, and names it. The one open before can sign in no more. `held` is the id
+   * of the session the browser sent. When the one before has made another session, its answer was on the way as this
+   * start left. If the browser has not used that session yet, it ends here. If it has, it stays, and a start that brings
+   * no session is the late one: undefined, and nothing changes, as whoever is signed in signs out first.
    */
-  begin(nonce: string, held: string | undefined): Promise<Started>;
-  /** For a browser that signs out: the same, with no sign-in begun. */
+  begin(nonce: string, held: string | undefined): Promise<Started | undefined>;
+  /**
+   * For a browser that signs out: the open sign-in can sign in no more, and a session it made that the browser does not
+   * send ends, used or not.
+   */
   end(nonce: string, held: string | undefined): Promise<void>;
   /**
    * Whether `attempt` is the open sign-in of the browser with `nonce` and has signed nobody in. One without a name began
@@ -67,11 +71,23 @@ export function createSignInAttempts({ db }: AuthDatabase): SignInAttempts {
       await tx.execute(sql`SELECT pg_advisory_xact_lock(${LockNamespace.signInAttempts}::int4, hashtext(${key}))`);
       return work(tx);
     });
+  /** Whether the session `id` lasts, and the browser has used it. One it has not used is over from here on. */
+  const inUse = async (tx: Tx, id: string): Promise<boolean> => {
+    // One statement, so a first use at this moment comes before it and is seen, or after it and finds no session.
+    await tx.delete(session).where(and(eq(session.id, id), eq(session.arrived, false)));
+    const live = await tx
+      .select({ id: session.id })
+      .from(session)
+      .where(and(eq(session.id, id), gt(session.expiresAt, sql`now()`)));
+    return live.length > 0;
+  };
   const begin: SignInAttempts["begin"] = (nonce, held) =>
     locked(browserKey(nonce), async (tx) => {
       const before = await read(tx, browserKey(nonce));
-      if (before?.session !== undefined && before.session !== held)
-        await tx.delete(session).where(eq(session.id, before.session));
+      if (before?.session !== undefined && before.session !== held) {
+        const signedIn = await inUse(tx, before.session);
+        if (signedIn && held === undefined) return undefined;
+      }
       const attempt = crypto.randomUUID();
       await write(tx, browserKey(nonce), { attempt });
       // The clock, not the transaction's start, which can be long before the lock was had.
@@ -81,8 +97,14 @@ export function createSignInAttempts({ db }: AuthDatabase): SignInAttempts {
     });
   return {
     begin,
-    // Nobody is told the name of the one that is open then.
-    end: async (nonce, held) => void (await begin(nonce, held)),
+    end: (nonce, held) =>
+      locked(browserKey(nonce), async (tx) => {
+        const before = await read(tx, browserKey(nonce));
+        if (before?.session !== undefined && before.session !== held)
+          await tx.delete(session).where(eq(session.id, before.session));
+        // Nobody is told the name of the one that is open then.
+        await write(tx, browserKey(nonce), { attempt: crypto.randomUUID() });
+      }),
     isOpen: async (nonce, attempt) => isTheOpenOne(await read(db, browserKey(nonce)), attempt),
     admit: (nonce, attempt, id, from) =>
       locked(browserKey(nonce), async (tx) => {

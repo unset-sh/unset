@@ -126,6 +126,7 @@ describe("backend accounts", () => {
       [503, "identity_unavailable", "login.identity_unavailable"],
       [503, "pds_unreachable", "login.pds_unreachable"],
       [502, "failed", "login.failed"],
+      [400, "already_signed_in", "login.already_signed_in"],
     ] as const) {
       const { accounts } = over(status, problem(status, code));
       expect(await accounts.startSignIn("alice.example.com", NONCE, deadline())).toEqual({ ok: false, code: expected });

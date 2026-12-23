@@ -85,7 +85,7 @@ function sameNonce(a: string, b: string): boolean {
 
 export type StartResult =
   | { readonly ok: true; readonly url: string }
-  | { readonly ok: false; readonly reason: AuthorizeFailure | "sign_up_closed" };
+  | { readonly ok: false; readonly reason: AuthorizeFailure | "sign_up_closed" | "already_signed_in" };
 /** What the member's PDS says of private spaces, asked with the new grant (pds/private-space-check.ts). */
 export type SpacesAnswer = "allowed" | "not_allowed" | "unsupported" | "unavailable";
 export type FinishFailure =
