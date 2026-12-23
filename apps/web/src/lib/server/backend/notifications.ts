@@ -70,7 +70,7 @@ export function createNotifications(client: BackendClient) {
         (data) => ({ sources: data.data, old: data.old === true }),
       ),
 
-    /** Deletes every visible entry sent no later than `upTo`. */
+    /** Deletes every visible entry that arrived no later than `upTo`. */
     dismissNotificationsUpTo: (token: string, deadline: AbortSignal, upTo: string) =>
       answer(() => api.me.notifications.dismissals.post({ upTo }, as(token, deadline)), NOTIFICATIONS),
   };

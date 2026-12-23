@@ -37,6 +37,10 @@ export type LogFields<Code extends string = string> = Partial<{
   sqlstate: string;
   /** The name of a database constraint a statement broke, such as `erased_member_pkey`. */
   constraint: string;
+  /** A database login of ours, such as `backend`. */
+  role: string;
+  /** What a login may do in Postgres: a function with its argument types, or `connect(<database>)`. */
+  right: string;
   /** Named step durations in whole milliseconds, such as `session=12,bell=30`: fixed step names, no request data. */
   steps: string;
   /** A database column, `<schema>.<table>.<column>`, such as a sealed column a rewrap moved. */
@@ -65,6 +69,8 @@ const ALLOWED: ReadonlySet<string> = new Set([
   "version",
   "sqlstate",
   "constraint",
+  "role",
+  "right",
   "column",
   "kid",
   "steps",
@@ -97,6 +103,8 @@ const WORD_FIELDS: Readonly<Record<string, RegExp>> = {
   column: /^[a-z_][a-z0-9_]{0,62}\.[a-z_][a-z0-9_]{0,62}\.[a-z_][a-z0-9_]{0,62}$/,
   kid: /^[a-z0-9]{1,16}$/,
   constraint: /^[a-z_][a-z0-9_]{0,62}$/,
+  role: /^[a-z_][a-z0-9_]{0,62}$/,
+  right: /^[a-z_][a-z0-9_]{0,62}\([a-z0-9_, ]{0,99}\)$/,
 };
 
 /**

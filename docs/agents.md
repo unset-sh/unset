@@ -16,7 +16,8 @@ server, configured in `apps/api/src/libs/auth/better-auth.ts`.
    addresses only. Dynamic client registration is off.
 3. The agent sends the member's browser to `/api/auth/oauth2/authorize`. Web's `/connect` page signs the member in if
    needed, shows the agent and what it asks for, and records the answer. An agent the member already allowed gets the
-   browser back at once. Web sends it only to an address `returnAddress` (`apps/web/src/lib/agents/request.ts`) accepts:
+   browser back at once. The API records an answer only for an address `returnAddress`
+   (`packages/server-kit/src/return-address.ts`) accepts, and web asks it again before it sends the browser there:
    https, http on this device, or an app's own scheme in the reverse-domain form (`com.example.app:`, RFC 8252 section
    7.1). Any other scheme is refused, `cursor:` included: the addresses Cursor publishes are https and this device.
 4. The agent exchanges the code (with PKCE) at `/api/auth/oauth2/token` for an access token bound to the `/mcp`

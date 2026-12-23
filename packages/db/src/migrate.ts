@@ -5,7 +5,7 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Connection } from "@unset-sh/server-kit";
-import { SQL } from "bun";
+import { type ReservedSQL, SQL } from "bun";
 import { drizzle } from "drizzle-orm/bun-sql";
 import { migrate as drizzleMigrate } from "drizzle-orm/bun-sql/migrator";
 import { type MigrationMeta, readMigrationFiles } from "drizzle-orm/migrator";
@@ -39,15 +39,15 @@ export type MigrateOptions = {
   /** False only in the migrate image, which holds no `-- query:` file (sqlLint's QueryFiles). */
   readonly checkQueryFiles: boolean;
   readonly log: MigrateLogger;
-  /** Work done after a successful run while its lock is still held, so two runs never interleave it. */
-  readonly beforeUnlock?: () => Promise<void>;
+  /** Work done after a successful run in the session that still holds its lock, so two runs never interleave it. */
+  readonly beforeUnlock?: (session: SQL) => Promise<void>;
   /** How long to wait for another run's lock. Default 60 s. */
   readonly lockWaitMs?: number;
   /** Waits between connection attempts while Postgres starts. Default 1, 2, 4, 8, 16 s (31 s in all). */
   readonly retryDelaysMs?: readonly number[];
 };
 
-/** Exit 1 error, 2 an applied file was edited, 3 a pending file does not follow what is applied. */
+/** Exit 1 error, 2 an applied file was edited, 3 the files and what is applied do not follow each other. */
 export type MigrateFailure = {
   readonly ok: false;
   readonly exit: 1 | 2 | 3;
@@ -160,23 +160,35 @@ export async function migrate(options: MigrateOptions): Promise<MigrateResult> {
   if (!Array.isArray(migrations)) return report(options.log, migrations);
   const client = await connect(options.connection, "migrate", options.retryDelaysMs);
   if (client === null) return report(options.log, failure(1, "connect_failed"));
+  let session: ReservedSQL | undefined;
   try {
-    return report(options.log, await migrateAsMigrator(client, migrations, options));
+    // One session for the whole run, since the lock is the session's. The pool would open another when it ends and go on
+    // without the lock; a reserved one refuses every later statement.
+    session = await client.reserve();
+    return report(options.log, await migrateAsMigrator(session, migrations, options));
   } catch (error) {
-    // A query outside the migrations failed (the connection dropped): a fixed reason and the SQLSTATE, no message.
-    return report(options.log, failure(1, "database", { sqlstate: sqlstateOf(error) }));
+    // A query outside the migrations failed: a fixed reason and the SQLSTATE, no message.
+    const lost = session !== undefined && !(await answers(session));
+    return report(options.log, failure(1, lost ? "connection_lost" : "database", { sqlstate: sqlstateOf(error) }));
   } finally {
+    void session?.release();
     // Ending the session also releases the advisory lock if a query above threw before the explicit unlock.
     await client.close();
   }
 }
+
+const answers = (session: SQL): Promise<boolean> =>
+  session`SELECT 1`.then(
+    () => true,
+    () => false,
+  );
 
 async function migrateAsMigrator(client: SQL, migrations: Migration[], options: MigrateOptions) {
   const [who] = await client<{ ok: boolean }[]>`SELECT current_user = 'migrator' AS ok`;
   if (who?.ok !== true) return failure(1, "not_migrator");
   if (!(await lock(client, options.lockWaitMs ?? 60_000))) return failure(1, "lock_timeout");
   const result = await migrateLocked(client, migrations, options.dir);
-  if (result.ok) await options.beforeUnlock?.();
+  if (result.ok) await options.beforeUnlock?.(client);
   await client`SELECT pg_advisory_unlock(${MIGRATE_LOCK_ID})`;
   return result;
 }
@@ -189,11 +201,15 @@ export const readLedger = (client: SQL): Promise<LedgerRow[]> => client<LedgerRo
 
 /**
  * How the ledger stands to these files, for the command and the startup check alike:
- * `edited` some were applied from other SQL; `mixed` it lacks some and holds unknown ones, so neither came from the
- * other; `behind` it only lacks some; `current` it holds them all, and `ahead` more from a newer release.
+ * `edited` some were applied from other SQL; `gone` it holds some from before its newest known one that have no file
+ * here, so no rollback explains them; `mixed` it lacks some and holds newer unknown ones, so neither came from the
+ * other; `late` it lacks some from before its newest one; `behind` it only lacks newer ones; `current` it holds them
+ * all, and `ahead` more from a newer release.
  */
 export type LedgerVerdict =
-  | { readonly kind: "edited" | "mixed" | "behind"; readonly migrations: readonly [Migration, ...Migration[]] }
+  | { readonly kind: "edited" | "mixed" | "late" | "behind"; readonly migrations: readonly [Migration, ...Migration[]] }
+  /** The folder names, or the time where the original ledger holds no name. */
+  | { readonly kind: "gone"; readonly names: readonly [string, ...string[]] }
   | { readonly kind: "current"; readonly ahead: number };
 
 export function compareLedger(migrations: readonly Migration[], rows: readonly LedgerRow[]): LedgerVerdict {
@@ -204,14 +220,26 @@ export function compareLedger(migrations: readonly Migration[], rows: readonly L
     migration: row.name === null ? byLegacyTime.get(Number(row.created_at)) : byName.get(row.name),
   }));
   const done = new Set(known.map(({ migration }) => migration));
-  const ahead = known.filter(({ migration }) => migration === undefined).length;
+  const unknown = known.filter(({ migration }) => migration === undefined).map(({ row }) => row);
+  const newest = migrations.findLast((m) => done.has(m));
+  const beforeNewest = (name: string) => newest !== undefined && name.localeCompare(newest.name) <= 0;
+  // The original ledger has no names, only the milliseconds its files were generated at.
+  const newestMillis = newest?.legacyMillis ?? 0;
   const [edited, ...moreEdited] = known.flatMap(({ row, migration }) =>
     migration && migration.hash !== row.hash ? [migration] : [],
   );
   if (edited !== undefined) return { kind: "edited", migrations: [edited, ...moreEdited] };
+  const [gone, ...moreGone] = unknown
+    .filter((row) => (row.name === null ? Number(row.created_at) < newestMillis : beforeNewest(row.name)))
+    .map((row) => row.name ?? row.created_at);
+  if (gone !== undefined) return { kind: "gone", names: [gone, ...moreGone] };
   const [missing, ...moreMissing] = migrations.filter((m) => !done.has(m));
-  if (missing === undefined) return { kind: "current", ahead };
-  return { kind: ahead > 0 ? "mixed" : "behind", migrations: [missing, ...moreMissing] };
+  if (missing === undefined) return { kind: "current", ahead: unknown.length };
+  if (unknown.length > 0) return { kind: "mixed", migrations: [missing, ...moreMissing] };
+  // v1 can apply older missing folders; Unset refuses to introduce one before an applied migration.
+  const [late, ...moreLate] = [missing, ...moreMissing].filter((m) => beforeNewest(m.name));
+  if (late !== undefined) return { kind: "late", migrations: [late, ...moreLate] };
+  return { kind: "behind", migrations: [missing, ...moreMissing] };
 }
 
 async function migrateLocked(client: SQL, migrations: Migration[], dir: string): Promise<MigrateResult> {
@@ -222,15 +250,13 @@ async function migrateLocked(client: SQL, migrations: Migration[], dir: string):
   }
   const verdict = compareLedger(migrations, rows);
   if (verdict.kind === "edited") return failure(2, "checksum_mismatch", at(verdict.migrations[0]));
+  if (verdict.kind === "gone") return failure(3, "applied_file_missing", { file: `${verdict.names[0]}/migration.sql` });
   if (verdict.kind === "mixed") return failure(3, "mixed_history", at(verdict.migrations[0]));
+  if (verdict.kind === "late") return failure(3, "out_of_order", at(verdict.migrations[0]));
   // The database is newer than this code (a rollback deploy): the old code runs against the expand-compatible schema.
   if (verdict.kind === "current" && verdict.ahead > 0) return { ok: true, applied: [], ahead: verdict.ahead };
 
   const pending: readonly Migration[] = verdict.kind === "behind" ? verdict.migrations : [];
-  const newest = migrations.filter((m) => !pending.includes(m)).at(-1)?.name;
-  // v1 can apply older missing folders; Unset refuses to introduce one before an applied migration.
-  const late = newest === undefined ? undefined : pending.find((m) => m.name.localeCompare(newest) <= 0);
-  if (late !== undefined) return failure(3, "out_of_order", at(late));
   if (pending.length === 0 && rows.every((row) => row.name !== null)) return { ok: true, applied: [], ahead: 0 };
   try {
     // The upstream ledger upgrade and pending SQL use separate inner transactions. One outer transaction keeps
