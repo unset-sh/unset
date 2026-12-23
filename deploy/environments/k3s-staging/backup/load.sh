@@ -17,6 +17,14 @@ export PGPASSWORD
 work=$(mktemp -d)
 sql() { psql -X -q -v ON_ERROR_STOP=1 "$@"; }
 
+# The network rules let a new pod out only some 0.4 s after it starts (measured on K3s), and this Job runs only once.
+tries=0
+until pg_isready -q -t 3; do
+  tries=$((tries + 1))
+  [[ $tries -lt 30 ]] || { echo "$PGHOST does not answer; nothing was restored" >&2; exit 1; }
+  sleep 1
+done
+
 if [[ $name == unset && ${RESTORE_DELETIONS:?} != none ]]; then
   [[ -f /data/deletions/dids && $(cat /data/deletions/count) == "$(wc -l < /data/deletions/dids | tr -d " ")" ]] ||
     { echo "The list of deleted accounts is not whole; nothing was restored" >&2; exit 1; }

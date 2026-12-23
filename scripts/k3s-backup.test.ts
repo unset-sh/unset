@@ -122,6 +122,34 @@ test("a volume that cannot be looked into is not an empty one", async () => {
   expect((await run("empty.sh", [], {}, ["find", "volume"])).code).not.toBe(0);
 });
 
+test("a load waits for a server that does not answer a new pod yet, and stops when none ever does", async () => {
+  const tool = (name: string, text: string) =>
+    writeFileSync(join(dir, "bin", name), `#!/bin/sh\n${text}\n`, { mode: 0o755 });
+  const load = readFileSync(join(scripts, "load.sh"), "utf8").replaceAll("/run/secrets/", `${dir}/`);
+  writeFileSync(join(dir, "load.sh"), load.replaceAll("/data/", `${dir}/`));
+  writeFileSync(join(dir, "pg_plc_password"), "made-up");
+  tool("sleep", "exit 0");
+  // It says that the database is not empty, which stops the load at its first question.
+  tool("psql", `echo asked >> ${dir}/asked; echo 1`);
+  const go = async (answersAt: number) => {
+    writeFileSync(join(dir, "asked"), "");
+    writeFileSync(join(dir, "tries"), "");
+    tool("pg_isready", `echo try >> ${dir}/tries; [ $(wc -l < ${dir}/tries) -ge ${answersAt} ]`);
+    const child = Bun.spawn(["bash", join(dir, "load.sh"), "plc"], {
+      env: { PATH: `${join(dir, "bin")}:${process.env["PATH"]}`, RESTORE_DATABASE: "plc_r1" },
+      ...{ stdin: "ignore", stdout: "ignore", stderr: "pipe" },
+    });
+    const err = await new Response(child.stderr).text();
+    return { code: await child.exited, err, asked: readFileSync(join(dir, "asked"), "utf8") };
+  };
+  const late = await go(3);
+  expect(late.asked).toBe("asked\n");
+  expect(late.err).toContain("not empty");
+  const never = await go(1_000);
+  expect(never).toMatchObject({ code: 1, asked: "" });
+  expect(never.err).toContain("does not answer");
+});
+
 test("the tables end-sessions.ts empties are those of the versions the manifest pins", async () => {
   // Another version: read its tables, correct both lists there, run `bun run check:k3s-backup`, and only then this.
   const manifest = await Bun.file(new URL("../deploy/services/atproto/kubernetes.yaml", import.meta.url)).text();
