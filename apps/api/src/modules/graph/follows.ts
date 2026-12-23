@@ -13,6 +13,7 @@ import {
   madeElsewhere,
   madeSince,
   isEnded,
+  isSeen,
   seenOf,
   STANDS,
 } from "./ended.ts";
@@ -59,8 +60,11 @@ export function createFollows({
   admit,
   admitFollower,
 }: Context) {
-  /** Takes back a follow whose listing failed; a failure to take it back is the one answered. */
-  async function undo(me: Did, other: Did, failure: Failure): Promise<Outcome<State>> {
+  /** Takes back the follow `made` whose listing failed, and no other; a failure to take it back is the one answered. */
+  async function undo(me: Did, other: Did, made: string, failure: Failure): Promise<Outcome<State>> {
+    const held = await own.get(me, FOLLOW, other);
+    if (!held.ok) return fail(held.failure);
+    if (field(held.value?.value, "createdAt") !== made) return fail(failure);
     const undone = await own.remove(me, FOLLOW, other);
     return fail(undone.ok ? failure : undone.failure);
   }
@@ -112,7 +116,7 @@ export function createFollows({
       if (!kept.ok) return fail(kept.failure);
     }
     const refused = (failure: Failure) =>
-      made === undefined ? fail(theirs(failure)) : undo(me, other, theirs(failure));
+      made === undefined ? fail(theirs(failure)) : undo(me, other, made, theirs(failure));
     // Following already, there is nothing to add that something ended meanwhile would have to take back.
     const there = made !== undefined || blocked.value ? undefined : await members.list(other, FOLLOWERS);
     let told: (() => Promise<unknown>) | undefined;
@@ -275,7 +279,11 @@ export function createFollows({
     if (held.value !== null) {
       // Not noted, a try cut off after the delete would find nothing to end, and the next one would tell nobody.
       if (ended.record === null) await endings.update(ended, { state: "pending", attempt: UNTOLD });
-      // A space's delete takes no condition on PDS 0.6.0, so one made between the read and the delete goes with it.
+      // Read again, since another app may have written a newer one meanwhile. A space's delete takes no condition on
+      // PDS 0.6.0, so one made between this read and the delete goes with it.
+      const still = await own.get(me, FOLLOW, other);
+      if (!still.ok) return fail(still.failure);
+      if (still.value !== null && !isSeen(still.value.value, seenOf(held.value.value))) return conflict();
       const removed = await own.remove(me, FOLLOW, other);
       if (!removed.ok) return fail(removed.failure);
     }

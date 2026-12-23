@@ -292,6 +292,43 @@ describe("ending something with somebody whose server is slow", () => {
     expect(await ports.ended.between(A, B)).toMatchObject([{ action: "unfollow", state: "conflict" }]);
   });
 
+  test("a follow another app makes while the end is being noted is not deleted", async () => {
+    const { ports } = await both();
+    const newer = { $type: "sh.unset.graph.follow", subject: B, createdAt: "2026-12-03T00:00:00.000Z" };
+    const { own } = ports;
+    const graph = createGraph({
+      ...ports,
+      own: {
+        ...own,
+        put: async (did, collection, rkey, record) => {
+          const kept = await own.put(did, collection, rkey, record);
+          if (collection === "sh.unset.graph.delivery") await own.put(A, "sh.unset.graph.follow", B, newer);
+          return kept;
+        },
+      },
+    });
+    expect(await graph.end(A, B, "follow")).toMatchObject({ ok: true });
+    expect(await own.get(A, "sh.unset.graph.follow", B)).toEqual({ ok: true, value: { value: newer } });
+    expect(await ports.ended.between(A, B)).toMatchObject([{ action: "unfollow", state: "conflict" }]);
+  });
+
+  test("a follow another app makes while one made here is taken back is not deleted", async () => {
+    const { ports } = world();
+    const newer = { $type: "sh.unset.graph.follow", subject: B, createdAt: "2026-12-03T00:00:00.000Z" };
+    const graph = createGraph({
+      ...ports,
+      members: {
+        ...ports.members,
+        add: async () => {
+          await ports.own.put(A, "sh.unset.graph.follow", B, newer);
+          return { ok: false, failure: "pds_unreachable" };
+        },
+      },
+    });
+    expect((await graph.ask(A, B, "follow")).ok).toBe(false);
+    expect(await ports.own.get(A, "sh.unset.graph.follow", B)).toEqual({ ok: true, value: { value: newer } });
+  });
+
   test("a follow nobody had seen when it was ended is told of later too", async () => {
     const made = await both();
     const { own } = made.ports;
