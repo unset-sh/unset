@@ -1425,6 +1425,58 @@ describe("deleting the account", () => {
     expect(await remove(laptop)).toEqual([401, "no_session"]);
   });
 
+  test("a second browser's sign-in leaves the first one's confirmation, and has none itself", async () => {
+    const laptop = await signIn(DID_C);
+    const userId = await userIdOf(DID_C);
+    await withMethod(userId);
+    await confirmedAs(laptop, userId);
+    const phone = await signIn(DID_C);
+    expect(await remove(phone)).toEqual([403, "passkey_required"]);
+    expect(await whoami(laptop)).toBe(DID_C);
+    expect(await remove(laptop)).toEqual([204]);
+  });
+
+  test("a PDS that does not answer signs no browser out and takes no confirmation", async () => {
+    const [laptop, phone] = [await signIn(DID_C), await signIn(DID_C)];
+    const userId = await userIdOf(DID_C);
+    await withMethod(userId);
+    await confirmedAs(laptop, userId);
+    pdsEmail = "unavailable";
+    expect((await call("POST", "/me/email/check", { headers: bearer(laptop) })).status).toBe(503);
+    pdsEmail = "unknown_scope";
+    expect([await whoami(laptop), await whoami(phone)]).toEqual([DID_C, DID_C]);
+    expect(await remove(laptop)).toEqual([204]);
+  });
+
+  test("a grant the PDS shows revoked signs every browser of the account out, and no other account's", async () => {
+    const [laptop, phone, other] = [await signIn(DID_C), await signIn(DID_C), await signIn(DID_D)];
+    pdsEmail = "ended";
+    expect((await call("POST", "/me/email/check", { headers: bearer(laptop) })).status).toBe(401);
+    expect([await whoami(laptop), await whoami(phone), await whoami(other)]).toEqual([401, 401, DID_D]);
+  });
+
+  test("other browsers work until a deletion reaches the grant, and are signed out from there", async () => {
+    const [laptop, phone] = [await signIn(DID_C), await signIn(DID_C)];
+    const during: (string | number)[] = [];
+    endingGroups = async () => void during.push(await whoami(phone));
+    beforeForgetting = async () => void during.push(await whoami(phone));
+    expect(await remove(laptop)).toEqual([204]);
+    // The communities are cleared once before the grant ends and once after; the permissions last.
+    expect(during).toEqual([DID_C, 401, 401]);
+  });
+
+  test("a deletion whose grant cannot end leaves both browsers in, and the retry signs both out", async () => {
+    const [laptop, phone] = [await signIn(DID_C), await signIn(DID_C)];
+    const userId = await userIdOf(DID_C);
+    grantDown = true;
+    expect(await remove(laptop)).toEqual([503, "failed"]);
+    expect([await whoami(laptop), await whoami(phone)]).toEqual([DID_C, DID_C]);
+    grantDown = false;
+    await retryErasures();
+    expect([await whoami(laptop), await whoami(phone)]).toEqual([401, 401]);
+    expect(await admin(`SELECT count(*) FROM auth."user" WHERE id = '${userId}'`)).toBe("0");
+  });
+
   test("when their permissions cannot be cleared the member is signed out; signing in again lets them finish", async () => {
     forgotten.length = 0;
     const token = await signIn(DID_C);
