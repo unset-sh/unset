@@ -7,13 +7,14 @@
 // Each test file makes its own databases, owned by `migrator`, and drops them at the end. `migrator` is created with
 // CREATEROLE and nothing else.
 //
-// Roles belong to the whole server, so several runs on one Postgres share them. Each change to a role, the migrations'
-// own included, waits for the other runs (Postgres refuses two at once: "tuple concurrently updated"), and each run
-// gives a role the same password, so none locks another out.
+// Roles belong to the whole server, so all test files and runs on one Postgres share them. Each change to a shared role,
+// the migrations' own included, takes a turn (`changingRoles`), as Postgres refuses two at once: "tuple concurrently
+// updated". Each run gives a role the same password, so none locks another out. A test that needs other passwords makes
+// roles of its own (`rolesOfItsOwn`).
 import { createHmac, randomBytes } from "node:crypto";
 import { SQL } from "bun";
 import type { Connection } from "@unset-sh/server-kit";
-import { MIGRATIONS, migrate } from "./migrate.ts";
+import { MIGRATIONS, type MigrateOptions, type MigrateResult, migrate } from "./migrate.ts";
 import { createMigrateLogger } from "./migrate-log.ts";
 
 const env = process.env;
@@ -35,7 +36,7 @@ export function adminConnection(database: string): SQL {
   });
 }
 
-/** The advisory lock around changes to the server's roles: "test" in ASCII. */
+/** The advisory lock around changes to the server's roles: "test" in ASCII. Postgres keeps it for each database. */
 const ROLES_LOCK = 0x74657374;
 
 /** 24 random bytes as hex: long enough for any password rule, and safe inside a SQL literal. */
@@ -45,6 +46,17 @@ export type TestPostgres = {
   readonly host: string;
   readonly port: number;
   readonly migratorPassword: string;
+  /** The password every run gives `role`. */
+  readonly passwordOf: (role: RuntimeRole) => string;
+  /**
+   * Does `change`, which alters roles other test files use, while none of them does. It may not wait for another turn:
+   * `migrate`, `migratedDatabase` and `connectionAs` each take one.
+   */
+  readonly changingRoles: <T>(change: () => Promise<T>) => Promise<T>;
+  /** New login roles, one for each of `names`, that no other test file knows; `stop` drops them. */
+  readonly rolesOfItsOwn: (names: readonly string[]) => Promise<readonly string[]>;
+  /** Runs the repository's migrations as `options` say; they alter the shared roles. */
+  readonly migrate: (options: MigrateOptions) => Promise<MigrateResult>;
   /** A new database owned by migrator. */
   readonly createDatabase: () => Promise<string>;
   /** Runs `text` as the superuser in `database`; rows as `a|b` lines joined by newlines, like `psql -At`. */
@@ -62,7 +74,8 @@ export type RuntimeRole = (typeof RUNTIME_ROLES)[number];
 
 /** Connects as the superuser, creates `migrator` when missing, and tracks the databases it makes. */
 export async function startTestPostgres(): Promise<TestPostgres> {
-  const admin = adminConnection(env.PGDATABASE ?? "postgres");
+  // One database for every run, whatever PGDATABASE says, or their turns would not meet.
+  const admin = adminConnection("postgres");
   await admin.unsafe(`SET password_encryption = 'scram-sha-256'`);
   // One at a time in this run as well: the lock is the connection's, which would get it twice.
   let last: Promise<unknown> = Promise.resolve();
@@ -127,6 +140,24 @@ export async function startTestPostgres(): Promise<TestPostgres> {
     passwords.set(role, given);
     return { hostname: host, port, database, username: role, password: await given, tls: false };
   };
+  const migrateInTurn = (options: MigrateOptions) =>
+    changingRoles(async () => {
+      const migrated = await migrate(options);
+      // The limits are one deployment's. Here every test file beside this one signs in with the same roles.
+      if (migrated.ok) for (const role of RUNTIME_ROLES) await admin.unsafe(`ALTER ROLE ${role} CONNECTION LIMIT -1`);
+      return migrated;
+    });
+  const ownRoles: string[] = [];
+  const rolesOfItsOwn = async (names: readonly string[]) => {
+    const suffix = randomBytes(8).toString("hex");
+    const own = names.map((name) => `t_${suffix}_${name}`);
+    // As migrator, which may set the password only of a role it made.
+    for (const role of own) {
+      await admin.unsafe(`BEGIN; SET LOCAL ROLE migrator; CREATE ROLE ${role} LOGIN; COMMIT`);
+      ownRoles.push(role);
+    }
+    return own;
+  };
   const silent = createMigrateLogger({
     service: "migrate",
     commit: "0".repeat(40),
@@ -137,6 +168,10 @@ export async function startTestPostgres(): Promise<TestPostgres> {
     host,
     port,
     migratorPassword,
+    passwordOf,
+    changingRoles,
+    rolesOfItsOwn,
+    migrate: migrateInTurn,
     createDatabase,
     sql,
     migratedDatabase: async (dir = MIGRATIONS.dir) => {
@@ -149,12 +184,7 @@ export async function startTestPostgres(): Promise<TestPostgres> {
         password: migratorPassword,
         tls: false as const,
       };
-      const result = await changingRoles(async () => {
-        const migrated = await migrate({ connection, ...MIGRATIONS, dir, log: silent, retryDelaysMs: [] });
-        // The limits are one deployment's. Here every test file beside this one signs in with the same roles.
-        if (migrated.ok) for (const role of RUNTIME_ROLES) await admin.unsafe(`ALTER ROLE ${role} CONNECTION LIMIT -1`);
-        return migrated;
-      });
+      const result = await migrateInTurn({ connection, ...MIGRATIONS, dir, log: silent, retryDelaysMs: [] });
       if (!result.ok) throw new Error(`test migrations failed: ${result.reason}`);
       return database;
     },
@@ -169,6 +199,7 @@ export async function startTestPostgres(): Promise<TestPostgres> {
     },
     stop: async () => {
       for (const name of databases) await admin.unsafe(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`);
+      for (const role of ownRoles) await admin.unsafe(`DROP ROLE ${role}`);
       await admin.close();
     },
   };
