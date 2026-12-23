@@ -188,6 +188,8 @@ describe("oauth stores", () => {
     await state.set("state-late", { verifier: "v" });
     await admin("UPDATE app.oauth_state SET expires_at = now() - interval '1 second' WHERE key = 'state-late'");
     expect(await state.take("state-late")).toBeUndefined();
+    // The tests of the sweep count every expired row there is.
+    await state.sweep();
   });
 
   test("stores_client_kid_recorded", async () => {
