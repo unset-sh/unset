@@ -4424,6 +4424,37 @@ describe("a picture no public card shows any more", () => {
       ]);
     });
 
+    test("is not lost to a clean-up of another copy of the API that lost the page meanwhile", async () => {
+      // The first write to the repo is the card's own; what comes after it is the clean-up.
+      for (const [place, first] of [
+        ["a write to the repo", 2],
+        ["a write to a space", 1],
+      ] as const) {
+        let at: number = first;
+        for (; at < 20; at += 1) {
+          const w = await world(CARDS);
+          await asText(w, SECRET);
+          const before = contentOf(w) as Content;
+          const stop = w.gate.stopAt(place, at);
+          const late = write(w, "Only words").catch(() => undefined);
+          if ((await Promise.race([stop.reached.then(() => "stopped"), late.then(() => "over")])) === "over") break;
+          // Its delete, or its copy to the space, is on its way while the other one saves the card as it was.
+          await w.cutLock();
+          const back = await write(w, before.text, before);
+          expect([place, at, back.body]).toMatchObject([place, at, { saved: [{ rkey: SECRET }], refused: [] }]);
+          stop.resume();
+          await late;
+          for (const when of ["at once", "later"]) {
+            expect([place, at, when, contentOf(w)]).toEqual([place, at, when, before]);
+            expect([place, at, when, pictureKeys(w.open).length]).toEqual([place, at, when, 1]);
+            await w.look();
+            await settle(w);
+          }
+        }
+        expect([place, at > first && at < 20]).toEqual([place, true]);
+      }
+    }, 60_000);
+
     test("someone else's picture, one that never was and one being deleted stay refused", async () => {
       const w = await world(CARDS);
       await asText(w, SECRET);
