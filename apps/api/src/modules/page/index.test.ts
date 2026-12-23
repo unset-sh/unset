@@ -993,7 +993,6 @@ describe("deleting a picture", () => {
           narrowings: {
             of: async () => [],
             clear: async () => {},
-            forget: async () => false,
             begin: async (_did, ask) => ({ ...ask, version: "v", state: "moving", rev: null }),
             update: async (_did, held, to) => ({ ...held, ...to }) as typeof held,
           },

@@ -35,7 +35,6 @@ function world(more: Partial<LevelTurnDeps> = {}) {
         begin,
         update: async (_did, held, to) => (row = { ...held, ...to } as Narrowing),
         clear: async () => void (row = undefined),
-        forget: async () => false,
       });
     },
     record: (did, level, _over, inTime) =>

@@ -104,7 +104,7 @@ export type PageDeps = {
     readonly held: () => boolean;
   };
   /** A card's pictures move with it between the repo and the space, read from wherever they are now. */
-  readonly libraryImages: Pick<LibraryImagesPort, "read">;
+  readonly libraryImages: Pick<LibraryImagesPort, "readStored">;
   readonly privateImages: PrivateImagesPort;
   /** A picture deleted while it is the avatar takes the avatar back to the generated one first. */
   readonly dropAvatar: PictureDeletion["dropAvatar"];
@@ -151,10 +151,11 @@ export function plugin({
 }: PageDeps) {
   const moves: CardMoves = {
     stores: { public: cards, private: privateCards },
-    files: pictureFiles({ public: libraryImages.read, private: privateImages.read }),
+    files: pictureFiles({ public: libraryImages.readStored, private: privateImages.read }),
     narrowings,
     shownLevel,
     withdraw: audiences.withdraw,
+    expect: audiences.expect,
     now: () => new Date().toISOString(),
     held: audiences.held,
   };
@@ -410,7 +411,7 @@ export function plugin({
         audiences.run(session.did, async () => {
           if (!namesEachCardOnce(body.documents)) return status(400, problem(400, "invalid_request"));
           // A card the member deletes is gone for everyone else from here on, whatever the PDS answers and when.
-          const deletes = await holdDeletes(narrowings, session.did, body.documents);
+          const deletes = await holdDeletes({ ...moves.stores, narrowings }, session.did, body.documents);
           if (deletes === undefined) return status(503, problem(503, "busy"));
           // Existing content and deletions can revoke readable data; layout-only saves need no withdrawal.
           const changesContent = body.documents.some((document) => document.rkey !== "" && !("place" in document));
@@ -450,7 +451,10 @@ export function plugin({
           const left = asked.size === 0 ? [] : await narrowings.of(session.did);
           const undeleted = body.documents.flatMap(({ rkey }, index) => {
             const change = asked.has(rkey) ? heldFor(left, rkey) : undefined;
-            return change?.deletes === true ? [{ rkey, index, again: change.state === "moving" }] : [];
+            // `settling`: there is no card any more, or never was one.
+            return change?.deletes === true && change.state !== "settling"
+              ? [{ rkey, index, again: change.state === "moving" }]
+              : [];
           });
           return {
             ...savedBody(published ? result : { ...result, stopped: result.stopped ?? "pds_unreachable" }),

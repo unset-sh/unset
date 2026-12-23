@@ -12,6 +12,11 @@ export type LibraryImagesPort = {
     | { readonly ok: true; readonly bytes: Uint8Array; readonly pixels?: Pixels }
     | { readonly ok: false; readonly reason: "not_found" | "unavailable" | "failed" }
   >;
+  /**
+   * The same file as the repo keeps it, its Exif and XMP included, for a move to the member's own space: only so has it
+   * the same CID there. Never for an answer to a reader.
+   */
+  readStored(did: string, rkey: string, cid: string): ReturnType<LibraryImagesPort["read"]>;
   /** The picture `did` chose as their avatar, and only when its blob CID is `cid` if one is given. */
   readAvatar(did: string, cid: string | undefined): ReturnType<LibraryImagesPort["read"]>;
 };

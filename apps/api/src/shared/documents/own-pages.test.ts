@@ -17,7 +17,6 @@ const settled = {
     begin: () => Promise.reject(new Error("no card is deleted")),
     update: () => Promise.reject(new Error("no change is unfinished")),
     clear: () => Promise.reject(new Error("no change is unfinished")),
-    forget: () => Promise.reject(new Error("no change is unfinished")),
   },
   moveInside: () => Promise.reject(new Error("no card has to move")),
 };
@@ -163,4 +162,39 @@ describe("a new card whose key is taken in the member's other store", () => {
     const edit = { rkey: KEY, cid: CID, audience: "public", text: "Mine, again" } as const;
     expect(await save(open.repo, own.repo, edit)).toMatchObject({ saved: [{ rkey: KEY, index: 0 }] });
   });
+});
+
+test("a deletion that another change replaced before it was sent is not sent", async () => {
+  const KEY = "3jzfcijpj2z2a";
+  const page = { $type: "sh.unset.actor.page", cards: [{ uri: `at://${DID}/sh.unset.card/${KEY}` }] };
+  let sent = 0;
+  const store = (value: unknown) =>
+    ({
+      latestCommit: async () => ({ ok: true, cid: CID }),
+      loadPage: async () => ({ ok: true, value }),
+      loadCard: async () => ({ ok: true, value: { content: {} }, cid: CID }),
+      applyWrites: async () => {
+        sent += 1;
+        return { ok: true, records: [] };
+      },
+    }) as unknown as CardRepo;
+  const row = { version: "1", state: "moving", rev: null } as const;
+  const result = await saveOwnedPages(
+    {
+      public: store(page),
+      private: store(space),
+      ...settled,
+      narrowings: {
+        ...settled.narrowings,
+        begin: async (_did, ask) => ({ ...ask, ...row }),
+        update: async () => null,
+        clear: async () => {},
+      },
+    },
+    DID,
+    [{ rkey: KEY, cid: CID, delete: true }],
+    "2026-12-02T00:00:00.000Z",
+  );
+  expect(sent).toBe(0);
+  expect(result).toMatchObject({ deleted: [], conflicts: [{ rkey: KEY, index: 0 }] });
 });

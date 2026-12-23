@@ -13,7 +13,7 @@ import {
 import type { Did } from "../identity/index.ts";
 import type { CardLoad, CardRepo, ListedRecord, SpaceCardRepo } from "./card-repo.ts";
 import { readOwnedStores, type StoreRead } from "./owned-stores.ts";
-import { heldLevels, heldPage, type Hold, holds, letGo, levelHeld, type Narrowings } from "./narrowing.ts";
+import { heldLevels, heldPage, type Hold, letGo, levelHeld, type Narrowings } from "./narrowing.ts";
 import { CARD_COLLECTION, type CardLayout, cardRefs, PAGE_CARDS, parsedCard } from "./public-page.ts";
 import { type CardBody, ownerCardBody, type Surface, type UnknownCard } from "../records/card-kinds.ts";
 import { createDocument, saveDocument, type SaveDocumentCode, surfaceOf } from "./save-document.ts";
@@ -763,10 +763,11 @@ export type DeleteHolds = Map<string, Hold>;
 /**
  * Holds each card `drafts` delete to its owner, before anything is asked of the PDS. Unless the save then finds that the
  * card changed meanwhile, it stays held: until it is seen gone, or the member deletes it again or chooses who sees it.
- * Undefined, with nothing recorded, when more would wait for the PDS than the member can have cards.
+ * Undefined, with nothing recorded, when more would be kept for cards that may never have been than the member can have
+ * cards, and not each of the new ones is seen in a store.
  */
 export async function holdDeletes(
-  narrowings: Narrowings,
+  { narrowings, ...stores }: Pick<OwnedStores, "public" | "private" | "narrowings">,
   did: Did,
   drafts: readonly DocumentDraft[],
 ): Promise<DeleteHolds | undefined> {
@@ -774,9 +775,15 @@ export async function holdDeletes(
   const going = drafts.filter((draft) => "delete" in draft && draft.rkey !== "");
   const known = going.length === 0 ? [] : await narrowings.of(did);
   const rowOf = new Map(known.map((each) => [each.card, each]));
-  const waiting = known.filter((each) => each.unsent === true && holds(each)).length;
-  if (waiting + new Set(going.filter(({ rkey }) => !rowOf.has(rkey)).map(({ rkey }) => rkey)).size > MAX_UNSENT)
-    return undefined;
+  const kept = known.filter((each) => each.unsent === true).length;
+  const added = [...new Set(going.map(({ rkey }) => rkey))].filter((rkey) => !rowOf.has(rkey));
+  if (kept + added.length > MAX_UNSENT) {
+    // Rows kept for cards that never were must not keep the member from deleting one that is there.
+    for (const rkey of added) {
+      const found = (await stores.public.loadCard(did, rkey)).ok || (await stores.private.loadCard(did, rkey)).ok;
+      if (!found) return undefined;
+    }
+  }
   for (const { rkey, cid } of going) {
     const before = rowOf.get(rkey);
     const ask = {
@@ -795,15 +802,18 @@ export async function holdDeletes(
 }
 
 /**
- * How many deletions may wait for a server that was not asked yet: a page lists at most 100 cards, and the member has one
- * in each store. More can only be for cards that never were.
+ * How many deletions no server was asked for are kept, finished or not: a page lists at most 100 cards, and the member
+ * has one in each store. More can only be for cards that never were.
  */
 const MAX_UNSENT = 2 * PAGE_CARDS;
 /** How many cards are looked for at once. */
 const LOOKS = 10;
 
-/** Forgets each deletion in `left` that no server was asked for, once both stores say that there is no such card. */
-async function forgetMissing(stores: OwnedStores, did: Did, left: readonly Hold[]): Promise<void> {
+/**
+ * Leaves each deletion in `left` that no server was asked for to the page job's last look, once both stores say that there
+ * is no such card. Its row stays: the card may have been there, and the index may hear of it only now.
+ */
+async function settleMissing(stores: OwnedStores, did: Did, left: readonly Hold[]): Promise<void> {
   const unsent = left.filter(({ row }) => row.unsent === true);
   const missing = async ({ row }: Hold) => {
     const there = await Promise.all([stores.public.loadCard(did, row.card), stores.private.loadCard(did, row.card)]);
@@ -812,7 +822,8 @@ async function forgetMissing(stores: OwnedStores, did: Did, left: readonly Hold[
   for (let from = 0; from < unsent.length; from += LOOKS) {
     const some = unsent.slice(from, from + LOOKS);
     const gone = await Promise.all(some.map(missing));
-    for (const [at, { row }] of some.entries()) if (gone[at] === true) await stores.narrowings.forget(did, row);
+    for (const [at, { row }] of some.entries())
+      if (gone[at] === true) await stores.narrowings.update(did, row, { state: "settling" });
     // A server that does not answer is not asked for the rest; the page job is.
     if (gone.includes(false)) return;
   }
@@ -836,12 +847,17 @@ const tellingDeletes = (repo: CardRepo, narrowings: Narrowings, held: DeleteHold
       return hold === undefined ? [] : [hold];
     });
     const asked: Hold[] = [];
+    let replaced = false;
     for (const { row, before } of going) {
       // From here on the card can be gone because of this, whatever is answered.
       const now = row.unsent === true ? await narrowings.update(did, row, { unsent: undefined }) : row;
+      replaced ||= now === null;
       asked.push({ row: now ?? row, before });
     }
-    const written = await repo.applyWrites(did, writes, swap);
+    // Something else is asked of one of the cards by now, so nothing says that a server was asked to delete it.
+    const written = replaced
+      ? { ok: false as const, failure: "conflict" as const }
+      : await repo.applyWrites(did, writes, swap);
     for (const hold of asked) {
       const { row, before } = hold;
       held.delete(row.card);
@@ -892,7 +908,7 @@ export async function saveOwnedPages(
       ...(stopped === undefined ? {} : { stopped }),
     };
   };
-  const held = deletes ?? (await holdDeletes(stores.narrowings, did, drafts));
+  const held = deletes ?? (await holdDeletes(stores, did, drafts));
   if (held === undefined) return nothingSaved("pds_unreachable");
   /** The space's page now and its cards; a grant without the space permission has no space, so nothing of it to save. */
   const readSpace = async () => {
@@ -1049,7 +1065,7 @@ export async function saveOwnedPages(
     gone.add(rkey);
     await letGo(stores.narrowings, did, hold);
   }
-  await forgetMissing(stores, did, [...held.values()]);
+  await settleMissing(stores, did, [...held.values()]);
   const back = <T extends { readonly index: number }>(part: 0 | 1, items: readonly T[]) =>
     items.map((item) => ({ ...item, index: (part === 0 ? open : closed).at[item.index] as number }));
   const changed = answers.flatMap((answer, part) => back(part as 0 | 1, answer.conflicts));

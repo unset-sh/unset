@@ -15,7 +15,6 @@ import {
   REOPENED,
   WHOLE_PAGE,
 } from "../../shared/documents/narrowing.ts";
-import { CARD_COLLECTION } from "../../shared/documents/public-page.ts";
 import type { Visibility } from "../../shared/documents/visibility.ts";
 import type { Did } from "../../shared/identity/index.ts";
 import { holdingAccounts, isErased } from "./access-ended.ts";
@@ -158,18 +157,6 @@ export function createPageNarrowings(pool: Pool): Narrowings & {
         INSERT INTO app.page_narrowing (did, card, level, state, due_at)
         SELECT did, ${REOPENED}, 'public', 'finished', now() FROM gone WHERE state = 'here'
         ON CONFLICT (did, card) DO UPDATE SET version = pg_catalog.gen_random_uuid()`);
-    },
-    // One statement with the look at the index, and no REOPENED row: nobody was shown a card that never was.
-    async forget(did, held) {
-      const gone = await db.execute(sql`
-        WITH account AS MATERIALIZED (SELECT app.hold_account(${did}) AS state)
-        DELETE FROM app.page_narrowing AS n USING account
-         WHERE n.did = ${did} AND n.card = ${held.card} AND n.version = ${held.version}::uuid
-           AND n.state = ${held.state} AND n.own_level = ${DELETED_UNSENT}
-           AND NOT EXISTS (SELECT 1 FROM appview.record r
-                            WHERE r.did = n.did AND r.collection = ${CARD_COLLECTION} AND r.rkey = n.card)
-        RETURNING n.card`);
-      return gone.length > 0;
     },
     async wake(limit = 100) {
       await db.execute(sql`

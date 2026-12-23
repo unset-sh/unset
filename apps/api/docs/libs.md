@@ -521,7 +521,7 @@ Three tables remember what is left; the queue holds DIDs and nothing else.
 | ---------------------- | ---------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
 | `appview.page_change`  | Look at this page                                                                              | A try that began after the last ask found it right                 |
 | `app.page_narrowing`   | A change to fewer people is unfinished, or was finished                                        | [Its own states](domains.md#changes-to-fewer-people)               |
-| `app.page_unpublished` | The audiences' copies may differ from the page                                                 | [A publication finished](domains.md#copies-the-audiences-are-owed) |
+| `app.page_unpublished` | The audiences' copies may differ from the page, or a picture is still to leave the repo        | [A publication finished](domains.md#copies-the-audiences-are-owed) |
 | `app.access_ended`     | What a member ended is not in the records yet, or a list someone was put on is not checked yet | [The records say the same](#what-a-member-ended)                   |
 
 ```mermaid

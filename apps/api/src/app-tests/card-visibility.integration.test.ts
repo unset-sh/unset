@@ -1,5 +1,6 @@
 // Moving a card between the repo and the personal space when its level changes. The PDS stands in as two in-memory
 // stores; the recorded changes are in Postgres.
+import { moveLoosePictures } from "../modules/page/loose-pictures.ts";
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { createPageNarrowings } from "../libs/postgres/page-narrowings.ts";
 import type { Pool } from "../libs/postgres/pool.ts";
@@ -129,6 +130,7 @@ const world = (pageLevel?: string) => {
     files,
     narrowings,
     withdraw: async () => true,
+    expect: async () => true,
     now: () => NOW,
     held: () => true,
   });
@@ -314,7 +316,7 @@ describe("a page sync after a level change", () => {
     expect(w.open.has(`card/${PICTURES}`)).toBe(true);
     expect((await rehomeCards(w.moves(FILES), DID)).unmoved).toBe(0);
     expect(w.open.has(`card/${PICTURES}`)).toBe(false);
-    expect(w.closed.get(`card/${PICTURES}`)).toEqual(PICTURE_CARD("space-new", "space-image-cid"));
+    expect(w.closed.get(`card/${PICTURES}`)).toEqual(PICTURE_CARD("pic", "space-image-cid"));
   });
 
   test("leaves a picture card where it is while the picture check refuses or cannot answer", async () => {
@@ -364,15 +366,20 @@ describe("a card's pictures", () => {
     read: async (store) => (store === "public" ? FILE_BYTES : undefined),
   };
 
-  test("made private, its picture is copied into the space and leaves the repo", async () => {
+  test("made private, its picture is copied into the space under its own key, and the repo keeps it until that is proven", async () => {
     const w = world();
     w.open.set(`card/${RKEY}`, PICTURE_CARD("pic", "repo-image/pic"));
     w.open.set("image/pic", IMAGE);
     expect(await setCardVisibility(w.moves(FILES), DID, RKEY, "repo-cid", "owner-only")).toMatchObject({
       ok: true,
     });
-    expect(w.closed.get("image/space-new")).toEqual(IMAGE);
-    expect(w.closed.get(`card/${RKEY}`)).toEqual(PICTURE_CARD("space-new", "space-image-cid"));
+    expect(w.closed.get("image/pic")).toEqual(IMAGE);
+    expect(w.closed.get(`card/${RKEY}`)).toEqual(PICTURE_CARD("pic", "space-image-cid"));
+    expect(w.open.has("image/pic")).toBe(true);
+    const move = (files: PictureFiles) => moveLoosePictures(w.moves(files), DID);
+    expect(await move(FILES)).toEqual({ ended: "later", unproven: 1 });
+    expect(w.open.has("image/pic")).toBe(true);
+    expect(await move({ read: async () => FILE_BYTES })).toEqual({ ended: "done", unproven: 0 });
     expect(w.open.has("image/pic")).toBe(false);
   });
 
@@ -408,13 +415,14 @@ describe("a card's pictures", () => {
     w.open.set(`card/${RKEY}`, PICTURE_CARD("pic", "repo-image/pic"));
     w.open.set("image/pic", IMAGE);
     await setCardVisibility(w.moves(FILES), DID, RKEY, "repo-cid", "owner-only");
+    await moveLoosePictures(w.moves({ read: async () => FILE_BYTES }), DID);
     const back: PictureFiles = {
       read: async (store) => (store === "private" ? FILE_BYTES : undefined),
     };
     expect(await setCardVisibility(w.moves(back), DID, RKEY, "space-cid", null)).toMatchObject({ ok: true });
-    expect(w.open.get(`card/${RKEY}`)).toEqual(PICTURE_CARD("repo-new", "repo-image-cid"));
-    expect(w.open.get("image/repo-new")).toEqual(IMAGE);
-    expect(w.closed.get("image/space-new")).toEqual(IMAGE);
+    expect(w.open.get(`card/${RKEY}`)).toEqual(PICTURE_CARD("pic", "repo-image-cid"));
+    expect(w.open.get("image/pic")).toEqual(IMAGE);
+    expect(w.closed.get("image/pic")).toEqual(IMAGE);
   });
 
   test("made public, a picture replaced once the card was looked at is not copied either", async () => {

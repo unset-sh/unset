@@ -70,7 +70,6 @@ describe("cumulative audience publication", () => {
         begin: () => Promise.reject(new Error("not used")),
         update: () => Promise.reject(new Error("not used")),
         clear: () => Promise.reject(new Error("not used")),
-        forget: () => Promise.reject(new Error("not used")),
       },
       facts: {
         readingNow: () => Promise.reject(new Error("not used")),

@@ -159,6 +159,7 @@ function member(credentials: Credentials = "gone") {
     files: { read: async () => undefined },
     narrowings,
     withdraw: async () => true,
+    expect: async () => true,
     now: () => NOW,
     held: () => true,
   };

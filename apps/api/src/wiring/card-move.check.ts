@@ -3,8 +3,10 @@
 // newest words are kept, a card on its way to fewer people ends in the space alone, and a member who is asked can end it.
 // Runs as libs/atproto/space-fence.check.ts does (`bun run check:fence`), and fails, not skips, without the PDS and Postgres.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { type CardMoves, setCardVisibility } from "../modules/page/card-visibility.ts";
+import { bytesMatchCid } from "@unset-sh/lexicons";
+import { type CardMoves, pictureFiles, setCardVisibility } from "../modules/page/card-visibility.ts";
 import { finishPage } from "../modules/page/finish-narrowings.ts";
+import { moveLoosePictures } from "../modules/page/loose-pictures.ts";
 import type { CardRepo } from "../shared/documents/card-repo.ts";
 import type { Narrowings } from "../shared/documents/narrowing.ts";
 import { IMAGE_COLLECTION } from "../shared/documents/page-commit.ts";
@@ -13,12 +15,13 @@ import { createStyles, STYLE_COLLECTION, STYLE_KEY } from "../shared/documents/s
 import { PAGE_COLLECTION, type Visibility } from "../shared/documents/visibility.ts";
 import { createPageNarrowings } from "../libs/postgres/page-narrowings.ts";
 import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
-import { agentOf, callsThrough, newAccount } from "../libs/atproto/accounts.check.ts";
+import { agentOf, callsThrough, identity, newAccount } from "../libs/atproto/accounts.check.ts";
 import { createRecordStore } from "../libs/atproto/pds/record-store.ts";
 import { createCardRepo } from "../libs/atproto/pds/card-repo.ts";
 import { memberClient } from "../libs/atproto/pds/repo-client.ts";
-import { findSpace, putRecord, readRecord } from "../libs/atproto/pds/space-client.ts";
-import { createSpaceCardRepo } from "../libs/atproto/pds/space-repo.ts";
+import { findSpace, putRecord, readFile, readRecord } from "../libs/atproto/pds/space-client.ts";
+import { createPrivateImages, createSpaceCardRepo } from "../libs/atproto/pds/space-repo.ts";
+import { createPublicImages } from "../libs/atproto/public-image.ts";
 
 const KEY = "3jzfcijpj2z2a";
 const PICTURE = "3jzfcijpj2z2p";
@@ -44,8 +47,24 @@ class Died extends Error {}
 /** What meets the next requests: called with each one's method before it is sent; `after` once it was answered. */
 type Meets = { before?(method: string): Promise<void>; after?(method: string): Promise<void> };
 
-/** A member with one card, a picture whose alternative text is its words, in the store `start`. */
-async function member(start: Place) {
+/** `WEBP` with an XMP chunk, as another app may have written it. */
+const WITH_XMP = (() => {
+  const chunk = (type: string, data: Uint8Array) => {
+    const head = Buffer.alloc(8);
+    head.write(type, "latin1");
+    head.writeUInt32LE(data.length, 4);
+    return Buffer.concat([head, data, Buffer.alloc(data.length % 2)]);
+  };
+  const flags = Buffer.alloc(10);
+  flags[0] = 0x04;
+  const body = [chunk("VP8X", flags), Buffer.from(WEBP).subarray(12), chunk("XMP ", Buffer.from("<x>made here</x>"))];
+  const all = Buffer.concat([Buffer.from(WEBP).subarray(0, 12), ...body]);
+  all.writeUInt32LE(all.length - 8, 4);
+  return new Uint8Array(all);
+})();
+
+/** A member with one card, a picture whose alternative text is its words, in the store `start`. `readers`: the real ones. */
+async function member(start: Place, bytes: Uint8Array = WEBP, readers = false) {
   const { did } = await newAccount();
   const direct = agentOf(did);
   const client = memberClient(direct, did);
@@ -73,18 +92,24 @@ async function member(start: Place) {
     begin: async (...args) => (alive(), recorded.begin(...args)),
     update: async (...args) => (alive(), recorded.update(...args)),
     clear: async (...args) => (alive(), recorded.clear(...args)),
-    forget: async (...args) => (alive(), recorded.forget(...args)),
   };
+  const files = readers
+    ? pictureFiles({
+        public: createPublicImages({ fetch, fileFetch: fetch, identity }).readStored,
+        private: createPrivateImages(pdsCall).read,
+      })
+    : { read: () => Promise.resolve(bytes) };
   const moves: CardMoves = {
     stores,
-    files: { read: () => Promise.resolve(WEBP) },
+    files,
     narrowings,
     withdraw: () => Promise.resolve(true),
+    expect: () => Promise.resolve(true),
     held: () => true,
     now: () => NOW,
   };
 
-  const uploaded = await stores[start].uploadPicture(did, WEBP);
+  const uploaded = await stores[start].uploadPicture(did, bytes);
   if (!uploaded.ok) throw new Error("picture not uploaded");
   const picture = {
     $type: IMAGE_COLLECTION,
@@ -129,6 +154,15 @@ async function member(start: Place) {
     did,
     move: (level: Visibility | null, keep?: string) =>
       setCardVisibility(moves, did, KEY, keep ?? null, level, keep === undefined ? "member" : "choice"),
+    /** The CID the public record of the picture names for its file, and the file in the space as it is kept there. */
+    files: async () => {
+      const listed = await stores.public.listRecords(did, IMAGE_COLLECTION);
+      if (!listed.ok) throw new Error(listed.failure);
+      const space = await findSpace(client, did);
+      const named = uploaded.file.ref.$link;
+      const kept = space === undefined ? null : await readFile(client, space, named);
+      return { inRepo: listed.records.length, named, kept };
+    },
     /** The page job's try, until it has nothing left to do. */
     work: async () => {
       const pages = {
@@ -136,7 +170,14 @@ async function member(start: Place) {
         resume: () => Promise.resolve(true),
         sync: () => Promise.resolve(true),
       };
-      const rest = { publish: () => Promise.resolve(true), owed: () => Promise.resolve(false) };
+      let owes = true;
+      const rest = {
+        publish: async () => {
+          owes = (await moveLoosePictures({ stores, files, narrowings }, did)).ended !== "done";
+          return true;
+        },
+        owed: () => Promise.resolve(owes),
+      };
       const dropAvatar = () => Promise.reject(new Error("no avatar here"));
       return finishPage({ moves, pages, ...rest, dropAvatar }, did);
     },
@@ -244,6 +285,9 @@ async function requestsOf(move: Move): Promise<readonly string[]> {
   m.meet({ before: (method) => Promise.resolve(void sent.push(method)) });
   expect(await m.move(move.level)).toMatchObject({ ok: true });
   m.restart();
+  // The page job takes the picture out of the repo afterwards.
+  expect(await m.now()).toEqual({ ...moved(move, FIRST), publicPictures: 1 });
+  expect(await m.work()).toBe("done");
   expect(await m.now()).toEqual(moved(move, FIRST));
   return sent;
 }
@@ -328,6 +372,27 @@ describe.each(MOVES)("a card on its way $name", (move) => {
       if (changed) await end(m, move, NEWER);
     }
   }, 300_000);
+});
+
+describe("the picture of a card that left the repo", () => {
+  test.each([
+    ["as Unset writes one", WEBP],
+    ["with metadata of another app", WITH_XMP],
+  ])(
+    "%s is the same file in the space once the repo has none",
+    async (_name, bytes) => {
+      const m = await member("public", bytes, true);
+      expect(await m.move("only-me")).toMatchObject({ ok: true });
+      expect(await m.files()).toMatchObject({ inRepo: 1 });
+      expect(await m.work()).toBe("done");
+      const { inRepo, named, kept } = await m.files();
+      expect(inRepo).toBe(0);
+      if (kept === null) throw new Error("no file in the space");
+      expect(await bytesMatchCid(named, kept)).toBe(true);
+      expect(Buffer.from(kept).equals(bytes)).toBe(true);
+    },
+    60_000,
+  );
 });
 
 describe("a look saved on a page", () => {

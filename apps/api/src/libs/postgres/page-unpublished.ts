@@ -9,6 +9,8 @@ import type { Pool } from "./pool.ts";
 
 /** Longer than a save takes, so one still under way ends its own row. */
 const SAVING = "1 minute";
+/** `since` of a row that waits for the member's next sign-in: no look finds it old enough. A new change moves it. */
+const WAITING = sql.raw("'infinity'::timestamptz");
 
 export function createPageUnpublished(pool: Pool): Unpublished & {
   /** Queues each page whose publication a save left behind, unless it is queued already. */
@@ -29,10 +31,16 @@ export function createPageUnpublished(pool: Pool): Unpublished & {
     },
     async owed(did) {
       const [row] = await db
-        .select({ version: pageUnpublished.version })
+        .select({ version: pageUnpublished.version, waits: sql<boolean>`${pageUnpublished.since} = ${WAITING}` })
         .from(pageUnpublished)
         .where(eq(pageUnpublished.did, did));
-      return row?.version ?? null;
+      return row ?? null;
+    },
+    async wait(did, version) {
+      await db
+        .update(pageUnpublished)
+        .set({ since: sql`${WAITING}` })
+        .where(and(eq(pageUnpublished.did, did), eq(pageUnpublished.version, version)));
     },
     async clear(did, version) {
       await db.delete(pageUnpublished).where(and(eq(pageUnpublished.did, did), eq(pageUnpublished.version, version)));

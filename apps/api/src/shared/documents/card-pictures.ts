@@ -8,6 +8,8 @@ import { CARD_COLLECTION, type PublicRecordRead } from "./public-page.ts";
 
 export const imageUri = (did: Did, rkey: string) => `at://${did}/${IMAGE_COLLECTION}/${rkey}`;
 
+const DOCUMENT = "sh.unset.md.defs#document";
+
 type Json = Record<string, unknown>;
 const isObject = (value: unknown): value is Json => typeof value === "object" && value !== null;
 
@@ -18,30 +20,40 @@ const imageRef = (value: unknown): { readonly uri: string; readonly cid: string 
     : undefined;
 const refUri = (value: unknown) => imageRef(value)?.uri;
 
-/** The record and version each image use in `value` names, at any depth. */
+/** The record and version each image use in `value` names, at any depth, inside another use too. */
 export function namedImages(value: unknown): readonly { readonly uri: string; readonly cid: string }[] {
-  const ref = imageRef(value);
-  if (ref !== undefined) return [ref];
   if (Array.isArray(value)) return value.flatMap(namedImages);
-  return isObject(value) ? Object.values(value).flatMap(namedImages) : [];
+  if (!isObject(value)) return [];
+  const ref = imageRef(value);
+  return [...(ref === undefined ? [] : [ref]), ...Object.values(value).flatMap(namedImages)];
 }
 
 /** Every image URI an image use in `value` names, at any depth. */
 export const imageUris = (value: unknown): Set<string> => new Set(namedImages(value).map((image) => image.uri));
 
-/** `value` with every image use whose URI `moved` maps naming that record instead. */
+/** `text` with each picture address `moved` maps replaced wherever it stands, when the text shows that picture. */
+function withAddresses(text: string, moved: ReadonlyMap<string, { readonly uri: string }>): string {
+  const shown = new Set(markdownImageDestinations(text));
+  let next = text;
+  for (const [uri, to] of moved)
+    // A key goes on with any of these (atproto.com/specs/record-key), and is then another picture's.
+    if (shown.has(uri) && uri !== to.uri)
+      next = next.replaceAll(new RegExp(`${RegExp.escape(uri)}(?![A-Za-z0-9._:~-])`, "g"), () => to.uri);
+  return next;
+}
+
+/** `value` with every image use whose URI `moved` maps naming that record instead, in a markdown document's text too. */
 export function withImages(
   value: unknown,
   moved: ReadonlyMap<string, { readonly uri: string; readonly cid: string }>,
 ): unknown {
-  const uri = refUri(value);
-  if (uri !== undefined) {
-    const to = moved.get(uri);
-    return to === undefined ? value : { ...(value as Json), image: { uri: to.uri, cid: to.cid } };
-  }
   if (Array.isArray(value)) return value.map((item) => withImages(item, moved));
   if (!isObject(value)) return value;
-  return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, withImages(item, moved)]));
+  const next: Json = Object.fromEntries(Object.entries(value).map(([key, item]) => [key, withImages(item, moved)]));
+  const to = moved.get(refUri(value) ?? "");
+  if (to !== undefined) next.image = { uri: to.uri, cid: to.cid };
+  if (value.$type === DOCUMENT && typeof value.text === "string") next.text = withAddresses(value.text, moved);
+  return next;
 }
 
 /** The most bytes a markdown document's text may have (sh.unset.md.defs#document `text.maxLength`). */
@@ -82,7 +94,7 @@ export function withoutImages(value: unknown, uris: ReadonlySet<string>): unknow
     }
     return kept;
   }
-  if (!isObject(value) || refUri(value) !== undefined) return value;
+  if (!isObject(value)) return value;
   const kept: Json = {};
   for (const [key, item] of Object.entries(value)) {
     if (named(item)) continue;
@@ -90,7 +102,7 @@ export function withoutImages(value: unknown, uris: ReadonlySet<string>): unknow
     if (next === undefined) return undefined;
     kept[key] = next;
   }
-  if (value.$type === "sh.unset.md.defs#document" && typeof value.text === "string") {
+  if (value.$type === DOCUMENT && typeof value.text === "string") {
     if (Buffer.byteLength(value.text) > MAX_TEXT_BYTES) return undefined;
     const text = withoutPictures(value.text, uris);
     if (markdownImageDestinations(text).some((destination) => uris.has(destination))) return undefined;

@@ -147,6 +147,9 @@ const EVENTS = [
   // the host's status or the error's class name as kind. No DID.
   "community.founder_kept",
   "page.audience_unpublished",
+  // Pictures no public card shows that stay in a member's repo for now (modules/page/loose-pictures.ts): how many as
+  // count, and as reason whether the page job tries again (later) or the member's next sign-in does (permission). No DID.
+  "page.pictures_public",
   // A revocation that failed when a grant ended (libs/atproto/oauth/grant.ts: the last browser's sign-out, a
   // refused callback's stray grant, or a lock or count that failed). `kind` is the class name. No DID.
   "oauth.revoke_failed",

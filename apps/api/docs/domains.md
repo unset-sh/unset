@@ -246,17 +246,18 @@ made once the PDS answers, replaces it as any other. A card's own level follows 
   | Gave no answer, or one that proves nothing       | `moving`                    | The page job looks, and deletes it once if it is there      |
   | Refused: a broken request, a missing permission  | `conflict`                  | The member deletes it again or shows it again               |
   | Refused, as the page had changed                 | as before the deletion      | The save is a conflict, and the editor reads the page again |
-  | Has no such card, and was not asked to delete it | taken away                  | Nothing: there was no such card                             |
+  | Has no such card, and was not asked to delete it | `settling`, then `finished` | Nothing for the member; the save lists nothing as undeleted |
 
   The job (`card-visibility.ts` `finishDelete`) asks the member instead when the card is no longer that version, or
   when its own try got no answer and the card is still there. The save's answer lists such deletions in `undeleted`, with
   `again` while the job goes on, and `GET /me/page/documents` marks the card `deleting`. Words in the same save stay in
   the editor until a try succeeds. An edited card shows its old words until the index hears of it.
 
-  A row says until its first delete is sent that no server was asked (`unsent`). Only such a row, with nothing recorded
-  for the card before, is taken away (`forget`), and only when both stores say they have no such card and the index has
-  none: after a delete was sent, a missing card may be one it took, and the row stays. At most 200 such rows wait for a
-  member's PDS, as many as both their pages have places; one more answers 503 `busy`, and nothing of that save is done.
+  A row says until its first delete is sent that no server was asked (`unsent`). It stays also when no store has the
+  card: another app may have deleted a real one, and the index may hear of an older version only later, which the row
+  then hides. At most 200 such rows are kept for a member, finished ones too, as many as both their pages have places.
+  Past that only a card a store still has can be deleted; for any other the answer is 503 `busy`, and nothing of that
+  save is done. A deletion whose row something else changed before it was sent is not sent (`conflict`).
 
 - A card whose own level is its page's, or everyone, is kept in by the page alone. When the page opens while that card's
   change is unfinished, the card goes out with it (`card-visibility.ts` `rehomeCards`), unless a page names fewer people
@@ -333,7 +334,9 @@ cards stored twice, without printing content or changing anything, run `bun run 
 
 A save writes the member's page first and the audiences' copies after it, in other spaces, so it can end between the
 two. `app.page_unpublished` therefore says that a publication is owed from before the first of these writes until one
-publication has finished (`modules/page/copies.ts`). If it cannot be recorded, nothing is saved.
+publication has finished (`modules/page/copies.ts`). If it cannot be recorded, nothing is saved. The same row stands for
+the pictures the change leaves behind in the repo (next section), so it goes only once these are gone too. A row that
+needs a permission the sign-in does not have waits for the next sign-in (`since` is `infinity`) and is not tried before.
 
 For example, a member changes the words of a card for friends, and the API is stopped before it reaches the friends'
 space. The member's own page has the new words and their friends still see the old ones. The page job finds the row
@@ -352,16 +355,26 @@ holds cards, as they can be a closed page's: those wait, visible to their owner,
 asks a member whose page names none to do so.
 
 A card's pictures go with it: each library image record it names gets a record of the same file in the new store,
-written in the same commit as the card, and the card names that one. Leaving the repo, a picture no other public card
-names leaves it too, so a picture is public on the network exactly while a public card shows it; the space keeps its
-copy for the member's pictures page.
+written in the same commit as the card, and the card names that one. The
+record keeps its key unless another picture has it there.
 
-The same holds when a save deletes the card or takes the picture off it, and a text card lists only the pictures its
-words show. Before the audiences' copies are published, `loose-pictures.ts` compares the repo's pictures with its
-cards, copies what no card shows to the space unless the file is there already, and then deletes it from the repo. The
-save recorded in `app.page_unpublished` what it owes before it wrote anything, so when the PDS stops in between, the
-page job does the rest. A sign-in without permission for the space has nowhere to keep a picture: it stays in the repo
-until a save after the next sign-in.
+A picture no public card shows any more leaves the repo, whether its card moved, was deleted or was edited; a text card
+lists only the pictures its words show. One place does that, `loose-pictures.ts`, before the audiences' copies are
+published, and only after the change was recorded in `app.page_unpublished`:
+
+1. It lists the pictures and cards of the repo. An address anywhere in a card counts as shown. A list that does not say
+   clearly that it ended, or a card that cannot be read, deletes nothing.
+2. It copies each picture the space does not have, as the stored file with its metadata, so that it keeps its CID. A
+   file that comes back with another CID is not used. (Everyone else is given a picture without its metadata.)
+3. It reads the space again, and gives private cards the copy's address where that differs. Each commit is made from a
+   fresh read, so it carries nothing another app has changed since.
+4. It deletes from the repo each picture whose record and file it could read back from the space, if the repo has not
+   changed since step 1.
+
+A picture whose copy cannot be proven stays public. That is logged as `page.pictures_public` with a count and a reason,
+and stays owed: the page job tries again (`later`), or the next sign-in does when this one may not write to the space
+(`permission`). A try begins with a picture whatever the time, then goes on for five seconds. The space and the repo
+share no commit, so another app can still delete the copy after it was read back.
 
 A card names each picture by address and version (CID), and another app can replace the record at that address. A private
 picture is copied into the repo only as the version the card names. If it was replaced, nothing is published: a member

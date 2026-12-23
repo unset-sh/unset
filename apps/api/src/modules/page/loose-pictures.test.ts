@@ -7,100 +7,182 @@ import { moveLoosePictures } from "./loose-pictures.ts";
 const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
 const CID = "bafyreig5deljnyk6f3rjgqinajcuyx4umgrcjhponvl4oxzgj2xlqorxqi";
 const FILE = "bafkreibjfgx2gprinfvicegelk5kosd6y2frmqpqzwqkg7usac74l3t2v4";
+const OTHER_FILE = "bafkreibme22gw2h7y2h7tg2fhqotaqjucnbc24deqo72b6mkl2egezxhvy";
 const IMAGE = "sh.unset.embed.image";
+const CARD = "sh.unset.card";
 const uri = (rkey: string) => `at://${DID}/${IMAGE}/${rkey}`;
-const blob = { $type: "blob", ref: { $link: FILE }, mimeType: "image/webp", size: 4 };
-const picture = (rkey: string): ListedRecord => ({
+const blob = { $type: "blob", ref: { $link: FILE }, mimeType: "image/webp", size: 4 } as const;
+const picture = (rkey: string, file = FILE): ListedRecord => ({
   rkey,
   cid: CID,
   value: {
     $type: IMAGE,
-    image: blob,
+    image: { ...blob, ref: { $link: file } },
     aspectRatio: { width: 4, height: 3 },
     createdAt: "2026-11-25T15:00:00.000Z",
   },
 });
-const card = (rkey: string, image: string, cid = CID): ListedRecord => ({
+const card = (rkey: string, image: string, cid = CID, alt = ""): ListedRecord => ({
   rkey,
   cid: CID,
-  value: { content: { $type: "sh.unset.card.pictures", images: [{ image: { uri: uri(image), cid }, alt: "" }] } },
+  value: { content: { $type: "sh.unset.card.pictures", images: [{ image: { uri: uri(image), cid }, alt }] } },
 });
 
 type Held = { readonly images?: readonly ListedRecord[]; readonly cards?: readonly ListedRecord[] };
+/** A store as a PDS keeps it: a commit is refused unless it names the head, and each one moves it. */
 function store({ images = [], cards = [] }: Held) {
+  const records = new Map<string, ListedRecord>([
+    ...images.map((each) => [`${IMAGE}/${each.rkey}`, each] as const),
+    ...cards.map((each) => [`${CARD}/${each.rkey}`, each] as const),
+  ]);
   const commits: (readonly DocumentWrite[])[] = [];
-  let keys = 0;
-  const repo = {
-    latestCommit: async () => ({ ok: true, cid: "head" }),
-    listRecords: async (_did: Did, collection: string) => ({
+  let [keys, head] = [0, 0];
+  const meets: { commit?: () => void } = {};
+  const put = (path: string, value: unknown) => {
+    head += 1;
+    records.set(path, { rkey: path.split("/")[1] as string, cid: CID, value });
+  };
+  const repo: Pick<
+    CardRepo,
+    "latestCommit" | "listRecords" | "allocateRkey" | "recordCid" | "uploadPicture" | "applyWrites"
+  > = {
+    latestCommit: async () => ({ ok: true, cid: String(head) }),
+    listRecords: async (_did, collection) => ({
       ok: true,
-      records: collection === IMAGE ? images : cards,
+      records: [...records].flatMap(([path, record]) => (path.startsWith(`${collection}/`) ? [record] : [])),
     }),
     allocateRkey: () => `copy${(keys += 1)}`,
-    recordCid: async () => "copied",
+    recordCid: async () => CID,
     uploadPicture: async () => ({ ok: true, file: blob }),
-    applyWrites: async (_did: Did, writes: readonly DocumentWrite[]) => {
+    applyWrites: async (_did, writes, swap) => {
+      if (swap !== String(head)) return { ok: false, failure: "conflict" };
       commits.push(writes);
+      for (const write of writes) {
+        const path = `${write.collection}/${write.rkey}`;
+        if (write.op === "delete") records.delete(path);
+        else put(path, write.record);
+      }
+      head += 1;
+      meets.commit?.();
       return { ok: true, records: [] };
     },
-  } as unknown as CardRepo;
-  return { repo, commits };
+  };
+  return { repo: repo as CardRepo, commits, records, put, meets };
 }
-const move = (
+
+type Bytes = Uint8Array | undefined;
+const all: Bytes = new Uint8Array(4);
+async function move(
   open: Held,
   closed: Held,
-  bytes: Uint8Array | "not now" | null = new Uint8Array(4),
-  now?: () => number,
-) => {
+  {
+    read = () => all,
+    now = () => 0,
+    meet,
+  }: {
+    readonly read?: (store: "public" | "private", rkey: string) => Bytes;
+    /** Left out, no time passes. */
+    readonly now?: () => number;
+    readonly meet?: (stores: Record<"repo" | "space", ReturnType<typeof store>>) => void;
+  } = {},
+) {
   const [repo, space] = [store(open), store(closed)];
-  const files = { read: async () => (bytes === "not now" ? undefined : bytes) };
-  const narrowings = { of: async () => [] };
-  return moveLoosePictures({ stores: { public: repo.repo, private: space.repo }, files, narrowings }, DID, now).then(
-    (done) => ({
-      done,
-      repo: repo.commits,
-      space: space.commits,
-    }),
+  meet?.({ repo, space });
+  const files = { read: async (from: "public" | "private", _did: Did, rkey: string) => read(from, rkey) };
+  const ended = await moveLoosePictures(
+    { stores: { public: repo.repo, private: space.repo }, files, narrowings: { of: async () => [] } },
+    DID,
+    now,
   );
-};
+  return { ended, repo: repo.commits, space: space.commits, kept: space.records };
+}
 const gone = (rkey: string): DocumentWrite => ({ op: "delete", collection: IMAGE, rkey });
+const DONE = { ended: "done", unproven: 0 } as const;
+const many = (count: number) => Array.from({ length: count }, (_, at) => `p${String(at).padStart(3, "0")}`);
 
 describe("moveLoosePictures", () => {
-  test("copies once what is loose and deletes it, and makes no second copy of a file the space has", async () => {
-    const first = await move({ images: [picture("a"), picture("b")] }, {});
-    expect(first).toMatchObject({ done: true, repo: [[gone("a"), gone("b")]], space: [[{ op: "create" }]] });
-    expect(first.space[0]).toHaveLength(1);
-    expect(await move({ images: [picture("a")] }, { images: [picture("kept")] })).toEqual({
-      done: true,
+  test("keeps what is loose under its own key and deletes it, and makes no second copy at that key", async () => {
+    const own = { op: "create", collection: IMAGE, rkey: "a" };
+    expect(await move({ images: [picture("a"), picture("b")] }, {})).toMatchObject({
+      ended: DONE,
+      repo: [[gone("a"), gone("b")]],
+      space: [[own, { ...own, rkey: "b" }]],
+    });
+    expect(await move({ images: [picture("a")] }, { images: [picture("a")] })).toMatchObject({
+      ended: DONE,
       repo: [[gone("a")]],
       space: [],
     });
   });
 
   test("a private card that names the public record names the kept one after it, unless it means another version", async () => {
-    const mine = { images: [picture("kept")], cards: [card("mine", "a"), card("older", "a", FILE)] };
-    const { space } = await move({ images: [picture("a")] }, mine);
+    // Another picture has the key in the space, so the copy gets a new one.
+    const mine = { images: [picture("a", OTHER_FILE)], cards: [card("mine", "a"), card("older", "a", FILE)] };
+    const { space, repo } = await move({ images: [picture("a")] }, mine);
     expect(space).toMatchObject([
-      [{ op: "update", rkey: "mine", record: { content: { images: [{ image: { uri: uri("kept") } }] } } }],
+      [{ op: "create", rkey: "copy1" }],
+      [{ op: "update", rkey: "mine", record: { content: { images: [{ image: { uri: uri("copy1") } }] } } }],
     ]);
-    expect(space[0]).toHaveLength(1);
+    expect(space[1]).toHaveLength(1);
+    expect(repo).toEqual([[gone("a")]]);
   });
 
-  test("leaves a picture whose file cannot be read now for another try, and one with no file where it is", async () => {
-    expect(await move({ images: [picture("a")] }, {}, "not now")).toEqual({ done: false, repo: [], space: [] });
-    expect(await move({ images: [picture("a")] }, {}, null)).toEqual({ done: true, repo: [], space: [] });
+  test("leaves what cannot be read in either store, and moves the others", async () => {
+    const both = { images: [picture("a"), picture("b")] };
+    for (const from of ["public", "private"] as const) {
+      const read = (at: string, rkey: string) => (at === from && rkey === "a" ? undefined : all);
+      const ended = await move(both, {}, { read });
+      expect(ended).toMatchObject({ ended: { ended: "later", unproven: 1 }, repo: [[gone("b")]] });
+    }
   });
 
-  test("stops beginning copies after a while, and takes only what it copied", async () => {
+  test("leaves a record that is no picture anybody can keep, and says so", async () => {
+    const broken = { rkey: "a", cid: CID, value: { $type: IMAGE, image: blob } };
+    expect(await move({ images: [broken] }, {})).toMatchObject({ ended: { ended: "later", unproven: 1 }, repo: [] });
+    expect(await move({ images: [broken], cards: [card("open", "a")] }, {})).toMatchObject({ ended: DONE, repo: [] });
+  });
+
+  test("deletes nothing while a public card cannot be read", async () => {
+    const cards = [{ rkey: "odd", cid: CID, value: undefined }];
+    expect(await move({ images: [picture("a")], cards }, {})).toMatchObject({ ended: { ended: "later" }, repo: [] });
+  });
+
+  test("one picture gets its turn however long the listings took, and no more begin after a while", async () => {
     let time = 0;
-    const slow = () => (time += 3_000);
-    const ended = await move({ images: [picture("a"), picture("b"), picture("c")] }, {}, new Uint8Array(4), slow);
-    expect(ended).toMatchObject({ done: false, repo: [[gone("a")]] });
+    const slow = () => (time += 6_000);
+    const images = [picture("a"), picture("b"), picture("c")];
+    expect(await move({ images }, {}, { now: slow })).toMatchObject({
+      ended: { ended: "later", unproven: 0 },
+      repo: [[gone("a")]],
+    });
+  });
+
+  test("works each batch out from the space as it is then, so another app's words stay", async () => {
+    const keys = many(150);
+    const images = keys.map((rkey) => picture(rkey));
+    const cards = keys.map((rkey) => card(rkey, rkey, CID, "first words"));
+    // The last one a batch of 100 leaves for the batch after it.
+    const [at, key] = [`${CARD}/${keys[99]}`, keys[99] as string];
+    const { kept } = await move(
+      { images },
+      { images: keys.map((rkey) => picture(rkey, OTHER_FILE)), cards },
+      {
+        meet: ({ space }) => {
+          let commits = 0;
+          // After the first batch that changes a card.
+          space.meets.commit = () => {
+            if (space.commits.at(-1)?.some((write) => write.collection === CARD) && (commits += 1) === 1)
+              space.put(at, card(key, key, CID, "newer words").value);
+          };
+        },
+      },
+    );
+    expect(JSON.stringify(kept.get(at)?.value)).toContain("newer words");
   });
 
   test("writes nothing when every picture is on a public card", async () => {
-    expect(await move({ images: [picture("a")], cards: [card("open", "a")] }, {})).toEqual({
-      done: true,
+    expect(await move({ images: [picture("a")], cards: [card("open", "a")] }, {})).toMatchObject({
+      ended: DONE,
       repo: [],
       space: [],
     });

@@ -99,6 +99,7 @@ async function member(start: "private" | "public", level: Visibility = "only-me"
     files: { read: () => Promise.resolve(WEBP) },
     narrowings,
     withdraw: (owner) => withdrawAudience(owner, audiences),
+    expect: () => Promise.resolve(true),
     now: () => NOW,
     held: () => true,
   };

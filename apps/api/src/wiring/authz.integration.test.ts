@@ -175,6 +175,7 @@ function backend(over: { store?: Partial<PageStore>; facts?: AuthzFacts; locks?:
       files: { read: async () => undefined },
       narrowings,
       withdraw: async () => true,
+      expect: async () => true,
       now: () => new Date().toISOString(),
       held: lease.held,
     },

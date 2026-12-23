@@ -1,9 +1,11 @@
 // A library picture is in the public repo only while a public card there shows it (docs/domains.md, "Pictures of a moved
-// card"). A save that deletes the card, or takes the picture off it, leaves the record behind; this moves it to the
-// member's personal space. It goes by what the two stores hold and not by what was saved, so a try that ended half way
-// is simply made again: the save records what it owes before it writes (copies.ts), and the page job carries that out.
-import { imageUri, imageUris, namedImages, withImages } from "../../shared/documents/card-pictures.ts";
-import type { CardRepo } from "../../shared/documents/card-repo.ts";
+// card"). A save that deletes the card, or takes the picture off it, leaves the record behind, and so does a card that
+// moves to the member's personal space; this moves the picture there. Nothing else takes a picture from the repo but the
+// member's own deletion of it. It goes by what the two stores hold and not by what was saved, so a try that ended half
+// way is simply made again: the change records what it owes before it writes (copies.ts), and the page job carries that
+// out. The space and the repo share no commit, so another app can still delete the copy after it was seen here.
+import { imageUri, namedImages, withImages } from "../../shared/documents/card-pictures.ts";
+import type { CardRepo, ListedRecord } from "../../shared/documents/card-repo.ts";
 import { heldFor, pictureRow } from "../../shared/documents/narrowing.ts";
 import { type DocumentWrite, IMAGE_COLLECTION } from "../../shared/documents/page-commit.ts";
 import { CARD_COLLECTION } from "../../shared/documents/public-page.ts";
@@ -15,27 +17,103 @@ type Card = Readonly<Record<string, unknown>>;
 const cardOf = (value: unknown): Card | undefined =>
   typeof value === "object" && value !== null ? (value as Card) : undefined;
 
-/** How long one try goes on beginning to copy pictures: the member may be waiting for the save it follows. */
-const COPY_MS = 5_000;
+/**
+ * How a try ended. `later`: something is left for another one. `permission`: the sign-in may not write to the space, so
+ * only the next one can go on. `unproven`: how many pictures no card shows stayed since the space is not known to have them.
+ */
+export type LooseMoved = {
+  readonly ended: "done" | "later" | "permission";
+  readonly unproven: number;
+};
+
+/** How long one try goes on beginning with pictures after its first: the member may be waiting for the save it follows. */
+const BEGIN_MS = 5_000;
 /** @atproto/pds 0.6.0 takes 200 writes in one `applyWrites`. */
 const AT_ONCE = 100;
+/** How many commits one try makes to private cards: an app that keeps writing an old address back must not hold it up. */
+const MOST_READDRESSED = 10;
 
-/** The head, read before the records, so that a commit swapped on it is refused once either changed. */
+type Loose = { readonly record: ListedRecord; readonly file: string; readonly uri: string };
+type Stored = {
+  readonly head: string;
+  readonly images: readonly ListedRecord[];
+  readonly cards: readonly ListedRecord[];
+};
+
+/**
+ * The head, read before the records, so that a commit swapped on it is refused once either changed. A list that does not
+ * say it ended is a failure: what is not on it would be taken for gone.
+ */
 async function readStore(repo: CardRepo, did: Did) {
   const head = await repo.latestCommit(did);
   if (!head.ok) return head;
   const [images, cards] = await Promise.all([
-    repo.listRecords(did, IMAGE_COLLECTION),
-    repo.listRecords(did, CARD_COLLECTION),
+    repo.listRecords(did, IMAGE_COLLECTION, undefined, true),
+    repo.listRecords(did, CARD_COLLECTION, undefined, true),
   ]);
   if (!images.ok) return images;
   if (!cards.ok) return cards;
   return { ok: true as const, head: head.cid, images: images.records, cards: cards.records };
 }
 
+const RECORD = new RegExp(`/${RegExp.escape(IMAGE_COLLECTION)}/([A-Za-z0-9._:~-]+)`, "g");
+
 /**
- * Moves each picture no public card shows out of the member's repo, its copy in the space first. False when something is
- * left for another try. Without permission for the space nothing can be kept there, so nothing is taken from the repo.
+ * The key of each picture `cards` name in any way: a card of a kind this version does not know can hold an address
+ * anywhere. Undefined when one of them cannot be read.
+ */
+function namedAnywhere(cards: readonly ListedRecord[]): ReadonlySet<string> | undefined {
+  const keys = new Set<string>();
+  for (const { value } of cards) {
+    if (cardOf(value) === undefined) return undefined;
+    for (const [, key] of JSON.stringify(value).matchAll(RECORD)) keys.add(key as string);
+  }
+  return keys;
+}
+
+/** The space's record of the same file: under the picture's own key, else, when another picture has that key, any. */
+function copyOf({ record, file }: Loose, closed: Stored): ListedRecord | undefined {
+  const own = closed.images.find((each) => each.rkey === record.rkey);
+  return own === undefined || fileOf(own)?.file === file
+    ? own
+    : closed.images.find((each) => fileOf(each)?.file === file);
+}
+
+/**
+ * Each private card that names a picture of `loose` by its address in the repo while the copy has another, with the copy's
+ * instead. `stuck`: the pictures a card would go on naming, or name twice.
+ */
+function readdressed(did: Did, loose: readonly Loose[], closed: Stored) {
+  const writes: DocumentWrite[] = [];
+  const stuck = new Set<string>();
+  for (const { rkey, value } of closed.cards) {
+    const card = cardOf(value);
+    const uses = namedImages(card?.content);
+    const moved = new Map(
+      loose.flatMap((each) => {
+        const named = uses.filter((use) => use.uri === each.uri);
+        // One that means another version of the picture shows nothing wherever that is.
+        if (named.length === 0 || !named.every((use) => use.cid === each.record.cid)) return [];
+        const copy = copyOf(each, closed);
+        const to = copy === undefined ? undefined : { uri: imageUri(did, copy.rkey), cid: copy.cid };
+        return to === undefined || (to.uri === each.uri && to.cid === each.record.cid) ? [] : [[each.uri, to] as const];
+      }),
+    );
+    if (moved.size === 0) continue;
+    const content = withImages(card?.content, moved);
+    const after = namedImages(content).map(({ uri }) => uri);
+    const text = JSON.stringify(content);
+    const still = [...moved].filter(([uri, to]) => uri !== to.uri && text.includes(uri));
+    const twice = new Set(after).size < new Set(uses.map(({ uri }) => uri)).size;
+    if (still.length > 0 || twice) for (const uri of moved.keys()) stuck.add(uri);
+    else writes.push({ op: "update", collection: CARD_COLLECTION, rkey, record: { ...card, content } });
+  }
+  return { writes, stuck };
+}
+
+/**
+ * Moves each picture no public card names out of the member's repo, once its copy in the space was read back whole. The
+ * space is read again before each commit to it, so no commit carries what another app has changed since.
  */
 export async function moveLoosePictures(
   {
@@ -47,89 +125,108 @@ export async function moveLoosePictures(
   },
   did: Did,
   now: () => number = () => performance.now(),
-): Promise<boolean> {
-  const began = now();
-  const open = await readStore(stores.public, did);
-  if (!open.ok) return false;
-  const shown = new Set(open.cards.flatMap((card) => [...imageUris(cardOf(card.value)?.content)]));
-  const found = open.images.flatMap((record) => {
-    // A record that breaks the lexicon has no file that could be kept.
-    const file = fileOf(record)?.file;
-    const uri = imageUri(did, record.rkey);
-    return file === undefined || shown.has(uri) ? [] : [{ record, file, uri }];
-  });
-  if (found.length === 0) return true;
-  // One the member is deleting goes from both stores with its own deletion (picture-deletion.ts).
-  const recorded = await narrowings.of(did);
-  const loose = found.filter(({ file }) => heldFor(recorded, pictureRow(file)) === undefined);
-  if (loose.length === 0) return true;
-  const closed = await readStore(stores.private, did);
-  if (!closed.ok) return closed.failure === "scope_missing";
+): Promise<LooseMoved> {
+  /** The pictures that stay in the repo for now, by address. */
+  const unproven = new Set<string>();
+  const end = (ended: LooseMoved["ended"]): LooseMoved => ({ ended, unproven: unproven.size });
+  const stopped = (failure: string) => {
+    if (failure !== "scope_missing") return end("later");
+    for (const { uri } of loose) unproven.add(uri);
+    return end("permission");
+  };
+  let loose: readonly Loose[] = [];
 
-  const kept = new Map(
-    closed.images.flatMap((record) => {
-      const file = fileOf(record)?.file;
-      return file === undefined ? [] : [[file, { uri: imageUri(did, record.rkey), cid: record.cid }] as const];
-    }),
-  );
-  const writes: DocumentWrite[] = [];
-  const going: typeof loose = [];
-  let left = false;
-  for (const each of loose) {
-    if (going.length === AT_ONCE || now() - began > COPY_MS) {
-      left = true;
-      break;
-    }
-    if (!kept.has(each.file)) {
-      const bytes = await files.read("public", did, each.record.rkey, each.record.cid);
-      // There is no file to keep, now or later: taking the record away would only lose what it says.
-      if (bytes === null) continue;
-      const sent = bytes === undefined ? undefined : await stores.private.uploadPicture(did, bytes);
-      if (sent !== undefined && "failure" in sent && sent.failure === "scope_missing") return true;
-      if (sent?.ok !== true) {
-        // One that cannot be read now does not keep the others in the repo.
-        left = true;
+  const open = await readStore(stores.public, did);
+  if (!open.ok) return stopped(open.failure);
+  if (open.images.length === 0) return end("done");
+  const shown = namedAnywhere(open.cards);
+  if (shown === undefined) return end("later");
+  const recorded = await narrowings.of(did);
+  const found: Loose[] = [];
+  for (const record of open.images) {
+    if (shown.has(record.rkey)) continue;
+    const [file, uri] = [fileOf(record)?.file, imageUri(did, record.rkey)];
+    // A record that breaks the lexicon names no file that could be kept.
+    if (file === undefined) unproven.add(uri);
+    // One the member is deleting goes from both stores with its own deletion (picture-deletion.ts).
+    else if (heldFor(recorded, pictureRow(file)) === undefined) found.push({ record, file, uri });
+  }
+  if (found.length === 0) return end(unproven.size === 0 ? "done" : "later");
+
+  // From here on, as reading long lists must not take the time of every try.
+  const began = now();
+  // Each try begins with another one, so that one which takes all of its time does not keep the others here.
+  const first = Math.floor(began) % found.length;
+  loose = [...found.slice(first), ...found.slice(0, first)];
+  const late = () => now() - began > BEGIN_MS;
+  const copied = new Set<string>();
+  let readdressings = 0;
+  let postponed = false;
+  for (;;) {
+    const closed = await readStore(stores.private, did);
+    if (!closed.ok) return stopped(closed.failure);
+    const staying = () => loose.filter(({ uri }) => !unproven.has(uri));
+
+    const creates: DocumentWrite[] = [];
+    const missing = staying().filter((each) => copyOf(each, closed) === undefined);
+    for (const { record, file, uri } of missing) {
+      if (copied.has(uri)) {
+        unproven.add(uri);
         continue;
       }
-      const copy = { ...(each.record.value as Card), image: sent.file };
-      const rkey = stores.private.allocateRkey();
-      kept.set(each.file, { uri: imageUri(did, rkey), cid: await stores.private.recordCid(copy) });
-      writes.push({ op: "create", collection: IMAGE_COLLECTION, rkey, record: copy });
+      if (postponed || creates.length === AT_ONCE || (copied.size > 0 && late())) {
+        postponed = true;
+        break;
+      }
+      copied.add(uri);
+      const bytes = await files.read("public", did, record.rkey, record.cid);
+      const sent = bytes === undefined ? undefined : await stores.private.uploadPicture(did, bytes);
+      if (sent !== undefined && "failure" in sent && sent.failure === "scope_missing") return stopped(sent.failure);
+      if (sent?.ok !== true || sent.file.ref.$link !== file) {
+        // One that cannot be kept now does not keep the others in the repo.
+        unproven.add(uri);
+        continue;
+      }
+      // Under its own key, so that its address still finds it.
+      const taken = closed.images.some((each) => each.rkey === record.rkey);
+      const rkey = taken ? stores.private.allocateRkey() : record.rkey;
+      const copy = { ...(record.value as Card), image: sent.file };
+      creates.push({ op: "create", collection: IMAGE_COLLECTION, rkey, record: copy });
     }
-    going.push(each);
-  }
-  if (going.length === 0) return !left;
+    if (creates.length > 0) {
+      const written = await stores.private.applyWrites(did, creates, closed.head);
+      if (!written.ok) return stopped(written.failure);
+      continue;
+    }
 
-  // A private card can still name the public record; from here on it names the copy.
-  for (const card of closed.cards) {
-    const value = cardOf(card.value);
-    const uses = namedImages(value?.content);
-    const moved = new Map(
-      going.flatMap(({ uri, record, file }) => {
-        const to = kept.get(file);
-        const named = uses.filter((use) => use.uri === uri);
-        return to !== undefined && named.length > 0 && named.every((use) => use.cid === record.cid)
-          ? [[uri, to] as const]
-          : [];
-      }),
-    );
-    if (moved.size === 0) continue;
-    const content = withImages(value?.content, moved);
-    writes.push({ op: "update", collection: CARD_COLLECTION, rkey: card.rkey, record: { ...value, content } });
-  }
-  for (let from = 0, { head } = closed; from < writes.length; from += AT_ONCE) {
-    if (from > 0) {
-      const next = await stores.private.latestCommit(did);
-      if (!next.ok) return false;
-      head = next.cid;
+    const kept = staying().filter((each) => copyOf(each, closed) !== undefined);
+    const { writes, stuck } = readdressed(did, kept, closed);
+    for (const uri of stuck) unproven.add(uri);
+    if (writes.length > 0) {
+      readdressings += 1;
+      if (readdressings > MOST_READDRESSED) return end("later");
+      const written = await stores.private.applyWrites(did, writes.slice(0, AT_ONCE), closed.head);
+      if (!written.ok) return stopped(written.failure);
+      continue;
     }
-    const written = await stores.private.applyWrites(did, writes.slice(from, from + AT_ONCE), head);
-    if (!written.ok) return written.failure === "scope_missing";
+
+    const deletes: DocumentWrite[] = [];
+    for (const [at, each] of staying()
+      .filter((one) => kept.includes(one))
+      .entries()) {
+      if (deletes.length === AT_ONCE || (at > 0 && late())) {
+        postponed = true;
+        break;
+      }
+      const copy = copyOf(each, closed) as ListedRecord;
+      // Answered only when the space has the very file the record names, and that is the one the repo's names.
+      if ((await files.read("private", did, copy.rkey, copy.cid)) === undefined) unproven.add(each.uri);
+      else deletes.push({ op: "delete", collection: IMAGE_COLLECTION, rkey: each.record.rkey });
+    }
+    if (deletes.length > 0) {
+      const written = await stores.public.applyWrites(did, deletes, open.head);
+      if (!written.ok) return end("later");
+    }
+    return end(postponed || unproven.size > 0 ? "later" : "done");
   }
-  const deletes = going.map(({ record }): DocumentWrite => ({
-    op: "delete",
-    collection: IMAGE_COLLECTION,
-    rkey: record.rkey,
-  }));
-  return (await stores.public.applyWrites(did, deletes, open.head)).ok && !left;
 }

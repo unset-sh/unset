@@ -88,8 +88,8 @@ export type Narrowing = {
    */
   readonly deletes?: true;
   /**
-   * With `deletes`: nothing was on record for the card before, and no server was asked to delete it yet. Only then can
-   * the row be forgotten when no store has the card (`forget`): once one was asked, it may have been this that took it.
+   * With `deletes`: nothing was on record for the card before, and no server was asked to delete it. It stays so once it
+   * is finished because no store has the card: the index can still hear of an older version, which the row then hides.
    */
   readonly unsent?: true;
 };
@@ -118,11 +118,6 @@ export type Narrowings = {
   ) => Promise<Narrowing | null>;
   /** Forgets `held`, unless a later ask replaced it, and leaves the member's REOPENED row with a new version. */
   readonly clear: (did: Did, held: Narrowing) => Promise<void>;
-  /**
-   * Takes `held`, an `unsent` deletion of a card in neither store, off the record without a trace; false when a later ask
-   * replaced it, or the index still has the card, which others could then be shown.
-   */
-  readonly forget: (did: Did, held: Narrowing) => Promise<boolean>;
 };
 
 /** Whether the change still holds outsiders to its level, whatever version they would read. */

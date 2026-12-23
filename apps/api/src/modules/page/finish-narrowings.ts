@@ -24,7 +24,7 @@ export type PageFinish = {
   readonly pages: PageLevel;
   /** Brings the audiences' spaces in line with the member's private page; false when some are not. */
   readonly publish: (did: Did) => Promise<boolean>;
-  /** Whether an earlier save or try still owes the audiences that (modules/page/copies.ts). */
+  /** Whether an earlier save or try still owes the audiences that, or a picture is to leave the repo (copies.ts). */
   readonly owed: (did: Did) => Promise<boolean>;
   readonly dropAvatar: PictureDeletion["dropAvatar"];
 };
@@ -82,7 +82,8 @@ export async function finishPage(
   ]);
   await settle({ moves, pages }, did);
   if (!level) return "unread";
-  return left + unmoved === 0 ? "done" : "cards";
+  // Asked after the publication: what it could not take out of the repo is still on record.
+  return left + unmoved === 0 && !(owes && (await owed(did))) ? "done" : "cards";
 }
 
 /**

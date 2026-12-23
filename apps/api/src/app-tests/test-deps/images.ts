@@ -19,6 +19,7 @@ export function imageDeps(overrides: ImageOverrides) {
   };
   const libraryImages: LibraryImagesPort = {
     read: unused("libraryImages.read"),
+    readStored: unused("libraryImages.readStored"),
     readAvatar: unused("libraryImages.readAvatar"),
     ...overrides.libraryImages,
   };

@@ -3,12 +3,15 @@
 // recorded as owed before the copies or the page change, and only one that finished ends it. While it is owed the page's
 // job publishes the page again (modules/page/finish-narrowings.ts), without the member.
 import type { Did } from "../../shared/identity/index.ts";
+import type { LooseMoved } from "./loose-pictures.ts";
 
 export type Unpublished = {
   /** Records that `did`'s copies may differ from their page from now on. Answers the record's version. */
   expect(did: Did): Promise<string>;
-  /** The version of the record that stands, null when nothing is owed. */
-  owed(did: Did): Promise<string | null>;
+  /** The record that stands, null when nothing is owed; `waits`: it needs the member's next sign-in first. */
+  owed(did: Did): Promise<{ readonly version: string; readonly waits: boolean } | null>;
+  /** Leaves the record to the member's next sign-in, unless a later change wrote it again. */
+  wait(did: Did, version: string): Promise<void>;
   /** Ends the record, unless a later change wrote it again. */
   clear(did: Did, version: string): Promise<void>;
   /** Ends the record of someone who has no page here any more. */
@@ -25,8 +28,8 @@ export function recordedCopies({
   readonly unpublished: Unpublished;
   readonly withdraw: (did: Did) => Promise<boolean>;
   readonly publish: (did: Did) => Promise<boolean>;
-  /** Takes the pictures the change left on no public card out of the repo (loose-pictures.ts); false when some stayed. */
-  readonly moveLoose: (did: Did) => Promise<boolean>;
+  /** Takes the pictures the change left on no public card out of the repo (loose-pictures.ts). */
+  readonly moveLoose: (did: Did) => Promise<LooseMoved["ended"]>;
 }) {
   /** Undefined when it could not be recorded, and then nothing may change: the caller refuses, and says so. */
   // ast-grep-ignore: no-silent-catch
@@ -35,18 +38,25 @@ export function recordedCopies({
     /** For a change that needs no withdrawal; false when it must not be made. */
     expect: async (did: Did): Promise<boolean> => (await expected(did)) !== undefined,
     withdraw: async (did: Did): Promise<boolean> => (await expected(did)) !== undefined && withdraw(did),
+    /** False when a copy is not right. A picture still in the repo is no reason: it stays on record as `owed`. */
     publish: async (did: Did): Promise<boolean> => {
-      // What an earlier step or save recorded is what this carries out. A later change writes a version of its own.
-      const version = (await unpublished.owed(did).catch(() => null)) ?? (await expected(did));
+      // What an earlier step or save recorded is what this carries out. A later change writes a version of its own, and so
+      // does this when the record was waiting for a sign-in: what fails now is the page job's again.
+      const standing = await unpublished.owed(did).catch(() => null);
+      const version = standing === null || standing.waits ? await expected(did) : standing.version;
       if (version === undefined) return false;
       // Before the copies, as it can change a private card; what stays keeps nobody from their copy.
       const moved = await moveLoose(did);
-      if (!(await publish(did)) || !moved) return false;
-      // Left behind, it costs one more publication.
+      const published = await publish(did);
+      // The copies are made from the space too, so neither can be finished before the next sign-in. A record left as it was
+      // costs one more try.
       // ast-grep-ignore: no-silent-catch
-      await unpublished.clear(did, version).catch(() => undefined);
-      return true;
+      if (moved === "permission") await unpublished.wait(did, version).catch(() => undefined);
+      // ast-grep-ignore: no-silent-catch
+      if (published && moved === "done") await unpublished.clear(did, version).catch(() => undefined);
+      return published;
     },
-    owed: async (did: Did): Promise<boolean> => (await unpublished.owed(did)) !== null,
+    /** Whether something is owed that can be tried now. */
+    owed: async (did: Did): Promise<boolean> => (await unpublished.owed(did))?.waits === false,
   };
 }

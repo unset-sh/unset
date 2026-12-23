@@ -49,14 +49,15 @@ function world() {
   const copies = recordedCopies({
     unpublished: {
       expect: async () => (owed = `v${(version += 1)}`),
-      owed: async () => owed,
+      owed: async () => (owed === null ? null : { version: owed, waits: false }),
+      wait: async () => undefined,
       clear: async (_did, ended) => {
         if (owed === ended) owed = null;
       },
       forget: async () => undefined,
     },
     withdraw: (did) => withdrawAudience(did, audiences),
-    moveLoose: async () => true,
+    moveLoose: async () => "done",
     publish: (did) =>
       publishPage(did, { pages: { cardsLevel: async () => "public" }, narrowings, private: own.repo, audiences }),
   });
