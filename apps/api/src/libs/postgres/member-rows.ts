@@ -44,7 +44,10 @@ export function createMemberRows(pool: Pool): MemberRows {
         await tx`DELETE FROM app.member_trust WHERE did = ${member.did}`;
         await tx`DELETE FROM app.plugin_installation WHERE did = ${member.did}`;
         await tx`DELETE FROM app.profile_level WHERE did = ${member.did}`;
-        await tx`DELETE FROM app.group_grant WHERE member_did = ${member.did}`;
+        // The erasure revoked the grants it began with and deleted each (group-host/revoke.ts). One that is here was stored
+        // since: deleted now it would stay valid at its host, so nothing goes, and the next try revokes it first.
+        const late = await tx<unknown[]>`SELECT 1 FROM app.group_grant WHERE member_did = ${member.did} LIMIT 1`;
+        if (late.length > 0) throw new Error("erasure: a community grant was stored since");
         await tx`DELETE FROM app.notification
           WHERE reason = ANY(${GRAPH_REASONS}::text[])
             AND (about = ${member.did}

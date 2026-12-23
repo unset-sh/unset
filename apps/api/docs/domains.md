@@ -596,7 +596,8 @@ a sign-in holds the same turn from its callback to its session, so the two never
 process sleeps in between. An erasure is named by when it was asked for: a try clears rows and records its end only while the
 one it began with is on record, and it ends the grants that were stored when it began. Each erasure step starts only within the erasure's deadline, and asks first whether the
 turn is still held; without it the erasure stops there and leaves the user for the next try. The member's rows go
-only while that erasure is on record, which a sign-in ends (`member-rows.ts`). It does so
+only while that erasure is on record, which a sign-in ends, and only once no community grant is left: one stored after
+the grants were revoked stops the try, and the next one revokes it (`member-rows.ts`). The erasure stops without the turn
 after its last step too: a sign-in may ride on the user by then, and its grant would stay behind without a session. The retry rechecks
 under the lock: a user created after the erasure began, or an abandoned sign-up that has since signed in or agreed, means
 the member is back and both rows go; no user at all means the erasure finished and the DID stays in
