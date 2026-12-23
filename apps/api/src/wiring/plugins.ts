@@ -27,6 +27,7 @@ import { createConsentUpkeep } from "../modules/plugins/consents.ts";
 import { createSpaceValues, VALUE_WRITES_PER_HOUR } from "../modules/plugins/space-values.ts";
 import { createStoredValues } from "../modules/plugins/stored.ts";
 import { createNotificationSettingsService } from "../modules/preferences/notification-settings/service.ts";
+import { pluginBookmarks } from "./plugin-bookmarks.ts";
 import { pluginNotices } from "./plugin-notices.ts";
 import type { Bookmarks } from "../modules/bookmarks/service.ts";
 import type { Communities } from "./communities.ts";
@@ -159,33 +160,7 @@ export function wirePlugins(
               ...(noticeLimit === undefined ? {} : { limit: noticeLimit }),
               wants: notificationSettings.wants,
             }),
-            saveBookmark: async (member, plugin, target, allowed) => {
-              const saved = await bookmarks.saveFor(member, plugin, target, allowed);
-              if (saved.ok) return saved.value;
-              const { failure } = saved;
-              if (failure === "invalid" || failure === "rate_limited" || failure === "denied") return failure;
-              if (saved.failure === "bookmarks_full") return "full";
-              throw new Error(`bookmark not saved: ${saved.failure}`);
-            },
-            listBookmarks: async (member, plugin) => {
-              const held = await bookmarks.listFor(member, plugin);
-              if (!held.ok) throw new Error(`bookmarks not read: ${held.failure}`);
-              return held.value.map(({ key, createdAt, subject, place }) => ({
-                key,
-                createdAt,
-                ...(subject === undefined ? { href: place.href } : { subject: subject.uri }),
-              }));
-            },
-            removeBookmark: async (member, plugin, key, allowed) => {
-              const removed = await bookmarks.removeFor(member, plugin, key, allowed);
-              if (removed.ok) return "removed";
-              if (removed.failure === "not_found" || removed.failure === "denied") return removed.failure;
-              throw new Error(`bookmark not removed: ${removed.failure}`);
-            },
-            clearBookmarkPlaces: async (member, plugin) => {
-              const cleared = await bookmarks.clearPlaces(member, plugin);
-              if (!cleared.ok) throw new Error(`bookmark places not removed: ${cleared.failure}`);
-            },
+            saveBookmark: pluginBookmarks(bookmarks),
           },
         });
   const events =

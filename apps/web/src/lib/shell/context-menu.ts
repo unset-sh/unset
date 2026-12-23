@@ -67,6 +67,18 @@ export const BROWSER_MENU_HINT = "Shift + right-click for the browser's menu.";
 
 const OPENABLE = new Set(["http:", "https:", "mailto:"]);
 
+/**
+ * `address`, a page here, as it may be handed on: without the member's own bookmark it was opened from, and the card that
+ * bookmark names, which may be one shared with few (routes/(app)/me/bookmarks).
+ */
+export function sharedAddress(address: string): string {
+  const plain = new URL(address);
+  if (!plain.searchParams.has("bookmark")) return address;
+  plain.searchParams.delete("bookmark");
+  plain.hash = "";
+  return plain.href;
+}
+
 /** A link's rows, or none for an address the browser would not open from a page (javascript:, data:, a bad URL). */
 export function linkGroup(link: { href: string }, openInNewTab: (href: string) => void): ContextGroup[] {
   let url: URL;
@@ -80,7 +92,13 @@ export function linkGroup(link: { href: string }, openInNewTab: (href: string) =
     {
       actions: [
         { label: "Open in new tab", onSelect: () => openInNewTab(url.href) },
-        { label: "Copy link address", onSelect: () => navigator.clipboard.writeText(url.href) },
+        {
+          label: "Copy link address",
+          onSelect: () =>
+            navigator.clipboard.writeText(
+              url.origin === globalThis.location?.origin ? sharedAddress(url.href) : url.href,
+            ),
+        },
       ],
     },
   ];

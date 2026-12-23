@@ -15,6 +15,7 @@
     type ContextAction,
     type ContextGroup,
     opensMenu,
+    sharedAddress,
   } from "#lib/shell/context-menu.ts";
 
   let { children }: { children: Snippet } = $props();
@@ -31,7 +32,10 @@
       actions: [
         { label: "Back", onSelect: () => history.back() },
         { label: "Reload", onSelect: () => location.reload() },
-        { label: "Copy link to this page", onSelect: () => navigator.clipboard.writeText(page.url.href) },
+        {
+          label: "Copy link to this page",
+          onSelect: () => navigator.clipboard.writeText(sharedAddress(page.url.href)),
+        },
       ],
     },
   ];
