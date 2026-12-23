@@ -104,3 +104,7 @@ export const parseInput = <O extends OperationName>(operation: O, input: unknown
   }
   return result.value;
 };
+
+/** Whether `value` is what the operation's lexicon says a success answers; an event answers nothing. */
+export const isOutput = (operation: OperationName, value: unknown): boolean =>
+  !isEvent(operation) && CALLS[operation].output.safeParse(value).success;

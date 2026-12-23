@@ -34,7 +34,7 @@ const BODIES: Record<string, unknown> = {
   "POST /communities": { name: "riders", displayName: "Riders" },
   "PUT /me/discoverability": { searchEngines: true, aiSearch: false },
   "PUT /me/plugins/:name": { operations: [], author: "did:web:unset.sh" },
-  "PUT /me/plugins/:name/settings": { values: {} },
+  "PUT /me/plugins/:name/settings": { version: "1", values: {} },
   "POST /me/plugins/:name/invoke": { input: null },
   "PATCH /me/page/documents": { documents: [] },
   "PATCH /communities/:actor/tabs/:tab/documents": { documents: [] },

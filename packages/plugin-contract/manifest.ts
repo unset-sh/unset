@@ -87,6 +87,9 @@ export const parseManifest = (raw: unknown): Manifest | Refusal => {
   if (m.description.length === 0 || !PLAIN.test(m.description)) return refuse("description");
   const unknown = m.operations.find((op) => !isOperation(op));
   if (unknown !== undefined) return refuse("operations", `Core offers no operation ${unknown}. ${WHY.operations}`);
+  const repeated = m.operations.findIndex((op, at) => m.operations.indexOf(op) !== at);
+  if (repeated !== -1)
+    return refuse(`operations[${repeated}]`, `${m.operations[repeated]} is already named: each operation once.`);
   if (!PATH.test(m.backend) || !m.backend.endsWith(".js")) return refuse("backend");
   if (!PATH.test(m.ui) || !m.ui.endsWith(".html")) return refuse("ui");
   const settings = parseSettings(m.settings ?? []);
@@ -99,7 +102,7 @@ export const parseManifest = (raw: unknown): Manifest | Refusal => {
     core: m.core,
     title: m.title,
     description: m.description,
-    operations: [...new Set(m.operations.filter(isOperation))],
+    operations: m.operations.filter(isOperation),
     backend: m.backend,
     ui: m.ui,
     settings,
