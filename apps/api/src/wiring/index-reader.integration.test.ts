@@ -264,6 +264,21 @@ test("an event that cannot be stored is counted until it is, holds nobody else u
   expect(await stored()).toBe(KEYS.join(","));
 });
 
+test("the main page of an account is looked at while an event of it cannot be stored, whichever process reads", async () => {
+  await start({ rereadQuietMs: 100 });
+  await until(() => tap.open() === 1);
+  await postgres.sql(database, `ALTER TABLE appview.record ADD CONSTRAINT mistake CHECK (rkey <> '${KEYS[0]}')`);
+  const queued = () => postgres.sql(database, "SELECT string_agg(did, ',') FROM appview.page_change");
+  try {
+    tap.write(DID, KEYS[0], REV, CARD, CID);
+    tap.write(OTHER, KEYS[1], REV, CARD, CID);
+    await until(async () => (await queued()) === DID);
+  } finally {
+    await postgres.sql(database, "ALTER TABLE appview.record DROP CONSTRAINT mistake");
+    await postgres.sql(database, "DELETE FROM appview.page_change");
+  }
+});
+
 test("how much Tap still holds is counted, and left out when Tap does not say", async () => {
   const { reader } = await start({ waitingWithinMs: 200 });
   // It reads before the second one starts, which would otherwise take the turn now and then.
