@@ -52,9 +52,8 @@ flowchart LR
   edge -->|plc name, cluster only| plc
   plc --> plcdb[(PLC Postgres)]
   api[API x2] -->|account documents| plc
-  api -->|page and graph jobs| queue[(Valkey: queue)]
-  events[Plugin worker] -->|takes events| queue
-  events -->|starts runs| api
+  api -->|page, graph and plugin event jobs| queue[(Valkey: queue)]
+  api -->|plugin runs for events| runner[Plugin runner]
   dns[Cluster DNS] -->|handle questions| names[handle-dns x2]
   names -->|looks up the handle| pds
   pds -->|mail| mail[Mailpit]
@@ -216,7 +215,7 @@ This is what the parts promise by their documentation. No node has been stopped 
 - **No address moves.** A client whose node is gone must use another one.
 - **With copies elsewhere:** web, the API, OpenFGA, `handle-dns`, Traefik and Postgres. Web needs a ready API, and the API
   needs Postgres and OpenFGA. When one of them is away, pages, sign-in and saves may fail although web answers.
-- **One copy and no data:** the indexer, the plugin worker and runner, the image worker, the cache
+- **One copy and no data:** the indexer, the plugin runner, the image worker, the cache
   Valkey, the PLC server and Mailpit. Kubernetes starts them elsewhere about five minutes after the node is lost.
 - **One copy with a volume:** the PDS, Tap, RustFS, the queue Valkey, the PLC directory's database and the image registry.
   Longhorn has the data on the other nodes, but these **do not move by themselves**: Kubernetes cannot know that the lost
@@ -284,3 +283,10 @@ no longer in `local/releases/`, build it first with `./images.sh <earlier commit
 version can use the newer database. The queue Valkey does not go back below 9.2.2: an older one cannot read its file, and
 the API is not ready beside one that answers. Going back and forth between two commits with the same migrations has been tried here; a
 restore has not.
+
+`deploy.sh` refuses a commit that still runs a plugin worker, before it changes anything. To go back to one, check it out
+and run its own `deploy.sh`, which brings back the worker's keys. The first deployment without the worker removes it and
+its Secret, and drops the events that still waited in its stream. A cluster that had one keeps the worker's user in
+`valkey-queue.conf` and its keys in `material`. When you will not go back, delete `valkey-queue.conf`,
+`plugin-worker.crt`, `plugin-worker.key`, `plugin_worker_signing_key`, `plugin_worker_public_key` and
+`valkey_queue_worker_password` from `material`, run `deploy.sh`, and restart `valkey-queue`.

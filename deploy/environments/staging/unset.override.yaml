@@ -116,8 +116,6 @@ services:
       CHAT_TICKET_SIGNING_KEY_FILE: /run/secrets/chat_ticket_signing_key
       CHAT_ERASE_SIGNING_KEY_FILE: /run/secrets/chat_erase_signing_key
       CHAT_DOOR_PUBLIC_KEY: ${CHAT_DOOR_PUBLIC_KEY:?Set the door Ed25519 public key}
-      # The plugin worker's public key (kid plugin-worker), which opens its sessions (modules/plugin-worker).
-      PLUGIN_WORKER_PUBLIC_KEY: ${PLUGIN_WORKER_PUBLIC_KEY:?Set the plugin worker Ed25519 public key}
       # The chat page's origin: the one an unset.sh passkey may unlock chat at (libs/auth/chat-unlock.ts).
       CHAT_ORIGIN: https://staging.unset.cc
       CHAT_DOOR_COUNT_URL: http://10.250.38.19:8090
@@ -192,37 +190,6 @@ services:
       migrate:
         condition: service_completed_successfully
       openfga:
-        condition: service_healthy
-
-  plugin-worker:
-    image: *api-image
-    platform: linux/amd64
-    restart: unless-stopped
-    stop_grace_period: 30s
-    environment:
-      UNSET_ENV: prod
-      UNSET_SERVICE: plugin-worker
-      UNSET_COMMIT: ${UNSET_COMMIT:?Set UNSET_COMMIT}
-      LISTEN_PORT: "8080"
-      API_INTERNAL_URL: https://api:8080
-      API_TLS_CERT_FILE: /run/secrets/plugin_worker_tls_cert
-      API_TLS_KEY_FILE: /run/secrets/plugin_worker_tls_key
-      API_CA_FILE: /run/secrets/api_server_ca
-      PLUGIN_WORKER_SIGNING_KEY_FILE: /run/secrets/plugin_worker_signing_key
-      VALKEY_URL: redis://valkey-queue:6379
-      VALKEY_USER: plugin-worker
-      VALKEY_PASSWORD_FILE: /run/secrets/valkey_queue_worker_password
-    secrets:
-      - plugin_worker_tls_cert
-      - plugin_worker_tls_key
-      - api_server_ca
-      - plugin_worker_signing_key
-      - valkey_queue_worker_password
-    networks: [app, data]
-    logging: *logging
-    cpus: 0.5
-    depends_on:
-      api:
         condition: service_healthy
 
   plugin-runner:

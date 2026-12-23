@@ -44,7 +44,7 @@ afterAll(async () => {
   await rm(tmp, { recursive: true, force: true });
 });
 
-// Core's answers: a profile named Alex, two greetings stored, no hourly run yet.
+// Core's answers: a profile named Alex, two greetings stored.
 const answers = (operation: unknown, input: unknown) => {
   if (operation === "sh.unset.plugin.storage.read") {
     const { key } = input as { key: string };
@@ -90,26 +90,19 @@ const started = async (count: number) => {
 describe("a plugin in a workerd isolate", () => {
   test("runs the Hello plugin's backend unchanged, through core", async () => {
     const { outcome, calls } = run("hello");
-    expect(await outcome).toEqual({ ok: true, value: { greeting: "Hello, Alex!", times: 3, lastHourly: null } });
+    expect(await outcome).toEqual({ ok: true, value: { greeting: "Hello, Alex!", times: 3 } });
     expect(calls).toEqual([
       { id: 1, operation: "sh.unset.plugin.profile.read", input: {} },
       { id: 2, operation: "sh.unset.plugin.storage.read", input: { key: "greetings" } },
-      { id: 3, operation: "sh.unset.plugin.storage.read", input: { key: "hourly" } },
-      { id: 4, operation: "sh.unset.plugin.storage.write", input: { key: "greetings", value: { times: 3 } } },
+      { id: 3, operation: "sh.unset.plugin.storage.write", input: { key: "greetings", value: { times: 3 } } },
     ]);
   });
 
-  test("Hello sends a notice when asked, and notes its hourly run", async () => {
+  test("Hello sends a notice when asked", async () => {
     const notice = run("hello", { action: "notice" });
     expect(await notice.outcome).toEqual({ ok: true, value: { notice: "sent" } });
     expect(notice.calls).toEqual([
       { id: 1, operation: "sh.unset.plugin.notify", input: { text: "Hello from the Hello plugin." } },
-    ]);
-    const at = "2026-12-08T02:00:00.000Z";
-    const hourly = run("hello", { $type: "sh.unset.plugin.event.hourly", at });
-    expect(await hourly.outcome).toEqual({ ok: true, value: { saved: true } });
-    expect(hourly.calls).toEqual([
-      { id: 1, operation: "sh.unset.plugin.storage.write", input: { key: "hourly", value: { at } } },
     ]);
   });
 

@@ -6,7 +6,7 @@ import { pluginNotices } from "./plugin-notices.ts";
 
 const member = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
 const plugin = { name: "hello", title: "Hello" };
-const stillAllowed = async () => true;
+const stillAllowed = { allowed: async () => true, version: "1" };
 
 function send(choice: Choice, room = true) {
   const stored: Notification[] = [];
@@ -14,10 +14,9 @@ function send(choice: Choice, room = true) {
   const deliver = pluginNotices({
     memberUser: async () => "00000000-0000-4000-8000-000000000001",
     store: {
-      insert: async (_user, notification) => void stored.push(notification),
-      insertUnder: async (_user, notification) => {
+      insertPermitted: async (_user, notification) => {
         stored.push(notification);
-        return true;
+        return "inserted";
       },
     },
     limit: async () => {
@@ -48,7 +47,7 @@ describe("plugin notices", () => {
 
   test("a muted plugin is told once its permission is gone, as an unmuted one is", async () => {
     const { deliver, stored } = send({ show: false, badge: true });
-    expect(await deliver(member, plugin, { text: "hi" }, async () => false)).toBe("denied");
+    expect(await deliver(member, plugin, { text: "hi" }, { allowed: async () => false, version: "1" })).toBe("denied");
     expect(stored).toEqual([]);
   });
 

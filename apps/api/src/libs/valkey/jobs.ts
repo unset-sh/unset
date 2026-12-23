@@ -24,13 +24,18 @@ export type Job = {
   readonly concurrency?: number;
   /** How often one job may start, a start that killed its process included. */
   readonly attempts?: number;
+  /**
+   * An id names one delivery, not a thing to look at again: asking for it while it waits, runs or is still kept after
+   * it ended (at least 15 minutes) changes nothing. Not a guarantee: a queue that lost its data has forgotten it.
+   */
+  readonly once?: boolean;
 };
 
 export type Jobs = {
   /**
    * Starts working on `job`. `enqueue` asks for a run: call it after the commit. It rejects when the queue did not take
    * the request, which costs only delay where a sweep finds the row. Asking again before the run starts changes
-   * nothing; asking during it gives one more run afterwards.
+   * nothing; asking during it gives one more run afterwards, unless the job is `once`.
    */
   readonly start: (job: Job) => { readonly enqueue: (id: string) => Promise<void> };
   /**
@@ -134,7 +139,7 @@ export function createJobs(options: Options): Jobs {
   const timer = setInterval(() => void restoreAll(), restoreEveryMs);
   timer.unref();
 
-  const start = ({ name, run, sweeps = [], timeoutMs, concurrency = 1, attempts = ATTEMPTS }: Job) => {
+  const start = ({ name, run, sweeps = [], timeoutMs, concurrency = 1, attempts = ATTEMPTS, once = false }: Job) => {
     const failed = (phase: string) => (error: unknown) => {
       // During an outage BullMQ repeats the same error for every command.
       if (!away) log.warn("jobs.failed", { job: name, phase, kind: kindOf(error) });
@@ -158,7 +163,12 @@ export function createJobs(options: Options): Jobs {
     const enqueue = async (id: string) => {
       try {
         if (producer.status !== "ready") throw new Error("jobs: the queue is away");
-        await queue.add(name, { id }, { deduplication: { id, keepLastIfActive: true } });
+        // BullMQ adds no second job under an id it still has, and takes no `:` in one (docs.bullmq.io/guide/jobs/job-ids).
+        await queue.add(
+          name,
+          { id },
+          once ? { jobId: encodeURIComponent(id) } : { deduplication: { id, keepLastIfActive: true } },
+        );
       } catch (error) {
         missed = true;
         throw error;

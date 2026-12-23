@@ -152,7 +152,7 @@ export function createServer(deps: InternalApiDeps, log: Logger, limits?: { wait
 
 /**
  * PEM text for the internal API's mutual TLS: backend's certificate and key, and the CA that signs every caller's
- * certificate (web, chat-door, plugin worker).
+ * certificate (web, chat-door).
  */
 export type InternalTls = { readonly cert: string; readonly key: string; readonly clientCa: string };
 
@@ -165,8 +165,8 @@ export const serverTls = (tls: InternalTls) =>
   ({ cert: tls.cert, key: tls.key, ca: tls.clientCa, requestCert: true, rejectUnauthorized: true }) as const;
 
 /**
- * Seconds a connection may sit silent before Bun closes it, longer than the slowest route: a plugin worker's run waits
- * for the plugin's whole timeout and grace. A socket closed mid-run would have the worker run the event again.
+ * Seconds a connection may sit silent before Bun closes it, longer than the slowest route: a member's run of a plugin
+ * waits for the plugin's whole timeout and grace, and a socket closed mid-run would lose its answer.
  */
 export const API_IDLE_TIMEOUT_S = 60;
 

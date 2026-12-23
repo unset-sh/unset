@@ -1,8 +1,8 @@
-# The health-check stack for health.test.ts: the indexer and the plugin worker, both from the API image,
-# each with the image's own HEALTHCHECK, beside the migrated Postgres, queue Valkey, Tap and API they depend on (Tap and the API as small stand-ins), and
-# OpenFGA with staging's metrics flags. The test owns its lifecycle (`up --wait`, then `down`) and builds the image when
-# it is missing; it needs only Docker. Local-only values, no secrets. After changing the API, rebuild first:
-#   docker compose -f deploy/test/health/compose.yaml build indexer plugin-worker
+# The health-check stack for health.test.ts: the indexer, from the API image with the image's own HEALTHCHECK, beside the
+# migrated Postgres and the Tap it depends on (a small stand-in), and OpenFGA with staging's metrics flags. The test owns
+# its lifecycle (`up --wait`, then `down`) and builds the image when it is missing; it needs only Docker. Local-only
+# values, no secrets. After changing the API, rebuild first:
+#   docker compose -f deploy/test/health/compose.yaml build indexer
 #   HEALTH_STACK=1 bun test ./deploy/test/health --timeout 900000
 name: unset-health
 services:
@@ -41,11 +41,6 @@ services:
     depends_on:
       postgres: { condition: service_healthy }
 
-  valkey-queue:
-    image: valkey/valkey:9.2.2@sha256:4f4df4329a2987d49cc51196136f523cbba2f8bd331cca23a7d85ca058e2d28d
-    command: ["valkey-server", "--requirepass", "local-only-health-valkey-password-0123456789", "--save", ""]
-    networks: [data]
-
   # Stands in for Tap: a WebSocket channel at /channel that stays open and sends nothing.
   tap:
     image: oven/bun:1.5.0-slim@sha256:87bb0c95059d336a4f0eeb75385e4035a6027e7323ac0d91587c2fa83e44123d
@@ -53,17 +48,6 @@ services:
       - -e
       - Bun.serve({ port:2480, fetch:(r,s)=>s.upgrade(r)?undefined:new Response(null,{status:400}), websocket:{message(){}} })
     networks: [index]
-
-  # Stands in for the API's internal listener: opens a worker session and has nothing to schedule.
-  api:
-    image: oven/bun:1.5.0-slim@sha256:87bb0c95059d336a4f0eeb75385e4035a6027e7323ac0d91587c2fa83e44123d
-    command:
-      - -e
-      - >-
-        Bun.serve({ port:8080, fetch:(r)=>new URL(r.url).pathname.endsWith('/session')
-        ? Response.json({ token:'t'.repeat(43), expiresAt:new Date(Date.now()+3600000).toISOString() })
-        : Response.json({ queued:0 }) })
-    networks: [data]
 
   indexer:
     build: { context: ../../.., dockerfile: apps/api/Dockerfile }
@@ -89,28 +73,6 @@ services:
       migrate: { condition: service_completed_successfully }
       tap: { condition: service_started }
 
-  plugin-worker:
-    build: { context: ../../.., dockerfile: apps/api/Dockerfile }
-    image: ${HEALTH_API_IMAGE:-unset-health-api:test}
-    command: ["src/plugin-worker.ts"]
-    environment:
-      UNSET_ENV: test
-      UNSET_SERVICE: plugin-worker
-      UNSET_COMMIT: "1111111111111111111111111111111111111111"
-      LISTEN_PORT: "8080"
-      API_INTERNAL_URL: http://api:8080
-      PLUGIN_WORKER_SIGNING_KEY_FILE: /run/configs/signing_key
-      VALKEY_URL: redis://valkey-queue:6379
-      VALKEY_PASSWORD_FILE: /run/configs/valkey_password
-    configs:
-      - { source: signing_key, target: /run/configs/signing_key }
-      - { source: valkey_password, target: /run/configs/valkey_password }
-    networks: [data]
-    depends_on:
-      indexer: { condition: service_started }
-      valkey-queue: { condition: service_started }
-      api: { condition: service_started }
-
   openfga:
     image: openfga/openfga:v1.23.0@sha256:2a1b4ef95f2f27e6d420f11cf14390b4f537e699de8d18b6a07d8b355e11cf02
     command: ["run", "--metrics-enabled=true", "--metrics-addr=0.0.0.0:2112"]
@@ -127,10 +89,6 @@ configs:
       ALTER DATABASE postgres OWNER TO migrator;
   pg_password:
     content: local-only-health-password
-  valkey_password:
-    content: local-only-health-valkey-password-0123456789
   # 64 hex characters, as the indexer requires; the stand-in Tap does not check it.
   tap_password:
     content: "0000000000000000000000000000000000000000000000000000000000000000"
-  signing_key:
-    file: ${HEALTH_SIGNING_KEY_FILE:?set by health.test.ts}

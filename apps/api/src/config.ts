@@ -2,7 +2,7 @@
 // LISTEN_PORT) and those of each dependency it builds. A missing or invalid key refuses boot (exit 78). Secrets come
 // only from `<KEY>_FILE` files, which the operator places.
 import { authSecretsFile } from "./libs/auth/secrets.ts";
-import { ed25519KeyFile, requiredEd25519KeyFile } from "./libs/chat-server/index.ts";
+import { ed25519KeyFile } from "./libs/chat-server/index.ts";
 import { LOCAL_PLC_ORIGIN } from "./libs/egress/index.ts";
 import { openFgaFields } from "./libs/openfga/index.ts";
 import { indexerPoolFields, poolFields, postgresFields, postgresFieldsAs } from "./libs/postgres/config.ts";
@@ -67,8 +67,8 @@ const oauthHolds = (config: Readonly<Record<string, unknown>>): boolean => {
 
 /**
  * The internal API's TLS (mutual TLS with its callers, staging included): backend's server certificate and key, and
- * the CA that signs its callers' client certificates; web, chat-door and the plugin worker each present one. Each is
- * a PEM file named by `<KEY>_FILE`, made with unset-sh/deployment's scripts/internal-tls.sh. All three or none; none
+ * the CA that signs its callers' client certificates; web and chat-door each present one. Each is a PEM file
+ * named by `<KEY>_FILE`, made with unset-sh/deployment's scripts/internal-tls.sh. All three or none; none
  * only where UNSET_ENV is dev or test, which serve plain HTTP.
  */
 const TLS_KEYS = ["INTERNAL_TLS_CERT", "INTERNAL_TLS_KEY", "INTERNAL_TLS_CLIENT_CA"] as const;
@@ -115,7 +115,7 @@ const uploadFields = {
   VALKEY_TLS_CA: withRule(optionalSecretFile({ minBytes: 64 }), uploadsHold),
   VALKEY_TIMEOUT_MS: int({ min: 10, max: 5_000, default: 1_000 }),
   /**
-   * The Valkey that keeps what a restart must not lose, the background jobs and the plugin event stream, apart from the
+   * The Valkey that keeps what a restart must not lose, the background jobs, apart from the
    * cache at VALKEY_URL (deploy/services/valkey). Same CA and scheme; its own ACL user (VALKEY_QUEUE_USER) and password
    * (VALKEY_QUEUE_PASSWORD), never in the URL. Only dev and test may leave it out: both then live at VALKEY_URL, and
    * without that no job runs.
@@ -339,11 +339,6 @@ export const backendConfig = defineEntrypointConfig("backend", {
   PLUGIN_DATA_ACCESS_KEY: withRule(optionalSecretFile({ minBytes: 3 }), pluginDataHolds),
   PLUGIN_DATA_SECRET_KEY: withRule(optionalSecretFile({ minBytes: 8 }), pluginDataHolds),
   PLUGIN_PACKAGES: list(str({ pattern: /^[0-9a-f]{64}$/ }), { default: [] }),
-  /**
-   * The plugin worker's raw Ed25519 public key, base64url (key id `plugin-worker`): it signs the envelope that opens its
-   * session (modules/plugin-worker). Unset, or without Valkey or plugins, the worker's routes answer `plugin_worker_off`.
-   */
-  PLUGIN_WORKER_PUBLIC_KEY: rawPublicKey,
   SPACE_NOTIFY_KEY: optionalSecretFile({ minBytes: 32 }),
   /** Our SearXNG (deploy/services/searxng), inside the stack. Unset, web search answers `search_unavailable`. */
   SEARXNG_URL: optionalUrl({ protocols: ["http:", "https:"] }),
@@ -363,45 +358,6 @@ export const backendConfig = defineEntrypointConfig("backend", {
 
 /** @public */
 export type BackendConfig = Config<typeof backendConfig.fields>;
-
-/** Mutual TLS to the API's internal listener: the worker's client certificate, its key and the API's CA, or none in dev and test. */
-const WORKER_TLS = ["API_TLS_CERT", "API_TLS_KEY", "API_CA"] as const;
-const workerTlsHolds = (config: Readonly<Record<string, unknown>>): boolean => {
-  const set = WORKER_TLS.filter((key) => config[key] !== undefined).length;
-  const https = String(config.API_INTERNAL_URL).startsWith("https:");
-  return (set === WORKER_TLS.length && https) || (set === 0 && isDevOrTest(config));
-};
-const workerTlsFile = () => withRule(optionalSecretFile({ minBytes: 64 }), workerTlsHolds);
-
-/**
- * The plugin worker (src/plugin-worker.ts), run from this image as its own service. It holds no secret it shares with
- * the API (decision 9): its own signing key, whose public half the API holds, opens a 10-minute session token, and the
- * API raises events and runs plugins for it. Besides that it has its own client certificate to the API and the queue
- * Valkey it takes events from. No database role, OpenFGA key, package store key or runner address.
- */
-export const pluginWorkerConfig = defineEntrypointConfig("plugin-worker", {
-  /** The API's internal listener, https://api:8080 outside dev and test. */
-  API_INTERNAL_URL: withRule(url({ protocols: ["https:", "http:"] }), workerTlsHolds),
-  API_TLS_CERT: workerTlsFile(),
-  API_TLS_KEY: workerTlsFile(),
-  API_CA: workerTlsFile(),
-  /** The worker's own Ed25519 private key, PKCS #8 PEM; the API's PLUGIN_WORKER_PUBLIC_KEY is its public half. */
-  PLUGIN_WORKER_SIGNING_KEY: requiredEd25519KeyFile(),
-  /** The queue Valkey (VALKEY_QUEUE_URL in the API's configuration) as the worker's own ACL user, its password and CA. */
-  VALKEY_URL: url({ protocols: ["redis:", "rediss:"] }),
-  VALKEY_USER: valkeyUser(),
-  VALKEY_PASSWORD: withRule(
-    optionalSecretFile({ minBytes: 32 }),
-    (config) => isDevOrTest(config) || config.VALKEY_PASSWORD !== undefined,
-  ),
-  VALKEY_TLS_CA: withRule(
-    optionalSecretFile({ minBytes: 64 }),
-    (config) => config.VALKEY_TLS_CA === undefined || String(config.VALKEY_URL).startsWith("rediss:"),
-  ),
-  VALKEY_TIMEOUT_MS: int({ min: 10, max: 5_000, default: 1_000 }),
-  /** The image's health probe: plain HTTP on 127.0.0.1 inside the container (server-kit `probeAnswer`). */
-  PROBE_PORT: int({ min: 1024, max: 65535, default: 8081 }),
-});
 
 /**
  * The indexer (src/indexer.ts), run from this image as its own service: Tap's channel in, the AppView index out, as

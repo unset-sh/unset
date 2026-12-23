@@ -16,7 +16,6 @@ import * as notificationSettings from "../../modules/notification-settings/index
 import * as page from "../../modules/page/index.ts";
 import * as passkey from "../../modules/passkey/index.ts";
 import * as plugins from "../../modules/plugins/index.ts";
-import * as pluginWorker from "../../modules/plugin-worker/index.ts";
 import * as preferences from "../../modules/preferences/index.ts";
 import * as profile from "../../modules/profile/index.ts";
 import { createVisibleCards } from "../../modules/profile/visible-cards.ts";
@@ -55,7 +54,6 @@ export type InternalApiDeps = health.HealthDeps &
   communities.CommunityDeps &
   official.OfficialDeps &
   plugins.PluginDeps &
-  pluginWorker.PluginWorkerDeps &
   agents.AgentDeps &
   spaceSync.SpaceSyncDeps &
   chat.ChatDeps &
@@ -163,7 +161,6 @@ export function internalApi(deps: InternalApiDeps, log?: Logger) {
     .use(communities.plugin(given))
     .use(chat.plugin(given))
     .use(plugins.plugin(given))
-    .use(pluginWorker.plugin({ ...given, log }))
     .use(agents.plugin(given))
     .use(spaceSync.plugin(given));
   for (const route of app.routes) templates.add(route.path);

@@ -149,23 +149,12 @@ const EVENTS = [
   "plugin.call",
   // A plugin package's manifest that Core refused (domains/plugins parseManifest): which field, as reason. No name.
   "plugin.package_refused",
-  // The plugin worker (server/jobs/plugin-worker.ts): events queued (count), a run that failed (the run's error as reason),
-  // one given up after its tries, an entry that did not parse, a delivery the queue no longer holds, the stream nearing
-  // its cap (its length as count), and a loop turn that failed (attempt). No member, plugin or token.
-  "plugin.events_queued",
+  // A member's event for one of their plugins (server/jobs/plugin-events.ts): the plugin's run failed (its error as
+  // reason), and a job whose id names no event this build knows. No member or plugin.
   "plugin.event_failed",
-  "plugin.event_dropped",
   "plugin.event_unreadable",
-  "plugin.event_gone",
-  "plugin.events_near_cap",
-  "plugin.worker_failed",
-  // The plugin worker's session envelope refused by the API (libs/plugin-worker): the status only; check the
-  // worker's clock and that PLUGIN_WORKER_PUBLIC_KEY is its key's public half.
-  "plugin.worker_session_refused",
-  // The API's plugin worker routes (modules/plugin-worker, server/http/route-guards.ts workerAuthz): which step failed as reason
-  // (queue, run, schedule or store). No member, plugin, event id or token.
-  "plugin.worker_run_failed",
-  "plugin.worker_check_failed",
+  // The stored values of lately erased members deleted again (wiring/plugin-leftovers.ts); `count` is how many members.
+  "plugin.leftovers_done",
   // The API could not queue an event about a member for their plugins (domains/plugins/events.ts raiseFor). No member.
   "plugin.event_raise_failed",
   // A failed install whose earlier record or its tuples could not be put back (domains/plugins install). No member or

@@ -1,4 +1,4 @@
-// The staging configuration keeps the health and metrics ports internal: no worker has its health check turned off, no
+// The staging configuration keeps the health and metrics ports internal: the indexer keeps its health check, no
 // service publishes a host port, Traefik routes to neither metrics port, and health.test.ts tests OpenFGA with
 // staging's own metrics flags. It also carries the PDS and Tap settings that ../atproto proves on running containers.
 import { expect, test } from "bun:test";
@@ -17,10 +17,9 @@ type Service = {
 const read = (path: string) => Bun.YAML.parse(readFileSync(path, "utf8")) as { services: Record<string, Service> };
 const services = read(join(staging, "compose.coolify.yaml")).services;
 
-test("the workers keep the image's health check", () => {
-  for (const name of ["plugin-worker", "indexer"]) {
-    expect({ name, disabled: services[name]?.healthcheck?.disable === true }).toEqual({ name, disabled: false });
-  }
+test("the indexer keeps the image's health check", () => {
+  expect(Object.keys(services)).toContain("indexer");
+  expect(services.indexer?.healthcheck?.disable).not.toBe(true);
 });
 
 test("openfga and synapse publish no port", () => {

@@ -47,6 +47,10 @@ const openFgaUrlIsLocalOrHttps = (config: Readonly<Record<string, unknown>>): bo
   return isDevOrTest(config) || value.startsWith("https:");
 };
 
+/**
+ * Needed whatever AUTHZ_MODE says: OpenFGA gets every fact, also while Postgres decides. Only where OpenFGA decides
+ * (`compare`, `openfga`) does the API wait for it to answer with the API's own model before it is ready.
+ */
 export const openFgaFields = {
   /** OpenFGA's HTTP API, reachable only by backend. */
   OPENFGA_URL: withRule(url({ protocols: ["http:", "https:"] }), openFgaUrlIsLocalOrHttps),

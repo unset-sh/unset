@@ -21,7 +21,6 @@ import type { Did } from "../domains/identity/index.ts";
 import { createGraph } from "../domains/graph/graph.ts";
 import { createPageLease } from "../domains/page/page-lease.ts";
 import { createSpaceNotify, watchedSpace } from "../domains/graph/space-notify.ts";
-import { notify } from "../domains/notifications/notifications.ts";
 import {
   createPreferences,
   lockedPreferences,
@@ -31,6 +30,7 @@ import {
 import { UNNOTIFIED_SWEEP_MS } from "../server/jobs/graph-visit.ts";
 import { type GraphJob, type GraphJobPorts, VISIT_MS, wireGraphJob } from "./graph-job.ts";
 import type { JobsWiring } from "./jobs.ts";
+import { type MemberNoticeDeps, memberNotices } from "./member-notices.ts";
 import { memberNotificationSettings } from "./notification-settings.ts";
 import { type Logger, warnOf, warnOnFailure } from "../shared/log/index.ts";
 import { timedStep } from "../shared/log/steps.ts";
@@ -161,24 +161,13 @@ export function wireGraph(deps: GraphDeps, chatBlocks: ChatAccounts["chatBlocks"
 
 /** The entries follows and friendships put in another member's notification list, and take back. */
 export function graphNotices({ log, memberUser, identity, settings, store }: GraphNoticeDeps): GraphNotices {
+  const tellMember = memberNotices({ memberUser, settings, store });
   return {
     // A pointer in the other member's notification list to the actor's DID; the list names them (modules/notifications).
     tell: async (to, reason, about) => {
       try {
-        const userId = await memberUser(to);
-        if (userId === null) return;
-        await notify(
-          // One entry per reason and account a day, however often they follow, unfollow and follow again.
-          {
-            insert: async (notification) => {
-              const choice = await settings.choose(to, notification);
-              if (!choice.show) return;
-              await store.insertUnder(userId, { ...notification, counted: choice.badge }, 1, 24, [to, about]);
-            },
-          },
-          // A did:web longer than a topic may be is in `about` alone.
-          about.length <= 64 ? { reason, topic: about, about } : { reason, about },
-        );
+        // A did:web longer than a topic may be is in `about` alone.
+        await tellMember(to, about.length <= 64 ? { reason, topic: about, about } : { reason, about });
       } catch {
         log.warn("graph.tell_failed", { reason });
       }
@@ -192,9 +181,9 @@ export function graphNotices({ log, memberUser, identity, settings, store }: Gra
   };
 }
 
-type GraphNoticeDeps = Pick<Stores, "log" | "memberUser"> & {
+type GraphNoticeDeps = MemberNoticeDeps & {
+  readonly log: Stores["log"];
   readonly identity: Pick<Stores["identity"], "handleOf">;
-  readonly settings: Pick<ReturnType<typeof memberNotificationSettings>, "choose">;
   readonly store: Pick<Stores["notificationStore"], "insertUnder" | "retract">;
 };
 type GraphNotices = Required<Pick<Parameters<typeof createGraph>[0], "tell" | "untell">>;

@@ -53,10 +53,7 @@ export function wirePages(
     openToVisitors: (dids) => publicPages.openToVisitors(dids),
     handleOf: identity.handleOf,
   });
-  const profileChanged = (did: Did): void => {
-    const at = new Date().toISOString();
-    raisePluginEvent(did, "sh.unset.plugin.event.profileChanged", { at }, at);
-  };
+  const profileChanged = (did: Did): void => raisePluginEvent(did, "sh.unset.plugin.event.profileChanged", new Date());
   /** Leaves what a request could not finish to the page job: the row first, then the prompt. */
   const queuePageChange = (did: Did): Promise<void> =>
     pageChanges.enqueue(did).then(

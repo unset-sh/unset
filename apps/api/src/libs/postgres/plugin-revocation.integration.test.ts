@@ -5,6 +5,7 @@ import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import type { Manifest } from "@unset-sh/plugin-contract";
 import type { Did } from "../../domains/identity/index.ts";
 import { createPlugins, type PluginData, type RunCall } from "../../domains/plugins/index.ts";
+import { memoryData } from "../../domains/plugins/test-ports.ts";
 import { createLogger } from "../../shared/log/index.ts";
 import { createErasedMembers } from "./erased-members.ts";
 import { LockNamespace, withAdvisoryLock } from "./lock.ts";
@@ -15,7 +16,8 @@ import { startTestPostgres, type TestPostgres } from "./test-database.ts";
 const ALICE = `did:plc:${"a".repeat(24)}` as Did;
 const WRITE = "sh.unset.plugin.storage.write";
 const NOTE = { key: "note", value: { text: "kept" } };
-const manifest = { name: "notes", title: "Notes", operations: [WRITE], settings: [] } as unknown as Manifest;
+const QUIET = { key: "quiet", label: "Quiet", kind: "toggle" };
+const manifest = { name: "notes", title: "Notes", operations: [WRITE], settings: [QUIET] } as unknown as Manifest;
 const log = createLogger({ service: "test", commit: "a".repeat(40), env: "test", write: () => {} });
 
 let postgres: TestPostgres;
@@ -35,26 +37,34 @@ beforeAll(async () => {
 afterAll(() => postgres.stop());
 
 /** What both replicas share outside Postgres. */
-let stored: Readonly<Record<string, object>>;
+const values = new Map<string, Readonly<Record<string, object>>>();
+const memory = memoryData(values);
+const stored = async () => (await memory.read(ALICE, "notes")).values;
 let projected: boolean;
-/** Awaited by OpenFGA's stand-in once it has read its answer, and by the store before it writes. */
+/** Awaited by OpenFGA's stand-in once it has read its answer, and by the store before it makes an object and before it writes. */
 let answering: () => Promise<void>;
+let creating: () => Promise<void>;
 let writing: () => Promise<void>;
 const nothing = async () => {};
 
 beforeEach(async () => {
   await postgres.empty(database);
-  stored = {};
+  values.clear();
   projected = true;
   answering = nothing;
+  creating = nothing;
   writing = nothing;
 });
 
 const data: PluginData = {
-  read: async () => stored,
-  write: async (_member, _plugin, values) => {
+  ...memory,
+  create: async (...object) => {
+    await creating();
+    return await memory.create(...object);
+  },
+  write: async (...sent) => {
     await writing();
-    stored = values;
+    await memory.write(...sent);
   },
 };
 
@@ -97,6 +107,8 @@ const replica = (index: 0 | 1, plugin: (call: RunCall) => Promise<unknown> = asy
   return { plugins, store, erased };
 };
 
+type Replica = ReturnType<typeof replica>;
+
 /** A point one side reaches and waits at until the other lets it go on. */
 const gate = () => {
   const reached = Promise.withResolvers<void>();
@@ -137,7 +149,7 @@ test("a write allowed before the plugin was removed elsewhere stores nothing aft
   expect(await replica(1).plugins.remove(ALICE, "notes")).toBe("removed");
   checked.open();
   expect(await run).toEqual({ ok: true, value: { ok: false, error: "denied" } });
-  expect(stored).toEqual({});
+  expect(await stored()).toEqual({});
 });
 
 test("a removal waits for a write already being made, then deletes it", async () => {
@@ -152,8 +164,37 @@ test("a removal waits for a write already being made, then deletes it", async ()
   written.open();
   expect(await run).toEqual({ ok: true, value: { ok: true, value: undefined } });
   expect(await removal).toBe("removed");
-  expect(stored).toEqual({});
+  expect(await stored()).toEqual({});
 });
+
+test.each([
+  ["a plugin's", (app: Replica) => app.plugins.invoke(ALICE, "notes", null), { ok: false, error: "denied" }],
+  [
+    "the member's options as a",
+    (app: Replica) => app.plugins.saveSettings(ALICE, "notes", { quiet: true }),
+    "not_found",
+  ],
+] as const)(
+  "%s first write whose lock was lost leaves no values, though it arrives after a removal and another install",
+  async (_whose, write, refused) => {
+    const sent = gate();
+    creating = sent.wait;
+    const writer = replica(0, (call) => call(WRITE, NOTE));
+    await install(writer.store);
+    const writes = write(writer);
+    await sent.reached;
+    await postgres.sql(
+      database,
+      "SELECT pg_terminate_backend(pid) FROM pg_locks WHERE locktype = 'advisory' AND granted",
+    );
+    const other = replica(1);
+    expect(await other.plugins.remove(ALICE, "notes")).toBe("removed");
+    await install(other.store);
+    sent.open();
+    expect(await writes).toEqual(typeof refused === "string" ? refused : { ok: true, value: refused });
+    expect(await stored()).toEqual({});
+  },
+);
 
 test("a run going when its member's erasure begins elsewhere can call nothing more, and no other run starts", async () => {
   const started = gate();
@@ -169,7 +210,7 @@ test("a run going when its member's erasure begins elsewhere can call nothing mo
   expect(await other.plugins.invoke(ALICE, "notes", null)).toBeNull();
   started.open();
   expect(await run).toEqual({ ok: true, value: { ok: false, error: "denied" } });
-  expect(stored).toEqual({});
+  expect(await stored()).toEqual({});
 });
 
 test("a write allowed before its member's erasure began stores nothing once the plugins' data is gone", async () => {
@@ -184,7 +225,7 @@ test("a write allowed before its member's erasure began stores nothing once the 
   await other.plugins.forget(ALICE);
   checked.open();
   expect(await run).toEqual({ ok: true, value: { ok: false, error: "denied" } });
-  expect(stored).toEqual({});
+  expect(await stored()).toEqual({});
 });
 
 test("a member whose erasure was called off has their plugins back", async () => {

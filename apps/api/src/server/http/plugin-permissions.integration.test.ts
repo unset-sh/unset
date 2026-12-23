@@ -1,5 +1,5 @@
-// What an installed plugin may do for its member, over HTTP: the member runs it (POST /me/plugins/:name/invoke) or the
-// worker does for an event, and the plugin calls Core back through its run. Sessions and installations are
+// What an installed plugin may do for its member, over HTTP: the member runs it (POST /me/plugins/:name/invoke) or Core
+// does for an event, and the plugin calls Core back through its run. Sessions and installations are
 // in Postgres and OpenFGA decides; the runner stands in, and does what `plugin` tells it with the run's calls
 // (libs/plugin-sandbox tests the socket they arrive on). Fails, never skips, without Postgres and OpenFGA.
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
@@ -17,6 +17,7 @@ import type { Authorizer } from "../../domains/authz/index.ts";
 import { createPublicPages, type PublicPages } from "../../domains/authz/public-page.ts";
 import { type Did, parseDid } from "../../domains/identity/index.ts";
 import { createPlugins, type InstallationStore, type RunCall } from "../../domains/plugins/index.ts";
+import { memoryData } from "../../domains/plugins/test-ports.ts";
 import { startTestMembers } from "../../libs/auth/test-members.ts";
 import { startTestOpenFga } from "../../libs/openfga/test-store.ts";
 import { createNotificationStore } from "../../libs/postgres/notification-store.ts";
@@ -34,7 +35,6 @@ import { testDeps, WEB_ORIGIN } from "./test-deps/index.ts";
 const ME = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;
 const OTHER = parseDid("did:plc:bbbbbbbbbbbbbbbbbbbbbbbb") as Did;
 const AUTHOR = "did:web:unset.sh";
-const WORKER = "W".repeat(43);
 
 /** A valid input for each operation a plugin calls. Every operation has one here, or is an event. */
 const INPUTS: Record<Exclude<OperationName, EventName>, unknown> = {
@@ -85,6 +85,8 @@ const tokens = new Map<Did, string>();
 const values = new Map<string, Readonly<Record<string, object>>>();
 /** Where a notice is held once Core has checked it and before it is written; it goes straight on otherwise. */
 let beforeNotice: () => Promise<void> = async () => {};
+/** Where a notice is held after Core's last check of it, on its way into the inbox. */
+let beforeInsert: () => Promise<void> = async () => {};
 /** What the plugin does with its way to call Core, and the clock its deadline is read from. */
 let plugin: (core: RunCall) => Promise<unknown>;
 let now: () => number;
@@ -171,6 +173,7 @@ beforeAll(async () => {
   const stopping = (at: string) => {
     if (stopsAt === at) throw new Error(`stopped at ${at}`);
   };
+  const stored = memoryData(values);
   plugins = createPlugins({
     catalog: {
       list: async () =>
@@ -210,7 +213,12 @@ beforeAll(async () => {
       readProfile: async (_member, did) => ({ did }),
       notify: pluginNotices({
         memberUser: userOf,
-        store: notifications,
+        store: {
+          insertPermitted: async (...notice) => {
+            await beforeInsert();
+            return await notifications.insertPermitted(...notice);
+          },
+        },
         limit: async () => true,
         choose: async () => {
           await beforeNotice();
@@ -223,10 +231,10 @@ beforeAll(async () => {
       clearBookmarkPlaces: async () => stopping("the bookmark places"),
     },
     data: {
-      read: async (member, name) => values.get(`${member}/${name}`) ?? {},
-      write: async (member, name, written) => {
-        if (Object.keys(written).length === 0) stopping("the stored values");
-        values.set(`${member}/${name}`, written);
+      ...stored,
+      remove: async (...from) => {
+        stopping("the stored values");
+        await stored.remove(...from);
       },
     },
     serializeInstall: (key, work) => oneChange(key, work),
@@ -243,19 +251,6 @@ beforeAll(async () => {
         (headers) => members.sessions.viewer(headers),
         async () => ({ status: "invalid" }),
       ),
-      pluginWorker: {
-        open: async () => "refused",
-        check: async (token) => (token === WORKER ? "ok" : "refused"),
-        schedule: async () => 0,
-        // The queue's id names the event here, so each case raises its own.
-        held: async (id) => ({
-          did: ME,
-          plugin: "one",
-          event: EVENTS[Number(id.split("-")[1])] as EventName,
-          input: {},
-        }),
-        runEvent: ({ did, plugin: name, event, input }) => plugins.runEvent(did, name, event, input),
-      },
     }),
   );
   for (const did of [ME, OTHER]) {
@@ -276,6 +271,7 @@ beforeEach(async () => {
   stopsAt = null;
   confirmation = null;
   beforeNotice = async () => {};
+  beforeInsert = async () => {};
   decides = deciders.Postgres.up;
   plugin = async () => "ran";
   values.clear();
@@ -287,9 +283,9 @@ beforeEach(async () => {
   }
 });
 
-test("the calls and the events are the eleven operations a member can grant", () => {
+test("the calls and the events are the nine operations a member can grant", () => {
   expect(new Set([...CALLS, ...EVENTS].map((operation) => grantOf(operation)))).toEqual(new Set(GRANTS));
-  expect(GRANTS).toHaveLength(11);
+  expect(GRANTS).toHaveLength(9);
 });
 
 /** Who decides. The installation's row and OpenFGA's copy both have to grant it, whoever does. */
@@ -321,6 +317,20 @@ describe.each(DECIDERS)("decided by %s", (by) => {
         await install(ME, [operation]);
         plugin = async (core) => [await call(core), await change(), await call(core)];
         expect(await run(ME)).toEqual(["ok", null, "denied"]);
+      }
+    });
+
+    test("stays denied to a run whose plugin was given it back, and is answered to the next run", async () => {
+      for (const taken of [
+        () => install(ME, others),
+        () => install(ME, [operation], { enabled: false }),
+        () => store.remove(ME, "one"),
+      ]) {
+        await install(ME, [operation]);
+        plugin = async (core) => [await call(core), await taken(), await install(ME, [operation]), await call(core)];
+        expect(await run(ME)).toEqual(["ok", null, null, "denied"]);
+        plugin = call;
+        expect(await run(ME)).toBe("ok");
       }
     });
 
@@ -386,7 +396,8 @@ describe.each(DECIDERS)("decided by %s", (by) => {
         const unrevoked = by === "OpenFGA" && failing === "the grants";
         expect(await authorizerSays(step)).toBe(unrevoked ? "allow" : "deny");
         expect(await run(ME)).toBe("404 not_found");
-        expect(await plugins.runEvent(ME, "one", event, {})).toBeNull();
+        const version = (await store.get(ME, "one"))?.version ?? "";
+        expect(await plugins.runEvent({ did: ME, plugin: "one", event, version }, {})).toBeNull();
         stopsAt = null;
         expect(await plugins.remove(ME, "one")).toBe("removed");
         expect(await store.get(ME, "one")).toBeNull();
@@ -407,14 +418,8 @@ describe.each(DECIDERS)("decided by %s", (by) => {
   });
 
   describe.each(EVENTS)("a run for %s", (event) => {
-    const raise = async (bearer = WORKER) => {
-      const answer = await post(
-        "/internal/plugin-worker/run",
-        { id: `1765281600000-${EVENTS.indexOf(event)}` },
-        bearer,
-      );
-      return answer.status === 200 ? answer.body : `${answer.status} ${answer.body.code}`;
-    };
+    const raise = async () =>
+      plugins.runEvent({ did: ME, plugin: "one", event, version: (await store.get(ME, "one"))?.version ?? "" }, {});
     const others = OPERATION_NAMES.filter((name) => name !== event);
     let ran = 0;
     beforeEach(() => {
@@ -425,20 +430,18 @@ describe.each(DECIDERS)("decided by %s", (by) => {
       };
     });
 
-    test("starts only with the grant, switched on, for the worker's own token", async () => {
-      const notRun = { outcome: null };
+    test("starts only with the grant, switched on", async () => {
       await install(ME, [event]);
-      expect([await raise(), ran]).toEqual([{ outcome: { ok: true } }, 1]);
-      expect([await raise(tokens.get(ME)), ran]).toEqual(["401 worker_refused", 1]);
+      expect([await raise(), ran]).toEqual([{ ok: true, value: "undeclared" }, 1]);
       await install(ME, others);
-      expect([await raise(), ran]).toEqual([notRun, 1]);
+      expect([await raise(), ran]).toEqual([null, 1]);
       await install(ME, [event], { enabled: false });
-      expect([await raise(), ran]).toEqual([notRun, 1]);
+      expect([await raise(), ran]).toEqual([null, 1]);
       await install(ME, [event]);
       decides = { may: async () => "deny" };
-      expect([await raise(), ran]).toEqual([notRun, 1]);
+      expect([await raise(), ran]).toEqual([null, 1]);
       decides = deciders[by].down;
-      expect([await raise(), ran]).toEqual([{ outcome: { ok: false, error: "unavailable" } }, 1]);
+      expect([await raise(), ran]).toEqual([{ ok: false, error: "unavailable" }, 1]);
     });
 
     test("is Core's to raise: a plugin holding the grant cannot call it", async () => {
@@ -521,13 +524,15 @@ describe("a notice on its way when its plugin is taken away", () => {
     const response = await asMember("GET", "/me/notifications");
     return ((await response.json()) as { data: readonly { text: string }[] }).data.map((entry) => entry.text);
   };
-  /** What the plugin is told of a notice `change` came before, once Core had checked it. */
-  const overtakenBy = async (text: string, change: () => Promise<void>) => {
+  /** What the plugin is told of a notice `change` came before, while it was held at `where`. */
+  const overtakenBy = async (text: string, change: () => Promise<void>, where: "check" | "insert" = "check") => {
     const [reached, release] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
-    beforeNotice = () => {
+    const hold = () => {
       reached.resolve();
       return release.promise;
     };
+    if (where === "check") beforeNotice = hold;
+    else beforeInsert = hold;
     plugin = (core) => callCore(core, NOTIFY, { text });
     const running = run(ME);
     await reached.promise;
@@ -544,10 +549,19 @@ describe("a notice on its way when its plugin is taken away", () => {
         expect((await asMember("PUT", "/me/plugins/one", kept)).ok).toBe(true);
       },
     ],
+    [
+      "removed and installed again",
+      async () => {
+        expect((await asMember("DELETE", "/me/plugins/one")).ok).toBe(true);
+        await install(ME, [NOTIFY]);
+      },
+    ],
   ] as const)("is not delivered once the plugin is %s", async (what, change) => {
-    await install(ME, [NOTIFY]);
-    expect(await overtakenBy(`${what} before it`, change)).toBe("denied");
-    expect(await listed()).not.toContain(`${what} before it`);
+    for (const where of ["check", "insert"] as const) {
+      await install(ME, [NOTIFY]);
+      expect(await overtakenBy(`${what} before the ${where}`, change, where)).toBe("denied");
+      expect(await listed()).not.toContain(`${what} before the ${where}`);
+    }
   });
 
   test("is delivered when the plugin still may", async () => {
@@ -589,10 +603,7 @@ describe("a member's run", () => {
     expect((await asOther("DELETE", "/me/plugins/one")).status).toBe(204);
     // The id OpenFGA holds the installation under is not a name the route takes.
     expect((await asOther("DELETE", `/me/plugins/${encodeURIComponent(`${ME}/one`)}`)).status).toBe(422);
-    expect([...values]).toEqual([
-      [`${ME}/one`, { kept: { a: 1 } }],
-      [`${OTHER}/one`, {}],
-    ]);
+    expect([...values]).toEqual([[`${ME}/one`, { kept: { a: 1 } }]]);
     expect(await run(ME)).toBe("ran");
     plugin = (core) => callCore(core, "sh.unset.plugin.storage.read", INPUTS["sh.unset.plugin.storage.read"]);
     expect(await run(ME)).toBe("ok");

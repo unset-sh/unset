@@ -1,7 +1,7 @@
 // The narrow housekeeping the API runs at startup and hourly (apps/api/AGENTS.md): old notifications, expired sessions
 // with their grants and chat devices, evidence past retention, erasures that stopped part-way, sign-ups abandoned before
-// the terms, and agents' expired tokens, each on a timer here; and expired OAuth state and old leases, BullMQ jobs. Reads
-// enforce each expiry without them.
+// the terms, and agents' expired tokens, each on a timer here; and expired OAuth state, old leases and what plugins left
+// of erased members, each a BullMQ job. Reads enforce each expiry without them.
 import {
   createAgentTokenSweep,
   createErasureRetry,
@@ -13,6 +13,8 @@ import { startCleanup } from "../server/jobs/cleanup.ts";
 import type { AuthWiring } from "./auth.ts";
 import type { ChatAccounts } from "./chat-accounts.ts";
 import type { JobsWiring } from "./jobs.ts";
+import { wirePluginLeftovers } from "./plugin-leftovers.ts";
+import type { PluginWiring } from "./plugins.ts";
 import type { Stores } from "./stores.ts";
 import type { Uploads } from "./uploads.ts";
 
@@ -24,8 +26,10 @@ export function wireHousekeeping(
   { evidenceStore }: Uploads,
   { sessionEnds, sessionEndStore, chatAccountMaker }: ChatAccounts,
   { grant, eraseUser, erasedMembers }: AuthWiring,
+  { plugins }: PluginWiring,
   jobs: JobsWiring,
 ) {
+  if (jobs !== undefined && plugins !== undefined) wirePluginLeftovers({ log, erased: erasedMembers, plugins }, jobs);
   jobs?.start({
     name: "oauth-state",
     sweeps: [{ id: "expired", cron: "0 * * * *" }],

@@ -13,7 +13,6 @@
   "scripts": {
     "start": "bun src/main.ts",
     "duplicates:count": "bun src/count-duplicates.ts",
-    "plugin:worker": "bun src/plugin-worker.ts",
     "indexer": "bun src/indexer.ts",
     "typecheck": "bun run generate && tsc -p tsconfig.json",
     "boundaries": "bun --bun depcruise --config .dependency-cruiser.cjs src scripts",
