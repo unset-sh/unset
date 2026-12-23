@@ -131,7 +131,8 @@ Unit tests answer for outside services with fakes. Each fake below has a check t
 calls, so a fake that drifts from the real answer fails somewhere. `bun run check:pds` runs the `.check.ts` files against
 the chatbrowser stack (`deploy/environments/chatbrowser`), and the nightly full-stack run runs them too.
 `bun run check:removals` starts two PDS of its own and shows that ended access holds while one is stopped or a process is killed
-([spaces](protocol/spaces.md#running-the-check)).
+([spaces](protocol/spaces.md#running-the-check)). `bun run check:relationships` does the same for friend requests, blocks and lost
+notices ([friendship](protocol/friendship.md)). Both need Docker and Postgres, and neither runs in the nightly run.
 `pds-contract.check.ts` holds each JSON answer to its output lexicon with `lexicons.assertValidXrpcOutput` from
 `@atproto/api`, and reads it with the API's own adapters.
 `new-card-race.check.ts` sends two creates at one record key to the PDS together, in the repo and in the personal space,
