@@ -149,7 +149,7 @@ export type OAuthSessionStore<V> = SealedStore<V> & {
   /**
    * Stores a sign-in's `value`: in place of `over`, or in a new row without one. The value of `over` goes to
    * `app.replaced_grant` in the same statement, where it waits to be ended. When the row holds something else, or
-   * `over` is gone (a sign-out, a deleted account), `store.superseded`.
+   * `over` is gone (a sign-out, a deleted account), or the account is being deleted or gone, `store.superseded`.
    */
   setOver(did: string, over: Replaceable<V> | undefined, value: V): Promise<void>;
   /**
@@ -161,6 +161,9 @@ export type OAuthSessionStore<V> = SealedStore<V> & {
   /** Deletes the row while it holds a version in `known`. */
   delKnown(did: string, known: readonly string[]): Promise<void>;
 };
+
+/** Whether `did`'s account is there and not being deleted, from here until the write commits (`sign_in_while_here`). */
+const admitted = (did: string) => sql`app.admits_sign_in(${did})`;
 
 export function createOAuthSessionStore<V extends BoundToKey & object>(options: Options): OAuthSessionStore<V> {
   const { pool } = options;
@@ -188,7 +191,7 @@ export function createOAuthSessionStore<V extends BoundToKey & object>(options: 
     const update = db
       .update(oauthSession)
       .set(columns)
-      .where(and(eq(oauthSession.did, did), eq(oauthSession.sealed, over.version)));
+      .where(and(eq(oauthSession.did, did), eq(oauthSession.sealed, over.version), admitted(did)));
     // What is not read cannot be ended at its server.
     if (over.value === undefined) return compile<{ count: number }>(pool, update);
     const id = crypto.randomUUID();
@@ -263,7 +266,18 @@ export function createOAuthSessionStore<V extends BoundToKey & object>(options: 
               pool,
               db
                 .insert(oauthSession)
-                .values({ did, ...columns })
+                .select(
+                  db
+                    .select({
+                      did: sql<string>`${did}::types.did`.as("did"),
+                      sealed: sql<string>`${columns.sealed}::types.sealed`.as("sealed"),
+                      jwe: sql<string>`${columns.jwe}::types.jwe`.as("jwe"),
+                      clientKid: sql<string>`${columns.clientKid}::text`.as("client_kid"),
+                      updatedAt: sql<Date>`now()`.as("updated_at"),
+                    })
+                    .from(sql`(SELECT) AS one_row`)
+                    .where(admitted(did)),
+                )
                 .onConflictDoNothing(),
             )
           : await replaceRow(did, columns, over);

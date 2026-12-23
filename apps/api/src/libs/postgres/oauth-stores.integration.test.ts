@@ -1,11 +1,14 @@
 // The OAuth client's state and session stores against real Postgres, connected
 // as `backend`. What they store is sealed, bound to its row, and read back only before it expires; a row that does not
 // open is deleted and reads as missing.
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import type { Did } from "../../shared/identity/index.ts";
 import type { LogEvent, LogFields, Logger } from "../../shared/log/index.ts";
 import { createJweSealer, parseKeyring } from "@unset-sh/seal";
 import { createOAuthSessionStore, createOAuthStateStore, oauthSessionExists } from "./oauth-stores.ts";
+import { createErasedMembers } from "./erased-members.ts";
 import type { Pool } from "./pool.ts";
+import { signUp } from "./test-account.ts";
 import { startTestPostgres, type TestPostgres } from "./test-database.ts";
 
 let postgres: TestPostgres;
@@ -200,6 +203,7 @@ describe("oauth stores", () => {
     const grant = (a: string): Saved => ({ authMethod: { method: "private_key_jwt", kid: "A" }, tokenSet: { a } });
     const stored = async () => (await other.get(did))?.tokenSet.a;
 
+    await signUp(admin, did);
     // Nothing was stored when this sign-in looked, and another one came first.
     await other.set(did, grant("first"));
     await expect(mine.setOver(did, undefined, grant("late"))).rejects.toMatchObject({ code: "store.superseded" });
@@ -238,6 +242,7 @@ describe("oauth stores", () => {
     await expect(session.get(did)).rejects.toMatchObject({ code: "store.old_format" });
     expect(await session.current(did)).toBe("s1.k1.x");
 
+    await signUp(admin, did);
     const old = await session.replaceable(did);
     expect(old).toEqual({ version: "s1.k1.x", value: undefined });
     await session.setOver(did, old, grant);
@@ -288,5 +293,103 @@ describe("oauth stores", () => {
     expect(await oauthSessionExists(backend, DID_A.replace(/a$/, "z"))).toBe(false);
     await session.del(did);
     expect(await oauthSessionExists(backend, did)).toBe(false);
+  });
+});
+
+describe("a sign-in's grant against its account's deletion", () => {
+  const DID = "did:plc:dddddddddddddddddddddddd" as Did;
+  const grant = (a: string): Saved => ({ authMethod: { method: "none" }, tokenSet: { a } });
+  const held = () =>
+    admin(`SELECT (SELECT count(*) FROM app.oauth_session WHERE did = '${DID}'),
+                  (SELECT count(*) FROM app.replaced_grant WHERE did = '${DID}')`);
+  /** Stores that work inside `tx`: a transaction of their own is this one. */
+  const within = (tx: Pool): Pool =>
+    new Proxy(tx, {
+      get: (target, key) =>
+        key === "begin"
+          ? (work: (sql: Pool) => Promise<unknown>) => work(target)
+          : (Reflect.get(target, key, target) as unknown),
+    });
+  const deletion = (pool: Pool) =>
+    createErasedMembers(pool, { pool, log: silent }, (_did, work) => work(new AbortController().signal)).begin(DID);
+  /** Until `work` is over, or waits for the member's lock. */
+  async function settledOrWaiting(work: Promise<unknown>) {
+    let over = false;
+    void work.catch(() => undefined).finally(() => (over = true));
+    while (!over && (await admin("SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted")) === "0")
+      await Bun.sleep(5);
+  }
+  /** The first grant of the account, or one in place of `old`. */
+  const CASES = ["the first grant", "a grant in place of another"] as const;
+
+  beforeEach(async () => {
+    await postgres.empty(database);
+    await signUp(admin, DID);
+  });
+
+  describe.each(CASES)("%s", (which) => {
+    const before = which === "the first grant" ? "0|0" : "1|0";
+    const after = which === "the first grant" ? "1|0" : "1|1";
+    async function signIn() {
+      const { session } = setup();
+      if (which === "a grant in place of another") await session.setOver(DID, undefined, grant("old"));
+      const old = await session.replaceable(DID);
+      return (pool: Pool = backend) => setup(pool).session.setOver(DID, old, grant("new"));
+    }
+
+    test("is refused once the deletion is on record", async () => {
+      const store = await signIn();
+      await deletion(backend);
+      await expect(store()).rejects.toMatchObject({ code: "store.superseded" });
+      expect(await held()).toBe(before);
+    });
+
+    test("is refused when the deletion is recorded while it waits", async () => {
+      const store = await signIn();
+      let stored: Promise<unknown> | undefined;
+      await backend.begin(async (tx) => {
+        await deletion(within(tx));
+        stored = store().then(
+          () => "stored",
+          (error: { code?: string }) => error.code,
+        );
+        await settledOrWaiting(stored);
+      });
+      expect(await stored).toBe("store.superseded");
+      expect(await held()).toBe(before);
+    });
+
+    test("lands before the deletion is on record, which then finds it", async () => {
+      const store = await signIn();
+      let deleted: Promise<unknown> | undefined;
+      await backend.begin(async (tx) => {
+        await store(within(tx));
+        deleted = deletion(backend);
+        await settledOrWaiting(deleted);
+        expect(await admin(`SELECT count(*) FROM app.erasure_pending`)).toBe("0");
+      });
+      await deleted;
+      expect(await held()).toBe(after);
+    });
+
+    test("is refused once the account is gone", async () => {
+      const store = await signIn();
+      await admin(`DELETE FROM auth."user"; INSERT INTO app.erased_member (did) VALUES ('${DID}')`);
+      await expect(store()).rejects.toMatchObject({ code: "store.superseded" });
+    });
+
+    test("is stored for someone who is back and has not agreed to the terms yet", async () => {
+      const store = await signIn();
+      await admin(`INSERT INTO app.erased_member (did) VALUES ('${DID}')`);
+      await store();
+      expect(await held()).toBe(after);
+    });
+
+    test("is stored for a sign-up that was queued as abandoned", async () => {
+      const store = await signIn();
+      await admin(`INSERT INTO app.erasure_pending (did, next_at, kind) VALUES ('${DID}', now(), 'abandoned')`);
+      await store();
+      expect(await held()).toBe(after);
+    });
   });
 });

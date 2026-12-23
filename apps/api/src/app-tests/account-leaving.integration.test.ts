@@ -36,7 +36,7 @@ async function start(stopAfter?: ErasureStep) {
 }
 async function signedIn(api: Api, did: Did): Promise<string> {
   const token = await api.signIn(did);
-  if (token === null) throw new Error("the sign-in was refused");
+  if (token === null) throw new Error(`the sign-in was refused: ${logged.slice(-3).join(" ")}`);
   return token;
 }
 const userOf = (did: Did) => admin(`SELECT "userId" FROM auth.account WHERE "accountId" = '${did}'`);

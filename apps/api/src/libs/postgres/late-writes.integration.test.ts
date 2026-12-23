@@ -342,7 +342,8 @@ test("every column that names a member is one of these writes, or is kept clean 
     "app.erasure_pending.did": "erasure's own record",
     "app.group_grant.group_did": "names a community, not a member",
     "app.notification.about": "written with the notification, which asks for both members",
-    "app.oauth_session.did": "stored by a sign-in, whose lock keeps the erasure away",
+    "app.oauth_session.did":
+      "a sign-in asks for the account as it stores it (oauth-stores.integration.test.ts); a renewal adds no row",
     "app.replaced_grant.did": "written with that, in the same statement",
     "appview.page_change.did": "a page to look at again; the page job deletes it",
   };
