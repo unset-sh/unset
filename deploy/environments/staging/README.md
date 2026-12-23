@@ -836,7 +836,8 @@ caps the disk the journal may take; set it from the VM's free space. `docker log
 driver, and `journalctl CONTAINER_NAME=<container>` reads the same lines.
 
 The notice also says these logs name no member. Our own loggers see to that; for the others it is a setting, which
-`scripts/staging-log-privacy.test.ts` checks:
+`scripts/staging-log-privacy.test.ts` checks. It keeps out what they write for every request; a line from `warn` up can
+still name a member:
 
 - **Postgres** logs a slow statement without its values and a refused row without its key. To find an error, read its code
   (`23505`), the constraint in its message and the statement below it. A message that quotes a word it could not read still
