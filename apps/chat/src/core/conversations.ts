@@ -123,6 +123,11 @@ export const INLINE_TYPES: readonly string[] = ["image/jpeg", "image/png", "imag
  */
 export type SendFileOutcome = "started" | "too_large" | "picture_refused" | "location_risk" | "failed";
 
+/** A copy of the chosen files: a file input's list is live and empties when the input is cleared. */
+export function attachedFiles(files: ArrayLike<File> | Iterable<File> | null | undefined): File[] {
+  return files == null ? [] : Array.from(files);
+}
+
 /** A file name as the conversation shows it: no format or control characters, at most 200 characters, never empty. */
 export const shownName = (name: string): string =>
   name

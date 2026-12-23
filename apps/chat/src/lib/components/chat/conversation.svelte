@@ -36,6 +36,7 @@
     type Safety,
     type Partner,
     type SendFileOutcome,
+    attachedFiles,
   } from "../../../core/conversations.ts";
   import { Icon } from "@unset-sh/ui/components/icon/index.js";
   import * as Alert from "@unset-sh/ui/components/ui/alert/index.js";
@@ -246,11 +247,12 @@
   };
   let picker: HTMLInputElement | undefined = $state();
 
-  async function sendFiles(files: FileList | null | undefined) {
-    if (files == null || files.length === 0) return;
+  async function sendFiles(files: ArrayLike<File> | Iterable<File> | null | undefined) {
+    const chosen = attachedFiles(files);
+    if (chosen.length === 0) return;
     atBottom = true;
     problem = null;
-    for (const file of files) {
+    for (const file of chosen) {
       const outcome = await conversations.sendFile(id, file);
       if (outcome !== "started") problem = `${file.name}: ${FILE_PROBLEMS[outcome]}`;
     }
@@ -713,8 +715,9 @@
         multiple
         hidden
         onchange={(event) => {
-          void sendFiles(event.currentTarget.files);
+          const chosen = attachedFiles(event.currentTarget.files);
           event.currentTarget.value = "";
+          void sendFiles(chosen);
         }}
       />
       <Button
