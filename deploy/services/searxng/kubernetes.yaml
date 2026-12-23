@@ -1,0 +1,83 @@
+# SearXNG on K3s (compose.yaml says what it does and why its key is made at each start). The environment's network rules
+# let only the API in, and out only to Smokescreen and the cluster's DNS. It keeps nothing: no volume and no Secret.
+apiVersion: v1
+kind: Service
+metadata:
+  name: searxng
+  namespace: unset
+  labels: { unset.sh/phase: app }
+spec:
+  selector: { app: searxng }
+  ports: [{ port: 8080 }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: searxng
+  namespace: unset
+  labels: { unset.sh/phase: app }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: searxng } }
+  template:
+    metadata:
+      labels: { app: searxng }
+    spec:
+      # It reads what strangers' sites answer: whoever broke out of it is nobody on the node.
+      hostUsers: false
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        {
+          runAsNonRoot: true,
+          runAsUser: 65532,
+          runAsGroup: 65532,
+          fsGroup: 65532,
+          seccompProfile: { type: RuntimeDefault },
+          sysctls: [{ name: net.ipv4.ping_group_range, value: "1 0" }],
+        }
+      initContainers:
+        # Its picture proxy fetches any address it signed, so it starts only once nothing but Smokescreen is open to it
+        # (../unset/await-policy.ts). Its own image has no Bun.
+        - name: await-policy
+          image: oven/bun:1.5.0-slim@sha256:87bb0c95059d336a4f0eeb75385e4035a6027e7323ac0d91587c2fa83e44123d
+          command: [bun, --no-env-file, /etc/await-policy/await-policy.ts]
+          env:
+            - { name: NODE, valueFrom: { fieldRef: { fieldPath: status.hostIP } } }
+            - { name: FORBIDDEN, value: "$(NODE):10250 $(KUBERNETES_SERVICE_HOST):443" }
+          securityContext:
+            { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+          resources: { requests: { cpu: 50m, memory: 64Mi }, limits: { cpu: 500m, memory: 128Mi } }
+          volumeMounts: [{ name: await-policy, mountPath: /etc/await-policy, readOnly: true }]
+      containers:
+        - name: searxng
+          image: searxng/searxng:2026.12.1-21ec6283b@sha256:d33fb80abb0cfc1fcb131d2d6eb85f9de0db11c6b0c37b173f2131611cc5566e
+          securityContext:
+            { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+          command:
+            - /bin/sh
+            - -c
+            - SEARXNG_SECRET="$(od -An -tx1 -N32 /dev/urandom | tr -d ' \n')" exec /usr/local/searxng/entrypoint.sh
+          env: [{ name: SEARXNG_IMAGE_PROXY, value: "true" }]
+          ports: [{ containerPort: 8080 }]
+          readinessProbe: { httpGet: { path: /healthz, port: 8080 }, timeoutSeconds: 3 }
+          livenessProbe:
+            { httpGet: { path: /healthz, port: 8080 }, periodSeconds: 20, timeoutSeconds: 5, failureThreshold: 6 }
+          resources: { requests: { cpu: 50m, memory: 192Mi }, limits: { cpu: 500m, memory: 512Mi } }
+          volumeMounts:
+            - { name: files, mountPath: /etc/searxng/settings.yml, subPath: settings.yml, readOnly: true }
+            - name: files
+              mountPath: /usr/local/searxng/searx/plugins/unset_json_images.py
+              subPath: unset_json_images.py
+              readOnly: true
+            - name: files
+              mountPath: /usr/local/searxng/searx/plugins/unset_engine_limit.py
+              subPath: unset_engine_limit.py
+              readOnly: true
+            - { name: tmp, mountPath: /tmp }
+            - { name: cache, mountPath: /var/cache/searxng }
+      volumes:
+        - { name: files, configMap: { name: searxng } }
+        - { name: await-policy, configMap: { name: await-policy } }
+        - { name: tmp, emptyDir: { sizeLimit: 128Mi } }
+        - { name: cache, emptyDir: { sizeLimit: 64Mi } }
