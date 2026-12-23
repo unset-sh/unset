@@ -38,6 +38,8 @@ type Host = {
   /** The tab's page and its card, which shows the picture unless said otherwise. */
   page?: (tab: Tab) => object | undefined;
   card?: (tab: Tab) => object | undefined;
+  /** Tabs the host does not let the viewer read. */
+  unadmitted?: readonly Tab[];
   /** Tabs whose page the host does not answer for. */
   unread?: readonly Tab[];
   /** Those who write the tabs as the group. */
@@ -88,6 +90,8 @@ function images(host: Host = {}) {
     const tab = (url.searchParams.get("space") ?? "").split("/").at(-1) as Tab;
     asked.push({ lxm, tab, auth: new Headers(init?.headers).get("authorization"), query: url.searchParams });
     if (lxm === LIST_RECORDS) {
+      if (host.unadmitted?.includes(tab) === true)
+        return Response.json({ error: "NotAuthorized", message: "no role" }, { status: 401 });
       const collection = url.searchParams.get("collection");
       if (collection === null) return host.records?.(tab) ?? Response.json({ records: [record(tab)] });
       const [rkey, value] = collection.endsWith("page")
@@ -241,6 +245,17 @@ describe("a community picture opened by its address", () => {
   test.each(closed)("%s opens for someone who edits the tab, as in its picture chooser", async (_where, host) => {
     expect(await open({ ...host, editors: [ME] }, ME)).toBe(200);
     expect(await open({ ...host, editors: "unavailable" }, ME)).toBe(404);
+  });
+
+  test("a card on a tab for fewer people shows a picture kept on a wider one, to those who read both", async () => {
+    const host: Host = {
+      records: (tab) => (tab === "public" ? Response.json({ records: [record(tab)] }) : notHere()),
+      page: (tab) => (tab === "members" ? pageWith() : { $type: "sh.unset.actor.page", cards: [] }),
+    };
+    expect(await open(host, ME)).toBe(200);
+    expect(await open(host)).toBe(404);
+    const outsider = { ...host, unadmitted: ["members", "admins"] as const };
+    expect(await open(outsider, ME)).toBe(404);
   });
 
   test("a tab that cannot be read is unavailable, the same whether or not the picture is there", async () => {

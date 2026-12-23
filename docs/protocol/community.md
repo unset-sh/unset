@@ -81,7 +81,9 @@ web, `GET /users/:actor/images/...` on the API), for a DID that is not a member'
 in the tab's space by its URI and has the host serve its file (`org.atgrp.internal.getSpaceBlob`,
 `libs/atproto/group-host/tab-images.ts`), trying each tab widest first: Public as unset, for anyone; Members, then
 Admins, with service auth the viewer's PDS signs, so the host decides, and web keeps that answer in the viewer's private
-cache only. A card on one tab may show a picture kept on a wider one, which every reader of that tab can also read. A
+cache only. A card on one tab may show a picture kept on a wider one, which every reader of that tab can also read.
+The picture is given only when a card on a tab the viewer reads shows it to them, or when their roles write the tab it is
+on as the group ([0030](../decisions/0030-a-card-keeps-the-store-it-came-from.md)). A
 member who signed in before this asked for `getSpaceBlob` is answered `scope_missing` for the Members and Admins tabs and their editors, and the page asks them to
 sign in again, rather than showing the tab with its pictures missing.
 
