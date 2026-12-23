@@ -43,8 +43,8 @@ for (let at = 0; at < 20; at += 1) {
     INSERT INTO auth."user" (id, name, email, "emailVerified", "updatedAt") VALUES ('${user}', '', '${email}', false, now());
     INSERT INTO auth.account ("accountId", "providerId", "userId", "updatedAt") VALUES ('${did}', 'atproto', '${user}', now());
     INSERT INTO app.oauth_session (did, sealed, client_kid, updated_at) VALUES ('${did}', 's1.k1.x', 'k1', now());
-    INSERT INTO auth.session ("expiresAt", token, "updatedAt", "userId", did)
-      VALUES (now() + interval '1 day', 'token-${at}', now(), '${user}', '${did}');
+    INSERT INTO auth.session ("expiresAt", token, "updatedAt", "userId", did, arrived)
+      VALUES (now() + interval '1 day', 'token-${at}', now(), '${user}', '${did}', true);
     INSERT INTO app.chat_account (did, localpart, state) VALUES ('${did}', '${String(at).padStart(24, "0")}', 'ready');
     INSERT INTO appview.record (did, collection, rkey, cid, rev, value)
       SELECT '${did}', 'sh.unset.card', 'r' || i, 'cid', 'rev', '{}' FROM generate_series(1, 500) i;`);

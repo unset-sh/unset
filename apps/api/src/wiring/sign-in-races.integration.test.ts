@@ -45,7 +45,10 @@ afterEach(async () => {
 
 const sql = (text: string) => postgres.sql(database, text);
 const count = async (from: string) => Number(await sql(`SELECT count(*) FROM ${from}`));
-const bearer = (token: string) => new Headers({ authorization: `Bearer ${token}` });
+/** The browser each session was made in, whose nonce web sends with it. */
+const browsers = new Map<string, string>();
+const bearer = (token: string) =>
+  new Headers({ authorization: `Bearer ${token}`, "browser-nonce": browsers.get(token) ?? "none" });
 const deadline = () => AbortSignal.timeout(10_000);
 /** How long a grant waits for its end, in minutes. */
 const WEEK_MIN = 7 * 24 * 60;
@@ -101,8 +104,11 @@ async function replica(beforeStoring: () => Promise<void> = () => Promise.resolv
       if (started === "no_session") throw new Error(started);
       return answerTo(started);
     },
-    finish: async (answer: string, held?: string, browser = BROWSER) =>
-      outcome(await sessions.complete(answer, browser, undefined, undefined, held)),
+    async finish(answer: string, held?: string, browser = BROWSER) {
+      const finished = outcome(await sessions.complete(answer, browser, undefined, undefined, held));
+      if (typeof finished === "string") browsers.set(finished, browser);
+      return finished;
+    },
     /** As web signs a browser out: first the sign-ins it has open, then its session. */
     async signOut(token: string, browser = BROWSER) {
       await sessions.endSignIns(browser, token);

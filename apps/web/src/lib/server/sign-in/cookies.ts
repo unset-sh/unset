@@ -17,10 +17,18 @@ export const CHAT_STATE = /^[A-Za-z0-9_-]{43}$/;
 export const SITE_PATH = /^\/(?![/\\])[\x21-\x7e]{0,511}$/;
 
 const COOKIES = {
-  /** The member's session token from the callback. Lax, so a link from another site arrives signed in; the API sets its expiry. */
-  session: { name: "__Host-sid", sameSite: "lax" },
-  /** The sign-in's nonce, an hour from the form's last visit. Lax, so the authorization server's redirect back (a top-level GET from another site) has it. */
-  nonce: { name: "__Host-oauth_nonce", sameSite: "lax", maxAge: 3600, shape: BASE64URL },
+  /**
+   * The member's session token from the callback. Lax, so a link from another site arrives signed in. Set once, at the
+   * sign-in, for as long as browsers keep one (400 days, draft-ietf-httpbis-rfc6265bis-20 §5.5): backend alone ends the
+   * session, and an answer that set it again could arrive late, over a newer sign-in's.
+   */
+  session: { name: "__Host-sid", sameSite: "lax", maxAge: 34_560_000 },
+  /**
+   * The browser's name for its sign-ins. Lax, so the authorization server's redirect back (a top-level GET from another
+   * site) has it. A day from when it was given and never set again (sign-in.ts `giveNonce`), so that hardly any
+   * sign-in, which can take ten minutes, meets its end; one that does starts again.
+   */
+  nonce: { name: "__Host-oauth_nonce", sameSite: "lax", maxAge: 86_400, shape: BASE64URL },
   /**
    * Anonymous identity for the sign-in rate limiter in socket mode, kept a day. Lax so the callback redirect sends it.
    * Signed by web (login-attempt.ts); not a session and never logged.
@@ -69,11 +77,10 @@ export function putCookie(cookies: Cookies, cookie: Exclude<BrowserCookie, "sess
   cookies.set(COOKIES[cookie].name, value, { ...attributes(cookie), maxAge: COOKIES[cookie].maxAge });
 }
 
-/** The session cookie expires with the API session; there is no web lifetime default or cap. */
-export function putSessionCookie(cookies: Cookies, token: string, expires: Date): void {
+/** Sets the session cookie, for the answer of a sign-in only. */
+export function putSessionCookie(cookies: Cookies, token: string): void {
   if (!isSessionToken(token)) throw new RangeError("__Host-sid: value is outside the session transport contract");
-  if (!Number.isFinite(expires.getTime())) throw new RangeError("__Host-sid: expiry is not a date");
-  cookies.set(COOKIES.session.name, token, { ...attributes("session"), expires });
+  cookies.set(COOKIES.session.name, token, { ...attributes("session"), maxAge: COOKIES.session.maxAge });
 }
 
 /** Removes `cookie` (Max-Age=0, same attributes). */
@@ -86,9 +93,11 @@ export function dropSignedIn(cookies: Cookies): void {
   for (const cookie of ["session", "nonce", "target", "next", "agent", "chat"] as const) dropCookie(cookies, cookie);
 }
 
-/** The `Set-Cookie` line that sets the session cookie until `expires`, for an answer SvelteKit adds no cookies to. */
-export const sessionCookieLine = (cookies: Cookies, { token, expires }: { token: string; expires: Date }): string =>
-  cookies.serialize(COOKIES.session.name, token, { ...attributes("session"), expires });
+/** This browser's sign-in nonce, or null: every tab has the same, so backend knows which sign-ins are one browser's. */
+export const nonceOf = (request: Request): string | null => {
+  const nonce = cookieValue(request.headers.get("cookie"), "nonce");
+  return nonce !== null && NONCE.test(nonce) ? nonce : null;
+};
 
 /** The value of `cookie`, URI-decoded, when exactly one is sent and it has the cookie's shape, else null. */
 export function cookieValue(header: string | null, cookie: BrowserCookie): string | null {

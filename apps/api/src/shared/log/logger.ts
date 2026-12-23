@@ -245,6 +245,9 @@ const EVENTS = [
   "auth.library",
   // Whether an account is being deleted could not be read at its sign-in, which is refused until it can: by class only.
   "auth.deletion_unread",
+  // The first use of a session came from web without a word about its browser: the member is not signed in until a
+  // request says it. A route of web's forgot to. Nothing about the session or the browser.
+  "auth.browser_unnamed",
   // The MCP server (src/libs/auth/agents.ts) failed a request out of band: its error class as kind.
   "agents.mcp_failed",
   // The automatic text checks (shared/text-safety): a flag raised (kind address, term or classifier), a classifier

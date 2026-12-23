@@ -4,25 +4,24 @@
 import { error, redirect } from "@sveltejs/kit";
 import { AppError, ERROR_CODES } from "#lib/errors/index.ts";
 import { services } from "#lib/server/compose.ts";
-import { cookieValue, dropSignedIn, NONCE } from "#lib/server/sign-in/cookies.ts";
+import { cookieValue, dropSignedIn, nonceOf } from "#lib/server/sign-in/cookies.ts";
 import type { RequestHandler } from "./$types";
 
 export const POST: RequestHandler = async ({ request, cookies, locals, setHeaders }) => {
-  const [token, nonce] = (["session", "nonce"] as const).map((cookie) =>
-    cookieValue(request.headers.get("cookie"), cookie),
-  );
+  const token = cookieValue(request.headers.get("cookie"), "session");
+  const nonce = nonceOf(request);
   const { accounts } = services();
   // Thrown as an HttpError (the catalog code as message, the code's status): retryable, never a 500.
   const failed = (cause: unknown) => {
     if (cause instanceof AppError) return { ok: false as const, code: cause.code };
     throw cause;
   };
-  if (nonce != null && NONCE.test(nonce)) {
+  if (nonce !== null) {
     const refused = await accounts.endSignIns(nonce, locals.deadline, token ?? undefined).catch(failed);
     if (refused !== undefined) error(ERROR_CODES[refused.code].status, { message: refused.code });
   }
-  if (token != null) {
-    const ended = await accounts.signOut(token, locals.deadline).catch(failed);
+  if (token !== null) {
+    const ended = await accounts.signOut(token, nonce, locals.deadline).catch(failed);
     if (typeof ended === "object") error(ERROR_CODES[ended.code].status, { message: ended.code });
     services().log.info("auth.logout_this_browser", {});
   }

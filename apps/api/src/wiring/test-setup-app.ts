@@ -1,6 +1,7 @@
 // Test support: the API as someone meets it who signs in and sets up their profile (profile-setup.integration.test.ts).
 // Sessions, permissions, locks, erasures and rows are real, in Postgres, joined as the wiring joins them; the member's
 // PDS is libs/atproto/test-pds.ts, and the authorization server vouches for the DID the callback names.
+import { randomBytes } from "node:crypto";
 import { Secret } from "@unset-sh/server-kit";
 import { internalApi } from "../app.ts";
 import { testDeps, WEB_ORIGIN } from "../app-tests/test-deps/index.ts";
@@ -36,7 +37,6 @@ import { wirePageJob } from "./page-job.ts";
 import { createSignInFollowUps, withFollowUps } from "./sign-in-follow-ups.ts";
 import { silent } from "../libs/postgres/test-log.ts";
 
-const NONCE = `${"A".repeat(42)}Q`;
 const HOME = "https://pds.test";
 
 export async function startSetupApp(
@@ -204,12 +204,16 @@ export async function startSetupApp(
     }),
   );
   const tokens = new Map<Did, string>();
+  /** The browser each of them is signed in with. */
+  const browsers = new Map<Did, string>();
   const send = async (as: Did | null, method: string, path: string, body?: object) => {
     const response = await app.handle(
       new Request(`http://backend${path}`, {
         method,
         headers: {
-          ...(as === null ? {} : { authorization: `Bearer ${tokens.get(as)}` }),
+          ...(as === null
+            ? {}
+            : { authorization: `Bearer ${tokens.get(as)}`, "browser-nonce": browsers.get(as) ?? "none" }),
           ...(body === undefined ? {} : { "content-type": "application/json" }),
         },
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
@@ -225,7 +229,9 @@ export async function startSetupApp(
     send,
     /** Signs in through the callback, and waits for all that sets going. */
     signIn: async (did: Did) => {
-      const answer = await send(null, "POST", "/auth/sign-in/atproto/callback", { query: `sub=${did}`, nonce: NONCE });
+      const nonce = randomBytes(32).toString("base64url");
+      browsers.set(did, nonce);
+      const answer = await send(null, "POST", "/auth/sign-in/atproto/callback", { query: `sub=${did}`, nonce });
       if (answer.status !== 200) throw new Error(`sign-in: ${answer.status} ${String(answer.body.code)}`);
       tokens.set(did, String(answer.body.sessionToken));
       await settled();

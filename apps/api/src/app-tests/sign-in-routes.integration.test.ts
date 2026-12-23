@@ -42,6 +42,8 @@ beforeAll(async () => {
 afterAll(() => postgres.stop());
 afterEach(() => api.kill());
 
+/** The browser each session was made in, whose nonce web sends with it. */
+const browsers = new Map<string, string>();
 type Asked = { readonly body?: unknown; readonly token?: string; readonly headers?: Record<string, string> };
 async function call(method: string, path: string, { body, token, headers = {} }: Asked = {}) {
   const response = await app.handle(
@@ -49,14 +51,20 @@ async function call(method: string, path: string, { body, token, headers = {} }:
       method,
       headers: {
         ...(body === undefined ? {} : { "content-type": "application/json" }),
-        ...(token === undefined ? {} : { authorization: `Bearer ${token}` }),
+        ...(token === undefined
+          ? {}
+          : { authorization: `Bearer ${token}`, "browser-nonce": browsers.get(token) ?? "none" }),
         ...headers,
       },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     }),
   );
   const text = await response.text();
-  return { status: response.status, answer: (text === "" ? {} : JSON.parse(text)) as Record<string, unknown> };
+  return {
+    status: response.status,
+    answer: (text === "" ? {} : JSON.parse(text)) as Record<string, unknown>,
+    signIn: response.headers.get("sign-in"),
+  };
 }
 /** Starts a sign-in of `did`, in a browser signed in with `token` if given; the query its server sends it back with. */
 async function begin(nonce: string, did: Did = ann, token?: string): Promise<string> {
@@ -68,7 +76,9 @@ async function begin(nonce: string, did: Did = ann, token?: string): Promise<str
 const held = (token: string | undefined) => (token === undefined ? {} : { token });
 const comeBack = async (query: string, nonce: string) => {
   const { status, answer } = await call("POST", "/auth/sign-in/atproto/callback", { body: { query, nonce } });
-  return { status, code: answer.code, token: String(answer.sessionToken) };
+  const token = String(answer.sessionToken);
+  if (status === 200) browsers.set(token, nonce);
+  return { status, code: answer.code, token };
 };
 async function signIn(nonce: string, did?: Did): Promise<string> {
   const { status, token } = await comeBack(await begin(nonce, did), nonce);
@@ -135,6 +145,13 @@ describe("a sign-in under way", () => {
     expect((await endSignIns(LAPTOP, laptop)).status).toBe(204);
     expect((await call("POST", "/auth/sign-out", { token: laptop })).status).toBe(204);
     expect(await whoIs(await signIn(LAPTOP))).toBe(ann);
+  });
+
+  test("is told apart from a session that is over when another browser brings it", async () => {
+    const { token } = await comeBack(await begin(LAPTOP), LAPTOP);
+    const first = await call("GET", "/me/session", { token, headers: { "browser-nonce": PHONE } });
+    expect(first).toMatchObject({ status: 401, signIn: "unfinished" });
+    expect(await call("GET", "/me/session", { token })).toMatchObject({ status: 401, signIn: null });
   });
 
   test("signs nobody in once its browser signed out, and every other device stays signed in", async () => {
