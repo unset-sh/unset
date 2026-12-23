@@ -205,7 +205,9 @@ test("another process begins to read only once the write in hand of the one befo
   const owner = await postgres.connectAs(database, "indexer", 1);
   const release = await hold(owner, KEYS[0]);
   tap.write(DID, KEYS[0], REV, CARD, CID);
-  await until(async () => (await postgres.sql(database, "SELECT count(*) FROM pg_locks WHERE NOT granted")) !== "0");
+  const waiting =
+    "SELECT count(*) FROM pg_locks JOIN pg_stat_activity USING (pid) WHERE NOT granted AND datname = current_database()";
+  await until(async () => (await postgres.sql(database, waiting)) !== "0");
   await cutLocks();
   await until(() => second.reader.reading());
   await Bun.sleep(300);

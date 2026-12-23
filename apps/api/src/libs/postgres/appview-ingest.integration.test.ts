@@ -364,8 +364,11 @@ describe("the index compared with a member's PDS", () => {
         () => "whole",
         () => "ended",
       );
-    while (((await db.backend`SELECT 1 FROM pg_locks WHERE NOT granted`) as unknown[]).length === 0)
-      await Bun.sleep(20);
+    const waiting = async () =>
+      (await db.backend`
+        SELECT 1 FROM pg_locks JOIN pg_stat_activity USING (pid)
+        WHERE NOT granted AND datname = current_database()`) as unknown[];
+    while ((await waiting()).length === 0) await Bun.sleep(20);
     stop.abort();
     release.resolve();
     await holding;
