@@ -41,7 +41,7 @@ const CID = /^b[a-z2-7]{50,100}$/;
 export const MAX_MESSAGE_BYTES = 3 << 19;
 /** Tap writes `id` first (its Go struct's first field), so an oversized message can still be acked unparsed. */
 const LEADING_ID = /^\{"id":([0-9]{1,15}),/;
-const MAIN_PAGE = "sh.unset.actor.page";
+export const isMainPage = (collection: string, rkey: string) => collection === "sh.unset.actor.page" && rkey === "self";
 /** The levels down to a record's own fields: the message, Tap's envelope and the record. */
 const RECORD_LEVELS = 3;
 
@@ -59,6 +59,14 @@ function matchesLexicon(collection: string, value: object): boolean {
     return false;
   }
 }
+
+type RecordWrite = Extract<TapEvent, { type: "record" }>["write"];
+
+/** What the index holds of a record's version: nothing when its lexicon refuses it, except of a main page (above). */
+export const asIndexed = (collection: string, rkey: string, write: RecordWrite): RecordWrite =>
+  write.action === "delete" || isMainPage(collection, rkey) || matchesLexicon(collection, write.value)
+    ? write
+    : { action: "delete" };
 
 /** The event in `raw`, or why it was refused. `id` is returned whenever it could be read, so the caller can still ack. */
 export function parseEvent(
@@ -88,7 +96,6 @@ export function parseEvent(
     if ((r.action !== "create" && r.action !== "update") || !str(r.cid, CID) || !isObject(r.record))
       return refuse("bad_write");
     if (r.record.$type !== r.collection) return refuse("type_mismatch");
-    const mainPage = r.collection === MAIN_PAGE && r.rkey === "self";
     const write = {
       action: r.action === "create" ? ("create" as const) : ("update" as const),
       cid: r.cid as string,
@@ -96,11 +103,11 @@ export function parseEvent(
     };
     if (tooDeep) {
       const plain = Object.fromEntries(Object.entries(r.record).filter(([, field]) => typeof field !== "object"));
-      const kept = mainPage ? { ...write, value: plain } : { action: "delete" as const };
+      const kept = isMainPage(at.collection, key.rkey) ? { ...write, value: plain } : { action: "delete" as const };
       return { ...refuse("too_deep"), instead: { ...at, ...key, write: kept } };
     }
     if (!matchesLexicon(r.collection as string, r.record)) {
-      return { ...refuse("lexicon"), instead: { ...at, ...key, write: mainPage ? write : { action: "delete" } } };
+      return { ...refuse("lexicon"), instead: { ...at, ...key, write: asIndexed(at.collection, key.rkey, write) } };
     }
     return { ok: true, event: { ...at, ...key, write } };
   }

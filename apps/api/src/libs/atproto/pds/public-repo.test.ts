@@ -1,0 +1,75 @@
+// A member's public records read whole from their PDS, over a PDS stand-in: only a list that is complete, and that no
+// commit changed meanwhile, is an answer, since what it leaves out is taken for deleted.
+import { beforeEach, expect, test } from "bun:test";
+import { parseDid, type Did } from "../../../shared/identity/index.ts";
+import { readPublicRepo } from "./public-repo.ts";
+
+const DID = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;
+const CID = "bafyreie5737gdxlw5i64vzichcalba3z2v5n6icifvx5xytvske7mr3hpm";
+const CARD = "sh.unset.card";
+const GALLERY = "sh.unset.gallery";
+const [REV, LATER] = ["3n3pfgfshrz2d", "3n3pfgfshrz2e"];
+const key = (last: string) => `3n3nteahpxc2${last}`;
+
+let revs: string[];
+let lists: Record<string, Response | object>;
+beforeEach(() => {
+  revs = [REV, REV];
+  lists = {};
+});
+const entry = (collection: string, rkey: string, did: string = DID) => ({
+  uri: `at://${did}/${collection}/${rkey}`,
+  cid: CID,
+  value: { $type: collection, text: rkey },
+});
+const read = (...collections: string[]) =>
+  readPublicRepo(
+    (input) => {
+      const { pathname, searchParams } = new URL(input instanceof Request ? input.url : input);
+      if (pathname.endsWith("getLatestCommit")) {
+        const rev = revs.shift();
+        return Promise.resolve(
+          rev === undefined ? new Response(null, { status: 503 }) : Response.json({ cid: CID, rev }),
+        );
+      }
+      const answer = lists[`${searchParams.get("collection")} ${searchParams.get("cursor") ?? ""}`.trim()];
+      if (answer instanceof Response) return Promise.resolve(answer);
+      return Promise.resolve(Response.json(answer ?? { records: [] }));
+    },
+    new URL("https://pds.example"),
+    DID,
+    collections,
+  );
+
+test("every page of every collection asked for, at the revision they were read at", async () => {
+  lists[CARD] = { records: [entry(CARD, key("a"))], cursor: "next" };
+  lists[`${CARD} next`] = { records: [entry(CARD, key("b"))] };
+  expect(await read(CARD, GALLERY)).toEqual({
+    ok: true,
+    rev: REV,
+    records: [
+      { collection: CARD, rkey: key("a"), cid: CID, value: { $type: CARD, text: key("a") } },
+      { collection: CARD, rkey: key("b"), cid: CID, value: { $type: CARD, text: key("b") } },
+    ],
+  });
+});
+
+test("a repo that changed while it was read is no answer", async () => {
+  revs = [REV, LATER];
+  expect(await read(CARD)).toEqual({ ok: false, reason: "changed" });
+});
+
+test.each([
+  ["a later page fails", () => (lists[`${CARD} next`] = new Response(null, { status: 502 }))],
+  ["a page holds no list", () => (lists[`${CARD} next`] = {})],
+  [
+    "an entry is another account's",
+    () => (lists[`${CARD} next`] = { records: [entry(CARD, key("b"), "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb")] }),
+  ],
+  ["the revision cannot be read", () => (revs = [])],
+  ["the revision cannot be read again", () => (revs = [REV])],
+])("part of a repo is no answer: %s", async (_what, break_) => {
+  lists[CARD] = { records: [entry(CARD, key("a"))], cursor: "next" };
+  break_();
+  expect(await read(CARD)).toEqual({ ok: false, reason: "unavailable" });
+});

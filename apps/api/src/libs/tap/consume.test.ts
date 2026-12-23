@@ -46,11 +46,15 @@ test("a transient or permission failure is not acked", async () => {
 });
 
 test("consume beats on open, after each event and while the channel is idle, and not while Tap is gone", async () => {
+  let connections = 0;
   const tap = Bun.serve({
     port: 0,
     fetch: (request, server) => (server.upgrade(request) ? undefined : new Response(null, { status: 400 })),
     websocket: {
-      open: (socket) => void socket.send(raw),
+      open: (socket) => {
+        connections += 1;
+        socket.send(raw);
+      },
       message: () => {},
     },
   });
@@ -69,6 +73,8 @@ test("consume beats on open, after each event and while the channel is idle, and
   };
   await until(() => beats.length >= 4);
   expect(beats.length).toBeGreaterThanOrEqual(4);
+  // An idle Tap that answers is kept.
+  expect(connections).toBe(1);
   await tap.stop(true);
   await Bun.sleep(50);
   const afterClose = beats.length;

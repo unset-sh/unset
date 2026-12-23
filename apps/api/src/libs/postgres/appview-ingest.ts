@@ -7,11 +7,14 @@
 // repo's next event only after the last one is acked, so that needs a redelivery out of order. Keep the deleted rev
 // before the indexer reads any feed that does not wait for acks (Jetstream, a firehose replay).
 import type { SQL } from "bun";
-import type { TapEvent } from "../tap/event.ts";
+import { asIndexed, isMainPage, type TapEvent } from "../tap/event.ts";
 
-const MAIN_PAGE = { collection: "sh.unset.actor.page", rkey: "self" };
+type RecordEvent = Omit<Extract<TapEvent, { type: "record" }>, "id" | "type">;
 
-async function writeRecord(sql: SQL, event: Extract<TapEvent, { type: "record" }>): Promise<boolean> {
+/** A record as the member's PDS lists it. */
+export type ListedRecord = Pick<RecordEvent, "collection" | "rkey"> & { readonly cid: string; readonly value: unknown };
+
+async function writeRecord(sql: SQL, event: RecordEvent): Promise<boolean> {
   const { did, collection, rkey, rev, write } = event;
   const result: { count: number } =
     write.action === "delete"
@@ -26,6 +29,21 @@ async function writeRecord(sql: SQL, event: Extract<TapEvent, { type: "record" }
             SET cid = EXCLUDED.cid, rev = EXCLUDED.rev, value = EXCLUDED.value, indexed_at = now()
             WHERE appview.record.rev <= EXCLUDED.rev`;
   return result.count > 0;
+}
+
+/** `writeRecord` for a main page; a change of who may see it is queued for the page job in the same transaction. */
+async function writeMainPage(tx: SQL, event: RecordEvent): Promise<void> {
+  const { did, collection, rkey, write } = event;
+  const [prior] = (await tx`
+    SELECT value->'visibility' AS visibility FROM appview.record
+    WHERE did = ${did} AND collection = ${collection} AND rkey = ${rkey}
+    FOR UPDATE`) as { visibility: unknown }[];
+  const changed = await writeRecord(tx, event);
+  const next = write.action === "delete" ? undefined : (write.value as { visibility?: unknown }).visibility;
+  if (changed && (prior === undefined || !Bun.deepEquals(prior.visibility ?? undefined, next)))
+    await tx`
+      INSERT INTO appview.page_change (did) VALUES (${did})
+      ON CONFLICT (did) DO UPDATE SET due_at = now(), attempts = 0, version = pg_catalog.gen_random_uuid()`;
 }
 
 export function createIndexWriter(pool: SQL) {
@@ -46,22 +64,49 @@ export function createIndexWriter(pool: SQL) {
         });
         return;
       }
-      const { did, collection, rkey, write } = event;
-      if (collection !== MAIN_PAGE.collection || rkey !== MAIN_PAGE.rkey) {
-        await writeRecord(pool, event);
-        return;
-      }
-      await pool.begin(async (tx) => {
-        const [prior] = (await tx`
-          SELECT value->'visibility' AS visibility FROM appview.record
-          WHERE did = ${did} AND collection = ${collection} AND rkey = ${rkey}
-          FOR UPDATE`) as { visibility: unknown }[];
-        const changed = await writeRecord(tx, event);
-        const next = write.action === "delete" ? undefined : (write.value as { visibility?: unknown }).visibility;
-        if (changed && (prior === undefined || !Bun.deepEquals(prior.visibility ?? undefined, next)))
-          await tx`
-            INSERT INTO appview.page_change (did) VALUES (${did})
-            ON CONFLICT (did) DO UPDATE SET due_at = now(), attempts = 0, version = pg_catalog.gen_random_uuid()`;
+      if (isMainPage(event.collection, event.rkey)) await pool.begin((tx) => writeMainPage(tx, event));
+      else await writeRecord(pool, event);
+    },
+
+    /** The collections `did` has records of here: what a comparison has to list. */
+    async collectionsOf(did: string): Promise<readonly string[]> {
+      const rows = (await pool`
+        SELECT DISTINCT collection FROM appview.record WHERE did = ${did} ORDER BY collection`) as {
+        collection: string;
+      }[];
+      return rows.map(({ collection }) => collection);
+    },
+
+    /**
+     * Makes the index's records of `did` in `collections` what the PDS had at `rev`: `listed`, every record it holds in
+     * them. Tap never reports some deletes (indigo #1561) nor what it could not check. A write newer than `rev` is
+     * left alone. A record missing here is not added: a delete Tap reported since `rev` leaves nothing to tell it by.
+     */
+    async compare(
+      did: string,
+      rev: string,
+      collections: readonly string[],
+      listed: readonly ListedRecord[],
+    ): Promise<{ readonly removed: number; readonly corrected: number }> {
+      const there = new Map(listed.map((record) => [`${record.collection}/${record.rkey}`, record]));
+      return await pool.begin(async (tx) => {
+        const rows = (await tx`
+          SELECT collection, rkey, cid FROM appview.record
+          WHERE did = ${did} AND rev <= ${rev} AND collection = ANY(${tx.array([...collections], "TEXT")})
+          ORDER BY collection, rkey FOR UPDATE`) as { collection: string; rkey: string; cid: string }[];
+        const done = { removed: 0, corrected: 0 };
+        for (const { collection, rkey, cid } of rows) {
+          const now = there.get(`${collection}/${rkey}`);
+          if (now?.cid === cid) continue;
+          const write =
+            now === undefined
+              ? ({ action: "delete" } as const)
+              : asIndexed(collection, rkey, { action: "update", cid: now.cid, value: now.value as object });
+          const event = { did, collection, rkey, rev, write };
+          await (isMainPage(collection, rkey) ? writeMainPage(tx, event) : writeRecord(tx, event));
+          done[write.action === "delete" ? "removed" : "corrected"] += 1;
+        }
+        return done;
       });
     },
   };

@@ -1,6 +1,6 @@
 // The index as role `indexer` against a migrated Postgres: replays and older revisions change nothing, a delete
 // removes, and `backend` may read the index but not write it.
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { handle } from "../tap/consume.ts";
 import type { TapEvent } from "../tap/event.ts";
 import { createIndexWriter } from "./appview-ingest.ts";
@@ -185,5 +185,99 @@ describe("the index", () => {
     const broken = createIndexWriter(db.backend);
     expect(await handle(raw, broken, (event) => logs.push(event))).toBeNull();
     expect(logs).toEqual(["store_failed"]);
+  });
+});
+
+describe("the index compared with a member's PDS", () => {
+  const OWNER = "did:plc:cccccccccccccccccccccccc";
+  const [OLD, READ, NEWER] = ["3n3ntgxp46p2d", "3n3pfgfshrz2d", "3n3pfgfshrz2e"];
+  const OTHER_CID = "bafyreie5737gdxlw5i64vzichcalba3z2v5n6icifvx5xytvske7mr3hpm";
+  const text = (value: string) => ({ $type: "sh.unset.card", content: { $type: "sh.unset.card.code", text: value } });
+  const page = (visibility: string) => ({ $type: "sh.unset.actor.page", visibility });
+  const at = (collection: string, rkey: string, rev: string, value: object): TapEvent => ({
+    id: 1,
+    type: "record",
+    did: OWNER,
+    collection,
+    rkey,
+    rev,
+    write: { action: "update", cid: CID, value },
+  });
+  const held = async () =>
+    Object.fromEntries(
+      (
+        (await db.backend`SELECT rkey, rev, value FROM appview.record WHERE did = ${OWNER}`) as {
+          rkey: string;
+          rev: string;
+          value: object;
+        }[]
+      ).map(({ rkey, rev, value }) => [rkey, { rev, value }]),
+    );
+  const pageChanges = async () =>
+    ((await db.owner`SELECT count(*)::int AS n FROM appview.page_change WHERE did = ${OWNER}`) as { n: number }[])[0]
+      ?.n;
+  const listed = (collection: string, rkey: string, value: object, cid = CID) => ({ collection, rkey, cid, value });
+  const store = () => createIndexWriter(db.indexer);
+  const KEYS = { gone: "3n3nteahpxc2a", edited: "3n3nteahpxc2b", same: "3n3nteahpxc2c", later: "3n3nteahpxc2d" };
+
+  afterEach(async () => {
+    await db.owner`DELETE FROM appview.record WHERE did = ${OWNER}`;
+    await db.owner`DELETE FROM appview.page_change WHERE did = ${OWNER}`;
+  });
+
+  test("loses what the PDS no longer has and takes its current version, and leaves newer writes alone", async () => {
+    for (const rkey of [KEYS.gone, KEYS.edited, KEYS.same])
+      await store().apply(at("sh.unset.card", rkey, OLD, text("old")));
+    // Written after the PDS was read, so the list cannot hold it.
+    await store().apply(at("sh.unset.card", KEYS.later, NEWER, text("later")));
+    expect(await store().collectionsOf(OWNER)).toEqual(["sh.unset.card"]);
+    const done = await store().compare(
+      OWNER,
+      READ,
+      ["sh.unset.card"],
+      [listed("sh.unset.card", KEYS.edited, text("new"), OTHER_CID), listed("sh.unset.card", KEYS.same, text("old"))],
+    );
+    expect(done).toEqual({ removed: 1, corrected: 1 });
+    expect(await held()).toEqual({
+      [KEYS.edited]: { rev: READ, value: text("new") },
+      [KEYS.same]: { rev: OLD, value: text("old") },
+      [KEYS.later]: { rev: NEWER, value: text("later") },
+    });
+  });
+
+  test("adds nothing: a record the index has not got may have been deleted since the PDS was read", async () => {
+    await store().compare(OWNER, READ, ["sh.unset.card"], [listed("sh.unset.card", KEYS.gone, text("back"))]);
+    expect(await held()).toEqual({});
+  });
+
+  test("a collection that was not listed keeps its records", async () => {
+    await store().apply(at("sh.unset.card", KEYS.same, OLD, text("kept")));
+    await store().compare(OWNER, READ, ["sh.unset.gallery"], []);
+    expect(Object.keys(await held())).toEqual([KEYS.same]);
+  });
+
+  test("a version its lexicon refuses drops the record; a main page is kept as written and its change queued", async () => {
+    await store().apply(at("sh.unset.card", KEYS.same, OLD, text("old")));
+    await store().apply(at("sh.unset.actor.page", "self", OLD, page("public")));
+    await db.owner`DELETE FROM appview.page_change WHERE did = ${OWNER}`;
+    await store().compare(
+      OWNER,
+      READ,
+      ["sh.unset.card", "sh.unset.actor.page"],
+      [
+        listed("sh.unset.card", KEYS.same, { $type: "sh.unset.card", content: 7 }, OTHER_CID),
+        listed("sh.unset.actor.page", "self", { ...page("only-me"), cards: 7 }, OTHER_CID),
+      ],
+    );
+    expect(await held()).toEqual({ self: { rev: READ, value: { ...page("only-me"), cards: 7 } } });
+    expect(await pageChanges()).toBe(1);
+  });
+
+  test("a main page deleted unseen queues the page work too", async () => {
+    await store().apply(at("sh.unset.actor.page", "self", OLD, page("only-me")));
+    await db.owner`DELETE FROM appview.page_change WHERE did = ${OWNER}`;
+    await store().compare(OWNER, NEWER, ["sh.unset.actor.page"], []);
+    expect(await held()).toEqual({});
+    expect(await pageChanges()).toBe(1);
   });
 });
