@@ -189,7 +189,8 @@ afterAll(async () => {
 beforeEach(async () => {
   readProfile = async () => PROFILE;
   for (const { name } of [hello, caller, withSettings])
-    expect((await request("DELETE", `/me/plugins/${name}`)).status).toBe(204);
+    // 404: the test before left it uninstalled.
+    expect((await request("DELETE", `/me/plugins/${name}`)).status).toBeOneOf([204, 404]);
   await postgres.sql(database, "DELETE FROM app.notification");
   values.clear();
   space.clear();

@@ -134,6 +134,21 @@
         </form>
       </section>
     {/each}
+    {#each data.withdrawn as plugin (plugin.name)}
+      <section aria-labelledby="plugin-{plugin.name}" class="flex flex-col gap-3">
+        <h3 id="plugin-{plugin.name}" class="font-medium">
+          {plugin.name}
+          {#if plugin.author}<span class="text-muted-foreground text-sm break-all">by {plugin.author}</span>{/if}
+        </h3>
+        <p class="text-sm">
+          This plugin isn't offered right now, so it does nothing. Removing it deletes what it stored for you.
+        </p>
+        <form method="POST" action={asOpened("?/remove")} use:enhance={saving}>
+          <input type="hidden" name="name" value={plugin.name} />
+          <Button type="submit" variant="destructive">Remove {plugin.name}</Button>
+        </form>
+      </section>
+    {/each}
     {#if plainConfirm !== null}
       <ConfirmWithoutScript
         methods={data.confirm}
