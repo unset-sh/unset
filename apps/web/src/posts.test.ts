@@ -240,26 +240,32 @@ describe("the first call with a session names its browser", () => {
     import.meta.glob(["./routes/**/+page.svelte", "./routes/**/+page.server.ts", "./routes/**/+server.ts"]),
   ).map((file) => file.slice("./routes".length, file.lastIndexOf("/")) || "/");
   const ways = [
-    ...[...new Set(pages)].map((route) => ({ method: "GET", address: addressOf(route) })),
-    ...posts.map((post) => ({ method: "POST", address: naming(post.address, BEN) })),
+    ...[...new Set(pages)].map((route) => ({ route, method: "GET", address: addressOf(route) })),
+    ...posts.map((post) => ({ route: post.route, method: "POST", address: naming(post.address, BEN) })),
   ].map((way) => (way.address === "/auth/callback" ? { ...way, address: "/auth/callback?code=c&state=s" } : way));
   let sent = 0;
-  const bringing: string[] = [];
+  /** The ways known to bring one, which a check that sees no call would pass. */
+  const BRING = ["GET /setup/continue", "GET /auth/callback", "POST /logout"];
 
-  test.each(ways)("$method $address", async ({ method, address }) => {
+  test.each(ways)("$method $address", async ({ route, method, address }) => {
     for (const nonce of ["n".repeat(43), undefined]) {
       brought = [];
       const cookie = `__Host-sid=first-${"x".repeat(32)}${sent++}${nonce === undefined ? "" : `; __Host-oauth_nonce=${nonce}`}`;
       const post = { origin: ORIGIN, "content-type": "application/x-www-form-urlencoded", "content-length": "0" };
-      await web.call(address, { method, headers: { cookie, accept: "text/html", ...(method === "POST" ? post : {}) } });
-      if (brought.length > 0) {
-        expect(brought[0]).toBe(nonce ?? "none");
-        bringing.push(`${method} ${address.split("?")[0]}`);
-      }
+      // An address of its own, so that no limit answers instead of the route.
+      const from = `198.18.${sent >> 8}.${sent & 255}`;
+      const answer = await web.call(address, {
+        method,
+        headers: { "x-forwarded-for": from, cookie, accept: "text/html", ...(method === "POST" ? post : {}) },
+      });
+      const gated = policyOf(route)?.session !== undefined;
+      // A member's own limit comes after the gate's question, which is all that counts there.
+      if (!gated) expect(answer.status).not.toBe(429);
+      if (BRING.includes(`${method} ${route}`)) expect(brought).not.toEqual([]);
+      if (brought.length === 0) continue;
+      // Behind the gate its question is the first; elsewhere every call may be.
+      const first = gated ? brought.slice(0, 1) : brought;
+      expect(new Set(first)).toEqual(new Set([nonce ?? "none"]));
     }
-  });
-
-  test("and those that ask no gate first were among them", () => {
-    expect(bringing).toEqual(expect.arrayContaining(["GET /setup/continue", "GET /auth/callback", "POST /logout"]));
   });
 });
