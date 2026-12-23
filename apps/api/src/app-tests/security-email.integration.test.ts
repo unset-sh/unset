@@ -1,5 +1,6 @@
 // Email codes through the internal API, against the migrated database, Better Auth, the real mailer and a mail server
-// that keeps what it is given: which addresses get a code, what the server is told, and how many one inbox can get.
+// that keeps what it is given: which addresses get a code, what the server is told, how many one inbox can get, how long
+// a code counts, and what is left when the mail server refuses or never answers.
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { createHash, createHmac, randomUUID } from "node:crypto";
 import { Secret } from "@unset-sh/server-kit";
@@ -71,6 +72,7 @@ beforeAll(async () => {
 
 beforeEach(async () => {
   smtp.deliveries.length = 0;
+  smtp.does("take");
   await admin("DELETE FROM auth.verification");
   await admin(`UPDATE auth."user" SET "securityEmail" = NULL, "securityEmailVerifiedAt" = NULL`);
 });
@@ -81,11 +83,16 @@ afterAll(async () => {
   smtp.stop();
 });
 
-/** Asks as the member, each time from a browser that signed in just now, so only the day's limit can refuse. */
-async function ask(method: string, path: string, body?: unknown): Promise<{ status: number; code?: string }> {
+/** A browser of the member's that signed in just now: its session's token. */
+async function signIn(): Promise<string> {
   const token = randomUUID();
   await admin(`INSERT INTO auth."session" ("expiresAt", token, "updatedAt", "userId", did)
     VALUES (now() + interval '1 day', '${token}', now(), '${userId}', '${DID}')`);
+  return token;
+}
+/** Asks as the member, from `browser` or else each time from a browser that signed in just now, so only the day's limit can refuse. */
+async function ask(method: string, path: string, body?: unknown, browser?: string) {
+  const token = browser ?? (await signIn());
   const response = await api.handle(
     new Request(`http://backend${path}`, {
       method,
@@ -100,6 +107,10 @@ async function ask(method: string, path: string, body?: unknown): Promise<{ stat
   const code = text === "" ? undefined : (JSON.parse(text) as { code?: string }).code;
   return { status: response.status, ...(code === undefined ? {} : { code }) };
 }
+const proven = (email: string) =>
+  admin(`UPDATE auth."user" SET "securityEmail" = '${email}', "securityEmailVerifiedAt" = now()`);
+const lastCode = () => /security code is ([0-9]{6})/.exec(smtp.deliveries.at(-1)?.message ?? "")?.[1] ?? "none";
+const wrong = (code: string) => (code === "000000" ? "111111" : "000000");
 const start = (email: string) => ask("POST", "/me/security-email-registrations", { email });
 const recipients = () => smtp.deliveries.flatMap((delivery) => delivery.recipients);
 
@@ -200,5 +211,79 @@ describe("POST /me/confirmation-codes", () => {
     await admin(`UPDATE auth."user" SET "securityEmail" = 'a<victim@x.example>', "securityEmailVerifiedAt" = now()`);
     expect(await ask("POST", "/me/confirmation-codes")).toEqual({ status: 503, code: "mail_failed" });
     expect(smtp.deliveries).toEqual([]);
+  });
+});
+
+describe("a code to confirm with", () => {
+  const send = (browser: string) => ask("POST", "/me/confirmation-codes", undefined, browser);
+  const confirm = (browser: string, code: string) =>
+    ask("POST", "/me/confirmations", { method: "email", code }, browser);
+
+  test("confirms once, and only in the browser that asked for it", async () => {
+    await proven("member@x.example");
+    const [one, other] = [await signIn(), await signIn()];
+    expect(await send(one)).toEqual({ status: 204 });
+    expect(await confirm(other, lastCode())).toEqual({ status: 400, code: "code_expired" });
+    expect(await confirm(one, lastCode())).toEqual({ status: 204 });
+    expect(await confirm(one, lastCode())).toEqual({ status: 400, code: "code_expired" });
+  });
+
+  test("is refused after ten minutes", async () => {
+    await proven("member@x.example");
+    const browser = await signIn();
+    await send(browser);
+    await admin(`UPDATE auth.verification SET "expiresAt" = "expiresAt" - interval '10 minutes'`);
+    expect(await confirm(browser, lastCode())).toEqual({ status: 400, code: "code_expired" });
+  });
+
+  test("is refused, right or not, after five wrong tries", async () => {
+    await proven("member@x.example");
+    const browser = await signIn();
+    await send(browser);
+    for (let tries = 0; tries < 5; tries += 1)
+      expect(await confirm(browser, wrong(lastCode()))).toEqual({ status: 400, code: "code_refused" });
+    expect(await confirm(browser, lastCode())).toEqual({ status: 400, code: "code_expired" });
+  });
+
+  test("still confirms after four wrong tries", async () => {
+    await proven("member@x.example");
+    const browser = await signIn();
+    await send(browser);
+    for (let tries = 0; tries < 4; tries += 1) await confirm(browser, wrong(lastCode()));
+    expect(await confirm(browser, lastCode())).toEqual({ status: 204 });
+  });
+
+  test("sent to an address the member has since replaced or removed no longer confirms", async () => {
+    await proven("old@x.example");
+    const browser = await signIn();
+    await send(browser);
+    await proven("new@x.example");
+    expect(await confirm(browser, lastCode())).toEqual({ status: 400, code: "code_expired" });
+    await admin("DELETE FROM auth.verification");
+    await send(browser);
+    await admin(`UPDATE auth."user" SET "securityEmail" = NULL, "securityEmailVerifiedAt" = NULL`);
+    expect(await confirm(browser, lastCode())).toEqual({ status: 403, code: "method_missing" });
+  });
+
+  test("a mail server that refuses is said to have, and costs the address none of its five", async () => {
+    for (const way of ["refuse_recipient", "refuse_message"] as const) {
+      smtp.does(way);
+      for (let sends = 0; sends < 6; sends += 1)
+        expect(await start("member@x.example")).toEqual({ status: 503, code: "mail_failed" });
+    }
+    expect(smtp.deliveries).toEqual([]);
+    smtp.does("take");
+    expect(await start("member@x.example")).toEqual({ status: 204 });
+  });
+
+  test("a mail server whose answer is lost may have sent it: the code works, and it counts as one of the five", async () => {
+    await proven("member@x.example");
+    smtp.does("lose_answer");
+    const browser = await signIn();
+    expect(await send(browser)).toEqual({ status: 503, code: "mail_failed" });
+    expect(await confirm(browser, lastCode())).toEqual({ status: 204 });
+    for (let sends = 1; sends < 5; sends += 1) await send(await signIn());
+    expect(await send(await signIn())).toEqual({ status: 429, code: "daily_limit" });
+    expect(smtp.deliveries).toHaveLength(5);
   });
 });

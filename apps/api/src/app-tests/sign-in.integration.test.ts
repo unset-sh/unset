@@ -307,6 +307,7 @@ beforeAll(async () => {
       deletionRequests: createDeletionRequests(auth, {
         announce: async (userId) => void announced.push(userId),
         sendMail: undefined,
+        mailFailed: () => undefined,
         alone: (_userId, work) => work(),
       }),
       clearRecords: async (did) => {
