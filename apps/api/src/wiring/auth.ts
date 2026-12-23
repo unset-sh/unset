@@ -4,6 +4,7 @@ import { isDevOrTest } from "@unset-sh/server-kit";
 import { createGroupGrantRevocation } from "../libs/atproto/group-host/revoke.ts";
 import { createGrant } from "../libs/atproto/oauth/grant.ts";
 import { createEmailCheck } from "../libs/atproto/pds/email-check.ts";
+import { underLease } from "../libs/atproto/pds/pds-call.ts";
 import { createMemberRecordsCleanup, createSpaceFinder } from "../libs/atproto/pds/space-repo.ts";
 import {
   createAccounts,
@@ -182,7 +183,7 @@ export function wireAuth(
       passkeys,
       confirmations: createConfirmations(auth, sendMail, createCodeAttempts(authDatabase), methodChanges),
       accounts: createAccounts(auth, log, signInLock.exclusive),
-      clearRecords: createMemberRecordsCleanup(pdsCall),
+      clearRecords: createMemberRecordsCleanup(underLease(pdsCall, signInLock)),
       deletionRequests: createDeletionRequests(auth, {
         announce: async (userId, sessionId) => {
           const sent = await notify(

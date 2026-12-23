@@ -80,6 +80,14 @@ describe("eraseMember", () => {
     expect(calls).toEqual([]);
   });
 
+  test("one that no longer keeps sign-ins out does not go on record", async () => {
+    const { given } = ports(null, { lostAt: 0 });
+    const begun: Did[] = [];
+    const erased = { begin: async (did: Did) => void begun.push(did) };
+    expect(await stepOf(eraseMember({ ...given, erased }, MEMBER, deadline()))).toBe("start");
+    expect(begun).toEqual([]);
+  });
+
   test.each([
     ["chat", 0, []],
     ["groups", 1, [`deactivate ${LOCAL}`]],
@@ -89,7 +97,7 @@ describe("eraseMember", () => {
     ["facts", 9, [`deactivate ${LOCAL}`, "groups", "plugins", "rows", "grant", "groups", "plugins", "rows", "facts"]],
   ])("one that no longer keeps sign-ins out stops before %s, after %i calls", async (step, lostAt, done) => {
     const { given, calls } = ports({ localpart: LOCAL, state: "ready" }, { lostAt });
-    expect(await stepOf(eraseMember(given, MEMBER, deadline()))).toBe(step);
+    expect(await stepOf(eraseMember(given, { ...MEMBER, queued: true }, deadline()))).toBe(step);
     expect(calls).toEqual(done);
   });
 

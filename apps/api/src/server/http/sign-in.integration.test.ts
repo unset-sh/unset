@@ -1755,17 +1755,13 @@ describe("deleting the account", () => {
     });
   });
 
-  /** Ends the locks held now; only an account's is held by an open transaction here. */
-  const cutLocks = async () => {
-    await admin(`SELECT pg_terminate_backend(pid) FROM pg_stat_activity
-      WHERE usename = 'backend' AND state = 'idle in transaction' AND datname = current_database()`);
-    await Bun.sleep(100);
-  };
+  /** Ends the locks held now, as when their process slept for longer than they last. */
+  const cutLocks = () => admin("UPDATE app.work_lease SET expires_at = now() WHERE expires_at > now()");
 
-  test("a deletion whose lock went with its connection stops there, and the retry finishes it", async () => {
+  test("a deletion whose lock ran out stops there, and the retry finishes it", async () => {
     const token = await signIn(DID_C);
     const userId = await userIdOf(DID_C);
-    endingGroups = cutLocks;
+    endingGroups = async () => void (await cutLocks());
     expect(await remove(token)).toEqual([503, "failed"]);
     expect([await userIdOf(DID_C), engineKnows.has(DID_C), await pendingRow(DID_C)]).toEqual([userId, true, "1"]);
     endingGroups = async () => undefined;
@@ -1786,7 +1782,8 @@ describe("deleting the account", () => {
     expect(await retryErasures()).toBe(1);
     expect([await userIdOf(DID_C), await whoami(since)]).toEqual(["", 401]);
     expect(await oauthSessionExists(backend, DID_C)).toBe(false);
-  });
+    // The sign-in waits until the deletion notices its loss, up to a third of the lock's 15 seconds.
+  }, 20_000);
 
   test("deleting an account twice at once takes nothing of the account signed up for after it", async () => {
     const [phone, laptop] = [await signIn(DID_C), await signIn(DID_C)];
