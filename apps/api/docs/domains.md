@@ -453,7 +453,8 @@ API process, each account has one of them, and one waits at most 5 seconds. The 
 alone. It converts an avatar only while no upload is there, and stops it for the first that comes
 (apps/image-worker/docs/design.md). Without a turn the read answers 503 and the page shows the generated avatar; nothing
 keeps that answer, so the next view asks again. A file the worker failed on is left alone for a minute. Every read still
-asks for the profile, the file and the check, so a removed or blocked avatar is gone at once.
+asks for the profile, the file and the check, so a removed or blocked avatar is gone at once. A file the worker refused,
+an animated one for example, is given to it again after an hour.
 
 An avatar that matches the list is answered as no avatar, so the generated one shows, and unset reports the account to
 its Ozone as it does for an upload, once for each account and file. No evidence package is sealed: nobody sent the
@@ -467,7 +468,9 @@ screened yet takes its turn in the avatars' line. Without a turn it is answered 
 placeholder, and the job `picture-screen` screens it, so a later view has it. The job reads the picture again from where
 it was, a tab as the reader who asked. It takes one at a time, only while no upload is there, and tries a picture eight
 times in about two minutes; then the next view asks again. It takes at most 300 an hour for one account and 3,000 in all.
-A match is answered as no picture and reported once, as an avatar's is, also without an evidence package. A save, a move
+A match is answered as no picture and reported once, as an avatar's is, also without an evidence package. For a picture
+on a community's tab the group host is asked whether the reader may have it before the file is read, and again after the
+label check and the screen, so someone who lost their role meanwhile is not given it. A save, a move
 and closing a card read the file without this screen, so a picture that waits, or was refused, never keeps a card open.
 
 ### The known-abuse screen
@@ -484,7 +487,10 @@ hosts, and with `PICTURE_CHECK=skip`. A picture reused from
 the library is screened the same way; the worker only hashes it, and the stored file is kept as it is.
 
 The hashes of each WebP the screen cleared are kept in `app.picture_hash` (`libs/postgres/picture-hashes.ts`), so that no
-file is hashed twice, whoever has it. They are what the worker answered, not a verdict: the verdict on an account's file
+file is hashed twice, whoever has it. For a picture uploaded here that is when a save puts it in a record; until then they
+are in Valkey with the draft and go with it after a day, so a picture that was only a draft leaves no row. A row is read
+as strictly as the worker's own answer, one to three hashes with a quality each; one that is anything else is deleted and
+the picture is hashed again. They are what the worker answered, not a verdict: the verdict on an account's file
 is only a copy in Valkey, for 30 days and for one list. When that is gone, or the list is a new one, the API asks the
 list of the kept hashes, without the worker. So a new list is asked of every picture before it is next shown, and those
 it does not have show without a gap. A picture nobody looks at is not asked about, as the table does not say whose it is.
@@ -518,8 +524,8 @@ never notified) write their line together with the change. The name in every lin
 gives. The log does not bind the owner of the schema (`migrator`) or a superuser: they can read the tables without a
 line, and change or remove lines. What they read is still sealed to the key Alex keeps offline.
 
-Card pictures read back from a PDS or a community's space, and search results' thumbnails, do not pass this screen when
-another app put them there; they pass the label check, or in search none.
+Card pictures read back from a PDS or a community's space pass this screen too, whichever app put them there
+([above](#pictures-and-uploads)). Search results' thumbnails do not, and no label check sees them.
 
 Without a list and key, only test origins take uploads, screened against an empty list. Staging's list holds only the
 hash of `deploy/environments/staging/screen-test-picture.png`, and its key is a placeholder whose private half no one
@@ -891,7 +897,7 @@ and it ends by itself.
 | `door.push`, `retired_challenge`, `passkey_challenge`                                                                                                                                                              | Not exported                                                                                                                  | Cascaded with `door.browser`                                             | With the browser's chat session                                                                                                                       | Set by P05    |
 | `door.jti`                                                                                                                                                                                                         | Not exported (a used ticket; names no member)                                                                                 | Not applicable                                                           | A minute past the ticket's expiry, at the next ticket                                                                                                 | Set by P05    |
 | Synapse and its media in RustFS                                                                                                                                                                                    | Devices and joined rooms; messages listed as held, encrypted                                                                  | Key backups deleted, user deactivated with erase, uploads deleted        | Chat sessions 24 hours; history until deleted                                                                                                         | Set by P05    |
-| Valkey `image-draft:`, `image-draft-size:`                                                                                                                                                                         | Not exported (a picture not saved yet)                                                                                        | Expires on its own                                                       | A day                                                                                                                                                 | Not backed up |
+| Valkey `image-draft:`, `image-draft-size:`, `image-draft-hashes:`                                                                                                                                                  | Not exported (a picture not saved yet, and its hashes)                                                                        | Expires on its own                                                       | A day                                                                                                                                                 | Not backed up |
 | Valkey `image-drafts-day:`, `trust-day:`                                                                                                                                                                           | Not exported (counts of one day)                                                                                              | Expires on its own                                                       | Two days                                                                                                                                              | Not backed up |
 | Valkey `agent-budget:`                                                                                                                                                                                             | Not exported (a count of one hour; the key has the user id)                                                                   | Expires on its own                                                       | An hour                                                                                                                                               | Not backed up |
 | Valkey `plugin-notices:`, `plugin-bookmarks:`                                                                                                                                                                      | Not exported (a count of one hour; the key has the DID and a plain hash of the plugin's name)                                 | Expires on its own                                                       | An hour                                                                                                                                               | Not backed up |

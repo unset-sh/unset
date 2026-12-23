@@ -25,8 +25,9 @@ const signedIn = () => Promise.resolve(true);
 /** A picture counted, then kept. */
 async function put(drafts: DraftStore, owner: Did) {
   const started = await drafts.start(owner);
-  return started.ok ? started.draft.keep(image, signedIn) : started;
+  return started.ok ? started.draft.keep(image, HASHES, signedIn) : started;
 }
+const HASHES = { file: "0f".repeat(32), pdqs: [{ hash: "0".repeat(64), quality: 90 }] };
 const image = { webp: new Uint8Array([82, 73, 70, 70, 0, 255, 1]), width: 640, height: 480 };
 
 describe("draft store", () => {
@@ -37,6 +38,12 @@ describe("draft store", () => {
     expect(await store.take(owner, kept.id)).toEqual(image);
     expect(await store.take(member(), kept.id)).toBeUndefined();
     expect(await store.take(owner, crypto.randomUUID())).toBeUndefined();
+    expect(await store.hashes(owner, kept.id)).toEqual(HASHES);
+    expect(await store.hashes(member(), kept.id)).toBeUndefined();
+    expect(await store.hashes(owner, crypto.randomUUID())).toBeUndefined();
+    const left = Number(await client.send("TTL", [`image-draft-hashes:${owner}:${kept.id}`]));
+    expect(left).toBeGreaterThan(0);
+    expect(left).toBeLessThanOrEqual(86_400);
   });
 
   test("counts_a_picture_that_never_became_a_draft_unless_it_is_given_back", async () => {
@@ -78,8 +85,8 @@ describe("draft store", () => {
       `image-drafts-day:${owner}:2026-12-10`,
       `image-drafts-day:${owner}:2026-12-11`,
     ]);
-    expect(cached).toHaveLength(2 * 51);
-    expect(cached.every((key) => /^image-draft(-size)?:/.test(key))).toBe(true);
+    expect(cached).toHaveLength(3 * 51);
+    expect(cached.every((key) => /^image-draft(-size|-hashes)?:/.test(key))).toBe(true);
   });
 });
 

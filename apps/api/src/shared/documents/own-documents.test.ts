@@ -1545,7 +1545,12 @@ describe("saveOwnedDocuments with draft pictures", () => {
   const file = { webp: new Uint8Array([82, 73, 70]), width: 640, height: 480 };
   const drafts = (answer: Awaited<ReturnType<DraftPictures["draft"]>>) => {
     const asked: string[] = [];
-    return { asked, pictures: { draft: async (_did: Did, id: string) => (asked.push(id), answer) } };
+    const saved: (readonly string[])[] = [];
+    const pictures: DraftPictures = {
+      draft: async (_did, id) => (asked.push(id), answer),
+      saved: async (_did, ids) => void saved.push(ids),
+    };
+    return { asked, saved, pictures };
   };
   /** A repo whose page lists the pictures card, and whose commit answers each record's CID (images IMAGE_CID). */
   const pictureRepo = (writes: DocumentWrite[][], overrides: Partial<CardRepo> = {}) =>
@@ -1571,7 +1576,7 @@ describe("saveOwnedDocuments with draft pictures", () => {
   test("a_draft_becomes_a_library_image_in_the_same_commit_as_its_card", async () => {
     const writes: DocumentWrite[][] = [];
     const uploaded: Uint8Array[] = [];
-    const { asked, pictures } = drafts(file);
+    const { asked, saved, pictures } = drafts(file);
     const result = await saveOwnedDocuments(
       pictureRepo(writes, { uploadPicture: async (_did, webp) => (uploaded.push(webp), { ok: true, file: FILE }) }),
       DID,
@@ -1579,7 +1584,7 @@ describe("saveOwnedDocuments with draft pictures", () => {
       NOW,
       pictures,
     );
-    expect(asked).toEqual([DRAFT]);
+    expect([asked, saved]).toEqual([[DRAFT], [[DRAFT]]]);
     expect(uploaded).toEqual([file.webp]);
     expect(writes).toHaveLength(1);
     expect(writes[0]?.map((write) => [write.op, write.collection, write.rkey])).toEqual([
@@ -1605,7 +1610,7 @@ describe("saveOwnedDocuments with draft pictures", () => {
 
   test("a_draft_of_a_file_the_store_already_holds_uses_that_record", async () => {
     const writes: DocumentWrite[][] = [];
-    const { pictures } = drafts(file);
+    const { saved, pictures } = drafts(file);
     const held = {
       $type: "sh.unset.embed.image",
       image: FILE,
@@ -1626,6 +1631,7 @@ describe("saveOwnedDocuments with draft pictures", () => {
       kept,
       { image: { uri: `at://${DID}/sh.unset.embed.image/3jzfcijpj2z2w`, cid: IMAGE_CID }, alt: "Harbour" },
     ]);
+    expect(saved).toEqual([[DRAFT]]);
     expect(result.saved).toEqual([{ rkey: RKEY, cid: NEXT, index: 0 }]);
   });
 
@@ -1704,6 +1710,21 @@ describe("saveOwnedDocuments with draft pictures", () => {
     expect(result.unsaved).toEqual([{ rkey: RKEY, index: 0 }]);
     expect(result.stopped).toBeUndefined();
   });
+
+  test.each(["conflict", "pds_unreachable"] as const)(
+    "a draft whose commit ended in %s is not named as saved",
+    async (failure) => {
+      const { saved, pictures } = drafts(file);
+      const result = await saveOwnedDocuments(
+        pictureRepo([], { applyWrites: async () => ({ ok: false, failure }) }),
+        DID,
+        save([kept, { draft: DRAFT, alt: "Harbour" }]),
+        NOW,
+        pictures,
+      );
+      expect([result.saved, saved]).toEqual([[], []]);
+    },
+  );
 
   test("an_upload_the_grant_does_not_cover_stops_the_save", async () => {
     const writes: DocumentWrite[][] = [];
