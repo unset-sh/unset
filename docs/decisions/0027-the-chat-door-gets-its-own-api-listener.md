@@ -1,4 +1,4 @@
-# 0026. The chat door gets its own API listener
+# 0027. The chat door gets its own API listener
 
 Status: proposed. Date: 2026-12-22.
 
