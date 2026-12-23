@@ -1,13 +1,13 @@
 // Communities are Atmosphere Groups on unset's group host (docs/protocol/community.md). The caller founds one for
 // themselves: unset vouches for them to the host and keeps its grant on the new group.
 import { Elysia, t } from "elysia";
-import type { StoreFailure } from "../../domains/profile/store.ts";
+import type { StoreFailure } from "../../shared/store-failure.ts";
 import { type DraftPictures, readOwnedDocuments, saveOwnedDocuments } from "../../domains/page/own-documents.ts";
 import type { createPageLease } from "../../domains/page/page-lease.ts";
 import { OPEN_SCREEN, type TextScreen, type Where } from "../../domains/text-safety/screen.ts";
 import { presentCards } from "../../domains/page/public-page.ts";
 import { IMAGE_COLLECTION } from "../../domains/page/page-commit.ts";
-import { parseImageRecord } from "../../domains/image/image.ts";
+import { parseImageRecord } from "../../shared/records/image.ts";
 import {
   DocumentEditBody,
   namesEachCardOnce,
@@ -41,7 +41,9 @@ import {
 import {
   CommunityBody,
   CommunityAvatarBody,
+  CommunityAvatarRead,
   CommunityAvatarRefused,
+  CommunityAvatarVersion,
   CommunityListBody,
   CommunityListRefused,
   CommunityParams,
@@ -78,7 +80,7 @@ export type CommunityDeps = AuthzDeps & {
   readonly memberHandle: (did: Did) => Promise<HandleVerdict>;
   readonly tabs: CommunityTabsPort;
   readonly tabStore: TabStorePort;
-  /** One save of a tab at a time (domains/page/page-lease.ts): each is built from the page the one before it left. */
+  /** One save of a tab, or of the avatar, at a time (domains/page/page-lease.ts): each is built from what the last left. */
   readonly tabLease: Pick<ReturnType<typeof createPageLease>, "run" | "guard">;
   /** The caller's uploaded picture drafts (domains/image/upload.ts), which a tab save publishes as the group. */
   readonly images?: DraftPictures;
@@ -107,6 +109,9 @@ function refuseMember<S extends (code: never, body: never) => unknown>(status: S
   const send = status as unknown as (code: number, body: unknown) => never;
   return send(MEMBER_FAILURE_STATUS[failure], problem(MEMBER_FAILURE_STATUS[failure], failure));
 }
+
+/** The turn a change to the community's about record takes, beside those of its tabs. */
+const aboutTurn = (group: Did) => `${group} about`;
 
 /** A tab store's failure, as the group host's. */
 const memberFailureOf = (failure: StoreFailure): MemberFailure =>
@@ -349,6 +354,30 @@ export function plugin({
         return refuseMember(status, set.failure);
       },
     )
+    .get(
+      "/communities/:actor/avatar",
+      {
+        caller: true,
+        params: CommunityParams,
+        response: { ...memberRefusals, 200: CommunityAvatarRead },
+        detail: {
+          summary: "A community's avatar, to change it",
+          description:
+            "The CID of the avatar's file, absent when the community has none, and `cid`, the version of the about " +
+            "record holding it, which a change names. Read from the meta space as the caller.",
+          tags: ["communities"],
+        },
+      },
+      async ({ session, params, status }) => {
+        const group = await groupOf(params.actor);
+        if (!group.ok)
+          return group.failure === "unavailable"
+            ? status(503, problem(503, "communities_unavailable"))
+            : refuseMember(status, group.failure);
+        const read = await group.membership.avatar(session.did, group.did);
+        return read.ok ? { ...read.value } : refuseMember(status, read.failure);
+      },
+    )
     .put(
       "/communities/:actor/avatar",
       {
@@ -360,6 +389,7 @@ export function plugin({
           ...memberRefusals,
           204: t.Void(),
           404: t.Union([StandingRefused[404], CommunityAvatarRefused[404]]),
+          409: t.Union([StandingRefused[409], CommunityAvatarRefused[409]]),
           429: CommunityAvatarRefused[429],
           503: t.Union([StandingRefused[503], CommunityAvatarRefused[503]]),
         },
@@ -370,7 +400,8 @@ export function plugin({
             "`actor` names: uploaded as the group (com.atproto.repo.uploadBlob) and held by its about record " +
             "(org.atgrp.about) in its meta space, written as the caller, whose roles must let them change it; " +
             "`forbidden` when they may not. `image_draft_missing`: the draft expired or is not the caller's. " +
-            "`image_limit`: the group host's upload limits.",
+            "`image_limit`: the group host's upload limits. `cid` is the version the picture was chosen over " +
+            "(`GET /communities/{actor}/avatar`): `conflict`, with nothing written, when the about record changed since.",
           tags: ["communities"],
         },
       },
@@ -384,10 +415,14 @@ export function plugin({
           return group.failure === "unavailable"
             ? status(503, problem(503, "communities_unavailable"))
             : refuseMember(status, group.failure);
-        const set = await group.membership.setAvatar(session.did, group.did, draft.webp);
+        const set = await tabLease.run(aboutTurn(group.did), () =>
+          group.membership.setAvatar(session.did, group.did, draft.webp, body.cid),
+        );
         if (set.ok) return status(204, undefined);
-        if ("code" in set) return status(429, problem(429, set.code));
-        return refuseMember(status, set.failure);
+        if ("failure" in set) return refuseMember(status, set.failure);
+        return set.code === "conflict"
+          ? status(409, problem(409, "conflict"))
+          : status(429, problem(429, "image_limit"));
       },
     )
     .delete(
@@ -395,23 +430,33 @@ export function plugin({
       {
         caller: true,
         params: CommunityParams,
-        response: { ...memberRefusals, 204: t.Void() },
+        query: CommunityAvatarVersion,
+        response: {
+          ...memberRefusals,
+          204: t.Void(),
+          409: t.Union([StandingRefused[409], CommunityAvatarRefused[409]]),
+        },
         detail: {
           summary: "Take a community's avatar away",
           description:
             "Writes the community's about record without its avatar, as the caller, whose roles must let them change " +
-            "it; `forbidden` when they may not. The host then drops the file.",
+            "it; `forbidden` when they may not. The host then drops the file. `cid` and `conflict` are as for a new " +
+            "one; left out, it is a `conflict`.",
           tags: ["communities"],
         },
       },
-      async ({ session, params, status }) => {
+      async ({ session, params, query: { cid }, status }) => {
+        if (cid === undefined) return status(409, problem(409, "conflict"));
         const group = await groupOf(params.actor);
         if (!group.ok)
           return group.failure === "unavailable"
             ? status(503, problem(503, "communities_unavailable"))
             : refuseMember(status, group.failure);
-        const set = await group.membership.setAvatar(session.did, group.did, null);
+        const set = await tabLease.run(aboutTurn(group.did), () =>
+          group.membership.setAvatar(session.did, group.did, null, cid),
+        );
         if (set.ok) return status(204, undefined);
+        if ("code" in set && set.code === "conflict") return status(409, problem(409, "conflict"));
         return refuseMember(status, "failure" in set ? set.failure : "failed");
       },
     )

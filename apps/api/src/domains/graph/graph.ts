@@ -11,7 +11,7 @@
 // member's own records up to date then. Every step is safe to repeat, so a failure part way is finished by the next.
 // This file composes the steps, each in its own file, behind the member's lock and the public copies.
 import type { Did } from "../identity/index.ts";
-import type { Audience } from "../profile/audience.ts";
+import type { Audience } from "../../shared/records/audience.ts";
 import { createBlocks } from "./blocks.ts";
 import { createChosen } from "./chosen.ts";
 import { createContext, type Watch } from "./context.ts";

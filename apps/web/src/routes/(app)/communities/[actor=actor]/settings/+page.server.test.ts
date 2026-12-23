@@ -8,6 +8,7 @@ const accounts = vi.hoisted(() => ({
   communityMembers: vi.fn(),
   setCommunityJoinPolicy: vi.fn(),
   communityJoinForm: vi.fn(),
+  communityAvatar: vi.fn(),
   saveCommunityJoinForm: vi.fn(),
 }));
 vi.mock("#lib/server/compose.ts", () => ({ services: () => ({ accounts }) }));
@@ -53,13 +54,15 @@ beforeEach(() => {
   });
   accounts.communityMembers.mockResolvedValue({ ok: true, members: [{ did: ME.did, roles: ["member", "admin"] }] });
   accounts.communityJoinForm.mockResolvedValue({ ok: true, form: FORM });
+  accounts.communityAvatar.mockResolvedValue({ ok: true, avatar: "file-1", cid: "about-1" });
 });
 
-test("an admin sees how people join now", async () => {
+test("an admin sees how people join now, and the avatar with the version a change to it names", async () => {
   expect(await visit(ME)).toEqual({
     community: { ...GROUP, about: { displayName: "Riders" } },
     joinPolicy: "approval",
     form: FORM,
+    avatar: { file: "file-1", cid: "about-1" },
   });
 });
 

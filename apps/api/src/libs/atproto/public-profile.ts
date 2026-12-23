@@ -10,7 +10,7 @@ import {
   pictureFile,
   WHOLE_PAGE,
 } from "../../domains/page/narrowing.ts";
-import { gonePictures, withoutPicturesIn } from "../../domains/profile/pictures.ts";
+import { gonePictures, withoutPicturesIn } from "../../domains/page/card-pictures.ts";
 import {
   CARD_COLLECTION,
   cardRefs,
@@ -20,7 +20,7 @@ import {
   publicPage,
   type PublicRecordRead,
 } from "../../domains/page/public-page.ts";
-import { chosenAvatar, readField } from "../../domains/profile/profile.ts";
+import { chosenAvatar, readField } from "../../shared/records/profile.ts";
 import { type MemberStyle, publicStyle } from "../../domains/profile/style.ts";
 import { type Did, type HandleNames, identityErrorIn, publicNamesOf } from "../../domains/identity/index.ts";
 import {

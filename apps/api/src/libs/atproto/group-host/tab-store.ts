@@ -11,7 +11,7 @@ import { JOIN_FORM_COLLECTION } from "../../../domains/communities/join-form.ts"
 import { EDITOR_ROLE, readersOf } from "../../../domains/communities/tabs.ts";
 import { IMAGE_COLLECTION } from "../../../domains/page/page-commit.ts";
 import { CARD_COLLECTION } from "../../../domains/page/public-page.ts";
-import type { StoreFailure } from "../../../domains/profile/store.ts";
+import type { StoreFailure } from "../../../shared/store-failure.ts";
 import { MAIN_PAGE, PAGE_COLLECTION } from "../../../domains/page/visibility.ts";
 import type { CommunityTab, MemberFailure, MemberResult } from "../../../modules/communities/contracts.ts";
 import type { Fetch } from "../../egress/index.ts";

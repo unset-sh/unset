@@ -2,7 +2,7 @@
 // crawlers may show it, and an optional title and description. Both switches start off. They count only while the page
 // is public (visibility.ts), and are app data (packages/db `discoverability`), not a PDS record.
 import type { Did, HandleVerdict } from "../identity/index.ts";
-import { isPlainName, isPlainText } from "./member-text.ts";
+import { isPlainName, isPlainText } from "../../shared/records/member-text.ts";
 import type { Visibility } from "../page/visibility.ts";
 
 export type Discoverability = {

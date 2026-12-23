@@ -1,12 +1,15 @@
 // The style routes' request and response schemas (packages/lexicons/lexicons/sh/unset/actor/style.json).
 import { t } from "elysia";
 import { Problem } from "../../server/http/problem.ts";
+import { CidOrNew } from "../../server/http/document-schema.ts";
 import { closed, styleFields } from "../../server/http/schema.ts";
 
-/** The fields an edit changes, at least one. */
+/** The caller's own look and its version: the record's CID, empty while there is no record. */
+export const OwnStyle = closed({ ...styleFields, cid: CidOrNew });
+/** The version the edit was chosen over, and the fields it changes, at least one. */
 export const StyleEditBody = closed(
-  { accent: t.Optional(styleFields.accent), typography: t.Optional(styleFields.typography) },
-  { minProperties: 1 },
+  { cid: CidOrNew, accent: t.Optional(styleFields.accent), typography: t.Optional(styleFields.typography) },
+  { minProperties: 2 },
 );
 export const StyleRefused = {
   401: Problem(401, ["no_session", "session_ended"]),

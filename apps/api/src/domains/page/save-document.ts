@@ -1,10 +1,10 @@
 // The next sh.unset.card record for a markdown document whose text or surface changed. A picture destination that is
 // not a listed image link, a browser blob: URL or an http(s) address included, is refused.
 import { fromJson, sh } from "@unset-sh/lexicons";
-import { parseDocument } from "../image/document.ts";
-import { withoutInvisible } from "./member-text.ts";
-import { SURFACES, type Surface } from "../page/card-kinds.ts";
-import { CARD_COLLECTION, DOCUMENT_TYPE } from "../page/public-page.ts";
+import { parseDocument } from "../../shared/records/document.ts";
+import { withoutInvisible } from "../../shared/records/member-text.ts";
+import { SURFACES, type Surface } from "../../shared/records/card-kinds.ts";
+import { CARD_COLLECTION, DOCUMENT_TYPE } from "./public-page.ts";
 
 const card = sh.unset.card;
 

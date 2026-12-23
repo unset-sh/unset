@@ -2,10 +2,16 @@
 // (card-kinds.ts `ownerCardBody`, without `surface`). Merge and refusal rules are in docs/domains.md.
 import { isDeepStrictEqual } from "node:util";
 import { fromJson, sh } from "@unset-sh/lexicons";
-import type { ImageUse } from "../image/document.ts";
-import { type CardBody, ownerCardBody, selfLabels, type UnknownCard, webAddress } from "../page/card-kinds.ts";
-import { withoutInvisibleDeep } from "./member-text.ts";
-import { CARD_COLLECTION, parsedCard } from "../page/public-page.ts";
+import type { ImageUse } from "../../shared/records/document.ts";
+import {
+  type CardBody,
+  ownerCardBody,
+  selfLabels,
+  type UnknownCard,
+  webAddress,
+} from "../../shared/records/card-kinds.ts";
+import { withoutInvisibleDeep } from "../../shared/records/member-text.ts";
+import { CARD_COLLECTION, parsedCard } from "./public-page.ts";
 
 const card = sh.unset.card;
 const links = sh.unset.card.links;

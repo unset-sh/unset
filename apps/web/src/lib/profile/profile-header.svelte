@@ -24,6 +24,7 @@
     ownPage,
     origin,
     avatar,
+    version,
     actions,
     shared = true,
     viewingAs,
@@ -44,6 +45,8 @@
     origin?: string;
     /** The CID of the picture the member chose as their avatar; absent shows the generated one. */
     avatar?: string | undefined;
+    /** On the member's own page: the version of the profile shown, which a new avatar is saved over. */
+    version?: string | undefined;
     /** A visitor's actions (follow, friendship, message, share, more), at the far end of the header. */
     actions?: Snippet;
     /** False when the member's page is not shown to everyone: the copied address then says it adds no one. */
@@ -204,7 +207,7 @@
       </div>
     </div>
     {#if editHref !== undefined}
-      <AvatarPicker chosen={avatar !== undefined} />
+      <AvatarPicker chosen={avatar !== undefined} {version} />
     {/if}
     <dl class="m-0 text-sm">
       {#if shownHandle}

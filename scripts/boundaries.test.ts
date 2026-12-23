@@ -49,6 +49,8 @@ describe("shared dependency-cruiser rules", () => {
     expect(found.get("apps/one/src/package-source.ts")).toEqual(["packages-by-name"]);
     expect(found.get("packages/other/src/reach.ts")?.sort()).toEqual(["package-edges", "packages-by-name"]);
     expect(found.get("scripts/reach.ts")?.sort()).toEqual(["no-other-app", "packages-by-name"]);
+    expect(found.get("scripts/env-tables.ts")).toBeUndefined();
+    expect(found.get("scripts/staging-connection-budget.test.ts")).toEqual(["scripts-read-only-config"]);
     expect(found.get("packages/demo/src/index.ts")).toBeUndefined();
     expect(found.get("apps/two/src/index.ts")).toBeUndefined();
   });

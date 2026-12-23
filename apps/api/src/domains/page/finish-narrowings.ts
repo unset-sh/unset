@@ -4,15 +4,24 @@
 // Everything it does may be repeated. It opens a card to more people only when the member opened its page and nothing but
 // the page kept the card in (card-visibility.ts `rehomeCards`).
 import type { Did } from "../identity/index.ts";
-import type { ProfileVisibilityOperations } from "../profile/operations.ts";
 import { type CardMoves, finishDelete, landed, rehomeCards, setCardVisibility } from "./card-visibility.ts";
 import { heldFor, LATE_COPIES, type Narrowing, pictureFile, WHOLE_PAGE } from "./narrowing.ts";
-import { type PictureDeletion, tryPicture } from "../profile/picture-deletion.ts";
-import { narrows } from "./visibility.ts";
+import { type PictureDeletion, tryPicture } from "./picture-deletion.ts";
+import { narrows, type Visibility } from "./visibility.ts";
+
+/** The page's own level, kept in line with the authorizer (domains/profile/operations.ts `createProfileVisibility`). */
+type PageLevel = {
+  /** `stored`: the level the page's record says. */
+  get(did: Did): Promise<{ readonly ok: true; readonly stored: Visibility } | { readonly ok: false }>;
+  /** Finishes `held`, a change to the whole page; false when it could not. */
+  resume(did: Did, held: Narrowing): Promise<boolean>;
+  /** Records the level the page holds now; false when the page or the authorizer could not answer. */
+  sync(did: Did): Promise<boolean>;
+};
 
 export type PageFinish = {
   readonly moves: CardMoves;
-  readonly pages: Pick<ProfileVisibilityOperations, "get" | "resume" | "sync">;
+  readonly pages: PageLevel;
   /** Brings the audiences' spaces in line with the member's private page; false when some are not. */
   readonly publish: (did: Did) => Promise<boolean>;
   /** Whether an earlier save or try still owes the audiences that (domains/profile/copies.ts). */

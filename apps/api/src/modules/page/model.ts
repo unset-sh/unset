@@ -61,7 +61,7 @@ export const BadBody = Problem(400, ["invalid_request"]);
 export const WriteConflict = Problem(409, ["conflict"]);
 export const WriteFailed = Problem(502, ["record_invalid", "failed"]);
 
-/** Where a library image lives: the member's repo, or their personal space (domains/profile/pictures.ts). */
+/** Where a library image lives: the member's repo, or their personal space (domains/page/pictures.ts). */
 const Store = t.Union([t.Literal("public"), t.Literal("private")]);
 export const PictureParams = closed({ file: Cid });
 /** The keys of the picture's records, as `GET /me/pictures` gave them, apart by commas. */

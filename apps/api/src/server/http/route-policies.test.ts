@@ -100,6 +100,7 @@ const POLICIES: Readonly<Record<string, readonly string[]>> = {
     "DELETE /me/chat/passkeys/:id",
     "DELETE /me/communities/:actor",
     "GET /communities/:actor/activity",
+    "GET /communities/:actor/avatar",
     "GET /communities/:actor/members",
     "GET /communities/:actor/tabs/:tab",
     "GET /communities/:actor/tabs/:tab/documents",

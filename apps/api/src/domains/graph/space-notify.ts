@@ -1,14 +1,13 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { sh } from "@unset-sh/lexicons";
 import { parseDid, type Did } from "../identity/index.ts";
-import { INBOX } from "./types.ts";
 
 export type Registration = { readonly endpoint: string; readonly token: string };
 
 /** The spaces unset asks to hear about: a member's inbox (graph) and their private space (settings). */
 export type Watched = { readonly owner: Did; readonly kind: "inbox" | "private" };
 
-const KINDS = { [INBOX]: "inbox", [sh.unset.space.private.$nsid]: "private" } as const;
+const KINDS = { [sh.unset.space.inbox.$nsid]: "inbox", [sh.unset.space.private.$nsid]: "private" } as const;
 
 export function watchedSpace(space: string): Watched | null {
   const [scheme, did, type, skey, ...rest] = space.split("/");

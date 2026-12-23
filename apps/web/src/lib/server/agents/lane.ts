@@ -1,6 +1,7 @@
 // Agents' protocol calls (docs/agents.md). They carry a bearer token, a PKCE code or nothing, never a cookie, and a token
 // request is a form post with no Origin that SvelteKit's Origin check would refuse. So server.ts hands exactly AGENT_PATHS
 // here, outside SvelteKit, under the path's methods, body cap and address limit; pages keep the check.
+import { untilAbort } from "@unset-sh/server-kit";
 import type { AgentForwarder } from "../backend/agents.ts";
 import type { ClientIp } from "../http/index.ts";
 import type { Limiter } from "../http/limits/shared-limit.ts";
@@ -23,10 +24,12 @@ export function createAgentLane(options: {
     if (Number(request.headers.get("content-length") ?? 0) > AGENT_MAX_BODY)
       return plain(413, "http.payload_too_large");
     const policy = CLIENT_PATHS.has(pathname) ? "agentClients" : "agents";
-    const verdict = await options.limiter.consume(policy, { ip: options.clientIp(request.headers, peer) });
-    if (!verdict.ok) return plain(429, "http.rate_limited", { "retry-after": String(verdict.retryAfterS) });
+    const deadline = AbortSignal.any([request.signal, AbortSignal.timeout(options.deadlineMs)]);
     try {
-      return await options.forward(request, AbortSignal.timeout(options.deadlineMs), reqId);
+      const counted = options.limiter.consume(policy, { ip: options.clientIp(request.headers, peer) });
+      const verdict = await untilAbort(counted, deadline);
+      if (!verdict.ok) return plain(429, "http.rate_limited", { "retry-after": String(verdict.retryAfterS) });
+      return await options.forward(request, deadline, reqId);
     } catch {
       return plain(503, "service.unavailable");
     }

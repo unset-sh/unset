@@ -1,6 +1,6 @@
 // Friendships: asking, answering and ending one, and the journal that finishes each step after a failure part way.
 import type { Did } from "../identity/index.ts";
-import { PREFERENCES_COLLECTION, PREFERENCES_KEY, readPreferences } from "../profile/preferences.ts";
+import { PREFERENCES_COLLECTION, PREFERENCES_KEY, readPreferences } from "../../shared/records/preferences.ts";
 import type { Context } from "./context.ts";
 import {
   DONE,

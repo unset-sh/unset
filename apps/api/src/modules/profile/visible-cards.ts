@@ -3,7 +3,7 @@
 import { type Authorizer, type Decision, ownProfile, principalOf } from "../../domains/authz/index.ts";
 import type { PublicPages } from "../../domains/authz/public-page.ts";
 import type { Did } from "../../domains/identity/index.ts";
-import { isAudience } from "../../domains/profile/audience.ts";
+import { isAudience } from "../../shared/records/audience.ts";
 import { audienceIncludes } from "@unset-sh/authz/visibility";
 import { type CardRef, uniqueCards, type PublicCard } from "../../domains/page/public-page.ts";
 import { levelHeld, type Narrowings } from "../../domains/page/narrowing.ts";

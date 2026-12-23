@@ -57,6 +57,7 @@
           did={profile.did}
           description={profile.description}
           avatar={profile.avatar}
+          version={"cid" in profile ? profile.cid : undefined}
           editHref={shown.asPublic ? undefined : "/settings/profile"}
           editing={!shown.asPublic}
           ownPage

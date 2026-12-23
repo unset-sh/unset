@@ -1,6 +1,6 @@
 // The preferences routes' request and response schemas (packages/lexicons/lexicons/sh/unset/actor/preferences.json).
 import { t } from "elysia";
-import { AUDIENCES, EXTERNAL_CONTENT, PICTURE_CHOICES } from "../../domains/profile/preferences.ts";
+import { AUDIENCES, EXTERNAL_CONTENT, PICTURE_CHOICES } from "../../shared/records/preferences.ts";
 import { Problem } from "../../server/http/problem.ts";
 import { closed } from "../../server/http/schema.ts";
 

@@ -116,6 +116,7 @@ const AVATAR = {
   image_draft_missing: "picture.unavailable",
   drafts_unavailable: "picture.unavailable",
   image_limit: "community.picture_limit",
+  conflict: "profile.conflict",
 } as const satisfies Record<
   CodesOf<Api["communities"][":actor"]["avatar"]["put"] | Api["communities"][":actor"]["avatar"]["delete"]>,
   ErrorCode
@@ -131,6 +132,7 @@ type CommunityPort = Pick<
   Accounts,
   | "foundCommunity"
   | "setCommunityJoinPolicy"
+  | "communityAvatar"
   | "setCommunityAvatar"
   | "communityJoinForm"
   | "saveCommunityJoinForm"
@@ -180,13 +182,19 @@ export function createCommunities(client: BackendClient): CommunityPort {
         if (result.error) return mapped(result.error, SETTINGS);
         return { ok: true };
       }),
-    setCommunityAvatar: (token, actor, draft, deadline) =>
+    communityAvatar: (token, actor, deadline) =>
+      call(async () => {
+        const result = await api.communities({ actor }).avatar.get(as(token, deadline));
+        if (result.error) return mapped(result.error, SETTINGS);
+        return { ok: true, avatar: result.data.avatar ?? null, cid: result.data.cid };
+      }),
+    setCommunityAvatar: (token, actor, { draft, cid }, deadline) =>
       call(async () => {
         const avatar = api.communities({ actor }).avatar;
         const result =
           draft === null
-            ? await avatar.delete(undefined, as(token, deadline))
-            : await avatar.put({ draft }, as(token, deadline));
+            ? await avatar.delete({}, { ...as(token, deadline), query: { cid } })
+            : await avatar.put({ draft, cid }, as(token, deadline));
         if (result.error) return mapped(result.error, AVATAR);
         return { ok: true };
       }),

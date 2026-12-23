@@ -1,4 +1,4 @@
-// Deleting a picture from the library, held as a card's deletion is (page/narrowing.ts, docs/decisions/0023): recorded
+// Deleting a picture from the library, held as a card's deletion is (narrowing.ts, docs/decisions/0023): recorded
 // before the member's PDS is asked, so nobody else is shown the picture from then on, then tried until it is done. The
 // page job tries again where that can help; after a refusal the member deletes it again or shows it again.
 import type { Did } from "../identity/index.ts";
@@ -10,11 +10,10 @@ import {
   pictureKeys,
   pictureRow,
   withPictureKeys,
-} from "../page/narrowing.ts";
-import { mayPass } from "../page/own-documents.ts";
+} from "./narrowing.ts";
+import { mayPass } from "./own-documents.ts";
 import { deletePicture, type PictureGone, pictureGone, type Stores } from "./pictures.ts";
-import { chosenAvatar, withAvatar } from "./profile.ts";
-import type { ProfileStore, WriteFailure } from "./operations.ts";
+import type { StoreFailure } from "../../shared/store-failure.ts";
 
 /** Why a deletion is not done: the PDS or the page's lock, the sign-in, or a card whose text cannot be changed here. */
 export type PictureHeld = "pds_unreachable" | "session_ended" | "scope_missing" | "failed" | "card_kept";
@@ -27,23 +26,8 @@ export type PictureDeletion = {
   /** Gives the member their generated avatar back when `file` is the avatar they chose (`dropped`). */
   readonly dropAvatar: (did: Did, file: string) => Promise<{ readonly ok: true; readonly dropped: boolean } | Refused>;
 };
+type WriteFailure = StoreFailure | "conflict";
 type Refused = { readonly ok: false; readonly reason: WriteFailure };
-
-export const dropAvatarIn =
-  (store: ProfileStore): PictureDeletion["dropAvatar"] =>
-  async (did, file) => {
-    const loaded = await store.load(did);
-    if (!loaded.ok) return { ok: false, reason: loaded.failure };
-    if (chosenAvatar(loaded.value) !== file) return { ok: true, dropped: false };
-    // Built from a profile that exists; another picture chosen meanwhile stays.
-    let dropped = false;
-    const saved = await store.save(did, (existing) => {
-      const record = existing as Parameters<typeof withAvatar>[0];
-      dropped = chosenAvatar(existing) === file;
-      return { ok: true, record: dropped ? withAvatar(record, null) : record };
-    });
-    return saved.ok ? { ok: true, dropped } : { ok: false, reason: "failure" in saved ? saved.failure : "failed" };
-  };
 
 /**
  * Records the deletion of `file`. `keys`: the library records that hold it, as the member's page listed them, since the

@@ -98,7 +98,7 @@ test("an update swaps on the stored record's CID", async () => {
       ? Response.json({ uri: `at://${DID}/sh.unset.actor.profile/self`, cid: CID, value: STORED })
       : PUT_OK(),
   );
-  expect(await result).toEqual({ kind: "ok", value: { kind: "saved" } });
+  expect(await result).toEqual({ kind: "ok", value: { kind: "saved", cid: CID } });
   expect(seen).toEqual([STORED]);
   expect(calls[1]?.url.pathname).toBe("/xrpc/com.atproto.repo.putRecord");
   expect(calls[1]?.body).toEqual({
@@ -116,7 +116,7 @@ test("a first profile is written only if none exists yet", async () => {
       ? Response.json({ error: "RecordNotFound", message: "none" }, { status: 400 })
       : PUT_OK(),
   );
-  expect(await result).toEqual({ kind: "ok", value: { kind: "saved" } });
+  expect(await result).toEqual({ kind: "ok", value: { kind: "saved", cid: CID } });
   expect(seen).toEqual([null]);
   // A null swap tells the PDS the record must not exist, so a profile another save created meanwhile is a conflict.
   expect(calls[1]?.body).toHaveProperty("swapRecord", null);

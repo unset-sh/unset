@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { cardBody } from "../page/card-kinds.ts";
+import { cardBody } from "../../shared/records/card-kinds.ts";
 import { createContent, saveContent } from "./save-content.ts";
 
 const links = {

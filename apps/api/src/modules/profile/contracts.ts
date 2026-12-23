@@ -1,6 +1,6 @@
 // What the profile routes call: the profile operations (src/domains/profile/operations.ts `createProfiles`), for the
 // caller's own DID only. No Elysia here: the controller (./index.ts) turns each outcome into an HTTP answer.
-import type { GonePictures } from "../../domains/profile/pictures.ts";
+import type { GonePictures } from "../../domains/page/card-pictures.ts";
 import type { Visibility } from "../../domains/page/visibility.ts";
 import type { Did, HandleNames } from "../../domains/identity/index.ts";
 import type { CardRef, PublicCard } from "../../domains/page/public-page.ts";
@@ -13,6 +13,8 @@ export type ProfileView = {
   readonly description?: string;
   readonly avatar?: string;
 };
+/** The caller's own profile, with the version an edit of it names. */
+export type OwnProfileView = ProfileView & { readonly cid: string };
 export type ProfileField = "displayName" | "description";
 export type ProfileEdit = { readonly [F in ProfileField]?: string } & { readonly avatar?: string | null };
 type ProfileReadFailure = "session_ended" | "scope_missing" | "pds_unreachable" | "failed";
@@ -30,8 +32,13 @@ type EditRefusal =
   | { readonly reason: ProfileWriteFailure };
 
 export type ProfilesPort = {
-  get(did: Did): Promise<{ ok: true; profile: ProfileView } | { ok: false; reason: ProfileReadFailure }>;
-  edit(did: Did, edit: ProfileEdit): Promise<{ ok: true; profile: ProfileView } | ({ ok: false } & EditRefusal)>;
+  get(did: Did): Promise<{ ok: true; profile: OwnProfileView } | { ok: false; reason: ProfileReadFailure }>;
+  /** `cid`: the version the edit was chosen over, as `get` answered it. */
+  edit(
+    did: Did,
+    edit: ProfileEdit,
+    cid: string,
+  ): Promise<{ ok: true; profile: OwnProfileView } | ({ ok: false } & EditRefusal)>;
 };
 
 /**

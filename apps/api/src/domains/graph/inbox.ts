@@ -1,7 +1,7 @@
 // The member's inbox space: reading what others left there, and bringing the member's own records up to date from it.
 import { within } from "../../shared/within.ts";
 import type { Did } from "../identity/index.ts";
-import { PREFERENCES_COLLECTION, PREFERENCES_KEY, readPreferences } from "../profile/preferences.ts";
+import { PREFERENCES_COLLECTION, PREFERENCES_KEY, readPreferences } from "../../shared/records/preferences.ts";
 import type { Blocks } from "./blocks.ts";
 import type { Context } from "./context.ts";
 import { type LeftAdmission, type Ended, ofAttempt } from "./ended.ts";

@@ -3,7 +3,7 @@
 // gets nothing through that relationship, whatever the records say. It only ever takes access away: no row, state or
 // retry gives any (docs/decisions/0025). The records stay the only place that says who is connected to whom.
 import type { Did } from "../identity/index.ts";
-import { type Audience, AUDIENCE_SPACES } from "../profile/audience.ts";
+import { type Audience, AUDIENCE_SPACES } from "../../shared/records/audience.ts";
 import { field, idOf } from "./types.ts";
 
 /** What the member asked for. Each says who loses what, which an "unfollow" and a "remove follower" do differently. */

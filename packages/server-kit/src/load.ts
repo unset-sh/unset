@@ -103,8 +103,7 @@ function deepFreeze<T>(value: T): T {
 }
 
 /**
- * `UNSET_*` keys the schema does not read: named in a warning, because old and new code overlap in a deploy. Only
- * loadConfig warns; web declares its variables to SvelteKit, which has no such warning.
+ * `UNSET_*` keys the schema does not read: named in a warning, because old and new code overlap in a deploy.
  */
 function unknownKeys<F extends Fields>(schema: Schema<F>, env: Env): string[] {
   const known = new Set(

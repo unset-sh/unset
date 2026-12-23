@@ -62,10 +62,11 @@
     </Card.Header>
     <Card.Content class="flex items-center gap-4">
       <span class="relative flex size-16 shrink-0 overflow-hidden rounded-full">
-        <MemberAvatar did={data.community.did} size={64} avatar={data.community.about?.avatar ?? null} />
+        <MemberAvatar did={data.community.did} size={64} avatar={data.avatar.file} />
       </span>
       <AvatarPicker
-        chosen={data.community.about?.avatar !== undefined}
+        chosen={data.avatar.file !== null}
+        version={data.avatar.cid}
         community={{ handle: data.community.handle, name }}
       />
     </Card.Content>

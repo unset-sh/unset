@@ -1,6 +1,6 @@
 // The public copies of a member's follows and friendships, kept in their own repo.
 import type { Did } from "../identity/index.ts";
-import { PREFERENCES_COLLECTION, PREFERENCES_KEY, readPreferences } from "../profile/preferences.ts";
+import { PREFERENCES_COLLECTION, PREFERENCES_KEY, readPreferences } from "../../shared/records/preferences.ts";
 import type { Context } from "./context.ts";
 import { followEndedBy, friendEndedBy } from "./ended.ts";
 import { OK, SIDE, fail, field, stateOf, type Failure, type Outcome } from "./types.ts";
