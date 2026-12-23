@@ -1,14 +1,15 @@
 // The page's lease: one writer at a time for a member's page, its cards and their audience copies, across every
-// process. The graph job holds one like it for a member's follows and friends (wiring/graph-job.ts). Each write through
-// a guarded store first asks the lock itself whether it is still held, so a process that was paused, or whose connection
-// was cut, stops there. A request already on its way cannot be called back: the public repo refuses it if its head moved
-// meanwhile, the private and audience spaces by their fence (decision 0024).
+// process. A community's tab and a member's follows and blocks take their turns with these same pieces, by a held lock
+// (wiring/communities.ts, wiring/graph.ts). Each write through a guarded store first asks
+// Postgres whether the lease is still held, so a process that was paused, or lost its database, stops there; a write
+// outside a lease is refused. A request already on its way cannot be called back: the public repo refuses it if its head
+// moved meanwhile, the private and audience spaces by their fence (decisions 0024 and 0026).
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { CardRepo } from "./card-repo.ts";
 
 /**
- * Runs `work` holding the lock named by `name` (a member's DID, or a community's tab), calling `onLost` if the lock goes
- * before `work` ends. `ask` says whether it is held at that moment.
+ * Runs `work` holding the lease on `name`, calling `onLost` if it goes before `work` ends. `ask` says whether it is held at
+ * that moment.
  */
 export type HoldLock = <T>(
   name: string,
@@ -18,18 +19,36 @@ export type HoldLock = <T>(
 
 export function createPageLease(hold: HoldLock) {
   const lease = new AsyncLocalStorage<{ active: boolean; ask: () => Promise<boolean> }>();
-  /** False once the lock this call runs under is known to be lost. */
-  const held = () => lease.getStore()?.active !== false;
-  /** Whether the lock this call runs under is held now and its work may go on; true outside a lease. */
+  /** False once the lease this call runs under is known to be lost, and outside one. */
+  const held = () => lease.getStore()?.active === true;
+  /** Whether the lease this call runs under is held now and its work may go on; false outside one. */
   const stillHeld = async (): Promise<boolean> => {
     const state = lease.getStore();
-    return state === undefined || (state.active && (await state.ask()) && state.active);
+    return state !== undefined && state.active && (await state.ask()) && state.active;
+  };
+  const run = <T>(
+    name: string,
+    operation: () => Promise<T>,
+    goesOn: () => Promise<boolean> = () => Promise.resolve(true),
+  ): Promise<T> => {
+    let lost = () => {};
+    return hold(
+      name,
+      (ask) => {
+        const state = { active: true, ask: async () => (await ask()) && (await goesOn()) };
+        lost = () => {
+          state.active = false;
+        };
+        return lease.run(state, operation);
+      },
+      () => lost(),
+    );
   };
   return {
     held,
     /** For a store whose one write is several requests: asked again before each of them. */
     stillHeld,
-    /** `repo`, refusing writes once the lock is lost or the work may not go on. */
+    /** `repo`, refusing writes once the lease is lost or the work may not go on. */
     guard: (repo: CardRepo): CardRepo => ({
       ...repo,
       uploadPicture: async (...args) =>
@@ -37,34 +56,20 @@ export function createPageLease(hold: HoldLock) {
       applyWrites: async (...args) =>
         (await stillHeld()) ? repo.applyWrites(...args) : { ok: false, failure: "pds_unreachable" },
     }),
-    /** `write`, throwing instead once the lock is lost or the work may not go on. */
+    /** `write`, throwing instead once the lease is lost or the work may not go on. */
     only:
       <A extends readonly unknown[], R>(write: (...args: A) => Promise<R>) =>
       async (...args: A): Promise<R> => {
-        if (!(await stillHeld())) throw new Error("page lock lost");
+        if (!(await stillHeld())) throw new Error("page lease lost");
         return write(...args);
       },
     /**
-     * Runs a change to the page `name` names under its lease. `goesOn` is asked with the lock before each write: once it
-     * says no, nothing more is written.
+     * Runs a change to the page `name` (a member's DID, or a community's tab) under its lease. `goesOn` is asked with the
+     * lease before each write: once it says no, nothing more is written.
      */
-    run: <T>(
-      name: string,
-      operation: () => Promise<T>,
-      goesOn: () => Promise<boolean> = () => Promise.resolve(true),
-    ): Promise<T> => {
-      let lost = () => {};
-      return hold(
-        name,
-        (ask) => {
-          const state = { active: true, ask: async () => (await ask()) && (await goesOn()) };
-          lost = () => {
-            state.active = false;
-          };
-          return lease.run(state, operation);
-        },
-        () => lost(),
-      );
-    },
+    run,
+    /** `operation` in the lease this call already runs under, or as `run` outside one. */
+    within: <T>(name: string, operation: () => Promise<T>): Promise<T> =>
+      lease.getStore() === undefined ? run(name, operation) : operation(),
   };
 }

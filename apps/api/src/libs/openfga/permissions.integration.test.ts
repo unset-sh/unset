@@ -19,7 +19,7 @@ import { createLogger } from "../../shared/log/index.ts";
 import { startTestMembers } from "../auth/test-members.ts";
 import { createPostgresAuthorizer, createProfileLevels, createStandings } from "../postgres/authorizer.ts";
 import { createErasedMembers } from "../postgres/erased-members.ts";
-import { createMemberRows } from "../postgres/member-rows.ts";
+import { eraseRows } from "../postgres/test-erasure.ts";
 import { createPluginInstallations } from "../postgres/plugin-installations.ts";
 import { createPool } from "../postgres/pool.ts";
 import { startTestPostgres } from "../postgres/test-database.ts";
@@ -78,7 +78,7 @@ async function onPostgres(): Promise<Implementation> {
         await members.signIn(did);
         await erased.returned(did, true);
       } else if (happened === "erased") {
-        await createMemberRows(pool).forget({ did, userId: crypto.randomUUID(), sessionIds: [] });
+        await eraseRows(pool, { did });
         await levels.forgetMember(did);
         await postgres.sql(
           database,

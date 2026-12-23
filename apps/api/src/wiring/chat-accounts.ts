@@ -15,7 +15,7 @@ import { createDeleteChatMedia } from "../domains/chat/media.ts";
 import { createSessionEnds } from "../domains/chat/session-end.ts";
 import type { Stores } from "./stores.ts";
 
-export async function wireChatAccounts({ config, log, pool, lockPool, guard, pdsCall }: Stores) {
+export async function wireChatAccounts({ config, log, pool, chatLockPool, guard, pdsCall }: Stores) {
   const { CHAT_SERVER_URL: chatServerUrl, CHAT_TICKET_SIGNING_KEY: ticketKey } = config;
   const doorCount = config.CHAT_DOOR_COUNT_URL === undefined ? undefined : new URL(config.CHAT_DOOR_COUNT_URL).origin;
   const doorFetch =
@@ -64,7 +64,7 @@ export async function wireChatAccounts({ config, log, pool, lockPool, guard, pds
       : {
           ...chatServerClient,
           ignore: (localpart: Localpart, others: readonly Localpart[], on: boolean) =>
-            withAdvisoryLock({ pool: lockPool, log }, LockNamespace.chatIgnore, localpart, () =>
+            withAdvisoryLock({ pool: chatLockPool, log }, LockNamespace.chatIgnore, localpart, () =>
               chatServerClient.ignore(localpart, others, on),
             ).catch(() => false),
         };

@@ -16,7 +16,7 @@ import { createProfileLevels } from "../libs/postgres/authorizer.ts";
 import { createAppviewIndex } from "../libs/postgres/appview-index.ts";
 import { createIndexWriter } from "../libs/postgres/appview-ingest.ts";
 import { createErasedMembers } from "../libs/postgres/erased-members.ts";
-import { createMemberRows } from "../libs/postgres/member-rows.ts";
+import { eraseRows } from "../libs/postgres/test-erasure.ts";
 import { createPageChanges } from "../libs/postgres/page-changes.ts";
 import { createPageUnpublished } from "../libs/postgres/page-unpublished.ts";
 import type { Pool } from "../libs/postgres/pool.ts";
@@ -316,7 +316,7 @@ test("two copies of the API do each page once at a time, and every page", async 
   for (const copy of copies) expect(copy.logged("page.sync_failed")).toEqual([]);
 }, 120_000);
 
-test("a process that slept past its lock and lost its page to another changes nothing when it wakes", async () => {
+test("a process that slept past its lease and lost its page to another changes nothing when it wakes", async () => {
   const alice = await member();
   await alice.owe();
   const slow = start("slow");
@@ -326,8 +326,7 @@ test("a process that slept past its lock and lost its page to another changes no
   await slow.prompt(alice.did);
   await held.reached;
   slow.pause();
-  // The network drops its connections, so Postgres gives the page's lock to whoever asks.
-  await sql("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE application_name LIKE 'slow%'");
+  // Nobody renews its lease now, which ends within 15 seconds.
   await alice.save("third");
   start("quick");
   await settles(alice, "third");
@@ -418,7 +417,7 @@ test("a member erased while a try reads their page is not opened, published or r
   const held = pds.holdNext("before", "com.atproto.repo.getRecord");
   const app = start("only");
   await held.reached;
-  await createMemberRows(pool).forget({ did: alice.did, userId: crypto.randomUUID(), sessionIds: [] });
+  await eraseRows(pool, { did: alice.did });
   await createProfileLevels(pool).forgetMember(alice.did);
   held.release();
   await until(() => app.logged("page.sync_failed").length + app.logged("page.sync_done").length > 0);

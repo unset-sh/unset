@@ -38,9 +38,10 @@ import { createPrivatePages, createSpaceCardRepo } from "../libs/atproto/pds/spa
 import type { PdsCall } from "../libs/atproto/pds/repo-record.ts";
 import { createAppviewIndex } from "../libs/postgres/appview-index.ts";
 import { createIndexWriter } from "../libs/postgres/appview-ingest.ts";
-import { LockNamespace, withAdvisoryLock } from "../libs/postgres/lock.ts";
+import { LockNamespace } from "../libs/postgres/lock.ts";
+import { leaseOn } from "../libs/postgres/work-lease.ts";
 import { createStandings } from "../libs/postgres/authorizer.ts";
-import { createMemberRows } from "../libs/postgres/member-rows.ts";
+import { eraseRows } from "../libs/postgres/test-erasure.ts";
 import { createPageChanges } from "../libs/postgres/page-changes.ts";
 import { createPageNarrowings } from "../libs/postgres/page-narrowings.ts";
 import { createPageUnpublished } from "../libs/postgres/page-unpublished.ts";
@@ -417,7 +418,8 @@ function memoryStore(gate: Faults, name: string) {
       return { kind: "transient", code: "pds_unavailable" };
     }
   };
-  const space = createSpaceCardRepo(call);
+  // Whether their turn holds the page's lock is wiring/page-cards.ts's to know; here, those who may write none do.
+  const space = createSpaceCardRepo(call, undefined, () => ungranted.has("sh.unset.fence"));
   const inSpace: CardRepo = {
     ...repo,
     latestCommit: (did) => space.latestCommit(did),
@@ -619,12 +621,24 @@ async function world(cards: readonly Card[], levels: Levels = memoryLevels()) {
     chosen: memoryStore(gate, "chosen"),
   };
   let locks = lockPool;
-  const lease = createPageLease((member, work, onLost) =>
-    withAdvisoryLock({ pool: locks, log: silent }, LockNamespace.pageAudience, member, work, {
-      keepAlive: true,
+  /** Those who asked for the page's lease and do not have it yet. */
+  let waiting = 0;
+  const lease = createPageLease((member, work, onLost) => {
+    waiting += 1;
+    const hold = leaseOn({ pool: locks, log: silent }, LockNamespace.pageAudience, {
+      waitMs: 10_000,
+      // A holder that lost its lease keeps this process's line until it notices, within a third of this.
+      leaseMs: 3_000,
+    });
+    return hold(
+      member,
+      (ask) => {
+        waiting -= 1;
+        return work(ask);
+      },
       onLost,
-    }),
-  );
+    );
+  });
   /** `repo` as the page's own code reaches it: it may stop before a write, and only then asks whether it holds the lock. */
   const guarded = (repo: CardRepo): CardRepo => {
     const held = lease.guard(repo);
@@ -711,7 +725,7 @@ async function world(cards: readonly Card[], levels: Levels = memoryLevels()) {
     withdraw: (member) => withdrawAudience(member, audiences),
   });
   const { publish, withdraw } = copies;
-  if (!(await publish(owner))) throw new Error("not published");
+  if (!(await lease.run(owner, () => publish(owner)))) throw new Error("not published");
 
   const meanwhile = interruptions();
   /** The member's profile record, at the same PDS. */
@@ -961,19 +975,10 @@ async function world(cards: readonly Card[], levels: Levels = memoryLevels()) {
     },
     /** Resolves once someone waits for the page's lock. */
     lockWanted: async () => {
-      for (;;) {
-        const [{ waiting }] = (await pool`
-          SELECT count(*)::int AS waiting FROM pg_locks
-           WHERE locktype = 'advisory' AND NOT granted AND classid = ${LockNamespace.pageAudience}
-             AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`) as [{ waiting: number }];
-        if (waiting > 0) return;
-      }
+      while (waiting === 0) await Bun.sleep(5);
     },
-    /** Cuts the connection the page's lock is held by; Postgres then gives the lock to whoever asks next. */
-    cutLock: () =>
-      sql(`SELECT pg_terminate_backend(pid) FROM pg_locks WHERE locktype = 'advisory' AND objsubid = 2
-        AND classid = ${LockNamespace.pageAudience}
-        AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`),
+    /** Ends the page's lease, as when its holder slept for longer than it lasts; whoever asks next has it. */
+    cutLock: () => sql(`UPDATE app.work_lease SET expires_at = now() WHERE key = '${owner}'`),
   };
 }
 type World = Awaited<ReturnType<typeof world>>;
@@ -2654,7 +2659,7 @@ describe("a reader whose answer is not sent yet when the member makes a change",
     return w.ask(`/me/page/cards/${OTHER}/visibility`, "PUT", { cid, visibility: "only-me" });
   };
   const forget = async (w: World) => {
-    await createMemberRows(pool).forget({ did: w.owner, userId: crypto.randomUUID(), sessionIds: [] });
+    await eraseRows(pool, { did: w.owner });
     return { status: 200 };
   };
   const profileOf = (w: World, viewer: Viewer) => w.askAs(viewer, `/users/${w.owner}/profile`);
@@ -3201,7 +3206,7 @@ describe("a picture another app replaced under the same address", () => {
   });
 });
 
-describe("when a process loses the page's lock and another takes it", () => {
+describe("when a process loses the page's lease and another takes it", () => {
   const CARDS: readonly Card[] = [
     { rkey: SECRET, text: SECRET, picture: true },
     { rkey: OTHER, text: OTHER },

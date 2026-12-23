@@ -66,6 +66,9 @@ metadata:
   name: api
   namespace: unset
   labels: { unset.sh/phase: app }
+  # How its copies keep out of each other's work on one member. Copies that differ in it must not run together, so a
+  # deployment that changes it stops the old ones first (deploy.sh). Change it with the locks (docs/decisions/0026).
+  annotations: { unset.sh/member-locks: leases }
 spec:
   replicas: 2
   # No surge: the `backend` role may hold 84 connections, which a third copy would pass.

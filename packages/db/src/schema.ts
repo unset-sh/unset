@@ -270,6 +270,26 @@ export const pageNarrowing = app.table(
 );
 
 /**
+ * Who may work on one thing now, for work that calls other servers (apps/api work-lease.ts). `namespace` says what kind
+ * of work and `key` on what, usually a member's DID. A holder has it until `expires_at`, by this database's clock.
+ * `generation` comes from one sequence for the whole table, so it never repeats, also after a row was deleted.
+ */
+export const workLease = app.table(
+  "work_lease",
+  {
+    namespace: integer().notNull(),
+    key: text().notNull(),
+    holder: uuid().notNull(),
+    generation: bigint({ mode: "bigint" }).notNull().generatedAlwaysAsIdentity(),
+    expiresAt: timestamp("expires_at", { withTimezone: true, mode: "date" }).notNull(),
+  },
+  (table) => [
+    primaryKey({ name: "work_lease_key", columns: [table.namespace, table.key] }),
+    index("work_lease_expires").on(table.expiresAt),
+  ],
+);
+
+/**
  * A page whose audiences may hold other copies than it says (apps/api modules/page/copies.ts), written before the
  * copies or their source change. `version` changes with each write, and only the publication that wrote it last ends it.
  */
