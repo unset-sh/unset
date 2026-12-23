@@ -422,7 +422,7 @@ export const ROUTES: Readonly<Record<PageRouteId | EndpointRouteId, RoutePolicy>
   },
   "/oauth-client-metadata.json": { group: "static", limit: "default" },
   // An open window asking whether its member is still signed in; the answer has no body.
-  "/session": { group: "static", limit: "default", session: "optional", sessionNow: true },
+  "/session": { group: "static", limit: "default", session: "optional", sessionCheck: true },
   // The report form anyone can use, signed in or not: reads at the page limit, a report at the visitor report limit. A
   // report's 1500 characters of details take up to 9 bytes each URL-encoded, with a contact address beside them.
   "/report": {

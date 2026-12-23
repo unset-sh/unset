@@ -161,6 +161,26 @@ test("the window a refused sign-out was sent from works again when it is gone ba
   expect([covered(), signOut.leaving]).toEqual([false, false]);
 });
 
+test("out of view it hears of a sign-out and is emptied there", async () => {
+  visibility = "hidden";
+  shown();
+  answers = 401;
+  await told();
+  await vi.waitFor(() => expect(replace).toHaveBeenCalledWith("/signed-out"));
+});
+
+test.each([401, 409])("an older %i that comes after a newer yes does nothing", async (status) => {
+  const older = Promise.withResolvers<Response>();
+  asked.mockImplementationOnce(() => older.promise);
+  shown();
+  shown();
+  await settled();
+  expect(asked).toHaveBeenCalledTimes(2);
+  older.resolve(new Response(null, { status }));
+  await settled();
+  expect([covered(), words(), replace.mock.calls, signOut.leaving]).toEqual([false, "Ada's words", [], false]);
+});
+
 test("a yes from before the message does not count", async () => {
   const early = Promise.withResolvers<Response>();
   asked.mockImplementationOnce(() => early.promise);

@@ -10,7 +10,7 @@ import {
 } from "../../shared/identity/email.ts";
 import { deviceLabel, storedDevice } from "../../utils/device-label.ts";
 import { type Did, parseDid } from "../../shared/identity/index.ts";
-import type { SessionSummary } from "../../modules/session/contracts.ts";
+import { SESSION_USE, type SessionSummary } from "../../modules/session/contracts.ts";
 import type { Logger } from "../../shared/log/index.ts";
 import type { StartResult } from "../atproto/oauth/grant.ts";
 import type { CompleteResult } from "./atproto-plugin.ts";
@@ -116,12 +116,16 @@ export type SessionsOptions = {
 export function createSessions(auth: Auth, options: SessionsOptions): Sessions {
   // One session read per request: the authz macro's `current` and a route's own `email` share it, keyed by the
   // request's Headers object. `disableCookieCache` keeps every read on the database, so a session ended elsewhere is
-  // seen on the next request.
+  // seen on the next request. `disableRefresh` answers before the write that moves the session's end (better-auth
+  // 1.7.30 dist/api/routes/session.mjs).
   const reads = new WeakMap<Headers, ReturnType<Auth["api"]["getSession"]>>();
   const get = (headers: Headers) => {
     const known = reads.get(headers);
     if (known !== undefined) return known;
-    const read = auth.api.getSession({ headers, query: { disableCookieCache: true } });
+    const read = auth.api.getSession({
+      headers,
+      query: { disableCookieCache: true, disableRefresh: headers.get(SESSION_USE) === "none" },
+    });
     reads.set(headers, read);
     return read;
   };

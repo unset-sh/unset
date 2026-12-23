@@ -72,7 +72,8 @@ export function unsavedElsewhere(): Promise<boolean> {
 export function watchSignOut(): void {
   // The server has just drawn this page for its member.
   let certainAt = Date.now();
-  let doubts = 0;
+  /** The latest question, or doubt: an answer to an earlier one says nothing about now, whatever it says. */
+  let latest = 0;
   let uncover: (() => void) | undefined;
   let retry: ReturnType<typeof setTimeout> | undefined;
 
@@ -82,7 +83,7 @@ export function watchSignOut(): void {
   };
   /** Nothing the server said before counts any longer, an answer on its way included. */
   const doubt = () => {
-    doubts += 1;
+    latest += 1;
     certainAt = -Infinity;
   };
   const coverUnlessCertain = () => {
@@ -91,12 +92,14 @@ export function watchSignOut(): void {
 
   const ask = async (): Promise<void> => {
     if (!isMembers()) return;
-    const before = doubts;
+    latest += 1;
+    const mine = latest;
     const now = await standing();
+    if (mine !== latest) return;
     clearTimeout(retry);
     if (now === "signed_out") leaveFor("/signed-out");
     else if (now === "another") leaveFor("/");
-    else if (now === "own" && before === doubts) {
+    else if (now === "own") {
       certainAt = Date.now();
       uncover?.();
       uncover = undefined;
@@ -105,7 +108,12 @@ export function watchSignOut(): void {
       if (uncover !== undefined && inView()) retry = setTimeout(back, RETRY_MS);
     }
   };
-  /** Before the browser draws the page again: what is no longer certain is covered first, then asked about. */
+  /**
+   * Before the browser draws the page again: what is no longer certain is covered first, then asked about. A tab that
+   * was only out of view is not covered for that: it heard every message meanwhile, since a BroadcastChannel reaches
+   * each fully active document, in view or not (https://html.spec.whatwg.org/multipage/web-messaging.html, "eligible
+   * for messaging"). A frozen tab hears nothing until it wakes, and was covered as it froze.
+   */
   const back = () => {
     coverUnlessCertain();
     if (inView()) void ask();

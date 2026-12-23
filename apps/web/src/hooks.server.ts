@@ -170,7 +170,7 @@ async function sessionProblem(
 ): Promise<Refusal | undefined> {
   if (policy.session === undefined) return undefined;
   deadline.throwIfAborted();
-  const member = await timed("session", () => memberOf(event, deadline, policy.sessionNow));
+  const member = await timed("session", () => memberOf(event, deadline, policy.sessionCheck));
   const membersOwn = needsItsMember(event.request.method, event.url, policy);
   if (member === undefined) {
     // A member's window, posted once they signed out, is not a visitor's: they sign in again first.
