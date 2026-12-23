@@ -1,24 +1,37 @@
 // A mail server for tests: it takes every message, keeps who each was for and sends nothing on. It speaks the part of
-// SMTP (RFC 5321) that nodemailer uses without TLS or a login.
+// SMTP (RFC 5321) that nodemailer uses without TLS or a login. It can be told to refuse, or to keep a message and hang up
+// before it says so.
 export type Delivery = { readonly recipients: readonly string[]; readonly message: string };
+
+/** What it does with the next messages. */
+export type SmtpWay = "take" | "refuse_recipient" | "refuse_message" | "lose_answer";
 
 type Session = { buffer: string; recipients: string[]; message: string[] | null };
 
+const HANG_UP = "hang_up";
+
 export function startFakeSmtp() {
   const deliveries: Delivery[] = [];
+  let way: SmtpWay = "take";
+  /** The reply to `line`, null while there is none, or `hang_up`. */
   const answer = (session: Session, line: string): string | null => {
     if (session.message !== null) {
       if (line !== ".") {
         session.message.push(line);
         return null;
       }
+      if (way === "refuse_message") {
+        session.message = null;
+        return "554 refused";
+      }
       deliveries.push({ recipients: session.recipients, message: session.message.join("\n") });
       session.recipients = [];
       session.message = null;
-      return "250 kept";
+      return way === "lose_answer" ? HANG_UP : "250 kept";
     }
     const recipient = /^RCPT TO:<(.*?)>(?: .*)?$/i.exec(line)?.[1];
     if (recipient !== undefined) {
+      if (way === "refuse_recipient") return "550 no such mailbox";
       session.recipients.push(recipient);
       return "250 ok";
     }
@@ -42,10 +55,11 @@ export function startFakeSmtp() {
         socket.data.buffer = lines.pop() ?? "";
         for (const line of lines) {
           const reply = answer(socket.data, line);
-          if (reply !== null) socket.write(`${reply}\r\n`);
+          if (reply === HANG_UP) socket.end();
+          else if (reply !== null) socket.write(`${reply}\r\n`);
         }
       },
     },
   });
-  return { port: server.port, deliveries, stop: () => server.stop(true) };
+  return { port: server.port, deliveries, does: (next: SmtpWay) => void (way = next), stop: () => server.stop(true) };
 }

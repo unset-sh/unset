@@ -1,6 +1,6 @@
 // Email codes through the internal API, against the migrated database, Better Auth, the real mailer and a mail server
-// that keeps what it is given: which addresses get a code, what the server is told, how many one inbox can get, and
-// how long a code counts.
+// that keeps what it is given: which addresses get a code, what the server is told, how many one inbox can get, how long
+// a code counts, and what is left when the mail server refuses or never answers.
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { createHash, createHmac, randomUUID } from "node:crypto";
 import { Secret } from "@unset-sh/server-kit";
@@ -71,6 +71,7 @@ beforeAll(async () => {
 
 beforeEach(async () => {
   smtp.deliveries.length = 0;
+  smtp.does("take");
   await admin("DELETE FROM auth.verification");
   await admin(`UPDATE auth."user" SET "securityEmail" = NULL, "securityEmailVerifiedAt" = NULL`);
 });
@@ -261,5 +262,27 @@ describe("a code to confirm with", () => {
     await send(browser);
     await admin(`UPDATE auth."user" SET "securityEmail" = NULL, "securityEmailVerifiedAt" = NULL`);
     expect(await confirm(browser, lastCode())).toEqual({ status: 403, code: "method_missing" });
+  });
+
+  test("a mail server that refuses is said to have, and costs the address none of its five", async () => {
+    for (const way of ["refuse_recipient", "refuse_message"] as const) {
+      smtp.does(way);
+      for (let sends = 0; sends < 6; sends += 1)
+        expect(await start("member@x.example")).toEqual({ status: 503, code: "mail_failed" });
+    }
+    expect(smtp.deliveries).toEqual([]);
+    smtp.does("take");
+    expect(await start("member@x.example")).toEqual({ status: 204 });
+  });
+
+  test("a mail server whose answer is lost may have sent it: the code works, and it counts as one of the five", async () => {
+    await proven("member@x.example");
+    smtp.does("lose_answer");
+    const browser = await signIn();
+    expect(await send(browser)).toEqual({ status: 503, code: "mail_failed" });
+    expect(await confirm(browser, lastCode())).toEqual({ status: 204 });
+    for (let sends = 1; sends < 5; sends += 1) await send(await signIn());
+    expect(await send(await signIn())).toEqual({ status: 429, code: "daily_limit" });
+    expect(smtp.deliveries).toHaveLength(5);
   });
 });
