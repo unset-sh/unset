@@ -35,7 +35,10 @@ export const COMMUNITY_REASONS: readonly string[] = [
 /** Whether an entry for `reason` is about a community rather than a member. */
 export const isCommunityReason = (reason: string): boolean => COMMUNITY_REASONS.includes(reason);
 
-/** The account's own security: always listed and counted, whatever the member hides. */
+/**
+ * The account's own security: always listed and counted, whatever the member hides. Each session dismisses one for
+ * itself, so none clears it for the member's others.
+ */
 export const SECURITY_REASONS: readonly string[] = [
   "sign_in",
   "chat_key_reset",
@@ -94,7 +97,7 @@ export type Notification = {
    * elsewhere.
    */
   readonly olderSessionsOnly?: boolean;
-  /** The session whose action this reports; for REQUESTER_HIDDEN_HOURS it neither sees nor dismisses the entry. */
+  /** The session whose action this reports: it does not see the entry for REQUESTER_HIDDEN_HOURS, and never dismisses it. */
   readonly requesterSessionId?: string;
   /** A plugin's notice only, and always there: one line of plain text, 1 to 1400 characters. */
   readonly text?: string;
@@ -126,6 +129,8 @@ export type Entry = {
   readonly plugin: string | null;
   readonly place: string | null;
   readonly sentAt: Date;
+  /** This browser's own action sent it, so it cannot dismiss it. */
+  readonly own: boolean;
   /** This browser has shown it. The badge no longer counts it. It stays listed until it is dismissed. */
   readonly seen: boolean;
 };

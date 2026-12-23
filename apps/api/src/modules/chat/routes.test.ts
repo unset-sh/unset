@@ -529,7 +529,7 @@ describe("the lost-everything reset and its history", () => {
       `retired ${LOCAL}`,
       `media ${LOCAL} all`,
     ]);
-    expect(withPasskey.told).toEqual([`${ME} chat_history_deleted 2026-12-03 03:15 UTC`]);
+    expect(withPasskey.told).toEqual([`${ME} chat_history_deleted 2026-12-03 03:15 UTC from ${SESSION_ID}`]);
   });
 
   test("retired passkeys the door did not delete answer 503 and tell nothing, so the member tries again", async () => {

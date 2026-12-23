@@ -10,6 +10,8 @@ export type NotificationView = Omit<ReasonScreen, "topicTitle" | "topicBody"> & 
   readonly topic: string | null;
   readonly sentAt: string;
   readonly seen: boolean;
+  /** This browser asked for what it reports, so it cannot dismiss it. */
+  readonly own?: true;
   /** A plugin's notice opens the plugin's page, at the place it named, in place of `href`. */
   readonly plugin?: { readonly name: string; readonly at?: string };
   /** The member the entry is about, by DID. */
@@ -41,7 +43,12 @@ export function agoText(sentAt: string, now: number): string {
 const COMMUNITY_REASONS: ReadonlySet<string> = new Set(["community_join_request", "community_accepted"]);
 
 export type Source = "people" | "communities" | "plugins" | "security";
-const SECURITY_REASONS: ReadonlySet<string> = new Set(["sign_in", "chat_key_reset", "chat_history_deleted"]);
+const SECURITY_REASONS: ReadonlySet<string> = new Set([
+  "sign_in",
+  "chat_key_reset",
+  "chat_history_deleted",
+  "account_deletion_requested",
+]);
 /** Where an entry comes from, for the page's source filters: a person, a community, a plugin, or the account's own safety. */
 export const sourceOf = (view: Pick<NotificationView, "reason">): Source =>
   SECURITY_REASONS.has(view.reason)
@@ -81,6 +88,7 @@ export function viewOf(entry: NotificationEntry): NotificationView | undefined {
     topic: entry.topic,
     sentAt: entry.sentAt,
     seen: entry.seen,
+    ...(entry.own === undefined ? {} : { own: entry.own }),
     ...plugin,
     ...(entry.member === undefined ? {} : { member: entry.member }),
     ...(entry.community === undefined ? {} : { community: entry.community }),

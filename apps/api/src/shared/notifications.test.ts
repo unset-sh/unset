@@ -22,6 +22,7 @@ const entry = (n: number, seen = false): Entry => ({
   plugin: null,
   place: null,
   sentAt: new Date(n * 1000),
+  own: false,
   seen,
 });
 

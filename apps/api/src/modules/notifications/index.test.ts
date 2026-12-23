@@ -85,6 +85,7 @@ describe("the caller's notification inbox", () => {
         plugin: null,
         place: null,
         sentAt: SENT,
+        own: false,
         seen: false,
       },
       {
@@ -97,6 +98,19 @@ describe("the caller's notification inbox", () => {
         plugin: null,
         place: null,
         sentAt: SENT,
+        own: false,
+        seen: true,
+      },
+      {
+        id: SECOND,
+        reason: "account_deletion_requested",
+        topic: null,
+        about: null,
+        text: null,
+        plugin: null,
+        place: null,
+        sentAt: SENT,
+        own: true,
         seen: true,
       },
     ] as const;
@@ -117,8 +131,9 @@ describe("the caller's notification inbox", () => {
       const response = await send(app, "GET", "/me/notifications?limit=2");
       expect(response.status).toBe(200);
       expect(await response.json()).toEqual({
-        data: entries.map(({ about, ...entry }) => ({
+        data: entries.map(({ about, own, ...entry }) => ({
           ...entry,
+          ...(own ? { own } : {}),
           ...(about === null ? {} : { member: about }),
           sentAt: SENT.toISOString(),
         })),

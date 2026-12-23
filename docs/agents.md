@@ -63,13 +63,15 @@ newest stored token: a refresh token, or an opaque access token. The API deletes
 (`libs/auth/agent-token-sweep.ts`), so an agent that stayed away shows only when it connected. Disconnect (`DELETE /me/agents/:clientId`) deletes
 the member's consent and every refresh and access token of that agent in one transaction. The agent's next MCP call
 is refused, even with an access token that has not expired, and it has to ask the member again to reconnect.
+While the member's account is inactive, every agent's call answers 403; it works again once they are back.
 Disconnecting needs no passkey step, since it only removes access. Another member's agent answers `not_found`. A call
 already running when the member disconnects still finishes, and a token refresh that races the delete can leave a
 token behind; the consent check refuses it on its first call, since its consent is gone.
 
 Each agent connection (a member and an agent) may make 300 MCP calls an hour (`AGENT_CALLS_PER_HOUR` in
 `apps/api/src/modules/agents/contracts.ts`), counted in a fixed one-hour window on the queue Valkey under
-`agent-budget:<member>:<sha256 of the client id>`, or in the API process where no queue Valkey is configured, which only dev and test allow. The call
+`agent-budget:<member>:<sha256 of the client id>`, or in the API process where no queue Valkey is configured, which only dev and test allow. A JSON-RPC batch
+spends a call for each message in it, and runs none of them when they do not all fit. The call
 after the last one answers 429 with `Retry-After` and a JSON-RPC error. If the count cannot be read, the call is
 refused with 503 and the failure is logged: agent access is optional, a limit that silently stops counting is not.
 
