@@ -563,7 +563,8 @@ test("a stored key the library cannot load is an outage, not the end of the memb
 });
 
 /** Every replica loses its sign-in locks, as when its connections went. */
-const loseLocks = () => sql(endHolders(LockNamespace.signIn)).then(() => sql(END_LEASES));
+const loseLocks = () =>
+  sql(endHolders(LockNamespace.signIn, `@atproto-oauth-client-${did}`)).then(() => sql(END_LEASES));
 
 const grantOf = (on: Replica) =>
   createGrant({

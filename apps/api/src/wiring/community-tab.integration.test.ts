@@ -35,7 +35,7 @@ beforeAll(async () => {
   postgres = await startTestPostgres();
   const database = await postgres.migratedDatabase();
   sleepOutLeases = () => postgres.sql(database, END_LEASES);
-  cutTurns = () => postgres.sql(database, endHolders(LockNamespace.pageAudience));
+  cutTurns = () => postgres.sql(database, endHolders(LockNamespace.pageAudience, `${GROUP} public`));
   // One after the other: the first gives the role its password for this run.
   const pools = [await postgres.connectAs(database, "backend"), await postgres.connectAs(database, "backend")];
   leases = pools.map((memberServerLockPool) => wireTabLease({ log: silent, memberServerLockPool }));
