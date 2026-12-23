@@ -650,12 +650,14 @@ describe("blocks", () => {
   test("what the blocked person asks before the block is finished looks sent, and lets them in nowhere, after the unblock either", async () => {
     const api = copy();
     await api.send(READER, "PUT", `/users/${OWNER}/follow`);
-    servers.away.add(OWNER);
-    await block(api);
-    // The records of the owner's block and of the lists are out of reach, so what is asked meanwhile rests on the row.
+    const put = servers.ports.own.put.bind(servers.ports.own);
+    servers.ports.own.put = (did, ...rest) =>
+      did === OWNER ? Promise.resolve({ ok: false, failure: "pds_unreachable" }) : put(did, ...rest);
+    expect((await block(copy())).body).toEqual({ on: true, waiting: true });
+    servers.ports.own.put = put;
+    // The owner's block is not among their records yet, so what is asked meanwhile rests on the row.
     expect((await api.send(READER, "PUT", `/users/${OWNER}/follow`)).body).toEqual({ state: "accepted" });
     expect((await api.send(READER, "PUT", `/users/${OWNER}/friend`)).body).toEqual({ state: "pending" });
-    servers.away.clear();
     expect(await api.shown()).toEqual([]);
     expect((await api.send(READER, "GET", `/users/${OWNER}/relationship`)).body).toMatchObject({
       follow: "accepted",
@@ -674,6 +676,19 @@ describe("blocks", () => {
     });
     expect(await api.shown()).toEqual([]);
   });
+
+  test.each(["follow", "friend"] as const)(
+    "while the owner's server is away, whom they blocked is answered as anyone else: %s",
+    async (kind) => {
+      const api = copy();
+      servers.away.add(OWNER);
+      const before = await api.send(READER, "PUT", `/users/${OWNER}/${kind}`);
+      expect(before.status).not.toBe(200);
+      await block(api);
+      expect(await api.send(READER, "PUT", `/users/${OWNER}/${kind}`)).toEqual(before);
+      servers.away.clear();
+    },
+  );
 
   test("the member sees who they are blocking at once, and only they have it in their data", async () => {
     const api = copy();

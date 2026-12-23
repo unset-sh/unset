@@ -121,6 +121,11 @@ export function createFollows({
     }
     const refused = (failure: Failure) =>
       made === undefined ? fail(theirs(failure)) : undo(me, other, made, theirs(failure));
+    // Anyone else is answered by whether that list could be reached, and so is someone it stays closed to.
+    if (blocked.value) {
+      const reached = await members.list(other, FOLLOWERS);
+      if (!reached.ok) return refused(reached.failure);
+    }
     // Following already, there is nothing to add that something ended meanwhile would have to take back.
     const there = made !== undefined || blocked.value ? undefined : await members.list(other, FOLLOWERS);
     let told: (() => Promise<unknown>) | undefined;

@@ -19,9 +19,11 @@ import {
   CONFLICT,
   DONE,
   type Finished,
+  followEndedBy,
   friendEndedBy,
   isAnswered,
   madeElsewhere,
+  madeSince,
   ofAttempt,
   seenOf,
   STANDS,
@@ -29,8 +31,10 @@ import {
 import { askElsewhere, isOwnPart } from "./own-part.ts";
 import {
   ANSWER,
+  BLOCK,
   DECLINED,
   DELIVERY,
+  FOLLOW,
   FRIEND,
   FRIEND_REQUEST,
   INBOX,
@@ -105,12 +109,28 @@ export function createFriendships({
 }: Context) {
   const { readRequest, restsOn } = handshake;
 
-  /** Whether `me`'s friendRequests preference (sh.unset.preferences) lets `from` ask, read with `me`'s grant. */
-  async function admits(me: Did, from: Did): Promise<Outcome<boolean>> {
+  /**
+   * Whether `me`'s friendRequests preference (sh.unset.preferences) lets `from` ask, read with `me`'s grant. Someone who
+   * is `shut` out by a block is answered as if it had only taken them off the followers: a follow they made since looks
+   * made to them, and counts here. Anything else would tell them of the block.
+   */
+  async function admits(me: Did, from: Did, shut: boolean): Promise<Outcome<boolean>> {
     const stored = await own.get(me, PREFERENCES_COLLECTION, PREFERENCES_KEY);
     if (!stored.ok) return fail(stored.failure);
     const { friendRequests } = readPreferences(stored.value?.value ?? null);
     if (friendRequests !== "followers") return { ok: true, value: friendRequests === "anyone" };
+    if (shut) {
+      const [follow, block] = await Promise.all([own.get(from, FOLLOW, me), own.get(me, BLOCK, from)]);
+      if (!follow.ok) return fail(follow.failure);
+      if (!block.ok) return fail(block.failure);
+      const made = field(follow.value?.value, "createdAt");
+      const since = field(block.value?.value, "createdAt");
+      const over = followEndedBy(await endings.between(from, me), from, me, made);
+      return {
+        ok: true,
+        value: follow.value !== null && !over && (typeof since !== "string" || madeSince(made, since)),
+      };
+    }
     const followers = await followersOf(me);
     return followers.ok ? { ok: true, value: followers.value.includes(from) } : fail(followers.failure);
   }
@@ -671,7 +691,7 @@ export function createFriendships({
     if (!blocked.ok) return fail(blocked.failure);
     if (blocked.value) return fail("blocked");
     // As for a follow, a request to someone who blocked the member looks sent and waits on the member's side, also after
-    // an unblock. With their grant gone it goes on, and their inbox hides a blocked writer anyway.
+    // an unblock. Until then it is answered as anyone else's, by the same reads: they are not told of the block. With their grant gone it goes on, and their inbox hides a blocked writer anyway.
     const blockedBy = await hasBlocked(other, me);
     if (!blockedBy.ok && !grantGone(blockedBy.failure)) return fail(blockedBy.failure);
     const held = await own.get(me, FRIEND, other);
@@ -702,18 +722,19 @@ export function createFriendships({
       requestId,
       createdAt,
     });
-    if (blockedBy.ok && blockedBy.value) {
-      if (state === "pending") return { ok: true, value: "pending" };
-      const kept = await own.put(me, FRIEND, other, pendingRecord(ports.newKey(), now()));
-      return kept.ok ? { ok: true, value: "pending" } : fail(kept.failure);
-    }
+    const shut = blockedBy.ok && blockedBy.value;
     const discovered = await reader.discoverInbox(other);
     if (!discovered.ok) return fail(discovered.reason === "unavailable" ? "pds_unreachable" : "inbox_missing");
     if (discovered.space !== spaceOf(other, INBOX)) return fail("inbox_missing");
     // Refused up front when `other`'s preference can be read; their inbox hides it anyway when it cannot.
-    const open = await admits(other, me);
+    const open = await admits(other, me, shut);
     if (!open.ok && !grantGone(open.failure)) return fail(open.failure);
     if (open.ok && !open.value) return fail("requests_closed");
+    if (shut) {
+      if (state === "pending") return { ok: true, value: "pending" };
+      const kept = await own.put(me, FRIEND, other, pendingRecord(ports.newKey(), now()));
+      return kept.ok ? { ok: true, value: "pending" } : fail(kept.failure);
+    }
     // The portable pending record precedes delivery. Retrying never creates a different attempt.
     if (state === "ended") {
       const revoked = await members.remove(me, "sh.unset.space.friends", [other]);

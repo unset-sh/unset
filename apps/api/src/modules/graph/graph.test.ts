@@ -472,6 +472,56 @@ describe("ending something with somebody whose server is slow", () => {
     expect(told.map(([, value]) => (value as { requestId: string }).requestId)).toContain("!");
   });
 
+  test.each([
+    ["nobody", false],
+    ["nobody", true],
+    ["followers", false],
+    ["followers", true],
+    ["anyone", false],
+  ] as const)(
+    "someone blocked is answered as anybody else who asks (%s may ask, following: %p)",
+    async (who, follows) => {
+      const answers = [];
+      for (const blocked of [false, true]) {
+        const { graph, own } = world();
+        own.set(`${A} sh.unset.preferences self`, { privacy: { friendRequests: who } });
+        if (blocked) await graph.block(A, B);
+        if (follows) await graph.ask(B, A, "follow");
+        answers.push(await graph.ask(B, A, "friend"));
+      }
+      expect(answers[1]).toEqual(answers[0]);
+    },
+  );
+
+  test("someone whose block is not among the records yet is answered as one taken off the followers", async () => {
+    const { graph, ports, own } = world();
+    own.set(`${A} sh.unset.preferences self`, { privacy: { friendRequests: "followers" } });
+    await graph.ask(B, A, "follow");
+    const put = ports.own.put.bind(ports.own);
+    ports.own.put = (did, ...record) =>
+      did === A ? Promise.resolve({ ok: false, failure: "pds_unreachable" }) : put(did, ...record);
+    expect(await createGraph(ports).block(A, B)).toEqual({ ok: true, value: { waiting: true } });
+    expect(await graph.ask(B, A, "friend")).toEqual({ ok: false, failure: "requests_closed" });
+  });
+
+  test("someone who followed before they were blocked is answered as one only taken off the followers", async () => {
+    const answers = [];
+    for (const end of ["removeFollower", "block"] as const) {
+      const { graph, own } = world();
+      own.set(`${A} sh.unset.preferences self`, { privacy: { friendRequests: "followers" } });
+      await graph.ask(B, A, "follow");
+      expect((await graph[end](A, B)).ok).toBe(true);
+      const early = await graph.ask(B, A, "friend");
+      await graph.sync(B, A);
+      const told = await graph.ask(B, A, "friend");
+      await graph.ask(B, A, "follow");
+      answers.push([early, told, await graph.ask(B, A, "friend")]);
+    }
+    const closed = { ok: false as const, failure: "requests_closed" as const };
+    expect(answers[0]).toEqual([closed, closed, { ok: true, value: "pending" as const }]);
+    expect(answers[1]).toEqual(answers[0] ?? []);
+  });
+
   test("a follow another app makes while the end is being noted is not deleted", async () => {
     const { ports } = await both();
     const newer = { $type: "sh.unset.graph.follow", subject: B, createdAt: "2026-12-03T00:00:00.000Z" };

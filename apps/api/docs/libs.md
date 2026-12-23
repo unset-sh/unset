@@ -818,6 +818,12 @@ is kept out by a row, `modules/graph/removals.ts` finishes it, and `libs/postgre
 - Which record the member meant is read before the ask is recorded and kept in the row's `record`. Every try leaves any
   other record alone, whatever its date. The read waits two seconds at most; without it a record made after the ask is
   another.
+- What the other person writes never decides who stays on the member's list. A data server keeps any id and any date, so an
+  id is taken only when it is 1 to 128 printable ASCII characters (`idOf` in `modules/graph/types.ts`), and a date later
+  than now, or none, becomes now in the member's own record (`datedBy`).
+- Ending a friendship or a request also ends every approval of the two that is still in the member's journal, under
+  whichever id (`endEvery` in `modules/graph/friendships.ts`).
+- One ending that throws holds up no other of the same visit.
 - Asking again for an unfollow whose own record is gone keeps the record named before, so the other member's list is still
   seen to. A block or unfollow asked for again also keeps that the other person is still to be told (`TO_TELL` in
   `contracts.ts`), unless it is about another record. When the two run at the same moment, the earlier one notes it with
@@ -843,13 +849,15 @@ is kept out by a row, `modules/graph/removals.ts` finishes it, and `libs/postgre
 - Whoever is put back on a followers list for a newer follow found in their records is so only when that follow is accepted
   and has a date that can be read (`followsSince` in `modules/graph/ended.ts`).
 - A follow made in another app after an unfollow, before that is finished, is a `conflict`: the record stays, and through
-  unset it counts for nothing until the member follows, or unfollows, again.
+  unset it counts for nothing until the member follows, or unfollows, again. A friendship is the same, and the other person
+  is off the friends list. The answer is `waiting`, not done, and each visit tries again.
 - A friendship that ended is `settling` once the member's own records say so, by the id of its request, until the other
   member's records do. A new request is a new friendship and is not held up. The other member's visit ends their side
   from the row when the notice did not.
 - A block is three rows in one transaction: the block, the member's unfollow and the end of the friendship. Each is
   finished by itself. While the block's row stands every read of who is blocked counts it, so it hides what a recorded
-  block hides and in the same direction. The blocked person's new follow or request looks sent, as after the block.
+  block hides and in the same direction. The blocked person's new follow or request is answered as anyone else's, as after the block: by the member's
+  setting for requests, and by whether their server can be reached.
 - An unblock finishes the block first, and then brings back what it always did.
 - The chat side of a block follows once the person is off every list, in the same turn. Until chat has it the block's row
   stands with nothing else left to do, and the member's visits ask chat again. The member hears that the block holds and
