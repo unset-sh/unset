@@ -25,7 +25,10 @@ else fails too: a stolen session token could be used through the door, and a sto
 We will give the API a second listener for the chat door, with its own CA.
 
 - The door's listener serves `/chat-door/*` and nothing else. The first listener no longer serves those routes.
+- Each listener mounts only its own caller's routes, and a test lists them for both.
 - Each listener trusts one CA, so the TLS handshake proves who calls. No header or certificate name is trusted.
+- Tests over real TLS show both refusals: the first listener turns the door's certificate away, and the door's listener
+  turns web's away.
 - Sessions and signed envelopes stay as they are. This is a second lock, not a replacement.
 - Outside dev and test the API does not start when the door's port is set without its CA, or when both CAs are the same.
 
@@ -48,6 +51,9 @@ The rollout needs a person with access to the secrets, in this order:
 4. Take `/chat-door/*` off the first listener. From then on the old door certificate opens web's routes only.
 5. Replace web's CA as well, as the staging guide describes for a new CA. This is what ends the old door certificate:
    the first listener trusts its CA until then.
+
+The change is unfinished until step 5 is done and the shared CA is retired. Until then the old door certificate still
+opens web's routes.
 
 Going back before step 4 is the door's old settings. Afterwards the API has to be deployed again too.
 
