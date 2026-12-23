@@ -176,7 +176,7 @@ export const ERROR_MESSAGES: Record<PublicCode, string> = {
   "account.request_sign_in_again":
     "To ask for deletion, sign out and sign in again, then come back within ten minutes.",
   "account.not_needed": "You can delete your account now, below. No request is needed.",
-  "account.no_request": "There is no deletion request to cancel.",
+  "account.no_request": "That deletion request is no longer pending.",
   "account.records_failed":
     "Not everything unset saved in your account could be deleted. Your unset account is still here. Try again.",
   "account.delete_failed": "Your account could not be deleted just now. Try again.",

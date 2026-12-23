@@ -275,8 +275,11 @@ export function createSecurity(client: BackendClient) {
         (data) => ({ request: data }),
       ),
 
-    /** Cancels the pending deletion request; `account.no_request` when none is pending. */
-    cancelDeletion: (token: string, deadline: AbortSignal) =>
-      answer(() => api.me.account["deletion-request"].delete(undefined, as(token, deadline)), DELETION_REQUEST),
+    /** Cancels the deletion request `id`; `account.no_request` when it is no longer pending. */
+    cancelDeletion: (token: string, id: string, deadline: AbortSignal) =>
+      answer(
+        () => api.me.account["deletion-request"].delete({}, { ...as(token, deadline), query: { id } }),
+        DELETION_REQUEST,
+      ),
   };
 }

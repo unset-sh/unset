@@ -1,4 +1,4 @@
-// Settings › Account's delete action (+page.server.ts) over a stand-in backend: the typed confirmation is checked
+// Settings › Account's delete and cancel actions (+page.server.ts) over a stand-in backend: the typed confirmation is checked
 // against the account the session belongs to, a refusal is the page's message, and a deletion drops the cookies and
 // lands on the signed-out page.
 import { isActionFailure, isRedirect } from "@sveltejs/kit";
@@ -12,6 +12,7 @@ const TOKEN = "s".repeat(32);
 
 let profile: Awaited<ReturnType<Accounts["profile"]>>;
 let deleted: { ok: true; finished: boolean } | Refusal;
+let cancelled: { ok: true } | Refusal;
 const calls: string[] = [];
 
 vi.mock("#lib/server/compose.ts", () => ({
@@ -22,6 +23,10 @@ vi.mock("#lib/server/compose.ts", () => ({
       deleteAccount: async (token: string, _deadline: AbortSignal, records: boolean) => {
         calls.push(records ? `delete ${token} with records` : `delete ${token}`);
         return deleted;
+      },
+      cancelDeletion: async (token: string, id: string) => {
+        calls.push(`cancel ${id} ${token}`);
+        return cancelled;
       },
     },
   }),
@@ -121,5 +126,34 @@ describe("deleting the account", () => {
     const { outcome, dropped } = await run("alice.example.com");
     expect(isRedirect(outcome) && outcome.location).toBe("/login?error=login.session_ended");
     expect(dropped).toEqual(["__Host-sid"]);
+  });
+});
+
+describe("cancelling a deletion request", () => {
+  const cancel = (fields: Record<string, string>) =>
+    (actions.cancelDeletion as (event: unknown) => Promise<unknown>)({
+      request: new Request("http://web/settings/account?/cancelDeletion", {
+        method: "POST",
+        body: new URLSearchParams(fields),
+      }),
+      locals: { member: { did: DID, token: TOKEN }, deadline: AbortSignal.timeout(5_000) },
+      cookies: { delete: () => undefined },
+    });
+  const gone = { requestError: messageOf("account.no_request") };
+
+  test("cancels the one the page showed", async () => {
+    cancelled = { ok: true };
+    expect(await cancel({ request: "r1" })).toEqual({ cancelled: true });
+    expect(calls).toEqual([`cancel r1 ${TOKEN}`]);
+  });
+
+  test("says so when that one is no longer pending, and asks for none when the form names none", async () => {
+    cancelled = { ok: false, code: "account.no_request" };
+    const refused = await cancel({ request: "r1" });
+    expect(isActionFailure(refused) && refused.data).toEqual(gone);
+    calls.length = 0;
+    const unnamed = await cancel({});
+    expect(isActionFailure(unnamed) && unnamed.data).toEqual(gone);
+    expect(calls).toEqual([]);
   });
 });

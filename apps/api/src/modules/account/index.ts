@@ -32,6 +32,7 @@ import {
 const iso = (at: Date | null) => (at === null ? null : at.toISOString());
 
 const timesOf = (request: DeletionRequest) => ({
+  id: request.id,
   requestedAt: request.requestedAt.toISOString(),
   deletableFrom: request.deletableFrom.toISOString(),
   expiresAt: request.expiresAt.toISOString(),
@@ -300,6 +301,7 @@ export function plugin({
       "/me/account/deletion-request",
       {
         authz: { resource: "account", action: "delete" },
+        query: t.Object({ id: t.String({ minLength: 1, maxLength: 64 }) }),
         response: {
           204: t.Undefined(),
           401: DeletionCancelRefused[401],
@@ -309,13 +311,15 @@ export function plugin({
           ...ALWAYS,
         },
         detail: {
-          summary: "Cancel the pending deletion request",
-          description: "From any of the member's sessions, however old. `not_found`: none is pending.",
+          summary: "Cancel one deletion request",
+          description:
+            "The one with this `id`, from any of the member's sessions, however old. `not_found`: it is no longer " +
+            "pending; a newer one stays.",
           tags: ["account"],
         },
       },
-      async ({ request, status }) => {
-        const cancelled = await deletionRequests.cancel(request.headers);
+      async ({ request, query, status }) => {
+        const cancelled = await deletionRequests.cancel(request.headers, query.id);
         if (cancelled === "no_session") return status(401, problem(401, cancelled));
         if (cancelled === "not_found") return status(404, problem(404, cancelled));
         return status(204, undefined);

@@ -85,8 +85,11 @@ export const actions = {
     return { requested: true };
   },
 
-  cancelDeletion: async ({ locals, cookies }) => {
-    const cancelled = await services().accounts.cancelDeletion(memberOf(locals).token, locals.deadline);
+  /** Cancels the request the page showed, so one opened before a newer request leaves that one. */
+  cancelDeletion: async ({ request, locals, cookies }) => {
+    const id = single(await request.formData(), "request");
+    if (!id) return requestRefused("account.no_request");
+    const cancelled = await services().accounts.cancelDeletion(memberOf(locals).token, id, locals.deadline);
     if (!cancelled.ok) return requestRefused(refusalCode(cancelled, cookies));
     return { cancelled: true };
   },

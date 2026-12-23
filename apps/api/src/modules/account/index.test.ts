@@ -236,11 +236,13 @@ describe("deleting the caller's account", () => {
 
   test("a deletion request is asked for, read and cancelled as the caller", async () => {
     const times = {
+      id: "r1",
       requestedAt: new Date("2026-12-14T23:00:00Z"),
       deletableFrom: new Date("2026-12-17T23:00:00Z"),
       expiresAt: new Date("2026-12-24T23:00:00Z"),
     };
     const iso = {
+      id: "r1",
       requestedAt: "2026-12-14T23:00:00.000Z",
       deletableFrom: "2026-12-17T23:00:00.000Z",
       expiresAt: "2026-12-24T23:00:00.000Z",
@@ -264,15 +266,16 @@ describe("deleting the caller's account", () => {
             pending = times;
             return { ok: true, created, request: times };
           },
-          cancel: async () => {
-            const had = pending !== null;
-            pending = null;
+          cancel: async (_headers, id) => {
+            const had = pending?.id === id;
+            if (had) pending = null;
             return had ? "ok" : "not_found";
           },
         },
       }),
     );
-    const call = (method: string) => app.handle(new Request("http://backend/me/account/deletion-request", { method }));
+    const call = (method: string, search = "") =>
+      app.handle(new Request(`http://backend/me/account/deletion-request${search}`, { method }));
     const none = (await (await call("GET")).json()) as Record<string, unknown>;
     expect(none["request"]).toBeNull();
     expect(none["waitS"]).toBe(72 * 60 * 60);
@@ -284,8 +287,10 @@ describe("deleting the caller's account", () => {
     const again = await call("POST");
     expect([again.status, await again.json()]).toEqual([200, iso]);
     expect(((await (await call("GET")).json()) as Record<string, unknown>)["request"]).toEqual(iso);
-    expect((await call("DELETE")).status).toBe(204);
-    const gone = await call("DELETE");
+    expect((await call("DELETE")).status).toBe(422);
+    expect((await call("DELETE", "?id=r0")).status).toBe(404);
+    expect((await call("DELETE", "?id=r1")).status).toBe(204);
+    const gone = await call("DELETE", "?id=r1");
     expect([gone.status, ((await problemOf(gone)) as { code: string }).code]).toEqual([404, "not_found"]);
     expect(new Set(asked.map((a) => JSON.stringify(a)))).toEqual(
       new Set([JSON.stringify({ action: "delete", resource: { kind: "account", id: ME } })]),
@@ -313,7 +318,9 @@ describe("deleting the caller's account", () => {
   test("the deletion request routes need a session and the caller's own account, and a refusal reaches no request", async () => {
     // testDeps' deletion requests fail the test if called, so reaching one fails here.
     const call = (app: ReturnType<typeof internalApi>, method: string) =>
-      app.handle(new Request("http://backend/me/account/deletion-request", { method }));
+      app.handle(
+        new Request(`http://backend/me/account/deletion-request${method === "DELETE" ? "?id=r1" : ""}`, { method }),
+      );
     for (const [deps, status, code] of [
       [{ sessions: { current: async () => null } }, 401, "no_session"],
       [{ sessions: signedIn, authorizer: { may: async () => "deny" as const } }, 403, "forbidden"],
