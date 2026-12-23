@@ -8,12 +8,8 @@ import { randomBytes } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { $ } from "bun";
-import { endAccess } from "@unset-sh/db/access-restore";
-import { runCommand } from "@unset-sh/db/migrate-cli";
-import { createMigrateLogger } from "@unset-sh/db/migrate-log";
-import { connect, MIGRATIONS } from "@unset-sh/db/migrate";
 import { eraseRows } from "../libs/postgres/test-erasure.ts";
+import { endAccessAsOwner, migrateAsOwner } from "../libs/postgres/test-owner.ts";
 import { createPool } from "../libs/postgres/pool.ts";
 import { docker, imageOf, startDirectory } from "./test-real-pds.ts";
 
@@ -128,7 +124,7 @@ async function startPostgres(what: string) {
   await su("postgres", `ALTER SYSTEM SET ssl = on; `);
   await su("postgres", "SELECT pg_reload_conf()");
   // stderr is where it logs, and SHOW ssl says "on" also when the certificate could not be loaded.
-  const logged = await $`docker logs ${name}-${what}`.quiet();
+  const logged = await Bun.$`docker logs ${name}-${what}`.quiet();
   if (/could not load|not reloaded|SSL error/.test(logged.stderr.toString()))
     throw new Error(logged.stderr.toString().slice(-1500));
   for (const role of ["migrator", "plc", "ozone"] as const)
@@ -143,14 +139,8 @@ async function startPostgres(what: string) {
     su,
     connection,
     migrate: async () => {
-      const code = await runCommand({
-        connection: { ...connection, username: "migrator", password: PASSWORDS.migrator },
-        ...MIGRATIONS,
-        checkQueryFiles: false,
-        log: createMigrateLogger({ service: "migrate", commit: "a".repeat(40), env: "test" }),
-        passwordsDir: local,
-      });
-      expect(code).toBe(0);
+      const owner = { ...connection, username: "migrator", password: PASSWORDS.migrator };
+      expect(await migrateAsOwner(owner, local)).toBe(0);
     },
     /** Every right and role, to compare the restored server with the first. */
     rights: () =>
@@ -568,14 +558,11 @@ test("what is restored from the store alone is what was saved, and who left sinc
   });
   // As the Job does next: the session Bob had at the backup is over.
   expect(await second.su("unset", "SELECT count(*) FROM auth.session")).not.toBe("0");
-  const owner = await connect({ ...second.connection, username: "migrator", password: PASSWORDS.migrator }, "check");
-  if (owner === null) throw new Error("no connection");
-  await endAccess(owner);
-  await owner.close();
+  await endAccessAsOwner({ ...second.connection, username: "migrator", password: PASSWORDS.migrator });
   expect(await second.su("unset", "SELECT count(*) FROM auth.session")).toBe("0");
   // And last: no plugin runs until it is approved again.
   await Bun.write(join(local, "migrator"), PASSWORDS.migrator);
-  const hold = await $`bun --no-env-file ${join(root, "packages/db/src/plugin-restore-cli.ts")}`
+  const hold = await Bun.$`bun --no-env-file ${join(root, "packages/db/src/plugin-restore-cli.ts")}`
     .cwd(root)
     .env({
       ...{ PATH: process.env.PATH ?? "", UNSET_ENV: "test", UNSET_COMMIT: "a".repeat(40) },

@@ -4,7 +4,6 @@
 // It prints one line for each sign, with a number and nobody's name, and ends with 1 when there is one. On Kubernetes it
 // runs in a pod of its own, and ATTENTION_HOSTS names the services whose copies it asks there, each with what it is and
 // how many there should be: api-probe:api:2 (docs/decisions/0036).
-import { lookup } from "node:dns/promises";
 import {
   askProbe,
   bootOrExit,
@@ -15,6 +14,7 @@ import {
   type ProbeAnswer,
   str,
 } from "@unset-sh/server-kit";
+import { copiesOf } from "./libs/egress/index.ts";
 
 /** The number in the health answer, from what value somebody has to act, and what it means. */
 const SIGNS: readonly { readonly name: string; readonly from: number; readonly means: string }[] = [
@@ -97,13 +97,6 @@ async function lastingOf(
   // Something else wrong at each look is not well either.
   return [...(lasts.size > 0 ? lasts : last).values()];
 }
-
-/** The address of each copy of `service` that runs now; none when it has none. */
-const copiesOf = (service: string): Promise<string[]> =>
-  lookup(service, { all: true, family: 4 }).then(
-    (found) => found.map(({ address }) => address),
-    () => [],
-  );
 
 /** A service whose copies are asked: what it is, and how many there should be. */
 export type Asked = { readonly name: string; readonly kind: Kind; readonly copies: number };
