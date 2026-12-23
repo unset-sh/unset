@@ -96,7 +96,7 @@ let signedIn: Awaited<ReturnType<typeof startTestMembers>>;
 
 beforeAll(async () => {
   postgres = await startTestPostgres();
-});
+}, 60_000);
 beforeEach(async () => {
   storeDown = false;
   objects.clear();
@@ -121,7 +121,7 @@ beforeEach(async () => {
     log,
   });
   signedIn = await startTestMembers(postgres, name, WEB);
-});
+}, 60_000);
 afterEach(async () => {
   const { ready: _, ...open } = pools;
   await Promise.all([

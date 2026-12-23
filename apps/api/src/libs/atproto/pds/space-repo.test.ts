@@ -145,7 +145,7 @@ function pds() {
     older,
     unfenced,
     pdsCall,
-    preferences: createPrivateRecord(pdsCall, "sh.unset.actor.preferences", "self"),
+    preferences: createPrivateRecord(pdsCall, "sh.unset.preferences", "self"),
   };
 }
 
@@ -270,7 +270,7 @@ describe("a member's private page", () => {
 });
 
 describe("an answer that leaves out what a save is checked by", () => {
-  const value = { $type: "sh.unset.actor.preferences" };
+  const value = { $type: "sh.unset.preferences" };
   test.each([
     ["no version", { value }],
     ["a version that is none", { value, cid: "bafyreicid" }],

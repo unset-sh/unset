@@ -198,6 +198,7 @@ beforeAll(async () => {
       async () =>
         unread === undefined ? offered.map((name) => ({ author: offeredBy, name, operations: asked })) : null,
       consents,
+      () => Promise.resolve(),
     )();
   const stopping = (at: string) => {
     if (stopsAt === at) throw new Error(`stopped at ${at}`);

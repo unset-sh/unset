@@ -1,16 +1,14 @@
-// Which senders a member wants shown and counted on the badge: sh.unset.notification.settings/self in their private
-// space (packages/lexicons/lexicons/sh/unset/notification/settings.json). The inbox lists and counts by the choices as last
-// read (ChoicesStore), never by asking the member's server for each notice. A read that fails changes nothing: what was
-// last read stands. With nothing read yet, or not since the record may have changed, what the member hides is not known,
-// and their notices wait unlisted.
-import { sh } from "@unset-sh/lexicons";
+// Which senders a member wants shown and counted on the badge: the notifications section of
+// sh.unset.preferences/self in their private space (packages/lexicons/lexicons/sh/unset/preferences.json). The inbox lists and counts by the choices as last
+// read (ChoicesStore), never by asking the member's server for each notice. A read that fails, or finds choices
+// that are not of their kind, changes nothing: what was last read stands. With nothing read yet, or not since the record
+// may have changed, what the member hides is not known, and their notices wait unlisted.
+import { fromJson, sh } from "@unset-sh/lexicons";
 import type { Did } from "../../../shared/identity/index.ts";
 import { isCommunityReason, type Notification, SECURITY_REASONS } from "../../../shared/notifications.ts";
+import { PREFERENCES_COLLECTION } from "../../../shared/records/preferences.ts";
 import type { ChoicesStore, Change, Choice, HeldChoices, Member, Settings, Source } from "./contracts.ts";
 import { changeRecord, failureOf, fieldsOf, type PrivateRecordStore, type ReadFailure } from "../private-record.ts";
-
-export const SETTINGS_COLLECTION = sh.unset.notification.settings.$nsid;
-export const SETTINGS_KEY = "self";
 
 /** Sign-in and Messages key alerts: always shown and counted (Alex, 2026-12-10). */
 export const LOCKED: Source = "security";
@@ -50,8 +48,9 @@ export const choiceFor = (settings: Settings, source: Source): Choice => {
   return source.startsWith("community:") ? (settings.get("communities") ?? DEFAULT_CHOICE) : DEFAULT_CHOICE;
 };
 
+const sectionOf = (stored: unknown) => fieldsOf(fieldsOf(stored)["notifications"]);
 const entriesOf = (stored: unknown): readonly unknown[] => {
-  const { sources } = fieldsOf(stored);
+  const { sources } = sectionOf(stored);
   return Array.isArray(sources) ? sources : [];
 };
 
@@ -71,6 +70,41 @@ function settingsIn(entries: readonly unknown[]): Settings {
 
 /** The settings a stored record (or null) holds, as the lexicon reads it: no more senders than it allows. */
 export const readSettings = (stored: unknown): Settings => settingsIn(entriesOf(stored).slice(0, MAX_SOURCES));
+
+const lexicon = sh.unset.preferences;
+
+/** Whether `value` is what `schema` asks for, its limits included. */
+function fits(schema: { $safeParse(value: unknown): { success: boolean } }, value: unknown): boolean {
+  try {
+    return schema.$safeParse(fromJson(value)).success;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Whether the choices in a stored record (or null) can be told: the notifications section is missing, or wholly what the
+ * lexicon says. One broken entry, or one too many, may be what hides a sender, so then none of it is taken.
+ */
+export function isReadable(stored: unknown): boolean {
+  if (stored === null || stored === undefined) return true;
+  if (fieldsOf(stored) !== stored) return false;
+  const { notifications } = fieldsOf(stored);
+  return notifications === undefined || fits(lexicon.main, { $type: PREFERENCES_COLLECTION, notifications });
+}
+
+/**
+ * `stored`, whose choices cannot be told, with what was `last` read, as the member was shown it, and after that the
+ * entries for others that are what the lexicon says, as far as the list has room.
+ */
+function mended(stored: unknown, last: Settings) {
+  const others = entriesOf(stored).filter((entry) => {
+    const source = sourceIn(entry);
+    return (source === null || !last.has(source)) && fits(lexicon.source, entry);
+  });
+  const sources = [...[...last].map(([source, choice]) => ({ source, ...choice })), ...others].slice(0, MAX_SOURCES);
+  return { ...fieldsOf(stored), notifications: { ...sectionOf(stored), sources } };
+}
 
 /** The entries of `sources` with `changes` applied, or null when one names a sender the member cannot change. */
 function entriesWith(sources: readonly unknown[], changes: readonly Change[]): readonly unknown[] | null {
@@ -94,7 +128,7 @@ function entriesWith(sources: readonly unknown[], changes: readonly Change[]): r
 
 /**
  * The record to write over `existing` with the senders `waiting` to be hidden, and `changes` after them; or null when a
- * change names a sender the member cannot change, or one whose choice would not be read back since the list is full.
+ * change names a sender the member cannot change, or a new one while the list is full.
  * Every entry no change names stays as it was written, and so do the fields this version does not know, since other
  * apps write here too. What a change leaves out stays as it applies now, so a community taken off the badge while all
  * communities are hidden stays hidden. A choice stays the member's own when it equals the default, until it is reset.
@@ -127,9 +161,13 @@ export function withChanges(
     }
     sources = without(source);
   }
-  if (sources.length > Math.max(MAX_SOURCES, before.length)) return null;
-  if (sources.slice(MAX_SOURCES).some((entry) => changed.has(sourceIn(entry)))) return null;
-  return { ...fieldsOf(existing), $type: SETTINGS_COLLECTION, sources, updatedAt: now };
+  if (sources.length > MAX_SOURCES) return null;
+  return {
+    ...fieldsOf(existing),
+    $type: PREFERENCES_COLLECTION,
+    notifications: { ...sectionOf(existing), sources },
+    updatedAt: now,
+  };
 }
 
 /** Whether a reset would take away another choice than the one the member was shown. */
@@ -161,7 +199,7 @@ const rest = ({ source, badge }: Change): Change[] => (badge === undefined ? [] 
 export type SettingsPorts = {
   readonly store: PrivateRecordStore;
   readonly choices: ChoicesStore;
-  /** Runs one member's read, change and write alone, across API processes. */
+  /** Runs one member's read, change and write of the record alone, across API processes and its other sections' saves. */
   readonly serialize: <T>(did: Did, work: () => Promise<T>) => Promise<T>;
   /** Asks the member's space host to report changes to their private space. */
   readonly watch: (did: Did) => Promise<void>;
@@ -172,7 +210,7 @@ export type SettingsPorts = {
 export type Standing = {
   readonly settings: Settings;
   readonly saving: readonly Source[];
-  /** Their server did not answer, so this is what was last read. */
+  /** Their server did not answer, or not with choices that can be told, so this is what was last read. */
   readonly old?: true;
 };
 
@@ -199,7 +237,7 @@ export function createNotificationSettings({ store, choices, serialize, watch, n
     came?: { readonly request: string; readonly hides: number },
   ): Promise<SettingsSaved> =>
     serialize(did, async () => {
-      const { muted, holds, hides, version } = await choices.of(userId);
+      const { settings: last, muted, holds, hides, version } = await choices.of(userId);
       const isEnded = ({ source }: Change) =>
         !holds.some((hold) => hold.source === source && hold.by === came?.request);
       const changes =
@@ -209,12 +247,15 @@ export function createNotificationSettings({ store, choices, serialize, watch, n
       const isOvertaken = (now: Settings, change: Change) =>
         came !== undefined && hides > came.hides && isLift(change) && !choiceFor(now, change.source as Source).show;
       const changed = await changeRecord(store, did, {
-        over: (existing) => {
+        over: (stored) => {
+          const isWhole = isReadable(stored);
+          if (!isWhole && last === null) return "unreadable";
+          const existing = isWhole || last === null ? stored : mended(stored, last);
           const record = withChanges(existing, changes, now(), muted);
           if (record === null) return "invalid";
           const applies = applied(readSettings(existing), muted);
           if (changes.some((change) => isStale(applies, change) || isOvertaken(applies, change))) return "conflict";
-          return isSame(readSettings(existing), readSettings(record)) ? null : record;
+          return isWhole && isSame(readSettings(existing), readSettings(record)) ? null : record;
         },
         touches: (existing) => {
           const settings = readSettings(existing);
@@ -251,8 +292,12 @@ export function createNotificationSettings({ store, choices, serialize, watch, n
       await choices.failed(member.userId);
       return { ok: false, reason: failureOf(loaded.failure) };
     }
-    const settings = readSettings(loaded.value);
     watched(member.did);
+    if (!isReadable(loaded.value)) {
+      await choices.failed(member.userId);
+      return { ok: false, reason: "pds_unreachable" };
+    }
+    const settings = readSettings(loaded.value);
     await choices.read(member.userId, settings, held.version);
     return { ok: true, settings, saving: [] };
   };

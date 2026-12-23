@@ -516,6 +516,8 @@ export const pluginInstallation = app.table(
     operations: jsonb().notNull(),
     author: text(),
     askAgain: boolean("ask_again").notNull().default(false),
+    /** The consent no longer covers storing, and the member's data server has not been told to refuse what is on its way. */
+    writesEnding: boolean("writes_ending").notNull().default(false),
     updatedAt: timestamp("updated_at", {
       withTimezone: true,
       mode: "date",

@@ -1,15 +1,15 @@
-// The preferences routes' request and response schemas (packages/lexicons/lexicons/sh/unset/actor/preferences.json).
+// The preferences routes' request and response schemas (packages/lexicons/lexicons/sh/unset/preferences.json).
 import { t } from "elysia";
 import { AUDIENCES, EXTERNAL_CONTENT, PICTURE_CHOICES } from "../../shared/records/preferences.ts";
 import { Problem } from "../../shared/http/problem.ts";
 import { closed } from "../../shared/http/schema.ts";
 
 /**
- * Two lists of 500 names, up to 100 characters each. JSON may encode one supplementary Unicode character as
- * two six-byte escapes: 1,200,000 bytes for names, plus array syntax and the other bounded preference fields.
+ * Two lists of 500 names, up to 100 characters each, as asked and as shown (`was`). JSON may encode one supplementary
+ * Unicode character as two six-byte escapes: 2,400,000 bytes for names, plus array syntax and the other bounded fields.
  * Keep this exception local to PATCH /me/preferences; ordinary routes retain the server's 32 KiB cap.
  */
-export const MAX_PREFERENCES_BODY_BYTES = 1280 * 1024;
+export const MAX_PREFERENCES_BODY_BYTES = 2560 * 1024;
 
 const EngineNames = t.Array(
   t.String({ minLength: 1, maxLength: 100, pattern: "^(?!\\s)(?!.*\\s$)[^,\\u0000-\\u001f\\u007f]+$" }),
@@ -58,10 +58,15 @@ const optional = <F extends Record<string, Parameters<typeof t.Optional>[0]>>(al
   Object.fromEntries(Object.entries(all).map(([key, schema]) => [key, t.Optional(schema)])) as {
     [K in keyof F]: ReturnType<typeof t.Optional<F[K]>>;
   };
-/** A partial edit; for pictures, only the labels it names change. */
+// By `fields`, not by the record's own type: web's copy of this contract holds no path into the API.
+const NAMES = Object.keys(fields) as [keyof typeof fields, ...(keyof typeof fields)[]];
+/** Some of the preferences; for pictures, some of the labels. */
+const some = { ...optional(fields), sensitivePictures: t.Optional(closed(optional(pictureChoices))) };
+/** A partial edit: what it sets, what it `reset`s to the default, and what the page showed for those (`was`). */
 export const PreferencesEditBody = closed({
-  ...optional(fields),
-  sensitivePictures: t.Optional(closed(optional(pictureChoices))),
+  ...some,
+  reset: t.Optional(t.Array(t.UnionEnum(NAMES), { maxItems: NAMES.length, uniqueItems: true })),
+  was: t.Optional(closed(some)),
 });
 export const PreferencesRefused = {
   401: Problem(401, ["no_session", "session_ended"]),
