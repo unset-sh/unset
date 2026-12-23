@@ -4,6 +4,10 @@ export const TOKEN = "s".repeat(32);
 export const deadline = () => AbortSignal.timeout(5000);
 export const problem = (status: number, code: string) => ({ type: "about:blank", title: "x", status, code });
 
+/** What Bun's fetch throws when no server takes the connection (1.5.0): nothing was sent. */
+export const unreachable = () =>
+  Object.assign(new TypeError("synthetic backend unavailable"), { code: "ECONNREFUSED" });
+
 type Seen = {
   url: string;
   method: string;

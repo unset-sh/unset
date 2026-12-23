@@ -17,22 +17,26 @@ services:
       - --entrypoints.websecure.asdefault=true
       - --entrypoints.websecure.http.tls=true
       - --entrypoints.websecure.http.aliasheadersstrategy=delete
+      - --entrypoints.websecure.http.middlewares=no-outside-trace@file
       # The connector network (Traefik and the Pangolin connector only, addresses assigned by Docker): keep the client
       # address Pangolin puts in X-Forwarded-For, for the per-address sign-in limit (traefik/README.md).
       - --entrypoints.websecure.forwardedheaders.trustedips=172.21.0.0/16
       - --entrypoints.pdssecure.address=:8444
       - --entrypoints.pdssecure.http.tls=true
       - --entrypoints.pdssecure.http.aliasheadersstrategy=delete
+      - --entrypoints.pdssecure.http.middlewares=no-outside-trace@file
       # Where `pdssecure` hands on the PDS's own name (traefik/pds.yaml `pds-own-name`), the only place on that way in
       # where Pangolin, not the client, writes X-Forwarded-For. Only Traefik itself can reach it.
       - --entrypoints.pdsapex.address=127.0.0.1:8445
       - --entrypoints.pdsapex.http.tls=true
       - --entrypoints.pdsapex.http.aliasheadersstrategy=delete
+      - --entrypoints.pdsapex.http.middlewares=no-outside-trace@file
       - --entrypoints.pdsapex.forwardedheaders.trustedips=127.0.0.1/32
       # The PDS for the API on `pds-api`, at the port its URL names (traefik/pds.yaml).
       - --entrypoints.pdsinternal.address=:443
       - --entrypoints.pdsinternal.http.tls=true
       - --entrypoints.pdsinternal.http.aliasheadersstrategy=delete
+      - --entrypoints.pdsinternal.http.middlewares=no-outside-trace@file
       - --providers.file.directory=/etc/traefik/dynamic
       - --providers.file.watch=true
       - --experimental.localplugins.requestid.modulename=github.com/unset-sh/requestid

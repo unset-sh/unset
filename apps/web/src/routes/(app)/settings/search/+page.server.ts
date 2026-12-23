@@ -1,6 +1,6 @@
 import { only } from "#lib/server/only.ts";
 import { fail } from "@sveltejs/kit";
-import { AppError, ERROR_CODES } from "#lib/errors/index.ts";
+import { ERROR_CODES, isUnanswered, messageOf } from "#lib/errors/index.ts";
 import { searchSourceOverrides } from "#lib/search-sources.ts";
 import { isSearchCategory } from "#lib/search.ts";
 import type { Preferences } from "#lib/server/accounts/index.ts";
@@ -143,7 +143,8 @@ export const actions = {
         });
       return { saved: true };
     } catch (cause) {
-      if (!(cause instanceof AppError) || cause.code !== "service.unavailable") throw cause;
+      if (!isUnanswered(cause)) throw cause;
+      if (cause.code === "http.outcome_unknown") return fail(503, { values, error: messageOf(cause.code) });
       return fail(503, { values, error: "Your search settings could not be saved. Your edits are kept; try again." });
     }
   },
@@ -183,7 +184,8 @@ export const actions = {
         });
       return { restored: true };
     } catch (cause) {
-      if (!(cause instanceof AppError) || cause.code !== "service.unavailable") throw cause;
+      if (!isUnanswered(cause)) throw cause;
+      if (cause.code === "http.outcome_unknown") return fail(503, { values, error: messageOf(cause.code) });
       return fail(503, {
         values,
         error: "Your search defaults could not be restored. Your edits are kept; try again.",

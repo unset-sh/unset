@@ -192,6 +192,24 @@ describe("a follower whose server is away", () => {
     expect(followers()).toEqual([C]);
   });
 
+  test("is told of once their server answers, when the notice of their follow was cut off", async () => {
+    const { graph, ports, told, visit, server } = await left();
+    const { tell } = ports;
+    server.away = false;
+    await graph.end(A, B, "follow");
+    await visit(0);
+    told.length = 0;
+    Object.assign(ports, { tell: () => new Promise<void>(() => undefined) });
+    expect(await graph.ask(A, B, "follow")).toEqual({ ok: true, value: "accepted" });
+    Object.assign(ports, { tell });
+    server.away = true;
+    expect(await visit(100)).toBe(130);
+    expect(told).toEqual([]);
+    server.away = false;
+    expect(await visit(130)).toBeUndefined();
+    expect(told).toEqual([`new_follower ${A} -> ${B}`]);
+  });
+
   test("is no longer waited for once nothing says that they ended anything", async () => {
     const { visit, spaces, server, ports } = await left();
     await visit(0);
@@ -1710,6 +1728,29 @@ describe("telling the other member", () => {
     expect(await graph.ask(A, B, "follow")).toMatchObject({ ok: true });
     expect(await graph.ask(C, B, "follow")).toMatchObject({ ok: true });
     await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+
+  test("a follow whose notice was cut off is told of at the next visit to the member followed, and only then", async () => {
+    const { graph, ports, told } = world();
+    const { tell } = ports;
+    Object.assign(ports, { tell: () => new Promise<void>(() => undefined) });
+    await graph.ask(A, B, "follow");
+    await graph.ask(C, B, "follow");
+    await graph.end(C, B, "follow");
+    Object.assign(ports, { tell });
+    await graph.reconcile(B);
+    expect(told).toEqual([`new_follower ${A} -> ${B}`]);
+    await graph.reconcile(B);
+    expect(told).toHaveLength(1);
+  });
+
+  test("a follow that was told of leaves nothing for a visit", async () => {
+    const { graph, ports, told } = world();
+    await graph.ask(A, B, "follow");
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(await ports.ended.admissions(B)).toEqual([]);
+    await graph.reconcile(B);
+    expect(told).toEqual([`new_follower ${A} -> ${B}`]);
   });
 
   test("a request from someone the member blocked or muted is never announced", async () => {

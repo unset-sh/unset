@@ -32,6 +32,7 @@ import {
   endingsFirst,
   fail,
   field,
+  followEvent,
   grantGone,
   idOf,
   isUnfinished,
@@ -191,6 +192,7 @@ export function createInbox(
     watch,
     watchFrom,
     admit,
+    tell,
     handshake,
   }: Context,
   friendships: Friendships,
@@ -382,11 +384,12 @@ export function createInbox(
   }
 
   /**
-   * Takes whoever is not wanted off the list `admission` is about. When to look again; null once it is forgotten, or when
-   * it waits for the server of whoever was let in (`away`).
+   * Takes whoever is not wanted off the list `admission` is about, and tells `owner` of a follow in case nobody has yet:
+   * its event is told of once. When to look again; null once it is forgotten, or when it waits for the server of whoever
+   * was let in (`away`).
    */
   async function settleAdmission(admission: LeftAdmission, away: Away): Promise<Outcome<number | null>> {
-    const { owner, person, list, stale, againMs } = admission;
+    const { owner, person, list, made, stale, againMs } = admission;
     const keep = await wanted(admission, away);
     if (!keep.ok) return keep;
     if (keep.value === "away") return { ok: true, value: null };
@@ -399,7 +402,7 @@ export function createInbox(
       const dropped = stale ? await dropFollow(admission, away) : OK;
       if (!dropped.ok) return dropped;
       if (dropped.value === "away") return { ok: true, value: null };
-    }
+    } else if (made !== null) await tell(owner, "new_follower", person, followEvent(person, owner, made));
     if (againMs !== null) return { ok: true, value: againMs };
     // One that was ended meanwhile is looked at again.
     return { ok: true, value: (await ended.forget(admission)) ? null : 0 };

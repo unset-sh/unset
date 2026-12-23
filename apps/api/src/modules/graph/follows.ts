@@ -57,6 +57,7 @@ export function createFollows({
   blocked: hasBlocked,
   watch,
   admit,
+  admitFollower,
 }: Context) {
   /** Takes back a follow whose listing failed; a failure to take it back is the one answered. */
   async function undo(me: Did, other: Did, failure: Failure): Promise<Outcome<State>> {
@@ -114,8 +115,10 @@ export function createFollows({
       made === undefined ? fail(theirs(failure)) : undo(me, other, theirs(failure));
     // Following already, there is nothing to add that something ended meanwhile would have to take back.
     const there = made !== undefined || blocked.value ? undefined : await members.list(other, FOLLOWERS);
+    let told: (() => Promise<unknown>) | undefined;
     if (!blocked.value && !(there?.ok === true && there.value.includes(me))) {
-      const admitted = await admit(other, me, FOLLOWERS, watching, made);
+      const admitted = await admitFollower(other, me, watching, made);
+      if (admitted.ok) told = admitted.value;
       // A block made while this follow was on its way counts, and is not revealed: read it again.
       const since = await hasBlocked(other, me);
       if (since.ok && since.value) {
@@ -130,8 +133,10 @@ export function createFollows({
         !(await endings.clear(removed)) &&
         removalIn(await endings.between(me, other)) === undefined
       ) {
-        const again = await admit(other, me, FOLLOWERS, watching, made);
+        await told?.();
+        const again = await admitFollower(other, me, watching, made);
         if (!again.ok) return refused(again.failure);
+        told = again.value;
       }
     }
     // The member is on the list by this follow now, not by the one they ended.
@@ -141,9 +146,10 @@ export function createFollows({
     if (left !== undefined && !blocked.value) await endings.clear(left);
     if (made === undefined) return current;
     const event = followEvent(me, other, made);
-    // The follow is made; the notification is best-effort and must not delay the answer, nor end with the request.
+    // The follow is made; the notification must not delay the answer, nor end with the request. One cut off here is sent
+    // by the visit that `told` takes back.
     // ast-grep-ignore: no-silent-catch
-    void inOwnTime(() => tell(other, "new_follower", me, event)).catch(() => undefined);
+    void inOwnTime(() => tell(other, "new_follower", me, event).then(told)).catch(() => undefined);
     return { ok: true, value: "accepted" };
   }
 

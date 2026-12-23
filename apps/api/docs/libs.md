@@ -747,6 +747,11 @@ flowchart LR
 - **The job's id is the event:** its name, its time, the plugin, the installation's version and the member. No permission,
   value or profile text travels in it. `once: true` makes the id one delivery: asking for it again while it waits, runs
   or is kept as finished adds none. That memory is the queue's and [ends](#background-jobs-libsvalkeyjobsts).
+- **Many saves wait as one event.** While an event waits, for its turn or for another try, it stands for every later save
+  that would reach the same installation (`alike`): its run reads the profile as it is then. A save made during a run gets
+  one more run afterwards, with the time of one of them. So one member has at most one event waiting for each plugin, and
+  others do not wait behind their saves. When a run was cut off after it sent a notice, the save it then also stands for
+  brings no second one.
 - **A queued event is tried several times and may arrive more than once.** After the fifth start that could not finish it
   is given up, which `jobs.exhausted` logs. A process that stops after the plugin finished, but before the queue noted it,
   leaves the job to run again, so a plugin can see a finished event twice. `docs/plugins.md` tells authors.
@@ -887,7 +892,9 @@ signatures and structure, backfills a repo when it is added and resends each eve
   reason `unclear_end`. The job's time limit ends the requests, the search for the PDS and the correction, which takes
   100 rows in each transaction and waits for no connection or lock past it. An entry without its record makes the whole
   answer no answer (`unavailable`). A row that is right moves to the revision it was read at, so a late older write does
-  not replace it. Tap is asked for what is missing before anything is removed, as an account without a row is not looked
+  not replace it. A row of a later revision than the PDS has now, stored over an hour ago, is left from before the repo
+  was put back to an earlier state: it is taken for one of the revision read, and removed or corrected like any other.
+  Tap is asked for what is missing before anything is removed, as an account without a row is not looked
   at again. A run over everyone that is cut off notes how far it came (`appview.comparison`), and the next goes on there.
 
 ## Chat media bucket (`libs/media-bucket`)

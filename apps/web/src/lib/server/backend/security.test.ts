@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { deadline, over, problem, respondWith, TOKEN } from "./accounts-test-fixtures.ts";
+import { deadline, over, problem, respondWith, TOKEN, unreachable } from "./accounts-test-fixtures.ts";
 
 const ID = "00000000-0000-4000-8000-000000000001";
 const PASSKEY = {
@@ -396,7 +396,7 @@ describe("backend security", () => {
 
   test("each_passkey_and_confirmation_operation_throws_when_fetch_fails", async () => {
     const { accounts } = respondWith(() => {
-      throw new TypeError("synthetic backend unavailable");
+      throw unreachable();
     });
     const signal = deadline();
     const answer = { ceremony: CEREMONY.ceremony, response: RESPONSE };
@@ -478,7 +478,7 @@ describe("backend security", () => {
       expect(request.headers.has("cookie")).toBe(false);
     }
     const { accounts } = respondWith(() => {
-      throw new TypeError("synthetic backend unavailable");
+      throw unreachable();
     });
     await expect(accounts.devices(TOKEN, signal)).rejects.toThrow("service.unavailable");
     await expect(accounts.endDevice(TOKEN, ID, signal)).rejects.toThrow("service.unavailable");

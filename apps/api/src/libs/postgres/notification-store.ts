@@ -13,6 +13,8 @@ import {
   type Entry,
   isCommunityReason,
   KEEP_DAYS,
+  type ListedEntry,
+  type ListPosition,
   type Notification,
   type NotificationId,
   REQUESTER_HIDDEN_HOURS,
@@ -64,6 +66,12 @@ const entryOf = (row: Row): Entry | null => {
   };
 };
 
+/** The rows of a list, each with its `at`. */
+const listedOf = (rows: readonly (Row & { at: string })[]): ListedEntry[] =>
+  rows.flatMap((row) => {
+    const entry = entryOf(row);
+    return entry === null ? [] : [{ ...entry, position: { at: row.at, id: entry.id } }];
+  });
 const rowsOf = (rows: readonly Row[]): Entry[] =>
   rows.flatMap((row) => {
     const entry = entryOf(row);
@@ -310,7 +318,22 @@ const dismissing = (viewer: NotificationViewer, chosen: ReturnType<typeof sql>) 
   SELECT id, reason, topic, about, text, plugin, plugin_place, created_at, false AS own, false AS seen
     FROM (SELECT * FROM kept UNION ALL SELECT * FROM gone) AS dismissed`;
 
-export function createNotificationStore(pool: Pool) {
+/**
+ * `at`, a moment by this process's clock (`now`), as Postgres's clock has it: the two may be seconds apart, and entries
+ * carry Postgres's. Right to within half the round trip. All of the millisecond `at` names counts as before it.
+ */
+async function onPostgresClock(tx: Tx, at: string, now: () => number): Promise<string> {
+  const sent = now();
+  const [row] = await tx.execute<{ ms: number }>(
+    sql`SELECT (extract(epoch FROM clock_timestamp()) * 1000)::float8 AS ms`,
+  );
+  if (row === undefined) throw new Error("clock not read");
+  const ahead = (sent + now()) / 2 - row.ms;
+  return new Date(Math.ceil(Date.parse(at) + 1 - ahead)).toISOString();
+}
+
+/** `now`: this process's clock, which `retract` is given its times by. */
+export function createNotificationStore(pool: Pool, now: () => number = Date.now) {
   const db = createDb(pool);
   return {
     /** `sentAt` is the session's start for a sign-in alert, so the two times compare as the same instant. */
@@ -327,8 +350,8 @@ export function createNotificationStore(pool: Pool) {
       });
     },
 
-    async list(viewer: NotificationViewer, limit: number, after?: NotificationId) {
-      const rows = await db.execute<Row & { unseen: number }>(sql`
+    async list(viewer: NotificationViewer, limit: number, after?: ListPosition) {
+      const rows = await db.execute<Row & { unseen: number; at: string }>(sql`
         WITH visible AS (
           SELECT n.*,
                  coalesce(n.created_at <= ss.seen_at, false)
@@ -342,20 +365,20 @@ export function createNotificationStore(pool: Pool) {
         ),
         -- Counted over everything the browser may see, before paging: an entry kept off the badge can be newer.
         tallied AS (
-          SELECT v.*, (count(*) FILTER (WHERE NOT v.seen AND v.on_badge) OVER ())::int AS unseen FROM visible v
+          SELECT v.*, (count(*) FILTER (WHERE NOT v.seen AND v.on_badge) OVER ())::int AS unseen,
+                 (extract(epoch FROM v.created_at) * 1000000)::bigint AS at
+            FROM visible v
         )
         SELECT n.id, n.reason, n.topic, n.about, n.text, n.plugin, n.plugin_place, n.created_at, n.own, n.seen,
-               n.unseen
+               n.unseen, n.at::text AS at
           FROM tallied n
-         -- Keyset paging on the sort order below; a cursor that names none of this member's entries matches nothing.
-         WHERE (${after ?? null}::uuid IS NULL OR EXISTS (
-                 SELECT 1 FROM app.notification c
-                  WHERE c.id = ${after ?? null}::uuid AND c.user_id = n.user_id
-                    AND (n.created_at < c.created_at OR (n.created_at = c.created_at AND n.id > c.id))))
+         -- Keyset paging on the sort order below. The position holds the moment itself, as its entry may be gone.
+         WHERE (${after?.at ?? null}::bigint IS NULL OR n.at < ${after?.at ?? null}::bigint
+                OR (n.at = ${after?.at ?? null}::bigint AND n.id > ${after?.id ?? null}::uuid))
          ORDER BY n.created_at DESC, n.id
          LIMIT ${limit}::int
       `);
-      return { entries: rowsOf(rows), unseen: rows[0]?.unseen ?? 0 };
+      return { entries: listedOf(rows), unseen: rows[0]?.unseen ?? 0 };
     },
 
     async hasWaiting(viewer) {
@@ -416,8 +439,9 @@ export function createNotificationStore(pool: Pool) {
     },
 
     async retract(userId, reason, about, topics, what): Promise<void> {
-      const { event, until } = what === "all" ? { event: undefined, until: "infinity" } : what;
+      const event = what === "all" ? undefined : what.event;
       await db.transaction(async (tx) => {
+        const until = what === "all" ? "infinity" : await onPostgresClock(tx, what.until, now);
         // An erasure of `about` deletes what is recorded here, so nothing is once it has begun.
         const leaving = await isLeaving(tx, [about]);
         await alikeInTurn(tx, userId, reason, about);
