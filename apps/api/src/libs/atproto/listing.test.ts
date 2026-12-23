@@ -453,6 +453,8 @@ describe("erasing what a member wrote", () => {
     readonly second?: string;
     /** Runs once, after the first page of the public cards was answered. */
     readonly meanwhile?: (kept: Map<string, string[]>) => void;
+    /** Runs once, as it is first asked what is still there. */
+    readonly late?: (kept: Map<string, string[]>) => void;
   };
   const DEEP: unknown = JSON.parse("[".repeat(5_000) + "]".repeat(5_000));
   const DELIVERY = "sh.unset.graph.delivery";
@@ -469,8 +471,8 @@ describe("erasing what a member wrote", () => {
     const kept = new Map<string, string[]>([[`${OWN} sh.unset.graph.follow`, [...follows]]]);
     for (const did of PEOPLE) kept.set(noticesTo(did), ["n1"]);
     for (const [at, rkeys] of Object.entries(more)) kept.set(at, [...rkeys]);
-    const world = { calls: Number.POSITIVE_INFINITY, asked: 0, inboxes: [] as string[] };
-    let { meanwhile } = behaviour;
+    const world = { calls: Number.POSITIVE_INFINITY, asked: 0, inboxes: [] as string[], deliveries: 0 };
+    let { meanwhile, late } = behaviour;
     const lists = new Set([`${FOLLOWERS} members`]);
     const page = (at: string, query: URLSearchParams) => {
       const all = (kept.get(at) ?? []).toSorted();
@@ -524,7 +526,10 @@ describe("erasing what a member wrote", () => {
           return Response.json({ members: rkeys.map((did) => ({ did, read: true, write: false, ...more })), ...rest });
         }
         case "space.listRecords": {
+          if (query.get("collection") === DELIVERY) world.deliveries += 1;
           if (query.get("collection") === null) {
+            late?.(kept);
+            late = undefined;
             const there = [...kept].filter(([at]) => at.startsWith(`${query.get("space")} `) && !lists.has(at));
             const records = there.flatMap(([at, rkeys]) =>
               rkeys.map((rkey) => ({ collection: at.slice(at.indexOf(" ") + 1), rkey, cid: CID })),
@@ -581,7 +586,7 @@ describe("erasing what a member wrote", () => {
             handle: "me.test",
             did: ME,
             didDoc: {},
-            collections: kept.has(CARDS) ? ["sh.unset.card"] : [],
+            collections: (kept.get(CARDS) ?? []).length > 0 ? ["sh.unset.card"] : [],
             handleIsCorrect: true,
           });
       }
@@ -598,7 +603,12 @@ describe("erasing what a member wrote", () => {
       tokenSetRemains: async () => true,
       log: silent,
     });
-    return { world, pdsCall, left: () => [...kept].flatMap(([at, rkeys]) => (lists.has(at) ? [] : rkeys)).length };
+    return {
+      world,
+      kept,
+      pdsCall,
+      left: () => [...kept].flatMap(([at, rkeys]) => (lists.has(at) ? [] : rkeys)).length,
+    };
   }
   const keys = (count: number) => Array.from({ length: count }, (_, at) => `k${String(at).padStart(4, "0")}`);
   const full250 = { [CARDS]: keys(250), [`${OWN} sh.unset.bookmark`]: keys(250) };
@@ -684,20 +694,49 @@ describe("erasing what a member wrote", () => {
     expect(world.inboxes.length).toBeGreaterThan(again);
   });
 
-  test("an inbox that kept another app's record is still counted by a later try, which no longer finds whose it is", async () => {
+  const noteTo = (did: string) => noticesTo(did).replace("sh.unset.graph.notice", "com.example.note");
+
+  test("says that an inbox keeps something before the record that names whose it is goes", async () => {
     const [other] = PEOPLE as [string];
-    const note = noticesTo(other).replace("sh.unset.graph.notice", "com.example.note");
-    const { world, pdsCall, left } = store({}, { [note]: ["theirs"] });
-    const erase = createMemberRecordsCleanup(pdsCall);
-    const tries: unknown[] = [];
-    while (typeof tries.at(-1) !== "object" && tries.length < 5) {
-      world.calls = world.asked + 120;
-      tries.push(await erase(ME));
+    const { world, kept, pdsCall } = store({}, { [noteTo(other)]: ["theirs"] });
+    const named: boolean[] = [];
+    const leaving = async () => void named.push((kept.get(`${OWN} sh.unset.graph.follow`) ?? []).includes(other));
+    world.calls = 270;
+    expect(await createMemberRecordsCleanup(pdsCall)(ME, undefined, leaving)).toBe("failed");
+    expect(named).toEqual([true]);
+    // Another copy of the API finds nothing that names them any more.
+    world.calls = Number.POSITIVE_INFINITY;
+    expect(await createMemberRecordsCleanup(pdsCall)(ME)).toBe("ok");
+    expect(kept.get(noteTo(other))).toEqual(["theirs"]);
+  });
+
+  test("deletes nothing that names an inbox when that could not be put on record", async () => {
+    const [other] = PEOPLE as [string];
+    const { kept, pdsCall } = store({}, { [noteTo(other)]: ["theirs"] }, [other]);
+    const leaving = () => Promise.reject(new Error("the database is away"));
+    expect(await createMemberRecordsCleanup(pdsCall)(ME, undefined, leaving)).toBe("failed");
+    expect(kept.get(`${OWN} sh.unset.graph.follow`)).toEqual([other]);
+  });
+
+  test("reads the deliveries once, however many inboxes keep something", async () => {
+    const reads: number[] = [];
+    for (const many of [1, 40]) {
+      const notes = Object.fromEntries(PEOPLE.slice(0, many).map((did) => [noteTo(did), ["theirs"]]));
+      const { world, pdsCall } = store({}, notes);
+      expect(await createMemberRecordsCleanup(pdsCall)(ME)).toEqual({ left: many });
+      reads.push(world.deliveries);
     }
-    expect(tries.slice(0, 2)).toEqual(["failed", "failed"]);
-    expect(tries.at(-1)).toEqual({ left: 1 });
-    // Theirs, and the notice whose delivery is not on record.
-    expect(left()).toBe(2);
+    expect(reads[1]).toBe(reads[0] as number);
+  });
+
+  test("is not done while a record that turned up late is there, and the next try deletes it", async () => {
+    for (const at of [`${OWN} sh.unset.graph.mute`, CARDS]) {
+      const { pdsCall, left } = store({ late: (kept) => void kept.set(at, ["late"]) }, { [CARDS]: ["one"] });
+      const erase = createMemberRecordsCleanup(pdsCall);
+      expect(await erase(ME)).toBe("failed");
+      expect(await erase(ME)).toBe("ok");
+      expect(left()).toBe(0);
+    }
   });
 
   test("goes on where it stopped, and is done only when nothing is left", async () => {

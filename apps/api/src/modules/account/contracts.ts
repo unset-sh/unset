@@ -29,11 +29,13 @@ export type DeleteOutcome =
  * (libs/atproto/pds/space-repo.ts `createMemberRecordsCleanup`). `session_ended`: their grant is gone, so nothing could be deleted there.
  * `refused`: their PDS does not let this sign-in delete something that a new one may. `left`: everything went but what no
  * sign-in of ours may delete, in so many places; that says nothing of what it is.
- * It starts no further call once `stop` aborts.
+ * It starts no further call once `stop` aborts. `leaving` is called, and waited for, before it deletes what says where such
+ * a record is: a try after this one could not find it, and would answer `ok`.
  */
 export type MemberRecordsPort = (
   did: Did,
   stop?: AbortSignal,
+  leaving?: () => Promise<void>,
 ) => Promise<"ok" | { readonly left: number } | "session_ended" | "refused" | "failed">;
 
 /**

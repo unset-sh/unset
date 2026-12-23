@@ -891,13 +891,39 @@ const INBOXES_AT_ONCE = 8;
 /** Whether the PDS said that this sign-in may not do it. */
 const isUnpermitted = (error: unknown): boolean => opFailure(error).kind === "scope_missing";
 
+/** The keys of the member's deliveries, which are those of the notices they left, by whose inbox each went to. */
+async function noticesLeft(client: Client, did: Did): Promise<ReadonlyMap<string, readonly string[]>> {
+  const found = new Map<string, string[]>();
+  for (const own of await allSpaces(client, did, PRIVATE_SPACE))
+    for await (const page of spacePages(client, own, DELIVERY))
+      for (const each of page)
+        for (const other of otherIn(DELIVERY, each))
+          found.set(other, [...(found.get(other) ?? []), each.rkey as string]);
+  return found;
+}
+
+/** What clearing the inboxes needs to know, and says, where one keeps something. */
+type Keeping = {
+  /** What a sign-in asks for today. */
+  readonly asked: string;
+  /** Resolves once it is on record that something stays; until then nothing that names the inbox is deleted. */
+  readonly leaving: () => Promise<void>;
+  readonly left: Set<string>;
+};
+
 /**
  * Deletes what the member wrote in `other`'s inbox; false when something of theirs may still be there. The PDS clears it
  * whole or not at all, so one record of another app holds up ours. Then each of ours goes by its key: a request has a
- * fixed one, and a notice that of its delivery. A notice whose delivery is gone cannot be found, since a sign-in cannot
- * list there. A refusal of these as well means the sign-in is older than what we ask for today, and is thrown.
+ * fixed one, and a notice that of its delivery. What has no known key cannot be found, since a sign-in cannot list there.
+ * Each type today's sign-in may delete is asked for all the same: the PDS checks the permission first, and a record that
+ * is not there is deleted already. A refusal of one means this sign-in is older, and is thrown.
  */
-async function clearInbox(client: Client, did: Did, other: string): Promise<boolean> {
+async function clearInbox(
+  client: Client,
+  other: Did,
+  asked: string,
+  notices: () => Promise<ReadonlyMap<string, readonly string[]>>,
+): Promise<boolean> {
   const inbox = spaceOf(other, INBOX);
   try {
     await clearRecords(client, inbox);
@@ -905,15 +931,12 @@ async function clearInbox(client: Client, did: Did, other: string): Promise<bool
   } catch (error) {
     if (!isUnpermitted(error)) throw error;
   }
-  const notices: string[] = [];
-  for (const own of await allSpaces(client, did, PRIVATE_SPACE))
-    for await (const page of spacePages(client, own, DELIVERY))
-      notices.push(...page.filter((each) => otherIn(DELIVERY, each).includes(other)).map(({ rkey }) => rkey as string));
-  for (const collection of [sh.unset.graph.followRequest.$type, sh.unset.graph.friendRequest.$type])
-    await deleteRecord(client, inbox, { collection, rkey: "self" });
-  // Asked without a known key too: the PDS checks the permission first, and one that is not there is deleted already.
-  for (const rkey of notices.length === 0 ? ["self"] : notices)
-    await deleteRecord(client, inbox, { collection: sh.unset.graph.notice.$type, rkey });
+  const left = (await notices()).get(other) ?? ["self"];
+  for (const collection of UNSET_RECORD_COLLECTIONS) {
+    if (!maySignInDelete(collection, { type: INBOX, authority: other }, asked)) continue;
+    const keys = collection === sh.unset.graph.notice.$type ? left : ["self"];
+    for (const rkey of keys) await deleteRecord(client, inbox, { collection, rkey });
+  }
   return false;
 }
 
@@ -923,9 +946,12 @@ async function clearInbox(client: Client, did: Did, other: string): Promise<bool
  * inbox's barred accounts). Those lists stay as they are, so `before` keeps whose inbox an earlier try cleared: a long
  * list is named again from its start, and only the inboxes left are cleared. The requests and notices are in the
  * member's own repo, so their own PDS deletes them, also when the other person's server is gone. A sign-in may write
- * there and not list (authSpaces.json), so an inbox is cleared whole, unread. `left` gets each inbox that kept something.
+ * there and not list (authSpaces.json), so an inbox is cleared whole, unread. `keeping.left` gets each inbox that kept something.
  */
-async function clearInboxes(client: Client, did: Did, before: Set<string>, left: Set<string>): Promise<void> {
+async function clearInboxes(client: Client, did: Did, before: Set<string>, keeping: Keeping): Promise<void> {
+  // Read once, when the first inbox keeps something: a delivery goes only after the inbox it names.
+  let read: ReturnType<typeof noticesLeft> | undefined;
+  const notices = () => (read ??= noticesLeft(client, did));
   const cleared = new Set<string>([did]);
   const clear = async (others: readonly string[], done: ReadonlySet<string> = cleared) => {
     // A key that names no account has no inbox, and must not stop the erasure for good.
@@ -936,8 +962,9 @@ async function clearInboxes(client: Client, did: Did, before: Set<string>, left:
       const group = still.slice(at, at + INBOXES_AT_ONCE);
       await Promise.all(
         group.map(async (other) => {
-          if (await clearInbox(client, did, other)) left.delete(other);
-          else left.add(other);
+          if (await clearInbox(client, other as Did, keeping.asked, notices)) return;
+          await keeping.leaving();
+          keeping.left.add(other);
         }),
       );
       for (const other of group) {
@@ -983,6 +1010,12 @@ async function stillIn(client: Client, space: string): Promise<Set<string>> {
 }
 const OURS = "sh.unset.";
 
+/** Throws when something is still there that was not refused: it turned up late, so the try is not done. */
+function onlyRefused(there: readonly string[], refused: ReadonlySet<string>): void {
+  if (there.some((collection) => !refused.has(collection)))
+    throw new Error("records turned up after they were deleted");
+}
+
 /**
  * Deletes every record Unset wrote on the member's PDS: the requests and notices they left in other members' inboxes
  * (found through their graph records and list spaces, so these go first), each sh.unset.* collection of their public
@@ -992,7 +1025,8 @@ const OURS = "sh.unset.";
  * A sign-in may not delete everything. Where today's (`asked`) may, this one is older: that is `refused`, and stays so
  * until the member signs in again. Where today's may not either, no sign-in changes it: another app made the record, or
  * we did when we still asked for it. That one is left, the rest goes, and the answer counts the places that kept one:
- * a collection in one space or in the public repo, or another person's inbox.
+ * a collection in one space or in the public repo, or another person's inbox. A later try cannot find such an inbox once
+ * the records that name it are gone, so `leaving` puts on record that something stays before the first of them goes.
  *
  * Once `stop` aborts, as when the sign-in lock is lost, or the time is up, no further call is sent, whichever step it
  * had reached (pds-call.ts `stop`); one already sent may still be carried out.
@@ -1003,35 +1037,50 @@ export function createMemberRecordsCleanup(
   types = ERASED_SPACES,
   asked = SCOPE,
 ) {
-  /**
-   * Whose inboxes a member's earlier tries cleared, and which of those kept something: once their names are deleted no
-   * later try finds them. In memory: after a restart, or an hour, a try reads them again.
-   */
-  const earlier = new Map<Did, { readonly at: number; readonly cleared: Set<string>; readonly left: Set<string> }>();
-  return async (did: Did, stop?: AbortSignal): ReturnType<MemberRecordsPort> => {
+  /** Whose inboxes a member's earlier tries were done with. In memory: after a restart, or an hour, a try asks again. */
+  const earlier = new Map<Did, { readonly at: number; readonly cleared: Set<string> }>();
+  return async (
+    did: Did,
+    stop?: AbortSignal,
+    leaving: () => Promise<void> = () => Promise.resolve(),
+  ): ReturnType<MemberRecordsPort> => {
     for (const [member, { at }] of earlier) if (at < Date.now() - EARLIER_MS) earlier.delete(member);
-    const { cleared, left: inboxes } = earlier.get(did) ?? { cleared: new Set<string>(), left: new Set<string>() };
-    earlier.set(did, { at: Date.now(), cleared, left: inboxes });
+    const { cleared } = earlier.get(did) ?? { cleared: new Set<string>() };
+    earlier.set(did, { at: Date.now(), cleared });
+    const inboxes = new Set<string>();
+    let recorded: Promise<void> | undefined;
+    const keeping: Keeping = { asked, left: inboxes, leaving: () => (recorded ??= leaving()) };
     const ctx = context(timeoutMs);
     const deadline = stop === undefined ? ctx.deadline : AbortSignal.any([ctx.deadline, stop]);
     const result = await pdsCall(
       { ...ctx, deadline },
       did,
       async (agent, client) => {
-        await clearInboxes(client, did, cleared, inboxes);
+        await clearInboxes(client, did, cleared, keeping);
         let left = 0;
-        /** Runs `empty` for a collection, and counts it when nobody's sign-in may delete it there. */
-        const orLeave = async (collection: string, type: ListedSpaceType | undefined, empty: () => Promise<void>) => {
+        /** Runs `empty` for a collection; one that nobody's sign-in may delete there goes into `refused` instead. */
+        const orLeave = async (
+          collection: string,
+          type: ListedSpaceType | undefined,
+          refused: Set<string>,
+          empty: () => Promise<void>,
+        ) => {
           try {
             await empty();
           } catch (error) {
-            if (!isUnpermitted(error) || maySignInDelete(collection, type, asked)) throw error;
+            const space = type === undefined ? undefined : { type, authority: "self" };
+            if (!isUnpermitted(error) || maySignInDelete(collection, space, asked)) throw error;
+            refused.add(collection);
             left += 1;
           }
         };
-        const { data } = await agent.com.atproto.repo.describeRepo({ repo: did });
-        for (const collection of data.collections.filter((name) => name.startsWith(OURS))) {
-          await orLeave(collection, undefined, () =>
+        const publicOnes = async () => {
+          const { data } = await agent.com.atproto.repo.describeRepo({ repo: did });
+          return data.collections.filter((name) => name.startsWith(OURS));
+        };
+        const refusedInPublic = new Set<string>();
+        for (const collection of await publicOnes()) {
+          await orLeave(collection, undefined, refusedInPublic, () =>
             emptied(
               () => publicRecords(forKeys(client, did), collection),
               async (page) => {
@@ -1049,10 +1098,10 @@ export function createMemberRecordsCleanup(
         }
         for (const type of types) {
           for (const space of await allSpaces(client, did, type)) {
-            const tried = new Set<string>();
+            const [tried, refused] = [new Set<string>(), new Set<string>()];
             const empty = async (collection: string) => {
               tried.add(collection);
-              await orLeave(collection, type, () =>
+              await orLeave(collection, type, refused, () =>
                 emptied(
                   () => spacePages(forKeys(client, did), space, collection),
                   (page) => deleteFromSpace(client, space, collection, page),
@@ -1060,10 +1109,12 @@ export function createMemberRecordsCleanup(
               );
             };
             for (const collection of UNSET_RECORD_COLLECTIONS) await empty(collection);
-            for (const collection of await stillIn(forKeys(client, did), space))
-              if (!tried.has(collection)) await empty(collection);
+            const there = async () => [...(await stillIn(forKeys(client, did), space))];
+            for (const collection of await there()) if (!tried.has(collection)) await empty(collection);
+            onlyRefused(await there(), refused);
           }
         }
+        onlyRefused(await publicOnes(), refusedInPublic);
         return left;
       },
       { idempotent: true, timeoutMs, stop: deadline },
