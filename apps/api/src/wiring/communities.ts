@@ -5,11 +5,13 @@ import { savedSession } from "../libs/atproto/oauth/oauth-client.ts";
 import { GROUP_SCOPE } from "../libs/atproto/oauth/scopes.ts";
 import { createActAsGroup } from "../libs/atproto/group-host/as-group.ts";
 import { createGroupDirectory } from "../libs/atproto/group-host/directory.ts";
+import { createGroupFounders } from "../libs/atproto/group-host/founders.ts";
 import { createGroupAvatars, MAX_GROUP_AVATAR_BYTES } from "../libs/atproto/group-host/group-avatar.ts";
 import { createHostedGroups } from "../libs/atproto/group-host/hosted.ts";
 import { createJoinForms } from "../libs/atproto/group-host/join-form.ts";
 import { createGroupMembership } from "../libs/atproto/group-host/membership.ts";
 import { createGroupFounding } from "../libs/atproto/group-host/provision.ts";
+import { createGrantRevocation, endedGrantOf } from "../libs/atproto/group-host/revoke.ts";
 import { createTabImages } from "../libs/atproto/group-host/tab-images.ts";
 import { createTabStore } from "../libs/atproto/group-host/tab-store.ts";
 import { createCommunityTabs } from "../libs/atproto/group-host/tabs.ts";
@@ -29,6 +31,7 @@ import { createPageLease } from "../shared/documents/page-lease.ts";
 import { LockNamespace, lockOn, REQUEST_QUEUE_MS } from "../libs/postgres/lock.ts";
 import { warnOnFailure } from "../shared/log/index.ts";
 import type { GraphWiring } from "./graph.ts";
+import { createUnsavedGrantEnd, endingGrants } from "./group-grant-ends.ts";
 import type { Images } from "./images.ts";
 import { type MemberNoticeDeps, memberNotices } from "./member-notices.ts";
 import type { Stores } from "./stores.ts";
@@ -38,13 +41,14 @@ export function wireCommunities(
   { pictureCheck, verdicts, avatarConverter }: Images,
   { notificationSettings }: GraphWiring,
 ) {
-  const { config, log, client, pdsCall, guard, serviceIdentity, groupGrants } = stores;
+  const { config, log, client, pdsCall, guard, serviceIdentity, groupGrants, groupGrantEnds } = stores;
   const { memberUser, notificationStore, identity } = stores;
   const groupHostDid = config.GROUP_HOST_URL === undefined ? undefined : serviceDid(config.GROUP_HOST_URL);
   const hosted =
     config.GROUP_HOST_URL === undefined
       ? undefined
       : createHostedGroups({ url: new URL(config.GROUP_HOST_URL), identity });
+  const endUnsaved = createUnsavedGrantEnd({ log, ends: groupGrantEnds, revoke: createGrantRevocation(client) });
   const foundCommunity =
     config.GROUP_HOST_URL === undefined || groupHostDid === undefined || serviceIdentity === undefined
       ? undefined
@@ -56,6 +60,7 @@ export function wireCommunities(
           pdsCall,
           scope: GROUP_SCOPE,
           saveGrant: (member, group, session) => groupGrants.forMember(member).set(group, savedSession(session)),
+          endGrant: (session) => endUnsaved(endedGrantOf(savedSession(session))),
           fetch: libraryFetch(guard),
           log,
         });
@@ -89,15 +94,18 @@ export function wireCommunities(
     hosted === undefined ||
     actAsGroup === undefined
       ? undefined
-      : createGroupMembership({
-          url: new URL(config.GROUP_HOST_URL),
-          did: groupHostDid,
-          hosted,
-          pdsCall,
-          asGroup: actAsGroup,
-          fetch: libraryFetch(guard),
-          stillHeld: tabLease.stillHeld,
-        });
+      : endingGrants(
+          createGroupMembership({
+            url: new URL(config.GROUP_HOST_URL),
+            did: groupHostDid,
+            hosted,
+            pdsCall,
+            asGroup: actAsGroup,
+            fetch: libraryFetch(guard),
+            stillHeld: tabLease.stillHeld,
+          }),
+          { log, ends: groupGrantEnds },
+        );
   const communityTabs =
     config.GROUP_HOST_URL === undefined || groupHostDid === undefined || serviceIdentity === undefined
       ? undefined
@@ -193,6 +201,15 @@ export function wireCommunities(
         });
   return {
     communityMembership,
+    groupFounders:
+      config.GROUP_HOST_URL === undefined || groupHostDid === undefined || serviceIdentity === undefined
+        ? undefined
+        : createGroupFounders({
+            url: new URL(config.GROUP_HOST_URL),
+            did: groupHostDid,
+            identity: serviceIdentity,
+            fetch: libraryFetch(guard),
+          }),
     routes: {
       ...(communityAvatars === undefined
         ? {}

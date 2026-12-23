@@ -1,19 +1,50 @@
 import { describe, expect, test } from "bun:test";
 import type { OAuthClient } from "@atproto/oauth-client";
 import { Secret } from "@unset-sh/server-kit";
+import type { Logger } from "../../../shared/log/index.ts";
 import { type Did, parseDid } from "../../../shared/identity/index.ts";
 import { NetGuardError } from "../../egress/index.ts";
 import type { PdsResult } from "../pds/pds-call.ts";
 import type { PdsCall } from "../pds/repo-record.ts";
+import { didDocument, identityOver, plcAnswering } from "../identity.fake.ts";
+import { PDS, standInServer } from "../oauth/test-oauth-server.ts";
 import { loadServiceIdentity } from "../service-identity.ts";
 import { createGroupFounding, retryingNonce } from "./provision.ts";
+import { testClient } from "./test-members.ts";
 
 const MEMBER = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;
 const HOST = "did:web:groups.unset.test";
 const loaded = await loadServiceIdentity("https://unset.test", new Secret("1f".repeat(32)));
 if (loaded === undefined) throw new Error("no identity");
 const identity = loaded;
-const client = { keyset: { list: () => [{ kid: "client" }] } } as unknown as OAuthClient;
+const GROUP = parseDid("did:plc:cccccccccccccccccccccccc") as Did;
+const quiet: Logger = { info: () => {}, warn: () => {}, error: () => {}, logError: () => {} };
+/** The host as an authorization server, and the group's document naming it. */
+const authorizationServer = standInServer();
+const client = await testClient(
+  async (input, init) => {
+    const own = await (await authorizationServer.answer(new Request(input as Request, init))).text();
+    return new Response(own.replaceAll(PDS, "https://groups.unset.test"), {
+      headers: { "content-type": "application/json" },
+    });
+  },
+  quiet,
+  identityOver(
+    { fetch: plcAnswering((did) => (did === GROUP ? didDocument(did, "https://groups.unset.test") : undefined)) },
+    { internalHosts: ["groups.unset.test"] },
+  ).oauth,
+);
+/** The client while the host's metadata cannot be read, for `error`. */
+const withoutMetadata = (error: Error) =>
+  Object.create(client, {
+    oauthResolver: {
+      value: {
+        getAuthorizationServerMetadata: async () => {
+          throw error;
+        },
+      },
+    },
+  }) as OAuthClient;
 const decode = (jwt: string) => JSON.parse(Buffer.from(jwt.split(".")[1] ?? "", "base64url").toString()) as unknown;
 
 function founding(
@@ -23,6 +54,7 @@ function founding(
 ) {
   const asked: { path: string; auth?: string | null; body?: unknown }[] = [];
   const logged: [string, unknown][] = [];
+  const ended: string[] = [];
   const pdsCall = (async () => pds) as PdsCall;
   const found = createGroupFounding({
     url: new URL("https://groups.unset.test"),
@@ -38,8 +70,9 @@ function founding(
     },
     scope: "atproto",
     saveGrant: async () => {
-      throw new Error("nothing is founded here");
+      throw new Error("the grant is not saved");
     },
+    endGrant: async ({ tokenSet }) => void ended.push(tokenSet.refresh_token ?? ""),
     fetch: async (input, init) => {
       const url = new URL(input instanceof Request ? input.url : input);
       const body = typeof init?.body === "string" ? (JSON.parse(init.body) as unknown) : undefined;
@@ -47,7 +80,7 @@ function founding(
       return host(url.pathname, init);
     },
   });
-  return { found, asked, logged };
+  return { found, asked, logged, ended };
 }
 
 const describeServer = (path: string) =>
@@ -99,14 +132,7 @@ describe("founding a community on the group host", () => {
   });
 
   test("an unexpected failure while provisioning is no outage, and says where it failed", async () => {
-    const broken = {
-      ...client,
-      oauthResolver: {
-        getAuthorizationServerMetadata: async () => {
-          throw new SyntaxError("not the metadata expected");
-        },
-      },
-    } as unknown as OAuthClient;
+    const broken = withoutMetadata(new SyntaxError("not the metadata expected"));
     const { found, logged } = founding(
       { kind: "ok", value: "service-auth" },
       (path) => describeServer(path) ?? Response.json({ issuer: HOST }),
@@ -125,14 +151,7 @@ describe("founding a community on the group host", () => {
       ["egress.connect", "host_unreachable"],
       ["egress.private_address", "failed"],
     ] as const) {
-      const down = {
-        ...client,
-        oauthResolver: {
-          getAuthorizationServerMetadata: async () => {
-            throw new Error("Failed to resolve", { cause: new NetGuardError(code) });
-          },
-        },
-      } as unknown as OAuthClient;
+      const down = withoutMetadata(new Error("Failed to resolve", { cause: new NetGuardError(code) }));
       const { found } = founding(
         { kind: "ok", value: "service-auth" },
         (path) => describeServer(path) ?? Response.json({}),
@@ -144,18 +163,9 @@ describe("founding a community on the group host", () => {
   });
 
   test("the founder status the admission gave ends whatever provisioning did, by unset's own service auth", async () => {
-    const broken = {
-      ...client,
-      oauthResolver: {
-        getAuthorizationServerMetadata: async () => {
-          throw new SyntaxError("not the metadata expected");
-        },
-      },
-    } as unknown as OAuthClient;
     const { found, asked } = founding(
       { kind: "ok", value: "service-auth" },
       (path) => describeServer(path) ?? Response.json({}),
-      broken,
     );
     expect(await found(MEMBER, { name: "riders", displayName: "Riders", joinPolicy: "open" })).toEqual({
       ok: false,
@@ -172,21 +182,10 @@ describe("founding a community on the group host", () => {
   });
 
   test("a host that keeps the founder is logged and changes no outcome; a refused admission needs no removal", async () => {
-    const broken = {
-      ...client,
-      oauthResolver: {
-        getAuthorizationServerMetadata: async () => {
-          throw new SyntaxError("not the metadata expected");
-        },
-      },
-    } as unknown as OAuthClient;
-    const { found, asked, logged } = founding(
-      { kind: "ok", value: "service-auth" },
-      (path) =>
-        path === "/xrpc/org.atgrp.internal.removeFounder"
-          ? Response.json({ error: "Forbidden" }, { status: 403 })
-          : (describeServer(path) ?? Response.json({})),
-      broken,
+    const { found, asked, logged } = founding({ kind: "ok", value: "service-auth" }, (path) =>
+      path === "/xrpc/org.atgrp.internal.removeFounder"
+        ? Response.json({ error: "Forbidden" }, { status: 403 })
+        : (describeServer(path) ?? Response.json({})),
     );
     expect(await found(MEMBER, { name: "riders", displayName: "Riders", joinPolicy: "open" })).toEqual({
       ok: false,
@@ -200,6 +199,60 @@ describe("founding a community on the group host", () => {
     );
     await refused.found(MEMBER, { name: "riders", displayName: "Riders", joinPolicy: "open" });
     expect(refused.asked.map((call) => call.path)).not.toContain("/xrpc/org.atgrp.internal.removeFounder");
+  });
+
+  test("the founder status ends also when the answer to the admission is lost", async () => {
+    const lost = [
+      () => {
+        throw new TypeError("connection closed");
+      },
+      () => new Response(null, { status: 502 }),
+    ];
+    for (const answer of lost) {
+      const { found, asked } = founding({ kind: "ok", value: "service-auth" }, (path) =>
+        path.endsWith("redeemAdmission") ? answer() : (describeServer(path) ?? Response.json({})),
+      );
+      expect(await found(MEMBER, { name: "riders", displayName: "Riders", joinPolicy: "open" })).toEqual({
+        ok: false,
+        failure: "host_unreachable",
+      });
+      const removal = asked.find((call) => call.path === "/xrpc/org.atgrp.internal.removeFounder");
+      expect(removal?.body).toEqual({ did: MEMBER });
+    }
+  });
+
+  test("what founding needs from the host's metadata is asked for before the admission is redeemed", async () => {
+    const down = withoutMetadata(new SyntaxError("not the metadata expected"));
+    const { found, asked } = founding(
+      { kind: "ok", value: "service-auth" },
+      (path) => describeServer(path) ?? Response.json({}),
+      down,
+    );
+    await found(MEMBER, { name: "riders", displayName: "Riders", joinPolicy: "open" });
+    expect(asked.map(({ path }) => path)).not.toContain("/xrpc/org.atgrp.internal.redeemAdmission");
+  });
+
+  test("a grant that cannot be saved is ended, and the member told that the community exists", async () => {
+    const { found, ended, asked } = founding({ kind: "ok", value: "service-auth" }, (path) =>
+      path.endsWith("provisionGroup")
+        ? Response.json({
+            session: {
+              access_token: "at-new",
+              refresh_token: "rt-new",
+              token_type: "DPoP",
+              sub: GROUP,
+              expires_in: 3600,
+              scope: "atproto",
+            },
+          })
+        : (describeServer(path) ?? Response.json({})),
+    );
+    expect(await found(MEMBER, { name: "riders", displayName: "Riders", joinPolicy: "open" })).toEqual({
+      ok: false,
+      failure: "incomplete",
+    });
+    expect(ended).toEqual(["rt-new"]);
+    expect(asked.at(-1)?.path).toBe("/xrpc/org.atgrp.internal.removeFounder");
   });
 
   test("a host that can't say its handle domain is unreachable", async () => {

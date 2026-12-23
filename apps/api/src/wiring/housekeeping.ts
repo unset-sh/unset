@@ -15,6 +15,8 @@ import { warnOf } from "../shared/log/index.ts";
 import { startCleanup } from "./cleanup.ts";
 import type { AuthWiring } from "./auth.ts";
 import { createGrantRevocation } from "../libs/atproto/group-host/revoke.ts";
+import type { Communities } from "./communities.ts";
+import { wireFounderEnds } from "./founder-ends.ts";
 import { wireGrantEnds } from "./group-grant-ends.ts";
 import type { ChatAccounts } from "./chat-accounts.ts";
 import type { JobsWiring } from "./jobs.ts";
@@ -35,10 +37,12 @@ export function wireHousekeeping(
   { sessionEnds, sessionEndStore, chatAccountMaker }: ChatAccounts,
   { grant, eraseUser, erasedMembers }: AuthWiring,
   { storedValues, settleConsents }: PluginWiring,
+  { groupFounders }: Pick<Communities, "groupFounders">,
   jobs: JobsWiring,
 ) {
   if (jobs !== undefined) wirePluginLeftovers({ log, erased: erasedMembers, storedValues }, jobs);
   if (jobs !== undefined) wireGrantEnds({ log, ends: groupGrantEnds, revoke: createGrantRevocation(client) }, jobs);
+  if (jobs !== undefined && groupFounders !== undefined) wireFounderEnds({ log, founders: groupFounders }, jobs);
   jobs?.start({
     name: "oauth-state",
     sweeps: [{ id: "expired", cron: HOURLY }],

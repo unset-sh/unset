@@ -1,20 +1,64 @@
-// Taking back unset's access to communities whose member deleted their account: every minute, what is due is asked for at
-// its community's server, and what was kept as long as it may be is dropped (libs/postgres/group-grant-ends.ts).
+// Taking back unset's access to communities whose member deleted their account or left: every minute, what is due is
+// asked for at its community's server, and what was kept as long as it may be is dropped
+// (libs/postgres/group-grant-ends.ts).
 import type { EndedGrant, Revocation } from "../libs/atproto/group-host/revoke.ts";
 import type { GrantEnd, GroupGrantEnds } from "../libs/postgres/group-grant-ends.ts";
-import type { Logger } from "../shared/log/index.ts";
+import type { MembershipPort } from "../modules/communities/contracts.ts";
+import { type Logger, warnOf } from "../shared/log/index.ts";
 import type { JobsWiring } from "./jobs.ts";
 
 const EVERY_MS = 60_000;
 /** Asked at once: a server that never answers holds up only the others of its batch, for ten seconds. */
 const BATCH = 20;
 
+type UnsavedDeps = {
+  readonly log: Logger;
+  readonly ends: Pick<GroupGrantEnds<EndedGrant>, "add">;
+  readonly revoke: Deps["revoke"];
+};
+
 type Deps = {
   readonly log: Logger;
-  readonly ends: Omit<GroupGrantEnds<EndedGrant>, "retire" | "overdue">;
+  readonly ends: Omit<GroupGrantEnds<EndedGrant>, "retire" | "retireOne" | "add" | "overdue">;
   readonly revoke: (grant: EndedGrant, signal: AbortSignal) => Promise<Revocation>;
   readonly now?: () => Date;
 };
+
+/** How long a founding waits for the host to take back a grant that could not be saved. */
+const UNSAVED_MS = 5_000;
+
+/** Ends a grant that no row holds: at once if its server answers, else by the pass. Never throws. */
+export function createUnsavedGrantEnd({ log, ends, revoke }: UnsavedDeps) {
+  return async (grant: EndedGrant): Promise<void> => {
+    const { outcome } = await revoke(grant, AbortSignal.timeout(UNSAVED_MS));
+    if (outcome === "revoked") return;
+    if (outcome === "later") {
+      try {
+        await ends.add(grant);
+        return;
+      } catch {
+        // Told below: Postgres, which could not save it either, is still away.
+      }
+    }
+    log.warn("community.grant_unrevoked", { count: 1, reason: outcome === "refused" ? "refused" : "never_kept" });
+  };
+}
+
+/** `membership` whose `leave` also takes unset's grant for that member on the community out of use. */
+export function endingGrants<M extends Pick<NonNullable<MembershipPort>, "leave">>(
+  membership: M,
+  { log, ends }: { readonly log: Logger; readonly ends: Pick<GroupGrantEnds<EndedGrant>, "retireOne"> },
+): M {
+  return {
+    ...membership,
+    leave: async (member, group) => {
+      const left = await membership.leave(member, group);
+      // They have left either way; the host ends the grant itself as they do.
+      if (left.ok) await ends.retireOne(member, group).catch(warnOf(log, "community.grant_kept"));
+      return left;
+    },
+  };
+}
 
 export function createGrantEndPass({ log, ends, revoke, now = () => new Date() }: Deps) {
   const end = async (grant: GrantEnd<EndedGrant>, signal: AbortSignal) => {
