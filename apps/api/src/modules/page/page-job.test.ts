@@ -89,7 +89,6 @@ describe("a page's sync", () => {
     let forgotten = 0;
     const ended = await syncPage({
       whose: async () => "member",
-      repair: async () => undefined,
       finish: async () => "done",
       close: async () => false,
       forget: async () => void (forgotten += 1),

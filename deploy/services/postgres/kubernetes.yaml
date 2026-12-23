@@ -1,5 +1,5 @@
-# The one Postgres server on K3s, run by CloudNativePG: a primary and two standbys. The databases and roles are those
-# init/10-openfga.sh and staging's init-app.sh make on Compose: `openfga` owns only its database, `migrator` owns `unset`
+# The one Postgres server on K3s, run by CloudNativePG: a primary and two standbys. The database and its owner are those
+# staging's init-app.sh makes on Compose: `migrator` owns `unset`
 # and may create roles; the migration creates every runtime role. There is no superuser login over the network, and
 # only TLS connections are accepted.
 apiVersion: postgresql.cnpg.io/v1
@@ -23,19 +23,9 @@ spec:
       # As the official image's initdb, which every environment's data was made with.
       localeCollate: en_US.utf8
       localeCType: en_US.utf8
-      postInitSQL:
-        - CREATE ROLE openfga NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS
-        - CREATE DATABASE openfga OWNER openfga
-        - REVOKE ALL ON DATABASE openfga FROM PUBLIC
       postInitApplicationSQL:
         - ALTER ROLE migrator NOSUPERUSER NOCREATEDB CREATEROLE NOREPLICATION NOBYPASSRLS
         - REVOKE ALL ON DATABASE unset FROM PUBLIC
-  managed:
-    roles:
-      - name: openfga
-        ensure: present
-        login: true
-        passwordSecret: { name: pg-openfga }
   postgresql:
     # A commit is on two instances before it is acknowledged, so a failover loses none.
     synchronous: { method: any, number: 1 }

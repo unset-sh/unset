@@ -39,7 +39,6 @@ export function wirePlugins(
     queueValkey,
     authorizer,
     publicPages,
-    pluginProjection,
     publicProfiles,
     identity,
   } = stores;
@@ -77,7 +76,6 @@ export function wirePlugins(
           log,
           packages: pluginStore,
           store: pluginInstallations,
-          projection: pluginProjection,
           runner: createPluginRunner({
             url: config.PLUGIN_RUNNER_URL,
             timeoutMs: PLUGIN_RUN_TIMEOUT_MS,
@@ -99,7 +97,6 @@ export function wirePlugins(
             }),
           // With Valkey, a member's places are counted across every API process.
           ...(queueValkey === undefined ? {} : { slots: createRunSlots(queueValkey) }),
-          onRollbackFailed: () => log.error("plugin.install_rollback_failed"),
           handleOf: async (author) => {
             const did = parseDid(author);
             if (did === null) return null;

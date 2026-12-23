@@ -40,7 +40,6 @@ flowchart LR
   door -->|ticket login| synapse
   door -->|browser records| pg[Postgres]
   api -->|application data| pg
-  api -->|permissions| fga[OpenFGA]
   api -->|records and blobs| pds[Member PDS]
   api -->|conversion| image[Image worker]
   pds -->|public records| tap[Tap]
@@ -52,7 +51,7 @@ flowchart LR
 
 The main app’s operations use the web-to-API boundary. Chat has its own origin, browser devices and sessions. The API signs chat tickets and coordinates account operations; the chat page runs end-to-end encryption in the browser. Its Matrix client accepts messages and shares keys only with cross-signed devices.
 
-**API** (`apps/api`) is an Elysia server. `src/main.ts` builds each dependency once, through the area wiring in `src/wiring/`, and hands it to the routes. Sign-in is a Better Auth session plus an AT Protocol OAuth grant. Better Auth stores that session in Postgres through Drizzle on its own Bun SQL pool and Postgres role. Product queries use Drizzle on Bun's SQL client. Who may do what goes through `may()` in `packages/authz`. Record shapes are the schemas in `packages/lexicons`, and `lex` generates the types.
+**API** (`apps/api`) is an Elysia server. `src/main.ts` builds each dependency once, through the area wiring in `src/wiring/`, and hands it to the routes. Sign-in is a Better Auth session plus an AT Protocol OAuth grant. Better Auth stores that session in Postgres through Drizzle on its own Bun SQL pool and Postgres role. Product queries use Drizzle on Bun's SQL client. Who may do what goes through `may()` in `apps/api/src/shared/authz`, decided from Postgres. Record shapes are the schemas in `packages/lexicons`, and `lex` generates the types.
 
 ## Where shared code belongs
 
@@ -60,7 +59,7 @@ The [workspace manifests](../package.json) and [stack guide](stack.md) record de
 
 | Package path                                      | Responsibility                                                                                                                                                         |
 | ------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `packages/authz`                                  | OpenFGA model and the `may()` authorization boundary                                                                                                                   |
+| `packages/authz`                                  | Who sees a page or a card at each visibility level, shared by the API and web                                                                                          |
 | `packages/db`                                     | Shared Drizzle schemas and database helpers, the migrations and the command that applies them                                                                          |
 | `packages/lexicons`                               | `sh.unset.*` lexicons and generated validation/types, published to the workspace as `@unset-sh/lexicons`; the `com.atproto.*` calls the API makes are under `/atproto` |
 | `packages/chat-envelope`, `packages/seal`         | Signed service envelopes; stored secrets bound to their row and column                                                                                                 |

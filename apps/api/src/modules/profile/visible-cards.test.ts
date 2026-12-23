@@ -172,7 +172,7 @@ describe("cumulative audience reads", () => {
   });
 });
 
-describe("a page whose authorizer tuples lag its record", () => {
+describe("a page whose recorded level lags its record", () => {
   test("a visitor sees nothing on a page for signed-in members, even when the authorizer still allows", async () => {
     expect(await world({ signedIn: true }).seen("signed-in", null)).toMatchObject({ restricted: true, cards: [] });
   });
