@@ -115,7 +115,6 @@ export type SignInScopes = {
   readonly during: <T>(fn: () => Promise<T>) => Promise<T>;
   readonly stored: (did: string) => Promise<Replaceable<SavedSession> | undefined>;
   readonly replace: (did: string, old: Replaceable<SavedSession> | undefined, value: SavedSession) => Promise<boolean>;
-  readonly drop: (did: string) => Promise<void>;
   readonly exclusive: <T>(did: string, fn: (lost: AbortSignal) => Promise<T>) => Promise<T>;
   readonly ending: (did: string, fn: () => Promise<void>) => Promise<void>;
   readonly stillHeld: () => Promise<boolean>;
@@ -202,9 +201,8 @@ export function createGrant(options: GrantOptions): Grant {
   }
 
   /**
-   * Stores the new grant and what `admit` makes, the grant last when there is an old one: until then the member's other
-   * browsers use that, and a failure leaves it. A session needs a stored grant (migration 0006), so an account's first
-   * grant is stored before it, and dropped when it fails.
+   * Makes the browser's session, then stores the new grant: until then the member's other browsers use the old one, and
+   * a failure leaves it, or nothing on an account's first sign-in.
    */
   async function keep<T>(
     did: Did,
@@ -213,13 +211,6 @@ export function createGrant(options: GrantOptions): Grant {
   ): Promise<{ ok: true; result: T } | { ok: false; reason: "failed" | "deleting" | "other_account" }> {
     let known = true;
     const undoing: (() => Promise<void>)[] = [() => endNewGrant(grant, log)];
-    const store = async (old: Replaceable<SavedSession> | undefined) => {
-      const saved = grant.saved();
-      known = false;
-      const stored = await options.scopes.replace(did, old, saved);
-      known = true;
-      if (!stored) throw new Error("not stored");
-    };
     try {
       const old = await options.scopes.stored(did);
       const entry = await enter(did);
@@ -227,14 +218,13 @@ export function createGrant(options: GrantOptions): Grant {
         await endNewGrant(grant, log);
         return entry;
       }
-      if (old === undefined) {
-        await store(undefined);
-        undoing.push(() => options.scopes.drop(did));
-        return { ok: true, result: (await entry.admit()).result };
-      }
       const admitted = await entry.admit();
       undoing.push(admitted.undo);
-      await store(old);
+      const saved = grant.saved();
+      known = false;
+      const stored = await options.scopes.replace(did, old, saved);
+      known = true;
+      if (!stored) throw new Error("not stored");
       return { ok: true, result: admitted.result };
     } catch (cause) {
       warn("oauth.callback_failed")(cause);

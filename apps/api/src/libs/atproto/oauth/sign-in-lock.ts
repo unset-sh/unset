@@ -85,7 +85,6 @@ export function createSignInLock<V>(options: {
   during: <T>(fn: () => Promise<T>) => Promise<T>;
   stored: (did: string) => Promise<Replaceable<V> | undefined>;
   replace: (did: string, old: Replaceable<V> | undefined, value: V) => Promise<boolean>;
-  drop: (did: string) => Promise<void>;
   exclusive: <T>(did: string, fn: (lost: AbortSignal) => Promise<T>) => Promise<T>;
   attempt: <T>(fn: () => Promise<T>, key?: string) => Promise<T>;
   ending: (did: string, fn: () => Promise<void>) => Promise<void>;
@@ -293,9 +292,6 @@ export function createSignInLock<V>(options: {
     return true;
   }
 
-  /** Inside `during`: deletes what this sign-in stored. */
-  const drop = (did: string): Promise<void> => store.delKnown(did, signIn().known ?? []);
-
   /**
    * Runs `fn` holding `did`'s lock for its whole run; the library's lock calls inside it reuse that lock, and a delete
    * goes to the store at once, while `fn` still runs. `lost` aborts if the lock goes before
@@ -344,7 +340,6 @@ export function createSignInLock<V>(options: {
     during,
     stored,
     replace,
-    drop,
     exclusive,
     attempt,
     ending,

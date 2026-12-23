@@ -25,7 +25,6 @@ const scopes: SignInScopes = {
     stored.push(did);
     return true;
   },
-  drop: async () => undefined,
   stillHeld: async () => true,
   exclusive: (did, fn) => {
     held.push(did);

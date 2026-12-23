@@ -404,6 +404,29 @@ describe("a first sign-in that fails leaves nothing", () => {
     expect(await api.finish(await api.start(), "second")).toBe("signed in");
     expect(await api.works()).toBe("ok");
   });
+
+  test("the grant is not stored: its session is taken back", async () => {
+    const made: string[][] = [];
+    const api = await replica(async () => {
+      made.push(await sessions());
+      throw new Error("connection closed");
+    });
+    expect(await api.finish(await api.start(), "first")).toBe("failed");
+    expect(made).toEqual([["first"]]);
+    expect(await sessions()).toEqual([]);
+    expect(live(1)).toEqual([]);
+  });
+
+  test("the process is gone before the grant is stored: its session does nothing at the PDS, and the next one signs in", async () => {
+    const death = dies("before");
+    const [dead, api] = [await replica(death.write), await replica()];
+    void dead.finish(await dead.start(), "first").catch(() => undefined);
+    await death.reached;
+    await gone();
+    expect(await api.works()).toBe("auth_dead");
+    expect(await api.finish(await api.start(), "second")).toBe("signed in");
+    expect(await api.works()).toBe("ok");
+  });
 });
 
 describe("an accepted sign-in", () => {

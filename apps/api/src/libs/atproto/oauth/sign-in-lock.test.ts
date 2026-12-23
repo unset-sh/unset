@@ -122,18 +122,6 @@ describe("signInLock", () => {
     expect(log).toEqual(["lock", "get", "unlock"]);
   });
 
-  test("what_a_sign_in_stored_is_dropped_again_and_a_newer_set_is_not", async () => {
-    const { rows, during, put, drop } = world();
-    await during(async () => {
-      await put(DID, "new");
-      await drop(DID);
-      expect(rows.has(DID)).toBe(false);
-      rows.set(DID, "newer");
-      await drop(DID);
-    });
-    expect(rows.get(DID)).toBe("newer");
-  });
-
   test("a_set_is_replaced_only_inside_a_sign_in", async () => {
     const { rows, put } = world();
     await expect(put(DID, "new")).rejects.toThrow(/outside a sign-in/);

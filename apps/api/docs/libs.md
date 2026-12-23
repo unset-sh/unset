@@ -398,8 +398,8 @@ A failure whose outcome nobody knows, such as a lost answer to the write of step
 `app.replaced_grant` exists exactly when the new one is stored. The cleanup asks a server that is away again every hour,
 and after seven days deletes the row anyway. The last sign-out and an erasure take waiting rows with them.
 
-An account without a stored set has the last steps the other way round, because a session needs one (migration 0006): the
-set is stored first, and dropped again when the session fails.
+An account's first sign-in goes in the same order. Between steps 7 and 8 it has a session and no set, which can do nothing
+that needs the member's data server.
 
 Without a lock, a last browser signing out at that moment could count no sessions and then revoke the set the new sign-in
 had just stored.
