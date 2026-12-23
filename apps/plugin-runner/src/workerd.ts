@@ -210,6 +210,8 @@ export async function createWorkerdRunner(settings: WorkerdSettings = {}) {
       return request.onCall({ id: calls, operation, input }).catch(() => refused("unavailable"));
     };
     // Only this run's process is given this socket, so a call on it is this run's: nothing a call says names a run.
+    // `answerCall` counts the bytes and reports a call over its cap.
+    // ast-grep-ignore: listener-names-body-cap
     const callbacks = Bun.serve({ unix: callbackSocket, fetch: (sent) => answerCall(sent, call, report) });
     let started: RunProcess | undefined;
     try {

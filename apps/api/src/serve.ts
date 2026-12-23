@@ -2,6 +2,7 @@
 // template, never the raw path, so a handle or DID in a URL never reaches the log (shared/log).
 import {
   BodyTooLargeError,
+  NO_BODY_BYTES,
   onProcessEvents,
   probeAnswer,
   readCapped,
@@ -182,7 +183,12 @@ export function serve(
   let probe: Bun.Server<undefined> | undefined;
   try {
     app.listen(apiListen(ports.api, tls));
-    probe = Bun.serve({ hostname: "127.0.0.1", port: ports.probe, fetch: probeAnswer(ready, tls?.cert, counts) });
+    probe = Bun.serve({
+      hostname: "127.0.0.1",
+      port: ports.probe,
+      maxRequestBodySize: NO_BODY_BYTES,
+      fetch: probeAnswer(ready, tls?.cert, counts),
+    });
   } catch (error) {
     log.error("http.listen_failed", { kind: error instanceof Error ? error.name : typeof error });
     process.exit(1);

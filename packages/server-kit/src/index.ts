@@ -55,6 +55,7 @@ export {
 export { onProcessEvents, type ProcessLog, type ProcessOptions, type Stop } from "./process.ts";
 export { scrub } from "./scrub.ts";
 export {
+  NO_BODY_BYTES,
   CERT_WARN_DAYS,
   certificateDaysLeft,
   type Heartbeat,

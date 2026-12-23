@@ -113,6 +113,11 @@ while the decision cannot be had a visitor gets an error instead of the page. A 
 people is decided by its space on the owner's PDS, once Postgres says the page is not closed. [Who decides who may read a
 page](#who-decides-who-may-read-a-page) follows one page through that.
 
+**Request bodies.** The API reads a body up to its route's cap and for a limited time, whatever length it declares, before
+anything parses it (`apps/api/src/serve.ts`). A picture is read only once its sender's session is known
+(`apps/api/src/shared/http/upload-places.ts`). Every listener of ours names a body cap, which the scan rule
+`listener-names-body-cap` requires.
+
 **Chat door to API.** Mutual TLS, then a signed envelope per request: the door's key (kid `door`, audience `api`),
 at most 60 seconds old, accepted once, with an exact field set (`apps/api/src/modules/chat/index.ts`, the
 `contact` route). A refused envelope is `door_refused`.
@@ -165,4 +170,3 @@ the queue Valkey gives each its own ACL user; the API reaches OpenFGA with a key
 - The API cannot tell which caller a client certificate names (P15). A certificate alone opens nothing private, which
   `apps/api/src/app-tests/door-certificate.test.ts` checks on every route.
   [Decision 0026](decisions/0026-the-chat-door-gets-its-own-api-listener.md) proposes a listener for each caller.
-- Input size caps are not yet complete across routes and listeners (P14).
