@@ -3,7 +3,9 @@
 // an entry marked older-sessions-only stays out of reach of any browser signed in after it was sent.
 // This app's sessions live in `auth`, which the backend role cannot read, so the session id
 // and its start time arrive as parameters from the auth adapter.
-import type { TransactionSQL } from "bun";
+// Raw SQL for the combined statements, the locks and the time windows; the sweep is cancelled when it is late.
+import { compile, createDb, type Tx } from "@unset-sh/db";
+import { sql } from "drizzle-orm";
 import { type Did, parseDid } from "../../shared/identity/index.ts";
 import {
   type Entry,
@@ -61,17 +63,17 @@ const rowsOf = (rows: readonly Row[]): Entry[] =>
   });
 
 /** NotificationStore.insert, inside the caller's transaction. */
-async function insertIn(tx: TransactionSQL, userId: string, notification: Notification, sentAt?: Date): Promise<void> {
+async function insertIn(tx: Tx, userId: string, notification: Notification, sentAt?: Date): Promise<void> {
   const at = sentAt?.toISOString() ?? null;
   const replaces = notification.plugin !== undefined && notification.dedupeKey !== undefined;
   // A plugin's notice under a key it sent before takes the earlier one's place, as a new entry.
   if (replaces)
-    await tx`
+    await tx.execute(sql`
             DELETE FROM app.notification
              WHERE user_id = ${userId}::uuid AND dedupe_key = ${notification.dedupeKey ?? null}
                AND plugin = ${notification.plugin ?? null}
-          `;
-  await tx`
+          `);
+  await tx.execute(sql`
         INSERT INTO app.notification
           (user_id, reason, topic, about, text, plugin, plugin_place, dedupe_key, older_sessions_only,
            requester_session_id, created_at, counted)
@@ -90,7 +92,7 @@ async function insertIn(tx: TransactionSQL, userId: string, notification: Notifi
           ${notification.counted ?? true}
         )
         ON CONFLICT (user_id, dedupe_key) DO NOTHING
-      `;
+      `);
 }
 
 /**
@@ -98,19 +100,19 @@ async function insertIn(tx: TransactionSQL, userId: string, notification: Notifi
  * erasure (member-rows.ts) either finds the entry it writes or is seen here. In one order everywhere, so two notices
  * between the same members never wait for each other.
  */
-async function isLeaving(tx: TransactionSQL, members: readonly Did[]): Promise<boolean> {
+async function isLeaving(tx: Tx, members: readonly Did[]): Promise<boolean> {
   for (const did of members.toSorted())
-    await tx`SELECT pg_advisory_xact_lock_shared(${LockNamespace.memberRows}::int4, hashtext(${did}))`;
-  const [leaving] = await tx<{ any: boolean }[]>`
-    SELECT EXISTS (SELECT 1 FROM app.erased_member WHERE did = ANY(${members}::text[]))
-        OR EXISTS (SELECT 1 FROM app.erasure_pending WHERE did = ANY(${members}::text[])) AS any
-  `;
+    await tx.execute(sql`SELECT pg_advisory_xact_lock_shared(${LockNamespace.memberRows}::int4, hashtext(${did}))`);
+  const [leaving] = await tx.execute<{ any: boolean }>(sql`
+    SELECT EXISTS (SELECT 1 FROM app.erased_member WHERE did = ANY(${sql.param(members)}::text[]))
+        OR EXISTS (SELECT 1 FROM app.erasure_pending WHERE did = ANY(${sql.param(members)}::text[])) AS any
+  `);
   return leaving?.any !== false;
 }
 
 /** NotificationStore.insertUnder, inside the caller's transaction. */
 async function insertUnderIn(
-  tx: TransactionSQL,
+  tx: Tx,
   userId: string,
   notification: Notification,
   limit: number,
@@ -122,22 +124,24 @@ async function insertUnderIn(
   // other source's by its reason and topic. A transaction-scoped advisory lock on that makes concurrent sends count one after another.
   const source = notification.plugin ?? aboutOf(notification) ?? notification.topic ?? null;
   const replaces = notification.plugin !== undefined && notification.dedupeKey !== undefined;
-  await tx`SELECT pg_advisory_xact_lock(hashtextextended(${`${userId}/${notification.reason}/${source ?? ""}`}, 0))`;
-  const [counted] = await tx<{ sent: number }[]>`
+  await tx.execute(
+    sql`SELECT pg_advisory_xact_lock(hashtextextended(${`${userId}/${notification.reason}/${source ?? ""}`}, 0))`,
+  );
+  const [counted] = await tx.execute<{ sent: number }>(sql`
           SELECT count(*)::int AS sent FROM app.notification
            WHERE user_id = ${userId}::uuid AND reason = ${notification.reason}
              AND coalesce(plugin, about, topic) IS NOT DISTINCT FROM ${source}
              AND created_at > now() - make_interval(hours => ${hours}::int)
-        `;
+        `);
   if ((counted?.sent ?? limit) >= limit) return false;
   // A plugin's notice under a key it sent before takes the earlier one's place, as a new entry.
   if (replaces)
-    await tx`
+    await tx.execute(sql`
             DELETE FROM app.notification
              WHERE user_id = ${userId}::uuid AND dedupe_key = ${notification.dedupeKey ?? null}
                AND plugin = ${notification.plugin ?? null}
-          `;
-  const rows = await tx<{ id: string }[]>`
+          `);
+  const rows = await tx.execute<{ id: string }>(sql`
           INSERT INTO app.notification (user_id, reason, topic, about, text, plugin, plugin_place, dedupe_key, counted)
           VALUES (${userId}::uuid, ${notification.reason}, ${notification.topic ?? null}, ${aboutOf(notification)},
                   ${notification.text ?? null},
@@ -145,7 +149,7 @@ async function insertUnderIn(
                   ${notification.counted ?? true})
           ON CONFLICT (user_id, dedupe_key) DO NOTHING
           RETURNING id
-        `;
+        `);
   return rows.length > 0;
 }
 
@@ -153,28 +157,26 @@ async function insertUnderIn(
  * Whether `permission` holds, and holds until the caller's transaction ends: the row is locked, so a save or removal of
  * the installation waits for it, and one that came first is what is read here.
  */
-async function isPermitted(
-  tx: TransactionSQL,
-  { did, plugin, operation, version }: NoticePermission,
-): Promise<boolean> {
-  const rows = (await tx`
+async function isPermitted(tx: Tx, { did, plugin, operation, version }: NoticePermission): Promise<boolean> {
+  const rows = await tx.execute(sql`
     SELECT 1 FROM app.plugin_installation
      WHERE did = ${did} AND plugin = ${plugin} AND enabled
        AND operations @> ${JSON.stringify([operation])}::text::jsonb
        AND extract(epoch FROM updated_at)::text = ${version}
-       FOR SHARE`) as unknown[];
+       FOR SHARE`);
   return rows.length > 0;
 }
 
 export function createNotificationStore(pool: Pool) {
+  const db = createDb(pool);
   return {
     /** `sentAt` is the session's start for a sign-in alert, so the two times compare as the same instant. */
     async insert(userId, notification, sentAt): Promise<void> {
-      await pool.begin((tx) => insertIn(tx, userId, notification, sentAt));
+      await db.transaction((tx) => insertIn(tx, userId, notification, sentAt));
     },
 
     async insertPermitted(userId, notification, permission, under) {
-      return await pool.begin(async (tx) => {
+      return await db.transaction(async (tx) => {
         if (await isLeaving(tx, [permission.did])) return "denied";
         if (!(await isPermitted(tx, permission))) return "denied";
         if (under !== undefined)
@@ -185,7 +187,7 @@ export function createNotificationStore(pool: Pool) {
     },
 
     async list(viewer: NotificationViewer, limit: number, after?: NotificationId) {
-      const rows = await pool<(Row & { unseen: number })[]>`
+      const rows = await db.execute<Row & { unseen: number }>(sql`
         WITH visible AS (
           SELECT n.id, n.user_id, n.reason, n.topic, n.about, n.text, n.plugin, n.plugin_place, n.created_at, n.counted,
                  coalesce(n.created_at <= ss.seen_at, false)
@@ -195,7 +197,7 @@ export function createNotificationStore(pool: Pool) {
             LEFT JOIN app.notification_session_seen ss ON ss.session_id = ${viewer.sessionId}::uuid
             LEFT JOIN app.notification_account_seen ac ON ac.user_id = n.user_id
            WHERE n.user_id = ${viewer.userId}::uuid
-             AND n.reason <> ALL(${RETIRED_REASONS}::text[])
+             AND n.reason <> ALL(${sql.param(RETIRED_REASONS)}::text[])
              AND (NOT n.older_sessions_only OR n.created_at > ${viewer.sessionCreatedAt.toISOString()}::timestamptz)
              AND (n.requester_session_id IS DISTINCT FROM ${viewer.sessionId}::uuid
                   OR n.created_at <= now() - make_interval(hours => ${REQUESTER_HIDDEN_HOURS}::int))
@@ -215,27 +217,27 @@ export function createNotificationStore(pool: Pool) {
                     AND (n.created_at < c.created_at OR (n.created_at = c.created_at AND n.id > c.id))))
          ORDER BY n.created_at DESC, n.id
          LIMIT ${limit}::int
-      `;
+      `);
       return { entries: rowsOf(rows), unseen: rows[0]?.unseen ?? 0 };
     },
 
     async dismiss(viewer, ids): Promise<Entry[]> {
       if (ids.length === 0) return [];
-      const rows = await pool<Row[]>`
+      const rows = await db.execute<Row>(sql`
         DELETE FROM app.notification n
          WHERE n.user_id = ${viewer.userId}::uuid
-           AND n.id = ANY(${ids}::uuid[])
+           AND n.id = ANY(${sql.param(ids)}::uuid[])
            AND (NOT n.older_sessions_only OR n.created_at > ${viewer.sessionCreatedAt.toISOString()}::timestamptz)
            AND (n.requester_session_id IS DISTINCT FROM ${viewer.sessionId}::uuid
                 OR n.created_at <= now() - make_interval(hours => ${REQUESTER_HIDDEN_HOURS}::int))
         RETURNING n.id, n.reason, n.topic, n.about, n.text, n.plugin, n.plugin_place, n.created_at, false AS seen
-      `;
+      `);
       return rowsOf(rows);
     },
 
     async dismissUpTo(viewer: NotificationViewer, upTo: NotificationId): Promise<Entry[]> {
       const at = viewer.sessionCreatedAt.toISOString();
-      const rows = await pool<Row[]>`
+      const rows = await db.execute<Row>(sql`
         DELETE FROM app.notification n
          WHERE n.user_id = ${viewer.userId}::uuid
            AND (NOT n.older_sessions_only OR n.created_at > ${at}::timestamptz)
@@ -249,7 +251,7 @@ export function createNotificationStore(pool: Pool) {
                      OR u.created_at <= now() - make_interval(hours => ${REQUESTER_HIDDEN_HOURS}::int))
            )
         RETURNING n.id, n.reason, n.topic, n.about, n.text, n.plugin, n.plugin_place, n.created_at, false AS seen
-      `;
+      `);
       return rowsOf(rows);
     },
 
@@ -260,7 +262,7 @@ export function createNotificationStore(pool: Pool) {
      */
     async markSeen(viewer: NotificationViewer, upTo: NotificationId): Promise<void> {
       const at = viewer.sessionCreatedAt.toISOString();
-      await pool`
+      await db.execute(sql`
         WITH shown AS (
           SELECT n.created_at FROM app.notification n
            WHERE n.user_id = ${viewer.userId}::uuid AND n.id = ${upTo}::uuid
@@ -283,19 +285,19 @@ export function createNotificationStore(pool: Pool) {
         SELECT ${viewer.userId}::uuid, shown.created_at FROM shown
         ON CONFLICT (user_id) DO UPDATE
           SET seen_at = greatest(app.notification_account_seen.seen_at, excluded.seen_at)
-      `;
+      `);
     },
 
     async insertUnder(userId, notification, limit, hours, members = []): Promise<boolean> {
-      return await pool.begin((tx) => insertUnderIn(tx, userId, notification, limit, hours, members));
+      return await db.transaction((tx) => insertUnderIn(tx, userId, notification, limit, hours, members));
     },
 
     async retract(userId, reason, about, topics): Promise<void> {
-      await pool`
+      await db.execute(sql`
         DELETE FROM app.notification
          WHERE user_id = ${userId}::uuid AND reason = ${reason}
-           AND (about = ${about} OR (about IS NULL AND topic = ANY(${topics}::text[])))
-      `;
+           AND (about = ${about} OR (about IS NULL AND topic = ANY(${sql.param(topics)}::text[])))
+      `);
     },
 
     /**
@@ -304,7 +306,9 @@ export function createNotificationStore(pool: Pool) {
      */
     async sweep(options?: { readonly signal?: AbortSignal; readonly keepDays?: number }): Promise<number> {
       const days = options?.keepDays ?? KEEP_DAYS;
-      const query = pool<{ count: number }[]>`
+      const query = compile<{ count: number }[]>(
+        pool,
+        db.execute(sql`
         WITH deleted AS (
           DELETE FROM app.notification
            WHERE created_at <= now() - make_interval(days => ${days}::int)
@@ -314,7 +318,8 @@ export function createNotificationStore(pool: Pool) {
            WHERE seen_at <= now() - make_interval(days => ${days}::int)
         )
         SELECT count(*)::int AS count FROM deleted
-      `;
+      `),
+      );
       const rows = await untilAbort(query, options?.signal);
       return rows[0]?.count ?? 0;
     },

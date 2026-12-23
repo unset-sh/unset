@@ -1,7 +1,8 @@
 // The check a process makes before it uses the database: every migration this code holds is applied, from the same SQL.
 // It only reads the ledger, as the process's own runtime role; packages/db's command is what applies migrations.
 import type { Connection } from "@unset-sh/server-kit";
-import { compareLedger, connect, loadMigrations, type Migration, readLedger, sqlstateOf } from "./migrate.ts";
+import { compareLedger, connect, loadMigrations, type Migration, readLedger } from "./migrate.ts";
+import { sqlstateOf } from "./db.ts";
 import { migrationsDir } from "./migrations-dir.ts";
 
 export type SchemaState =

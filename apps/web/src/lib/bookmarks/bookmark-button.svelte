@@ -38,7 +38,13 @@
 </script>
 
 <div role="status" class="sr-only">{said}</div>
-<form method="POST" action={asOpened("?/bookmark")} use:enhance={sending} class={className ?? "contents"}>
+<form
+  method="POST"
+  autocomplete="off"
+  action={asOpened("?/bookmark")}
+  use:enhance={sending}
+  class={className ?? "contents"}
+>
   <input type="hidden" name="subject" value={subject} />
   {#if current !== ""}<input type="hidden" name="key" value={current} />{/if}
   <IconButton

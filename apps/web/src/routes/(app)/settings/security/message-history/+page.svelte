@@ -77,7 +77,13 @@
     {#if form?.deleted}
       <Button variant="outline" href="/settings/security">Back to Security</Button>
     {:else}
-      <form method="POST" action={asOpened("?/delete")} bind:this={deleteForm} use:enhance={deleting}>
+      <form
+        method="POST"
+        autocomplete="off"
+        action={asOpened("?/delete")}
+        bind:this={deleteForm}
+        use:enhance={deleting}
+      >
         <Button type="submit" variant="destructive" disabled={sending}
           ><Icon name="delete" size={16} />Delete message history</Button
         >
