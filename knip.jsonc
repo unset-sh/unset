@@ -33,6 +33,8 @@
         "deploy/services/unset/plugin-store/publish.ts",
         // The chat browser stack's compose file mounts it as its PDS setup command (pds-setup).
         "deploy/environments/chatbrowser/pds-accounts.ts",
+        // The staging reset's part for the PDS, which runs inside the PDS's image, and the checks beside it.
+        "deploy/environments/staging/reset/*.ts",
         // The K3s environment's DNS answers for its handles, run by the pinned Bun image from a ConfigMap.
         "deploy/services/atproto/handle-dns.ts",
         // The K3s pods that may open no connection run it first, from a ConfigMap.
