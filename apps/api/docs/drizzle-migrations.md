@@ -78,7 +78,7 @@ arguments `/app/packages/db/src/migrate-cli.ts`, the `PG_*` configuration, and t
 | 0    | Every migration is applied and the role passwords are set, or the database is ahead of this release  |
 | 1    | It could not finish (connection, role, lock, SQL or password file); no migration was applied in part |
 | 2    | An applied migration was edited                                                                      |
-| 3    | A pending migration does not follow the applied ones                                                 |
+| 3    | A pending migration does not follow the applied ones, or an applied one has no file here             |
 | 78   | The configuration is invalid                                                                         |
 
 Running it again is safe after any of these. A run cut off midway leaves nothing applied; Postgres may hold its lock
@@ -95,7 +95,8 @@ know which files are newer: the run that takes it last wins. Rotate a password o
 
 The API and the indexer never apply migrations. Before opening a pool each compares its own migration
 files with the ledger, as its own role (`schemaState` in `packages/db`), and exits 1 with `database.schema_refused` if
-one is missing, was applied from other SQL, or the ledger cannot be read. While Postgres does not answer it retries for
+one is missing, was applied from other SQL, or the ledger cannot be read. Where the command would refuse as well it gives
+the same answer: `out_of_order`, `applied_file_missing` or `mixed_history`. While Postgres does not answer it retries for
 about 31 seconds first. A database ahead of the release is accepted, so an older release starts after a rollback.
 A database from before `ledger_read` (2026-12-22) reports `ledger_unreadable`, since that migration grants the reading.
 The chat door makes no such check.
@@ -114,7 +115,9 @@ test names, and run the file on every database that exists.
 
 The runner lints local SQL before connecting, checks `current_user`, takes a session advisory lock, then
 compares applied hashes. It rejects an edited applied migration and a missing folder that sorts before
-an already-applied folder. If the database has every migration of this checkout and more, it reports
+an already-applied folder (`out_of_order`). It also rejects a ledger with a migration from before its newest known one that
+has no folder here (`applied_file_missing`): no rollback leads there, so the folder was deleted or renamed. Bring it back
+with its SQL unchanged. If the database has every migration of this checkout and more, it reports
 `database_ahead` and applies nothing, supporting rollback to compatible application code. If it has others but lacks one of this checkout, the histories have
 parted and the run fails with `mixed_history`; the startup check gives the same answer. This does not
 make an incompatible contract migration reversible.

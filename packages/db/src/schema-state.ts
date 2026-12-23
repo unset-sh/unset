@@ -22,11 +22,15 @@ export type SchemaState =
         | "connect_failed"
         | "ledger_unreadable"
         | "checksum_mismatch"
+        /** An applied migration from before the newest one has no file here. */
+        | "applied_file_missing"
         | "mixed_history"
+        /** A migration from before the newest applied one never ran; the command refuses it as well. */
+        | "out_of_order"
         /** A login may not take an advisory lock its work needs. */
         | "locks_refused"
         | "behind";
-      /** The migrations not applied, or applied from other SQL; the rights a login lacks. */
+      /** The migrations not applied, without a file, or applied from other SQL; the rights a login lacks. */
       readonly count?: number;
       readonly sqlstate?: string;
     };
@@ -48,7 +52,13 @@ async function lockRights(client: SQL): Promise<{ missing: number; open: number 
   };
 }
 
-const REASONS = { edited: "checksum_mismatch", mixed: "mixed_history", behind: "behind" } as const;
+const REASONS = {
+  edited: "checksum_mismatch",
+  gone: "applied_file_missing",
+  mixed: "mixed_history",
+  late: "out_of_order",
+  behind: "behind",
+} as const;
 
 export async function schemaState(options: {
   readonly connection: Connection;
@@ -67,7 +77,11 @@ export async function schemaState(options: {
   try {
     const verdict = compareLedger(migrations, await readLedger(client));
     if (verdict.kind !== "current")
-      return { ok: false, reason: REASONS[verdict.kind], count: verdict.migrations.length };
+      return {
+        ok: false,
+        reason: REASONS[verdict.kind],
+        count: (verdict.kind === "gone" ? verdict.names : verdict.migrations).length,
+      };
     const { missing, open } = await lockRights(client);
     if (missing > 0) return { ok: false, reason: "locks_refused", count: missing };
     return { ok: true, ahead: verdict.ahead, ...(open === 0 ? {} : { openLocks: open }) };
