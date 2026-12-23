@@ -105,49 +105,108 @@ test("an account whose last row goes as the process dies is still read again for
   await postgres.sql(database, "DELETE FROM appview.left_repo");
 });
 
-test("a pass over everyone that is cut off each time goes on where it stopped, and reaches the last account", async () => {
+/** The DID that comes `at`-th of a thousand; the ones between them are for `added`. */
+const nth = (at: number, added = "") =>
+  `did:plc:${String(at)
+    .padStart(3, "0")
+    .replace(/[0189]/g, (d) => "abyz"["0189".indexOf(d)] ?? "")}${added}`.padEnd(32, "a");
+
+test.each([
+  { limit: 120, within: 3, every: 1 },
+  { limit: 40, within: 5, every: 1 },
+  { limit: 1, within: 170, every: 10 },
+])(
+  "runs over everyone that end after $limit of 150 accounts give each its turn, whoever comes and goes",
+  async (each) => {
+    // The queue stands in, as what it takes and when a run's time is up is what this is about.
+    let asked: string[] = [];
+    let over = new AbortController();
+    let run: ((id: string, signal: AbortSignal) => Promise<void>) | undefined;
+    const jobs = {
+      start: (job: { run: typeof run }) => {
+        run = job.run;
+        return {
+          enqueue: async (did: string) => {
+            await Promise.resolve();
+            asked.push(did);
+            if (asked.length === each.limit) over.abort();
+          },
+        };
+      },
+    };
+    const writer = createIndexWriter(pool);
+    wireIndexComparison({ left: repos, log: logged().log, writer, publicRepos: pds().publicRepos }, jobs as never);
+    const pass = async () => {
+      [asked, over] = [[], new AbortController()];
+      const ended = await run?.("everyone", over.signal).then(
+        () => "whole",
+        () => "cut off",
+      );
+      return { ended, asked: new Set(asked) };
+    };
+    const add = (dids: string[]) =>
+      postgres.sql(
+        database,
+        `INSERT INTO appview.record (did, collection, rkey, cid, rev, value)
+       SELECT did, '${CARD.$type}', '${KEPT}', '${CID}', '${OLD}', '{}' FROM unnest('{${dids.join(",")}}'::text[]) AS did`,
+      );
+    await postgres.sql(database, "DELETE FROM appview.comparison");
+    const there = new Set(Array.from({ length: 150 }, (_, at) => nth(at)));
+    await add([...there]);
+    /** Runs in a row without a turn, for each account that is there. */
+    const waited = new Map([...there].map((did) => [did, 0]));
+    let longest = 0;
+    for (let at = 0; at < 2 * each.within; at++) {
+      const done = await pass();
+      expect(done.ended).toBe("cut off");
+      for (const [did, runs] of waited) {
+        waited.set(did, done.asked.has(did) ? 0 : runs + 1);
+        longest = Math.max(longest, waited.get(did) ?? 0);
+      }
+      if (at % each.every !== 0) continue;
+      // One goes, now and then the very one a run stopped at, and one comes at another place.
+      const gone = at % 2 === 0 ? [...done.asked].at(-1) : [...there][(at * 37) % there.size];
+      const comes = nth(
+        (at * 53) % 150,
+        at
+          .toString(36)
+          .replace(/[0189]/g, "q")
+          .padStart(2, "b"),
+      );
+      await postgres.sql(database, `DELETE FROM appview.record WHERE did = '${gone}'`);
+      there.delete(gone ?? "");
+      waited.delete(gone ?? "");
+      if (there.has(comes)) continue;
+      await add([comes]);
+      there.add(comes);
+      waited.set(comes, 0);
+    }
+    expect(longest).toBeLessThan(each.within);
+  },
+  60_000,
+);
+
+test("a run over everyone with the time for it asks for each once, and the next begins anew", async () => {
+  const dids = Array.from({ length: 150 }, (_, at) => nth(at)).toSorted();
   await postgres.sql(
     database,
     `INSERT INTO appview.record (did, collection, rkey, cid, rev, value)
-     SELECT 'did:plc:' || lpad(translate(i::text, '0189', 'abcd'), 24, 'a'), '${CARD.$type}', '${KEPT}', '${CID}', '${OLD}', '{}'
-     FROM generate_series(1, 450) AS i`,
+     SELECT did, '${CARD.$type}', '${KEPT}', '${CID}', '${OLD}', '{}' FROM unnest('{${dids.join(",")}}'::text[]) AS did`,
   );
-  // The queue stands in, as what it takes and when a run's time is up is what this is about.
-  let asked: string[] = [];
-  let over = new AbortController();
+  const asked: string[] = [];
   let run: ((id: string, signal: AbortSignal) => Promise<void>) | undefined;
   const jobs = {
     start: (job: { run: typeof run }) => {
       run = job.run;
-      return {
-        enqueue: async (did: string) => {
-          await Promise.resolve();
-          asked.push(did);
-          if (asked.length === 220) over.abort();
-        },
-      };
+      return { enqueue: (did: string) => Promise.resolve(void asked.push(did)) };
     },
   };
   const writer = createIndexWriter(pool);
-  const { publicRepos } = pds();
-  wireIndexComparison({ left: repos, log: logged().log, writer, publicRepos }, jobs as never);
-  const pass = async () => {
-    [asked, over] = [[], new AbortController()];
-    const ended = await run?.("everyone", over.signal).then(
-      () => "whole",
-      () => "cut off",
-    );
-    return { ended, asked: new Set(asked) };
-  };
-  const everyone = await writer.accounts("", 1_000, { signal: over.signal, until: performance.now() + 5_000 });
-  const passes = [await pass(), await pass(), await pass()];
-  expect(passes.map(({ ended }) => ended)).toEqual(["cut off", "cut off", "cut off"]);
-  const reached = new Set(passes.flatMap((each) => [...each.asked]));
-  expect(everyone.filter((did) => !reached.has(did))).toEqual([]);
-  await writer.reach(everyone[399], { signal: new AbortController().signal, until: performance.now() + 5_000 });
-  await postgres.sql(database, `DELETE FROM appview.record WHERE did < '${everyone[300]}'`);
-  // One that has the time asks for those before the place it began at as well, and notes that it went through.
-  expect(await pass()).toEqual({ ended: "whole", asked: new Set(everyone.slice(300)) });
+  wireIndexComparison({ left: repos, log: logged().log, writer, publicRepos: pds().publicRepos }, jobs as never);
+  const signal = new AbortController().signal;
+  await writer.reach(dids[119], { signal, until: performance.now() + 5_000 });
+  await run?.("everyone", signal);
+  expect(asked).toEqual([...dids.slice(120), ...dids.slice(0, 120)]);
   expect(await postgres.sql(database, "SELECT count(*) FROM appview.comparison")).toBe("0");
 });
 

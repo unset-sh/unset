@@ -11,12 +11,15 @@ import type { JobsWiring } from "./jobs.ts";
 
 /** The run that has everyone compared. */
 const EVERYONE = "everyone";
-/** Accounts asked for at once; how far the pass came is noted after each. */
+/** Accounts of a run over everyone read at once. */
 const PAGE = 100;
 /** A repo that is written to while it is read is read again at once, this often. */
 const READS = 3;
 /** How long one run may take, comparing an account included. */
 const RUN_MS = 5 * 60_000;
+
+/** How long noting the last account asked for may take. */
+const NOTE_MS = 3_000;
 
 /** `moved`: the account went to another PDS while it was read. */
 type Read = PublicRepo | { readonly ok: false; readonly reason: "moved" };
@@ -72,21 +75,25 @@ export function createIndexComparison({ log, writer, left, publicRepos }: Compar
 
 export function wireIndexComparison(deps: ComparisonDeps, jobs: JobsWiring) {
   const compare = createIndexComparison(deps);
-  /** Asks for the accounts after `after`, up to `upTo`, noting how far it has come. */
+  /** Asks for the accounts after `after`, up to `upTo`. Each the queue took is noted, so the next run begins behind it. */
   async function askFor(after: string, upTo: string | undefined, limit: Limit): Promise<void> {
     for (let from = after; ;) {
       const dids = await deps.writer.accounts(from, PAGE, limit, upTo);
       for (const did of dids) {
         limit.signal.throwIfAborted();
         await started?.enqueue(did);
+        // Also when the run's time went by meanwhile, or a run that short would begin here for ever.
+        await deps.writer.reach(did, { signal: new AbortController().signal, until: performance.now() + NOTE_MS });
       }
       const last = dids.at(-1);
       if (last === undefined || dids.length < PAGE) return;
-      await deps.writer.reach(last, limit);
       from = last;
     }
   }
-  /** Asks for everyone once. One that was cut off is gone on with, so that nobody's turn never comes. */
+  /**
+   * Asks for everyone once, beginning behind the last account asked for when the run before was cut off, and coming
+   * round to it. Runs that are all cut off go round as well, so everybody's turn comes.
+   */
   async function passOver(signal: AbortSignal): Promise<void> {
     const limit = { signal, until: performance.now() + RUN_MS };
     const reached = await deps.writer.reached(limit);
