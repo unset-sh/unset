@@ -47,6 +47,14 @@ export type AppHeld = {
     readonly createdAt: Date;
     readonly seenAt: Date | null;
   }[];
+  /** The events the member was told of in the last 30 days, so none is told twice. */
+  readonly notificationEvents: readonly { readonly reason: string; readonly handledAt: Date }[];
+  /** The senders whose notifications the member chose about, as last read from their private space. */
+  readonly notificationSettings: readonly {
+    readonly sender: string;
+    readonly show: boolean;
+    readonly badge: boolean;
+  }[];
   readonly searchAndAi: {
     readonly searchEngines: boolean;
     readonly aiSearch: boolean;

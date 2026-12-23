@@ -27,6 +27,17 @@ const data = {
 type Props = Parameters<typeof Page>[1];
 const statusOf = (container: HTMLElement) => container.querySelector('div[role="status"]');
 
+test("an inbox holding notifications back says so, and never that there are none", () => {
+  const inbox = { entries: [], more: false, heldBack: true };
+  render(Page, { props: { data: { ...data, inbox, requests: [], request: null }, form: null } as unknown as Props });
+  expect(screen.getByText("Some notifications are waiting")).toBeInTheDocument();
+  expect(screen.queryByText("No notifications yet")).not.toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "Check notification settings" })).toHaveAttribute(
+    "href",
+    "/settings/notifications",
+  );
+});
+
 test("the status line is on the page, empty, before the request is answered", () => {
   const { container } = render(Page, {
     props: { data, form: null } as unknown as Props,

@@ -650,7 +650,7 @@ describe("blocks and mutes", () => {
     expect(await graph.side(A, B, "follow")).toEqual({ ok: true, value: "none" });
   });
 
-  test("a block that could not take the request out of the notifications does the rest, and a retry finishes it", async () => {
+  test("a block that could not take what they did out of the notifications does the rest, and a retry finishes it", async () => {
     const { graph, ports, told, list } = world();
     await graph.ask(B, A, "follow");
     await graph.ask(B, A, "friend");
@@ -662,7 +662,7 @@ describe("blocks and mutes", () => {
     expect([...list(A, "sh.unset.space.followers")]).toEqual([]);
     notices.untell = untell;
     expect(await graph.block(A, B)).toEqual({ ok: true, value: { waiting: false } });
-    expect(told).toEqual([`new_follower ${B} -> ${A}`]);
+    expect(told).toEqual([]);
   });
 
   test("a request announced while a block can no longer be read is taken back", async () => {

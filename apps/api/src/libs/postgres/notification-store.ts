@@ -4,10 +4,12 @@
 // This app's sessions live in `auth`, which the backend role cannot read, so the session id
 // and its start time arrive as parameters from the auth adapter.
 // Raw SQL for the combined statements, the locks and the time windows; the sweep is cancelled when it is late.
+import { createHash } from "node:crypto";
 import { compile, createDb, type Tx } from "@unset-sh/db";
 import { sql } from "drizzle-orm";
 import { type Did, parseDid } from "../../shared/identity/index.ts";
 import {
+  COMMUNITY_REASONS,
   type Entry,
   isCommunityReason,
   KEEP_DAYS,
@@ -17,6 +19,7 @@ import {
   type Reason,
   REASONS,
   RETIRED_REASONS,
+  SECURITY_REASONS,
 } from "../../shared/notifications.ts";
 import type { NoticePermission, NotificationStore, NotificationViewer } from "../../modules/notifications/store.ts";
 import type { Pool } from "./pool.ts";
@@ -37,9 +40,9 @@ type Row = {
 /** The account an entry is about: a member, or the community whose reason it is (`isCommunityReason`). */
 const aboutOf = ({ about, community }: Notification): string | null => about ?? community ?? null;
 
-/** A plugin's notice under a key it sent before takes the earlier one's place, as a new entry, unless it is sent once. */
-const replacesEarlier = ({ plugin, dedupeKey, once }: Notification): boolean =>
-  plugin !== undefined && dedupeKey !== undefined && once !== true;
+/** A plugin's notice under a key it sent before takes the earlier one's place, as a new entry. */
+const replacesEarlier = ({ plugin, dedupeKey }: Notification): boolean =>
+  plugin !== undefined && dedupeKey !== undefined;
 
 const entryOf = (row: Row): Entry | null => {
   if (!(REASONS as readonly string[]).includes(row.reason)) return null;
@@ -65,8 +68,95 @@ const rowsOf = (rows: readonly Row[]): Entry[] =>
     return entry === null ? [] : [entry];
   });
 
+/**
+ * What the member chose for the sender of `n`, an entry or one about to be: `s.name` is the sender's (null for
+ * security), `s.own` a community's when it has a choice of its own (modules/preferences/notification-settings/settings.ts
+ * `sourceOf`, `choiceFor`). `c` is the member's notification_choices.
+ */
+const CHOSEN = sql`
+  CROSS JOIN LATERAL (
+     SELECT k.name, CASE WHEN c.choices ? k.community OR k.community = ANY(c.muted) THEN k.community END AS own
+       FROM (SELECT CASE WHEN n.reason = ANY(${sql.param(SECURITY_REASONS)}::text[]) THEN NULL
+                         WHEN n.reason = ANY(${sql.param(COMMUNITY_REASONS)}::text[]) THEN 'communities'
+                         WHEN n.reason = 'plugin' THEN 'plugin:' || coalesce(n.plugin, '')
+                         ELSE 'people' END AS name,
+                    CASE WHEN n.reason = ANY(${sql.param(COMMUNITY_REASONS)}::text[]) THEN 'community:' || n.about
+                         END AS community) AS k
+   ) AS s`;
+/**
+ * Whether that sender is shown; null while the member's choices are not known: never read, or not since they may have
+ * changed. One hidden here is hidden all the same.
+ */
+const LISTED = sql`
+  CASE WHEN s.name IS NULL THEN true
+       WHEN coalesce(s.own, s.name) = ANY(c.muted) THEN false
+       WHEN c.read_at IS NULL THEN NULL
+       ELSE coalesce((c.choices -> coalesce(s.own, s.name) ->> 'show')::boolean, true) END`;
+
+/**
+ * Whether the member hides the sender of `notification`, which stays so until the caller's transaction ends: a save of
+ * their choices waits for it, and one that came first is what is read here. Asked before anything is written, so a
+ * hidden notice neither waits to come back nor takes an earlier one's place. True for a member who is gone or going.
+ */
+async function isHidden(tx: Tx, userId: string, notification: Notification): Promise<boolean> {
+  if (SECURITY_REASONS.includes(notification.reason)) return false;
+  // A row to lock, for a member whose choices were never read. Holding the user comes first, as in every other write.
+  await tx.execute(sql`
+    INSERT INTO app.notification_choices (user_id)
+    SELECT ${userId}::uuid WHERE app.hold_user(${userId}::uuid) = 'here'
+    ON CONFLICT (user_id) DO NOTHING`);
+  const [found] = await tx.execute<{ hidden: boolean }>(sql`
+    SELECT ${LISTED} IS FALSE AS hidden
+      FROM (SELECT ${notification.reason}::text AS reason, ${aboutOf(notification)}::text AS about,
+                   ${notification.plugin ?? null}::text AS plugin) AS n
+     CROSS JOIN (SELECT choices, muted, read_at FROM app.notification_choices WHERE user_id = ${userId}::uuid FOR SHARE) AS c
+     ${CHOSEN}`);
+  return found?.hidden !== false;
+}
+
+const eventOf = (reason: Reason, sourceKey: string): string =>
+  createHash("sha256").update(`${reason}\n${sourceKey}`).digest("base64url");
+
+/**
+ * Records the event `notification` tells of, and answers whether it is new to the member: false once it was handled or
+ * taken back, and for a member who is gone. One without a key is always new. The same event on its way in another
+ * transaction is waited for.
+ */
+async function isNew(tx: Tx, userId: string, notification: Notification): Promise<boolean> {
+  const { reason, sourceKey } = notification;
+  if (sourceKey === undefined) return true;
+  const rows = await tx.execute(sql`
+    INSERT INTO app.notification_event (user_id, event, reason, about)
+    SELECT ${userId}::uuid, ${eventOf(reason, sourceKey)}::text, ${reason}::text, ${aboutOf(notification)}::text
+     WHERE app.hold_user(${userId}::uuid) = 'here'
+    ON CONFLICT (user_id, event) DO NOTHING
+    RETURNING 1`);
+  return rows.length > 0;
+}
+
+/** Notes that the entry `id` stands for the event `notification` tells of. */
+async function standFor(tx: Tx, userId: string, { reason, sourceKey }: Notification, id: string | null) {
+  if (sourceKey === undefined || id === null) return;
+  await tx.execute(sql`
+    UPDATE app.notification_event SET notification_id = ${id}::uuid
+     WHERE user_id = ${userId}::uuid AND event = ${eventOf(reason, sourceKey)}`);
+}
+
+/** One at a time for a member's notices that are alike, `source` being what makes them so, until the transaction ends. */
+const alikeInTurn = (tx: Tx, userId: string, reason: Reason, source: string | null) =>
+  tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${`${userId}/${reason}/${source ?? ""}`}, 0))`);
+
 /** NotificationStore.insert, inside the caller's transaction. */
-async function insertIn(tx: Tx, userId: string, notification: Notification, sentAt?: Date): Promise<void> {
+async function insertIn(
+  tx: Tx,
+  userId: string,
+  notification: Notification,
+  sentAt?: Date,
+): Promise<"inserted" | "hidden" | "handled"> {
+  const hidden = await isHidden(tx, userId, notification);
+  // A hidden sender's event is recorded too, so it does not come back once they are shown.
+  if (!(await isNew(tx, userId, notification))) return "handled";
+  if (hidden) return "hidden";
   const at = sentAt?.toISOString() ?? null;
   if (replacesEarlier(notification))
     await tx.execute(sql`
@@ -74,10 +164,10 @@ async function insertIn(tx: Tx, userId: string, notification: Notification, sent
              WHERE user_id = ${userId}::uuid AND dedupe_key = ${notification.dedupeKey ?? null}
                AND plugin = ${notification.plugin ?? null}
           `);
-  await tx.execute(sql`
+  const [entry] = await tx.execute<{ id: string }>(sql`
         INSERT INTO app.notification
           (user_id, reason, topic, about, text, plugin, plugin_place, dedupe_key, older_sessions_only,
-           requester_session_id, created_at, counted)
+           requester_session_id, created_at)
         SELECT
           ${userId}::uuid,
           ${notification.reason}::text,
@@ -89,11 +179,13 @@ async function insertIn(tx: Tx, userId: string, notification: Notification, sent
           ${notification.dedupeKey ?? null}::text,
           ${notification.olderSessionsOnly ?? false}::boolean,
           ${notification.requesterSessionId ?? null}::uuid,
-          COALESCE(${at}::timestamptz, now()),
-          ${notification.counted ?? true}::boolean
+          COALESCE(${at}::timestamptz, now())
          WHERE app.hold_user(${userId}::uuid) = 'here'
         ON CONFLICT (user_id, dedupe_key) DO NOTHING
+        RETURNING id
       `);
+  await standFor(tx, userId, notification, entry?.id ?? null);
+  return "inserted";
 }
 
 /**
@@ -119,21 +211,30 @@ async function insertUnderIn(
   limit: number,
   hours: number,
   members: readonly Did[] = [],
-): Promise<boolean> {
-  if (await isLeaving(tx, members)) return false;
+): Promise<"inserted" | "hidden" | "handled" | "over_limit"> {
+  if (await isLeaving(tx, members)) return "hidden";
+  const hidden = await isHidden(tx, userId, notification);
   // A plugin's notices are counted by the plugin; one about a member or a community by its reason and them, any
   // other source's by its reason and topic. A transaction-scoped advisory lock on that makes concurrent sends count one after another.
   const source = notification.plugin ?? aboutOf(notification) ?? notification.topic ?? null;
-  await tx.execute(
-    sql`SELECT pg_advisory_xact_lock(hashtextextended(${`${userId}/${notification.reason}/${source ?? ""}`}, 0))`,
-  );
-  const [counted] = await tx.execute<{ sent: number }>(sql`
-          SELECT count(*)::int AS sent FROM app.notification
+  await alikeInTurn(tx, userId, notification.reason, source);
+  if (!(await isNew(tx, userId, notification))) return "handled";
+  if (hidden) return "hidden";
+  const [counted] = await tx.execute<{ sent: number; newest: string | null }>(sql`
+          SELECT count(*)::int AS sent, (array_agg(id ORDER BY created_at DESC))[1] AS newest FROM app.notification
            WHERE user_id = ${userId}::uuid AND reason = ${notification.reason}
              AND coalesce(plugin, about, topic) IS NOT DISTINCT FROM ${source}
              AND created_at > now() - make_interval(hours => ${hours}::int)
         `);
-  if ((counted?.sent ?? limit) >= limit) return false;
+  if ((counted?.sent ?? limit) >= limit) {
+    // The newest entry tells of this event too. A plugin's notice says something of its own, so it was not told.
+    if (notification.plugin === undefined) await standFor(tx, userId, notification, counted?.newest ?? null);
+    else if (notification.sourceKey !== undefined)
+      await tx.execute(sql`
+        DELETE FROM app.notification_event
+         WHERE user_id = ${userId}::uuid AND event = ${eventOf(notification.reason, notification.sourceKey)}`);
+    return "over_limit";
+  }
   if (replacesEarlier(notification))
     await tx.execute(sql`
             DELETE FROM app.notification
@@ -141,16 +242,16 @@ async function insertUnderIn(
                AND plugin = ${notification.plugin ?? null}
           `);
   const rows = await tx.execute<{ id: string }>(sql`
-          INSERT INTO app.notification (user_id, reason, topic, about, text, plugin, plugin_place, dedupe_key, counted)
+          INSERT INTO app.notification (user_id, reason, topic, about, text, plugin, plugin_place, dedupe_key)
           SELECT ${userId}::uuid, ${notification.reason}::text, ${notification.topic ?? null}::text,
                  ${aboutOf(notification)}::text, ${notification.text ?? null}::text, ${notification.plugin ?? null}::text,
-                 ${notification.place ?? null}::text, ${notification.dedupeKey ?? null}::text,
-                 ${notification.counted ?? true}::boolean
+                 ${notification.place ?? null}::text, ${notification.dedupeKey ?? null}::text
            WHERE app.hold_user(${userId}::uuid) = 'here'
           ON CONFLICT (user_id, dedupe_key) DO NOTHING
           RETURNING id
         `);
-  return rows.length > 0;
+  await standFor(tx, userId, notification, rows[0]?.id ?? null);
+  return rows.length > 0 ? "inserted" : "over_limit";
 }
 
 /**
@@ -167,46 +268,58 @@ async function isPermitted(tx: Tx, { did, plugin, operation, version }: NoticePe
   return rows.length > 0;
 }
 
+/**
+ * The member's entries that are not for another browser or past the keep window, each with what the member chose for its
+ * sender, read in the same statement so a sender hidden a moment ago is hidden here. `listed` is null while their
+ * choices are not known: the entry waits.
+ */
+const entriesFor = (viewer: NotificationViewer) => sql`
+  SELECT n.*, ${LISTED} AS listed,
+         n.counted AND (s.name IS NULL
+           OR coalesce((c.choices -> coalesce(s.own, s.name) ->> 'badge')::boolean, true)) AS on_badge
+    FROM app.notification n
+    LEFT JOIN app.notification_choices c ON c.user_id = n.user_id
+   ${CHOSEN}
+   WHERE n.user_id = ${viewer.userId}::uuid
+     AND n.reason <> ALL(${sql.param(RETIRED_REASONS)}::text[])
+     AND (NOT n.older_sessions_only OR n.created_at > ${viewer.sessionCreatedAt.toISOString()}::timestamptz)
+     AND (n.requester_session_id IS DISTINCT FROM ${viewer.sessionId}::uuid
+          OR n.created_at <= now() - make_interval(hours => ${REQUESTER_HIDDEN_HOURS}::int))
+     -- The keep window holds even while the sweep is paused (wiring/cleanup.ts).
+     AND n.created_at > now() - make_interval(days => ${KEEP_DAYS}::int)`;
+
 export function createNotificationStore(pool: Pool) {
   const db = createDb(pool);
   return {
     /** `sentAt` is the session's start for a sign-in alert, so the two times compare as the same instant. */
     async insert(userId, notification, sentAt): Promise<void> {
-      await db.transaction((tx) => insertIn(tx, userId, notification, sentAt));
+      await db.transaction(async (tx) => void (await insertIn(tx, userId, notification, sentAt)));
     },
 
     async insertPermitted(userId, notification, permission, under) {
       return await db.transaction(async (tx) => {
         if (await isLeaving(tx, [permission.did])) return "denied";
         if (!(await isPermitted(tx, permission))) return "denied";
-        if (under !== undefined)
-          return (await insertUnderIn(tx, userId, notification, under.limit, under.hours)) ? "inserted" : "over_limit";
-        await insertIn(tx, userId, notification);
-        return "inserted";
+        if (under !== undefined) return await insertUnderIn(tx, userId, notification, under.limit, under.hours);
+        return await insertIn(tx, userId, notification);
       });
     },
 
     async list(viewer: NotificationViewer, limit: number, after?: NotificationId) {
       const rows = await db.execute<Row & { unseen: number }>(sql`
         WITH visible AS (
-          SELECT n.id, n.user_id, n.reason, n.topic, n.about, n.text, n.plugin, n.plugin_place, n.created_at, n.counted,
+          SELECT n.*,
                  coalesce(n.created_at <= ss.seen_at, false)
                    OR (NOT n.older_sessions_only AND coalesce(n.created_at <= ac.seen_at, false))
                    OR (n.older_sessions_only AND n.seen_at IS NOT NULL) AS seen
-            FROM app.notification n
+            FROM (${entriesFor(viewer)}) n
             LEFT JOIN app.notification_session_seen ss ON ss.session_id = ${viewer.sessionId}::uuid
             LEFT JOIN app.notification_account_seen ac ON ac.user_id = n.user_id
-           WHERE n.user_id = ${viewer.userId}::uuid
-             AND n.reason <> ALL(${sql.param(RETIRED_REASONS)}::text[])
-             AND (NOT n.older_sessions_only OR n.created_at > ${viewer.sessionCreatedAt.toISOString()}::timestamptz)
-             AND (n.requester_session_id IS DISTINCT FROM ${viewer.sessionId}::uuid
-                  OR n.created_at <= now() - make_interval(hours => ${REQUESTER_HIDDEN_HOURS}::int))
-             -- The keep window holds even while the sweep is paused (wiring/cleanup.ts).
-             AND n.created_at > now() - make_interval(days => ${KEEP_DAYS}::int)
+           WHERE n.listed
         ),
         -- Counted over everything the browser may see, before paging: an entry kept off the badge can be newer.
         tallied AS (
-          SELECT v.*, (count(*) FILTER (WHERE NOT v.seen AND v.counted) OVER ())::int AS unseen FROM visible v
+          SELECT v.*, (count(*) FILTER (WHERE NOT v.seen AND v.on_badge) OVER ())::int AS unseen FROM visible v
         )
         SELECT n.id, n.reason, n.topic, n.about, n.text, n.plugin, n.plugin_place, n.created_at, n.seen, n.unseen
           FROM tallied n
@@ -221,35 +334,30 @@ export function createNotificationStore(pool: Pool) {
       return { entries: rowsOf(rows), unseen: rows[0]?.unseen ?? 0 };
     },
 
+    async hasWaiting(viewer) {
+      const [row] = await db.execute<{ waiting: boolean }>(
+        sql`SELECT EXISTS (SELECT 1 FROM (${entriesFor(viewer)}) n WHERE n.listed IS NULL) AS waiting`,
+      );
+      return row?.waiting === true;
+    },
+
     async dismiss(viewer, ids): Promise<Entry[]> {
       if (ids.length === 0) return [];
       const rows = await db.execute<Row>(sql`
         DELETE FROM app.notification n
-         WHERE n.user_id = ${viewer.userId}::uuid
-           AND n.id = ANY(${sql.param(ids)}::uuid[])
-           AND (NOT n.older_sessions_only OR n.created_at > ${viewer.sessionCreatedAt.toISOString()}::timestamptz)
-           AND (n.requester_session_id IS DISTINCT FROM ${viewer.sessionId}::uuid
-                OR n.created_at <= now() - make_interval(hours => ${REQUESTER_HIDDEN_HOURS}::int))
+         USING (${entriesFor(viewer)}) v
+         WHERE n.id = v.id AND v.listed AND v.id = ANY(${sql.param(ids)}::uuid[])
         RETURNING n.id, n.reason, n.topic, n.about, n.text, n.plugin, n.plugin_place, n.created_at, false AS seen
       `);
       return rowsOf(rows);
     },
 
     async dismissUpTo(viewer: NotificationViewer, upTo: NotificationId): Promise<Entry[]> {
-      const at = viewer.sessionCreatedAt.toISOString();
       const rows = await db.execute<Row>(sql`
+        WITH visible AS (SELECT v.id, v.created_at FROM (${entriesFor(viewer)}) v WHERE v.listed)
         DELETE FROM app.notification n
-         WHERE n.user_id = ${viewer.userId}::uuid
-           AND (NOT n.older_sessions_only OR n.created_at > ${at}::timestamptz)
-           AND (n.requester_session_id IS DISTINCT FROM ${viewer.sessionId}::uuid
-                OR n.created_at <= now() - make_interval(hours => ${REQUESTER_HIDDEN_HOURS}::int))
-           AND n.created_at <= (
-             SELECT u.created_at FROM app.notification u
-              WHERE u.id = ${upTo}::uuid AND u.user_id = ${viewer.userId}::uuid
-                AND (NOT u.older_sessions_only OR u.created_at > ${at}::timestamptz)
-                AND (u.requester_session_id IS DISTINCT FROM ${viewer.sessionId}::uuid
-                     OR u.created_at <= now() - make_interval(hours => ${REQUESTER_HIDDEN_HOURS}::int))
-           )
+         USING visible v
+         WHERE n.id = v.id AND v.created_at <= (SELECT u.created_at FROM visible u WHERE u.id = ${upTo}::uuid)
         RETURNING n.id, n.reason, n.topic, n.about, n.text, n.plugin, n.plugin_place, n.created_at, false AS seen
       `);
       return rowsOf(rows);
@@ -258,21 +366,23 @@ export function createNotificationStore(pool: Pool) {
     /**
      * Moves the seen marks forward to `upTo`, an entry this browser may see, and never back. An id this browser
      * may not see matches no row, so no mark moves. One statement, so two browsers marking at once take row locks
-     * in the statement's order.
+     * in the statement's order. An entry before it that waits unlisted (`entriesFor`) was not shown, so it holds the
+     * marks back; an alert's own mark still moves.
      */
     async markSeen(viewer: NotificationViewer, upTo: NotificationId): Promise<void> {
       const at = viewer.sessionCreatedAt.toISOString();
       await db.execute(sql`
         WITH shown AS (
-          SELECT n.created_at FROM app.notification n
-           WHERE n.user_id = ${viewer.userId}::uuid AND n.id = ${upTo}::uuid
-             AND (NOT n.older_sessions_only OR n.created_at > ${at}::timestamptz)
-             AND (n.requester_session_id IS DISTINCT FROM ${viewer.sessionId}::uuid
-                  OR n.created_at <= now() - make_interval(hours => ${REQUESTER_HIDDEN_HOURS}::int))
+          SELECT n.created_at FROM (${entriesFor(viewer)}) n
+           WHERE n.listed AND n.id = ${upTo}::uuid
              AND app.hold_user(${viewer.userId}::uuid) = 'here'
+        ), covered AS (
+          SELECT shown.created_at FROM shown
+           WHERE NOT EXISTS (SELECT 1 FROM (${entriesFor(viewer)}) w
+                              WHERE w.listed IS NULL AND w.created_at <= shown.created_at)
         ), session_mark AS (
           INSERT INTO app.notification_session_seen (session_id, seen_at)
-          SELECT ${viewer.sessionId}::uuid, shown.created_at FROM shown
+          SELECT ${viewer.sessionId}::uuid, covered.created_at FROM covered
           ON CONFLICT (session_id) DO UPDATE
             SET seen_at = greatest(app.notification_session_seen.seen_at, excluded.seen_at)
         ), alerts AS (
@@ -283,27 +393,49 @@ export function createNotificationStore(pool: Pool) {
              AND n.created_at > ${at}::timestamptz
         )
         INSERT INTO app.notification_account_seen (user_id, seen_at)
-        SELECT ${viewer.userId}::uuid, shown.created_at FROM shown
+        SELECT ${viewer.userId}::uuid, covered.created_at FROM covered
         ON CONFLICT (user_id) DO UPDATE
           SET seen_at = greatest(app.notification_account_seen.seen_at, excluded.seen_at)
       `);
     },
 
     async insertUnder(userId, notification, limit, hours, members = []): Promise<boolean> {
-      return await db.transaction((tx) => insertUnderIn(tx, userId, notification, limit, hours, members));
+      return await db.transaction(
+        async (tx) => (await insertUnderIn(tx, userId, notification, limit, hours, members)) === "inserted",
+      );
     },
 
-    async retract(userId, reason, about, topics): Promise<void> {
-      await db.execute(sql`
-        DELETE FROM app.notification
-         WHERE user_id = ${userId}::uuid AND reason = ${reason}
-           AND (about = ${about} OR (about IS NULL AND topic = ANY(${sql.param(topics)}::text[])))
-      `);
+    async retract(userId, reason, about, topics, what): Promise<void> {
+      const { event, until } = what === "all" ? { event: undefined, until: "infinity" } : what;
+      await db.transaction(async (tx) => {
+        // An erasure of `about` deletes what is recorded here, so nothing is once it has begun.
+        const leaving = await isLeaving(tx, [about]);
+        await alikeInTurn(tx, userId, reason, about);
+        if (event === undefined)
+          await tx.execute(sql`
+            UPDATE app.notification_event SET withdrawn = true
+             WHERE user_id = ${userId}::uuid AND reason = ${reason} AND about = ${about} AND NOT withdrawn
+               AND handled_at <= ${until}::timestamptz`);
+        else if (!leaving)
+          // Recorded also when it never arrived, so it stays out if it still does.
+          await tx.execute(sql`
+            INSERT INTO app.notification_event (user_id, event, reason, about, withdrawn)
+            SELECT ${userId}::uuid, ${eventOf(reason, event)}::text, ${reason}::text, ${about}::text, true
+             WHERE app.hold_user(${userId}::uuid) = 'here'
+            ON CONFLICT (user_id, event) DO UPDATE SET withdrawn = true`);
+        await tx.execute(sql`
+          DELETE FROM app.notification n
+           WHERE n.user_id = ${userId}::uuid AND n.reason = ${reason}
+             AND (n.about = ${about} OR (n.about IS NULL AND n.topic = ANY(${sql.param(topics)}::text[])))
+             AND coalesce((SELECT bool_and(e.withdrawn) FROM app.notification_event e
+                            WHERE e.user_id = n.user_id AND e.notification_id = n.id),
+                          n.created_at <= ${until}::timestamptz)`);
+      });
     },
 
     /**
      * Deletes every entry sent more than KEEP_DAYS ago, and every browser's seen mark that old: a mark is an entry's
-     * time, so one past the window covers no entry left. One fixed statement, safe to run twice. Counts entries only.
+     * time, so one past the window covers no entry left. Events handled that long ago go too. One fixed statement, safe to run twice. Counts entries only.
      */
     async sweep(options?: { readonly signal?: AbortSignal; readonly keepDays?: number }): Promise<number> {
       const days = options?.keepDays ?? KEEP_DAYS;
@@ -317,6 +449,9 @@ export function createNotificationStore(pool: Pool) {
         ), marks AS (
           DELETE FROM app.notification_session_seen
            WHERE seen_at <= now() - make_interval(days => ${days}::int)
+        ), events AS (
+          DELETE FROM app.notification_event
+           WHERE handled_at <= now() - make_interval(days => ${days}::int)
         )
         SELECT count(*)::int AS count FROM deleted
       `),
