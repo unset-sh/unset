@@ -77,11 +77,20 @@ function matchesLexicon(collection: string, value: object): boolean {
 
 type RecordWrite = Extract<TapEvent, { type: "record" }>["write"];
 
-/** What the index holds of a record's version: nothing when its type is not public or its lexicon refuses it, except of a main page (above). */
-export const asIndexed = (collection: string, rkey: string, write: RecordWrite): RecordWrite =>
-  write.action === "delete" || isMainPage(collection, rkey) || matchesLexicon(collection, write.value)
-    ? write
-    : { action: "delete" };
+/** The plain fields of a main page that can be stored, its visibility among them. */
+const plainFields = (page: object): object =>
+  Object.fromEntries(Object.entries(page).filter((field) => typeof field[1] !== "object" && isStorable(field)));
+
+/**
+ * What the index holds of a record's version: nothing when its type is not public, its lexicon refuses it or Postgres
+ * cannot hold its text, except of a main page (above).
+ */
+export function asIndexed(collection: string, rkey: string, write: RecordWrite): RecordWrite {
+  if (write.action === "delete") return write;
+  if (isMainPage(collection, rkey))
+    return isStorable(write.value) ? write : { ...write, value: plainFields(write.value) };
+  return isStorable(write.value) && matchesLexicon(collection, write.value) ? write : { action: "delete" };
+}
 
 /** The event in `raw`, or why it was refused. `id` is returned whenever it could be read, so the caller can still ack. */
 export function parseEvent(
@@ -121,10 +130,8 @@ export function parseEvent(
       value: r.record,
     };
     if (tooDeep || !isStorable(r.record)) {
-      const plain = Object.fromEntries(
-        Object.entries(r.record).filter((field) => typeof field[1] !== "object" && isStorable(field)),
-      );
-      const kept = isMainPage(at.collection, key.rkey) ? { ...write, value: plain } : { action: "delete" as const };
+      const page = isMainPage(at.collection, key.rkey);
+      const kept = page ? { ...write, value: plainFields(r.record) } : { action: "delete" as const };
       return { ...refuse(tooDeep ? "too_deep" : "bad_text"), instead: { ...at, ...key, write: kept } };
     }
     if (!matchesLexicon(r.collection as string, r.record)) {
