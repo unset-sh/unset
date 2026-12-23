@@ -813,9 +813,9 @@ signatures and structure, backfills a repo when it is added and resends each eve
   after it for that account alone; everyone else's events go on. The first failed try is logged (`index.store_failed`, with the
   SQLSTATE), and the later ones as a `count` each minute. Where the API reads, the account is compared with its PDS 30 seconds after the first failure,
   and again for as long as the event fails, however often Tap sends it. The wait doubles from one look to the next, up
-  to 64 minutes, and starts over once the event is stored or another process reads. Whichever process reads, the page
+  to 8 minutes, and starts over once the event is stored or another process reads. Whichever process reads, the page
   job looks at the account's main page then (`appview.page_change`), also when a try at it is running. Limit: while an
-  event keeps failing, a main page made private in another app can be shown for up to about an hour longer.
+  event keeps failing, a main page made private in another app can be shown for up to about eight minutes longer.
 - Tap forgets a member who deleted their account. The deletion writes the DID to `appview.left_repo` in its own
   transaction and never waits for Tap; twice a minute the reader has Tap remove the repos named there
   (`libs/postgres/left-repos.ts`). Tap has no list of repos to leave out, and takes a repo again at that account's next

@@ -21,8 +21,8 @@ const EVENTS = {
 const AWAY_MS = 60_000;
 /** An account whose repo Tap reads again is compared once nothing more of it came for this long. */
 const REREAD_QUIET_MS = 30_000;
-/** How often the wait between two looks at an account whose event keeps failing doubles: from 30 seconds to 64 minutes. */
-const STUCK_DOUBLINGS = 7;
+/** How often the wait between two looks at an account whose event keeps failing doubles: from 30 seconds to 8 minutes. */
+const STUCK_DOUBLINGS = 4;
 /** How often the reader looks for members who deleted their account or came back since. */
 const LEFT_EVERY_MS = 30_000;
 /** For how long at least a member who is back is asked after. Tap gives no limit for a removal given up here. */

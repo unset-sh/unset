@@ -281,7 +281,7 @@ test("the main page of an account is looked at while an event of it cannot be st
 });
 
 test.each(["found right", "not readable"])(
-  "a page is looked at less and less often while the same event fails, and soon again for a new failure: %s",
+  "a page is looked at less and less often, up to a limit, while the same event fails, and soon again for a new failure: %s",
   async (found) => {
     const compared: number[] = [];
     const { reader } = await start({
@@ -316,6 +316,11 @@ test.each(["found right", "not readable"])(
       expect((looks.at(-1) ?? 0) - from).toBeGreaterThan(3_000);
       expect(sent).toBeGreaterThan(50);
       expect(compared.length).toBe(5);
+      // The longest wait: doubled four times, and no more.
+      await lookedAt(6);
+      const longest = (looks[5] ?? 0) - (looks[4] ?? 0);
+      expect(longest).toBeGreaterThan(1_500);
+      expect(longest).toBeLessThan(3_000);
       await postgres.sql(database, "ALTER TABLE appview.record DROP CONSTRAINT mistake");
       tap.resend();
       await until(() => tap.waiting() === 0 && reader.failing() === 0);
