@@ -72,6 +72,10 @@ test.each([
     "a key comes twice with different versions",
     () => (lists[`${CARD} next`] = { records: [{ ...entry(CARD, key("a")), cid: OTHER_CID }] }),
   ],
+  ...[undefined, null, "text", {}].map((value): [string, () => unknown] => [
+    `an entry has ${JSON.stringify(value) ?? "nothing"} for its record`,
+    () => (lists[`${CARD} next`] = { records: [{ ...entry(CARD, key("b")), value }] }),
+  ]),
   ["the revision cannot be read", () => (revs = [])],
   ["the revision cannot be read again", () => (revs = [REV])],
 ])("part of a repo is no answer: %s", async (_what, break_) => {

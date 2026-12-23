@@ -164,6 +164,25 @@ describe("a Tap message", () => {
     });
   });
 
+  test.each([
+    ["is no text, beside text nobody can store", { visibility: { everyone: true }, note: "a\0b" }, { visibility: "" }],
+    ["is text nobody can store", { visibility: "only-me\0" }, { visibility: "" }],
+    ["is null, beside text nobody can store", { visibility: null, note: "a\0b" }, { visibility: "" }],
+    ["is no text, beside what is nested too deep", { visibility: [[1]], deep: "DEEP" }, { visibility: "" }],
+    ["is not there", { note: "a\0b" }, {}],
+  ])("a page whose visibility %s is not kept as one that names none", (_what, fields, kept) => {
+    const page = { $type: "sh.unset.actor.page" };
+    const event = { collection: "sh.unset.actor.page", rkey: "self", action: "update", cid: CID };
+    const raw = record({ ...event, record: { ...page, ...fields } });
+    const read = parseEvent(raw.replace('"DEEP"', `${"[".repeat(200)}${"]".repeat(200)}`));
+    expect(read).toMatchObject({ ok: false, instead: { rkey: "self" } });
+    expect("instead" in read && read.instead?.type === "record" && read.instead.write).toEqual({
+      action: "update",
+      cid: CID,
+      value: { ...page, ...kept },
+    });
+  });
+
   test("a record with a malformed blob link is refused as lexicon", () => {
     const image = {
       $type: "sh.unset.embed.image",

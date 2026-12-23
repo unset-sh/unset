@@ -294,14 +294,64 @@ describe("the index compared with a member's PDS", () => {
     expect(done).toEqual({ removed: 1, corrected: 1 });
     expect(await held()).toEqual({
       [KEYS.edited]: { rev: READ, value: text("new") },
-      [KEYS.same]: { rev: OLD, value: text("old") },
+      [KEYS.same]: { rev: READ, value: text("old") },
       [KEYS.later]: { rev: NEWER, value: text("later") },
     });
+  });
+
+  test("a page made public and private again stays private when the public version comes late", async () => {
+    const between = "3n3nteahpxc2z";
+    const rkeyed = (rev: string, value: object) => at("sh.unset.actor.page", "self", rev, value);
+    await apply(rkeyed("3n3nteahpxc2d", page("only-me")));
+    // The PDS went to public and back, and holds the version it had at first.
+    await compare(OWNER, READ, ["sh.unset.actor.page"], [listed("sh.unset.actor.page", "self", page("only-me"))]);
+    await apply(rkeyed(between, page("public")));
+    expect(await held()).toEqual({ self: { rev: READ, value: page("only-me") } });
+  });
+
+  test("text Postgres cannot hold drops the record, and leaves a main page its plain fields", async () => {
+    await apply(at("sh.unset.card", KEYS.same, OLD, text("old")));
+    await apply(at("sh.unset.card", KEYS.gone, OLD, text("deleted")));
+    await apply(at("sh.unset.actor.page", "self", OLD, page("public")));
+    await compare(
+      OWNER,
+      READ,
+      ["sh.unset.card", "sh.unset.actor.page"],
+      [
+        listed("sh.unset.card", KEYS.same, text("a\0b"), OTHER_CID),
+        listed("sh.unset.actor.page", "self", { ...page("only-me"), title: "a\0b" }, OTHER_CID),
+      ],
+    );
+    expect(await held()).toEqual({ self: { rev: READ, value: page("only-me") } });
+  });
+
+  test("a page whose visibility Postgres cannot hold names no level, and does not read as one that has none", async () => {
+    await apply(at("sh.unset.actor.page", "self", OLD, page("public")));
+    const said = { ...page("only-me"), visibility: "a\0b" };
+    await compare(OWNER, READ, ["sh.unset.actor.page"], [listed("sh.unset.actor.page", "self", said, OTHER_CID)]);
+    expect(await held()).toEqual({ self: { rev: READ, value: page("") } });
   });
 
   test("adds nothing: a record the index has not got may have been deleted since the PDS was read", async () => {
     await compare(OWNER, READ, ["sh.unset.card"], [listed("sh.unset.card", KEYS.gone, text("back"))]);
     expect(await held()).toEqual({});
+  });
+
+  test("counts what it misses, but nothing it would not have taken", async () => {
+    const [CARD, BLOCK] = ["sh.unset.card", "sh.unset.graph.block"];
+    await apply(at(CARD, KEYS.later, OLD, text("here")));
+    const missing = await store().missing(
+      OWNER,
+      [CARD, BLOCK],
+      [
+        listed(CARD, KEYS.gone, text("missing")),
+        listed(CARD, KEYS.edited, { $type: CARD, content: "refused" }),
+        listed(CARD, KEYS.later, text("here")),
+        listed(BLOCK, KEYS.same, { $type: BLOCK }),
+      ],
+      inTime(),
+    );
+    expect(missing).toBe(1);
   });
 
   test("a collection that was not listed keeps its records", async () => {

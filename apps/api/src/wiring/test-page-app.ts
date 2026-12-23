@@ -25,6 +25,8 @@ export type PageAppOptions = {
   readonly copy: string;
   /** How far this process's clock is wrong. */
   readonly clockMs?: number;
+  /** The index is compared with every PDS each day, by some copy. */
+  readonly indexCompared?: boolean;
 };
 
 if (import.meta.main) {
@@ -69,6 +71,7 @@ if (import.meta.main) {
     },
     { libraryImages: notFound, privateImages: notFound },
     jobs,
+    options.indexCompared,
   );
   process.on("SIGTERM", () => void jobs.stop().then(() => process.exit(0)));
   for await (const line of console) await prompt(line as Did);

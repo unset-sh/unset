@@ -19,6 +19,7 @@ import { type Did, parseDid } from "../../shared/identity/index.ts";
 import type { Logger } from "../../shared/log/index.ts";
 import { compile, createDb } from "@unset-sh/db";
 import { sql } from "drizzle-orm";
+import { authzLevel, MAIN_PAGE, narrows, PAGE_COLLECTION, readVisibility } from "../../shared/documents/visibility.ts";
 import { UNREAD } from "./page-changes.ts";
 import type { Pool } from "./pool.ts";
 import { untilAbort } from "./until-abort.ts";
@@ -205,6 +206,13 @@ export function createProfileLevels(pool: Pool): Pick<AuthzFacts, "readingNow" |
    */
   held(did: Did): Promise<HeldLevel | null>;
   /**
+   * Holds the page to the level the index has of it, when that is for fewer people than the recorded one. For a page its
+   * PDS does not give. What the index has can be of another time, or of another history of the repo, so it opens
+   * nothing. The level keeps the time it was read at, since the page was not: its day unread goes on. The caller holds
+   * the page's lock.
+   */
+  closeAsIndexed(did: Did): Promise<void>;
+  /**
    * Holds a member's page to its owner until its record is read again, unless it was read within a day. Answers whether
    * it did, so false for a page that is closed already.
    */
@@ -239,6 +247,18 @@ export function createProfileLevels(pool: Pool): Pick<AuthzFacts, "readingNow" |
          WHERE e.did IS NOT NULL OR l.did IS NOT NULL`);
       return row ?? null;
     },
+    async closeAsIndexed(did) {
+      const [row] = await db.execute<{ page: unknown; recorded: ProfileVisibility }>(sql`
+        SELECT r.value AS page, l.visibility AS recorded
+          FROM appview.record r JOIN app.profile_level l ON l.did = r.did
+         WHERE r.did = ${did} AND r.collection = ${PAGE_COLLECTION} AND r.rkey = ${MAIN_PAGE} AND l.verified`);
+      if (row === undefined || row.recorded === "owner-only") return;
+      const indexed = readVisibility(row.page);
+      if (!narrows(row.recorded, indexed)) return;
+      await db.execute(sql`
+        UPDATE app.profile_level SET visibility = ${authzLevel(indexed)}
+         WHERE did = ${did} AND verified AND visibility = ${row.recorded}`);
+    },
     async closeUnread(did) {
       const rows = await db.execute(sql`
         INSERT INTO app.profile_level AS l (did, visibility, verified, read_at)
@@ -259,16 +279,23 @@ export function createProfileLevels(pool: Pool): Pick<AuthzFacts, "readingNow" |
   };
 }
 
-export type LevelCounts = { readonly verified: number; readonly unverified: number; readonly missing: number };
+export type LevelCounts = {
+  readonly verified: number;
+  readonly unverified: number;
+  readonly missing: number;
+  readonly unindexed: number;
+};
 
-/** How many members' levels their page record confirmed, how many it has not yet, and how many have none. */
+/** How many members' levels their page record confirmed, how many it has not yet, how many have none, and whose page the index does not have. */
 export async function countProfileLevels(pool: Pool): Promise<LevelCounts> {
   const db = createDb(pool);
   const [row] = await db.execute<LevelCounts>(sql`
     SELECT count(*) FILTER (WHERE l.verified)::int AS verified,
            count(*) FILTER (WHERE NOT l.verified)::int AS unverified,
-           count(*) FILTER (WHERE l.did IS NULL)::int AS missing
+           count(*) FILTER (WHERE l.did IS NULL)::int AS missing,
+           count(*) FILTER (WHERE r.did IS NULL)::int AS unindexed
       FROM app.member m LEFT JOIN app.profile_level l ON l.did = m.did
+      LEFT JOIN appview.record r ON r.did = m.did AND r.collection = ${PAGE_COLLECTION} AND r.rkey = ${MAIN_PAGE}
      WHERE NOT EXISTS (SELECT 1 FROM app.erased_member e WHERE e.did = m.did)`);
   if (row === undefined) throw new Error("postgres: no count");
   return row;

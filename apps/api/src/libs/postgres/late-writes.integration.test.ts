@@ -359,6 +359,7 @@ test("every column that names a member is one of these writes, or is kept clean 
     "app.oauth_session.did":
       "a sign-in asks for the account as it stores it (oauth-stores.integration.test.ts); a renewal adds no row",
     "app.replaced_grant.did": "written with that, in the same statement",
+    "appview.comparison.did": "where the comparison of everyone goes on from, deleted once one went through",
     "appview.left_repo.did": "what erasure keeps, for the index reader",
     "appview.page_change.did": "a page to look at again; the page job deletes one written late when it is due",
   };

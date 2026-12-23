@@ -455,11 +455,14 @@ test("a host that stays away wears nothing out, and the ending is delivered once
   }
   expect(await queued(A)).toBe(true);
   hosts.setDown(false);
-  await makeDue();
-  await until(() => endings() > 0);
+  // A try that began while the host was away may still end, and put the next one off.
+  await until(async () => {
+    await makeDue();
+    return endings() > 0;
+  }, 60_000);
   await makeDue();
   await delivered();
-}, 120_000);
+}, 180_000);
 
 test.each([-3, 3])(
   "a process whose clock is %i days off visits again when Postgres says so",

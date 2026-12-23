@@ -192,6 +192,7 @@ describe("member rows", () => {
       "app.replaced_grant.did": "a token set a newer sign-in replaced, deleted when erasure ends the grant",
       "app.chat_session_end.session_id": "a session that no longer exists, deleted once the door ends it",
       "app.erased_member.did": "what erasure keeps, so people search stops listing the DID",
+      "appview.comparison.did": "where the comparison of everyone was cut off, until the next one goes on from there",
       "appview.left_repo.did": "an erased member's DID, until they are back and Tap follows their repo again",
       "app.member.did": "a view of auth.account, whose rows Better Auth deletes with the user",
       "app.erasure_pending.did": "erasure's own record until the retry confirms it finished",

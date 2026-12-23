@@ -622,7 +622,8 @@ flowchart TD
 - **A member with no session** has nothing done with their grant. Their page's level is read in public, and when nothing
   private is left to do the row goes. A change to fewer people or a publication that is owed waits for their next sign-in,
   logged as `page.sync_waits`. The try notes that in `sign_in_awaited`, and only then are `pagesStuck` and `pagesOldestS`
-  without the page, until something asks for it, it is tried again or the member signs in.
+  without the page, until something asks for it, it is tried again or the member signs in. Neither counts their page
+  once it was closed because nobody could read it for a day: nobody is shown it, and a PDS may be gone for good.
 - **A member being erased** gets no new row, and a row they have waits. Whether they still may be worked for
   (`libs/postgres/eligibility.ts`) is asked again, with the lease, just before each request that writes to their PDS, one sent
   again included (`pds-call.ts` `underLease`). Once shutdown begins, no further write starts either.
@@ -635,14 +636,20 @@ flowchart TD
   copies when a card moved or a publication is owed.
 - **The page record is read from the public repo** when the member's grant does not read it. A page nobody can read keeps
   its level for a day from the first try that failed (`unread_since`). Then it is closed to everyone but its owner
-  (`page.closed_unread`) until it can be read.
+  (`page.closed_unread`) until it can be read. When the index has it for fewer people than the recorded level, it is
+  held to that from the first such try on. The index never opens a page: what Tap delivered can be late, cut down to what
+  can be stored, or from a repo that was put back since.
 - **A level is recorded in one statement** (`libs/postgres/authorizer.ts`), and the later read of the page record wins. A
   level whose own record has not confirmed it opens the page to nobody else.
 - **A look that fails** is logged as `page.look_failed` and is not counted in `jobsExhausted`: the next one is five
   seconds away.
-- **Everyone is looked at once a day** (03:30 UTC) and at each start: every signed-in member's page is queued, so
-  anything lost outside these rules is repaired within a day. So is each page whose level its own record has not
-  confirmed, signed in or not: Postgres keeps it closed to others until it was read. The same run logs `authz.levels`.
+- **What the index cannot vouch for is looked at once a day** (03:30 UTC) and at each start: a page the index does not
+  have, one whose host does not serve the account, and one whose level its own record has not confirmed, which Postgres
+  keeps closed to others until it was read. A change to any other page is found by the comparison of the index with each
+  PDS, once a day and whenever Tap was away (`wiring/index-comparison.ts`). When that cannot read a member's
+  repo, or finds it at an earlier revision than the page the index has, it queues their page here. An API that reads no Tap has no
+  comparison and looks at every signed-in member's page. The same run logs `authz.levels`; its `unindexed` is how many
+  members' pages the index does not have.
 - **An account reported active again** is asked about at its own PDS every ten seconds (`modules/account/account-checks.ts`).
 
 [`page-job.integration.test.ts`](../src/wiring/page-job.integration.test.ts) kills, pauses and doubles the process, empties
@@ -786,7 +793,7 @@ plugin's, but its name holds the member's DID, so the hourly job `plugin-leftove
 the values of erased members again, the earliest first. Each stays due until that has succeeded a day or more after they
 were erased (`app.erased_member.settled`), however long the queue or the store was away. The erasure deletes the
 installations, so it keeps their plugins' names with the member (`app.erased_member.plugins`) until then: the catalogue
-lists only the packages it can read now.
+lists only the packages it can read now. `leftoversOverdue` in `/health` counts those not cleaned after 7 days.
 
 A clean-up's lock goes with its connection, and by then the member may be back and have stored new values. The store
 cannot join a transaction, so each delete names its copy: a clean-up reads the copy's ETag, then asks Postgres whether the
@@ -870,27 +877,36 @@ signatures and structure, backfills a repo when it is added and resends each eve
   same transaction as its write, for the page job. Only `sh.unset.*` collections are indexed; space records never
   come through Tap.
 
-### Reading the channel in the API
+### The index in the API
 
-The API can be the reader itself (`wiring/public-index.ts`), with `TAP_URL`, `TAP_ADMIN_PASSWORD` and
-`PG_INDEXER_PASSWORD`. It is off by default and the indexer process does the work. **The API refuses to start with
-`TAP_URL` now:** the index cannot yet tell that a record was deleted when an older version of it is sent again
-(`libs/postgres/deleted-records.ts`). Both take the same lock, so one of them waits if both run.
+`wiring/public-index.ts` has two parts, both off by default.
+
+- **Comparing** needs `PG_INDEXER_PASSWORD` alone and works beside the indexer process. Without it nothing makes good what
+  Tap never reported, and such a record or deletion waits for the account's next write or for ever.
+- **Reading** the channel in the indexer's place needs `TAP_URL` and `TAP_ADMIN_PASSWORD` too. **The API refuses to start
+  with `TAP_URL` now:** the index cannot yet tell that a record was deleted when an older version of it is sent again
+  (`libs/postgres/deleted-records.ts`). Both take the same lock, so one of them waits if both run.
 
 - It writes as role `indexer` over a pool of its own, so the login that answers requests still cannot change the index.
-  Each copy of the API uses three of that role's ten connections.
-- The health answer gains `indexReader` (1 for the copy that reads), `indexSilentS`, for how many seconds Tap has not
+  Each copy of the API uses two of that role's ten connections, and a third to read.
+- Where it reads, the health answer gains `indexReader` (1 for the copy that reads), `indexSilentS`, for how many seconds Tap has not
   answered it, and `indexFailing`, how many events could not be stored. None makes the API unready: it serves what the
   index has.
 - A job, `index-compare`, compares the index with members' PDSes (`wiring/index-comparison.ts`), as Tap never reports
-  some deletes and cannot know what it lost while it was away. Everyone is compared daily, when a process begins to read
-  and once Tap was silent for a minute; one account after Tap read its whole repo again. It removes and corrects rows no
-  newer than what it read, and adds none. A PDS that does not answer, or a repo written to three times while it is read,
+  some deletes and cannot know what it lost while it was away. Everyone is compared at start and daily at
+  05:00 UTC. Where the API reads, also when it begins to and once Tap was silent for a minute, and one account after Tap
+  read its whole repo again. It removes and corrects rows no
+  newer than what it read, and adds none. When the PDS has a record the index should have, Tap is told to read that repo
+  from the start (`index.records_missing`), by way of `appview.left_repo`. Types of which the index has nothing of an
+  account, and accounts it has nothing of, are not looked at. A PDS that does not answer, or a repo written to three times while it is read,
   leaves the rows until the next time (`index.compare_failed`). So does an account whose PDS cannot be found, or is
   another one when that is asked again after the reading. A list counts only when it ended without a cursor and named no
   record twice. A PDS whose lists end in another way, with an empty cursor say, is never compared, and each try logs the
   reason `unclear_end`. The job's time limit ends the requests, the search for the PDS and the correction, which takes
-  100 rows in each transaction and waits for no connection or lock past it.
+  100 rows in each transaction and waits for no connection or lock past it. An entry without its record makes the whole
+  answer no answer (`unavailable`). A row that is right moves to the revision it was read at, so a late older write does
+  not replace it. Tap is asked for what is missing before anything is removed, as an account without a row is not looked
+  at again. A run over everyone that is cut off notes how far it came (`appview.comparison`), and the next goes on there.
 
 ## Chat media bucket (`libs/media-bucket`)
 

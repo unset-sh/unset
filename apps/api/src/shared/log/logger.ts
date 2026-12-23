@@ -18,6 +18,7 @@ const EVENTS = [
   // The index compared with a member's PDS: how many rows were wrong, or why it could not be compared.
   "index.corrected",
   "index.compare_failed",
+  "index.records_missing",
   "index.repos_added",
   "index.repos_failed",
   "index.repos_removed",
@@ -81,13 +82,15 @@ const EVENTS = [
   "community.grant_unrevoked",
   // The health answer could not count the grants kept past their time.
   "community.overdue_unread",
+  // The same for erased members whose plugins' leftovers are not cleaned in time.
+  "plugin.overdue_unread",
   // Expired sign-in state deleted by its job (wiring/housekeeping.ts): count and duration only.
   "oauth.state_sweep_done",
   "oauth.replaced_sweep_done",
   "oauth.replaced_sweep_failed",
   // Background jobs (libs/valkey/jobs.ts), by the job's name: a run that will be tried again or a queue command that
-  // failed (the part as phase, the error's class as kind), a job out of attempts, the queue out of reach and back, and
-  // a stop that did not wait for the last run. `off` is a dev or test API without a queue. Never an identifier.
+  // failed (the part as phase, the error's class as kind, and what ended the run as reason: stopping, timeout, lost,
+  // queue or error), a job out of attempts, the queue out of reach and back, and a stop that did not wait for the last run. `off` is a dev or test API without a queue. Never an identifier.
   "jobs.failed",
   "jobs.exhausted",
   "jobs.queue_away",
