@@ -135,7 +135,7 @@ export type SessionsPort = {
    */
   complete(
     query: string,
-    nonce: string,
+    nonce: string | undefined,
     userAgent: string | undefined,
     address: string | undefined,
     held?: string,

@@ -82,10 +82,10 @@ async function replica(deleting: () => Promise<void> = () => Promise.resolve()) 
       server.account = account;
       return outcome(await sessions.complete(answer, browser, undefined, undefined, held));
     },
-    /** Who the session is, as asked by a browser that sends the nonce `browser`, or none. */
-    async whoIs(token: string, browser?: string) {
+    /** Who the session is, as asked by a browser that sends the nonce `browser`; null: a request that sends none. */
+    async whoIs(token: string, browser: string | null = BROWSER) {
       const headers = bearer(token);
-      if (browser !== undefined) headers.set("browser-nonce", browser);
+      if (browser !== null) headers.set("browser-nonce", browser);
       return (await sessions.current(headers))?.did ?? null;
     },
     /** The hourly pass over sessions and grants (housekeeping.ts). */
@@ -228,7 +228,7 @@ describe("a start that was on its way while another tab signed in", () => {
     expect(await api.whoIs(anns)).toBe(ann);
     expect(await api.asks(bob)).toBe("already_signed_in");
     const answer = await api.start(bob, undefined, OTHER_BROWSER);
-    expect(await api.whoIs(token(await api.finish(answer, bob, undefined, OTHER_BROWSER)))).toBe(bob);
+    expect(await api.whoIs(token(await api.finish(answer, bob, undefined, OTHER_BROWSER)), OTHER_BROWSER)).toBe(bob);
     expect(await api.whoIs(anns)).toBe(ann);
   });
 
@@ -338,6 +338,20 @@ describe("two first visits, the second page's answer late, so the browser has ha
     expect(await signedIn()).toEqual([bob]);
   });
 
+  // Web ends the one before as the answer leaves; here that failed.
+  test("a member who signed in again and signs out has no session left, also when the one before was not ended", async () => {
+    const api = await replica();
+    const before = await signInAs(api, ann, LAST);
+    expect(await api.whoIs(before, LAST)).toBe(ann);
+    const now = token(await api.finish(await api.start(ann, before, LAST), ann, before, LAST));
+    expect(await signedIn()).toEqual([ann, ann]);
+    expect(await api.whoIs(now, LAST)).toBe(ann);
+    expect(await signedIn()).toEqual([ann]);
+    expect(await api.endAs(now)).toBe("ok");
+    expect(await signedIn()).toEqual([]);
+    expect(await api.works(ann)).toBe("auth_dead");
+  });
+
   test("a session that ended as it was used for the first time ends no other", async () => {
     const api = await replica();
     const bobs = await signInAs(api, bob, LAST);
@@ -357,6 +371,17 @@ describe("two first visits, the second page's answer late, so the browser has ha
       await sql(`DELETE FROM auth."session"; DELETE FROM auth.verification`);
     }
   }, 60_000);
+
+  // As by signing out, or on any route but the one web asks who is there: none of those sends the nonce.
+  test.each([null, "not a nonce"])("a use that names no browser settles nothing yet: %s", async (none) => {
+    const [one, two] = [await replica(), await replica()];
+    const [anns, bobs] = [await signInAs(one, ann, FIRST), await signInAs(two, bob, LAST)];
+    expect(await two.whoIs(bobs, LAST)).toBe(bob);
+    expect(await one.whoIs(anns, none)).toBe(ann);
+    expect(await signedIn()).toEqual([ann, bob].toSorted());
+    expect(await one.whoIs(anns, LAST)).toBeNull();
+    expect(await signedIn()).toEqual([]);
+  });
 
   test("a nonce that is not one changes nothing, and neither does the browser's own", async () => {
     const api = await replica();
@@ -390,7 +415,7 @@ describe("what a start leaves alone", () => {
     const forAnn = await api.start(ann, undefined, OTHER_BROWSER);
     const bobs = token(await api.finish(await api.start(bob), bob));
     const anns = token(await api.finish(forAnn, ann, undefined, OTHER_BROWSER));
-    expect([await api.whoIs(bobs), await api.whoIs(anns)]).toEqual([bob, ann]);
+    expect([await api.whoIs(bobs), await api.whoIs(anns, OTHER_BROWSER)]).toEqual([bob, ann]);
   });
 });
 

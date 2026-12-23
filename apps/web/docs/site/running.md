@@ -353,8 +353,9 @@ pull request.
 Web holds no grant and no account data. It keeps three cookies, all `__Host-`, `Secure` and `HttpOnly`:
 
 - `__Host-sid`: the signed session token backend issued, sent to backend as a bearer header on every call for the member.
-- `__Host-oauth_nonce`: for ten minutes during a sign-in, the random value backend checks at the callback, so a
-  callback another browser started is refused.
+- `__Host-oauth_nonce`: for an hour from the last visit to the form, the random value backend checks at the callback. A
+  callback another browser started, or one in a browser without this value, is refused and ends that sign-in: the
+  address it came with finishes nothing anywhere. The page says so and offers the form.
 - `__Host-login_target`: for two minutes, where `/login/continue` sends the browser next. It is `SameSite=Strict`,
   so only our own sign-in form leads there.
 
@@ -378,6 +379,12 @@ The gate asks backend whose a session is, then reuses that answer for page reads
 always asks backend, and the next page read asks again, so signing out, agreeing to the terms or confirming an email
 takes effect at once. `__Host-sid` is sent again when backend moves the session's end, which it does at most once
 a day, with each form post, and with the first page after web has started or let go of what it kept of that session.
+
+A session that is over leaves its cookie, which signs nobody in, until the next sign-in replaces it or it expires. An
+answer to say so may arrive after another tab has signed in, and would remove that tab's cookie. Signing out and deleting
+the account remove it, with the nonce and all that waited for a sign-in to finish (the target, the page to come back to,
+an agent's request, the chat hop). So does a refusal by a call the page makes when the session ends between the gate and
+that call.
 
 A limit: an answer that sends it again and arrives late, after another tab has signed in anew, puts the earlier session
 back. The browser is then signed out when that session has ended, as it does at a new sign-in (`completeSignIn`), and

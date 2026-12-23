@@ -12,6 +12,7 @@ import { createAuth, createSessions } from "../libs/auth/index.ts";
 import type { Logger } from "../shared/log/index.ts";
 import { createGrant } from "../libs/atproto/oauth/grant.ts";
 import { type Did, IdentityError } from "../shared/identity/index.ts";
+import { createSignInFollowUps, routeSessions } from "./sign-in-follow-ups.ts";
 import { createMemberGrants, type GrantPools } from "./atproto-runtime.ts";
 
 export const silent: Logger = { info: () => {}, warn: () => {}, error: () => {}, logError: () => {} };
@@ -62,7 +63,23 @@ export const grantOver = (
     log,
   });
 
-/** The sessions the API ships over these grants, with nobody's account being deleted. */
+/** What follows a sign-in, with nothing to do for anybody. */
+export const idleFollowUps = () =>
+  createSignInFollowUps({
+    log: silent,
+    chatAccount: undefined,
+    memberLists: { ensure: () => Promise.resolve(undefined as never) },
+    active: () => Promise.resolve(true),
+    accountChecks: { request: () => Promise.resolve() },
+    page: {
+      runPageMutation: () => Promise.resolve(undefined as never),
+      settlePage: () => Promise.resolve(),
+      publishAudiences: () => Promise.resolve(undefined as never),
+    },
+    recordSignIn: () => Promise.resolve(),
+  });
+
+/** The sessions the API's routes get over these grants, follow-ups included, with nobody's account being deleted. */
 export function sessionsOver(
   grants: Parameters<typeof grantOver>[0],
   database: AuthDatabase,
@@ -79,12 +96,13 @@ export function sessionsOver(
     clientMetadataFetch: () => Promise.resolve(new Response(null, { status: 404 })),
     log: silent,
   });
-  return createSessions(auth, {
+  const sessions = createSessions(auth, {
     serializeErasure: (_did, work) => work(),
     askEmail: () => Promise.resolve("unknown_scope"),
     disconnectAgents: () => Promise.resolve(),
     log: silent,
   });
+  return routeSessions(sessions, idleFollowUps(), undefined, silent);
 }
 
 /** A whole sign-in of `did`, by one browser: `agree` is what the member does at their server, `addBrowser` its session. */

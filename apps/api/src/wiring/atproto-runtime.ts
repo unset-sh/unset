@@ -159,6 +159,7 @@ export async function createMemberGrants(options: MemberGrantsOptions) {
     signInParts: {
       client,
       pending: async (state: string) => (await stateStore.get(state))?.appState,
+      abandon: (state: string) => stateStore.del(state),
       exchange,
       endSaved,
       replaced: createReplacedGrantStore<SavedSession>({ pool, sealer, log }),

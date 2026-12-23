@@ -174,7 +174,14 @@ describe("a listed post, sent from Ada's window with Cleo signed in", () => {
       status: 303,
       location: "/signed-out",
       writes: ["POST /auth/sign-out"],
-      cookies: ["-__Host-sid", "-__Host-oauth_nonce", "-__Host-login_target"],
+      cookies: [
+        "-__Host-sid",
+        "-__Host-oauth_nonce",
+        "-__Host-login_target",
+        "-__Host-login_next",
+        "-__Host-agent_request",
+        "-__Host-chat_return",
+      ],
     },
     // Ask Cleo to confirm, for chat: a code goes to her address, never to Ada's. This API refuses each.
     "/chat/confirm?/passkeyOptions": { query: chat, status: 400, writes: ["POST /me/passkey-assertions/options"] },

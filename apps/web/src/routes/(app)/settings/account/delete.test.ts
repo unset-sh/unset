@@ -9,6 +9,15 @@ import { messageOf } from "#lib/errors/index.ts";
 
 const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
 const TOKEN = "s".repeat(32);
+/** What a browser keeps of a member and of a sign-in on its way. */
+const SIGNED_IN = [
+  "__Host-sid",
+  "__Host-oauth_nonce",
+  "__Host-login_target",
+  "__Host-login_next",
+  "__Host-agent_request",
+  "__Host-chat_return",
+];
 
 let profile: Awaited<ReturnType<Accounts["profile"]>>;
 let deleted: { ok: true; finished: boolean; recordsLeft: boolean } | Refusal;
@@ -67,7 +76,7 @@ describe("deleting the account", () => {
     const { outcome, dropped, headers } = await run(" @Alice.example.com ");
     expect(calls).toEqual([`delete ${TOKEN}`]);
     expect(isRedirect(outcome) && [outcome.status, outcome.location]).toEqual([303, "/signed-out?deleted=1"]);
-    expect(dropped).toEqual(["__Host-sid", "__Host-oauth_nonce", "__Host-login_target"]);
+    expect(dropped).toEqual(SIGNED_IN);
     expect(headers).toEqual({ "clear-site-data": '"cache", "storage"' });
   });
 
@@ -86,7 +95,7 @@ describe("deleting the account", () => {
     deleted = { ok: true, finished: false, recordsLeft: false };
     const { outcome, dropped } = await run("alice.example.com");
     expect(isRedirect(outcome) && outcome.location).toBe("/signed-out?deleted=soon");
-    expect(dropped).toEqual(["__Host-sid", "__Host-oauth_nonce", "__Host-login_target"]);
+    expect(dropped).toEqual(SIGNED_IN);
   });
 
   test("asked to, it deletes what unset saved on the member's PDS too", async () => {

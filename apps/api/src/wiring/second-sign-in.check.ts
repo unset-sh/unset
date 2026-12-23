@@ -173,6 +173,26 @@ describe("a second sign-in", () => {
     expect((await m.call(worker, whoAmI)).kind).toBe("ok");
   }, 60_000);
 
+  // We hand in the access token alone (oauth-client.ts `endSaved`); the server deletes all it gave with it.
+  test("ends the older grant's refresh token with it", async () => {
+    const m = await member();
+    const api = await startProcess();
+    const inUse = async () => {
+      const saved = await api.sessionStore.get(m.did);
+      if (saved === undefined) throw new Error("no credentials are stored");
+      return saved;
+    };
+    await m.signIn(api, "first");
+    await api.sessionStore.set(m.did, expired(await inUse()));
+    // It renews while it is in use, with the refresh token.
+    expect((await m.call(api, whoAmI)).kind).toBe("ok");
+    const older = await inUse();
+    await m.signIn(api, "second");
+    expect(await postgres.sql(database, `SELECT count(*) FROM app.replaced_grant WHERE did = '${m.did}'`)).toBe("0");
+    await api.sessionStore.set(m.did, expired(older));
+    expect(await m.call(api, whoAmI)).toEqual({ kind: "auth_dead" });
+  }, 60_000);
+
   test("does not keep an older call going once its grant is revoked at the server", async () => {
     const m = await member();
     const [api, worker] = [await startProcess(), await startProcess()];

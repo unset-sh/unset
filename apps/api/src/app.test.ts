@@ -137,8 +137,23 @@ describe("every refusal is an RFC 9457 problem document", () => {
     ]) {
       expect((await post(app, "/auth/sign-in/atproto", JSON.stringify(body))).status).toBe(422);
     }
-    const callback = await post(app, "/auth/sign-in/atproto/callback", JSON.stringify({ query: "code=c" }));
-    expect(callback.status).toBe(422);
+    const callback = { query: "code=c", nonce: "web" };
+    expect((await post(app, "/auth/sign-in/atproto/callback", JSON.stringify(callback))).status).toBe(422);
+  });
+
+  test("a callback in a browser with no nonce reaches the sign-in, which ends the one it names, and is refused", async () => {
+    const asked: unknown[] = [];
+    const sessions = {
+      ...testDeps().sessions,
+      complete: async (query: string, nonce: string | undefined) => {
+        asked.push([query, nonce]);
+        return { ok: false, reason: "state_mismatch" } as const;
+      },
+    };
+    const callback = JSON.stringify({ query: "code=c" });
+    const answer = await post(internalApi(testDeps({ sessions })), "/auth/sign-in/atproto/callback", callback);
+    expect([answer.status, ((await problemOf(answer)) as { code: string }).code]).toEqual([400, "state_mismatch"]);
+    expect(asked).toEqual([["code=c", undefined]]);
   });
 
   test("sign-up answers the server's URL, 400 sign_up_closed when closed, and 422 without a nonce", async () => {

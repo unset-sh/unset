@@ -18,7 +18,8 @@ export const SignInStarted = closed({ url: t.String({ format: "uri" }) });
 /** The callback URL's query exactly as the authorization server sent it, without the `?`. */
 export const CallbackBody = closed({
   query: t.String({ minLength: 1, maxLength: 4096 }),
-  nonce: Nonce,
+  /** Absent from a browser that has none, whose sign-in ends as `state_mismatch` and can be finished by nobody. */
+  nonce: t.Optional(Nonce),
   /** The address web saw the sign-in come from: an IPv4 address, or an IPv6 /64 written as its prefix. */
   address: t.Optional(t.Union([t.String({ format: "ipv4" }), t.String({ format: "ipv6" })])),
 });

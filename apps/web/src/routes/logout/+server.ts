@@ -4,7 +4,7 @@
 import { error, redirect } from "@sveltejs/kit";
 import { AppError, ERROR_CODES } from "#lib/errors/index.ts";
 import { services } from "#lib/server/compose.ts";
-import { cookieValue, dropCookie, NONCE } from "#lib/server/sign-in/cookies.ts";
+import { cookieValue, dropSignedIn, NONCE } from "#lib/server/sign-in/cookies.ts";
 import type { RequestHandler } from "./$types";
 
 export const POST: RequestHandler = async ({ request, cookies, locals, setHeaders }) => {
@@ -28,8 +28,6 @@ export const POST: RequestHandler = async ({ request, cookies, locals, setHeader
   }
   // Once the session is gone, the browser is told to clear this origin's cache and storage too (Clear-Site-Data).
   setHeaders({ "clear-site-data": '"cache", "storage"' });
-  dropCookie(cookies, "session");
-  dropCookie(cookies, "nonce");
-  dropCookie(cookies, "target");
+  dropSignedIn(cookies);
   redirect(303, "/signed-out");
 };
