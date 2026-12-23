@@ -210,11 +210,14 @@ test("the installed command accepts Hello, and refuses a manifest that names an 
   expect(accepted.stdout).toStartWith("ok: hello ");
   const manifest = await json(join(project, "manifest.json"));
   const operations = manifest.operations as string[];
+  await mkdir(join(project, "twice"), { recursive: true });
+  await cp(join(project, "backend.js"), join(project, "twice/backend.js"));
+  await cp(join(project, "ui.html"), join(project, "twice/ui.html"));
   await writeFile(
-    join(project, "built/manifest.json"),
+    join(project, "twice/manifest.json"),
     JSON.stringify({ ...manifest, operations: [...operations, operations[0]] }),
   );
-  const refused = await run(project, cli, "validate", "built");
+  const refused = await run(project, cli, "validate", "twice");
   expect(refused.code).toBe(1);
   expect(refused.stderr).toStartWith(`refused: operations[${operations.length}]: `);
 });
