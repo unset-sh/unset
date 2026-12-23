@@ -153,6 +153,9 @@ describe("an inbox left half made", () => {
 describe("a first profile", () => {
   const ways = [
     ["on a server without spaces", "MethodNotImplemented", 501],
+    // @atproto/pds before 0.6.0 (0.5.70 pipethrough.ts) passes a method it does not know on: with nowhere to pass it
+    // to it answers this, and otherwise the 403 of the row after.
+    ["on a server that does not know spaces", "InvalidRequest", 400],
     ["with a sign-in that lacks the permission", "ScopeMissingError", 403],
     ["while the server is down", "InternalServerError", 503],
   ] as const;
