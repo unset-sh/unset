@@ -29,6 +29,11 @@
     value={"text" in entry || "content" in entry ? (audienceOf?.(entry.id) ?? "") : ""}
   />
   <input type="hidden" name="text" value={"text" in entry ? entry.text : ""} />
+  <input
+    type="hidden"
+    name="pictures"
+    value={"pictures" in entry && entry.pictures ? JSON.stringify(entry.pictures) : ""}
+  />
   <input type="hidden" name="layout" value={"layout" in entry && entry.layout ? layoutField(entry.layout) : ""} />
   <input type="hidden" name="from" value={"from" in entry && entry.from ? placesField(entry.from) : ""} />
   <input type="hidden" name="surface" value={"surface" in entry ? (entry.surface ?? "") : ""} />

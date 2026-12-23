@@ -24,6 +24,7 @@ function sentBytes(documents: readonly DocumentDraft[]): number {
     body.append("key", "key" in document ? (document.key ?? "") : "");
     body.append("audience", "audience" in document ? (document.audience ?? "") : "");
     body.append("text", "text" in document ? document.text : "");
+    body.append("pictures", "pictures" in document && document.pictures ? JSON.stringify(document.pictures) : "");
     body.append("layout", "layout" in document && document.layout !== undefined ? layoutField(document.layout) : "");
     body.append("from", "from" in document && document.from !== undefined ? placesField(document.from) : "");
     body.append("surface", "surface" in document && document.surface !== undefined ? document.surface : "");

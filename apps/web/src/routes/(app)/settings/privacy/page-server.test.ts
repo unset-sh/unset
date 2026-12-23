@@ -53,6 +53,11 @@ describe("a tab opened before another save", () => {
     ]);
   });
 
+  test("a choice saved while a picture is still public says so", async () => {
+    setVisibility.mockResolvedValue({ ok: true, visibility: "only-me", picturesPublic: true });
+    expect(await actions.visibility?.(event({ visibility: "only-me" }))).toMatchObject({ picturesPublic: true });
+  });
+
   test("a choice saved with its audience copies late is saved, and says so", async () => {
     setVisibility.mockResolvedValue({ ok: true, visibility: "public", late: true });
     expect(await actions.visibility?.(event({ visibility: "public" }))).toMatchObject({ saved: "public", late: true });

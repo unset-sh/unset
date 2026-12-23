@@ -12,6 +12,7 @@ type Entry = {
   key?: string;
   audience?: string;
   from?: string;
+  pictures?: string;
 };
 
 const links = { kind: "links", items: [{ uri: "https://a.example/", label: "A" }] } as const;
@@ -30,6 +31,7 @@ function form(...entries: Entry[]): FormData {
     data.append("key", entry.key ?? "");
     data.append("audience", entry.audience ?? "");
     data.append("from", entry.from ?? "");
+    data.append("pictures", entry.pictures ?? "");
   }
   return data;
 }
@@ -68,6 +70,28 @@ describe("the key of a new card", () => {
     uneven.delete("key");
     uneven.append("key", KEY);
     expect(draftsOfForm(uneven)).toBeNull();
+  });
+});
+
+describe("the versions of the pictures a text shows", () => {
+  const picture = { uri: "at://did:plc:aaaaaaaaaaaaaaaaaaaaaaaa/sh.unset.embed.image/a", cid: "bafyreiaaaa" };
+  const read = (pictures: string, op = "edit") =>
+    draftsOfForm(form({ op, rkey: "3a", cid: "c1", text: op === "edit" ? "Words" : "", pictures }));
+
+  test("go with its words, and may be missing from an older page's form", () => {
+    expect(read(JSON.stringify([picture]))).toEqual([{ rkey: "3a", cid: "c1", text: "Words", pictures: [picture] }]);
+    expect(read("")).toEqual([{ rkey: "3a", cid: "c1", text: "Words" }]);
+    const old = form({ rkey: "3a", cid: "c1", text: "Words" });
+    old.delete("pictures");
+    expect(draftsOfForm(old)).toEqual([{ rkey: "3a", cid: "c1", text: "Words" }]);
+  });
+
+  test("are refused when they are no such list, or on an entry without words", () => {
+    const many = Array.from({ length: 101 }, () => picture);
+    for (const bad of ["x", "{}", "[]", "[null]", JSON.stringify([{ uri: picture.uri }]), JSON.stringify(many)])
+      expect(read(bad)).toBeNull();
+    expect(read(JSON.stringify([{ ...picture, more: 1 }]))).toBeNull();
+    expect(read(JSON.stringify([picture]), "place")).toBeNull();
   });
 });
 

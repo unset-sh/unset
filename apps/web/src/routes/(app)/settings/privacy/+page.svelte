@@ -18,6 +18,7 @@
   import * as NativeRadioGroup from "@unset-sh/ui/components/native-radio-group/index.js";
   import MemberAvatar from "#lib/components/avatar/member-avatar.svelte";
   import { LABELS } from "#lib/image-library/sensitive.ts";
+  import { PICTURES_PUBLIC } from "#lib/page-editor/pictures-public.ts";
   import { SEARCH_TEXT_LIMITS } from "#lib/profile/search-choices.ts";
   import type { Attachment } from "svelte/attachments";
   import type { PageProps } from "./$types";
@@ -126,6 +127,7 @@
                 Cards for followers, friends or close friends may take a little longer to reach them. You don't have to
                 do anything.
               {/if}
+              {#if form.picturesPublic}{PICTURES_PUBLIC}{/if}
             </p>{/if}
         </form>
       {:else if form && "error" in form && form.error}

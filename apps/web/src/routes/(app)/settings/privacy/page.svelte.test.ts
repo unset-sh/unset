@@ -49,6 +49,13 @@ test("a page opened to more people whose cards reach them later says it is saved
   );
 });
 
+test("a page closed while a picture of it is still public says so", () => {
+  const { container } = draw({ saved: "only-me", unmoved: 0, finishing: false, late: false, picturesPublic: true });
+  expect(container.querySelector("#result")).toHaveTextContent(
+    "Saved. Some of your pictures can still be opened outside unset, though no public card shows them. unset makes them private as soon as it can.",
+  );
+});
+
 test("each Save button has its own name", () => {
   const { container } = draw(null);
   const names = [...container.querySelectorAll("button[form]")].map((button) => button.textContent?.trim());

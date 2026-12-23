@@ -127,6 +127,7 @@
       <UnfinishedNotice
         drafts={board.documents}
         versions={data.versions ?? []}
+        picturesPublic={data.picturesPublic === true}
         owner={target.owner}
         {member}
         announce={board.announce}

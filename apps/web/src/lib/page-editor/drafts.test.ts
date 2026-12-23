@@ -1195,3 +1195,46 @@ test("confirmed identity survives a changed reload while the member's edited con
   expect(result[0]).toMatchObject({ rkey: "3s1", cid: "cid-saved", content: { kind: "skills", items: ["Go"] } });
   expect(toSend(result, [other])[0]).toMatchObject({ rkey: "3s1", cid: "cid-saved" });
 });
+
+describe("the pictures a text card shows", () => {
+  const uri = (key: string) => `at://did:plc:aaaaaaaaaaaaaaaaaaaaaaaa/sh.unset.embed.image/${key}`;
+  const shows = (key: string, cid: string, more: Partial<typeof first> = {}) => {
+    const words = `![A shore](${uri(key)})`;
+    return { ...first, text: words, ...more, images: [{ image: { uri: uri(key), cid }, alt: "A shore" }] };
+  };
+  const picture = (key: string, cid: string) => ({ uri: uri(key), cid });
+  const sentFor = (drafts: readonly Draft[]) =>
+    toSend(drafts, []).map((each) => ("pictures" in each ? each.pictures : null));
+
+  test("go with the words that show them, at the version they had when the card was read, after it lost them too", () => {
+    const card = shows("a", "one");
+    const opened = openedDraft(card);
+    const edit = { ...opened, text: `${card.text} and more` };
+    expect(sentFor([edit])).toEqual([[picture("a", "one")]]);
+    expect(sentFor([{ ...opened, text: "Only words" }])).toEqual([null]);
+    // Saved without it, then put back.
+    const without = { ...first, cid: "cid-a2", text: "Only words" };
+    const saving = [{ ...opened, text: "Only words" }];
+    const [saved] = after([without], saving, new Map(toSend(saving, [card]).map((each) => [each.id, each])));
+    const [reloaded] = draftsAfterReload([{ ...without, cid: "cid-a3" }], [saved as Draft]);
+    for (const draft of [saved, reloaded]) {
+      expect(draft?.opened).toBe("Only words");
+      expect(sentFor([{ ...(draft as Draft), text: card.text }])).toEqual([[picture("a", "one")]]);
+    }
+    // Deleted, and undone while the delete was out: a new card with its words.
+    const gone = new Map<string, Sent>([
+      [first.rkey, { id: first.rkey, rkey: first.rkey, cid: first.cid, delete: true }],
+    ]);
+    expect(sentFor(draftsAfterSave([], [opened], gone, new Set([first.rkey])))).toEqual([[picture("a", "one")]]);
+  });
+
+  test("have the version last read, and in words moved to another card the one that card had", () => {
+    const [seen] = draftsAfterReload([shows("a", "two", { cid: "cid-a2" })], [openedDraft(shows("a", "one"))]);
+    expect(sentFor([{ ...(seen as Draft), text: `![x](${uri("a")})!` }])).toEqual([[picture("a", "two")]]);
+    const other = { ...openedDraft(second), text: `![x](${uri("a")})` };
+    expect(sentFor([openedDraft(shows("a", "one")), other])).toEqual([[picture("a", "one")]]);
+    // Two cards that had different ones under the address: nobody can say which is meant.
+    const third = openedDraft(shows("a", "two", { rkey: "3jzfcijpj2z2c" }));
+    expect(sentFor([openedDraft(shows("a", "one")), third, other])).toEqual([null]);
+  });
+});

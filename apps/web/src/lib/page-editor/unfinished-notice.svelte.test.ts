@@ -40,11 +40,12 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllGlobals());
 
-const show = (cards: readonly OwnedCard[], versions: readonly OwnedCard[]) =>
+const show = (cards: readonly OwnedCard[], versions: readonly OwnedCard[], picturesPublic = false) =>
   render(UnfinishedNotice, {
     props: {
       drafts: cards.map(openedDraft),
       versions,
+      picturesPublic,
       owner: OWNER,
       member: OWNER,
       announce: (message: string) => said.push(message),
@@ -117,4 +118,24 @@ test("a card with one version asks for a level, and one still being moved asks f
   document.body.replaceChildren();
   show([{ ...MINE, unfinished: "moving" }], []);
   expect(screen.queryByRole("status")).toBeNull();
+});
+
+const PICTURES_LEFT =
+  "Some of your pictures can still be opened outside unset, though no public card shows them. unset makes them private as soon as it can.";
+
+test("pictures that are still public without a card are said to be, and nothing is said otherwise", () => {
+  show([], [], true);
+  expect(screen.getByRole("status")).toHaveTextContent(PICTURES_LEFT);
+  document.body.replaceChildren();
+  show([], []);
+  expect(screen.queryByRole("status")).toBeNull();
+});
+
+test("a card made private while a picture of it is still public never says that only the member sees it", async () => {
+  answer = () => Response.json({ cid: "bafykept", visibility: "only-me", picturesPublic: true });
+  show([{ ...MINE, visibility: "only-me" }], [THEIRS]);
+  await fireEvent.click(screen.getByRole("button", { name: "Keep this one" }));
+  await waitFor(() => expect(said).toEqual([`Text card: set to only me. Saved. ${PICTURES_LEFT}`]));
+  // The page is read again, so that the notice shows.
+  await waitFor(() => expect(navigation.refreshAll).toHaveBeenCalled());
 });

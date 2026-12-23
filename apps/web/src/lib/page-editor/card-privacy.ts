@@ -1,8 +1,10 @@
 // Who sees one saved card: sent at once rather than with the next save.
 import { naming } from "#lib/shell/opened-for.ts";
+import { refreshAll } from "$app/navigation";
 import { resolve } from "$app/paths";
 import { isErrorCode, messageOf } from "#lib/errors/index.ts";
 import { type CardPrivacy, PRIVACY_NAMES } from "#lib/page-editor/card-actions.ts";
+import { PICTURES_PUBLIC } from "./pictures-public.ts";
 import type { Draft } from "./drafts.ts";
 
 /**
@@ -33,6 +35,7 @@ export async function setPrivacy(
         visibility?: CardPrivacy;
         unfinished?: "moving";
         late?: true;
+        picturesPublic?: true;
       } | null)
     : null;
   if (card !== null) {
@@ -40,8 +43,17 @@ export async function setPrivacy(
     draft.visibility = card.visibility ?? null;
     draft.unfinished = card.unfinished ?? null;
     draft.deleting = false;
+    const left = card.picturesPublic === true;
     const said =
-      level === null ? `${name} follows the page. Saved.` : `${name}: seen by ${label.toLowerCase()}. Saved.`;
+      level === null
+        ? `${name} follows the page. Saved.`
+        : `${name}: ${left ? "set to" : "seen by"} ${label.toLowerCase()}. Saved.`;
+    if (left) {
+      void announce(`${said} ${PICTURES_PUBLIC}`);
+      // The notice above the board comes with the page's own read.
+      await refreshAll();
+      return true;
+    }
     void announce(card.late === true ? `${said} It may take a little longer to reach them.` : said);
     return true;
   }

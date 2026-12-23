@@ -218,6 +218,7 @@ export const actions = {
       unmoved: saved.unmoved ?? 0,
       finishing: saved.unfinished === "moving",
       late: saved.late === true,
+      picturesPublic: saved.picturesPublic === true,
     };
   },
 

@@ -12,6 +12,8 @@ export type EditorView = {
     readonly noPage?: boolean;
     /** The member had a page and it is missing: it takes no card until they choose who sees it. */
     readonly pageGone?: boolean;
+    /** Pictures no public card shows can still be opened by anyone. */
+    readonly picturesPublic?: boolean;
     /** The page shows an audience's read instead of the editor. */
     readonly asPublic: boolean;
     /** Whose page it is; null when it could not be read, and nothing is edited. */

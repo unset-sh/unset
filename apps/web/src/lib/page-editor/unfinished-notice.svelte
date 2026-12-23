@@ -1,7 +1,8 @@
 <!--
   The cards only the member can settle, above the board: a change to fewer people left two versions of a card that
   differ, another app opened it again, or its deletion was refused. Nobody new sees any of them until the member
-  chooses. Also a card whose deletion is still being tried, which the member may keep after all.
+  chooses. Also a card whose deletion is still being tried, which the member may keep after all, and pictures that are
+  still public though no public card shows them.
 -->
 <script lang="ts">
   import { refreshAll } from "$app/navigation";
@@ -13,10 +14,12 @@
   import { levelName, PRIVACY_NAMES } from "./card-actions.ts";
   import { setPrivacy } from "./card-privacy.ts";
   import type { Draft } from "./drafts.ts";
+  import { PICTURES_PUBLIC } from "./pictures-public.ts";
 
   let {
     drafts,
     versions,
+    picturesPublic = false,
     owner,
     member,
     announce,
@@ -25,6 +28,8 @@
     drafts: readonly Draft[];
     /** The public copy of each card whose private one is on the board. */
     versions: readonly OwnedCard[];
+    /** Pictures no public card shows can still be opened by anyone. */
+    picturesPublic?: boolean;
     owner: string;
     /** Whom the editor was opened by. */
     member: string | null;
@@ -54,6 +59,12 @@
   }
 </script>
 
+{#if picturesPublic}
+  <Alert.Root role="status">
+    <Alert.Title>Some pictures are still public</Alert.Title>
+    <Alert.Description>{PICTURES_PUBLIC}</Alert.Description>
+  </Alert.Root>
+{/if}
 {#each waiting as { draft, other } (draft.id)}
   {@const name = cardName(draft.card.kind)}
   <Alert.Root role="status">
