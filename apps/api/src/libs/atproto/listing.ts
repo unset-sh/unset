@@ -73,6 +73,11 @@ export function cursorOf(next: unknown): string | undefined {
   return next === "" ? undefined : next;
 }
 
+/** A listing whose last page does not say it is the last, for a caller that has to know. */
+export class UnclearEndError extends Error {
+  override readonly name = "UnclearEndError";
+}
+
 /** One page. An entry too large for any answer throws, so a listing is never taken for whole without it. */
 async function askPage(ask: (page: PageQuery) => Promise<Page>, cursor: string | undefined): Promise<Page> {
   let refused: unknown;
@@ -90,13 +95,16 @@ async function askPage(ask: (page: PageQuery) => Promise<Page>, cursor: string |
 /**
  * The entries of each page of a listing. `ask` answers one page, its size taken from `left` (`charge`). An entry that
  * does not say what it is about (`names`) throws: left out, the listing would be taken for whole without it. What else
- * an entry holds is for the caller to judge. The listing ends at a page without a cursor (atproto.com/specs/xrpc, "Cursors and Pagination"), or at an empty page that repeats the
- * cursor it was asked with; any other repeated cursor would never end.
+ * an entry holds is for the caller to judge. The listing ends at a page without
+ * a cursor (atproto.com/specs/xrpc, "Cursors and Pagination"), or at an empty page that repeats the cursor it was asked
+ * with; any other repeated cursor would never end. With `clearEnd`, for a caller that takes what is not listed for
+ * deleted, only a page without a cursor ends it: an empty or repeated one throws an UnclearEndError.
  */
 export async function* pagesOf(
   ask: (page: PageQuery) => Promise<Page>,
   names: (entry: Json) => boolean,
   left: Allowance,
+  clearEnd = false,
 ): AsyncGenerator<readonly Json[]> {
   const seen = new Set<string>();
   let cursor: string | undefined;
@@ -106,6 +114,7 @@ export async function* pagesOf(
     const answer = await askPage(ask, cursor);
     const entries: unknown = answer.entries;
     if (!Array.isArray(entries)) throw new Error("The answer holds no list");
+    if (clearEnd && answer.cursor === "") throw new UnclearEndError("The listing gave an empty cursor");
     const next = cursorOf(answer.cursor);
     left.records -= entries.length;
     if (left.records < 0) throw new Error("The listing is longer than this read allows");
@@ -113,8 +122,8 @@ export async function* pagesOf(
       typeof entry === "object" && entry !== null && names(entry as Json);
     if (!entries.every(usable)) throw new Error("The listing holds an entry that names nothing");
     yield entries;
-    if (next === undefined || (entries.length === 0 && next === cursor)) return;
-    if (seen.has(next)) throw new Error("The listing repeated a cursor");
+    if (next === undefined || (!clearEnd && entries.length === 0 && next === cursor)) return;
+    if (seen.has(next)) throw new UnclearEndError("The listing repeated a cursor");
     seen.add(next);
     cursor = next;
   }

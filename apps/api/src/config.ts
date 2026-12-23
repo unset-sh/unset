@@ -5,6 +5,7 @@ import { authSecretsFile } from "./libs/auth/secrets.ts";
 import { ed25519KeyFile } from "./libs/chat-server/index.ts";
 import { LOCAL_PLC_ORIGIN } from "./libs/egress/index.ts";
 import { indexerPoolFields, poolFields, postgresFields, postgresFieldsAs } from "./libs/postgres/config.ts";
+import { KNOWS_DELETED_RECORDS } from "./libs/postgres/deleted-records.ts";
 import { sealFields } from "@unset-sh/seal";
 import {
   type Config,
@@ -245,6 +246,33 @@ const chatFields = {
   CHAT_MEDIA_SECRET_KEY: withRule(optionalSecretFile({ minBytes: 8 }), chatMediaHolds),
 };
 
+/** Tap's admin password. Tap's entrypoint (deploy/services/atproto) accepts the same files. */
+const tapPassword = (config: Readonly<Record<string, unknown>>): boolean =>
+  /^[0-9A-Fa-f]{64}$/.test((config.TAP_ADMIN_PASSWORD as Secret).reveal());
+
+/** Reading Tap's channel in the API: all three or none. */
+const tapHolds = (config: Readonly<Record<string, unknown>>): boolean => {
+  const given = [config.TAP_URL, config.TAP_ADMIN_PASSWORD, config.PG_INDEXER_PASSWORD];
+  return given.every((value) => value === undefined) || given.every((value) => value !== undefined);
+};
+
+/**
+ * The API as the reader of Tap's channel (wiring/public-index.ts), in place of the process src/indexer.ts. Refused as
+ * long as the index does not know what was deleted (libs/postgres/deleted-records.ts).
+ */
+const publicIndexFields = {
+  TAP_URL: withRule(
+    optionalUrl({ protocols: ["http:", "https:"] }),
+    (config) => tapHolds(config) && (config.TAP_URL === undefined || KNOWS_DELETED_RECORDS),
+  ),
+  TAP_ADMIN_PASSWORD: withRule(
+    { ...optionalSecretFile({ minBytes: 64 }), allowed: "64 hexadecimal characters" },
+    (config) => tapHolds(config) && (config.TAP_ADMIN_PASSWORD === undefined || tapPassword(config)),
+  ),
+  PG_INDEXER_USER: str({ pattern: /[a-z_][a-z0-9_]{0,62}/, default: "indexer" }),
+  PG_INDEXER_PASSWORD: withRule(optionalSecretFile({ minBytes: 16 }), tapHolds),
+};
+
 export const backendConfig = defineEntrypointConfig("backend", {
   ...postgresFields,
   ...poolFields,
@@ -254,6 +282,7 @@ export const backendConfig = defineEntrypointConfig("backend", {
   PG_AUTH_POOL_MAX: int({ min: 1, max: 20, default: 5 }),
   /** The advisory lock's own pool (lock.ts), so waiting on a lock never takes a connection from queries. */
   LOCK_POOL_MAX: int({ min: 1, max: 20, default: 4 }),
+  ...publicIndexFields,
   ...sealFields,
   /**
    * Better Auth's versioned secrets, current first (libs/auth/secrets.ts): the current signs session tokens and
@@ -365,10 +394,7 @@ export type BackendConfig = Config<typeof backendConfig.fields>;
 export const indexerConfig = defineEntrypointConfig("indexer", {
   /** Tap's HTTP and WebSocket base, http://tap:2480 on the internal network. */
   TAP_URL: url({ protocols: ["http:", "https:"] }),
-  /** Tap's admin password, sent as basic auth. Tap's entrypoint (deploy/services/atproto) accepts the same files. */
-  TAP_ADMIN_PASSWORD: withRule({ ...secretFile({ minBytes: 64 }), allowed: "64 hexadecimal characters" }, (config) =>
-    /^[0-9A-Fa-f]{64}$/.test((config.TAP_ADMIN_PASSWORD as Secret).reveal()),
-  ),
+  TAP_ADMIN_PASSWORD: withRule({ ...secretFile({ minBytes: 64 }), allowed: "64 hexadecimal characters" }, tapPassword),
   ...postgresFieldsAs("indexer"),
   ...indexerPoolFields,
   /** The image's health probe: plain HTTP on 127.0.0.1 inside the container (server-kit `probeAnswer`). */

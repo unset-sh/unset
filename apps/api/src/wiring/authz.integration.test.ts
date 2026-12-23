@@ -50,7 +50,7 @@ let postgresGone: Levels;
 let unreachable: Pool;
 let changes: ReturnType<typeof createPageChanges>;
 /** Writes the index as the indexer does. */
-let index: ReturnType<typeof createIndexWriter>;
+let index: Awaited<ReturnType<ReturnType<typeof createIndexWriter>["takeTurn"]>>;
 let sql: (text: string) => Promise<string>;
 const log = createLogger({ service: "backend", commit: "0".repeat(40), env: "test", write: () => undefined });
 
@@ -64,7 +64,7 @@ beforeAll(async () => {
   onPostgres = createPostgresAuthorizer({ pool, log, timeoutMs: 2_000 });
   levels = createProfileLevels(pool);
   changes = createPageChanges(pool);
-  index = createIndexWriter(await postgres.connectAs(database, "indexer"));
+  index = await createIndexWriter(await postgres.connectAs(database, "indexer")).takeTurn(async () => true);
   losingLockPool = createPool({
     connection: await postgres.connectionAs(database, "backend"),
     service: LOSING,
