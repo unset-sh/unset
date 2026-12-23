@@ -49,6 +49,7 @@ import {
   type Request,
   type SpaceReading,
   stateOf,
+  isYesTo,
 } from "./types.ts";
 
 /** How many inbox writers are named, and read, at once. */
@@ -550,9 +551,7 @@ export function createInbox(
       if (!waits) return false;
       const jobs = await own.list(me, DELIVERY);
       if (!jobs.ok) return fail(jobs.failure);
-      return jobs.value.some(
-        ({ value }) => field(value, "subject") === writer && field(value, "kind") === "friend-accepted",
-      );
+      return jobs.value.some(({ value }) => isYesTo(value, writer));
     };
     // What the notices lead to is written one after another, since each write is a commit to the member's own repo.
     const settle = async ({ writer, request, notices: left }: Left): Promise<Outcome> => {
@@ -617,7 +616,16 @@ export function createInbox(
       const taken = over.some(
         (each) => each.action === "end_friendship" && each.actor === writer && ofAttempt({ requestId }, each.attempt),
       );
-      if (!taken && !muted.has(writer) && admitted(writer))
+      // One they said no to while their server was away is answered with the next visit.
+      const declined = over.some(
+        (each) =>
+          each.action === "end_friendship" &&
+          each.actor === me &&
+          each.other === writer &&
+          each.state === "pending" &&
+          each.record?.declined === true,
+      );
+      if (!taken && !declined && !muted.has(writer) && admitted(writer))
         requests.set(writer, { did: writer, kind: "friend", createdAt: asked.createdAt });
       return OK;
     };
