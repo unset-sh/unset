@@ -2398,7 +2398,7 @@ test("while the database is away every route that asks who is calling says so, a
       expect({ route, status: response.status, body: await response.json() }).toEqual({
         route,
         status: 503,
-        body: { type: "about:blank", title: "Service Unavailable", status: 503, code: "authorization_unavailable" },
+        body: { type: "about:blank", title: "Service Unavailable", status: 503, code: "failed" },
       });
     }
   });

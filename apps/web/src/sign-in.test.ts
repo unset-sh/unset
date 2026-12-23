@@ -187,7 +187,7 @@ function answer(
   body: Record<string, string>,
   query = new URLSearchParams(),
 ) {
-  if (state.broken) return problem(state.broken, state.broken === 500 ? "failed" : "authorization_unavailable");
+  if (state.broken) return problem(state.broken, "failed");
   if (method === "GET" && path === "/auth/oauth-client-metadata") return json(200, CLIENT_METADATA);
   if (method === "POST" && path === "/auth/sign-in/atproto") {
     if (body.handle === "gone.example.com") return problem(400, "handle_not_found");
