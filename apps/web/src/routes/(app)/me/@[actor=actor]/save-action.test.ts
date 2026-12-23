@@ -91,3 +91,19 @@ test("a save says that it makes the member's first page only when the editor was
   await actions.save(event());
   expect(first).toEqual([true, false]);
 });
+
+test("a form from before new cards had keys is refused, and says to reload, before anything is sent", async () => {
+  answer = { ok: true, save: saved };
+  received.length = 0;
+  const old = { op: "edit", rkey: "", cid: "", text: "My words", layout: "", surface: "", content: "" };
+  const result = await actions.save(event(old));
+  expect(isActionFailure(result) && [result.status, result.data]).toEqual([
+    409,
+    {
+      error:
+        "This page was opened before unset was updated, so nothing was saved. Copy what you want to keep, then reload the page.",
+      save: null,
+    },
+  ]);
+  expect(received).toEqual([]);
+});

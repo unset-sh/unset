@@ -2577,6 +2577,7 @@ describe("the owner's page", () => {
         ["layout", ""],
         ["surface", ""],
         ["content", ""],
+        ["key", ""],
       ]),
     });
     expect(saved.status).toBe(200);
@@ -2597,6 +2598,7 @@ describe("the owner's page", () => {
         ["layout", "1,0,4,1"],
         ["surface", "plain"],
         ["content", ""],
+        ["key", ""],
         ["op", "place"],
         ["rkey", "3jzfcijpj2z2c"],
         ["cid", CID],
@@ -2604,6 +2606,7 @@ describe("the owner's page", () => {
         ["layout", "0,1,5,1"],
         ["surface", ""],
         ["content", ""],
+        ["key", ""],
         ["op", "delete"],
         ["rkey", "3jzfcijpj2z2b"],
         ["cid", CID],
@@ -2611,6 +2614,7 @@ describe("the owner's page", () => {
         ["layout", ""],
         ["surface", ""],
         ["content", ""],
+        ["key", ""],
       ]),
     });
     expect(saved.status).toBe(200);
@@ -2665,6 +2669,7 @@ describe("the owner's page", () => {
       ["layout", "0,2,2,2"],
       ["surface", ""],
       ["content", json],
+      ["key", ""],
     ];
     const saved = await browser.send(`/me/@alice.example.com?/save`, {
       form: new URLSearchParams(entry(JSON.stringify(content))),
@@ -2697,6 +2702,7 @@ describe("the owner's page", () => {
           ["layout", ""],
           ["surface", ""],
           ["content", ""],
+          ["key", ""],
         ]),
       });
       expect(refused.status).toBe(400);

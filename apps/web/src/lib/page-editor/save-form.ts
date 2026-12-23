@@ -5,7 +5,6 @@ import { parseContent } from "#lib/card-board/content.ts";
 import { parseLayoutField, parsePlacesField } from "#lib/card-board/layout.ts";
 import type { PictureVersion } from "./drafts.ts";
 import type { DocumentDraft } from "#lib/server/accounts/index.ts";
-import { newRecordKey } from "../record-key.ts";
 
 /**
  * What an entry does: edit (or create) a text card, write (or create) a card's content, only restyle or place a saved
@@ -47,9 +46,7 @@ function parseVersions(field: string): PictureVersion[] | null {
  * `pictures` (JSON, the versions of the pictures an edit's text shows, "" when it says nothing). Null when the fields do not make an entry of its `op`.
  */
 function draftOf(fields: readonly (FormDataEntryValue | undefined)[]): DocumentDraft | null {
-  const [op, rkey, cid, text, layout, surface, content, sentKey, audience = "", from = "", pictures = ""] = fields;
-  // The API takes no new card without its key. Only a form from before cards had one names none at all.
-  const key = sentKey ?? (rkey === "" && (op === "edit" || op === "content") ? newRecordKey() : "");
+  const [op, rkey, cid, text, layout, surface, content, key, audience = "", from = "", pictures = ""] = fields;
   if (typeof op !== "string" || typeof rkey !== "string" || typeof cid !== "string") return null;
   if (typeof text !== "string" || typeof layout !== "string" || typeof surface !== "string") return null;
   if (typeof key !== "string" || (key !== "" && (rkey !== "" || !TID.test(key)))) return null;
@@ -118,18 +115,23 @@ export const opOf = (entry: object): (typeof OPS)[number] =>
           ? "place"
           : "edit";
 
-const FIELDS = ["op", "rkey", "cid", "text", "layout", "surface", "content"] as const;
+const FIELDS = ["op", "rkey", "cid", "text", "layout", "surface", "content", "key"] as const;
+
+/**
+ * Whether the form is from a page opened before every new card had a key. None is made up here: the same form sent again
+ * would then make a card again that was deleted since.
+ */
+export const isOutdated = (data: FormData): boolean => data.has("op") && !data.has("key");
 
 /** Every entry of the form, in order, or null when any field is missing, repeated unevenly or not valid. */
 export function draftsOfForm(data: FormData): DocumentDraft[] | null {
   const columns = FIELDS.map((field) => data.getAll(field));
   const count = columns[0]?.length ?? 0;
   if (!columns.every((values) => values.length === count)) return null;
-  // A page opened before new cards had keys sends none: they get one here. One opened before entries named an audience
-  // names none: the API then takes the words for the member's own eyes. One opened before entries said where a moved card
+  // A page opened before entries named an audience names none: the API then takes the words for the member's own eyes. One opened before entries said where a moved card
   // was says nothing: the API then places it wherever it is. One opened before texts named the versions of their pictures
   // names none: the API then refuses a picture the card does not have any more.
-  const added = ["key", "audience", "from", "pictures"].map((field) => data.getAll(field));
+  const added = ["audience", "from", "pictures"].map((field) => data.getAll(field));
   if (!added.every((values) => values.length === 0 || values.length === count)) return null;
   const documents: DocumentDraft[] = [];
   for (let index = 0; index < count; index += 1) {

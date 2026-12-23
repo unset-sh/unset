@@ -506,7 +506,7 @@ test("an unreachable host is said as such, and a form that is not the editor's i
   accounts.saveCommunityTab.mockClear();
   const bad = {
     ...(saving("?tab=public&edit") as object),
-    request: new Request("https://unset.test/", { method: "POST", body: new URLSearchParams({ op: "nope" }) }),
+    request: new Request("https://unset.test/", { method: "POST", body: new URLSearchParams({ op: "nope", key: "" }) }),
   };
   expect(await save(bad as never)).toMatchObject({ status: 400 });
   expect(accounts.saveCommunityTab).not.toHaveBeenCalled();

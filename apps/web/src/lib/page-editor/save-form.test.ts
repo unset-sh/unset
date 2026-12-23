@@ -53,13 +53,13 @@ describe("the key of a new card", () => {
     ]);
   });
 
-  test("may be missing from a form of a page opened before cards had one", () => {
-    const old = form({ rkey: "", cid: "", text: "New" });
-    old.delete("key");
-    const [draft, ...rest] = draftsOfForm(old) ?? [];
-    expect(draft).toMatchObject({ rkey: "", cid: "", text: "New" });
-    expect(draft !== undefined && "key" in draft ? draft.key : "").toMatch(/^[2-7a-j][2-7a-z]{12}$/);
-    expect(rest).toEqual([]);
+  test("is never made up for a form without one", () => {
+    for (const rkey of ["", "3a"]) {
+      const old = form({ rkey, cid: rkey === "" ? "" : "c1", text: "New" });
+      old.delete("key");
+      expect(draftsOfForm(old)).toBeNull();
+    }
+    expect(draftsOfForm(new FormData())).toEqual([]);
   });
 
   test("is a TID, and only a new card has one", () => {

@@ -5,7 +5,7 @@ import { layoutField, placesField } from "#lib/card-board/layout.ts";
 import { ERROR_CODES, type ErrorCode, messageOf } from "#lib/errors/index.ts";
 import type { DocumentDraft, DocumentSave, Refusal } from "#lib/server/accounts/index.ts";
 import { MAX_SAVE_BYTES } from "#lib/page-editor/limits.ts";
-import { draftsOfForm, opOf } from "#lib/page-editor/save-form.ts";
+import { draftsOfForm, isOutdated, opOf } from "#lib/page-editor/save-form.ts";
 
 /** The codes a page's save reads its form, a sign-in from before its scopes, and an unreachable store with. */
 export type SaveCodes = {
@@ -46,6 +46,9 @@ export async function savePage(
   ) => Promise<{ ok: true; save: DocumentSave } | Refusal>,
 ) {
   const form = await request.formData();
+  if (isOutdated(form)) {
+    return fail(ERROR_CODES["http.page_outdated"].status, { error: messageOf("http.page_outdated"), save: null });
+  }
   const documents = draftsOfForm(form);
   if (documents === null) return fail(400, { error: messageOf(codes.invalid), save: null });
   if (sentBytes(documents) > MAX_SAVE_BYTES) {
