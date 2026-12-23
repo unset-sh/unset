@@ -89,14 +89,14 @@ It checks each address itself, and the rule refuses private ones once more. The 
 - **DNS.** The pods that look up names ask the cluster's DNS, which passes unknown names on to the network's resolver. A
   pod could send data out inside such questions. The plugin runner and the image worker cannot ask.
 - **Nodes.** Kubernetes does not promise that rules hold between a pod and [its own node](https://kubernetes.io/docs/concepts/services-networking/network-policies/#the-two-sorts-of-pod-isolation), and a node may always reach its pods. K3s does hold
-  a pod's connections to its node; the test shows it for the four pods below.
+  a pod's connections to its node; the test shows it for the pods below.
 - **The three databases** may open port 6443 at any address, because CloudNativePG asks the Kubernetes API at the nodes'.
 
 K3s also lets pings (ICMP echo requests) through before it looks at any rule. No rule can close that, so every pod's
 `net.ipv4.ping_group_range` names a group range that is empty: a process there gets no ping socket.
 
 Kubernetes starts a new pod about 0.2 s before K3s applies its rules, and a connection opened in that gap stays open.
-Four pods therefore start with an init container (`await-policy.ts`) that tries the node's kubelet and the Kubernetes API
+Five pods therefore start with an init container (`await-policy.ts`) that tries the node's kubelet and the Kubernetes API
 until both refuse, which takes about two seconds: the plugin runner and the image worker, which handle what strangers
 wrote, SearXNG, which fetches pictures from any site, and the PDS and Ozone, whose own guards are off (below). If the rules never arrive, the pod stays at `Init:0/1`. The other pods
 have the gap.

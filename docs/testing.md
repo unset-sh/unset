@@ -70,7 +70,7 @@ coverage rounded down to 5%; raise one when the tests do. Generated lexicon code
 ## Full-stack run
 
 `.github/workflows/full-stack.yml` runs what the root suites cannot: web's Playwright projects (`chat`, `no-js`,
-`iphone`, `pixel`) and the real-PDS checks (space copy, spaces, PDS contract), against
+`iphone`, `pixel`) and the real-PDS checks (space copy, spaces, PDS contract, two creates at one key, bookmarks), against
 `deploy/environments/chatbrowser` on the images published for the commit (a run started by hand on another branch builds
 its own), and, in a second job, the Synapse suites (`./apps/chat-server-policy/test` and `./apps/chat/test`), so they run even
 when nothing in chat changed. A job of its own runs `bun run check:communities` on a real group host. The job `members` runs these on real PDS, each as a step of its own:
@@ -84,6 +84,7 @@ when nothing in chat changed. A job of its own runs `bun run check:communities` 
 | `bun run check:audiences`                 | Who may see what on a page                                                                              |
 | `bun run check:reports`                   | Reports in unset's own name, on a real Ozone                                                            |
 | `bun run check:page-reads`                | How often one visit asks a PDS and Postgres                                                             |
+| `bun run check:plugins`                   | The Hello plugin's whole life, from approval to removal                                                 |
 
 It runs on every push to `staging`, nightly at 04:41 UTC and by hand (`workflow_dispatch`), never on pull requests,
 by Alex's decision.
