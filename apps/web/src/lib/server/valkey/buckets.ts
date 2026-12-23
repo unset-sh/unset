@@ -11,12 +11,13 @@ local t = redis.call('TIME')
 local now = tonumber(t[1]) * 1000 + math.floor(tonumber(t[2]) / 1000)
 local capacity = tonumber(ARGV[1])
 local rate = tonumber(ARGV[2])
+local cost = tonumber(ARGV[3])
 local held = redis.call('HMGET', KEYS[1], 't', 'l')
 local left = tonumber(held[1]) or capacity
 local last = tonumber(held[2]) or now
 left = math.min(capacity, left + math.max(0, now - last) / 1000 * rate)
-if left < 1 then return math.max(1, math.ceil((1 - left) / rate)) end
-redis.call('HSET', KEYS[1], 't', tostring(left - 1), 'l', now)
+if left < cost then return math.max(1, math.ceil((cost - left) / rate)) end
+redis.call('HSET', KEYS[1], 't', tostring(left - cost), 'l', now)
 redis.call('PEXPIRE', KEYS[1], math.ceil(capacity / rate * 1000) + 60000)
 return 0
 `;
@@ -56,11 +57,11 @@ export function createValkeyBuckets(
     client.connect().catch(() => undefined);
   };
   return {
-    async take({ key, capacity, refillPerSec }: SharedBucket) {
+    async take({ key, capacity, refillPerSec }: SharedBucket, cost: number) {
       const deadline = AbortSignal.timeout(options.timeoutMs);
       try {
         // Throws at once while disconnected (no offline queue), and rejects later on a server error.
-        const call = client.eval(TAKE, 1, key, String(capacity), String(refillPerSec));
+        const call = client.eval(TAKE, 1, key, String(capacity), String(refillPerSec), String(cost));
         const wait: unknown = await untilAbort(call, deadline);
         if (typeof wait !== "number" || !Number.isInteger(wait) || wait < 0) throw new Error("valkey: odd answer");
         return wait === 0 ? { ok: true } : { ok: false, retryAfterS: wait };

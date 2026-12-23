@@ -1,6 +1,12 @@
 // Web search (routes/(app)/search) and people search (routes/(app)/explore) for a member: the query as the API takes
 // it, and its results or the catalog code that says why not. The query is never logged; the gate's log line names the route, not the URL.
-import { isSearchFreshness, type SearchCategory, type SearchFilters, type SearchCapabilities } from "#lib/search.ts";
+import {
+  isSearchFreshness,
+  MAX_SEARCH_SOURCES,
+  type SearchCategory,
+  type SearchFilters,
+  type SearchCapabilities,
+} from "#lib/search.ts";
 import type { Cookies } from "@sveltejs/kit";
 import { AppError, type ErrorCode, messageOf } from "#lib/errors/index.ts";
 import type { PeopleOrder, Refusal } from "#lib/server/accounts/index.ts";
@@ -35,6 +41,18 @@ export const searchWeb = (
   searched(cookies, "search.unavailable", () =>
     services().accounts.searchWeb(member.token, deadline, query, page, category, filters),
   );
+
+/**
+ * Whether the member and the site may still ask as many sources as this search does. A query with a `!` may name
+ * sources itself, which SearXNG then asks instead of the chosen ones, so it counts as the most one search asks.
+ */
+export async function maySearch(member: Member, query: string, filters: SearchFilters): Promise<boolean> {
+  const sources = query.includes("!") ? MAX_SEARCH_SOURCES : (filters.engines?.length ?? MAX_SEARCH_SOURCES);
+  const { limiter } = services();
+  // The member's share first, so one who is over theirs spends none of the site's.
+  if (!(await limiter.consume("searchSources", { did: member.did }, sources)).ok) return false;
+  return (await limiter.consume("searchSources", { ip: null }, sources)).ok;
+}
 
 /** Preference storage is shared with privacy settings, but these failures concern search defaults. */
 export function searchPreferencesMessage(code: ErrorCode, action: "loaded" | "saved" | "restored" = "loaded"): string {
@@ -121,8 +139,9 @@ export function filtersOf(
     filters.engines = selectedEngines.filter((name) => categoryEngines.some((engine) => engine.name === name));
     if (selectedEngines.length === 0)
       message ??= "Choose at least one search source in Filters, or update your saved source choices.";
+    else if (selectedEngines.length > MAX_SEARCH_SOURCES)
+      message ??= `One search can ask up to ${MAX_SEARCH_SOURCES} sources. Choose ${MAX_SEARCH_SOURCES} or fewer in Filters.`;
     else if (
-      selectedEngines.length > 500 ||
       new Set(selectedEngines).size !== selectedEngines.length ||
       selectedEngines.some((name) => name.length > 100 || !categoryEngines.some((engine) => engine.name === name))
     )

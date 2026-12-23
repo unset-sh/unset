@@ -20,6 +20,7 @@ services:
     volumes:
       - ./settings.yml:/etc/searxng/settings.yml:ro
       - ./extension/unset_json_images.py:/usr/local/searxng/searx/plugins/unset_json_images.py:ro
+      - ./extension/unset_engine_limit.py:/usr/local/searxng/searx/plugins/unset_engine_limit.py:ro
     # The image's own unprivileged user, so nothing in it runs as root.
     user: "977:977"
     tmpfs: ["/var/cache/searxng:uid=977,gid=977"]

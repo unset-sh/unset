@@ -430,7 +430,7 @@ describe("SearXNG search filters", () => {
       { engines: [" brave"] },
       { engines: ["brave\n"] },
       { engines: ["b".repeat(101)] },
-      { engines: Array.from({ length: 501 }, (_, index) => `engine${index}`) },
+      { engines: Array.from({ length: 13 }, (_, index) => `engine${index}`) },
       { language: "en&engines=evil" },
     ]) {
       expect(await search("garden", 1, "web", filters as never)).toEqual({ ok: false, reason: "unavailable" });
