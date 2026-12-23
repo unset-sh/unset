@@ -2,13 +2,18 @@
   // After signing out, or after deleting the unset account (Settings › Account sends `?deleted=1`, or
   // `?deleted=soon` while the rest is still being deleted). After signing out, only this browser was signed out; the account's own server keeps its session. The flag only changes the words: the deletion itself
   // happened, or did not, on the server.
+  import { onMount } from "svelte";
   import { resolve } from "$app/paths";
   import { page } from "$app/state";
   import { Button } from "@unset-sh/ui/components/ui/button/index.js";
   import * as Card from "@unset-sh/ui/components/ui/card/index.js";
+  import { tellSignedOut } from "#lib/shell/every-tab.ts";
 
   const deleted = $derived(page.url.searchParams.get("deleted") === "1");
   const deleting = $derived(page.url.searchParams.get("deleted") === "soon");
+
+  // The server has ended the session by now, so the browser's other tabs can find that out.
+  onMount(tellSignedOut);
 </script>
 
 <svelte:head

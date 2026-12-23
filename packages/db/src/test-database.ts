@@ -5,8 +5,12 @@
 // skipping them, so a missing database can never pass for a green run.
 //
 // Each test file makes its own databases, owned by `migrator`, and drops them at the end. `migrator` is created with
-// CREATEROLE and nothing else, with a password only this run knows.
-import { randomBytes } from "node:crypto";
+// CREATEROLE and nothing else.
+//
+// Roles belong to the whole server, so several runs on one Postgres share them. Each change to a role, the migrations'
+// own included, waits for the other runs (Postgres refuses two at once: "tuple concurrently updated"), and each run
+// gives a role the same password, so none locks another out.
+import { createHmac, randomBytes } from "node:crypto";
 import { SQL } from "bun";
 import type { Connection } from "@unset-sh/server-kit";
 import { MIGRATIONS, migrate } from "./migrate.ts";
@@ -31,6 +35,9 @@ export function adminConnection(database: string): SQL {
   });
 }
 
+/** The advisory lock around changes to the server's roles: "test" in ASCII. */
+const ROLES_LOCK = 0x74657374;
+
 /** 24 random bytes as hex: long enough for any password rule, and safe inside a SQL literal. */
 export const randomPassword = (): string => randomBytes(24).toString("hex");
 
@@ -44,10 +51,7 @@ export type TestPostgres = {
   readonly sql: (database: string, text: string) => Promise<string>;
   /** A new database with the repository's migrations applied, as the migrate image applies them. */
   readonly migratedDatabase: () => Promise<string>;
-  /**
-   * How a process connects to `database` as its runtime role. The role gets a password only this run knows; roles are
-   * cluster-global, so it is set once per run and shared.
-   */
+  /** How a process connects to `database` as its runtime role, whose password is set once per run. */
   readonly connectionAs: (database: string, role: RuntimeRole) => Promise<Connection>;
   readonly empty: (database: string) => Promise<void>;
   readonly stop: () => Promise<void>;
@@ -55,17 +59,41 @@ export type TestPostgres = {
 
 export type RuntimeRole = "backend" | "backend_auth" | "door" | "indexer" | "plugin_operator";
 
-/** Connects as the superuser, (re)creates `migrator` with a fresh password, and tracks the databases it makes. */
+/** Connects as the superuser, creates `migrator` when missing, and tracks the databases it makes. */
 export async function startTestPostgres(): Promise<TestPostgres> {
   const admin = adminConnection(env.PGDATABASE ?? "postgres");
-  const migratorPassword = randomPassword();
   await admin.unsafe(`SET password_encryption = 'scram-sha-256'`);
-  await admin.unsafe(`DO $$ BEGIN
-    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'migrator') THEN
-      CREATE ROLE migrator LOGIN NOSUPERUSER NOCREATEDB CREATEROLE NOREPLICATION NOBYPASSRLS;
-    END IF;
-  END $$`);
-  await admin.unsafe(`ALTER ROLE migrator PASSWORD '${migratorPassword}'`);
+  // One at a time in this run as well: the lock is the connection's, which would get it twice.
+  let last: Promise<unknown> = Promise.resolve();
+  const changingRoles = <T>(change: () => Promise<T>): Promise<T> => {
+    const turn = last.then(async () => {
+      await admin`SELECT pg_advisory_lock(${ROLES_LOCK})`;
+      try {
+        return await change();
+      } finally {
+        await admin`SELECT pg_advisory_unlock(${ROLES_LOCK})`;
+      }
+    });
+    last = turn.then(
+      () => undefined,
+      () => undefined,
+    );
+    return turn;
+  };
+  const [server] = (await admin`SELECT system_identifier::text AS id FROM pg_control_system()`) as { id: string }[];
+  const passwordOf = (role: string): string =>
+    createHmac("sha256", env.PGPASSWORD ?? "")
+      .update(`${server?.id}:${role}`)
+      .digest("hex");
+  const migratorPassword = passwordOf("migrator");
+  await changingRoles(async () => {
+    await admin.unsafe(`DO $$ BEGIN
+      IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'migrator') THEN
+        CREATE ROLE migrator LOGIN NOSUPERUSER NOCREATEDB CREATEROLE NOREPLICATION NOBYPASSRLS;
+      END IF;
+    END $$`);
+    await admin.unsafe(`ALTER ROLE migrator PASSWORD '${migratorPassword}'`);
+  });
   const databases: string[] = [];
   const sql = async (database: string, text: string): Promise<string> => {
     const client = adminConnection(database);
@@ -89,8 +117,8 @@ export async function startTestPostgres(): Promise<TestPostgres> {
   // The promise, so two pools asked for at once for one role share its password.
   const passwords = new Map<RuntimeRole, Promise<string>>();
   const givePassword = async (role: RuntimeRole): Promise<string> => {
-    const password = randomPassword();
-    await admin.unsafe(`ALTER ROLE ${role} PASSWORD '${password}'`);
+    const password = passwordOf(role);
+    await changingRoles(() => admin.unsafe(`ALTER ROLE ${role} PASSWORD '${password}'`));
     return password;
   };
   const connectionAs = async (database: string, role: RuntimeRole): Promise<Connection> => {
@@ -120,7 +148,7 @@ export async function startTestPostgres(): Promise<TestPostgres> {
         password: migratorPassword,
         tls: false as const,
       };
-      const result = await migrate({ connection, ...MIGRATIONS, log: silent, retryDelaysMs: [] });
+      const result = await changingRoles(() => migrate({ connection, ...MIGRATIONS, log: silent, retryDelaysMs: [] }));
       if (!result.ok) throw new Error(`test migrations failed: ${result.reason}`);
       return database;
     },

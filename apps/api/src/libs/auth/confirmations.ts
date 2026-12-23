@@ -11,6 +11,7 @@ import type { StepUp } from "../../modules/security/passkey/contracts.ts";
 import type { CodeRefusal, ConfirmationsPort, Gate, SendMail } from "../../modules/security/confirmation/contracts.ts";
 import type { CodeAttempts } from "./code-attempts.ts";
 import {
+  asCaller,
   CHAT_RESET_S,
   chatResetKey,
   codeDayKey,
@@ -19,6 +20,7 @@ import {
   emailCodeKey,
   FIRST_PASSKEY_SIGN_IN_S,
   keepVerification,
+  readSession,
   STEP_UP_S,
   stepUpKey,
   usedTotpKey,
@@ -59,9 +61,7 @@ type EmailCode = {
  */
 export type MethodChanges = <T>(userId: string, work: () => Promise<T>) => Promise<T>;
 
-const sessionOf = (auth: Auth, headers: Headers) =>
-  auth.api.getSession({ headers, query: { disableCookieCache: true } });
-type Found = NonNullable<Awaited<ReturnType<typeof sessionOf>>>;
+type Found = NonNullable<Awaited<ReturnType<typeof readSession>>>;
 
 const twoFactorOf = async (context: Context, userId: string) =>
   context.adapter.findOne<TwoFactorRow>({ model: "twoFactor", where: [{ field: "userId", value: userId }] });
@@ -98,7 +98,7 @@ export async function confirmationState(
   headers: Headers,
   passkeyOnly = false,
 ): Promise<{ state: StepUp; found: Found | null }> {
-  const found = await sessionOf(auth, headers);
+  const found = await readSession(auth, headers);
   if (found === null) return { state: "no_session", found };
   const context = await auth.$context;
   const has = passkeyOnly ? await hasPasskey(context, found) : await hasMethod(context, found);
@@ -131,7 +131,7 @@ export async function gatedChange<T>(
   headers: Headers,
   change: (found: Found, first: boolean) => Promise<T>,
 ): Promise<T | Gate> {
-  const found = await sessionOf(auth, headers);
+  const found = await readSession(auth, headers);
   if (found === null) return "no_session";
   return alone(found.user.id, async () => {
     const { gate, first } = await changeGateOf(auth, headers);
@@ -143,7 +143,7 @@ export async function takeConfirmation(
   auth: Auth,
   headers: Headers,
 ): Promise<"no_session" | "passkey_required" | null> {
-  const found = await sessionOf(auth, headers);
+  const found = await readSession(auth, headers);
   if (found === null) return "no_session";
   const context = await auth.$context;
   if (!(await hasMethod(context, found))) return null;
@@ -337,7 +337,7 @@ export function createConfirmations(
 
   return {
     async methods(headers) {
-      const found = await sessionOf(auth, headers);
+      const found = await readSession(auth, headers);
       if (found === null) return { ok: false, reason: "no_session" };
       const ctx = await context;
       const row = await twoFactorOf(ctx, found.user.id);
@@ -358,7 +358,9 @@ export function createConfirmations(
         if ((await twoFactorOf(await context, found.user.id))?.verified === true) return "already_set" as const;
         // An app started and never proven is started again: the plugin replaces its secret and codes.
         await noSessionSwap(found);
-        const started = await auth.api.enableTwoFactor({ headers, body: { method: "totp" } });
+        const started = await asCaller(auth, headers, () =>
+          auth.api.enableTwoFactor({ headers, body: { method: "totp" } }),
+        );
         if (started.method !== "totp" || started.totpURI === undefined || started.backupCodes === undefined)
           throw new Error("confirmations: the plugin enabled no authenticator");
         return { uri: labelled(started.totpURI, label), backupCodes: started.backupCodes };
@@ -375,7 +377,7 @@ export function createConfirmations(
         return counted(found.user.id, async () => {
           try {
             return await usedOnce(await context, found.user.id, code, () =>
-              auth.api.verifyTOTP({ headers, body: { code } }),
+              asCaller(auth, headers, () => auth.api.verifyTOTP({ headers, body: { code } })),
             );
           } catch (error) {
             if (refusal(error) === "INVALID_CODE") return false;
@@ -401,7 +403,7 @@ export function createConfirmations(
     async newBackupCodes(headers) {
       const result = await gated(headers, async (found) => {
         if ((await twoFactorOf(await context, found.user.id))?.verified !== true) return "not_found" as const;
-        return (await auth.api.generateBackupCodes({ headers, body: {} })).backupCodes;
+        return (await asCaller(auth, headers, () => auth.api.generateBackupCodes({ headers, body: {} }))).backupCodes;
       });
       return Array.isArray(result) ? { ok: true, backupCodes: result } : { ok: false, reason: result };
     },
@@ -415,7 +417,7 @@ export function createConfirmations(
     // Proving the address confirms nothing: the change that started it was already gated. A code sent as the member's
     // first way to confirm expires once they have another.
     async verifyEmail(headers, code) {
-      const found = await sessionOf(auth, headers);
+      const found = await readSession(auth, headers);
       if (found === null) return "no_session";
       return alone(found.user.id, async () => {
         let proven: { email: string; first: boolean } | null = null;
@@ -428,7 +430,7 @@ export function createConfirmations(
         if (result !== "ok" || proven === null) return result === "ok" ? "code_expired" : result;
         const { email, first } = proven as { email: string; first: boolean };
         const ctx = await context;
-        if (first && (await hasMethod(ctx, (await sessionOf(auth, headers)) ?? found))) return "code_expired";
+        if (first && (await hasMethod(ctx, (await readSession(auth, headers)) ?? found))) return "code_expired";
         await ctx.internalAdapter.updateUser(found.user.id, {
           securityEmail: email,
           securityEmailVerifiedAt: new Date(),
@@ -451,7 +453,7 @@ export function createConfirmations(
     },
 
     async sendCode(headers) {
-      const found = await sessionOf(auth, headers);
+      const found = await readSession(auth, headers);
       if (found === null) return "no_session";
       const email = verifiedEmailOf(found);
       if (email === null) return "method_missing";
@@ -459,11 +461,11 @@ export function createConfirmations(
     },
 
     async confirm(headers, { method, code, chatReset }) {
-      const asked = await sessionOf(auth, headers);
+      const asked = await readSession(auth, headers);
       if (asked === null) return "no_session";
       return alone(asked.user.id, async () => {
         // Read again: a method may have been removed or replaced while this waited, and no other change starts now.
-        const found = await sessionOf(auth, headers);
+        const found = await readSession(auth, headers);
         if (found === null) return "no_session";
         const ctx = await context;
         if (method === "email") {
@@ -479,8 +481,12 @@ export function createConfirmations(
           }
           try {
             if (method === "authenticator")
-              return await usedOnce(ctx, found.user.id, code, () => auth.api.verifyTOTP({ headers, body: { code } }));
-            await auth.api.verifyBackupCode({ headers, body: { code, disableSession: true } });
+              return await usedOnce(ctx, found.user.id, code, () =>
+                asCaller(auth, headers, () => auth.api.verifyTOTP({ headers, body: { code } })),
+              );
+            await asCaller(auth, headers, () =>
+              auth.api.verifyBackupCode({ headers, body: { code, disableSession: true } }),
+            );
             return true;
           } catch (error) {
             const code = refusal(error);

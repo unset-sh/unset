@@ -196,6 +196,8 @@ export async function publicPage(
       readonly noPage?: true;
       /** The page names no level, so only the cards here are for anyone else (visibility.ts `cardsLevel`). */
       readonly noLevel?: true;
+      /** How many cards the page lists that are not there or cannot be made out; absent when none. For its owner only. */
+      readonly leftOut?: number;
     }
   | { readonly ok: false; readonly reason: "unavailable" | "failed" }
 > {
@@ -215,6 +217,7 @@ export async function publicPage(
   const refs = cardRefs(did, stored.value).filter(keep);
   if (refs.length > 0) await ahead?.(refs.map((ref) => ref.rkey));
   const cards: PublicCard[] = [];
+  let leftOut = 0;
   // A full page is up to 100 reads: too slow in sequence, too many at once, so they go in groups of READS_AT_ONCE. A
   // stored record can be 1 MiB of anything, so only the card read from it is kept.
   for (let start = 0; start < refs.length; start += READS_AT_ONCE) {
@@ -225,6 +228,7 @@ export async function publicPage(
       if (!record.ok) {
         switch (record.reason) {
           case "not_found":
+            leftOut += 1;
             continue;
           case "unavailable":
             return { ok: false, reason: "unavailable" };
@@ -235,7 +239,8 @@ export async function publicPage(
         }
       }
       const card = publicCard(did, ref, record.value);
-      if (card !== undefined) cards.push(card);
+      if (card === undefined) leftOut += 1;
+      else cards.push(card);
     }
   }
   return {
@@ -243,6 +248,7 @@ export async function publicPage(
     cards,
     visibility: readVisibility(stored.value),
     ...(namesLevel(stored.value) ? {} : { noLevel: true }),
+    ...(leftOut === 0 ? {} : { leftOut }),
   };
 }
 
@@ -266,6 +272,7 @@ export async function publicMember(
       readonly noPage?: true;
       /** As in `publicPage`. */
       readonly noLevel?: true;
+      readonly leftOut?: number;
     }
   | { readonly ok: false; readonly reason: "not_found" | "unavailable" | "failed" }
 > {
@@ -284,6 +291,7 @@ export async function publicMember(
         visibility: page.visibility,
         ...(page.noPage ? { noPage: true } : {}),
         ...(page.noLevel ? { noLevel: true } : {}),
+        ...(page.leftOut === undefined ? {} : { leftOut: page.leftOut }),
       }
     : page;
 }

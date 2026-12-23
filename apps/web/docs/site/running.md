@@ -152,6 +152,10 @@ Look again when adapter-bun exports a handler or a hook that runs for every resp
 - A deadline, `REQUEST_DEADLINE_MS` unless the route has its own, counted from the first rate limit. Past it the visitor
   gets 503. The calls to the API made for the request stop then, and also when the browser goes away first, which is
   logged with the status 499. A session read cut short this way never signs anyone out.
+- What a page can be drawn without, such as the bell or the viewer's follow, gets 8 seconds of that (`src/lib/server/extras.ts`).
+  The API stops waiting for a signed-in reader's extra cards on a public page 15 seconds after the request began, also
+  when the page changed and is read again, and answers with what a visitor sees. The 15 seconds do not limit the reads a
+  visitor waits for too. With every optional read silent the page takes about 23 seconds, so those have about 7.
 - The renewed session cookie, once, on whatever the answer is: a page, a redirect, an error or a refusal. Only a
   refusal after the route began, as at the deadline, leaves it out: the route may have ended or replaced the session.
 - One log line per response the hook handles, one per response `server.ts` answers itself (a host refusal as
@@ -381,6 +385,24 @@ to the page's own account again lets the same window save. A form drawn for a vi
 and is refused once somebody signed in; one drawn for a member and sent after they signed out goes to `/login`, never on
 as a visitor's. This guards against a mix-up, not an attack: backend still authorises every operation by the session.
 
+Signing out in one tab signs out every tab of that browser; other browsers and devices stay signed in. A window shows
+its member's page only while it is certain they are still signed in (`src/lib/shell/every-tab.ts`). It asks
+`GET /session`: 204 while the member it was opened for is signed in, 401 for nobody, 409 for somebody else. That always
+asks backend, and counts as no use of the session (`session-use: none`), so a tab left open keeps nobody signed in; it sets and removes no cookie. A
+yes counts for five minutes; a window in view asks every two, and any window when it is shown again or
+comes back online.
+
+The page a sign-out or an account deletion ends on tells the other tabs over a `BroadcastChannel`, naming no account.
+That is only a hint: the tab is covered (`cover.ts`) and asks. A tab the browser freezes or puts in the back/forward
+cache is covered as it goes. A covered page keeps everything in it, typed words included, and comes back with the next
+yes; while no answer comes it stays covered and asks again every five seconds. Only a 401 or a 409 empties it and opens
+`/signed-out`, or `/` when another account is signed in. A window with no script changes only at its next request.
+
+Beside every Sign out the page says that every tab goes and that unsaved changes in them are lost, since a tab the
+browser put to sleep cannot say so itself. The others are asked first, for up to 200 ms
+(`src/lib/shell/sign-out-question.svelte`). If one holds unsaved words, or the page itself does, the member is asked
+before anything ends.
+
 Opening `/notifications` marks its list seen, unless another site sent the browser there (`Sec-Fetch-Site`): that page
 may never have been shown.
 
@@ -401,9 +423,10 @@ and follows chat's answer (`GET /me/chat/setup`).
 Member pages are open only to accounts that agreed to the current terms and privacy notice, and whose email is
 confirmed. Backend keeps the versions a member agreed to (`PUT /me/legal`) and passes them on with every session read
 (`GET /me/session` `legal`); a route whose policy says `session: "required"` sends a member who never agreed, or agreed
-to older versions than the dates at the top of `src/lib/legal/*.md`, to `/setup/terms` first. unset.sh never sees the
-email address and sends no mail: backend asks the member's sign-in server and passes on its answer (`email`). The same
-routes send a member whose server says "not confirmed" to `/setup/email` (`src/lib/server/sign-in/email-gate.ts`).
+to older versions than the dates at the top of `src/lib/legal/*.md`, to `/setup/terms` first. The form sends the
+versions it showed; if a document changed while the page was open, nothing is recorded and the page asks again.
+unset.sh never sees the email address and sends no mail: backend asks the member's sign-in server and passes on its
+answer (`email`). The same routes send a member whose server says "not confirmed" to `/setup/email` (`src/lib/server/sign-in/email-gate.ts`).
 That page explains that the sign-in server confirms the email, offers **Check again** (`POST /setup/email`, which asks
 that server now and carries on to `/setup/continue` once it says confirmed) and **Sign out**. Both pages' policy is
 `session: "onboarding"`: they need a member, and the gates do not apply to them. Pages anyone may see, sign-in,

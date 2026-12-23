@@ -1,12 +1,15 @@
 name: full-stack
 
 # The browser suites (chat, no-js with axe, iphone, pixel) and the real-PDS checks against the whole chatbrowser stack
-# (deploy/environments/chatbrowser), on the images the image-staging-*.yml runs pushed for this commit (built here when
-# dispatched on another branch, which has none), and the Synapse black-box suites, which ci.yml runs only
-# when a change selects chat. Alex chose to run it on every push to staging and nightly, never on
-# a pull request or in the merge queue. It uses no secret: up.sh makes throwaway local ones on the runner, which are
-# never uploaded. The job summary counts each Playwright project's tests, and non-chat-browser says whether the
-# projects other than chat passed. The run still fails when anything does, chat included.
+# (deploy/environments/chatbrowser), on the images the image-staging-*.yml runs pushed for this commit (built here
+# when dispatched on another branch, which has none), the browser tests of web alone (apps/web/e2e/built-web), and the
+# Synapse black-box suites, which ci.yml runs only when a change selects chat, the communities check on a group host of
+# its own, and what a member's spaces, sign-in and ended access rest on, on a PDS of its own. Alex chose to run it on
+# every push to
+# staging and nightly, never on a pull request or in the merge queue. It uses no secret: up.sh makes throwaway local
+# ones on the runner, which are never uploaded. The job summary counts each Playwright project's tests, and
+# non-chat-browser says whether the projects other than chat passed. The run still fails when anything does, chat
+# included.
 
 on:
   push:
@@ -74,6 +77,10 @@ jobs:
         id: projects
         if: ${{ !cancelled() }}
         run: bun scripts/playwright-summary.ts "$RUNNER_TEMP/playwright.json" >> "$GITHUB_STEP_SUMMARY"
+      - name: Browser tests of the built web alone (two tabs, two accounts)
+        if: ${{ !cancelled() }}
+        working-directory: apps/web
+        run: bun run prerequisites && bun run build && bun run e2e:built-web
       - name: Real-PDS checks (space copy, spaces, PDS contract, new card race)
         if: ${{ !cancelled() }}
         working-directory: deploy/environments/chatbrowser
@@ -98,6 +105,7 @@ jobs:
             .agents/artifacts/private-chat/browser/results
             .agents/artifacts/phone/results
             .agents/artifacts/no-js/results
+            .agents/artifacts/built-web/results
             ${{ runner.temp }}/chatbrowser.log
           retention-days: 7
           if-no-files-found: ignore
@@ -162,3 +170,89 @@ jobs:
         run: |
           docker compose -f apps/chat-server-policy/test/compose.yaml down -v
           docker compose -p unset-fulltest --profile chat down -v
+
+  # Where a person's rights in a community end, on the group host unset runs (its public image, by digest).
+  communities:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+          no-cache: true # never restore a runner from a cache another run wrote
+          token: "" # an exact version needs no API call, so the action gets no token
+      - name: Bun is the exact version .bun-version names
+        env:
+          BUN_VERSION_FILE: .bun-version
+        run: test "$(bun --version)" = "$(cat "$BUN_VERSION_FILE")"
+      - run: bun install --frozen-lockfile
+      - run: bun run generate # the lexicons' code, which the API imports
+      - name: Start Postgres
+        run: docker compose -p unset-communities up -d --wait postgres
+      - name: Communities on a real group host
+        env:
+          PGHOST: 127.0.0.1
+          PGUSER: postgres
+          PGPASSWORD: local-only
+        run: bun run check:communities
+      - name: Stop Postgres and remove its volumes
+        if: always()
+        run: docker compose -p unset-communities down -v
+
+  # What a member closes, ends or deletes, and what a sign-in may do, on the PDS unset runs (its public image, by the
+  # digest in deploy/services/atproto/compose.yaml). Each check is a step, so the run names the one that failed.
+  members:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+          no-cache: true # never restore a runner from a cache another run wrote
+          token: "" # an exact version needs no API call, so the action gets no token
+      - name: Bun is the exact version .bun-version names
+        env:
+          BUN_VERSION_FILE: .bun-version
+        run: test "$(bun --version)" = "$(cat "$BUN_VERSION_FILE")"
+      - run: bun install --frozen-lockfile
+      - run: bun run generate # the lexicons' code, which the API imports
+      - name: Start Postgres
+        id: postgres
+        run: docker compose -p unset-members up -d --wait postgres
+      - name: Spaces, what a sign-in may do, and a second sign-in
+        if: ${{ !cancelled() && steps.postgres.outcome == 'success' }}
+        timeout-minutes: 15
+        env:
+          PGHOST: 127.0.0.1
+          PGUSER: postgres
+          PGPASSWORD: local-only
+        run: bun run with:pds bun run check:fence
+      - name: Fewer people chosen while the PDS is stopped
+        if: ${{ !cancelled() && steps.postgres.outcome == 'success' }}
+        timeout-minutes: 10
+        env:
+          PGHOST: 127.0.0.1
+          PGUSER: postgres
+          PGPASSWORD: local-only
+        run: bun run with:pds bun run check:pds-away
+      - name: Ended access, with a PDS stopped or a process killed
+        if: ${{ !cancelled() && steps.postgres.outcome == 'success' }}
+        timeout-minutes: 10
+        env:
+          PGHOST: 127.0.0.1
+          PGUSER: postgres
+          PGPASSWORD: local-only
+        run: bun run check:removals
+      - name: Stop Postgres and remove its volumes
+        if: always()
+        run: docker compose -p unset-members down -v

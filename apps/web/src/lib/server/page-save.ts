@@ -1,7 +1,7 @@
 // The save action every card page shares: reads the editor's form, holds its body limit, and answers what the editor
 // reads (src/lib/page-editor/save-flow.svelte.ts). A failed save or an ended session stays on the page.
 import { fail } from "@sveltejs/kit";
-import { layoutField } from "#lib/card-board/layout.ts";
+import { layoutField, placesField } from "#lib/card-board/layout.ts";
 import { ERROR_CODES, type ErrorCode, messageOf } from "#lib/errors/index.ts";
 import type { DocumentDraft, DocumentSave, Refusal } from "#lib/server/accounts/index.ts";
 import { MAX_SAVE_BYTES } from "#lib/page-editor/limits.ts";
@@ -25,6 +25,7 @@ function sentBytes(documents: readonly DocumentDraft[]): number {
     body.append("audience", "audience" in document ? (document.audience ?? "") : "");
     body.append("text", "text" in document ? document.text : "");
     body.append("layout", "layout" in document && document.layout !== undefined ? layoutField(document.layout) : "");
+    body.append("from", "from" in document && document.from !== undefined ? placesField(document.from) : "");
     body.append("surface", "surface" in document && document.surface !== undefined ? document.surface : "");
     body.append("content", "content" in document ? JSON.stringify(document.content) : "");
   }

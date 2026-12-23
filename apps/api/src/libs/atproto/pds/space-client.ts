@@ -106,12 +106,12 @@ export async function latestRev(client: Client, space: string): Promise<string |
   }
 }
 
-/** The bytes of a file a record of the account names, or null when the PDS refuses it. */
+/** The bytes of a file a record of the account names, or null when the PDS says it has no such file. */
 export async function readFile(client: Client, space: string, cid: string): Promise<Uint8Array | null> {
   const params = { space, repo: client.assertDid, cid } as lexicons.com.atproto.space.getBlob.$Params;
   const answer = await client.xrpcSafe(spaces.getBlob, { params });
   if (answer.success) return answer.body;
-  if ("status" in answer) return null;
+  if (isRefusal(answer, notFound("BlobNotFound"))) return null;
   throw answer;
 }
 
@@ -129,6 +129,7 @@ function pages(
   names: (entry: Json) => boolean,
   ask: (client: Client, page: PageQuery) => Promise<unknown>,
   left: Allowance = listingAllowance(),
+  clearEnd = false,
 ) {
   return pagesOf(
     async (page) => {
@@ -142,6 +143,7 @@ function pages(
     },
     names,
     left,
+    clearEnd,
   );
 }
 
@@ -179,15 +181,15 @@ export const spaceMembers = (client: Client, space: string, left?: Allowance) =>
     left,
   );
 
-/** Every page of `collection` in the member's public repo. */
-export async function* publicRecords(client: Client, collection: string, left?: Allowance) {
+/** Every page of `collection` in the member's public repo; `clearEnd` as for `pagesOf`. */
+export async function* publicRecords(client: Client, collection: string, left?: Allowance, clearEnd = false) {
   const nsid = collection as Parameters<Client["listRecords"]>[0];
   const ask = (reading: Client, page: PageQuery) => reading.listRecords(nsid, { ...UNCHECKED, ...page });
   const from = `at://${client.assertDid}/${collection}/`;
   const keyOf = (uri: unknown) =>
     typeof uri === "string" && uri.startsWith(from) ? uri.slice(from.length) : undefined;
   const names = ({ uri, cid }: Json) => isRecordVersion(collection, { rkey: keyOf(uri), cid });
-  for await (const page of pages(client, "records", names, ask, left)) {
+  for await (const page of pages(client, "records", names, ask, left, clearEnd)) {
     yield page.map(({ uri, cid, value }) => ({ rkey: keyOf(uri) as string, cid: cid as string, value }));
   }
 }
@@ -316,9 +318,13 @@ export async function getRecord(
   type: SpaceType = PRIVATE_SPACE,
 ) {
   const space = await findSpace(client, did, type);
-  if (space === undefined) return null;
+  return space === undefined ? null : recordIn(client, space, { collection, rkey });
+}
+
+/** One record of the member's own repo in `space`, or null when it is not there. */
+export async function recordIn(client: Client, space: string, at: RecordKey) {
   try {
-    return await readRecord(client, space, { collection, rkey });
+    return await readRecord(client, space, at);
   } catch (error) {
     if (isNotFound(error)) return null;
     throw error;

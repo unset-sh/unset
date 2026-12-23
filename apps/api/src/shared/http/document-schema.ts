@@ -2,6 +2,7 @@
 // (modules/communities) take the same shapes.
 import { t } from "elysia";
 import { SURFACES } from "../records/card-kinds.ts";
+import type { OwnedSave } from "../documents/own-documents.ts";
 import { CONTENT_FIELD } from "../documents/save-content.ts";
 import { VISIBILITIES } from "../documents/visibility.ts";
 import { closed, Layout } from "./schema.ts";
@@ -78,6 +79,8 @@ const Content = t.Union([
   closed({ kind: t.Literal("pictures"), ...picturesFields(0, ImageWrite) }),
 ]);
 
+const PlacedFrom = t.Optional(t.Array(t.Nullable(Layout), { minItems: 1, maxItems: 2 }));
+
 /** What every owner card carries: its record key, the CID the editor must swap on, and its layout on the page. */
 /** A card's own level; absent follows the page. A card that is not public lives in the member's personal space. */
 export const CardLevel = t.UnionEnum(VISIBILITIES);
@@ -123,6 +126,8 @@ export const OwnedDocumentsBody = closed({
  * `key` on a stored card is a 400. `audience`, on an entry that writes text or content to the caller's own page, is the level the
  * editor showed the card at (its own, else the page's); one that more people would read now is refused
  * (`audience_widened`), and an absent one counts as only the caller. A community's tab is its audience: it is not read.
+ * `from`, on an entry that changes a stored card's layout, lists where the editor may find the card (null: no layout).
+ * One found anywhere else but the new place was moved meanwhile: a conflict, and nothing of that entry is written.
  */
 export const DocumentEditBody = closed({
   documents: t.Array(
@@ -134,6 +139,7 @@ export const DocumentEditBody = closed({
         audience: t.Optional(CardLevel),
         text: Text,
         layout: t.Optional(t.Nullable(Layout)),
+        from: PlacedFrom,
         surface: t.Optional(Surface),
       }),
       closed({ rkey: Rkey, cid: Cid, delete: t.Literal(true) }),
@@ -150,6 +156,7 @@ export const DocumentEditBody = closed({
         content: Content,
         surface: t.Optional(Surface),
         layout: t.Optional(t.Nullable(Layout)),
+        from: PlacedFrom,
       }),
       closed({
         rkey: Rkey,
@@ -157,8 +164,15 @@ export const DocumentEditBody = closed({
         restyle: t.Literal(true),
         surface: Surface,
         layout: t.Optional(t.Nullable(Layout)),
+        from: PlacedFrom,
       }),
-      closed({ rkey: Rkey, cid: Cid, place: t.Literal(true), layout: t.Optional(t.Nullable(Layout)) }),
+      closed({
+        rkey: Rkey,
+        cid: Cid,
+        place: t.Literal(true),
+        layout: t.Optional(t.Nullable(Layout)),
+        from: PlacedFrom,
+      }),
     ]),
     { maxItems: 100 },
   ),
@@ -196,3 +210,13 @@ export function namesEachCardOnce(
   }
   return true;
 }
+
+/** A save's outcome as `SavedDocumentsBody` takes it, in lists the body may own. */
+export const savedBody = ({ saved, deleted, conflicts, refused, unsaved, stopped }: OwnedSave) => ({
+  saved: saved.map((document) => ({ ...document })),
+  deleted: deleted.map((document) => ({ ...document })),
+  conflicts: conflicts.map((document) => ({ ...document })),
+  refused: refused.map((document) => ({ ...document })),
+  unsaved: unsaved.map((document) => ({ ...document })),
+  ...(stopped === undefined ? {} : { stopped }),
+});

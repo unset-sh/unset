@@ -51,6 +51,7 @@ import {
   putRecord,
   readFile,
   readRecord,
+  recordIn,
   removeMembers,
   SPACE_POLICIES,
   spaceMembers,
@@ -241,13 +242,26 @@ export function createPrivatePages(pdsCall: PdsCall) {
       did: Did,
       keep: (ref: CardRef) => boolean,
       gone?: GonePictures,
-    ): Promise<{ readonly ok: true; readonly cards: readonly PublicCard[] } | { readonly ok: false }> {
+    ): Promise<
+      | {
+          readonly ok: true;
+          readonly cards: readonly PublicCard[];
+          readonly listed: readonly CardRef[];
+          readonly leftOut?: number;
+        }
+      | { readonly ok: false; readonly listed: readonly CardRef[] | null }
+    > {
+      // Outside the call, which may be made again: what its last read of the page said holds when a later read fails.
+      let listed: CardRef[] | null = null;
       const result = await pdsCall(
         context(),
         did,
         async (_agent, client) => {
           const space = await findSpace(client, did);
-          if (space === undefined) return [];
+          if (space === undefined) {
+            listed = [];
+            return { cards: [] };
+          }
           const read = async (collection: string, rkey: string): Promise<PublicRecordRead> => {
             try {
               return { ok: true, value: (await readRecord(client, space, { collection, rkey })).value };
@@ -256,13 +270,19 @@ export function createPrivatePages(pdsCall: PdsCall) {
               throw error;
             }
           };
-          const page = await publicPage(did, withoutPicturesIn(gone, read), keep);
+          const refs: CardRef[] = [];
+          const page = await publicPage(did, withoutPicturesIn(gone, read), (ref) => {
+            refs.push(ref);
+            listed = refs;
+            return keep(ref);
+          });
           if (!page.ok) throw new Error("private page could not be read");
-          return page.cards;
+          listed = refs;
+          return { cards: page.cards, ...(page.leftOut === undefined ? {} : { leftOut: page.leftOut }) };
         },
         { idempotent: true },
       );
-      return result.kind === "ok" ? { ok: true, cards: result.value } : { ok: false };
+      return result.kind === "ok" ? { ok: true, ...result.value, listed: listed ?? [] } : { ok: false, listed };
     },
   };
 }
@@ -270,7 +290,8 @@ export function createPrivatePages(pdsCall: PdsCall) {
 /**
  * A library image in a member's personal space (a private card's picture), read with their own grant: the record at
  * version `cid`, then its file (com.atproto.space.getBlob), answered only when it is the WebP the record names, with
- * Exif and XMP stripped as public-image.ts does. The caller decides first whether the viewer may see it, and checks it
+ * Exif and XMP stripped as public-image.ts does. `not_found` only when the PDS says so: one it, or the member's ended
+ * sign-in, keeps from being read now is `unavailable`. The caller decides first whether the viewer may see it, and checks it
  * for anyone but the owner (wiring/images.ts).
  */
 export function createPrivateImages(pdsCall: PdsCall) {
@@ -281,7 +302,7 @@ export function createPrivateImages(pdsCall: PdsCall) {
       cid: string,
     ): Promise<
       | { readonly ok: true; readonly bytes: Uint8Array; readonly pixels: { width: number; height: number } }
-      | { readonly ok: false; readonly reason: "not_found" }
+      | { readonly ok: false; readonly reason: "not_found" | "unavailable" }
     > => {
       const result = await pdsCall(
         context(),
@@ -289,7 +310,7 @@ export function createPrivateImages(pdsCall: PdsCall) {
         async (_agent, client) => {
           const space = await findSpace(client, did);
           if (space === undefined) return null;
-          const record = await getRecord(client, did, IMAGE_COLLECTION, rkey);
+          const record = await recordIn(client, space, { collection: IMAGE_COLLECTION, rkey });
           if (record === null || record.cid !== cid) return null;
           const parsed = parseImageRecord(record.value);
           if (!parsed.ok) return null;
@@ -300,9 +321,8 @@ export function createPrivateImages(pdsCall: PdsCall) {
         },
         { idempotent: true },
       );
-      return result.kind === "ok" && result.value !== null
-        ? { ok: true, ...result.value }
-        : { ok: false, reason: "not_found" };
+      if (result.kind !== "ok") return { ok: false, reason: "unavailable" };
+      return result.value === null ? { ok: false, reason: "not_found" } : { ok: true, ...result.value };
     },
   };
 }
@@ -566,10 +586,23 @@ export function createPrivateRecords(pdsCall: PdsCall) {
     result.kind === "ok"
       ? { ok: true as const, value: result.value }
       : { ok: false as const, failure: failureOf(result) };
+  /** Each of `keys`, null where there is none, over one session and one look for the space. */
+  const getAll = (did: Did, keys: readonly (readonly [collection: string, rkey: string])[]) =>
+    pdsCall(
+      context(),
+      did,
+      async (_agent, client) => {
+        const space = await findSpace(client, did);
+        if (space === undefined) return keys.map(() => null);
+        return Promise.all(keys.map(([collection, rkey]) => recordIn(client, space, { collection, rkey })));
+      },
+      { idempotent: true },
+    ).then((result) => done(result));
   return {
+    getAll,
     get: (did: Did, collection: string, rkey: string) =>
-      pdsCall(context(), did, (_agent, client) => getRecord(client, did, collection, rkey), { idempotent: true }).then(
-        (result) => done(result),
+      getAll(did, [[collection, rkey]]).then((read) =>
+        read.ok ? { ok: true as const, value: read.value[0] ?? null } : read,
       ),
     list: (did: Did, collection: string) =>
       pdsCall(

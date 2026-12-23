@@ -13,6 +13,8 @@ import {
   createAccounts,
   createAuth,
   createAuthDatabase,
+  createCodeAttempts,
+  createConfirmations,
   createDeletionRequests,
   createPasskeys,
   createSessions,
@@ -35,6 +37,7 @@ import { eraseMember } from "../modules/account/erasure.ts";
 import { exportMember, spacesOf } from "../modules/account/export.ts";
 import type { Localpart } from "../domains/chat/account.ts";
 import type { EmailAnswer } from "../shared/identity/email.ts";
+import { routeAuthz } from "../shared/http/route-guards.ts";
 import { type Did, IdentityError, parseDid } from "../shared/identity/index.ts";
 import { Secret } from "@unset-sh/server-kit";
 import { createChat } from "../modules/chat/service.ts";
@@ -46,6 +49,7 @@ import { createLogger } from "../shared/log/index.ts";
 import { createServer } from "../serve.ts";
 import { type Attest, cbor, der, none, selfPacked, withCertificates } from "./test-deps/attestations.ts";
 import { testDeps, WEB_ORIGIN } from "./test-deps/index.ts";
+import { sampleOf } from "./test-deps/route-samples.ts";
 
 const DID_A = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
 const DID_B = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb" as Did;
@@ -296,6 +300,7 @@ beforeAll(async () => {
       }),
       sessions: { ...sessions, ...endingChatDevices(sessions, sessionEnds) },
       passkeys,
+      confirmations: createConfirmations(auth, undefined, createCodeAttempts(authDatabase), (_userId, work) => work()),
       accounts: createAccounts(auth, log, signInLock.exclusive),
       deletionRequests: createDeletionRequests(auth, {
         announce: async (userId) => void announced.push(userId),
@@ -2111,6 +2116,29 @@ describe("sign-in and session", () => {
     expect(await whoami(token)).toBe(401);
   });
 
+  test("a check that is no use of the session leaves its end where it is, however often it is asked", async () => {
+    const token = await signIn(DID_B);
+    const stored = String(token.split(".")[0]);
+    const end = () =>
+      admin(`SELECT "expiresAt"::text || ' ' || "updatedAt"::text FROM auth.session WHERE token = '${stored}'`);
+    const check = async (headers: Record<string, string>) => {
+      const response = await call("GET", "/me/session", { headers: { ...bearer(token), ...headers } });
+      return response.status === 200 ? ((await response.json()) as { expiresAt: string }).expiresAt : response.status;
+    };
+    // Two days after its renewal, when any use renews it.
+    await admin(`UPDATE auth.session SET "expiresAt" = now() + interval '5 days' WHERE token = '${stored}'`);
+    const before = await end();
+    const answers = new Set<unknown>();
+    for (let asked = 0; asked < 20; asked += 1) answers.add(await check({ "session-use": "none" }));
+    expect(await end()).toBe(before);
+    expect(answers.size).toBe(1);
+    // The same question as a use renews it.
+    await check({});
+    expect(await end()).not.toBe(before);
+    await admin(`UPDATE auth.session SET "expiresAt" = now() - interval '1 second' WHERE token = '${stored}'`);
+    expect(await check({ "session-use": "none" })).toBe(401);
+  });
+
   test("web gets a signed token; the raw token stored in the database is refused on its own", async () => {
     const token = await signIn(DID_A);
     const [stored, signature] = token.split(".");
@@ -2524,4 +2552,146 @@ describe("confirmed email", () => {
   test("no session is 401", async () => {
     expect((await call("POST", "/me/email/check")).status).toBe(401);
   });
+});
+
+/** Runs `work` while this file's database takes no connection and has lost those it had, as in an outage. */
+async function whileDatabaseAway(work: () => Promise<void>): Promise<void> {
+  const reachable = (yes: boolean) => postgres.sql("postgres", `ALTER DATABASE ${database} ALLOW_CONNECTIONS ${yes}`);
+  await reachable(false);
+  try {
+    await postgres.sql(
+      "postgres",
+      `SELECT count(pg_terminate_backend(pid)) FROM pg_stat_activity WHERE datname = '${database}'`,
+    );
+    await work();
+  } finally {
+    await reachable(true);
+  }
+}
+
+test("while the database is away every route that asks who is calling says so, and the session is there again after", async () => {
+  const token = await signIn(DID_A);
+  // These are open to visitors too, and look up who is reading.
+  const read = ["GET /users/:actor/profile", "GET /users/:actor/images/:rkey/:cid", "GET /search/people"];
+  const routes = Object.entries(routeAuthz(app)).filter(
+    ([route, need]) => read.includes(route) || (need !== undefined && need !== "public"),
+  );
+  expect(routes.length).toBeGreaterThan(100);
+  await whileDatabaseAway(async () => {
+    for (const [route] of routes) {
+      const { path, init } = sampleOf(route);
+      const response = await app.handle(
+        new Request(`http://backend${path}`, { ...init, headers: { ...init.headers, ...bearer(token) } }),
+      );
+      expect({ route, status: response.status, body: await response.json() }).toEqual({
+        route,
+        status: 503,
+        body: { type: "about:blank", title: "Service Unavailable", status: 503, code: "failed" },
+      });
+    }
+  });
+  expect(await whoami(token)).toBe(DID_A);
+});
+
+/**
+ * Runs `work` while the `nth` read of a session's row from now fails in Postgres (`nth` and each later one when it
+ * `lasts`), and answers whether there was such a read.
+ */
+async function whileReadFails(nth: number, lasts: boolean, work: () => Promise<void>): Promise<boolean> {
+  await admin(`CREATE SEQUENCE public.session_reads;
+    CREATE FUNCTION public.session_read() RETURNS boolean LANGUAGE plpgsql VOLATILE SECURITY DEFINER AS $$
+    BEGIN
+      IF nextval('public.session_reads') ${lasts ? ">=" : "="} ${nth} THEN RAISE EXCEPTION 'session read failed'; END IF;
+      RETURN true;
+    END $$;
+    CREATE POLICY session_reads ON auth.session USING (public.session_read());
+    ALTER TABLE auth.session ENABLE ROW LEVEL SECURITY`);
+  try {
+    await work();
+    return (await admin(`SELECT is_called AND last_value >= ${nth} FROM public.session_reads`)) === "t";
+  } finally {
+    await admin(`ALTER TABLE auth.session DISABLE ROW LEVEL SECURITY; DROP POLICY session_reads ON auth.session;
+      DROP FUNCTION public.session_read(); DROP SEQUENCE public.session_reads`);
+  }
+}
+
+describe("a session read that fails partway through a request", () => {
+  type Request = readonly [method: string, path: string, body?: unknown];
+  const withPasskey = async (token: string): Promise<string> => {
+    const { body } = await startRegistration(token);
+    expect((await addPasskey(token, body, await authenticatorAnswer(body.options))).status).toBe(201);
+    await stepUp(token);
+    return String((await passkeysOf(token))[0]?.id);
+  };
+  const withAuthenticator = async (token: string): Promise<void> => {
+    await withPasskey(token);
+    const started = await call("POST", "/me/authenticator-registrations", { headers: bearer(token) });
+    expect(started.status).toBe(201);
+    await admin(`UPDATE auth."twoFactor" SET verified = true`);
+  };
+  const requests: Record<string, (token: string) => Promise<Request>> = {
+    "sign out": async () => ["POST", "/auth/sign-out"],
+    "list the devices": async () => ["GET", "/me/sessions"],
+    "end another device": async (token) => {
+      const other = await signIn(DID_A);
+      const id = await admin(`SELECT id FROM auth.session WHERE token = '${other.split(".")[0]}'`);
+      expect(token).not.toBe(other);
+      return ["DELETE", `/me/sessions/${id}`];
+    },
+    "end the other devices": async () => ["DELETE", "/me/sessions"],
+    "list the passkeys": async () => ["GET", "/me/passkeys"],
+    "start a passkey": async () => ["POST", "/me/passkey-registrations"],
+    "add a passkey": async (token) => {
+      const { body } = await startRegistration(token);
+      const response = await authenticatorAnswer(body.options);
+      return ["POST", "/me/passkeys", { ceremony: body.ceremony, response }];
+    },
+    "rename a passkey": async (token) => ["PATCH", `/me/passkeys/${await withPasskey(token)}`, { name: "Key" }],
+    "remove a passkey": async (token) => ["DELETE", `/me/passkeys/${await withPasskey(token)}`],
+    "start a confirmation": async (token) => {
+      await withPasskey(token);
+      return ["POST", "/me/passkey-assertions/options"];
+    },
+    "confirm with a passkey": async (token) => {
+      await withPasskey(token);
+      const { body } = await startAssertion(token);
+      const response = await assertionAnswer(body.options, String(body.options.allowCredentials[0]?.id));
+      return ["POST", "/me/passkey-assertions", { ceremony: body.ceremony, response }];
+    },
+    "start an authenticator": async () => ["POST", "/me/authenticator-registrations"],
+    "make new backup codes": async (token) => {
+      await withAuthenticator(token);
+      return ["POST", "/me/backup-codes"];
+    },
+    "confirm with an authenticator": async (token) => {
+      await withAuthenticator(token);
+      return ["POST", "/me/confirmations", { method: "authenticator", code: "123456" }];
+    },
+    "delete the account": async () => ["DELETE", "/me/account"],
+  };
+
+  test.each(Object.keys(requests).flatMap((name) => [[name, "once"] as const, [name, "from then on"] as const]))(
+    "never signs the member out: %s, failing %s",
+    async (name, how) => {
+      const answers: unknown[] = [];
+      let nth = 0;
+      for (let failed = true; failed;) {
+        nth += 1;
+        await postgres.empty(database);
+        const token = await signIn(DID_A);
+        const [method, path, body] = await (requests[name] as (token: string) => Promise<Request>)(token);
+        let response = new Response();
+        failed = await whileReadFails(nth, how !== "once", async () => {
+          response = await call(method, path, { headers: bearer(token), body });
+        });
+        const said = response.status === 204 ? undefined : ((await response.json()) as { code?: string }).code;
+        if (failed) answers.push([nth, response.status >= 500, said, await whoami(token)]);
+        else expect([401, 500, 503]).not.toContain(response.status);
+      }
+      expect(answers).toEqual(answers.map((_, index) => [index + 1, true, "failed", DID_A]));
+      // The first is the route's guard; the rest are what this is about.
+      expect(answers.length).toBeGreaterThan(1);
+    },
+    60_000,
+  );
 });

@@ -13,6 +13,7 @@ import type { PublicPages } from "../../shared/authz/public-page.ts";
 import { createVisibleCards } from "./visible-cards.ts";
 import { ALWAYS, fieldProblem, problem, UNTRUSTED_ORIGIN } from "../../shared/http/problem.ts";
 import { unreachable } from "../../utils/unreachable.ts";
+import { within } from "../../utils/within.ts";
 import type { SessionsPort } from "../session/contracts.ts";
 import {
   ActorParam,
@@ -55,9 +56,18 @@ export type ProfileDeps = {
    * Whether the owner blocked the viewer (read from the owner's private space with the owner's grant), and the viewer's
    * own side of a follow or friendship, which a follower or friend page also asks for.
    */
-  readonly graph: Pick<GraphPort, "safety" | "side" | "sync" | "closed">;
+  readonly graph: Pick<GraphPort, "safety" | "side" | "sync" | "access">;
   readonly trust: Pick<TrustPort, "newcomer">;
+  /** VIEWER_PATIENCE_MS unless a test is in a hurry. */
+  readonly viewerPatienceMs?: number;
 };
+
+/**
+ * How long after the request began a public page still waits for what a signed-in reader may see beyond a visitor,
+ * however often it is read again: as long as one call to a data server may take. The rest, which a visitor waits for
+ * too, and web's own 8 s (its extras.ts) then have to fit in web's 30 s for a page.
+ */
+const VIEWER_PATIENCE_MS = 15_000;
 
 export function plugin({
   sessions,
@@ -72,6 +82,7 @@ export function plugin({
   audiencePages,
   graph,
   trust,
+  viewerPatienceMs = VIEWER_PATIENCE_MS,
 }: ProfileDeps) {
   const visible = createVisibleCards({
     privatePages,
@@ -218,6 +229,7 @@ export function plugin({
         },
       },
       async ({ params, query, request, status }) => {
+        const patienceEnds = performance.now() + viewerPatienceMs;
         const viewer = await sessions.current(request.headers);
         // A preview is an outsider's read, so what is hidden from them is hidden in it.
         const previewing = query.as !== undefined && query.as !== "me";
@@ -269,7 +281,13 @@ export function plugin({
               ),
             };
           }
-          const seen = await visible.seen(viewer === null ? null : viewer.did, owner, result);
+          const seeing = visible.seen(viewer === null ? null : viewer.did, owner, result);
+          // A server that does not answer leaves a reader with what a visitor sees, never with less.
+          const seen =
+            visibility === "public" && viewer !== null && !isOwner
+              ? ((await within(seeing, Math.max(0, patienceEnds - performance.now()), null)) ??
+                (await visible.seen(null, owner, result)))
+              : await seeing;
           if (!seen.ok) return status(503, problem(503, seen.reason));
           const unpublished = result.noPage === true || visibility === "only-me" || visibility === "owner-only";
           const answer = {
@@ -279,6 +297,7 @@ export function plugin({
             // A page kept from this reader is never offered to search, whatever its record says.
             ...(seen.restricted ? { search: { ...searchPresence("only-me", DISCOVERABILITY_OFF) } } : {}),
             ...(unpublished ? { unpublished: true as const } : {}),
+            ...(isOwner && seen.leftOut !== undefined ? { leftOut: seen.leftOut } : {}),
           };
           if (isOwner || seen.restricted) return answer;
           const narrowed = await visible.narrowedSince(owner, result);
