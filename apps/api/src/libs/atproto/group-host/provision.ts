@@ -9,12 +9,14 @@ import {
   type Session,
   type TokenSet,
 } from "@atproto/oauth-client";
+import { com } from "@unset-sh/lexicons/atproto";
 import type { Did } from "../../../shared/identity/index.ts";
 import type { FoundFailure, FoundOutcome, NewCommunity } from "../../../modules/communities/contracts.ts";
 import type { PdsResult } from "../pds/pds-call.ts";
 import type { PdsCall } from "../pds/repo-record.ts";
 import { type Fetch, isUnreachable } from "../../egress/index.ts";
 import { type Logger, warnOf } from "../../../shared/log/index.ts";
+import { publicClient } from "../pds/repo-client.ts";
 import { boundAtprotoFetch } from "../bounded-fetch.ts";
 import { clientAuth, hostAgent } from "./host-agent.ts";
 import type { ServiceIdentity } from "../service-identity.ts";
@@ -121,14 +123,11 @@ export function createGroupFounding(options: GroupFoundingOptions) {
   /** The host's one handle domain (com.atproto.server.describeServer availableUserDomains, such as `.c.unset.name`). */
   const domain = (): Promise<string> => {
     handleDomain ??= (async () => {
-      const response = await hostFetch(new URL("/xrpc/com.atproto.server.describeServer", options.url), {
+      const { body } = await publicClient(hostFetch, options.url).xrpc(com.atproto.server.describeServer, {
         signal: AbortSignal.timeout(CALL_TIMEOUT_MS),
       });
-      if (!response.ok) throw new Error(`describeServer answered ${response.status}`);
-      const body = (await response.json()) as { availableUserDomains?: unknown };
-      const domains: unknown[] = Array.isArray(body.availableUserDomains) ? body.availableUserDomains : [];
-      const [first] = domains;
-      if (typeof first !== "string" || !first.startsWith(".")) throw new Error("describeServer names no handle domain");
+      const [first] = body.availableUserDomains;
+      if (first === undefined || !first.startsWith(".")) throw new Error("describeServer names no handle domain");
       return first;
     })();
     return handleDomain.catch((error: unknown) => {
