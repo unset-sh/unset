@@ -8,6 +8,8 @@ export const A = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
 export const B = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb" as Did;
 /** Read by `world`, so that a file can run another file's cases with it on. */
 export const PORTABLE = { on: false };
+/** Whether everybody's data server counts as another than ours. */
+export const ELSEWHERE = { on: false };
 export const C = "did:plc:cccccccccccccccccccccccc" as Did;
 
 /** `portable`: whether friendships are also kept in the records other apps read. */
@@ -126,6 +128,7 @@ export function world(chatKeeps = true, portable = PORTABLE.on) {
       remove: (did, c, r) => ok(repo.delete(`${did} ${c} ${r}`)),
     },
     ended: endedInMemory(ahead),
+    ...(ELSEWHERE.on ? { isElsewhere: () => Promise.resolve(true) } : {}),
     isMember: (did) => Promise.resolve(localMembers.has(did)),
     active: (did) => Promise.resolve(!inactive.has(did)),
     tell: (to, reason, about) => {

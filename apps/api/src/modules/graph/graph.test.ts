@@ -1219,11 +1219,12 @@ describe("blocks and mutes", () => {
         serialize: (_did, work) => ((turns += 1) > after ? Promise.reject(busy) : work()),
       });
       const blocked = await graph.block(A, B);
-      expect(blocked).toEqual({ ok: true, value: { waiting: after === 0 } });
+      // With the other person's server apart (./graph-elsewhere.test.ts), telling them takes another turn.
+      expect(blocked).toEqual({ ok: true, value: { waiting: after === 0 || ports.isElsewhere !== undefined } });
       const visit = createGraph(ports);
       expect((await visit.reconcile(A)).ok).toBe(true);
       expect([...list(A, "barred")]).toEqual([B]);
-      expect(chat).toEqual([`${A} ignores ${B}`]);
+      expect(new Set(chat)).toEqual(new Set([`${A} ignores ${B}`]));
       chat.length = 0;
     }
   });

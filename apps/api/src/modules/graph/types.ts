@@ -174,6 +174,8 @@ export type GraphPorts = {
     barred(did: Did): Done<readonly string[]>;
   };
   readonly serialize?: <T>(did: Did, work: () => Promise<T>, about?: TurnFor) => Promise<T>;
+  /** Whether the data server of `did` is not ours, so a removal asks it in a turn of its own; without it, never. */
+  readonly isElsewhere?: (did: Did) => Promise<boolean>;
   /**
    * Reading a space as the member, through its host. Each call asks the host for access anew. `visit` gives a reader that
    * asks once, for one run that reads many records; without it the run asks for each.
@@ -232,6 +234,9 @@ export const isUnfinished = (delivery: unknown): boolean =>
 export const stateOf = (value: unknown): State =>
   field(value, "state") === "accepted" || field(value, "state") === undefined ? "accepted" : "pending";
 export const fail = (failure: Failure) => ({ ok: false as const, failure });
+/** What a server that was not asked comes to: the same as one that did not answer. */
+export const UNREACHED = { ok: false, failure: "pds_unreachable" } as const;
+export const UNREAD_NOW = { ok: false, reason: "unavailable" } as const;
 /** A failure on the other account's grant: their sign-in ended or lacks the scope, which says nothing of the caller's. */
 export const grantGone = (failure: Failure) => failure === "session_ended" || failure === "scope_missing";
 /** The caller's answer for a step taken with the other account's grant. */

@@ -133,6 +133,7 @@ export function wireGraph(deps: GraphDeps, chatBlocks: ChatAccounts["chatBlocks"
     ...ports,
     ...memberSpaces(leasedCall, log),
     serialize: (did, work, about) => lease.run(did, work, undefined, about),
+    isElsewhere: turns.isElsewhere,
     // Letting someone write again asks as that change is made, as each write to a member's server does. A newer block
     // waits for the member's list in chat and closes it after (./chat-accounts.ts).
     chat: (me, other, on) => chatBlocks.keep(me, other, on, on ? undefined : lease.stillHeld),

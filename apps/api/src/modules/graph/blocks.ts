@@ -5,6 +5,7 @@ import { type Ended, TO_TELL } from "./contracts.ts";
 import { within } from "../../utils/within.ts";
 import { blockEnded, DONE, madeSince, nameOf, type Finished } from "./ended.ts";
 import type { Follows } from "./follows.ts";
+import { askElsewhere } from "./own-part.ts";
 import {
   ANSWER,
   BLOCK,
@@ -86,7 +87,7 @@ export function createBlocks(
     // ast-grep-ignore: no-silent-catch
     if (followed) await ended.update(each, { state: "pending", attempt: FOLLOWED }).catch(() => false);
     const off = await takeOff(me, other);
-    const untold = await untellBoth(me, other);
+    const untold = await askElsewhere(() => untellBoth(me, other), false);
     if (!off.ok) return off;
     if (followed) await notify(me, other, "follower-removed", askedAt, version);
     return untold ? DONE : fail("failed");

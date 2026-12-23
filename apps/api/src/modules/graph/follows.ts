@@ -1,5 +1,5 @@
 // A member's follows: the follow itself, their side of it, ending it and the notices to the other account.
-import { briefly, inOwnTime } from "../../shared/change-time.ts";
+import { inOwnTime } from "../../shared/change-time.ts";
 import type { Did } from "../../shared/identity/index.ts";
 import type { Context, Watch } from "./context.ts";
 import { type Closing, type Ended, type Seen, TO_TELL } from "./contracts.ts";
@@ -18,8 +18,10 @@ import {
   seenOf,
   STANDS,
 } from "./ended.ts";
+import { askElsewhere } from "./own-part.ts";
 import {
   BLOCK,
+  UNREACHED,
   FOLLOW,
   FOLLOW_REQUEST,
   DELIVERY,
@@ -169,7 +171,10 @@ export function createFollows({
   const keepDelivery = (from: Did, to: Did, kind: NoticeKind, createdAt: string, key: string) =>
     own.put(from, DELIVERY, key, { $type: DELIVERY, subject: to, kind, createdAt });
   const leave = (from: Did, to: Did, kind: NoticeKind, createdAt: string, key: string) =>
-    briefly(() => foreign.put(from, spaceOf(to, INBOX), NOTICE, key, { $type: NOTICE, subject: to, kind, createdAt }));
+    askElsewhere(
+      () => foreign.put(from, spaceOf(to, INBOX), NOTICE, key, { $type: NOTICE, subject: to, kind, createdAt }),
+      UNREACHED,
+    );
   /** `key` names the notice, so sending it again changes nothing. */
   const notify = async (from: Did, to: Did, kind: NoticeKind, createdAt: string, key: string) => {
     const kept = await keepDelivery(from, to, kind, createdAt, key);
@@ -288,19 +293,20 @@ export function createFollows({
       const removed = await own.remove(me, FOLLOW, other);
       if (!removed.ok) return fail(removed.failure);
     }
-    const withdrawn = await briefly(() => foreign.remove(me, spaceOf(other, INBOX), FOLLOW_REQUEST, "self"));
+    const withdrawn = await askElsewhere(
+      () => foreign.remove(me, spaceOf(other, INBOX), FOLLOW_REQUEST, "self"),
+      UNREACHED,
+    );
     if (!withdrawn.ok && !undeliverable(withdrawn.failure, askedAt)) return fail(withdrawn.failure);
     if (nothing) return DONE;
-    const dropped = await briefly(() => members.remove(other, FOLLOWERS, [me]));
+    const dropped = await askElsewhere(() => members.remove(other, FOLLOWERS, [me]), UNREACHED);
     // Where it cannot be delivered, the list is left to say whether it is over.
     const told = await leave(me, other, "follow-ended", askedAt, version);
     if (!told.ok && !undeliverable(told.failure, askedAt)) return fail(told.failure);
-    if (held.value !== null) {
-      // `other` was just told it is over, so one that another app made meanwhile waits for the member's word.
-      const made = await own.get(me, FOLLOW, other);
-      if (!made.ok) return fail(made.failure);
-      if (made.value !== null) return conflict();
-    }
+    // `other` was just told it is over, so one that another app made meanwhile waits for the member's word.
+    const made = await own.get(me, FOLLOW, other);
+    if (!made.ok) return fail(made.failure);
+    if (made.value !== null) return conflict();
     // An account that does not use unset has no list here, and no visit.
     if (dropped.ok || !(await ports.isMember(other))) return DONE;
     return (await endings.update(ended, { state: "settling", attempt: null })) ? STANDS : fail("failed");
