@@ -90,15 +90,18 @@ export function wirePlugins(
   const pluginInstallations = createPluginInstallations(pool);
   // Built wherever sign-in asks for the spaces, whatever PLUGIN_VALUES says: values already there are still listed,
   // exported and deleted.
-  const valueLimit =
-    queueValkey === undefined ? undefined : createNoticeLimit(queueValkey, VALUE_WRITES_PER_HOUR, "plugin-values");
+  const valueLimits = queueValkey && {
+    plugins: createNoticeLimit(queueValkey, VALUE_WRITES_PER_HOUR.plugins, "plugin-values"),
+    member: createNoticeLimit(queueValkey, VALUE_WRITES_PER_HOUR.member, "plugin-values"),
+  };
   const spaceValues = asksForSpaces
     ? createSpaceValues({
         spaces: createPluginSpaces(pdsCall),
         deletions: createPluginDeletions(pool),
         installations: pluginInstallations,
-        // One count for all of a member's plugins: the limit is the account's.
-        countWrite: async (member) => (await valueLimit?.(member, "all")) ?? false,
+        // One count for all of a member's plugins, as the limit is the account's, and one for the options they choose.
+        countWrite: async (member, writer) =>
+          (await valueLimits?.[writer](member, writer === "plugins" ? "all" : "options")) ?? false,
       })
     : undefined;
   const noticeLimit = queueValkey === undefined ? undefined : createNoticeLimit(queueValkey, NOTICES_PER_HOUR);

@@ -83,7 +83,9 @@ test("one key in two plugins, and in two authors' plugins of one name, holds a v
   expect(await values.store.read(did, FEED, "k")).toEqual({ from: keyOf(FEED) });
   expect(await values.store.read(did, OTHER, "k")).toEqual({ from: keyOf(OTHER) });
   expect(await values.store.read(did, FEED, "other")).toBeUndefined();
-  expect((await values.kept(did)).map(({ key }) => key).toSorted()).toEqual([FEED, NOTES, OTHER].map(keyOf).toSorted());
+  expect((await values.kept(did)).kept.map(({ key }) => key).toSorted()).toEqual(
+    [FEED, NOTES, OTHER].map(keyOf).toSorted(),
+  );
 }, 60_000);
 
 test("of writes that read the same values one lands, and the others are told so", async () => {
@@ -112,7 +114,7 @@ test("a write under way when the plugin's values are deleted is refused, and the
   expect(await recordsOf(did, keyOf(NOTES), sh.unset.plugin.value.$type)).toMatchObject({ kind: "ok", value: [] });
   const fence = await recordsOf(did, keyOf(NOTES), sh.unset.fence.$type);
   expect(fence.kind === "ok" ? fence.value : []).toContain("first");
-  expect((await values.kept(did)).map(({ key }) => key)).toEqual([keyOf(FEED)]);
+  expect((await values.kept(did)).kept.map(({ key }) => key)).toEqual([keyOf(FEED)]);
   expect(await values.delete(asUser(did), "never:did:web:example.com")).toBe("not_found");
 }, 60_000);
 
@@ -121,7 +123,7 @@ test("deleting what unset saved empties the plugins' spaces too, once sign-in as
   const values = valuesOf();
   await values.store.write(did, NOTES, "k", { n: 1 }, always);
   expect(await createMemberRecordsCleanup(pdsCall, undefined, [PLUGIN_SPACE])(did)).toBe("ok");
-  expect(await values.kept(did)).toEqual([]);
+  expect((await values.kept(did)).kept).toEqual([]);
   expect(await recordsOf(did, keyOf(NOTES), sh.unset.fence.$type)).toMatchObject({ kind: "ok" });
 }, 60_000);
 
@@ -137,18 +139,18 @@ test("what an erasure that stopped half way left is exported, given to no plugin
 
   // The export (kept) has it, and says that deleting it is unfinished.
   const left = { key: keyOf(NOTES), plugin: NOTES, deleting: true, installed: false, values: { "k.k": { n: 1 } } };
-  expect(await values.kept(did)).toEqual([left]);
+  expect((await values.kept(did)).kept).toEqual([left]);
   // The member adds the plugin again: it is asked to finish the deletion first, and nothing of it reaches the plugin.
   expect(await values.state(did, NOTES)).toBe("deleting");
   await expect(values.store.read(did, NOTES, "k")).rejects.toThrow("not all deleted");
   await expect(values.store.write(did, NOTES, "new", { n: 2 }, always)).rejects.toThrow("not all deleted");
   await expect(spaces.open(did, keyOf(NOTES))).rejects.toThrow("not all deleted");
-  expect(await values.kept(did)).toEqual([left]);
+  expect((await values.kept(did)).kept).toEqual([left]);
   const late = [{ op: "put", rkey: "k.late", value: {}, held: false }] as const;
   expect(await spaces.change(did, keyOf(NOTES), under.fence, late)).toBe("superseded");
 
   expect(await createMemberRecordsCleanup(pdsCall, undefined, [PLUGIN_SPACE])(did)).toBe("ok");
-  expect(await values.kept(did)).toEqual([]);
+  expect((await values.kept(did)).kept).toEqual([]);
   expect(await values.state(did, NOTES)).toBe("none");
   expect(await values.store.write(did, NOTES, "new", { n: 2 }, always)).toBe("ok");
   expect(await values.store.read(did, NOTES, "k")).toBeUndefined();
@@ -162,9 +164,9 @@ test("a member who came back deletes what an interrupted erasure left themselves
   await interruptedErasure(did);
   expect(await values.delete(asUser(did), keyOf(NOTES))).toBe("deleted");
   expect(values.marked.size).toBe(0);
-  expect(await values.kept(did)).toEqual([]);
+  expect((await values.kept(did)).kept).toEqual([]);
   const late = [{ op: "put", rkey: "k.late", value: {}, held: false }] as const;
   expect(await spaces.change(did, keyOf(NOTES), under.fence, late)).toBe("superseded");
   expect(await values.store.write(did, NOTES, "new", { n: 2 }, always)).toBe("ok");
-  expect((await values.kept(did)).map((kept) => kept.values)).toEqual([{ "k.new": { n: 2 } }]);
+  expect((await values.kept(did)).kept.map((kept) => kept.values)).toEqual([{ "k.new": { n: 2 } }]);
 }, 60_000);

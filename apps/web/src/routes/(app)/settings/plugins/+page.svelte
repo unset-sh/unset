@@ -243,12 +243,18 @@
     {/each}
     {#if data.stored === null}
       <p class="text-sm">What plugins stored in your own account can't be read right now. Try again later.</p>
-    {:else if data.stored.length > 0}
+    {:else if data.stored.length > 0 || data.moreStored}
       <section aria-labelledby="stored-title" class="flex flex-col gap-3">
         <h3 id="stored-title" class="font-medium">Stored by plugins</h3>
         <p class="text-sm">
           This is kept with your account provider and stays when you remove a plugin. It is part of your data export.
         </p>
+        {#if data.moreStored}
+          <p class="text-sm">
+            There is more in your account than this list and your data export can show. Your account provider has all of
+            it.
+          </p>
+        {/if}
         {#each data.stored as stored (stored.key)}
           <form
             method="POST"

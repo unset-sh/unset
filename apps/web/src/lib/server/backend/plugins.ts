@@ -66,12 +66,12 @@ export function createPlugins({ api, as }: BackendClient) {
         }),
       ),
 
-    /** What plugins stored in the member's own data server, installed or not. */
+    /** What plugins stored in the member's own data server, installed or not; `more` when there is more than that. */
     pluginData: (token: string, deadline: AbortSignal) =>
       answer(
         () => api.me["plugin-data"].get(as(token, deadline)),
         STORED,
-        (data) => ({ stored: data.data }),
+        (data) => ({ stored: data.data, more: data.more }),
       ),
 
     /** Deletes what is stored under one of the keys `pluginData` gave. */
