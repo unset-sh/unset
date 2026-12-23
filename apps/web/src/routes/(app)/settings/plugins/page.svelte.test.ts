@@ -69,6 +69,7 @@ test("a plugin whose author changed says so, cannot be opened, and is added agai
   };
   render(Page, { props: { data: { plugins: [changed] } as never, params: {}, form: null } });
   expect(screen.getByText(/now comes from did:plc:newauthornewauthornewau/)).toBeInTheDocument();
+  expect(screen.getByText(/Adding it deletes what the earlier one kept for you/)).toBeInTheDocument();
   expect(screen.queryByRole("link", { name: "Open" })).not.toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Add Hello" })).toBeInTheDocument();
   expect(screen.queryByText(/asks for 1 permission/)).not.toBeInTheDocument();

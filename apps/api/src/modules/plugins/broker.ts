@@ -298,7 +298,10 @@ function serialized(data: PluginData, serialize: Serialize) {
     serialize(`${member}/${plugin}`, work);
   return {
     read: (member: Did, plugin: string, key: string) =>
-      queued(member, plugin, async () => (await data.read(member, plugin)).values[key]),
+      queued(member, plugin, async () => {
+        const { values } = await data.read(member, plugin);
+        return Object.hasOwn(values, key) ? values[key] : undefined;
+      }),
     write: (member: Did, plugin: string, key: string, value: object, allowed: StillAllowed) =>
       queued(member, plugin, async (): Promise<"ok" | "too_large" | "denied"> => {
         const held = await data.read(member, plugin);
@@ -379,6 +382,14 @@ export const broker =
       if (decision === "unavailable") throw new Error("plugin permission not read");
       return decision === "allow";
     };
+    // What was read, if the plugin still may have it: a read can wait for its turn or for another server.
+    const handOver = async (value: unknown): Promise<OperationResult> => {
+      const decision = await allowed().then(
+        (yes): Decision => (yes ? "allow" : "deny"),
+        (): Decision => "unavailable",
+      );
+      return decision === "allow" ? { ok: true, value } : refusal(decision);
+    };
     switch (operation) {
       case "sh.unset.plugin.event.profileChanged":
         return { ok: false, error: "undeclared" };
@@ -397,7 +408,7 @@ export const broker =
         const decision = both(await granted, readable);
         if (decision !== "allow") return refusal(decision);
         const value = await core.readProfile(member, profile);
-        return value === null ? { ok: false, error: "not_found" } : { ok: true, value };
+        return value === null ? { ok: false, error: "not_found" } : await handOver(value);
       }
       case "sh.unset.plugin.storage.read": {
         const params = parseInput(operation, input);
@@ -407,10 +418,7 @@ export const broker =
         if (data === undefined) return { ok: false, error: "unavailable" };
         const value = await data.read(member, manifest.name, params.key).catch(() => null);
         if (value === null) return { ok: false, error: "unavailable" };
-        return {
-          ok: true,
-          value: value === undefined ? { key: params.key } : { key: params.key, value },
-        };
+        return await handOver(value === undefined ? { key: params.key } : { key: params.key, value });
       }
       case "sh.unset.plugin.settings.read": {
         if (parseInput(operation, input) === null) return { ok: false, error: "invalid" };
@@ -422,7 +430,7 @@ export const broker =
           () => null,
         );
         if (stored === null) return { ok: false, error: "unavailable" };
-        return { ok: true, value: { values: settingValues(manifest.settings ?? [], stored.value) } };
+        return await handOver({ values: settingValues(manifest.settings ?? [], stored.value) });
       }
       case "sh.unset.plugin.storage.write": {
         const body = parseInput(operation, input);
@@ -469,10 +477,10 @@ export const broker =
         if (all === null) return { ok: false, error: "unavailable" };
         const from = Number(params.cursor ?? "0");
         const to = from + (params.limit ?? 50);
-        return {
-          ok: true,
-          value: { bookmarks: all.slice(from, to), ...(to < all.length ? { cursor: String(to) } : {}) },
-        };
+        return await handOver({
+          bookmarks: all.slice(from, to),
+          ...(to < all.length ? { cursor: String(to) } : {}),
+        });
       }
       case "sh.unset.plugin.bookmark.remove": {
         const body = parseInput(operation, input);
@@ -580,6 +588,16 @@ export function createPlugins(ports: PluginPorts) {
       await slots.give(did, place).catch(() => {});
     }
   };
+  /** Deletes a plugin's stored values and the places in its page the member bookmarked; false when one could not be. */
+  const clearKept = async (did: Did, name: string): Promise<boolean> => {
+    try {
+      await data?.clear(did, name);
+      await ports.core.clearBookmarkPlaces(did, name);
+      return true;
+    } catch {
+      return false;
+    }
+  };
   return {
     async list(did: Did): Promise<PluginListing[]> {
       const [catalog, mine] = await Promise.all([ports.catalog.list(), ports.store.list(did)]);
@@ -607,7 +625,9 @@ export function createPlugins(ports: PluginPorts) {
      * `unconfirmed` when the member did not just confirm, so a removal or revoke that came first stands. The record is
      * written first, so a failed projection write never grants more than chosen; the earlier record is then put back,
      * so the sign-in sync never projects an install the member was told had failed. Installs and removals of one plugin
-     * for one member run one at a time, so a rollback never undoes another tab's change.
+     * for one member run one at a time, so a rollback never undoes another tab's change. A plugin is its author's: when
+     * the member accepts another author, what the earlier one's plugin kept for them is deleted first, as a removal
+     * does, and while that fails the plugin stays off.
      */
     async install(
       did: Did,
@@ -622,10 +642,17 @@ export function createPlugins(ports: PluginPorts) {
         const found = await entry(name);
         if (found === undefined) return { ok: false, reason: "unknown" } as const;
         if (found.manifest.author !== author) return { ok: false, reason: "author_changed" } as const;
-        const previous = await ports.store.get(did, name);
+        const previous: InstallationState | null = await ports.store.get(did, name);
         if (!confirmed && widens(previous, operations, author)) return { ok: false, reason: "unconfirmed" } as const;
         if (!operations.every((op) => found.manifest.operations.includes(op)))
           return { ok: false, reason: "not_requested" } as const;
+        let before = previous;
+        if (previous?.author !== undefined && previous.author !== author) {
+          // Off first, so no run of the earlier author's plugin writes after this.
+          before = { ...previous, enabled: false };
+          await ports.store.save(did, name, before);
+          if (!(await clearKept(did, name))) return { ok: false, reason: "unavailable" } as const;
+        }
         const state = { enabled: true, operations: [...new Set(operations)], author };
         await ports.store.save(did, name, state);
         try {
@@ -633,8 +660,8 @@ export function createPlugins(ports: PluginPorts) {
           return { ok: true } as const;
         } catch {
           try {
-            await (previous === null ? ports.store.remove(did, name) : ports.store.save(did, name, previous));
-            await ports.projection.project(did, name, previous);
+            await (before === null ? ports.store.remove(did, name) : ports.store.save(did, name, before));
+            await ports.projection.project(did, name, before);
           } catch {
             ports.onRollbackFailed?.();
           }
@@ -658,18 +685,7 @@ export function createPlugins(ports: PluginPorts) {
         } catch {
           return "authorization_unavailable";
         }
-        if (data !== undefined) {
-          try {
-            await data.clear(did, name);
-          } catch {
-            return "data_unavailable";
-          }
-        }
-        try {
-          await ports.core.clearBookmarkPlaces(did, name);
-        } catch {
-          return "data_unavailable";
-        }
+        if (!(await clearKept(did, name))) return "data_unavailable";
         await ports.store.remove(did, name);
         return "removed";
       });
