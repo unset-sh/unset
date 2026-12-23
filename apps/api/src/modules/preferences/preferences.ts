@@ -40,13 +40,13 @@ const keysOf = (some: SomePreferences): Key[] => Object.keys(some).filter(isKey)
  * The record to write over `existing`: the edit applied and nothing else, so a choice the member never made stays absent
  * and follows the lexicon's default. A kept field that the lexicon refuses (another app's bad `theme`) is
  * dropped or kept as it is read, so it never blocks an edit; so is a section that is not one. The notifications section
- * stays as it was written: dropping it would show who is hidden.
+ * and the muted words stay as they were written: dropping them would show what is hidden.
  */
 export function withPreferences(edit: PreferencesEdit, existing: unknown, now: string): Record<string, unknown> {
   const record: Record<string, unknown> = { ...fieldsOf(existing), $type: PREFERENCES_COLLECTION, updatedAt: now };
   for (const section of ["appearance", ...new Set(Object.values(PLACES).map(([name]) => name))]) {
     const kept = storedFields(existing, section).flatMap(([name, value]) => {
-      if (valid(section, name, value)) return [[name, value] as const];
+      if (name === "mutedWords" || valid(section, name, value)) return [[name, value] as const];
       const readable = readableOf(section, name, existing);
       return readable === undefined ? [] : [[name, readable] as const];
     });

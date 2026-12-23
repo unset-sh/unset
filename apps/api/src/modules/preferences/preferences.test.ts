@@ -273,7 +273,6 @@ describe("published preferences", () => {
   test("kept fields the lexicon refuses are dropped, not a reason to refuse the edit", async () => {
     const { preferences, saved } = memory({
       appearance: { theme: "x".repeat(33) },
-      content: { mutedWords: [{}] },
       privacy: { follows: "anyone" },
     });
     expect(await preferences.edit(did, { friendRequests: "nobody" })).toMatchObject({
@@ -282,7 +281,6 @@ describe("published preferences", () => {
     });
     expect(saved[0]).toMatchObject({ privacy: { friendRequests: "nobody", follows: "anyone" } });
     expect(saved[0]).not.toHaveProperty("appearance");
-    expect(saved[0]).not.toHaveProperty("content");
   });
 
   test("a kept value the lexicon refuses goes on meaning what it was read as", async () => {
@@ -292,6 +290,25 @@ describe("published preferences", () => {
       preferences: { searchSafeSearch: 2, friendRequests: "nobody" },
     });
     expect(saved[0]).toMatchObject({ search: { safeSearch: 2 }, privacy: { friendRequests: "nobody" } });
+  });
+
+  test("a word longer than the lexicon allows is no unknown word but a broken one", () => {
+    const long = "x".repeat(33);
+    const labels = { nudity: long, sexual: "later" };
+    const read = readPreferences({ content: { externalContent: long, sensitivePictures: labels } });
+    expect(read.externalContent).toBe("never");
+    expect(read.sensitivePictures).toMatchObject({ nudity: "hide", sexual: "blur" });
+  });
+
+  test("an unrelated save keeps muted words as they were written, also more than the lexicon allows", async () => {
+    for (const mutedWords of [
+      [{ value: "spoiler" }, {}],
+      Array.from({ length: 1001 }, (_, n) => ({ value: `w${n}` })),
+    ]) {
+      const { preferences, saved } = memory({ content: { mutedWords } });
+      expect(await preferences.edit(did, { externalContent: "never" })).toMatchObject({ ok: true });
+      expect(saved[0]).toMatchObject({ content: { mutedWords, externalContent: "never" } });
+    }
   });
 
   test("an unrelated save leaves broken choices as strict as they were read", async () => {

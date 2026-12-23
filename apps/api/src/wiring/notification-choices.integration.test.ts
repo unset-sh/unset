@@ -303,8 +303,8 @@ describe("hiding a sender", () => {
 
 describe("a list that is full", () => {
   const others = Array.from({ length: 500 }, (_, n) => ({ source: `plugin:p${n}`, show: false }));
-  const pending = async (sources: readonly unknown[] = others) => {
-    const site = server({ notifications: { sources } });
+  const pending = async () => {
+    const site = server({ notifications: { sources: others } });
     await site.settings.get(me);
     await site.follow(ASKER);
     site.at.fails = "pds_unreachable";
@@ -319,18 +319,10 @@ describe("a list that is full", () => {
     ["reset", { source: "people", reset: true }],
     ["reset from what the page showed", { source: "people", reset: true, was: { show: false, badge: true } }],
   ] as const)("lets one more, hidden while the server was away, be %s", async (_name, change) => {
-    for (const more of [0, 5]) {
-      const site = await pending([
-        ...others,
-        ...Array.from({ length: more }, (_, n) => ({ source: `plugin:q${n}`, show: false })),
-      ]);
-      expect(await site.save(change)).toMatchObject({ ok: true, saving: [] });
-      expect(await site.list()).toMatchObject({ from: [ASKER] });
-      expect((site.at.record as { notifications: { sources: unknown[] } }).notifications.sources).toHaveLength(
-        500 + more,
-      );
-      await admin("DELETE FROM app.notification_choices; DELETE FROM app.notification");
-    }
+    const site = await pending();
+    expect(await site.save(change)).toMatchObject({ ok: true, saving: [] });
+    expect(await site.list()).toMatchObject({ from: [ASKER] });
+    expect((site.at.record as { notifications: { sources: unknown[] } }).notifications.sources).toHaveLength(500);
   });
 
   test("keeps one more hidden and waiting, and everything else can be read and changed", async () => {
@@ -393,12 +385,10 @@ describe("a list that is full", () => {
     expect(await list()).toMatchObject({ from: [] });
   });
 
-  test("refuses one more while the server answers, and one it would not read back", async () => {
+  test("refuses one more while the server answers", async () => {
     const { save } = server({ notifications: { sources: others } });
     expect(await save({ source: "people", show: false })).toEqual({ ok: false, reason: "full" });
-    const over = server({ notifications: { sources: [...others, { source: "people", badge: true }] } });
-    expect(await over.save({ source: "people", show: false })).toEqual({ ok: false, reason: "full" });
-    expect(await over.save({ source: "plugin:p1", show: true })).toMatchObject({ ok: true });
+    expect(await save({ source: "plugin:p1", show: true })).toMatchObject({ ok: true });
   });
 });
 
@@ -692,16 +682,21 @@ describe("a choice", () => {
 });
 
 describe("choices that are not of their kind", () => {
+  const many = (length: number) =>
+    Array.from({ length }, (_, n) => ({ source: `plugin:p${n}`, show: true, badge: true }));
   const BROKEN = [
     { notifications: "x" },
     { notifications: { sources: { people: false } } },
     { notifications: { sources: [{ source: "people", show: "no" }] } },
     { notifications: { sources: ["people"] } },
     { notifications: { sources: [{ source: 7, show: false }] } },
+    { notifications: { sources: [{ source: "x".repeat(65) }] } },
+    { notifications: { sources: [{ source: "people", show: true }, { source: "é".repeat(33) }] } },
+    { notifications: { sources: many(501) } },
     "a record",
   ];
 
-  test.each(BROKEN)("leave who was hidden hidden, as a server that is away does: %j", async (broken) => {
+  test.each(BROKEN)("leave who was hidden hidden, as a server that is away does: %#", async (broken) => {
     const { at, follow, list, settings } = server(hiding("people"));
     expect(await settings.get(me)).toMatchObject({ ok: true });
     at.change(broken);
@@ -748,5 +743,17 @@ describe("choices that are not of their kind", () => {
       { source: "communities", show: true, badge: false },
     ])
       expect(sources).toContainEqual(kept);
+  });
+
+  test("too many of them are put right within the limit, and hide whom the member was shown as hidden", async () => {
+    const { at, save, settings } = server(hiding("people"));
+    await settings.get(me);
+    at.change({ notifications: { sources: [{ source: "people", show: true }, ...many(500)] } });
+    expect(await save({ source: "plugin:p3", badge: false })).toMatchObject({ ok: true, saving: [] });
+    const { sources } = (at.record as { notifications: { sources: unknown[] } }).notifications;
+    expect(sources).toHaveLength(500);
+    expect(sources).toContainEqual({ source: "people", show: false, badge: true });
+    expect(sources).toContainEqual({ source: "plugin:p3", show: true, badge: false });
+    expect(await settings.get(me)).not.toHaveProperty("old");
   });
 });

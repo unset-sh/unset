@@ -3,6 +3,7 @@
 // read (ChoicesStore), never by asking the member's server for each notice. A read that fails, or finds choices
 // that are not of their kind, changes nothing: what was last read stands. With nothing read yet, or not since the record
 // may have changed, what the member hides is not known, and their notices wait unlisted.
+import { fromJson, sh } from "@unset-sh/lexicons";
 import type { Did } from "../../../shared/identity/index.ts";
 import { isCommunityReason, type Notification, SECURITY_REASONS } from "../../../shared/notifications.ts";
 import { PREFERENCES_COLLECTION } from "../../../shared/records/preferences.ts";
@@ -70,30 +71,39 @@ function settingsIn(entries: readonly unknown[]): Settings {
 /** The settings a stored record (or null) holds, as the lexicon reads it: no more senders than it allows. */
 export const readSettings = (stored: unknown): Settings => settingsIn(entriesOf(stored).slice(0, MAX_SOURCES));
 
-const isRecord = (value: unknown): boolean => fieldsOf(value) === value;
-const isFlag = (value: unknown): boolean => value === undefined || typeof value === "boolean";
+const lexicon = sh.unset.preferences;
 
-/** Whether an entry says whom it is about and what of them; a sender this version does not know is no fault. */
-const isEntry = (entry: unknown): boolean => {
-  const { source, show, badge } = fieldsOf(entry);
-  return typeof source === "string" && isFlag(show) && isFlag(badge);
-};
-
-/** Whether the choices in a stored record (or null) can be told. A missing part is no choice; a broken one may hide one. */
-export function isReadable(stored: unknown): boolean {
-  if (stored === null || stored === undefined) return true;
-  const { notifications } = fieldsOf(stored);
-  if (!isRecord(stored) || (notifications !== undefined && !isRecord(notifications))) return false;
-  const { sources } = sectionOf(stored);
-  return sources === undefined || (Array.isArray(sources) && sources.slice(0, MAX_SOURCES).every(isEntry));
+/** Whether `value` is what `schema` asks for, its limits included. */
+function fits(schema: { $safeParse(value: unknown): { success: boolean } }, value: unknown): boolean {
+  try {
+    return schema.$safeParse(fromJson(value)).success;
+  } catch {
+    return false;
+  }
 }
 
-/** `stored`, whose choices cannot be told, with the entries that can be and what was `last` read for the others. */
+/**
+ * Whether the choices in a stored record (or null) can be told: the notifications section is missing, or wholly what the
+ * lexicon says. One broken entry, or one too many, may be what hides a sender, so then none of it is taken.
+ */
+export function isReadable(stored: unknown): boolean {
+  if (stored === null || stored === undefined) return true;
+  if (fieldsOf(stored) !== stored) return false;
+  const { notifications } = fieldsOf(stored);
+  return notifications === undefined || fits(lexicon.main, { $type: PREFERENCES_COLLECTION, notifications });
+}
+
+/**
+ * `stored`, whose choices cannot be told, with what was `last` read, as the member was shown it, and after that the
+ * entries for others that are what the lexicon says, as far as the list has room.
+ */
 function mended(stored: unknown, last: Settings) {
-  const whole = entriesOf(stored).filter(isEntry);
-  const said = settingsIn(whole);
-  const others = [...last].filter(([source]) => !said.has(source)).map(([source, choice]) => ({ source, ...choice }));
-  return { ...fieldsOf(stored), notifications: { ...sectionOf(stored), sources: [...whole, ...others] } };
+  const others = entriesOf(stored).filter((entry) => {
+    const source = sourceIn(entry);
+    return (source === null || !last.has(source)) && fits(lexicon.source, entry);
+  });
+  const sources = [...[...last].map(([source, choice]) => ({ source, ...choice })), ...others].slice(0, MAX_SOURCES);
+  return { ...fieldsOf(stored), notifications: { ...sectionOf(stored), sources } };
 }
 
 /** The entries of `sources` with `changes` applied, or null when one names a sender the member cannot change. */
@@ -118,7 +128,7 @@ function entriesWith(sources: readonly unknown[], changes: readonly Change[]): r
 
 /**
  * The record to write over `existing` with the senders `waiting` to be hidden, and `changes` after them; or null when a
- * change names a sender the member cannot change, or one whose choice would not be read back since the list is full.
+ * change names a sender the member cannot change, or a new one while the list is full.
  * Every entry no change names stays as it was written, and so do the fields this version does not know, since other
  * apps write here too. What a change leaves out stays as it applies now, so a community taken off the badge while all
  * communities are hidden stays hidden. A choice stays the member's own when it equals the default, until it is reset.
@@ -151,8 +161,7 @@ export function withChanges(
     }
     sources = without(source);
   }
-  if (sources.length > Math.max(MAX_SOURCES, before.length)) return null;
-  if (sources.slice(MAX_SOURCES).some((entry) => changed.has(sourceIn(entry)))) return null;
+  if (sources.length > MAX_SOURCES) return null;
   return {
     ...fieldsOf(existing),
     $type: PREFERENCES_COLLECTION,

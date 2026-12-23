@@ -23,7 +23,7 @@ We will keep all of them in one record, `sh.unset.preferences` with the key `sel
   ([0026](0026-long-work-holds-a-lease.md)).
 - **A save says only what it changes, and what the member was shown for it.** It is refused only when that same choice is
   another one by now, and not yet the one asked for. A picture label and a sender are each a choice of their own.
-- **Absent is the default, broken is not.** A section or choice that is not of its kind reads as the strictest choice,
+- **Absent is the default, broken is not.** A section or choice that is not of its kind, or over the lexicon's limits, reads as the strictest choice,
   and saving something else keeps it that strict. Broken notification choices count as a read that failed: the ones last
   read stand, or notices wait, and the member's next save there puts the section right from them.
 - **A save can't both set and reset a choice.** It is refused.
