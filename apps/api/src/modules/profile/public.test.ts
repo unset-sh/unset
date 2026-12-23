@@ -2,7 +2,13 @@
 import { describe, expect, test } from "bun:test";
 import { internalApi } from "../../app.ts";
 import { testDeps } from "../../app-tests/test-deps/index.ts";
-import { CARD_COLLECTION, forEveryone, type PublicCard, publicPage } from "../../shared/documents/public-page.ts";
+import {
+  CARD_COLLECTION,
+  type CardRef,
+  forEveryone,
+  type PublicCard,
+  publicPage,
+} from "../../shared/documents/public-page.ts";
 import { PAGE_COLLECTION } from "../../shared/documents/visibility.ts";
 import type { Authorizer } from "../../shared/authz/index.ts";
 import type { Did } from "../../shared/identity/index.ts";
@@ -533,18 +539,23 @@ describe("a signed-in reader while a data server does not answer", () => {
   const READER = "did:plc:bobbobbobbobbobbobbobbob";
   const PATIENCE_MS = 200;
   type Answer<T> = () => Promise<T>;
-  type Cards = { readonly ok: true; readonly cards: readonly PublicCard[] };
+  type Cards = { readonly ok: true; readonly cards: readonly PublicCard[]; readonly listed: readonly CardRef[] };
   const silent = () => new Promise<never>(() => undefined);
   const after =
     <T>(ms: number, value: T): Answer<T> =>
     () =>
       Bun.sleep(ms).then(() => value);
   const NOTE = { kind: "text", text: "For everyone" } as const;
-  const card = (text: string): Cards => ({ ok: true, cards: [{ kind: "text", text }] });
-  const FOR_FOLLOWERS = card("PRIVATE for followers");
-  const FOR_MEMBERS = card("PRIVATE for members");
+  const COPIED = { uri: `at://${DID}/sh.unset.card/followers`, rkey: "followers", visibility: "followers" };
+  const FOR_FOLLOWERS: Cards = {
+    ok: true,
+    cards: [{ kind: "text", text: "PRIVATE for followers", sourceUri: COPIED.uri }],
+    listed: [],
+  };
+  // The private page lists the card the followers hold a copy of.
+  const FOR_MEMBERS: Cards = { ok: true, cards: [{ kind: "text", text: "PRIVATE for members" }], listed: [COPIED] };
   const open = { ok: true, value: { blocked: false, muted: false } };
-  const follows = { ok: true, value: "accepted" };
+  const follows = { ok: true, value: { follow: "accepted", friend: "none" } };
   /** A page asked for by `viewer`; each data server answers at once unless `servers` says otherwise. */
   const ask = (
     viewer: string,
@@ -555,10 +566,11 @@ describe("a signed-in reader while a data server does not answer", () => {
     internalApi(
       testDeps({
         graph: {
-          closed: async () => ({ ok: true, value: new Set() }),
+          access: async () => ({
+            ok: true,
+            value: { closed: new Set(), sides: await (servers.side ?? after(0, follows))() },
+          }),
           safety: servers.safety ?? after(0, open),
-          side: servers.side ?? after(0, follows),
-          sync: async () => undefined,
         } as never,
         publicProfiles: {
           read: async () => ({
