@@ -1,0 +1,48 @@
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+---
+# Pushes from the builder, and pulls by the nodes, which arrive from each node's own address on the pod network.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: registry
+spec:
+  podSelector: { matchLabels: { app: registry } }
+  policyTypes: [Ingress]
+  ingress:
+    - ports: [{ port: 5000 }]
+      from:
+        - podSelector: { matchLabels: { app: builder } }
+        - ipBlock: { cidr: 10.42.0.0/32 }
+        - ipBlock: { cidr: 10.42.1.0/32 }
+        - ipBlock: { cidr: 10.42.2.0/32 }
+---
+# The builder fetches base images and locked packages from the internet, and reaches nothing private but the registry.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: builder
+spec:
+  podSelector: { matchLabels: { app: builder } }
+  policyTypes: [Egress]
+  egress:
+    - to: [{ podSelector: { matchLabels: { app: registry } } }]
+      ports: [{ port: 5000 }]
+    - to:
+        [
+          {
+            namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: kube-system } },
+            podSelector: { matchLabels: { k8s-app: kube-dns } },
+          },
+        ]
+      ports: [{ port: 53, protocol: UDP }, { port: 53, protocol: TCP }]
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except: [10.0.0.0/8, 100.64.0.0/10, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16]
+      ports: [{ port: 443 }]

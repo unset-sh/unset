@@ -28,6 +28,8 @@ declare global {
       hideCounts?: boolean;
       /** The signed-in member's DID, or null when signed out (root layout). */
       ownActor?: string | null;
+      /** The member this window was opened for, or null when signed out (root layout). */
+      openedFor?: string | null;
       /** The page's colours and type, on a page that draws a member's page. */
       style?: import("./lib/page-style/choices.ts").PageStyle | null;
       /** The search page's query and filters, which the tab row keeps across categories. */

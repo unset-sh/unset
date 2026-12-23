@@ -8,9 +8,9 @@ const A = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
 function lockThatDrops() {
   let drop = () => {};
   let answer = true;
-  const names: Did[] = [];
-  const hold: HoldLock = (did, work, onLost) => {
-    names.push(did);
+  const names: string[] = [];
+  const hold: HoldLock = (name, work, onLost) => {
+    names.push(name);
     drop = onLost;
     return work(async () => answer);
   };

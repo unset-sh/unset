@@ -4,15 +4,14 @@
 // was cut, stops there. A request already on its way cannot be called back: the public repo refuses it if its head moved
 // meanwhile, the private and audience spaces by their fence (decision 0024).
 import { AsyncLocalStorage } from "node:async_hooks";
-import type { Did } from "../identity/index.ts";
 import type { CardRepo } from "./card-repo.ts";
 
 /**
- * Runs `work` holding the lock named by `did`, calling `onLost` if the lock goes before `work` ends. `ask` says whether
- * it is held at that moment.
+ * Runs `work` holding the lock named by `name` (a member's DID, or a community's tab), calling `onLost` if the lock goes
+ * before `work` ends. `ask` says whether it is held at that moment.
  */
 export type HoldLock = <T>(
-  did: Did,
+  name: string,
   work: (ask: () => Promise<boolean>) => Promise<T>,
   onLost: () => void,
 ) => Promise<T>;
@@ -28,6 +27,7 @@ export function createPageLease(hold: HoldLock) {
   };
   return {
     held,
+    /** For a store whose one write is several requests: asked again before each of them. */
     stillHeld,
     /** `repo`, refusing writes once the lock is lost or the work may not go on. */
     guard: (repo: CardRepo): CardRepo => ({
@@ -45,17 +45,17 @@ export function createPageLease(hold: HoldLock) {
         return write(...args);
       },
     /**
-     * Runs a change to `did`'s page under its lease. `goesOn` is asked with the lock before each write: once it says no,
-     * nothing more is written.
+     * Runs a change to the page `name` names under its lease. `goesOn` is asked with the lock before each write: once it
+     * says no, nothing more is written.
      */
     run: <T>(
-      did: Did,
+      name: string,
       operation: () => Promise<T>,
       goesOn: () => Promise<boolean> = () => Promise.resolve(true),
     ): Promise<T> => {
       let lost = () => {};
       return hold(
-        did,
+        name,
         (ask) => {
           const state = { active: true, ask: async () => (await ask()) && (await goesOn()) };
           lost = () => {

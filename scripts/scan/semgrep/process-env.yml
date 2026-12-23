@@ -32,5 +32,10 @@ rules:
         - /apps/api/src/libs/valkey/test-jobs-app.ts
         - /apps/api/src/wiring/test-plugin-app.ts
         - /apps/api/src/wiring/test-stopping-process.ts
+        - /apps/api/src/wiring/test-process.ts
+        - /apps/api/src/wiring/test-page-app.ts
+        - /apps/api/src/wiring/test-graph-app.ts
+        # The PDS that tests start, or the address of a real one to test against.
+        - /apps/api/src/libs/atproto/test-pds.ts
         # A helper only tests import, for REQUIRE_IPV6 in CI.
         - /packages/server-kit/src/test-net.ts

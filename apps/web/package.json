@@ -35,6 +35,7 @@
     "check:prepared": "bun run typecheck:prepared && bun run boundaries && bun run build"
   },
   "devDependencies": {
+    "@atproto/syntax": "0.8.0",
     "@axe-core/playwright": "catalog:",
     "@codemirror/view": "6.44.0",
     "@elysia/eden": "catalog:",

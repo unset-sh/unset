@@ -6,6 +6,7 @@ import { authz } from "../../server/http/route-guards.ts";
 import type { Authorizer } from "../../domains/authz/index.ts";
 import { type Did, parseDid } from "../../domains/identity/index.ts";
 import { showsImage } from "../../domains/page/public-page.ts";
+import { holds, type Narrowings, pictureFile } from "../../domains/page/narrowing.ts";
 import type { ImageUploads } from "../../domains/image/upload.ts";
 import { ALWAYS, problem } from "../../server/http/problem.ts";
 import { unreachable } from "../../shared/unreachable.ts";
@@ -39,6 +40,7 @@ export type ImageDeps = {
   readonly authorizer: Authorizer;
   readonly publicProfiles: PublicProfilesPort;
   readonly visibleCards: VisibleCardsPort;
+  readonly narrowings: Pick<Narrowings, "of">;
   readonly members: Pick<MembersPort, "standing">;
   readonly trust: Pick<TrustPort, "allow" | "refund">;
 };
@@ -69,6 +71,7 @@ export function plugin({
   authorizer,
   publicProfiles,
   visibleCards,
+  narrowings,
   members,
   trust,
 }: ImageDeps) {
@@ -126,6 +129,38 @@ export function plugin({
     return narrowed === "yes" && again
       ? memberPicture(viewer, owner, rkey, cid, false)
       : { ok: false, reason: "unavailable" };
+  };
+  /**
+   * A member's avatar, and `not_found` for one they are deleting. What says so is asked before the file is read and
+   * again after it, as is whether the account still stands: a deletion asked for meanwhile starts this over once.
+   */
+  const memberAvatar = async (
+    owner: Did,
+    cid: string | undefined,
+    headers: Headers,
+    again = true,
+  ): ReturnType<LibraryImagesPort["readAvatar"]> => {
+    const deletions = async () =>
+      (await narrowings.of(owner).catch(() => null))?.filter((row) => pictureFile(row) !== undefined);
+    const known = await deletions();
+    if (known === undefined) return { ok: false, reason: "unavailable" };
+    const going = known.filter(holds).map(pictureFile);
+    if (cid !== undefined && going.includes(cid)) return { ok: false, reason: "not_found" };
+    if (cid === undefined && going.length > 0) {
+      // Read as anyone else is shown it: with no avatar while that picture is being deleted.
+      const page = await publicProfiles.read(owner);
+      if (!page.ok) return { ok: false, reason: "unavailable" };
+      if (page.profile.avatar === undefined) return { ok: false, reason: "not_found" };
+    }
+    const file = await libraryImages.readAvatar(owner, cid);
+    if (!file.ok) return file;
+    // The changes first: deleting the account removes them, and its standing, read after, says why.
+    const now = await deletions();
+    const standing = await ownerFor(owner, headers);
+    if (now === undefined || standing === "unavailable") return { ok: false, reason: "unavailable" };
+    if (standing !== "known") return { ok: false, reason: "not_found" };
+    if (now.every((row) => known.some((each) => each.version === row.version))) return file;
+    return again ? memberAvatar(owner, cid, headers, false) : { ok: false, reason: "unavailable" };
   };
   // One conversion per member at a time in this process, so one account cannot take several of the worker's slots.
   // It cannot bound memory: Elysia has read the body before the handler runs. The server bounds that before the body
@@ -215,7 +250,7 @@ export function plugin({
             "from the owner's PDS with no session, and answered only when it is at most 1,500,000 bytes and the very " +
             "file its CID names; a PNG or JPEG is re-encoded to WebP by the image worker." +
             " `actor` is the owner's DID. A DID unset.sh does not know as a member is asked of its group host as a community, whose about record (org.atgrp.about) names the avatar, served from its meta space (org.atgrp.internal.getSpaceBlob) up to 2,000,000 bytes. `not_found`: no such DID or profile, an account unset.sh does not know and no community either, no " +
-            "chosen picture, or another one than `cid`, or the picture check refused it. `failed`: the " +
+            "chosen picture, or another one than `cid`, or the member deleted it, or the picture check refused it. `failed`: the " +
             "PDS answered something else. `pds_unreachable`: the PDS or the DID's document could not be read, or no " +
             "picture check is mounted or answered (domains/image/served.ts).",
           tags: ["images"],
@@ -231,7 +266,7 @@ export function plugin({
           const group = parseDid(params.actor);
           if (communityAvatars === undefined || group === null) return status(404, problem(404, "not_found"));
           result = await communityAvatars(group, query.cid);
-        } else result = await libraryImages.readAvatar(params.actor, query.cid);
+        } else result = await memberAvatar(params.actor as Did, query.cid, request.headers);
         if (result.ok) {
           set.headers["content-type"] = "application/octet-stream";
           return result.bytes.slice().buffer;

@@ -171,6 +171,7 @@
       "name": "@unset-sh/web",
       "version": "0.0.0",
       "devDependencies": {
+        "@atproto/syntax": "0.8.0",
         "@axe-core/playwright": "catalog:",
         "@codemirror/view": "6.44.0",
         "@elysia/eden": "catalog:",

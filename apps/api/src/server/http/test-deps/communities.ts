@@ -19,6 +19,7 @@ export const communityDefaults = {
   memberHandle: () => Promise.resolve({ status: "unavailable" as const }),
   tabs: unused("tabs"),
   tabStore: unused("tabStore"),
+  tabLease: { run: (_tab, save) => save(), guard: (repo) => repo },
   joinForms: {
     read: unused("joinForms.read"),
     write: unused("joinForms.write"),

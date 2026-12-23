@@ -1,0 +1,35 @@
+# For the length of one network-test.sh, which deletes both again: a pod on each node that may open any connection. What
+# a tested pod is refused must answer this one, or the refusal would say nothing about the network rules.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: network-control, namespace: unset-build }
+spec:
+  podSelector: { matchLabels: { app: network-control } }
+  policyTypes: [Egress]
+  egress: [{}]
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata: { name: network-control, namespace: unset-build }
+spec:
+  selector: { matchLabels: { app: network-control } }
+  template:
+    metadata:
+      labels: { app: network-control }
+    spec:
+      hostUsers: false
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 1
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: control
+          image: oven/bun:1.5.0-slim@sha256:87bb0c95059d336a4f0eeb75385e4035a6027e7323ac0d91587c2fa83e44123d
+          command: [bun, --no-env-file, -e, "setInterval(() => {}, 1e6)"]
+          securityContext:
+            { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+          resources: { requests: { cpu: 20m, memory: 48Mi }, limits: { cpu: 250m, memory: 128Mi } }

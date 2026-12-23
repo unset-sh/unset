@@ -8,6 +8,8 @@ import { createGraph, type Graph } from "../domains/graph/graph.ts";
 import { A, B, C, inboxOf, world } from "../domains/graph/test-world.ts";
 import type { Did } from "../domains/identity/index.ts";
 import { startTestMembers } from "../libs/auth/test-members.ts";
+import { createPdsCall, underLease } from "../libs/atproto/pds/pds-call.ts";
+import { renewingPds, sessionOver } from "../libs/atproto/pds/test-session.ts";
 import { createGraphDue, type GraphDue } from "../libs/postgres/graph-due.ts";
 import { createErasedMembers } from "../libs/postgres/erased-members.ts";
 import { createMemberRows } from "../libs/postgres/member-rows.ts";
@@ -15,6 +17,8 @@ import type { Pool } from "../libs/postgres/pool.ts";
 import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
 import { clientOf } from "../libs/valkey/client.ts";
 import { createLogger } from "../shared/log/index.ts";
+import { memberSpaces } from "./graph.ts";
+import { wireGraphJob } from "./graph-job.ts";
 import type { GraphAppOptions } from "./test-graph-app.ts";
 import { startProcess, until } from "./test-process.ts";
 import { wipeQueue } from "../libs/valkey/test-wipe.ts";
@@ -477,3 +481,79 @@ test("a process told to stop leaves a member it was visiting to the next", async
   start("second");
   await delivered();
 }, 60_000);
+
+/** Alice's spaces at a PDS that answers the look for one only when told to, through the adapters and the client. */
+function pausedPds() {
+  const [reached, go] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+  const writes: string[] = [];
+  const { pdsCall } = createPdsCall({
+    client: {
+      restore: async () =>
+        sessionOver(async (at, init) => {
+          if (init.method === "POST") writes.push(at.pathname.slice("/xrpc/".length));
+          else if (at.searchParams.get("spaceType") === FRIENDS) {
+            reached.resolve();
+            await go.promise;
+            return Response.json({ spaces: [{ space: `at:space/${A}/${FRIENDS}/self` }] });
+          }
+          return Response.json({});
+        }),
+    },
+    attempt: (use) => use(),
+    endSessions: async () => undefined,
+    tokenSetRemains: async () => true,
+    log,
+  });
+  return { pdsCall, writes, reached: reached.promise, release: go.resolve };
+}
+
+type Paused = Pick<Awaited<ReturnType<typeof renewingPds>>, "pdsCall" | "writes" | "reached" | "release">;
+type Happens = (visit: { lose: () => void; stop: () => void }) => unknown;
+const pauses: [string, () => Paused | Promise<Paused>][] = [
+  ["looks for the member's list", pausedPds],
+  ["renews her credentials to write to it", () => renewingPds(FRIENDS)],
+];
+const happenings: [string, boolean, Happens][] = [
+  ["nothing happens", true, () => undefined],
+  ["its lock goes to another", false, ({ lose }) => lose()],
+  ["her erasure begins", false, () => beginErasure(A)],
+  ["the process is told to stop", false, ({ stop }) => stop()],
+];
+
+test.each(
+  pauses.flatMap(([doing, pds]) =>
+    happenings.map(([what, admits, happens]) => [`${doing} when ${what}`, admits, pds, happens] as const),
+  ),
+)("a visit %s: whether it goes on to admit anyone is %p", async (_what, admits, pds, happens) => {
+  await accepted();
+  const { pdsCall, writes, reached, release } = await pds();
+  let run: ((id: string, signal: AbortSignal) => Promise<void>) | undefined;
+  let held = true;
+  const stopping = new AbortController();
+  wireGraphJob(
+    {
+      log,
+      pool,
+      graphDue: due,
+      notified: true,
+      ports: (lease) => ({
+        ...hosts.world.ports,
+        members: { ...hosts.world.ports.members, add: memberSpaces(underLease(pdsCall, lease), log).members.add },
+      }),
+      hold: (_did, work) => work(async () => held),
+      pdsOf: async () => new URL("https://pds.example"),
+    },
+    {
+      start: (job: { run: typeof run }) => {
+        ({ run } = job);
+        return { enqueue: async () => undefined };
+      },
+    } as never,
+  );
+  const visit = run?.(A, stopping.signal);
+  await reached;
+  await happens({ lose: () => void (held = false), stop: () => stopping.abort() });
+  release();
+  await visit;
+  expect(writes).toEqual(admits ? ["com.atproto.memberspace.putMembers"] : []);
+});

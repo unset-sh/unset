@@ -3,6 +3,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { createHmac } from "node:crypto";
 import { createGrant, type FinishResult, type Grant } from "../../libs/atproto/oauth/grant.ts";
+import { keyOfSet, type SavedSession } from "../../libs/atproto/oauth/oauth-client.ts";
 import { grantCovers } from "../../libs/atproto/oauth/scopes.ts";
 import { createSignInLock } from "../../libs/atproto/oauth/sign-in-lock.ts";
 import { placeholderEmail } from "../../libs/auth/atproto-plugin.ts";
@@ -177,11 +178,11 @@ beforeAll(async () => {
   });
   closeAuth = authDatabase.close;
   authDatabaseOf = () => authDatabase;
-  const store = createOAuthSessionStore({ pool: backend, sealer: createSealer(keyring), log });
+  const store = createOAuthSessionStore<SavedSession>({ pool: backend, sealer: createSealer(keyring), log });
   const lockPool = await postgres.connectAs(database, "backend");
   const requestLock = createRequestLock({ pool: lockPool, log });
   const signInLock = createSignInLock({
-    store,
+    store: { ...store, keyOf: keyOfSet },
     lock: (...asked) => (lockDown ? Promise.reject(new LockError("lock.timeout")) : requestLock(...asked)),
   });
   signInLockOf = () => signInLock;

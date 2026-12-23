@@ -177,6 +177,7 @@ function backend(over: { store?: Partial<PageStore>; facts?: AuthzFacts; locks?:
     pages: operations,
     publish: async () => true,
     owed: async () => false,
+    dropAvatar: async () => ({ ok: true, dropped: false }) as const,
   };
   return {
     lease,

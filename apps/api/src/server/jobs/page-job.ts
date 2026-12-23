@@ -18,19 +18,22 @@ export type PageTryPorts<Change> = {
   readonly begin: (did: Did) => Promise<(Change & { readonly tries: number }) | null>;
   /** Takes the page off the queue, unless something asked for it since `begin`. */
   readonly done: (change: Change) => Promise<void>;
+  /** Notes that the page needs only its member's sign-in, unless something asked for it since `begin`. */
+  readonly waits: (change: Change) => Promise<void>;
   /** Never throws. */
   readonly sync: (did: Did, signal: AbortSignal) => Promise<PageSync>;
   readonly report: (ended: PageSync, tries: number) => void;
 };
 
 export const tryPage =
-  <Change>({ begin, done, sync, report }: PageTryPorts<Change>) =>
+  <Change>({ begin, done, waits, sync, report }: PageTryPorts<Change>) =>
   async (did: Did, signal: AbortSignal): Promise<void> => {
     signal.throwIfAborted();
     const change = await begin(did);
     if (change === null) return;
     const ended = await sync(did, signal);
     if (ended === "done") await done(change);
+    if (ended === "waits") await waits(change);
     report(ended, change.tries);
   };
 

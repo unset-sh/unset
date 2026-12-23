@@ -51,6 +51,7 @@ export function wirePageTry({
   return tryPage({
     begin: pageChanges.begin,
     done: pageChanges.done,
+    waits: pageChanges.waits,
     report: reportPageTry(log, STUCK_TRIES),
     sync: syncPage({
       // The index queues every page it sees change, and someone who never signed in here has no level to keep.

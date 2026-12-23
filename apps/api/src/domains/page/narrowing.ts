@@ -14,6 +14,43 @@ export const WHOLE_PAGE = "";
  * nobody to anything ("/" is in no record key): a reader who began before then sees that something changed.
  */
 export const REOPENED = "/";
+/**
+ * The `card` of the row an earlier release left when the audiences' copies were still to be published. What is owed to
+ * them is recorded apart now (profile/copies.ts), and the page job only ends such a row. It holds nobody to anything.
+ */
+export const LATE_COPIES = "//";
+
+/**
+ * The `card` of the deletion of a picture is this and the picture's file (its blob CID). Its `sourceCid` holds the keys
+ * of the library records with that file, apart by spaces. Nobody else is shown one of them in a card. A key deleted for
+ * certain has `@` and the public repo's revision from just before: only a card from then or earlier still means the
+ * picture that is gone, and a later one may mean another put under the same key. One put there before the deletion was
+ * over has its record's CID after a second `@`: a card that names that version means the new picture, whenever it is from.
+ */
+const PICTURE = "/picture/";
+export const pictureRow = (file: string): string => `${PICTURE}${file}`;
+export const pictureFile = ({ card }: Narrowing): string | undefined =>
+  card.startsWith(PICTURE) ? card.slice(PICTURE.length) : undefined;
+/** The last revision at which a key means the deleted picture, but for a card that names version `now`. */
+export type PictureEnd = { readonly rev: string; readonly now?: string | undefined };
+/** The keys of a picture's deletion, each with its end; undefined for one that still holds in any card. */
+export type PictureKeys = ReadonlyMap<string, PictureEnd | undefined>;
+export const pictureKeys = (row: Narrowing | undefined): PictureKeys =>
+  new Map(
+    row === undefined || pictureFile(row) === undefined
+      ? []
+      : (row.sourceCid ?? "").split(" ").flatMap((each) => {
+          const [key = "", rev, now] = each.split("@");
+          return key === "" ? [] : [[key, rev === undefined ? undefined : { rev, now }] as const];
+        }),
+  );
+/** `keys` as a row's `sourceCid`, with `more` held at any revision. */
+export const withPictureKeys = (keys: PictureKeys, more: readonly string[] = []): string =>
+  [...new Map([...keys, ...more.map((key) => [key, undefined] as const)])]
+    .map(([key, end]) =>
+      [key, ...(end === undefined ? [] : [end.rev, ...(end.now === undefined ? [] : [end.now])])].join("@"),
+    )
+    .join(" ");
 
 /**
  * `moving`: writes are left. `settling`: every write has landed, and the public repo is still to be seen without it. `conflict`:
@@ -23,7 +60,7 @@ export const REOPENED = "/";
 export type NarrowingState = "moving" | "settling" | "conflict" | "finished";
 
 export type Narrowing = {
-  /** A card's record key, or WHOLE_PAGE. */
+  /** A card's record key, WHOLE_PAGE, or a picture's `pictureRow`. */
   readonly card: string;
   /** The most open level an outsider may read it at. */
   readonly level: Visibility;
@@ -40,23 +77,30 @@ export type Narrowing = {
    * or before it is an old one, whichever it is.
    */
   readonly rev: string | null;
+  /**
+   * The member deleted the card. `moving`: the page job deletes it, while it is still version `sourceCid`; with none, its
+   * own try was the last. `conflict`: it could not be deleted, and the member says what now.
+   */
+  readonly deletes?: true;
 };
 
-/** `state`: `settling` for a deletion, which leaves no write for a retry to finish; `moving` when left out. */
-export type Ask = Pick<Narrowing, "card" | "level" | "ownLevel" | "withPage" | "sourceCid"> & {
-  readonly state?: "settling";
-};
+export type Ask = Pick<Narrowing, "card" | "level" | "ownLevel" | "withPage" | "sourceCid" | "deletes">;
 
 /** Every method throws when the store cannot answer. */
 export type Narrowings = {
   readonly of: (did: Did) => Promise<readonly Narrowing[]>;
   /** Records what the member asks for now, over any earlier change to the same card, whose `rev` it keeps. */
   readonly begin: (did: Did, ask: Ask) => Promise<Narrowing>;
-  /** Moves `held` along; null when a later ask replaced it. */
+  /**
+   * Moves `held` along; null when a later ask replaced it. Another `level` makes it a new version. `deletes` stays with
+   * the `ownLevel` it came with: another one ends it.
+   */
   readonly update: (
     did: Did,
     held: Narrowing,
-    to: Partial<Pick<Narrowing, "state" | "sourceCid" | "rev">>,
+    to: Partial<Pick<Narrowing, "level" | "ownLevel" | "withPage" | "state" | "sourceCid" | "rev">> & {
+      readonly deletes?: true | undefined;
+    },
   ) => Promise<Narrowing | null>;
   /** Forgets `held`, unless a later ask replaced it, and leaves the member's REOPENED row with a new version. */
   readonly clear: (did: Did, held: Narrowing) => Promise<void>;
@@ -70,6 +114,51 @@ export const heldFor = (narrowings: readonly Narrowing[], card: string): Narrowi
 
 /** The less open of two levels. */
 export const stricter = (left: Visibility, right: Visibility): Visibility => (narrows(left, right) ? right : left);
+
+/**
+ * The level others are shown card `card` at, or the page for WHOLE_PAGE, by the index and the changes on record;
+ * undefined when that cannot be told, or they are not shown it.
+ */
+export type ShownLevel = (did: Did, card: string) => Promise<Visibility | undefined>;
+
+/**
+ * What asking for `asked` changes while the record that holds the level now cannot be read. `shown`: what a ShownLevel
+ * says; `row`: the last change on record, whose level can be out of date once it is finished. `unknown`: the record
+ * may hold a stricter level already.
+ */
+export function changeUnread(
+  asked: Visibility,
+  shown: Visibility | undefined,
+  row: Narrowing | undefined,
+): "narrower" | "wider" | "unknown" {
+  const most = shown ?? (row !== undefined && holds(row) ? row.level : undefined);
+  if (asked === "public" || (most !== undefined && narrows(asked, most))) return "wider";
+  const least = most ?? row?.level;
+  return !narrows(asked, "only-me") || (least !== undefined && !narrows(asked, least)) ? "narrower" : "unknown";
+}
+
+/** What was recorded before the PDS was asked, for `letGo`: the row now, and the card's row before. */
+export type Hold = { readonly row: Narrowing; readonly before: Narrowing | undefined };
+
+/**
+ * Holds a card to `ask.level` before anything is asked of the member's PDS, which may take long to answer or not
+ * answer. A change the card is held to already stays, at the stricter of the two levels. `known`: the changes on record.
+ */
+export async function holdTo(narrowings: Narrowings, did: Did, known: readonly Narrowing[], ask: Ask): Promise<Hold> {
+  const before = known.find((each) => each.card === ask.card);
+  if (before === undefined || !holds(before)) return { row: await narrowings.begin(did, ask), before };
+  if (!narrows(before.level, ask.level)) return { row: before, before };
+  const row = await narrowings.update(did, before, { level: ask.level });
+  if (row === null) throw new Error("page narrowing replaced");
+  return { row, before };
+}
+
+/** Puts a card back as it was before its hold, once it is certain that nothing changed; a later ask stays. */
+export async function letGo(narrowings: Narrowings, did: Did, { row, before }: Hold): Promise<void> {
+  if (before === undefined) return narrowings.clear(did, row);
+  const { level, ownLevel, withPage, state, sourceCid, rev, deletes } = before;
+  await narrowings.update(did, row, { level, ownLevel, withPage, state, sourceCid, rev, deletes });
+}
 
 /** The level each card is still held to, by record key. */
 export const heldLevels = (narrowings: readonly Narrowing[]): ReadonlyMap<string, Visibility> =>

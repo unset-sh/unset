@@ -1,0 +1,120 @@
+# OpenFGA on K3s (compose.yaml has the settings' sources): its schema Job, and two servers over HTTPS. Its config file,
+# from the Secret, holds the datastore address (verify-full) and the preshared key.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: openfga-migrate
+  namespace: unset
+  labels: { unset.sh/phase: openfga-migrate }
+spec:
+  backoffLimit: 6
+  template:
+    metadata:
+      labels: { app: openfga-migrate }
+    spec:
+      restartPolicy: OnFailure
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        {
+          runAsNonRoot: true,
+          runAsUser: 65532,
+          runAsGroup: 65532,
+          fsGroup: 65532,
+          seccompProfile: { type: RuntimeDefault },
+        }
+      containers:
+        - name: openfga
+          image: openfga/openfga:v1.23.0@sha256:2a1b4ef95f2f27e6d420f11cf14390b4f537e699de8d18b6a07d8b355e11cf02
+          securityContext:
+            { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+          args: [migrate]
+          env: [{ name: OPENFGA_DATASTORE_ENGINE, value: postgres }]
+          resources: { requests: { cpu: 50m, memory: 64Mi }, limits: { cpu: 500m, memory: 512Mi } }
+          volumeMounts:
+            - { name: secrets, mountPath: /run/secrets, readOnly: true }
+            - { name: secrets, mountPath: /etc/openfga/config.yaml, subPath: config.yaml, readOnly: true }
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - { name: secrets, secret: { secretName: openfga, defaultMode: 0440 } }
+        - { name: tmp, emptyDir: { sizeLimit: 64Mi } }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: openfga
+  namespace: unset
+  labels: { unset.sh/phase: openfga }
+spec:
+  selector: { app: openfga }
+  ports: [{ port: 8080 }]
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: openfga
+  namespace: unset
+  labels: { unset.sh/phase: openfga }
+spec:
+  minAvailable: 1
+  selector: { matchLabels: { app: openfga } }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: openfga
+  namespace: unset
+  labels: { unset.sh/phase: openfga }
+spec:
+  replicas: 2
+  selector: { matchLabels: { app: openfga } }
+  template:
+    metadata:
+      labels: { app: openfga }
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        {
+          runAsNonRoot: true,
+          runAsUser: 65532,
+          runAsGroup: 65532,
+          fsGroup: 65532,
+          seccompProfile: { type: RuntimeDefault },
+        }
+      topologySpreadConstraints:
+        - {
+            maxSkew: 1,
+            topologyKey: kubernetes.io/hostname,
+            whenUnsatisfiable: ScheduleAnyway,
+            labelSelector: { matchLabels: { app: openfga } },
+          }
+      containers:
+        - name: openfga
+          image: openfga/openfga:v1.23.0@sha256:2a1b4ef95f2f27e6d420f11cf14390b4f537e699de8d18b6a07d8b355e11cf02
+          securityContext:
+            { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+          args:
+            - run
+            - --http-tls-enabled
+            - --http-tls-cert=/run/secrets/tls.crt
+            - --http-tls-key=/run/secrets/tls.key
+            - --grpc-addr=127.0.0.1:8081
+          env:
+            - { name: OPENFGA_DATASTORE_ENGINE, value: postgres }
+            - { name: OPENFGA_DATASTORE_MAX_OPEN_CONNS, value: "15" }
+            - { name: OPENFGA_AUTHN_METHOD, value: preshared }
+            - { name: OPENFGA_PLAYGROUND_ENABLED, value: "false" }
+          ports: [{ containerPort: 8080 }]
+          readinessProbe:
+            &probe { exec: { command: [/usr/local/bin/grpc_health_probe, "-addr=127.0.0.1:8081"] }, timeoutSeconds: 5 }
+          livenessProbe: { <<: *probe, periodSeconds: 20, failureThreshold: 6 }
+          lifecycle: { preStop: { sleep: { seconds: 5 } } }
+          resources: { requests: { cpu: 50m, memory: 64Mi }, limits: { cpu: 500m, memory: 512Mi } }
+          volumeMounts:
+            - { name: secrets, mountPath: /run/secrets, readOnly: true }
+            - { name: secrets, mountPath: /etc/openfga/config.yaml, subPath: config.yaml, readOnly: true }
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - { name: secrets, secret: { secretName: openfga, defaultMode: 0440 } }
+        - { name: tmp, emptyDir: { sizeLimit: 64Mi } }

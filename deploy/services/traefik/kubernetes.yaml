@@ -1,0 +1,75 @@
+# Traefik on K3s, in its own namespace because it is the one workload that takes a port on the node: 443, on every
+# node. Routes, the certificate and entry points beyond compose.yaml's are the environment's. It holds no Kubernetes
+# credentials: routes come from files, as everywhere else.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: unset-edge
+  labels:
+    unset.sh/phase: config
+    # hostPort is all this namespace needs beyond `restricted`, and only `privileged` allows it.
+    pod-security.kubernetes.io/enforce: privileged
+    pod-security.kubernetes.io/warn: privileged
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: traefik
+  namespace: unset-edge
+  labels: { unset.sh/phase: identity }
+spec:
+  selector: { matchLabels: { app: traefik } }
+  template:
+    metadata:
+      labels: { app: traefik }
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        {
+          runAsNonRoot: true,
+          runAsUser: 65534,
+          runAsGroup: 65534,
+          fsGroup: 65534,
+          seccompProfile: { type: RuntimeDefault },
+        }
+      containers:
+        - name: traefik
+          image: traefik@sha256:b6dce0b5902ca369f049d44a97f4932856472682764e2572f760694a9e61c968
+          securityContext:
+            { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+          args:
+            - traefik
+            - --entrypoints.websecure.address=:8443
+            - --entrypoints.websecure.asdefault=true
+            - --entrypoints.websecure.http.tls=true
+            - --entrypoints.websecure.http.aliasheadersstrategy=delete
+            # Other workloads, through the `edge` Service: only what they need of the public names.
+            - --entrypoints.internal.address=:8444
+            - --entrypoints.internal.http.tls=true
+            - --entrypoints.internal.http.aliasheadersstrategy=delete
+            - --entrypoints.ping.address=:8080
+            - --ping.entrypoint=ping
+            - --providers.file.directory=/etc/traefik/dynamic
+            - --experimental.localplugins.requestid.modulename=github.com/unset-sh/requestid
+            - --api.dashboard=false
+            - --log.level=WARN
+            - --global.checknewversion=false
+            - --global.sendanonymoususage=false
+          ports:
+            - { name: websecure, containerPort: 8443, hostPort: 443 }
+            - { name: internal, containerPort: 8444 }
+          readinessProbe: { httpGet: { path: /ping, port: 8080 } }
+          livenessProbe: { httpGet: { path: /ping, port: 8080 }, periodSeconds: 20, failureThreshold: 6 }
+          lifecycle: { preStop: { sleep: { seconds: 5 } } }
+          resources: { requests: { cpu: 50m, memory: 64Mi }, limits: { cpu: 500m, memory: 256Mi } }
+          volumeMounts:
+            - { name: routes, mountPath: /etc/traefik/dynamic, readOnly: true }
+            - { name: tls, mountPath: /run/secrets, readOnly: true }
+            - { name: plugin, mountPath: /plugins-local/src/github.com/unset-sh/requestid, readOnly: true }
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - { name: routes, configMap: { name: traefik-routes } }
+        - { name: tls, secret: { secretName: edge-tls, defaultMode: 0440 } }
+        - { name: plugin, configMap: { name: traefik-requestid } }
+        - { name: tmp, emptyDir: { sizeLimit: 64Mi } }

@@ -15,7 +15,7 @@
   // Its unused re-exports are left to its owner; the same names elsewhere are still checked.
   "ignoreIssues": { "**/index.ts": ["exports", "types"] },
   // Tools the tests start or the host provides.
-  "ignoreBinaries": ["openssl", "server.ts"],
+  "ignoreBinaries": ["kubectl", "openssl", "server.ts"],
   // SvelteKit generates ./$types beside each route (`svelte-kit sync`); `#kit/handler` and `#kit/manifest` are web's
   // build output (apps/web/package.json imports). Neither exists in a checkout that has not run the build.
   // `../plugin/backend.js` is the plugin's module, which exists only in the isolate the runner's workerd host loads
@@ -33,6 +33,10 @@
         "deploy/services/unset/plugin-store/publish.ts",
         // The chat browser stack's compose file mounts it as its PDS setup command (pds-setup).
         "deploy/environments/chatbrowser/pds-accounts.ts",
+        // The K3s environment's DNS answers for its handles, run by the pinned Bun image from a ConfigMap.
+        "deploy/services/atproto/handle-dns.ts",
+        // The K3s pods that may open no connection run it first, from a ConfigMap.
+        "deploy/services/unset/await-policy.ts",
       ],
       // Stryker's "command" test runner is built into @stryker-mutator/core; Knip maps it to a separate package.
       "ignoreDependencies": ["@stryker-mutator/command-runner"],
@@ -83,6 +87,8 @@
     },
     "apps/web": {
       "entry": [
+        // Run by hand against the K3s environment (deploy/environments/k3s-staging/README.md).
+        "e2e/k3s-staging/smoke.ts",
         "src/**/*.test.ts",
         "scripts/**/*.ts",
         // The code block's highlighter and hook came with the component (#251); no page renders highlighted code yet.

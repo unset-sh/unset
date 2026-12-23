@@ -11,18 +11,22 @@ describe("the queue", () => {
   /** What becomes of a queued page whose try ends as `ended`. */
   const after = async (ended: PageSync) => {
     const queue = new Set([DID]);
+    let waits = false;
     await tryPage<{ did: Did; tries: number }>({
       begin: async (did) => ({ did, tries: 1 }),
       done: async ({ did }) => void queue.delete(did),
+      waits: async () => void (waits = true),
       sync: async () => ended,
       report: () => undefined,
     })(DID, going);
+    if (waits) return "waits";
     return queue.has(DID) ? "queued" : "gone";
   };
 
   test("lets a page go only when nothing is left to do for it", async () => {
     expect(await after("done")).toBe("gone");
     for (const ended of ["cards", "unread", "closed", "unsettled"] as const) expect(await after(ended)).toBe("queued");
+    expect(await after("waits")).toBe("waits");
   });
 
   test("a page that is not due is left alone, and so is every page once the process is stopping", async () => {
@@ -31,6 +35,7 @@ describe("the queue", () => {
       tryPage<object>({
         begin,
         done: async () => undefined,
+        waits: async () => undefined,
         sync: async () => {
           touched += 1;
           return "done";

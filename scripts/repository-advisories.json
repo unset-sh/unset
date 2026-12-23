@@ -190,6 +190,18 @@
     {
       "repository": "axllent/mailpit",
       "image": "axllent/mailpit"
+    },
+    {
+      "repository": "distribution/distribution",
+      "image": "registry",
+      "digest": "sha256:4462e9291b968e7103f505f94c7613450e6939a5e74809470b3984353f116e8e",
+      "version": "3.1.5"
+    },
+    {
+      "repository": "moby/buildkit",
+      "image": "moby/buildkit",
+      "digest": "sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c",
+      "version": "0.35.2"
     }
   ],
   "elsewhere": [
@@ -393,6 +405,42 @@
       "of": "katex 0.16.47",
       "until": "2027-02-20T00:00:00Z",
       "reason": "Through svelte-streamdown and micromark-extension-math in apps/web; bun audit does not report it. Control: the advisory is a read-side gadget that needs a separate prototype-pollution bug first, and the scan job's Semgrep and the code review look for those. Fixed in katex 0.18.2, outside the parents' ranges; take it when svelte-streamdown does."
+    },
+    {
+      "id": "GHSA-6pjf-3r9x-m592",
+      "of": "registry 3.1.5",
+      "until": "2027-02-20T00:00:00Z",
+      "reason": "The range 3.0.x and 2.8.x has no number the check can compare; the advisory names 3.1.1 as fixed."
+    },
+    {
+      "id": "GHSA-f2g3-hh2r-cwgc",
+      "of": "registry 3.1.5",
+      "until": "2027-02-20T00:00:00Z",
+      "reason": "The range 3.0.x and 2.8.x has no number the check can compare; the advisory names 3.1.0 as fixed."
+    },
+    {
+      "id": "GHSA-phw4-mc57-4hwc",
+      "of": "registry 3.1.5",
+      "until": "2027-02-20T00:00:00Z",
+      "reason": "The range has no upper end; the advisory names 3.0.0-rc.3 as fixed, and 3.1.5 contains that tag."
+    },
+    {
+      "id": "GHSA-hqxw-f8mx-cpmw",
+      "of": "registry 3.1.5",
+      "until": "2027-02-20T00:00:00Z",
+      "reason": "The range names a commit, the fix f55a6552; 3.1.5 contains it (GitHub compare, 2026-12-22)."
+    },
+    {
+      "id": "GHSA-qq97-vm5h-rrhg",
+      "of": "registry 3.1.5",
+      "until": "2027-02-20T00:00:00Z",
+      "reason": "The range names a commit, the fix b59a6f82; 3.1.5 contains it (GitHub compare, 2026-12-22)."
+    },
+    {
+      "id": "GHSA-2f5p-x9ph-g97x",
+      "of": "moby/buildkit 0.35.2",
+      "until": "2027-02-20T00:00:00Z",
+      "reason": "The range has no upper end; the advisory names 0.33.1 as fixed."
     }
   ]
 }

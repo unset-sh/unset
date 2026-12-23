@@ -609,7 +609,8 @@ deployment that first brings it:
 
 1. While the earlier release still runs, have it decide from Postgres for a while (`AUTHZ_MODE` left out) after a time
    with `AUTHZ_MODE=compare` in which every `authz.wider` in the log was explained.
-2. Let that release's image compare the two stores with nothing changing meanwhile. It prints counts by relation:
+2. Let that release's image compare the two stores with nothing changing meanwhile. While an account deletion is pending
+   it compares nothing and prints `erasuresPending`: wait until that is done. It prints counts by relation:
 
    ```sh
    dc stop web indexer api
@@ -758,8 +759,8 @@ such job is logged once as `jobs.exhausted` (error) with its name. A number abov
 `pagesStuck` is there too: pages still queued after eight tries. Their members' changes are not finished: a card may
 still be where it was, or an audience may lack a new one. Nothing is given up, so the number falls by itself once the
 cause is gone, most often a PDS that does not answer. Each further try logs `page.stuck` (error) with a `reason` and
-nobody's name. A page that was read and only waits for its member to sign in is not counted, nor is one whose member is
-being deleted.
+nobody's name. A page is left out once a try found that it only waits for its member to sign in, and so is one whose
+member is being deleted. While such a page is tried again, every six hours at most, it can show here for seconds.
 
 **The numbers to act on are `pagesOldestS` and `graphOldestS`:** for how many seconds the page, and the member whose
 follows and friendships are due, that waited longest have been waiting. Both are 0 when nothing waits, and grow when each

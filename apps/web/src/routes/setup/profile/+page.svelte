@@ -1,6 +1,7 @@
 <script lang="ts">
   // Setup › Profile: a picture, a name and a short bio. Saving goes on to the privacy page; a refused save keeps what
   // the member typed and puts focus on what needs fixing. The picture is saved by its own editor as soon as it is chosen.
+  import { asOpened } from "#lib/shell/opened-for.ts";
   import AvatarPicker from "#lib/components/avatar/avatar-picker.svelte";
   import MemberAvatar from "#lib/components/avatar/member-avatar.svelte";
   import SetupPage from "#lib/setup/setup-page.svelte";
@@ -37,7 +38,7 @@
       <AvatarPicker chosen={data.profile.avatar !== undefined} />
     </div>
   {/if}
-  <form method="POST" id="profile-form">
+  <form method="POST" action={asOpened("")} id="profile-form">
     <Field.Group>
       <Field.Field data-invalid={nameError !== null ? true : undefined}>
         <Field.Label for="displayName">Display name</Field.Label>

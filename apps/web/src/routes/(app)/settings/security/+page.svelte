@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { asOpened } from "#lib/shell/opened-for.ts";
   import { settingsTitle } from "#lib/shell/settings.ts";
   // Settings › Security: passkeys, security keys and signed-in browsers. Adding a passkey needs script (the browser's
   // WebAuthn JSON methods); renaming and removing are plain forms. On `stepUp` the page runs the confirmation and
@@ -235,7 +236,7 @@
               </div>
               <form
                 method="POST"
-                action="?/rename"
+                action={asOpened("?/rename")}
                 class="flex flex-col gap-2 sm:flex-row sm:items-end"
                 use:enhance={renamed}
               >
@@ -265,7 +266,7 @@
                     size="icon"
                     icon="delete"
                     label="Remove {called(passkey)}"
-                    formaction="?/remove"
+                    formaction={asOpened("?/remove")}
                     formnovalidate
                     disabled={sending}
                     onclick={(event: MouseEvent) => {
@@ -306,13 +307,13 @@
     {/if}
   </Card.Content>
   <Card.Footer class="flex flex-col items-start gap-2">
-    <form method="POST" action="?/start" use:enhance={starting} bind:this={startForm}>
+    <form method="POST" action={asOpened("?/start")} use:enhance={starting} bind:this={startForm}>
       <Button bind:ref={addButton} type="submit" disabled={busy}
         ><Icon name="add" size={16} />Add a passkey or security key</Button
       >
     </form>
-    <form method="POST" action="?/remove" hidden bind:this={removeForm} use:enhance={removed}></form>
-    <form method="POST" action="?/add" hidden bind:this={addForm} use:enhance={finished}>
+    <form method="POST" action={asOpened("?/remove")} hidden bind:this={removeForm} use:enhance={removed}></form>
+    <form method="POST" action={asOpened("?/add")} hidden bind:this={addForm} use:enhance={finished}>
       <input type="hidden" name="response" bind:this={answer} />
     </form>
     <noscript><p class="m-0 text-sm text-muted-foreground">Adding a passkey needs JavaScript.</p></noscript>
@@ -360,7 +361,7 @@
                     </span>
                   {/if}
                 </div>
-                <form method="POST" action="?/removeChat">
+                <form method="POST" action={asOpened("?/removeChat")}>
                   <input type="hidden" name="id" value={passkey.id} />
                   <IconButton
                     type="submit"
@@ -395,7 +396,13 @@
           ><Alert.Description>{chatError}</Alert.Description></Alert.Root
         >{/if}
       <p role="status" class="mt-4 empty:mt-0">{form?.chatRemoved ? "Messages passkey removed." : ""}</p>
-      <form method="POST" action="?/removeChat" hidden bind:this={removeChatForm} use:enhance={removedChat}></form>
+      <form
+        method="POST"
+        action={asOpened("?/removeChat")}
+        hidden
+        bind:this={removeChatForm}
+        use:enhance={removedChat}
+      ></form>
     </Card.Content>
   </Card.Root>
 
@@ -463,7 +470,7 @@
                 <IconButton type="submit" variant="outline" size="icon" icon="signout" label="Sign out this browser" />
               </form>
             {:else}
-              <form method="POST" action="?/end">
+              <form method="POST" action={asOpened("?/end")}>
                 <input type="hidden" name="id" value={device.id} />
                 <IconButton
                   type="submit"
@@ -502,7 +509,7 @@
   </Card.Content>
   {#if data.devices !== null && data.devices.some((device) => !device.current)}
     <Card.Footer>
-      <form method="POST" action="?/endOthers" bind:this={endOthersForm} use:enhance={endedOthers}>
+      <form method="POST" action={asOpened("?/endOthers")} bind:this={endOthersForm} use:enhance={endedOthers}>
         <Button
           type="submit"
           variant="outline"
@@ -575,7 +582,7 @@
                 <span class="text-sm text-muted-foreground">{allowed(agent.scopes)}</span>
               </div>
             </div>
-            <form method="POST" action="?/disconnect">
+            <form method="POST" action={asOpened("?/disconnect")}>
               <input type="hidden" name="clientId" value={agent.clientId} />
               <Button type="submit" variant="outline"><Icon name="remove" size={16} />Disconnect {name}</Button>
             </form>

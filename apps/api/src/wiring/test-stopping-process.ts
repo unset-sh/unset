@@ -26,5 +26,8 @@ serve(
   grants.finishRenewals,
   STOP_WITHIN_MS,
 );
+const saved = await grants.sessionStore.get(did);
+if (saved?.tokenSet.refresh_token === undefined) throw new Error("no credentials are stored");
+server.adopt(saved.tokenSet.refresh_token, saved.dpopJwk);
 // Nobody waits for the answer, as when the request that asked has already been told to try again.
 void grants.pdsCall(null, did, (xrpc) => xrpc.com.atproto.server.getSession(), { idempotent: true });
