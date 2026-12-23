@@ -57,27 +57,12 @@ describe("the build context", () => {
       "!packages/lexicons/lexicons.json",
       "!packages/lexicons/tsconfig.types.json",
       "!packages/lexicons/scripts/sort-generated.ts",
-      "!packages/avatar/src/",
       "!packages/picture-metadata/src/",
       "!packages/plugin-contract/index.ts",
       "!packages/plugin-contract/generated.ts",
       "!packages/plugin-contract/manifest.ts",
       "!packages/plugin-contract/operations.ts",
       "!packages/plugin-contract/settings.ts",
-      "!packages/rendering/tsconfig.json",
-      "!packages/rendering/tsconfig.build.json",
-      "!packages/rendering/scripts/clean.ts",
-      "!packages/rendering/src/",
-      "!packages/brand/src/",
-      "!packages/brand/scripts/build.mjs",
-      "!packages/brand/scripts/lib/",
-      "!packages/brand/provenance/assets.json",
-      "!packages/brand/provenance/selection.md",
-      "!docs/decisions/0005-brand-contract-and-guide.md",
-      "!docs/decisions/0007-brand-design-system-carry-back.md",
-      "!packages/brand/fonts/",
-      "!packages/brand/icons/",
-      "!packages/brand/logo/",
     ]);
   });
 
@@ -115,24 +100,6 @@ describe("the build context", () => {
     expect(dockerfile).toContain("COPY packages/server-kit/src /app/packages/server-kit/src");
     expect(included("packages/server-kit/src/load.ts")).toBe(true);
     expect(included("packages/server-kit/src/load.test.ts")).toBe(false);
-  });
-
-  test("holds the generated avatar: packages/avatar, rendering's and brand's builds and the brand files it reads", () => {
-    expect(dockerfile).toContain("COPY packages/avatar/src /app/packages/avatar/src");
-    expect(included("packages/avatar/src/ascii-framed.ts")).toBe(true);
-    expect(included("packages/avatar/src/ascii-framed.test.ts")).toBe(false);
-    // Built in its own stage from its sources; only dist/ reaches the runtime.
-    expect(dockerfile).toContain("RUN bun run --filter @unset-sh/rendering build");
-    expect(dockerfile).toContain("COPY --from=rendering /app/packages/rendering/dist /app/packages/rendering/dist");
-    expect(included("packages/rendering/src/index.ts")).toBe(true);
-    expect(included("packages/rendering/src/contract/parse.test.ts")).toBe(false);
-    expect(dockerfile).toContain("COPY --from=rendering /app/packages/brand/dist /app/packages/brand/dist");
-    for (const folder of ["fonts", "logo"]) {
-      expect(dockerfile).toContain(`COPY packages/brand/${folder} /app/packages/brand/${folder}`);
-    }
-    expect(ignore).not.toContain("!packages/brand/dist/");
-    expect(included("packages/brand/fonts/JetBrainsMono-Variable.woff2")).toBe(true);
-    expect(included("packages/brand/logo/unset-f2-on-light.svg")).toBe(true);
   });
 
   const sources = (readdirSync(join(ROOT, "src"), { recursive: true }) as string[])

@@ -390,7 +390,8 @@
     "limit": "default",
     "writeLimit": "visitorReport",
     "maxBody": 16384,
-    "session": "optional"
+    "session": "optional",
+    "openedFor": true
   },
   "/robots.txt": {
     "group": "static",
@@ -467,7 +468,8 @@
     "group": "app",
     "limit": "default",
     "maxBody": 1024,
-    "session": "onboarding"
+    "session": "onboarding",
+    "openedFor": true
   },
   "/sitemap.xml": {
     "group": "static",

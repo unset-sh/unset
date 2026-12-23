@@ -1,7 +1,7 @@
 // Separate process: runs plugin calls for the API, each in a workerd process of its own (workerd.ts). A plugin's calls to
 // Core go back on the WebSocket the API opened for the run (server.ts), so the runner connects to nothing. It holds no
 // secret, database role or session, and needs none.
-import { bootOrExit, defineLogger, onProcessEvents } from "@unset-sh/server-kit";
+import { bootOrExit, defineLogger, NO_BODY_BYTES, onProcessEvents } from "@unset-sh/server-kit";
 import { configSchema } from "./config.ts";
 import { runnerServer } from "./server.ts";
 import { createWorkerdRunner } from "./workerd.ts";
@@ -16,7 +16,12 @@ const log = defineLogger(["run.done"], (error) => (error instanceof Error ? erro
 });
 const report = (fields: Parameters<typeof log.info>[1]) => log.info("run.done", fields);
 const runner = await createWorkerdRunner({ debug });
-const server = Bun.serve({ port: config.LISTEN_PORT, ...runnerServer(runner, report) });
+// A run arrives on the WebSocket, which has a cap of its own (server.ts maxPayloadLength).
+const server = Bun.serve({
+  port: config.LISTEN_PORT,
+  maxRequestBodySize: NO_BODY_BYTES,
+  ...runnerServer(runner, report),
+});
 // Its workerd children outlive it unless closed here.
 onProcessEvents(log, async () => {
   await server.stop(true);

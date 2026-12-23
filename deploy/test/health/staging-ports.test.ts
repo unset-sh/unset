@@ -50,3 +50,34 @@ test("traefik does not route to synapse's metrics port", () => {
   expect(files.filter((file) => routed(readFileSync(join(staging, "traefik", file), "utf8")))).toEqual([]);
   expect(routed("url: http://synapse:9000")).toBe(true);
 });
+
+test("traefik routes to the public services alone, and the API takes no caller without a certificate", () => {
+  type Servers = { loadBalancer?: { servers?: { url?: string; address?: string }[] } };
+  type Routes = Partial<Record<"http" | "tcp" | "udp", { services?: Record<string, Servers> }>>;
+  const folder = join(staging, "traefik");
+  const targets = new Set<string>();
+  for (const file of readdirSync(folder)
+    .filter((name) => /\.ya?ml$/.test(name))
+    .sort()) {
+    const routes = Bun.YAML.parse(readFileSync(join(folder, file), "utf8")) as Routes;
+    for (const part of [routes.http, routes.tcp, routes.udp])
+      for (const service of Object.values(part?.services ?? {}))
+        for (const { url, address } of service.loadBalancer?.servers ?? [])
+          targets.add(new URL(url ?? `tcp://${address}`).hostname);
+  }
+  // The API shares two networks with Traefik (chat, pds-api), so these files and its certificate keep it private.
+  expect([...targets].sort()).toEqual([
+    "127.0.0.1",
+    "chat-door",
+    "group-host",
+    "group-host-console",
+    "ozone",
+    "pds",
+    ...["amara", "jordan", "kenji", "maya"].map((name) => `personas-${name}`),
+    "synapse",
+    "web",
+  ]);
+  // Outside dev and test the API refuses to start without this CA (apps/api/src/config.ts).
+  expect(services.api?.environment?.UNSET_ENV).toBe("prod");
+  expect(services.api?.environment?.INTERNAL_TLS_CLIENT_CA_FILE).toBe("/run/secrets/api_client_ca");
+});

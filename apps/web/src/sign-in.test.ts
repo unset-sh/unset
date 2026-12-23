@@ -10,7 +10,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest"
 import { messageOf } from "#lib/errors/index.ts";
 import { openedForOf } from "#lib/server/http/policy.ts";
 import { ROUTES } from "#lib/server/http/routes.ts";
-import { naming } from "#lib/shell/opened-for.ts";
+import { naming, OPENED_FOR_HEADER, VISITOR } from "#lib/shell/opened-for.ts";
 import { readPage } from "./read-page.ts";
 
 const WEB = join(import.meta.dirname, "..");
@@ -1309,7 +1309,7 @@ describe("first-run setup", () => {
     // A new member agrees to the terms first, then the roadmap leads on to the profile.
     expect((await browser.call("/setup/continue")).headers.location).toBe("/setup/terms");
     expect((await browser.call("/setup/terms")).body).toContain("A few things to agree to");
-    expect((await browser.call("/setup/terms", { form: {} })).headers.location).toBe("/setup/profile");
+    expect((await browser.call(naming("/setup/terms", DID), { form: {} })).headers.location).toBe("/setup/profile");
     const roadmap = await browser.call("/setup");
     expect(roadmap.status).toBe(200);
     expect(roadmap.body).toContain("Pick up where you left off");
@@ -1333,7 +1333,7 @@ describe("first-run setup", () => {
     const page = await browser.call("/setup/terms");
     expect(page.status).toBe(200);
     expect(page.body).toContain("Our terms have changed");
-    const agreed = await browser.call("/setup/terms", { form: {} });
+    const agreed = await browser.call(naming("/setup/terms", DID), { form: {} });
     expect(agreed.status).toBe(303);
     expect(state.legal).toEqual(CURRENT_LEGAL);
     expect((await browser.call("/settings/profile")).status).toBe(200);
@@ -2216,11 +2216,13 @@ describe("a window opened for one member, after another signed in", () => {
     "/(app)/settings/security": "/settings/security?/remove",
     "/(app)/settings/security/message-history": "/settings/security/message-history?/save",
     "/connect": "/connect?client_id=x",
+    "/report": `/report?subject=${OTHER}`,
     "/setup/authenticator": "/setup/authenticator?/start",
     "/setup/passkey": "/setup/passkey?/register",
     "/setup/privacy": "/setup/privacy?/visibility",
     "/setup/profile": "/setup/profile",
     "/setup/security-email": "/setup/security-email?/send",
+    "/setup/terms": "/setup/terms",
   };
   const writes = () => state.calls.filter((call) => call.method !== "GET");
 
@@ -2241,6 +2243,36 @@ describe("a window opened for one member, after another signed in", () => {
     expect(writes()).toEqual([]);
   });
 
+  test("a page read by script is refused before any of it is read for the member signed in now", async () => {
+    // Members of their own, for the per-member limits; signing in again gives the browser a new session, as a tab does.
+    const [ADA, BEN] = ["did:plc:gggggggggggggggggggggggg", "did:plc:hhhhhhhhhhhhhhhhhhhhhhhh"];
+    const PAGES = ["/settings/profile/__data.json", "/home/__data.json", "/setup/__data.json", "/search/people?q=ali"];
+    const read = async (openedFor: string) => {
+      const browser = await signedIn();
+      return async (path: string) => {
+        state.calls = [];
+        const answer = await browser.call(path, { headers: { accept: "*/*", [OPENED_FOR_HEADER]: openedFor } });
+        const asked = state.calls.filter((call) => call.path !== "/me/session").length;
+        return [path, answer.status, answer.status === 409 ? answer.body.trim() : "", asked > 0];
+      };
+    };
+    // Ada's window: hers, then Ben's session, then hers again. Then a visitor's window, with Ben signed in.
+    for (const [did, openedFor] of [
+      [ADA, ADA],
+      [BEN, ADA],
+      [ADA, ADA],
+      [BEN, VISITOR],
+    ] as const) {
+      state.sessionDid = did;
+      const answer = await read(openedFor);
+      for (const path of PAGES) {
+        expect(await answer(path)).toEqual(
+          did === openedFor ? [path, 200, "", true] : [path, 409, "account.changed", false],
+        );
+      }
+    }
+  });
+
   test("the editor's save is told so as a form answer, and goes through once its member is signed in again", async () => {
     const browser = await signedIn();
     const save = {
@@ -2255,6 +2287,48 @@ describe("a window opened for one member, after another signed in", () => {
     state.sessionDid = DID;
     await browser.call(naming(`/me/@${DID}?/save`, DID), save);
     expect(state.documentWrites).toHaveLength(1);
+  });
+
+  test("the terms are agreed to only by the member they were shown to", async () => {
+    const browser = await signedIn();
+    state.legal = null;
+    const action = parsed(await browser.call("/setup/terms"))
+      .querySelector('form[method="POST" i]:not([action="/logout"])')
+      ?.getAttribute("action");
+    const agree = new URL(action ?? "", `${ORIGIN}/setup/terms`);
+    state.sessionDid = SECOND;
+    expect((await browser.call(agree.pathname + agree.search, { form: {} })).status).toBe(409);
+    expect(state.legal).toBeNull();
+    state.sessionDid = DID;
+    expect((await browser.call(agree.pathname + agree.search, { form: {} })).headers.location).toBe("/setup/profile");
+    expect(state.legal).not.toBeNull();
+  });
+
+  test("a report is sent only as whoever its form was opened by: a member, or nobody", async () => {
+    const page = `/report?subject=${OTHER}`;
+    const report = { form: { subject: OTHER, reason: "spam", details: "Words", contact: "" } };
+    const actionOf = async (from: Browser) => {
+      const action = parsed(await from.call(page))
+        .querySelector('form[method="POST" i]')
+        ?.getAttribute("action");
+      const to = new URL(action ?? "", ORIGIN + page);
+      return to.pathname + to.search;
+    };
+    const reports = () => writes().filter((call) => call.path.endsWith("reports"));
+    const visitor = new Browser();
+    const byNobody = await actionOf(visitor);
+    const member = await signedIn();
+    const byMember = await actionOf(member);
+    state.calls = [];
+    // A visitor's form, sent once somebody signed in.
+    expect((await member.call(byNobody, report)).status).toBe(409);
+    // A member's form, sent once they signed out.
+    const signedOut = await visitor.call(byMember, report);
+    expect([signedOut.status, signedOut.headers.location]).toEqual([303, "/login"]);
+    expect(reports()).toEqual([]);
+    expect((await visitor.call(byNobody, report)).status).toBe(200);
+    expect((await member.call(byMember, report)).status).toBe(200);
+    expect(reports().map((call) => call.path)).toEqual(["/visitor-reports", "/reports"]);
   });
 
   test("each form on a page that posts to such a route names the member it was drawn for", async () => {
@@ -2848,7 +2922,9 @@ describe("chat", () => {
     const form = (await browser.call(at)).body;
     expect(form).toContain("Report this picture");
     expect(form).not.toContain('name="contact"');
-    const sent = await browser.call(at, { form: { subject: picture, reason: "sexual", details: "" } });
+    const sent = await browser.call(naming(at, DID), {
+      form: { subject: picture, reason: "sexual", details: "" },
+    });
     expect(sent.body).toContain("Your report was sent");
     expect(sent.body).toContain(`href="/@${OTHER}"`);
     const filed = state.calls.filter((call) => call.path === "/reports" || call.path === "/visitor-reports");

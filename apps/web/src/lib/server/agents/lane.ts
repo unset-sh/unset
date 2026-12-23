@@ -1,11 +1,11 @@
 // Agents' protocol calls (docs/agents.md). They carry a bearer token, a PKCE code or nothing, never a cookie, and a token
 // request is a form post with no Origin that SvelteKit's Origin check would refuse. So server.ts hands exactly AGENT_PATHS
 // here, outside SvelteKit, under the path's methods, body cap and address limit; pages keep the check.
-import { untilAbort } from "@unset-sh/server-kit";
+import { MAX_REQUEST_BODY_BYTES, untilAbort } from "@unset-sh/server-kit";
 import type { AgentForwarder } from "../backend/agents.ts";
 import type { ClientIp } from "../http/index.ts";
 import type { Limiter } from "../http/limits/shared-limit.ts";
-import { AGENT_MAX_BODY, AGENT_PATHS, CLIENT_PATHS, type AgentLane } from "./paths.ts";
+import { AGENT_PATHS, CLIENT_PATHS, type AgentLane } from "./paths.ts";
 
 const plain = (status: number, code: string, headers: Record<string, string> = {}): Response =>
   new Response(`${code}\n`, { status, headers: { "content-type": "text/plain; charset=utf-8", ...headers } });
@@ -21,7 +21,7 @@ export function createAgentLane(options: {
     const methods = AGENT_PATHS.get(pathname);
     if (methods === undefined) return plain(404, "http.not_found");
     if (!methods.includes(request.method)) return plain(405, "http.method_not_allowed", { allow: methods.join(", ") });
-    if (Number(request.headers.get("content-length") ?? 0) > AGENT_MAX_BODY)
+    if (Number(request.headers.get("content-length") ?? 0) > MAX_REQUEST_BODY_BYTES)
       return plain(413, "http.payload_too_large");
     const policy = CLIENT_PATHS.has(pathname) ? "agentClients" : "agents";
     const deadline = AbortSignal.any([request.signal, AbortSignal.timeout(options.deadlineMs)]);

@@ -409,6 +409,7 @@ export const ROUTES: Readonly<Record<PageRouteId | EndpointRouteId, RoutePolicy>
     writeLimit: "visitorReport",
     maxBody: 16_384,
     session: "optional",
+    openedFor: true,
   },
   "/robots.txt": { group: "static", limit: "default" },
   // The setup roadmap: what a member has left to set up, read from their profile and passkeys.
@@ -482,7 +483,7 @@ export const ROUTES: Readonly<Record<PageRouteId | EndpointRouteId, RoutePolicy>
     openedFor: true,
   },
   // Agreeing to the terms and the privacy notice. `onboarding`: the terms gate sends members here, so it is not gated.
-  "/setup/terms": { group: "app", limit: "default", maxBody: 1024, session: "onboarding" },
+  "/setup/terms": { group: "app", limit: "default", maxBody: 1024, session: "onboarding", openedFor: true },
   "/sitemap.xml": { group: "static", limit: "default" },
 } satisfies Record<PageRouteId | EndpointRouteId, RoutePolicy>);
 

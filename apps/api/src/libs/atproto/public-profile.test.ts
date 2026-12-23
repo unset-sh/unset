@@ -213,6 +213,30 @@ describe("the member's look", () => {
   });
 });
 
+describe("the member's picture", () => {
+  const blob = (link: string) => ({ $type: "blob", ref: { $link: link }, mimeType: "image/png", size: 10 });
+  const generatedAvatar = { scheme: "ascii-framed-v1", circleDark: blob("bafkreicircle") };
+  const read = (avatar: unknown) => {
+    const fetch: Fetch = async (input) =>
+      new URL(input instanceof Request ? input.url : String(input)).host === "plc.test"
+        ? Response.json(DOC)
+        : Response.json({ error: "RecordNotFound", message: "no record" }, { status: 400 });
+    const records = {
+      "sh.unset.actor.profile": { displayName: "Ada", generatedAvatar, avatar },
+      "sh.unset.actor.page": { cards: [], visibility: "public" },
+    };
+    const index = indexOf(records, "active");
+    return createPublicProfiles({ fetch, identity: identityOver({ fetch }), index }).read(DID);
+  };
+
+  test("is named when they chose it, and not when it is a stored generated avatar", async () => {
+    expect(await read(blob("bafkreichosen"))).toMatchObject({ ok: true, profile: { avatar: "bafkreichosen" } });
+    const old = await read(blob("bafkreicircle"));
+    expect(old).toMatchObject({ ok: true, profile: { displayName: "Ada" } });
+    expect(old).not.toHaveProperty("profile.avatar");
+  });
+});
+
 describe("a handle", () => {
   const HANDLE = "alice.unset.sh";
   /** Reads `actor`, whose document names HANDLE, with DNS answering `txt`. */

@@ -538,3 +538,47 @@ describe("security headers", () => {
     }
   });
 });
+
+describe("an avatar the viewer may not see", () => {
+  const CID = "bafkreictnq2rvyk6l5pd3q33zro6vcvwihtq7qcddieiuhlijlxs5pz6lm";
+  /** The API's answers for ben, who has a photo it refuses; nobody else is known to it. */
+  const ben = ({ path }: ApiCall) =>
+    decodeURIComponent(path) === "/users/ben.example.com/profile"
+      ? json({
+          did: didOf("ben"),
+          handle: "ben.example.com",
+          avatar: CID,
+          cards: [],
+          search: { indexable: false },
+          style: { accent: "default", typography: "default" },
+        })
+      : /^\/(?:users|communities)\//.test(path)
+        ? problem(404, "not_found")
+        : undefined;
+  /** An answer without what differs between any two requests. */
+  const told = ({ status, headers, bytes }: Answer) => {
+    const { date: _date, "x-request-id": _id, "server-timing": _timing, ...rest } = headers;
+    return { status, headers: rest, bytes: bytes.toString("hex") };
+  };
+
+  test("is answered as one of a member without a photo and of nobody", async () => {
+    special = ben;
+    const refused = told(await web.call(`/avatars/${didOf("ben")}?v=${CID}`));
+    expect(refused).toMatchObject({
+      status: 200,
+      headers: { "content-type": "image/png", "cache-control": "no-store" },
+    });
+    expect(told(await web.call(`/avatars/${didOf("carl")}`))).toEqual(refused);
+    expect(told(await web.call(`/avatars/${didOf("nobody")}?v=${CID}`))).toEqual(refused);
+  });
+
+  test("leaves the generated avatar on the page of a member who is shown, and nothing on one who is not", async () => {
+    special = ben;
+    const shown = await web.call("/@ben.example.com");
+    expect(shown.status).toBe(200);
+    expect(shown.body).toContain("data-generated-avatar");
+    const hidden = await web.call("/@gone.example.com");
+    expect(hidden.status).toBe(404);
+    expect(hidden.body).not.toMatch(/data-generated-avatar|\/avatars\//);
+  });
+});

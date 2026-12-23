@@ -18,6 +18,7 @@ export const SERVICES: Record<Service, ServiceInfo> = {
       "apps/api/src/libs/plugin-sandbox/runner.integration.test.ts",
       "apps/api/src/libs/postgres/schema.test.ts",
       "apps/api/src/libs/valkey/jobs.integration.test.ts",
+      "apps/api/src/wiring/access-removal.integration.test.ts",
       "apps/api/src/app-tests/card-visibility.integration.test.ts",
       "apps/api/src/app-tests/chat-contact.integration.test.ts",
       "apps/api/src/app-tests/plugin-permissions.integration.test.ts",
