@@ -7,7 +7,7 @@ import type { GraphDue } from "../libs/postgres/graph-due.ts";
 import type { Pool } from "../libs/postgres/pool.ts";
 import type { WriteLease } from "../libs/atproto/pds/pds-call.ts";
 import { createGraph, type GraphPorts } from "../modules/graph/graph.ts";
-import { type Did, parseDid } from "../shared/identity/index.ts";
+import { type Did, parseDid, workingFor } from "../shared/identity/index.ts";
 import { createPageLease, type HoldLock } from "../shared/documents/page-lease.ts";
 import { NOTIFIED_SWEEP_MS, UNNOTIFIED_SWEEP_MS, visitMember } from "../modules/graph/graph-visit.ts";
 import { type Logger, warnOf, warnOnFailure } from "../shared/log/index.ts";
@@ -33,6 +33,7 @@ type GraphJobDeps = {
   /** The ports of one visit, whose writes to a member's PDS are made under `lease`. */
   readonly ports: (lease: WriteLease) => GraphJobPorts;
   readonly hold: HoldLock;
+  readonly memberUser: (did: Did) => Promise<string | null>;
   /** Where a member's repo is, as of the last minutes; throws when nobody can say. */
   readonly pdsOf: (did: Did) => Promise<URL>;
 };
@@ -99,7 +100,7 @@ export type GraphJob = {
 };
 
 export function wireGraphJob(
-  { log, pool, graphDue, notified, ports, hold, pdsOf }: GraphJobDeps,
+  { log, pool, graphDue, notified, ports, hold, memberUser, pdsOf }: GraphJobDeps,
   jobs: JobsWiring,
 ): GraphJob {
   const eligibility = createEligibility(pool);
@@ -147,7 +148,7 @@ export function wireGraphJob(
       if (id === DUE) return look(signal).catch(warnOf(log, "graph.look_failed"));
       if (id === MEMBERS) return graphDue.sweep();
       const did = parseDid(id);
-      if (did !== null) await visit(did, signal);
+      if (did !== null) await workingFor({ did, userId: await memberUser(did) }, () => visit(did, signal));
     },
   });
   return {

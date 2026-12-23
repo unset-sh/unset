@@ -41,6 +41,7 @@ export function createAccounts(
         const cleared = await clearRecords?.(member.did, lost);
         if (cleared === "session_ended") return "no_session";
         if (lost.aborted) throw new Error("account: sign-in lock lost");
+        if (cleared === "refused") return "records_refused";
         if (cleared === "failed") return "records_failed";
         started = true;
         const token = randomBytes(32).toString("base64url");

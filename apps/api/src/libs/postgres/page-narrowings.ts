@@ -5,6 +5,7 @@
 // Raw SQL where a write depends on the row it replaces or on the clock, or takes rows with SKIP LOCKED.
 import { createDb } from "@unset-sh/db";
 import { sql } from "drizzle-orm";
+import { askerOf } from "../../shared/identity/index.ts";
 import {
   levelOf,
   type Narrowing,
@@ -66,7 +67,7 @@ export function createPageNarrowings(pool: Pool): Narrowings & {
         INSERT INTO app.page_narrowing (did, card, level, own_level, with_page, source_cid, state, due_at)
         SELECT ${did}::text, ${ask.card}::text, ${ask.level}::text, ${ownLevelOf(ask)}::text, ${ask.withPage}::boolean,
                ${ask.sourceCid}::text, 'moving', now() + ${FIRST_WAIT}::interval
-         WHERE app.hold_account(${did}) = 'here'
+         WHERE app.hold_account(${did}, ${askerOf(did)?.userId ?? null}::uuid) = 'here'
         ON CONFLICT (did, card) DO UPDATE
           SET level = EXCLUDED.level, own_level = EXCLUDED.own_level, with_page = EXCLUDED.with_page,
             source_cid = EXCLUDED.source_cid, version = pg_catalog.gen_random_uuid(), state = EXCLUDED.state,

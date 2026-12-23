@@ -1,6 +1,6 @@
 // What plugins left of members erased lately goes again within the hour, by the API's own job over real Postgres and
 // Valkey; the stored values are in memory. Fails, never skips, without PGHOST, PGUSER, VALKEY_URL and VALKEY_PASSWORD.
-import { afterAll, beforeAll, expect, test } from "bun:test";
+import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import type { Did } from "../shared/identity/index.ts";
 import { createErasedMembers } from "../libs/postgres/erased-members.ts";
 import type { Pool } from "../libs/postgres/pool.ts";
@@ -29,6 +29,7 @@ beforeAll(async () => {
   database = await postgres.migratedDatabase();
   pool = await postgres.connectAs(database, "backend");
 }, 60_000);
+beforeEach(() => postgres.empty(database));
 afterAll(async () => {
   valkey.close();
   await postgres?.stop();
@@ -75,7 +76,6 @@ test("the pass reaches every member erased lately, however many went at one mome
     const own = [n / 676, n / 26, n].map((at) => letters[Math.floor(at) % 26]).join("");
     return `did:plc:${own.padEnd(24, "2")}` as Did;
   });
-  await postgres.empty(database);
   await postgres.sql(
     database,
     `INSERT INTO app.erased_member (did, erased_at)

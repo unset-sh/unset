@@ -64,6 +64,10 @@ const EVENTS = [
   "oauth.unseal_failed",
   // A stored value sealed under a key id the key ring lacks: the row is kept and the read fails as unavailable.
   "oauth.unseal_key_missing",
+  // Community grants of deleted accounts (wiring/group-grant-ends.ts): how many their communities' servers took back, and
+  // how many were dropped without that, by reason: refused, unreadable, expired or never_tried. Never whose or where.
+  "community.grant_revoked",
+  "community.grant_unrevoked",
   // Expired sign-in state deleted by its job (wiring/housekeeping.ts): count and duration only.
   "oauth.state_sweep_done",
   // Background jobs (libs/valkey/jobs.ts), by the job's name: a run that will be tried again or a queue command that
@@ -187,6 +191,8 @@ const EVENTS = [
   // Better Auth (src/libs/auth/): a message from the library at warn or above (its level as kind, never the
   // message, which can carry request data).
   "auth.library",
+  // Whether an account is being deleted could not be read at its sign-in, which is refused until it can: by class only.
+  "auth.deletion_unread",
   // The MCP server (src/libs/auth/agents.ts) failed a request out of band: its error class as kind.
   "agents.mcp_failed",
   // The automatic text checks (shared/text-safety): a flag raised (kind address, term or classifier), a classifier

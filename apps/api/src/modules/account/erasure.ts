@@ -99,10 +99,10 @@ export type ErasurePorts = {
   /** Revokes the AT Protocol grant and deletes its token set (libs/atproto/oauth/grant.ts `end`). */
   readonly endGrant: (did: Did, deadline: AbortSignal) => Promise<void>;
   /**
-   * Revokes unset's grants on communities that came through the member, at each group's host (libs/atproto/group-
-   * host/revoke.ts), as `erasure` finds them; the groups stay theirs.
+   * Takes unset's grants on communities that came through the member out of use, to be revoked at each community's
+   * server within a day (libs/postgres/group-grant-ends.ts); the communities stay theirs.
    */
-  readonly endGroupGrants: (did: Did, erasure: ErasureId, deadline: AbortSignal) => Promise<void>;
+  readonly endGroupGrants: (did: Did, erasure: ErasureId) => Promise<void>;
   readonly facts: Pick<AuthzFacts, "forgetMember">;
   /**
    * Drops this process's cached DID document and handle verdict for the member once the erasure is done; other
@@ -147,6 +147,8 @@ export async function eraseMember(ports: ErasurePorts, member: ErasedMember, dea
       await run();
     });
   const chatAndRows = async () => {
+    // First, since it waits for nobody and their servers are asked from here on.
+    await step("groups", () => ports.endGroupGrants(member.did, erasure));
     await step("chat", async () => {
       // A live Matrix account would outlive its row, so it is erased first and a failure stops here. A row already marked
       // deleted is erased again; a pending row, or no chat configured, goes with the other rows.
@@ -157,7 +159,6 @@ export async function eraseMember(ports: ErasurePorts, member: ErasedMember, dea
       if (ports.eraseChat === undefined) return void ports.chatUnconfigured?.();
       if (!(await ports.eraseChat(member.did))) throw new ErasureIncomplete("chat");
     });
-    await step("groups", () => ports.endGroupGrants(member.did, erasure, deadline));
     // Before the rows, whose installations a plugin's run needs.
     const forgetPlugins = ports.forgetPlugins;
     if (forgetPlugins !== undefined) await step("plugins", () => forgetPlugins(member.did));

@@ -4,11 +4,15 @@ import { JoseKey } from "@atproto/jwk-jose";
 import { Secret } from "@unset-sh/server-kit";
 import type { Did } from "../../../shared/identity/index.ts";
 import { didDocument, identityOver, plcAnswering } from "../identity.fake.ts";
+import type { SavedSession } from "./oauth-client.ts";
 import { SCOPE } from "./scopes.ts";
 
 export const PDS = "https://pds-test.dev";
 const clientKey = await JoseKey.generate(["ES256"], "held");
 export const signingKeyset = new Secret(JSON.stringify({ keys: [clientKey.privateJwk] }));
+
+/** The key a stored grant proves it holds, as the library keeps it (`dpopJwk`). */
+export const dpopJwk = (await JoseKey.generate(["ES256"], "dpop")).privateJwk as SavedSession["dpopJwk"];
 
 export const did = `did:plc:${"a".repeat(24)}` as Did;
 

@@ -537,13 +537,21 @@ Erasure deletes the row. A member who signs in again after erasing is a new Bett
 Deleting a member's unset.sh account removes everything unset.sh keeps about them, but for their DID in a list people
 search leaves out until they sign in again, and its access to their AT Protocol account ends. Their AT Protocol account
 stays on their sign-in server. Its records, the private space on their PDS included, stay there too unless the member
-asks for `DELETE /me/account?records=delete`: then every record unset.sh wrote on their PDS is deleted first, while the
-grant still allows it, and if that does not finish nothing on unset.sh is deleted.
+asks for `DELETE /me/account?records=delete`: then what unset.sh wrote on their PDS is deleted first, while the
+grant still allows it, and if that does not finish nothing on unset.sh is deleted. The answer says whether trying again
+can help: `records_failed`, or `records_refused` when the PDS does not let this sign-in delete something there. The
+account can always be deleted without its records.
+
+The requests and notices a member left in other people's inboxes are in the member's own repo. Their own PDS deletes
+them, one `com.atproto.space.clearRecords` for each inbox, so nobody else's server can hold a deletion up. That needs only
+the `delete` a sign-in asks for. A sign-in cannot list whose inboxes the member wrote to (`read_self`), so they are found
+through the member's own graph records and lists. A notice to someone none of these name any more, such as after an ended
+follow, stays in the member's repo.
 
 Each collection is emptied from its first page until nothing is listed, so no way of paging hides a record and those
 written meanwhile go too. A server that still lists what it deleted fails the try. One try takes at most 60 seconds and
 the next has less to do. The inboxes of the people on the member's lists count as cleared for an hour, in the API
-process's memory, so a long list of followers is not read again from its start.
+process's memory, so a try goes on with those that are left.
 
 A member who has a way to confirm must use it to delete. One who can no longer use it asks instead
 (`POST /me/account/deletion-request`, from a session signed in within ten minutes). The request is one verification row,
@@ -568,10 +576,23 @@ deletes other members' follow and friend notifications about the member, whateve
 names a member asks `app.hold_account` in its own statement, or `app.hold_user` when it knows the Better Auth user. Both
 take the member's `LockNamespace.memberRows`, shared, until the transaction ends, and the rows step takes it alone. So a
 write lands before the deletion and goes with it, or is refused. A user who deleted their account and signed up again is
-another user, and `hold_user` answers `gone` for the old one. Plugin permissions and the Search and AI choices
-also give `hold_account` the user who saves them, so a request of the old account cannot change those of the new one. While an erasure is `going` only the index and the page's level
+another user, and `hold_user` answers `gone` for the old one. Plugin permissions, the Search and AI choices, community
+grants, pages being closed and publications owed also give `hold_account` the user who asked, so a request of the old
+account cannot change those of the new one. Nor can it use the new sign-in: each request and each page or graph job
+carries the user it began for (`shared/identity/asker.ts`), and a call to the member's server asks whether the account is
+still theirs before it restores the session and as each write leaves (`libs/atproto/pds/pds-call.ts` `sameAccount`). It
+ends as signed out, with nothing sent. Work that nobody of theirs asked for, such as a change another member's action
+makes in their space, names no user. While an erasure is `going` only the index and the page's level
 are still written, since the member may come back. `late-writes.integration.test.ts` tries each write beside an erasure
 and names the tables kept clean another way.
+
+A community's server may be slow or gone, and that must neither hold up a deletion nor keep someone from coming back. So
+the deletion's first step after its start only moves the member's community grants to `app.group_grant_end`, in one
+transaction: what revoking one needs (its server, token and key), sealed, with nothing that names the member or the community.
+From then on nothing finds one to use. A job revokes each (`community-grant-ends`, every minute): at once, then
+after 15 minutes, 1, 2, 4, 8 and 8 hours, or later when the server asks for that. A row goes when its server took the
+grant back or refused for good, and by 24 hours in any case; the log says how many went without an answer. Such a grant is
+then forgotten here, though its server may still count it as valid. Without a queue (development, tests) no job runs.
 
 Once every step is done, this process drops its cached DID document and handle (others
 stop using theirs within `IDENTITY_CACHE_TTL_S`, and drop them within the hour). Chat deletes every key backup version before the
@@ -659,7 +680,8 @@ long we keep it" (`apps/web/src/lib/legal/privacy.md`). The backup column is set
 | `app.discoverability`                                                       | Search and AI choices                                                                | Deleted                                                                | Until turned off                                                                                                  | Set by P05    |
 | `app.member_trust`                                                          | New member limits                                                                    | Deleted                                                                | Until deletion                                                                                                    | Set by P05    |
 | `app.chat_account`                                                          | Chat                                                                                 | Deleted after the chat server is erased                                | Until deletion                                                                                                    | Set by P05    |
-| `app.group_grant`                                                           | Communities                                                                          | Revoked at each host, then deleted                                     | Until deletion                                                                                                    | Set by P05    |
+| `app.group_grant`                                                           | Communities                                                                          | Moved to `app.group_grant_end`                                         | Until deletion                                                                                                    | Set by P05    |
+| `app.group_grant_end`                                                       | Not exported: names nobody, and is only there once the account goes                  | Revoked at each community's server, then deleted                       | 24 hours, revoked or not                                                                                          | Set by P05    |
 | `app.plugin_installation` and plugin data                                   | Plugins                                                                              | Deleted (`forgetPlugins`)                                              | Until the plugin is removed                                                                                       | Set by P05    |
 | `app.profile_level`                                                         | Not exported (follows the page record)                                               | Deleted with the rows; closed again at the next sign-in                | Until deletion                                                                                                    | Set by P05    |
 | `app.page_narrowing`                                                        | Not exported (work queue; the PDS holds the level and the card)                      | Deleted                                                                | Unfinished: until done. Finished: the repo revision, until opened again                                           |

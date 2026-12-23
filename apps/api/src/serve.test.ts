@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { createLogger } from "./shared/log/index.ts";
 import { timedStep } from "./shared/log/steps.ts";
-import type { Did } from "./shared/identity/index.ts";
+import { askedBy, askerOf, type Did } from "./shared/identity/index.ts";
 import { createPreferences } from "./modules/preferences/preferences.ts";
 import { MAX_PREFERENCES_BODY_BYTES } from "./modules/preferences/model.ts";
 import { MAX_UPLOAD_BYTES } from "./modules/image/model.ts";
@@ -261,4 +261,42 @@ test("preferences byte exception is bounded and applies only to PATCH", async ()
   expect((await request("PATCH", MAX_PREFERENCES_BODY_BYTES + 1)).status).toBe(413);
   expect((await request("POST", MAX_REQUEST_BODY_BYTES + 1)).status).toBe(413);
   expect((await request("PUT", MAX_REQUEST_BODY_BYTES + 1)).status).toBe(413);
+});
+
+test("each request has its own asker, from the read of its session to its end", async () => {
+  const { log } = capture();
+  const [first, second] = [`did:plc:${"a".repeat(24)}` as Did, `did:plc:${"b".repeat(24)}` as Did];
+  const seen: unknown[] = [];
+  const bothRead = Promise.withResolvers<void>();
+  let reading = 2;
+  const app = createServer(
+    testDeps({
+      sessions: {
+        current: async (headers) => {
+          const did = headers.get("authorization") as Did;
+          askedBy({ did, userId: `user of ${did}` });
+          if (--reading === 0) bothRead.resolve();
+          await bothRead.promise;
+          return { did, expiresAt: new Date() };
+        },
+        email: async () => ({ status: "confirmed", asked: null }),
+        legal: async (headers) => {
+          seen.push([headers.get("authorization"), askerOf(first)?.userId, askerOf(second)?.userId]);
+          return null;
+        },
+      },
+    }),
+    log,
+  );
+  await Promise.all(
+    [first, second].map((did) =>
+      app.handle(new Request("http://backend/me/session", { headers: { authorization: did } })),
+    ),
+  );
+  expect(seen.toSorted()).toEqual([
+    [first, `user of ${first}`, undefined],
+    [second, undefined, `user of ${second}`],
+  ]);
+  expect(askerOf(first)).toBeUndefined();
+  await settle();
 });

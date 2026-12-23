@@ -11,6 +11,7 @@ import { createAuthEndpoint, sessionMiddleware } from "better-auth/api";
 import { makeSignature } from "better-auth/crypto";
 import type { AuthzFacts } from "../../shared/authz/index.ts";
 import { type Did, MAX_ACCOUNT_NAME, parseDid } from "../../shared/identity/index.ts";
+import { type Logger, warnOf } from "../../shared/log/index.ts";
 import {
   BROWSER_NONCE,
   type FinishFailure,
@@ -122,6 +123,7 @@ export function atproto(
   facts: Pick<AuthzFacts, "recordProfileOwner" | "recordAccountOwner">,
   returned: (did: Did, signedUp: boolean) => Promise<void>,
   deleting: (did: Did) => Promise<boolean>,
+  log: Logger,
 ) {
   return {
     id: "atproto",
@@ -160,7 +162,7 @@ export function atproto(
               const signedUp = account === null;
               // Until the old account is gone, whoever deleted it cannot come back to it. The new grant ends below.
               if (account !== null) {
-                const unfinished = await deleting(did).catch(() => undefined);
+                const unfinished = await deleting(did).catch(warnOf(log, "auth.deletion_unread"));
                 if (unfinished !== false)
                   return { ok: false, reason: unfinished === undefined ? "failed" : "deleting", stray: did };
               }

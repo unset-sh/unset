@@ -1,6 +1,7 @@
 // The member's private cards: the same CardRepo used for their public repo, over their personal space
 // (`sh.unset.space.private`, personal policy; created on the first write). Every call goes over the member's own OAuth
 // session (space-client.ts).
+import type { MemberRecordsPort } from "../../../modules/account/contracts.ts";
 import type { Logger } from "../../../shared/log/index.ts";
 import { TID } from "@atproto/common-web";
 import type { Client } from "@atproto/lex-client";
@@ -20,18 +21,7 @@ import {
 } from "../../../shared/documents/public-page.ts";
 import type { StoreFailure } from "../../../shared/store-failure.ts";
 import { MAIN_PAGE, PAGE_COLLECTION } from "../../../shared/documents/visibility.ts";
-import {
-  ANSWER,
-  BLOCK,
-  FOLLOW,
-  FOLLOW_REQUEST,
-  FRIEND,
-  FRIEND_REQUEST,
-  INBOX,
-  MUTE,
-  NOTICE,
-  spaceOf,
-} from "../../../modules/graph/graph.ts";
+import { ANSWER, BLOCK, FOLLOW, FRIEND, INBOX, MUTE, spaceOf } from "../../../modules/graph/graph.ts";
 import { type Did, parseDid } from "../../../shared/identity/index.ts";
 import { cutBelow, readingAnyDepth } from "../../../utils/json-depth.ts";
 import { type Json, LISTED } from "../as-sent.ts";
@@ -46,6 +36,7 @@ import { type Fence, type FenceWrite, passFence, readFence } from "./space-fence
 import {
   allSpaces,
   applyWrites,
+  clearRecords,
   context,
   deleteRecord,
   ensureSpace,
@@ -728,8 +719,6 @@ async function deleteFromSpace(client: Client, space: string, collection: string
   }
 }
 
-/** What a member writes into another account's inbox: requests and notices (modules/graph/graph.ts). */
-const INBOX_WRITES = [NOTICE, FOLLOW_REQUEST, FRIEND_REQUEST] as const;
 const DELIVERY = sh.unset.graph.delivery.$type;
 /** The member's own graph records that name another account. A block or mute is kept until the rest is gone. */
 const GRAPH_SIDES = [FOLLOW, FRIEND, ANSWER, DELIVERY, BLOCK, MUTE] as const;
@@ -753,7 +742,9 @@ const INBOXES_AT_ONCE = 8;
  * Deletes what the member wrote into other members' inboxes: of everyone their own graph records name, each such record
  * going once its inbox is clear, and of everyone on their list spaces (followers, friends, the people chosen, and the
  * inbox's barred accounts). Those lists stay as they are, so `before` keeps whose inbox an earlier try cleared: a long
- * list is named again from its start, and only the inboxes left are read.
+ * list is named again from its start, and only the inboxes left are cleared. The requests and notices are in the
+ * member's own repo, so their own PDS deletes them, also when the other person's server is gone. A sign-in may write
+ * there and not list (authSpaces.json), so an inbox is cleared whole, unread.
  */
 async function clearInboxes(client: Client, did: Did, before: Set<string>): Promise<void> {
   const cleared = new Set<string>([did]);
@@ -764,7 +755,7 @@ async function clearInboxes(client: Client, did: Did, before: Set<string>): Prom
     );
     for (let at = 0; at < left.length; at += INBOXES_AT_ONCE) {
       const group = left.slice(at, at + INBOXES_AT_ONCE);
-      await Promise.all(group.map((other) => clearInboxWrites(client, did, other)));
+      await Promise.all(group.map((other) => clearRecords(client, spaceOf(other, INBOX))));
       for (const other of group) {
         cleared.add(other);
         before.add(other);
@@ -799,37 +790,19 @@ async function clearInboxes(client: Client, did: Did, before: Set<string>): Prom
   }
 }
 
-/** Deletes the member's requests and notices from `other`'s inbox; an inbox that is gone holds nothing of theirs. */
-async function clearInboxWrites(client: Client, did: Did, other: string) {
-  const space = spaceOf(other, INBOX);
-  for (const collection of INBOX_WRITES) {
-    try {
-      await emptied(
-        () => spacePages(forKeys(client, did), space, collection),
-        async (page) => {
-          for (const rkey of keysOf(page)) await deleteRecord(client, space, { collection, rkey });
-        },
-      );
-    } catch (error) {
-      if (isNotFound(error)) return;
-      throw error;
-    }
-  }
-}
-
 /**
  * Deletes every record Unset wrote on the member's PDS: the requests and notices they left in other members' inboxes
  * (found through their graph records and list spaces, so these go first), each sh.unset.* collection of their public
  * repo, and their own records in each space. Records others left in their inbox stay. Blobs no record names are the
- * PDS's to drop. Only a run that found every listing empty is `ok`; any other leaves less for the next. Once `stop`
+ * PDS's to drop. Only a run that found every listing empty is `ok`; any other leaves less for the next, but `refused`,
+ * when the PDS does not let this sign-in delete something, stays so until the member signs in again. Once `stop`
  * aborts, as when the sign-in lock is lost, or the time is up, no further call is sent, whichever step it had reached
- * (pds-call.ts `stop`); one already sent may still be carried out. @atproto/pds 0.6.0 lists and deletes the member's
- * records in the inbox of another account it hosts too; unverified when that account is on another server.
+ * (pds-call.ts `stop`); one already sent may still be carried out.
  */
 export function createMemberRecordsCleanup(pdsCall: PdsCall, timeoutMs = CLEANUP_MS) {
   /** Whose inboxes a member's earlier tries cleared. In memory: after a restart, or an hour, a try reads them again. */
   const earlier = new Map<Did, { readonly at: number; readonly cleared: Set<string> }>();
-  return async (did: Did, stop?: AbortSignal): Promise<"ok" | "session_ended" | "failed"> => {
+  return async (did: Did, stop?: AbortSignal): ReturnType<MemberRecordsPort> => {
     for (const [member, { at }] of earlier) if (at < Date.now() - EARLIER_MS) earlier.delete(member);
     const cleared = earlier.get(did)?.cleared ?? new Set<string>();
     earlier.set(did, { at: Date.now(), cleared });
@@ -873,6 +846,7 @@ export function createMemberRecordsCleanup(pdsCall: PdsCall, timeoutMs = CLEANUP
       earlier.delete(did);
       return "ok";
     }
-    return result.kind === "auth_dead" ? "session_ended" : "failed";
+    if (result.kind === "auth_dead") return "session_ended";
+    return result.kind === "scope_missing" ? "refused" : "failed";
   };
 }
