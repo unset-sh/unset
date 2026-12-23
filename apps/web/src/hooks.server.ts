@@ -222,7 +222,9 @@ async function underDeadline(
   log.warn("http.deadline", fields);
   const late = () => log.warn("http.late_result", fields);
   void work.then(late, late);
-  return refuse(503, "http.deadline");
+  // The API may still carry out a change it was asked for, so that one is not called failed.
+  const reads = event.request.method === "GET" || event.request.method === "HEAD";
+  return refuse(503, reads ? "http.deadline" : "http.outcome_unknown");
 }
 
 /** Builds every service before the first request, so a failure stops the process before server.ts listens. */

@@ -9,8 +9,8 @@ services:
     cpus: 2.0
     pids_limit: 256
     logging: *logging
-    # Pools add up to about 50 connections for one of each service (api 41, the others under 10), and a second API
-    # during a rolling restart adds 41; scripts/staging-connection-budget.test.ts keeps the sum under this.
+    # Pools add up to about 41 connections for one of each service (api 32, the others under 10), and two more APIs
+    # during a rolling restart add 64; scripts/staging-connection-budget.test.ts keeps the sum under this.
     # Docker's default /dev/shm is 64 MB.
     command:
       - postgres

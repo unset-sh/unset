@@ -13,7 +13,7 @@ const Unfinished = t.UnionEnum(["moving", "conflict"]);
 /** Who sees the caller's profile, as their main page chooses it. */
 export const PageBody = closed({
   visibility: Level,
-  /** Cards that could not be moved to match the new level yet (the PDS did not answer); choosing again retries. */
+  /** Cards not moved to match the new level yet: the PDS did not answer, or time was over. The server goes on with them. */
   unmoved: t.Optional(t.Integer({ minimum: 1 })),
   /**
    * A change to fewer people that others are already held to: `moving` while the server is still writing it, `conflict`
@@ -54,8 +54,10 @@ export const CardMissing = Problem(404, ["not_found"]);
 export const PageRefused = {
   401: Problem(401, ["no_session", "session_ended"]),
   403: Problem(403, ["untrusted_origin", "forbidden", "scope_missing"]),
-  503: Problem(503, ["authorization_unavailable", "pds_unreachable"]),
+  503: Problem(503, ["authorization_unavailable", "busy", "pds_unreachable"]),
 } as const;
+/** For the page's level: an answer in time whatever happens, also when nobody can tell yet what holds. */
+export const LevelRefused = Problem(503, ["authorization_unavailable", "busy", "outcome_unknown", "pds_unreachable"]);
 export const ReadFailed = Problem(502, ["failed"]);
 export const BadBody = Problem(400, ["invalid_request"]);
 export const WriteConflict = Problem(409, ["conflict"]);
@@ -98,5 +100,5 @@ export const NewPictureRefused = {
   404: Problem(404, ["image_draft_missing"]),
   409: Problem(409, ["conflict"]),
   502: Problem(502, ["record_invalid", "failed"]),
-  503: Problem(503, ["authorization_unavailable", "pds_unreachable", "unavailable"]),
+  503: Problem(503, ["authorization_unavailable", "busy", "pds_unreachable", "unavailable"]),
 } as const;

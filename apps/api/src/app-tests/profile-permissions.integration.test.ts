@@ -804,6 +804,7 @@ describe("cards the public repo holds for fewer people", () => {
         narrowings: createPageNarrowings(pool),
         withdraw: async () => true,
         now: () => "2026-12-02T12:00:00.000Z",
+        held: () => true,
       },
       HALF_MOVED,
       "public",

@@ -58,6 +58,7 @@ const DOCUMENT = {
   scope_missing: "profile.sign_in_again",
   forbidden: "profile.forbidden",
   authorization_unavailable: "service.unavailable",
+  busy: "page.busy",
   pds_unreachable: "profile.pds_unavailable",
   failed: "profile.pds_unavailable",
   invalid_request: "profile.invalid",

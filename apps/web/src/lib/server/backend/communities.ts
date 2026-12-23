@@ -55,6 +55,7 @@ const TAB_EDIT = {
   join_closed: "community.unreachable",
   last_admin: "community.unreachable",
   invalid_request: "community.card_invalid",
+  busy: "page.busy",
   failed: "community.unreachable",
   host_unreachable: "community.unreachable",
   communities_unavailable: "community.unreachable",

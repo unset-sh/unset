@@ -18,10 +18,10 @@ import { createLogger } from "../../shared/log/index.ts";
 import { startTestMembers } from "../auth/test-members.ts";
 import { createPostgresAuthorizer, createProfileLevels, createStandings } from "./authorizer.ts";
 import { createErasedMembers } from "./erased-members.ts";
-import { createMemberRows } from "./member-rows.ts";
 import { createPluginInstallations } from "./plugin-installations.ts";
 import { createPool } from "./pool.ts";
 import { startTestPostgres } from "./test-database.ts";
+import { eraseRows } from "./test-erasure.ts";
 
 type Implementation = {
   /** Records what happened to `did`, as the running system would before the next decision. */
@@ -55,7 +55,7 @@ async function onPostgres(): Promise<Implementation> {
         await members.signIn(did);
         await erased.returned(did, true);
       } else if (happened === "erased") {
-        await createMemberRows(pool).forget({ did, userId: crypto.randomUUID(), sessionIds: [] });
+        await eraseRows(pool, { did });
         await levels.forgetMember(did);
         await postgres.sql(
           database,

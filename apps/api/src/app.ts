@@ -29,6 +29,7 @@ import * as spaceSync from "./shared/ingestion/space-sync/index.ts";
 import * as style from "./modules/page/style/index.ts";
 import * as trust from "./modules/account/trust/index.ts";
 import type { Logger } from "./shared/log/index.ts";
+import { BUSY_RETRY_S, isBusy } from "./shared/busy.ts";
 import { PROBLEM_CONTENT_TYPE, problem } from "./shared/http/problem.ts";
 import { StoreError } from "./shared/store-error.ts";
 import { createUploadPlaces, type UploadPlaces } from "./shared/http/upload-places.ts";
@@ -115,8 +116,13 @@ export function internalApi(deps: InternalApiDeps, log?: Logger, uploadPlaces: U
       return status(404, problem(404, "not_found"));
     })
     .onError("global", ({ error, set, status }) => {
-      log?.logError(error);
       set.headers["content-type"] = PROBLEM_CONTENT_TYPE;
+      if (isBusy(error)) {
+        set.headers["retry-after"] = String(BUSY_RETRY_S);
+        // Only the routes that change a page name this answer in their types; web shows it as unavailable for any other.
+        return status(503, problem(503, "busy")) as never;
+      }
+      log?.logError(error);
       // Whose session or grant it is could not be read: no answer about the caller, and worth another try. The code is
       // the one every route lists (ALWAYS in problem.ts), since web's types hold what this returns for each route.
       if (error instanceof StoreError && error.code !== "store.superseded") {

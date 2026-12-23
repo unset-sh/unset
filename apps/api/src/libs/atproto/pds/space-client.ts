@@ -289,19 +289,17 @@ export const isNotFound = (error: unknown): boolean =>
   isRefusal(error, notFound("RecordNotFound")) || isRefusal(error, notFound("RepoNotFound"));
 
 /** One record of the member's own repo in their space, or null when it, or the space, is not there. */
-export async function getRecord(
+export const getRecord = async (
   client: Client,
   did: Did,
   collection: string,
   rkey: string,
   type: SpaceType = PRIVATE_SPACE,
-) {
-  const space = await findSpace(client, did, type);
-  return space === undefined ? null : recordIn(client, space, { collection, rkey });
-}
+) => recordIn(client, await findSpace(client, did, type), { collection, rkey });
 
-/** One record of the member's own repo in `space`, or null when it is not there. */
-export async function recordIn(client: Client, space: string, at: RecordKey) {
+/** One record of the account's repo in `space`, or null when it, or the space, is not there. */
+export async function recordIn(client: Client, space: string | undefined, at: RecordKey) {
+  if (space === undefined) return null;
   try {
     return await readRecord(client, space, at);
   } catch (error) {

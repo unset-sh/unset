@@ -66,9 +66,15 @@ metadata:
   name: api
   namespace: unset
   labels: { unset.sh/phase: app }
+  # How its copies keep out of each other's work on one member. Copies that differ in it must not run together, so a
+  # deployment that changes it stops the old ones first (deploy.sh). Change it with the locks (docs/decisions/0026).
+  annotations: { unset.sh/member-locks: leases }
 spec:
   replicas: 2
-  # No surge: the `backend` role may hold 84 connections, which a third copy would pass.
+  # The `backend` role may hold 112 connections, enough for four copies: two new ones and two that are still stopping,
+  # which Kubernetes does not count. So there is no surge. A new one counts as available only after longer than
+  # terminationGracePeriodSeconds, which the preStop hook is part of, so that seldom more than three are there at once.
+  minReadySeconds: 50
   strategy: { rollingUpdate: { maxSurge: 0, maxUnavailable: 1 } }
   selector: { matchLabels: { app: api } }
   template:
