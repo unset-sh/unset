@@ -5,6 +5,8 @@ import type { ServiceIdentity } from "../service-identity.ts";
 import { createTabImages } from "./tab-images.ts";
 import { GET_SPACE_BLOB } from "./tabs.ts";
 import { LIST_RECORDS, tabSpace } from "./tabs.ts";
+import { internalApi } from "../../../app.ts";
+import { testDeps } from "../../../app-tests/test-deps/index.ts";
 
 const HOST = "did:web:groups.unset.test";
 const ME = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;
@@ -30,7 +32,35 @@ const record = (tab: Tab, repo: string = GROUP) => ({
   },
 });
 
-type Host = { records?: (tab: Tab) => Response; file?: (tab: Tab) => Response };
+type Host = {
+  records?: (tab: Tab) => Response;
+  file?: (tab: Tab) => Response;
+  /** The tab's page and its card, which shows the picture unless said otherwise. */
+  page?: (tab: Tab) => object | undefined;
+  card?: (tab: Tab) => object | undefined;
+  /** Tabs whose page the host does not answer for. */
+  unread?: readonly Tab[];
+  /** Those who write the tabs as the group. */
+  editors?: readonly Did[] | "unavailable";
+};
+
+const CARD = `at://${GROUP}/sh.unset.card/${RKEY}`;
+const pageWith = (entry: object = {}, page: object = {}) => ({
+  $type: "sh.unset.actor.page",
+  cards: [{ uri: CARD, ...entry }],
+  ...page,
+});
+const cardWith = (...pictures: { rkey: string; cid: string }[]) => ({
+  $type: "sh.unset.card",
+  content: {
+    $type: "sh.unset.md.defs#document",
+    text: "A card",
+    images: pictures.map(({ rkey, cid }) => ({
+      image: { uri: `at://${GROUP}/sh.unset.embed.image/${rkey}`, cid },
+      alt: "",
+    })),
+  },
+});
 
 function images(host: Host = {}) {
   const asked: { lxm: string; tab: Tab; auth: string | null; query: URLSearchParams }[] = [];
@@ -57,7 +87,16 @@ function images(host: Host = {}) {
     const lxm = url.pathname.slice("/xrpc/".length);
     const tab = (url.searchParams.get("space") ?? "").split("/").at(-1) as Tab;
     asked.push({ lxm, tab, auth: new Headers(init?.headers).get("authorization"), query: url.searchParams });
-    if (lxm === LIST_RECORDS) return host.records?.(tab) ?? Response.json({ records: [record(tab)] });
+    if (lxm === LIST_RECORDS) {
+      const collection = url.searchParams.get("collection");
+      if (collection === null) return host.records?.(tab) ?? Response.json({ records: [record(tab)] });
+      const [rkey, value] = collection.endsWith("page")
+        ? ["self", host.page === undefined ? pageWith() : host.page(tab)]
+        : [RKEY, host.card === undefined ? cardWith({ rkey: RKEY, cid: VERSION }) : host.card(tab)];
+      if (host.unread?.includes(tab) === true) return new Response(null, { status: 503 });
+      const uri = `${tabSpace(GROUP, tab)}/${GROUP}/${collection}/${rkey}`;
+      return Response.json({ records: value === undefined ? [] : [{ uri, repo: GROUP, cid: VERSION, value }] });
+    }
     expect(lxm).toBe(GET_SPACE_BLOB);
     return host.file?.(tab) ?? new Response(WEBP);
   };
@@ -66,6 +105,12 @@ function images(host: Host = {}) {
     did: HOST,
     identity,
     pdsCall,
+    asGroup: async (member) => {
+      if (host.editors === "unavailable") return { ok: false, failure: "host_unreachable" };
+      return host.editors?.includes(member) === true
+        ? { ok: true, value: {} as never }
+        : { ok: false, failure: "forbidden" };
+    },
     fetch,
     fileFetch: fetch,
   });
@@ -81,11 +126,14 @@ describe("a community tab's picture", () => {
     expect(shown.ok).toBe(true);
     if (shown.ok) expect(new TextDecoder().decode(shown.bytes)).not.toContain("Jane");
     expect(asked.map(({ lxm, auth }) => [lxm, auth])).toEqual([
+      // Its record, then the tab's page and cards.
+      [LIST_RECORDS, `Bearer unset-${HOST}-${LIST_RECORDS}`],
+      [LIST_RECORDS, `Bearer unset-${HOST}-${LIST_RECORDS}`],
       [LIST_RECORDS, `Bearer unset-${HOST}-${LIST_RECORDS}`],
       [GET_SPACE_BLOB, `Bearer unset-${HOST}-${GET_SPACE_BLOB}`],
     ]);
     expect(asked[0]?.query.get("uri")).toBe(uriIn("public"));
-    expect(Object.fromEntries(asked[1]?.query ?? [])).toEqual({
+    expect(Object.fromEntries(asked.at(-1)?.query ?? [])).toEqual({
       group: GROUP,
       space: tabSpace(GROUP, "public"),
       repo: GROUP,
@@ -100,6 +148,8 @@ describe("a community tab's picture", () => {
     expect((await read(GROUP, RKEY, VERSION, ME)).ok).toBe(true);
     expect(asked.filter(({ tab }) => tab === "members").map(({ auth }) => auth)).toEqual([
       `Bearer member-${HOST}-${LIST_RECORDS}`,
+      `Bearer member-${HOST}-${LIST_RECORDS}`,
+      `Bearer member-${HOST}-${LIST_RECORDS}`,
       `Bearer member-${HOST}-${GET_SPACE_BLOB}`,
     ]);
   });
@@ -111,9 +161,10 @@ describe("a community tab's picture", () => {
     const { read, asked } = images(host);
     expect((await read(GROUP, RKEY, VERSION, ME)).ok).toBe(true);
     expect(asked.map(({ lxm, tab }) => [lxm, tab])).toEqual([
-      [LIST_RECORDS, "public"],
-      [LIST_RECORDS, "members"],
-      [LIST_RECORDS, "admins"],
+      // Each tab's record, page and cards, whether or not the picture is there.
+      ...(["public", "members", "admins"] as const).flatMap((tab) =>
+        Array.from({ length: 3 }, () => [LIST_RECORDS, tab]),
+      ),
       [GET_SPACE_BLOB, "admins"],
     ]);
     expect(asked.at(-1)?.auth).toBe(`Bearer member-${HOST}-${GET_SPACE_BLOB}`);
@@ -161,5 +212,47 @@ describe("a community tab's picture", () => {
       },
     });
     expect(await thrown.read(GROUP, RKEY, VERSION, undefined)).toEqual({ ok: false, reason: "unavailable" });
+  });
+});
+
+describe("a community picture opened by its address", () => {
+  const open = async (host: Host, viewer?: Did) => {
+    const api = internalApi(
+      testDeps({
+        members: { has: async () => false, standing: async () => "unknown" },
+        sessions: { current: async () => (viewer === undefined ? null : { did: viewer, expiresAt: new Date() }) },
+        communityImages: images(host).read,
+      }),
+    );
+    return (await api.handle(new Request(`http://backend/users/${GROUP}/images/${RKEY}/${VERSION}`))).status;
+  };
+  const closed: [string, Host][] = [
+    ["on a card another app keeps for fewer people", { page: () => pageWith({ visibility: "only-me" }) }],
+    ["on a page kept for fewer people", { page: () => pageWith({}, { visibility: "only-me" }) }],
+    ["on a card taken off the page", { page: () => ({ $type: "sh.unset.actor.page", cards: [] }) }],
+    ["on a card that was deleted", { card: () => undefined }],
+    ["a card showed before its picture was changed", { card: () => cardWith({ rkey: RKEY, cid: WEBP_CID }) }],
+  ];
+
+  test("opens while a card on the tab shows it", async () => {
+    expect(await open({})).toBe(200);
+  });
+
+  test.each(closed)("%s opens for someone who edits the tab, as in its picture chooser", async (_where, host) => {
+    expect(await open({ ...host, editors: [ME] }, ME)).toBe(200);
+    expect(await open({ ...host, editors: "unavailable" }, ME)).toBe(404);
+  });
+
+  test("a tab that cannot be read is unavailable, the same whether or not the picture is there", async () => {
+    for (const records of [undefined, notHere]) {
+      const host: Host = { unread: ["public"], ...(records === undefined ? {} : { records }) };
+      expect(await open(host)).toBe(503);
+      expect(await open(host, ME)).toBe(503);
+    }
+  });
+
+  test.each(closed)("%s is not found, for a visitor and a member", async (_where, host) => {
+    expect(await open(host)).toBe(404);
+    expect(await open(host, ME)).toBe(404);
   });
 });

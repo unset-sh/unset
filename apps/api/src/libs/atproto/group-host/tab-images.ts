@@ -2,11 +2,14 @@
 // from the host's space index (org.atgrp.internal.listSpaceRecords, by its URI), then the file it names through
 // org.atgrp.internal.getSpaceBlob, which the host serves only to a caller the space's policy lets read. Each tab is
 // tried widest first: Public is publicRead, so unset reads it as itself; the others are read with service auth the
-// viewer's PDS signs, so the host alone decides who sees it. Only the very WebP the record names is answered, without
-// its metadata, as public-image.ts does.
+// viewer's PDS signs, so the host alone decides who reads a tab. A tab can hold pictures no card on it shows, or only one
+// kept for fewer people: the picture is given with a card the tab's readers are shown (tabs.ts `cardsShown`), or to
+// someone whose roles write the tab as the group, for the editor and its picture chooser. Only the very WebP the record
+// names is answered, without its metadata, as public-image.ts does.
 import { blobCid } from "@unset-sh/lexicons";
 import { stripMetadata } from "@unset-sh/picture-metadata";
 import { ROLE_TABS } from "../../../modules/communities/tabs.ts";
+import { showsImage } from "../../../shared/documents/public-page.ts";
 import type { Did } from "../../../shared/identity/index.ts";
 import { isRecordFile, parseImageRecord } from "../../../shared/records/image.ts";
 import { IMAGE_COLLECTION } from "../../../shared/documents/page-commit.ts";
@@ -17,7 +20,8 @@ import type { PdsCall } from "../pds/repo-record.ts";
 import { boundAtprotoFetch } from "../bounded-fetch.ts";
 import type { ServiceIdentity } from "../service-identity.ts";
 import { memberServiceAuth } from "./membership.ts";
-import { GET_SPACE_BLOB, LIST_RECORDS, tabSpace } from "./tabs.ts";
+import type { ActAsGroup } from "./as-group.ts";
+import { cardsShown, GET_SPACE_BLOB, LIST_RECORDS, readTab, tabSpace } from "./tabs.ts";
 
 const CALL_TIMEOUT_MS = 10_000;
 const AUTH_TTL_S = 60;
@@ -31,13 +35,18 @@ export type TabImagesOptions = {
   readonly did: string;
   readonly identity: ServiceIdentity;
   readonly pdsCall: PdsCall;
+  /** The host's token to write a tab as the group, which it gives only to those who may (as-group.ts). */
+  readonly asGroup: ActAsGroup;
   /** The egress guard's libraryFetch, for the record. */
   readonly fetch: Fetch;
   /** The guarded fetch for the file, capped at the lexicon's largest file. */
   readonly fileFetch: Fetch;
 };
 
-/** The file of `group`'s image record `rkey` at version `cid` on Public, or on a tab the host lets `viewer` read. */
+/**
+ * The file of `group`'s image record `rkey` at version `cid`, from Public or a tab the host lets `viewer` read, when a
+ * card there shows it or `viewer` edits that tab.
+ */
 export type TabImages = (group: Did, rkey: string, cid: string, viewer: Did | undefined) => Promise<Read>;
 
 export function createTabImages(options: TabImagesOptions): TabImages {
@@ -58,20 +67,27 @@ export function createTabImages(options: TabImagesOptions): TabImages {
       signal: AbortSignal.timeout(CALL_TIMEOUT_MS),
     });
 
-  /** The picture from one tab; `absent` when the tab has no such version or does not let this caller read it. */
+  /** The picture from one tab; `absent` when the tab has no such version or this caller may not have it. */
   const fromTab = async (
     group: Did,
     tab: CommunityTab["tab"],
     rkey: string,
     cid: string,
     bearer: Bearer,
+    viewer: Did | undefined,
   ): Promise<Read | "absent"> => {
     const space = tabSpace(group, tab);
     const uri = `${space}/${group}/${IMAGE_COLLECTION}/${rkey}`;
     const listAuth = await bearer(LIST_RECORDS);
     if (!listAuth.ok) return refused(listAuth.failure);
-    const listed = await call(hostFetch, LIST_RECORDS, { group, space, uri }, listAuth.value);
+    // Side by side, and a tab that cannot be read is said whether or not it has the picture: only then does the answer
+    // not tell that one no card shows is there.
+    const [listed, held] = await Promise.all([
+      call(hostFetch, LIST_RECORDS, { group, space, uri }, listAuth.value),
+      readTab(hostFetch, options.url, group, tab, listAuth.value),
+    ]);
     if (listed.status >= 500) return { ok: false, reason: "unavailable" };
+    if (!held.ok) return refused(held.failure);
     if (!listed.ok) return "absent";
     const { records } = (await listed.json().catch(() => ({}))) as { records?: unknown };
     const record = (Array.isArray(records) ? records : []).find((entry: unknown) => {
@@ -81,6 +97,12 @@ export function createTabImages(options: TabImagesOptions): TabImages {
     if (record === undefined) return "absent";
     const parsed = parseImageRecord(record.value);
     if (!parsed.ok) return "absent";
+    const cards = await cardsShown(group, held.records);
+    if (cards === undefined || !showsImage(cards, group, rkey, cid)) {
+      // No answer reads as no: "unavailable" here would tell anyone else that the picture is there.
+      const edits = viewer !== undefined && (await options.asGroup(viewer, group, space)).ok;
+      if (!edits) return "absent";
+    }
     const blobAuth = await bearer(GET_SPACE_BLOB);
     if (!blobAuth.ok) return refused(blobAuth.failure);
     const file = await call(
@@ -100,12 +122,12 @@ export function createTabImages(options: TabImagesOptions): TabImages {
 
   return async (group, rkey, cid, viewer) => {
     try {
-      const shown = await fromTab(group, "public", rkey, cid, asUnset);
+      const shown = await fromTab(group, "public", rkey, cid, asUnset, viewer);
       if (shown !== "absent") return shown;
       if (viewer === undefined) return { ok: false, reason: "not_found" };
       const asViewer: Bearer = (lxm) => memberServiceAuth(options.pdsCall, options.did, viewer, lxm);
       for (const tab of ROLE_TABS) {
-        const found = await fromTab(group, tab, rkey, cid, asViewer);
+        const found = await fromTab(group, tab, rkey, cid, asViewer, viewer);
         if (found !== "absent") return found;
       }
       return { ok: false, reason: "not_found" };

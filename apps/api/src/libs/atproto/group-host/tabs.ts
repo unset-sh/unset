@@ -7,6 +7,7 @@ import type { Did } from "../../../shared/identity/index.ts";
 import {
   CARD_COLLECTION,
   forEveryone,
+  type PublicCard,
   publicPage,
   type PublicRecordRead,
 } from "../../../shared/documents/public-page.ts";
@@ -138,18 +139,29 @@ export function createCommunityTabs(options: CommunityTabsOptions): NonNullable<
     if (!auth.ok) return auth;
     const listed = await readTab(hostFetch, options.url, group, tab.tab, auth.value);
     if (!listed.ok) return listed;
-    const read = (collection: string, rkey: string): Promise<PublicRecordRead> => {
-      const record = listed.records.get(`${collection}/${rkey}`);
-      return Promise.resolve(
-        record === undefined ? { ok: false, reason: "not_found" } : { ok: true, value: record.value },
-      );
-    };
-    // The tab is the audience, and unset's editor names no level in one. Another app may: a card or page it keeps for
-    // fewer people, or at a level this version does not know, is shown to nobody but in the admins' editor.
-    const page = await publicPage(group, read, forEveryone);
-    if (!page.ok) return { ok: false, failure: "failed" };
-    return { ok: true, value: page.visibility === "public" ? page.cards : [] };
+    const cards = await cardsShown(group, listed.records);
+    return cards === undefined ? { ok: false, failure: "failed" } : { ok: true, value: cards };
   };
+}
+
+/**
+ * The cards of a tab its readers are shown, from its page and card `records`. The tab is the audience, and unset's
+ * editor names no level in one. Another app may: a card or page it keeps for fewer people, or at a level this version
+ * does not know, is shown to nobody but in the admins' editor. Undefined when the page cannot be made out.
+ */
+export async function cardsShown(
+  group: Did,
+  records: Extract<TabRecords, { ok: true }>["records"],
+): Promise<readonly PublicCard[] | undefined> {
+  const read = (collection: string, rkey: string): Promise<PublicRecordRead> => {
+    const record = records.get(`${collection}/${rkey}`);
+    return Promise.resolve(
+      record === undefined ? { ok: false, reason: "not_found" } : { ok: true, value: record.value },
+    );
+  };
+  const page = await publicPage(group, read, forEveryone);
+  if (!page.ok) return undefined;
+  return page.visibility === "public" ? page.cards : [];
 }
 
 /**

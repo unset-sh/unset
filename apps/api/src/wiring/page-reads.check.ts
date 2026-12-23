@@ -84,6 +84,7 @@ function startHost() {
   const calls: string[] = [];
   let slowness = 0;
   const image = { rkey: rkeyOf(0), cid: "bafyreig5deljnyk6f3rjgqinajcuyx4umgrcjhponvl4oxzgj2xlqorxqi" };
+  const shown = { image: { uri: `at://${GROUP}/${IMAGE_COLLECTION}/${image.rkey}`, cid: image.cid }, alt: "" };
   const server = Bun.serve({
     port: 0,
     hostname: "127.0.0.1",
@@ -122,7 +123,7 @@ function startHost() {
                 $type: PAGE_COLLECTION,
                 cards: [{ uri: `at://${GROUP}/${CARD_COLLECTION}/${rkeyOf(0)}` }],
               })
-            : one(CARD_COLLECTION, rkeyOf(0), cardOf("Welcome."));
+            : one(CARD_COLLECTION, rkeyOf(0), cardOf("Welcome.", [shown]));
         }
         case "org.atgrp.internal.getSpaceBlob":
           return new Response(WEBP);
@@ -298,7 +299,11 @@ async function world() {
       communities: createGroupDirectory(community),
       membership,
       tabs: createCommunityTabs(community),
-      communityImages: createTabImages({ ...community, fileFetch: loopbackFetch }),
+      communityImages: createTabImages({
+        ...community,
+        asGroup: () => Promise.resolve({ ok: false, failure: "forbidden" }),
+        fileFetch: loopbackFetch,
+      }),
     }),
   );
   const ask = async (viewer: Did | null, path: string, method = "GET") => {
@@ -447,6 +452,6 @@ test("what each page reads", async () => {
     ["public picture not in the index, visitor", 15, 0, 6, 5],
     ["community page, visitor", 0, 5, 0, 0],
     ["community page, member, Members tab", 4, 9, 0, 6],
-    ["community picture on the Members tab, member", 2, 3, 1, 2],
+    ["community picture on the Members tab, member", 2, 7, 1, 2],
   ]);
 }, 300_000);
