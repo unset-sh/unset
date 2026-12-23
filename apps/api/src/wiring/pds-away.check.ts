@@ -212,6 +212,7 @@ async function world() {
     },
   };
   wirePageJob(
+    // `satisfies` refuses a name the job does not take, which `as never` alone would let pass as a store it never gets.
     {
       log: silent,
       pool,
@@ -219,9 +220,9 @@ async function world() {
       pdsCall,
       guard: createNetGuard({ internalHosts: [], allowLoopback: true, commit: "a".repeat(40) }),
       identity,
-      queued: { facts, repair: () => Promise.resolve() },
+      facts,
       accountChecks: createAccountChecks(pool),
-    } as never,
+    } satisfies Partial<Record<keyof Parameters<typeof wirePageJob>[0], unknown>> as never,
     images as never,
     jobs as never,
   );
