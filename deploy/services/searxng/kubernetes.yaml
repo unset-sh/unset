@@ -74,6 +74,10 @@ spec:
               mountPath: /usr/local/searxng/searx/plugins/unset_engine_limit.py
               subPath: unset_engine_limit.py
               readOnly: true
+            - name: files
+              mountPath: /usr/local/searxng/searx/plugins/unset_private_log.py
+              subPath: unset_private_log.py
+              readOnly: true
             - { name: tmp, mountPath: /tmp }
             - { name: cache, mountPath: /var/cache/searxng }
       volumes:

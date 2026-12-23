@@ -62,6 +62,7 @@ configMapGenerator:
       - ../../../services/searxng/settings.yml
       - ../../../services/searxng/extension/unset_json_images.py
       - ../../../services/searxng/extension/unset_engine_limit.py
+      - ../../../services/searxng/extension/unset_private_log.py
 patches:
   # The callers of public names ask for them as written. By default a name with fewer than five dots is first tried
   # under every search domain, the node's own included, and the LAN's resolver was slow enough to fail a sign-in.
