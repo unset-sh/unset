@@ -423,19 +423,16 @@ Without a lock, a last browser signing out at that moment could count no session
 had just stored.
 
 So a sign-in (`during`, from step 6 on) and a last-browser sign-out (`exclusive`) each hold the account's turn until the
-scope ends (`createSignInTurn`). It is two things: a lock that stays held while its process sleeps, which sign-ins and
-whatever ends a grant exclude each other by, and inside it the lease the library takes around every token read, which
-keeps renewals out. Inside a scope, the library's lock calls for that account reuse what the scope holds, so one scope
+scope ends (`createSignInTurn`). It is the lease the library takes around every token read, held for longer, so it keeps
+renewals out too and uses no connection while a member's server answers. Inside a scope, the library's lock calls for that account reuse what the scope holds, so one scope
 takes its turn once however often the library asks. An `exclusive` scope's lease is renewed for up to five minutes. An account's
 deletion holds an `exclusive` scope too, until its user is gone (`libs/auth/accounts.ts`), and stops before its next step
-when `lost` says the lock went.
+when `lost` says the turn went ([decision 0026](../../../docs/decisions/0026-long-work-holds-a-lease.md)).
 
-A renewal holds the lease alone, so it uses no connection while the member's server answers ([decision 0026](../../../docs/decisions/0026-long-work-holds-a-lease.md)).
-Right before a refresh token is sent, it asks whether it still has the lease (`renewals.ts`): a server that sees a token twice
+Right before a refresh token is sent, a renewal asks whether it still has the lease (`renewals.ts`): a server that sees a token twice
 ends the whole grant.
 
-Holding it is not enough on its own. A lease ends when its process sleeps, a lock when its connection goes, and the work
-under either may run on; and
+Holding it is not enough on its own. A lease ends when its process sleeps, and the work under it may run on; and
 every other use of a token set, a restore or one call to the member's PDS (an `attempt`), has let go of it before it
 deletes a set that failed. By then another replica may have finished a sign-in. So each scope remembers the versions it
 read or wrote, by their ciphertext, and names them in everything it stores or deletes:

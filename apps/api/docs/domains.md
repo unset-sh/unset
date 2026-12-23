@@ -699,7 +699,7 @@ reads. Only users created from 2026-12-15 are swept: the agreement column came w
 one may be a member from before the terms step. The sweep reads them first and asks again as it queues each (`app.sign_up_abandoned`, which fixes the 30 days itself), alone
 with the member's rows as the agreement is, so someone who agrees in between is not queued. Queuing a DID already queued changes nothing, so a failing
 erasure keeps its spacing between tries; a member's own deletion of a queued sign-up starts then. Agreeing to the terms (`PUT /me/legal`) takes the DID's
-erasure lock, so it never races a retry that rechecks and erases an abandoned sign-up.
+turn for an erasure, so it never races a retry that rechecks and erases an abandoned sign-up.
 
 The row names the account it is about (`user_id`, set by the trigger `erasure_about`), so a retry never takes an account
 signed up for since for the one that was deleted, whatever the clocks of the API and Postgres say.
@@ -714,18 +714,20 @@ clears them after 30 days, and the row stays.
 A member's own deletion holds the account's sign-in turn until the user is gone
 (`libs/auth/accounts.ts`), clearing the records on their PDS included, so a sign-in beside it waits and then makes a new
 account, and a second deletion of the same account finds no session and clears nothing. A sign-in that waits longer than
-its lock allows fails and can be tried again. A deletion whose process died or lost the lock is still on record: a sign-in
+its turn allows fails and can be tried again. A deletion whose process died or lost its turn is still on record: a sign-in
 is refused (`deleting`), its new grant ended, until the retry has deleted the old user. Only an abandoned sign-up comes
 back to the user it had. A sign-up after the old user is gone forgets the erasure at once.
-Storing a grant does not touch either row. A retry holds the account's sign-in turn, then the per-DID erasure lock;
-a sign-in holds the same turn from its callback to its session, so the two never interleave, also when the retry's
-process sleeps in between. An erasure is named by when it was asked for: a try clears rows and records its end only while the
+Storing a grant does not touch either row. A retry holds the account's sign-in turn, then the DID's turn for an erasure;
+a sign-in holds the same sign-in turn from its callback to its session, so the two do not interleave. Both are leases, which
+hold no connection while a server is asked and end when their process sleeps
+([decision 0026](../../../docs/decisions/0026-long-work-holds-a-lease.md)). A retry that wakes late deletes the user of an
+abandoned sign-up only if it is still abandoned, and a deletion does not begin once the account is another user's. An erasure is named by when it was asked for: a try clears rows and records its end only while the
 one it began with is on record, and it ends the grants that were stored when it began. Each erasure step starts only within the erasure's deadline, and asks first whether the
 turn is still held; without it the erasure stops there and leaves the user for the next try. The member's rows go
 only while that erasure is on record, which a sign-in ends, and only once no community grant is left: one stored after
 the others were taken out of use stops the try, and the next one takes it (`member-rows.ts`). The erasure stops without the turn
 after its last step too: a sign-in may ride on the user by then, and its grant would stay behind without a session. The retry rechecks
-under the lock: a user created after the erasure began, or an abandoned sign-up that has since signed in or agreed, means
+in its turn: a user created after the erasure began, or an abandoned sign-up that has since signed in or agreed, means
 the member is back and the erasure is off record; no user at all means the erasure finished and the DID stays in
 `app.erased_member`. A failed try is logged with its step and attempt number.
 

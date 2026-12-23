@@ -63,8 +63,8 @@ function stop() {
 /** One API process. `beforeStoring` runs right before it stores a grant, once its session is made and admitted. */
 async function replica(beforeStoring: () => Promise<void> = () => Promise.resolve(), seal = sealer) {
   const pools: Pool[] = [];
-  for (let each = 0; each < 3; each += 1) pools.push(await postgres.connectAs(database, "backend"));
-  const [pool, lockPool, signInLockPool] = pools as [Pool, Pool, Pool];
+  for (let each = 0; each < 2; each += 1) pools.push(await postgres.connectAs(database, "backend"));
+  const [pool, lockPool] = pools as [Pool, Pool];
   const auth = createAuthDatabase({
     connection: await postgres.connectionAs(database, "backend_auth"),
     max: 4,
@@ -80,14 +80,7 @@ async function replica(beforeStoring: () => Promise<void> = () => Promise.resolv
     begin: pool.begin.bind(pool),
     options: pool.options,
   }) as unknown as Pool;
-  const grants = await memberGrants(
-    { pool: watched, lockPool, signInLockPool },
-    server,
-    undefined,
-    seal,
-    undefined,
-    log,
-  );
+  const grants = await memberGrants({ pool: watched, lockPool }, server, undefined, seal, undefined, log);
   const erased = createErasedMembers(pool, { pool: lockPool, log }, grants.signInLock.exclusive);
   const sessions = sessionsOver(grants, auth, (did) => erased.deleting(did));
   const grant = grantOver(grants);

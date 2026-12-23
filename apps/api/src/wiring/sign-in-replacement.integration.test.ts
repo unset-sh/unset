@@ -48,12 +48,11 @@ type Write = (send: () => Promise<unknown>) => Promise<unknown>;
 
 /** One API process. */
 async function replica(write: Write = (send) => send(), read: Write = (send) => send(), seal = sealer) {
-  const [pool, lockPool, signInLockPool] = [
-    await postgres.connectAs(database, "backend", 2),
+  const [pool, lockPool] = [
     await postgres.connectAs(database, "backend", 2),
     await postgres.connectAs(database, "backend", 2),
   ];
-  open.push(pool, lockPool, signInLockPool);
+  open.push(pool, lockPool);
   const watched = Object.assign((strings: TemplateStringsArray, ...values: unknown[]) => pool(strings, ...values), {
     unsafe: (text: string, params: unknown[]) =>
       /^\s*(insert|update|with).*oauth_session/is.test(text)
@@ -63,7 +62,7 @@ async function replica(write: Write = (send) => send(), read: Write = (send) => 
           : pool.unsafe(text, params),
     options: pool.options,
   }) as unknown as Pool;
-  const grants = await memberGrants({ pool: watched, lockPool, signInLockPool }, server, undefined, seal);
+  const grants = await memberGrants({ pool: watched, lockPool }, server, undefined, seal);
   const grant = createGrant({ ...grants.signInParts, resolveHandle: identity.resolve, log: silent });
   /** The browser holding `nonce` asks for `account`: the answer its server will send it back with. */
   async function start(nonce = NONCE, account: Did = did): Promise<URLSearchParams> {

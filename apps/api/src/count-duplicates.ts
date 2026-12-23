@@ -29,7 +29,7 @@ const [data, locks] = [pool("count-duplicates"), pool("count-duplicates-lock")];
 try {
   const { pdsCall } = await createAtprotoRuntime(
     config,
-    { pool: data, lockPool: locks, signInLockPool: locks },
+    { pool: data, lockPool: locks },
     // No member asks for this count.
     () => Promise.resolve(null),
     log,

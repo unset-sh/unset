@@ -40,7 +40,7 @@ export async function createAtprotoRuntime(
   userOf: MemberGrantsOptions["userOf"],
   log: Logger,
 ) {
-  const { pool, lockPool, signInLockPool } = pools;
+  const { pool, lockPool } = pools;
   const sealer = createJweSealer(config.SEAL_KEYRING.namedByKey());
   const guard = createNetGuard({
     internalHosts: config.INTERNAL_HOSTS,
@@ -69,7 +69,6 @@ export async function createAtprotoRuntime(
     userOf,
     pool,
     lockPool,
-    signInLockPool,
     sealer,
     log,
     redirectUri: oauthRedirectUri(config.WEB_ORIGIN),
@@ -81,8 +80,8 @@ export async function createAtprotoRuntime(
   return { sealer, guard, identity, ...grants };
 }
 
-/** `signInLockPool` is for the lock a sign-in and an ending hold their connection with. */
-export type GrantPools = { readonly pool: Pool; readonly lockPool: Pool; readonly signInLockPool: Pool };
+/** `lockPool` is for leases, which hold no connection (libs/postgres/work-lease.ts). */
+export type GrantPools = { readonly pool: Pool; readonly lockPool: Pool };
 
 type MemberGrantsOptions = Pick<
   OAuthClientOptions,
@@ -96,13 +95,13 @@ type MemberGrantsOptions = Pick<
 
 /** The members' OAuth grants over Postgres: their stores and locks, the client on them, and the calls that use them. */
 export async function createMemberGrants(options: MemberGrantsOptions) {
-  const { pool, lockPool, signInLockPool, userOf, sealer, log } = options;
+  const { pool, lockPool, userOf, sealer, log } = options;
   const sessionStore = createOAuthSessionStore<SavedSession>({ pool, sealer, log });
   const stateStore = createOAuthStateStore<SavedState>({ pool, sealer, log });
   // The library reaches the token sets and its lock through the sign-in lock, so a sign-in replaces an account's token
   // set in place and a last sign-out cannot race it (sign-in-lock.ts).
   const requestLock = createRequestLock({ pool: lockPool, log });
-  const turn = createSignInTurn({ pool: signInLockPool, log }, { pool: lockPool, log });
+  const turn = createSignInTurn({ pool: lockPool, log });
   const renewals = createRenewals();
   const signInLock = createSignInLock({
     store: {

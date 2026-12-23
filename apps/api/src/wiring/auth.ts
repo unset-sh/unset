@@ -56,7 +56,7 @@ export function wireAuth(
     config,
     log,
     pool,
-    erasureLockPool,
+    lockPool,
     outerLockPool,
     ownStoreLockPool,
     authDatabase,
@@ -71,7 +71,7 @@ export function wireAuth(
     resolveHandle: identity.resolve,
     signUpServer: config.SIGN_UP_SERVER,
   });
-  const erasedMembers = createErasedMembers(pool, { pool: erasureLockPool, log }, signInLock.exclusive);
+  const erasedMembers = createErasedMembers(pool, { pool: lockPool, log }, signInLock.exclusive);
   // A member who deletes their account (modules/account/erasure.ts), and the hourly retry of one that stopped
   // part-way. Their chat goes through the chat lifecycle; the cache is the identity resolver's.
   const eraseUser = createUserErasure(authDatabase, (member, deadline) =>

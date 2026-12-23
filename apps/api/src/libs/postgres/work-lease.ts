@@ -7,7 +7,6 @@ import { sql } from "drizzle-orm";
 import {
   type HoldLock,
   LockNamespace,
-  lockOn,
   type LockPool,
   milliseconds,
   namespaceName,
@@ -166,24 +165,10 @@ export function createRequestLock(lock: LockPool, times: LeaseTimes = {}) {
 const ENDING_MS = 5 * 60_000;
 
 /**
- * What a sign-in and whatever ends a grant hold for all of it. They exclude each other by a lock that a paused process
- * keeps (`turns`): a deletion that woke late would otherwise end what a member who is back has made since. The lease
- * inside it keeps renewals out.
+ * What a sign-in and whatever ends a grant hold for all of it: the lease a renewal takes, for longer. It may end while
+ * its process sleeps, so what each of them writes is refused when it comes late (docs/decisions/0026).
  */
-export function createSignInTurn(turns: LockPool, leases: LockPool) {
-  const turn = lockOn(turns, LockNamespace.signIn);
-  const noRenewals = createRequestLock(leases, { totalMs: ENDING_MS });
-  return <T>(
-    name: string,
-    fn: (stillHeld: () => Promise<boolean>) => T | PromiseLike<T>,
-    onLost?: () => void,
-  ): Promise<T> =>
-    turn(
-      name,
-      (turnHeld) => noRenewals(name, (held) => fn(async () => (await turnHeld()) && (await held())), onLost),
-      onLost,
-    );
-}
+export const createSignInTurn = (lock: LockPool) => createRequestLock(lock, { totalMs: ENDING_MS });
 
 /** A process's work on one thing, one after the other: when the last of it ends, and since when it kept others out. */
 type Line = { last: Promise<void>; since: number | undefined };

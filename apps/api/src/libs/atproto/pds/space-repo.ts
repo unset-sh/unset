@@ -1045,7 +1045,7 @@ function onlyRefused(there: readonly string[], refused: ReadonlySet<string>): vo
  * a collection in one space or in the public repo, or another person's inbox. A later try cannot find such an inbox once
  * the records that name it are gone, so `leaving` puts on record that something stays before the first of them goes.
  *
- * Once `stop` aborts, as when the sign-in lock is lost, or the time is up, no further call is sent, whichever step it
+ * Once `stop` aborts, as when the sign-in turn is lost, or the time is up, no further call is sent, whichever step it
  * had reached (pds-call.ts `stop`); one already sent may still be carried out.
  */
 export function createMemberRecordsCleanup(
