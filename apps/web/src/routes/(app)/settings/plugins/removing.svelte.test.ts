@@ -125,6 +125,22 @@ test("adding it again instead is a choice of its own, which backend is told of",
   expect(accounts.installPlugin).toHaveBeenCalledExactlyOnceWith("t", "hello", [READ], AUTHOR, true, expect.anything());
 });
 
+test("adding it again starts from what the member allowed before: what they declined, or never saw, is not ticked", async () => {
+  const NOTIFY = "sh.unset.plugin.notify";
+  const asksMore = [...hello.operations, { id: NOTIFY, consent: "Send you notices" }];
+  listed([{ ...held(false), operations: asksMore }]);
+  await open();
+  const box = (name: string) => screen.getByRole("checkbox", { name, hidden: true });
+  expect(box("Read your profile")).toBeChecked();
+  expect(box("Send you notices")).not.toBeChecked();
+  // Nothing to save here, so the page does not ask for it.
+  expect(screen.queryByText(/you have not allowed/)).not.toBeInTheDocument();
+  accounts.installPlugin.mockResolvedValue({ ok: true });
+  await fireEvent.click(screen.getByRole("button", { name: "Add Hello", hidden: true }));
+  await screen.findByText(/^Added\./);
+  expect(accounts.installPlugin).toHaveBeenCalledExactlyOnceWith("t", "hello", [READ], AUTHOR, true, expect.anything());
+});
+
 test("one switched off for everyone whose removal did not finish can only be removed", async () => {
   listed([{ ...held(false), switchedOff: true }]);
   await open();

@@ -59,7 +59,7 @@
 </script>
 
 {#snippet permissions(plugin: PageProps["data"]["plugins"][number])}
-  <!-- One whose removal did not finish is added as if it were new. -->
+  <!-- One whose removal did not finish is added like a new one, from what the member allowed before. -->
   {@const kept = plugin.unfinished ? undefined : plugin.installation}
   <form
     method="POST"
@@ -82,7 +82,7 @@
             id="{plugin.name}-{operation.id}"
             name="operation"
             value={operation.id}
-            checked={kept?.operations.includes(operation.id) ?? true}
+            checked={plugin.installation?.operations.includes(operation.id) ?? true}
           />
           <Field.Label for="{plugin.name}-{operation.id}">{operation.consent}</Field.Label>
         </Field.Field>
@@ -144,7 +144,7 @@
               {`${plugin.title} comes from ${plugin.by}, which is not an author you agreed to. It is off until you check what it may do and add it again. Adding it deletes what was kept for you under its name.`}
             </Alert.Description>
           </Alert.Root>
-        {:else if plugin.notAllowed.length > 0}
+        {:else if plugin.notAllowed.length > 0 && !plugin.unfinished}
           <Alert.Root>
             <Alert.Description>
               {`${plugin.title} asks for ${plugin.notAllowed.length} ${plugin.notAllowed.length === 1 ? "permission" : "permissions"} you have not allowed.`}
