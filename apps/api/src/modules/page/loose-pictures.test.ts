@@ -147,18 +147,32 @@ describe("moveLoosePictures", () => {
     }
   });
 
-  test("goes by the member's own address in full, and by any at all in a card of a kind it does not know", async () => {
-    const said = (type: string, text: string): ListedRecord => ({
+  test("goes by what a card shows, at that version, and by any address at all in a kind of card it does not know", async () => {
+    const said = (type: string, text: string, cid?: string): ListedRecord => ({
       rkey: "said",
       cid: CID,
-      value: { $type: CARD, content: { $type: type, text }, createdAt: "2026-11-25T15:00:00.000Z" },
+      value: {
+        $type: CARD,
+        content: {
+          $type: type,
+          text,
+          ...(cid === undefined ? {} : { images: [{ image: { uri: uri("a"), cid }, alt: "" }] }),
+        },
+        createdAt: "2026-11-25T15:00:00.000Z",
+      },
     });
     const theirs = uri("a").replace(DID, "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb");
     const with_ = (card: ListedRecord) => move({ images: [picture("a")], cards: [card] }, {});
     const words = "sh.unset.md.defs#document";
     expect((await with_(said(words, `See ${theirs}`))).repo).toEqual([[gone("a")]]);
     expect((await with_(said(words, `See ${uri("ab")}`))).repo).toEqual([[gone("a")]]);
-    expect((await with_(said(words, `See ${uri("a")}`))).repo).toEqual([]);
+    expect((await with_(said(words, `See ${uri("a")} and \`![x](${uri("a")})\``))).repo).toEqual([[gone("a")]]);
+    expect((await with_(said(words, `![x](${uri("a")})`, CID))).repo).toEqual([]);
+    // Another picture has the address by now, or the words no longer show it.
+    expect((await with_(said(words, `![x](${uri("a")})`, FILE))).repo).toEqual([[gone("a")]]);
+    expect((await with_(said(words, "no picture", CID))).repo).toEqual([[gone("a")]]);
+    // One the card's kind is known for, and that is broken, is not known.
+    expect((await with_(said(words, `![x](${uri("a")})`))).repo).toEqual([]);
     expect((await with_(said("com.example.card", theirs))).repo).toEqual([]);
   });
 

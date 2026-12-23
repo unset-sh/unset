@@ -4,7 +4,7 @@
 // member's own deletion of it. It goes by what the two stores hold and not by what was saved, so a try that ended half
 // way is simply made again: the change records what it owes before it writes (copies.ts), and the page job carries that
 // out. The space and the repo share no commit, so another app can still delete the copy after it was seen here.
-import { imageUri, namedImages, renamedCard, stillNames } from "../../shared/documents/card-pictures.ts";
+import { imageUri, namedImages, renamedCard, shownImages, stillNames } from "../../shared/documents/card-pictures.ts";
 import type { CardRepo, ListedRecord } from "../../shared/documents/card-repo.ts";
 import { heldFor, pictureRow } from "../../shared/documents/narrowing.ts";
 import { type DocumentWrite, IMAGE_COLLECTION } from "../../shared/documents/page-commit.ts";
@@ -57,31 +57,30 @@ async function readStore(repo: CardRepo, did: Did) {
   return { ok: true as const, head: head.cid, images: images.records, cards: cards.records };
 }
 
-/** An address of a library picture, whoever's: the owner, then the key. */
-const ADDRESS = new RegExp(`at://([^/\\s"]+)/${RegExp.escape(IMAGE_COLLECTION)}/([A-Za-z0-9._:~-]+)`, "g");
+/** An address of a library picture, whoever's: its key. */
 const ANY_KEY = new RegExp(`/${RegExp.escape(IMAGE_COLLECTION)}/([A-Za-z0-9._:~-]+)`, "g");
 
-/** Whether this version knows every part of the card, so that a picture of the member's is named by its address in full. */
+/** Whether this version knows every part of the card, so that it can tell which pictures the card shows. */
 function isKnown(card: Card): boolean {
   const record = parsedCard(card);
   return record !== undefined && ownerCardBody(record).kind !== "unknown";
 }
 
 /**
- * The key of each picture of `did`'s that `cards` name, wherever their address stands. A card of a kind this version does
- * not know can name one in any way, so any address counts there. Undefined when one of them cannot be read.
+ * Whether one of `cards` shows a picture of `did`'s: at the version it names, as another picture can have the address by
+ * now. A card of a kind this version does not know can show one in any way, so any address counts there. Undefined when
+ * one of them cannot be read.
  */
-function namedAnywhere(did: Did, cards: readonly ListedRecord[]): ReadonlySet<string> | undefined {
+function showing(did: Did, cards: readonly ListedRecord[]): ((picture: ListedRecord) => boolean) | undefined {
+  const versions = new Set<string>();
   const keys = new Set<string>();
   for (const { value } of cards) {
     const card = cardOf(value);
     if (card === undefined) return undefined;
-    const text = JSON.stringify(card);
-    if (isKnown(card)) {
-      for (const [, owner, key] of text.matchAll(ADDRESS)) if (owner === did) keys.add(key as string);
-    } else for (const [, key] of text.matchAll(ANY_KEY)) keys.add(key as string);
+    if (isKnown(card)) for (const { uri, cid } of shownImages(card.content)) versions.add(`${uri} ${cid}`);
+    else for (const [, key] of JSON.stringify(card).matchAll(ANY_KEY)) keys.add(key as string);
   }
-  return keys;
+  return ({ rkey, cid }) => keys.has(rkey) || versions.has(`${imageUri(did, rkey)} ${cid}`);
 }
 
 type Narrowed = Pick<CardMoves["narrowings"], "of">;
@@ -93,11 +92,11 @@ type Narrowed = Pick<CardMoves["narrowings"], "of">;
 async function looseIn(narrowings: Narrowed, did: Did, open: Pick<Stored, "images" | "cards">) {
   const [found, broken]: [Loose[], string[]] = [[], []];
   if (open.images.length === 0) return { found, broken };
-  const shown = namedAnywhere(did, open.cards);
+  const shown = showing(did, open.cards);
   if (shown === undefined) return undefined;
   const recorded = await narrowings.of(did);
   for (const record of open.images) {
-    if (shown.has(record.rkey)) continue;
+    if (shown(record)) continue;
     const [file, uri] = [fileOf(record)?.file, imageUri(did, record.rkey)];
     if (file === undefined) broken.push(uri);
     // One the member is deleting goes from both stores with its own deletion (picture-deletion.ts).
