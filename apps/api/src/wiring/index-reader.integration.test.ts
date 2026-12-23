@@ -34,7 +34,7 @@ afterAll(() => postgres?.stop());
 beforeEach(async () => {
   await postgres.sql(
     database,
-    "DELETE FROM appview.record; DELETE FROM appview.left_repo; DELETE FROM app.erased_member",
+    "DELETE FROM appview.record; DELETE FROM appview.left_repo; DELETE FROM appview.page_change; DELETE FROM app.erased_member",
   );
   tap = fakeTap();
 });
@@ -280,9 +280,13 @@ test("the main page of an account is looked at while an event of it cannot be st
   }
 });
 
-test.each(["found right", "not readable"])(
+// An account for each case: the reader of the case before may queue its own once more while it ends.
+test.each([
+  ["found right", "did:plc:cccccccccccccccccccccccc"],
+  ["not readable", "did:plc:dddddddddddddddddddddddd"],
+])(
   "a page is looked at less and less often, up to a limit, while the same event fails, and soon again for a new failure: %s",
-  async (found) => {
+  async (found, account) => {
     const compared: number[] = [];
     const { reader } = await start({
       rereadQuietMs: 100,
@@ -294,12 +298,12 @@ test.each(["found right", "not readable"])(
     const pages = createPageChanges(backend);
     const looks: number[] = [];
     let sent = 0;
-    /** Tap sends the event again and the page job runs, until the page was looked at `count` times. */
+    /** Tap sends the event again and the page job runs, until the page was looked at `count` times. One look can answer two asks. */
     const lookedAt = (count: number) =>
       until(async () => {
         tap.resend();
         sent += 1;
-        for (const did of await pages.due(10)) {
+        for (const did of (await pages.due(10)).filter((due) => due === account)) {
           const change = await pages.begin(did);
           if (change === null) continue;
           looks.push(performance.now());
@@ -310,15 +314,16 @@ test.each(["found right", "not readable"])(
     await postgres.sql(database, "ALTER TABLE appview.record ADD CONSTRAINT mistake CHECK (rev <> '3n3pfgfshrz2d')");
     try {
       const from = performance.now();
-      tap.write(DID, KEYS[0], REV, CARD, CID);
+      tap.write(account, KEYS[0], REV, CARD, CID);
       await lookedAt(5);
       // 100, 200, 400, 800 and 1,600 ms.
       expect((looks.at(-1) ?? 0) - from).toBeGreaterThan(3_000);
       expect(sent).toBeGreaterThan(50);
-      expect(compared.length).toBe(5);
+      // Every look was asked for by the reader.
+      expect(looks.length).toBeLessThanOrEqual(compared.length);
       // The longest wait: doubled four times, and no more.
       await lookedAt(6);
-      const longest = (looks[5] ?? 0) - (looks[4] ?? 0);
+      const longest = (compared[5] ?? 0) - (compared[4] ?? 0);
       expect(longest).toBeGreaterThan(1_500);
       expect(longest).toBeLessThan(3_000);
       await postgres.sql(database, "ALTER TABLE appview.record DROP CONSTRAINT mistake");
@@ -333,7 +338,7 @@ test.each(["found right", "not readable"])(
       looks.length = 0;
       await postgres.sql(database, "DELETE FROM appview.page_change");
       const again = performance.now();
-      tap.write(DID, KEYS[1], "3n3pfgfshrz2e", CARD, CID);
+      tap.write(account, KEYS[1], "3n3pfgfshrz2e", CARD, CID);
       await lookedAt(1);
       expect((looks.at(-1) ?? 0) - again).toBeLessThan(3_000);
     } finally {
