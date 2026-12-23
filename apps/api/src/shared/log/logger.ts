@@ -68,6 +68,8 @@ const EVENTS = [
   // how many were dropped without that, by reason: refused, unreadable, expired or never_tried. Never whose or where.
   "community.grant_revoked",
   "community.grant_unrevoked",
+  // The health answer could not count the grants kept past their time.
+  "community.overdue_unread",
   // Expired sign-in state deleted by its job (wiring/housekeeping.ts): count and duration only.
   "oauth.state_sweep_done",
   // Background jobs (libs/valkey/jobs.ts), by the job's name: a run that will be tried again or a queue command that
@@ -79,7 +81,7 @@ const EVENTS = [
   "jobs.queue_back",
   "jobs.stop_cut",
   "jobs.off",
-  // Notification retention: the same startup/hourly housekeeping shape, aggregate count and duration only.
+  // Notification retention: the same housekeeping shape, aggregate count and duration only.
   "notification.sweep_done",
   "notification.sweep_failed",
   // Expired sessions: grants left with no live session are ended and expired rows deleted. Aggregate count only.
@@ -167,7 +169,7 @@ const EVENTS = [
   // Deleting an account where chat is not configured found a chat row that was not pending (modules/account/
   // erasure.ts): the row goes with the others, since no homeserver is reachable to hold anything. No field.
   "account.erase_chat_unconfigured",
-  // The hourly retry of erasures that stopped part-way (libs/auth/user-erasure.ts): how many it finished, and a
+  // The retry, every five minutes, of erasures that stopped part-way (libs/auth/user-erasure.ts): how many it finished, and a
   // run or one erasure that failed (the step as reason, or the run's phase and reason). No DID or user id.
   "account.erasure_retried",
   "account.erasure_retry_failed",

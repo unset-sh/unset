@@ -79,7 +79,7 @@ profiles and Context7 rules are in [tools/README.md](tools/README.md) and the ro
   migration moves it here.
 - Mobile apps are planned; create a folder with its first real responsibility. Add no new worker:
   background work moves into the API ([0013](../docs/decisions/0013-background-work-runs-inside-the-api.md)) one kind at a
-  time, graph and page work with N14, plugin events with N15, hourly housekeeping with N29 and Tap with N34. Until its row
+  time, graph and page work with N14, plugin events with N15, housekeeping with N29 and Tap with N34. Until its row
   has passed its checks, each stays with the process that owns it today
   ([what changes](../docs/current-status.md#rules-that-are-changing)). PDS
   image customization, shared automation and organisation policy have other owners: get scope before editing or

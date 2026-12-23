@@ -308,7 +308,7 @@ restores. Client options: [Bun's Redis guide](https://bun.com/docs/runtime/redis
 ## Background jobs (`libs/valkey/jobs.ts`)
 
 Jobs run inside the API on [BullMQ](https://docs.bullmq.io/), in the queue Valkey. `jobs.ts` owns the connections,
-retries and shutdown; what a job does stays with its feature. Two delete old rows at start and hourly
+retries and shutdown; what a job does stays with its feature. [Housekeeping](#housekeeping-wiringcleanupts) is jobs too. Two delete old rows at start and hourly
 (`wiring/housekeeping.ts`): expired sign-in state, and rows of `app.work_lease` unused for an hour, at most 20,000 in a
 run. Another finishes and repairs members' pages (`wiring/page-job.ts`, [below](#page-work)), and one runs plugins for
 their member's events ([below](#plugin-events)).
@@ -750,11 +750,11 @@ The API stores no files. It deletes chat's attachments from Synapse's bucket wit
 (`libs/media-bucket`, `domains/chat/media.ts`). A feature that stores files adds its own object-store port and S3
 adapter, with tests against RustFS (`deploy/services/rustfs`) or the provider chosen by then.
 
-## Startup and hourly housekeeping (`wiring/cleanup.ts`)
+## Housekeeping (`wiring/cleanup.ts`)
 
-This stays until N29 ([what changes](../../../docs/current-status.md#rules-that-are-changing)).
-
-The notification sweep, the expired-session sweep, evidence retention, the erasure retry, the abandoned sign-up sweep and
-the sweep of agents' expired tokens run at API startup and hourly on a timer in each API process. Reads enforce each expiry
-without them. Expired OAuth state and old lease rows are [background jobs](#background-jobs-libsvalkeyjobsts), and so is any
-new background work.
+The notification sweep, the expired-session sweep, evidence retention, the abandoned sign-up sweep and the sweep of
+agents' expired tokens run every hour, and the erasure retry every five minutes. Each is a
+[background job](#background-jobs-libsvalkeyjobsts), so one copy of the API at a time does a scheduled pass. Each copy
+also makes one pass as it starts, whether or not the queue can be reached. A pass that fails is logged under the sweep's
+own `_failed` event and not tried again before the next one is due. Reads enforce each expiry without them.
+While the queue Valkey is away no scheduled pass runs, only those at startup.

@@ -24,7 +24,7 @@ read-only.
 
 ## How it is shaped
 
-This is today's shape. The folders, OpenFGA and hourly cleanup change step by step, and each stays until its row lands
+This is today's shape. The folders and OpenFGA change step by step, and each stays until its row lands
 ([what changes, and when](https://github.com/unset-sh/unset/blob/staging/docs/current-status.md#rules-that-are-changing)).
 
 `src/main.ts` builds each dependency once, through the area wiring in `src/wiring/`, and passes it in. Domain code depends on ports it defines. Postgres,
@@ -102,13 +102,14 @@ query time and backlog before adding an index or batching.
 
 ## Expired sessions
 
-At startup and hourly, a timer in the API
+At startup, and hourly as a background job, the API
 ([cleanup.ts](https://github.com/unset-sh/unset/blob/staging/apps/api/src/wiring/cleanup.ts)) ends what a member
 who stopped visiting left behind. Better Auth deletes an expired session row
 only when its token comes back, and the member's AT Protocol grant (which can write to their repository) lives as
 long as any row rides on it. Each run ends the grant of up to 50 accounts whose sessions have all expired, through
 the same last-session path a sign-out takes, then deletes the expired rows of accounts that still have a live session.
-An account it has not reached yet keeps its rows, so the next run finds it. A run may take a minute, since
+An account it has not reached yet keeps its rows, so a later run finds it. Each run takes its accounts by chance, so
+some whose server never answers cannot keep the others waiting. A run may take a minute, since
 each grant it ends is a revoke call to the member's server. Look for `session.sweep_done` and
 `session.sweep_failed`, which carry `phase` and `ms`, with the `count` or a fixed `reason`.
 

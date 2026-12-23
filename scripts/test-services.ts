@@ -45,6 +45,7 @@ export const SERVICES: Record<Service, ServiceInfo> = {
       "apps/api/src/libs/valkey/*.test.ts",
       "apps/api/src/wiring/cleanup.integration.test.ts",
       "apps/api/src/wiring/{graph,page}-job.integration.test.ts",
+      "apps/api/src/wiring/group-grant-ends.integration.test.ts",
       "apps/api/src/wiring/plugin-{events,leftovers}.integration.test.ts",
       "apps/api/src/app-tests/uploads.integration.test.ts",
       "apps/web/src/lib/server/valkey/buckets.bun.test.ts",

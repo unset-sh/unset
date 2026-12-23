@@ -11,7 +11,7 @@ const BATCH = 20;
 
 type Deps = {
   readonly log: Logger;
-  readonly ends: Omit<GroupGrantEnds<EndedGrant>, "retire">;
+  readonly ends: Omit<GroupGrantEnds<EndedGrant>, "retire" | "overdue">;
   readonly revoke: (grant: EndedGrant, signal: AbortSignal) => Promise<Revocation>;
   readonly now?: () => Date;
 };
