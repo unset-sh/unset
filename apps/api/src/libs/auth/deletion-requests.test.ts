@@ -71,9 +71,9 @@ function world(
   const unsent: string[] = [];
   let held = Promise.resolve();
   let lockDown = false;
-  const alone = <T>(_userId: string, work: () => Promise<T>): Promise<T> => {
+  const alone = <T>(_userId: string, work: (lost: AbortSignal) => Promise<T>): Promise<T> => {
     if (lockDown) return Promise.reject(new Error("lock.timeout"));
-    const run = held.then(work);
+    const run = held.then(() => work(new AbortController().signal));
     held = run.then(
       () => undefined,
       () => undefined,
@@ -82,6 +82,7 @@ function world(
   };
   const requests = createDeletionRequests(auth, {
     alone,
+    leaving: async () => false,
     announce: async (userId, sessionId) => {
       await options.beforeAnnounced?.();
       if (announceFails) throw new Error("notice store down");

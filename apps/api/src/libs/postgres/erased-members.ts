@@ -61,10 +61,17 @@ export function createErasedMembers(pool: Pool, lock: LockPool, signIns: SignInE
       return true;
     });
   return {
-    async begin(did) {
+    async begin(did, request) {
       const [row] = await db.transaction(async (tx) => {
         // A write allowed before this one lands first, and the erasure finds what it left; none lands after.
         await tx.execute(holdingAccounts([did]));
+        if (request !== undefined) {
+          // A cancel that came first took it, and one that comes now waits for this transaction and finds nothing.
+          const [taken] = await tx.execute<{ taken: boolean }>(
+            sql`SELECT app.take_deletion_request(${did}, ${request}) AS taken`,
+          );
+          if (taken?.taken !== true) throw new Error("erasure: the deletion request is gone");
+        }
         return await tx.execute<{ id: ErasureId }>(sql`
           INSERT INTO app.erasure_pending AS held (did, next_at, kind)
           VALUES (${did}, now() + ${FIRST_RETRY}::interval, 'deletion')
@@ -94,6 +101,9 @@ export function createErasedMembers(pool: Pool, lock: LockPool, signIns: SignInE
       const rows = await db.execute(sql`
         SELECT 1 FROM app.erasure_pending WHERE did = ${did} AND kind = 'deletion'`);
       return rows.length > 0;
+    },
+    async leaving(did) {
+      return (await db.execute(sql`SELECT 1 FROM app.account_leaving WHERE did = ${did}`)).length > 0;
     },
     async due(at, limit) {
       const rows = await db.execute<{ did: string }>(sql`

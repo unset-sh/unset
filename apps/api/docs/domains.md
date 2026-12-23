@@ -591,7 +591,9 @@ A member who has a way to confirm must use it to delete. One who can no longer u
 (`POST /me/account/deletion-request`, from a session signed in within ten minutes). The request is one verification row,
 `account-delete-request:<userId>`, holding when it was made and an id of its own. It can be used by `DELETE /me/account` from a session
 signed in within ten minutes once `DELETE_WAIT_S` (72 hours) has passed and for `DELETE_WINDOW_S` (seven days) after,
-and stays until the erasure deletes it with the account, so a deletion that fails can be tried again. Asking sends
+and stays until the erasure begins, so a deletion that never began can be tried again. The start uses it up in the
+transaction that records the erasure (`app.take_deletion_request`), so a cancelled request begins nothing, even when the
+lock below was lost, and a cancel after the start answers `deletion_begun`. Asking sends
 `account_deletion_requested` to every session but the asking one, sessions signed in later included, and the asking
 session cannot hide it for 24 hours; with mail configured, it also goes to their security email, once: a warning the mail server refuses or never answers for is logged (`account.deletion_mail_failed`) and not sent again. When the notice cannot
 be stored the request is removed again and the call fails, so no request waits unannounced. Any session can cancel it, by its id: a page opened before a newer request leaves that one, and a notice that fails takes back only the request it was for. A cancel waits for a deletion already under way (one advisory lock per member, `LockNamespace.deletionRequest`, held with keep-alive on its own `deletion-lock` pool for the whole deletion, records clear and erasure included, and around the cancel; a lock that cannot be taken fails the call), so it never answers ok for a deletion it could not stop, and the security email is told again once the account is gone. Whoever

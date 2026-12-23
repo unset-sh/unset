@@ -23,9 +23,12 @@ export type ErasedMembers = {
   /**
    * Records that `did`'s erasure began, and answers which one is on record now. A member's own deletion signs them out
    * everywhere with that same write (migration deletion_start), and its start never moves: asking again changes nothing.
-   * One already queued as abandoned becomes a deletion that starts now.
+   * One already queued as abandoned becomes a deletion that starts now. `request` is used up in the same transaction,
+   * and when it is no longer kept, cancelled or used, this throws and nothing begins.
    */
-  begin(did: Did): Promise<ErasureId>;
+  begin(did: Did, request?: string): Promise<ErasureId>;
+  /** Whether `did`'s account is erased or being erased. */
+  leaving(did: Did): Promise<boolean>;
   /**
    * Queues `did` as an abandoned sign-up, if it still is one (ABANDONED_AFTER) in the moment it is queued: someone who
    * agreed or signed in since the sweep read them stays. Answers whether it is queued.
@@ -138,7 +141,7 @@ export async function eraseMember(ports: ErasurePorts, member: ErasedMember, dea
   };
   // On record, it would be finished later: also for a member who signed in again since they asked for it.
   const erasure: ErasureId =
-    member.erasure ?? (await stepOf("start", () => alone().then(() => ports.erased.begin(member.did))));
+    member.erasure ?? (await stepOf("start", () => alone().then(() => ports.erased.begin(member.did, member.request))));
   // Each later step starts only within the deadline, which a retry also ends when it loses its locks.
   const step = (name: ErasureStep, run: () => Promise<void>) =>
     stepOf(name, async () => {

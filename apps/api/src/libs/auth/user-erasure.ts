@@ -19,6 +19,7 @@ import {
 } from "./better-auth.ts";
 import { PROVIDER_ID } from "./atproto-plugin.ts";
 import type { AuthDatabase } from "./database.ts";
+import { claimOfDeletion } from "./deletion-claim.ts";
 import * as schema from "@unset-sh/db/auth-schema";
 
 /** How long an erasure may take: chat-admin's 5 s, the grant's revoke and the authorization engine, with room. */
@@ -50,7 +51,8 @@ export function createUserErasure(database: AuthDatabase, eraseRest: EraseRest) 
    * naming the step that did not finish. `erasure` is the one on record when the retry runs it.
    */
   return async function eraseUser(userId: string, signal?: AbortSignal, erasure?: ErasureId): Promise<void> {
-    const member = await memberOf(userId, erasure);
+    const { request } = erasure === undefined ? claimOfDeletion() : {};
+    const member = { ...(await memberOf(userId, erasure)), ...(request !== undefined && { request }) };
     const deadline = AbortSignal.timeout(ERASE_DEADLINE_MS);
     await eraseRest(member, signal === undefined ? deadline : AbortSignal.any([signal, deadline]));
     // Registration challenges last five minutes and are not looked for here.
