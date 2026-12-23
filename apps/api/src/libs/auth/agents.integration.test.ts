@@ -215,7 +215,7 @@ beforeAll(async () => {
     webOrigin: WEB,
     tools: agentTools({ publicProfiles }),
     active,
-    budget: (userId, client) => budget(userId, client),
+    budget: (userId) => budget(userId),
     log,
   });
   const closedDatabase = createAuthDatabase({
@@ -231,7 +231,7 @@ beforeAll(async () => {
     webOrigin: WEB,
     tools: agentTools({ publicProfiles }),
     active,
-    budget: (userId, client) => budget(userId, client),
+    budget: (userId) => budget(userId),
     log,
   });
   sessionA = await member(A, "a");
@@ -527,7 +527,23 @@ describe("an agent connection", () => {
       const over = await rpc(token, "tools/list");
       expect(over.status).toBe(429);
       expect(Number(over.headers.get("retry-after"))).toBeWithin(3590, 3601);
-      expect(over.body?.error?.message).toBe("This agent has used its calls for this hour.");
+      expect(over.body?.error?.message).toBe("Your agents have used their calls for this hour.");
+    } finally {
+      budget = createLocalAgentBudget(AGENT_CALLS_PER_HOUR);
+    }
+  });
+
+  test("all of a member's agents share one budget, and another member's have their own", async () => {
+    const owner = await member("did:plc:sharedsharedsharedshared" as Did, "sharing");
+    const other = await member("did:plc:apartapartapartapartapar" as Did, "apart");
+    const first = await connect(owner, "profile.read", await newClient("First", owner));
+    const second = await connect(owner, "profile.read", await newClient("Second", owner));
+    const theirs = await connect(other, "profile.read", await newClient("Theirs apart", other));
+    budget = createLocalAgentBudget(1);
+    try {
+      expect((await rpc(first, "tools/list")).status).toBe(200);
+      expect((await rpc(second, "tools/list")).status).toBe(429);
+      expect((await rpc(theirs, "tools/list")).status).toBe(200);
     } finally {
       budget = createLocalAgentBudget(AGENT_CALLS_PER_HOUR);
     }

@@ -95,7 +95,7 @@ test("no limit counts for free while Valkey is away or silent, a report still go
   const report = reportOnce(client, async (did) => (sent.push(did), { ok: true }), 60_000, "s".repeat(32), {
     warn: () => {},
   });
-  const limited = [() => budget(alice, "agent"), () => notices(alice, "Notes"), () => put(drafts, alice, image)];
+  const limited = [() => budget(alice), () => notices(alice, "Notes"), () => put(drafts, alice, image)];
   const outage = async () => {
     for (const ask of limited) expect(await failsAfter(ask())).toBeLessThan(SOON_MS);
     expect(await report(alice, { kind: "account", did: alice }, "spam", "")).toEqual({ ok: true });
@@ -110,8 +110,8 @@ test("no limit counts for free while Valkey is away or silent, a report still go
   expect(sent).toEqual([alice, alice]);
   await worksAgain(() => client.ping());
   // Nothing from the outage was counted late: each still has its whole limit.
-  expect(await budget(alice, "agent")).toEqual({ ok: true });
-  expect((await budget(alice, "agent")).ok).toBe(false);
+  expect(await budget(alice)).toEqual({ ok: true });
+  expect((await budget(alice)).ok).toBe(false);
   expect(await notices(alice, "Notes")).toBe(true);
   expect(await notices(alice, "Notes")).toBe(false);
   expect((await put(drafts, alice, image)).ok).toBe(true);
@@ -171,8 +171,8 @@ test.each(OUTAGES)(
     expect(await api.ready()).toBe(true);
     expect(await api.counts.spend(alice, "friend", 1, now)).toBe(true);
     expect(await api.counts.spend(alice, "friend", 1, now)).toBe(false);
-    expect(await api.budget(alice, "agent")).toEqual({ ok: true });
-    expect((await api.budget(alice, "agent")).ok).toBe(false);
+    expect(await api.budget(alice)).toEqual({ ok: true });
+    expect((await api.budget(alice)).ok).toBe(false);
     expect([await api.notices(alice, "Notes"), await api.notices(alice, "Notes")]).toEqual([true, false]);
     await bringBack(api.cacheRelay);
     await worksAgain(() => api.cache.ping());
@@ -197,7 +197,7 @@ test.each(OUTAGES)(
     // Nothing is stored that was not counted first.
     expect(api.cacheRelay.sent.length).toBe(written);
     expect(await failsAfter(api.counts.spend(alice, "friend", 1, now))).toBeLessThan(SOON_MS);
-    expect(await failsAfter(api.budget(alice, "agent"))).toBeLessThan(SOON_MS);
+    expect(await failsAfter(api.budget(alice))).toBeLessThan(SOON_MS);
     expect(await failsAfter(api.notices(alice, "Notes"))).toBeLessThan(SOON_MS);
     expect(await api.report(alice, { kind: "account", did: alice }, "spam", "")).toEqual({ ok: true });
     expect(api.sent).toEqual([alice]);
@@ -209,7 +209,7 @@ test.each(OUTAGES)(
     expect([await api.ready(), await api.queueAway()]).toEqual([true, false]);
     // Nothing from the outage was counted late: each still has its whole limit.
     expect(await api.counts.spend(alice, "friend", 1, now)).toBe(true);
-    expect(await api.budget(alice, "agent")).toEqual({ ok: true });
+    expect(await api.budget(alice)).toEqual({ ok: true });
     expect(await api.notices(alice, "Notes")).toBe(true);
   },
 );

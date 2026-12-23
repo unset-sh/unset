@@ -1,7 +1,7 @@
 // Agents over Better Auth's MCP plugin and the MCP server SDK. The authorization server's public paths reach
 // `auth.handler` only through modules/agents, which names each one; an MCP request runs once `requireMcpAuth` has
 // checked its token's signature, issuer, audience and expiry, and the member's consent still covers its scopes, so a
-// disconnect stops tokens already issued at once. Each message it holds then spends one call of the connection's
+// disconnect stops tokens already issued at once. Each message it holds then spends one call of the member's
 // hourly budget.
 import { requireMcpAuth } from "@better-auth/mcp";
 import { createMcpHandler, McpServer } from "@modelcontextprotocol/server";
@@ -34,7 +34,7 @@ export type AgentsOptions = {
   readonly tools: readonly AgentTool[];
   /** Whether the member's account is active: while it is not, no agent acts for them. */
   readonly active: (did: Did) => Promise<boolean>;
-  /** Each agent connection's hourly MCP calls; a store that cannot answer refuses the call. */
+  /** The hourly MCP calls of all a member's agents; a store that cannot answer refuses the call. */
   readonly budget: AgentBudget;
   readonly log: Logger;
 };
@@ -192,9 +192,9 @@ export function createAgents({ auth, database, webOrigin, tools, active, budget,
   }
 
   /** Spends a call for each of `messages`; past the budget none of them runs. */
-  async function spend(userId: string, clientId: string, messages: number) {
-    let spent = await budget(userId, clientId);
-    for (let next = 1; next < messages && spent.ok; next++) spent = await budget(userId, clientId);
+  async function spend(userId: string, messages: number) {
+    let spent = await budget(userId);
+    for (let next = 1; next < messages && spent.ok; next++) spent = await budget(userId);
     return spent;
   }
 
@@ -211,13 +211,13 @@ export function createAgents({ auth, database, webOrigin, tools, active, budget,
       });
       if (found instanceof Response) return found;
       const { member, userId } = found;
-      const spent = await spend(userId, clientId, await messagesIn(request)).catch((error: unknown) => {
+      const spent = await spend(userId, await messagesIn(request)).catch((error: unknown) => {
         log.logError(error);
         return null;
       });
       if (spent === null) return refusal(503, "The agent's call budget cannot be checked right now.");
       if (!spent.ok) {
-        return refusal(429, "This agent has used its calls for this hour.", {
+        return refusal(429, "Your agents have used their calls for this hour.", {
           "retry-after": String(spent.retryAfterS),
         });
       }
