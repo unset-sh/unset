@@ -13,6 +13,7 @@ import { type Did, MAX_ACCOUNT_NAME, parseDid } from "../../shared/identity/inde
 import {
   type Admitted,
   BROWSER_NONCE,
+  type Entry,
   type FinishFailure,
   type Grant,
   type StartResult,
@@ -39,7 +40,7 @@ const signedToken = async (token: string, secret: string): Promise<string> =>
 
 export type CompleteResult =
   | { readonly ok: true; readonly sessionToken: string; readonly expiresAt: Date }
-  | { readonly ok: false; readonly reason: FinishFailure };
+  | { readonly ok: false; readonly reason: FinishFailure | "deleting" };
 export type SignOutResult = { readonly ok: true } | { readonly ok: false; readonly reason: "failed" };
 
 /**
@@ -116,7 +117,11 @@ const nonceOnly: StandardSchemaV1<{ nonce: string }> = {
   },
 };
 
-export function atproto(grant: Grant, returned: (did: Did, signedUp: boolean) => Promise<void>) {
+export function atproto(
+  grant: Grant,
+  returned: (did: Did, signedUp: boolean) => Promise<void>,
+  deleting: (did: Did) => Promise<boolean>,
+) {
   return {
     id: "atproto",
     endpoints: {
@@ -140,11 +145,13 @@ export function atproto(grant: Grant, returned: (did: Did, signedUp: boolean) =>
         { method: "POST", body: callbackBody },
         async (ctx): Promise<CompleteResult> => {
           const adapter = ctx.context.internalAdapter;
-          /** The account and a session of `did`, and how to take the session back if its grant is not stored after all. */
-          const admit = async (did: Did): Promise<Admitted<CompleteResult & { ok: true }>> => {
+          /** The account of `did`, made on their first sign-in, unless its member's own deletion has not finished. */
+          const enter = async (did: Did): Promise<Entry<CompleteResult & { ok: true }>> => {
             const key = { providerId: PROVIDER_ID, accountId: did };
             let account = await adapter.findAccountByKey(key);
             const signedUp = account === null;
+            // Until the old account is gone, whoever deleted it cannot come back to it.
+            if (account !== null && (await deleting(did))) return { ok: false, reason: "deleting" };
             if (account === null) {
               try {
                 const created = await adapter.createOAuthUser(
@@ -165,30 +172,33 @@ export function atproto(grant: Grant, returned: (did: Did, signedUp: boolean) =>
             // outliving the session. A failure gives no session, and the erasure stays.
             await adapter.updateAccount(accountId, { updatedAt: new Date() });
             await returned(did, signedUp);
-            const session = await adapter.createSession(userId, false, {
-              did,
-              userAgent: ctx.body.device ?? "",
-              ipAddress: ctx.body.address ?? "",
-            });
-            return {
-              result: {
-                ok: true,
-                sessionToken: await signedToken(session.token, ctx.context.secret),
-                expiresAt: session.expiresAt,
-              },
-              undo: () => adapter.deleteSession(session.token),
+            /** A session, and how to take it back if its grant is not stored after all. */
+            const admit = async (): Promise<Admitted<CompleteResult & { ok: true }>> => {
+              const session = await adapter.createSession(userId, false, {
+                did,
+                userAgent: ctx.body.device ?? "",
+                ipAddress: ctx.body.address ?? "",
+              });
+              return {
+                result: {
+                  ok: true,
+                  sessionToken: await signedToken(session.token, ctx.context.secret),
+                  expiresAt: session.expiresAt,
+                },
+                undo: () => adapter.deleteSession(session.token),
+              };
             };
+            return { ok: true, admit };
           };
-          const finished = await grant.finish(new URLSearchParams(ctx.body.query), ctx.body.nonce, admit);
+          const finished = await grant.finish(new URLSearchParams(ctx.body.query), ctx.body.nonce, enter);
           return finished.ok ? finished.result : finished;
         },
       ),
 
       /**
-       * Ends the caller's session only. The grant it rides on ends with the account's last session, since deleting the
-       * token set would end every other session of the account (migration 0006). The grant is settled before the
-       * session row goes: if ending it fails the session stays and the caller gets `failed`, so web's retry still
-       * reaches this endpoint.
+       * Ends the caller's session only. The session goes first, so the browser is out whatever its PDS does. The
+       * grant it rides on ends after it, with the account's last session, since deleting the token set would end every
+       * other session of the account (migration 0006). A grant that could not be ended then is the session sweep's.
        */
       atprotoSignOut: createAuthEndpoint.serverOnly(
         { method: "POST", use: [sessionMiddleware] },

@@ -5,8 +5,11 @@
 // index's copy of their public records are keyed by DID. The DID alone is then kept in app.erased_member, so no read
 // serves their page or pictures and people search stops listing them, until they sign in again. A table added later that names a member is added here
 // (member-rows.integration.test.ts lists the tables it covers against the catalog).
+import { createDb } from "@unset-sh/db";
+import { sql } from "drizzle-orm";
 import type { MemberRows } from "../../modules/account/erasure.ts";
-import { holdAccounts } from "./access-ended.ts";
+import { holdingAccounts } from "./access-ended.ts";
+import { recordErased } from "./erased-members.ts";
 import type { Pool } from "./pool.ts";
 
 /** The reasons about another member, whose topic shows their handle then, or their DID (wiring/graph.ts `tell`). */
@@ -22,40 +25,43 @@ const GRAPH_REASONS = [
 ];
 
 export function createMemberRows(pool: Pool): MemberRows {
+  const db = createDb(pool);
   return {
     async forget(member) {
-      await pool.begin(async (tx) => {
+      await db.transaction(async (tx) => {
         // A sign-in takes the erasure off the record (erased-members.ts `returned`), and waits here for one under way.
-        const onRecord = await tx<unknown[]>`
+        const onRecord = await tx.execute(sql`
           SELECT 1 FROM app.erasure_pending
-           WHERE did = ${member.did} AND since = ${member.erasure}::timestamptz FOR SHARE`;
+           WHERE did = ${member.did} AND since = ${member.erasure}::timestamptz FOR SHARE`);
         if (onRecord.length === 0) throw new Error("erasure: not on record");
         // A notice being written for or about them, and what is being recorded between them and someone else, lands first
         // and goes with the rest (notification-store.ts, access-ended.ts).
-        await holdAccounts(tx, [member.did]);
-        await tx`DELETE FROM app.notification WHERE user_id = ${member.userId}::uuid`;
-        await tx`DELETE FROM app.notification_account_seen WHERE user_id = ${member.userId}::uuid`;
-        await tx`DELETE FROM app.notification_session_seen WHERE session_id = ANY(${member.sessionIds}::uuid[])`;
-        await tx`DELETE FROM app.chat_account WHERE did = ${member.did}`;
-        await tx`DELETE FROM app.discoverability WHERE did = ${member.did}`;
-        await tx`DELETE FROM app.access_ended WHERE actor = ${member.did} OR other = ${member.did}`;
-        await tx`DELETE FROM app.page_narrowing WHERE did = ${member.did}`;
-        await tx`DELETE FROM app.page_unpublished WHERE did = ${member.did}`;
-        await tx`DELETE FROM app.member_trust WHERE did = ${member.did}`;
-        await tx`DELETE FROM app.plugin_installation WHERE did = ${member.did}`;
-        await tx`DELETE FROM app.profile_level WHERE did = ${member.did}`;
-        await tx`DELETE FROM app.group_grant WHERE member_did = ${member.did}`;
-        await tx`DELETE FROM app.notification
-          WHERE reason = ANY(${GRAPH_REASONS}::text[])
+        await tx.execute(holdingAccounts([member.did]));
+        await tx.execute(sql`DELETE FROM app.notification WHERE user_id = ${member.userId}::uuid`);
+        await tx.execute(sql`DELETE FROM app.notification_account_seen WHERE user_id = ${member.userId}::uuid`);
+        await tx.execute(
+          sql`DELETE FROM app.notification_session_seen WHERE session_id = ANY(${sql.param(member.sessionIds)}::uuid[])`,
+        );
+        await tx.execute(sql`DELETE FROM app.chat_account WHERE did = ${member.did}`);
+        await tx.execute(sql`DELETE FROM app.discoverability WHERE did = ${member.did}`);
+        await tx.execute(sql`DELETE FROM app.access_ended WHERE actor = ${member.did} OR other = ${member.did}`);
+        await tx.execute(sql`DELETE FROM app.page_narrowing WHERE did = ${member.did}`);
+        await tx.execute(sql`DELETE FROM app.page_unpublished WHERE did = ${member.did}`);
+        await tx.execute(sql`DELETE FROM app.member_trust WHERE did = ${member.did}`);
+        await tx.execute(sql`DELETE FROM app.plugin_installation WHERE did = ${member.did}`);
+        await tx.execute(sql`DELETE FROM app.profile_level WHERE did = ${member.did}`);
+        await tx.execute(sql`DELETE FROM app.group_grant WHERE member_did = ${member.did}`);
+        await tx.execute(sql`DELETE FROM app.notification
+          WHERE reason = ANY(${sql.param(GRAPH_REASONS)}::text[])
             AND (about = ${member.did}
               -- Sent before the entry kept whom it is about.
               OR (about IS NULL AND (topic = ${member.did}
-                OR topic = (SELECT handle FROM appview.account WHERE did = ${member.did}))))`;
-        await tx`DELETE FROM appview.record WHERE did = ${member.did}`;
-        await tx`DELETE FROM appview.account WHERE did = ${member.did}`;
-        await tx`DELETE FROM appview.page_change WHERE did = ${member.did}`;
-        await tx`DELETE FROM app.graph_due WHERE did = ${member.did}`;
-        await tx`INSERT INTO app.erased_member (did) VALUES (${member.did}) ON CONFLICT (did) DO NOTHING`;
+                OR topic = (SELECT handle FROM appview.account WHERE did = ${member.did}))))`);
+        await tx.execute(sql`DELETE FROM appview.record WHERE did = ${member.did}`);
+        await tx.execute(sql`DELETE FROM appview.account WHERE did = ${member.did}`);
+        await tx.execute(sql`DELETE FROM appview.page_change WHERE did = ${member.did}`);
+        await tx.execute(sql`DELETE FROM app.graph_due WHERE did = ${member.did}`);
+        await recordErased(tx, member.did);
       });
     },
   };

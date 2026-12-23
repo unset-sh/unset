@@ -121,6 +121,7 @@ export const COMPLETE_STATUS = {
   expired: 400,
   state_mismatch: 400,
   account_mismatch: 400,
+  deleting: 400,
   scope_missing: 400,
   spaces_unsupported: 400,
   pds_unreachable: 503,

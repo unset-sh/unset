@@ -4,6 +4,7 @@ import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { createJweSealer, parseKeyring } from "@unset-sh/seal";
 import { Secret } from "@unset-sh/server-kit";
 import { type Did, parseDid } from "../shared/identity/index.ts";
+import { asUser } from "../shared/identity/test-user.ts";
 import { keyOfSet, type SavedSession } from "../libs/atproto/oauth/oauth-client.ts";
 import { createSignInLock } from "../libs/atproto/oauth/sign-in-lock.ts";
 import { createPdsCall } from "../libs/atproto/pds/pds-call.ts";
@@ -17,6 +18,7 @@ import { createErasedMembers } from "../libs/postgres/erased-members.ts";
 import { createOAuthSessionStore } from "../libs/postgres/oauth-stores.ts";
 import { createPluginInstallations } from "../libs/postgres/plugin-installations.ts";
 import { createReplacedGrantStore } from "../libs/postgres/replaced-grants.ts";
+import { signUpAs } from "../libs/postgres/test-account.ts";
 import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
 import { END_LEASES, endHolders } from "../libs/postgres/test-locks.ts";
 import { createRequestLock, createSignInTurn } from "../libs/postgres/work-lease.ts";
@@ -125,6 +127,7 @@ test("an erasure tried again deletes what plugins stored, with one connection fo
     const pools = database(1);
     const [member] = members as [Did];
     const signIns = signInLockOf(pools);
+    await signUpAs((sql) => postgres.sql(name, sql), asUser(member));
     const erased = createErasedMembers(pools.pool, { pool: pools.erasureLockPool, log }, signIns.exclusive);
     const key = new Secret("local-only-plugin-key");
     const { plugins } = wirePlugins(
@@ -148,7 +151,7 @@ test("an erasure tried again deletes what plugins stored, with one connection fo
       undefined,
     );
     for (const name of ["notes", "tasks"])
-      await createPluginInstallations(pools.pool).save(member, name, { enabled: true, operations: [] });
+      await createPluginInstallations(pools.pool).save(asUser(member), name, { enabled: true, operations: [] });
     await erased.begin(member);
 
     const retried = erased.retry(member, new Date(Date.now() + 3_600_000), async () => {
@@ -164,7 +167,7 @@ test("an erasure tried again deletes what plugins stored, with one connection fo
 
 test.each([
   ["keeps its lock deletes the member", false, "ok", "0|0"],
-  ["loses its lock part-way deletes nothing more", true, "failed", "1|1"],
+  ["loses its lock part-way deletes nothing more", true, "unfinished", "1|1"],
 ] as const)("an account deletion that %s", async (_what, loses, outcome, left) => {
   const pools = database(2);
   const member = members[loses ? 1 : 2] as Did;
@@ -280,7 +283,7 @@ test("a page save that finds its lock gone while it looks at the space writes no
 
 test("a change to fewer people is not recorded by a save that slept after its last question", async () => {
   const pools = database(4);
-  const did = members[1] as Did;
+  const did = members[3] as Did;
   const { pageLease, narrowings } = wirePageCards(
     { ...pools, log, sessionStore: { get: async () => undefined }, pdsCall: undefined, facts: {} } as never,
     { libraryImages: {}, privateImages: {} } as never,

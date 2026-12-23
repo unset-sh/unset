@@ -54,6 +54,7 @@ test.each([ACTOR, OTHER])(
     // The ask's own transaction, held open after it wrote: the erasure's delete would not see that row.
     const [wrote, commit] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
     const slow = {
+      options: pool.options,
       begin: (work: (tx: Pool) => Promise<unknown>) =>
         pool.begin(async (tx) => {
           const done = await work(tx);
@@ -98,6 +99,7 @@ test.each([ACTOR, OTHER])(
     expect(await ended.admitting(admission(since))).toBe(null);
     const lock = { pool, log };
     await createErasedMembers(pool, lock, (_did, work) => work(new AbortController().signal)).returned(did, true);
+    await sql(`SELECT app.come_back('${did}')`);
     expect(await sql("SELECT count(*) FROM app.erased_member")).toBe("0");
     expect(await ended.versions(ACTOR, OTHER)).not.toBe(since);
     expect(await ended.admitting(admission(since))).toBe(null);

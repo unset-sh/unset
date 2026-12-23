@@ -15,6 +15,7 @@ import { wireGraph } from "./graph.ts";
 import { silent } from "./test-member-grants.ts";
 
 const OTHER = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb" as Did;
+const CID = "bafyreigh2akiscaildcqabsyg3dfr6chu3fgpregiymsck7e7aqa4s52zy";
 let members = 0;
 
 let postgres: TestPostgres;
@@ -67,11 +68,13 @@ function servers() {
       }
       case "com.atproto.space.getRecord": {
         const value = space.records.get(key);
-        return value === undefined ? refused("RecordNotFound") : Response.json({ value, cid: "bafyreicid" });
+        return value === undefined ? refused("RecordNotFound") : Response.json({ value, cid: CID });
       }
       case "com.atproto.space.listRecords": {
         const found = [...space.records].filter(([path]) => path.startsWith(`${collection}/`));
-        return Response.json({ records: found.map(([path, value]) => ({ rkey: path.split("/")[1], value })) });
+        return Response.json({
+          records: found.map(([path, value]) => ({ rkey: path.split("/")[1], cid: CID, value })),
+        });
       }
       case "com.atproto.space.putRecord":
         space.records.set(key, body.record);

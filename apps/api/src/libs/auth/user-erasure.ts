@@ -5,7 +5,7 @@
 import { and, asc, eq, gte, isNull, lt, sql } from "drizzle-orm";
 import type { ErasedMember, ErasureId } from "../../modules/account/contracts.ts";
 import type { ErasedMembers, ErasureKind } from "../../modules/account/erasure.ts";
-import { ErasureIncomplete } from "../../modules/account/erasure.ts";
+import { ABANDONED_AFTER, ErasureIncomplete } from "../../modules/account/erasure.ts";
 import { type Did, parseDid } from "../../shared/identity/index.ts";
 import type { Logger } from "../../shared/log/index.ts";
 import {
@@ -71,9 +71,6 @@ export type ErasureRetryOptions = {
   readonly log: Logger;
   readonly now?: () => Date;
 };
-
-/** A sign-up that never agreed to the terms, with no sign-in for this long, is abandoned (Alex's 30-day rule). */
-const ABANDONED_AFTER = "30 days";
 
 /**
  * Still an abandoned sign-up: no agreement to the terms, and no sign-in for ABANDONED_AFTER. Each sign-in touches the
@@ -143,14 +140,14 @@ const SWEPT_FROM = new Date("2026-12-15T00:00:00Z");
 
 export type SignUpSweepOptions = {
   readonly database: AuthDatabase;
-  readonly erased: Pick<ErasedMembers, "begin">;
+  readonly erased: Pick<ErasedMembers, "queueAbandoned">;
   readonly sweptFrom?: Date;
 };
 
 /**
  * Queues abandoned sign-ups for erasure: users created since SWEPT_FROM who never agreed to the terms, over 30 days old,
  * with no sign-in in that time. The hourly erasure retry erases each and deletes its user, with its own
- * spacing between failed tries; signing in again takes one off the queue. Answers how many it found.
+ * spacing between failed tries; signing in again or agreeing takes one off the queue. Answers how many it queued.
  */
 export function createSignUpSweep({ database, erased, sweptFrom = SWEPT_FROM }: SignUpSweepOptions) {
   const { db } = database;
@@ -171,8 +168,7 @@ export function createSignUpSweep({ database, erased, sweptFrom = SWEPT_FROM }: 
     for (const row of abandoned) {
       const did = parseDid(row.did);
       if (did === null) continue;
-      await erased.begin(did, "abandoned");
-      queued += 1;
+      if (await erased.queueAbandoned(did)) queued += 1;
     }
     return queued;
   };

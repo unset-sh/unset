@@ -2,6 +2,9 @@
 // be retired once a run reports none left. It runs as `backend` with the API's own keyring. The door's columns are
 // sealed under the door's keyring and moved by its own command (apps/chat-door/src/rewrap.ts); a column with a `form`
 // holds no keyring value and a `retired` one is no longer read, so both are skipped. Exit 0 when nothing is left, 1 otherwise; a configuration problem exits 78.
+// Raw SQL, since the table and columns come from the registry; each is quoted as an identifier.
+import { createDb } from "@unset-sh/db";
+import { sql } from "drizzle-orm";
 import { createJweSealer, jweUnder, type Keyring, type RewrapStore, resealColumn, sealFields } from "@unset-sh/seal";
 import { bootOrExit, defineConfig, oneOf, str } from "@unset-sh/server-kit";
 import { createLogger, type Logger } from "../../shared/log/index.ts";
@@ -20,27 +23,29 @@ export const rewrapConfig = defineConfig({
 
 /** One registered column as a rewrap store; its names come only from the checked registry, quoted as identifiers. */
 export function columnStore(pool: Pool, column: string, rowKey: string): RewrapStore {
-  const table = pool(column.slice(0, column.lastIndexOf(".")));
-  const value = pool(column.slice(column.lastIndexOf(".") + 1));
-  const key = pool(rowKey);
+  const db = createDb(pool);
+  const [schema = "", name = "", field = ""] = column.split(".");
+  const table = sql`${sql.identifier(schema)}.${sql.identifier(name)}`;
+  const value = sql.identifier(field);
+  const key = sql.identifier(rowKey);
   return {
-    stale: (active, after, limit) => pool`
+    stale: (active, after, limit) =>
+      db.execute(sql`
       SELECT ${key}::text AS key, ${value}::text AS value FROM ${table}
        WHERE NOT starts_with(${value}::text, ${jweUnder(active)}) AND ${key}::text > ${after}
-       ORDER BY 1 LIMIT ${limit}`,
+       ORDER BY 1 LIMIT ${limit}`),
     swap: async (row, next) =>
       (
-        (await pool`
+        await db.execute(sql`
         UPDATE ${table} SET ${value} = ${next}
-         WHERE ${key}::text = ${row.key} AND ${value}::text = ${row.value} RETURNING 1`) as unknown[]
+         WHERE ${key}::text = ${row.key} AND ${value}::text = ${row.value} RETURNING 1`)
       ).length === 1,
-    left: async (active) =>
-      (
-        (await pool`
-        SELECT count(*)::int AS left FROM ${table} WHERE NOT starts_with(${value}::text, ${jweUnder(active)})`) as [
-          { left: number },
-        ]
-      )[0].left,
+    left: async (active) => {
+      const [row] = await db.execute<{ left: number }>(sql`
+        SELECT count(*)::int AS left FROM ${table} WHERE NOT starts_with(${value}::text, ${jweUnder(active)})`);
+      if (row === undefined) throw new Error("postgres: no count");
+      return row.left;
+    },
   };
 }
 

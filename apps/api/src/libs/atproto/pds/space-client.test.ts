@@ -3,8 +3,9 @@
 import { describe, expect, test } from "bun:test";
 import type { Agent } from "@atproto/api";
 import type { Did } from "../../../shared/identity/index.ts";
+import { memberClient } from "./repo-client.ts";
 import type { PdsCall } from "./repo-record.ts";
-import { createMemberLists, createPrivateRecords } from "./space-repo.ts";
+import { createMemberLists, createPrivateRecords, createSpaceFinder } from "./space-repo.ts";
 
 const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
 const NOTE = "sh.unset.test.note";
@@ -13,7 +14,10 @@ const PRIVATE = "sh.unset.space.private";
 const FRIENDS = "sh.unset.space.friends";
 
 /** A PDS holding `spaces`; `listing` answers a request for them in place of the usual. */
-function pds(spaces: string[] = [], listing?: (usual: () => Response) => Promise<Response> | Response) {
+function pds(
+  spaces: string[] = [],
+  listing?: (usual: () => Response, cursor: string | undefined) => Promise<Response> | Response,
+) {
   const records = new Map<string, unknown>();
   let made = 0;
   const refused = (error: string) => Response.json({ error, message: error }, { status: 400 });
@@ -31,7 +35,7 @@ function pds(spaces: string[] = [], listing?: (usual: () => Response) => Promise
               .toSorted()
               .map((space) => ({ space })),
           });
-        return listing === undefined ? usual() : listing(usual);
+        return listing === undefined ? usual() : listing(usual, asked.cursor);
       }
       case "/xrpc/com.atproto.space.createSpace": {
         const space = spaceAt(body.spaceType as string, (body.skey as string | undefined) ?? `3n5bbh3xzpk2${++made}`);
@@ -41,10 +45,13 @@ function pds(spaces: string[] = [], listing?: (usual: () => Response) => Promise
       }
       case "/xrpc/com.atproto.space.putRecord":
         records.set(at, body.record);
-        return Response.json({ uri: at, cid: "bafyreicid" });
+        return Response.json({ uri: at, cid: "bafyreig5deljnyk6f3rjgqinajcuyx4umgrcjhponvl4oxzgj2xlqorxqi" });
       case "/xrpc/com.atproto.space.getRecord":
         return records.has(at)
-          ? Response.json({ value: records.get(at), cid: "bafyreicid" })
+          ? Response.json({
+              value: records.get(at),
+              cid: "bafyreig5deljnyk6f3rjgqinajcuyx4umgrcjhponvl4oxzgj2xlqorxqi",
+            })
           : refused("RecordNotFound");
       default:
         return refused("MethodNotImplemented");
@@ -52,12 +59,17 @@ function pds(spaces: string[] = [], listing?: (usual: () => Response) => Promise
   };
   const pdsCall = (async (_ctx, _did, op) => {
     try {
-      return { kind: "ok", value: await op({ fetchHandler } as unknown as Agent, undefined as never) };
+      return { kind: "ok", value: await op({ fetchHandler } as unknown as Agent, memberClient({ fetchHandler }, DID)) };
     } catch (error) {
       return { kind: "rejected", xrpcError: (error as { error?: string }).error ?? "rejected", status: 400 };
     }
   }) as PdsCall;
-  return { spaces, own: createPrivateRecords(pdsCall), lists: createMemberLists(pdsCall, { warn: () => undefined }) };
+  return {
+    spaces,
+    own: createPrivateRecords(pdsCall),
+    lists: createMemberLists(pdsCall, { warn: () => undefined }),
+    find: createSpaceFinder(pdsCall),
+  };
 }
 
 /** Answers the first two listings only once both are asked, so two first writes each find no space. */
@@ -107,10 +119,40 @@ describe("a member's first write to a space", () => {
     ["an entry that is nothing", { spaces: [null] }],
     ["an address of another type", { spaces: [{ space: spaceAt(FRIENDS, "self") }] }],
     ["an address without a key", { spaces: [{ space: spaceAt(PRIVATE, "") }] }],
+    ["a cursor that is a number", { spaces: [], cursor: 2 }],
     ["a usable address beside one that is not", { spaces: [{ space: spaceAt(PRIVATE, "3n3nuu23k2l2d") }, {}] }],
   ])("a listing with %s makes no space and stores nothing", async (_name, answer) => {
     const { spaces, own } = pds([], () => Response.json(answer));
     expect((await own.put(DID, NOTE, "a", note("a"))).ok).toBe(false);
     expect(spaces).toEqual([]);
+  });
+
+  test("a space named on a later page is found, and no second one is made", async () => {
+    const older = spaceAt(PRIVATE, "3n3nuu23k2l2d");
+    const paged = (usual: () => Response, cursor: string | undefined) =>
+      cursor === undefined ? Response.json({ spaces: [], cursor: "more" }) : usual();
+    const { spaces, own } = pds([older], paged);
+    expect((await own.put(DID, NOTE, "a", note("a"))).ok).toBe(true);
+    expect(spaces).toEqual([older]);
+    expect(await own.get(DID, NOTE, "a")).toMatchObject({ ok: true, value: { value: { text: "a" } } });
+  });
+
+  test("pages of spaces that never end make no space", async () => {
+    let page = 0;
+    const { spaces, own } = pds([], () => Response.json({ spaces: [], cursor: String((page += 1)) }));
+    expect((await own.put(DID, NOTE, "a", note("a"))).ok).toBe(false);
+    expect(spaces).toEqual([]);
+  });
+});
+
+describe("the space an export reads", () => {
+  test("is the one of its type, or none", async () => {
+    expect(await pds([spaceAt(PRIVATE, "self")]).find(DID, PRIVATE)).toBe(spaceAt(PRIVATE, "self"));
+    expect(await pds([]).find(DID, PRIVATE)).toBeUndefined();
+  });
+
+  test("cannot be told when there are two, so neither is taken for all", async () => {
+    const two = [spaceAt(PRIVATE, "3n3nuu23k2l2d"), spaceAt(PRIVATE, "self")];
+    expect(await pds(two).find(DID, PRIVATE)).toBeNull();
   });
 });

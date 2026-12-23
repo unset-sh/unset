@@ -48,14 +48,41 @@ test("every pool, plus a second API mid-restart and superuser slots, fits under 
   expect(total).toBeLessThanOrEqual(max);
 });
 
-test("the backend role admits every pool of the API and of a second API mid-restart", async () => {
+/** Each login's own limit, from the last migration that sets it. */
+async function loginLimits(): Promise<Record<string, number>> {
   const migrations = join(import.meta.dir, "..", "packages", "db", "migrations");
-  const limits: number[] = [];
+  const limits: Record<string, number> = {};
   for (const file of [...new Bun.Glob("*/migration.sql").scanSync(migrations)].sort()) {
     const sql = await Bun.file(join(migrations, file)).text();
-    for (const [, limit] of sql.matchAll(/^ALTER ROLE backend CONNECTION LIMIT (\d+);$/gm)) limits.push(Number(limit));
+    for (const [, role = "", limit] of sql.matchAll(/^\s*\('(\w+)', true, (\d+), /gm)) limits[role] = Number(limit);
+    for (const [, role = "", limit] of sql.matchAll(/^\s*ALTER ROLE (\w+) (?:LOGIN )?CONNECTION LIMIT (\d+);$/gm))
+      limits[role] = Number(limit);
   }
-  expect(2 * apiAsBackend()).toBeLessThanOrEqual(limits.at(-1) ?? 0);
+  return limits;
+}
+
+test("each login admits every pool that uses it, of the API and of a second API mid-restart", async () => {
+  // The API's jobs run inside it, so its copies' pools are all there is as `backend`.
+  const most: Record<string, number> = {
+    backend: 2 * apiAsBackend(),
+    backend_auth: 2 * setting("api", backendConfig, "PG_AUTH_POOL_MAX"),
+    door: setting("chat-door", chatDoorConfig, "PG_POOL_MAX"),
+    indexer: setting("indexer", indexerConfig, "PG_POOL_MAX"),
+  };
+  const limits = await loginLimits();
+  expect(Object.keys(limits).sort()).toEqual(Object.keys(most).sort());
+  expect(Object.entries(most).filter(([login, count]) => count > (limits[login] ?? 0))).toEqual([]);
+});
+
+test("the fixed pools counted here are the ones the API makes", async () => {
+  const create = await Bun.file(join(import.meta.dir, "..", "apps/api/src/libs/postgres/create.ts")).text();
+  const fixed = [...create.matchAll(/: pool\("[\w-]+", (\d+)\)/g)].map(([, max]) => Number(max));
+  expect(
+    asBackend(
+      "api",
+      fixed.reduce((sum, max) => sum + max, 0),
+    ),
+  ).toBe(apiAsBackend());
 });
 
 test("every service that reaches the app Postgres is counted", () => {

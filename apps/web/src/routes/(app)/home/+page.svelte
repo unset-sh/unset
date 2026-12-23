@@ -93,7 +93,7 @@
       <Card.Footer class="flex flex-wrap items-center gap-2">
         <Button href={resolve(card.route)}>{card.action}</Button>
         {#if shown === "passkey"}
-          <form method="POST" action="?/hidePasskey">
+          <form method="POST" autocomplete="off" action="?/hidePasskey">
             <Button type="submit" variant="ghost">Don’t remind me</Button>
           </form>
         {/if}
@@ -155,7 +155,7 @@
           </ul>
         </Card.Content>
         <Card.Footer>
-          <form method="POST" action="?/hideStarters">
+          <form method="POST" autocomplete="off" action="?/hideStarters">
             <Button type="submit" variant="ghost">Hide this</Button>
           </form>
         </Card.Footer>
@@ -204,7 +204,7 @@
           >
         </Card.Header>
         <Card.Footer>
-          <form method="POST" action="?/endBreak">
+          <form method="POST" autocomplete="off" action="?/endBreak">
             <Button type="submit" variant="outline">End the break</Button>
           </form>
         </Card.Footer>
@@ -212,7 +212,7 @@
     {:else}
       <details class="group self-start">
         <summary class="min-h-11 cursor-pointer py-2 text-sm text-muted-foreground">Take a break</summary>
-        <form method="POST" action="?/takeBreak" class="flex flex-wrap items-center gap-2 pt-2">
+        <form method="POST" autocomplete="off" action="?/takeBreak" class="flex flex-wrap items-center gap-2 pt-2">
           <p id="break-hint" class="w-full text-sm text-muted-foreground">
             Hide counts and news in this browser for a while. You can come back early any time.
           </p>

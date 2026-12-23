@@ -15,7 +15,7 @@ import {
 } from "@unset-sh/plugin-contract";
 import type { OperationResult, RunOutcome } from "@unset-sh/plugin-sdk";
 import { type Authorizer, type Decision, principalOf } from "../../shared/authz/index.ts";
-import { type Did, parseDid } from "../../shared/identity/index.ts";
+import { type AccountUser, type Did, parseDid } from "../../shared/identity/index.ts";
 
 /**
  * What a member chose for one plugin. No record: not installed. `author` is the DID they consented to; absent on a
@@ -48,7 +48,8 @@ export type HeldPlugin = {
 export type InstallationStore = {
   list(did: Did): Promise<ReadonlyMap<string, InstallationState>>;
   get(did: Did, plugin: string): Promise<HeldInstallation | null>;
-  save(did: Did, plugin: string, state: InstallationState): Promise<void>;
+  /** Throws once the account of `who` is being deleted or is another user's. */
+  save(who: AccountUser, plugin: string, state: InstallationState): Promise<void>;
   remove(did: Did, plugin: string): Promise<void>;
 };
 
@@ -600,12 +601,13 @@ export function createPlugins(ports: PluginPorts) {
      * and removals of one plugin for one member run one at a time. Throws when the record cannot be read or written.
      */
     async install(
-      did: Did,
+      who: AccountUser,
       name: string,
       operations: readonly OperationName[],
       author: string,
       confirmed: boolean,
     ): Promise<{ ok: true } | Unknown | { ok: false; reason: "not_requested" | "author_changed" | "unconfirmed" }> {
+      const { did } = who;
       return oneChange(did, name, async () => {
         const found = await entry(name);
         if (found === undefined) return { ok: false, reason: "unknown" } as const;
@@ -614,7 +616,7 @@ export function createPlugins(ports: PluginPorts) {
         if (!confirmed && widens(previous, operations, author)) return { ok: false, reason: "unconfirmed" } as const;
         if (!operations.every((op) => found.manifest.operations.includes(op)))
           return { ok: false, reason: "not_requested" } as const;
-        await ports.store.save(did, name, { enabled: true, operations: [...new Set(operations)], author });
+        await ports.store.save(who, name, { enabled: true, operations: [...new Set(operations)], author });
         return { ok: true } as const;
       });
     },
@@ -625,10 +627,11 @@ export function createPlugins(ports: PluginPorts) {
      * fails the plugin can do nothing more; it stays installed, and removing again finishes the job.
      * Throws when the record cannot be read or written.
      */
-    async remove(did: Did, name: string): Promise<"removed" | "data_unavailable"> {
+    async remove(who: AccountUser, name: string): Promise<"removed" | "data_unavailable"> {
+      const { did } = who;
       return oneChange(did, name, async () => {
         const installation = await ports.store.get(did, name);
-        if (installation !== null) await ports.store.save(did, name, { ...installation, enabled: false });
+        if (installation !== null) await ports.store.save(who, name, { ...installation, enabled: false });
         if (data !== undefined) {
           try {
             await data.clear(did, name);

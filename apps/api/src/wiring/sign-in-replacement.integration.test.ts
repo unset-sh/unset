@@ -77,14 +77,17 @@ async function replica(write: Write = (send) => send(), read: Write = (send) => 
     /** The callback, up to the browser's session row, as the sign-in route runs one. */
     finish: (answer: URLSearchParams, browser: string, nonce = NONCE, addSession: Write = (send) => send()) =>
       grant
-        .finish(answer, nonce, async (of) => {
-          await addSession(() =>
-            sql(`INSERT INTO auth."session" ("expiresAt", token, "updatedAt", "userId", did)
-              SELECT now() + interval '7 days', '${browser}', now(), id, '${of}' FROM auth."user"`),
-          );
-          const undo = () => sql(`DELETE FROM auth."session" WHERE token = '${browser}'`);
-          return { result: "signed in" as const, undo: async () => void (await undo()) };
-        })
+        .finish(answer, nonce, async (of) => ({
+          ok: true,
+          admit: async () => {
+            await addSession(() =>
+              sql(`INSERT INTO auth."session" ("expiresAt", token, "updatedAt", "userId", did)
+                SELECT now() + interval '7 days', '${browser}', now(), id, '${of}' FROM auth."user"`),
+            );
+            const undo = () => sql(`DELETE FROM auth."session" WHERE token = '${browser}'`);
+            return { result: "signed in" as const, undo: async () => void (await undo()) };
+          },
+        }))
         .then((finished) => (finished.ok ? finished.result : finished.reason)),
     end: () => grant.end(did, AbortSignal.timeout(5_000)),
     /** The hourly cleanup, as if `minutes` had passed. */

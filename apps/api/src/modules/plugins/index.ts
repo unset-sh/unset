@@ -27,7 +27,7 @@ import {
 } from "./model.ts";
 
 export type PluginDeps = {
-  readonly sessions: Pick<SessionsPort, "current">;
+  readonly sessions: Pick<SessionsPort, "current" | "viewer">;
   readonly authorizer: Authorizer;
   readonly passkeys: Pick<PasskeysPort, "gate">;
   /** Undefined where no plugin runner is configured: the routes answer an empty list and 404. */
@@ -114,12 +114,13 @@ export function plugin({ sessions, authorizer, passkeys, plugins }: PluginDeps) 
           tags: ["plugins"],
         },
       },
-      async ({ request, session, params, body, status }) => {
+      async ({ request, params, body, status }) => {
         if (plugins === undefined) return status(404, problem(404, "not_found"));
+        const who = await sessions.viewer(request.headers);
+        if (who === null) return status(401, problem(401, "no_session"));
         if (!body.operations.every(isOperation)) return status(400, problem(400, "not_requested"));
         const { operations, author } = body;
-        const install = (confirmed: boolean) =>
-          plugins.install(session.did, params.name, operations, author, confirmed);
+        const install = (confirmed: boolean) => plugins.install(who, params.name, operations, author, confirmed);
         let result = await install(false);
         if (!result.ok && result.reason === "unconfirmed") {
           const gate = await passkeys.gate(request.headers);
@@ -154,8 +155,10 @@ export function plugin({ sessions, authorizer, passkeys, plugins }: PluginDeps) 
           tags: ["plugins"],
         },
       },
-      async ({ session, params, status }) => {
-        const removed = plugins === undefined ? "removed" : await plugins.remove(session.did, params.name);
+      async ({ request, params, status }) => {
+        const who = await sessions.viewer(request.headers);
+        if (who === null) return status(401, problem(401, "no_session"));
+        const removed = plugins === undefined ? "removed" : await plugins.remove(who, params.name);
         if (removed === "removed") return status(204, undefined);
         return status(503, problem(503, "plugin_data_unavailable"));
       },

@@ -458,7 +458,7 @@ describe("backend security", () => {
     });
     for (const records of [false, true]) {
       const deleted = over(204);
-      expect(await deleted.accounts.deleteAccount(TOKEN, signal, records)).toEqual({ ok: true });
+      expect(await deleted.accounts.deleteAccount(TOKEN, signal, records)).toEqual({ ok: true, finished: true });
       expect(deleted.seen[0]).toMatchObject({
         url: `http://backend.internal:3000/me/account${records ? "?records=delete" : ""}`,
         method: "DELETE",

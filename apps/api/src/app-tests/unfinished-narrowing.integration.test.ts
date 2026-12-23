@@ -32,8 +32,9 @@ import { createAudiencePages } from "../libs/atproto/audience-pages.ts";
 import { ATPROTO_RESPONSE_MAX_BYTES } from "../libs/atproto/bounded-fetch.ts";
 import { online } from "../libs/atproto/identity.fake.ts";
 import { createPublicProfiles } from "../libs/atproto/public-profile.ts";
-import { createPrivatePages, createSpaceCardRepo } from "../libs/atproto/pds/space-repo.ts";
 import type { PdsCall } from "../libs/atproto/pds/repo-record.ts";
+import { memberClient } from "../libs/atproto/pds/repo-client.ts";
+import { createPrivatePages, createSpaceCardRepo } from "../libs/atproto/pds/space-repo.ts";
 import { createAppviewIndex } from "../libs/postgres/appview-index.ts";
 import { createIndexWriter } from "../libs/postgres/appview-ingest.ts";
 import { LockNamespace } from "../libs/postgres/lock.ts";
@@ -53,6 +54,11 @@ const IMAGE_COLLECTION = "sh.unset.embed.image";
 const PROFILE_COLLECTION = "sh.unset.actor.profile";
 const NOW = "2026-12-02T12:00:00.000Z";
 const BYTES = new Uint8Array([1, 2, 3]);
+/** The revision of a space after `count` batches, as a TID (atproto.com/specs/tid): base 32, in digits of its own. */
+const spaceRev = (count: number) =>
+  `3n3nuu2${count.toString(32).padStart(6, "0")}`.replace(/(?<=^.{7}.*)./g, (digit) =>
+    "234567abcdefghijklmnopqrstuvwxyz".charAt(Number.parseInt(digit, 32)),
+  );
 const BLOB = {
   $type: "blob",
   ref: { $link: "bafkreibme22gw2h7y2h7tg2fhqotaqjucnbc24deqo72b6mkl2egezxhvy" },
@@ -371,12 +377,12 @@ function memoryStore(gate: Faults, name: string) {
         address = spaceOf(url.searchParams.get("spaceDid") ?? "", url.searchParams.get("spaceType") ?? "");
         return Response.json({ spaces: [{ space: address }] });
       case "/xrpc/com.atproto.space.getLatestCommit":
-        return Response.json({ commit: { rev: `${name}${head}` } });
+        return Response.json({ commit: { rev: spaceRev(head) } });
       case "/xrpc/com.atproto.space.listRecords": {
         const collection = `${url.searchParams.get("collection")}/`;
         const listed = [...records].filter(([at]) => at.startsWith(collection));
         return Response.json({
-          records: listed.map(([at, value]) => ({ rkey: at.slice(collection.length), cid: "bafy", value })),
+          records: listed.map(([at, value]) => ({ rkey: at.slice(collection.length), cid: BLOB.ref.$link, value })),
         });
       }
       case "/xrpc/com.atproto.space.getRecord": {
@@ -384,7 +390,8 @@ function memoryStore(gate: Faults, name: string) {
         if (tooLarge.has(`${collection}/${rkey}`)) return answer("InternalServerError", 503);
         const found = await read(collection, rkey);
         if (!found.ok) return answer("RecordNotFound", 400);
-        return Response.json({ uri: `${address}/${collection}/${rkey}`, value: found.value });
+        const uri = `${address}/${collection}/${rkey}`;
+        return Response.json({ uri, cid: await recordCid(found.value), value: found.value });
       }
       case "/xrpc/com.atproto.space.applyWrites": {
         await gate.come(place);
@@ -402,11 +409,14 @@ function memoryStore(gate: Faults, name: string) {
         return answer("MethodNotImplemented", 501);
     }
   };
-  const call: PdsCall = async (_context, _did, op) => {
+  const call: PdsCall = async (_context, by, op) => {
     try {
       return {
         kind: "ok",
-        value: await op({ fetchHandler: serve } as unknown as Parameters<typeof op>[0], undefined as never),
+        value: await op(
+          { fetchHandler: serve } as unknown as Parameters<typeof op>[0],
+          memberClient({ fetchHandler: serve }, by),
+        ),
       };
     } catch (error) {
       if (error instanceof Gone) throw error;
@@ -2781,7 +2791,7 @@ describe("a reader whose answer is not sent yet when the member makes a change",
     expect([status, body.cards]).toEqual([404, undefined]);
   });
 
-  test.each(["page_narrowing", "erased_member"])("gives nothing when app.%s cannot be asked again", async (table) => {
+  test.each(["page_narrowing", "account_leaving"])("gives nothing when app.%s cannot be asked again", async (table) => {
     const w = await world(PLAIN);
     try {
       w.during("a decision", () => sql(`REVOKE SELECT ON app.${table} FROM backend`));

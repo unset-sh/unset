@@ -27,6 +27,7 @@ export const auth = createAuth({
   grant: {} as Grant,
   erase: () => Promise.resolve(),
   returned: () => Promise.resolve(),
+  deleting: () => Promise.resolve(false),
   clientMetadataFetch: () => Promise.resolve(new Response(null, { status: 404 })),
   log,
 });

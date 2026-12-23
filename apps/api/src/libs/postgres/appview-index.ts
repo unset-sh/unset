@@ -1,6 +1,9 @@
 // The AppView's index (schema appview, written by the indexer process from Tap), as `backend`, which may only read it. A copy
 // of members' public records, never authoritative: a record it lacks may simply not be indexed yet, so `missing` is not
 // a "not found" and the caller asks the member's PDS. `hidden` and `unavailable` are answers: neither is read elsewhere.
+// Raw SQL: each read answers from several tables at once, which the builder has no FROM for.
+import { createDb } from "@unset-sh/db";
+import { sql } from "drizzle-orm";
 import { SHARED_VISIBILITIES } from "@unset-sh/authz/visibility";
 import type { PersonCandidate } from "../../modules/search/people.ts";
 import type { Pool } from "./pool.ts";
@@ -17,24 +20,24 @@ export type IndexRead =
   | { readonly state: "unavailable" };
 
 /**
- * `erased`: it deleted its unset.sh account and has not signed in since (app.erased_member), or that is under way
+ * `erased`: it deleted its unset.sh account and has not agreed to the terms since (app.erased_member), or that is under way
  * (app.erasure_pending). `inactive`: its host does
  * not serve it. `unrecorded`: Tap never reported it.
  */
 export type Standing = "erased" | "inactive" | "active" | "unrecorded" | "unavailable";
 
 export function createAppviewIndex(pool: Pool) {
+  const db = createDb(pool);
   /** What the index says of each of the DID's records `rkeys` in `collection`, in that order, from one query. */
   async function readAll(did: string, collection: string, rkeys: readonly string[]): Promise<readonly IndexRead[]> {
     try {
-      const rows = (await pool`
-        SELECT EXISTS (SELECT 1 FROM app.erased_member WHERE did = ${did})
-            OR EXISTS (SELECT 1 FROM app.erasure_pending WHERE did = ${did})
+      const rows = await db.execute<{ hidden: boolean; found: boolean; value: unknown; cid: string; rev: string }>(sql`
+        SELECT EXISTS (SELECT 1 FROM app.account_leaving WHERE did = ${did})
             OR EXISTS (SELECT 1 FROM appview.account WHERE did = ${did} AND NOT active) AS hidden,
           r.did IS NOT NULL AS found, r.value, r.cid, r.rev
-        FROM unnest(${rkeys}::text[]) WITH ORDINALITY AS asked (rkey, place) LEFT JOIN appview.record r
+        FROM unnest(${sql.param(rkeys)}::text[]) WITH ORDINALITY AS asked (rkey, place) LEFT JOIN appview.record r
           ON r.did = ${did} AND r.collection = ${collection} AND r.rkey = asked.rkey
-        ORDER BY asked.place`) as { hidden: boolean; found: boolean; value: unknown; cid: string; rev: string }[];
+        ORDER BY asked.place`);
       return rkeys.map((_, place) => {
         const row = rows[place];
         if (row === undefined) return { state: "unavailable" };
@@ -56,13 +59,12 @@ export function createAppviewIndex(pool: Pool) {
 
     async standing(did: string): Promise<Standing> {
       try {
-        const [row] = (await pool`
-          SELECT EXISTS (SELECT 1 FROM app.erased_member WHERE did = ${did})
-              OR EXISTS (SELECT 1 FROM app.erasure_pending WHERE did = ${did}) AS erased,
-            (SELECT active FROM appview.account WHERE did = ${did}) AS active`) as {
+        const [row] = await db.execute<{
           erased: boolean;
           active: boolean | null;
-        }[];
+        }>(sql`
+          SELECT EXISTS (SELECT 1 FROM app.account_leaving WHERE did = ${did}) AS erased,
+            (SELECT active FROM appview.account WHERE did = ${did}) AS active`);
         if (row === undefined) return "unavailable";
         if (row.erased) return "erased";
         if (row.active === null) return "unrecorded";
@@ -94,20 +96,19 @@ export function createAppviewIndex(pool: Pool) {
       const escaped = words?.replace(/[\\%_]/g, "\\$&") ?? null;
       const contains = escaped === null ? null : `%${escaped}%`;
       const prefix = escaped === null ? null : `${escaped}%`;
-      return await pool<PersonCandidate[]>`
+      return await db.execute<PersonCandidate>(sql`
         SELECT p.did, p.value FROM appview.record p
         LEFT JOIN appview.account a ON a.did = p.did
         LEFT JOIN appview.record g ON g.did = p.did AND g.collection = 'sh.unset.actor.page' AND g.rkey = 'self'
         WHERE p.collection = 'sh.unset.actor.profile' AND p.rkey = 'self' AND a.active IS NOT FALSE
-          AND (g.value->'visibility' IS NULL OR g.value->>'visibility' = ANY(${SHARED_VISIBILITIES}::text[]))
-          AND NOT EXISTS (SELECT 1 FROM app.erased_member e WHERE e.did = p.did)
-          AND NOT EXISTS (SELECT 1 FROM app.erasure_pending e WHERE e.did = p.did)
+          AND (g.value->'visibility' IS NULL OR g.value->>'visibility' = ANY(${sql.param(SHARED_VISIBILITIES)}::text[]))
+          AND NOT EXISTS (SELECT 1 FROM app.account_leaving e WHERE e.did = p.did)
           AND NOT EXISTS (SELECT 1 FROM app.page_narrowing n
-            WHERE n.did = p.did AND n.card = '' AND n.level <> ALL(${SHARED_VISIBILITIES}::text[])
+            WHERE n.did = p.did AND n.card = '' AND n.level <> ALL(${sql.param(SHARED_VISIBILITIES)}::text[])
               AND (n.state <> 'finished' OR g.rev <= n.rev))
           AND NOT EXISTS (SELECT 1 FROM app.profile_level l
             WHERE l.did = p.did AND NOT l.verified AND l.read_at > '-infinity')
-          AND p.did <> ALL(${excluded}::text[])
+          AND p.did <> ALL(${sql.param(excluded)}::text[])
           AND (${contains}::text IS NULL OR a.handle ILIKE ${contains} OR p.value->>'displayName' ILIKE ${contains}
             OR p.value->>'description' ILIKE ${contains})
         ORDER BY coalesce(a.handle ILIKE ${prefix}, false) DESC,
@@ -116,7 +117,7 @@ export function createAppviewIndex(pool: Pool) {
             THEN CASE WHEN (p.value->>'createdAt')::timestamptz <= ${now}::timestamptz
               THEN (p.value->>'createdAt')::timestamptz END END DESC NULLS LAST,
           p.indexed_at DESC, p.did
-        LIMIT ${limit} OFFSET ${offset}`;
+        LIMIT ${limit} OFFSET ${offset}`);
     },
   };
 }

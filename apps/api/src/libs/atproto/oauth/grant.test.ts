@@ -41,7 +41,10 @@ const nothing = () => Promise.reject(new Error("not asked in this test"));
 /** No grant is waiting to be ended: sign-in-replacement.integration.test.ts has those that are. */
 const replaced = { of: async () => [], due: async () => [], ended: nothing, giveUp: async () => 0 };
 /** The session of a browser let in, named by its account. */
-const admit = async (did: Did) => ({ result: did, undo: async () => undefined });
+const admit = async (did: Did) => ({
+  ok: true as const,
+  admit: async () => ({ result: did, undo: async () => undefined }),
+});
 const deps = {
   replaced,
   dropTokenSet: async () => undefined,

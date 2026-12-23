@@ -1,4 +1,4 @@
-// The official client (@atproto/lex-client 0.7.5) for public repos: records, commits and files, each call typed by its
+// The official client (@atproto/lex-client 0.7.5): records, commits and files, each call typed by its
 // lexicon (@unset-sh/lexicons/atproto). The client reads a whole answer with no bound of its own (lex-rpc 0.3.5
 // response.js), so every fetch it is given here counts the answer first. It sends each request once: retries are
 // pds-call.ts's.
@@ -20,7 +20,7 @@ export const publicClient = (fetch: Fetch, service: URL): Client =>
   new Client({ service, fetch: Object.assign(fetch, { preconnect: () => undefined }) }, READING);
 
 /** What sends a request as the member: an OAuth session, or an Agent over one. */
-type MemberSession = { fetchHandler(path: `/${string}`, init: RequestInit): Promise<Response> };
+export type MemberSession = { fetchHandler(path: `/${string}`, init: RequestInit): Promise<Response> };
 
 /**
  * As the member, on the session `pdsCall` gives an operation: its requests, signals and deadline stay that session's

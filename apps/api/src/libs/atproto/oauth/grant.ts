@@ -64,9 +64,13 @@ export type StartResult =
 /** What the member's PDS says of private spaces, asked with the new grant (pds/private-space-check.ts). */
 export type SpacesAnswer = "allowed" | "not_allowed" | "unsupported" | "unavailable";
 export type FinishFailure =
-  CallbackFailure | "scope_missing" | "spaces_unsupported" | "state_mismatch" | "account_mismatch";
+  CallbackFailure | "scope_missing" | "spaces_unsupported" | "state_mismatch" | "account_mismatch" | "deleting";
 /** What a sign-in gave its browser, and how to take that back when the sign-in fails after all. */
 export type Admitted<T> = { readonly result: T; readonly undo: () => Promise<void> };
+/** Whether an account lets its member in: `admit` makes the browser's session. */
+export type Entry<T> =
+  | { readonly ok: true; readonly admit: () => Promise<Admitted<T>> }
+  | { readonly ok: false; readonly reason: "deleting" };
 export type FinishResult<T> =
   { readonly ok: true; readonly result: T } | { readonly ok: false; readonly reason: FinishFailure };
 
@@ -76,14 +80,14 @@ export type Grant = {
   /** The sign-up server's account creation page (prompt=create), bound to `nonce`; `sign_up_closed` without one. */
   create(nonce: string, deadline: AbortSignal): Promise<StartResult>;
   /**
-   * Completes a sign-in: checks the answer, lets `admit` make the browser's session for the DID the server vouched for,
-   * and stores the new grant. Everything that can refuse or fail comes before the account's stored grant is replaced, and
+   * Completes a sign-in: checks the answer, asks `enter` to prepare the account of the DID the server vouched for or to
+   * refuse it, lets the `admit` it gives make the browser's session, and stores the new grant. Everything that can refuse or fail comes before the account's stored grant is replaced, and
    * that one is ended last, so a sign-in that fails leaves the member's other browsers as they were and ends the new
    * grant alone. It is refused for another browser than the one holding `nonce` (the sign-in stays open for that one),
    * another account than the handle named, and a grant without private spaces. It holds the account's lock from before
-   * `admit` until both are stored (sign-in-lock.ts `during`), so no sign-out can end the grant in between.
+   * `enter` until both are stored (sign-in-lock.ts `during`), so no sign-out can end the grant in between.
    */
-  finish<T>(query: URLSearchParams, nonce: string, admit: (did: Did) => Promise<Admitted<T>>): Promise<FinishResult<T>>;
+  finish<T>(query: URLSearchParams, nonce: string, enter: (did: Did) => Promise<Entry<T>>): Promise<FinishResult<T>>;
   /**
    * Under the account's lock, ends the grant when `remaining` counts no live session of `did` and it is still stored,
    * so two browsers signing out at once end it once. When the lock, the count or ending the grant fails, this throws and
@@ -193,9 +197,13 @@ export function createGrant(options: GrantOptions): Grant {
   /**
    * Stores the new grant and what `admit` makes, the grant last when there is an old one: until then the member's other
    * browsers use that, and a failure leaves it. A session needs a stored grant (migration 0006), so an account's first
-   * grant is stored before it, and dropped when it fails. Undefined when the sign-in failed.
+   * grant is stored before it, and dropped when it fails.
    */
-  async function keep<T>(did: Did, grant: NewGrant, admit: (did: Did) => Promise<Admitted<T>>) {
+  async function keep<T>(
+    did: Did,
+    grant: NewGrant,
+    enter: (did: Did) => Promise<Entry<T>>,
+  ): Promise<{ ok: true; result: T } | { ok: false; reason: "failed" | "deleting" }> {
     let known = true;
     const undoing: (() => Promise<void>)[] = [() => endNewGrant(grant, log)];
     const store = async (old: Replaceable<SavedSession> | undefined) => {
@@ -207,25 +215,30 @@ export function createGrant(options: GrantOptions): Grant {
     };
     try {
       const old = await options.scopes.stored(did);
+      const entry = await enter(did);
+      if (!entry.ok) {
+        await endNewGrant(grant, log);
+        return entry;
+      }
       if (old === undefined) {
         await store(undefined);
         undoing.push(() => options.scopes.drop(did));
-        return await admit(did);
+        return { ok: true, result: (await entry.admit()).result };
       }
-      const admitted = await admit(did);
+      const admitted = await entry.admit();
       undoing.push(admitted.undo);
       await store(old);
-      return admitted;
+      return { ok: true, result: admitted.result };
     } catch (cause) {
       warn("oauth.callback_failed")(cause);
       // Either grant may be the stored one when the write's end is not known, so neither is ended then.
       for (const undo of undoing.slice(known ? 0 : 1).reverse()) await undo().catch(warn("oauth.callback_failed"));
-      return undefined;
+      return { ok: false, reason: "failed" };
     }
   }
 
   /** A callback, in the order of docs/libs.md, "Sign-in lock". */
-  async function complete<T>(query: URLSearchParams, nonce: string, admit: (did: Did) => Promise<Admitted<T>>) {
+  async function complete<T>(query: URLSearchParams, nonce: string, enter: (did: Did) => Promise<Entry<T>>) {
     const refuse = (reason: FinishFailure, kind: string = reason) => {
       log.warn("oauth.callback_failed", { kind });
       return { ok: false, reason } as const;
@@ -247,9 +260,8 @@ export function createGrant(options: GrantOptions): Grant {
       await endNewGrant(grant, log);
       return refuse(refusal);
     }
-    const admitted = await keep(did, grant, admit);
-    if (admitted === undefined) return { ok: false, reason: "failed" } as const;
-    return { ok: true, result: admitted.result, did } as const;
+    const kept = await keep(did, grant, enter);
+    return kept.ok ? ({ ...kept, did } as const) : kept;
   }
 
   return {
@@ -282,8 +294,8 @@ export function createGrant(options: GrantOptions): Grant {
       const result = await authorize(client, options.signUpServer, { appState, prompt: "create", deadline, log });
       return result.ok ? { ok: true, url: result.url.href } : result;
     },
-    async finish(query, nonce, admit) {
-      const finished = await options.scopes.during(() => complete(query, nonce, admit));
+    async finish(query, nonce, enter) {
+      const finished = await options.scopes.during(() => complete(query, nonce, enter));
       if (!finished.ok) return finished;
       try {
         const olds = await options.replaced.of(finished.did);

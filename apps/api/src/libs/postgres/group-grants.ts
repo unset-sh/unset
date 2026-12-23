@@ -81,7 +81,7 @@ export function createGroupGrantStores<V extends BoundToKey>(options: {
             ? pool`
                   INSERT INTO app.group_grant (key, group_did, member_did, sealed, jwe, client_kid, updated_at)
                   SELECT ${key}, ${group}, ${member}, ${sealed}, ${jwe}, ${clientKid}, now()
-                   WHERE NOT EXISTS (SELECT 1 FROM app.erasure_pending WHERE did = ${member})
+                   WHERE app.hold_account(${member}) = 'here'
                   ON CONFLICT (key) DO UPDATE SET updated_at = excluded.updated_at
                    WHERE group_grant.sealed = excluded.sealed`
             : compile<{ count: number }>(

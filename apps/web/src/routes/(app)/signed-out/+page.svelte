@@ -1,6 +1,6 @@
 <script lang="ts">
-  // After signing out, or after deleting the unset account (Settings › Account sends `?deleted=1`). Only this browser
-  // was signed out; the account's own server keeps its session. The flag only changes the words: the deletion itself
+  // After signing out, or after deleting the unset account (Settings › Account sends `?deleted=1`, or
+  // `?deleted=soon` while the rest is still being deleted). After signing out, only this browser was signed out; the account's own server keeps its session. The flag only changes the words: the deletion itself
   // happened, or did not, on the server.
   import { resolve } from "$app/paths";
   import { page } from "$app/state";
@@ -8,9 +8,12 @@
   import * as Card from "@unset-sh/ui/components/ui/card/index.js";
 
   const deleted = $derived(page.url.searchParams.get("deleted") === "1");
+  const deleting = $derived(page.url.searchParams.get("deleted") === "soon");
 </script>
 
-<svelte:head><title>{deleted ? "Account deleted" : "Signed out"} · unset</title></svelte:head>
+<svelte:head
+  ><title>{deleted ? "Account deleted" : deleting ? "Deleting your account" : "Signed out"} · unset</title></svelte:head
+>
 
 <!-- Autofocus: the page a sign-out loads starts here, so its words are read and the next Tab is the way back in. -->
 {#snippet heading(words: string)}
@@ -27,6 +30,13 @@
           unset has deleted what it kept about you and can no longer use your account. Your main account and its records
           are still with your account provider, where you can delete them too.
         </Card.Description>
+      {:else if deleting}
+        <Card.Title>{@render heading("Your unset account is being deleted")}</Card.Title>
+        <Card.Description>
+          You are signed out everywhere. Part of it could not be deleted just now; unset finishes that by itself. You
+          can't sign in to unset with this account until it has. Your main account and its records are still with your
+          account provider.
+        </Card.Description>
       {:else}
         <Card.Title>{@render heading("You are signed out of unset")}</Card.Title>
         <Card.Description>
@@ -35,8 +45,11 @@
         </Card.Description>
       {/if}
     </Card.Header>
-    <Card.Footer
-      ><Button href={resolve("/login")} variant="outline">{deleted ? "Sign in" : "Sign in again"}</Button></Card.Footer
-    >
+    {#if !deleting}
+      <Card.Footer
+        ><Button href={resolve("/login")} variant="outline">{deleted ? "Sign in" : "Sign in again"}</Button
+        ></Card.Footer
+      >
+    {/if}
   </Card.Root>
 </div>

@@ -21,7 +21,7 @@
   description="Choose who can see your cards. Your name, picture and description are always public. You can change this later in Settings."
 >
   {#if current !== null}
-    <form method="POST" action={asOpened("?/visibility")} id="privacy-form" class="grid gap-4">
+    <form method="POST" autocomplete="off" action={asOpened("?/visibility")} id="privacy-form" class="grid gap-4">
       <AudienceFields {current} lists={data.lists} listsError={data.listsError} />
     </form>
   {/if}

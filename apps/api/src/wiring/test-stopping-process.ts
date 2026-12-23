@@ -1,8 +1,9 @@
 // An API process that is renewing a member's credentials when it is told to stop, for member-grants.integration.test.ts:
 // the grants and the server's shutdown that ship, on the Postgres login in GRANTS_POSTGRES. It prints "spent" once the
-// refresh token is used up, and its authorization server answers only GRANTS_SLOW_MS later.
+// refresh token is used up. Its authorization server answers once a line came in, and GRANTS_SLOW_MS later at the
+// soonest. It prints "refused" when the new credentials could not be stored.
 import type { Connection } from "@unset-sh/server-kit";
-import { createPool } from "../libs/postgres/pool.ts";
+import { createPool, type Pool } from "../libs/postgres/pool.ts";
 import { createServer, serve } from "../serve.ts";
 import { testDeps } from "../app-tests/test-deps/index.ts";
 import { did, standInServer } from "../libs/atproto/oauth/test-oauth-server.ts";
@@ -14,10 +15,21 @@ const pool = (service: string) => createPool({ connection, service, max: 2, conn
 const server = standInServer();
 server.refreshed = async () => {
   process.stdout.write("spent\n");
-  await Bun.sleep(Number(process.env.GRANTS_SLOW_MS));
+  await Promise.all([Bun.sleep(Number(process.env.GRANTS_SLOW_MS)), Bun.stdin.stream().getReader().read()]);
 };
+const stores = pool("grants");
+const telling = Object.assign((strings: TemplateStringsArray, ...values: unknown[]) => stores(strings, ...values), {
+  // Every store sends Drizzle's compiled text through `unsafe` (packages/db `compile`).
+  unsafe: (text: string, params: unknown[]) => {
+    const sent = stores.unsafe(text, params);
+    if (/^\s*update "app"\."oauth_session"/i.test(text)) sent.catch(() => process.stdout.write("refused\n"));
+    return sent;
+  },
+  begin: stores.begin.bind(stores),
+  options: stores.options,
+}) as unknown as Pool;
 const grants = await memberGrants(
-  { pool: pool("grants"), lockPool: pool("grants-lock"), signInLockPool: pool("grants-sign-in") },
+  { pool: telling, lockPool: pool("grants-lock"), signInLockPool: pool("grants-sign-in") },
   server,
 );
 serve(

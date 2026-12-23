@@ -34,7 +34,7 @@ const WRONG_CODES_A_DAY = 30;
 const EMAIL_CODE_S = 10 * 60;
 const EMAIL_RESEND_S = 60;
 const EMAIL_CODE_TRIES = 5;
-/** One address gets at most five codes a day for each feature that sends them, whichever accounts ask. */
+/** One address gets at most five codes a day for each feature that sends them, whichever accounts ask; one that may have gone out counts. */
 const EMAIL_CODES_A_DAY = 5;
 const DAY_S = 24 * 60 * 60;
 const MAIL_DEADLINE_MS = 10_000;
@@ -246,9 +246,9 @@ export function createConfirmations(
     return result === true ? ("ok" as const) : result === false ? ("code_refused" as const) : result;
   }
 
-  async function mail(to: string, code: string): Promise<"sent" | "mail_unavailable" | "mail_failed"> {
+  async function mail(to: string, code: string): Promise<"sent" | "failed" | "unanswered" | "mail_unavailable"> {
     if (sendMail === undefined) return "mail_unavailable";
-    const sent = await sendMail(
+    return sendMail(
       {
         to,
         subject: `Your unset security code: ${code}`,
@@ -258,7 +258,6 @@ export function createConfirmations(
       },
       AbortSignal.timeout(MAIL_DEADLINE_MS),
     );
-    return sent === "sent" ? "sent" : "mail_failed";
   }
 
   /**
@@ -282,9 +281,10 @@ export function createConfirmations(
       return "too_soon" as const;
     }
     const result = await mail(email, code);
-    // The day's slot goes back; the stored code and its minute's wait stay, so a failing mailer is not retried in a loop.
-    if (result !== "sent") await attempts.refund(sends);
-    return result;
+    // The day's slot goes back when nothing went out; the stored code and its minute's wait stay, so a failing mailer is
+    // not retried in a loop, and a code that arrived after all still works.
+    if (result === "failed" || result === "mail_unavailable") await attempts.refund(sends);
+    return result === "failed" || result === "unanswered" ? ("mail_failed" as const) : result;
   }
 
   /** Checks this session's email code for `purpose`; a wrong one is kept with one more try, up to five. */
@@ -469,7 +469,9 @@ export function createConfirmations(
       const result = await counted(found.user.id, async () => {
         if (method === "email") {
           const checked = await checkEmailCode(found, code, "confirm");
-          return typeof checked === "string" ? checked : true;
+          if (typeof checked === "string") return checked;
+          // The address may have been replaced since, and whoever reads the old one confirms nothing.
+          return checked.email === verifiedEmailOf(found) ? true : "code_expired";
         }
         try {
           if (method === "authenticator")

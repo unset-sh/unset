@@ -27,8 +27,9 @@ const ENTRY = {
 type Loaded = Exclude<Awaited<ReturnType<typeof load>>, void>;
 const loaded = async (query = ""): Promise<Loaded> => (await load(event(query))) as Loaded;
 
-const event = (query = "") =>
+const event = (query = "", headers: Record<string, string> = {}) =>
   ({
+    request: new Request("https://unset.test/notifications", { headers }),
     url: new URL(`https://unset.test/notifications${query}`),
     locals: { member: { token: "t", did: "did:plc:alice" }, deadline: AbortSignal.timeout(5000) },
     cookies: { delete: vi.fn(), set: vi.fn(), get: vi.fn() },
@@ -47,6 +48,19 @@ test("a visit lists the entries as they were and hands the shell a bell marked s
   expect(markNotificationsSeen).toHaveBeenCalledWith("t", expect.anything(), ENTRY.id);
   expect(data).toMatchObject({ inbox: { entries: [{ id: ENTRY.id, seen: false }] }, requests: [] });
   expect(data.bell).toMatchObject({ state: "ready", count: 0, entries: [{ id: ENTRY.id, seen: true }] });
+});
+
+test.each([
+  ["cross-site", 0],
+  ["same-site", 0],
+  ["same-origin", 1],
+  ["none", 1],
+])("a visit begun from %s marks the list seen %i times, and always shows it", async (site, times) => {
+  notifications.mockResolvedValue({ ok: true, list: { entries: [ENTRY], count: 1, more: false } });
+  markNotificationsSeen.mockResolvedValue({ ok: true });
+  const data = (await load(event("", { "sec-fetch-site": site }))) as Loaded;
+  expect(markNotificationsSeen).toHaveBeenCalledTimes(times);
+  expect(data).toMatchObject({ inbox: { entries: [{ id: ENTRY.id }] }, bell: { count: times === 0 ? 1 : 0 } });
 });
 
 test("a long inbox is read from the part the address names, and says where the next one starts", async () => {

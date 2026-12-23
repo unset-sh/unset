@@ -7,6 +7,8 @@ import type { Did } from "../../../shared/identity/index.ts";
 import type { LogEvent, Logger } from "../../../shared/log/index.ts";
 import { createPdsCall, type PdsContext } from "./pds-call.ts";
 import { applyRecordWrites } from "./repo-record.ts";
+import { ensureSpace, putRecord } from "./space-client.ts";
+import { createMemberLists } from "./space-repo.ts";
 
 const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
 const HEAD = "bafyreidfayvfuwqa7qlnopdjiqrxzs6blmoeu4rujcjtnci5beludirz2a";
@@ -416,5 +418,66 @@ describe("pdsCall", () => {
     );
     expect(result).toEqual({ kind: "transient", code: "pds_unavailable" });
     expect(lines).toContain("pds.unexpected");
+  });
+});
+
+describe("a call in a space", () => {
+  const space = `at:space/${DID}/sh.unset.space.private/self`;
+  const at = { collection: "sh.unset.bookmark", rkey: "a" };
+
+  test("sends no write once the call is stopped, though the look before it was answered", async () => {
+    const stop = new AbortController();
+    const sent: string[] = [];
+    const { pdsCall } = harness({
+      fetch: async (url) => {
+        const method = new URL(url, "https://pds.test").pathname.split(".").at(-1) ?? "";
+        sent.push(method);
+        if (method === "listSpaces") stop.abort();
+        return Response.json({ spaces: [{ space }] });
+      },
+    });
+    const write = await pdsCall(
+      null,
+      DID,
+      async (_agent, client) => putRecord(client, await ensureSpace(client, DID), at, {}),
+      { idempotent: true, stop: stop.signal },
+    );
+    expect(write.kind).toBe("transient");
+    await Bun.sleep(20);
+    expect(sent).toEqual(["listSpaces"]);
+  });
+
+  test("is sent twice at most to a server that fails, and once when it may not be repeated", async () => {
+    for (const [idempotent, times] of [
+      [true, 2],
+      [false, 1],
+    ] as const) {
+      const { pdsCall, fetches } = harness({
+        fetch: async () => Response.json({ error: "InternalServerError", message: "down" }, { status: 503 }),
+      });
+      const write = await pdsCall(null, DID, (_agent, client) => putRecord(client, space, at, {}), { idempotent });
+      expect(write).toEqual({ kind: "transient", code: "pds_unavailable" });
+      expect(fetches()).toBe(times);
+    }
+  });
+
+  test("that changes a member list is sent twice at most, to a server that fails", async () => {
+    const friends = "sh.unset.space.friends";
+    const BOB = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb";
+    const sent: string[] = [];
+    const { pdsCall } = harness({
+      fetch: async (url) => {
+        const method = new URL(url, "https://pds.test").pathname.split(".").at(-1) ?? "";
+        sent.push(method);
+        return method === "listSpaces"
+          ? Response.json({ spaces: [{ space: `at:space/${DID}/${friends}/self` }] })
+          : Response.json({ error: "InternalServerError", message: "down" }, { status: 503 });
+      },
+    });
+    const lists = createMemberLists(pdsCall, { warn: () => undefined });
+    expect(await lists.add(DID, friends, [BOB])).toEqual({ ok: false, failure: "pds_unreachable" });
+    expect(sent.filter((method) => method === "putMembers")).toHaveLength(2);
+    expect((await lists.remove(DID, friends, [BOB])).ok).toBe(false);
+    expect(sent.filter((method) => method === "removeMembers")).toHaveLength(2);
   });
 });

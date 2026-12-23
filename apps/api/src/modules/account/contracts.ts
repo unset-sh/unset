@@ -9,10 +9,11 @@ export type ExportPort = (did: Did, headers: Headers) => Promise<MemberExport | 
 
 /**
  * `no_session`: no live session. `records_failed`: their PDS did not clear their records, and nothing on unset.sh was
- * deleted. `failed`: a step of the erasure did not finish (modules/account/erasure.ts); nothing that remains is lost by
- * trying again.
+ * deleted. `failed`: the erasure could not be put on record, and nothing on unset.sh was deleted. `unfinished`: it is on
+ * record and the member is signed out everywhere, but a step did not finish (modules/account/erasure.ts); the retry
+ * finishes it without them.
  */
-export type DeleteOutcome = "ok" | "no_session" | "records_failed" | "failed";
+export type DeleteOutcome = "ok" | "unfinished" | "no_session" | "records_failed" | "failed";
 
 /**
  * Deletes every record Unset wrote on the member's own PDS, the requests and notices in others' inboxes included
@@ -35,8 +36,9 @@ export const DELETE_WAIT_S = 72 * 60 * 60;
 /** How long a request stays usable once its wait is over; after that it lapses. */
 export const DELETE_WINDOW_S = 7 * 24 * 60 * 60;
 
-/** A request to delete the account without a confirmation: made, usable from, and lapsing at. */
+/** A request to delete the account without a confirmation: which one, made, usable from, and lapsing at. */
 export type DeletionRequest = {
+  readonly id: string;
   readonly requestedAt: Date;
   readonly deletableFrom: Date;
   readonly expiresAt: Date;
@@ -60,8 +62,11 @@ export type DeletionRequestsPort = {
   request(
     headers: Headers,
   ): Promise<{ ok: true; created: boolean; request: DeletionRequest } | { ok: false; reason: RequestRefusal }>;
-  /** Cancels the pending request, from any of the member's sessions; it waits for a deletion under way to end. */
-  cancel(headers: Headers): Promise<"ok" | "no_session" | "not_found">;
+  /**
+   * Cancels the request `id`, from any of the member's sessions; it waits for a deletion under way to end. `not_found`
+   * once another is pending, or none: a page opened before then cannot cancel what it did not show.
+   */
+  cancel(headers: Headers, id: string): Promise<"ok" | "no_session" | "not_found">;
   /**
    * Runs the deletion `work` when the request lets this session delete: past its wait, not lapsed (`waiting`, `none`),
    * and the session signed in within ten minutes (`sign_in_again`). No cancel runs meanwhile. The request stays until

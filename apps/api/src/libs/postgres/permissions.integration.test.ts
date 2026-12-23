@@ -13,6 +13,7 @@ import {
   type PermissionCase,
 } from "../../shared/authz/test-permission-cases.ts";
 import { type Did, parseDid } from "../../shared/identity/index.ts";
+import { asUser } from "../../shared/identity/test-user.ts";
 import { authzLevel, readVisibility } from "../../shared/documents/visibility.ts";
 import { createLogger } from "../../shared/log/index.ts";
 import { startTestMembers } from "../auth/test-members.ts";
@@ -54,6 +55,7 @@ async function onPostgres(): Promise<Implementation> {
       if (happened === "signed in") {
         await members.signIn(did);
         await erased.returned(did, true);
+        await postgres.sql(database, `SELECT app.come_back('${did}')`);
       } else if (happened === "erased") {
         await eraseRows(pool, { did });
         await levels.forgetMember(did);
@@ -68,7 +70,7 @@ async function onPostgres(): Promise<Implementation> {
       else {
         const { enabled, operations: granted } = happened.may;
         const operations = OPERATION_NAMES.filter((name) => granted.includes(grantOf(name)));
-        await installations.save(did, happened.plugin, { enabled, operations, author: "did:web:author.test" });
+        await installations.save(asUser(did), happened.plugin, { enabled, operations, author: "did:web:author.test" });
       }
     },
     authorizer: createPostgresAuthorizer({ pool, log, timeoutMs: 2_000 }),

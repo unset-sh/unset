@@ -63,9 +63,10 @@ export async function signInOver(
   const started = await grant.start(did, NONCE, AbortSignal.timeout(10_000));
   if (!started.ok) throw new Error(started.reason);
   const answer = await agree(new URL(started.url));
-  const finished = await grant.finish(answer, NONCE, async () => {
+  const admit = async () => {
     await addBrowser();
     return { result: true, undo: async () => void (await removeBrowser()) };
-  });
+  };
+  const finished = await grant.finish(answer, NONCE, () => Promise.resolve({ ok: true, admit }));
   if (!finished.ok) throw new Error(finished.reason);
 }

@@ -87,7 +87,7 @@ module.exports = {
           reason: "Signs tickets as the API does; the policy folder has no package.json to list chat-envelope.",
         },
         {
-          path: "^deploy/test/image-worker/image-worker\\.test\\.ts$",
+          path: "^deploy/test/image-worker/(image-worker\\.test|support)\\.ts$",
           reason: "Makes throwaway certificates with server-kit's test helper, which the package does not publish.",
         },
       ],

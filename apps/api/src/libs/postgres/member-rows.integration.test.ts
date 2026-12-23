@@ -8,6 +8,7 @@ import { createMemberRows } from "./member-rows.ts";
 import { eraseRows } from "./test-erasure.ts";
 import { createNotificationStore } from "./notification-store.ts";
 import type { Pool } from "./pool.ts";
+import { signUp } from "./test-account.ts";
 import { startTestPostgres, type TestPostgres } from "./test-database.ts";
 
 let postgres: TestPostgres;
@@ -26,9 +27,11 @@ const admin = (text: string) => postgres.sql(database, text);
 
 /** One member's rows in every table erasure covers; the ids are synthetic. */
 async function seed(letter: string) {
+  const did = `did:plc:${letter.repeat(24)}` as Did;
+  const [userId = ""] = await signUp(admin, did);
   const member = {
-    userId: crypto.randomUUID(),
-    did: `did:plc:${letter.repeat(24)}` as Did,
+    userId,
+    did,
     sessionIds: [crypto.randomUUID(), crypto.randomUUID()],
   };
   const localpart = letter.repeat(24);
@@ -162,6 +165,7 @@ describe("member rows", () => {
       "appview.record.did",
     ];
     const exceptions: Record<string, string> = {
+      "app.account_leaving.did": "a view of the two tables erasure keeps",
       "app.oauth_session.did": "the AT Protocol token set, deleted when erasure ends the grant",
       "app.replaced_grant.did": "a token set a newer sign-in replaced, deleted when erasure ends the grant",
       "app.chat_session_end.session_id": "a session that no longer exists, deleted once the door ends it",

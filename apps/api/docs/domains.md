@@ -253,7 +253,8 @@ made once the PDS answers, replaces it as any other. A card's own level follows 
   answer, is 503. A finished row stays for this too. When a row goes because the page or card is open to everyone again,
   the member's `REOPENED` row gets a new version, so a close and a reopening in between are seen as well.
 - That last question also covers someone who was let in by something that has ended since: ending it gives the page a new
-  version, which stays ([what a member ended](libs.md#what-a-member-ended)).
+  version, which stays ([what a member ended](libs.md#what-a-member-ended)). The owner's PDS asks its member list only
+  when it gives out a space credential, and `libs/atproto/space-reader.ts` keeps one for a single request.
 - Taking the public copy away never writes over a private one. If another app changed that copy and took it off the page
   meanwhile, it goes back on the page with its new content, and the member is asked who sees it.
 - What the member writes for fewer people is not sent to the public repo. A new card goes where the page's level puts
@@ -384,6 +385,8 @@ file that cannot be stripped is refused with the code the device would have give
 
 A picture is up to 30 MB and stays in memory until it is converted, so one API process limits them twice
 (`shared/http/upload-places.ts`). It holds six at most, still arriving or whole, and checks and converts two at a time.
+Each is received into one piece of memory of the length it declares, and that memory is freed as soon as the picture is
+answered, not at the next garbage collection.
 A member has one picture under way at a time. That, their session and a new member's allowance for the day are asked
 before any of the picture is read; an upload that never became a picture gives its allowance back. A slow picture
 therefore holds memory and keeps nobody from being converted. A picture taken from the member's own library is small, so
@@ -568,31 +571,47 @@ process's memory, so a long list of followers is not read again from its start.
 
 A member who has a way to confirm must use it to delete. One who can no longer use it asks instead
 (`POST /me/account/deletion-request`, from a session signed in within ten minutes). The request is one verification row,
-`account-delete-request:<userId>`, holding when it was made. It can be used by `DELETE /me/account` from a session
+`account-delete-request:<userId>`, holding when it was made and an id of its own. It can be used by `DELETE /me/account` from a session
 signed in within ten minutes once `DELETE_WAIT_S` (72 hours) has passed and for `DELETE_WINDOW_S` (seven days) after,
 and stays until the erasure deletes it with the account, so a deletion that fails can be tried again. Asking sends
 `account_deletion_requested` to every session but the asking one, sessions signed in later included, and the asking
-session cannot hide it for 24 hours; with mail configured, it also goes to their security email. When the notice cannot
-be stored the request is removed again and the call fails, so no request waits unannounced. Any session can cancel it; a cancel waits for a deletion already under way (one advisory lock per member, `LockNamespace.deletionRequest`, held with keep-alive on its own `deletion-lock` pool for the whole deletion, records clear and erasure included, and around the cancel; a lock that cannot be taken fails the call), so it never answers ok for a deletion it could not stop, and the security email is told again once the account is gone. Whoever
+session cannot hide it for 24 hours; with mail configured, it also goes to their security email, once: a warning the mail server refuses or never answers for is logged (`account.deletion_mail_failed`) and not sent again. When the notice cannot
+be stored the request is removed again and the call fails, so no request waits unannounced. Any session can cancel it, by its id: a page opened before a newer request leaves that one, and a notice that fails takes back only the request it was for. A cancel waits for a deletion already under way (one advisory lock per member, `LockNamespace.deletionRequest`, held with keep-alive on its own `deletion-lock` pool for the whole deletion, records clear and erasure included, and around the cancel; a lock that cannot be taken fails the call), so it never answers ok for a deletion it could not stop, and the security email is told again once the account is gone. Whoever
 holds the member's PDS sign-in can ask too, so the wait, the notice and the cancel are the guard. Changes to the ways to
 confirm run under a per-member advisory lock (`LockNamespace.confirmationMethods`), so a member with none cannot get two
 first methods past the ten-minute sign-in at once.
 
 No step spans the systems, so each step is safe to repeat and an erasure that fails part-way is run again from the
-start. The order keeps that retry open as long as possible: chat, what plugins stored and the application rows first,
-which leave the session and its permission in place; then the AT Protocol grant, whose token set takes every session of
-the member with it (migration 0006); the authorization facts last. Better Auth deletes the user, accounts and passkeys
+start. Chat, what plugins stored and the application rows go first, then the AT Protocol grant, and the authorization
+facts last. Better Auth deletes the user, accounts and passkeys
 after this returns (`libs/auth/user-erasure.ts`, run from `better-auth.ts` `beforeDelete`). The rows step also
 deletes other members' follow and friend notifications about the member, whatever handle they had then, and records the DID in
-`app.erased_member`. A follow, friend, community or plugin notification written at that moment lands before the deletion or not at all: both
-take the member's `LockNamespace.memberRows` in their transaction. Once every step is done, this process drops its cached DID document and handle (others
+`app.erased_member`.
+
+`app.account_leaving` is the one place that says whose account is erased (`gone`) or being erased (`going`). A write that
+names a member asks `app.hold_account` in its own statement, or `app.hold_user` when it knows the Better Auth user. Both
+take the member's `LockNamespace.memberRows`, shared, until the transaction ends, and the rows step takes it alone. So a
+write lands before the deletion and goes with it, or is refused. A user who deleted their account and signed up again is
+another user, and `hold_user` answers `gone` for the old one. Plugin permissions and the Search and AI choices
+also give `hold_account` the user who saves them, so a request of the old account cannot change those of the new one. While an erasure is `going` only the index and the page's level
+are still written, since the member may come back. `late-writes.integration.test.ts` tries each write beside an erasure
+and names the tables kept clean another way.
+
+Once every step is done, this process drops its cached DID document and handle (others
 stop using theirs within `IDENTITY_CACHE_TTL_S`, and drop them within the hour). Chat deletes every key backup version before the
 Matrix user is deactivated, since the deactivation ends the sign-in that needs.
 
 Every erasure is recorded in `app.erasure_pending` before its first step, so one that stops anywhere finishes without
-the member. From then on nobody else sees them, even while a later step fails and waits: their page, pictures and plugins
-answer others as if they were gone, and people search and the index leave them out. They keep what they need to finish
-the deletion, or to sign in and stay. Page and graph work begins no write for them. An hourly retry (`createErasureRetry`, 60 s per run) takes up to 20 due DIDs, longest waiting first, finds
+the member. The write that records a member's own deletion also deletes every session and every agent's tokens and
+consents of theirs (a trigger, migration `deletion_start`), in one transaction: from then on no browser or agent acts as
+them, and a browser that signs out finds its session gone. A request that found its session just before may still be at
+work: an export asks for the session and the user once more right before it answers, in one body, and the database refuses
+a late session, passkey, authenticator app, agent consent or agent token (triggers `not_while_deleted`, migration
+`late_access`; `late-access.integration.test.ts` tries each and names the tables left out). A passkey confirmed too late
+leaves a row under the ended session, which confirms nothing and lapses within five minutes. When a later step does not finish,
+`DELETE /me/account` answers 202 and the retry does the rest without them. The start is recorded once: asking again does
+not move it. From then on nobody else sees them, even while a later step fails and waits: their page, pictures and plugins
+answer others as if they were gone, and people search and the index leave them out. Page and graph work begins no write for them. An hourly retry (`createErasureRetry`, 60 s per run) takes up to 20 due DIDs, longest waiting first, finds
 each one's Better Auth user older than the erasure, runs the whole erasure again and deletes the user, whose foreign keys
 take its sessions, accounts, passkeys, two-factor rows and agent tokens and consents. A DID becomes due 15 minutes after
 its erasure began; a failed try waits an hour, doubling to a day. Once the user is gone the row is deleted, so finished
@@ -603,18 +622,24 @@ Sign-ups abandoned before the terms were accepted (no agreement, created over 30
 queued for the same retry by an hourly sweep (`createSignUpSweep`). Each sign-in touches the atproto account's
 `updatedAt`, which outlives the session that sign-out or the session sweep deletes, so it is the last sign-in the sweep
 reads. Only users created from 2026-12-15 are swept: the agreement column came with no backfill, so an older user without
-one may be a member from before the terms step. The sweep queuing a DID already queued changes nothing, so a failing
-erasure keeps its spacing between tries; a member's own deletion restarts it. Agreeing to the terms (`PUT /me/legal`) takes the DID's
+one may be a member from before the terms step. The sweep reads them first and asks again as it queues each (`app.sign_up_abandoned`, which fixes the 30 days itself), alone
+with the member's rows as the agreement is, so someone who agrees in between is not queued. Queuing a DID already queued changes nothing, so a failing
+erasure keeps its spacing between tries; a member's own deletion of a queued sign-up starts then. Agreeing to the terms (`PUT /me/legal`) takes the DID's
 erasure lock, so it never races a retry that rechecks and erases an abandoned sign-up.
 
-A sign-in deletes the DID's `app.erased_member` and `app.erasure_pending` rows (`atproto-plugin.ts` `atprotoCallback`)
-only after it has recorded the member's facts, so people search lists them again; a failure there fails the sign-in and
-leaves both rows. A member's own deletion holds the account's sign-in turn until the user is gone
+A sign-in takes the DID's `app.erasure_pending` row off (`atproto-plugin.ts` `atprotoCallback`) only after it has
+recorded the member's facts; a failure there fails the sign-in and leaves the row. The `app.erased_member` row stays:
+someone back from a deletion is signed in, and still gone to everyone else and to every job, until they agree to the
+terms. Until then only their account is theirs, to agree, export or delete. A trigger on the agreement removes the row in the same
+transaction (`app.come_back`, migration `agreed_comes_back`), closes their page until its level is read again and takes a
+queued abandoned sign-up off the queue. Someone who never agrees is an abandoned sign-up like any other: the sweep
+clears them after 30 days, and the row stays.
+A member's own deletion holds the account's sign-in turn until the user is gone
 (`libs/auth/accounts.ts`), clearing the records on their PDS included, so a sign-in beside it waits and then makes a new
 account, and a second deletion of the same account finds no session and clears nothing. A sign-in that waits longer than
-its lock allows fails and can be tried again. A deletion whose process died or lost the lock may have begun under a minute ago, so a
-sign-in on the old user within that minute leaves both rows, and the retry still erases the member about 15 minutes
-later. A sign-up after the old user is gone forgets the erasure at once.
+its lock allows fails and can be tried again. A deletion whose process died or lost the lock is still on record: a sign-in
+is refused (`deleting`), its new grant ended, until the retry has deleted the old user. Only an abandoned sign-up comes
+back to the user it had. A sign-up after the old user is gone forgets the erasure at once.
 Storing a grant does not touch either row. A retry holds the account's sign-in turn, then the per-DID erasure lock;
 a sign-in holds the same turn from its callback to its session, so the two never interleave, also when the retry's
 process sleeps in between. An erasure is named by when it was asked for: a try clears rows and records its end only while the
@@ -623,7 +648,7 @@ turn is still held; without it the erasure stops there and leaves the user for t
 only while that erasure is on record, which a sign-in ends (`member-rows.ts`). It does so
 after its last step too: a sign-in may ride on the user by then, and its grant would stay behind without a session. The retry rechecks
 under the lock: a user created after the erasure began, or an abandoned sign-up that has since signed in or agreed, means
-the member is back and both rows go; no user at all means the erasure finished and the DID stays in
+the member is back and the erasure is off record; no user at all means the erasure finished and the DID stays in
 `app.erased_member`. A failed try is logged with its step and attempt number.
 
 ## Data export
@@ -665,7 +690,7 @@ long we keep it" (`apps/web/src/lib/legal/privacy.md`). The backup column is set
 | `app.page_unpublished`                                                      | Not exported (work queue)                                                            | Deleted                                                                | Until the publication is done, minutes as a rule                                                                  | Set by P05    |
 | `app.graph_due`, `appview.page_change`                                      | Not exported (work queues)                                                           | Deleted; a `page_change` not due yet when it is due                    | Cleared with the work, an inbox `place` (names nobody) included; a page nobody can read stays until it can        | Set by P05    |
 | `app.erasure_pending`                                                       | Not exported                                                                         | Written: the DID, until the retry confirms the erasure finished        | Deleted when the erasure is done or at the next sign-in                                                           | Set by P05    |
-| `app.erased_member`                                                         | Not exported                                                                         | Written: the DID alone                                                 | Deleted at the next sign-in                                                                                       | Set by P05    |
+| `app.erased_member`                                                         | Not exported                                                                         | Written: the DID alone                                                 | Deleted when they agree to the terms again                                                                        | Set by P05    |
 | `appview.record`, `appview.account`                                         | Not exported (the PDS holds the records)                                             | Deleted; the indexer skips the DID                                     | Deleted with the account at its host                                                                              | Set by P05    |
 | `door.*` (chat door)                                                        | Not exported                                                                         | `eraseAtDoor`                                                          | Until deletion                                                                                                    | Set by P05    |
 | Synapse and its media in RustFS                                             | Devices and joined rooms; messages listed as held, encrypted                         | Key backups deleted, user deactivated with erase, uploads deleted      | Chat sessions 24 hours; history until deleted                                                                     | Set by P05    |

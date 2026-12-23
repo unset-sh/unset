@@ -63,7 +63,7 @@ export function createAccounts(
         if (error instanceof ErasureIncomplete) {
           // The step only: no DID, user id or localpart.
           log.warn("account.erase_incomplete", { reason: error.step });
-          return "failed";
+          return error.step === "start" ? "failed" : "unfinished";
         }
         throw error;
       }
