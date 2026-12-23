@@ -64,6 +64,10 @@ describe("the build context", () => {
       "!packages/plugin-contract/manifest.ts",
       "!packages/plugin-contract/operations.ts",
       "!packages/plugin-contract/settings.ts",
+      "!packages/plugins/approved.json",
+      "!packages/plugins/hello/manifest.json",
+      "!packages/plugins/hello/backend.js",
+      "!packages/plugins/hello/ui.html",
     ]);
   });
 
