@@ -8,7 +8,7 @@ import { answer, call, codeOf, type CodesOf, mapped } from "./responses.ts";
 
 const COMMUNITY = {
   no_session: "login.session_ended",
-  session_ended: "login.session_ended",
+  session_ended: "login.reconnect",
   scope_missing: "community.sign_in_again",
   forbidden: "profile.forbidden",
   not_allowed: "community.not_allowed",
@@ -48,7 +48,7 @@ const PUBLIC_TAB = {
 
 const TAB_EDIT = {
   no_session: "login.session_ended",
-  session_ended: "login.session_ended",
+  session_ended: "login.reconnect",
   scope_missing: "community.tab_sign_in_again",
   forbidden: "community.not_an_editor",
   not_found: "http.not_found",
@@ -70,7 +70,7 @@ const TAB_EDIT = {
 
 const MEMBER = {
   no_session: "login.session_ended",
-  session_ended: "login.session_ended",
+  session_ended: "login.reconnect",
   scope_missing: "community.renew_sign_in",
   forbidden: "community.members_hidden",
   not_found: "http.not_found",

@@ -31,7 +31,7 @@ const editorOf = (content: PicturesContent, active: boolean): ItemEditor<Picture
   restored: null,
   problem: undefined,
   padding: { top: 0, bottom: 0 },
-  upload: async () => ({ ok: false, message: "", signIn: false }),
+  upload: async () => ({ ok: false, message: "", signIn: false, reconnect: false }),
   uploaded: () => undefined,
 });
 

@@ -675,7 +675,7 @@ describe("backend accounts", () => {
   test("profile_refusals_say_when_the_session_is_gone", async () => {
     for (const [status, code, expected] of [
       [401, "no_session", { ok: false, code: "login.session_ended", sessionEnded: true }],
-      [401, "session_ended", { ok: false, code: "login.session_ended", sessionEnded: true }],
+      [401, "session_ended", { ok: false, code: "login.reconnect" }],
       [403, "scope_missing", { ok: false, code: "login.scope_insufficient" }],
       [403, "forbidden", { ok: false, code: "profile.forbidden" }],
       [502, "failed", { ok: false, code: "profile.pds_unavailable" }],
@@ -735,7 +735,7 @@ describe("backend accounts", () => {
     });
     expect(seen[0]).toMatchObject({ method: "PATCH", body: { visibility: "owner-only" } });
     for (const [status, code, expected] of [
-      [401, "session_ended", { ok: false, code: "login.session_ended", sessionEnded: true }],
+      [401, "session_ended", { ok: false, code: "login.reconnect" }],
       [409, "conflict", { ok: false, code: "privacy.conflict" }],
       [503, "authorization_unavailable", { ok: false, code: "privacy.unavailable" }],
       [503, "pds_unreachable", { ok: false, code: "privacy.unavailable" }],
@@ -903,7 +903,7 @@ describe("backend accounts", () => {
   test("each_picture_refusal_is_mapped_and_an_answer_outside_the_contract_is_unavailable", async () => {
     for (const [status, code, mapped] of [
       [401, "no_session", { ok: false, code: "login.session_ended", sessionEnded: true }],
-      [401, "session_ended", { ok: false, code: "login.session_ended", sessionEnded: true }],
+      [401, "session_ended", { ok: false, code: "login.reconnect" }],
       [403, "forbidden", { ok: false, code: "picture.forbidden" }],
       [403, "uploads_off", { ok: false, code: "picture.off" }],
       [413, "too_large", { ok: false, code: "picture.too_large" }],

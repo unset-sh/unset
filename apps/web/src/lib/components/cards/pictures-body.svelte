@@ -351,7 +351,7 @@
   <!-- Said while the picture goes: the add tile's own words change too, but a screen reader may be elsewhere. -->
   <span class="sr-only" aria-live="polite">{sending === null ? "" : `Adding ${sending}…`}</span>
   {#if failure !== null}
-    <PictureProblem id="{edit.id}-add-error" message={failure.message} signIn={failure.signIn} />
+    <PictureProblem id="{edit.id}-add-error" {failure} />
   {/if}
   {#if edit.problem !== undefined && edit.open === null}
     <Field.Error>{edit.problem.reason}</Field.Error>

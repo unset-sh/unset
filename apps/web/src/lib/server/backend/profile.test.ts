@@ -86,7 +86,7 @@ describe("backend profile characterization", () => {
 
   test("style refusals map to codes a page can show", async () => {
     for (const [status, code, expected] of [
-      [401, "session_ended", "login.session_ended"],
+      [401, "session_ended", "login.reconnect"],
       [403, "scope_missing", "style.sign_in_again"],
       [403, "forbidden", "profile.forbidden"],
       [409, "conflict", "style.conflict"],

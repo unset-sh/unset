@@ -36,6 +36,8 @@ export const ERROR_CODES = {
   /** The browser is signed in as someone else, who signs out first (routes/login shows how). */
   "login.other_account": { status: 403, public: true },
   "login.session_ended": { status: 401, public: true },
+  /** Signed in here, but the member's own server ended unset's access (routes/login/reconnect). */
+  "login.reconnect": { status: 401, public: true },
   "logout.failed": { status: 503, public: true },
   /** The member's sign-in server did not answer whether their email is confirmed (POST /me/email/check). */
   "email.unavailable": { status: 503, public: true },

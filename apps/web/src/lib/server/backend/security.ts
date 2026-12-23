@@ -79,6 +79,7 @@ const DEVICE = {
 } as const satisfies Record<DeviceCodes, ErrorCode>;
 const ACCOUNT_DELETE = {
   no_session: "login.session_ended",
+  session_ended: "login.reconnect",
   forbidden: "account.forbidden",
   sign_in_again: "account.sign_in_again",
   passkey_required: "security.passkey_required",

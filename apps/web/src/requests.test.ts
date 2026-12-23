@@ -208,10 +208,7 @@ describe("deadlines and callers who leave", () => {
 
   test("a sign-out past its deadline does not send back the session it may have ended", async () => {
     const seen = silent("/auth/sign-out");
-    const unanswered = special;
-    special = (call) =>
-      call.path === "/auth/sign-in/atproto" ? json({ url: "https://pds.example/authorize" }) : unanswered(call);
-    const answer = await web.call(`/login/again?member=${didOf("anna")}`, form(tokenOf("anna"), "next=%2Fhome"));
+    const answer = await web.call(`/logout?member=${didOf("anna")}`, form(tokenOf("anna"), ""));
     await until(() => seen.hungUp === 1, "the sign-out was asked and given up on");
     expect(answer.status).toBe(503);
     // The API may have done it all the same, so it is not called failed.

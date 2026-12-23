@@ -466,6 +466,11 @@ test("an ended session keeps every card unsaved and asks to sign in again, witho
   accounts.saveCommunityTab.mockResolvedValue({ ok: false, code: "login.session_ended", sessionEnded: true });
   expect(await save(saving("?tab=public&edit"))).toMatchObject({
     status: 401,
+    data: { save: { stopped: "signed_out", unsaved: [{ rkey: "", index: 0 }] } },
+  });
+  accounts.saveCommunityTab.mockResolvedValue({ ok: false, code: "login.reconnect" });
+  expect(await save(saving("?tab=public&edit"))).toMatchObject({
+    status: 401,
     data: { save: { stopped: "session_ended", unsaved: [{ rkey: "", index: 0 }] } },
   });
   accounts.saveCommunityTab.mockResolvedValue({ ok: false, code: "community.tab_sign_in_again" });

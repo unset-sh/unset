@@ -12,7 +12,7 @@ type PreferencesCodes = CodesOf<Api["me"]["preferences"]["get"] | Api["me"]["pre
 type StyleCodes = CodesOf<Api["me"]["style"]["get"] | Api["me"]["style"]["patch"]>;
 
 const PROFILE = {
-  session_ended: "login.session_ended",
+  session_ended: "login.reconnect",
   no_session: "login.session_ended",
   scope_missing: "login.scope_insufficient",
   busy: "page.busy",
@@ -38,7 +38,7 @@ const PUBLIC_PROFILE = {
   invalid_request: "http.not_found",
 } as const satisfies Record<PublicProfileCodes, ErrorCode>;
 const PAGE = {
-  session_ended: "login.session_ended",
+  session_ended: "login.reconnect",
   no_session: "login.session_ended",
   scope_missing: "login.scope_insufficient",
   forbidden: "profile.forbidden",
@@ -52,7 +52,7 @@ const PAGE = {
   outcome_unknown: "http.outcome_unknown",
 } as const satisfies Record<PageCodes, ErrorCode>;
 const PREFERENCES = {
-  session_ended: "login.session_ended",
+  session_ended: "login.reconnect",
   no_session: "login.session_ended",
   scope_missing: "privacy.sign_in_again",
   forbidden: "profile.forbidden",
@@ -62,7 +62,7 @@ const PREFERENCES = {
   authorization_unavailable: "privacy.unavailable",
 } as const satisfies Record<PreferencesCodes, ErrorCode>;
 const STYLE = {
-  session_ended: "login.session_ended",
+  session_ended: "login.reconnect",
   no_session: "login.session_ended",
   scope_missing: "style.sign_in_again",
   forbidden: "profile.forbidden",

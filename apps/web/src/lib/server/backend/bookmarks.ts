@@ -8,7 +8,7 @@ type BookmarkCodes = CodesOf<
 
 const BOOKMARKS = {
   no_session: "login.session_ended",
-  session_ended: "login.session_ended",
+  session_ended: "login.reconnect",
   scope_missing: "login.scope_insufficient",
   forbidden: "profile.forbidden",
   untrusted_origin: "profile.forbidden",

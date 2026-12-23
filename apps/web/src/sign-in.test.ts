@@ -157,6 +157,12 @@ const freshState = () => ({
    */
   sessionDid: DID,
   emailCheck: undefined as { status: number; body: unknown } | undefined,
+  /** The member's own server ended unset's access: what needs it answers `session_ended`, and the session stays. */
+  grantEnded: false,
+  /** Why the next `POST /me/reconnect` is refused, as status and code; null to start one. */
+  reconnectRefusal: null as [number, string] | null,
+  /** The nonce a reconnect started with, and the session that asked: the callback answers that same session. */
+  reconnecting: null as { nonce: string; token: string } | null,
   /** Whether backend names no sign-up server, so `POST /auth/sign-up/atproto` answers sign_up_closed. */
   signUpClosed: false,
   /** The query of each `GET /search/people`, as web sent it. */
@@ -223,6 +229,11 @@ function answer(
     if (new URLSearchParams(body.query).get("error") === "access_denied") return problem(400, "consent_denied");
     if (!state.started.some((s) => s.nonce === body.nonce)) return problem(400, "state_mismatch");
     if (state.callbackIsOther) return problem(400, "other_account");
+    if (state.reconnecting !== null && state.reconnecting.nonce === body.nonce) {
+      if (token !== state.reconnecting.token) return problem(400, "expired");
+      state.grantEnded = false;
+      return json(200, { sessionToken: token, expiresAt: state.expiresAt });
+    }
     // Existing issued tokens remain compatible; individual tests also supply other opaque shapes.
     const issued = `${`t${state.issued++}`.padEnd(32, "x")}.${"s".repeat(43)}=`;
     const result = state.callbackResult ?? { sessionToken: issued, expiresAt: state.expiresAt };
@@ -280,6 +291,13 @@ function answer(
   if (method === "GET" && path === "/me/session") {
     return json(200, { did: state.sessionDid, expiresAt: state.expiresAt, email: state.email, legal: state.legal });
   }
+  if (method === "POST" && path === "/me/reconnect") {
+    if (state.reconnectRefusal !== null) return problem(...state.reconnectRefusal);
+    state.started.push({ handle: "", nonce: body.nonce ?? "" });
+    state.reconnecting = { nonce: body.nonce ?? "", token };
+    return json(200, { url: AUTHORIZE });
+  }
+  if (state.grantEnded && ["/me/profile", "/me/email/check"].includes(path)) return problem(401, "session_ended");
   if (method === "GET" && path === "/me/sign-in-server") return json(200, { server: "https://pds.example" });
   if (method === "PUT" && path === "/me/legal") {
     state.legal = body as { terms: string; privacy: string };
@@ -1991,6 +2009,94 @@ describe("signing out", () => {
     await browser.call("/auth/callback?code=c&state=s");
     expect(browser.jar.get("__Host-sid")).not.toBe(first);
     expect(state.tokens.has(first)).toBe(false);
+  });
+});
+
+describe("a member whose own server ended unset's access", () => {
+  beforeEach(() => {
+    state.sessionDid = "did:plc:rrrrrrrrrrrrrrrrrrrrrrrr";
+  });
+  const RECONNECT = "/login/reconnect?next=%2Fsettings%2Fprofile";
+
+  test("they_stay_signed_in_and_reconnect_from_the_page_that_needed_it", async () => {
+    state.displayName = "Alice";
+    const browser = await signedIn();
+    const session = browser.jar.get("__Host-sid");
+    state.grantEnded = true;
+    expect((await browser.call("/settings/profile")).headers.location).toBe(RECONNECT);
+    // A form's post keeps the page, without the name of its action.
+    expect((await browser.send("/settings/profile", { form: { displayName: "A" } })).headers.location).toBe(RECONNECT);
+    expect(browser.jar.get("__Host-sid")).toBe(session);
+
+    const page = await browser.call(RECONNECT);
+    expect(page.status).toBe(200);
+    expect(page.headers["cache-control"]).toBe("private, no-store");
+    const shown = parsed(page);
+    expect(shown.querySelector("main")?.textContent).toContain("still signed in");
+    expect(shown.querySelector("main p a")?.getAttribute("href")).toMatch(/settings\/security$/);
+
+    const started = await press(browser, RECONNECT, button(shown, /^Reconnect$/));
+    expect(started.headers.location).toBe("/login/continue");
+    expect(browser.jar.get("__Host-sid")).toBe(session);
+    const calls = state.calls.length;
+    const back = await browser.call("/auth/callback?code=c&state=s&iss=https%3A%2F%2Fpds.example");
+    expect(back.headers.location).toBe("/setup/continue");
+    // The same session goes on: nobody is signed out for it.
+    expect(browser.jar.get("__Host-sid")).toBe(session);
+    expect(state.calls.slice(calls).map((call) => call.path)).not.toContain("/auth/sign-out");
+    expect((await browser.call("/setup/continue")).headers.location).toBe("/settings/profile");
+    expect((await browser.call("/settings/profile")).status).toBe(200);
+  });
+
+  test("security_and_the_pages_that_need_nothing_from_their_server_still_open", async () => {
+    const browser = await signedIn();
+    state.grantEnded = true;
+    for (const path of ["/settings/security", "/home", "/notifications"]) {
+      expect({ path, status: (await browser.call(path)).status }).toEqual({ path, status: 200 });
+    }
+  });
+
+  test("a_server_that_is_only_away_does_not_ask_them_to_reconnect", async () => {
+    const browser = await signedIn();
+    state.profileReadBroken = true;
+    const answer = await browser.call("/settings/profile");
+    expect(answer.headers.location).toBeUndefined();
+    expect(browser.jar.has("__Host-sid")).toBe(true);
+  });
+
+  test("a_reconnect_that_cannot_start_says_why_and_keeps_the_session", async () => {
+    const browser = await signedIn();
+    state.grantEnded = true;
+    state.reconnectRefusal = [503, "pds_unreachable"];
+    const page = parsed(await browser.call(RECONNECT));
+    const refused = await press(browser, RECONNECT, button(page, /^Reconnect$/));
+    expect(refused.status).toBe(503);
+    const why = parsed(refused);
+    expect(why.querySelector("main")?.textContent).toContain("could not be reached");
+    // Trying again still comes back to the same page.
+    expect(why.querySelector('input[name="next"]')?.getAttribute("value")).toBe("/settings/profile");
+    expect(browser.jar.has("__Host-sid")).toBe(true);
+    state.reconnectRefusal = [401, "no_session"];
+    const gone = await press(browser, RECONNECT, button(page, /^Reconnect$/));
+    expect(gone.headers.location).toBe("/login?error=login.session_ended");
+    expect(browser.jar.has("__Host-sid")).toBe(false);
+  });
+
+  test("the_email_check_reconnects_too", async () => {
+    const browser = await signedIn();
+    state.email = "unconfirmed";
+    state.grantEnded = true;
+    const answer = await browser.send("/setup/email", { form: {} });
+    expect(answer.headers.location).toBe("/login/reconnect?next=%2Fsetup%2Femail");
+    // The gate does not send them back to the check that needs the grant.
+    expect((await browser.call("/login/reconnect")).status).toBe(200);
+  });
+
+  test("a_visitor_signs_in_and_an_address_on_another_site_is_not_kept", async () => {
+    expect((await new Browser().call(RECONNECT)).headers.location).toBe("/login");
+    const browser = await signedIn();
+    const page = parsed(await browser.call("/login/reconnect?next=%2F%2Fevil.example"));
+    expect(page.querySelector('input[name="next"]')).toBeNull();
   });
 });
 

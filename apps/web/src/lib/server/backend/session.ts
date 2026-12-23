@@ -5,6 +5,7 @@ import { answer, call, codeOf, type CodesOf, mapped, refusal } from "./responses
 
 type StartCodes = CodesOf<Api["auth"]["sign-in"]["atproto"]["post"]>;
 type SignUpCodes = CodesOf<Api["auth"]["sign-up"]["atproto"]["post"]>;
+type ReconnectCodes = CodesOf<Api["me"]["reconnect"]["post"]>;
 type CompleteCodes = CodesOf<Api["auth"]["sign-in"]["atproto"]["callback"]["post"]>;
 type EmailCodes = CodesOf<Api["me"]["email"]["check"]["post"]>;
 
@@ -19,6 +20,10 @@ const START = {
   invalid_request: "login.handle_invalid",
 } as const satisfies Record<StartCodes, ErrorCode>;
 const SIGN_UP = { ...START, invalid_request: "login.failed" } as const satisfies Record<SignUpCodes, ErrorCode>;
+const RECONNECT = {
+  ...SIGN_UP,
+  no_session: "login.session_ended",
+} as const satisfies Record<ReconnectCodes, ErrorCode>;
 const COMPLETE = {
   consent_denied: "login.consent_denied",
   expired: "login.expired",
@@ -34,6 +39,7 @@ const COMPLETE = {
 } as const satisfies Record<CompleteCodes, ErrorCode>;
 const EMAIL = {
   no_session: "login.session_ended",
+  session_ended: "login.reconnect",
   pds_unreachable: "email.unavailable",
   invalid_request: "email.unavailable",
   failed: "email.unavailable",
@@ -112,6 +118,14 @@ export function createSession(client: BackendClient) {
       answer(
         () => api.auth["sign-up"].atproto.post({ nonce }, { fetch: { signal: deadline } }),
         SIGN_UP,
+        (data) => ({ url: data.url }),
+      ),
+
+    /** The member's own authorization server, for a new grant; the same callback answers this same session. */
+    startReconnect: (token: string, nonce: string, deadline: AbortSignal) =>
+      answer(
+        () => api.me.reconnect.post({ nonce }, as(token, deadline)),
+        RECONNECT,
         (data) => ({ url: data.url }),
       ),
 

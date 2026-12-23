@@ -367,6 +367,9 @@ that answers last.
 
 `/login` takes a handle and sends the browser to that account's server, which sends it back to `/auth/callback`. Its "Create an account" posts to `/login/create`, which sends the browser to the API's sign-up server (`SIGN_UP_SERVER`, prompt=create) instead, back through the same callback. Sign-up is closed unless the API has that setting: the button is still shown, and pressing it answers "Creating an account here isn't open yet."
 A member whose sign-in predates a permission unset now asks for gets "Sign in again", a form posting to `/login/again`, taken only from that member's own window: it starts the authorization for the member's own DID, keeps this browser's session until the new sign-in is there, and brings them back to the page they were on (`next`).
+
+A member's server can end unset's access while this browser stays signed in, and the API then answers `session_ended`. The page that needed it sends them to `/login/reconnect`, which says so and starts a new grant for the same account (`POST /me/reconnect`). The callback answers the session the browser already has, so its age and what the member confirmed do not change, and they are back on the page they were on. Reconnecting signs nobody out: other browsers are ended in Settings › Security, which works without the grant.
+
 The settings pages need a session; without one they send the visitor to `/login`. `POST /logout` ends this browser's session
 only, and the account's other browsers stay signed in.
 

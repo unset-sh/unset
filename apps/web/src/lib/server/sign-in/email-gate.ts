@@ -33,13 +33,18 @@ export function emailGate(session: RoutePolicy["session"], email: EmailStatus): 
 /** Where a member whose email passes goes from the verify page: where a sign-in lands (sign-in.ts `completeSignIn`). */
 export const SIGNED_IN_PATH = "/setup/continue";
 
-/** What the verify page does after a check: carry on when confirmed or unknown, sign in again when the session is gone, else stay and say why. */
+/** What the verify page does after a check: carry on when confirmed or unknown, sign in again when the session is gone, reconnect when the grant is, else stay and say why. */
 export function afterEmailCheck(
   checked: { readonly ok: true; readonly email: EmailStatus } | Refusal | null,
-): { readonly next: "continue" } | { readonly next: "sign_in"; readonly code: ErrorCode } | VerifyNotice {
+):
+  | { readonly next: "continue" }
+  | { readonly next: "reconnect" }
+  | { readonly next: "sign_in"; readonly code: ErrorCode }
+  | VerifyNotice {
   if (checked === null) return { next: "stay", notice: "unavailable" };
   if (!checked.ok) {
     if (checked.sessionEnded) return { next: "sign_in", code: checked.code };
+    if (checked.code === "login.reconnect") return { next: "reconnect" };
     return { next: "stay", notice: "unavailable" };
   }
   return checked.email === "unconfirmed" ? { next: "stay", notice: "still_unconfirmed" } : { next: "continue" };

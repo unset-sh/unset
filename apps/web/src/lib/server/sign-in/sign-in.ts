@@ -4,6 +4,7 @@
 import { type Cookies, error, redirect } from "@sveltejs/kit";
 import { isDev } from "@unset-sh/server-kit";
 import { AppError, type ErrorCode, withErrorParam } from "../../errors/index.ts";
+import type { Refusal } from "../accounts/index.ts";
 import type { Accounts } from "../backend/accounts.ts";
 import { services } from "../compose.ts";
 import { config } from "../runtime.ts";
@@ -72,6 +73,24 @@ export async function startSignInAgain(
   return go(started, nonce, cookies);
 }
 
+/**
+ * POST /login/reconnect: a new grant for a signed-in member whose own server ended the last one. The callback answers
+ * this same session (backend's `reconnected`), so nothing the member confirmed changes. Throws a 303 once it started,
+ * and answers the refusal when it did not.
+ */
+export async function startReconnect(
+  member: Member,
+  next: string | null,
+  cookies: Cookies,
+  deadline: AbortSignal,
+): Promise<Refusal> {
+  const nonce = newNonce();
+  const started = await services().accounts.startReconnect(member.token, nonce, deadline);
+  if (!started.ok) return started;
+  if (next !== null && SITE_PATH.test(next)) putCookie(cookies, "next", next);
+  return go(started, nonce, cookies);
+}
+
 function go(started: Awaited<ReturnType<Accounts["startSignIn"]>>, nonce: string, cookies: Cookies): never {
   if (!started.ok) back(started.code);
   const target = allowed(started.url);
@@ -93,8 +112,9 @@ export function storedTarget(request: Request): string | null {
 /**
  * GET /auth/callback: the query and this browser's nonce go to backend for a session token or a refusal. Without a
  * nonce backend is not asked. `address` is the one a sign-in keeps, null when the edge names none. A refusal returns to
- * the form with its code and touches no session. A browser signed in as someone else is one: one browser, one account. No answer clears the nonce or the target: by the time it lands, both can
- * be those of a sign-in started since. They expire by themselves, and backend takes each sign-in once.
+ * the form with its code and touches no session. A browser signed in as someone else is one: one browser, one account.
+ * No answer clears the nonce or the target: by the time it lands, both can be those of a sign-in started since. They
+ * expire by themselves, and backend takes each sign-in once.
  * Always throws a 303.
  */
 export async function completeSignIn(

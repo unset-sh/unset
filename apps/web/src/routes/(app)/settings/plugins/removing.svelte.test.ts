@@ -17,6 +17,7 @@ const { accounts, browser } = vi.hoisted(() => ({
 }));
 vi.mock("#lib/server/runtime.ts", () => ({ config: {} }));
 vi.mock("#lib/server/compose.ts", () => ({ services: () => ({ accounts }) }));
+vi.mock("$app/server", () => ({ getRequestEvent: () => undefined }));
 vi.mock("$app/navigation", () => ({ refreshAll: () => browser.refresh() }));
 // use:enhance, as SvelteKit runs it: the form's fields and the pressed button go to the action the button or form names.
 vi.mock("$app/forms", () => ({

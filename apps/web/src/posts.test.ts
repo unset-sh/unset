@@ -138,7 +138,8 @@ describe("every other post", () => {
   test.each(own)("$route $action passes the gate from the member's own window", async (post) => {
     const answer = await send(naming(post.address, BEN), TOKEN);
     expect(answer.body).not.toBe("account.changed");
-    expect(answer.body).not.toContain('"location":"/login');
+    // To sign in, that is: "/login" or "/login?…". Reconnecting is a page of its own under it, for a member signed in.
+    expect(answer.body).not.toMatch(/"location":"\/login["?]/);
   });
 });
 

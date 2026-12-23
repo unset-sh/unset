@@ -39,6 +39,7 @@ export const ERROR_MESSAGES: Record<PublicCode, string> = {
   "login.deleting":
     "This unset account is still being deleted. You can sign in to start a new one once that has finished.",
   "login.session_ended": "That sign-in ended. Sign in again.",
+  "login.reconnect": "unset is no longer connected to your account's server. Reconnect, then try again.",
   "logout.failed": "Could not sign you out, try again.",
   "email.unavailable": "Your account provider did not answer just now. Try again in a minute.",
   "prefs.invalid": "Choose one of the options and save again.",
