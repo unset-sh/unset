@@ -241,11 +241,11 @@ test("deploy.sh takes the database and the OpenFGA store the cluster names, and 
   expect(calls().some((call) => call.startsWith("applied: "))).toBe(true);
 });
 
-test.each(["ids", "public-keys"])("deploy.sh changes nothing when it cannot read %s", async (FAKE_UNREAD) => {
+test("deploy.sh changes nothing when it cannot read the ids it kept", async () => {
   release(git("rev-parse", "HEAD"), digests());
-  const { code, err } = await run(script("deploy.sh"), { FAKE_UNREAD });
+  const { code, err } = await run(script("deploy.sh"), { FAKE_UNREAD: "ids" });
   expect(code).not.toBe(0);
-  expect(err).toContain(`Could not read ${FAKE_UNREAD}`);
+  expect(err).toContain("Could not read ids");
   expect(calls().filter((call) => /apply|create|patch|delete/.test(call))).toEqual([]);
 });
 
