@@ -1,17 +1,19 @@
 // `bun packages/db/src/plugin-switch-cli.ts off <author DID> <plugin> --by <operator> --reason <text>` switches a plugin
 // off for everyone; `on <author DID> <plugin> <package id> …` approves that one package, and no other then runs, whatever
 // image an API process has. It takes only a package in this image's own list, so a mistyped id approves nothing; `off`
-// needs no list. Each writes down who did it and why (app.plugin_switch, ADR 0014). It runs once
-// with the `migrator` credentials, as the migrations do, since no runtime role may write the table; every API process
+// needs no list. Each writes down who did it and why (app.plugin_switch, ADR 0014). It runs
+// once as `plugin_operator`, a login that can add such rows and nothing else; PG_USER names another, such as `migrator`
+// where that login has no password. No role of a running service may write the table; every API process
 // reads the new row at its next check, so nothing is restarted. Exit 0 done, 1 not done, 2 wrong usage; a configuration
 // problem exits 78 (bootOrExit).
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import type { SQL } from "bun";
-import { bootOrExit, connectionOf } from "@unset-sh/server-kit";
-import { migrateConfig } from "./migrate-cli.ts";
+import { bootOrExit, connectionOf, defineConfig, postgresFields } from "@unset-sh/server-kit";
 import { connect } from "./migrate.ts";
+
+const switchConfig = defineConfig(postgresFields({ user: "plugin_operator" }));
 
 export type PluginSwitchChange = {
   readonly author: string;
@@ -117,7 +119,7 @@ export async function runSwitch(
 }
 
 if (import.meta.main) {
-  const database = () => connect(connectionOf(bootOrExit(migrateConfig)), "plugin-switch");
+  const database = () => connect(connectionOf(bootOrExit(switchConfig)), "plugin-switch");
   const { exit, says } = await runSwitch(process.argv.slice(2), database);
   (exit === 0 ? process.stdout : process.stderr).write(says);
   process.exitCode = exit;

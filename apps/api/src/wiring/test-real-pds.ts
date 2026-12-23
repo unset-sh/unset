@@ -305,7 +305,7 @@ export function realPorts(members: readonly Placed[], directory: number, pool: P
     if (call === undefined) throw new Error("not a member of this check");
     return call(context, did, op, options);
   };
-  const { documentOf } = createIdentity({
+  const identity = createIdentity({
     network: { fetch: send, txt: () => Promise.resolve(null) },
     plcUrl: new URL(`http://127.0.0.1:${directory}`),
     internalHosts: ["host.docker.internal"],
@@ -318,7 +318,7 @@ export function realPorts(members: readonly Placed[], directory: number, pool: P
     const gate = members.find((member) => member.did === did)?.gate;
     return gate === undefined ? Promise.reject(new Error("unknown account")) : Promise.resolve(new URL(gate));
   };
-  const reading = { pdsCall, fetch: send, identity: { documentOf, pdsOf } };
+  const reading = { pdsCall, fetch: send, identity: { documentOf: identity.documentOf, pdsOf } };
   const newReader = () => createSpaceReader(reading);
   const ports: GraphPorts = {
     own: createPrivateRecords(pdsCall),
@@ -332,7 +332,16 @@ export function realPorts(members: readonly Placed[], directory: number, pool: P
     newKey: () => crypto.randomUUID(),
     now: () => new Date().toISOString(),
   };
-  return { ports, newReader, pdsCall };
+  /** As the API's own, with each member's server at its gate as this process reaches it. */
+  const reached: typeof identity = {
+    ...identity,
+    pdsOf,
+    resolve: async (actor, options) => {
+      const found = await identity.resolve(actor, options);
+      return { ...found, pds: await pdsOf(found.did) };
+    },
+  };
+  return { ports, newReader, pdsCall, identity: reached };
 }
 
 /** Lets someone in as if nothing could have ended meanwhile: what a control runs with. */

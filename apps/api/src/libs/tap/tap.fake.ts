@@ -14,6 +14,8 @@ export function fakeTap() {
   const holds = new Map<string, number>();
   let reading = false;
   let silent: string | undefined;
+  /** Commits it holds back for repos it is still reading, or `undefined` when it does not answer how many. */
+  let heldBack: number | undefined = 0;
   const server = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
@@ -38,6 +40,11 @@ export function fakeTap() {
         if (records === undefined) return new Response(null, { status: 404 });
         return Response.json({ did, state: reading ? "resyncing" : "active", records });
       }
+      if (pathname === "/stats/outbox-buffer") return Response.json({ outbox_buffer: waiting.size });
+      if (pathname === "/stats/resync-buffer")
+        return heldBack === undefined
+          ? await new Promise<Response>(() => undefined)
+          : Response.json({ resync_buffer: heldBack });
       return at.upgrade(request) ? undefined : new Response(null, { status: 400 });
     },
     websocket: {
@@ -79,6 +86,8 @@ export function fakeTap() {
     holds: (did: string, records: number) => void holds.set(did, records),
     /** Whether it is still reading the repos it follows. */
     reading: (now: boolean) => void (reading = now),
+    /** How many commits it holds back until it has read a repo; `undefined` leaves the question open. */
+    holdBack: (commits: number | undefined) => void (heldBack = commits),
     /** It follows this repo already, and has read it. */
     follow: (did: string) => void follows.set(did, 0),
     /** A removal it was told of earlier happens only now. */

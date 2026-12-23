@@ -16,6 +16,7 @@ const IN_A_SPACE = [
   "sh.unset.graph.friendRequest",
   "sh.unset.graph.mute",
   "sh.unset.graph.notice",
+  "sh.unset.plugin.value",
   "sh.unset.preferences",
 ];
 

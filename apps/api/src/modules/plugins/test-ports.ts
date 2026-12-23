@@ -1,5 +1,14 @@
 // Test support: installations and stored values kept in memory, as the real stores answer them.
-import type { HeldInstallation, InstallationState, PluginData, PluginSwitch } from "./broker.ts";
+import type { PluginDeletions, PluginSpaces } from "./space-values.ts";
+import type { AccountUser, Did } from "../../shared/identity/index.ts";
+import type {
+  HeldInstallation,
+  InstallationState,
+  InstallationStore,
+  PluginData,
+  Plugins,
+  PluginSwitch,
+} from "./broker.ts";
 
 /** A record as the store reads it. What was saved stands for its version here, so another object is another version. */
 const versions = new WeakMap<InstallationState, string>();
@@ -9,6 +18,13 @@ export function heldAs(state: InstallationState | null | undefined): HeldInstall
   versions.set(state, version);
   return { ...state, version };
 }
+
+/** Records as the store lists them. */
+export const heldMap = (records: Iterable<readonly [string, InstallationState]>): Map<string, HeldInstallation> =>
+  new Map([...records].map(([name, state]) => [name, heldAs(state) as HeldInstallation]));
+
+/** What a store in memory answers a save with: the version `heldAs` reads it as. */
+export const versionOfSaved = (state: InstallationState): string | null => heldAs(state)?.version ?? null;
 
 /** Values by `keyOf(member, plugin)`; each write makes a new version and refuses one that is no longer stored. */
 export function memoryData(
@@ -49,3 +65,86 @@ export function memoryData(
 
 /** No plugin was ever switched off. */
 export const neverOff: PluginSwitch = { read: () => Promise.resolve({ off: false, change: 0 }) };
+
+/** Members' plugin spaces, where one of the changes built on one read is made, as the fence has it. */
+export function memorySpaces() {
+  /** `fence` is null in a space an erasure left before it deleted the values. */
+  const held = new Map<string, { fence: number | null; values: Map<string, unknown> }>();
+  const at = (member: string, key: string) => `${member}/${key}`;
+  const copyOf = (space: { fence: number | null; values: Map<string, unknown> } | undefined) =>
+    space === undefined || (space.fence === null && space.values.size === 0)
+      ? null
+      : { fence: space.fence, values: new Map(space.values) };
+  const state = { away: false };
+  const answer = async <T>(work: () => T): Promise<T> => {
+    await Promise.resolve();
+    if (state.away) throw new Error("the data server is away");
+    return work();
+  };
+  const spaces: PluginSpaces<number> = {
+    keys: (member) =>
+      answer(() => [...held.keys()].filter((k) => k.startsWith(at(member, ""))).map((k) => k.slice(member.length + 1))),
+    read: (member, key) => answer(() => copyOf(held.get(at(member, key)))),
+    open: (member, key) =>
+      answer(() => {
+        const space = held.get(at(member, key)) ?? { fence: 0, values: new Map<string, unknown>() };
+        if (space.fence === null) throw new Error("not all deleted");
+        held.set(at(member, key), space);
+        return { fence: space.fence, values: new Map(space.values) };
+      }),
+    change: (member, key, fence, changes) =>
+      answer(() => {
+        const space = held.get(at(member, key));
+        if (space === undefined) throw new Error("no such space");
+        if (space.fence !== fence) return "superseded";
+        space.fence = fence + 1;
+        for (const change of changes)
+          if (change.op === "delete") space.values.delete(change.rkey);
+          else space.values.set(change.rkey, change.value);
+        return "made";
+      }),
+    refence: (member, key) =>
+      answer(() => {
+        const space = held.get(at(member, key));
+        // No write under way names it.
+        if (space?.fence === null) space.fence = 1_000_000;
+      }),
+  };
+  return { spaces, held, state };
+}
+
+/** Which deletions are unfinished, kept in memory. */
+export function memoryDeletions() {
+  const marked = new Set<string>();
+  const deletions: PluginDeletions = {
+    begin: ({ did }, key) => Promise.resolve(void marked.add(`${did}/${key}`)),
+    end: (member, key) => Promise.resolve(void marked.delete(`${member}/${key}`)),
+    keys: (member) =>
+      Promise.resolve(
+        new Set([...marked].filter((k) => k.startsWith(`${member}/`)).map((k) => k.slice(member.length + 1))),
+      ),
+  };
+  return { deletions, marked };
+}
+
+/** Runs a plugin as its page does right after it was opened: with the name the list gave it. */
+export async function runOpened(
+  plugins: Pick<Plugins, "list" | "invoke">,
+  did: Did,
+  name: string,
+  input: unknown,
+): ReturnType<Plugins["invoke"]> {
+  const { offered } = await plugins.list(did);
+  return plugins.invoke(did, name, input, offered.find(({ manifest }) => manifest.name === name)?.opened ?? "none");
+}
+
+/** Writes an installation whatever stood before, as a test sets one up. The API's own writes name what they were decided on. */
+export async function putInstallation(
+  store: Pick<InstallationStore, "get" | "save">,
+  who: AccountUser,
+  plugin: string,
+  state: InstallationState,
+): Promise<void> {
+  const since = (await store.get(who.did, plugin))?.version ?? null;
+  if ((await store.save(who, plugin, state, since)) === null) throw new Error("the installation changed meanwhile");
+}

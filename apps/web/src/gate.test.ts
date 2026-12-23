@@ -368,7 +368,7 @@ describe("the app shell", () => {
   });
 
   test("a_page_that_reads_the_session_is_never_stored", async () => {
-    for (const path of ["/home", "/signed-out"]) {
+    for (const path of ["/home", "/signed-out", "/@ada.example.com"]) {
       const answer = await call(path);
       expect(answer.headers["cache-control"], path).toBe("private, no-store");
       expect(String(answer.headers.vary), path).toContain("Cookie");

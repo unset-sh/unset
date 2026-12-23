@@ -282,11 +282,12 @@ Which package of a plugin may run is kept in the database, not in the image
 ([Approving a plugin](../docs/plugins.md#approving-a-plugin-and-switching-it-off-for-everyone)). An image that reads it runs
 no other package, however old the image is. An API built before that rule cannot be held to it: it reads neither the
 approval nor the switch, and offers whatever its `PLUGIN_PACKAGES` names, also a version that was replaced or switched
-off for a fault. So before going back to one:
+off for a fault. It also reads keys and settings that a later release may have taken away. So the two never run together,
+and the older one offers no plugin:
 
-1. Look at how each plugin stands: `SELECT DISTINCT ON (author, plugin) author, plugin, off, package, reason FROM
-app.plugin_switch ORDER BY author, plugin, change DESC`.
-2. Take every package that is off, or is not the approved one, out of that release's `PLUGIN_PACKAGES`. Empty, it offers
-   none. The K3s `deploy.sh` sets the list itself, so there stop the plugin runner as soon as the older release is up
-   (`kubectl scale deployment/plugin-runner --replicas=0`): no plugin runs without it. Until then one can.
-3. Once a build with the rule runs again, the approvals and switches made before hold again by themselves.
+- **On K3s** `deploy.sh` does this, in both directions: it stops every running copy before it changes anything, and gives
+  a release from before approvals an empty `PLUGIN_PACKAGES`. Use today's `deploy.sh` for it, not that release's own.
+- **On the Compose staging** do it by hand. Stop `api` and wait until it is gone, empty `PLUGIN_PACKAGES` in the Compose file of the older
+  release, then deploy it. On the way forward stop the older `api` first as well.
+
+Once a build with the rule runs again, the approvals and switches made before hold again by themselves.

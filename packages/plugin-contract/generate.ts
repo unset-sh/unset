@@ -4,7 +4,8 @@ import { join, relative } from "node:path";
 const ROOT = join(import.meta.dirname, "..", "..");
 const LEXICONS = join(ROOT, "packages", "lexicons", "lexicons", "sh", "unset", "plugin");
 const PREFIX = "sh.unset.plugin.";
-const MANIFEST = "sh.unset.plugin.manifest";
+/** What a plugin is and what it stored: neither is a call or an event, so neither is granted. */
+const NOT_GRANTED = new Set(["sh.unset.plugin.manifest", "sh.unset.plugin.value"]);
 const EVENT_PREFIX = "sh.unset.plugin.event.";
 
 type Main = { readonly type: string; readonly output?: unknown };
@@ -29,7 +30,7 @@ function entries(): Entry[] {
   const found: Entry[] = [];
   for (const file of files(LEXICONS)) {
     const doc = JSON.parse(readFileSync(file, "utf8")) as { id: string; defs: { main: Main } };
-    if (doc.id === MANIFEST) continue;
+    if (NOT_GRANTED.has(doc.id)) continue;
     const { type } = doc.defs.main;
     const kind = doc.id.startsWith(EVENT_PREFIX) ? "event" : type;
     if (kind === "event" && type !== "object") throw new Error(`${doc.id}: an event is an object`);

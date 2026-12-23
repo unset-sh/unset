@@ -45,7 +45,7 @@ export const ERROR_CODES = {
   "profile.conflict": { status: 409, public: true },
   "profile.forbidden": { status: 403, public: true },
   "profile.pds_unavailable": { status: 503, public: true },
-  /** The member signed in before the page could ask for pictures (POST /me/page/documents `scope_missing`). */
+  /** The member signed in before the page could ask for pictures, or may not read their private cards (/me/page/documents `scope_missing`). */
   "profile.sign_in_again": { status: 403, public: true },
   // Adding a picture (POST /me/images).
   "picture.off": { status: 403, public: true },
@@ -164,6 +164,8 @@ export const ERROR_CODES = {
   "plugins.not_requested": { status: 400, public: true },
   "plugins.switched_off": { status: 409, public: true },
   "plugins.author_changed": { status: 409, public: true },
+  "plugins.values_kept": { status: 409, public: true },
+  "plugins.stored_unavailable": { status: 503, public: true },
   "plugins.removal_unfinished": { status: 409, public: true },
   "plugins.forbidden": { status: 403, public: true },
   "plugins.unavailable": { status: 503, public: true },
@@ -174,6 +176,7 @@ export const ERROR_CODES = {
   "plugins.not_removed": { status: 503, public: true },
   "plugins.sign_in_again": { status: 403, public: true },
   "plugins.setting_invalid": { status: 400, public: true },
+  "plugins.changed": { status: 409, public: true },
   "plugins.settings_changed": { status: 409, public: true },
   "plugins.settings_full": { status: 400, public: true },
   "plugins.settings_unavailable": { status: 503, public: true },

@@ -18,7 +18,7 @@ test.afterAll(async () => {
 
 /** Ada types a new name in the first tab; Ben then signs in from the second, and the first tab's form is sent. */
 async function refusedSave() {
-  const context = await browser.newContext({ ignoreHTTPSErrors: true });
+  const context = await browser.newContext();
   const [one, two] = [await context.newPage(), await context.newPage()];
   members.saves.length = 0;
   await mute(two);
@@ -53,7 +53,7 @@ test("going back after the refusal shows the new member's own form, without the 
 });
 
 test("a window left open shows nothing of the account signed in elsewhere, and opens its lists as that account's", async () => {
-  const context = await browser.newContext({ ignoreHTTPSErrors: true });
+  const context = await browser.newContext();
   const [one, two] = [await context.newPage(), await context.newPage()];
   await mute(two);
   await signIn(one, ADA);

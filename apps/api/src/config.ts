@@ -1,6 +1,7 @@
 // The backend process's configuration: the keys every entrypoint has (UNSET_ENV, UNSET_SERVICE, UNSET_COMMIT,
 // LISTEN_PORT) and those of each dependency it builds. A missing or invalid key refuses boot (exit 78). Secrets come
 // only from `<KEY>_FILE` files, which the operator places.
+import { ASKS_FOR_PLUGIN_SPACES } from "./libs/atproto/oauth/scopes.ts";
 import { authSecretsFile } from "./libs/auth/secrets.ts";
 import { ed25519KeyFile } from "./libs/chat-server/index.ts";
 import { LOCAL_PLC_ORIGIN } from "./libs/egress/index.ts";
@@ -164,6 +165,8 @@ const pluginsHold = (config: Readonly<Record<string, unknown>>): boolean => {
   if (config.PLUGIN_STORE_URL === undefined && (has(store) || has(values))) return false;
   return config.PLUGIN_RUNNER_URL === undefined || (has(store) && has(values));
 };
+const pluginValuesHold = (config: Readonly<Record<string, unknown>>): boolean =>
+  config.PLUGIN_VALUES !== "space" || (ASKS_FOR_PLUGIN_SPACES && config.VALKEY_URL !== undefined);
 /** A raw Ed25519 public key, base64url: 32 bytes are 43 characters. */
 const rawPublicKey = optionalStr({ pattern: /[A-Za-z0-9_-]{43}/ });
 /** Our Ozone and its moderation DID, which the picture check trusts labels from: both or neither. */
@@ -369,6 +372,12 @@ export const backendConfig = defineEntrypointConfig("backend", {
    * approved one, and PLUGIN_PACKAGES is not used. `store` goes with the package store, once the plugin release passed.
    */
   PLUGIN_SOURCE: oneOf(["store", "bundle"], { default: "store" }),
+  /**
+   * Where what plugins store is kept: `bucket` is unset's own store (PLUGIN_DATA_*), `space` the member's own data
+   * server. `space` needs Valkey, which counts the writes, and sign-in asking for the plugin spaces, as it does
+   * (libs/atproto/oauth/scopes.ts).
+   */
+  PLUGIN_VALUES: withRule(oneOf(["bucket", "space"], { default: "bucket" }), pluginValuesHold),
   PLUGIN_PACKAGES: list(str({ pattern: /^[0-9a-f]{64}$/ }), { default: [] }),
   SPACE_NOTIFY_KEY: optionalSecretFile({ minBytes: 32 }),
   /** Our SearXNG (deploy/services/searxng), inside the stack. Unset, web search answers `search_unavailable`. */

@@ -18,6 +18,8 @@ export type Manifest = {
   readonly settings: readonly Setting[];
 };
 
+/** An author who fits a record key (atproto.com/specs/record-key): what a plugin stores is kept under its name and author. */
+const AUTHOR = /^did:[a-z]+:[A-Za-z0-9._:-]{1,440}$/;
 const NAME = /^[a-z][a-z0-9-]{1,39}$/;
 const VERSION = /^\d{1,6}\.\d{1,6}\.\d{1,6}$/;
 const PATH = /^[a-z0-9-]+(\/[a-z0-9-]+)*\.(js|html)$/;
@@ -51,7 +53,7 @@ const FILE = "a path in the package of a-z, 0-9 and - names, separated by /";
 const WHY: Readonly<Record<string, string>> = {
   name: "2 to 40 characters: a lowercase letter, then a-z, 0-9 or -.",
   version: "An exact version, MAJOR.MINOR.PATCH, such as 1.0.0.",
-  author: "The author's DID, such as did:plc:… or did:web:example.com.",
+  author: "The author's DID, such as did:plc:… or did:web:example.com, up to 448 characters and with no port or path.",
   core: `A semver range that takes in this Core, ${CORE_VERSION}, such as ^${CORE_VERSION.split(".")[0]}.0.0.`,
   title: "One line of plain text, 1 to 40 characters.",
   description: "One line of plain text, 1 to 200 characters.",
@@ -82,6 +84,7 @@ export const parseManifest = (raw: unknown): Manifest | Refusal => {
   const m = parsed.value;
   if (!NAME.test(m.name)) return refuse("name");
   if (!VERSION.test(m.version)) return refuse("version");
+  if (!AUTHOR.test(m.author)) return refuse("author");
   if (!runsOnCore(m.core)) return refuse("core");
   if (m.title.length === 0 || !PLAIN.test(m.title)) return refuse("title");
   if (m.description.length === 0 || !PLAIN.test(m.description)) return refuse("description");
