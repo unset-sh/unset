@@ -39,7 +39,7 @@
         <Button type="submit" variant="outline">Sign out</Button>
       </form>
     </Card.Footer>
-    <p class="px-6 pb-6 text-sm text-muted-foreground">
+    <p class="px-6 text-sm text-muted-foreground">
       Did you end unset's access yourself? That does not sign out your other browsers. To do that, go to
       <a class="underline" href={resolve("/(app)/settings/security")}>Settings › Security</a> and choose “Sign out everywhere
       else”.
