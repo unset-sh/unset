@@ -74,7 +74,6 @@ export async function readCapped(
     const declared = declaredLength(message.headers);
     if (declared > maxBytes) throw new BodyTooLargeError(maxBytes);
     let bytes = new Uint8Array(Math.min(declared, FIRST_ROOM));
-    const [times, most] = declared === 0 ? [2, maxBytes] : [8, declared];
     while (true) {
       const { done, value } = await (signal === undefined ? reader.read() : untilAbort(reader.read(), signal));
       signal?.throwIfAborted();
@@ -82,7 +81,8 @@ export async function readCapped(
       const start = total;
       total += value.byteLength;
       if (total > maxBytes) throw new BodyTooLargeError(maxBytes);
-      bytes = withRoom(bytes, total, times, most);
+      // Past what was declared, or with nothing declared, only the cap says where it ends.
+      bytes = total > declared ? withRoom(bytes, total, 2, maxBytes) : withRoom(bytes, total, 8, declared);
       bytes.set(value, start);
     }
   } catch (error) {

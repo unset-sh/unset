@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { join } from "node:path";
 import { BodyTooLargeError, readCapped } from "./index.ts";
 
@@ -74,6 +74,22 @@ describe("readCapped", () => {
     const bytes = await readCapped({ body, headers }, 32);
     expect([...bytes]).toEqual([1, 2, 3, ...Array<number>(20).fill(4), 5]);
     expect(bytes.buffer.byteLength).toBe(24);
+  });
+
+  test("a_body_longer_than_it_declares_is_not_copied_for_each_part", async () => {
+    const sizes = new Set<number>();
+    const set = spyOn(Uint8Array.prototype, "set").mockImplementation(function (this: Uint8Array) {
+      sizes.add(this.byteLength);
+    });
+    try {
+      const { message } = counted(1_000, 1_000);
+      message.headers.set("content-length", "5");
+      expect((await readCapped(message, 2_000_000)).byteLength).toBe(1_000_000);
+    } finally {
+      set.mockRestore();
+    }
+    // Each size is a new piece of memory the parts so far were copied to.
+    expect(sizes.size).toBeLessThan(20);
   });
 
   // In a process of its own, where nothing else moves the reading.
