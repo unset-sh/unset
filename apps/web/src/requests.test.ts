@@ -206,6 +206,17 @@ describe("deadlines and callers who leave", () => {
     await until(() => seen.hungUp === 1, "the API call was stopped");
   }, 15_000);
 
+  test("a sign-out past its deadline does not send back the session it may have ended", async () => {
+    const seen = silent("/auth/sign-out");
+    const unanswered = special;
+    special = (call) =>
+      call.path === "/auth/sign-in/atproto" ? json({ url: "https://pds.example/authorize" }) : unanswered(call);
+    const answer = await web.call("/login/again", form(tokenOf("anna"), "next=%2Fhome"));
+    await until(() => seen.hungUp === 1, "the sign-out was asked and given up on");
+    expect(answer.status).toBe(503);
+    expect(sessionCookies(answer)).toEqual([]);
+  }, 15_000);
+
   test.each(["/me/session", "/me/style"])(
     "a caller who leaves stops the call to %s and stays signed in",
     async (path) => {
@@ -255,6 +266,69 @@ describe("redirects", () => {
       headers: { cookie: `${cookieOf(tokenOf("anna")).cookie}; ${kept.split(";")[0]}` },
     });
     expect(landed.headers.location).toBe("/settings/privacy?from=mail");
+  });
+});
+
+describe("an agent's authorization", () => {
+  const PATH = "/api/auth/oauth2/authorize";
+  /** Parts of an answer that no log line may hold. */
+  const UNLOGGED = ["c0de-of-the-agent", "st4te-of-the-agent", "agent.example"];
+  /** The answer when the API sends the browser to `location`, for a signed-in member, once its log line is written. */
+  async function sentTo(location: string) {
+    special = ({ path }) => (path === PATH ? { status: 302, headers: { location } } : undefined);
+    const lines = () => web.log.text.split(`"route":"${PATH}"`).length;
+    const before = lines();
+    const answer = await web.call(`${PATH}?client_id=agent&state=st4te-of-the-agent`, {
+      headers: cookieOf(tokenOf("anna")),
+    });
+    await until(() => lines() > before, "the request was logged");
+    for (const part of UNLOGGED) expect(web.log.text).not.toContain(part);
+    return answer;
+  }
+
+  test.each([
+    "https://agent.example/callback?code=c0de-of-the-agent&state=a%2Fb%3D%3D&iss=https%3A%2F%2Funset.test",
+    "http://127.0.0.1:3334/callback?code=c0de-of-the-agent&state=st4te-of-the-agent",
+    "com.agent.app:/callback?code=c0de-of-the-agent&state=st4te-of-the-agent",
+    "https://agent.example/callback?error=access_denied&error_description=User+denied+access&state=st",
+  ])("the browser goes back to the agent at %s, unchanged and in no log", async (location) => {
+    const answer = await sentTo(location);
+    expect({ status: answer.status, location: answer.headers.location }).toEqual({ status: 302, location });
+    expect(answer.headers["cache-control"]).toBe("private, no-store");
+    expect(sessionCookies(answer)).toHaveLength(1);
+  });
+
+  test("a member who still has to answer goes to /connect with the whole signed request", async () => {
+    const location = `/connect?${new URLSearchParams({ client_id: "agent", state: "s".repeat(600), sig: "a/b+c=" })}`;
+    const answer = await sentTo(location);
+    expect({ status: answer.status, location: answer.headers.location }).toEqual({ status: 302, location });
+  });
+
+  test.each([
+    "javascript:alert(1)",
+    "data:text/html,hello",
+    "file:///etc/hosts",
+    "intent://agent.example/#Intent;end",
+    "https://unset.test@agent.example/callback?code=c0de-of-the-agent",
+    "https://user:secret@agent.example/callback",
+    "//agent.example/callback?code=c0de-of-the-agent",
+    "/\\agent.example/callback",
+    "http://agent.example/callback?code=c0de-of-the-agent",
+    "https://",
+    "callback?code=c0de-of-the-agent",
+    "/settings/account",
+    `${ORIGIN}/api/auth/error?error=invalid_redirect`,
+  ])("the address %s is refused, and the answer does not repeat it", async (location) => {
+    const answer = await sentTo(location);
+    expect({ status: answer.status, location: answer.headers.location }).toEqual({ status: 400, location: undefined });
+    expect(answer.body).toContain("Start connecting again from the app.");
+    expect(answer.body).not.toContain(location);
+  });
+
+  test("a request the API answers with an error sends the browser nowhere", async () => {
+    special = ({ path }) => (path === PATH ? problem(400, "invalid_request") : undefined);
+    const answer = await web.call(`${PATH}?client_id=agent`);
+    expect({ status: answer.status, location: answer.headers.location }).toEqual({ status: 400, location: undefined });
   });
 });
 
@@ -328,6 +402,26 @@ describe("other protocols' documents and calls", () => {
       "www-authenticate": 'Bearer realm="x"',
     });
     expect(answer.headers["set-cookie"]).toBeUndefined();
+  });
+
+  test("an answer the API breaks off reaches the agent as broken off, not as complete", async () => {
+    async function* events() {
+      yield Buffer.from("data: 1\n\n");
+      await until(() => arrived, "the agent got the first part");
+      throw new Error("the API's stream broke");
+    }
+    let arrived = false;
+    special = ({ path }) =>
+      path === "/mcp" ? { headers: { "content-type": "text/event-stream" }, body: events() } : undefined;
+    const broken = web.call("/mcp", {
+      method: "POST",
+      headers: { "content-length": "2" },
+      body: "{}",
+      onChunk: () => (arrived = true),
+    });
+    await expect(broken).rejects.toThrow();
+    expect(arrived).toBe(true);
+    expect((await web.call("/health")).status).toBe(200);
   });
 
   test.each(["before the answer", "while the answer streams"])(
