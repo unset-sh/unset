@@ -23,7 +23,7 @@ export const PluginList = closed({
       ui: t.String({ pattern: "^[0-9a-f]{64}$" }),
       /**
        * Absent: not installed. `authorChanged`: the member consented to another author, so it is off until they install
-       * it again.
+       * it again. Not `enabled` under the same author: its removal did not finish.
        */
       installation: t.Optional(
         closed({ enabled: t.Boolean(), operations: t.Array(Operation), authorChanged: t.Boolean() }),
@@ -31,6 +31,11 @@ export const PluginList = closed({
     }),
     { maxItems: 100 },
   ),
+  /**
+   * What the caller installed that Core offers no longer: it runs nothing, and can be removed. Not `enabled`: a removal
+   * did not finish.
+   */
+  withdrawn: t.Array(closed({ name: t.String(), author: t.Optional(t.String()), enabled: t.Boolean() })),
 });
 
 const Described = { label: t.String(), description: t.Optional(t.String()) };
@@ -56,12 +61,16 @@ export const InstallationChanged = Problem(409, ["installation_changed"]);
 export const SettingsRefused = Problem(400, ["invalid_request", "setting_invalid", "settings_too_large"]);
 export const SettingsUnavailable = Problem(503, ["plugin_data_unavailable"]);
 
-/** `author`: the author's DID the member was shown; another author is `author_changed`. */
+/**
+ * `author`: the author's DID the member was shown; another author is `author_changed`. `again`: the member chose to add
+ * a plugin whose removal did not finish; without it that is `removal_unfinished`.
+ */
 export const InstallBody = closed({
   operations: t.Array(Operation, { maxItems: 16 }),
   author: t.String({ maxLength: 2048 }),
+  again: t.Optional(t.Boolean()),
 });
-export const AuthorChanged = Problem(409, ["author_changed"]);
+export const InstallConflict = Problem(409, ["author_changed", "removal_unfinished"]);
 /** The plugin's own UI page and its SHA-256, served by web in a sandboxed frame with no origin and no network. */
 export const UiBody = closed({ html: t.String({ maxLength: 1 << 20 }), hash: t.String({ pattern: "^[0-9a-f]{64}$" }) });
 export const InvokeBody = closed({ input: t.Unknown() });
