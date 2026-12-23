@@ -229,6 +229,11 @@ export const erasedMember = app.table("erased_member", {
     .default(sql`now()`),
   /** What their plugins may have left was cleaned once more a day or later after `erasedAt`. */
   settled: boolean().notNull().default(false),
+  /** The plugins they had installed, whose stored values that cleaning looks for; emptied once `settled`. */
+  plugins: text()
+    .array()
+    .notNull()
+    .default(sql`'{}'`),
 });
 
 /**

@@ -70,9 +70,13 @@ export type ErasedMembers = {
    * first, holding the DID's erasure lock and leaving out one who has come back. So each stays due however long the
    * jobs or `work`'s store were away. Answers for how many; when some failed it throws after the others. The lock can be
    * lost while `work` waits and the member come back: `still` says whether they are gone, for `work` to ask once it knows
-   * what it would delete. One who came back is left alone, and is no failure.
+   * what it would delete. `plugins` are those they had installed, kept until this is done with them. One who came back is
+   * left alone, and is no failure.
    */
-  again(work: (did: Did, still: () => Promise<boolean>) => Promise<void>, signal: AbortSignal): Promise<number>;
+  again(
+    work: (did: Did, still: () => Promise<boolean>, plugins: readonly string[]) => Promise<void>,
+    signal: AbortSignal,
+  ): Promise<number>;
   /** Runs `work` holding the DID's erasure lock, which a retry holds while it rechecks and erases. */
   serialize<T>(did: Did, work: () => Promise<T>): Promise<T>;
 };

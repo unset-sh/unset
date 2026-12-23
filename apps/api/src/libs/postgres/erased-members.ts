@@ -24,13 +24,16 @@ const backoff = (attempts: number) => Math.min(2 ** attempts, 24);
 
 /**
  * Keeps `did` as erased, from now, and has the index reader see to Tap's copy of their repo. Erased before and never
- * agreed since, the row is there already: its time moves, and what their plugins left is due again.
+ * agreed since, the row is there already: its time moves, and what their plugins left is due again. It goes in before
+ * their installations are deleted, as it keeps which plugins those name.
  * It goes when its member agrees to the terms (migration agreed_comes_back).
  */
 export async function recordErased(tx: Tx, did: Did): Promise<void> {
   await tx.execute(sql`
-    INSERT INTO app.erased_member (did) VALUES (${did})
-    ON CONFLICT (did) DO UPDATE SET erased_at = now(), settled = false`);
+    INSERT INTO app.erased_member AS kept (did, plugins)
+    VALUES (${did}, ARRAY(SELECT plugin FROM app.plugin_installation WHERE did = ${did}))
+    ON CONFLICT (did) DO UPDATE SET erased_at = now(), settled = false,
+      plugins = ARRAY(SELECT DISTINCT unnest(kept.plugins || excluded.plugins))`);
   await tx.execute(repoLeft(did));
 }
 
@@ -152,8 +155,8 @@ export function createErasedMembers(pool: Pool, lock: LockPool, signIns: SignInE
       const once = (did: Did) =>
         exclusive(did, async () => {
           // A member who came back since keeps what they stored: `returned` waits for this lock.
-          const [gone] = await db.execute<{ late: boolean; at: string }>(sql`
-            SELECT erased_at <= now() - ${SETTLED_AFTER}::interval AS late, erased_at::text AS at
+          const [gone] = await db.execute<{ late: boolean; at: string; plugins: string[] }>(sql`
+            SELECT erased_at <= now() - ${SETTLED_AFTER}::interval AS late, erased_at::text AS at, plugins
               FROM app.erased_member WHERE did = ${did}`);
           if (gone === undefined) return;
           let back = false;
@@ -164,14 +167,14 @@ export function createErasedMembers(pool: Pool, lock: LockPool, signIns: SignInE
             return !back;
           };
           try {
-            await work(did, still);
+            await work(did, still, gone.plugins);
           } catch (cause) {
             if (back) return;
             throw cause;
           }
           if (gone.late)
             await db.execute(sql`
-              UPDATE app.erased_member SET settled = true WHERE did = ${did} AND erased_at = ${gone.at}::timestamptz`);
+              UPDATE app.erased_member SET settled = true, plugins = '{}' WHERE did = ${did} AND erased_at = ${gone.at}::timestamptz`);
           count += 1;
         });
       // The time stays Postgres's own text: a Date would drop its microseconds and pass over members.

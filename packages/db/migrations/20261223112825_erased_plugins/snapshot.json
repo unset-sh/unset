@@ -1,0 +1,48 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "be4dd93d-e529-4b62-8a03-706e126945af",
+  "prevIds": [
+    "399a49ca-bf6d-4bf2-bdbd-f0a31321a53b",
+    "d4891023-6c0c-4d63-a04f-402eaf4219ff"
+  ],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "app",
+        "erased_member",
+        "plugins"
+      ],
+      "writes": [
+        "s|col|app.erased_member.plugins",
+        "n|col|app.erased_member.plugins",
+        "e|col|app.erased_member.plugins"
+      ],
+      "reads": [
+        "n|tbl|app.erased_member",
+        "n|sch|app"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "erased_member",
+        "name": "plugins",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 1,
+        "default": "'{}'",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    }
+  ]
+}

@@ -710,7 +710,9 @@ that reaches the store after the plugin was removed is refused. The first write 
 the permission again and only then sends the values. The empty object can still arrive late. It holds no value of the
 plugin's, but its name holds the member's DID, so the hourly job `plugin-leftovers` (`wiring/plugin-leftovers.ts`) deletes
 the values of erased members again, the earliest first. Each stays due until that has succeeded a day or more after they
-were erased (`app.erased_member.settled`), however long the queue or the store was away.
+were erased (`app.erased_member.settled`), however long the queue or the store was away. The erasure deletes the
+installations, so it keeps their plugins' names with the member (`app.erased_member.plugins`) until then: the catalogue
+lists only the packages it can read now.
 
 A clean-up's lock goes with its connection, and by then the member may be back and have stored new values. The store
 cannot join a transaction, so each delete names its copy: a clean-up reads the copy's ETag, then asks Postgres whether the

@@ -11,6 +11,7 @@ import { memoryData, neverOff } from "../../modules/plugins/test-ports.ts";
 import { createLogger } from "../../shared/log/index.ts";
 import { createErasedMembers } from "./erased-members.ts";
 import { LockNamespace, withAdvisoryLock } from "./lock.ts";
+import { createMemberRows } from "./member-rows.ts";
 import { createPluginInstallations } from "./plugin-installations.ts";
 import type { Pool } from "./pool.ts";
 import { signUpAs } from "./test-account.ts";
@@ -101,10 +102,14 @@ const data: PluginData = {
 let workedOut: unknown;
 
 /** One API replica, whose plugin does `plugin` with its way to call Core. */
-const replica = (index: 0 | 1, plugin: (call: RunCall) => Promise<unknown> = async () => null) => {
+const replica = (
+  index: 0 | 1,
+  plugin: (call: RunCall) => Promise<unknown> = async () => null,
+  offered = [manifest],
+) => {
   const { main, locks, installs } = pools[index] as (typeof pools)[number];
   const store = createPluginInstallations(main);
-  const catalog = { list: async () => [{ package: "p", manifest, backend: "b", ui: "u" }] };
+  const catalog = { list: async () => offered.map((of) => ({ package: "p", manifest: of, backend: "b", ui: "u" })) };
   const serialize: Serialize = (key, work) =>
     withAdvisoryLock({ pool: locks, log }, LockNamespace.pluginData, key, work);
   const plugins = createPlugins({
@@ -268,6 +273,31 @@ test("a write allowed before its member's erasure began stores nothing once the 
   expect(await stored()).toEqual({});
 });
 
+test("what a plugin no longer offered left of an erased member is found until a clean-up a day later succeeded", async () => {
+  const { store, storedValues, erased } = replica(0, undefined, []);
+  await install(store);
+  const [{ main }] = pools as [(typeof pools)[number]];
+  const erasure = await erased.begin(ALICE);
+  await storedValues.forget(ALICE, () => erased.onRecord(ALICE, erasure));
+  const { userId } = asUser(ALICE);
+  // As an erasure does, which goes over the rows twice.
+  for (let pass = 0; pass < 2; pass += 1)
+    await createMemberRows(main).forget({ did: ALICE, userId, sessionIds: [], erasure });
+  // A write that was on its way arrives.
+  values.set(`${ALICE}/notes`, { late: { from: "the erased account" } });
+  await postgres.sql(database, "UPDATE app.erased_member SET erased_at = now() - interval '25 hours'");
+  const clean = () => erased.again((...of) => storedValues.forget(...of), new AbortController().signal);
+  removing = async () => {
+    throw new Error("the store is down");
+  };
+  await expect(clean()).rejects.toThrow("not done again");
+  removing = nothing;
+  expect(await clean()).toBe(1);
+  expect(values.size).toBe(0);
+  // Settled, so what they had installed is not kept any longer.
+  expect(await postgres.sql(database, "SELECT settled, cardinality(plugins) FROM app.erased_member")).toBe("t|0");
+});
+
 describe.each(["before it looks what is stored", "before it deletes what it saw"])(
   "a clean-up that lost its locks %s, with new values stored since",
   (where) => {
@@ -295,7 +325,7 @@ describe.each(["before it looks what is stored", "before it deletes what it saw"
       values.set(`${ALICE}/notes`, OLD);
       await postgres.sql(database, `INSERT INTO app.erased_member (did) VALUES ('${ALICE}')`);
       const { erased, storedValues } = replica(0);
-      const pass = () => erased.again((did, still) => storedValues.forget(did, still), new AbortController().signal);
+      const pass = () => erased.again((...of) => storedValues.forget(...of), new AbortController().signal);
       const done = await overtaken(pass, async () => {
         await postgres.sql(database, `SELECT app.come_back('${ALICE}')`);
         await again();
