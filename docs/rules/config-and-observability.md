@@ -39,7 +39,8 @@ the `Secret` type, the JSON logger and the health probe.
 
 - Trace context from outside (`traceparent`, `tracestate`, `baggage`) is never trusted. This binds today: no process may
   continue a trace, or decide what to sample, from headers an outsider sent, and the public edge must remove them before
-  any process reads trace context. Check that removal at the edge in use first; don't assume it.
+  any process reads trace context. Both stagings' Traefik does so at every entry point (`no-outside-trace`,
+  `scripts/edge-trace-headers.test.ts`). Check that removal at the edge in use first; don't assume it.
 - No process exports traces yet (until L3, [what changes](../current-status.md#rules-that-are-changing)). Until then
   the request ID Traefik makes ties log lines together.
 - The target is [0019](../decisions/0019-sveltekit-starts-trusted-traces.md): SvelteKit starts the trace, each of our

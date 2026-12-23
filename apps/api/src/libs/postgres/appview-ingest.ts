@@ -9,7 +9,7 @@
 // Raw SQL where a write depends on another table or on the row it replaces, and for the row lock.
 import { createDb, type Db, type Pool, type Tx } from "@unset-sh/db";
 import { appviewComparison, appviewPageChange, appviewReaderTurn, appviewRecord } from "@unset-sh/db/schema";
-import { and, eq, gt, inArray, lte, sql } from "drizzle-orm";
+import { and, eq, gt, inArray, lt, lte, or, sql } from "drizzle-orm";
 import { MAIN_PAGE, PAGE_COLLECTION } from "../../shared/documents/visibility.ts";
 import { asIndexed, isMainPage, type TapEvent } from "../tap/event.ts";
 import { PUBLIC_RECORDS } from "../tap/public-records.ts";
@@ -105,15 +105,15 @@ async function writeMainPage(tx: Tx, event: RecordEvent, limit?: Limit): Promise
   }
 }
 
-/** Moves the rows at `keys` forward to `rev`, at which the PDS still had them as they are. */
-async function confirmRecords(tx: Tx, did: string, keys: readonly RecordKey[], rev: string, limit: Limit) {
+/** Puts the rows at `keys`, which the caller holds, at the revision `rev`. */
+async function restamp(tx: Tx, did: string, keys: readonly RecordKey[], rev: string, limit: Limit) {
   await within(limit, tx);
   const list = (values: readonly string[]) => sql`${sql.param([...values])}::text[]`;
   await tx.execute(sql`
     UPDATE appview.record r SET rev = ${rev}
     FROM unnest(${list(keys.map(({ collection }) => collection))}, ${list(keys.map(({ rkey }) => rkey))})
       AS k (collection, rkey)
-    WHERE r.did = ${did} AND r.collection = k.collection AND r.rkey = k.rkey AND r.rev < ${rev}`);
+    WHERE r.did = ${did} AND r.collection = k.collection AND r.rkey = k.rkey AND r.rev <> ${rev}`);
 }
 
 /** The one channel there is, Tap's. */
@@ -122,6 +122,12 @@ const CHANNEL = "tap";
 const PASS = "everyone";
 /** Rows a comparison reads and changes in one transaction. */
 const COMPARED = 100;
+/**
+ * A row stored this long ago at a later revision than the PDS has now is of a repo that was put back to an earlier state:
+ * a repo's revision only grows otherwise (atproto.com/specs/repository). Longer than reading and comparing one takes, so
+ * a write made meanwhile is never taken for one, nor is a PDS that answers a little behind.
+ */
+const PUT_BACK_AFTER = sql`now() - interval '1 hour'`;
 
 /** This process has lost the channel to another one, or its lock with nobody there yet: it stores nothing any more. */
 export class ReaderReplacedError extends Error {
@@ -290,7 +296,8 @@ export function createIndexWriter(pool: Pool) {
     /**
      * Makes the index's records of `did` in `collections` what the PDS had at `rev`: `listed`, every record it holds in
      * them. Tap never reports some deletes (indigo #1561) nor what it could not check. A write newer than `rev` is
-     * left alone, and one of a type that is not public goes. A row that is right is now known to be so at `rev`, so a
+     * left alone unless it is from before the repo was put back (`PUT_BACK_AFTER`), and one of a type that is not public
+     * goes. A row that is right is now known to be so at `rev`, so a
      * late write from in between does not replace it. A record missing here is not added: a delete Tap reported since
      * `rev` leaves nothing to tell it by.
      * Each transaction takes some of the rows, and each change is right by itself. Once `limit` is reached this throws,
@@ -310,12 +317,17 @@ export function createIndexWriter(pool: Pool) {
         const changed = { removed: 0, corrected: 0 };
         const last = await transactionWithin(db, limit, async (tx) => {
           const rows = await tx
-            .select({ collection: appviewRecord.collection, rkey: appviewRecord.rkey, cid: appviewRecord.cid })
+            .select({
+              collection: appviewRecord.collection,
+              rkey: appviewRecord.rkey,
+              cid: appviewRecord.cid,
+              later: sql<boolean>`${appviewRecord.rev} > ${rev}`,
+            })
             .from(appviewRecord)
             .where(
               and(
                 eq(appviewRecord.did, did),
-                lte(appviewRecord.rev, rev),
+                or(lte(appviewRecord.rev, rev), lt(appviewRecord.indexedAt, PUT_BACK_AFTER)),
                 inArray(appviewRecord.collection, [...collections]),
                 after &&
                   sql`(${appviewRecord.collection}, ${appviewRecord.rkey}) > (${after.collection}, ${after.rkey})`,
@@ -324,6 +336,9 @@ export function createIndexWriter(pool: Pool) {
             .orderBy(appviewRecord.collection, appviewRecord.rkey)
             .limit(COMPARED)
             .for("update");
+          const putBack = rows.filter(({ later }) => later);
+          // First, as nothing is written over a later revision.
+          if (putBack.length > 0) await restamp(tx, did, putBack, rev, limit);
           const right: RecordKey[] = [];
           for (const { collection, rkey, cid } of rows) {
             const now = there.get(`${collection}/${rkey}`);
@@ -339,7 +354,7 @@ export function createIndexWriter(pool: Pool) {
             await (isMainPage(collection, rkey) ? writeMainPage(tx, event, limit) : writeRecord(tx, event, limit));
             changed[write.action === "delete" ? "removed" : "corrected"] += 1;
           }
-          if (right.length > 0) await confirmRecords(tx, did, right, rev, limit);
+          if (right.length > 0) await restamp(tx, did, right, rev, limit);
           return rows.length < COMPARED ? undefined : rows.at(-1);
         });
         done.removed += changed.removed;

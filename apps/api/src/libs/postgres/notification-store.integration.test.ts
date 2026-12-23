@@ -118,18 +118,34 @@ describe("notification store", () => {
     expect((await store.list(alice, 10)).map((entry) => entry.reason)).toEqual(["sign_in"]);
   });
 
-  test("a cursor pages to older entries, and another member's or a missing entry yields none", async () => {
+  test("a cursor pages to older entries, also once the entry it was given with is gone, and never to another member's", async () => {
     const store = listingEntries();
     const alice = member(at(0));
     const bob = member(at(0));
     const [a, b, c] = await sent(alice, [1, 2, 3]);
-    const [bobs] = await sent(bob, [4]);
-    if (a === undefined || b === undefined || c === undefined || bobs === undefined) throw new Error("not stored");
-    expect((await store.list(alice, 10, c)).map((entry) => entry.id)).toEqual([b, a]);
-    expect((await store.list(alice, 1, b)).map((entry) => entry.id)).toEqual([a]);
-    expect(await store.list(alice, 10, a)).toEqual([]);
-    expect(await store.list(alice, 10, bobs)).toEqual([]);
-    expect(await store.list(alice, 10, crypto.randomUUID() as NotificationId)).toEqual([]);
+    await sent(bob, [4]);
+    if (a === undefined || b === undefined || c === undefined) throw new Error("not stored");
+    const [atC, atB, atA] = (await store.list(alice, 10)).map((entry) => entry.position);
+    const [atBobs] = (await store.list(bob, 10)).map((entry) => entry.position);
+    expect((await store.list(alice, 10, atC)).map((entry) => entry.id)).toEqual([b, a]);
+    expect((await store.list(alice, 1, atB)).map((entry) => entry.id)).toEqual([a]);
+    expect(await store.list(alice, 10, atA)).toEqual([]);
+    expect((await store.dismiss(alice, [b])).map((entry) => entry.id)).toEqual([b]);
+    expect((await store.list(alice, 10, atB)).map((entry) => entry.id)).toEqual([a]);
+    // Another member's position is only a moment: it lists the reader's own older entries.
+    expect((await store.list(alice, 10, atBobs)).map((entry) => entry.id)).toEqual([c, a]);
+  });
+
+  test("a cursor tells entries of the same moment apart", async () => {
+    const store = listingEntries();
+    const alice = member(at(0));
+    for (let sent = 0; sent < 3; sent++) await store.insert(alice.userId, { reason: "new_follower" }, at(1));
+    const all = await store.list(alice, 10);
+    const second = all[1];
+    if (second === undefined) throw new Error("not stored");
+    expect((await store.list(alice, 10, second.position)).map((entry) => entry.id)).toEqual([
+      all[2]?.id as NotificationId,
+    ]);
   });
 
   test("a chat key reset is hidden from the session that asked for it for a day, and shown to every other", async () => {

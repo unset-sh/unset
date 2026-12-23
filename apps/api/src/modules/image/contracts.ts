@@ -2,6 +2,23 @@ import type { Did } from "../../shared/identity/index.ts";
 import type { Pixels } from "../../shared/records/image.ts";
 import type { Pdq } from "./safety.ts";
 
+/** A PDQ hash as the image worker writes one. */
+const PDQ = /^[0-9a-f]{64}$/;
+
+/**
+ * `value` when it is what the image worker answers for a picture, and undefined for anything else: one to three hashes,
+ * each with a whole quality from 0 to 100. Fewer would match no list, and so clear a picture nobody hashed.
+ */
+export function pictureHashes(value: unknown): readonly Pdq[] | undefined {
+  if (!Array.isArray(value) || value.length < 1 || value.length > 3) return undefined;
+  const pdqs = value.flatMap((entry: unknown) => {
+    const { hash, quality } = (entry ?? {}) as { readonly hash?: unknown; readonly quality?: unknown };
+    const usable = typeof hash === "string" && PDQ.test(hash) && Number.isInteger(quality);
+    return usable && Number(quality) >= 0 && Number(quality) <= 100 ? [{ hash, quality: Number(quality) }] : [];
+  });
+  return pdqs.length === value.length ? pdqs : undefined;
+}
+
 /** A library image's file, read from its owner's PDS (libs/atproto/public-image.ts). */
 export type LibraryImagesPort = {
   read(
@@ -33,15 +50,22 @@ export type PrivateImagesPort = {
   >;
 };
 
+/** What is still asked of a file that was read before anyone is given it: the checks, which may take a while. */
+export type ReadPicture = (
+  file: Extract<Awaited<ReturnType<LibraryImagesPort["read"]>>, { readonly ok: true }>,
+) => ReturnType<LibraryImagesPort["read"]>;
+
 /**
  * A picture on a community tab unset's group host keeps (libs/atproto/group-host/tab-images.ts): from the Public
- * tab for anyone, from another tab for a `viewer` the host lets read it.
+ * tab for anyone, from another tab for a `viewer` the host lets read it. The host is asked whether they may once more
+ * after `screen` answered, and until then nothing of its answer is told.
  */
 export type CommunityImagesPort = (
   group: Did,
   rkey: string,
   cid: string,
   viewer: Did | undefined,
+  screen: ReadPicture,
 ) => ReturnType<LibraryImagesPort["read"]>;
 
 /**
@@ -75,6 +99,9 @@ export type PagePictureScreen = (bytes: Uint8Array, at: PictureAt) => ReturnType
 export type ScreenCounts = {
   readonly start: (account: string) => Promise<{ readonly giveBack: () => Promise<void> } | "account" | "all">;
 };
+
+/** A picture file's `fileKey` (found-pictures.ts) and what the image worker answered for it. */
+export type FileHashes = { readonly file: string; readonly pdqs: readonly Pdq[] };
 
 /**
  * The hashes of files the known-abuse screen cleared, by `fileKey` (found-pictures.ts), so that no file is hashed twice:

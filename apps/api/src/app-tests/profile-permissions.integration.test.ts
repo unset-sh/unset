@@ -950,14 +950,15 @@ describe("an account its host does not serve", () => {
     }
   });
 
-  test("signed in, they reach only the routes named as open to them", async () => {
-    const app = api();
-    for (const owner of Object.values(INACTIVE)) {
+  test.each(Object.entries(INACTIVE))(
+    "signed in, a %s member reaches only the routes named as open to them",
+    async (_status, owner) => {
+      const app = api();
       const open: string[] = [];
+      // Once for all routes: had one ended the session, those after it would answer 401 and count as open.
+      tokens.set(owner, await members.signIn(owner));
       for (const [route, policy] of Object.entries(routeAuthz(app))) {
         if (policy === "public" || route.startsWith("GET /openapi")) continue;
-        // Each route anew: some of them end the session.
-        tokens.set(owner, await members.signIn(owner));
         const { path, init } = sampleOf(route);
         const headers = { ...init.headers, authorization: `Bearer ${tokens.get(owner)}` };
         const response = await app.handle(new Request(`http://backend${path}`, { ...init, headers }));
@@ -965,8 +966,8 @@ describe("an account its host does not serve", () => {
         if (response.status !== 403 || !body.includes('"forbidden"')) open.push(route);
       }
       expect(open.toSorted()).toEqual(Object.values(OPEN_WHILE_INACTIVE).flat().toSorted());
-    }
-  });
+    },
+  );
 
   test("signed in, they see of another member's page what a visitor sees", async () => {
     for (const reader of Object.values(INACTIVE)) tokens.set(reader, await members.signIn(reader));
@@ -1165,7 +1166,7 @@ const OPERATIONS: Parameters<typeof testDeps>[0] = {
     takeStepUp: async () => null,
   },
   notifications: {
-    list: forSession({ ok: true, list: { entries: [], count: 0, more: false, waiting: false } }),
+    list: forSession({ ok: true, list: { entries: [], count: 0, next: null, waiting: false } }),
     markSeen: forSession({ ok: true }),
   },
   deletionRequests: { ...testDeps().deletionRequests, current: forSession(null) },
@@ -1223,10 +1224,12 @@ describe("a member's own routes", () => {
     const before = await inbox(mine);
     expect(before.entries.map((entry) => [entry.text, entry.seen])).toEqual([[mine, false]]);
     const id = before.entries[0]?.id;
+    const cursor = `${Date.now() * 1000}_${id}`;
     expect((await as(theirs, "/me/notifications/seen", { upTo: id })).status).toBe(204);
     expect((await as(theirs, "/me/notifications/dismissals", { ids: [id] })).status).toBe(204);
     expect((await as(theirs, "/me/notifications/dismissals", { upTo: id })).status).toBe(204);
-    expect((await as(theirs, `/me/notifications?cursor=${id}`)).body.data).toEqual([]);
+    const page = (await as(theirs, `/me/notifications?cursor=${cursor}`)).body.data as { text: string }[];
+    expect(page.map(({ text }) => text)).toEqual([theirs]);
     expect(await inbox(mine)).toEqual(before);
     expect((await inbox(theirs)).entries.map((entry) => [entry.text, entry.seen])).toEqual([[theirs, false]]);
     // The same calls by the member the entry belongs to do take effect.

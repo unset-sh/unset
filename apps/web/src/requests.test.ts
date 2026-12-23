@@ -206,6 +206,34 @@ describe("deadlines and callers who leave", () => {
     await until(() => seen.hungUp === 1, "the API call was stopped");
   }, 15_000);
 
+  describe("an API process that dies on a call", () => {
+    /** Takes the call to `path` and closes the connection without an answer. */
+    const dies = (method: string, path: string) => {
+      special = (call) => {
+        if (call.method === method && call.path === path) throw new Error("gone");
+        return undefined;
+      };
+    };
+
+    test("leaves a page that says to try again", async () => {
+      dies("GET", "/me/style");
+      const answer = await web.call("/settings/appearance", { headers: cookieOf(tokenOf("anna")) });
+      expect(answer.status).toBe(503);
+      expect(answer.body).toContain("This is unavailable right now. Try again soon.");
+      expect(answer.body).not.toContain("Something went wrong");
+    });
+
+    test("leaves a save that nobody calls failed", async () => {
+      dies("PATCH", "/me/style");
+      const fields = "was-cid=&was-accent=default&was-typography=default&accent=blue&typography=default";
+      const answer = await web.call(`/settings/appearance?member=${didOf("anna")}`, form(tokenOf("anna"), fields));
+      expect(asked("/me/style").filter(({ method }) => method === "PATCH")).toHaveLength(1);
+      expect(answer.status).toBe(503);
+      expect(answer.body).toContain("whether it went through");
+      expect(answer.body).not.toContain("This is unavailable right now");
+    });
+  });
+
   test("a sign-out past its deadline does not send back the session it may have ended", async () => {
     const seen = silent("/auth/sign-out");
     const unanswered = special;
