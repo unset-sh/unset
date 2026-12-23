@@ -2,7 +2,7 @@
 // and tells a person when it fails (the staging README, "Health, metrics and alerts"):
 //   bun --no-env-file src/attention.ts
 // It prints one line for each sign, with a number and nobody's name, and ends with 1 when there is one.
-import { askProbe, CERT_WARN_DAYS, type ProbeAnswer } from "@unset-sh/server-kit";
+import { askProbe, bootOrExit, CERT_WARN_DAYS, defineConfig, int, type ProbeAnswer } from "@unset-sh/server-kit";
 
 /** The number in the health answer, from what value somebody has to act, and what it means. */
 const SIGNS: readonly { readonly name: string; readonly from: number; readonly means: string }[] = [
@@ -53,7 +53,8 @@ export async function lasting(
 }
 
 if (import.meta.main) {
-  const port = Number(process.env.PROBE_PORT ?? "8081");
+  // This key alone, as config.ts declares it: the app's whole config would open every secret for one number.
+  const { PROBE_PORT: port } = bootOrExit(defineConfig({ PROBE_PORT: int({ min: 1024, max: 65535, default: 8081 }) }));
   const wrong = await lasting(
     () => askProbe(port),
     () => Bun.sleep(60_000),
