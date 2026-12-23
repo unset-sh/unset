@@ -22,6 +22,12 @@ import { wireTabLease } from "./communities.ts";
 import { createFounderEndPass } from "./founder-ends.ts";
 import { startGroupHost } from "./test-group-host.ts";
 
+/** Nobody knows a server as ours, so nobody has to leave places for it. */
+const NO_SHARE = {
+  config: { SIGN_UP_SERVER: undefined },
+  identity: { pdsOf: () => Promise.resolve(new URL("https://pds.example")) },
+};
+
 const silent: Logger = { info: () => {}, warn: () => {}, error: () => {}, logError: () => {} };
 
 /** A community is made through the host each time, some seconds on a machine that emulates its processor. */
@@ -49,7 +55,7 @@ type Answered = {
 
 /** The API as `who` uses it; `between` sees each request to the host first. */
 function api(between?: Parameters<typeof host.through>[0], active = true) {
-  const lease = wireTabLease({ log: silent, memberServerLockPool: locks });
+  const lease = wireTabLease({ log: silent, memberServerLockPool: locks, ...NO_SHARE });
   const fetch = host.through(between);
   const options = {
     url: host.url,
@@ -583,6 +589,25 @@ test("the host ends an app's grant as its member leaves or is put out, and that 
     else await host.putOut(admin, grant.group, who);
     expect(await grant.renews()).toBe(false);
   }
+});
+
+test("an admin who left and joined again acts for the community, though the host ended the grant they had before", async () => {
+  const { admin, second } = await community();
+  const { group, ...grant } = await host.grantTo(second);
+  await host.joins(admin, group);
+  await host.setRoles(second, group, admin, ["member", "admin"]);
+  const send = api();
+  // Each its own card: a second new one under the same key is a conflict.
+  const save = async (text: string, key: string) =>
+    (await send(second, "PATCH", `/communities/${group}/tabs/public/documents`, card(text, key))).body.saved;
+  expect(await save("before", "3jzfcijpj2z2a")).toHaveLength(1);
+  await host.ask(second, "org.atgrp.leaveGroup", { group });
+  expect(await save("while away", "3jzfcijpj2z2b")).toBeUndefined();
+  await host.joins(second, group);
+  await host.setRoles(admin, group, second, ["member", "admin"]);
+  // Each save asks the host for a token of its own, so the ended grant is neither used nor in the way.
+  expect(await save("back", "3jzfcijpj2z2c")).toHaveLength(1);
+  expect(await grant.renews()).toBe(false);
 });
 
 test("a tab's editor is told by what the host lets a role write: its cards, not some other record", async () => {

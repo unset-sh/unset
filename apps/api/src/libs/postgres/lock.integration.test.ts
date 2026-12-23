@@ -3,6 +3,7 @@
 // idle_in_transaction_session_timeout 10 s). Two pools stand in for two backend replicas.
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { type AddressInfo, connect, createServer, type Socket } from "node:net";
+import { inChangeTime } from "../../shared/change-time.ts";
 import type { LogEvent, LogFields, Logger } from "../../shared/log/index.ts";
 import { LockError, LockNamespace, lockNumber, type LockPool, withAdvisoryLock } from "./lock.ts";
 import { MIGRATE_LOCK_ID } from "@unset-sh/db/migrate";
@@ -184,6 +185,25 @@ describe("advisory lock", () => {
     await again.started;
     expect(await codeOf(hold(lock, mine, 10, { waitMs: 5_000, queueMs: 100 }).done)).toBe("lock.timeout");
     await again.done;
+  }, 30_000);
+
+  test("no_wait_of_a_change_outlasts_the_change", async () => {
+    const [{ lock }, elsewhere] = [await replica(1), await replica(1)];
+    const held = Promise.withResolvers<void>();
+    const inChange = async (key: string) => {
+      const start = performance.now();
+      const refused = await inChangeTime(() => codeOf(hold(lock, key, 0, { waitMs: 5_000, queueMs: 5_000 }).done), 300);
+      return { refused, soon: performance.now() - start < 1_500 };
+    };
+    // In another copy of the API the same member's lock, here every connection.
+    const same = hold(elsewhere.lock, DID, 0, { gate: held.promise });
+    await same.started;
+    expect(await inChange(DID)).toEqual({ refused: "lock.timeout", soon: true });
+    const others = hold(lock, "did:plc:other", 0, { gate: held.promise });
+    await others.started;
+    expect(await inChange("did:plc:mine")).toEqual({ refused: "lock.timeout", soon: true });
+    held.resolve();
+    expect(await Promise.all([same.done, others.done])).toEqual(["held", "held"]);
   }, 30_000);
 
   test("one_member's_waiting_work_leaves_the_other_connections_to_others", async () => {

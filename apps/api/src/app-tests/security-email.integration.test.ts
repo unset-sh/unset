@@ -319,7 +319,7 @@ async function overlapping(
   first: () => ReturnType<typeof ask>,
   second: (to: Api) => ReturnType<typeof ask>,
 ) {
-  await admin(`CREATE OR REPLACE FUNCTION public.hold_write() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+  await admin(`CREATE OR REPLACE FUNCTION public.hold_write() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER AS $$ BEGIN
     PERFORM pg_advisory_xact_lock(${HELD});
     ${at.table === "verification" ? `NEW."createdAt" := clock_timestamp();` : ""}
     RETURN NEW; END $$`);

@@ -3,7 +3,7 @@
 import { fail } from "@sveltejs/kit";
 import { layoutField, placesField } from "#lib/card-board/layout.ts";
 import { ERROR_CODES, type ErrorCode, messageOf } from "#lib/errors/index.ts";
-import type { DocumentDraft, DocumentSave, Refusal } from "#lib/server/accounts/index.ts";
+import type { DocumentDraft, DocumentSave, PageSave, Refusal } from "#lib/server/accounts/index.ts";
 import { MAX_SAVE_BYTES } from "#lib/page-editor/limits.ts";
 import { draftsOfForm, isOutdated, opOf } from "#lib/page-editor/save-form.ts";
 
@@ -56,14 +56,16 @@ export async function savePage(
   }
   const saved = await write(documents, form.get("firstPage") === "1");
   if (!saved.ok) {
-    // A sign-in that ended, or one from before the save's scopes, stops the whole save: nothing was written, and the
-    // page says to sign in again.
+    // A sign-in or a grant that ended, or one from before the save's scopes, stops the whole save: nothing was written,
+    // and the page says to sign in again or to reconnect.
     const stopped = saved.sessionEnded
-      ? "session_ended"
-      : saved.code === codes.signInAgain
-        ? "scope_missing"
-        : undefined;
-    const save: DocumentSave | null =
+      ? "signed_out"
+      : saved.code === "login.reconnect"
+        ? "session_ended"
+        : saved.code === codes.signInAgain
+          ? "scope_missing"
+          : undefined;
+    const save: PageSave | null =
       stopped === undefined
         ? null
         : {

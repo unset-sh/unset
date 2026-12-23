@@ -124,6 +124,7 @@ function pds() {
       return { kind: "ok", value: await op(agent, memberClient(agent, DID)) };
     } catch (error) {
       const { status, error: xrpcError } = error as { status: number; error: string };
+      if (xrpcError === "ScopeMissingError") return { kind: "scope_missing" };
       return status === 400 ? { kind: "rejected", xrpcError, status } : { kind: "transient", code: "pds_unavailable" };
     }
   }) as PdsCall;
@@ -132,18 +133,13 @@ function pds() {
     pdsCall(context(), DID, (_agent, client) => applyWrites(client, SPACE, writes.map(spaceWrite)), {
       idempotent: false,
     });
-  const unfenced = { batches: 0, allowed: true };
-  const repo = createSpaceCardRepo(pdsCall, undefined, () => {
-    unfenced.batches += 1;
-    return unfenced.allowed;
-  });
+  const repo = createSpaceCardRepo(pdsCall);
   return {
     state,
     repo,
     /** The same repo, which keeps the space's address in `turn`. */
-    inTurn: (turn: Map<string, string>) => createSpaceCardRepo(pdsCall, undefined, undefined, () => turn),
+    inTurn: (turn: Map<string, string>) => createSpaceCardRepo(pdsCall, undefined, () => turn),
     older,
-    unfenced,
     pdsCall,
     preferences: createPrivateRecord(pdsCall, "sh.unset.preferences", "self"),
   };
@@ -412,15 +408,14 @@ test("an older image, which knows no fence, and this one both write to the same 
   expect(await create(w.repo, await headOf(w.repo))).toMatchObject({ ok: true });
 });
 
-test("each batch of a sign-in older than the fence is counted, and none once it may write the fence", async () => {
+test("a sign-in that may not write the fence saves nothing and is told so, until the member signs in again", async () => {
   const w = pds();
-  w.state.beforeFence = true;
   await create(w.repo, await headOf(w.repo));
-  expect(await update(w.repo, await headOf(w.repo), "newer")).toMatchObject({ ok: true });
-  expect(w.unfenced.batches).toBe(2);
+  w.state.beforeFence = true;
+  expect(await update(w.repo, await headOf(w.repo), "newer")).toEqual({ ok: false, failure: "scope_missing" });
+  expect(await w.repo.loadCard(DID, KEY)).toMatchObject({ value: card });
   w.state.beforeFence = false;
   expect(await update(w.repo, await headOf(w.repo), "newest")).toMatchObject({ ok: true });
-  expect(w.unfenced.batches).toBe(2);
 });
 
 describe("a library image in a member's private space", () => {
@@ -871,7 +866,7 @@ describe("clearing a member's records once their sign-in lock is lost", () => {
           },
         }),
       },
-      endSessions: async () => undefined,
+      forgetGrant: async () => undefined,
       tokenSetRemains: async () => true,
       attempt: (use) => use(),
       log: { info: () => undefined, warn: () => undefined, error: () => undefined, logError: () => undefined },
@@ -1035,7 +1030,7 @@ test.each(["add", "remove"] as const)(
       const { pdsCall } = createPdsCall({
         client: { restore: async () => ({ did: DID, fetchHandler }) },
         attempt: (use) => use(),
-        endSessions: async () => undefined,
+        forgetGrant: async () => undefined,
         tokenSetRemains: async () => true,
         log: { warn: () => undefined } as never,
       });
@@ -1052,10 +1047,9 @@ describe("a member's records that a later turn may overtake", () => {
   const [BLOCK, FENCE, OTHER] = ["sh.unset.graph.block", "sh.unset.fence", "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb"];
   const setUp = () => {
     const w = pds();
-    const logged: string[] = [];
-    const own = createFencedRecords(w.pdsCall, { warn: (event) => void logged.push(event) });
+    const own = createFencedRecords(w.pdsCall);
     const fence = () => [...w.state.records.keys()].filter((key) => key.startsWith(FENCE)).toSorted();
-    return { ...w, own, logged, fence, there: () => w.state.records.get(`${BLOCK}/${OTHER}`) };
+    return { ...w, own, fence, there: () => w.state.records.get(`${BLOCK}/${OTHER}`) };
   };
   const block = (n: number) => ({ $type: BLOCK, n });
 
@@ -1122,13 +1116,15 @@ describe("a member's records that a later turn may overtake", () => {
     expect(there()).toEqual(block(2));
   });
 
-  test("go without the fence for a sign-in from before it, and the log says so", async () => {
-    const { own, state, logged } = setUp();
-    state.space = SPACE;
+  test("are neither written nor removed by a sign-in that may not write the fence, which is told so", async () => {
+    const { own, state, there } = setUp();
+    await own.put(DID, BLOCK, OTHER, block(1));
     state.beforeFence = true;
-    expect(await own.put(DID, BLOCK, OTHER, block(1))).toMatchObject({ ok: true });
-    expect(await own.refuseLate(DID)).toMatchObject({ ok: true });
-    expect([state.puts, logged]).toEqual([1, ["pds.space_unfenced", "pds.space_unfenced"]]);
+    const refused = { ok: false, failure: "scope_missing" } as const;
+    expect(await own.put(DID, BLOCK, OTHER, block(2))).toEqual(refused);
+    expect(await own.remove(DID, BLOCK, OTHER)).toEqual(refused);
+    expect(await own.refuseLate(DID)).toEqual(refused);
+    expect([there(), state.puts]).toEqual([block(1), 0]);
   });
 
   test("need no space to have nothing on its way", async () => {

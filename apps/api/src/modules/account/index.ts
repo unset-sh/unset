@@ -232,6 +232,7 @@ export function plugin({
             case "unfinished_records_left":
               return status(202, { finished: false, recordsLeft: true });
             case "no_session":
+            case "session_ended":
               return status(401, problem(401, outcome));
             case "records_refused":
               return status(403, problem(403, outcome));

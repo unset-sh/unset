@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { join } from "node:path";
 import { BodyTooLargeError, readCapped } from "./index.ts";
 
@@ -76,6 +76,22 @@ describe("readCapped", () => {
     expect(bytes.buffer.byteLength).toBe(24);
   });
 
+  test("a_body_longer_than_it_declares_is_not_copied_for_each_part", async () => {
+    const sizes = new Set<number>();
+    const set = spyOn(Uint8Array.prototype, "set").mockImplementation(function (this: Uint8Array) {
+      sizes.add(this.byteLength);
+    });
+    try {
+      const { message } = counted(1_000, 1_000);
+      message.headers.set("content-length", "5");
+      expect((await readCapped(message, 2_000_000)).byteLength).toBe(1_000_000);
+    } finally {
+      set.mockRestore();
+    }
+    // Each size is a new piece of memory the parts so far were copied to.
+    expect(sizes.size).toBeLessThan(20);
+  });
+
   // In a process of its own, where nothing else moves the reading.
   test("a_large_body_that_declares_its_length_is_held_once", async () => {
     const script = `
@@ -101,6 +117,28 @@ describe("readCapped", () => {
     const { size, megabytes } = (await new Response(run.stdout).json()) as { size: number; megabytes: number };
     expect(size).toBe(60_000_000);
     expect(megabytes).toBeLessThan(90);
+  });
+
+  // In a process of its own, too. The memory asked for counts, touched or not.
+  test("a_body_that_does_not_arrive_takes_no_room_for_what_it_declares", async () => {
+    const script = `
+      const { readCapped } = await import(${JSON.stringify(join(import.meta.dirname, "read-capped.ts"))});
+      const { heapStats } = await import("bun:jsc");
+      const held = () => (Bun.gc(true), heapStats().extraMemorySize);
+      const SIZE = 60_000_000;
+      const before = held();
+      const stop = new AbortController();
+      const readings = Array.from({ length: 5 }, () => {
+        const body = new ReadableStream({ start: (controller) => controller.enqueue(new Uint8Array(10)) });
+        return readCapped({ body, headers: new Headers({ "content-length": String(SIZE) }) }, SIZE, stop.signal).catch(() => 0);
+      });
+      await Bun.sleep(50);
+      console.log(held() - before);
+      stop.abort();
+      await Promise.all(readings);
+    `;
+    const run = Bun.spawn([process.execPath, "-e", script], { stdout: "pipe", stderr: "inherit" });
+    expect(Number(await new Response(run.stdout).text())).toBeLessThan(5_000_000);
   });
 
   test("rejects_with_the_signal_reason_when_aborted_mid_read", async () => {

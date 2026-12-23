@@ -58,7 +58,7 @@ database or its applied history.
 `schema-catalog.integration.test.ts` does compare them with a database: it migrates a disposable one and checks each
 table's columns (type, `NOT NULL`, whether a default exists), primary key, unique constraints, indexes, foreign keys
 and check names against the Drizzle schemas, in both directions. The hand-written migrations (0003 to 0008) are the
-source of truth for the auth tables and the `types.did`/`types.sealed` domains. The migration `align_schema_snapshot`
+source of truth for the auth tables and the `types.did`/`types.sealed` domains, and `sign_in_jwe` for `types.jwe`. The migration `align_schema_snapshot`
 changes no table; it only moves the snapshot baseline to the corrected schemas, so its SQL is `SELECT 1`. Do not
 copy that pattern for a real change.
 
@@ -73,18 +73,24 @@ ends with an exit code, so it runs the same as a one-shot Compose service (`migr
 arguments `/app/packages/db/src/migrate-cli.ts`, the `PG_*` configuration, and the role password files in
 `/run/secrets`.
 
-| Exit | Meaning                                                                                              |
-| ---- | ---------------------------------------------------------------------------------------------------- |
-| 0    | Every migration is applied and the role passwords are set, or the database is ahead of this release  |
-| 1    | It could not finish (connection, role, lock, SQL or password file); no migration was applied in part |
-| 2    | An applied migration was edited                                                                      |
-| 3    | A pending migration does not follow the applied ones                                                 |
-| 78   | The configuration is invalid                                                                         |
+| Exit | Meaning                                                                                             |
+| ---- | --------------------------------------------------------------------------------------------------- |
+| 0    | Every migration is applied and the role passwords are set, or the database is ahead of this release |
+| 1    | It could not finish (connection, role, lock, SQL or password file); see below what is in place      |
+| 2    | An applied migration was edited                                                                     |
+| 3    | A pending migration does not follow the applied ones, or an applied one has no file here            |
+| 78   | The configuration is invalid                                                                        |
 
-Running it again is safe after any of these. A run cut off midway leaves nothing applied; Postgres may hold its lock
-until the statement it was running ends, and the next run waits up to a minute for it.
+A run does two things, each complete by itself: first all pending migrations in one transaction, then all role passwords
+in another. Cut off in the first, it leaves nothing applied. Cut off in the second, or stopped there by a password file,
+it leaves the migrations applied and every password as it was. Both must succeed (exit 0) before the new version starts,
+and running it again is the repair after any of these. Postgres may hold the lock of a run that was cut off until its
+statement ends, and the next run waits up to a minute for it.
 
-The role passwords are read and set before the lock is released, so two runs never interleave them. The lock does not
+A run works in one session, which holds its lock. When that session ends, the run stops with `connection_lost` before
+the next statement and never connects again.
+
+The role passwords are read and set in that session before the lock is released, so two runs never interleave them. The lock does not
 know which files are newer: the run that takes it last wins. Rotate a password only when no other run can overlap
 ([staging](../../../deploy/environments/staging/README.md)).
 
@@ -92,14 +98,54 @@ know which files are newer: the run that takes it last wins. Rotate a password o
 
 The API and the indexer never apply migrations. Before opening a pool each compares its own migration
 files with the ledger, as its own role (`schemaState` in `packages/db`), and exits 1 with `database.schema_refused` if
-one is missing, was applied from other SQL, or the ledger cannot be read. While Postgres does not answer it retries for
+one is missing, was applied from other SQL, or the ledger cannot be read. Where the command would refuse as well it gives
+the same answer: `out_of_order`, `applied_file_missing` or `mixed_history`. While Postgres does not answer it retries for
 about 31 seconds first. A database ahead of the release is accepted, so an older release starts after a rollback.
 A database from before `ledger_read` (2026-12-22) reports `ledger_unreadable`, since that migration grants the reading.
 The chat door makes no such check.
 
+The same check reads what each login may do. Postgres lets every login take any advisory lock and store large objects, which
+belong to no table, so that no deletion or export would find them. Only the superuser can take that back, so the step that
+makes the database does (`packages/db/src/public-rights.ts` lists the rights), and a migration gives each process the locks
+it needs:
+
+- **A login cannot come in,** as it is not there, has no `LOGIN` or may not connect to this database:
+  `database.schema_refused` with `login_missing`, exit 1. `plugin_operator` is optional. Whether its password is right shows
+  only when it signs in.
+- **A login lacks a lock its work needs:** `database.schema_refused` with `locks_refused`, exit 1.
+- **A login may do more than it needs,** as in a database where the step did not run: where every account is a test account
+  the process logs the error `database.rights_open`, and starts. Anywhere else neither the API nor the indexer does:
+  `database.schema_refused` with `rights_open`, exit 1. `WEB_ORIGIN` and `PICTURE_CHECK` decide, as for the known-abuse
+  picture list, and the indexer is given the API's.
+
+The line has how many there are as `count`, and the first login and right as `role` and `right`. When rights are open, run
+[`close-public-rights.sql`](../../../deploy/services/postgres/close-public-rights.sql) there once, as the superuser. It
+closes what everyone was given. A right somebody gave one login, or a group it is in, stays, and nothing takes it away by
+itself. This lists every right with who was given it (empty or `=X` is everyone, `door=X` that login, another name a group). Compare
+it with `LOCK_RIGHTS` in `public-rights.ts`:
+
+```sql
+SELECT r.rolname, p.oid::regprocedure AS "right", p.proacl
+  FROM pg_proc p, pg_roles r
+ WHERE r.rolname IN ('migrator', 'backend', 'backend_auth', 'door', 'indexer', 'plugin_operator')
+   AND p.proname ~ '^(pg_(try_)?advisory_(xact_)?lock|lo_|loread$|lowrite$)'
+   AND has_function_privilege(r.oid, p.oid, 'EXECUTE')
+ ORDER BY 1, 2;
+```
+
+Then `REVOKE EXECUTE ON FUNCTION <right> FROM <login>`, or `REVOKE <group> FROM <login>` once you know what else the group
+gives it. For `connect(<database>)` it is `REVOKE CONNECT ON DATABASE <database> FROM <login>`. A missing lock is given
+with `GRANT EXECUTE ON FUNCTION <right> TO <login>`, and a login comes in again with `ALTER ROLE <login> LOGIN` and
+`GRANT CONNECT ON DATABASE <database> TO <login>`.
+
+A migration that needs a lock function `migrator` does not hold fails with 42501: add it to the list, to the places its
+test names, and run the file on every database that exists.
+
 The runner lints local SQL before connecting, checks `current_user`, takes a session advisory lock, then
 compares applied hashes. It rejects an edited applied migration and a missing folder that sorts before
-an already-applied folder. If the database has every migration of this checkout and more, it reports
+an already-applied folder (`out_of_order`). It also rejects a ledger with a migration from before its newest known one that
+has no folder here (`applied_file_missing`): no rollback leads there, so the folder was deleted or renamed. Bring it back
+with its SQL unchanged. If the database has every migration of this checkout and more, it reports
 `database_ahead` and applies nothing, supporting rollback to compatible application code. If it has others but lacks one of this checkout, the histories have
 parted and the run fails with `mixed_history`; the startup check gives the same answer. This does not
 make an incompatible contract migration reversible.
@@ -107,6 +153,29 @@ make an incompatible contract migration reversible.
 Drizzle's ledger upgrade and all pending SQL run inside one outer transaction. Failure rolls both back;
 closing the connection releases its lock. Logs carry fixed reasons, counts and SQLSTATE values, not
 driver messages or row contents.
+
+## Before the first run of this release on an older database
+
+For a database last migrated before `lock_rights` (2026-12-23). A new environment starts empty and needs none of this.
+
+- **Close the rights** with `close-public-rights.sql`, as above.
+- **Is `plugin_operator` in use?** Put its password in `pg_plugin_operator_password` before the first run, which then keeps
+  it. The earlier release left no mark on a password it set, so a run without the file takes it away, and one with an empty
+  file switches the login off, as always.
+- **Look for holds without an end.** A hold is never made shorter, so one to `infinity` or a mistyped year stays for good.
+  A person decides about each, and nothing is shortened by itself:
+
+  ```sql
+  SELECT id, notified_at, held_until FROM evidence.package WHERE held_until > now() + interval '5 years';
+  ```
+
+- **Expect the inbox to wait** while `notice_arrival` runs. It writes every row of `app.notification` once and holds the
+  table until the run commits. With 20,000 rows that was under a second; measure it on a copy of a much larger one.
+- **A notice stored just then:** while the release from before `notice_arrival` still runs beside a later one, a notice it
+  is storing at that moment can count as seen before it was shown.
+
+An image without the migration `lock_rights` takes an empty `pg_plugin_operator_password` for a password that is too short, and its
+migration stops. To go back to one, deploy that commit with its own scripts and secrets.
 
 ## Compatibility with the original history
 

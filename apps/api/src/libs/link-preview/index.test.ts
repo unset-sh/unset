@@ -56,6 +56,31 @@ test("of a long text only the beginning is kept, however it is written", async (
   }
 });
 
+test("the picture has only the time its page left", async () => {
+  const given: (number | undefined)[] = [];
+  const guard: NetGuard = {
+    request: async (_policy: Policy, { timeoutMs }: GuardedRequest) => {
+      given.push(timeoutMs);
+      if (given.length > 1) throw new NetGuardError("egress.timeout");
+      await Bun.sleep(300);
+      return {
+        status: 200,
+        headers: new Headers({ "content-type": "text/html" }),
+        body: new TextEncoder().encode(PAGE),
+      };
+    },
+  };
+  const read = createLinkPreview({ guard, timeoutMs: 1_000, pageBytes: 1_000, pictureBytes: 1_000 });
+  // Without its picture in time the page's own words are still answered.
+  expect(await read("https://news.example/", STAYS)).toMatchObject({
+    ok: true,
+    preview: { title: "Tide & time — a walk" },
+  });
+  expect(given[0]).toBe(1_000);
+  expect(given[1]).toBeGreaterThan(0);
+  expect(given[1]).toBeLessThanOrEqual(710);
+});
+
 test("a caller who leaves ends the read of the page and of its picture", async () => {
   const signals: (AbortSignal | undefined)[] = [];
   const guard: NetGuard = {

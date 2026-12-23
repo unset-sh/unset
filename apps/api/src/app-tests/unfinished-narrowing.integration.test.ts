@@ -454,8 +454,7 @@ function memoryStore(gate: Faults, name: string) {
       return { kind: "transient", code: "pds_unavailable" };
     }
   };
-  // Whether their turn holds the page's lock is wiring/page-cards.ts's to know; here, those who may write none do.
-  const space = createSpaceCardRepo(call, undefined, () => ungranted.has("sh.unset.fence"));
+  const space = createSpaceCardRepo(call);
   const inSpace: SpaceCardRepo = {
     ...repo,
     revision: (did) => space.revision(did),
@@ -511,6 +510,10 @@ function memoryStore(gate: Faults, name: string) {
     /** The member signed in before the app asked to write `collection` in their space. */
     signedInBefore: (collection: string) => {
       ungranted.add(collection);
+    },
+    /** The member signed in again, with everything the app asks for now. */
+    signedInAgain: () => {
+      ungranted.clear();
     },
     /** Whether the member's sign-in lacks the permission this store needs. */
     withoutPermission: (now = true) => {
@@ -772,6 +775,7 @@ async function world(cards: readonly Card[], levels: Levels = memoryLevels()) {
   });
   const narrowings: Narrowings = { ...levelTurns.narrowings, begin: lease.only(levelTurns.narrowings.begin) };
   const pages = createProfileVisibility({
+    active: async () => true,
     store: cardStores.public,
     facts: {
       readingNow: async () => NOW as ReadAt,
@@ -920,8 +924,7 @@ async function world(cards: readonly Card[], levels: Levels = memoryLevels()) {
       privateImages: { read: meanwhile.at("the picture's file", closed.image) },
       images: {
         ...testDeps().images,
-        draft: async () => ({ webp: BYTES, width: 4, height: 3 }),
-        saved: async () => undefined,
+        draft: async () => ({ webp: BYTES, width: 4, height: 3, saved: async () => undefined }),
       },
       members: { has: async () => true, standing: () => standing() },
       discoverability: {
@@ -3516,22 +3519,27 @@ test("the member's own page never mentions the space's fence, and closing a page
   expect(JSON.stringify(body)).not.toContain("fence");
 });
 
-test("a member who signed in before the space had a fence still closes, edits and opens a card", async () => {
+test("a member who signed in before the space had a fence closes a card to others, and moves it once signed in again", async () => {
   const w = await world([
     { rkey: SECRET, text: SECRET },
     { rkey: OTHER, text: OTHER },
   ]);
   w.closed.signedInBefore("sh.unset.fence");
+  expect(await setCard(w, "only-me")).toMatchObject({ status: 403, body: { code: "scope_missing" } });
+  await settle(w);
+  expect(await w.seen("stranger")).toEqual([OTHER]);
+  expect([...w.closed.records.keys()].filter((path) => path.startsWith(`${CARD_COLLECTION}/`))).toEqual([]);
+
+  w.closed.signedInAgain();
   expect((await setCard(w, "only-me")).status).toBe(200);
   await settle(w);
   expect(await unfinished(w)).toEqual([]);
-  expect((await w.seen("stranger")).toSorted()).toEqual([OTHER]);
-  const documents = [{ rkey: SECRET, cid: (await secretOf(w))?.cid, audience: "public", text: "new words" }];
-  expect((await w.ask("/me/page/documents", "PATCH", { documents })).body.saved).toHaveLength(1);
+  expect(w.closed.records.has(`${CARD_COLLECTION}/${SECRET}`)).toBe(true);
+  expect(w.open.records.has(`${CARD_COLLECTION}/${SECRET}`)).toBe(false);
   expect((await setCard(w, null)).status).toBe(200);
   await settle(w);
   await w.index();
-  expect((await w.seen("stranger")).toSorted()).toEqual(["new words", OTHER].toSorted());
+  expect((await w.seen("stranger")).toSorted()).toEqual([SECRET, OTHER].toSorted());
 });
 
 describe("a reader who already has words the member wrote for themselves", () => {

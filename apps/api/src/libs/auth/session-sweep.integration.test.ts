@@ -5,7 +5,7 @@ import type { Did } from "../../shared/identity/index.ts";
 import { createLogger } from "../../shared/log/index.ts";
 import { createPdsCall } from "../atproto/pds/pds-call.ts";
 import { NetGuardError } from "../egress/index.ts";
-import { grantsNotRefreshedSince, grantsOlderThan, oauthSessionExists } from "../postgres/oauth-stores.ts";
+import { grantsNotRefreshedSince, grantsOlderThan, grantTried, oauthSessionExists } from "../postgres/oauth-stores.ts";
 import type { Pool } from "../postgres/pool.ts";
 import { startTestPostgres, type TestPostgres } from "../postgres/test-database.ts";
 import { createAuthDatabase } from "./database.ts";
@@ -24,6 +24,7 @@ const log = createLogger({
 const noGrantsDue: LiveGrants = {
   notRefreshedSince: async () => [],
   olderThan: (ageS) => grantsOlderThan(backend, ageS),
+  tried: (did) => grantTried(backend, did),
   check: async () => "live",
 };
 const GONE = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
@@ -51,7 +52,7 @@ beforeAll(async () => {
   });
   close = authDatabase.close;
   live = createLiveSessions(authDatabase);
-  // The real endIfLast ends the grant by deleting the token set; the cascade (migration 0006) takes its sessions.
+  // The real endIfLast ends the grant by deleting the token set.
   sweep = createSessionSweep(
     authDatabase,
     {
@@ -80,7 +81,7 @@ beforeEach(async () => {
   );
   for (const did of [GONE, BACK]) {
     await admin(`INSERT INTO app.oauth_session (did, sealed, client_kid, updated_at)
-      VALUES ('${did}', 's1.k1.x', 'k1', now())`);
+      VALUES ('${did}', 's1.k1.x', 'k1', now() - interval '2 hours')`);
   }
   const row = (token: string, did: string, expires: string) =>
     admin(`INSERT INTO auth."session" ("expiresAt", token, "updatedAt", "userId", did)
@@ -97,15 +98,74 @@ test("a member's live sessions are the ones not yet expired (the chat door's loo
   expect(await live(GONE as Did)).toEqual([]);
 });
 
-test("a run cut short keeps the rows of every grant it did not end, so the next run still finds them", async () => {
-  // Only back-old goes: BACK has a live session. GONE's rows stay, or its grant would never be ended.
-  expect(await sweep({ signal: AbortSignal.abort() })).toBe(1);
+test("a run cut short still deletes expired rows, and the next run ends the grant they leave", async () => {
+  expect(await sweep({ signal: AbortSignal.abort() })).toBe(3);
   expect(ended).toEqual([]);
-  expect(await admin(`SELECT count(*) FROM auth."session" WHERE did = '${GONE}'`)).toBe("2");
+  expect(await admin(`SELECT token FROM auth."session"`)).toBe("back-live");
+  await sweep();
+  expect(ended).toEqual([{ did: GONE as Did, remaining: 0 }]);
+});
+
+/** `count` more accounts whose grant nobody is signed in on, last stored two hours ago. */
+async function unusedGrants(count: number, prefix: string): Promise<string[]> {
+  const letters = "abcdefghijklmnopqrstuvwxyz";
+  const dids = Array.from(
+    { length: count },
+    (_, n) => `did:plc:${prefix.repeat(22)}${letters[Math.floor(n / 26)]}${letters[n % 26]}`,
+  );
+  await admin(`INSERT INTO app.oauth_session (did, sealed, client_kid, updated_at)
+    SELECT did, 's1.k1.x', 'k1', now() - interval '2 hours' FROM unnest('{${dids.join(",")}}'::text[]) AS did`);
+  return dids;
+}
+/** A process just started, for which every server is away: its sweep, and whom it tried to end. */
+function startedWhileAway() {
+  const reached: string[] = [];
+  const run = createSessionSweep(
+    authDatabase,
+    {
+      async endIfLast(did) {
+        reached.push(did);
+        throw new Error("server away");
+      },
+    },
+    noGrantsDue,
+    log,
+  );
+  return { run, reached };
+}
+
+test("grants past one run's share are reached by the next, though the first ones keep failing", async () => {
+  const many = await unusedGrants(60, "m");
+  const { run, reached } = startedWhileAway();
+  await expect(run()).rejects.toThrow("50 grants not ended");
+  await expect(run()).rejects.toThrow("50 grants not ended");
+  expect([...new Set(reached)].sort()).toEqual([GONE, ...many].sort());
+});
+
+test("a process that restarts before each run goes on where the one before stopped", async () => {
+  const many = await unusedGrants(60, "m");
+  const reached = new Set<string>();
+  for (let restart = 0; restart < 2; restart++) {
+    const started = startedWhileAway();
+    await expect(started.run()).rejects.toThrow("50 grants not ended");
+    for (const did of started.reached) reached.add(did);
+  }
+  expect([...reached].sort()).toEqual([GONE, ...many].sort());
+});
+
+test("grants that keep failing get their turn again, though new ones keep coming", async () => {
+  const old = await unusedGrants(10, "z");
+  await expect(startedWhileAway().run()).rejects.toThrow("11 grants not ended");
+  await admin(`UPDATE app.oauth_session SET tried_at = now() - interval '3 hours' WHERE tried_at IS NOT NULL`);
+  await unusedGrants(60, "m");
+  const { run, reached } = startedWhileAway();
+  await expect(run()).rejects.toThrow("50 grants not ended");
+  expect(reached.slice(0, 11).sort()).toEqual([GONE, ...old].sort());
 });
 
 test("a grant whose sessions all expired is ended, a live one stays, and expired rows go", async () => {
-  expect(await sweep()).toBe(2);
+  // Three expired rows and one grant.
+  expect(await sweep()).toBe(4);
   expect(ended).toEqual([{ did: GONE as Did, remaining: 0 }]);
   expect(await admin(`SELECT did FROM app.oauth_session`)).toBe(BACK);
   expect(await admin(`SELECT token FROM auth."session"`)).toBe("back-live");
@@ -128,7 +188,8 @@ test("a grant that fails to end does not stop the others, and the run reports it
     ["d-1", D],
   ] as const) {
     await admin(
-      `INSERT INTO app.oauth_session (did, sealed, client_kid, updated_at) VALUES ('${did}', 's1.k1.x', 'k1', now())`,
+      `INSERT INTO app.oauth_session (did, sealed, client_kid, updated_at)
+        VALUES ('${did}', 's1.k1.x', 'k1', now() - interval '2 hours')`,
     );
     await admin(`INSERT INTO auth."session" ("expiresAt", token, "updatedAt", "userId", did)
       SELECT now() - interval '1 day', '${token}', now(), id, '${did}' FROM auth."user"`);
@@ -216,7 +277,7 @@ describe("a live session's grant is checked with its PDS once a day", () => {
         },
       },
       attempt: (use) => use(),
-      endSessions: async (member) => {
+      forgetGrant: async (member) => {
         await backend`DELETE FROM app.oauth_session WHERE did = ${member}`;
       },
       tokenSetRemains: (member) => oauthSessionExists(backend, member),
@@ -228,6 +289,7 @@ describe("a live session's grant is checked with its PDS once a day", () => {
       {
         notRefreshedSince: (dids, olderThanS, limit) => grantsNotRefreshedSince(backend, dids, olderThanS, limit),
         olderThan: async () => [],
+        tried: (did) => grantTried(backend, did),
         check: checkGrant,
       },
       log,
@@ -268,7 +330,7 @@ describe("a live session's grant is checked with its PDS once a day", () => {
     await backend?.close();
   });
 
-  test("a session ends at the next sweep when its OAuth refresh is refused", async () => {
+  test("a grant whose refresh is refused goes at the next sweep, and its browsers stay signed in", async () => {
     const refusedDid = did(1);
     await member(refusedDid, "now() - interval '2 days'", 2);
     restored.length = 0;
@@ -279,7 +341,7 @@ describe("a live session's grant is checked with its PDS once a day", () => {
     await grantSweep()();
     expect(restored).toEqual([refusedDid]);
     expect(await count("app.oauth_session", refusedDid)).toBe(0);
-    expect(await count(`auth."session"`, refusedDid)).toBe(0);
+    expect(await count(`auth."session"`, refusedDid)).toBe(2);
     const logged = lines.filter((line) => line.includes("session.grant_check"));
     expect(logged).toHaveLength(1);
     expect(logged[0]).toContain('"reason":"auth_dead"');

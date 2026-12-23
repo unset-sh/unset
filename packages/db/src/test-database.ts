@@ -14,6 +14,7 @@
 import { createHmac, randomBytes } from "node:crypto";
 import { SQL } from "bun";
 import type { Connection } from "@unset-sh/server-kit";
+import { CLOSE_RIGHTS, CLOSE_SPARE_DATABASES } from "./public-rights.ts";
 import { MIGRATIONS, type MigrateOptions, type MigrateResult, migrate } from "./migrate.ts";
 import { createMigrateLogger } from "./migrate-log.ts";
 
@@ -57,7 +58,7 @@ export type TestPostgres = {
   readonly rolesOfItsOwn: (names: readonly string[]) => Promise<readonly string[]>;
   /** Runs the repository's migrations as `options` say; they alter the shared roles. */
   readonly migrate: (options: MigrateOptions) => Promise<MigrateResult>;
-  /** A new database owned by migrator. */
+  /** A new database owned by migrator, its advisory locks closed as deployment closes them. */
   readonly createDatabase: () => Promise<string>;
   /** Runs `text` as the superuser in `database`; rows as `a|b` lines joined by newlines, like `psql -At`. */
   readonly sql: (database: string, text: string) => Promise<string>;
@@ -107,6 +108,7 @@ export async function startTestPostgres(): Promise<TestPostgres> {
       END IF;
     END $$`);
     await admin.unsafe(`ALTER ROLE migrator PASSWORD '${migratorPassword}'`);
+    await admin.unsafe(CLOSE_SPARE_DATABASES);
   });
   const databases: string[] = [];
   const sql = async (database: string, text: string): Promise<string> => {
@@ -126,6 +128,8 @@ export async function startTestPostgres(): Promise<TestPostgres> {
     const name = `t_${randomBytes(8).toString("hex")}`;
     await admin.unsafe(`CREATE DATABASE ${name} OWNER migrator`);
     databases.push(name);
+    // Here and not in the template, which belongs to the server and not to one test run.
+    await sql(name, CLOSE_RIGHTS.join("; "));
     return name;
   };
   // The promise, so two pools asked for at once for one role share its password.

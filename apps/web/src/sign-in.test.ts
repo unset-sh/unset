@@ -100,10 +100,15 @@ const freshState = () => ({
     authorization: string | undefined;
     cookie: string | undefined;
     use: string | string[] | undefined;
+    nonce: string | string[] | undefined;
     body: unknown;
   }[],
   issued: 0,
   callbackResult: undefined as Record<string, unknown> | undefined,
+  /** The callback vouches for another account than the one this browser is signed in to. */
+  callbackIsOther: false,
+  /** The nonce of the browser that uses the session its last sign-in made: a start without that session is late. */
+  arrivedFor: undefined as string | undefined,
   /** When every session ends, as `/me/session` answers it: 3 days from each test. */
   expiresAt: new Date(Date.now() + 3 * 86_400_000).toISOString(),
   /** Set to make every route refuse: 500 as a backend that has failed, 503 as one whose database is away. */
@@ -155,8 +160,17 @@ const freshState = () => ({
    */
   sessionDid: DID,
   emailCheck: undefined as { status: number; body: unknown } | undefined,
+  /** The member's own server ended unset's access: what needs it answers `session_ended`, and the session stays. */
+  grantEnded: false,
+  /** Why the next `POST /me/reconnect` is refused, as status and code; null to start one. */
+  reconnectRefusal: null as [number, string] | null,
+  /** The nonce a reconnect started with, and the session that asked: the callback answers that same session. */
+  reconnecting: null as { nonce: string; token: string } | null,
   /** Whether backend names no sign-up server, so `POST /auth/sign-up/atproto` answers sign_up_closed. */
   signUpClosed: false,
+  /** The nonces whose open sign-ins `POST /auth/sign-in/atproto/end` ended, and whether it answers 503 instead. */
+  ended: [] as string[],
+  endFails: false,
   /** The query of each `GET /search/people`, as web sent it. */
   peopleAsked: [] as string[],
   /** The member's bookmarks: the page or card each names, by its key. */
@@ -190,10 +204,16 @@ function answer(
   body: Record<string, string>,
   query = new URLSearchParams(),
 ) {
+  if (method === "POST" && path === "/auth/sign-in/atproto/end") {
+    if (state.endFails) return problem(503, "unavailable");
+    state.ended.push(body.nonce ?? "");
+    return { status: 204, body: undefined, type: "" };
+  }
   if (state.broken) return problem(state.broken, "failed");
   if (method === "GET" && path === "/auth/oauth-client-metadata") return json(200, CLIENT_METADATA);
   if (method === "POST" && path === "/auth/sign-in/atproto") {
     if (body.handle === "gone.example.com") return problem(400, "handle_not_found");
+    if (state.arrivedFor === body.nonce) return problem(400, "already_signed_in");
     state.started.push({ handle: body.handle ?? "", nonce: body.nonce ?? "" });
     return json(200, { url: AUTHORIZE });
   }
@@ -204,6 +224,7 @@ function answer(
   }
   if (method === "POST" && path === "/auth/sign-up/atproto") {
     if (state.signUpClosed) return problem(400, "sign_up_closed");
+    if (state.arrivedFor === body.nonce) return problem(400, "already_signed_in");
     state.started.push({ handle: "", nonce: body.nonce ?? "" });
     return json(200, { url: AUTHORIZE });
   }
@@ -222,12 +243,20 @@ function answer(
   if (method === "POST" && path === "/auth/sign-in/atproto/callback") {
     if (new URLSearchParams(body.query).get("error") === "access_denied") return problem(400, "consent_denied");
     if (!state.started.some((s) => s.nonce === body.nonce)) return problem(400, "state_mismatch");
+    if (state.callbackIsOther) return problem(400, "other_account");
+    if (state.reconnecting !== null && state.reconnecting.nonce === body.nonce) {
+      if (token !== state.reconnecting.token) return problem(400, "expired");
+      state.grantEnded = false;
+      return json(200, { sessionToken: token, expiresAt: state.expiresAt });
+    }
     // Existing issued tokens remain compatible; individual tests also supply other opaque shapes.
     const issued = `${`t${state.issued++}`.padEnd(32, "x")}.${"s".repeat(43)}=`;
     const result = state.callbackResult ?? { sessionToken: issued, expiresAt: state.expiresAt };
     if (typeof result.sessionToken === "string") state.tokens.add(result.sessionToken);
     return json(200, result);
   }
+  if (method === "GET" && decodeURIComponent(path) === `/users/${state.sessionDid}/identity`)
+    return json(200, { did: state.sessionDid, handle: "alice.example.com" });
   if (method === "GET" && decodeURIComponent(path) === `/users/${OTHER}/profile`) {
     return json(200, {
       did: OTHER,
@@ -277,6 +306,13 @@ function answer(
   if (method === "GET" && path === "/me/session") {
     return json(200, { did: state.sessionDid, expiresAt: state.expiresAt, email: state.email, legal: state.legal });
   }
+  if (method === "POST" && path === "/me/reconnect") {
+    if (state.reconnectRefusal !== null) return problem(...state.reconnectRefusal);
+    state.started.push({ handle: "", nonce: body.nonce ?? "" });
+    state.reconnecting = { nonce: body.nonce ?? "", token };
+    return json(200, { url: AUTHORIZE });
+  }
+  if (state.grantEnded && ["/me/profile", "/me/email/check"].includes(path)) return problem(401, "session_ended");
   if (method === "GET" && path === "/me/sign-in-server") return json(200, { server: "https://pds.example" });
   if (method === "PUT" && path === "/me/legal") {
     state.legal = body as { terms: string; privacy: string };
@@ -583,6 +619,7 @@ beforeAll(async () => {
         authorization,
         cookie: req.headers.cookie,
         use: req.headers["session-use"],
+        nonce: req.headers["browser-nonce"],
         body,
       });
       if (
@@ -670,9 +707,16 @@ afterAll(() => {
   expect(over, "members who asked for more than their limit holds at once").toEqual([]);
 });
 
+/** A browser that has the sign-in form open, which gives it its nonce. */
+async function atTheForm(): Promise<Browser> {
+  const browser = new Browser();
+  await browser.call("/login");
+  return browser;
+}
+
 /** A browser that has signed in through the form and the callback. */
 async function signedIn(): Promise<Browser> {
-  const browser = new Browser();
+  const browser = await atTheForm();
   await browser.call("/login", { form: { handle: "alice.example.com" } });
   const nonce = browser.jar.get("__Host-oauth_nonce");
   expect(nonce).toMatch(/^[A-Za-z0-9_-]{43}$/);
@@ -1029,13 +1073,14 @@ describe("session reads", () => {
 describe("signing in", () => {
   test("the_form_starts_a_sign_in_bound_to_this_browser_and_the_continue_page_moves_on", async () => {
     const browser = new Browser();
-    expect((await browser.call("/login")).body).toContain('name="handle"');
+    const form = await browser.call("/login");
+    expect(form.body).toContain('name="handle"');
+    expect(cookieLine(form, "__Host-oauth_nonce")).toMatch(/httponly.*secure.*samesite=lax|samesite=lax.*secure/);
     const posted = await browser.call("/login", { form: { handle: "  @Alice.Example.COM " } });
     expect(posted.status).toBe(303);
     expect(posted.headers.location).toBe("/login/continue");
     const nonce = browser.jar.get("__Host-oauth_nonce") ?? "";
     expect(state.started.at(-1)).toEqual({ handle: "alice.example.com", nonce });
-    expect(cookieLine(posted, "__Host-oauth_nonce")).toMatch(/httponly.*secure.*samesite=lax|samesite=lax.*secure/);
     expect(cookieLine(posted, "__Host-login_target")).toContain("samesite=strict");
     // The authorization URL is never in a URL of ours.
     expect(posted.headers.location).not.toContain("pds.example");
@@ -1065,11 +1110,11 @@ describe("signing in", () => {
 
   test("create_an_account_goes_back_to_the_form_when_sign_up_is_closed", async () => {
     state.signUpClosed = true;
-    const browser = new Browser();
+    const browser = await atTheForm();
     const posted = await browser.call("/login/create", { form: {} });
     expect(posted.status).toBe(303);
     expect(posted.headers.location).toBe("/login?error=login.sign_up_closed");
-    expect(browser.jar.has("__Host-oauth_nonce")).toBe(false);
+    expect(browser.jar.has("__Host-login_target")).toBe(false);
     expect((await browser.call("/login?error=login.sign_up_closed")).body).toContain("Creating an account here isn");
   });
 
@@ -1077,7 +1122,6 @@ describe("signing in", () => {
     const browser = await signedIn();
     const token = decodeURIComponent(browser.jar.get("__Host-sid") ?? "");
     expect(state.tokens.has(token)).toBe(true);
-    expect(browser.jar.has("__Host-oauth_nonce")).toBe(false);
     const profile = await browser.call("/settings/profile");
     expect(profile.status).toBe(200);
     expect(profile.body).toContain("@alice.example.com");
@@ -1096,6 +1140,7 @@ describe("signing in", () => {
     const sent = await browser.call("/settings/profile?tab=name");
     expect(sent.headers.location).toBe("/login");
     await browser.call("/me/images", { method: "POST" });
+    await browser.call("/login");
     await browser.call("/login", { form: { handle: "alice.example.com" } });
     expect((await browser.call("/auth/callback?code=c&state=s")).headers.location).toBe("/setup/continue");
     expect((await browser.call("/setup/continue")).headers.location).toBe("/settings/profile?tab=name");
@@ -1115,7 +1160,7 @@ describe("signing in", () => {
   });
 
   test("the_initial_callback_cookie_ends_at_the_api_expiry", async () => {
-    const browser = new Browser();
+    const browser = await atTheForm();
     await browser.call("/login", { form: { handle: "alice.example.com" } });
     const answer = await browser.call("/auth/callback?code=c&state=s");
     expect(answer.status).toBe(303);
@@ -1129,7 +1174,7 @@ describe("signing in", () => {
   test("an_opaque_maximum_length_token_round_trips_within_the_cookie_budget", async () => {
     const token = "+/".repeat(511) + "==";
     state.callbackResult = { sessionToken: token, expiresAt: state.expiresAt };
-    const browser = new Browser();
+    const browser = await atTheForm();
     await browser.call("/login", { form: { handle: "alice.example.com" } });
     const answer = await browser.call("/auth/callback?code=c&state=s");
     expect(answer.status).toBe(303);
@@ -1179,27 +1224,180 @@ describe("signing in", () => {
     expect(browser.jar.get("__Host-oauth_nonce")).toBe("Z".repeat(43));
   });
 
+  test("a_callback_after_the_browser's_nonce_expired_goes_to_a_form_that_signs_in", async () => {
+    const browser = await atTheForm();
+    await browser.call("/login", { form: { handle: "alice.example.com" } });
+    browser.jar.delete("__Host-oauth_nonce");
+    const back = "/auth/callback?code=c&state=s&iss=https%3A%2F%2Fpds.example";
+    const late = await browser.call(back);
+    expect(late.headers.location).toBe("/login?error=login.state_mismatch");
+    const page = await browser.call("/login?error=login.state_mismatch");
+    expect(page.body).toContain("Start again here.");
+    expect(page.body).toContain('name="handle"');
+    await browser.call("/login", { form: { handle: "alice.example.com" } });
+    await browser.call(back);
+    expect(browser.jar.has("__Host-sid")).toBe(true);
+  });
+
   test("refusals_go_back_to_the_form_with_their_text", async () => {
-    const browser = new Browser();
+    const browser = await atTheForm();
     const typo = await browser.call("/login", { form: { handle: "not a handle" } });
     expect(typo.headers.location).toBe("/login?error=login.handle_invalid");
     const gone = await browser.call("/login", { form: { handle: "gone.example.com" } });
     expect(gone.headers.location).toBe("/login?error=login.handle_not_found");
-    expect(browser.jar.has("__Host-oauth_nonce")).toBe(false);
+    expect(browser.jar.has("__Host-login_target")).toBe(false);
     expect((await browser.call("/login?error=login.handle_not_found")).body).toContain("No account uses that handle.");
 
     await browser.call("/login", { form: { handle: "alice.example.com" } });
     const denied = await browser.call("/auth/callback?error=access_denied&state=s");
     expect(denied.headers.location).toBe("/login?error=login.consent_denied");
-    expect(browser.jar.has("__Host-oauth_nonce")).toBe(false);
+    // It may be the one of a sign-in started in another tab since, so it is left to expire.
+    expect(cookieLine(denied, "__Host-oauth_nonce")).toBeUndefined();
+  });
+
+  test("a_form_sent_without_the_browser's_nonce_starts_nothing_and_goes_back_to_a_form_that_works", async () => {
+    for (const [address, form] of [
+      ["/login", { handle: "alice.example.com" }],
+      ["/login/create", {}],
+    ] as const) {
+      const [browser, before] = [new Browser(), state.started.length];
+      const answer = await browser.call(address, { form });
+      expect(answer.headers.location).toBe("/login?error=login.expired");
+      expect([state.started.length, browser.jar.has("__Host-oauth_nonce")]).toEqual([before, false]);
+      expect((await browser.call("/login?error=login.expired")).body).toContain("That sign-in step expired.");
+      expect((await browser.call(address, { form })).headers.location).toBe("/login/continue");
+    }
+  });
+
+  test("of_two_first_visits_at_once_every_form_is_sent_with_the_nonce_the_browser_kept", async () => {
+    const browser = new Browser();
+    const [first, second] = [new Browser(), new Browser()];
+    await Promise.all([first.call("/login"), second.call("/login")]);
+    const kept = second.jar.get("__Host-oauth_nonce") ?? "";
+    expect(first.jar.get("__Host-oauth_nonce")).not.toBe(kept);
+    browser.jar.set("__Host-oauth_nonce", kept);
+    const answers = [
+      await browser.call("/login", { form: { handle: "alice.example.com" } }),
+      await browser.call("/login/create", { form: {} }),
+    ];
+    expect(state.started.slice(-2).map((each) => each.nonce)).toEqual([kept, kept]);
+    // An answer that lands late puts back no nonce of its own.
+    for (const answer of answers) expect(cookieLine(answer, "__Host-oauth_nonce")).toBeUndefined();
+  });
+
+  test("the_first_page_after_signing_in_says_which_nonce_the_browser_has_by_then_so_a_late_form_counts", async () => {
+    const [browser, second] = [await atTheForm(), new Browser()];
+    const first = browser.jar.get("__Host-oauth_nonce");
+    await browser.call("/login", { form: { handle: "alice.example.com" } });
+    // The other tab's page was asked for before the browser had a nonce. Its answer lands once the callback has left.
+    await second.call("/login");
+    const late = second.jar.get("__Host-oauth_nonce") ?? "";
+    await browser.call("/auth/callback?code=c&state=s&iss=https%3A%2F%2Fpds.example");
+    browser.jar.set("__Host-oauth_nonce", late);
+    await browser.call("/setup/continue");
+    expect(state.started.at(-1)?.nonce).toBe(first);
+    expect(late).not.toBe(first);
+    expect(state.calls.findLast((call) => call.path === "/me/session")?.nonce).toBe(late);
+  });
+
+  test("the_form_gives_the_browser_its_nonce_uncached_and_each_start_keeps_it", async () => {
+    const browser = new Browser();
+    const form = await browser.call("/login");
+    expect(form.headers["cache-control"]).toBe("private, no-store");
+    const nonce = browser.jar.get("__Host-oauth_nonce") ?? "";
+    expect(nonce).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    await browser.call("/login");
+    await browser.call("/login", { form: { handle: "alice.example.com" } });
+    await browser.call("/login/create", { form: {} });
+    expect(state.started.slice(-2).map((each) => each.nonce)).toEqual([nonce, nonce]);
+    expect(browser.jar.get("__Host-oauth_nonce")).toBe(nonce);
+    const other = new Browser();
+    await other.call("/login");
+    expect(other.jar.get("__Host-oauth_nonce")).not.toBe(nonce);
+  });
+
+  test("a_form_that_was_late_keeps_the_account_that_came_in_meanwhile_and_says_who_it_is", async () => {
+    const browser = await signedIn();
+    const held = browser.jar.get("__Host-sid") ?? "";
+    // Sent before the browser had its session.
+    const late = await atTheForm();
+    state.arrivedFor = late.jar.get("__Host-oauth_nonce");
+    const refused = await late.call("/login", { form: { handle: "bob.example.com" } });
+    expect(refused.headers.location).toBe("/login?error=login.already_signed_in");
+    expect([cookieLine(refused, "__Host-sid"), late.jar.has("__Host-login_target")]).toEqual([undefined, false]);
+    // The browser sends the session it has by now with the next request.
+    late.jar.set("__Host-sid", held);
+    const page = parsed(await late.call("/login?error=login.already_signed_in"));
+    expect(page.querySelector("main")?.textContent?.replace(/\s+/g, " ")).toContain(
+      "This browser is signed in as @alice.example.com. Sign out first to use another account.",
+    );
+  });
+
+  test("a_browser_that_lost_its_session_but_not_its_nonce_can_sign_in_at_the_second_try", async () => {
+    for (const [address, form] of [
+      ["/login", { handle: "alice.example.com" }],
+      ["/login/create", {}],
+    ] as const) {
+      const browser = await atTheForm();
+      const before = browser.jar.get("__Host-oauth_nonce");
+      state.arrivedFor = before;
+      expect((await browser.call(address, { form })).headers.location).toBe("/login?error=login.already_signed_in");
+      expect(browser.jar.get("__Host-oauth_nonce")).not.toBe(before);
+      expect((await browser.call("/login?error=login.already_signed_in")).body).toContain("or try again here");
+      expect((await browser.call(address, { form })).headers.location).toBe("/login/continue");
+    }
+  });
+
+  test("another_account_in_a_signed_in_browser_is_told_who_is_signed_in_and_how_to_sign_out", async () => {
+    const browser = await signedIn();
+    const held = browser.jar.get("__Host-sid");
+    browser.jar.set("__Host-oauth_nonce", state.started.at(-1)?.nonce ?? "");
+    state.callbackIsOther = true;
+    const refused = await browser.call("/auth/callback?code=c&state=s");
+    state.callbackIsOther = false;
+    expect(refused.headers.location).toBe("/login?error=login.other_account");
+    expect(browser.jar.get("__Host-sid")).toBe(held);
+    expect(state.calls.some((call) => call.path === "/auth/sign-out")).toBe(false);
+    const page = parsed(await browser.call("/login?error=login.other_account"));
+    const text = page.querySelector("main")?.textContent?.replace(/\s+/g, " ");
+    expect(text).toContain("This browser is signed in as @alice.example.com. Sign out first to use another account.");
+    expect(page.querySelector('form[action="/logout"] button')?.textContent).toContain("Sign out");
+    expect(page.querySelector('input[name="handle"]')).toBeNull();
+    // Once signed out, the form is back.
+    const visitor = parsed(await new Browser().call("/login?error=login.other_account"));
+    expect(visitor.querySelector('input[name="handle"]')).not.toBeNull();
+  });
+
+  test.each([
+    ["account_mismatch", "You signed in as a different account than the one you typed."],
+    ["state_mismatch", "That sign-in was started in another browser or tab."],
+    ["replaced", "You started another sign-in in this browser after that one"],
+    ["consent_denied", "Sign-in was cancelled at the account's server."],
+  ])("after_%s_a_signed_in_browser_reads_why_and_can_sign_out_first", async (code, why) => {
+    const browser = await signedIn();
+    const held = browser.jar.get("__Host-sid");
+    const answer = await browser.call(`/login?error=login.${code}`);
+    expect(answer.headers["cache-control"]).toContain("no-store");
+    const page = parsed(answer);
+    const text = page.querySelector("main")?.textContent?.replace(/\s+/g, " ");
+    expect(text).toContain(why);
+    expect(text).toContain("This browser is signed in as @alice.example.com. Sign out first to use another account.");
+    // The form would start nothing here.
+    expect(page.querySelector('input[name="handle"]')).toBeNull();
+    expect(browser.jar.get("__Host-sid")).toBe(held);
+    expect(page.querySelector('form[action="/logout"] button')?.textContent).toContain("Sign out");
+    // Nobody signed in: the same reason, with the form.
+    const visitor = parsed(await new Browser().call(`/login?error=login.${code}`));
+    expect(visitor.querySelector("main")?.textContent).toContain(why);
+    expect(visitor.querySelector('input[name="handle"]')).not.toBeNull();
   });
 
   test("a_backend_that_fails_says_so_and_starts_nothing", async () => {
     state.broken = 500;
-    const browser = new Browser();
+    const browser = await atTheForm();
     const answer = await browser.call("/login", { form: { handle: "alice.example.com" } });
     expect(answer.headers.location).toBe("/login?error=login.failed");
-    expect(browser.jar.size).toBe(0);
+    expect([...browser.jar.keys()]).toEqual(["__Host-oauth_nonce"]);
   });
 });
 
@@ -1973,6 +2171,21 @@ describe("signing out", () => {
     expect(browser.jar.has("__Host-sid")).toBe(true);
   });
 
+  test("ends_the_sign_ins_open_in_other_tabs_first_and_stays_signed_in_when_that_fails", async () => {
+    const browser = await signedIn();
+    const nonce = browser.jar.get("__Host-oauth_nonce");
+    const asked = () => state.calls.filter((call) => /\/end$|sign-out/.test(call.path)).map((call) => call.path);
+    state.calls.length = 0;
+    state.endFails = true;
+    expect((await browser.call("/logout", { form: {} })).status).toBe(503);
+    expect([browser.jar.has("__Host-sid"), asked()]).toEqual([true, ["/auth/sign-in/atproto/end"]]);
+    state.endFails = false;
+    state.calls.length = 0;
+    expect((await browser.call("/logout", { form: {} })).status).toBe(303);
+    expect(asked()).toEqual(["/auth/sign-in/atproto/end", "/auth/sign-out"]);
+    expect(state.ended.at(-1)).toBe(nonce);
+  });
+
   test("a_link_or_another_site_cannot_sign_a_member_out", async () => {
     const browser = await signedIn();
     expect((await browser.call("/logout")).status).toBe(405);
@@ -1989,6 +2202,94 @@ describe("signing out", () => {
     await browser.call("/auth/callback?code=c&state=s");
     expect(browser.jar.get("__Host-sid")).not.toBe(first);
     expect(state.tokens.has(first)).toBe(false);
+  });
+});
+
+describe("a member whose own server ended unset's access", () => {
+  beforeEach(() => {
+    state.sessionDid = "did:plc:rrrrrrrrrrrrrrrrrrrrrrrr";
+  });
+  const RECONNECT = "/login/reconnect?next=%2Fsettings%2Fprofile";
+
+  test("they_stay_signed_in_and_reconnect_from_the_page_that_needed_it", async () => {
+    state.displayName = "Alice";
+    const browser = await signedIn();
+    const session = browser.jar.get("__Host-sid");
+    state.grantEnded = true;
+    expect((await browser.call("/settings/profile")).headers.location).toBe(RECONNECT);
+    // A form's post keeps the page, without the name of its action.
+    expect((await browser.send("/settings/profile", { form: { displayName: "A" } })).headers.location).toBe(RECONNECT);
+    expect(browser.jar.get("__Host-sid")).toBe(session);
+
+    const page = await browser.call(RECONNECT);
+    expect(page.status).toBe(200);
+    expect(page.headers["cache-control"]).toBe("private, no-store");
+    const shown = parsed(page);
+    expect(shown.querySelector("main")?.textContent).toContain("still signed in");
+    expect(shown.querySelector("main p a")?.getAttribute("href")).toMatch(/settings\/security$/);
+
+    const started = await press(browser, RECONNECT, button(shown, /^Reconnect$/));
+    expect(started.headers.location).toBe("/login/continue");
+    expect(browser.jar.get("__Host-sid")).toBe(session);
+    const calls = state.calls.length;
+    const back = await browser.call("/auth/callback?code=c&state=s&iss=https%3A%2F%2Fpds.example");
+    expect(back.headers.location).toBe("/setup/continue");
+    // The same session goes on: nobody is signed out for it.
+    expect(browser.jar.get("__Host-sid")).toBe(session);
+    expect(state.calls.slice(calls).map((call) => call.path)).not.toContain("/auth/sign-out");
+    expect((await browser.call("/setup/continue")).headers.location).toBe("/settings/profile");
+    expect((await browser.call("/settings/profile")).status).toBe(200);
+  });
+
+  test("security_and_the_pages_that_need_nothing_from_their_server_still_open", async () => {
+    const browser = await signedIn();
+    state.grantEnded = true;
+    for (const path of ["/settings/security", "/home", "/notifications"]) {
+      expect({ path, status: (await browser.call(path)).status }).toEqual({ path, status: 200 });
+    }
+  });
+
+  test("a_server_that_is_only_away_does_not_ask_them_to_reconnect", async () => {
+    const browser = await signedIn();
+    state.profileReadBroken = true;
+    const answer = await browser.call("/settings/profile");
+    expect(answer.headers.location).toBeUndefined();
+    expect(browser.jar.has("__Host-sid")).toBe(true);
+  });
+
+  test("a_reconnect_that_cannot_start_says_why_and_keeps_the_session", async () => {
+    const browser = await signedIn();
+    state.grantEnded = true;
+    state.reconnectRefusal = [503, "pds_unreachable"];
+    const page = parsed(await browser.call(RECONNECT));
+    const refused = await press(browser, RECONNECT, button(page, /^Reconnect$/));
+    expect(refused.status).toBe(503);
+    const why = parsed(refused);
+    expect(why.querySelector("main")?.textContent).toContain("could not be reached");
+    // Trying again still comes back to the same page.
+    expect(why.querySelector('input[name="next"]')?.getAttribute("value")).toBe("/settings/profile");
+    expect(browser.jar.has("__Host-sid")).toBe(true);
+    state.reconnectRefusal = [401, "no_session"];
+    const gone = await press(browser, RECONNECT, button(page, /^Reconnect$/));
+    expect(gone.headers.location).toBe("/login?error=login.session_ended");
+    expect(browser.jar.has("__Host-sid")).toBe(false);
+  });
+
+  test("the_email_check_reconnects_too", async () => {
+    const browser = await signedIn();
+    state.email = "unconfirmed";
+    state.grantEnded = true;
+    const answer = await browser.send("/setup/email", { form: {} });
+    expect(answer.headers.location).toBe("/login/reconnect?next=%2Fsetup%2Femail");
+    // The gate does not send them back to the check that needs the grant.
+    expect((await browser.call("/login/reconnect")).status).toBe(200);
+  });
+
+  test("a_visitor_signs_in_and_an_address_on_another_site_is_not_kept", async () => {
+    expect((await new Browser().call(RECONNECT)).headers.location).toBe("/login");
+    const browser = await signedIn();
+    const page = parsed(await browser.call("/login/reconnect?next=%2F%2Fevil.example"));
+    expect(page.querySelector('input[name="next"]')).toBeNull();
   });
 });
 
@@ -2785,6 +3086,7 @@ describe("chat", () => {
     const answer = await browser.call(hop());
     expect([answer.status, answer.headers.location]).toEqual([303, "/login"]);
     expect(cookieLine(answer, "__Host-chat_return")).toMatch(/samesite=lax/);
+    await browser.call("/login");
     await browser.call("/login", { form: { handle: "alice.example.com" } });
     const back = await browser.call("/auth/callback?code=c&state=s&iss=https%3A%2F%2Fpds.example");
     expect([back.status, back.headers.location]).toEqual([303, `/chat/sign-in?state=${STATE}`]);

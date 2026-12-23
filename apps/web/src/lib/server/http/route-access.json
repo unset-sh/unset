@@ -283,6 +283,10 @@
     "limit": "default",
     "session": "optional"
   },
+  "/.well-known/atproto-did": {
+    "group": "static",
+    "limit": "default"
+  },
   "/.well-known/did.json": {
     "group": "static",
     "limit": "default"
@@ -382,6 +386,13 @@
     "takesAnyMember": {
       "default": "signs in, as nobody yet"
     }
+  },
+  "/login/reconnect": {
+    "group": "public",
+    "limit": "default",
+    "writeLimit": "signInAgain",
+    "maxBody": 1024,
+    "session": "onboarding"
   },
   "/logout": {
     "group": "public",

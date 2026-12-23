@@ -21,7 +21,7 @@ type SettingsCodes = CodesOf<Api["me"]["notification-settings"]["get"] | Api["me
 
 const SETTINGS = {
   no_session: "login.session_ended",
-  session_ended: "login.session_ended",
+  session_ended: "login.reconnect",
   scope_missing: "notifications.renew_sign_in",
   forbidden: "notifications.forbidden",
   authorization_unavailable: "notifications.unavailable",
@@ -70,7 +70,7 @@ export function createNotifications(client: BackendClient) {
         (data) => ({ sources: data.data, old: data.old === true }),
       ),
 
-    /** Deletes every visible entry sent no later than `upTo`. */
+    /** Deletes every visible entry that arrived no later than `upTo`. */
     dismissNotificationsUpTo: (token: string, deadline: AbortSignal, upTo: string) =>
       answer(() => api.me.notifications.dismissals.post({ upTo }, as(token, deadline)), NOTIFICATIONS),
   };

@@ -27,7 +27,7 @@ Five foundational choices would be costly to reverse. For each one, this page re
 
 ## 3. Release-candidate framework versions
 
-- **Decision:** Elysia 2.0.0-rc.10 with Eden Treaty 2.0.0-rc.1 and the matching OpenAPI plugin, and Drizzle ORM and Kit 1.0.0-rc.6 (Alex, 2026-11-30). Any other release candidate needs his approval. SvelteKit 3.2 and Bun 1.5.0 are stable releases ([stack](stack.md)).
+- **Decision:** Elysia 2.0.0-rc.10 with Eden Treaty 2.0.0-rc.1 and the matching OpenAPI plugin, and Drizzle ORM and Kit 1.0.0-rc.6 (Alex, 2026-11-30). Any other release candidate needs his approval. SvelteKit 3.5.3 and Bun 1.5.0 are stable releases ([stack](stack.md)).
 - **Assumes:** these reach a final release without breaking the route contracts or the migration format we depend on.
 - **Would break it:** a final release that changes route option order, the Eden types, or Drizzle's migration folder format, or a security advisory with no fix on the release candidate.
 - **How we notice:** the dependency advisory check (`scripts/audit-advisories.ts`), whose 1.x Elysia advisories do not map onto the release candidate, so read Elysia's releases by hand; and `db:check` together with the live contract tests on each bump.
@@ -36,7 +36,7 @@ Five foundational choices would be costly to reverse. For each one, this page re
 ## 4. One VM per environment, on Coolify
 
 - **Decision:** staging and the first production each run as one Docker Compose application on one homelab VM, deployed by Coolify. Real production moves to k3s later (decision 32). Deploy outages are accepted until then (decision 31). Nightly backups started on staging under decision 1, to a separate RustFS on the same host ([staging backups](../deploy/environments/staging/backup/README.md)); an off-site copy is a later change of settings.
-- **Assumes:** one host's memory and CPU carry beta traffic (33 services in the staging file, one-shot jobs included, with about 20 GiB of memory limits), and a short restart per deploy is acceptable.
+- **Assumes:** one host's memory and CPU carry beta traffic (38 services in the staging file, one-shot jobs included, with about 27 GiB of memory limits), and a short restart per deploy is acceptable.
 - **Would break it:** sustained load past the host, a disk or host failure before backups are off-site, or a deploy outage during real use.
 - **How we notice:** Coolify's container metrics, `docker stats` against the memory caps in `compose.yaml`, and the [Postgres connection budget](../scripts/staging-connection-budget.test.ts).
 - **Way back:** services are already separate containers with their own limits, networks and secrets, so the move to k3s is a change of where they run, not of how they are split. Production needs its own environment folder, identity and keys first ([deployment guide](../deploy/README.md)).

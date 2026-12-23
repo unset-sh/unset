@@ -42,7 +42,6 @@ function storing(kept: unknown[] = []): DraftStore {
   return {
     start: () => Promise.resolve({ ok: true, draft: { keep, giveBack: () => Promise.resolve() } }),
     take: () => Promise.resolve(undefined),
-    hashes: () => Promise.resolve(undefined),
   };
 }
 const keeps = storing();
@@ -203,39 +202,61 @@ describe("createImageUploads", () => {
     expect(put).toEqual([]);
   });
 
-  test("the hashes of a picture are kept once it is saved in a record, not while it is only a draft", async () => {
-    const held = new Map<string, FileHashes>();
-    const drafts: DraftStore = {
-      ...keeps,
-      start: async () => ({
-        ok: true,
-        draft: {
-          keep: async (_image, hashes) => (held.set(`${did} one`, hashes), { ok: true, id: "one" }),
-          giveBack: async () => undefined,
+  describe("a draft that is saved", () => {
+    const hashed = { file: fileKey(image.webp), pdqs };
+    /** The draft `one`, as an upload kept it, and what its save leaves in `rows`. */
+    function saving(hashes: FileHashes | undefined, keep?: () => Promise<void>) {
+      const rows: unknown[] = [];
+      let away = false;
+      const drafts: DraftStore = {
+        ...keeps,
+        take: async (owner, id) => {
+          if (away) throw new Error("away");
+          return owner === did && id === "one" ? { ...image, hashes } : undefined;
         },
-      }),
-      hashes: async (owner, id) => (id === "down" ? Promise.reject(new Error("down")) : held.get(`${owner} ${id}`)),
-    };
-    const kept: unknown[] = [];
-    const uploads = createImageUploads({
-      check: clears,
-      convert: converts,
-      screen: passes,
-      drafts,
-      hashes: { keep: async (...row) => void kept.push(row) },
-    });
-    expect((await uploads.upload(did, image.webp, context, signedIn)).ok).toBe(true);
-    await uploads.saved(did, ["gone", "down"]);
-    expect(kept).toEqual([]);
-    await uploads.saved(did, ["down", "one"]);
-    expect(kept).toEqual([[fileKey(image.webp), pdqs]]);
-  });
+      };
+      const uploads = createImageUploads({
+        check: clears,
+        convert: converts,
+        screen: passes,
+        drafts,
+        hashes: { keep: keep ?? (async (...row) => void rows.push(row)) },
+      });
+      return { uploads, rows, goAway: () => (away = true) };
+    }
 
-  test("a store of hashes that is away does not fail the save", async () => {
-    const drafts: DraftStore = { ...keeps, hashes: async () => ({ file: "0f".repeat(32), pdqs }) };
-    const hashes = { keep: () => Promise.reject(new Error("down")) };
-    const uploads = createImageUploads({ check: clears, convert: converts, screen: passes, drafts, hashes });
-    expect(await uploads.saved(did, ["one"])).toBeUndefined();
+    test("has the hashes of the file that was kept", async () => {
+      const kept: unknown[] = [];
+      const keep: StartedDraft["keep"] = async (...args) => (kept.push(args.slice(0, 2)), { ok: true, id: "one" });
+      const drafts: DraftStore = {
+        ...keeps,
+        start: async () => ({ ok: true, draft: { keep, giveBack: async () => undefined } }),
+      };
+      const uploads = createImageUploads({ check: clears, convert: converts, screen: passes, drafts });
+      expect((await uploads.upload(did, image.webp, context, signedIn)).ok).toBe(true);
+      expect(kept).toEqual([[image, hashed]]);
+    });
+
+    test("leaves its hashes, also when the drafts are gone by then, and none before", async () => {
+      const { uploads, rows, goAway } = saving(hashed);
+      const draft = await uploads.draft(did, "one");
+      if (draft === undefined || draft === "unavailable") throw new Error("no draft");
+      goAway();
+      expect(await uploads.draft(did, "one")).toBe("unavailable");
+      expect(rows).toEqual([]);
+      await draft.saved();
+      expect(rows).toEqual([[hashed.file, pdqs]]);
+    });
+
+    test("is saved all the same without hashes, and when nobody can keep them", async () => {
+      const without = saving(undefined);
+      const draft = await without.uploads.draft(did, "one");
+      expect(draft).toMatchObject(image);
+      if (typeof draft === "object") await draft.saved();
+      expect(without.rows).toEqual([]);
+      const down = await saving(hashed, () => Promise.reject(new Error("down"))).uploads.draft(did, "one");
+      expect(typeof down === "object" ? await down.saved() : "no draft").toBeUndefined();
+    });
   });
 
   /** A day of `most` pictures, and what `send` answers for each picture and how often the worker had one. */

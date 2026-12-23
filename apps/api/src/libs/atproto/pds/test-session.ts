@@ -62,7 +62,7 @@ export async function renewingPds(type: string) {
   const { pdsCall } = createPdsCall({
     client,
     attempt: (use) => use(),
-    endSessions: () => Promise.resolve(void sets.delete(did)),
+    forgetGrant: () => Promise.resolve(void sets.delete(did)),
     tokenSetRemains: () => Promise.resolve(sets.has(did)),
     log: silent,
   });

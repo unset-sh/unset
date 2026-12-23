@@ -85,6 +85,8 @@ export type CardMoves = {
   readonly now: () => string;
   /** Whether the caller still has the page's turn; without it nothing may be written any more. */
   readonly held: () => boolean;
+  /** Asked right before a card is written to the public repo; left out, it may be. */
+  readonly mayOpen?: () => Promise<boolean>;
 };
 
 export type VisibilityChange =
@@ -367,7 +369,7 @@ async function noteCopies(narrowings: Narrowings, did: Did, creates: readonly Do
 
 /** Writes `copy`, held in `from`, into `to` under the same key, over any copy there; answers its CID. */
 async function copyInto(
-  { stores, files, narrowings }: CardMoves,
+  { stores, files, narrowings, mayOpen }: CardMoves,
   did: Did,
   rkey: string,
   { from, to, copy, level, now }: { from: Side; to: Side; copy: Copy; level: Visibility | null; now: string },
@@ -379,6 +381,8 @@ async function copyInto(
   const carried = await carryPictures(stores, files, from.name, did, copy.value as Entry);
   if (!carried.ok) return carried;
   await noteCopies(narrowings, did, carried.creates);
+  // Pictures can take long to carry.
+  if (to.name === "public" && (await mayOpen?.()) === false) return { ok: false as const, reason: "failed" as const };
   const written = await commit(to.repo, did, to.head, [
     ...carried.creates,
     { op: to.copy === undefined ? "create" : "update", collection: CARD_COLLECTION, rkey, record: carried.value },
@@ -986,14 +990,14 @@ const ownLevelOf = ({ ownLevel }: Narrowing) => (ownLevel === null ? {} : { visi
  * the page job tries again; `moved` holds the changes to fewer people that are done. A card the member is still changing
  * to a level of its own, or has two versions of, is left to that; so is one in `tried`.
  * Only a page that names its level opens any card (visibility.ts `cardsLevel`).
- * `mayOpen` is asked before anything goes to more people; `waiting` counts what it kept back. A route has asked for an
- * active member already.
+ * `mayOpen` is asked before anything goes to more people, and again right before a card is public; `waiting` counts what
+ * it kept back.
  */
 export async function rehomeCards(
   moves: CardMoves,
   did: Did,
-  tried: ReadonlySet<string> = new Set(),
-  mayOpen: () => Promise<boolean> = () => Promise.resolve(true),
+  tried: ReadonlySet<string>,
+  mayOpen: () => Promise<boolean>,
 ): Promise<{ readonly unmoved: number; readonly moved: readonly Narrowing[]; readonly waiting: number }> {
   const { stores, narrowings } = moves;
   const page = await stores.public.loadPage(did);
@@ -1070,16 +1074,19 @@ export async function rehomeCards(
       waiting += 1;
       continue;
     }
+    let refused = false;
+    const opening = { ...withdrawn, mayOpen: async () => !(refused = !(await mayOpen())) };
     // Once the turn is over the cards left are the page job's, which takes a turn of its own.
     const result = !moves.held()
       ? undefined
-      : await setCardVisibility(withdrawn, did, card.rkey, card.cid, card.visibility ?? null, "page").catch(
+      : await setCardVisibility(opening, did, card.rkey, card.cid, card.visibility ?? null, "page").catch(
           (error: unknown) => {
             if (moves.held()) throw error;
             return undefined;
           },
         );
-    if (result === undefined) unmoved += 1;
+    if (refused) waiting += 1;
+    else if (result === undefined) unmoved += 1;
     else if (!result.ok) unmoved += result.reason === "two_versions" ? 0 : 1;
     else if (result.narrowing !== undefined) moved.push(result.narrowing);
   }

@@ -31,6 +31,10 @@ describe("afterEmailCheck", () => {
       code: "login.session_ended",
     });
   });
+
+  test("a grant that ended is reconnected, and the member stays signed in", () => {
+    expect(afterEmailCheck({ ok: false, code: "login.reconnect" })).toEqual({ next: "reconnect" });
+  });
 });
 
 describe("termsGate", () => {

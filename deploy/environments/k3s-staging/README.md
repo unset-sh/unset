@@ -189,6 +189,12 @@ of already or that was taken back (`notice-events`,
 [One event, one notice](../../../docs/protocol/notification-settings.md#one-event-one-notice)). Use this `deploy.sh` for going back too: that
 commit's own does not stop them.
 
+Some migrations take away what a running API relies on. The manifest has the number of the last one like that
+(`unset.sh/schema`), and when the running copies have another, or none, `deploy.sh` stops both before it migrates. The site is then away until
+the new copies are ready, and stays away if the migration fails: correct it and run it again. The first is
+`20261223175205`, which takes the foreign key that earlier copies sign browsers out by. Whoever adds such a migration
+puts its number in [kubernetes.yaml](../../services/unset/kubernetes.yaml), in the same commit.
+
 The manifest also names where the API's plugins come from and that an operator approves them (`unset.sh/plugin-source`).
 When that name differs, in either direction, both copies are gone before the script changes a Secret, a setting or the
 database, because the earlier copies may still read what goes. The site is then away until the new copies are ready,
@@ -349,9 +355,9 @@ it off, delete the Secret and run `deploy.sh`: that takes the login and the way 
   at the PDS counts by it: 6 at once and 2 a minute at each node, because each node's edge counts alone. The three
   together allow no more than staging's one. With another number of nodes, change it in `edge/routes.yaml`.
 - **Two copies of web and of the API.** Each edge pod keeps to one copy of web, whose session answers live ten seconds in
-  its own memory. Each copy of the API can open 25 connections, and the `backend` role may hold 112: enough for two
+  its own memory. Each copy of the API can open 20 connections, and the `backend` role may hold 112: enough for two
   new copies and two that are still stopping. With everything else that connects, CloudNativePG included, that adds up
-  to 142 of the 200 Postgres admits. A rollout stops the second copy 50 seconds after the first new one is ready, so
+  to 122 of the 200 Postgres admits. A rollout stops the second copy 50 seconds after the first new one is ready, so
   that there are seldom more than three. It takes about 100 seconds longer than the copies need to start; so does
   going back to an earlier commit.
 - **Between nodes** the pod network is not encrypted. Postgres, Valkey, the API and the image worker use TLS
@@ -368,6 +374,9 @@ moderates, by DID, which survives every later deployment:
 ./cluster.sh kubectl -n unset rollout restart deployment/ozone
 ```
 
+Restart it the same way once after the first deployment of a commit that changes unset's own DID document
+([why](../../services/ozone/README.md#reports-in-unsets-own-name)).
+
 They sign in at `https://ozone.k3s.unset.ac` with their account here. Then set the priority of child-safety reports once
 ([how](../../services/ozone/README.md#child-safety-reports-go-first)).
 
@@ -382,6 +391,11 @@ one out first, and restart the edge after the deployment:
 ```
 
 ## Approve a plugin, or switch it off
+
+Nobody logs in as `plugin_operator` here: `secrets.sh` gives the migration an empty `pg_plugin_operator_password`, and the
+commands below run as `migrator`. To give that login a password, put one of at least 16 characters under that name in
+`material` (namespace `unset-keys`) and run `deploy.sh`; empty it there again to take it away
+([why empty and not gone](../../../docs/plugins.md#approving-a-plugin-and-switching-it-off-for-everyone)).
 
 The API offers the plugins in its image (`PLUGIN_SOURCE=bundle`), each only once its package id is approved in the
 database, so on a new cluster, and after a deployment with another version of one, it is off until this is done. The id is
@@ -473,7 +487,7 @@ While the refactor's migrations still move, a commit can no longer fit the datab
 then take an empty database and keep the old one beside it. **Only for made-up members:** it is not a clean start.
 
 1. Create it with a `Database` of the CloudNativePG operator in `unset`: cluster `postgres`, owner `migrator`, template
-   `template0`, both locales `en_US.utf8`, and `databaseReclaimPolicy: retain`. That setting keeps the database when the
+   `template1`, both locales `en_US.utf8`, and `databaseReclaimPolicy: retain`. That setting keeps the database when the
    `Database` object is removed. It does not protect the volume.
 2. Name it for this cluster: `./cluster.sh kubectl -n unset patch configmap ids --type=merge -p '{"data":{"PG_DATABASE":"<name>"}}'`.
 3. Run `deploy.sh`. The migration fills it, takes every right from `PUBLIC` and lets each service's role connect. Then every
@@ -484,6 +498,28 @@ then take an empty database and keep the old one beside it. **Only for made-up m
    ```sh
    ./cluster.sh kubectl -n unset exec postgres-1 -c postgres -- psql -XAtc "select datacl from pg_database where datname = '<name>'"
    ```
+
+The template takes advisory locks from every login that needs none, and large objects from all.
+
+**Once, for a cluster made before 2026-12-24, right before the first deployment with this in it.** Its manifest had no
+`postInitTemplateSQL`, and the operator runs that only for a new cluster. This cluster has a known-abuse list, so the API
+takes its members for real ones and does not start on a database left open: the deployment would stop at its new copies
+with `database.schema_refused` and `rights_open`, while the earlier ones go on serving. The earlier release keeps every
+lock it uses.
+
+1. Find the primary: `./cluster.sh kubectl -n unset get cluster postgres -o jsonpath='{.status.currentPrimary}'`.
+2. From a checkout of the commit to deploy, run the script on the database in use (`PG_DATABASE` in the ConfigMap `ids`,
+   else `unset`), on `template1`, from which later ones are made, and on each older database you may go back to. Each
+   answers `COMMIT`, and running it again changes nothing:
+
+   ```sh
+   for database in <the database in use> template1; do
+     ./cluster.sh kubectl -n unset exec -i <the primary> -c postgres -- \
+       psql -X -v ON_ERROR_STOP=1 -d "$database" < ../../services/postgres/close-public-rights.sql
+   done
+   ```
+
+3. Run `deploy.sh`. Neither the API nor the indexer logs `database.rights_open`.
 
 These keep what they had, and nothing brings them in line with the empty database:
 
@@ -500,13 +536,23 @@ the same gaps the other way round.
 
 Run `./deploy.sh <earlier commit>`. It applies that commit's images, manifests and set-up scripts together. If its release is
 no longer in `local/releases/`, build it first with `./images.sh <earlier commit>`. Migrations only go forward, so this works only when the earlier
-version can use the newer database. The queue Valkey does not go back below 9.2.2: an older one cannot read its file, and
+version can use the newer database. `deploy.sh` keeps
+the last migration that an earlier API cannot run on (`unset.sh/schema`) in the ConfigMap `ids`, as `SCHEMA.<database>`, and
+refuses a commit without it before anything stops. The first is `20261223175205`: it takes the foreign key from `auth.session`
+that an API from before it relies on to sign browsers out. The number is kept just before the migration, so it stays when that
+fails. To go back then, look first whether the database has it:
+`SELECT name FROM drizzle.__drizzle_migrations WHERE name LIKE '20261223175205%'`. Only if there is no row, take the key out of
+`ids` and deploy the earlier commit. The queue Valkey does not go back below 9.2.2: an older one cannot read its file, and
 the API is not ready beside one that answers. Going back and forth between two commits with the same migrations has been tried here; a
 restore has not.
 
 An approval does not go back with the commit: a plugin whose older version is in the older image stays off until that
 version is approved again. A commit from before approvals does not ask for one, so `deploy.sh` gives it no plugins at all:
 [going back to an earlier image with plugins](../../README.md#go-back-to-an-earlier-image-with-plugins).
+
+The Secrets are the exception: `deploy.sh` makes them with this checkout's `secrets.sh`, which gives the migration an empty
+`pg_plugin_operator_password`. A commit without the migration `lock_rights` refuses an empty one, so `deploy.sh` stops at
+its migration. To go back to one, check it out and run its own `deploy.sh`.
 
 Of the commits that still run OpenFGA, `deploy.sh` takes one alone: see [Take OpenFGA away](#take-openfga-away). It
 refuses one that runs a plugin worker, before it changes anything. To go back to one, check it out and run its own `deploy.sh`,

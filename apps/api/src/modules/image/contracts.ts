@@ -6,11 +6,12 @@ import type { Pdq } from "./safety.ts";
 const PDQ = /^[0-9a-f]{64}$/;
 
 /**
- * `value` when it is what the image worker answers for a picture, and undefined for anything else: one to three hashes,
- * each with a whole quality from 0 to 100. Fewer would match no list, and so clear a picture nobody hashed.
+ * `value` when it is what the image worker answers for a picture, and undefined for anything else: one hash, or four with
+ * transparency, each with a whole quality from 0 to 100. Fewer would clear a picture nobody hashed as it shows on some
+ * background.
  */
 export function pictureHashes(value: unknown): readonly Pdq[] | undefined {
-  if (!Array.isArray(value) || value.length < 1 || value.length > 3) return undefined;
+  if (!Array.isArray(value) || ![1, 4].includes(value.length)) return undefined;
   const pdqs = value.flatMap((entry: unknown) => {
     const { hash, quality } = (entry ?? {}) as { readonly hash?: unknown; readonly quality?: unknown };
     const usable = typeof hash === "string" && PDQ.test(hash) && Number.isInteger(quality);
@@ -76,14 +77,14 @@ export type CommunityImagesPort = (
 /**
  * A picture's file from its own server, as it may be shown: WebP without its metadata, and only once the known-abuse
  * screen cleared it for `account` (found-pictures.ts). `not_found` for one it refused, `unavailable` for one it had no
- * turn for.
+ * turn for or failed on. `noTurn`: the worker was busy with others, so the file cost it nothing.
  */
 export type FoundPictureScreen = (
   bytes: Uint8Array,
   account: Did,
 ) => Promise<
   | { readonly ok: true; readonly bytes: Uint8Array }
-  | { readonly ok: false; readonly reason: "not_found" | "unavailable" | "failed" }
+  | { readonly ok: false; readonly reason: "not_found" | "unavailable" | "failed"; readonly noTurn?: true }
 >;
 
 /** A community's avatar on unset's group host, and only when its CID is `cid` if given (group-host/group-avatar.ts). */
@@ -100,7 +101,7 @@ export type PictureAt = { readonly owner: Did; readonly rkey: string; readonly c
 /** `FoundPictureScreen` for a card's picture, which is screened later when it had no turn (page-pictures.ts). */
 export type PagePictureScreen = (bytes: Uint8Array, at: PictureAt) => ReturnType<FoundPictureScreen>;
 
-/** One screening counted for `account` this hour, which `giveBack` takes back, or whose share of the hour is used up. */
+/** One try counted for `account` this hour, which `giveBack` takes back, or whose share of the hour is used up. */
 export type ScreenCounts = {
   readonly start: (account: string) => Promise<{ readonly giveBack: () => Promise<void> } | "account" | "all">;
 };

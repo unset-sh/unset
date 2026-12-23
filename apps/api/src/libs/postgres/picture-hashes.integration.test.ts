@@ -7,6 +7,8 @@ import { startTestPostgres, type TestPostgres } from "./test-database.ts";
 const PDQS = [
   { hash: "0f".repeat(32), quality: 100 },
   { hash: "f0".repeat(32), quality: 0 },
+  { hash: "ff".repeat(32), quality: 90 },
+  { hash: "00".repeat(32), quality: 1 },
 ];
 const [SEEN, OLD, NEW] = ["11", "22", "33"].map((byte) => byte.repeat(32)) as [string, string, string];
 
@@ -43,7 +45,7 @@ const [HASH] = PDQS;
 
 test.each<[string, unknown[]]>([
   ["no hash", [{ quality: 90 }]],
-  ["a hash of another length", [HASH, { hash: "0f", quality: 90 }]],
+  ["a hash of another length", [{ hash: "0f", quality: 90 }]],
   ["a hash that is not hex", [{ hash: "z".repeat(64), quality: 90 }]],
   ["a quality that is no whole number", [{ hash: HASH?.hash, quality: 0.5 }]],
   ["a quality over 100", [{ hash: HASH?.hash, quality: 101 }]],
@@ -57,9 +59,34 @@ test.each<[string, unknown[]]>([
   expect(await hashes.get(NEW)).toEqual(PDQS);
 });
 
+test("hashes another process kept meanwhile stay when unusable ones are cleared away", async () => {
+  const hashes = createPictureHashes(pool);
+  await write(NEW, [{ hash: HASH?.hash, quality: 101 }]);
+  const [kept, commit] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+  // The other process deletes the row and writes a new one; one update stands for both, which `backend` may not do itself.
+  await postgres.sql(database, "GRANT UPDATE (pdqs) ON app.picture_hash TO backend");
+  const other = pool.begin(async (tx) => {
+    await tx`UPDATE app.picture_hash SET pdqs = ${JSON.stringify(PDQS)}::text::jsonb`;
+    kept.resolve();
+    await commit.promise;
+  });
+  await kept.promise;
+  // It reads the unusable ones, and waits for the others to land before it deletes.
+  const read = hashes.get(NEW);
+  const waits = `SELECT count(*) > 0 FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND datname = '${database}'`;
+  while ((await postgres.sql(database, waits)) !== "t") await Bun.sleep(20);
+  commit.resolve();
+  await other;
+  await postgres.sql(database, "REVOKE UPDATE (pdqs) ON app.picture_hash FROM backend");
+  expect(await read).toBeUndefined();
+  expect(await hashes.get(NEW)).toEqual(PDQS);
+});
+
 test.each<[string, unknown[]]>([
   ["none", []],
-  ["more than three", [HASH, HASH, HASH, HASH]],
+  ["two", [HASH, HASH]],
+  ["three, as were kept before middle grey was one of the backgrounds", [HASH, HASH, HASH]],
+  ["more than four", [HASH, HASH, HASH, HASH, HASH]],
 ])("the table takes no picture with %s", async (_what, pdqs) => {
   expect(
     await write(NEW, pdqs).then(

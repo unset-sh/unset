@@ -15,7 +15,8 @@ params:
 and future clients. It holds the domain rules, the internal API, AT Protocol sign-in and the server image. The
 database schema and its migrations live in `packages/db`.
 
-The running API serves health, sign-in, the caller's session and the caller's profile. Web is the only caller.
+The running API serves every operation of the product ([what exists today](https://github.com/unset-sh/unset/blob/staging/docs/current-status.md)).
+Its callers are web and the chat door, on the internal network only.
 Paths, status codes and the way each route wraps Better Auth are in
 [How the server's routes answer](https://github.com/unset-sh/unset/blob/staging/apps/api/docs/api-conventions.md).
 
@@ -35,7 +36,7 @@ HTTP is Elysia, one feature to a folder under `src/modules/`: the controller, it
 that fails its schema and a path that matches nothing.
 
 Product queries use Bun's SQL client, with the connection given in code. Better Auth's tables use a separate
-Postgres role and their own Bun SQL pool through Drizzle. Every authorization check goes through `may()` in `@unset-sh/authz`,
+Postgres role and their own Bun SQL pool through Drizzle. Every authorization check goes through `may()` in `src/shared/authz`,
 and a check that does not answer is refused.
 
 ## AT Protocol adapter
@@ -43,11 +44,10 @@ and a check that does not answer is refused.
 AT Protocol OAuth, and reads and writes on the member's personal data server, go through
 `src/libs/atproto/`. Outbound response bodies on that fetch are size-capped. The composition root passes
 the egress guard's `libraryFetch` into `createOAuthClient`, which wraps it with
-[`boundAtprotoFetch`](https://github.com/unset-sh/unset/blob/aa4199e203e10a05b25023df91df2c89128c415a/apps/api/src/libs/atproto/bounded-fetch.ts).
+[`boundAtprotoFetch`](https://github.com/unset-sh/unset/blob/staging/apps/api/src/libs/atproto/bounded-fetch.ts).
 The wrapper refuses a response larger than 1 MiB (1,048,576 bytes) before `@atproto` parses it, and
 `libraryFetch` asks the guard for the same limit. DID documents and well-known handle documents use the
-identity network, which stops at 64 KiB ([identities](../libs.md#identities-libsatprotoidentityts)). This cap is on staging at `aa4199e203e10a05b25023df91df2c89128c415a`,
-which contains the change from pull request 186.
+identity network, which stops at 64 KiB ([identities](../libs.md#identities-libsatprotoidentityts)).
 
 The `@atproto` packages still depend on Zod 3 (`^3.23.8`), which the lockfile resolves to 3.25.76.
 [GHSA-mrhx-c7xc-m3w5](https://github.com/advisories/GHSA-mrhx-c7xc-m3w5) covers every Zod release below 4.6.6, so that
@@ -112,6 +112,16 @@ An account it has not reached yet keeps its rows, so a later run finds it. Each 
 some whose server never answers cannot keep the others waiting. A run may take a minute, since
 each grant it ends is a revoke call to the member's server. Look for `session.sweep_done` and
 `session.sweep_failed`, which carry `phase` and `ms`, with the `count` or a fixed `reason`.
+
+## Replaced grants
+
+A new sign-in takes the place of the member's stored grant and then ends the old one at their server; a last sign-out
+ends it too. If the server is away or the API stops first, the old one waits in `app.replaced_grant`. The API asks again
+at startup and hourly, for up to 50 of them, those longest without a try first. A row is selected for at most seven days and
+removed at the next hourly pass. A grant that does not open waits there too: `oauth.grant_set_aside` is an error for
+each, with `key_missing` or `unreadable` as `reason`, and `oauth.grants_unopened` counts them every hour. More than one
+or two at once means that the key ring is wrong. Look for `oauth.replaced_sweep_done` with the `count` that
+went, and `oauth.replaced_sweep_failed`. A server that did not end one logs `oauth.revoke_failed`.
 
 ## Contracts and consumers
 

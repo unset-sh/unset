@@ -1,6 +1,6 @@
 // What the editor reads of the page it sits on: the page's data and the save action's last answer.
 import type { OwnedCard } from "#lib/card-board/cards.ts";
-import type { DocumentSave } from "#lib/server/accounts/index.ts";
+import type { PageSave } from "#lib/server/accounts/index.ts";
 
 export type EditorView = {
   readonly data: {
@@ -21,5 +21,5 @@ export type EditorView = {
     /** Who the page as a whole is for, which a card's own audience is compared with; null when it could not be read. */
     readonly pageLevel: string | null;
   };
-  readonly form?: { readonly error?: string | null; readonly save?: DocumentSave | null } | null | undefined;
+  readonly form?: { readonly error?: string | null; readonly save?: PageSave | null } | null | undefined;
 };

@@ -141,6 +141,7 @@
       status={{
         tooLarge: flow.tooLarge,
         sessionEnded: flow.sessionEnded,
+        reconnect: flow.reconnect,
         signInAgain: flow.signInAgain,
         saveIncomplete: flow.offersRetry,
         undeleted: flow.undeleted,

@@ -1,8 +1,9 @@
 // Erasures as `backend` keeps them: app.erasure_pending until the retry confirms one finished, app.erased_member (written
-// by member-rows.ts) after. A retry holds the account's sign-in lock, then the erasure lock; a sign-in holds the same
-// sign-in lock from its callback to its session and takes the erasure lock inside it, so a member signing in again
-// never races the retry that would erase them. Both locks stay held while the process is paused.
-// Raw SQL: each write depends on the row it finds, and the locks and the clock are Postgres's own.
+// by member-rows.ts) after. A retry holds the account's sign-in turn, then the erasure's; a sign-in holds the same
+// sign-in turn from its callback to its session and takes the erasure's inside it, so a member signing in again
+// never races the retry that would erase them. Both are leases, which end while a process sleeps: whatever an erasure
+// deletes late names the erasure it began with, the version it read, or the user it is about (docs/decisions/0026).
+// Raw SQL: each write depends on the row it finds, and the leases and the clock are Postgres's own.
 import { createDb, type Tx } from "@unset-sh/db";
 import { sql } from "drizzle-orm";
 import type { ErasureId } from "../../modules/account/contracts.ts";
@@ -10,8 +11,9 @@ import type { ErasedMembers, ErasureKind, RetryOutcome } from "../../modules/acc
 import { type Did, parseDid } from "../../shared/identity/index.ts";
 import { holdingAccounts } from "./access-ended.ts";
 import { repoLeft } from "./left-repos.ts";
-import { type LockPool, LockNamespace, lockOn } from "./lock.ts";
+import { type LockPool, LockNamespace } from "./lock.ts";
 import type { Pool } from "./pool.ts";
+import { leaseOn } from "./work-lease.ts";
 
 /** How long after it began an erasure may still be running in its request, so the retry leaves it. */
 const FIRST_RETRY = "15 minutes";
@@ -39,15 +41,21 @@ export async function recordErased(tx: Tx, did: Did): Promise<void> {
   await tx.execute(repoLeft(did));
 }
 
-type Pending = { readonly id: ErasureId; readonly since: Date; readonly attempts: number; readonly kind: ErasureKind };
+type Pending = {
+  readonly id: ErasureId;
+  readonly since: Date;
+  readonly attempts: number;
+  readonly kind: ErasureKind;
+  readonly userId: string | null;
+};
 
-/** Runs `work` holding the account's sign-in lock (the OAuth sign-in lock's `exclusive`). */
+/** Runs `work` holding the account's sign-in turn (the OAuth sign-in lock's `exclusive`). */
 export type SignInExclusive = <T>(did: Did, work: (lost: AbortSignal) => Promise<T>) => Promise<T>;
 
 export function createErasedMembers(pool: Pool, lock: LockPool, signIns: SignInExclusive): ErasedMembers {
   const db = createDb(pool);
-  // An erasure takes up to a minute with the calls it makes; a sign-in meanwhile waits for half of one.
-  const exclusive = lockOn(lock, LockNamespace.erasure, { waitMs: 30_000, holdMs: 60_000 });
+  // An erasure takes up to a minute with the calls it makes; whoever agrees to the terms meanwhile waits for half of one.
+  const exclusive = leaseOn(lock, LockNamespace.erasure, { waitMs: 30_000, totalMs: 5 * 60_000 });
   /**
    * Records how a try at `erasure` ended, if that one is still on record: a member may have come back, or asked again,
    * since. Answers whether it was.
@@ -72,27 +80,30 @@ export function createErasedMembers(pool: Pool, lock: LockPool, signIns: SignInE
       return true;
     });
   return {
-    async begin(did, request) {
-      const [row] = await db.transaction(async (tx) => {
+    async begin(did, asked) {
+      return db.transaction(async (tx) => {
         // A write allowed before this one lands first, and the erasure finds what it left; none lands after.
         await tx.execute(holdingAccounts([did]));
-        if (request !== undefined) {
+        if (asked?.request !== undefined) {
           // A cancel that came first took it, and one that comes now waits for this transaction and finds nothing.
           const [taken] = await tx.execute<{ taken: boolean }>(
-            sql`SELECT app.take_deletion_request(${did}, ${request}) AS taken`,
+            sql`SELECT app.take_deletion_request(${did}, ${asked.request}) AS taken`,
           );
           if (taken?.taken !== true) throw new Error("erasure: the deletion request is gone");
         }
-        return await tx.execute<{ id: ErasureId }>(sql`
+        const [row] = await tx.execute<{ id: ErasureId; userId: string | null }>(sql`
           INSERT INTO app.erasure_pending AS held (did, next_at, kind)
           VALUES (${did}, now() + ${FIRST_RETRY}::interval, 'deletion')
           ON CONFLICT (did) DO UPDATE
             SET since = CASE WHEN held.kind = 'deletion' THEN held.since ELSE now() END,
               next_at = LEAST(held.next_at, EXCLUDED.next_at), kind = 'deletion'
-          RETURNING since::text AS id`);
+          RETURNING since::text AS id, user_id AS "userId"`);
+        if (row === undefined) throw new Error("erasure not recorded");
+        // Asked for before a sleep, and carried out by another copy since: the account they have now stays.
+        if (asked !== undefined && row.userId !== asked.userId)
+          throw new Error("erasure: the account is another user's");
+        return row.id;
       });
-      if (row === undefined) throw new Error("erasure not recorded");
-      return row.id;
     },
     queueAbandoned(did) {
       return db.transaction(async (tx) => {
@@ -139,7 +150,7 @@ export function createErasedMembers(pool: Pool, lock: LockPool, signIns: SignInE
           did,
           async () => {
             const [row] = await db.execute<Pending>(sql`
-              SELECT since::text AS id, since, attempts, kind FROM app.erasure_pending
+              SELECT since::text AS id, since, attempts, kind, user_id AS "userId" FROM app.erasure_pending
                WHERE did = ${did} AND next_at <= ${at}`);
             if (row === undefined) return "skipped";
             const held = AbortSignal.any([signInLost, erasureLost.signal]);

@@ -1,21 +1,17 @@
 // The backend process's composition root: load the configuration (refusing to start on a missing or invalid key),
 // build each area once in dependency order (src/wiring/), and hand what they built to the server.
-import { LIMITS } from "@unset-sh/plugin-contract";
 import { bootOrExit, ConfigError, exitOnConfigError } from "@unset-sh/server-kit";
 import { STOP_WITHIN_MS } from "./libs/atproto/oauth/renewals.ts";
-import { createPrivateRecords, newRecordKey } from "./libs/atproto/pds/space-repo.ts";
 import { connectionOf } from "./libs/postgres/config.ts";
-import { LockNamespace, REQUEST_QUEUE_MS, withAdvisoryLock } from "./libs/postgres/lock.ts";
 import { requireSchema } from "./libs/postgres/require-schema.ts";
-import { createNoticeLimit } from "./libs/valkey/plugin-notices.ts";
-import { createBookmarks } from "./modules/bookmarks/service.ts";
 import { isReady } from "./shared/http/health/service.ts";
 import { telemetryVariablesSet } from "./libs/auth/index.ts";
-import { backendConfig } from "./config.ts";
+import { backendConfig, membersAreReal } from "./config.ts";
 import type { InternalApiDeps } from "./app.ts";
 import { createServer, serve } from "./serve.ts";
 import { createLogger } from "./shared/log/index.ts";
 import { wireAuth } from "./wiring/auth.ts";
+import { wireBookmarks } from "./wiring/bookmarks.ts";
 import { wireChat } from "./wiring/chat.ts";
 import { wireChatAccounts } from "./wiring/chat-accounts.ts";
 import { wireCommunities } from "./wiring/communities.ts";
@@ -29,7 +25,6 @@ import { wirePageCards } from "./wiring/page-cards.ts";
 import { wirePageJob } from "./wiring/page-job.ts";
 import { wirePagePictures } from "./wiring/page-pictures.ts";
 import { wirePages } from "./wiring/pages.ts";
-import { pluginBookmarkLimit } from "./wiring/plugin-bookmarks.ts";
 import { wirePlugins } from "./wiring/plugins.ts";
 import { wirePublicIndex } from "./wiring/public-index.ts";
 import { wireSearch } from "./wiring/search.ts";
@@ -44,7 +39,7 @@ if (telemetry.length > 0) exitOnConfigError(new ConfigError(telemetry.map((key) 
 const config = bootOrExit(backendConfig);
 const log = createLogger({ service: config.UNSET_SERVICE, commit: config.UNSET_COMMIT, env: config.UNSET_ENV });
 
-await requireSchema(connectionOf(config), log);
+await requireSchema(connectionOf(config), log, { membersAreReal: membersAreReal(config) });
 const stores = await wireStores({ config, log });
 const heldPictures = await wireHeldPictures(stores);
 const images = wireImages(stores, heldPictures);
@@ -54,23 +49,7 @@ const graph = wireGraph(stores, chatAccounts.chatBlocks, jobs);
 const uploads = wireUploads(stores, images, heldPictures);
 const communities = wireCommunities(stores, images, graph);
 const pagePictures = wirePagePictures(stores, images, communities.routes, jobs);
-// Bookmarks in the member's private space, each member's changes taking turns across replicas.
-const bookmarks = createBookmarks({
-  own: createPrivateRecords(stores.pdsCall),
-  now: () => new Date().toISOString(),
-  newKey: newRecordKey,
-  pluginLimit: pluginBookmarkLimit(
-    log,
-    stores.queueValkey === undefined
-      ? undefined
-      : createNoticeLimit(stores.queueValkey, LIMITS.bookmarksPerHour, "plugin-bookmarks"),
-  ),
-  serialize: (did, work) =>
-    withAdvisoryLock({ pool: stores.memberServerLockPool, log }, LockNamespace.bookmarks, did, work, {
-      keepAlive: true,
-      queueMs: REQUEST_QUEUE_MS,
-    }),
-});
+const bookmarks = wireBookmarks(stores);
 const plugins = wirePlugins(stores, graph, bookmarks, communities, jobs);
 const pageJob = wirePageJob(stores, images, jobs, stores.config.TAP_URL !== undefined);
 const pages = wirePages(stores, images, uploads, wirePageCards(stores, images), plugins, pageJob);
@@ -138,21 +117,24 @@ serve(
   STOP_WITHIN_MS,
   async () => {
     const away = await stores.valkeys.queueAway();
-    const [jobsExhausted, pages, graphOldestS, grantsOverdue, leftoversOverdue, index] = await Promise.all([
-      // Not asked during an outage: a silent queue would make every number late.
-      away === false ? jobs?.exhausted() : undefined,
-      // Postgres knows these, and they are what shows that an outage leaves work undone.
-      pageJob.waiting(),
-      graph.graphOldestS(),
-      housekeeping.grantsOverdue(),
-      housekeeping.leftoversOverdue(),
-      publicIndex?.counts(),
-    ]);
+    const [jobsExhausted, pages, graphOldestS, evidenceUnreportedS, grantsOverdue, leftoversOverdue, index] =
+      await Promise.all([
+        // Not asked during an outage: a silent queue would make every number late.
+        away === false ? jobs?.exhausted() : undefined,
+        // Postgres knows these, and they are what shows that an outage leaves work undone.
+        pageJob.waiting(),
+        graph.graphOldestS(),
+        housekeeping.evidenceUnreportedS(),
+        housekeeping.grantsOverdue(),
+        housekeeping.leftoversOverdue(),
+        publicIndex?.counts(),
+      ]);
     return {
       ...(away === undefined ? {} : { queueAway: Number(away) }),
       ...(jobsExhausted === undefined ? {} : { jobsExhausted }),
       ...(pages === undefined ? {} : { pagesStuck: pages.stuck, pagesOldestS: pages.oldestS }),
       ...(graphOldestS === undefined ? {} : { graphOldestS }),
+      ...(evidenceUnreportedS === undefined ? {} : { evidenceUnreportedS }),
       ...(grantsOverdue === undefined ? {} : { grantsOverdue }),
       ...(leftoversOverdue === undefined ? {} : { leftoversOverdue }),
       ...index,

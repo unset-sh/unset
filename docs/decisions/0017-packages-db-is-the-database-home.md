@@ -22,6 +22,14 @@ only on evidence, within the connection budget for all replicas and a rollout.
 
 We will run one Postgres server with three separate databases: unset, mas and synapse. MAS and Synapse manage their own.
 
+**Note, 2026-12-23: what was built.** An API process has nine pools, not four: unset's queries, leases, six for held
+locks, and Better Auth. Tests showed that work with a member's server could use up the lock connections and hold itself
+up: a lock taken inside another waited for a connection the outer one kept. So work whose target refuses a late write
+takes a lease, which holds no connection, and the rest keeps a held lock in a small pool with others that wait on the
+same thing. A lock taken inside another has a pool of its own ([0026](0026-long-work-holds-a-lease.md)). A process that also
+compares or reads the public index opens pools with the `indexer` role's login. The totals stay within the budget that
+`scripts/staging-connection-budget.test.ts` checks.
+
 ## Exceptions
 
 A query Drizzle can't express uses Drizzle's raw SQL helper, with a comment. Native SQL on Bun's client is allowed where

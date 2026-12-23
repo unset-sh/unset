@@ -20,6 +20,12 @@ export type Occurrence = {
 export const occurrenceId = ({ did, plugin, event, at, version, release }: Occurrence): string =>
   `${event}/${at}/${plugin}/${version}/${release}/${did}`;
 
+/** The id without its time: events that differ in nothing else tell a plugin the same, that something changed. */
+export const sameChange = (id: string): string => {
+  const [event, , ...installation] = id.split("/");
+  return [event, ...installation].join("/");
+};
+
 const NAME = /^[a-z][a-z0-9-]{1,39}$/;
 const VERSION = /^[\w.-]{1,64}$/;
 const RELEASE = /^[\w-]{1,64}\.\d{1,10}$/;

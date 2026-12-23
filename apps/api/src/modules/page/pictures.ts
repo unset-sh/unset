@@ -251,7 +251,7 @@ export async function addPicture(
   if (!images.ok) return images;
   const same = images.records.find((image) => fileOf(image)?.file === uploaded.file.ref.$link);
   if (same !== undefined) {
-    await drafts.saved(did, [id]);
+    await draft.saved();
     return { ok: true, record: { rkey: same.rkey, cid: same.cid } };
   }
   const record = newImageRecord(uploaded.file, draft, now);
@@ -262,7 +262,7 @@ export async function addPicture(
     const { failure } = written;
     return failure === "conflict" || failure === "unconfirmed" ? { ok: false, code: failure } : { ok: false, failure };
   }
-  await drafts.saved(did, [id]);
+  await draft.saved();
   const cid = written.records[0]?.cid;
   return cid === undefined ? { ok: false, code: "unconfirmed" } : { ok: true, record: { rkey, cid } };
 }

@@ -50,6 +50,8 @@ function world(
     factFails?: (visibility: Visibility) => boolean;
     factFailsTimes?: number;
     clockFails?: boolean;
+    /** Whether the member's account is active, asked anew each time; it always is unless given. */
+    active?: () => Promise<boolean>;
   } = {},
 ) {
   let value: unknown = options.stored ?? null;
@@ -90,6 +92,7 @@ function world(
   const narrowings = createPageNarrowings(pool);
   const visibility = createProfileVisibility({
     store,
+    active: options.active ?? (async () => true),
     narrowings,
     facts: {
       readingNow: async () => {
@@ -149,6 +152,31 @@ describe("changing who sees the profile", () => {
     const w = world({ stored: { visibility: "owner-only", createdAt: NOW } });
     expect(await w.visibility.set(DID, "public")).toEqual({ ok: true, visibility: "public" });
     expect(w.events).toEqual(["page public", "fact public"]);
+  });
+
+  test.each([
+    ["before it had the page's turn", 0],
+    ["while the copies were taken away", 1],
+  ] as const)(
+    "a member whose account became inactive %s opens nothing, and is held as before",
+    async (_when, asked) => {
+      let left = asked;
+      const w = world({ stored: { visibility: "owner-only", createdAt: NOW }, active: async () => left-- > 0 });
+      for (const level of ["public", "signed-in"] as const) {
+        left = asked;
+        expect(await w.visibility.set(DID, level)).toEqual({ ok: false, reason: "inactive" });
+        expect(await w.visibility.get(DID)).toMatchObject({ visibility: "owner-only" });
+      }
+      expect(w.events).toEqual([]);
+    },
+  );
+
+  test("a widening waits for an answer on whether the account is active, and a narrowing needs none", async () => {
+    const active = () => Promise.reject(new Error("postgres down"));
+    const w = world({ stored: { visibility: "signed-in", createdAt: NOW }, active });
+    expect(await w.visibility.set(DID, "public")).toEqual({ ok: false, reason: "authorization_unavailable" });
+    expect(w.events).toEqual([]);
+    expect(await w.visibility.set(DID, "owner-only")).toMatchObject({ ok: true, visibility: "owner-only" });
   });
 
   test("a narrowing tells the authorizer first, then writes the page", async () => {

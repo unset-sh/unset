@@ -23,15 +23,20 @@ import {
 
 const app = pgSchema("app");
 
-// The domains migrations 0003 and 0004 create in schema `types`. Their checks live in the database; the column type
+// The domains migrations 0003, 0004 and `sign_in_jwe` create in schema `types`. Their checks live in the database; the column type
 // is the domain's name, so a column that holds a DID or a seal envelope is found by type in pg_catalog.
 const did = customType<{ data: string }>({ dataType: () => "types.did" });
 const sealed = customType<{ data: string }>({ dataType: () => "types.sealed" });
 const transactionId = customType<{ data: string }>({ dataType: () => "xid8" });
+const jwe = customType<{ data: string }>({ dataType: () => "types.jwe" });
+
+// The OAuth tables hold their value in `jwe`. Where there is a `sealed` too, it is from the releases before it: a row without the mark that
+// libs/postgres/jwe-row.ts puts there was last written by one of those, and its `jwe`, if any, is out of date.
 
 export const oauthState = app.table("oauth_state", {
   key: text().primaryKey(),
   sealed: sealed().notNull(),
+  jwe: jwe(),
   expiresAt: timestamp("expires_at", {
     withTimezone: true,
     mode: "date",
@@ -41,17 +46,41 @@ export const oauthState = app.table("oauth_state", {
 export const oauthSession = app.table("oauth_session", {
   did: did().primaryKey(),
   sealed: sealed().notNull(),
+  jwe: jwe(),
   clientKid: text("client_kid").notNull(),
   updatedAt: timestamp("updated_at", {
     withTimezone: true,
     mode: "date",
   }).notNull(),
+  /** When the hourly cleanup last tried to end the grant or asked about it: the ones longest without a try go first. */
+  triedAt: timestamp("tried_at", { withTimezone: true, mode: "date" }),
 });
+
+/**
+ * A grant out of use, until it is ended at the member's server (apps/api replaced-grants.ts): a new sign-in took its place
+ * or its last browser signed out. It is written in the statement that takes it out of use, so a process that stops leaves
+ * a record of what is still to end. It holds one of the two: `jwe`, or `stored_jwe` when it did not open then, as it was
+ * in `oauth_session` and sealed to that row.
+ */
+export const replacedGrant = app.table(
+  "replaced_grant",
+  {
+    id: uuid().primaryKey(),
+    did: did().notNull(),
+    jwe: jwe(),
+    replacedAt: timestamp("replaced_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
+    storedJwe: jwe("stored_jwe"),
+    /** When the hourly cleanup last asked the server to end it: the ones longest without a try go first. */
+    triedAt: timestamp("tried_at", { withTimezone: true, mode: "date" }),
+  },
+  (table) => [check("replaced_grant_one_value", sql`num_nonnulls(${table.jwe}, ${table.storedJwe}) = 1`)],
+);
 
 /**
  * unset's OAuth grant on a community (an Atmosphere Group) through one member, the token set
  * @atproto/oauth-client keeps for it: the group host checks that member's roles at every use, so each member who
- * approved unset holds their own. `key` is `<group DID> <member DID>`, the row the seal is bound to.
+ * approved unset holds their own. `key` is `<group DID> <member DID>`, the row the seal is bound to. Both
+ * times are set while the member is leaving: since when, and when to ask the host next whether they have left.
  */
 export const groupGrant = app.table(
   "group_grant",
@@ -60,11 +89,14 @@ export const groupGrant = app.table(
     groupDid: did("group_did").notNull(),
     memberDid: did("member_did").notNull(),
     sealed: sealed().notNull(),
+    jwe: jwe(),
     clientKid: text("client_kid").notNull(),
     updatedAt: timestamp("updated_at", {
       withTimezone: true,
       mode: "date",
     }).notNull(),
+    leavingSince: timestamp("leaving_since", { withTimezone: true, mode: "date" }),
+    leaveCheckAt: timestamp("leave_check_at", { withTimezone: true, mode: "date" }),
   },
   (table) => [
     check("group_grant_key", sql`${table.key} = ${table.groupDid} || ' ' || ${table.memberDid}`),
@@ -74,14 +106,18 @@ export const groupGrant = app.table(
 
 /**
  * What is left to revoke of the `group_grant`s of members who deleted their account or left the community, and of one
- * that could not be saved (apps/api libs/postgres/group-grant-ends.ts): the token, its key and the host, sealed to `id`, and nothing outside the seal
- * that names a member or a community. A row goes once its host has answered, and by `expires_at` in any case.
+ * that could not be saved (apps/api libs/postgres/group-grant-ends.ts): the token, its key and the host, sealed to `id`,
+ * and nothing outside the seal that names a member or a community. One that did not open as it moved is kept as it was,
+ * and `sealed_as` is then the `group_grant.key` it is sealed to, which names both. A row goes once its host has
+ * answered, and by `expires_at` in any case.
  */
 export const groupGrantEnd = app.table(
   "group_grant_end",
   {
     id: uuid().primaryKey(),
-    sealed: sealed().notNull(),
+    sealed: sealed(),
+    jwe: jwe(),
+    sealedAs: text("sealed_as"),
     expiresAt: timestamp("expires_at", { withTimezone: true, mode: "date" }).notNull(),
     nextAt: timestamp("next_at", { withTimezone: true, mode: "date" })
       .notNull()
@@ -113,9 +149,14 @@ export const notification = app.table(
     pluginPlace: text("plugin_place"),
     dedupeKey: text("dedupe_key"),
     olderSessionsOnly: boolean("older_sessions_only").notNull().default(false),
+    /** When what it tells of happened, which is what a member reads. */
     createdAt: timestamp("created_at", { withTimezone: true, mode: "date" })
       .notNull()
       .default(sql`now()`),
+    /** When it was stored: what the list goes by and how far a member has seen it, as it can tell of something earlier. */
+    arrivedAt: timestamp("arrived_at", { withTimezone: true, mode: "date" })
+      .notNull()
+      .default(sql`clock_timestamp()`),
     /** When a sign-in alert was marked seen for every session. Kept for rows that have it: nothing writes or reads it to list. */
     seenAt: timestamp("seen_at", { withTimezone: true, mode: "date" }),
     /** The session whose action sent it, which does not see it for its first day and never dismisses it. */
@@ -211,7 +252,7 @@ export const notificationChoices = app.table(
   ],
 );
 
-/** How far this browser has marked the inbox seen. One row per Better Auth session id; the session row is not referenced. */
+/** How far this browser has marked the inbox seen, by when entries arrived. One row per Better Auth session id; the session row is not referenced. */
 export const notificationSessionSeen = app.table("notification_session_seen", {
   sessionId: uuid("session_id").primaryKey(),
   seenAt: timestamp("seen_at", { withTimezone: true, mode: "date" }).notNull(),
@@ -323,6 +364,8 @@ export const erasurePending = app.table(
     attempts: integer().notNull().default(0),
     /** "deletion" when the member asked, "abandoned" when the sign-up sweep queued it. */
     kind: text().notNull().default("deletion"),
+    /** Whose account it is about, written by the database itself; null for one recorded before this was kept. */
+    userId: uuid("user_id"),
   },
   (table) => [
     index("erasure_pending_next_at").on(table.nextAt),
@@ -404,7 +447,7 @@ export const pictureHash = app.table(
     check("picture_hash_file", sql`length(${table.file}) = 32`),
     check(
       "picture_hash_pdqs",
-      sql`CASE WHEN jsonb_typeof(${table.pdqs}) = 'array' THEN jsonb_array_length(${table.pdqs}) BETWEEN 1 AND 3 ELSE false END`,
+      sql`CASE WHEN jsonb_typeof(${table.pdqs}) = 'array' THEN jsonb_array_length(${table.pdqs}) IN (1, 4) ELSE false END`,
     ),
     index("picture_hash_seen").on(table.seenOn),
   ],
@@ -1001,9 +1044,11 @@ export const appviewPageChange = appview.table("page_change", {
 
 /**
  * Evidence packages for a known-abuse picture match (apps/api modules/image/evidence.ts), apart from member data and
- * outside account deletion. `backend` may only insert a package; nothing it runs can read one back. The
+ * outside account deletion. `backend` may insert a package and read or change `unreported` and its next try, nothing
+ * else of one: the account a match is still to be reported for (apps/api wiring/evidence-reports.ts), sealed to the
+ * package's id, and null once the moderators' service took the report or where there is none. The
  * `evidence_reader` group asks for one with `evidence.ask`, which logs it, and reads it with `evidence.read` once that line
- * is committed. Packages are destroyed 21 days after the police were notified unless a court order holds them longer.
+ * is committed. Packages are destroyed 21 days (504 hours) after the police were notified unless a court order holds them longer.
  */
 const evidence = pgSchema("evidence");
 
@@ -1018,6 +1063,12 @@ export const evidencePackage = evidence.table(
       .default(sql`now()`),
     notifiedAt: timestamp("notified_at", { withTimezone: true, mode: "date" }),
     heldUntil: timestamp("held_until", { withTimezone: true, mode: "date" }),
+    unreported: jwe(),
+    /** Not before the first report, sent as the package is kept, has had its time. */
+    reportNextAt: timestamp("report_next_at", { withTimezone: true, mode: "date" })
+      .notNull()
+      .default(sql`now() + interval '5 minutes'`),
+    reportTries: integer("report_tries").notNull().default(0),
   },
   (table) => [
     check("package_sealed", sql`${table.sealed} ~ '^b1\\.[A-Za-z0-9_-]{43}\\.[A-Za-z0-9_-]{16}\\.[A-Za-z0-9_-]+$'`),
@@ -1028,7 +1079,8 @@ export const evidencePackage = evidence.table(
 /**
  * Who asked for a package, or changed one, and why; an `open` line is committed before the package can be read. `who` is
  * the database login, and `askedIn` the transaction that wrote the line. Where `askedIn` is null, `who` is `retention` for
- * the sweep, or, on a line from before 2026-12-23, the name the reader gave.
+ * the sweep, or, on a line from before 2026-12-23, the name the reader gave. An action that ends in `_attempt` changed nothing; on a
+ * line from before then the other words do not say whether it did.
  */
 export const evidenceAccess = evidence.table(
   "access",
@@ -1044,7 +1096,10 @@ export const evidenceAccess = evidence.table(
     askedIn: transactionId("asked_in"),
   },
   (table) => [
-    check("access_action", sql`${table.action} IN ('open', 'notified', 'held', 'dismissed', 'destroyed')`),
+    check(
+      "access_action",
+      sql`${table.action} IN ('open', 'notified', 'held', 'dismissed', 'destroyed', 'notify_attempt', 'hold_attempt', 'dismiss_attempt')`,
+    ),
     check("access_who", sql`length(${table.who}) BETWEEN 1 AND 200`),
     check("access_reason", sql`length(${table.reason}) BETWEEN 1 AND 2000`),
   ],

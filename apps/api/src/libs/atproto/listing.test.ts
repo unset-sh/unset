@@ -61,7 +61,7 @@ function memberPds(pages: Pages, { callTimeoutMs, most = 300 }: { callTimeoutMs?
   const { pdsCall } = createPdsCall({
     client: { restore: async () => ({ fetchHandler }) },
     attempt: (use) => use(),
-    endSessions: async () => undefined,
+    forgetGrant: async () => undefined,
     tokenSetRemains: async () => true,
     log: silent,
     ...(callTimeoutMs === undefined ? {} : { callTimeoutMs }),
@@ -356,7 +356,7 @@ describe("records others wrote in a space", () => {
     const { pdsCall } = memberPds(full(0));
     const { asked, authorized, reader } = await network(pdsCall, (repo) => (repo === STRANGER ? heavy : full(0)));
     const graph = createGraph({
-      own: createFencedRecords(pdsCall, silent),
+      own: createFencedRecords(pdsCall),
       foreign: createForeignSpaceWrites(pdsCall),
       members: createMemberLists(pdsCall, silent),
       reader,
@@ -615,7 +615,7 @@ describe("erasing what a member wrote", () => {
         }),
       },
       attempt: (use) => use(),
-      endSessions: async () => undefined,
+      forgetGrant: async () => undefined,
       tokenSetRemains: async () => true,
       log: silent,
     });

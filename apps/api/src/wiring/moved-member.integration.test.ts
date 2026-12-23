@@ -92,12 +92,12 @@ const atOnce: Jobs = {
 
 /** The member signed in at the old PDS, where their page is public, in an API that has not looked at them since. */
 async function signedInMember() {
-  const [pool, lockPool, signInLockPool] = [
+  const [pool, lockPool, memberServerLockPool] = [
     await postgres.connectAs(database, "backend", 4),
     await postgres.connectAs(database, "backend", 4),
     await postgres.connectAs(database, "backend", 4),
   ];
-  open.push(pool, lockPool, signInLockPool);
+  open.push(pool, lockPool, memberServerLockPool);
   const server = standInServer();
   const answer = async (request: Request): Promise<Response> => {
     const url = new URL(request.url);
@@ -129,7 +129,7 @@ async function signedInMember() {
     { now: () => now },
   );
   await signedIn.signIn(did);
-  const grants = await memberGrants({ pool, lockPool, signInLockPool }, { answer }, identity);
+  const grants = await memberGrants({ pool, lockPool }, { answer }, identity);
   await grants.client.authorize(PDS, { scope: SCOPE });
   await grants.client.callback(new URLSearchParams({ code: "code", iss: PDS, state: server.lastState }));
   const repo = createCardRepo(callsTo(old.url, [{ did, bearer: `Bearer ${did}` }], silent));
@@ -153,7 +153,7 @@ async function signedInMember() {
   return {
     pool,
     lockPool,
-    memberServerLockPool: signInLockPool,
+    memberServerLockPool,
     sessionStore: grants.sessionStore,
     identity,
     pdsCall: grants.pdsCall,

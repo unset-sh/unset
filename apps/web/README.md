@@ -79,8 +79,8 @@ The image is built from the repository root, and it needs no package token:
 docker build -f apps/web/Dockerfile .
 ```
 
-Read [CLAUDE.md](CLAUDE.md) before changing a boundary. The root [README](../../README.md) lists the rest of the
-workspace.
+Read [AGENTS.md](AGENTS.md) before changing a boundary. [How Unset fits together](../../docs/README.md) lists the rest of
+the workspace.
 
 ## Licence
 

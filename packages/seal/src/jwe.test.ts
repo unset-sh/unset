@@ -143,4 +143,13 @@ describe("jwe seal", () => {
     }
     expect(() => jweUnder("Bad")).toThrow(SealError);
   });
+
+  test("named by its key, a keyring that lacks the key says so, although it has another under the same name", async () => {
+    const sealed = await createJweSealer(K1.namedByKey()).seal(Buffer.from("x"), A1);
+    const wrong = keyring("k1", { k1: key(2) });
+    expect(await codeOf(createJweSealer(wrong.namedByKey()).unseal(sealed, A1))).toBe("seal.unknown_kid");
+    const renamed = keyring("k2", { k9: key(1), k2: key(2) });
+    expect(await codeOf(createJweSealer(renamed.namedByKey()).unseal(sealed, A1))).toBe("ok");
+    expect(renamed.namedByKey().active).toBe(keyring("a", { a: key(2) }).namedByKey().active);
+  });
 });

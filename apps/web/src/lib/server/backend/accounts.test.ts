@@ -126,6 +126,7 @@ describe("backend accounts", () => {
       [503, "identity_unavailable", "login.identity_unavailable"],
       [503, "pds_unreachable", "login.pds_unreachable"],
       [502, "failed", "login.failed"],
+      [400, "already_signed_in", "login.already_signed_in"],
     ] as const) {
       const { accounts } = over(status, problem(status, code));
       expect(await accounts.startSignIn("alice.example.com", NONCE, deadline())).toEqual({ ok: false, code: expected });
@@ -138,7 +139,7 @@ describe("backend accounts", () => {
       await accounts.completeSignIn(
         "code=c&state=s&iss=x",
         NONCE,
-        { userAgent: "Firefox/140.0", address: null },
+        { userAgent: "Firefox/140.0", address: null, held: null },
         deadline(),
       ),
     ).toEqual({
@@ -154,12 +155,15 @@ describe("backend accounts", () => {
       [400, "expired", "login.expired"],
       [400, "state_mismatch", "login.state_mismatch"],
       [400, "account_mismatch", "login.account_mismatch"],
+      [400, "other_account", "login.other_account"],
       [400, "scope_missing", "login.scope_insufficient"],
       [503, "pds_unreachable", "login.pds_unreachable"],
       [502, "failed", "login.failed"],
     ] as const) {
       const refused = over(status, problem(status, code)).accounts;
-      expect(await refused.completeSignIn("code=c", NONCE, { userAgent: null, address: null }, deadline())).toEqual({
+      expect(
+        await refused.completeSignIn("code=c", NONCE, { userAgent: null, address: null, held: null }, deadline()),
+      ).toEqual({
         ok: false,
         code: expected,
       });
@@ -170,12 +174,14 @@ describe("backend accounts", () => {
     for (const token of ["", "é", "a b", "a\r\nb", "a\n", "a\r", "a\u2028", "a;b", "a=b", "=", "a".repeat(1025)]) {
       const { accounts } = over(200, { sessionToken: token, expiresAt: EXPIRES_AT });
       await expect(
-        accounts.completeSignIn("code=c", NONCE, { userAgent: null, address: null }, deadline()),
+        accounts.completeSignIn("code=c", NONCE, { userAgent: null, address: null, held: null }, deadline()),
       ).rejects.toThrow("service.unavailable");
     }
     for (const token of ["opaque-token._~+/==", "/".repeat(1024)]) {
       const { accounts } = over(200, { sessionToken: token, expiresAt: EXPIRES_AT });
-      expect(await accounts.completeSignIn("code=c", NONCE, { userAgent: null, address: null }, deadline())).toEqual({
+      expect(
+        await accounts.completeSignIn("code=c", NONCE, { userAgent: null, address: null, held: null }, deadline()),
+      ).toEqual({
         ok: true,
         token,
         expiresAt: EXPIRES_AT,
@@ -197,7 +203,7 @@ describe("backend accounts", () => {
     ]) {
       const callback = over(200, { sessionToken: TOKEN, expiresAt }).accounts;
       await expect(
-        callback.completeSignIn("code=c", NONCE, { userAgent: null, address: null }, deadline()),
+        callback.completeSignIn("code=c", NONCE, { userAgent: null, address: null, held: null }, deadline()),
       ).rejects.toThrow("service.unavailable");
       const current = over(200, { did: "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa", expiresAt, email: "confirmed" }).accounts;
       await expect(current.memberOf(TOKEN, deadline())).rejects.toThrow("service.unavailable");
@@ -683,7 +689,7 @@ describe("backend accounts", () => {
   test("profile_refusals_say_when_the_session_is_gone", async () => {
     for (const [status, code, expected] of [
       [401, "no_session", { ok: false, code: "login.session_ended", sessionEnded: true }],
-      [401, "session_ended", { ok: false, code: "login.session_ended", sessionEnded: true }],
+      [401, "session_ended", { ok: false, code: "login.reconnect" }],
       [403, "scope_missing", { ok: false, code: "login.scope_insufficient" }],
       [403, "forbidden", { ok: false, code: "profile.forbidden" }],
       [502, "failed", { ok: false, code: "profile.pds_unavailable" }],
@@ -743,7 +749,7 @@ describe("backend accounts", () => {
     });
     expect(seen[0]).toMatchObject({ method: "PATCH", body: { visibility: "owner-only" } });
     for (const [status, code, expected] of [
-      [401, "session_ended", { ok: false, code: "login.session_ended", sessionEnded: true }],
+      [401, "session_ended", { ok: false, code: "login.reconnect" }],
       [409, "conflict", { ok: false, code: "privacy.conflict" }],
       [503, "authorization_unavailable", { ok: false, code: "privacy.unavailable" }],
       [503, "pds_unreachable", { ok: false, code: "privacy.unavailable" }],
@@ -915,7 +921,7 @@ describe("backend accounts", () => {
   test("each_picture_refusal_is_mapped_and_an_answer_outside_the_contract_is_unavailable", async () => {
     for (const [status, code, mapped] of [
       [401, "no_session", { ok: false, code: "login.session_ended", sessionEnded: true }],
-      [401, "session_ended", { ok: false, code: "login.session_ended", sessionEnded: true }],
+      [401, "session_ended", { ok: false, code: "login.reconnect" }],
       [403, "forbidden", { ok: false, code: "picture.forbidden" }],
       [403, "uploads_off", { ok: false, code: "picture.off" }],
       [413, "too_large", { ok: false, code: "picture.too_large" }],

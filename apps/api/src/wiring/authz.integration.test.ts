@@ -164,6 +164,7 @@ function backend(over: { store?: Partial<PageStore>; facts?: AuthzFacts; locks?:
   const store = { ...pageStore, ...over.store };
   const narrowings = createPageNarrowings(pool);
   const operations = createProfileVisibility({
+    active: async () => true,
     store,
     narrowings,
     facts: leasedFacts(lease, over.facts ?? facts()),

@@ -234,6 +234,9 @@ secrets:
   pg_migrator_password:
     file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/pg-migrator-password
     name: unset-staging_pg_migrator_password
+  pg_plugin_operator_password:
+    file: /dev/null
+    name: unset-staging_pg_plugin_operator_password
   plc_db_password:
     file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/plc-db-password
     name: unset-staging_plc_db_password
@@ -667,6 +670,7 @@ services:
       UNSET_COMMIT: ${UNSET_COMMIT:?Set UNSET_COMMIT}
       UNSET_ENV: prod
       UNSET_SERVICE: indexer
+      WEB_ORIGIN: https://staging.unset.sh
     image: ghcr.io/unset-sh/staging/api@sha256:${API_IMAGE_DIGEST:?Set the reviewed
       API image digest (64 hex characters)}
     logging:
@@ -729,6 +733,8 @@ services:
         target: /run/secrets/pg_door_password
       - source: pg_indexer_password
         target: /run/secrets/pg_indexer_password
+      - source: pg_plugin_operator_password
+        target: /run/secrets/pg_plugin_operator_password
     security_opt:
       - no-new-privileges:true
     tmpfs:

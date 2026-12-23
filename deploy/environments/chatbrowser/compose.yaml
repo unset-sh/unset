@@ -142,6 +142,8 @@ secrets:
   pg_backend_auth_password: { file: secrets/pg-backend-auth-password }
   pg_door_password: { file: secrets/pg-door-password }
   pg_indexer_password: { file: secrets/pg-indexer-password }
+  # Empty: nobody logs in as `plugin_operator` here.
+  pg_plugin_operator_password: { file: /dev/null }
   better_auth_secret: { file: secrets/better-auth-secret }
   seal_keyring: { file: secrets/seal-keyring.json }
   door_seal_keyring: { file: secrets/door-seal-keyring.json }

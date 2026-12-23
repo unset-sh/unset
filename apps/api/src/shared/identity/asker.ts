@@ -21,6 +21,9 @@ export function askedBy(asker: Asker): void {
   if (request !== undefined) request.asker = asker;
 }
 
+/** Who asked for what is done now; undefined before their session is read, and for work nobody asked for. */
+export const askerNow = (): Asker | undefined => current.getStore()?.asker;
+
 /** Who asked for what is done now, if that is `did`'s own account; undefined for what they did not ask for. */
 export function askerOf(did: string): Asker | undefined {
   const asker = current.getStore()?.asker;

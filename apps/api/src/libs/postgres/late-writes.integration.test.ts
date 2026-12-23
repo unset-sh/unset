@@ -4,7 +4,7 @@
 // here with every table that names a member, so a new one cannot be left out.
 import type { TapEvent } from "../tap/event.ts";
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { createSealer, parseKeyring } from "@unset-sh/seal";
+import { createJweSealer, parseKeyring } from "@unset-sh/seal";
 import type { ReadAt } from "../../shared/authz/index.ts";
 import type { Did } from "../../shared/identity/index.ts";
 import type { NotificationId } from "../../shared/notifications.ts";
@@ -53,7 +53,7 @@ const NOW = new Date().toISOString();
 const log: Logger = { info: () => undefined, warn: () => undefined, error: () => undefined, logError: () => undefined };
 const keyring = parseKeyring(JSON.stringify({ active: "k1", keys: { k1: Buffer.alloc(32, 7).toString("base64") } }));
 if (keyring === undefined) throw new Error("test keyring did not parse");
-const sealer = createSealer(keyring);
+const sealer = createJweSealer(keyring);
 
 type NotificationWrites = ReturnType<typeof createNotificationStore>;
 type Write = {
@@ -407,9 +407,12 @@ test("every column that names a member is one of these writes, or is kept clean 
     "app.chat_session_end.session_id": "a session that no longer exists, deleted once the door ends it",
     "app.erased_member.did": "what erasure keeps",
     "app.erasure_pending.did": "erasure's own record",
+    "app.erasure_pending.user_id": "erasure's own record",
     "app.group_grant.group_did": "names a community, not a member",
     "app.notification.about": "written with the notification, which asks for both members",
-    "app.oauth_session.did": "stored by a sign-in, whose lock keeps the erasure away",
+    "app.oauth_session.did":
+      "a sign-in asks for the account as it stores it (oauth-stores.integration.test.ts); a renewal adds no row",
+    "app.replaced_grant.did": "written with that, in the same statement",
     "appview.comparison.did": "where the comparison of everyone goes on from, deleted once one went through",
     "appview.left_repo.did": "what erasure keeps, for the index reader",
     "appview.page_change.did": "a page to look at again; the page job deletes one written late when it is due",

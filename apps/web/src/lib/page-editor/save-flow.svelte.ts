@@ -82,10 +82,14 @@ export class SaveFlow {
   unsaved = $derived.by(() => this.dirty && (this.changed.length > 0 || this.#unsettled));
   // Why the last save was not saved, from the action's answer; Discard and an answer that never reached it write them
   // too.
-  sessionEnded = $derived.by(() => this.#view().form?.save?.stopped === "session_ended");
+  sessionEnded = $derived.by(() => this.#view().form?.save?.stopped === "signed_out");
+  /** The member's own server ended unset's access; this browser is still signed in. */
+  reconnect = $derived.by(() => this.#view().form?.save?.stopped === "session_ended");
   /** The member signed in before pictures could be added (`scope_missing`): signing in again grants them. */
   signInAgain = $derived.by(() => this.#view().form?.save?.stopped === "scope_missing");
-  failure = $derived.by(() => (this.sessionEnded || this.signInAgain ? "" : (this.#view().form?.error ?? "")));
+  failure = $derived.by(() =>
+    this.sessionEnded || this.reconnect || this.signInAgain ? "" : (this.#view().form?.error ?? ""),
+  );
   // A partial save can commit every card yet still need its audience copies published; the retry outlives failed
   // requests.
   retryPending = $state(false);
@@ -103,6 +107,7 @@ export class SaveFlow {
     () =>
       this.tooLarge ||
       this.sessionEnded ||
+      this.reconnect ||
       this.signInAgain ||
       this.saveIncomplete ||
       this.undeleted !== "" ||
@@ -248,6 +253,7 @@ export class SaveFlow {
     this.tooLarge = false;
     this.failure = "";
     this.sessionEnded = false;
+    this.reconnect = false;
     this.signInAgain = false;
   }
 
@@ -325,6 +331,7 @@ export class SaveFlow {
         // An error (plain-text 429 or 503, a crash, no network) would swap in the error page and lose every draft.
         if (result.type === "error") {
           this.sessionEnded = false;
+          this.reconnect = false;
           this.signInAgain = false;
           this.failure = "That didn't go through. Try again in a moment. Your words are still here.";
           this.#unanswered = [...this.#unanswered, sent];

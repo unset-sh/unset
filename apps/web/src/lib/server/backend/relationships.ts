@@ -24,8 +24,8 @@ type VisitorReportCodes = CodesOf<Api["visitor-reports"]["post"]>;
 
 const GRAPH = {
   no_session: "login.session_ended",
-  session_ended: "login.session_ended",
-  scope_missing: "login.scope_insufficient",
+  session_ended: "login.reconnect",
+  scope_missing: "graph.sign_in_again",
   forbidden: "profile.forbidden",
   untrusted_origin: "profile.forbidden",
   invalid_request: "graph.unavailable",
@@ -37,6 +37,7 @@ const GRAPH = {
   new_member_limit: "graph.new_member_limit",
   trust_unavailable: "graph.unavailable",
   not_found: "http.not_found",
+  busy: "graph.unavailable",
   failed: "graph.unavailable",
   pds_unreachable: "graph.unavailable",
   authorization_unavailable: "graph.unavailable",
@@ -44,7 +45,7 @@ const GRAPH = {
 
 const REPORT = {
   no_session: "login.session_ended",
-  session_ended: "login.session_ended",
+  session_ended: "login.reconnect",
   scope_missing: "report.sign_in_again",
   forbidden: "profile.forbidden",
   invalid_request: "report.unavailable",

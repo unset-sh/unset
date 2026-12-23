@@ -63,7 +63,8 @@
       return `${hidden} A card's text points at it in a way unset can't remove, so it shows that card to nobody else either. Edit the card's text, then delete the picture again.`;
     if (reason === "scope_missing")
       return `${hidden} To delete it, unset needs a fresh sign-in. Sign in again, then delete it again.`;
-    if (reason === "session_ended") return `${hidden} Your sign-in ended, so unset deletes it after you sign in again.`;
+    if (reason === "session_ended")
+      return `${hidden} unset is no longer connected to your account's server, so it deletes the picture after you reconnect.`;
     return again
       ? `${hidden} Your account provider hasn't deleted it yet, so unset keeps trying.`
       : `${hidden} Your account provider refused to delete it. Delete it again, or show it again.`;

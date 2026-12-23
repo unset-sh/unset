@@ -2,7 +2,7 @@
 // sees it. The record lives in their repo behind the ProfileStore port (./store.ts).
 import type { AuthzFacts, ReadAt } from "../../shared/authz/index.ts";
 import type { Did } from "../../shared/identity/index.ts";
-import type { DraftPictures } from "../../shared/documents/own-documents.ts";
+import type { DraftPicture, DraftPictures } from "../../shared/documents/own-documents.ts";
 import type { CardRepo } from "../../shared/documents/card-repo.ts";
 import { commitProfileAsIs } from "../../shared/documents/repo-head.ts";
 import {
@@ -154,6 +154,7 @@ export function createProfiles(options: ProfilesOptions) {
         if (!space.ok) return { ok: false, reason: space.failure };
       }
       let picture: StoredBlob | null | undefined = raw.avatar === null ? null : undefined;
+      let draft: DraftPicture | undefined;
       if (typeof raw.avatar === "string") {
         const file = await options.pictures.draft(did, raw.avatar);
         if (file === "unavailable") return { ok: false, reason: "avatar_refused", code: "drafts_unavailable" };
@@ -163,6 +164,7 @@ export function createProfiles(options: ProfilesOptions) {
         const uploaded = await options.pictures.upload(did, file.webp);
         if (!uploaded.ok) return { ok: false, reason: uploaded.failure };
         picture = uploaded.file;
+        draft = file;
       }
       const fields = [...Object.keys(parsed.edit), ...(picture === undefined ? [] : ["avatar"])];
       const saved = await store.save(did, { cid, fields }, (existing) => {
@@ -170,7 +172,7 @@ export function createProfiles(options: ProfilesOptions) {
         return picture === undefined ? record : withAvatar(record, picture);
       });
       if (!saved.ok) return { ok: false, reason: saved.failure };
-      if (typeof raw.avatar === "string") await options.pictures.saved(did, [raw.avatar]);
+      await draft?.saved();
       return { ok: true, profile: await profileOf(did, saved) };
     },
   };
@@ -183,12 +185,14 @@ export type Profiles = ReturnType<typeof createProfiles>;
 export type PageStore = Pick<CardRepo, "latestCommit" | "loadPage" | "listRecords" | "applyWrites">;
 
 /** Why who sees the profile could not be changed. */
-export type VisibilityFailure = StoreFailure | "conflict" | "authorization_unavailable";
+export type VisibilityFailure = StoreFailure | "conflict" | "authorization_unavailable" | "inactive";
 
 export type VisibilityOptions = {
   readonly store: PageStore;
   readonly facts: Pick<AuthzFacts, "readingNow" | "recordProfileVisibility">;
   readonly narrowings: Narrowings;
+  /** Whether the member's account is active, asked right before the page is opened to more people. */
+  readonly active: (did: Did) => Promise<boolean>;
   /** What others are shown now, told without the member's PDS; left out, nobody can tell. */
   readonly shownLevel?: ShownLevel;
   /** An ISO 8601 time, for a first page's createdAt. */
@@ -227,6 +231,12 @@ export function createProfileVisibility(options: VisibilityOptions) {
 
   /** Asked before each read of a page whose level is recorded; null when the database cannot say. */
   const readingNow = (): Promise<ReadAt | null> => facts.readingNow().catch(() => null);
+  /** Why the page may not be opened to more people now; undefined when it may. */
+  const stopsOpening = async (did: Did): Promise<VisibilityFailure | undefined> => {
+    const active = await options.active(did).catch(() => null);
+    if (active === null) return "authorization_unavailable";
+    return active ? undefined : "inactive";
+  };
   const load = async (did: Did) => {
     const head = await store.latestCommit(did);
     if (!head.ok) return head;
@@ -332,6 +342,9 @@ export function createProfileVisibility(options: VisibilityOptions) {
         return failure === undefined ? { ok: true, visibility, narrowing } : { ok: false, reason: failure, narrowing };
       }
 
+      // Whoever asked was active then; they have waited for the page's turn since, and wait for the copies below.
+      const barred = await stopsOpening(did);
+      if (barred !== undefined) return { ok: false, reason: barred };
       // Asking for more people: until that is done the page stays as it was. A failure leaves it to the member when they
       // had closed the page and that was not finished yet.
       const asked = held === undefined ? undefined : await narrowings.update(did, held, { state: "conflict" });
@@ -339,7 +352,7 @@ export function createProfileVisibility(options: VisibilityOptions) {
       if (!(await withdraw(did))) return { ok: false, reason: "pds_unreachable" };
       // Else everyone is held to the level from before, and the page job writes that one back if this never ends.
       const kept = asked ?? (before === "public" ? row : await narrowings.begin(did, { ...ask, level: before }));
-      const failure = await save(did, visibility, loaded);
+      const failure = (await stopsOpening(did)) ?? (await save(did, visibility, loaded));
       if (failure !== undefined) return { ok: false, reason: failure };
       if (!(await recorded(did, visibility, readAt))) return { ok: false, reason: "authorization_unavailable" };
       if (kept === undefined) return { ok: true, visibility };

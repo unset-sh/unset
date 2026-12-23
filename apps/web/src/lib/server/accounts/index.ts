@@ -69,6 +69,10 @@ export type DocumentDraft =
   | { readonly rkey: string; readonly cid: string; readonly delete: true };
 
 export type DocumentSave = Answer<Api["me"]["page"]["documents"]["patch"]>;
+/** What a save answers the editor. `session_ended` is the member's AT Protocol grant; `signed_out` is this browser. */
+export type PageSave = Omit<DocumentSave, "stopped"> & {
+  readonly stopped?: NonNullable<DocumentSave["stopped"]> | "signed_out";
+};
 
 /**
  * A picture the API converted and keeps for a day (POST /me/images): the id a save's image use names as `draft`, and

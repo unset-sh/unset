@@ -54,7 +54,7 @@ export function documentBody(document: DocumentDraft) {
 
 const DOCUMENT = {
   no_session: "login.session_ended",
-  session_ended: "login.session_ended",
+  session_ended: "login.reconnect",
   scope_missing: "profile.sign_in_again",
   forbidden: "profile.forbidden",
   authorization_unavailable: "service.unavailable",

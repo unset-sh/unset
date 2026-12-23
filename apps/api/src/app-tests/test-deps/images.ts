@@ -16,7 +16,6 @@ export function imageDeps(overrides: ImageOverrides) {
     upload: unused("images.upload"),
     reuse: unused("images.reuse"),
     draft: unused("images.draft"),
-    saved: unused("images.saved"),
     ...overrides.images,
   };
   const libraryImages: LibraryImagesPort = {
