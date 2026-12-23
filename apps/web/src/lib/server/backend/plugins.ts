@@ -22,6 +22,7 @@ const PLUGINS = {
   not_found: "plugins.not_found",
   not_requested: "plugins.not_requested",
   author_changed: "plugins.author_changed",
+  switched_off: "plugins.switched_off",
   removal_unfinished: "plugins.removal_unfinished",
   invalid_request: "plugins.not_found",
   failed: "plugins.unavailable",

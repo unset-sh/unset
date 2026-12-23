@@ -208,8 +208,8 @@ A save can fail or finish only partly. Your unsaved changes stay on the page.
 - **Refused.** A card the API wouldn't write is named in the bar with the reason, for example an address that
   doesn't start with `https://`, a text that is too long, or a full page (100 cards at most). Fix what it says and
   save again. The wording is in `src/lib/page-editor/refusals.ts`.
-- **Conflict.** The card changed somewhere else since you opened it. Copy your words, reload the page, then make the
-  change again on the new version.
+- **Conflict.** The card changed somewhere else since you opened it, or was moved there and here. Copy your words, reload
+  the page, then make the change again on the new version. What you typed stays in the editor until you do.
 - **More people could read it now.** Your page, or the card, was opened up in another window after you wrote the words.
   Nothing of that card is saved, and its message says who could read it. Press **Save** again to save it for them. A
   page made for fewer people since stops nothing.
@@ -337,8 +337,9 @@ A new card has an empty `rkey` and `cid`, which tells the API to create it: an `
 entry with the card's layout and surface for any other kind. Its `key` is the record key it is made with, a TID the
 editor chose when the card was added (`record-key.ts`); the field is empty on every other entry. An `edit` or `content`
 entry of the member's own page also names its `audience`: whom the editor showed as reading the card, by the card's own
-level and the page's, the stricter of the two. A new article goes only once its form has an address and
-a title.
+level and the page's, the stricter of the two. An entry that moves a saved card says in `from` where the card may be:
+where it opened, and where a save with no answer yet put it. A new article goes only once its form has an address and a
+title.
 
 The API takes one entry per card. An answer lists `conflicts` and `refused` entries by index, which `problemsOf` in
 `refusals.ts` maps back to the card. Its `saved` entries give each new card its `rkey` and `cid` by the same index.

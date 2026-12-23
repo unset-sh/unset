@@ -13,11 +13,8 @@ import type { Fetch } from "../libs/egress/index.ts";
 import { loopbackFetch } from "../libs/egress/test-loopback.ts";
 import type { Did } from "../shared/identity/index.ts";
 import type { Logger } from "../shared/log/index.ts";
-import { docker, freePort, startDirectory } from "./test-real-pds.ts";
+import { docker, freePort, imageOf, serveContainers, startDirectory } from "./test-real-pds.ts";
 
-/** As deploy/services/atproto/compose.yaml pins it: group-host 0.13.0. */
-const IMAGE =
-  "ghcr.io/bluesky-social/group-host@sha256:9d16c0e1245e305000f61be137b8e4901bf24ce0079f7ecf930491494f2b5e5b";
 const HOST = { url: new URL("https://groups.unset.test"), did: "did:web:groups.unset.test" };
 const silent: Logger = { info: () => {}, warn: () => {}, error: () => {}, logError: () => {} };
 
@@ -27,12 +24,8 @@ type Between = (method: string, url: URL) => Promise<Response | undefined> | Res
 export async function startGroupHost() {
   const identity = await loadServiceIdentity("https://unset.test", new Secret(`7f${randomBytes(31).toString("hex")}`));
   if (identity === undefined) throw new Error("no identity");
-  const directory = startDirectory((endpoint) => endpoint);
-  const document = Bun.serve({
-    port: 0,
-    hostname: "127.0.0.1",
-    fetch: () => Response.json(identity.document()),
-  });
+  const directory = await startDirectory((endpoint) => endpoint);
+  const document = await serveContainers(() => Response.json(identity.document()));
   const [name, port] = [`unset-check-group-host-${randomBytes(4).toString("hex")}`, freePort()];
   const settings = {
     PORT: "2600",
@@ -60,13 +53,13 @@ export async function startGroupHost() {
     "--tmpfs",
     "/data:uid=1000,gid=1000",
     ...Object.entries(settings).flatMap(([key, value]) => ["--env", `${key}=${value}`]),
-    IMAGE,
+    await imageOf("group-host"),
     "group-host",
   ]);
   const at = `http://127.0.0.1:${port}`;
   const stop = async () => {
     await docker(["rm", "--force", "--volumes", name]);
-    await Promise.all([directory.stop(), document.stop(true)]);
+    await Promise.all([directory.stop(), document.stop()]);
   };
   const end = performance.now() + 60_000;
   while (
@@ -144,13 +137,10 @@ export async function startGroupHost() {
     (await askAsGroup(admin, group, space, "com.atproto.space.getSpace")).policy;
   const newPerson = async (): Promise<Did> => {
     const { did, publicKey } = await members.make();
-    await loopbackFetch(`http://127.0.0.1:${directory.port}/${did}`, {
-      method: "POST",
-      body: JSON.stringify({
-        alsoKnownAs: [`at://${did.slice(8, 18)}.unset.test`],
-        verificationMethods: { atproto: publicKey },
-        services: { atproto_pds: { type: "AtprotoPersonalDataServer", endpoint: "https://pds.unset.test" } },
-      }),
+    directory.add(did, {
+      alsoKnownAs: [`at://${did.slice(8, 18)}.unset.test`],
+      verificationMethods: { atproto: publicKey },
+      services: { atproto_pds: { type: "AtprotoPersonalDataServer", endpoint: "https://pds.unset.test" } },
     });
     return did;
   };

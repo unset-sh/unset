@@ -73,6 +73,8 @@ export const load: PageServerLoad = async ({ params, url, setHeaders, locals, de
     restricted: read.restricted === true,
     unpublished: read.unpublished === true,
     own: member?.did === read.profile.did,
+    /** How many of the member's own cards could not be shown; the API says it to them alone. */
+    leftOut: read.leftOut ?? 0,
     signedIn: locals.member !== undefined,
     bookmark,
     /** The viewer's bookmarks of this page's public cards, card key to bookmark key; null shows no card buttons. */

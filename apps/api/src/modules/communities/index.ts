@@ -12,6 +12,7 @@ import {
   DocumentEditBody,
   namesEachCardOnce,
   OwnedDocumentsBody,
+  savedBody,
   SavedDocumentsBody,
 } from "../../shared/http/document-schema.ts";
 import { type Did, type HandleVerdict, namesOf, parseDid } from "../../shared/identity/index.ts";
@@ -23,6 +24,7 @@ import { checkFounding } from "./founding.ts";
 import { checkAnswers, joinFormRecord, joinMessage } from "./join-form.ts";
 import type { TrustPort } from "../account/trust/contracts.ts";
 import type { CommunityNotices } from "./notices.ts";
+import type { TabName } from "./tabs.ts";
 
 const BadTabBody = Problem(400, ["invalid_request"]);
 import {
@@ -111,6 +113,15 @@ function refuseMember<S extends (code: never, body: never) => unknown>(status: S
   return send(MEMBER_FAILURE_STATUS[failure], problem(MEMBER_FAILURE_STATUS[failure], failure));
 }
 
+/** The answer when the tab to edit is of no community unset can name. */
+const refuseTab = <S extends (code: never, body: never) => unknown>(
+  status: S,
+  failure: MemberFailure | "unavailable",
+) => {
+  if (failure !== "unavailable") return refuseMember(status, failure);
+  return (status as unknown as (code: number, body: unknown) => never)(503, problem(503, "communities_unavailable"));
+};
+
 /** The turn a change to the community's about record takes, beside those of its tabs. */
 const aboutTurn = (group: Did) => `${group} about`;
 
@@ -157,6 +168,17 @@ export function plugin({
     if (read.ok) return { ok: true as const, did: read.community.did, handle: read.community.handle, membership };
     const failure: MemberFailure = read.reason === "not_found" ? "not_found" : "host_unreachable";
     return { ok: false as const, failure };
+  };
+
+  /**
+   * The tab a request edits. `openFor` is the permission check, made again by each request: the group host gives the
+   * store only to a member whose roles write there as the group.
+   */
+  const tabOf = async ({ actor, tab }: { readonly actor: string; readonly tab: TabName }) => {
+    const group = await groupOf(actor);
+    if (!group.ok) return group;
+    if (tabStore === undefined) return { ok: false as const, failure: "unavailable" as const };
+    return { ok: true as const, group: group.did, openFor: (member: Did) => tabStore(member, group.did, tab) };
   };
 
   /** Everyone in `people`, each with the names an answer may give them; one that cannot be checked in time has none. */
@@ -877,14 +899,11 @@ export function plugin({
         },
       },
       async ({ session, params, status }) => {
-        const group = await groupOf(params.actor);
-        if (!group.ok || tabStore === undefined)
-          return !group.ok && group.failure !== "unavailable"
-            ? refuseMember(status, group.failure)
-            : status(503, problem(503, "communities_unavailable"));
-        const store = await tabStore(session.did, group.did, params.tab);
+        const tab = await tabOf(params);
+        if (!tab.ok) return refuseTab(status, tab.failure);
+        const store = await tab.openFor(session.did);
         if (!store.ok) return refuseMember(status, store.failure);
-        const read = await readOwnedDocuments(store.value, group.did);
+        const read = await readOwnedDocuments(store.value, tab.group);
         if (!read.ok) return refuseMember(status, memberFailureOf(read.reason));
         return { cards: read.cards.map((card) => ({ ...card })) };
       },
@@ -905,17 +924,14 @@ export function plugin({
         },
       },
       async ({ session, params, status }) => {
-        const group = await groupOf(params.actor);
-        if (!group.ok || tabStore === undefined)
-          return !group.ok && group.failure !== "unavailable"
-            ? refuseMember(status, group.failure)
-            : status(503, problem(503, "communities_unavailable"));
-        const store = await tabStore(session.did, group.did, params.tab);
+        const tab = await tabOf(params);
+        if (!tab.ok) return refuseTab(status, tab.failure);
+        const store = await tab.openFor(session.did);
         if (!store.ok) return refuseMember(status, store.failure);
-        const listed = await store.value.listRecords(group.did, IMAGE_COLLECTION);
+        const listed = await store.value.listRecords(tab.group, IMAGE_COLLECTION);
         if (!listed.ok) return refuseMember(status, memberFailureOf(listed.failure));
         return {
-          did: group.did,
+          did: tab.group,
           data: listed.records.flatMap(({ rkey, cid, value }) => {
             const parsed = parseImageRecord(value);
             if (!parsed.ok || parsed.record.aspectRatio === undefined) return [];
@@ -951,32 +967,22 @@ export function plugin({
       },
       async ({ session, params, body, status }) => {
         if (!namesEachCardOnce(body.documents)) return status(400, problem(400, "invalid_request"));
-        const group = await groupOf(params.actor);
-        if (!group.ok || tabStore === undefined)
-          return !group.ok && group.failure !== "unavailable"
-            ? refuseMember(status, group.failure)
-            : status(503, problem(503, "communities_unavailable"));
+        const tab = await tabOf(params);
+        if (!tab.ok) return refuseTab(status, tab.failure);
         // The store reads the tab as it is made, so that is inside the turn too.
-        return tabLease.run(`${group.did} ${params.tab}`, async () => {
-          const store = await tabStore(session.did, group.did, params.tab);
+        return tabLease.run(`${tab.group} ${params.tab}`, async () => {
+          const store = await tab.openFor(session.did);
           if (!store.ok) return refuseMember(status, store.failure);
           const result = await saveOwnedDocuments(
             tabLease.guard(store.value),
-            group.did,
+            tab.group,
             body.documents,
             new Date().toISOString(),
             // A draft is the admin's own upload, kept under their DID; it is published as the group's.
             images === undefined ? undefined : { draft: (_group, id) => images.draft(session.did, id) },
-            textScreens({ author: session.did, space: `community ${group.did}, tab ${params.tab}` }),
+            textScreens({ author: session.did, space: `community ${tab.group}, tab ${params.tab}` }),
           );
-          return {
-            saved: result.saved.map((document) => ({ ...document })),
-            deleted: result.deleted.map((document) => ({ ...document })),
-            conflicts: result.conflicts.map((document) => ({ ...document })),
-            refused: result.refused.map((document) => ({ ...document })),
-            unsaved: result.unsaved.map((document) => ({ ...document })),
-            ...(result.stopped === undefined ? {} : { stopped: result.stopped }),
-          };
+          return savedBody(result);
         });
       },
     );

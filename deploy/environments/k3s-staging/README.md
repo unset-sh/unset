@@ -100,6 +100,7 @@ scan findings accepted for it, and for the edge's port 443, with their reasons a
 | `builder/`, `images.sh`                   | Builds the images of a commit inside the cluster and serves them there                         |
 | `secrets.sh`                              | Makes the missing secrets, straight into Kubernetes                                            |
 | `deploy.sh`                               | Applies everything in dependency order; the migration finishes before the API starts           |
+| `compare-openfga.sh`                      | Whether OpenFGA and Postgres hold the same, asked just before OpenFGA leaves                   |
 | `cluster.sh`, `release.sh`                | Shared: the one cluster the scripts may touch, and what a complete release is                  |
 | `network-test.sh`, `network-control.yaml` | Shows from the running pods which paths are open and which are refused                         |
 | `exposure-test.sh`                        | Shows which of the nodes' ports answer from where it runs                                      |
@@ -143,6 +144,32 @@ secrets come from your checkout. One build and one deployment run at a time.
 the identity services and Traefik, the database migration, then the API and the rest. It ends with
 `Deployed <commit>`. When a commit changes the lexicons, it also publishes them to this environment's PDS and restarts the
 PDS, because sign-in reads the permissions there.
+
+### Keep room on the nodes
+
+Each node here has two disks: the system disk, which holds the unpacked images, and the volume disk, which holds a copy of
+every volume. Measured on one build of six images, and by removing 63 old ones from one node:
+
+| Where                      | What one commit takes                                                                      | When it goes                                  |
+| -------------------------- | ------------------------------------------------------------------------------------------ | --------------------------------------------- |
+| Volume disk, each node     | About 4 GiB while `images.sh` runs, and 12 GiB that Longhorn must still be able to promise | When the build ends                           |
+| Registry volume, each node | About 0.14 GiB, of 20                                                                      | Never: nothing deletes images there           |
+| System disk                | About 0.8 GiB on a node that runs every image, less elsewhere                              | When the kubelet clears old images, or you do |
+
+- **Keep 10 GiB of the system disk free on each node,** and look before each deployment: `df -h /`. The kubelet starts to
+  delete unused images only when the disk is 85 per cent full, and stops pods to make room when 5 per cent is left
+  (https://kubernetes.io/docs/concepts/architecture/garbage-collection/, and this cluster's own kubelet settings).
+- **Keep 12 GiB for Longhorn to promise.** It counts the full size of each volume, not what is in it, and also volumes that
+  nothing uses. With less, the builder may get no volume, and then `images.sh` gives up after five minutes. Longhorn's
+  own page shows it per node, as does `./cluster.sh kubectl -n longhorn-system get nodes.longhorn.io -o yaml`.
+
+To make room on a system disk, remove images on that node, never in the registry, so that each can be pulled again:
+
+1. Note the digests in `local/releases/` of the commit that runs and of the one you would go back to. Keep those.
+2. List this environment's images, and what containers use: `sudo crictl images --digests --no-trunc | grep /unset/` and
+   `sudo crictl ps -a`. Keep what a container uses, a finished one included.
+3. Remove the others one by one, by full name: `sudo crictl rmi localhost:30500/unset/<name>@sha256:<digest>`. Do not use
+   `--prune`: it takes the images of the way back too.
 
 ## Check it
 
@@ -205,6 +232,26 @@ The PDS wants an invite code, which `smoke.ts` shows how to make. Its mail stops
   its own memory. The API's copies can open 72 of the 84 connections the `backend` role may hold.
 - **Between nodes** the pod network is not encrypted. Postgres, Valkey, the API and the image worker use TLS
   themselves; the edge to web and the PDS, the API to the plugin runner and RustFS, and Tap's connections do not.
+
+## Approve a plugin, or switch it off
+
+The API offers the plugins in its image (`PLUGIN_SOURCE=bundle`), each only once its package id is approved in the
+database, so on a new cluster, and after a deployment with another version of one, it is off until this is done. The id is
+its `hash` in `packages/plugins/approved.json` of the deployed commit. [What the two commands do](../../../docs/plugins.md#approving-a-plugin-and-switching-it-off-for-everyone).
+This runs one of them as the `migrate` Job runs, with its image and login; for `off`, leave out the id:
+
+```sh
+./cluster.sh kubectl -n unset get job migrate -o json | jq '{apiVersion, kind,
+  metadata: {name: "plugin-switch", namespace: .metadata.namespace},
+  spec: {backoffLimit: 0, template: {metadata: {labels: {app: "migrate"}}, spec: (.spec.template.spec
+    | .containers[0].args = ["/app/packages/db/src/plugin-switch-cli.ts"] + $ARGS.positional)}}}' \
+  --args -- on did:web:unset.sh hello <package id> --by <your name> --reason "<why>" > local/plugin-switch.json
+./cluster.sh kubectl -n unset delete job plugin-switch --ignore-not-found
+./cluster.sh kubectl apply -f local/plugin-switch.json
+./cluster.sh kubectl -n unset logs -f job/plugin-switch
+```
+
+It has not been run on a cluster yet. `smoke.ts` uses the Hello plugin, so approve it first.
 
 ## When a node stops
 
@@ -281,6 +328,10 @@ version can use the newer database. The queue Valkey does not go back below 9.2.
 the API is not ready beside one that answers. Going back and forth between two commits with the same migrations has been tried here; a
 restore has not.
 
+An approval does not go back with the commit: a plugin whose older version is in the older image stays off until that
+version is approved again. A commit from before approvals does not ask for one: read
+[going back to an earlier image with plugins](../../README.md#go-back-to-an-earlier-image-with-plugins) first.
+
 Of the commits that still run OpenFGA, `deploy.sh` takes one alone: see [Take OpenFGA away](#take-openfga-away). It
 refuses one that runs a plugin worker, before it changes anything. To go back to one, check it out and run its own `deploy.sh`, which brings back the worker's keys. The first deployment without the worker removes it and
 its Secret, and drops the events that still waited in its stream. A cluster that had one keeps the worker's user in
@@ -296,28 +347,28 @@ still runs it goes in this order. Write down what the comparisons print, with th
 1. Compare for a day with `AUTHZ_MODE=compare`, then deploy that release with `AUTHZ_MODE=postgres`, both with its own scripts.
    [Steps 1 and 2 of the staging page](../staging/README.md#take-openfga-away) say when to go on. The log is
    `./cluster.sh kubectl -n unset logs -l app=api --prefix=false --tail=-1`. It goes with the pods, so read it first.
-2. Compare once more with nothing changing. Stop web and the indexer, wait as step 3 of that page says, then stop the API
-   and let one pod with its settings compare:
+2. Compare once more with nothing changing, and switch only if both hold the same. Do not leave this out: step 1 shows only
+   what somebody asked for.
 
    ```sh
-   ./cluster.sh kubectl -n unset scale deployment/web deployment/indexer --replicas=0
-   ./cluster.sh kubectl -n unset exec <the primary> -c postgres -- psql -d unset -c \
-     "SELECT (SELECT count(*) FROM appview.page_change) AS pages, (SELECT count(*) FROM app.erasure_pending) AS erasures"
-   ./cluster.sh kubectl -n unset get deployment/api -o json | jq '{apiVersion: "v1", kind: "Pod",
-     metadata: {name: "authz-compare", namespace: "unset", labels: {app: "api"}},
-     spec: (.spec.template.spec | .restartPolicy = "Never" | del(.topologySpreadConstraints)
-       | .containers[0] |= (del(.readinessProbe, .livenessProbe, .startupProbe, .lifecycle) | .args = ["src/libs/openfga/compare-cli.ts"]))}' > compare.json
-   ./cluster.sh kubectl -n unset scale deployment/api --replicas=0
-   ./cluster.sh kubectl -n unset wait --for=delete pod -l app=api --timeout=120s
-   ./cluster.sh kubectl create -f compare.json
-   ./cluster.sh kubectl -n unset logs -f authz-compare
-   ./cluster.sh kubectl -n unset delete pod authz-compare
+   ./compare-openfga.sh && ./deploy.sh
    ```
 
-   Explain every row in both directions with step 4 of that page. Its two queries run in the primary's `postgres` container.
-   Then start everything again: `scale deployment/api deployment/web --replicas=2` and `scale deployment/indexer --replicas=1`.
+   `compare-openfga.sh` stops web and the indexer, waits until the API has finished every page change and deletion, stops the
+   API, and runs the comparison of the release that is running as a Job, with the API's own image, settings, Secrets and network rules. However it
+   ends, it starts everything again. The site is away for about a minute, or up to 20 when somebody has just deleted their
+   account. It exits 0 only for `{"missing":{},"extra":{}}`. Anything else stops the switch:
 
-3. Run `./deploy.sh`. It changes nothing while `openfga_release` at its top is empty, or while an API copy runs that does
+   | It says                                    | What to do                                                                          |
+   | ------------------------------------------ | ----------------------------------------------------------------------------------- |
+   | `Do not switch: they differ`, with numbers | Explain every row in both directions with step 4 of that page, then run it again    |
+   | `deletions are still pending`              | Run it again later                                                                  |
+   | `Could not compare`                        | Read the error it prints; OpenFGA or Postgres did not answer, or a setting is wrong |
+
+   Its two queries run in the primary's `postgres` container. If rows remain that you have explained and accept, write that
+   down and run `./deploy.sh` alone.
+
+3. `./deploy.sh` changes nothing while `openfga_release` at its top is empty, or while an API copy runs that does
    not let Postgres decide. The earlier copies keep
    their way to OpenFGA, and what they read as they start, until the last one has ended, so sign-ins and changes of a
    plugin's rights go on working. Only then does the script remove OpenFGA's pods, service, network rules and

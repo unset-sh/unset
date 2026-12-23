@@ -14,7 +14,7 @@ import {
   type RunCall,
   type RunOutcome,
 } from "./broker.ts";
-import { heldAs, memoryData } from "./test-ports.ts";
+import { heldAs, memoryData, neverOff } from "./test-ports.ts";
 import { lexiconCheckedCall } from "../../shared/xrpc-output.ts";
 
 /** The plugins domain, with every answer to a plugin's call held to the method's output lexicon. */
@@ -51,6 +51,7 @@ test("a run that throws is answered unavailable, and its error is logged", async
       save: async () => {},
       remove: async () => {},
     },
+    switches: neverOff,
     runner: {
       timeoutMs: 1_000,
       run: async () => {
@@ -80,6 +81,7 @@ test(`a member past ${MAX_RUNS_PER_MEMBER} runs at once is answered unavailable,
       save: async () => {},
       remove: async () => {},
     },
+    switches: neverOff,
     runner: {
       timeoutMs: 1_000,
       run: () => new Promise<RunOutcome>((done) => held.push(() => done({ ok: true, value: null }))),
@@ -124,6 +126,7 @@ describe("a run's calls to Core", () => {
       save: async () => {},
       remove: async () => {},
     },
+    switches: neverOff,
     runner: {
       timeoutMs: 1_000,
       run: (_plugin, _module, _input, call) =>
@@ -315,6 +318,7 @@ describe("storage", () => {
         save: async () => {},
         remove: async (_did, name) => void removed.push(name),
       },
+      switches: neverOff,
       runner: {
         timeoutMs: 1_000,
         run: (_plugin, _module, _input, call) =>
@@ -570,6 +574,7 @@ describe("notify", () => {
         save: async () => {},
         remove: async () => {},
       },
+      switches: neverOff,
       runner: {
         timeoutMs: 1_000,
         run: (_plugin, _module, _input, call) =>
@@ -646,7 +651,14 @@ describe("notify", () => {
 describe("an event run", () => {
   const CHANGED = "sh.unset.plugin.event.profileChanged";
   const notes = { name: "notes", author: AUTHOR, title: "Notes", operations: [CHANGED] } as unknown as Manifest;
-  const raised = { did: ALICE, plugin: "notes", event: CHANGED, at: "2026-12-08T01:02:03.000Z", version: "1" } as const;
+  const raised = {
+    did: ALICE,
+    plugin: "notes",
+    event: CHANGED,
+    at: "2026-12-08T01:02:03.000Z",
+    version: "1",
+    release: "p.0",
+  } as const;
   const setup = (granted: string[], decision = "allow") => {
     const inputs: unknown[] = [];
     /** What Core answers the plugin when it calls the event itself. */
@@ -665,6 +677,7 @@ describe("an event run", () => {
         save: async () => {},
         remove: async () => {},
       },
+      switches: neverOff,
       runner: {
         timeoutMs: 1_000,
         run: async (_plugin, _module, input, call) => {
@@ -695,6 +708,73 @@ describe("an event run", () => {
     });
     expect(await yes.plugins.runEvent({ ...raised, plugin: "other" }, {})).toBeNull();
     expect(await yes.plugins.runEvent({ ...raised, version: "2" }, {})).toBeNull();
+    expect(await yes.plugins.runEvent({ ...raised, release: "another.0" }, {})).toBeNull();
+  });
+});
+
+describe("a run whose member no longer has the plugin", () => {
+  const CHANGED = "sh.unset.plugin.event.profileChanged";
+  const notes = { name: "notes", author: AUTHOR, title: "Notes", operations: [CHANGED] } as unknown as Manifest;
+  const setup = () => {
+    let state: InstallationState | null = { enabled: true, operations: [CHANGED], author: AUTHOR };
+    let ran = 0;
+    /** What the member does while the run waits for its place, and while it goes on. */
+    const does: { waiting?: () => Promise<unknown>; running?: () => Promise<unknown> } = {};
+    const plugins = createPlugins({
+      catalog: { list: async () => [{ package: "p", manifest: notes, backend: "b", ui: "u" }] },
+      packages: { file: async () => "export default () => null;" },
+      store: {
+        list: async () => new Map(),
+        get: async () => heldAs(state),
+        save: async (_did, _name, next) => void (state = next),
+        remove: async () => void (state = null),
+      },
+      switches: neverOff,
+      slots: { take: async () => (await does.waiting?.(), "a place"), give: async () => {} },
+      runner: {
+        timeoutMs: 1_000,
+        run: async () => {
+          ran += 1;
+          await does.running?.();
+          return { ok: true, value: "what it worked out" };
+        },
+      },
+      data: memoryData(new Map()),
+      authorizer: { may: async () => "allow" },
+      core: { readProfile: async () => null, notify: async () => "sent", ...noBookmarks },
+      blockedBy: async () => false,
+      mayOpen: async () => "allow",
+    });
+    const remove = () => plugins.remove(ALICE, "notes");
+    const again = async () => (await remove(), await plugins.install(ALICE, "notes", [CHANGED], AUTHOR, true));
+    const event = async () => {
+      const version = heldAs(state)?.version ?? "";
+      const release = (await plugins.release("notes")) ?? "";
+      return await plugins.runEvent({ did: ALICE, plugin: "notes", event: CHANGED, at: "t", version, release }, {});
+    };
+    return {
+      does,
+      starts: { page: () => plugins.invoke(ALICE, "notes", null), event },
+      changes: { remove, again },
+      ran: () => ran,
+    };
+  };
+  const cases = (["page", "event"] as const).flatMap((from) =>
+    (["remove", "again"] as const).map((to) => [from, to] as const),
+  );
+
+  test.each(cases)("does not start: from the %s, after %s while it waited for its place", async (from, to) => {
+    const { does, starts, changes, ran } = setup();
+    does.waiting = changes[to];
+    expect(await starts[from]()).toBeNull();
+    expect(ran()).toBe(0);
+  });
+
+  test.each(cases)("has its answer dropped: from the %s, after %s while it went on", async (from, to) => {
+    const { does, starts, changes, ran } = setup();
+    does.running = changes[to];
+    expect(await starts[from]()).toBeNull();
+    expect(ran()).toBe(1);
   });
 });
 
@@ -727,6 +807,7 @@ describe("bookmarks", () => {
         save: async () => {},
         remove: async (_did, name) => void removed.push(name),
       },
+      switches: neverOff,
       runner: {
         timeoutMs: 1_000,
         run: (_plugin, _module, _input, call) =>
@@ -843,6 +924,7 @@ test("two installs at once are made one after the other, and the record holds wh
       },
       remove: async (_did, name) => void records.delete(name),
     },
+    switches: neverOff,
     runner: { timeoutMs: 1_000, run: async () => ({ ok: true, value: null }) },
     data: memoryData(new Map()),
     authorizer: { may: async () => "allow" },
@@ -883,6 +965,7 @@ describe("an author change", () => {
           row = null;
         },
       },
+      switches: neverOff,
       runner: {
         timeoutMs: 1_000,
         run: async (_plugin, _module, _input, call) => (run === undefined ? { ok: true, value: "ran" } : run(call)),
@@ -937,6 +1020,7 @@ describe("an author change", () => {
         save: async () => {},
         remove: async () => {},
       },
+      switches: neverOff,
       runner: { timeoutMs: 1_000, run: async () => ({ ok: true, value: null }) },
       data: memoryData(new Map()),
       authorizer: { may: async () => "allow" },
@@ -957,7 +1041,7 @@ describe("an author change", () => {
     const { version = "" } = heldAs(changed) ?? {};
     expect(
       await plugins.runEvent(
-        { did: ALICE, plugin: "hello", event: CHANGED, at: "2026-12-08T01:02:03.000Z", version },
+        { did: ALICE, plugin: "hello", event: CHANGED, at: "2026-12-08T01:02:03.000Z", version, release: "p.0" },
         null,
       ),
     ).toBeNull();

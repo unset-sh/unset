@@ -276,8 +276,8 @@ test.each([
       held.release();
       await until(() => lists(B).length > 0);
       expect(lists(B)).toEqual([...kept]);
-      const closed = await graph.closed(A, B);
-      expect(closed.ok ? [...closed.value].map(String) : closed).toEqual(ending ? [...kept] : []);
+      const access = await graph.access(A, B);
+      expect(access.ok ? [...access.value.closed].map(String) : access).toEqual(ending ? [...kept] : []);
       const job = start("job");
       // Finishing the acceptance adds her once more, and that is checked as well; a day passes each time.
       await until(async () => {

@@ -419,6 +419,42 @@ export const pluginInstallation = app.table(
 );
 
 /**
+ * Every time a plugin was approved, which is switching it on, or switched off for everyone (ADR 0014): the row with the
+ * highest `change` is how it stands, and the rows together are the audit. `package` is the id of the one package that may
+ * run, in every image; null while off. No row: nobody approved it here. An operator adds rows
+ * (src/plugin-switch-cli.ts); no runtime role may, and none is changed or deleted. The key makes `change` count one by
+ * one, so of two operators at once one is refused, never lost.
+ */
+export const pluginSwitch = app.table(
+  "plugin_switch",
+  {
+    author: text().notNull(),
+    plugin: text().notNull(),
+    change: integer().notNull(),
+    off: boolean().notNull(),
+    package: text(),
+    reason: text().notNull(),
+    operator: text().notNull(),
+    dbUser: text("db_user")
+      .notNull()
+      .default(sql`session_user`),
+    at: timestamp({ withTimezone: true, mode: "date" }).notNull().defaultNow(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.author, table.plugin, table.change] }),
+    check("plugin_switch_author", sql`${table.author} ~ '^did:' AND length(${table.author}) <= 2048`),
+    check("plugin_switch_plugin", sql`${table.plugin} ~ '^[a-z][a-z0-9-]{1,39}$'`),
+    check("plugin_switch_change", sql`${table.change} > 0`),
+    check(
+      "plugin_switch_package",
+      sql`${table.off} = (${table.package} IS NULL) AND ${table.package} ~ '^[0-9a-f]{64}$'`,
+    ),
+    check("plugin_switch_reason", sql`length(${table.reason}) BETWEEN 1 AND 500`),
+    check("plugin_switch_operator", sql`length(${table.operator}) BETWEEN 1 AND 100`),
+  ],
+);
+
+/**
  * Who sees a member's page, as the permission decision holds it (apps/api libs/postgres/authorizer.ts): written before
  * a page is narrowed and after it is widened. The page record on the member's PDS is the choice itself; no row here
  * means their page is theirs alone. So does a row not `verified`: its level was copied from the index, or its member
