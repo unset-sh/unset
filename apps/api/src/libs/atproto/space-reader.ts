@@ -7,7 +7,7 @@
 // hosts are reached through the egress guard, at the address identity.ts vouches for, their answers are bounded
 // (bounded-fetch.ts, listing.ts), and a listing that cannot be read whole is an error, where the client's own iterators
 // end at a repeated cursor.
-import { DidError } from "@atproto/did";
+import { DidError, isDid } from "@atproto/did";
 import { XrpcResponseError } from "@atproto/lex-client";
 import {
   buildSpaceCredentialProvider,
@@ -22,11 +22,11 @@ import type { Fetch } from "../egress/library-fetch.ts";
 import { asSent, type Json, LISTED } from "./as-sent.ts";
 import { boundAtprotoFetch } from "./bounded-fetch.ts";
 import type { Identity } from "./identity.ts";
-import { type Allowance, charge, isTooLarge, listingAllowance, pagesOf } from "./listing.ts";
+import { type Allowance, charge, cursorOf, isTooLarge, listingAllowance, pagesOf } from "./listing.ts";
 import { isRefusal } from "./pds/pds-errors.ts";
 import type { PdsCall } from "./pds/repo-record.ts";
 import { readPublicRecord } from "./pds/public-record.ts";
-import { context, isNotFound } from "./pds/space-client.ts";
+import { context, isNotFound, isRecordVersion } from "./pds/space-client.ts";
 
 type Failure = "forbidden" | "not_found" | "unavailable";
 
@@ -61,7 +61,7 @@ const MAX_CURSOR = 512;
 /** One call's requests all end by this time, so a host that answers a page at a time cannot hold a read for minutes. */
 const CALL_DEADLINE_MS = 15_000;
 
-/** Answers are read field by field here: a malformed entry costs itself, not the page it is on. */
+/** Answers are read field by field here: a record with odd content costs itself, not the page it is on. */
 const UNCHECKED = { strictResponseProcessing: false, validateResponse: false } as const;
 
 /** Why the viewer got no credential, when that is known without an answer from the space host. */
@@ -280,14 +280,16 @@ export function createSpaceReader(options: SpaceReaderOptions) {
       const signal = AbortSignal.timeout(CALL_DEADLINE_MS);
       const query = { repo: repo as string as Repo, collection: collection as Collection };
       try {
-        const pages = pagesOf(async (page) => {
-          await opened.listRecords({ ...UNCHECKED, ...query, ...page, signal });
-          const { records: entries, cursor } = sent.answer();
-          return { entries, cursor };
-        }, left);
-        for await (const page of pages) {
-          for (const { rkey, value } of page) if (typeof rkey === "string") found.push({ rkey, value });
-        }
+        const pages = pagesOf(
+          async (page) => {
+            await opened.listRecords({ ...UNCHECKED, ...query, ...page, signal });
+            const { records: entries, cursor } = sent.answer();
+            return { entries, cursor };
+          },
+          (entry) => isRecordVersion(collection, entry),
+          left,
+        );
+        for await (const page of pages) for (const { rkey, value } of page) found.push({ rkey: rkey as string, value });
         return { ok: true, records: found };
       } catch (error) {
         return failed(error);
@@ -317,19 +319,21 @@ export function createSpaceReader(options: SpaceReaderOptions) {
           ...(cursor === undefined ? {} : { cursor }),
           signal,
         });
-        const { repos: entries, cursor: next } = body as Json;
+        const { repos: entries, cursor: after } = body as Json;
+        const next = cursorOf(after);
         if (!Array.isArray(entries) || entries.length > limit) return { ok: false, reason: "unavailable" };
-        if (typeof next === "string" && next.length > MAX_CURSOR) return { ok: false, reason: "unavailable" };
-        const repos = (entries as readonly ({ $type?: unknown; repo?: unknown } | null)[]).flatMap((entry) =>
-          typeof entry?.repo === "string" && entry.$type !== "com.atproto.space.defs#repoRemoved"
-            ? [entry.repo as Did]
-            : [],
-        );
+        if (next !== undefined && next.length > MAX_CURSOR) return { ok: false, reason: "unavailable" };
+        const written = entries as readonly ({ $type?: unknown; repo?: unknown } | null)[];
+        const repos: Did[] = [];
+        for (const entry of written) {
+          // Left out, whoever it is about would be missing from a page taken for whole. Any DID will do, also one unset
+          // cannot resolve: anybody may write to an inbox, and must not cost its owner the page.
+          if (entry === null || !isDid(entry.repo)) return { ok: false, reason: "unavailable" };
+          if (entry.$type !== "com.atproto.space.defs#repoRemoved") repos.push(entry.repo as string as Did);
+        }
         // Entries behind the cursor they were asked with would come again for ever; an empty page there is the end.
         if (next === cursor && cursor !== undefined && entries.length > 0) return { ok: false, reason: "unavailable" };
-        return typeof next !== "string" || next === "" || next === cursor
-          ? { ok: true, repos }
-          : { ok: true, repos, cursor: next };
+        return next === undefined || next === cursor ? { ok: true, repos } : { ok: true, repos, cursor: next };
       } catch (error) {
         return failed(error);
       }

@@ -44,6 +44,7 @@ import type { PdsCall } from "./repo-record.ts";
 import { PRIVATE_SPACE } from "../oauth/scopes.ts";
 import { type Fence, type FenceWrite, passFence, readFence } from "./space-fence.ts";
 import {
+  allSpaces,
   applyWrites,
   context,
   deleteRecord,
@@ -51,6 +52,7 @@ import {
   findSpace,
   getRecord,
   isNotFound,
+  isRecordVersion,
   latestRev,
   publicRecords,
   putMembers,
@@ -161,7 +163,7 @@ export function createSpaceCardRepo(
           const pages = spaceRecords(client, space, collection);
           for await (const page of pages) {
             for (const { rkey, cid, value } of page) {
-              if (typeof rkey === "string" && typeof cid === "string") records.push({ rkey, cid, value });
+              records.push({ rkey: rkey as string, cid: cid as string, value });
             }
           }
           return records;
@@ -229,9 +231,10 @@ export function recordsOf(results: unknown, writes: readonly (DocumentWrite | Fe
   for (const [index, write] of writes.entries()) {
     if (write.op === "delete") continue;
     const answer = results[index] as Json | undefined;
-    if (typeof answer?.cid !== "string" || typeof answer.uri !== "string" || !answer.uri.endsWith(`/${write.rkey}`))
-      return undefined;
-    records.push({ rkey: write.rkey, cid: answer.cid });
+    const cid = answer?.cid;
+    if (!isRecordVersion(write.collection, { rkey: write.rkey, cid })) return undefined;
+    if (typeof answer?.uri !== "string" || !answer.uri.endsWith(`/${write.rkey}`)) return undefined;
+    records.push({ rkey: write.rkey, cid: cid as string });
   }
   return records;
 }
@@ -375,7 +378,7 @@ export function createPrivateRecord(pdsCall: PdsCall, collection: string, rkey: 
  * with their own grant: the space host enforces the list (com.atproto.memberspace.*), so a reader is admitted by the
  * protocol, not by this app. Members read only; the space is made on the first change.
  */
-type Member = { did?: unknown; read?: unknown; write?: unknown };
+type Member = { did: string; read: boolean; write: boolean };
 
 async function listMembers(
   client: Client,
@@ -387,7 +390,7 @@ async function listMembers(
   if (space === undefined) return [];
   const found: string[] = [];
   for await (const page of spaceMembers(client, space)) {
-    for (const member of page as Member[]) if (typeof member.did === "string" && keep(member)) found.push(member.did);
+    for (const member of page as Member[]) if (keep(member)) found.push(member.did);
   }
   return found;
 }
@@ -541,13 +544,16 @@ export function createPublicRecords(pdsCall: PdsCall) {
   };
 }
 
-/** The member's space of `type` as their PDS names it, undefined when they have none, or null when it cannot answer. */
+/**
+ * The member's one space of `type` as their PDS names it, undefined when they have none, or null when that cannot be
+ * told: the PDS gives no answer, or names several, of which one would be taken for all they keep.
+ */
 export function createSpaceFinder(pdsCall: PdsCall) {
   return async (did: Did, type: SpaceType): Promise<string | undefined | null> => {
-    const result = await pdsCall(context(), did, (_agent, client) => findSpace(client, did, type), {
+    const result = await pdsCall(context(), did, (_agent, client) => allSpaces(client, did, type), {
       idempotent: true,
     });
-    return result.kind === "ok" ? result.value : null;
+    return result.kind === "ok" && result.value.length < 2 ? result.value[0] : null;
   };
 }
 
@@ -571,7 +577,7 @@ export function createPrivateRecords(pdsCall: PdsCall) {
           const found: { rkey: string; value: unknown }[] = [];
           const pages = spaceRecords(client, space, collection);
           for await (const page of pages) {
-            for (const { rkey, value } of page) if (typeof rkey === "string") found.push({ rkey, value });
+            for (const { rkey, value } of page) found.push({ rkey: rkey as string, value });
           }
           return found;
         },
@@ -702,7 +708,7 @@ async function firstOf(pages: AsyncIterable<readonly Json[]>): Promise<readonly 
   return [];
 }
 
-const keysOf = (page: readonly Json[]) => page.flatMap(({ rkey }) => (typeof rkey === "string" ? [rkey] : []));
+const keysOf = (page: readonly Json[]) => page.map(({ rkey }) => rkey as string);
 
 async function deleteFromSpace(client: Client, space: string, collection: string, page: readonly Json[]) {
   for (const keys of chunks(keysOf(page))) {
@@ -754,8 +760,7 @@ async function clearInboxes(client: Client, did: Did, before: Set<string>): Prom
       }
     }
   };
-  const own = await findSpace(client, did);
-  if (own !== undefined) {
+  for (const own of await allSpaces(client, did, PRIVATE_SPACE)) {
     for (const collection of GRAPH_SIDES) {
       const from = collection === DELIVERY ? client : forKeys(client, did);
       const pages = () => spacePages(from, own, collection);
@@ -772,14 +777,13 @@ async function clearInboxes(client: Client, did: Did, before: Set<string>): Prom
   }
   for (const type of Object.keys(SPACE_POLICIES) as SpaceType[]) {
     if (type === PRIVATE_SPACE) continue;
-    const space = await findSpace(client, did, type);
-    if (space === undefined) continue;
-    const pages = spaceMembers(client, space, erasureAllowance());
-    for await (const page of pages) {
-      await clear(
-        page.flatMap((member) => (typeof member.did === "string" ? [member.did] : [])),
-        before,
-      );
+    for (const space of await allSpaces(client, did, type)) {
+      const pages = spaceMembers(client, space, erasureAllowance());
+      for await (const page of pages)
+        await clear(
+          (page as Member[]).map((member) => member.did),
+          before,
+        );
     }
   }
 }
@@ -842,13 +846,13 @@ export function createMemberRecordsCleanup(pdsCall: PdsCall, timeoutMs = CLEANUP
           );
         }
         for (const type of Object.keys(SPACE_POLICIES) as SpaceType[]) {
-          const space = await findSpace(client, did, type);
-          if (space === undefined) continue;
-          for (const collection of UNSET_RECORD_COLLECTIONS) {
-            await emptied(
-              () => spacePages(forKeys(client, did), space, collection),
-              (page) => deleteFromSpace(client, space, collection, page),
-            );
+          for (const space of await allSpaces(client, did, type)) {
+            for (const collection of UNSET_RECORD_COLLECTIONS) {
+              await emptied(
+                () => spacePages(forKeys(client, did), space, collection),
+                (page) => deleteFromSpace(client, space, collection, page),
+              );
+            }
           }
         }
       },

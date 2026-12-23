@@ -131,16 +131,24 @@ test("a listing that repeats a cursor or loses a page is an error, never a part 
   expect(pages).toBe(2);
 }, 60_000);
 
-test("a malformed entry costs itself, not the listing it is in", async () => {
+test("a record with odd content costs itself; an entry that names no record, the listing it is in", async () => {
   const { owner, friend, space } = await friends();
-  const odd = [{ rkey: "odd", value: JSON.parse('{"__proto__": {}, "text": 1.5}') as unknown }, null, { value: {} }];
-  const { options } = network(async (request, send) =>
-    request.url.includes("space.listRecords")
-      ? changed(await send(), (body) => ({ ...body, records: [...odd, ...(body.records as object[])] }))
-      : send(),
-  );
-  const listed = await createSpaceReader(options).list(friend, space, owner, NOTE);
+  const listing = (change: (record: object) => unknown) => {
+    const { options } = network(async (request, send) =>
+      request.url.includes("space.listRecords")
+        ? changed(await send(), (body) => {
+            const [record = {}] = body.records as object[];
+            return { ...body, records: [change(record), record] };
+          })
+        : send(),
+    );
+    return createSpaceReader(options).list(friend, space, owner, NOTE);
+  };
+  const value = JSON.parse('{"__proto__": {}, "text": 1.5}') as unknown;
+  const listed = await listing((record) => ({ ...record, rkey: "odd", value }));
   expect(listed.ok && listed.records.map(({ rkey }) => rkey)).toEqual(["odd", "a"]);
+  for (const entry of [null, { value: {} }])
+    expect(await listing(() => entry)).toEqual({ ok: false, reason: "unavailable" });
 }, 60_000);
 
 test("every request goes through unset's fetch to the host it vouches for, those sent again included", async () => {

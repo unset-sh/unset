@@ -55,6 +55,11 @@ const IMAGE_COLLECTION = "sh.unset.embed.image";
 const PROFILE_COLLECTION = "sh.unset.actor.profile";
 const NOW = "2026-12-02T12:00:00.000Z";
 const BYTES = new Uint8Array([1, 2, 3]);
+/** The revision of a space after `count` batches, as a TID (atproto.com/specs/tid): base 32, in digits of its own. */
+const spaceRev = (count: number) =>
+  `3n3nuu2${count.toString(32).padStart(6, "0")}`.replace(/(?<=^.{7}.*)./g, (digit) =>
+    "234567abcdefghijklmnopqrstuvwxyz".charAt(Number.parseInt(digit, 32)),
+  );
 const BLOB = {
   $type: "blob",
   ref: { $link: "bafkreibme22gw2h7y2h7tg2fhqotaqjucnbc24deqo72b6mkl2egezxhvy" },
@@ -373,12 +378,12 @@ function memoryStore(gate: Faults, name: string) {
         address = spaceOf(url.searchParams.get("spaceDid") ?? "", url.searchParams.get("spaceType") ?? "");
         return Response.json({ spaces: [{ space: address }] });
       case "/xrpc/com.atproto.space.getLatestCommit":
-        return Response.json({ commit: { rev: `${name}${head}` } });
+        return Response.json({ commit: { rev: spaceRev(head) } });
       case "/xrpc/com.atproto.space.listRecords": {
         const collection = `${url.searchParams.get("collection")}/`;
         const listed = [...records].filter(([at]) => at.startsWith(collection));
         return Response.json({
-          records: listed.map(([at, value]) => ({ rkey: at.slice(collection.length), cid: "bafy", value })),
+          records: listed.map(([at, value]) => ({ rkey: at.slice(collection.length), cid: BLOB.ref.$link, value })),
         });
       }
       case "/xrpc/com.atproto.space.getRecord": {

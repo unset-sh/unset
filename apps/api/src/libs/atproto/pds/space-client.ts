@@ -24,13 +24,25 @@ export const UNCHECKED = { validateResponse: false } as const;
 type RecordKey = { readonly collection: string; readonly rkey: string };
 type SpaceAddress = lexicons.com.atproto.space.getRecord.$Params["space"];
 
-/** One record of the account's repo in `space`, as the JSON the PDS sent; a refusal throws. */
+/** Whether `rkey` and `cid` name one version of a record, as the lexicon of `listRecords` has it. */
+export const isRecordVersion = (collection: string, { rkey, cid }: Json): boolean =>
+  spaces.listRecords.record.safeParse({ collection, rkey, cid }).success;
+
+/** A record's revision (atproto.com/specs/tid). */
+const TID = /^[2-7a-j][2-7a-z]{12}$/;
+
+/**
+ * One record of the account's repo in `space`, as the JSON the PDS sent; a refusal throws. So does an answer without the
+ * record or its version: a save is checked against that version, and none at all means the record is not there.
+ */
 export async function readRecord(client: Client, space: string, at: RecordKey) {
   const params = { space, repo: client.assertDid, ...at } as lexicons.com.atproto.space.getRecord.$Params;
   const sent = asSent(RECORD);
   await through(client, (response) => sent.keep(response)).xrpc(spaces.getRecord, { ...UNCHECKED, params });
   const { value, cid } = sent.answer();
-  return { value, cid: typeof cid === "string" ? cid : null };
+  if (value === undefined || !isRecordVersion(at.collection, { rkey: at.rkey, cid }))
+    throw new Error("getRecord answered no record, or none of its versions");
+  return { value, cid: cid as string };
 }
 
 /** Writes one record over what is there; answers what the PDS says its version is. The method takes no swap: a caller that builds on a read checks it first. */
@@ -61,13 +73,14 @@ export async function applyWrites(client: Client, space: string, writes: readonl
   return answer.body.results;
 }
 
-/** The revision of the account's repo in `space`, or undefined when it has none there. */
+/** The revision of the account's repo in `space`, or undefined when the PDS says it has none there. */
 export async function latestRev(client: Client, space: string): Promise<string | undefined> {
   const params = { space, repo: client.assertDid } as lexicons.com.atproto.space.getLatestCommit.$Params;
   try {
     const { body } = await client.xrpc(spaces.getLatestCommit, { ...UNCHECKED, params });
     const rev: unknown = (body as { readonly commit?: { readonly rev?: unknown } }).commit?.rev;
-    return typeof rev === "string" ? rev : undefined;
+    if (typeof rev !== "string" || !TID.test(rev)) throw new Error("getLatestCommit answered no revision");
+    return rev;
   } catch (error) {
     if (isNotFound(error)) return undefined;
     throw error;
@@ -93,28 +106,40 @@ const through = (client: Client, each: (response: Response) => Promise<Response>
 /** The pages of `field` that `ask` lists, each taken from `left` before it is parsed, its records as the PDS sent them. */
 function pages(
   client: Client,
-  field: "records" | "members",
+  field: "records" | "members" | "spaces",
+  names: (entry: Json) => boolean,
   ask: (client: Client, page: PageQuery) => Promise<unknown>,
   left: Allowance = listingAllowance(),
 ) {
-  return pagesOf(async (page) => {
-    const sent = asSent(LISTED);
-    await ask(
-      through(client, async (response) => sent.keep(await charge(response, left))),
-      page,
-    );
-    const { [field]: entries, cursor } = sent.answer();
-    return { entries, cursor };
-  }, left);
+  return pagesOf(
+    async (page) => {
+      const sent = asSent(LISTED);
+      await ask(
+        through(client, async (response) => sent.keep(await charge(response, left))),
+        page,
+      );
+      const { [field]: entries, cursor } = sent.answer();
+      return { entries, cursor };
+    },
+    names,
+    left,
+  );
 }
 
-/** Every page of the account's records of `collection` in `space`. */
-export const spaceRecords = (client: Client, space: string, collection: string, left?: Allowance) =>
+/** Every page of the account's records of `collection` in `space`; with `excludeValues`, of their keys and versions. */
+export const spaceRecords = (
+  client: Client,
+  space: string,
+  collection: string,
+  left?: Allowance,
+  excludeValues = false,
+) =>
   pages(
     client,
     "records",
+    (entry) => isRecordVersion(collection, entry),
     (reading, page) => {
-      const query = { space, repo: client.assertDid, collection, excludeValues: false, ...page };
+      const query = { space, repo: client.assertDid, collection, excludeValues, ...page };
       const params = query as lexicons.com.atproto.space.listRecords.$Params;
       return reading.xrpc(spaces.listRecords, { ...UNCHECKED, params });
     },
@@ -126,6 +151,8 @@ export const spaceMembers = (client: Client, space: string, left?: Allowance) =>
   pages(
     client,
     "members",
+    // All three: read as "may not", a member who may would be missing from who is let in.
+    ({ did, read, write }) => memberspace.defs.member.safeParse({ did, read, write }).success,
     (reading, page) => {
       const params = { space, ...page } as lexicons.com.atproto.memberspace.listMembers.$Params;
       return reading.xrpc(memberspace.listMembers, { ...UNCHECKED, params });
@@ -133,25 +160,25 @@ export const spaceMembers = (client: Client, space: string, left?: Allowance) =>
     left,
   );
 
-/** Every page of `collection` in the member's public repo; a record without its address or CID fails the listing. */
+/** Every page of `collection` in the member's public repo. */
 export async function* publicRecords(client: Client, collection: string, left?: Allowance) {
   const nsid = collection as Parameters<Client["listRecords"]>[0];
   const ask = (reading: Client, page: PageQuery) => reading.listRecords(nsid, { ...UNCHECKED, ...page });
-  for await (const page of pages(client, "records", ask, left)) {
-    yield page.map(({ uri, cid, value }) => {
-      if (typeof uri !== "string" || typeof cid !== "string") throw new Error("A listed record has no address");
-      return { rkey: uri.slice(uri.lastIndexOf("/") + 1), cid, value };
-    });
+  const from = `at://${client.assertDid}/${collection}/`;
+  const keyOf = (uri: unknown) =>
+    typeof uri === "string" && uri.startsWith(from) ? uri.slice(from.length) : undefined;
+  const names = ({ uri, cid }: Json) => isRecordVersion(collection, { rkey: keyOf(uri), cid });
+  for await (const page of pages(client, "records", names, ask, left)) {
+    yield page.map(({ uri, cid, value }) => ({ rkey: keyOf(uri) as string, cid: cid as string, value }));
   }
 }
 
-/** The keys on the first page of `collection`, which is all of a collection that never holds more than a few. */
+/** Every key of `collection`. */
 export async function recordKeys(client: Client, space: string, collection: string): Promise<string[]> {
-  const query = { space, repo: client.assertDid, collection, limit: 100, excludeValues: true };
-  const params = query as lexicons.com.atproto.space.listRecords.$Params;
-  const { body } = await client.xrpc(spaces.listRecords, { ...UNCHECKED, params });
-  const records: unknown = body.records;
-  return Array.isArray(records) ? (records as Json[]).map(({ rkey }) => String(rkey)) : [];
+  const keys: string[] = [];
+  for await (const page of spaceRecords(client, space, collection, undefined, true))
+    keys.push(...page.map(({ rkey }) => rkey as string));
+  return keys;
 }
 
 export async function putMembers(
@@ -194,26 +221,43 @@ export async function updateSpace(client: Client, space: string, policy: { reado
   await client.xrpc(spaces.updateSpace, { ...UNCHECKED, body });
 }
 
+const isSpaceOf = (did: Did, type: SpaceType, space: unknown): space is SpaceAddress => {
+  const at = `at:space/${did}/${type}/`;
+  return typeof space === "string" && space.startsWith(at) && space.length > at.length;
+};
+
 /**
- * The member's space of `type`, or undefined when they have none yet. An OAuth grant lists only the spaces it names, so
- * the query names the type and the authority (an unfiltered listing needs a wildcard).
+ * Each page of the member's spaces of `type`. An OAuth grant lists only the spaces it names, so the query names the type
+ * and the authority (an unfiltered listing needs a wildcard). One without a usable address throws: taken for "none", it
+ * would have a second one made.
  */
+const spacePages = (client: Client, did: Did, type: SpaceType) =>
+  pages(
+    client,
+    "spaces",
+    ({ space }) => isSpaceOf(did, type, space),
+    (reading, page) => {
+      const params = { spaceType: type, spaceDid: did, ...page } as lexicons.com.atproto.space.listSpaces.$Params;
+      return reading.xrpc(spaces.listSpaces, { ...UNCHECKED, params });
+    },
+    listingAllowance(),
+  );
+
+/** The member's space of `type`, or undefined when no page of their spaces names one. */
 export async function findSpace(
   client: Client,
   did: Did,
   type: SpaceType = PRIVATE_SPACE,
 ): Promise<string | undefined> {
-  const params = { spaceType: type, spaceDid: did, limit: 50 } as lexicons.com.atproto.space.listSpaces.$Params;
-  const answer = await client.xrpc(spaces.listSpaces, { ...UNCHECKED, params });
-  const entries: unknown = answer.body.spaces;
-  const at = `at:space/${did}/${type}/`;
-  const usable = (space: unknown): space is SpaceAddress =>
-    typeof space === "string" && space.startsWith(at) && space.length > at.length;
-  // Taken for "none", an answer that names no usable space would have a second one made.
-  if (!Array.isArray(entries)) throw new Error("listSpaces answered no list");
-  const found = (entries as ({ space?: unknown } | null)[]).map((entry) => entry?.space);
-  if (!found.every(usable)) throw new Error("listSpaces answered a space without a usable address");
-  return found[0];
+  for await (const [first] of spacePages(client, did, type)) if (first !== undefined) return first.space as string;
+  return undefined;
+}
+
+/** Every space of `type` the member has. Unset makes one of each; another app with the grant may have made more. */
+export async function allSpaces(client: Client, did: Did, type: SpaceType): Promise<string[]> {
+  const found: string[] = [];
+  for await (const page of spacePages(client, did, type)) found.push(...page.map(({ space }) => space as string));
+  return found;
 }
 
 /**
@@ -225,7 +269,7 @@ export async function ensureSpace(client: Client, did: Did, type: SpaceType = PR
   if (found !== undefined) return found;
   try {
     const space = await createSpace(client, { spaceType: type, skey: "self", policy: SPACE_POLICIES[type] });
-    if (typeof space !== "string") throw new Error("createSpace answered no space");
+    if (!isSpaceOf(did, type, space)) throw new Error("createSpace answered no space of its own");
     return space;
   } catch (error) {
     // Another first write made it since the look above.

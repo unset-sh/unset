@@ -67,6 +67,12 @@ export function isTooLarge(error: unknown): boolean {
   return false;
 }
 
+/** The cursor a page leads on with, or undefined at the end. One that is no text would hide the pages after it. */
+export function cursorOf(next: unknown): string | undefined {
+  if (next !== undefined && typeof next !== "string") throw new Error("The answer holds a cursor that is none");
+  return next === "" ? undefined : next;
+}
+
 /** One page. An entry too large for any answer throws, so a listing is never taken for whole without it. */
 async function askPage(ask: (page: PageQuery) => Promise<Page>, cursor: string | undefined): Promise<Page> {
   let refused: unknown;
@@ -82,12 +88,14 @@ async function askPage(ask: (page: PageQuery) => Promise<Page>, cursor: string |
 }
 
 /**
- * The entries of each page of a listing. `ask` answers one page, its size taken from `left` (`charge`). The listing ends
- * at a page without a cursor (atproto.com/specs/xrpc, "Cursors and Pagination"), or at an empty page that repeats the
+ * The entries of each page of a listing. `ask` answers one page, its size taken from `left` (`charge`). An entry that
+ * does not say what it is about (`names`) throws: left out, the listing would be taken for whole without it. What else
+ * an entry holds is for the caller to judge. The listing ends at a page without a cursor (atproto.com/specs/xrpc, "Cursors and Pagination"), or at an empty page that repeats the
  * cursor it was asked with; any other repeated cursor would never end.
  */
 export async function* pagesOf(
   ask: (page: PageQuery) => Promise<Page>,
+  names: (entry: Json) => boolean,
   left: Allowance,
 ): AsyncGenerator<readonly Json[]> {
   const seen = new Set<string>();
@@ -95,12 +103,17 @@ export async function* pagesOf(
   // Pages hold up to 100 entries; twice as many as that takes leaves room for short ones, and none for endless ones.
   const pages = 1 + Math.ceil(left.records / 50);
   for (let page = 0; page < pages; page += 1) {
-    const { entries, cursor: next } = await askPage(ask, cursor);
+    const answer = await askPage(ask, cursor);
+    const entries: unknown = answer.entries;
     if (!Array.isArray(entries)) throw new Error("The answer holds no list");
+    const next = cursorOf(answer.cursor);
     left.records -= entries.length;
     if (left.records < 0) throw new Error("The listing is longer than this read allows");
-    yield (entries as readonly unknown[]).filter((entry): entry is Json => typeof entry === "object" && entry !== null);
-    if (typeof next !== "string" || next === "" || (entries.length === 0 && next === cursor)) return;
+    const usable = (entry: unknown): entry is Json =>
+      typeof entry === "object" && entry !== null && names(entry as Json);
+    if (!entries.every(usable)) throw new Error("The listing holds an entry that names nothing");
+    yield entries;
+    if (next === undefined || (entries.length === 0 && next === cursor)) return;
     if (seen.has(next)) throw new Error("The listing repeated a cursor");
     seen.add(next);
     cursor = next;
