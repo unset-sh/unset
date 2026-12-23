@@ -101,7 +101,7 @@ test("what Tap never reported, or sent an older version of, is made good though 
   try {
     await until(async () => (await left()) === KEPT);
     expect(await left()).toBe(KEPT);
-    expect(index?.counts()).toEqual({});
+    expect(await index?.counts()).toEqual({});
     // Tap is to send the missed one, by reading the repo from the start.
     await until(() => tap.told.length >= 2);
     expect(tap.told).toEqual([`remove ${DID}`, `add ${DID}`]);

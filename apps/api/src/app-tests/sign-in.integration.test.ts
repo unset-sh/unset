@@ -1153,6 +1153,11 @@ describe("devices", () => {
         FROM auth.account WHERE "accountId" = '${DID_A}'
       ON CONFLICT (user_id) DO UPDATE
         SET choices = excluded.choices, muted = excluded.muted, muted_by = excluded.muted_by;
+      INSERT INTO app.notification_event (user_id, event, reason, about, handled_at)
+      SELECT "userId", '${"e".repeat(43)}', 'new_follower', '${DID_B}', '2026-12-20T10:00:00Z'
+        FROM auth.account WHERE "accountId" = '${DID_A}';
+      INSERT INTO app.notification_event (user_id, event, reason)
+      SELECT "userId", '${"f".repeat(43)}', 'friend_accepted' FROM auth.account WHERE "accountId" = '${DID_B}';
     `);
     const response = await call("GET", "/me/export", { headers: bearer(token) });
     expect(response.status).toBe(200);
@@ -1161,6 +1166,7 @@ describe("devices", () => {
       account: { did: string; authenticatorApp: boolean; securityEmail: unknown };
       signIns: { browser: string; thisBrowser: boolean; address: string | null }[];
       notificationSettings: unknown[];
+      notificationEvents: unknown[];
       searchAndAi: { searchEngines: boolean } | null;
       newMemberLimits: { state: string } | null;
       passkeys: unknown[];
@@ -1180,6 +1186,13 @@ describe("devices", () => {
       { sender: "communities", show: true, badge: false },
       { sender: "people", show: false, badge: true },
     ]);
+    // The event's sender stays out: the text below checks that no other member is named.
+    expect(held.notificationEvents).toEqual([{ reason: "new_follower", handledAt: "2026-12-20T10:00:00.000Z" }]);
+    expect(Object.keys(held.sections).toSorted()).toEqual(
+      Object.keys(held)
+        .filter((key) => key !== "sections")
+        .toSorted(),
+    );
     expect(held.passkeys).toEqual([]);
     expect(held.plugins).toEqual([
       {

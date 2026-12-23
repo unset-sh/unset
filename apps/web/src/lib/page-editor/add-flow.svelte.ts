@@ -1,7 +1,7 @@
 // Adding a card: the add dialog, the new card's first focus, and the keys and palette entry that open the dialog.
 import { tick } from "svelte";
-import { prefersReducedMotion } from "svelte/motion";
 import { CARD_TYPES } from "@unset-sh/card-grid";
+import { wantsLessMotion } from "#lib/less-motion.ts";
 import { cardName } from "#lib/components/cards/registry.ts";
 import { getPageActions } from "#lib/shell/commands.ts";
 import { goPending, singleKeysOn } from "#lib/shell/shortcuts.ts";
@@ -77,7 +77,7 @@ export class AddFlow {
     const draft = board.added(board.documents, type);
     board.documents.push(draft);
     board.selected = draft.id;
-    this.fresh = prefersReducedMotion.current ? null : draft.id;
+    this.fresh = wantsLessMotion() ? null : draft.id;
     this.#addedNow = draft;
     this.adding = false;
     const { w, h } = CARD_TYPES[type].initial;
@@ -97,7 +97,7 @@ export class AddFlow {
     const cell = document.getElementById(cellId(draft));
     if (cell === null) return;
     cell.focus({ preventScroll: true });
-    cell.scrollIntoView({ block: "center", behavior: prefersReducedMotion.current ? "instant" : "smooth" });
+    cell.scrollIntoView({ block: "center", behavior: wantsLessMotion() ? "instant" : "smooth" });
     const kind = draft.card.kind;
     if (kind === "text") this.wordsToFocus = draft.id;
     else if (kind === "code") this.#dialogs.editCode(draft);

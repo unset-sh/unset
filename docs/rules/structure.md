@@ -3,9 +3,8 @@
 These are strong defaults. Break one only when following it makes the code harder to understand, and write the reason
 down where it happens (rule S10). S1, S3, S5 and S8 describe the layout of decisions
 [0011](../decisions/0011-apps-and-packages-at-the-top-level.md) and
-[0012](../decisions/0012-api-code-follows-elysia-feature-folders.md), both proposed; until N17 lands
-([what changes, and when](../current-status.md#rules-that-are-changing)), code that still uses the old layout follows
-its own folder's `AGENTS.md`.
+[0012](../decisions/0012-api-code-follows-elysia-feature-folders.md), both proposed and both in place. Chat's rules stay
+in `apps/api/src/domains/chat/` until chat is released for change.
 
 ## The rules
 

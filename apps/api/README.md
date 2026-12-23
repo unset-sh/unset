@@ -9,12 +9,9 @@ Web is the only caller, on the private network. What each operation does is in
 
 ## Responsibility
 
-This is today's layout. Folders and workers are replaced step by step, and each stays the rule until its row
-lands ([what changes, and when](../../docs/current-status.md#rules-that-are-changing)).
-
 The server is the product's operations, shared by web and future clients. Private implementations stay behind
 ports. `src/main.ts` is the composition root: it calls each area's wiring in `src/wiring/` in dependency order, and
-hands what they built to the server. The indexer (`src/indexer.ts`,
+hands what they built to the server. Until N34 the indexer (`src/indexer.ts`,
 [libs](docs/libs.md#appview-indexer-libstap)) is another process of this image: it writes Tap's events into the AppView
 index and builds nothing else.
 

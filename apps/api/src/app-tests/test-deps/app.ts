@@ -8,7 +8,7 @@ import { testDeps } from "./index.ts";
 
 const quiet = createLogger({ service: "test", commit: "0".repeat(40), env: "test", write: () => {} });
 
-/** The app with `fakes` for the shared clients; `deps` overrides the ports a not yet converted module still takes. */
+/** The app with `fakes` for the shared clients; `deps` overrides the ports a module takes. */
 export function testApp(fakes: Fakes = {}, deps: Parameters<typeof testDeps>[0] = {}) {
   return createServer(testDeps({ ...deps, probes: testClients(fakes) }), quiet);
 }

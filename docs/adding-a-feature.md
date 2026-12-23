@@ -2,34 +2,36 @@
 
 The steps below are the ones a change needs end to end, in order. They come from tracing mute and block ("graph"):
 a lexicon, a route in the API, a call and a page in web. Skip a step only when your feature does not touch that layer.
-Where the folders sit and why is in [README.md](README.md#the-apps-and-their-boundaries). A step marked "until N17" is
-how it is done today; [what changes, and when](current-status.md#rules-that-are-changing) has the rest.
+Where the folders sit and why is in [README.md](README.md#the-apps-and-their-boundaries), and what each API folder may import in
+[the API's README](../apps/api/README.md#responsibility).
 
 1. **Lexicon.** First reuse an approved lexicon if one fits (`packages/lexicons/AGENTS.md`); otherwise add or edit
    `packages/lexicons/lexicons/sh/unset/<area>/<name>.json`. A breaking change to a released schema is a new
    NSID (`packages/lexicons/AGENTS.md`). A record kept in a member's private space must also be listed in that space type's
    `collections` (mute and block are in `packages/lexicons/lexicons/sh/unset/space/private.json`), and in `UNSET_RECORD_COLLECTIONS` in
-   `apps/api/src/libs/atproto/pds/space-repo.ts`, whose test fails when the two lists differ.
+   `apps/api/src/libs/atproto/pds/space-repo.ts`, whose test fails when the two lists differ. Every record type and space,
+   whoever's lexicon it is, also needs its line in the [table of records](../apps/api/docs/domains.md#records-in-the-members-own-account),
+   which says what the export gives and what a deletion does; its test compares the lines with both.
 2. **Generate.** `bun run generate` in `packages/lexicons`. `src/gen/` and `types/` are git-ignored output: the root
    `bun run generate`, the package's `check` and `build`, and the app images write them.
-3. **Rule** (until N17). The behaviour goes in `apps/api/src/domains/<area>/` with its test (`graph.ts`, `graph.test.ts`). An
-   outside system (PDS, Postgres) is a port the domain names and an adapter in `apps/api/src/libs/` implements.
-4. **Route** (this layout until N17). `apps/api/src/modules/<area>/`: `contracts.ts` (the port the routes call), `index.ts` (the routes) and a
-   `routes.test.ts` (or `index.test.ts`). Every route declares exactly one of `public: true`, `caller: true` or
-   `authz: { resource, action }` (`apps/api/src/shared/http/route-guards.ts`); `apps/api/src/app.test.ts` fails a route that declares
-   none. A new permission also gets its rows in
-   `apps/api/src/shared/authz/test-permission-cases.ts`.
+3. **Rule.** The behaviour goes in the feature's folder, `apps/api/src/modules/<area>/`, with its test beside it
+   (`service.ts`, or a file named after what it decides, such as `graph.ts` and `graph.test.ts`). It has no HTTP, SQL,
+   I/O or outside library: what it needs of an outside system (PDS, Postgres) it is given, and a file in
+   `apps/api/src/libs/<system>/` provides it.
+4. **Route.** In the same folder `model.ts` (the schemas) and `index.ts` (the routes, exported as `plugin(...)`, which
+   `apps/api/src/app.ts` mounts), with a `routes.test.ts`. `contracts.ts` holds what other modules may use; they reach
+   the feature through nothing else. Every route declares exactly one of `public: true`, `caller: true` or
+   `authz: { resource, action }` (`apps/api/src/shared/http/route-guards.ts`); `apps/api/src/app.test.ts` fails a route
+   that declares none, and `apps/api/src/app-tests/route-policies.test.ts` lists each with its policy. A route that may take a
+   body names its schema, or `NoBody` (`apps/api/src/shared/http/schema.ts`) when it takes none. A new permission also
+   gets its rows in `apps/api/src/shared/authz/test-permission-cases.ts`.
 
-   A feature converted to the module layout has three files: `model.ts` (the schemas), `service.ts` (the rules, with
-   no HTTP, SQL or outside libraries) and `index.ts` (the routes, a function of the
-   [shared clients](../apps/api/docs/libs.md#shared-clients-handed-to-features) it uses that returns a named Elysia
-   instance and declares the authz macro). Test it through the test app, `testApp(fakes, deps)` in `apps/api/src/app-tests/test-deps/app.ts`, which
-   calls `app.handle()`. Every module's `index.ts` exports `plugin(...)`, which `internal-api.ts` mounts.
-   `shared/http/health` and `modules/bookmarks` are the converted examples: `apps/api/src/main.ts` builds what they take
-   from `src/libs/`. Steps 3 and 5 (domain, port, wiring) stay the path for features not yet converted.
+   `modules/bookmarks` is a small example. Test through the test app, `testApp(fakes, deps)` in
+   `apps/api/src/app-tests/test-deps/app.ts`, which calls `app.handle()`.
 
-5. **Wire it** (until N17). The area's file in `apps/api/src/wiring/` builds the domain and passes it to the module. Add the fake to
-   the matching area file in `apps/api/src/app-tests/test-deps/` so the contract tests still build.
+5. **Wire it.** The area's file in `apps/api/src/wiring/` builds the rule from the
+   [shared clients](../apps/api/docs/libs.md#shared-clients-handed-to-features) and `src/libs/`, and `main.ts` calls it. Add
+   the fake to the matching area file in `apps/api/src/app-tests/test-deps/` so the contract tests still build.
 6. **The Eden type follows.** `bun run generate` in `apps/api` compiles the routes' type with `tsc` into `dist/`, and web
    imports it as `@unset-sh/api/app`. The API and web type checks and web's tests run it first; nothing is committed.
 7. **Error codes.** A new failure the page may show needs an entry in `apps/web/src/lib/errors/catalog.ts` and its

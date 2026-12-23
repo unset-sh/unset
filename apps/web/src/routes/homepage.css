@@ -449,4 +449,8 @@
       display: none;
     }
   }
+
+  :root[data-access~="reduce-motion"] & .motion-control {
+    display: none;
+  }
 }

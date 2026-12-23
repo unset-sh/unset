@@ -1,6 +1,7 @@
 // The built web server as a browser reaches it: https on its own name, beside a member's sign-in server that approves
 // at once. The API is a stand-in; every cookie, redirect and page is web's own.
 import { execFileSync } from "node:child_process";
+import { createHash, X509Certificate } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { request } from "node:http";
 import { createServer } from "node:https";
@@ -19,7 +20,10 @@ const version = (name: string) =>
   /^---\nversion: (\S+)\n/.exec(readFileSync(join(WEB, `src/lib/legal/${name}.md`), "utf8"))?.[1] ?? "";
 export const LEGAL = { terms: version("terms"), privacy: version("privacy") };
 
-/** A certificate for this run alone, which only a browser told to ignore certificate errors takes. */
+/**
+ * A certificate for this run alone, and its key's pin, by which Chromium takes it. A browser that ignores certificate
+ * errors instead breaks off every handshake and tries again, and gives up on a file now and then.
+ */
 function certificate() {
   const folder = mkdtempSync(join(tmpdir(), "built-web-"));
   try {
@@ -32,7 +36,9 @@ function certificate() {
         stdio: "ignore",
       },
     );
-    return { key: readFileSync(key), cert: readFileSync(cert) };
+    const pem = readFileSync(cert);
+    const spki = new X509Certificate(pem).publicKey.export({ type: "spki", format: "der" });
+    return { key: readFileSync(key), cert: pem, pin: createHash("sha256").update(spki).digest("base64") };
   } finally {
     rmSync(folder, { recursive: true });
   }
@@ -47,7 +53,8 @@ export async function startSite(answer: Api, approved: (asked: URL) => string) {
   const web = await startWeb({ BACKEND_URL: api.url });
   let asked = 0;
   const reads: Read[] = [];
-  const edge = createServer(certificate(), (req, res) => {
+  const { pin, ...pair } = certificate();
+  const edge = createServer(pair, (req, res) => {
     if (req.headers.host === SIGN_IN_HOST) {
       res.writeHead(303, { location: approved(new URL(req.url ?? "/", `https://${SIGN_IN_HOST}`)) }).end();
       return;
@@ -77,8 +84,13 @@ export async function startSite(answer: Api, approved: (asked: URL) => string) {
   return {
     /** What windows' scripts read, oldest first. */
     reads,
-    /** Chromium's own resolver rules: both names are this server. */
-    launch: { args: [`--host-resolver-rules=MAP ${HOST} 127.0.0.1:${port}, MAP ${SIGN_IN_HOST} 127.0.0.1:${port}`] },
+    /** Chromium's own rules: both names are this server, and its certificate is the one to take. */
+    launch: {
+      args: [
+        `--host-resolver-rules=MAP ${HOST} 127.0.0.1:${port}, MAP ${SIGN_IN_HOST} 127.0.0.1:${port}`,
+        `--ignore-certificate-errors-spki-list=${pin}`,
+      ],
+    },
     stop: async () => {
       edge.closeAllConnections();
       edge.close();

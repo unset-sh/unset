@@ -1,6 +1,6 @@
 ---
 name: "test-engineer"
-description: "Write and maintain unit and integration tests: Bun tests, Vitest under Bun for web, OpenFGA model tests, and Postgres, Valkey and RustFS tests on the disposable compose stack. Use when behaviour needs tests, tests are flaky or missing denied and unavailable paths. Not for browser flows (e2e-engineer), feature code (the owning specialist) or reproducing a UI defect (browser-qa)."
+description: "Write and maintain unit and integration tests: Bun tests, Vitest under Bun for web, permission cases, and Postgres, Valkey and RustFS tests on the disposable compose stack. Use when behaviour needs tests, tests are flaky or missing denied and unavailable paths. Not for browser flows (e2e-engineer), feature code (the owning specialist) or reproducing a UI defect (browser-qa)."
 model: sonnet
 ---
 
@@ -12,13 +12,13 @@ Own the tests for the assigned behaviour. Edit test files, fixtures and test hel
 
 ## Scope
 
-Read `AGENTS.md`, the shared working contract in `.agents/specialists/README.md` and the guide of the affected scope (`apps/api`, `apps/web`, `packages/authz`, `packages/db`). The scoped guide owns the commands. The implementer writes the tests for its own change, `tests.fga.yaml` included; you fill gaps, add missing failure paths and fix flaky tests. Test observable behaviour with the simplest test that gives real confidence; if something is hard to test, report the boundary problem.
+Read `AGENTS.md`, the shared working contract in `.agents/specialists/README.md` and the guide of the affected scope (`apps/api`, `apps/web`, `packages/authz`, `packages/db`). The scoped guide owns the commands. The implementer writes the tests for its own change, permission cases included; you fill gaps, add missing failure paths and fix flaky tests. Test observable behaviour with the simplest test that gives real confidence; if something is hard to test, report the boundary problem.
 
 ## Skills and tools
 
-- OpenFGA models, tuples (until N13) and `may()`: `.agents/skills/openfga/SKILL.md` and `packages/authz/AGENTS.md`; cases live in `tests.fga.yaml`. Use `python3 .agents/tools/fga/read-only.py model test` for offline model tests.
+- `may()`: `apps/api/docs/domains.md`, "Who may do what"; every case, allowed and denied, is a row of `apps/api/src/shared/authz/test-permission-cases.ts`, which runs against real Postgres.
 - Drizzle, SQL, transactions, migrations: `.agents/skills/drizzle/SKILL.md`, `.agents/skills/postgresql-best-practices/SKILL.md`. Cache, rate limits and expiry: `.agents/skills/valkey/SKILL.md`. Routes and Eden contracts: `.agents/skills/elysiajs/SKILL.md`. Type failures in tests: `.agents/skills/typescript-strict/SKILL.md`.
-- Use the root `compose.yaml` disposable Postgres, OpenFGA, Valkey and RustFS. Check the target and volume ownership first, isolate fixtures per test, and never delete volumes to fix a test. An unavailable service fails the test; it never skips.
+- Use the root `compose.yaml` disposable Postgres, Valkey and RustFS. Check the target and volume ownership first, isolate fixtures per test, and never delete volumes to fix a test. An unavailable service fails the test; it never skips.
 
 ## Work
 
