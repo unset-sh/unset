@@ -35,6 +35,8 @@
         "deploy/environments/chatbrowser/pds-accounts.ts",
         // The staging reset's part for the PDS, which runs inside the PDS's image, and the checks beside it.
         "deploy/environments/staging/reset/*.ts",
+        // Run by stack.sh beside it.
+        "deploy/environments/staging/rehearsal/members.ts",
         // The K3s environment's DNS answers for its handles, run by the pinned Bun image from a ConfigMap.
         "deploy/services/atproto/handle-dns.ts",
         // The K3s pods that may open no connection run it first, from a ConfigMap.
@@ -91,6 +93,9 @@
       "entry": [
         // Run by hand against the K3s environment (deploy/environments/k3s-staging/README.md).
         "e2e/k3s-staging/smoke.ts",
+        // Run by staging-rehearsal.yml with the config beside it.
+        "e2e/staging-move/move.ts",
+        "e2e/staging-move/playwright.config.ts",
         "src/**/*.test.ts",
         "scripts/**/*.ts",
         // The code block's highlighter and hook came with the component (#251); no page renders highlighted code yet.

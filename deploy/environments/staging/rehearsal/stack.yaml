@@ -1,0 +1,26 @@
+# Laid over compose.coolify.yaml of either release (stack.sh): images built on the runner, and made-up names, so nothing
+# here can reach the real staging or the real directory. Every way out is closed but the old release's `tap-egress`,
+# since its change to a closed network is part of the rehearsal; Tap knows only the names below.
+x-api: &api
+  image: unset-rehearsal-api:${RELEASE:?}
+  # Set by hand on the day (step 5), and no plugin runs here.
+  environment: { PLUGIN_PACKAGES: !reset null }
+services:
+  migrate: { image: "unset-rehearsal-api:${RELEASE:?}" }
+  api: *api
+  web: { image: "unset-rehearsal-web:${RELEASE:?}" }
+  image-worker: { image: "unset-rehearsal-image-worker:${RELEASE:?}" }
+  pds:
+    environment:
+      PDS_HOSTNAME: rehearsal.test
+      PDS_SERVICE_HANDLE_DOMAINS: .rehearsal.test
+      PDS_DID_PLC_URL: http://plc-directory:2582
+    networks: { plc: {} }
+  tap:
+    environment: { TAP_PLC_URL: "http://plc-directory:2582" }
+    networks: { plc: {} }
+networks:
+  egress: { internal: true }
+  pds-egress: { internal: true }
+  plc-egress: { internal: true }
+  smokescreen-egress: { internal: true }
