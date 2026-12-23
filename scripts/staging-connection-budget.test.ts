@@ -26,6 +26,8 @@ function setting<F extends Fields>(service: string, schema: Schema<F>, key: stri
 
 /** Only a superuser gets the last ones (superuser_reserved_connections, whose default in PostgreSQL 18 is 3). */
 const RESERVED = 3;
+/** What must stay free, for whatever connects that nobody counted. */
+const SPARE = 20;
 /** API copies at once in the middle of a restart, one of them still ending its work. */
 const COPIES = 3;
 const FIXED = await fixedPools();
@@ -49,7 +51,7 @@ test("every pool, of three APIs mid-restart, and the superuser slots fit under m
   expect(Object.values(used).every((count) => Number.isInteger(count) && count > 0)).toBe(true);
   const total = Object.values(used).reduce((sum, count) => sum + count, 0) + (COPIES - 1) * (used.api ?? 0);
   // The nightly dump, one database at a time (backup.sh), and the health check are the superuser's: two of the reserved.
-  expect(total).toBeLessThanOrEqual(max - RESERVED);
+  expect(total).toBeLessThanOrEqual(max - RESERVED - SPARE);
 });
 
 test("each login admits every pool that uses it, of three APIs mid-restart", async () => {
@@ -134,6 +136,6 @@ test("on K3s the pools of two APIs and two still stopping fit what their logins 
   const OPERATOR = 3;
   const ordinary = asBackend + asAuth + indexer + MIGRATE + OPERATOR * 2 + OPERATOR * standbys;
   // This environment has no backup yet; one adds its connections here.
-  expect(ordinary).toBeLessThanOrEqual(most - RESERVED);
-  expect(ordinary + OPERATOR * 2).toBeLessThanOrEqual(most);
+  expect(ordinary).toBeLessThanOrEqual(most - RESERVED - SPARE);
+  expect(ordinary + OPERATOR * 2).toBeLessThanOrEqual(most - SPARE);
 });
