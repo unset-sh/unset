@@ -145,7 +145,11 @@ export function wireGraph(deps: GraphDeps, chatBlocks: ChatAccounts["chatBlocks"
       pool,
       graphDue,
       notified: spaceNotify !== undefined,
-      ports: (lease) => ({ ...ports, ...memberSpaces(underLease(pdsCall, lease), log) }),
+      ports: (lease) => ({
+        ...ports,
+        ...memberSpaces(underLease(pdsCall, lease), log),
+        chat: (me, other, on) => chatBlocks.keep(me, other, on, () => lease.stillHeld(me)),
+      }),
       // It leaves a place to the members' own changes, and one more to those whose server is ours.
       hold: turns(memberServerLockPool, LockNamespace.graph, { leaves: 1, job: true }),
       memberUser,

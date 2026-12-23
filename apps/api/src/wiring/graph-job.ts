@@ -23,7 +23,7 @@ const LOOK = 500;
 const VISIT_MS = 5 * 60_000;
 
 /** What a visit works on: a member's spaces, public repo and notices, with no lock of its own. */
-export type GraphJobPorts = Omit<GraphPorts, "serialize" | "chat">;
+export type GraphJobPorts = Omit<GraphPorts, "serialize">;
 
 type GraphJobDeps = {
   readonly log: Logger;
@@ -68,7 +68,7 @@ function visitPorts(
     ),
   });
   const ports = portsUnder({ stillHeld: may });
-  const { published, tell, untell } = ports;
+  const { published, tell, untell, chat } = ports;
   return {
     ...ports,
     serialize: (did, work, about) => {
@@ -79,6 +79,9 @@ function visitPorts(
     foreign: asking(ports.foreign, "create", "put", "remove"),
     members: asking(ports.members, "ensure", "add", "remove", "bar"),
     ...(published === undefined ? {} : { published: asking(published, "put", "remove") }),
+    ...(chat === undefined
+      ? {}
+      : { chat: async (did, other, on) => (await may(did)) && (await may(other)) && (await chat(did, other, on)) }),
     tell: async (to, ...what) => {
       if (await may(to)) await tell(to, ...what);
     },

@@ -70,7 +70,7 @@ export function createGraph(ports: GraphPorts) {
     remove_follower: { finish: follows.finishRemoveFollower, overtaken: follows.followedAgain },
     unfollow: { finish: follows.finishUnfollow, see: follows.see, settle: inbox.settleUnfollow },
     end_friendship: { finish: friendships.finishEnd, see: friendships.see, settle: friendships.settleEnd },
-    block: { finish: blocks.finishBlock },
+    block: { finish: blocks.finishBlock, last: ({ actor, other }) => blocks.blockInChat(actor, other) },
   });
   const { publish, publishing } = createPublisher(ctx);
 
@@ -166,7 +166,6 @@ export function createGraph(ports: GraphPorts) {
   };
   // A block ends the member's own follow and friendship too, each finished as when they end only that.
   const SHUT_OUT = ["block", "unfollow", "end_friendship"] as const;
-  const shutOut = removing(...SHUT_OUT);
   const lift = lettingInSince("block", graph.unblock);
   const pick = lettingIn("remove_chosen", graph.choose);
   const asks = {
@@ -214,16 +213,7 @@ export function createGraph(ports: GraphPorts) {
     /** Whether the member blocked `other`, from the moment they asked. */
     blocked: reading(ctx.blocked),
     /** Blocks `other`, on the chat side too. */
-    block: async (me: Did, other: Did): Promise<Outcome<Removed>> => {
-      const blocked = await shutOut(me, other);
-      if (!blocked.ok) return blocked;
-      // Not once the member has lifted it again meanwhile.
-      const chat = await lockedToEnd(async () => {
-        const held = await ctx.blocked(me, other);
-        return held.ok && !held.value ? OK : graph.blockInChat(me, other);
-      })(me);
-      return chat.ok ? blocked : chat;
-    },
+    block: removing(...SHUT_OUT),
     /**
      * Brings the member's side with `other` up to date from the notices `other` left them: a profile shows a follow or
      * friendship accepted, or ended, as soon as it is. As in `inbox`, the lock is free while `other`'s host is read.
@@ -249,7 +239,7 @@ export function createGraph(ports: GraphPorts) {
       if (!left.value) return lift(me, other, watching);
       const begun = await removals.begin(SHUT_OUT, me, other, watching.since);
       if (begun === null) return fail("failed");
-      const over = await removals.complete(begun, me, ending);
+      const over = await removals.complete(begun, me, ending, false);
       if (!over.ok) return over;
       if (over.value.waiting) return fail("pds_unreachable");
       return lift(me, other, ctx.watchFrom(me, other, begun.since));

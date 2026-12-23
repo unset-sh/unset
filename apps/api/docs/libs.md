@@ -703,8 +703,14 @@ is kept out by a row, `modules/graph/removals.ts` finishes it, and `libs/postgre
   finished by itself. While the block's row stands every read of who is blocked counts it, so it hides what a recorded
   block hides and in the same direction. The blocked person's new follow or request looks sent, as after the block.
 - An unblock finishes the block first, and then brings back what it always did.
-- The chat side of a block is written by the request alone. When that fails the member is told, and their next chat ticket
-  adds it.
+- The chat side of a block follows once the person is off every list, in the same turn. Until chat has it the block's row
+  stands with nothing else left to do, and the member's visits ask chat again. The member hears that the block holds and
+  something still waits, never that it failed. An unblock does not wait for it.
+- A block asks only the member's own server until the person is off every list. Telling them that they follow no more
+  comes after, and the row notes that it is owed.
+- Whoever is taken off the followers for a follow they ended may have followed again meanwhile. When their server cannot
+  say so, they stay off, and their ending stands as `settling` until it does. A newer follow lists them again then,
+  unless either of the two ended anything since.
 - A visit finishes what its member ended before it does anything else.
 - Each look at who is due adds members whom something unfinished waits for, who have a grant but no visit. That is how one
   who signs in again after losing the grant is found.

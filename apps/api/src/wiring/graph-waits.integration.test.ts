@@ -77,7 +77,7 @@ afterEach(async () => {
 afterAll(() => postgres?.stop());
 
 /** One copy of the API, as far as a member's graph, preferences and bookmarks go. */
-function api() {
+function api(ignore = () => Promise.resolve(true)) {
   const { pdsCall } = createPdsCall({
     client: {
       restore: async (did) =>
@@ -115,10 +115,7 @@ function api() {
   let visit: (did: string, signal: AbortSignal) => Promise<unknown> = () => Promise.reject(new Error("no job"));
   const { graph, routes } = wireGraph(
     stores,
-    createChatBlocks(
-      { find: async (did) => ({ localpart: did.slice(-24) as Localpart, state: "ready" }) },
-      { ignore: async () => true },
-    ),
+    createChatBlocks({ find: async (did) => ({ localpart: did.slice(-24) as Localpart, state: "ready" }) }, { ignore }),
     {
       start: (job: { run: typeof visit }) => {
         visit = job.run;
@@ -210,6 +207,24 @@ test.each([
   },
   30_000,
 );
+
+test("what chat did not take of a block is on record, and the graph job's visit has chat take it", async () => {
+  let takes = false;
+  const asked: boolean[] = [];
+  const on = api(async () => {
+    asked.push(takes);
+    return takes;
+  });
+  expect(await on.graph.block(FRIEND, ELSE)).toEqual({ ok: true, value: { waiting: true } });
+  const left = () =>
+    postgres.sql(name, `SELECT concat(action, ' ', attempt) FROM app.access_ended WHERE actor = '${FRIEND}'`);
+  expect(await left()).toBe("block last");
+  takes = true;
+  await postgres.sql(name, `UPDATE app.graph_due SET due_at = now() WHERE did = '${FRIEND}'`);
+  await on.visit(FRIEND, new AbortController().signal);
+  expect(asked).toEqual([false, true]);
+  expect(await left()).toBe("");
+}, 30_000);
 
 test("visits of the graph job to members whose servers never answer leave places, and end when the job is stopped", async () => {
   const on = api();

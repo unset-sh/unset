@@ -236,8 +236,10 @@ describe("follows", () => {
     ["before anything was repaired", false],
     ["after a repair that stopped at the lists", true],
   ])("lifting a block another app made, %s, ends what the block ends first", async (_when, halfWay) => {
-    const { graph, own, list, lists } = await blockedElsewhere(halfWay);
+    const { graph, own, list, lists, chat } = await blockedElsewhere(halfWay);
     expect(await graph.unblock(A, B)).toEqual({ ok: true, value: undefined });
+    // Not told of a block that is over by then.
+    expect(chat).toEqual([`${A} unignores ${B}`]);
     expect(own.has(`${A} sh.unset.graph.block ${B}`)).toBe(false);
     for (const did of [A, B, A, B]) expect((await graph.reconcile(did)).ok).toBe(true);
     expect(lists()).toEqual([]);
@@ -760,7 +762,7 @@ describe("blocks and mutes", () => {
     expect(follower.told.filter((line) => line.endsWith(`-> ${B}`))).toEqual([]);
   });
 
-  test("a block is kept on the chat side and an unblock clears it; a chat side not kept fails, to be repeated", async () => {
+  test("a block is kept on the chat side and an unblock clears it; one chat did not keep is done all the same, and repeated", async () => {
     const { graph, chat } = world();
     expect(await graph.block(A, B)).toEqual({ ok: true, value: { waiting: false } });
     expect(await graph.unblock(A, B)).toEqual({ ok: true, value: undefined });
@@ -770,12 +772,71 @@ describe("blocks and mutes", () => {
     await down.graph.ask(A, B, "friend");
     await down.graph.answer(B, A, true);
     await down.graph.inbox(A);
-    expect(await down.graph.block(A, B)).toEqual({ ok: false, failure: "failed" });
+    expect(await down.graph.block(A, B)).toEqual({ ok: true, value: { waiting: true } });
     expect(await down.graph.safety(A, B)).toEqual({ ok: true, value: { blocked: true, muted: false } });
     expect([...down.list(A, "barred")]).toEqual([B]);
     expect([...down.list(A, "sh.unset.space.friends")]).toEqual([]);
     expect(await down.graph.side(A, B, "friend")).toEqual({ ok: true, value: "none" });
     expect(await down.graph.unblock(A, B)).toEqual({ ok: false, failure: "failed" });
+  });
+
+  test("the member's next visit repeats what chat did not take of a block, and only that", async () => {
+    const { graph, ports, chat, spaces } = world();
+    const side = ports as { chat: NonNullable<GraphPorts["chat"]> };
+    const { chat: keep } = side;
+    side.chat = () => Promise.resolve(false);
+    await graph.ask(B, A, "follow");
+    expect(await graph.block(A, B)).toEqual({ ok: true, value: { waiting: true } });
+    expect((await graph.reconcile(A)).ok).toBe(false);
+    const left = spaces.size;
+    side.chat = keep;
+    const store = ports.own as { put: GraphPorts["own"]["put"] };
+    const { put } = store;
+    const written: string[] = [];
+    store.put = (did, collection, ...rest) => {
+      written.push(collection);
+      return put(did, collection, ...rest);
+    };
+    expect((await graph.reconcile(A)).ok).toBe(true);
+    expect(written).toEqual([]);
+    expect(chat).toEqual([`${A} ignores ${B}`]);
+    await graph.reconcile(A);
+    expect(chat).toHaveLength(1);
+    expect(spaces.size).toBe(left);
+  });
+
+  test("a block that chat never took is lifted without asking chat for it again", async () => {
+    const { graph, ports, chat } = world();
+    const side = ports as { chat: NonNullable<GraphPorts["chat"]> };
+    const { chat: keep } = side;
+    side.chat = () => Promise.resolve(false);
+    await graph.block(A, B);
+    side.chat = keep;
+    expect(await graph.unblock(A, B)).toEqual({ ok: true, value: undefined });
+    expect(chat).toEqual([`${A} unignores ${B}`]);
+    expect((await graph.reconcile(A)).ok).toBe(true);
+    expect(chat).toHaveLength(1);
+    expect(await graph.safety(A, B)).toEqual({ ok: true, value: { blocked: false, muted: false } });
+  });
+
+  test("a block that got no turn is done, and its visit finishes all of it, chat included", async () => {
+    const { ports, list, chat } = world();
+    let turns = 0;
+    const busy = Object.assign(new Error("lock.timeout"), { code: "lock.timeout" });
+    for (const after of [0, 1]) {
+      turns = 0;
+      const graph = createGraph({
+        ...ports,
+        serialize: (_did, work) => ((turns += 1) > after ? Promise.reject(busy) : work()),
+      });
+      const blocked = await graph.block(A, B);
+      expect(blocked).toEqual({ ok: true, value: { waiting: after === 0 } });
+      const visit = createGraph(ports);
+      expect((await visit.reconcile(A)).ok).toBe(true);
+      expect([...list(A, "barred")]).toEqual([B]);
+      expect(chat).toEqual([`${A} ignores ${B}`]);
+      chat.length = 0;
+    }
   });
 
   test("a block holds in chat too while the member's own server is away", async () => {

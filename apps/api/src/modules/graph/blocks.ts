@@ -92,7 +92,7 @@ export function createBlocks(
     return untold ? DONE : fail("failed");
   }
 
-  /** Keeps a block on the chat side; with chat down it fails, and the blocker's next chat ticket adds it. */
+  /** Keeps a block on the chat side; with chat down it fails, to be tried again (./removals.ts). */
   const blockInChat = async (me: Did, other: Did): Promise<Outcome> =>
     (await ports.chat?.(me, other, true)) === false ? fail("failed") : OK;
 

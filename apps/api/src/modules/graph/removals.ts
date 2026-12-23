@@ -21,24 +21,47 @@ type Finisher = {
   readonly finish: (ended: Ended) => Promise<Outcome<Finished>>;
   /** Names the record the member means, before it is recorded that they ended it. */
   readonly see?: (me: Did, other: Did) => Promise<Seen | undefined>;
+  /**
+   * What it changes besides the records, asked once everything is off the lists, and again until it is done. Letting the
+   * other person in again undoes it, so that does not wait for it.
+   */
+  readonly last?: (ended: Ended) => Promise<Outcome>;
   /** Brings the records of `ended.other` in line, in their own visit; the row goes once that is done. */
   readonly settle?: (ended: Ended) => Promise<Outcome>;
   /** The other person did what they may do again while it was being finished, so what that gave them is put back. */
   readonly overtaken?: (ended: Ended) => Promise<Outcome>;
 };
 
+/** The `attempt` of one whose records are done, and whose `last` is not. */
+const LAST = "last";
+
 export function createRemovals({ ended, now }: Context, finishers: Readonly<Record<EndedAction, Finisher>>) {
   const standing = async ({ actor, other, action }: Pick<Ended, "actor" | "other" | "action">) =>
     (await ended.between(actor, other)).filter(isEnded).find((each) => each.actor === actor && each.action === action);
 
-  /** Finishes `each` and forgets it, unless it was asked for again meanwhile, which is not finished then. */
+  /**
+   * Brings the records in line with `each` and forgets it, unless `finishLast` has to follow or it was asked for again
+   * meanwhile, which is not finished then.
+   */
   async function finish(each: Ended): Promise<Outcome> {
-    const { finish: bring, overtaken } = finishers[each.action];
+    const { finish: bring, last, overtaken } = finishers[each.action];
+    if (last !== undefined && each.attempt === LAST) return OK;
     const done = await bring(each);
     if (!done.ok) return done;
+    if (last !== undefined)
+      return (await ended.update(each, { state: "pending", attempt: LAST })) ? OK : fail("failed");
     if (done.value === "stands" || (await ended.clear(each))) return OK;
     if ((await standing(each)) !== undefined) return fail("failed");
     return overtaken === undefined ? OK : overtaken(each);
+  }
+
+  /** The `last` of `each`, whether or not its records are done; both done, it is forgotten. */
+  async function finishLast(each: Ended): Promise<Outcome> {
+    const done = (await finishers[each.action].last?.(each)) ?? OK;
+    if (!done.ok) return done;
+    const held = await standing(each);
+    if (held?.version !== each.version || held.attempt !== LAST) return OK;
+    return (await ended.clear(held)) ? OK : fail("failed");
   }
 
   /** Everything `me` ended and is not finished; one that fails does not hold up the others. */
@@ -46,8 +69,10 @@ export function createRemovals({ ended, now }: Context, finishers: Readonly<Reco
     let result: Outcome = OK;
     for (const each of (await ended.of(me)).filter(isEnded)) {
       if (each.actor !== me || each.state !== "pending") continue;
-      const done = await finish(each);
-      if (!done.ok) result = done;
+      for (const step of [finish, finishLast]) {
+        const done = await step(each);
+        if (!done.ok) result = done;
+      }
     }
     return result;
   }
@@ -77,7 +102,8 @@ export function createRemovals({ ended, now }: Context, finishers: Readonly<Reco
       if (!done.ok) return done;
     }
     const left = await standing(held);
-    return left?.state !== "conflict" || (await ended.clear(left)) ? OK : fail("failed");
+    if (left === undefined || (left.state !== "conflict" && left.attempt !== LAST)) return OK;
+    return (await ended.clear(left)) ? OK : fail("failed");
   }
 
   type Begun = NonNullable<Awaited<ReturnType<typeof ended.begin>>>;
@@ -98,8 +124,8 @@ export function createRemovals({ ended, now }: Context, finishers: Readonly<Reco
     return ended.begin(since === undefined ? ask : { ...ask, since }).catch(() => null);
   }
 
-  /** Finishes what `begin` recorded, within `locked`. */
-  async function complete(begun: Begun, me: Did, locked: Locked): Promise<Outcome<Removed>> {
+  /** Finishes what `begin` recorded, within `locked`; without `last` when the caller is about to undo that. */
+  async function complete(begun: Begun, me: Did, locked: Locked, last = true): Promise<Outcome<Removed>> {
     const done = await locked(async () => {
       let result: Outcome = OK;
       for (const each of begun.ended) {
@@ -108,6 +134,12 @@ export function createRemovals({ ended, now }: Context, finishers: Readonly<Reco
         const done = begun.kept ? await finish(held) : await finishers[each.action].finish(held);
         if (!done.ok) result = done;
         if (!done.ok && (done.failure === "pds_unreachable" || grantGone(done.failure))) break;
+      }
+      for (const each of last ? begun.ended : []) {
+        // Not once the member took it back, or asked anew, meanwhile.
+        if (begun.kept && (await standing(each))?.version !== each.version) continue;
+        const done = await finishLast(each);
+        if (!done.ok && result.ok) result = done;
       }
       return result;
     })(me);
