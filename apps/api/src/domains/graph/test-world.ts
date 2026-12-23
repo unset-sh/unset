@@ -202,9 +202,11 @@ export function endedInMemory(ahead = new Set<Did>()): AccessEnded {
       });
     },
     admissions: (owner) => Promise.resolve([...admissions.values()].filter((each) => each.owner === owner)),
-    forget: ({ owner, person, list }) => {
-      admissions.delete(`${owner} ${person} ${list}`);
-      return Promise.resolve();
+    forget: ({ owner, person, list, version, stale }) => {
+      const key = `${owner} ${person} ${list}`;
+      const held = admissions.get(key);
+      const same = held?.version === version && held.stale === stale;
+      return Promise.resolve(same && admissions.delete(key));
     },
     update: (ended, now) => {
       const same = rows.get(keyOf(ended))?.version === ended.version;

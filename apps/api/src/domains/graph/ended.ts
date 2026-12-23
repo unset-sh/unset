@@ -133,7 +133,8 @@ export type AccessEnded = {
   ) => Promise<{ readonly stands: () => Promise<boolean>; readonly takenOff: () => Promise<void> } | null>;
   /** What was left behind of the lists of `owner`. */
   readonly admissions: (owner: Did) => Promise<readonly LeftAdmission[]>;
-  readonly forget: (admission: LeftAdmission) => Promise<void>;
+  /** Forgets `admission`; false when it is gone, was made anew, or has become `stale` since it was read. */
+  readonly forget: (admission: LeftAdmission) => Promise<boolean>;
   /** Moves `ended` along; false when it is gone or was asked for again. */
   readonly update: (ended: Ended, now: Pick<Ended, "state" | "attempt">) => Promise<boolean>;
   /** Forgets `ended`; false when it is gone or was asked for again. */

@@ -121,3 +121,15 @@ test("one that overlaps another leaves the list to be looked at, and what ended 
   expect([await first?.stands(), await second?.stands()]).toEqual([false, true]);
   expect(await ended.admissions(OTHER)).toMatchObject([{ person: ACTOR, stale: false, recent: true }]);
 });
+
+test("a visit that read a note before it was ended does not forget it", async () => {
+  const ended = createAccessEnded(pool);
+  await ended.admitting(admission(await ended.versions(ACTOR, OTHER)));
+  const [read] = await ended.admissions(OTHER);
+  if (read === undefined) throw new Error("no note");
+  await ended.begin({ actor: OTHER, other: ACTOR, actions: ["remove_follower"], askedAt: new Date().toISOString() });
+  expect(await ended.forget(read)).toBe(false);
+  expect(await ended.admissions(OTHER)).toMatchObject([{ person: ACTOR, stale: true }]);
+  const [stale] = await ended.admissions(OTHER);
+  expect(stale !== undefined && (await ended.forget(stale))).toBe(true);
+});

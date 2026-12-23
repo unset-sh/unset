@@ -191,10 +191,11 @@ export function createAccessEnded(pool: Pool): AccessEnded & {
         recent,
       }));
     },
-    async forget({ owner, person, list, version }) {
-      await pool`
+    async forget({ owner, person, list, version, stale }) {
+      const gone = (await pool`
         DELETE FROM app.access_ended WHERE actor = ${owner} AND other = ${person} AND action = ${ADMIT[list]}
-          AND version = ${version}::uuid`;
+          AND version = ${version}::uuid AND (state = 'stale') = ${stale} RETURNING 1`) as unknown[];
+      return gone.length > 0;
     },
     async update({ actor, other, action, version }, { state, attempt }) {
       const moved = (await pool`

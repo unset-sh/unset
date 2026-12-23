@@ -273,8 +273,8 @@ export function createInbox(
       if (!dropped.ok) return dropped;
     }
     // The write may still be on its way, so the list is looked at once more.
-    if (!recent) await ended.forget(admission);
-    return { ok: true, value: !recent };
+    // One that was ended meanwhile is looked at again.
+    return { ok: true, value: !recent && (await ended.forget(admission)) };
   }
 
   /**
