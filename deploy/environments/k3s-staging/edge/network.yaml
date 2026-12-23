@@ -8,7 +8,7 @@ spec:
   policyTypes: [Ingress, Egress]
 ---
 # In: anything but pods on the public listener (the host firewall says which addresses get that far), and the pods that
-# use the PDS by name on the internal one. Out: the three services it routes to.
+# use the PDS by name on the internal one. Out: the services it routes to.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -23,7 +23,7 @@ spec:
     - ports: [{ port: 8444 }]
       from:
         - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: unset } }
-          podSelector: { matchExpressions: [{ key: app, operator: In, values: [api, pds, tap] }] }
+          podSelector: { matchExpressions: [{ key: app, operator: In, values: [api, ozone, pds, tap] }] }
   egress:
     - ports: [{ port: 3000 }]
       to:
@@ -31,6 +31,14 @@ spec:
           {
             namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: unset } },
             podSelector: { matchLabels: { app: web } },
+          },
+        ]
+    - ports: [{ port: 3000 }]
+      to:
+        [
+          {
+            namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: unset } },
+            podSelector: { matchLabels: { app: ozone } },
           },
         ]
     - ports: [{ port: 2583 }]
@@ -47,6 +55,22 @@ spec:
           {
             namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: unset } },
             podSelector: { matchLabels: { app: plc } },
+          },
+        ]
+    - ports: [{ port: 2600 }]
+      to:
+        [
+          {
+            namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: unset } },
+            podSelector: { matchLabels: { app: group-host } },
+          },
+        ]
+    - ports: [{ port: 2601 }]
+      to:
+        [
+          {
+            namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: unset } },
+            podSelector: { matchLabels: { app: group-host-console } },
           },
         ]
     - ports: [{ port: 53, protocol: UDP }, { port: 53 }]
