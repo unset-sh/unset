@@ -14,11 +14,12 @@ import {
   type RunCall,
   type RunOutcome,
 } from "../../modules/plugins/broker.ts";
+import { createStoredValues } from "../../modules/plugins/stored.ts";
 import { memoryData } from "../../modules/plugins/test-ports.ts";
+import { signUpAs } from "./test-account.ts";
 import { createPluginInstallations } from "./plugin-installations.ts";
 import { createPluginSwitch } from "./plugin-switch.ts";
 import type { Pool } from "./pool.ts";
-import { signUpAs } from "./test-account.ts";
 import { startTestPostgres, type TestPostgres } from "./test-database.ts";
 
 const [ALICE, BOB] = ["a", "b"].map((letter) => `did:plc:${letter.repeat(24)}`) as [Did, Did];
@@ -59,7 +60,7 @@ let runs = 0;
 let whileWaiting = async () => {};
 beforeEach(async () => {
   await postgres.empty(database);
-  await signUpAs((text) => postgres.sql(database, text), asUser(ALICE), asUser(BOB));
+  for (const did of [ALICE, BOB]) await signUpAs((sql) => postgres.sql(database, sql), asUser(did));
   values.clear();
   runs = 0;
   plugin = async () => null;
@@ -68,8 +69,10 @@ beforeEach(async () => {
 
 const process = (which: 0 | 1, image: { package?: string; approvalRequired?: boolean } = {}) => {
   const store = createPluginInstallations(pools[which]);
+  const catalog = { list: async () => [{ package: image.package ?? PACKAGE, manifest, backend: "b", ui: "u" }] };
+  const data = memoryData(values);
   const plugins = createPlugins({
-    catalog: { list: async () => [{ package: image.package ?? PACKAGE, manifest, backend: "b", ui: "u" }] },
+    catalog,
     packages: { file: async () => "module" },
     store,
     switches: createPluginSwitch(pools[which], { approvalRequired: image.approvalRequired ?? false }),
@@ -98,9 +101,10 @@ const process = (which: 0 | 1, image: { package?: string; approvalRequired?: boo
     },
     blockedBy: async () => false,
     mayOpen: async () => "allow",
-    data: memoryData(values),
+    data,
   });
-  return { plugins, store };
+  const storedValues = createStoredValues({ store, catalog, data, serialize: (_key, work) => work() });
+  return { plugins, store, storedValues };
 };
 const install = (did: Did) =>
   process(0).store.save(asUser(did), "notes", { enabled: true, operations: [READ, WRITE, CHANGED], author: AUTHOR });
@@ -194,7 +198,7 @@ test("while it is off it is listed as off, gives back grants, exports and is rem
   await install(ALICE);
   values.set(`${ALICE}/notes`, { note: NOTE.value });
   await turn(true);
-  const { plugins, store } = process(1);
+  const { plugins, store, storedValues } = process(1);
   expect((await plugins.list(ALICE)).offered[0]).toMatchObject({ switchedOff: true, authorChanged: false });
   expect(await plugins.install(asUser(BOB), "notes", [READ], AUTHOR, true)).toEqual({
     ok: false,
@@ -206,7 +210,7 @@ test("while it is off it is listed as off, gives back grants, exports and is rem
     reason: "switched_off",
   });
   expect((await store.get(ALICE, "notes"))?.operations).toEqual([READ]);
-  expect((await plugins.held(ALICE))[0]).toMatchObject({ name: "notes", values: { note: NOTE.value } });
+  expect((await storedValues.held(ALICE))[0]).toMatchObject({ name: "notes", values: { note: NOTE.value } });
   expect(await plugins.remove(asUser(ALICE), "notes")).toBe("removed");
   expect(values.size).toBe(0);
 });

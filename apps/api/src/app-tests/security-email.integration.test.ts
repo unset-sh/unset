@@ -332,8 +332,8 @@ async function overlapping(
           !answered() &&
           (
             await tx<{ pid: number }[]>`
-            SELECT pid FROM pg_locks JOIN pg_stat_activity USING (pid)
-             WHERE NOT granted AND datname = current_database()`
+            SELECT pid FROM pg_locks WHERE NOT granted AND pid IN
+              (SELECT pid FROM pg_locks WHERE database = (SELECT oid FROM pg_database WHERE datname = current_database()))`
           ).length < requests
         );
       };

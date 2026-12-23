@@ -150,17 +150,19 @@ const chatMediaHolds = (config: Readonly<Record<string, unknown>>): boolean => {
   const set = [config.CHAT_MEDIA_URL, config.CHAT_MEDIA_ACCESS_KEY, config.CHAT_MEDIA_SECRET_KEY];
   return set.every((value) => (value === undefined) === (config.CHAT_SERVER_URL === undefined));
 };
-/** Everything plugins need: without the key to their stored values, removing one could not delete what it kept. */
+/**
+ * The runner switches plugins on and needs the package store and the stored values, each with its key: without the
+ * latter, removing a plugin could not delete what it kept. Without the runner both may stay: what plugins stored is
+ * still exported and erased.
+ */
 const pluginsHold = (config: Readonly<Record<string, unknown>>): boolean => {
-  const set = [
-    config.PLUGIN_RUNNER_URL,
-    config.PLUGIN_STORE_URL,
-    config.PLUGIN_STORE_ACCESS_KEY,
-    config.PLUGIN_STORE_SECRET_KEY,
-    config.PLUGIN_DATA_ACCESS_KEY,
-    config.PLUGIN_DATA_SECRET_KEY,
-  ];
-  return set.every((value) => value === undefined) || set.every((value) => value !== undefined);
+  const store = [config.PLUGIN_STORE_ACCESS_KEY, config.PLUGIN_STORE_SECRET_KEY];
+  const values = [config.PLUGIN_DATA_ACCESS_KEY, config.PLUGIN_DATA_SECRET_KEY];
+  const has = (keys: readonly unknown[]) => keys.every((key) => key !== undefined);
+  const none = (keys: readonly unknown[]) => keys.every((key) => key === undefined);
+  if (![store, values].every((keys) => has(keys) || none(keys))) return false;
+  if (config.PLUGIN_STORE_URL === undefined && (has(store) || has(values))) return false;
+  return config.PLUGIN_RUNNER_URL === undefined || (has(store) && has(values));
 };
 /** A raw Ed25519 public key, base64url: 32 bytes are 43 characters. */
 const rawPublicKey = optionalStr({ pattern: /[A-Za-z0-9_-]{43}/ });
@@ -347,8 +349,9 @@ export const backendConfig = defineEntrypointConfig("backend", {
   MAIL_FROM: withRule(optionalStr({ pattern: MAIL_FROM }), mailHolds),
   /**
    * The plugin runner (apps/plugin-runner), the package store (RustFS bucket plugin-packages) with the API's read-only
-   * key, and the packages Core offers, each by the SHA-256 of its index. All of these and the key below, or none; unset,
-   * no plugin is offered.
+   * key, and the packages Core offers, each by the SHA-256 of its index. The runner needs the store and the key below. To
+   * switch plugins off, unset PLUGIN_RUNNER_URL alone: without the keys, the account of a member with a plugin can be
+   * neither exported nor fully erased.
    */
   PLUGIN_RUNNER_URL: withRule(optionalUrl({ protocols: ["http:"] }), pluginsHold),
   PLUGIN_STORE_URL: withRule(optionalUrl({ protocols: ["http:", "https:"] }), pluginsHold),
@@ -356,7 +359,7 @@ export const backendConfig = defineEntrypointConfig("backend", {
   PLUGIN_STORE_SECRET_KEY: withRule(optionalSecretFile({ minBytes: 8 }), pluginsHold),
   /**
    * The API's key to plugins' stored values (RustFS bucket plugin-data, deploy/services/rustfs/plugin-data), at
-   * PLUGIN_STORE_URL.
+   * PLUGIN_STORE_URL. Both or neither. They stay set while plugins are switched off.
    */
   PLUGIN_DATA_ACCESS_KEY: withRule(optionalSecretFile({ minBytes: 3 }), pluginsHold),
   PLUGIN_DATA_SECRET_KEY: withRule(optionalSecretFile({ minBytes: 8 }), pluginsHold),

@@ -23,14 +23,19 @@ export type ErasedMembers = {
   /**
    * Records that `did`'s erasure began, and answers which one is on record now. A member's own deletion signs them out
    * everywhere with that same write (migration deletion_start), and its start never moves: asking again changes nothing.
-   * One already queued as abandoned becomes a deletion that starts now.
+   * One already queued as abandoned becomes a deletion that starts now. `request` is used up in the same transaction,
+   * and when it is no longer kept, cancelled or used, this throws and nothing begins.
    */
-  begin(did: Did): Promise<ErasureId>;
+  begin(did: Did, request?: string): Promise<ErasureId>;
+  /** Whether `did`'s account is erased or being erased. */
+  leaving(did: Did): Promise<boolean>;
   /**
    * Queues `did` as an abandoned sign-up, if it still is one (ABANDONED_AFTER) in the moment it is queued: someone who
    * agreed or signed in since the sweep read them stays. Answers whether it is queued.
    */
   queueAbandoned(did: Did): Promise<boolean>;
+  /** Every DID with an erasure on record. */
+  queued(): Promise<readonly string[]>;
   /** Whether the member asked to be deleted and that is on record: until their user is gone, nobody signs in to it. */
   deleting(did: Did): Promise<boolean>;
   /** DIDs whose retry is due at `at`, the longest waiting first, at most `limit`. */
@@ -61,11 +66,11 @@ export type ErasedMembers = {
    */
   returned(did: Did, signedUp: boolean): Promise<void>;
   /**
-   * Runs `work` for every member erased since `since`, the earliest first, holding the DID's erasure lock and leaving
-   * out one who has come back. Answers for how many; when some failed it throws after the others. The earliest go first
-   * so that a pass `signal` cuts short leaves only members a later one still finds.
+   * Runs `work` for every erased member it has not yet succeeded for a day or more after their erasure, the earliest
+   * first, holding the DID's erasure lock and leaving out one who has come back. So each stays due however long the
+   * jobs or `work`'s store were away. Answers for how many; when some failed it throws after the others.
    */
-  again(since: Date, work: (did: Did) => Promise<void>, signal: AbortSignal): Promise<number>;
+  again(work: (did: Did) => Promise<void>, signal: AbortSignal): Promise<number>;
   /** Runs `work` holding the DID's erasure lock, which a retry holds while it rechecks and erases. */
   serialize<T>(did: Did, work: () => Promise<T>): Promise<T>;
 };
@@ -86,10 +91,10 @@ export type ErasurePorts = {
   /** Told when a chat row that is not pending goes without the lifecycle, chat not being configured. */
   readonly chatUnconfigured?: () => void;
   /**
-   * Deletes what every plugin stored for the member (modules/plugins `forget`). Undefined where plugins are not
-   * configured.
+   * Deletes what every plugin stored for the member (modules/plugins/stored.ts `forget`), whether or not plugins can
+   * run. Throws while any may be left, which keeps the installations that name it.
    */
-  readonly forgetPlugins?: (did: Did) => Promise<void>;
+  readonly forgetPlugins: (did: Did) => Promise<void>;
   readonly rows: MemberRows;
   /** Records the erasure before anything else, so the retry finds it whichever step stops it. */
   readonly erased: Pick<ErasedMembers, "begin">;
@@ -142,7 +147,7 @@ export async function eraseMember(ports: ErasurePorts, member: ErasedMember, dea
   };
   // On record, it would be finished later: also for a member who signed in again since they asked for it.
   const erasure: ErasureId =
-    member.erasure ?? (await stepOf("start", () => alone().then(() => ports.erased.begin(member.did))));
+    member.erasure ?? (await stepOf("start", () => alone().then(() => ports.erased.begin(member.did, member.request))));
   // Each later step starts only within the deadline, which a retry also ends when it loses its locks.
   const step = (name: ErasureStep, run: () => Promise<void>) =>
     stepOf(name, async () => {
@@ -164,8 +169,7 @@ export async function eraseMember(ports: ErasurePorts, member: ErasedMember, dea
       if (!(await ports.eraseChat(member.did))) throw new ErasureIncomplete("chat");
     });
     // Before the rows, whose installations a plugin's run needs.
-    const forgetPlugins = ports.forgetPlugins;
-    if (forgetPlugins !== undefined) await step("plugins", () => forgetPlugins(member.did));
+    await step("plugins", () => ports.forgetPlugins(member.did));
     await step("rows", () => ports.rows.forget({ ...member, erasure }));
   };
   await chatAndRows();

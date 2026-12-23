@@ -119,18 +119,20 @@ serve(
   STOP_WITHIN_MS,
   async () => {
     const away = await stores.valkeys.queueAway();
-    const [jobsExhausted, pages, graphOldestS] = await Promise.all([
+    const [jobsExhausted, pages, graphOldestS, grantsOverdue] = await Promise.all([
       // Not asked during an outage: a silent queue would make every number late.
       away === false ? jobs?.exhausted() : undefined,
       // Postgres knows these, and they are what shows that an outage leaves work undone.
       pageJob.waiting(),
       graph.graphOldestS(),
+      housekeeping.grantsOverdue(),
     ]);
     return {
       ...(away === undefined ? {} : { queueAway: Number(away) }),
       ...(jobsExhausted === undefined ? {} : { jobsExhausted }),
       ...(pages === undefined ? {} : { pagesStuck: pages.stuck, pagesOldestS: pages.oldestS }),
       ...(graphOldestS === undefined ? {} : { graphOldestS }),
+      ...(grantsOverdue === undefined ? {} : { grantsOverdue }),
       ...publicIndex?.counts(),
     };
   },

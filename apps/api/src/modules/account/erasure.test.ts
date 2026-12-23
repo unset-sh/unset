@@ -228,11 +228,10 @@ describe("eraseMember", () => {
     }
   });
 
-  test("what plugins stored is deleted in both passes, and needs no plugins configured", async () => {
+  test("what plugins stored is deleted in both passes, before the rows that name it", async () => {
     const { given, calls } = ports(null);
-    const { forgetPlugins: _, ...withoutPlugins } = given;
-    expect(await stepOf(eraseMember(withoutPlugins, MEMBER, deadline()))).toBe("done");
-    expect(calls).toEqual(["groups", "rows", "grant", "groups", "rows", "facts"]);
+    expect(await stepOf(eraseMember(given, MEMBER, deadline()))).toBe("done");
+    expect(calls).toEqual(["groups", "plugins", "rows", "grant", "groups", "plugins", "rows", "facts"]);
   });
 
   test("its error carries no identifier", async () => {

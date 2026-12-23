@@ -115,3 +115,14 @@ test("a pass that fails is not tried again before the next one is due", async ()
   ]);
   expect(app.done("startup")).toBe(1);
 }, 60_000);
+
+test("a pass that fails at startup leaves the schedule as it is", async () => {
+  let passes = 0;
+  const app = here(async () => {
+    passes += 1;
+    if (passes === 1) throw new Error("database away");
+    return 1;
+  });
+  await until(() => app.done("scheduled") >= 2);
+  expect(app.done("startup")).toBe(0);
+}, 60_000);

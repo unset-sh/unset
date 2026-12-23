@@ -26,13 +26,20 @@ export type MemberRecordsPort = (
   stop?: AbortSignal,
 ) => Promise<"ok" | "session_ended" | "refused" | "failed">;
 
+/**
+ * A deletion request that has waited, as it is kept, and whether its turn is lost: another copy may take a cancel then,
+ * so nothing more is deleted before the deletion has begun.
+ */
+export type DeletionClaim = { readonly request: string; readonly lost: AbortSignal };
+
 export type AccountsPort = {
   /**
    * Deletes the account the session belongs to, and everything unset.sh keeps about its member. It checks no
    * confirmation itself: its one caller, the account route, passes `PasskeysPort.gate` first. `clearRecords` runs before
-   * anything on unset.sh is deleted, for the session's member and while nobody can sign in to the account.
+   * anything on unset.sh is deleted, for the session's member and while nobody can sign in to the account. With `claim`
+   * the deletion begins only while that request is still kept, and uses it up as it begins; else it is `failed`.
    */
-  delete(headers: Headers, clearRecords?: MemberRecordsPort): Promise<DeleteOutcome>;
+  delete(headers: Headers, clearRecords?: MemberRecordsPort, claim?: DeletionClaim): Promise<DeleteOutcome>;
 };
 
 /** How long a deletion request waits before it can be used, so the member's other browsers can see it and cancel it. */
@@ -68,18 +75,19 @@ export type DeletionRequestsPort = {
   ): Promise<{ ok: true; created: boolean; request: DeletionRequest } | { ok: false; reason: RequestRefusal }>;
   /**
    * Cancels the request `id`, from any of the member's sessions; it waits for a deletion under way to end. `not_found`
-   * once another is pending, or none: a page opened before then cannot cancel what it did not show.
+   * once another is pending, or none: a page opened before then cannot cancel what it did not show. `begun`: the
+   * deletion has used the request up. After `ok` no deletion begins with it.
    */
-  cancel(headers: Headers, id: string): Promise<"ok" | "no_session" | "not_found">;
+  cancel(headers: Headers, id: string): Promise<"ok" | "no_session" | "not_found" | "begun">;
   /**
    * Runs the deletion `work` when the request lets this session delete: past its wait, not lapsed (`waiting`, `none`),
-   * and the session signed in within ten minutes (`sign_in_again`). No cancel runs meanwhile. The request stays until
-   * the erasure deletes it with the account, so a deletion that fails can be tried again. `email`: the member's proven
+   * and the session signed in within ten minutes (`sign_in_again`). `work` gets the request to begin the deletion with
+   * (`AccountsPort.delete`). It stays until then, so a deletion that never began can be tried again. `email`: the member's proven
    * security address, read before the deletion.
    */
   deleteWith<T>(
     headers: Headers,
-    work: () => Promise<T>,
+    work: (claim: DeletionClaim) => Promise<T>,
   ): Promise<{ ok: true; email: string | null; result: T } | { ok: false; reason: CheckRefusal }>;
   /** Tells `email` the account was deleted. Keeps no copy of it. */
   tellDeleted(email: string): Promise<void>;
@@ -120,6 +128,8 @@ export type ErasedMember = {
   readonly sessionIds: readonly string[];
   /** The erasure already on record (the retry runs it), so it is not begun again and keeps its kind and start. */
   readonly erasure?: ErasureId;
+  /** The deletion request it begins with, used up in the same step (`DeletionClaim`). */
+  readonly request?: string;
 };
 
 /** Names one erasure of a DID: when it began, as Postgres wrote it. One begun again, or later, has another. */

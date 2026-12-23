@@ -248,6 +248,8 @@ export const erasedMember = app.table("erased_member", {
   erasedAt: timestamp("erased_at", { withTimezone: true, mode: "date" })
     .notNull()
     .default(sql`now()`),
+  /** What their plugins may have left was cleaned once more a day or later after `erasedAt`. */
+  settled: boolean().notNull().default(false),
 });
 
 /**

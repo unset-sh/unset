@@ -76,6 +76,8 @@ const EVENTS = [
   // how many were dropped without that, by reason: refused, unreadable, expired or never_tried. Never whose or where.
   "community.grant_revoked",
   "community.grant_unrevoked",
+  // The health answer could not count the grants kept past their time.
+  "community.overdue_unread",
   // Expired sign-in state deleted by its job (wiring/housekeeping.ts): count and duration only.
   "oauth.state_sweep_done",
   "oauth.replaced_sweep_done",
@@ -89,7 +91,7 @@ const EVENTS = [
   "jobs.queue_back",
   "jobs.stop_cut",
   "jobs.off",
-  // Notification retention: the same startup/hourly housekeeping shape, aggregate count and duration only.
+  // Notification retention: the same housekeeping shape, aggregate count and duration only.
   "notification.sweep_done",
   "notification.sweep_failed",
   // Expired sessions: grants left with no live session are ended and expired rows deleted. Aggregate count only.
@@ -119,6 +121,7 @@ const EVENTS = [
   // A PDS call: a 401 while the token set is still stored (not a logout), and a failure whose class
   // was not one of the expected ones. `kind` is the class name, never the message (it can carry a DID).
   "pds.401_with_live_set",
+  "pds.account_unread",
   "pds.unexpected",
   // A call the member's grant does not cover (a session from before the app asked for a permission). No field.
   "pds.scope_missing",
@@ -154,7 +157,7 @@ const EVENTS = [
   // reason), and a job whose id names no event this build knows. No member or plugin.
   "plugin.event_failed",
   "plugin.event_unreadable",
-  // The stored values of lately erased members deleted again (wiring/plugin-leftovers.ts); `count` is how many members.
+  // The stored values of erased members deleted again (wiring/plugin-leftovers.ts); `count` is how many members.
   "plugin.leftovers_done",
   // The API could not queue an event about a member for their plugins (modules/plugins/events.ts raiseFor). No member.
   "plugin.event_raise_failed",
@@ -164,7 +167,7 @@ const EVENTS = [
   // Deleting an account where chat is not configured found a chat row that was not pending (modules/account/
   // erasure.ts): the row goes with the others, since no homeserver is reachable to hold anything. No field.
   "account.erase_chat_unconfigured",
-  // The hourly retry of erasures that stopped part-way (libs/auth/user-erasure.ts): how many it finished, and a
+  // The retry, every five minutes, of erasures that stopped part-way (libs/auth/user-erasure.ts): how many it finished, and a
   // run or one erasure that failed (the step as reason, or the run's phase and reason). No DID or user id.
   "account.erasure_retried",
   "account.erasure_retry_failed",

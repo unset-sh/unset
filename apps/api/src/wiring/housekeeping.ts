@@ -1,8 +1,8 @@
-// The narrow housekeeping the API runs at startup and hourly (apps/api/AGENTS.md): old notifications, expired sessions
-// with their grants and chat devices, evidence past retention, erasures that stopped part-way, sign-ups abandoned before
-// the terms, grants a newer sign-in replaced, and agents' expired tokens, each on a timer here; and expired OAuth state,
-// old leases, what plugins left of erased members and, every minute, community grants still to revoke, each a BullMQ
-// job. Reads enforce each expiry without them.
+// The narrow housekeeping the API runs, each a BullMQ job (libs/valkey/jobs.ts). At startup too, with or without the queue
+// (cleanup.ts), and then hourly: old notifications, expired sessions with their grants and chat devices, grants a newer
+// sign-in replaced, evidence past retention, sign-ups abandoned before the terms and agents' expired tokens; every five
+// minutes, erasures that stopped part-way. Only by the queue: expired OAuth state, old leases and what plugins left of
+// erased members, hourly, and community grants still to revoke, every minute. Reads enforce each expiry without them.
 import {
   createAgentTokenSweep,
   createErasureRetry,
@@ -10,6 +10,7 @@ import {
   createSignUpSweep,
 } from "../libs/auth/index.ts";
 import { sweepLeases } from "../libs/postgres/work-lease.ts";
+import { warnOf } from "../shared/log/index.ts";
 import { startCleanup } from "./cleanup.ts";
 import type { AuthWiring } from "./auth.ts";
 import { createGrantRevocation } from "../libs/atproto/group-host/revoke.ts";
@@ -21,6 +22,9 @@ import type { PluginWiring } from "./plugins.ts";
 import type { Stores } from "./stores.ts";
 import type { Uploads } from "./uploads.ts";
 
+const HOURLY = "0 * * * *";
+const EVERY_FIVE_MINUTES = "*/5 * * * *";
+
 /** How long an ended session waits for a door that is not configured: 30 days. */
 const SESSION_END_KEEP_MS = 30 * 24 * 60 * 60 * 1000;
 
@@ -29,14 +33,14 @@ export function wireHousekeeping(
   { evidenceStore }: Uploads,
   { sessionEnds, sessionEndStore, chatAccountMaker }: ChatAccounts,
   { grant, eraseUser, erasedMembers }: AuthWiring,
-  { plugins }: PluginWiring,
+  { storedValues }: PluginWiring,
   jobs: JobsWiring,
 ) {
-  if (jobs !== undefined && plugins !== undefined) wirePluginLeftovers({ log, erased: erasedMembers, plugins }, jobs);
+  if (jobs !== undefined) wirePluginLeftovers({ log, erased: erasedMembers, storedValues }, jobs);
   if (jobs !== undefined) wireGrantEnds({ log, ends: groupGrantEnds, revoke: createGrantRevocation(client) }, jobs);
   jobs?.start({
     name: "oauth-state",
-    sweeps: [{ id: "expired", cron: "0 * * * *" }],
+    sweeps: [{ id: "expired", cron: HOURLY }],
     timeoutMs: 5_000,
     run: async (_id, signal) => {
       const from = performance.now();
@@ -46,7 +50,7 @@ export function wireHousekeeping(
   });
   jobs?.start({
     name: "work-lease",
-    sweeps: [{ id: "unused", cron: "0 * * * *" }],
+    sweeps: [{ id: "unused", cron: HOURLY }],
     timeoutMs: 10_000,
     run: async (_id, signal) => {
       const from = performance.now();
@@ -65,16 +69,19 @@ export function wireHousekeeping(
       },
       log,
       events: { done: "evidence.sweep_done", failed: "evidence.sweep_failed" },
+      job: { jobs, name: "evidence", cron: HOURLY },
     }),
     startCleanup({
       sweep: (options) => notificationStore.sweep(options),
       log,
       events: { done: "notification.sweep_done", failed: "notification.sweep_failed" },
+      job: { jobs, name: "notifications", cron: HOURLY },
     }),
     startCleanup({
       sweep: createErasureRetry({ database: authDatabase, eraseUser, erased: erasedMembers, log }),
       log,
       events: { done: "account.erasure_retried", failed: "account.erasure_retry_failed" },
+      job: { jobs, name: "erasures", cron: EVERY_FIVE_MINUTES },
       timeoutMs: 60_000,
     }),
     // Sign-ups that never agreed to the terms and have not signed in for 30 days are queued for the erasure retry.
@@ -82,18 +89,21 @@ export function wireHousekeeping(
       sweep: createSignUpSweep({ database: authDatabase, erased: erasedMembers }),
       log,
       events: { done: "account.signup_abandoned", failed: "account.signup_sweep_failed" },
+      job: { jobs, name: "abandoned-sign-ups", cron: HOURLY },
       timeoutMs: 60_000,
     }),
     startCleanup({
       sweep: (options) => grant.endReplaced(options?.signal ?? AbortSignal.timeout(30_000)),
       log,
       events: { done: "oauth.replaced_sweep_done", failed: "oauth.replaced_sweep_failed" },
+      job: { jobs, name: "replaced-grants", cron: HOURLY },
       timeoutMs: 30_000,
     }),
     startCleanup({
       sweep: createAgentTokenSweep(authDatabase),
       log,
       events: { done: "agents.token_sweep_done", failed: "agents.token_sweep_failed" },
+      job: { jobs, name: "agent-tokens", cron: HOURLY },
     }),
   ];
   // Each grant it ends is a revoke call to the member's PDS, so a run may take longer than a single statement.
@@ -113,8 +123,13 @@ export function wireHousekeeping(
       },
       log,
       events: { done: "session.sweep_done", failed: "session.sweep_failed" },
+      job: { jobs, name: "sessions", cron: HOURLY },
       timeoutMs: 60_000,
     }),
   );
-  return { stop: () => Promise.all(cleanups.map((cleanup) => cleanup.stop())) };
+  return {
+    stop: () => Promise.all(cleanups.map((cleanup) => cleanup.stop())),
+    /** Community grants kept past their 24 hours; undefined when Postgres does not say. */
+    grantsOverdue: () => groupGrantEnds.overdue().catch(warnOf(log, "community.overdue_unread")),
+  };
 }
