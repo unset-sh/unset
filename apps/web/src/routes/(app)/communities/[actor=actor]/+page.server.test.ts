@@ -253,12 +253,13 @@ test("joining and leaving go to the API as the member, and a refusal shows on th
 test("a member sees whether they bookmarked it, and its bookmark form saves or removes it", async () => {
   const page = `at://${GROUP.did}/sh.unset.actor.page/self`;
   const KEY = "3lzy2ji4nxx2k";
+  const records = [{ key: KEY, version: "bafyreia" }];
   accounts.communityStanding.mockResolvedValue({
     ok: true,
     standing: { status: "none", tabs: ["public"], admits: false },
   });
-  accounts.bookmarks.mockResolvedValue({ ok: true, bookmarks: [{ key: KEY, subject: page }] });
-  expect(await visit("riders.c.unset.test", MEMBER)).toMatchObject({ bookmark: { saved: true } });
+  accounts.bookmarks.mockResolvedValue({ ok: true, bookmarks: [{ key: KEY, subject: page, records }] });
+  expect(await visit("riders.c.unset.test", MEMBER)).toMatchObject({ bookmark: { saved: true, records } });
   expect(accounts.bookmarks).toHaveBeenCalledWith("t", { subject: page }, expect.anything());
   accounts.bookmarks.mockRejectedValue(new Error("down"));
   expect(await visit("riders.c.unset.test", MEMBER)).toMatchObject({ bookmark: null });
@@ -268,22 +269,27 @@ test("a member sees whether they bookmarked it, and its bookmark form saves or r
       ...(event("riders.c.unset.test", MEMBER) as object),
       request: new Request("https://unset.test/x", { method: "POST", body: new URLSearchParams(fields) }),
     }) as never;
-  accounts.addBookmark.mockResolvedValue({ ok: true });
+  accounts.addBookmark.mockResolvedValue({ ok: true, records });
   expect(await bookmark(post({ subject: page, key: KEY }))).toEqual({
     kind: "bookmark",
     subject: page,
     key: KEY,
     bookmarked: true,
+    records,
   });
   expect(accounts.addBookmark).toHaveBeenCalledWith("t", { subject: page, key: KEY }, expect.anything());
   accounts.removeBookmark.mockResolvedValue({ ok: true });
-  expect(await bookmark(post({ subject: page, key: KEY, remove: "1" }))).toEqual({
+  expect(await bookmark(post({ subject: page, key: KEY, remove: "1", record: `${KEY} bafyreia` }))).toEqual({
     kind: "bookmark",
     subject: page,
-    key: KEY,
+    // A save after it is a new one.
+    key: expect.not.stringMatching(KEY) as unknown,
     bookmarked: false,
+    records: [],
   });
-  expect(accounts.removeBookmark).toHaveBeenCalledWith("t", page, expect.anything());
+  expect(accounts.removeBookmark).toHaveBeenCalledWith("t", records, expect.anything());
+  expect(await bookmark(post({ subject: page, key: KEY, remove: "1" }))).toMatchObject({ status: 400 });
+  expect(accounts.removeBookmark).toHaveBeenCalledTimes(1);
   accounts.addBookmark.mockResolvedValue({ ok: false, code: "bookmarks.full" });
   expect(await bookmark(post({ subject: page, key: KEY }))).toMatchObject({
     status: 409,

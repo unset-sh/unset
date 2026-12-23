@@ -5,14 +5,12 @@ import { actions, load } from "./+page.server.ts";
 const accounts = vi.hoisted(() => ({ bookmarks: vi.fn(), removeBookmark: vi.fn() }));
 vi.mock("#lib/server/compose.ts", () => ({ services: () => ({ accounts }) }));
 
-const CARD =
-  "at:space/did:plc:bbbbbbbbbbbbbbbbbbbbbbbb/sh.unset.space.friends/self/did:plc:bbbbbbbbbbbbbbbbbbbbbbbb/sh.unset.card/a";
-const event = (url = "https://unset.test/me/bookmarks", body?: Record<string, string>) =>
+const event = (url = "https://unset.test/me/bookmarks", body?: string[][]) =>
   ({
     url: new URL(url),
     locals: { member: { did: "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa", token: "t" }, deadline: AbortSignal.timeout(5000) },
     cookies: { delete: () => undefined, set: () => undefined },
-    request: new Request(url, { method: "POST", body: new URLSearchParams(body ?? {}) }),
+    request: new Request(url, { method: "POST", body: new URLSearchParams(body ?? []) }),
   }) as never;
 const { remove } = actions;
 
@@ -37,12 +35,19 @@ test("a list that cannot be read is an error page", async () => {
   expect(isHttpError(thrown) && thrown.status).toBe(503);
 });
 
-test("removing one sends its address and says so; a form without one never reaches the API", async () => {
+test("removing one sends the records its row showed and says so; a form that names none never reaches the API", async () => {
   accounts.removeBookmark.mockResolvedValue({ ok: true });
-  expect(await remove(event(undefined, { subject: CARD }))).toEqual({
-    removed: "Removed from your bookmarks.",
-  });
-  expect(accounts.removeBookmark).toHaveBeenCalledWith("t", CARD, expect.anything());
-  expect(await remove(event(undefined, { key: "x" }))).toMatchObject({ status: 400 });
+  const sent = [
+    ["record", "3lzy2ji4nxx2k bafyreia"],
+    ["record", "another-app bafyreib"],
+  ];
+  expect(await remove(event(undefined, sent))).toEqual({ removed: "Removed from your bookmarks." });
+  const records = [
+    { key: "3lzy2ji4nxx2k", version: "bafyreia" },
+    { key: "another-app", version: "bafyreib" },
+  ];
+  expect(accounts.removeBookmark).toHaveBeenCalledWith("t", records, expect.anything());
+  for (const fields of [[["subject", "x"]], [["record", "no-version"]], [...sent, ["record", ""]]])
+    expect(await remove(event(undefined, fields))).toMatchObject({ status: 400 });
   expect(accounts.removeBookmark).toHaveBeenCalledTimes(1);
 });

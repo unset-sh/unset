@@ -22,7 +22,14 @@ const bookmarks = [
   { key: "3lzy2ji4nxx2c", kind: "link", subject: "https://example.com/a" },
   { key: "3lzy2ji4nxx2d", kind: "record", subject: post, did: BEA, rkey: "3l" },
   { key: "3lzy2ji4nxx2e", kind: "other", subject: "javascript:alert(1)" },
-].map((bookmark) => ({ createdAt: "", ...bookmark }));
+].map((bookmark) => ({
+  createdAt: "",
+  records: [
+    { key: bookmark.key, version: "v1" },
+    { key: `${bookmark.key}-copy`, version: "v2" },
+  ],
+  ...bookmark,
+}));
 const data = { bookmarks, cursor: null, next: null, paged: false };
 
 test("each kind opens as what it is, and an address unset cannot open is no link", () => {
@@ -40,10 +47,8 @@ test("each kind opens as what it is, and an address unset cannot open is no link
   expect(rows[2]?.querySelector("a")?.getAttribute("rel")).toContain("noopener noreferrer");
 });
 
-test("each row's form removes that address", () => {
+test("each row's form removes the records it shows, every copy of them", () => {
   const { container } = render(Page, { props: { data, form: null } as unknown as Props });
-  const sent = [...container.querySelectorAll<HTMLInputElement>('form input[name="subject"]')].map(
-    ({ value }) => value,
-  );
-  expect(sent).toEqual(bookmarks.map(({ subject }) => subject));
+  const sent = [...container.querySelectorAll("form")].map((form) => new FormData(form).getAll("record"));
+  expect(sent).toEqual(bookmarks.map(({ key }) => [`${key} v1`, `${key}-copy v2`]));
 });

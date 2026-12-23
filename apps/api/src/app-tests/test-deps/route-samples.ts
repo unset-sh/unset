@@ -31,7 +31,7 @@ const BODIES: Record<string, unknown> = {
     subject: "at://did:plc:bbbbbbbbbbbbbbbbbbbbbbbb/sh.unset.actor.page/self",
     key: "3lzy2ji4nxx2k",
   },
-  "POST /me/bookmarks/removals": { subject: "https://example.com/a" },
+  "POST /me/bookmarks/removals": { records: [{ key: "3lzy2ji4nxx2k", version: "bafyreicid" }] },
   "POST /visitor-reports": { subject: "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb", reason: "spam" },
   "POST /communities": { name: "riders", displayName: "Riders" },
   "PUT /me/discoverability": { searchEngines: true, aiSearch: false },

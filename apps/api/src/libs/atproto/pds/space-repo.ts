@@ -571,6 +571,7 @@ export function createPublicRecords(pdsCall: PdsCall) {
         }
         return found;
       }),
+    /** Writes the record and answers its cid. */
     put: (did: Did, collection: string, rkey: string, record: Readonly<Record<string, unknown>>) =>
       call(did, (client) => client.putRecord({ ...record, $type: collection } as PublicRecord, rkey, UNCHECKED)),
     remove: (did: Did, collection: string, rkey: string) =>
@@ -636,7 +637,7 @@ export function createPrivateRecords(pdsCall: PdsCall) {
         did,
         async (_agent, client) => {
           const space = await ensureSpace(client, did);
-          await putRecord(client, space, { collection, rkey }, record);
+          return String(await putRecord(client, space, { collection, rkey }, record));
         },
         { idempotent: true },
       ).then((result) => done(result)),

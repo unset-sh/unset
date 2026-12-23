@@ -42,15 +42,18 @@ address that names a narrower copy than the card's own level, as another app may
 
 ## Routes
 
-| Route                         | Needs                            | Does                                                                                                                     |
-| ----------------------------- | -------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| `GET /me/bookmarks`           | `profile` `read` on the caller   | Newest first, 30 a page, 100 at most (`?cursor=`); `?subject=` for one; `?owner=<did>` for that page and its saved cards |
-| `POST /me/bookmarks`          | `profile` `update` on the caller | Saves `{ subject, key }`; what is saved already answers its first bookmark                                               |
-| `POST /me/bookmarks/removals` | `profile` `update` on the caller | Removes every record of `{ subject }`, whichever app made it                                                             |
+| Route                         | Needs                            | Does                                                                                                                                              |
+| ----------------------------- | -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /me/bookmarks`           | `profile` `read` on the caller   | Each with its `records`. Newest first, 30 a page, 100 at most (`?cursor=`); `?subject=` for one; `?owner=<did>` for that page and its saved cards |
+| `POST /me/bookmarks`          | `profile` `update` on the caller | Saves `{ subject, key }` and answers its `records`; what is saved already answers its first bookmark                                              |
+| `POST /me/bookmarks/removals` | `profile` `update` on the caller | Removes the `{ records }` named, each `{ key, version }` as a bookmark gave it                                                                    |
 
-Each record is removed as the version it was read at. One that another app changed meanwhile is kept, and the answer is
-409 `bookmark_changed`. The PDS's delete takes no version, so the check comes right before it, and a change in between is
-not seen. When a removal stops part way, asking again removes the rest.
+A bookmark's `records` are all those of its address, whichever app made each. A removal names the ones the member was
+shown, so one that is sent again or arrives late never takes a bookmark saved since. A record already gone is no failure.
+One that is another version by now is kept, and the answer is 409 `bookmark_changed`. The PDS's delete takes no version,
+so the check comes right before it, and a change in between is not seen. When a removal stops part way, asking again removes the rest.
+
+Share, and "Copy link" in the right-click menu, leave out the bookmark's key and the card it opened.
 
 On the web, the bookmark button on pages and cards posts to the page's `?/bookmark` action, and each row of
 `/me/bookmarks` has a form to remove it. Both work without JavaScript.

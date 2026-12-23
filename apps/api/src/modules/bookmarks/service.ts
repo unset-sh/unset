@@ -13,7 +13,15 @@ export const RECORD_LIMIT = 1000;
 
 /** `other` is an address another app saved that unset cannot open; the member can still remove it. */
 export type ShownTarget = Target | { readonly uri: string; readonly kind: "other" };
-export type SavedBookmark = { readonly key: string; readonly target: ShownTarget; readonly createdAt: string };
+/** One record of a bookmark, as the version it was read at. */
+export type SeenRecord = { readonly key: string; readonly version: string };
+/** `records` is every record of its address, whichever app made each: what a removal takes. */
+export type SavedBookmark = {
+  readonly key: string;
+  readonly target: ShownTarget;
+  readonly createdAt: string;
+  readonly records: readonly SeenRecord[];
+};
 export type BookmarkPage = { readonly bookmarks: readonly SavedBookmark[]; readonly cursor?: string };
 
 type Listed = { readonly rkey: string; readonly cid: string; readonly value: unknown };
@@ -22,12 +30,13 @@ export type BookmarkPorts = {
   /** The member's own records in their private space. */
   readonly own: {
     list(did: Did, collection: string): Promise<Result<readonly Listed[], StoreFailure>>;
+    /** Writes the record and answers the version it is now. */
     put(
       did: Did,
       collection: string,
       rkey: string,
       record: Readonly<Record<string, unknown>>,
-    ): Promise<Result<unknown, StoreFailure>>;
+    ): Promise<Result<string, StoreFailure>>;
     /** Removes the record if it is still the version `cid`; one changed since is left, one gone is no failure. */
     removeVersion(
       did: Did,
@@ -51,7 +60,13 @@ export type PluginSaveFailure = StoreFailure | "bookmarks_full" | "rate_limited"
 /** A TID (https://atproto.com/specs/tid), the only key the lexicon allows. */
 export const TID = /^[2-7a-j][2-7a-z]{12}$/;
 
-type Held = { readonly key: string; readonly subject: string; readonly createdAt: string; readonly at: number };
+type Held = {
+  readonly key: string;
+  readonly subject: string;
+  readonly createdAt: string;
+  readonly at: number;
+  readonly records: readonly SeenRecord[];
+};
 
 const subjectOf = (value: unknown): unknown =>
   typeof value === "object" && value !== null ? (value as { readonly subject?: unknown }).subject : undefined;
@@ -61,21 +76,26 @@ const oldestFirst = (a: Pick<Held, "at" | "key">, b: Pick<Held, "at" | "key">) =
 
 /** The bookmarks among `records`: each target once, as its oldest record. */
 function oldestOfEach(records: readonly Listed[]): Held[] {
+  const seen = Map.groupBy(records, ({ value }) => subjectOf(value));
   const held = records.flatMap(({ rkey, value }): Held[] => {
     const read = lexicon.$safeParse(value);
     if (!read.success) return [];
     const { subject, createdAt } = read.value;
-    return [{ key: rkey, subject, createdAt, at: Date.parse(createdAt) }];
+    return [{ key: rkey, subject, createdAt, at: Date.parse(createdAt), records: [] }];
   });
   const first = new Map<string, Held>();
   for (const record of held.toSorted(oldestFirst)) if (!first.has(record.subject)) first.set(record.subject, record);
-  return [...first.values()];
+  return [...first.values()].map((record) => ({
+    ...record,
+    records: (seen.get(record.subject) ?? []).map(({ rkey, cid }) => ({ key: rkey, version: cid })),
+  }));
 }
 
-const shown = ({ key, subject, createdAt }: Held): SavedBookmark => ({
+const shown = ({ key, subject, createdAt, records }: Held): SavedBookmark => ({
   key,
   target: parseTarget(subject) ?? { uri: subject, kind: "other" },
   createdAt,
+  records,
 });
 
 /** A cursor names the place of the last bookmark shown, so it still holds once that bookmark is gone. */
@@ -112,22 +132,19 @@ export function createBookmarks({ own, now, newKey, pluginLimit, serialize }: Bo
       subject: target.uri,
       createdAt,
     });
-    return put.ok ? { ok: true, value: { key, target, createdAt } } : put;
+    return put.ok ? { ok: true, value: { key, target, createdAt, records: [{ key, version: put.value }] } } : put;
   }
 
   /**
-   * Removes every record of `uri`, whichever app made it, each only as the version it was read at: another app may
-   * have pointed it at something else since. `changed` when one was left for that reason. After it, or a failure, some
-   * may be left; asking again goes on.
+   * Removes the records the member was shown, each only while it is that version: a removal that arrives late, or is
+   * sent again, then never takes a bookmark made since, nor one another app pointed at something else. `changed` when
+   * one was left for that reason; one already gone is no failure. After a failure some may be left; asking again goes on.
    */
-  function unsave(me: Did, uri: string): Promise<Result<undefined, StoreFailure | "changed">> {
+  function unsave(me: Did, seen: readonly SeenRecord[]): Promise<Result<undefined, StoreFailure | "changed">> {
     return serialize(me, async () => {
-      const held = await own.list(me, COMMUNITY_BOOKMARK);
-      if (!held.ok) return held;
       let changed = false;
-      for (const { rkey, cid, value } of held.value) {
-        if (subjectOf(value) !== uri) continue;
-        const removed = await own.removeVersion(me, COMMUNITY_BOOKMARK, rkey, cid);
+      for (const { key, version } of seen) {
+        const removed = await own.removeVersion(me, COMMUNITY_BOOKMARK, key, version);
         if (!removed.ok) return removed;
         changed ||= removed.value === "changed";
       }

@@ -16,8 +16,9 @@ export function memoryRecords() {
         value: [...records.values()].filter((r) => r.did === did && r.collection === collection).map((r) => ({ ...r })),
       }),
     put: (did, collection, rkey, value) => {
-      records.set(at(did, collection, rkey), { did, collection, rkey, cid: `v${++versions}`, value });
-      return Promise.resolve({ ok: true, value: undefined });
+      const cid = `v${++versions}`;
+      records.set(at(did, collection, rkey), { did, collection, rkey, cid, value });
+      return Promise.resolve({ ok: true, value: cid });
     },
     removeVersion: (did, collection, rkey, cid) => {
       const held = records.get(at(did, collection, rkey));

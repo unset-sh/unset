@@ -8,8 +8,12 @@ import { closed, HandleNames } from "../../shared/http/schema.ts";
 const Subject = t.String({ minLength: 8, maxLength: 2048 });
 
 export const SaveBody = closed({ subject: Subject, key: t.String({ pattern: TID.source }) });
-/** Longer than a save takes: another app's record may hold any address, and the member can still remove it. */
-export const UnsaveBody = closed({ subject: t.String({ minLength: 1, maxLength: 8192 }) });
+/** A record of the member's and the version they were shown; any key, as another app may have made it. */
+const SeenRecord = closed({
+  key: t.String({ pattern: "^[A-Za-z0-9._:~-]{1,512}$" }),
+  version: t.String({ minLength: 1, maxLength: 256 }),
+});
+export const UnsaveBody = closed({ records: t.Array(SeenRecord, { minItems: 1, maxItems: RECORD_LIMIT }) });
 export const ListQuery = t.Object({
   subject: t.Optional(Subject),
   /** Only this member's or community's page and the cards saved from it, all of them, with no cursor. */
@@ -38,10 +42,17 @@ export const BookmarkBody = closed({
   did: t.Optional(t.String()),
   rkey: t.Optional(t.String()),
   createdAt: t.String(),
+  /** Every record of this address, for a removal to name. */
+  records: t.Array(SeenRecord),
   /** Who holds a saved page or card; absent when they can no longer be found. */
   owner: t.Optional(Owner),
 });
-export const SavedBody = closed({ key: t.String(), subject: t.String(), createdAt: t.String() });
+export const SavedBody = closed({
+  key: t.String(),
+  subject: t.String(),
+  createdAt: t.String(),
+  records: t.Array(SeenRecord),
+});
 export const ListBody = closed({
   data: t.Array(BookmarkBody, { maxItems: RECORD_LIMIT }),
   cursor: t.Optional(t.String()),

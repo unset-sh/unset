@@ -18,9 +18,12 @@ const FRIENDS_CARD = `at:space/${BEA}/sh.unset.space.friends/self/${BEA}/sh.unse
 const LINK = "https://example.com/a?b=c#d";
 const KEYS = ["3lzy2ji4nxx2k", "3lzy2ji4nxx2l", "3lzy2ji4nxx2m", "3lzy2ji4nxx2n", "3lzy2ji4nxx2o", "3lzy2ji4nxx2p"];
 
+const SEEN = { records: [{ key: KEYS[0], version: "v1" }] };
+
 type Entry = {
   key: string;
   kind: string;
+  records: { key: string; version: string }[];
   protected?: true;
   subject: string;
   owner?: { handle: string; displayName?: string };
@@ -84,7 +87,11 @@ function app(overrides: Record<string, unknown> = {}) {
   const save = (subject: string, key = KEYS[0]) => call("POST", "/me/bookmarks", { subject, key });
   const list = async (query = "") =>
     (await (await call("GET", `/me/bookmarks${query}`)).json()) as { data: Entry[]; cursor?: string };
-  const unsave = (subject: string) => call("POST", "/me/bookmarks/removals", { subject });
+  /** Removes the records of `subject` as the list shows them now. */
+  const unsave = async (subject: string) => {
+    const [found] = (await list(`?subject=${encodeURIComponent(subject)}`)).data;
+    return call("POST", "/me/bookmarks/removals", { records: found?.records });
+  };
   return { call, save, list, unsave, own, records, state };
 }
 
@@ -147,9 +154,30 @@ describe("bookmark routes", () => {
     api.state.who = BEA;
     expect(await api.list()).toEqual({ data: [] });
     expect(await api.list(`?subject=${encodeURIComponent(CARD)}`)).toEqual({ data: [] });
-    expect((await api.unsave(CARD)).status).toBe(204);
+    api.state.who = ME;
+    const [mine] = (await api.list()).data;
+    api.state.who = BEA;
+    expect((await api.call("POST", "/me/bookmarks/removals", { records: mine?.records })).status).toBe(204);
     api.state.who = ME;
     expect((await api.list()).data).toHaveLength(1);
+  });
+
+  test("a removal sent again after the address was saved again leaves the new bookmark", async () => {
+    const api = app();
+    const { records } = (await (await api.save(CARD, KEYS[0])).json()) as Entry;
+    const remove = () => api.call("POST", "/me/bookmarks/removals", { records });
+    expect((await remove()).status).toBe(204);
+    await api.save(CARD, KEYS[1]);
+    expect((await remove()).status).toBe(204);
+    expect((await api.list()).data.map(({ key }) => key)).toEqual([KEYS[1] as string]);
+  });
+
+  test("a removal names the records it takes", async () => {
+    const api = app();
+    await api.save(CARD);
+    for (const body of [{ subject: CARD }, { records: [] }, { records: [{ key: KEYS[0] }] }])
+      expect((await api.call("POST", "/me/bookmarks/removals", body)).status).toBe(422);
+    expect(api.records.size).toBe(1);
   });
 
   test("the subject filter answers whether that address is saved, letter for letter", async () => {
@@ -202,7 +230,10 @@ describe("bookmark routes", () => {
   test("no session is 401, a denial 403, no decision 503", async () => {
     expect((await app({ sessions: { current: async () => null } }).call("GET", "/me/bookmarks")).status).toBe(401);
     expect((await app({ authorizer: { may: async () => "deny" } }).save(CARD)).status).toBe(403);
-    expect((await app({ authorizer: { may: async () => "unavailable" } }).unsave(CARD)).status).toBe(503);
+    expect(
+      (await app({ authorizer: { may: async () => "unavailable" } }).call("POST", "/me/bookmarks/removals", SEEN))
+        .status,
+    ).toBe(503);
   });
 
   test("says what stopped it: the PDS, an ended grant, too many, or a change made meanwhile", async () => {
@@ -216,7 +247,7 @@ describe("bookmark routes", () => {
       status: 409,
       code: "bookmarks_full",
     });
-    expect(await (await failing("changed").unsave(CARD)).json()).toMatchObject({
+    expect(await (await failing("changed").call("POST", "/me/bookmarks/removals", SEEN)).json()).toMatchObject({
       status: 409,
       code: "bookmark_changed",
     });

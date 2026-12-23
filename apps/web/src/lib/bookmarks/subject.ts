@@ -11,5 +11,18 @@ export const cardSubject = (did: string, card: PublicCard): string | undefined =
 /** The anchor of the card `subject` names on its owner's page. */
 export const cardAnchor = (subject: string) => `card-${subject.slice(subject.lastIndexOf("/") + 1)}`;
 
-/** Whether something is saved, and the record key a save of it is made with, also when it is sent again. */
-export type BookmarkState = { readonly saved: boolean; readonly key: string };
+/** One of the member's bookmark records, as the version they were shown. */
+export type SeenRecord = { readonly key: string; readonly version: string };
+
+/**
+ * Whether something is saved, the record key a save of it is made with, also when it is sent again, and the records a
+ * removal takes: those the member was shown, so one sent again never takes a bookmark made since.
+ */
+export type BookmarkState = {
+  readonly saved: boolean;
+  readonly key: string;
+  readonly records: readonly SeenRecord[];
+};
+
+/** A record as a removal's form names it, in a field `record` for each. */
+export const recordField = ({ key, version }: SeenRecord) => `${key} ${version}`;

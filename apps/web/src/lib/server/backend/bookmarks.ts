@@ -1,3 +1,4 @@
+import type { SeenRecord } from "../../bookmarks/subject.ts";
 import type { ErrorCode } from "../../errors/index.ts";
 import type { Api, BackendClient } from "./client.ts";
 import { answer, type CodesOf } from "./responses.ts";
@@ -46,12 +47,16 @@ export function createBookmarks(client: BackendClient) {
         ({ data, cursor: next }) => ({ bookmarks: data, ...(next === undefined ? {} : { cursor: next }) }),
       ),
 
-    /** Bookmarks an address under the record key `key`; saving it again keeps the first. */
+    /** Bookmarks an address under the record key `key`, and answers its records; saving it again keeps the first. */
     addBookmark: (token: string, save: { readonly subject: string; readonly key: string }, deadline: AbortSignal) =>
-      answer(() => api.me.bookmarks.post(save, as(token, deadline)), BOOKMARKS),
+      answer(
+        () => api.me.bookmarks.post(save, as(token, deadline)),
+        BOOKMARKS,
+        ({ records }) => ({ records }),
+      ),
 
-    /** Removes every bookmark of an address, whichever app made it. */
-    removeBookmark: (token: string, subject: string, deadline: AbortSignal) =>
-      answer(() => api.me.bookmarks.removals.post({ subject }, as(token, deadline)), BOOKMARKS),
+    /** Removes the bookmark records the member was shown, each only if it is still that version. */
+    removeBookmark: (token: string, records: readonly SeenRecord[], deadline: AbortSignal) =>
+      answer(() => api.me.bookmarks.removals.post({ records: [...records] }, as(token, deadline)), BOOKMARKS),
   };
 }

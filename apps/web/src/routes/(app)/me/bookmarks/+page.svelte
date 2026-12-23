@@ -15,7 +15,7 @@
   import IconButton from "#lib/components/icon-button.svelte";
   import { focus, keepFocus } from "#lib/components/keep-focus.ts";
   import { NEW_TAB_NOTE } from "#lib/components/cards/bodies.ts";
-  import { cardAnchor } from "#lib/bookmarks/subject.ts";
+  import { cardAnchor, recordField } from "#lib/bookmarks/subject.ts";
   import OfficialBadge from "#lib/profile/official-badge.svelte";
   import { profileName, profilePath } from "#lib/profile/path.ts";
   import type { PageProps } from "./$types";
@@ -134,7 +134,9 @@
                 action={asOpened(data.cursor === null ? "?/remove" : `?/remove&cursor=${data.cursor}`)}
                 use:enhance={keepFocus}
               >
-                <input type="hidden" name="subject" value={bookmark.subject} />
+                {#each bookmark.records as record (record.key)}
+                  <input type="hidden" name="record" value={recordField(record)} />
+                {/each}
                 <IconButton
                   type="submit"
                   variant="ghost"

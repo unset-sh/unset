@@ -52,7 +52,7 @@ function world(limited: "within" | "over" | "unavailable" = "within") {
           return away;
         }
         land();
-        return { ok: true, value: undefined };
+        return { ok: true, value: cidOf(record) };
       },
       removeVersion: async (did, collection, rkey, cid) => {
         if (down || removals <= 0) return away;
@@ -73,9 +73,16 @@ function world(limited: "within" | "over" | "unavailable" = "within") {
       return next;
     },
   });
+  /** The records of `uri` as the member is shown them. */
+  const seen = async (uri: string, did = ME) => {
+    const found = await bookmarks.matching(did, (saved) => saved.uri === uri);
+    if (!found.ok) throw new Error(found.failure);
+    return found.value.flatMap((bookmark) => bookmark.records);
+  };
   return {
     bookmarks,
     records,
+    seen,
     /** A record as another app may have left it. */
     held: (rkey: string, subject: string, createdAt: string, did = ME) =>
       records.set(at(did, COMMUNITY_BOOKMARK, rkey), { $type: COMMUNITY_BOOKMARK, subject, createdAt }),
@@ -93,6 +100,7 @@ function world(limited: "within" | "over" | "unavailable" = "within") {
 }
 
 const always = async () => true;
+const versions = (...keys: string[]) => keys.map((key) => ({ key, version: expect.any(String) as string }));
 
 describe("save", () => {
   test("writes the community's record and nothing about the target but its address", async () => {
@@ -100,7 +108,12 @@ describe("save", () => {
     const saved = await bookmarks.save(ME, card("a"), KEY);
     expect(saved).toEqual({
       ok: true,
-      value: { key: KEY, target: card("a"), createdAt: "2026-06-01T00:00:00.000Z" },
+      value: {
+        key: KEY,
+        target: card("a"),
+        createdAt: "2026-06-01T00:00:00.000Z",
+        records: [{ key: KEY, version: expect.any(String) as string }],
+      },
     });
     const record = records.get(`${ME} ${COMMUNITY_BOOKMARK} ${KEY}`);
     expect(record).toEqual({
@@ -181,43 +194,78 @@ describe("save", () => {
     goDown();
     const away = { ok: false, failure: "pds_unreachable" } as const;
     expect(await bookmarks.save(ME, card("a"))).toEqual(away);
-    expect(await bookmarks.unsave(ME, card("a").uri)).toEqual(away);
+    expect(await bookmarks.unsave(ME, [{ key: KEY, version: "v" }])).toEqual(away);
     expect(await bookmarks.list(ME, 30)).toEqual(away);
     expect(await bookmarks.matching(ME, () => true)).toEqual(away);
   });
 });
 
 describe("unsave", () => {
-  test("removes every record of the target, and no other target's or member's", async () => {
-    const { bookmarks, held, keysOf } = world();
+  test("removes every record the member was shown, and no other target's or member's", async () => {
+    const { bookmarks, held, keysOf, seen } = world();
     held(tid(1), card("a").uri, day(1));
     held(tid(2), card("a").uri, day(2));
     held(tid(3), card("b").uri, day(3));
     held(tid(4), card("a").uri, day(4), YOU);
-    expect(await bookmarks.unsave(ME, card("a").uri)).toEqual({ ok: true, value: undefined });
+    const shown = await seen(card("a").uri);
+    expect(shown.map(({ key }) => key)).toEqual([tid(1), tid(2)]);
+    expect(await bookmarks.unsave(ME, shown)).toEqual({ ok: true, value: undefined });
     expect(keysOf()).toEqual([tid(3)]);
     expect(keysOf(YOU)).toEqual([tid(4)]);
     // Again, with nothing left.
-    expect(await bookmarks.unsave(ME, card("a").uri)).toEqual({ ok: true, value: undefined });
+    expect(await bookmarks.unsave(ME, shown)).toEqual({ ok: true, value: undefined });
+  });
+
+  test("sent again late, leaves the bookmark saved since, also one saved under the same key", async () => {
+    for (const [again, answer] of [
+      [tid(9), { ok: true, value: undefined }],
+      [KEY, { ok: false, failure: "changed" }],
+    ] as const) {
+      const { bookmarks, keysOf, seen } = world();
+      await bookmarks.save(ME, card("a"), KEY);
+      const shown = await seen(card("a").uri);
+      expect((await bookmarks.unsave(ME, shown)).ok).toBe(true);
+      await bookmarks.save(ME, card("a"), again);
+      expect(await bookmarks.unsave(ME, shown)).toEqual(answer);
+      expect(keysOf()).toEqual([again]);
+    }
+  });
+
+  test("leaves a record of the address the member was not shown", async () => {
+    const { bookmarks, held, keysOf, seen } = world();
+    held(tid(1), card("a").uri, day(1));
+    const shown = await seen(card("a").uri);
+    held(tid(2), card("a").uri, day(2));
+    expect((await bookmarks.unsave(ME, shown)).ok).toBe(true);
+    expect(keysOf()).toEqual([tid(2)]);
+  });
+
+  test("takes what a save answered", async () => {
+    const { bookmarks, keysOf } = world();
+    const saved = await bookmarks.save(ME, card("a"), KEY);
+    expect(await bookmarks.unsave(ME, saved.ok ? saved.value.records : [])).toEqual({ ok: true, value: undefined });
+    expect(keysOf()).toEqual([]);
   });
 
   test("stopped halfway says so, still shows the target as saved, and finishes when asked again", async () => {
-    const { bookmarks, held, keysOf, removeOnly } = world();
+    const { bookmarks, held, keysOf, removeOnly, seen } = world();
     held(tid(1), card("a").uri, day(1));
     held(tid(2), card("a").uri, day(2));
+    const shown = await seen(card("a").uri);
     removeOnly(1);
-    expect(await bookmarks.unsave(ME, card("a").uri)).toEqual({ ok: false, failure: "pds_unreachable" });
+    expect(await bookmarks.unsave(ME, shown)).toEqual({ ok: false, failure: "pds_unreachable" });
     expect(await bookmarks.matching(ME, () => true)).toMatchObject({ ok: true, value: [{ target: card("a") }] });
     removeOnly(9);
-    expect((await bookmarks.unsave(ME, card("a").uri)).ok).toBe(true);
+    expect((await bookmarks.unsave(ME, shown)).ok).toBe(true);
     expect(keysOf()).toEqual([]);
   });
 
   test("leaves a record another app pointed elsewhere meanwhile, and says so", async () => {
     const w = world();
-    w.held("3lzy2ji4nxx2k", card("a").uri, day(1));
-    w.onRemoval(() => w.held("3lzy2ji4nxx2k", card("b").uri, day(1)));
-    expect(await w.bookmarks.unsave(ME, card("a").uri)).toEqual({ ok: false, failure: "changed" });
+    w.held(KEY, card("a").uri, day(1));
+    const shown = await w.seen(card("a").uri);
+    w.onRemoval(() => w.held(KEY, card("b").uri, day(1)));
+    expect(await w.bookmarks.unsave(ME, shown)).toEqual({ ok: false, failure: "changed" });
     const left = await w.bookmarks.list(ME, 30);
     expect(left.ok && left.value.bookmarks.map(({ target: saved }) => saved)).toEqual([card("b")]);
   });
@@ -247,8 +295,8 @@ describe("list", () => {
       ok: true,
       value: {
         bookmarks: [
-          { key: tid(2), target: card("b"), createdAt: day(2) },
-          { key: tid(1), target: card("a"), createdAt: day(1) },
+          { key: tid(2), target: card("b"), createdAt: day(2), records: versions(tid(2)) },
+          { key: tid(1), target: card("a"), createdAt: day(1), records: versions(tid(1), tid(3)) },
         ],
       },
     });

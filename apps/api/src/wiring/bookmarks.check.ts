@@ -51,6 +51,13 @@ async function records(did: Did): Promise<readonly { readonly rkey: string; read
   return listed.value;
 }
 
+/** The records of `saved` as the member is shown them. */
+async function shown(bookmarks: ReturnType<typeof bookmarksWith>, me: Did, saved: Target) {
+  const found = await bookmarks.matching(me, ({ uri }) => uri === saved.uri);
+  if (!found.ok) throw new Error(found.failure);
+  return found.value.flatMap((bookmark) => bookmark.records);
+}
+
 test("a bookmark is in the member's private space: not in their public repository, and refused to anyone else", async () => {
   const [me, other] = [await member(), await member()];
   const bookmarks = bookmarksWith();
@@ -148,6 +155,20 @@ describe("two saves of one target at the same moment", () => {
   }, 60_000);
 });
 
+test("a removal sent again after the address was saved again leaves the new bookmark, and one of a save's own answer works", async () => {
+  const me = await member();
+  const bookmarks = bookmarksWith();
+  const saved = await bookmarks.save(me, CARD, newRecordKey());
+  if (!saved.ok) throw new Error(saved.failure);
+  // The version the PDS answers a write with is the one it lists.
+  expect(await shown(bookmarks, me, CARD)).toEqual([...saved.value.records]);
+  expect((await bookmarks.unsave(me, saved.value.records)).ok).toBe(true);
+  expect(await records(me)).toEqual([]);
+  const again = await bookmarks.save(me, CARD, newRecordKey());
+  expect((await bookmarks.unsave(me, saved.value.records)).ok).toBe(true);
+  expect((await records(me)).map(({ rkey }) => rkey)).toEqual([again.ok ? again.value.key : ""]);
+}, 60_000);
+
 test("Unsave removes every record of the target, and only those", async () => {
   const me = await member();
   const bookmarks = bookmarksWith();
@@ -163,7 +184,7 @@ test("Unsave removes every record of the target, and only those", async () => {
     ok: true,
     value: { bookmarks: [{ target: LINK }, { target: CARD, createdAt: "2026-01-01T00:00:00Z" }] },
   });
-  expect((await bookmarks.unsave(me, CARD.uri)).ok).toBe(true);
+  expect((await bookmarks.unsave(me, await shown(bookmarks, me, CARD))).ok).toBe(true);
   expect((await records(me)).map(({ value }) => (value as { subject: string }).subject)).toEqual([LINK.uri]);
 }, 60_000);
 
@@ -181,7 +202,7 @@ test("Unsave leaves a record another app pointed elsewhere after it was read", a
       },
     },
   });
-  expect(await bookmarks.unsave(me, CARD.uri)).toEqual({ ok: false, failure: "changed" });
+  expect(await bookmarks.unsave(me, await shown(bookmarks, me, CARD))).toEqual({ ok: false, failure: "changed" });
   expect((await records(me)).map(({ value }) => (value as { subject: string }).subject)).toEqual([LINK.uri]);
 }, 60_000);
 

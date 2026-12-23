@@ -88,6 +88,7 @@ export function plugin({ sessions, bookmarks, publicProfiles, communities, autho
     protected?: true;
     subject: string;
     createdAt: string;
+    records: { key: string; version: string }[];
     did?: string;
     rkey?: string;
     owner?: Shown;
@@ -97,8 +98,8 @@ export function plugin({ sessions, bookmarks, publicProfiles, communities, autho
     const owners = new Map(
       await Promise.all([...new Set(named)].map(async (did) => [did, await ownerOf(did)] as const)),
     );
-    return entries.map(({ key, target, createdAt }): Presented => {
-      const common = { key, subject: target.uri, createdAt };
+    return entries.map(({ key, target, createdAt, records }): Presented => {
+      const common = { key, subject: target.uri, createdAt, records: [...records] };
       if (!("did" in target)) return { ...common, kind: target.kind };
       const { did, rkey } = target;
       if (target.kind === "record") return { ...common, kind: "record", did, rkey };
@@ -169,7 +170,8 @@ export function plugin({ sessions, bookmarks, publicProfiles, communities, autho
         if (target === null) return status(400, problem(400, "invalid_request"));
         const saved = await bookmarks.save(session.did, target, body.key);
         if (!saved.ok) return refusal(status, saved.failure);
-        return { key: saved.value.key, subject: target.uri, createdAt: saved.value.createdAt };
+        const { key, createdAt, records } = saved.value;
+        return { key, subject: target.uri, createdAt, records: [...records] };
       },
     )
     .post(
@@ -179,15 +181,16 @@ export function plugin({ sessions, bookmarks, publicProfiles, communities, autho
         body: UnsaveBody,
         response: { 204: t.Undefined(), ...refusals },
         detail: {
-          summary: "Remove every bookmark of one address",
+          summary: "Remove the bookmark records the caller was shown",
           description:
-            "Whichever app made them. After a refusal some may be left; asking again goes on. 409 `bookmark_changed` " +
-            "when another app changed one meanwhile, which is then kept.",
+            "Each by its key and version, as a bookmark's `records` gives them, whichever app made it. One that is gone " +
+            "already is no failure, and one saved since is never taken. After a refusal some may be left; asking again " +
+            "goes on. 409 `bookmark_changed` when one is another version by now, which is then kept.",
           tags: ["bookmarks"],
         },
       },
       async ({ session, body, status }) => {
-        const removed = await bookmarks.unsave(session.did, body.subject);
+        const removed = await bookmarks.unsave(session.did, body.records);
         return removed.ok ? status(204, undefined) : refusal(status, removed.failure);
       },
     );

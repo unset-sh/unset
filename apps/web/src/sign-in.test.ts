@@ -360,7 +360,7 @@ function answer(
     const subject = query.get("subject");
     const data = [...state.bookmarks]
       .filter(([, saved]) => (subject === null ? saved.includes(`/${owner}/`) : saved === subject))
-      .map(([key, saved]) => ({ key, subject: saved }));
+      .map(([key, saved]) => ({ key, subject: saved, records: [{ key, version: `v-${key}` }] }));
     return json(200, { data });
   }
   if (method === "POST" && path === "/me/bookmarks") {
@@ -371,10 +371,12 @@ function answer(
       return problem(503, "pds_unreachable");
     }
     state.bookmarks.set(key, subject);
-    return json(200, { key, subject, createdAt: "2026-12-09T00:00:00.000Z" });
+    const records = [{ key, version: `v-${key}` }];
+    return json(200, { key, subject, createdAt: "2026-12-09T00:00:00.000Z", records });
   }
   if (method === "POST" && path === "/me/bookmarks/removals") {
-    for (const [key, saved] of state.bookmarks) if (saved === body.subject) state.bookmarks.delete(key);
+    for (const { key, version } of (body as unknown as { records: { key: string; version: string }[] }).records)
+      if (version === `v-${key}`) state.bookmarks.delete(key);
     return { status: 204, body: undefined, type: "" };
   }
   if (method === "POST" && path === "/me/images") {
@@ -756,6 +758,18 @@ describe("bookmarks with no script", () => {
     await press(browser, PAGE, button(again, DROP_PAGE));
     expect(state.bookmarks.size).toBe(0);
     button(await documentOf(browser, PAGE), SAVE_PAGE);
+  });
+
+  test("a removal sent again after the page was saved again leaves the new bookmark", async () => {
+    const browser = await signedIn();
+    const save = async () => press(browser, PAGE, button(await documentOf(browser, PAGE), SAVE_PAGE));
+    await save();
+    const drop = button(await documentOf(browser, PAGE), DROP_PAGE);
+    await press(browser, PAGE, drop);
+    await save();
+    const [kept] = state.bookmarks.keys();
+    await press(browser, PAGE, drop);
+    expect([...state.bookmarks.keys()]).toEqual([kept]);
   });
 
   test("a card saved from the page shows as saved on that card only", async () => {
