@@ -15,6 +15,8 @@ import { signUp } from "../libs/postgres/test-account.ts";
 import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
 import { END_LEASES } from "../libs/postgres/test-locks.ts";
 import { createChatBlocks, type Localpart } from "../domains/chat/account.ts";
+import { parseTarget } from "../modules/bookmarks/targets.ts";
+import { wireBookmarks } from "./bookmarks.ts";
 import { wireGraph } from "./graph.ts";
 import { silent } from "./test-member-grants.ts";
 import { type Sent, servers, writing } from "./test-member-servers.ts";
@@ -69,22 +71,23 @@ function copy(
     tokenSetRemains: async () => true,
     log: silent,
   });
+  const stores = {
+    ...database,
+    config: { WEB_ORIGIN: "http://127.0.0.1:8080" },
+    log: silent,
+    pdsCall,
+    guard: createNetGuard({ internalHosts: [], allowLoopback: false, commit: "a".repeat(40) }),
+    valkey: undefined,
+    notificationStore: {},
+    memberUser: async () => null,
+    identity: {
+      handleOf: async () => ({ status: "unknown" }),
+      pdsOf: async () => new URL("https://pds.example"),
+      resolve: async () => Promise.reject(new Error("no directory")),
+    },
+  } as never;
   const wired = wireGraph(
-    {
-      ...database,
-      config: { WEB_ORIGIN: "http://127.0.0.1:8080" },
-      log: silent,
-      pdsCall,
-      guard: createNetGuard({ internalHosts: [], allowLoopback: false, commit: "a".repeat(40) }),
-      valkey: undefined,
-      notificationStore: {},
-      memberUser: async () => null,
-      identity: {
-        handleOf: async () => ({ status: "unknown" }),
-        pdsOf: async () => new URL("https://pds.example"),
-        resolve: async () => Promise.reject(new Error("no directory")),
-      },
-    } as never,
+    stores,
     createChatBlocks(
       {
         find: async (did) => {
@@ -103,7 +106,7 @@ function copy(
     ),
     undefined,
   );
-  return { ...wired, database };
+  return { ...wired, bookmarks: wireBookmarks(stores), database };
 }
 
 /** `late`'s write leaves its copy, which then sleeps; `newer` is asked for at the other; then the write arrives. */
@@ -474,4 +477,23 @@ test("a save that lost its turn with the publisher is not made", async () => {
   look.arrive();
   expect(await saving).toMatchObject({ ok: false });
   expect(await first.routes.preferences.get(me)).toMatchObject({ preferences: { publicFollows: true } });
+});
+
+test.each(["save", "removal"])("a bookmark's %s that lost its lock is not made", async (what) => {
+  const world = servers();
+  const { bookmarks } = copy(world);
+  const me = newMember();
+  const [target, other] = [parseTarget("https://example.org/"), parseTarget("https://example.org/other")];
+  if (target === null || other === null) throw new Error("not a target");
+  const made = await bookmarks.save(me, target);
+  if (!made.ok) throw new Error(made.failure);
+  const look = world.hold(what === "save" ? "com.atproto.space.listRecords" : "com.atproto.space.getRecord");
+  const changing = what === "save" ? bookmarks.save(me, other) : bookmarks.unsave(me, made.value.records);
+  await look.left;
+  expect(Number(await postgres.sql(name, CUT_LOCKS))).toBe(1);
+  await Bun.sleep(300);
+  look.arrive();
+  expect(await changing).toMatchObject({ ok: false });
+  const left = await bookmarks.matching(me, () => true);
+  expect(left.ok && left.value.map((bookmark) => bookmark.target.uri)).toEqual([target.uri]);
 });
