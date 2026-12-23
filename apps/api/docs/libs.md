@@ -101,7 +101,7 @@ tokens, reports and the list of what a repo holds.
 
 The client reads an answer of any size, so it only ever gets a fetch that has already counted the bytes and the depth.
 Its own listing has no bound on pages, so listings stay in `listing.ts`. A file may be larger than 1 MiB; an error in
-place of one may not (`boundFileFetch`). The client never asks twice: `pdsCall` decides that.
+place of one may not (`boundFileFetch`, and `boundMemberFetch` for a member's own session). The client never asks twice: `pdsCall` decides that.
 
 ## Spaces (`libs/atproto/pds/space-client.ts` and `space-reader.ts`)
 
@@ -172,7 +172,14 @@ the account, so it is asked again too. That PDS is the one in the DID document a
 Anyone can run a PDS, so every answer is bounded before it is parsed: 1 MiB, 10 seconds (the guard's), and 100 levels of
 objects and lists, since code that walks a record calls itself for each level. The indexer checks the depth of its
 messages too, before it parses them (`utils/json-depth.ts`), and the text checks read as deep and refuse to save what
-is deeper. Only the erasure's listings that it reads for the record keys alone take any depth, so such a record is deleted like
+is deeper. A picture is the one answer that may be larger: `LARGEST_PICTURE_BYTES` (`packages/server-kit`), 1,500,000
+bytes, is the most the image worker writes, the lexicons take and any reader accepts, and `PICTURE_READ_BYTES` adds
+16 KiB for what a server's compression may add on the way. In a member's own session that holds for
+`com.atproto.space.getBlob` alone, both in the guard (`libraryFetch`) and before the client (`boundMemberFetch`); the
+file itself is held to the exact number by `isRecordFile`. An API process reads at most 48 pictures from members' spaces
+at once and 6 of one member's (`modules/image/private-reads.ts`): 73 MB of files on their way, and under 300 MB if
+every one were being copied at the same moment. A read waits up to 4 seconds for its member's place and 4 for one of
+all, and is then unavailable. Only the erasure's listings that it reads for the record keys alone take any depth, so such a record is deleted like
 any other. The deliveries and member lists that name the people a member wrote to keep the bound: when one of those
 cannot be read, the erasure deletes none of them and reports that it did not finish.
 
@@ -710,7 +717,8 @@ flowchart TD
   it is tried a day later, then twice as long each time up to 32 days, and is no longer in `pagesStuck` and
   `pagesOldestS`. It never logs `page.stuck`; `page.pictures_public` says how many pictures stay and why, and
   `page.sync_failed` for how long. A save or anything
-  else that asks for the page has it tried at once. The member's pictures page says which picture is still public.
+  else that asks for the page has it tried at once. The member's pictures page says which picture is still public, except
+  one unset cannot read, which it does not list; a picture that no try can move is logged with the reason `stays`.
 - **A member with no session** has nothing done with their grant. Their page's level is read in public, and when nothing
   private is left to do the row goes. A change to fewer people or a publication that is owed waits for their next sign-in,
   logged as `page.sync_waits`. The try notes that in `sign_in_awaited`, and only then are `pagesStuck` and `pagesOldestS`

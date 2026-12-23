@@ -44,9 +44,10 @@ and a check that does not answer is refused.
 AT Protocol OAuth, and reads and writes on the member's personal data server, go through
 `src/libs/atproto/`. Outbound response bodies on that fetch are size-capped. The composition root passes
 the egress guard's `libraryFetch` into `createOAuthClient`, which wraps it with
-[`boundAtprotoFetch`](https://github.com/unset-sh/unset/blob/staging/apps/api/src/libs/atproto/bounded-fetch.ts).
+[`boundMemberFetch`](https://github.com/unset-sh/unset/blob/staging/apps/api/src/libs/atproto/bounded-fetch.ts).
 The wrapper refuses a response larger than 1 MiB (1,048,576 bytes) before `@atproto` parses it, and
-`libraryFetch` asks the guard for the same limit. DID documents and well-known handle documents use the
+`libraryFetch` asks the guard for the same limit. A picture in a member's space (`com.atproto.space.getBlob`) may have
+1,516,384 bytes in both: the largest picture unset makes, 1,500,000 bytes, and 16 KiB for transfer. DID documents and well-known handle documents use the
 identity network, which stops at 64 KiB ([identities](../libs.md#identities-libsatprotoidentityts)).
 
 The `@atproto` packages still depend on Zod 3 (`^3.23.8`), which the lockfile resolves to 3.25.76.

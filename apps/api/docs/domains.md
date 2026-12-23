@@ -410,6 +410,13 @@ and stays owed: the page job tries again (`later`), or the next sign-in does whe
 (`permission`). A try begins with a picture whatever the time, then goes on for five seconds. The space and the repo
 share no commit, so another app can still delete the copy after it was read back.
 
+A record another app wrote may name a file larger than 1,500,000 bytes, or one that is no WebP. unset reads none of
+those, so it cannot keep a copy and never deletes the public one: the card closes, and the picture stays. The same
+answers say that apart (`picturesStay`, logged with the reason `stays`), and the member is told that it stays, why, and
+that only the app that added it can take it away. It is looked for again at each later try, so the notice ends once it is
+gone. A record that names a smaller size than its file has is not told apart: its file is refused only as it is read, so
+its card keeps `moving`, shown to nobody else by unset, until the picture is taken off it.
+
 Unset never changes or deletes a record of another app outside its cards, and does not look for one that uses the
 picture: Unset's own picture record leaves the repo all the same. A record that names the file itself keeps it: the PDS
 serves a file to anyone for as long as any record in the repo refers to it, so that picture can still be read there. A
