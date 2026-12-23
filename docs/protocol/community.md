@@ -91,8 +91,16 @@ sign in again, rather than showing the tab with its pictures missing.
 
 The group host makes each group's writes one at a time and checks each against the roles as they stand. The public repo
 honours `swapRecord` and `swapCommit`, so a page saved over a version someone else changed is refused (`InvalidSwap`)
-and the editor reloads. Space writes take no swap; a members-only page is compared by CID before it is written, and two
-saves racing within that gap can both land.
+and the editor reloads. Space writes take no swap, and the host has no other condition a write can name.
+
+unset therefore makes the saves of a tab one after another, across its processes, and reads the tab at the start of each.
+Of two admins who change the same card, the second is told so, nothing of it is written, and their words stay in the
+editor. Another app does not take part in that turn. What it writes between unset's read and unset's write is
+overwritten, and nobody is told:
+
+- a card both changed keeps the later text;
+- a card the other app added is still there, but the page unset writes no longer lists it;
+- the same holds the other way round, for what unset wrote and the other app did not read.
 
 ## Running the host
 
