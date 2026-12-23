@@ -12,7 +12,13 @@ import { didDocument } from "./identity.fake.ts";
 import { runtimeImplementation } from "./oauth/oauth-client.ts";
 import { PRIVATE_SPACE, SCOPE } from "./oauth/scopes.ts";
 import { createPdsCall } from "./pds/pds-call.ts";
-import { createSpaceCardRepo, createSpaceCheck, type SpaceType } from "./pds/space-repo.ts";
+import {
+  createForeignSpaceWrites,
+  createMemberLists,
+  createSpaceCardRepo,
+  createSpaceCheck,
+  type SpaceType,
+} from "./pds/space-repo.ts";
 import { createSpaceReader } from "./space-reader.ts";
 
 const REDIRECT = "http://127.0.0.1:8080/auth/callback";
@@ -72,6 +78,7 @@ async function unsetFor(account: TestAccount, scope = SCOPE) {
     log: { warn: () => undefined } as unknown as Logger,
     spaceOpen: (_did, type, state) => Promise.resolve(void told.push(`${type} ${state}`)),
   });
+  const limited = (_did: Did, type: SpaceType) => Promise.resolve(void told.push(`${type} limited`));
   const save = async (type: SpaceType) => {
     const repo = createSpaceCardRepo(own, type);
     const head = await repo.latestCommit(account.did);
@@ -82,9 +89,10 @@ async function unsetFor(account: TestAccount, scope = SCOPE) {
   const rules = async (type: SpaceType) => {
     const params = new URLSearchParams({ space: at(account.did, type) }).toString();
     const answer = await session.fetchHandler(`/xrpc/com.atproto.space.getSpace?${params}`, {});
-    return ((await answer.json()) as { policy: { $type: string; publicRead?: boolean } }).policy;
+    return ((await answer.json()) as { policy: { $type: string; publicRead?: boolean; allowedApps?: string[] } })
+      .policy;
   };
-  return { told, save, rules, check: () => createSpaceCheck(own)(account.did) };
+  return { told, save, rules, own, session, check: () => createSpaceCheck(own, limited)(account.did) };
 }
 
 /** Whether someone nobody let in reads the card saved in `type`. */
@@ -162,4 +170,82 @@ test("spaces unset made itself are left as they are, and nobody is told anything
   for (const type of [PRIVATE_SPACE, ...SHARED] as const) expect((await unset.save(type)).ok).toBe(true);
   expect(await unset.check()).toBe(true);
   expect(unset.told).toEqual([]);
+}, 60_000);
+
+const FRIENDS = AUDIENCE_SPACES.friends;
+const INBOX = "sh.unset.space.inbox";
+
+test("who is on a list still reads what is there after unset closed the space, and nobody else does", async () => {
+  const owner = await newAccount();
+  const friend = await newAccount();
+  const unset = await unsetFor(owner);
+  expect((await unset.save(FRIENDS)).ok).toBe(true);
+  expect((await createMemberLists(unset.own, { warn: () => undefined }).add(owner.did, FRIENDS, [friend.did])).ok).toBe(
+    true,
+  );
+  const other = await appWith(owner, narrow(FRIENDS, "update"));
+  const space = at(owner.did, FRIENDS);
+  expect((await other.post("com.atproto.space.updateSpace", { space, policy: OPEN })).ok).toBe(true);
+  expect(await unset.check()).toBe(true);
+  expect(await unset.rules(FRIENDS)).toMatchObject({ publicRead: false });
+  expect((await reader.read(friend.did, space, owner.did, CARD, RKEY)).ok).toBe(true);
+  expect(await strangerReads(owner.did, FRIENDS)).toBe(false);
+}, 60_000);
+
+test("a limit another app set stays, also as unset closes the space, and the member is told of it", async () => {
+  const owner = await newAccount();
+  const unset = await unsetFor(owner);
+  expect((await unset.save(FRIENDS)).ok).toBe(true);
+  const other = await appWith(owner, narrow(FRIENDS, "update"));
+  const allowedApps = ["https://other.example/client-metadata.json"];
+  const policy = { ...OPEN, allowedApps };
+  expect((await other.post("com.atproto.space.updateSpace", { space: at(owner.did, FRIENDS), policy })).ok).toBe(true);
+  expect(await unset.check()).toBe(true);
+  expect(await unset.rules(FRIENDS)).toMatchObject({ publicRead: false, allowedApps });
+  expect(unset.told).toEqual([`${FRIENDS} open`, `${FRIENDS} closed`, `${FRIENDS} limited`]);
+  // Unset proves to no space host which app it is, so it reads there no more, not even for the member themselves.
+  expect((await reader.read(owner.did, at(owner.did, FRIENDS), owner.did, CARD, RKEY)).ok).toBe(false);
+}, 60_000);
+
+test("a second open space with something of the member's is told of and left as it is", async () => {
+  const owner = await newAccount();
+  const unset = await unsetFor(owner);
+  expect((await unset.save(FRIENDS)).ok).toBe(true);
+  const grant = `atproto space:${FRIENDS}?skey=*&collection=${CARD}&action=create&manage=create`;
+  const other = await appWith(owner, grant);
+  const space = `at:space/${owner.did}/${FRIENDS}/other`;
+  const made = { spaceType: FRIENDS, skey: "other", policy: OPEN };
+  expect((await other.post("com.atproto.space.createSpace", made)).ok).toBe(true);
+  expect(await unset.check()).toBe(true);
+  // Empty, it is nobody's concern.
+  expect(unset.told).toEqual([]);
+  const record = { space, repo: owner.did, collection: CARD, rkey: RKEY, record: card };
+  expect((await other.post("com.atproto.space.createRecord", record)).ok).toBe(true);
+  expect(await unset.check()).toBe(true);
+  expect(unset.told).toEqual([`${FRIENDS} open`]);
+}, 60_000);
+
+// What docs/protocol/spaces.md says a sender can't know.
+test("a sender's grant writes to somebody's inbox and can't ask who may read it", async () => {
+  const owner = await newAccount();
+  const inbox = at(owner.did, INBOX);
+  const other = await appWith(owner, narrow(INBOX, "create"));
+  const made = { spaceType: INBOX, skey: "self", policy: { ...OPEN, publicWrite: true } };
+  expect((await other.post("com.atproto.space.createSpace", made)).ok).toBe(true);
+  const sender = await newAccount();
+  const unset = await unsetFor(sender);
+  const ask = async (method: string) => {
+    const path = `/xrpc/com.atproto.space.${method}?${new URLSearchParams({ space: inbox }).toString()}` as const;
+    const answer = await unset.session.fetchHandler(path, {});
+    return ((await answer.json()) as { error?: string }).error;
+  };
+  expect(await ask("getSpace")).toMatch(/NotAuthorized|ScopeMissing/);
+  expect(await ask("getDelegationToken")).toMatch(/ScopeMissing/);
+  const notice = { $type: "sh.unset.graph.friendRequest", createdAt: new Date().toISOString() };
+  const sent = await createForeignSpaceWrites(unset.own).put(sender.did, inbox, notice.$type, "self", notice);
+  expect(sent.ok).toBe(true);
+  // The recipient's own look closes it.
+  const theirs = await unsetFor(owner);
+  expect(await theirs.check()).toBe(true);
+  expect(await theirs.rules(INBOX)).toMatchObject({ publicRead: false, publicWrite: true });
 }, 60_000);

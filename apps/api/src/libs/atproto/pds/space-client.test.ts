@@ -29,6 +29,8 @@ type Options = {
   readonly rules?: Readonly<Record<string, Policy>>;
   /** What an `updateSpace` is answered with in place of being carried out. */
   readonly update?: () => Response;
+  /** The collection of one record the member has in a space, by the space's address. */
+  readonly holds?: Readonly<Record<string, string>>;
   /** Runs as a member is told of a space of theirs. */
   readonly telling?: () => void;
 };
@@ -37,7 +39,7 @@ type Options = {
 function pds(
   spaces: string[] = [],
   listing?: (usual: () => Response, cursor: string | undefined) => Promise<Response> | Response,
-  { rules = {}, update, telling }: Options = {},
+  { rules = {}, update, holds = {}, telling }: Options = {},
 ) {
   const records = new Map<string, unknown>();
   const policies = new Map<string, Policy>(Object.entries(rules));
@@ -86,7 +88,19 @@ function pds(
       case "/xrpc/com.atproto.space.getLatestCommit":
         return refused("RepoNotFound");
       case "/xrpc/com.atproto.space.listRecords":
-        return Response.json({ records: [] });
+        return Response.json({
+          records:
+            holds[body.space as string] === undefined
+              ? []
+              : [
+                  {
+                    collection: holds[body.space as string],
+                    rkey: "a",
+                    cid: "bafyreig5deljnyk6f3rjgqinajcuyx4umgrcjhponvl4oxzgj2xlqorxqi",
+                    value: {},
+                  },
+                ],
+        });
       case "/xrpc/com.atproto.space.applyWrites":
         return Response.json({
           results: (body.writes as { collection: string; rkey: string }[]).map(({ collection, rkey }) => ({
@@ -128,7 +142,7 @@ function pds(
     policyOf,
     own: createPrivateRecords(pdsCall),
     cards: createSpaceCardRepo(pdsCall),
-    check: createSpaceCheck(pdsCall),
+    check: createSpaceCheck(pdsCall, (_did, type) => Promise.resolve(void told.push(`${type} limited`))),
     lists: createMemberLists(pdsCall, { warn: () => undefined }),
     find: createSpaceFinder(pdsCall),
   };
@@ -285,13 +299,10 @@ describe("a space with other rules than unset gave it", () => {
     ["people on a list in the private space", PRIVATE, { $type: MEMBERS }, ["open", "closed"]],
     ["another app deciding who reads", PRIVATE, { $type: "com.atproto.managedspace.policy" }, ["open", "closed"]],
     ["a policy no one knows", FRIENDS, { $type: "org.example.policy" }, ["open", "closed"]],
-    ["the owner alone in a list space", FRIENDS, { $type: PERSONAL }, ["open", "closed"]],
     ["anyone reading", FRIENDS, OPEN, ["open", "closed"]],
     ["the list shown to anyone", FRIENDS, { $type: MEMBERS, publishMembers: true }, ["open", "closed"]],
     ["anyone writing", FRIENDS, { $type: MEMBERS, publicWrite: true }, []],
     ["the policy shown to anyone", FRIENDS, { $type: MEMBERS, publishPolicy: true }, []],
-    ["only some apps", FRIENDS, { $type: MEMBERS, allowedApps: [] }, []],
-    ["nobody writing to the inbox", "sh.unset.space.inbox", { $type: MEMBERS }, []],
   ])(
     "with %s is given unset's rules, and the member is told when others could read",
     async (_name, type, rule, told) => {
@@ -302,6 +313,62 @@ describe("a space with other rules than unset gave it", () => {
       expect(member.told).toEqual(told.map((state) => `${type} ${state}`));
     },
   );
+
+  test.each<[string, SpaceType, Policy]>([
+    ["the owner alone in a list space", FRIENDS, { $type: PERSONAL }],
+    ["only some apps", FRIENDS, { $type: MEMBERS, allowedApps: ["https://other.example/client.json"] }],
+    ["nobody writing to the inbox", "sh.unset.space.inbox", { $type: MEMBERS }],
+  ])(
+    "with %s, which lets in fewer, stays so, takes writes, and the member is told what it stops",
+    async (_n, type, rule) => {
+      const at = spaceAt(type, "self");
+      const member = pds([at], undefined, { rules: { [at]: rule } });
+      expect(await member.check(DID)).toBe(true);
+      expect((await member.lists.bar(DID, [])).ok && (await member.lists.add(DID, type as typeof FRIENDS, [])).ok).toBe(
+        true,
+      );
+      expect(member.policyOf(at)).toMatchObject(rule);
+      expect(member.asked).not.toContain("updateSpace");
+      expect(member.told).toEqual([`${type} limited`]);
+    },
+  );
+
+  test("that others can read is closed without letting in an app or a writer it kept out", async () => {
+    const some = { ...OPEN, allowedApps: ["https://other.example/client.json"] };
+    const member = pds([friends, inbox], undefined, { rules: { [friends]: some, [inbox]: OPEN } });
+    expect(await member.check(DID)).toBe(true);
+    expect(member.policyOf(friends)).toMatchObject({ publicRead: false, allowedApps: some.allowedApps });
+    expect(member.policyOf(inbox)).toMatchObject({ publicRead: false, publicWrite: false });
+  });
+
+  const second = spaceAt(PRIVATE, "3n3nuu23k2l2d");
+  test("that unset does not use, but that holds something of the member's, is told of and left as it is", async () => {
+    const member = pds([second, space], undefined, { rules: { [second]: OPEN }, holds: { [second]: "sh.unset.card" } });
+    expect(await member.check(DID)).toBe(true);
+    expect(member.told).toEqual([`${PRIVATE} open`]);
+    expect(member.asked).not.toContain("updateSpace");
+    // What unset does use is in order, so it takes writes.
+    expect((await member.own.put(DID, NOTE, "a", note("a"))).ok).toBe(true);
+  });
+
+  test.each([
+    ["holds nothing", undefined, OPEN],
+    ["holds only a mark of the order of writes", "sh.unset.fence", OPEN],
+    ["is the owner's alone", "sh.unset.card", { $type: PERSONAL }],
+  ])("that unset does not use is not told of when it %s", async (_name, collection, rule) => {
+    const holds = collection === undefined ? {} : { [second]: collection };
+    const member = pds([second, space], undefined, { rules: { [second]: rule }, holds });
+    expect(await member.check(DID)).toBe(true);
+    expect(member.told).toEqual([]);
+  });
+
+  test("still lets the member take out what is in it", async () => {
+    const member = pds([space], undefined, { rules: { [space]: OPEN }, update: missing });
+    const head = await member.cards.latestCommit(DID);
+    if (!head.ok) throw new Error("no head");
+    const gone = { op: "delete", collection: "sh.unset.card", rkey: "3jzfcijpj2z2a" } as const;
+    expect((await member.cards.applyWrites(DID, [gone], head.cid)).ok).toBe(true);
+  });
 
   test("lets nobody onto its list before it is closed", async () => {
     const member = pds([friends], undefined, { rules: { [friends]: OPEN }, update: missing });

@@ -1035,12 +1035,14 @@ them (`?records=delete`); without it they stay, as the member's own.
 ### A space another app opened
 
 Every write to a space of the member's first asks their server who may read it, unless unset made the space in that same
-step ([spaces](../../../docs/protocol/spaces.md#a-spaces-rules-are-read-before-each-write)). When the answer is not what unset gave
-it, `pdsCall` tells the member (`wiring/space-notices.ts`), gives the space its rules again, and runs the operation once
-more from its start. When that is not possible the operation is refused with `failed` and `pds.space_open` is logged,
-without an account. The graph job looks at all of a member's spaces on their first visit of a day (`onceADay` in
-`wiring/graph-job.ts`), in the member's turn and
-remembered in the process: a restart looks again.
+step or the write only deletes ([spaces](../../../docs/protocol/spaces.md#a-spaces-rules-are-read-before-each-write)).
+When it lets in more than unset's own rules, `pdsCall` tells the member (`wiring/space-notices.ts`), takes that back, and
+runs the operation once more from its start. When that is not possible the operation is refused with `failed` and
+`pds.space_open` is logged, without an account. The notice comes first: `insertState` says whether it was stored, an equal
+one is there, or neither, and in the last case nothing is changed.
+
+The graph job looks at all of a member's spaces on their first visit of a day (`onceADay` in `wiring/graph-job.ts`), in the
+member's turn and remembered in the process: a restart looks again.
 
 ## Data list
 

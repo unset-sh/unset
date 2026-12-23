@@ -54,6 +54,8 @@ import {
   isRecordVersion,
   latestRev,
   type ListedSpaceType,
+  narrowerThanOurs,
+  othersClosed,
   publicRecords,
   putMembers,
   createRecord,
@@ -62,9 +64,11 @@ import {
   readRecord,
   recordIn,
   removeMembers,
+  rulesKept,
   SPACE_POLICIES,
   spaceMembers,
   underOurRules,
+  usedOf,
   spaceRecords,
   type SpaceType,
   UNCHECKED,
@@ -213,11 +217,15 @@ export function createSpaceCardRepo(
         did,
         async (_agent, client) => {
           // One an earlier read of this turn found was not asked for its rules.
-          const known = remembered()?.get(`${type} ${did}`);
+          // What only takes away is never held up: it leaves less for others to read.
+          const removes = writes.every((write) => write.op === "delete");
+          const known = removes ? await spaceOfMember(client, did) : remembered()?.get(`${type} ${did}`);
           const space =
             known === undefined
               ? await spaceFor(did, () => ensureSpace(client, did, type))
-              : await underOurRules(client, known, type);
+              : removes
+                ? known
+                : await underOurRules(client, known, type);
           if ((await revOf(client, space)) !== rev) return { kind: "conflict" as const };
           return { kind: "saved" as const, records: await send(client, space, [...writes, ...pass.writes]) };
         },
@@ -623,20 +631,28 @@ export function createSpaceFinder(pdsCall: PdsCall) {
 }
 
 /**
- * Looks at the rules of each space `did` has and puts right what another app changed, also for a member who writes
- * nothing; the call tells them (pds-call.ts). False when one of them could not be asked now.
+ * Looks at the rules of each space `did` has, also for a member who writes nothing. One unset uses that others can read is
+ * put right, and the member is told of each (pds-call.ts); one it uses that keeps out who it is for is only told of, with
+ * `limited`. False when one of them could not be asked now.
  */
 export const createSpaceCheck =
-  (pdsCall: PdsCall) =>
+  (pdsCall: PdsCall, limited: (did: Did, type: SpaceType) => Promise<void>) =>
   async (did: Did): Promise<boolean> => {
     let asked = true;
-    for (const type of Object.keys(SPACE_POLICIES) as SpaceType[]) {
-      const look = async (client: Client) => {
-        const space = await findSpace(client, did, type);
-        if (space !== undefined) await underOurRules(client, space, type);
-      };
-      const result = await pdsCall(context(), did, (_agent, client) => look(client), { idempotent: true });
+    const look = async <T>(op: (client: Client) => Promise<T>): Promise<T | undefined> => {
+      const result = await pdsCall(context(), did, (_agent, client) => op(client), { idempotent: true });
       if (result.kind === "transient") asked = false;
+      return result.kind === "ok" ? result.value : undefined;
+    };
+    for (const type of Object.keys(SPACE_POLICIES) as SpaceType[]) {
+      const all = (await look((client) => allSpaces(client, did, type))) ?? [];
+      const used = usedOf(did, type, all);
+      if (used === undefined) continue;
+      const narrower = await look(async (client) => narrowerThanOurs(type, await rulesKept(client, used, type)));
+      if (narrower === true) await limited(did, type);
+      // Last, so that the newest thing the member reads of these spaces is that one is open.
+      const others = all.filter((space) => space !== used);
+      if (others.length > 0) await look((client) => othersClosed(client, others, type));
     }
     return asked;
   };

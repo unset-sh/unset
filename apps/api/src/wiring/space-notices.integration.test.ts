@@ -18,32 +18,68 @@ beforeAll(async () => {
 });
 afterAll(() => postgres.stop());
 
-const ME = `did:plc:${"a".repeat(24)}` as Did;
-
-test("a member is told once a day of each space, while it is open and once it is closed, whatever they hide", async () => {
-  const userId = (await signUp((text) => postgres.sql(database, text), ME))[0] ?? "";
+const viewerOf = (userId: string) => ({ userId, sessionId: crypto.randomUUID(), sessionCreatedAt: new Date(0) });
+/** A new member, what tells them, and what their list then says, newest first. */
+async function member(did: Did) {
+  const userId = (await signUp((text) => postgres.sql(database, text), did))[0] ?? "";
   const store = createNotificationStore(backend);
-  const tell = spaceNotices(async (did) => (did === ME ? userId : null), store);
-  // Every write to a space that stays open finds it again.
-  for (const _write of [1, 2]) await tell(ME, "sh.unset.space.private", "open");
-  await tell(ME, "sh.unset.space.private", "closed");
-  await tell(ME, "sh.unset.space.friends", "open");
-  const viewer = { userId, sessionId: crypto.randomUUID(), sessionCreatedAt: new Date(0) };
-  const { entries } = await store.list(viewer, 10);
+  const listed = async () =>
+    (await store.list(viewerOf(userId), 20)).entries.map(({ reason, topic }) => `${reason}: ${topic}`);
+  return { userId, tell: spaceNotices(async (asked) => (asked === did ? userId : null), store), listed };
+}
+const [A, B, C, D] = ["a", "b", "c", "d"].map((letter) => `did:plc:${letter.repeat(24)}` as Did) as [
+  Did,
+  Did,
+  Did,
+  Did,
+];
+const PRIVATE = "sh.unset.space.private";
+
+test("a member is told once a day of each space and state, whatever they hide", async () => {
+  const { tell, listed } = await member(A);
+  // Every write to a space that stays open finds it again: an equal notice is there, and that is enough.
+  for (const _write of [1, 2]) await tell(A, PRIVATE, "open");
+  for (const _write of [1, 2]) await tell(A, PRIVATE, "closed");
+  await tell(A, "sh.unset.space.friends", "open");
+  for (const _look of [1, 2]) await tell(A, "sh.unset.space.friends", "limited");
+  await tell(A, "sh.unset.space.friends", "open");
   // Listed though the member's choices were never read, as any other sender's would not be.
-  expect(entries.map(({ reason, topic }) => `${reason}: ${topic}`)).toEqual([
+  expect(await listed()).toEqual([
+    "space_limited: what you share with friends",
     "space_open: what you share with friends",
     "space_closed: what you keep to yourself",
     "space_open: what you keep to yourself",
   ]);
 });
 
-test("each kind of space has words of its own, and someone who is no member is told nothing", async () => {
+test("a space opened again after it was closed is told of again on the same day", async () => {
+  const { tell, listed } = await member(B);
+  for (const state of ["open", "closed", "open", "open"] as const) await tell(B, PRIVATE, state);
+  expect((await listed()).map((entry) => entry.split(":")[0])).toEqual(["space_open", "space_closed", "space_open"]);
+});
+
+test("two writes that find a space open together leave one notice", async () => {
+  const { tell, listed } = await member(C);
+  await Promise.all([1, 2, 3, 4].map(() => tell(C, PRIVATE, "open")));
+  expect(await listed()).toHaveLength(1);
+});
+
+test("a notice that cannot be stored throws, so nothing is changed: no member, or one who is leaving", async () => {
+  const { tell } = await member(D);
+  await expect(tell(A, PRIVATE, "open")).rejects.toThrow("notification.space_refused");
+  await postgres.sql(
+    database,
+    `INSERT INTO app.erasure_pending (did, next_at, kind) VALUES ('${D}', now(), 'deletion')`,
+  );
+  await expect(tell(D, PRIVATE, "open")).rejects.toThrow("notification.space_refused");
+});
+
+test("each kind of space has words of its own", async () => {
   const sent: (string | undefined)[] = [];
-  const store = { insertUnder: async (_user: string, { topic }: { topic?: string }) => (sent.push(topic), true) };
-  const tell = spaceNotices(async (did) => (did === ME ? "user" : null), store);
-  for (const type of Object.keys(SPACE_POLICIES)) await tell(ME, type, "open");
+  const store = {
+    insertState: async (_user: string, { topic }: { topic?: string }) => (sent.push(topic), "stored" as const),
+  };
+  const tell = spaceNotices(async () => "user", store);
+  for (const type of Object.keys(SPACE_POLICIES)) await tell(A, type, "open");
   expect(new Set(sent).size).toBe(Object.keys(SPACE_POLICIES).length);
-  await tell(`did:plc:${"b".repeat(24)}` as Did, "sh.unset.space.private", "open");
-  expect(sent).toHaveLength(Object.keys(SPACE_POLICIES).length);
 });

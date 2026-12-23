@@ -3,6 +3,7 @@
 // (group-host/as-group.ts). Reading a space as somebody else needs a credential: ../space-reader.ts.
 import type { Client } from "@atproto/lex-client";
 import { lexicons } from "@atproto/lex-space";
+import { sh } from "@unset-sh/lexicons";
 import { changeTime, withinTime } from "../../../shared/change-time.ts";
 import type { Did } from "../../../shared/identity/index.ts";
 import { asSent, type Json, LISTED, RECORD } from "../as-sent.ts";
@@ -307,6 +308,10 @@ export async function findSpace(
   return other;
 }
 
+/** Which of `all` the member's spaces of `type` unset uses, as `findSpace` says. */
+export const usedOf = (did: Did, type: SpaceType, all: readonly string[]): string | undefined =>
+  all.find((space) => space === `at:space/${did}/${type}/self`) ?? all[0];
+
 /** Every space of `type` the member has. Unset makes one of each; another app with the grant may have made more. */
 export async function allSpaces(client: Client, did: Did, type: ListedSpaceType): Promise<string[]> {
   const found: string[] = [];
@@ -320,15 +325,30 @@ type Rules = Json & { readonly $type?: unknown };
 const UNSAID = { publicRead: false, publicWrite: false, publishPolicy: false, publishMembers: false } as const;
 
 /**
- * Whether `rules` are the ones unset gives a space of `type`. A field that is not known here counts for nothing: what
- * cannot safely be ignored comes as a policy of another type (policy.js, `normalizePolicy`), which is never the same.
+ * What `rules` let others do that unset's for a space of `type` do not: `read` what is in it or who is on its list, or
+ * something `else`. A field that is not known here counts for nothing: what cannot safely be ignored comes as a policy of
+ * another type (policy.js, `normalizePolicy`), and one of those may let in anyone. The owner alone is never too many.
  */
-function isOurs(type: SpaceType, rules: Rules): boolean {
+function widerThanOurs(type: SpaceType, rules: Rules): "read" | "else" | undefined {
   const ours: Rules = { ...UNSAID, ...SPACE_POLICIES[type] };
-  if (rules.$type !== ours.$type) return false;
-  if (rules.$type === PERSONAL.$type) return true;
-  const fields = Object.keys(UNSAID) as (keyof typeof UNSAID)[];
-  return rules.allowedApps === undefined && fields.every((field) => (rules[field] ?? false) === ours[field]);
+  if (rules.$type === PERSONAL.$type) return undefined;
+  if (rules.$type !== ours.$type || rules.publicRead === true || rules.publishMembers === true) return "read";
+  return rules.publishPolicy === true || (rules.publicWrite === true && ours.publicWrite !== true) ? "else" : undefined;
+}
+
+/**
+ * Whether `rules` keep out people or apps that a space of `type` is for: the owner alone in a space with a list, an inbox
+ * nobody may write to, or a list of apps, which unset is never on, as it does not prove to a space host which app it is
+ * (authorizeCredential in @atproto/pds 0.6.0 dist/space-policy/manager.js). Unset leaves such rules as they are.
+ */
+export function narrowerThanOurs(type: SpaceType, rules: Rules): boolean {
+  const ours: Rules = SPACE_POLICIES[type];
+  if (ours.$type === PERSONAL.$type) return false;
+  return (
+    rules.$type === PERSONAL.$type ||
+    (rules.$type === ours.$type &&
+      (rules.allowedApps !== undefined || (ours.publicWrite === true && rules.publicWrite !== true)))
+  );
 }
 
 /** Who may read, write and see the list of `space`, as its host says now. */
@@ -340,9 +360,20 @@ async function rulesOf(client: Client, space: string): Promise<Rules> {
   return policy as Rules;
 }
 
-/** Gives `space` unset's rules, whole: an update replaces the policy. Whether it has them then. */
-async function giveRules(client: Client, space: string, type: SpaceType): Promise<boolean> {
-  const body = { space, policy: SPACE_POLICIES[type] } as unknown as lexicons.com.atproto.space.updateSpace.$InputBody;
+/**
+ * Takes back what `found` lets others do, and keeps whom it keeps out: an update replaces the policy whole, and one of the
+ * same type leaves the list of people as it is. Whether that is so then, as the host says when asked again.
+ */
+async function narrow(client: Client, space: string, type: SpaceType, found: Rules): Promise<boolean> {
+  const ours: Rules = SPACE_POLICIES[type];
+  const kept =
+    found.$type !== ours.$type || ours.$type === PERSONAL.$type
+      ? {}
+      : {
+          ...(found.allowedApps === undefined ? {} : { allowedApps: found.allowedApps }),
+          ...(ours.publicWrite === true ? { publicWrite: found.publicWrite === true } : {}),
+        };
+  const body = { space, policy: { ...ours, ...kept } } as unknown as lexicons.com.atproto.space.updateSpace.$InputBody;
   try {
     await client.xrpc(spaces.updateSpace, { ...UNCHECKED, body });
   } catch (error) {
@@ -350,20 +381,51 @@ async function giveRules(client: Client, space: string, type: SpaceType): Promis
     if (kind === "scope_missing" || kind === "rejected") return false;
     throw error;
   }
-  return isOurs(type, await rulesOf(client, space));
+  return widerThanOurs(type, await rulesOf(client, space)) === undefined;
 }
 
 /**
- * `space`, which unset did not just make, once it has the rules unset gives one of `type`; otherwise this throws, and
- * nothing may be written there. Another app the member let make or change their spaces may have given it others, at any
- * time, so it is asked before each write. shortcut: a change between this and the write is not seen until the next one,
- * as no write takes the rules it was sent under; upgrade when the space API has such a condition.
+ * `space`, which unset did not just make, once it lets in nobody that unset's rules for `type` do not; otherwise this
+ * throws, and nothing may be written there. Another app the member let make or change their spaces may have given it
+ * others, at any time, so it is asked before each write. shortcut: a change between this and the write is not seen until
+ * the next one, as no write takes the rules it was sent under; upgrade when the space API has such a condition.
  */
 export async function underOurRules(client: Client, space: string, type: SpaceType): Promise<string> {
+  await rulesKept(client, space, type);
+  return space;
+}
+
+/** The rules of `space`, once `underOurRules` has nothing against them. */
+export async function rulesKept(client: Client, space: string, type: SpaceType): Promise<Rules> {
   const rules = await rulesOf(client, space);
-  if (isOurs(type, rules)) return space;
-  const open = rules.$type !== SPACE_POLICIES[type].$type || rules.publicRead === true || rules.publishMembers === true;
-  throw new SpaceRulesError({ spaceType: type, open, correct: () => giveRules(client, space, type) });
+  const wider = widerThanOurs(type, rules);
+  if (wider === undefined) return rules;
+  throw new SpaceRulesError({
+    spaceType: type,
+    open: wider === "read",
+    correct: () => narrow(client, space, type, rules),
+  });
+}
+
+/**
+ * Throws when one of `others`, spaces of `type` that unset does not use, can be read by others and holds something of the
+ * member's, so that they are told. Whose it is nobody can say, so it is never changed.
+ */
+export async function othersClosed(client: Client, others: readonly string[], type: SpaceType): Promise<void> {
+  for (const space of others)
+    if (widerThanOurs(type, await rulesOf(client, space)) === "read" && (await holdsAnything(client, space)))
+      throw new SpaceRulesError({ spaceType: type, open: true, correct: () => Promise.resolve(false) });
+}
+
+/** Whether the member has a record in `space`, one that only orders writes (space-fence.ts) aside. */
+async function holdsAnything(client: Client, space: string): Promise<boolean> {
+  try {
+    for await (const page of spaceRecords(client, space, undefined, listingAllowance(), true))
+      if (page.some(({ collection }) => collection !== sh.unset.fence.$type)) return true;
+  } catch (error) {
+    if (!isNotFound(error)) throw error;
+  }
+  return false;
 }
 
 /**

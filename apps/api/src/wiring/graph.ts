@@ -35,6 +35,7 @@ import { memberPreferencesRecord } from "./preferences-record.ts";
 import { type Logger, warnOf, warnOnFailure } from "../shared/log/index.ts";
 import { timedStep } from "../shared/log/steps.ts";
 import type { ChatAccounts } from "./chat-accounts.ts";
+import { spaceNotices } from "./space-notices.ts";
 import type { Stores } from "./stores.ts";
 
 /**
@@ -156,7 +157,9 @@ export function wireGraph(deps: GraphDeps, chatBlocks: ChatAccounts["chatBlocks"
       hold: turns(memberServerLockPool, LockNamespace.graph, { leaves: 1, job: true }),
       memberUser,
       pdsOf: (did) => identity.pdsOf(did),
-      checkSpaces: createSpaceCheck(pdsCall),
+      checkSpaces: createSpaceCheck(pdsCall, (did, type) =>
+        spaceNotices(memberUser, notificationStore)(did, type, "limited").catch(warnOf(log, "pds.space_untold")),
+      ),
     },
     jobs,
   );
