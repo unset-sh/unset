@@ -202,6 +202,53 @@ function writesTogether(pdsCall: PdsCall, count: number): PdsCall {
 /** The 26 bytes of the smallest WebP; the PDS reads a blob's type from the request and checks its hash alone. */
 const WEBP = new Uint8Array(Buffer.from("UklGRhIAAABXRUJQVlA4TAYAAAAvQWxvAGs=", "base64"));
 
+describe("a bookmark, the community's record type, with the grant a sign-in gives", () => {
+  const BOOKMARK = "community.lexicon.bookmarks.bookmark";
+  const record = { $type: BOOKMARK, subject: "https://example.com/a", createdAt: "2026-12-22T12:00:00.000Z" };
+
+  test("is written, listed, removed, and taken with the account, in the private space", async () => {
+    const m = await signedIn(SCOPE);
+    const own = createPrivateRecords(m.pdsCall);
+    const listed = async () => {
+      const held = await own.list(m.did, BOOKMARK);
+      if (!held.ok) throw new Error(held.failure);
+      return held.value;
+    };
+    expect(await own.put(m.did, BOOKMARK, KEY, record)).toMatchObject({ ok: true });
+    const [saved] = await listed();
+    expect(saved).toMatchObject({ rkey: KEY, value: record });
+    expect(await own.removeVersion(m.did, BOOKMARK, KEY, saved?.cid ?? "")).toEqual({ ok: true, value: "removed" });
+    expect(await listed()).toEqual([]);
+
+    expect(await own.put(m.did, BOOKMARK, KEY, record)).toMatchObject({ ok: true });
+    expect(await m.cleanUp()).toBe("ok");
+    expect(await listed()).toEqual([]);
+    expect(m.logged).not.toContain("pds.scope_missing");
+  }, 60_000);
+
+  test("cannot be written where others could read it", async () => {
+    const m = await signedIn(SCOPE);
+    const put = (method: string, body: object) =>
+      m.pdsCall(
+        context(),
+        m.did,
+        async (agent) => {
+          const answer = await agent.fetchHandler(`/xrpc/${method}`, {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ repo: m.did, collection: BOOKMARK, rkey: KEY, record, ...body }),
+          });
+          return answer.status;
+        },
+        { idempotent: true },
+      );
+    expect(await put("com.atproto.repo.putRecord", {})).toEqual({ kind: "ok", value: 403 });
+    expect(await firstCard(m.space(AUDIENCE_SPACES.followers), m.did)).toMatchObject({ ok: true });
+    const space = `at:space/${m.did}/${AUDIENCE_SPACES.followers}/self`;
+    expect(await put("com.atproto.space.putRecord", { space })).toEqual({ kind: "ok", value: 403 });
+  }, 60_000);
+});
+
 describe("a sign-in, in the member's public repo through the official client", () => {
   test("commits a card and a page on the head it read, and conflicts on an older one", async () => {
     const m = await signedIn(SCOPE);

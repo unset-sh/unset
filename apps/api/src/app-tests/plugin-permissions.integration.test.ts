@@ -47,9 +47,7 @@ const AT = "2026-12-08T01:02:03.000Z";
 
 /** A valid input for each operation a plugin calls. Every operation has one here, or is an event. */
 const INPUTS: Record<Exclude<OperationName, EventName>, unknown> = {
-  "sh.unset.plugin.bookmark.add": { href: "/a" },
-  "sh.unset.plugin.bookmark.list": {},
-  "sh.unset.plugin.bookmark.remove": { key: "a".repeat(32) },
+  "sh.unset.plugin.bookmark.add": { subject: "https://example.com/a" },
   "sh.unset.plugin.notify": { text: "Hello" },
   "sh.unset.plugin.profile.read": {},
   "sh.unset.plugin.settings.read": {},
@@ -256,10 +254,7 @@ beforeAll(async () => {
           return true;
         },
       }),
-      saveBookmark: async () => ({ key: "a".repeat(32) }),
-      listBookmarks: async () => [],
-      removeBookmark: async () => "removed",
-      clearBookmarkPlaces: async () => stopping("the bookmark places"),
+      saveBookmark: async () => "saved",
     },
     data: {
       ...stored,
@@ -324,9 +319,9 @@ beforeEach(async () => {
   for (const did of [ME, OTHER]) for (const name of ["one", "two"]) await store.remove(did, name);
 });
 
-test("the calls and the events are the nine operations a member can grant", () => {
+test("the calls and the events are the seven operations a member can grant", () => {
   expect(new Set([...CALLS, ...EVENTS].map((operation) => grantOf(operation)))).toEqual(new Set(GRANTS));
-  expect(GRANTS).toHaveLength(9);
+  expect(GRANTS).toHaveLength(7);
 });
 
 describe("an installed plugin", () => {
@@ -412,7 +407,7 @@ describe("an installed plugin", () => {
   describe("a removal that stops part-way", () => {
     const step = "sh.unset.plugin.settings.read";
     const event = EVENTS[0] as EventName;
-    test.each(["the stored values", "the bookmark places", "the record"] as const)(
+    test.each(["the stored values", "the record"] as const)(
       "at %s leaves the plugin able to do nothing, and removing again finishes",
       async (failing) => {
         await install(ME, [step, event]);
@@ -829,7 +824,7 @@ describe("a member's run", () => {
 describe("what a member took back or removed", () => {
   const READ = "sh.unset.plugin.storage.read";
   const WRITE = "sh.unset.plugin.storage.write";
-  const LIST = "sh.unset.plugin.bookmark.list";
+  const ADD = "sh.unset.plugin.bookmark.add";
   const as = async (method: string, path: string, body?: unknown, api = app) => {
     const response = await api.handle(
       new Request(`http://backend${path}`, {
@@ -842,7 +837,7 @@ describe("what a member took back or removed", () => {
   };
   const agree = async (operations: readonly OperationName[]) =>
     (await as("PUT", "/me/plugins/one", { operations, author: AUTHOR })).status;
-  const may = (operation: typeof READ | typeof WRITE | typeof LIST) => {
+  const may = (operation: typeof READ | typeof WRITE | typeof ADD) => {
     plugin = (core) => callCore(core, operation, INPUTS[operation]);
     return run(ME);
   };
@@ -863,13 +858,13 @@ describe("what a member took back or removed", () => {
        CREATE TRIGGER fail_write AFTER UPDATE ON app.plugin_installation FOR EACH ROW EXECUTE FUNCTION public.fail_write()`,
     );
     try {
-      expect(await agree([READ, LIST])).toBe(500);
-      expect([await may(READ), await may(WRITE), await may(LIST)]).toEqual(["ok", "ok", "denied"]);
+      expect(await agree([READ, ADD])).toBe(500);
+      expect([await may(READ), await may(WRITE), await may(ADD)]).toEqual(["ok", "ok", "denied"]);
     } finally {
       await postgres.sql(database, "DROP FUNCTION public.fail_write() CASCADE");
     }
-    expect(await agree([READ, LIST])).toBe(204);
-    expect([await may(READ), await may(WRITE), await may(LIST)]).toEqual(["ok", "denied", "ok"]);
+    expect(await agree([READ, ADD])).toBe(204);
+    expect([await may(READ), await may(WRITE), await may(ADD)]).toEqual(["ok", "denied", "ok"]);
   });
 
   describe("a removal that did not finish", () => {

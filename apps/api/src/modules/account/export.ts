@@ -108,7 +108,7 @@ export const SPACE_COLLECTIONS = {
     "sh.unset.card",
     "sh.unset.embed.image",
     "sh.unset.preferences",
-    "sh.unset.bookmark",
+    "community.lexicon.bookmarks.bookmark",
     "sh.unset.graph.follow",
     "sh.unset.graph.friend",
     "sh.unset.graph.answer",

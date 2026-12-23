@@ -8,10 +8,11 @@ import type { Authorizer } from "../../shared/authz/index.ts";
 import type { CardRepo, SpaceCardRepo } from "../../shared/documents/card-repo.ts";
 import type { Did } from "../../shared/identity/index.ts";
 import { levelHeld, type Narrowings } from "../../shared/documents/narrowing.ts";
+import { MAIN_PAGE, PAGE_COLLECTION } from "../../shared/documents/visibility.ts";
 import { DISCOVERABILITY_OFF, searchPresence } from "./discoverability/discoverability.ts";
 import type { DiscoverabilityPort } from "./discoverability/contracts.ts";
 import type { PublicPages } from "../../shared/authz/public-page.ts";
-import { createVisibleCards } from "./visible-cards.ts";
+import { addressIn, createVisibleCards } from "./visible-cards.ts";
 import { ALWAYS, fieldProblem, problem, UNTRUSTED_ORIGIN } from "../../shared/http/problem.ts";
 import { unreachable } from "../../utils/unreachable.ts";
 import { within } from "../../utils/within.ts";
@@ -298,8 +299,12 @@ export function plugin({
               : await seeing;
           if (!seen.ok) return status(503, problem(503, seen.reason));
           const unpublished = result.noPage === true || visibility === "only-me" || visibility === "owner-only";
+          const address = seen.restricted
+            ? undefined
+            : addressIn(owner, visibility, `at://${owner}/${PAGE_COLLECTION}/${MAIN_PAGE}`);
           const answer = {
             ...shown,
+            ...(address === undefined ? {} : { address }),
             cards: presentCards(seen.cards, seen.open ?? result.cards),
             ...(seen.restricted ? { restricted: true as const } : {}),
             // A page kept from this reader is never offered to search, whatever its record says.

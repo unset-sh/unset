@@ -6,7 +6,8 @@
     "com.atproto.repo.putRecord",
     "com.atproto.repo.strongRef",
     "com.atproto.sync.getLatestCommit",
-    "com.atproto.sync.getRepoStatus"
+    "com.atproto.sync.getRepoStatus",
+    "community.lexicon.bookmarks.bookmark"
   ],
   "resolutions": {
     "com.atproto.repo.applyWrites": {
@@ -36,6 +37,10 @@
     "com.atproto.sync.getRepoStatus": {
       "uri": "at://did:plc:6msi3pj7krzih5qxqtryxlzw/com.atproto.lexicon.schema/com.atproto.sync.getRepoStatus",
       "cid": "bafyreidv752rhe2abwz2rp2akok2gnopmsk4wlwrwsf22uwhfzst6nh4ry"
+    },
+    "community.lexicon.bookmarks.bookmark": {
+      "uri": "at://did:plc:mtr7qrqtcyseedx3jyr5o7db/com.atproto.lexicon.schema/community.lexicon.bookmarks.bookmark",
+      "cid": "bafyreiby3jhu3arnurt36v56qmcubzr365akbxemzhoymfxhm2hkjtihta"
     }
   }
 }

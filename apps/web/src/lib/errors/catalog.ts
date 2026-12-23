@@ -90,6 +90,7 @@ export const ERROR_CODES = {
   "graph.unavailable": { status: 503, public: true },
   // Bookmarks: pages, communities and cards a member saved.
   "bookmarks.full": { status: 409, public: true },
+  "bookmarks.changed": { status: 409, public: true },
   "bookmarks.unavailable": { status: 503, public: true },
   // Reading an article's page for its card.
   "link.unreadable": { status: 422, public: true },

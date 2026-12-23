@@ -55,28 +55,17 @@ test("fills in options the member never set", async () => {
   expect(await call("sh.unset.plugin.settings.read", {})).toEqual({ ok: true, value: { values: { tone: "calm" } } });
 });
 
-test("keeps the plugin's bookmarks: one per record or place, newest first, removed by key", async () => {
-  const marking = parseManifest({
-    ...(manifest as object),
-    operations: ["sh.unset.plugin.bookmark.add", "sh.unset.plugin.bookmark.list", "sh.unset.plugin.bookmark.remove"],
-  });
+test("saves bookmarks, answering a second save of one address as the first, up to the hour's limit", async () => {
+  const marking = parseManifest({ ...(manifest as object), operations: ["sh.unset.plugin.bookmark.add"] });
   if ("refused" in marking) throw new Error(marking.why);
-  const { call } = fakeCore({ manifest: marking, granted: marking.operations });
+  const { call, bookmarks } = fakeCore({ manifest: marking, granted: marking.operations });
+  const add = (subject: string) => call("sh.unset.plugin.bookmark.add", { subject });
   const post = "at://did:plc:aaaaaaaaaaaaaaaaaaaaaaaa/app.bsky.feed.post/3l";
-  const first = await call("sh.unset.plugin.bookmark.add", { subject: post });
-  expect(await call("sh.unset.plugin.bookmark.add", { subject: post })).toEqual(first);
-  const place = await call("sh.unset.plugin.bookmark.add", { href: "list?id=7" });
-  if (!first.ok || !place.ok) throw new Error("not saved");
-  const key = (first.value as { key: string }).key;
-  expect(key).toMatch(/^[a-z2-7]{32}$/);
-  const listed = await call("sh.unset.plugin.bookmark.list", {});
-  expect(listed.ok && (listed.value as { bookmarks: { href?: string }[] }).bookmarks.map((b) => b.href)).toEqual([
-    "list?id=7",
-    undefined,
-  ]);
-  expect(await call("sh.unset.plugin.bookmark.remove", { key })).toEqual({ ok: true, value: {} });
-  expect(await call("sh.unset.plugin.bookmark.remove", { key })).toEqual({ ok: false, error: "not_found" });
-  expect(await call("sh.unset.plugin.bookmark.add", { href: "a b" })).toEqual({ ok: false, error: "invalid" });
-  for (let i = 3; i < LIMITS.bookmarksPerHour; i++) await call("sh.unset.plugin.bookmark.add", { subject: post });
-  expect(await call("sh.unset.plugin.bookmark.add", { subject: post })).toEqual({ ok: false, error: "rate_limited" });
+  expect(await add(post)).toEqual({ ok: true, value: {} });
+  expect(await add(post)).toEqual({ ok: true, value: {} });
+  expect(await add("https://example.com/a")).toEqual({ ok: true, value: {} });
+  expect(await add("list?id=7")).toEqual({ ok: false, error: "invalid" });
+  expect([...bookmarks]).toEqual([post, "https://example.com/a"]);
+  for (let i = 3; i < LIMITS.bookmarksPerHour; i++) await add(post);
+  expect(await add(post)).toEqual({ ok: false, error: "rate_limited" });
 });

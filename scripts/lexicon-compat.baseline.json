@@ -27,6 +27,55 @@
       "kind": "removed-lexicon",
       "detail": "removed",
       "reason": "Replaced by a section of sh.unset.preferences before the lexicon was published or members outside staging kept the record: one record holds all of a member's private choices."
+    },
+    {
+      "nsid": "sh.unset.bookmark",
+      "path": "sh.unset.bookmark",
+      "kind": "removed-lexicon",
+      "detail": "removed",
+      "reason": "Never published. Bookmarks are the community's record, community.lexicon.bookmarks.bookmark, in the member's private space."
+    },
+    {
+      "nsid": "sh.unset.plugin.bookmark.add",
+      "path": "sh.unset.plugin.bookmark.add#main.input.schema.subject",
+      "kind": "made-required",
+      "detail": "required now",
+      "reason": "Never published, and only our own Hello plugin asked for it. A plugin may only add a bookmark, by an address that opens on its own, and is not told whether the member had it."
+    },
+    {
+      "nsid": "sh.unset.plugin.bookmark.add",
+      "path": "sh.unset.plugin.bookmark.add#main.input.schema.subject",
+      "kind": "changed-type",
+      "detail": "format at-uri became uri",
+      "reason": "Never published, and only our own Hello plugin asked for it. A plugin may only add a bookmark, by an address that opens on its own, and is not told whether the member had it."
+    },
+    {
+      "nsid": "sh.unset.plugin.bookmark.add",
+      "path": "sh.unset.plugin.bookmark.add#main.input.schema.href",
+      "kind": "removed-field",
+      "detail": "removed",
+      "reason": "Never published, and only our own Hello plugin asked for it. A plugin may only add a bookmark, by an address that opens on its own, and is not told whether the member had it."
+    },
+    {
+      "nsid": "sh.unset.plugin.bookmark.add",
+      "path": "sh.unset.plugin.bookmark.add#main.output.schema.key",
+      "kind": "removed-field",
+      "detail": "removed",
+      "reason": "Never published, and only our own Hello plugin asked for it. A plugin may only add a bookmark, by an address that opens on its own, and is not told whether the member had it."
+    },
+    {
+      "nsid": "sh.unset.plugin.bookmark.list",
+      "path": "sh.unset.plugin.bookmark.list",
+      "kind": "removed-lexicon",
+      "detail": "removed",
+      "reason": "Never published, and only our own Hello plugin asked for it. A plugin may only add a bookmark, by an address that opens on its own, and is not told whether the member had it."
+    },
+    {
+      "nsid": "sh.unset.plugin.bookmark.remove",
+      "path": "sh.unset.plugin.bookmark.remove",
+      "kind": "removed-lexicon",
+      "detail": "removed",
+      "reason": "Never published, and only our own Hello plugin asked for it. A plugin may only add a bookmark, by an address that opens on its own, and is not told whether the member had it."
     }
   ],
   "lexicons": {
@@ -347,6 +396,31 @@
           "errors": [{ "name": "RepoNotFound" }]
         }
       }
+    },
+    "community.lexicon.bookmarks.bookmark": {
+      "id": "community.lexicon.bookmarks.bookmark",
+      "defs": {
+        "main": {
+          "key": "tid",
+          "type": "record",
+          "record": {
+            "type": "object",
+            "required": ["subject", "createdAt"],
+            "properties": {
+              "tags": {
+                "type": "array",
+                "items": { "type": "string" },
+                "description": "Tags for content the bookmark may be related to, for example 'news' or 'funny videos'"
+              },
+              "subject": { "type": "string", "format": "uri" },
+              "createdAt": { "type": "string", "format": "datetime" }
+            }
+          },
+          "description": "Record bookmarking a link to come back to later."
+        }
+      },
+      "$type": "com.atproto.lexicon.schema",
+      "lexicon": 1
     },
     "sh.unset.actor.page": {
       "lexicon": 1,
@@ -674,56 +748,6 @@
               "action": ["read"]
             }
           ]
-        }
-      }
-    },
-    "sh.unset.bookmark": {
-      "lexicon": 1,
-      "id": "sh.unset.bookmark",
-      "defs": {
-        "main": {
-          "type": "record",
-          "key": "any",
-          "description": "Something the writer saved to find again. It holds exactly one of `subject`, any record's at:// address, or `place`, a place in a plugin's page. Kept in the writer's private space, so only the writer and the apps it allows see it; the owner of what was saved is never told. The record key is the lowercase base32 (RFC 4648, no padding) of the first 20 bytes of the SHA-256 of `subject`, or of `<plugin>#<href>` for a place, so there is at most one per subject or place. Readers show a page (sh.unset.actor.page) or card (sh.unset.card) as such, any other record as a plain link, and one they can no longer reach as gone.",
-          "record": {
-            "type": "object",
-            "required": ["createdAt"],
-            "properties": {
-              "subject": {
-                "type": "string",
-                "format": "at-uri",
-                "maxLength": 2048,
-                "description": "at:// address of what was saved, written with the DID: a page (`at://<did>/sh.unset.actor.page/self` is an account's main page or a community's Overview), a card (`at://<did>/sh.unset.card/<rkey>`) or any other record, such as a Bluesky post."
-              },
-              "place": {
-                "type": "ref",
-                "ref": "#place",
-                "description": "A place in a plugin's page, which opens with `href` as its location hash."
-              },
-              "via": {
-                "type": "string",
-                "maxLength": 40,
-                "description": "The name of the plugin that saved it, as its manifest gives it. Left out when the writer saved it themselves."
-              },
-              "createdAt": { "type": "string", "format": "datetime", "description": "When it was saved." }
-            }
-          }
-        },
-        "place": {
-          "type": "object",
-          "required": ["plugin", "href"],
-          "properties": {
-            "plugin": {
-              "type": "string",
-              "maxLength": 40,
-              "description": "The plugin's name, as its manifest gives it."
-            },
-            "href": {
-              "type": "string",
-              "maxLength": 200,
-              "description": "1 to 200 of A-Z, a-z, 0-9 and -._~/?=&%, as sh.unset.plugin.notify's href."
-            }
-          }
         }
       }
     },
@@ -1645,7 +1669,7 @@
     "sh.unset.plugin.bookmark.add": {
       "lexicon": 1,
       "id": "sh.unset.plugin.bookmark.add",
-      "description": "A Core operation for plugins: save something to the member's bookmarks, marked as saved by this plugin. Give exactly one of `subject` or `href`. Saving what the member already keeps answers the same key and changes nothing.",
+      "description": "A Core operation for plugins: save something to the member's bookmarks. It answers the same whether or not the member had saved it already, and a plugin cannot list or remove bookmarks. What is saved stays the member's when the plugin is removed.",
       "defs": {
         "main": {
           "type": "procedure",
@@ -1653,99 +1677,22 @@
             "encoding": "application/json",
             "schema": {
               "type": "object",
+              "required": ["subject"],
               "properties": {
                 "subject": {
                   "type": "string",
-                  "format": "at-uri",
+                  "format": "uri",
                   "maxLength": 2048,
-                  "description": "at:// address of any record, written with the DID, such as a Bluesky post."
-                },
-                "href": {
-                  "type": "string",
-                  "maxLength": 200,
-                  "description": "A place in this plugin's own page, opened with it as its location hash, as sh.unset.plugin.notify's href. 1 to 200 of A-Z, a-z, 0-9 and -._~/?=&%."
+                  "description": "What to save: the at:// address of any record, written with the DID, such as a Bluesky post; the at:space address of a page or card in its owner's sh.unset.space.followers, friends or chosen; or an http(s) link."
                 }
               }
             }
           },
-          "output": {
-            "encoding": "application/json",
-            "schema": {
-              "type": "object",
-              "required": ["key"],
-              "properties": {
-                "key": { "type": "string", "maxLength": 32, "description": "The bookmark's record key." }
-              }
-            }
-          },
+          "output": { "encoding": "application/json", "schema": { "type": "object", "properties": {} } },
           "errors": [
             { "name": "BookmarksFull", "description": "The member keeps as many bookmarks as Core allows." },
             { "name": "RateLimited", "description": "The plugin saved too many bookmarks for this member recently." }
           ]
-        }
-      }
-    },
-    "sh.unset.plugin.bookmark.list": {
-      "lexicon": 1,
-      "id": "sh.unset.plugin.bookmark.list",
-      "description": "A Core operation for plugins: list the member's bookmarks that this plugin saved, newest first. Bookmarks the member or another plugin saved are never listed.",
-      "defs": {
-        "main": {
-          "type": "query",
-          "parameters": {
-            "type": "params",
-            "properties": {
-              "limit": { "type": "integer", "minimum": 1, "maximum": 100, "default": 50 },
-              "cursor": { "type": "string", "maxLength": 8, "description": "From the previous page's answer." }
-            }
-          },
-          "output": {
-            "encoding": "application/json",
-            "schema": {
-              "type": "object",
-              "required": ["bookmarks"],
-              "properties": {
-                "bookmarks": { "type": "array", "maxLength": 100, "items": { "type": "ref", "ref": "#view" } },
-                "cursor": { "type": "string", "maxLength": 8, "description": "Left out on the last page." }
-              }
-            }
-          }
-        },
-        "view": {
-          "type": "object",
-          "description": "One bookmark: exactly one of `subject` or `href`.",
-          "required": ["key", "createdAt"],
-          "properties": {
-            "key": { "type": "string", "maxLength": 32 },
-            "subject": { "type": "string", "format": "at-uri", "maxLength": 2048 },
-            "href": { "type": "string", "maxLength": 200 },
-            "createdAt": { "type": "string", "format": "datetime" }
-          }
-        }
-      }
-    },
-    "sh.unset.plugin.bookmark.remove": {
-      "lexicon": 1,
-      "id": "sh.unset.plugin.bookmark.remove",
-      "description": "A Core operation for plugins: remove one of the member's bookmarks that this plugin saved. Any other key answers not found.",
-      "defs": {
-        "main": {
-          "type": "procedure",
-          "input": {
-            "encoding": "application/json",
-            "schema": {
-              "type": "object",
-              "required": ["key"],
-              "properties": {
-                "key": {
-                  "type": "string",
-                  "maxLength": 32,
-                  "description": "The bookmark's record key, as add or list gave it."
-                }
-              }
-            }
-          },
-          "output": { "encoding": "application/json", "schema": { "type": "object", "properties": {} } }
         }
       }
     },
@@ -2334,10 +2281,10 @@
             "sh.unset.graph.mute",
             "sh.unset.chat.keyBackup",
             "sh.unset.graph.delivery",
-            "sh.unset.bookmark",
+            "community.lexicon.bookmarks.bookmark",
             "sh.unset.fence"
           ],
-          "description": "The account's private space, under the personal policy: only the account and the apps it allows read or write it. Drafts and \"Only me\" pages, preferences with the notification choices, and the account's own side of its relationships, its encrypted copy of its chat keys, its bookmarks, and the records that order its writes (sh.unset.fence)."
+          "description": "The account's private space, under the personal policy: only the account and the apps it allows read or write it. Drafts and \"Only me\" pages, preferences with the notification choices, and the account's own side of its relationships, its encrypted copy of its chat keys, its bookmarks (community.lexicon.bookmarks.bookmark), and the records that order its writes (sh.unset.fence)."
         }
       }
     }
