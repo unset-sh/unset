@@ -6,6 +6,7 @@ import { error, fail, redirect } from "@sveltejs/kit";
 import { resolve } from "$app/paths";
 import { AppError, ERROR_CODES, messageOf, withErrorParam } from "#lib/errors/index.ts";
 import { services } from "#lib/server/compose.ts";
+import { extrasDeadline } from "#lib/server/extras.ts";
 import { only } from "#lib/server/only.ts";
 import { refusalCode } from "#lib/server/route.ts";
 import { config } from "#lib/server/runtime.ts";
@@ -45,20 +46,21 @@ export const load: PageServerLoad = async ({ params, url, setHeaders, locals, de
   // The viewer's follow and friendship with this member, for the header's actions; none signed out or on their own.
   const member = locals.member;
   const others = member?.did !== read.profile.did;
+  const deadline = extrasDeadline(locals.deadline);
   const [relations, choices, bookmark, cardBookmarks] = await Promise.all([
     member === undefined || member.did === read.profile.did
       ? null
       : // No answer leaves the actions out, never the page.
         services()
-          .accounts.relationship(member.token, read.profile.did, locals.deadline)
+          .accounts.relationship(member.token, read.profile.did, deadline)
           .catch(() => null),
     // When another site's player in an embed card loads, and how a labelled card's pictures show, for this viewer.
     read.cards.some((card) => card.kind === "embed" || ("labels" in card && card.labels !== undefined))
-      ? viewerChoicesOf(member, locals.deadline)
+      ? viewerChoicesOf(member, deadline)
       : { externalContent: OUTSIDE_DEFAULT, sensitivePictures: SENSITIVE_DEFAULT },
-    others ? bookmarkOf(member, pageSubject(read.profile.did), locals.deadline) : null,
+    others ? bookmarkOf(member, pageSubject(read.profile.did), deadline) : null,
     others && read.cards.some((card) => card.rkey !== undefined)
-      ? cardBookmarksOf(member, read.profile.did, locals.deadline)
+      ? cardBookmarksOf(member, read.profile.did, deadline)
       : null,
   ]);
   locals.searchVisible = indexable;

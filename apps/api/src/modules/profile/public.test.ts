@@ -529,6 +529,134 @@ describe("who sees the page and its private cards", () => {
   });
 });
 
+describe("a signed-in reader while a data server does not answer", () => {
+  const READER = "did:plc:bobbobbobbobbobbobbobbob";
+  const PATIENCE_MS = 200;
+  type Answer<T> = () => Promise<T>;
+  type Cards = { readonly ok: true; readonly cards: readonly PublicCard[] };
+  const silent = () => new Promise<never>(() => undefined);
+  const after =
+    <T>(ms: number, value: T): Answer<T> =>
+    () =>
+      Bun.sleep(ms).then(() => value);
+  const NOTE = { kind: "text", text: "For everyone" } as const;
+  const card = (text: string): Cards => ({ ok: true, cards: [{ kind: "text", text }] });
+  const FOR_FOLLOWERS = card("PRIVATE for followers");
+  const FOR_MEMBERS = card("PRIVATE for members");
+  const open = { ok: true, value: { blocked: false, muted: false } };
+  const follows = { ok: true, value: "accepted" };
+  /** A page asked for by `viewer`; each data server answers at once unless `servers` says otherwise. */
+  const ask = (
+    viewer: string,
+    servers: { safety?: Answer<unknown>; side?: Answer<unknown>; space?: Answer<Cards>; members?: Answer<Cards> },
+    visibility: "public" | "signed-in" = "public",
+    rest: Parameters<typeof testDeps>[0] = {},
+  ) =>
+    internalApi(
+      testDeps({
+        graph: {
+          closed: async () => ({ ok: true, value: new Set() }),
+          safety: servers.safety ?? after(0, open),
+          side: servers.side ?? after(0, follows),
+          sync: async () => undefined,
+        } as never,
+        publicProfiles: {
+          read: async () => ({
+            ok: true,
+            profile: { did: DID, handle: "ada.example.com" },
+            cards: visibility === "public" ? [NOTE] : [],
+            visibility,
+            style: DEFAULT_STYLE,
+          }),
+        },
+        discoverability: noChoices,
+        privatePages: { read: servers.members ?? after(0, FOR_MEMBERS) },
+        audiencePages: {
+          read: async (_viewer: Did, _owner: Did, audience: string) =>
+            audience === "followers"
+              ? (servers.space ?? after(0, FOR_FOLLOWERS))()
+              : { ok: false, reason: "forbidden" },
+        } as never,
+        sessions: { current: async () => ({ did: viewer, expiresAt: new Date() }) as never },
+        authorizer: { may: async () => "allow" },
+        viewerPatienceMs: PATIENCE_MS,
+        ...rest,
+      }),
+    ).handle(new Request(`http://backend/users/${DID}/profile`));
+  const textsOf = async (response: Response) =>
+    ((await response.json()) as { cards: { text: string }[] }).cards.map(({ text }) => text);
+
+  test("one whose servers answer sees the private cards meant for them", async () => {
+    expect(await textsOf(await ask(READER, {}))).toEqual([
+      "For everyone",
+      "PRIVATE for followers",
+      "PRIVATE for members",
+    ]);
+  });
+
+  const LATE = PATIENCE_MS + 100;
+  test.each([
+    ["the owner's never says who is blocked", { safety: silent }],
+    ["the reader's never says whom they follow", { side: silent }],
+    ["the followers' space never answers", { space: silent }],
+    ["the cards for members never come", { members: silent }],
+    ["who is blocked comes late", { safety: after(LATE, open) }],
+    ["the followers' cards come late", { space: after(LATE, FOR_FOLLOWERS) }],
+    ["the cards for members come late", { members: after(LATE, FOR_MEMBERS) }],
+    ["both come late", { space: after(LATE, FOR_FOLLOWERS), members: after(LATE, FOR_MEMBERS) }],
+  ])("a public page shows exactly what a visitor sees: %s", async (_name, servers) => {
+    const response = await ask(READER, servers);
+    expect(response.status).toBe(200);
+    // Whatever arrives before the answer is read must not join it either.
+    await Bun.sleep(200);
+    const body = await response.text();
+    expect(body).not.toContain("PRIVATE");
+    expect(JSON.parse(body)).toMatchObject({ cards: [NOTE] });
+    expect(JSON.parse(body)).not.toHaveProperty("restricted");
+  });
+
+  test("the owner waits for their own private cards and is never shown a visitor's page instead", async () => {
+    expect(await textsOf(await ask(DID, { members: after(LATE, FOR_MEMBERS) }))).toEqual([
+      "For everyone",
+      "PRIVATE for members",
+    ]);
+    const waiting = ask(DID, { members: silent });
+    expect(await Promise.race([waiting.then(() => "answered"), after(LATE + 200, "waiting")()])).toBe("waiting");
+  });
+
+  test("a page for signed-in members opens to nobody without an answer about blocks", async () => {
+    const waiting = ask(READER, { safety: silent }, "signed-in");
+    expect(await Promise.race([waiting.then(() => "answered"), after(LATE + 200, "waiting")()])).toBe("waiting");
+  });
+
+  test("a page that changes meanwhile is read again within the same wait", async () => {
+    let reads = 0;
+    const began = performance.now();
+    const response = await ask(READER, { space: silent }, "public", {
+      viewerPatienceMs: 1_000,
+      publicProfiles: {
+        read: async () => {
+          reads += 1;
+          return {
+            ok: true,
+            profile: { did: DID, handle: "ada.example.com" },
+            cards: [NOTE],
+            visibility: "public",
+            style: DEFAULT_STYLE,
+            // The second read already accounts for the change.
+            changes: new Set(reads === 1 ? [] : ["change"]),
+          };
+        },
+      },
+      narrowings: { of: async () => [{ version: "change" }] } as never,
+    });
+    const took = performance.now() - began;
+    expect([response.status, reads, await textsOf(response)]).toEqual([200, 2, ["For everyone"]]);
+    expect(took).toBeGreaterThan(900);
+    expect(took).toBeLessThan(1_800);
+  });
+});
+
 describe("how the public page meets search", () => {
   const CHOSEN: Discoverability = {
     searchEngines: true,

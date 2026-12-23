@@ -21,7 +21,7 @@ import {
 } from "../../modules/agents/contracts.ts";
 import type { Logger } from "../../shared/log/index.ts";
 import { PROVIDER_ID } from "./atproto-plugin.ts";
-import { agentResource, type Auth } from "./better-auth.ts";
+import { agentResource, type Auth, readSession } from "./better-auth.ts";
 import type { AuthDatabase } from "./database.ts";
 import * as schema from "@unset-sh/db/auth-schema";
 
@@ -151,10 +151,7 @@ export function createAgents({ auth, database, webOrigin, tools, budget, log }: 
   );
 
   async function userOf(headers: Headers): Promise<string | null> {
-    const found = await auth.api.getSession({
-      headers,
-      query: { disableCookieCache: true },
-    });
+    const found = await readSession(auth, headers);
     return found?.user.id ?? null;
   }
 

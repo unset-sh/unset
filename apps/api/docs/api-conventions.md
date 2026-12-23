@@ -109,6 +109,10 @@ mapper in `src/shared/http/`:
   or HEAD. Other methods in this API do, including a route that declares no body schema. A response that fails
   its own schema is a server failure: `500` `failed`. The log line names the route template and the word
   `response`, and does not include the invalid value or the validator's message.
+- While the database cannot say whose session or grant it is, any route that asks answers `503` `failed`, never
+  `401`: the member is still signed in. Better Auth's own endpoints say there is no session when their read of it fails,
+  so a call to one goes through `asCaller` (`src/libs/auth/better-auth.ts`), which asks the database before
+  believing it. The routes' schemas list the code, but not each of them this status.
 
 | Status | Meaning here                                                       | Example codes                                      |
 | ------ | ------------------------------------------------------------------ | -------------------------------------------------- |
