@@ -2,6 +2,7 @@
 import { describe, expect, jest, setSystemTime, test } from "bun:test";
 import { isEnded } from "./ended.ts";
 import { fromJson, sh } from "@unset-sh/lexicons";
+import { changeTime, inChangeTime } from "../../shared/change-time.ts";
 import type { Did } from "../../shared/identity/index.ts";
 import { CHOSEN_LIMIT, createGraph, type Graph, type GraphPorts, UNREAD } from "./graph.ts";
 import friendshipFixtures from "./fixtures/friendship-v1.json";
@@ -58,6 +59,21 @@ describe("follows", () => {
     expect(told).toEqual([`new_follower ${A} -> ${B}`]);
     const inbox = await graph.inbox(B);
     expect(inbox.ok && inbox.value.requests).toEqual([]);
+  });
+
+  test("a follow made as its request's time runs out is announced all the same", async () => {
+    const { graph, told, ports } = world();
+    const own = ports.own as { get: GraphPorts["own"]["get"] };
+    const { get } = own;
+    own.get = async (did, collection, rkey) => {
+      // Asked only for the notice, of a server that is slower than what is left of the request.
+      if (collection === "sh.unset.graph.mute") await Bun.sleep(40);
+      if (changeTime()?.deadline.aborted) return { ok: false, failure: "pds_unreachable" };
+      return get(did, collection, rkey);
+    };
+    expect(await inChangeTime(() => graph.ask(A, B, "follow"), 20)).toEqual({ ok: true, value: "accepted" });
+    await Bun.sleep(150);
+    expect(told).toEqual([`new_follower ${A} -> ${B}`]);
   });
 
   test("unfollowing takes the follower off the list at once", async () => {

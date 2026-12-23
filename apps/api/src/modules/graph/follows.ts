@@ -1,4 +1,5 @@
 // A member's follows: the follow itself, their side of it, ending it and the notices to the other account.
+import { inOwnTime } from "../../shared/change-time.ts";
 import type { Did } from "../../shared/identity/index.ts";
 import type { Context, Watch } from "./context.ts";
 import type { Ended, Closing, Seen } from "./contracts.ts";
@@ -138,9 +139,10 @@ export function createFollows({
       .find((each) => each.actor === me && each.action === "unfollow" && each.state === "settling");
     if (left !== undefined && !blocked.value) await endings.clear(left);
     if (made === undefined) return current;
-    // The follow is made; the notification is best-effort and must not delay the answer.
+    const event = followEvent(me, other, made);
+    // The follow is made; the notification is best-effort and must not delay the answer, nor end with the request.
     // ast-grep-ignore: no-silent-catch
-    void tell(other, "new_follower", me, followEvent(me, other, made)).catch(() => undefined);
+    void inOwnTime(() => tell(other, "new_follower", me, event)).catch(() => undefined);
     return { ok: true, value: "accepted" };
   }
 

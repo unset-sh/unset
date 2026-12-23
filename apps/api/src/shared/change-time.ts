@@ -20,6 +20,24 @@ export const inChangeTime = <T>(work: () => Promise<T>, ms = CHANGE_MS): Promise
 export const untilStopped = <T>(stop: AbortSignal, ms: number, work: () => Promise<T>): Promise<T> =>
   current.run({ deadline: AbortSignal.any([stop, AbortSignal.timeout(ms)]), deadlineAt: performance.now() + ms }, work);
 
+/**
+ * Runs `work`, which goes on after whoever began it was answered or serves others too, with a time of its own: the change
+ * it was begun in ends for that change alone.
+ */
+export const inOwnTime = <T>(work: () => Promise<T>, ms = CHANGE_MS): Promise<T> =>
+  current.run({ deadline: AbortSignal.timeout(ms), deadlineAt: performance.now() + ms }, work);
+
+/** Waits for `work`, which others began, but no longer than the change that waits may take. */
+export async function untilChangeEnds(work: Promise<unknown>): Promise<void> {
+  const time = changeTime();
+  if (time === undefined) return void (await work);
+  const { promise: over, resolve } = Promise.withResolvers<void>();
+  const end = () => resolve();
+  if (time.deadline.aborted) return;
+  time.deadline.addEventListener("abort", end, { once: true });
+  await Promise.race([work, over]).finally(() => time.deadline.removeEventListener("abort", end));
+}
+
 /** `group`, each of whose functions runs as one change. */
 export const eachInChangeTime = <G extends Readonly<Record<string, (...args: never[]) => Promise<unknown>>>>(
   group: G,
