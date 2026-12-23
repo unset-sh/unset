@@ -6,6 +6,7 @@
     ".": "./src/index.ts",
     "./auth-schema": "./src/auth-schema.ts",
     "./migrate": "./src/migrate.ts",
+    "./plugin-switch": "./src/plugin-switch-cli.ts",
     "./schema": "./src/schema.ts",
     "./schema-state": "./src/schema-state.ts",
     "./test-database": "./src/test-database.ts"

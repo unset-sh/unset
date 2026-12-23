@@ -27,9 +27,9 @@ export const LockNamespace = {
    * what they and someone else ended or began (access-ended.ts).
    */
   memberRows: 13,
-  signIn: 14,
   /** Held by the one process that reads Tap's channel, for as long as it does (wiring/index-reader.ts). */
   indexReader: 15,
+  signIn: 14,
 } as const;
 export type LockNamespace = (typeof LockNamespace)[keyof typeof LockNamespace];
 

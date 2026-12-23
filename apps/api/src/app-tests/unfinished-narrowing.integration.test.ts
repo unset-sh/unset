@@ -707,12 +707,8 @@ async function world(cards: readonly Card[], levels: Levels = memoryLevels()) {
   };
   const levelTurns = createLevelTurns({
     lease,
-    narrowings: {
-      ...stored,
-      begin: lease.only((...args: Parameters<Narrowings["begin"]>) => ours(() => stored.begin(...args))),
-      update: (...args) => ours(() => stored.update(...args)),
-      clear: (...args) => ours(() => stored.clear(...args)),
-    },
+    narrowings: stored,
+    write: (change) => ours(() => change(stored)),
     record: (...asked) => ours(() => recordLevel(pool, ...asked)),
     taken: async (member) =>
       ((await pool`SELECT 1 FROM app.work_lease WHERE key = ${member} AND expires_at > clock_timestamp()`) as unknown[])
@@ -720,7 +716,7 @@ async function world(cards: readonly Card[], levels: Levels = memoryLevels()) {
     times: levelTimes,
     shownLevel: (member, card) => profiles.shownLevel(member, card),
   });
-  const { narrowings } = levelTurns;
+  const narrowings: Narrowings = { ...levelTurns.narrowings, begin: lease.only(levelTurns.narrowings.begin) };
   const pages = createProfileVisibility({
     store: cardStores.public,
     facts: {

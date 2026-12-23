@@ -65,6 +65,8 @@ export type PublicProfilesPort = {
         noPage?: true;
         /** The page names no level: only the cards here are for anyone but its owner. */
         noLevel?: true;
+        /** How many cards it lists that are not there or cannot be made out; for its owner only. */
+        leftOut?: number;
         /** The most open level of each card an unfinished change still holds, by record key. */
         held?: ReadonlyMap<string, Visibility>;
         /** The records of the pictures the member deleted: in no card anyone else is shown. */
@@ -106,14 +108,26 @@ export type MembersPort = {
   standing(did: Did): Promise<"known" | "hidden" | "unknown">;
 };
 
-/** The member's private cards `keep` lets through, read with their own grant; ok: false when it cannot be read. */
+/**
+ * The member's private cards `keep` lets through, read with their own grant; ok: false when one or the page cannot be
+ * read. `listed`: every card the page names, also when one of them then cannot be read; null when the page itself cannot.
+ */
 export type PrivatePagesPort = {
   read(
     did: Did,
     keep: (ref: CardRef) => boolean,
     /** As OwnerPage's `gonePictures`. */
     gone?: GonePictures,
-  ): Promise<{ readonly ok: true; readonly cards: readonly PublicCard[] } | { readonly ok: false }>;
+  ): Promise<
+    | {
+        readonly ok: true;
+        readonly cards: readonly PublicCard[];
+        readonly listed: readonly CardRef[];
+        /** As OwnerPage's. */
+        readonly leftOut?: number;
+      }
+    | { readonly ok: false; readonly listed: readonly CardRef[] | null }
+  >;
 };
 
 /** The owner's main page as its public records give it: its level, and the cards in the repo. */
@@ -124,6 +138,8 @@ export type OwnerPage = {
   readonly noPage?: true;
   /** The record names no level: only the cards in the repo are for anyone but the owner. */
   readonly noLevel?: true;
+  /** How many cards it lists that are not there or cannot be made out; for its owner only. */
+  readonly leftOut?: number;
   /** The most open level of each card an unfinished change still holds. */
   readonly held?: ReadonlyMap<string, Visibility>;
   /** The records of the pictures the member deleted: in no card anyone else is shown. */
@@ -133,7 +149,13 @@ export type OwnerPage = {
 };
 
 export type SeenCards =
-  | { readonly ok: true; readonly cards: readonly PublicCard[]; readonly restricted?: true }
+  | {
+      readonly ok: true;
+      readonly cards: readonly PublicCard[];
+      readonly restricted?: true;
+      /** Set for the owner alone: how many of their cards could not be shown. */
+      readonly leftOut?: number;
+    }
   | { readonly ok: false; readonly reason: "pds_unreachable" | "authorization_unavailable" };
 
 /** Which of a member's cards one viewer sees (./visible-cards.ts). */

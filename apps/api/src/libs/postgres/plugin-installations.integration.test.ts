@@ -81,6 +81,7 @@ describe("plugin installations", () => {
     const asked: (string | undefined)[] = [];
     const ports = {
       installations: reinstalling,
+      release: async () => "p.0",
       enqueue: async (id: string) => void asked.push(parseOccurrence(id)?.version),
     };
     await raiseFor(ports, ALICE, CHANGED, "2026-12-08T01:02:03.000Z");
@@ -97,7 +98,7 @@ describe("plugin installations", () => {
     );
     const asked: string[] = [];
     await raiseFor(
-      { installations: store, enqueue: async (id) => void asked.push(id) },
+      { installations: store, release: async () => "p.0", enqueue: async (id) => void asked.push(id) },
       ALICE,
       CHANGED,
       "2026-12-08T01:02:03.000Z",

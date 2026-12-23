@@ -163,6 +163,7 @@ export const ERROR_CODES = {
   // Plugins (Settings › Plugins and a plugin's own page).
   "plugins.not_found": { status: 404, public: true },
   "plugins.not_requested": { status: 400, public: true },
+  "plugins.switched_off": { status: 409, public: true },
   "plugins.author_changed": { status: 409, public: true },
   "plugins.removal_unfinished": { status: 409, public: true },
   "plugins.forbidden": { status: 403, public: true },

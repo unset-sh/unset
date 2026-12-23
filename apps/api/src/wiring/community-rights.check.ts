@@ -60,7 +60,7 @@ function api(between?: Parameters<typeof host.through>[0]) {
       tabStore: createTabStore(acting),
       tabLease: lease,
       joinForms: createJoinForms(acting),
-      communityImages: createTabImages({ ...options, fileFetch: fetch }),
+      communityImages: createTabImages({ ...options, asGroup: acting.asGroup, fileFetch: fetch }),
     }),
   );
   return async (caller: Did, method: string, path: string, body?: object) => {

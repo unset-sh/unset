@@ -16,7 +16,7 @@
     "indexer": "bun src/indexer.ts",
     "typecheck": "bun run generate && tsc -p tsconfig.json",
     "boundaries": "bun --bun depcruise --config .dependency-cruiser.cjs src scripts",
-    "test": "bun test --randomize --coverage --coverage-reporter=text --coverage-reporter=lcov",
+    "test": "bun test --randomize --parallel=4 --coverage --coverage-reporter=text --coverage-reporter=lcov",
     "check": "bun run typecheck && bun run boundaries && bun run auth:check && bun run db:check && bun run test",
     "seal:rewrap": "bun src/libs/postgres/rewrap-cli.ts",
     "generate": "rm -rf dist && tsc -p tsconfig.app-types.json",

@@ -3,11 +3,13 @@
 import { type AccountUser, type Did, parseDid } from "../shared/identity/index.ts";
 import { guardedFetch, internalPolicy } from "../libs/egress/index.ts";
 import { createPluginData, pluginDataPolicy } from "../libs/plugin-data/index.ts";
+import { APPROVED_PLUGINS, readPluginBundle } from "../libs/plugin-bundle/index.ts";
 import { createPluginRunner } from "../libs/plugin-sandbox/index.ts";
 import { createPluginCatalog } from "../libs/plugin-store/catalog.ts";
 import { createPackageStore, MAX_FILE as MAX_PACKAGE_FILE } from "../libs/plugin-store/index.ts";
 import { LockNamespace, withAdvisoryLock } from "../libs/postgres/lock.ts";
 import { createPluginInstallations } from "../libs/postgres/plugin-installations.ts";
+import { createPluginSwitch } from "../libs/postgres/plugin-switch.ts";
 import { createNoticeLimit } from "../libs/valkey/plugin-notices.ts";
 import { createRunSlots } from "../libs/valkey/plugin-run-slots.ts";
 import { pluginSource } from "../modules/preferences/notification-settings/settings.ts";
@@ -17,6 +19,7 @@ import {
   createPluginsWhenOff,
   MAX_DATA_BYTES,
   NOTICES_PER_HOUR,
+  type PackageStore,
   PLUGIN_RUN_TIMEOUT_MS,
 } from "../modules/plugins/broker.ts";
 import { createNotificationSettingsService } from "../modules/preferences/notification-settings/service.ts";
@@ -74,16 +77,20 @@ export function wirePlugins(
       : undefined;
   const noticeLimit = queueValkey === undefined ? undefined : createNoticeLimit(queueValkey, NOTICES_PER_HOUR);
   const pluginInstallations = createPluginInstallations(pool);
+  const offeredFrom = (packages: PackageStore) =>
+    config.PLUGIN_SOURCE === "bundle"
+      ? readPluginBundle(APPROVED_PLUGINS, log)
+      : { catalog: createPluginCatalog(packages, config.PLUGIN_PACKAGES, log), packages };
   const serializeInstall = <T>(key: string, work: () => Promise<T>): Promise<T> =>
     withAdvisoryLock({ pool: outerLockPool, log }, LockNamespace.pluginInstall, key, work, { keepAlive: true });
   const plugins =
     config.PLUGIN_RUNNER_URL === undefined || pluginStore === undefined || pluginData === undefined
       ? undefined
       : createPlugins({
-          catalog: createPluginCatalog(pluginStore, config.PLUGIN_PACKAGES, log),
+          ...offeredFrom(pluginStore),
           log,
-          packages: pluginStore,
           store: pluginInstallations,
+          switches: createPluginSwitch(pool, { approvalRequired: config.PLUGIN_SOURCE === "bundle" }),
           runner: createPluginRunner({
             url: config.PLUGIN_RUNNER_URL,
             timeoutMs: PLUGIN_RUN_TIMEOUT_MS,

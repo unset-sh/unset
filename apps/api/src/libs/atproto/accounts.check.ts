@@ -100,3 +100,21 @@ export const pdsCall = (async (_ctx, did, op) => {
     return { kind: "rejected", xrpcError: name, status };
   }
 }) as PdsCall;
+
+/** Calls of `did` that `fetchHandler` sends, as the API makes them: a server error or no answer leaves it open. */
+export function callsThrough(
+  did: Did,
+  fetchHandler: (path: `/${string}`, init: RequestInit) => Promise<Response>,
+): PdsCall {
+  const agent = new Agent({ did, fetchHandler });
+  return async (_context, _did, op) => {
+    try {
+      return { kind: "ok", value: await op(agent, memberClient(agent, did)) };
+    } catch (error) {
+      const { status = 0, error: xrpcError = "" } = error as { status?: number; error?: string };
+      return status >= 400 && status < 500
+        ? { kind: "rejected", xrpcError, status }
+        : { kind: "transient", code: "pds_unavailable" };
+    }
+  };
+}

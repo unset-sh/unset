@@ -16,9 +16,9 @@ import { jwt } from "better-auth/plugins/jwt";
 import { twoFactor } from "better-auth/plugins/two-factor";
 import { inArray, like, or } from "drizzle-orm";
 import { CONSENT_SCOPES } from "../../modules/agents/contracts.ts";
+import { SESSION_USE } from "../../modules/session/contracts.ts";
 import type { Fetch } from "../egress/index.ts";
 import { type Did, parseDid } from "../../shared/identity/index.ts";
-import { SESSION_USE } from "../../modules/session/contracts.ts";
 import { StoreError } from "../../shared/store-error.ts";
 import type { Secret } from "@unset-sh/server-kit";
 import type { Logger } from "../../shared/log/index.ts";
@@ -300,14 +300,16 @@ export type Auth = ReturnType<typeof createAuth>;
 
 /**
  * The caller's session, or null when there is none. Always read from the database, so one that ended elsewhere is seen
- * on the next request. With `SESSION_USE` set to `none` it answers before the write that moves the session's end. Throws
- * StoreError when the database cannot say, which is not "no session": Better Auth 1.7.30 answers whatever its adapter
- * threw with a server error of its own (dist/api/routes/session.mjs, `getSession`, for both).
+ * on the next request. Throws StoreError when the database cannot say, which is not "no session": Better Auth 1.7.30
+ * answers whatever its adapter threw with a server error of its own (dist/api/routes/session.mjs, `getSession`).
+ * `disableRefresh` answers before the write there that moves the session's end.
  */
 export async function readSession(auth: Auth, headers: Headers) {
   try {
-    const disableRefresh = headers.get(SESSION_USE) === "none";
-    return await auth.api.getSession({ headers, query: { disableCookieCache: true, disableRefresh } });
+    return await auth.api.getSession({
+      headers,
+      query: { disableCookieCache: true, disableRefresh: headers.get(SESSION_USE) === "none" },
+    });
   } catch (error) {
     if (error instanceof APIError && error.status === "INTERNAL_SERVER_ERROR") {
       throw new StoreError("store.unavailable", { cause: error });

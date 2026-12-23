@@ -13,7 +13,7 @@ import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-data
 import { clientOf } from "../libs/valkey/client.ts";
 import { Relay } from "../libs/valkey/test-relay.ts";
 import { wipeQueue } from "../libs/valkey/test-wipe.ts";
-import { AUTHOR, CHANGED, NOTIFY, type PluginAppOptions, READ } from "./test-plugin-app.ts";
+import { AUTHOR, CHANGED, NOTIFY, packageOf, type PluginAppOptions, PLUGINS, READ } from "./test-plugin-app.ts";
 import { startProcess, until } from "./test-process.ts";
 
 const url = process.env.VALKEY_URL;
@@ -51,8 +51,17 @@ afterAll(async () => {
   await members?.close();
   await postgres?.stop();
 });
+/** Switches a plugin off for everyone; with `off` false, off and then on again. */
+const everyone = async (plugin: string, off: boolean) => {
+  for (const state of off ? [true] : [true, false])
+    await postgres.sql(
+      database,
+      `INSERT INTO app.plugin_switch (author, plugin, change, off, package, reason, operator)
+       SELECT '${AUTHOR}', '${plugin}', count(*) + 1, ${state}, ${state ? "NULL" : `'${packageOf(plugin)}'`}, 'a test', 'a test' FROM app.plugin_switch WHERE plugin = '${plugin}'`,
+    );
+};
 beforeEach(async () => {
-  await postgres.sql(database, "DELETE FROM app.plugin_installation");
+  await postgres.sql(database, "TRUNCATE app.plugin_installation, app.plugin_switch");
   prefix = `plugin-events-test-${crypto.randomUUID()}`;
   runner = startRunner();
 });
@@ -106,7 +115,7 @@ function startRunner() {
         };
         held.add(ws);
         runs.push({
-          plugin: message.plugin,
+          plugin: PLUGINS.find((name) => packageOf(name) === message.plugin) ?? message.plugin,
           input: message.input,
           read: () => call(READ, { key: "k" }),
           notify: (notice) => call(NOTIFY, notice),
@@ -191,7 +200,10 @@ test("a change runs each plugin that was granted it once, with the event and its
   const held = await queued();
   const version = (await store.get(ALICE, "notes"))?.version;
   expect(held).toContain(
-    JSON.stringify(JSON.stringify({ id: `${CHANGED}/${at}/notes/${version}/${ALICE}` })).slice(1, -1),
+    JSON.stringify(JSON.stringify({ id: `${CHANGED}/${at}/notes/${version}/${packageOf("notes")}.0/${ALICE}` })).slice(
+      1,
+      -1,
+    ),
   );
   expect(held).not.toContain(READ);
 }, 60_000);
@@ -213,14 +225,17 @@ test("an event raised again while it waits, runs or is done, in any process, run
   expect(runsAt(at)).toHaveLength(1);
 }, 60_000);
 
-test("an event that waited is not run once its plugin was removed, switched off, lost the grant or was installed again", async () => {
+test("an event that waited is not run once its plugin was removed, switched off by its member or for everyone, lost the grant or was installed again", async () => {
   for (const change of [
     () => store.remove(ALICE, "notes"),
     () => store.save(asUser(ALICE), "notes", { ...HELD, enabled: false }),
     () => store.save(asUser(ALICE), "notes", { enabled: true, operations: [READ], author: AUTHOR }),
     () => store.remove(ALICE, "notes").then(() => store.save(asUser(ALICE), "notes", HELD)),
+    () => everyone("notes", true),
+    () => everyone("notes", false),
   ]) {
     runner.answerWith(undefined);
+    await postgres.sql(database, "TRUNCATE app.plugin_switch");
     for (const plugin of ["notes", "feed"]) await store.save(asUser(BOB), plugin, HELD);
     await store.save(asUser(ALICE), "notes", HELD);
     const app = start();

@@ -2,9 +2,10 @@ name: full-stack
 
 # The browser suites (chat, no-js with axe, iphone, pixel) and the real-PDS checks against the whole chatbrowser stack
 # (deploy/environments/chatbrowser), on the images the image-staging-*.yml runs pushed for this commit (built here
-# when dispatched on another branch, which has none), the browser tests of web alone (apps/web/e2e/built-web), the
+# when dispatched on another branch, which has none), the browser tests of web alone (apps/web/e2e/built-web), and the
 # Synapse black-box suites, which ci.yml runs only when a change selects chat, the communities check on a group host of
-# its own, and what a member's spaces, sign-in and ended access rest on, on a PDS of its own. Alex chose to run it on every push to
+# its own, and what a member's spaces, sign-in and ended access rest on, on a PDS of its own. Alex chose to run it on
+# every push to
 # staging and nightly, never on a pull request or in the merge queue. It uses no secret: up.sh makes throwaway local
 # ones on the runner, which are never uploaded. The job summary counts each Playwright project's tests, and
 # non-chat-browser says whether the projects other than chat passed. The run still fails when anything does, chat
