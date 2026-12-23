@@ -75,7 +75,13 @@ The processes are not separate containers. They share the container's memory lim
 mounted file, the TLS key among them, so a job taken over by a hostile picture can read that key, reach what the server
 reaches and end the other processes. What it cannot do is open the server's or another job's memory or environment:
 each marks itself non-dumpable when it starts (`src/seal.ts`, `prctl`). That holds from the call on, so a process is
-open for the moment between its start and its sealing.
+open for the moment between its start and its sealing. In that moment only the host stands in the way:
+keep its `kernel.yama.ptrace_scope` at 1 or more, which lets nobody but a parent open a process.
+
+Nor can it leave anything behind. The parent ends the job's process and no other, so before a job is given a picture it
+gives up starting processes and programs for good (`src/seal.ts`, a [seccomp filter](https://docs.kernel.org/userspace-api/seccomp_filter.html)).
+New threads stay allowed, because sharp needs them. If the filter cannot be set, the job fails and the picture is refused.
+Killing what a job started would not do: a process that keeps starting others can outrun it.
 
 ## Stopping (`src/worker.ts`)
 
