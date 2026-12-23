@@ -2349,6 +2349,110 @@ describe("a card deleted, or closed, while the member's PDS is away or slow", ()
   );
 });
 
+describe("a page opened to more people, but not to everyone", () => {
+  const CLOSER = "closer";
+  const none: Views = { visitor: [], stranger: [], follower: [], friend: [] };
+  const all = [CLOSER, OTHER, SECRET];
+  const FOLLOWERS: Views = { ...none, follower: [OTHER, SECRET], friend: all };
+  const LEVELS: Readonly<Record<string, Views>> = {
+    followers: FOLLOWERS,
+    "signed-in": { ...FOLLOWERS, stranger: [OTHER, SECRET] },
+  };
+  const everyone = async (w: World) =>
+    Object.fromEntries(
+      Object.entries(await w.everyone()).map(([viewer, seen]) => [viewer, seen.toSorted()]),
+    ) as unknown as Views;
+  /** A page closed to friends with two cards that go with it, and one the member keeps for friends whatever the page is. */
+  const closed = async (level: string, settled: boolean) => {
+    const w = await world([
+      { rkey: SECRET, text: SECRET },
+      { rkey: OTHER, text: OTHER },
+      { rkey: CLOSER, text: CLOSER, level: "friends" },
+    ]);
+    await setPage(w, level);
+    if (settled) await settle(w);
+    return w;
+  };
+  const CASES = Object.keys(LEVELS).flatMap((to) =>
+    ["friends", "only-me"].flatMap((from) => [false, true].map((settled) => ({ from, to, settled }))),
+  );
+
+  test.each(CASES)(
+    "from $from to $to takes its cards along, and closing it again takes them back at once (over by then: $settled)",
+    async ({ from, to, settled }) => {
+      const w = await closed(from, settled);
+      expect((await setPage(w, to)).body).toEqual({ visibility: to });
+      // Readers go by the page record the index has; the worker has nothing to do with it.
+      await w.index();
+      expect(await everyone(w)).toEqual(LEVELS[to] as Views);
+      await settle(w);
+      expect([await everyone(w), await unfinished(w)]).toEqual([LEVELS[to] as Views, []]);
+      expect((await setPage(w, "friends")).status).toBe(200);
+      expect(await everyone(w)).toEqual({ ...none, friend: all });
+      await settle(w);
+      expect([await everyone(w), await unfinished(w)]).toEqual([{ ...none, friend: all }, []]);
+    },
+  );
+
+  const byAnotherApp = (w: World) => {
+    const page = w.closed.records.get(`${PAGE_COLLECTION}/self`);
+    const cards = (page?.cards as { uri: string }[]).map((each) =>
+      each.uri.endsWith(`/${SECRET}`) ? { ...each, visibility: "friends" } : each,
+    );
+    w.closed.put(`${PAGE_COLLECTION}/self`, { ...page, cards });
+  };
+
+  test.each([null, "public"])("takes along a card the member had set to %s, as open as the page", async (own) => {
+    const w = await closed("friends", true);
+    await setCard(w, own);
+    await setPage(w, "followers");
+    await w.index();
+    expect(await everyone(w)).toEqual(FOLLOWERS);
+  });
+
+  test.each([undefined, null, "public"])(
+    "leaves a card with friends that another app gave to them, after the member had set it to %s",
+    async (own) => {
+      const w = await closed("friends", false);
+      if (own !== undefined) await setCard(w, own);
+      byAnotherApp(w);
+      await setPage(w, "followers");
+      for (let pass = 0; pass < 2; pass += 1) {
+        await w.index();
+        expect(await everyone(w)).toEqual({ ...none, follower: [OTHER], friend: all });
+        await settle(w);
+      }
+    },
+  );
+
+  test.each(FAULTS)(
+    "shows nobody more than that when a write %s, and the worker finishes it",
+    async (fault) => {
+      let at = 1;
+      for (; at < 80; at += 1) {
+        const w = await closed("friends", false);
+        w.gate.plan(at, fault);
+        const answer = await setPage(w, "followers").catch(() => undefined);
+        w.gate.clear();
+        if (!w.gate.hit()) break;
+        expect([at, beyond(await everyone(w), FOLLOWERS)]).toEqual([at, []]);
+        await w.cutLock();
+        await w.look();
+        await settle(w);
+        const after = await everyone(w);
+        expect([at, beyond(after, FOLLOWERS)]).toEqual([at, []]);
+        if (answer?.status === 200) expect([at, after]).toEqual([at, FOLLOWERS]);
+        expect((await setPage(w, "followers")).body.visibility).toBe("followers");
+        await settle(w);
+        expect([at, await everyone(w), await unfinished(w)]).toEqual([at, FOLLOWERS, []]);
+      }
+      expect(at).toBeGreaterThan(5);
+      expect(at).toBeLessThan(80);
+    },
+    120_000,
+  );
+});
+
 describe("a page opened while one of its cards is still being changed", () => {
   const BOTH = [OTHER, SECRET];
   /** A page for followers, and a card on it that the member just made as open as the page, whatever that is. */

@@ -63,8 +63,9 @@ unfinished, the CID of the public version it started from. It never holds conten
   before that or earlier stay without it, so another picture put under the same key later shows. For one
   put there before the deletion was over, the row keeps its CID, and a card that names that version shows it.
 - **A card as open as its page goes with the page.** When the member opens the page while such a card's own change is
-  unfinished, the card is opened with it, as the member asked for both. Any other card's own change holds. When a page names
-  fewer people for the card, which another app may have chosen since, it is not opened, and the member is asked.
+  unfinished, the card is opened with it, to whoever the page is for by then, as the member asked for both. Any other
+  card's own change holds. When a page names fewer people for the card, which another app may have chosen since, it is
+  not opened to everyone, and the member is asked.
 - **A write belongs to its change.** Every write asks the page's lock first. Every public write names the head read
   before its change was recorded, and every move changes that head.
 
