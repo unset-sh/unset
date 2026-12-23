@@ -2075,6 +2075,31 @@ describe("deleting the account", () => {
     expect(await pendingRow(DID_C)).toBe("0");
   });
 
+  test("sign-ups whose erasure keeps failing do not hold up newer ones", async () => {
+    const sweep = createSignUpSweep({
+      database: authDatabaseOf(),
+      erased: erasedMembers,
+      sweptFrom: new Date(Date.now() - 60 * 24 * 60 * 60 * 1000),
+      perRun: 1,
+    });
+    for (const [did, days] of [
+      [DID_C, 40],
+      [DID_D, 35],
+    ] as const) {
+      await signIn(did);
+      await admin(`
+        UPDATE auth."user" SET "createdAt" = now() - interval '${days} days', "legalAcceptedAt" = NULL
+          WHERE id = '${await userIdOf(did)}';
+        UPDATE auth.account SET "updatedAt" = now() - interval '${days} days' WHERE "accountId" = '${did}'`);
+    }
+    expect(await sweep()).toBe(1);
+    expect([await pendingRow(DID_C), await pendingRow(DID_D)]).toEqual(["1", "0"]);
+    expect(await sweep()).toBe(1);
+    expect(await pendingRow(DID_D)).toBe("1");
+    expect(await sweep()).toBe(0);
+    for (const did of [DID_C, DID_D]) await erasedMembers.returned(did, false);
+  });
+
   test("the sweep queuing a failing erasure again keeps its spacing between tries", async () => {
     await signIn(DID_C);
     await admin(`UPDATE auth.account SET "updatedAt" = now() - interval '31 days' WHERE "accountId" = '${DID_C}'`);

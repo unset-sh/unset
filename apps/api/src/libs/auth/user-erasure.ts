@@ -142,16 +142,24 @@ const SWEPT_FROM = new Date("2026-12-15T00:00:00Z");
 
 export type SignUpSweepOptions = {
   readonly database: AuthDatabase;
-  readonly erased: Pick<ErasedMembers, "queueAbandoned">;
+  readonly erased: Pick<ErasedMembers, "queued" | "queueAbandoned">;
   readonly sweptFrom?: Date;
+  /** How many it queues at most in one run. */
+  readonly perRun?: number;
 };
 
 /**
  * Queues abandoned sign-ups for erasure: users created since SWEPT_FROM who never agreed to the terms, over 30 days old,
  * with no sign-in in that time. The hourly erasure retry erases each and deletes its user, with its own
- * spacing between failed tries; signing in again or agreeing takes one off the queue. Answers how many it queued.
+ * spacing between failed tries; signing in again or agreeing takes one off the queue. One on the queue already is left
+ * out before the limit, so those whose erasure keeps failing never hold up newer ones. Answers how many it queued.
  */
-export function createSignUpSweep({ database, erased, sweptFrom = SWEPT_FROM }: SignUpSweepOptions) {
+export function createSignUpSweep({
+  database,
+  erased,
+  sweptFrom = SWEPT_FROM,
+  perRun = SIGN_UPS_PER_RUN,
+}: SignUpSweepOptions) {
   const { db } = database;
   const since = sql`now() - ${ABANDONED_AFTER}::interval`;
   return async (): Promise<number> => {
@@ -162,10 +170,16 @@ export function createSignUpSweep({ database, erased, sweptFrom = SWEPT_FROM }: 
         schema.account,
         and(eq(schema.account.userId, schema.user.id), eq(schema.account.providerId, PROVIDER_ID)),
       )
-      .where(and(gte(schema.user.createdAt, sweptFrom), lt(schema.user.createdAt, since), stillAbandoned()))
+      .where(
+        and(
+          gte(schema.user.createdAt, sweptFrom),
+          lt(schema.user.createdAt, since),
+          stillAbandoned(),
+          sql`${schema.account.accountId} <> ALL(${sql.param(await erased.queued())}::text[])`,
+        ),
+      )
       .orderBy(asc(schema.user.createdAt))
-      .limit(SIGN_UPS_PER_RUN);
-    // shortcut: an erasure the retry keeps failing stays a candidate here; past SIGN_UPS_PER_RUN of those, newer ones wait.
+      .limit(perRun);
     let queued = 0;
     for (const row of abandoned) {
       const did = parseDid(row.did);

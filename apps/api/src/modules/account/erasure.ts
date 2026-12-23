@@ -34,6 +34,8 @@ export type ErasedMembers = {
    * agreed or signed in since the sweep read them stays. Answers whether it is queued.
    */
   queueAbandoned(did: Did): Promise<boolean>;
+  /** Every DID with an erasure on record. */
+  queued(): Promise<readonly string[]>;
   /** Whether the member asked to be deleted and that is on record: until their user is gone, nobody signs in to it. */
   deleting(did: Did): Promise<boolean>;
   /** DIDs whose retry is due at `at`, the longest waiting first, at most `limit`. */

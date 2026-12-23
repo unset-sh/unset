@@ -97,6 +97,9 @@ export function createErasedMembers(pool: Pool, lock: LockPool, signIns: SignInE
         return row?.queued === true;
       });
     },
+    async queued() {
+      return (await db.execute<{ did: string }>(sql`SELECT did FROM app.erasure_pending`)).map((row) => row.did);
+    },
     async deleting(did) {
       const rows = await db.execute(sql`
         SELECT 1 FROM app.erasure_pending WHERE did = ${did} AND kind = 'deletion'`);
