@@ -920,9 +920,15 @@ export async function rehomeCards(
   let unmoved = (open.ok ? 0 : 1) + (closed.ok ? 0 : 1);
   const moved: Narrowing[] = [];
   // Nothing of theirs is left to write: the caller publishes the audiences' copies by the changes as they are now.
-  for (const { change, level: now } of behind)
-    if (moves.held()) await narrowings.update(did, change, { level: now });
-    else unmoved += 1;
+  for (const { change, level: now } of behind) {
+    const followed = !moves.held()
+      ? null
+      : await narrowings.update(did, change, { level: now }).catch((error: unknown) => {
+          if (moves.held()) throw error;
+          return null;
+        });
+    if (followed === null) unmoved += 1;
+  }
   // Those that close first, together; the others one at a time, as each move swaps on both stores' heads, which the one
   // before it changed. The audiences' copies are already withdrawn, or hold no more than the page let them.
   const withdrawn: CardMoves = { ...moves, withdraw: () => Promise.resolve(true) };
