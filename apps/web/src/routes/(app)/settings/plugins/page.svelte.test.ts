@@ -26,7 +26,7 @@ test("an installed plugin that asks for a permission the member has not allowed 
 });
 
 test("an installed plugin that is no longer offered can be removed, and not added or opened", () => {
-  const withdrawn = [{ name: "notes", author: "did:web:unset.sh" }];
+  const withdrawn = [{ name: "notes", author: "did:web:unset.sh", enabled: true }];
   render(Page, { props: { data: { plugins: [], withdrawn } as never, params: {}, form: null } });
   const section = within(screen.getByRole("region", { name: /notes/ }));
   expect(section.getByText(/isn't offered right now/)).toBeInTheDocument();

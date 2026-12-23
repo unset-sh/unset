@@ -541,8 +541,16 @@ export type PluginListing = CatalogEntry & {
   readonly authorHandle: string | null;
 };
 type Unknown = { readonly ok: false; readonly reason: "unknown" };
-/** A plugin the member installed that Core offers no longer, by the author they consented to, if one was recorded. */
-export type WithdrawnPlugin = { readonly name: string; readonly author?: string };
+/**
+ * A plugin the member installed that Core offers no longer, by the author they consented to, if one was recorded. Not
+ * `enabled`: a removal of it did not finish.
+ */
+export type WithdrawnPlugin = { readonly name: string; readonly author?: string; readonly enabled: boolean };
+/** What Core offers a member and what they installed besides, from one read of each: a plugin is in one of them. */
+export type MemberPlugins = {
+  readonly offered: readonly PluginListing[];
+  readonly withdrawn: readonly WithdrawnPlugin[];
+};
 
 /** Runs one member may have going at once; past it a run answers `unavailable`. */
 export const MAX_RUNS_PER_MEMBER = LIMITS.runsAtOnce;
@@ -555,11 +563,11 @@ async function switchOff(store: InstallationStore, did: Did, name: string): Prom
   return true;
 }
 
-/** The member's installations of plugins that are not in `offered`, by name. */
-async function notOffered(store: Pick<InstallationStore, "list">, did: Did, offered: ReadonlySet<string>) {
-  return [...(await store.list(did))]
+/** Those of the installations `mine` whose plugin is not in `offered`, by name. */
+function notOffered(mine: ReadonlyMap<string, InstallationState>, offered: ReadonlySet<string>): WithdrawnPlugin[] {
+  return [...mine]
     .filter(([name]) => !offered.has(name))
-    .map(([name, { author }]): WithdrawnPlugin => ({ name, ...(author === undefined ? {} : { author }) }))
+    .map(([name, { author, enabled }]) => ({ name, ...(author === undefined ? {} : { author }), enabled }))
     .toSorted((a, b) => a.name.localeCompare(b.name));
 }
 
@@ -567,8 +575,11 @@ async function notOffered(store: Pick<InstallationStore, "list">, did: Did, offe
 export function createPluginsWhenOff(ports: Pick<PluginPorts, "store" | "serializeInstall">) {
   const serializeInstall = ports.serializeInstall ?? localQueue();
   return {
-    /** All of them: nothing is offered. */
-    withdrawn: (did: Did): Promise<WithdrawnPlugin[]> => notOffered(ports.store, did, new Set()),
+    /** Nothing is offered, so every installation is withdrawn. */
+    list: async (did: Did): Promise<MemberPlugins> => ({
+      offered: [],
+      withdrawn: notOffered(await ports.store.list(did), new Set()),
+    }),
     /**
      * The part of a removal it can do: the installation is switched off, so it runs nothing once plugins are on again.
      * What the plugin stored is out of its reach, so the installation stays for the removal that finishes. False when
@@ -651,7 +662,7 @@ export function createPlugins(ports: PluginPorts) {
     }
   };
   return {
-    async list(did: Did): Promise<PluginListing[]> {
+    async list(did: Did): Promise<MemberPlugins> {
       const [catalog, mine] = await Promise.all([ports.catalog.list(), ports.store.list(did)]);
       const authors = [...new Set(catalog.map((e) => e.manifest.author))];
       const handles = new Map(
@@ -659,7 +670,7 @@ export function createPlugins(ports: PluginPorts) {
           authors.map(async (author) => [author, (await ports.handleOf?.(author).catch(() => null)) ?? null] as const),
         ),
       );
-      return catalog.map((e) => {
+      const offered = catalog.map((e): PluginListing => {
         const installation = mine.get(e.manifest.name) ?? null;
         return {
           ...e,
@@ -668,11 +679,7 @@ export function createPlugins(ports: PluginPorts) {
           authorHandle: handles.get(e.manifest.author) ?? null,
         };
       });
-    },
-
-    /** What the member installed that Core offers no longer: it runs nothing, and only removing it is left. */
-    async withdrawn(did: Did): Promise<WithdrawnPlugin[]> {
-      return notOffered(ports.store, did, new Set((await ports.catalog.list()).map((e) => e.manifest.name)));
+      return { offered, withdrawn: notOffered(mine, new Set(catalog.map((e) => e.manifest.name))) };
     },
 
     /**
@@ -682,7 +689,8 @@ export function createPlugins(ports: PluginPorts) {
      * `unconfirmed` when the member did not just confirm, so a removal or revoke that came first stands. Installs
      * and removals of one plugin for one member run one at a time. A plugin is its author's: when the member accepts
      * another author, or the record names none, what was kept for them is deleted first, as a removal does, and while
-     * that fails the plugin stays off. Throws when the record cannot be read or written.
+     * that fails the plugin stays off. One whose removal did not finish is off under the same author: it is
+     * `removal_unfinished` unless the member chose to add it `again`, and then the deletion is finished first. Throws when the record cannot be read or written.
      */
     async install(
       did: Did,
@@ -690,19 +698,27 @@ export function createPlugins(ports: PluginPorts) {
       operations: readonly OperationName[],
       author: string,
       confirmed: boolean,
+      again = false,
     ): Promise<
-      { ok: true } | Unknown | { ok: false; reason: "not_requested" | "author_changed" | "unconfirmed" | "unavailable" }
+      | { ok: true }
+      | Unknown
+      | {
+          ok: false;
+          reason: "not_requested" | "author_changed" | "removal_unfinished" | "unconfirmed" | "unavailable";
+        }
     > {
       return oneChange(did, name, async () => {
         const found = await entry(name);
         if (found === undefined) return { ok: false, reason: "unknown" } as const;
         if (found.manifest.author !== author) return { ok: false, reason: "author_changed" } as const;
         const previous: InstallationState | null = await ports.store.get(did, name);
+        if (previous?.enabled === false && previous.author === author && !again)
+          return { ok: false, reason: "removal_unfinished" } as const;
         if (!confirmed && widens(previous, operations, author)) return { ok: false, reason: "unconfirmed" } as const;
         if (!operations.every((op) => found.manifest.operations.includes(op)))
           return { ok: false, reason: "not_requested" } as const;
-        if (previous !== null && previous.author !== author) {
-          // Off first, so no run of the earlier author's plugin writes after this. A process that stops anywhere below
+        if (previous !== null && (previous.author !== author || !previous.enabled)) {
+          // Off first, so no run of what was installed writes after this. A process that stops anywhere below
           // leaves that: the values gone or not, the plugin off under its earlier author, and the next try clearing again.
           await ports.store.save(did, name, { ...previous, enabled: false });
           if (!(await clearKept(did, name))) return { ok: false, reason: "unavailable" } as const;

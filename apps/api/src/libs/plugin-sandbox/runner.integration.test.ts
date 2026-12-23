@@ -161,7 +161,7 @@ describe("the plugin boundary", () => {
       ok: true,
       value: [{ ok: true, value: { did: ALICE } }, { ok: true, value: { did: BOB } }, denied],
     });
-    expect((await p.list(ALICE)).find((e) => e.manifest.name === "driver")?.installation).toEqual({
+    expect((await p.list(ALICE)).offered.find((e) => e.manifest.name === "driver")?.installation).toEqual({
       author: "did:web:unset.sh",
       enabled: true,
       operations: ["sh.unset.plugin.profile.read"],
@@ -198,7 +198,8 @@ describe("the plugin boundary", () => {
     const p = plugins();
     const calls = [readProfile(BOB), readProfile(BOB), readProfile(BOB)];
     const runWith = async (after: () => Promise<void>) => {
-      await p.install(ALICE, "driver", ["sh.unset.plugin.profile.read"], "did:web:unset.sh", true);
+      // `again`: the case before may have left it switched off.
+      await p.install(ALICE, "driver", ["sh.unset.plugin.profile.read"], "did:web:unset.sh", true, true);
       let reads = 0;
       core = {
         ...core,
