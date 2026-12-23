@@ -236,14 +236,19 @@ export async function startTestPds() {
 export type TestPds = Awaited<ReturnType<typeof startTestPds>>;
 
 /** The API's own PDS call (pds-call.ts) with members' tokens in place of their OAuth sessions; nobody else has a grant. */
-export const callsTo = (pds: string, members: readonly PdsMember[], log: Logger): PdsCall =>
+export const callsTo = (
+  pds: string,
+  members: readonly PdsMember[],
+  log: Logger,
+  send: typeof loopbackFetch = loopbackFetch,
+): PdsCall =>
   createPdsCall({
     client: {
       restore: (did) => {
         const bearer = members.find((member) => member.did === did)?.bearer;
         if (bearer === undefined) return Promise.reject(new TokenRefreshError(did, "no session"));
         const fetchHandler = (path: string, init: RequestInit) =>
-          loopbackFetch(`${pds}${path}`, {
+          send(`${pds}${path}`, {
             ...init,
             headers: { ...Object.fromEntries(new Headers(init.headers)), authorization: bearer },
           });
