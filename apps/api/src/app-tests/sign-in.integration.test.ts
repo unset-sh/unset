@@ -1453,9 +1453,9 @@ describe("deleting the account", () => {
       const { id } = (await asked.json()) as { id: string };
       await admin(`UPDATE auth.verification SET value = to_char((now() - interval '73 hours') AT TIME ZONE 'UTC',
         'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') || ' ${id}' WHERE identifier = 'account-delete-request:${userId}'`);
-      const cancel = async () => {
+      const cancel = async (by = token) => {
         requestLocks = otherCopy;
-        const response = await call("DELETE", `/me/account/deletion-request?id=${id}`, { headers: bearer(token) });
+        const response = await call("DELETE", `/me/account/deletion-request?id=${id}`, { headers: bearer(by) });
         return response.ok ? [response.status] : [response.status, ((await response.json()) as { code: string }).code];
       };
       return { token, userId, cancel };
@@ -1519,6 +1519,37 @@ describe("deleting the account", () => {
         await admin(`SELECT count(*) FROM auth.verification WHERE identifier LIKE 'account-delete-request:%'`),
       ).toBe("0");
     });
+
+    test.each(["?records=delete", ""])(
+      "one whose process stopped before anything was deleted stays begun, until a later sign-in finishes it with '%s'",
+      async (query) => {
+        const { token, userId, cancel } = await mayDelete();
+        clearing = async () => {
+          await loseLock();
+          throw new Error("the process stopped");
+        };
+        expect(await remove(token, "?records=delete")).toEqual([503, "failed"]);
+        clearing = async () => "ok";
+        recordsCleared.length = 0;
+        const erasures = `SELECT count(*) FROM app.erasure_pending WHERE did = '${DID_C}'`;
+        expect([await admin(erasures), await userIdOf(DID_C)]).toEqual(["0", userId]);
+        // Long past the days a request that has not begun can be used, and nobody is signed in any more.
+        await admin(`UPDATE auth.verification SET value = to_char((now() - interval '60 days') AT TIME ZONE 'UTC',
+          'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') || substr(value, strpos(value, ' ')),
+          "expiresAt" = "expiresAt" - interval '60 days'
+          WHERE identifier = 'account-delete-request:${userId}'`);
+        await signOutEverywhere(DID_C);
+        expect(await retryErasures()).toBe(0);
+        const later = await signIn(DID_C);
+        expect(await userIdOf(DID_C)).toBe(userId);
+        const asked = await call("GET", "/me/account/deletion-request", { headers: bearer(later) });
+        expect(await asked.json()).toMatchObject({ request: { begun: true } });
+        expect(await cancel(later)).toEqual([409, "deletion_begun"]);
+        expect(await remove(later, query)).toEqual([204]);
+        expect(recordsCleared).toEqual(query === "" ? [] : [DID_C]);
+        expect(await userIdOf(DID_C)).toBe("");
+      },
+    );
 
     test("once begun, tells the cancel so, and goes on", async () => {
       const { token, cancel } = await mayDelete();

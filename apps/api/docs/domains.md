@@ -614,7 +614,11 @@ lock below was lost, and a cancel after the start answers `deletion_begun`. With
 cannot be undone comes before the erasure, on the member's own server. So the request is marked as begun before it
 (`DeletionClaim.commit`), by one statement that a cancel's delete either precedes or finds done. From then on a cancel
 answers `deletion_begun` and the request does not lapse; when the records do not all go, the account is still there and
-the next `DELETE /me/account` goes on from where it stopped. Asking sends
+the next `DELETE /me/account` goes on from where it stopped. When the process stops after that mark and before the
+erasure is recorded, nobody can tell what the member's server has deleted, so nothing finishes the deletion or takes it
+back by itself: the account stays usable and the request stays begun, for as long as it takes, until the member signs in
+again and deletes the account within ten minutes, with `records=delete` or without. No retry does it for them:
+their records can be deleted only with their own sign-in, and only they can say whether those should still go. Asking sends
 `account_deletion_requested` to every session but the asking one, sessions signed in later included, and the asking
 session cannot hide it for 24 hours; with mail configured, it also goes to their security email, once: a warning the mail server refuses or never answers for is logged (`account.deletion_mail_failed`) and not sent again. When the notice cannot
 be stored the request is removed again and the call fails, so no request waits unannounced. Any session can cancel it, by its id: a page opened before a newer request leaves that one, and a notice that fails takes back only the request it was for. A cancel waits for a deletion already under way (one advisory lock per member, `LockNamespace.deletionRequest`, held with keep-alive on its own `deletion-lock` pool for the whole deletion, records clear and erasure included, and around the cancel; a lock that cannot be taken fails the call), so it never answers ok for a deletion it could not stop, and the security email is told again once the account is gone. Whoever
