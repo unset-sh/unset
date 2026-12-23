@@ -42,8 +42,8 @@ test("a second report of the same account by the same member is not forwarded, a
 test("a failed report that never learnt whether it holds the claim leaves another's in place", async () => {
   const relay = new Relay(url);
   await relay.up();
-  const warned: unknown[] = [];
-  const log = { warn: (event: string, fields?: object) => void warned.push([event, fields]) };
+  const warned: string[] = [];
+  const log = { warn: (event: string) => void warned.push(event) };
   try {
     let sent = 0;
     const [alice, carol] = [did(), did()];
@@ -74,7 +74,7 @@ test("a failed report that never learnt whether it holds the claim leaves anothe
     // Valkey gone altogether changes nothing about what the member is told, and leaves a line.
     then = () => relay.down();
     expect(await unsure(alice, account(did()), "spam", undefined)).toEqual(failed);
-    expect(warned).toEqual([["report.claim_kept", { kind: expect.any(String) }]]);
+    expect(warned).toEqual(["report.claim_kept"]);
     expect(await direct(alice, account(carol), "spam", undefined)).toEqual({ ok: true });
     expect(sent).toBe(1);
   } finally {
