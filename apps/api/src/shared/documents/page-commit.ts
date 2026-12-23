@@ -14,9 +14,13 @@ export type CardWrite =
 
 /** The collections a save writes: cards, the page, and the library images new pictures become. */
 export const IMAGE_COLLECTION = sh.unset.embed.image.$nsid;
-export type DocumentWrite = CardWrite & {
-  readonly collection: typeof CARD_COLLECTION | typeof PAGE_COLLECTION | typeof IMAGE_COLLECTION;
-};
+/** The earlier record of a member's look: a save that puts the look in the page deletes it (style.ts). */
+export const EARLIER_LOOK = sh.unset.actor.style.$nsid;
+export type DocumentWrite =
+  | (CardWrite & {
+      readonly collection: typeof CARD_COLLECTION | typeof PAGE_COLLECTION | typeof IMAGE_COLLECTION;
+    })
+  | (Extract<CardWrite, { op: "delete" }> & { readonly collection: typeof EARLIER_LOOK });
 
 /**
  * A card the save names, in its order: its layout, null to remove it, or absent to keep the stored one. A card not on
