@@ -1,6 +1,7 @@
-// The audiences' copies of a page change after the page, in other places than Postgres, so a save can end between the
-// two. A publication is therefore recorded as owed before the copies or the page change, and only one that finished ends
-// it. While it is owed the page's job publishes the page again (modules/page/finish-narrowings.ts), without the member.
+// The audiences' copies of a page change after the page, in other places than Postgres, and so do the pictures a save
+// takes off the last public card: a save can end between the two. A publication, which brings both in line, is therefore
+// recorded as owed before the copies or the page change, and only one that finished ends it. While it is owed the page's
+// job publishes the page again (modules/page/finish-narrowings.ts), without the member.
 import type { Did } from "../../shared/identity/index.ts";
 
 export type Unpublished = {
@@ -19,10 +20,13 @@ export function recordedCopies({
   unpublished,
   withdraw,
   publish,
+  moveLoose,
 }: {
   readonly unpublished: Unpublished;
   readonly withdraw: (did: Did) => Promise<boolean>;
   readonly publish: (did: Did) => Promise<boolean>;
+  /** Takes the pictures the change left on no public card out of the repo (loose-pictures.ts); false when some stayed. */
+  readonly moveLoose: (did: Did) => Promise<boolean>;
 }) {
   /** Undefined when it could not be recorded, and then nothing may change: the caller refuses, and says so. */
   // ast-grep-ignore: no-silent-catch
@@ -34,7 +38,10 @@ export function recordedCopies({
     publish: async (did: Did): Promise<boolean> => {
       // What an earlier step or save recorded is what this carries out. A later change writes a version of its own.
       const version = (await unpublished.owed(did).catch(() => null)) ?? (await expected(did));
-      if (version === undefined || !(await publish(did))) return false;
+      if (version === undefined) return false;
+      // Before the copies, as it can change a private card; what stays keeps nobody from their copy.
+      const moved = await moveLoose(did);
+      if (!(await publish(did)) || !moved) return false;
       // Left behind, it costs one more publication.
       // ast-grep-ignore: no-silent-catch
       await unpublished.clear(did, version).catch(() => undefined);

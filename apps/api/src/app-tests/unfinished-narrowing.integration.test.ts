@@ -15,6 +15,7 @@ import {
 } from "../shared/authz/index.ts";
 import type { CardRepo, SpaceCardRepo } from "../shared/documents/card-repo.ts";
 import { pictureFiles } from "../modules/page/card-visibility.ts";
+import { moveLoosePictures } from "../modules/page/loose-pictures.ts";
 import { finishPage } from "../modules/page/finish-narrowings.ts";
 import { LATE_COPIES, type Narrowings } from "../shared/documents/narrowing.ts";
 import { createPageLease } from "../shared/documents/page-lease.ts";
@@ -744,6 +745,11 @@ async function world(cards: readonly Card[], levels: Levels = memoryLevels()) {
     },
     publish: (member) => publishPage(member, { pages, narrowings, private: closed.repo, audiences }),
     withdraw: (member) => withdrawAudience(member, audiences),
+    moveLoose: (member) =>
+      moveLoosePictures(
+        { stores: cardStores, files: pictureFiles({ public: open.image, private: closed.image }) },
+        member,
+      ),
   });
   const { publish, withdraw } = copies;
   if (!(await lease.run(owner, () => publish(owner)))) throw new Error("not published");
@@ -3776,6 +3782,137 @@ describe("a picture another app replaced under the same address", () => {
     expect(await w.closed.pictures()).toHaveLength(1);
     expect(await unfinished(w)).toEqual([]);
     expect(await w.everyone()).toEqual(onlyOther);
+  });
+});
+
+describe("a picture no public card shows any more", () => {
+  const CARDS: readonly Card[] = [
+    { rkey: SECRET, text: SECRET, picture: true },
+    { rkey: OTHER, text: OTHER },
+  ];
+  /** The same picture on both cards. */
+  const SHARED: readonly Card[] = [
+    { rkey: SECRET, text: SECRET, picture: true },
+    { rkey: OTHER, text: OTHER, picture: true },
+  ];
+  const cidOf = async (w: World, rkey: string) => (await w.own()).cards.find((card) => card.rkey === rkey)?.cid;
+  const save = (w: World, ...drafts: readonly object[]) => w.ask("/me/page/documents", "PATCH", { documents: drafts });
+  const deleteCard = async (w: World, rkey = SECRET) => save(w, { rkey, cid: await cidOf(w, rkey), delete: true });
+  const pictureKeys = (store: World["open"]) =>
+    [...store.records.keys()].filter((path) => path.startsWith(`${IMAGE_COLLECTION}/`));
+  /** `rkey` as a text card that shows its picture in its words. */
+  const asText = async (w: World, rkey: string) => {
+    const [address] = pictureKeys(w.open);
+    const uri = `at://${w.owner}/${address}`;
+    const image = { uri, cid: await w.open.cid(address as string) };
+    const card = w.open.records.get(`${CARD_COLLECTION}/${rkey}`) as Record<string, unknown>;
+    w.open.put(`${CARD_COLLECTION}/${rkey}`, {
+      ...card,
+      content: {
+        $type: "sh.unset.md.defs#document",
+        text: `Before ![A shore](${uri})`,
+        images: [{ image, alt: "A shore" }],
+      },
+    });
+    await w.index();
+  };
+  const moved = async (w: World) => {
+    expect(pictureKeys(w.open)).toEqual([]);
+    expect(await w.closed.pictures()).toHaveLength(1);
+    const library = await w.ask("/me/pictures");
+    expect(library.body.data).toMatchObject([{ records: [{ store: "private" }], uses: [] }]);
+  };
+
+  test("leaves the repo when a save deletes its card, and stays in the member's library", async () => {
+    const w = await world(CARDS);
+    expect((await deleteCard(w)).body).toMatchObject({ deleted: [{ rkey: SECRET }] });
+    await moved(w);
+  });
+
+  test("leaves the repo when the words of its card stop naming it", async () => {
+    const w = await world(CARDS);
+    await asText(w, SECRET);
+    const saved = await save(w, { rkey: SECRET, cid: await cidOf(w, SECRET), text: "Only words", audience: "public" });
+    expect(saved.body).toMatchObject({ saved: [{ rkey: SECRET }] });
+    expect(w.open.records.get(`${CARD_COLLECTION}/${SECRET}`)?.content).toEqual({
+      $type: "sh.unset.md.defs#document",
+      text: "Only words",
+    });
+    await moved(w);
+  });
+
+  test("stays while the words still name it", async () => {
+    const w = await world(CARDS);
+    await asText(w, SECRET);
+    const text = String((w.open.records.get(`${CARD_COLLECTION}/${SECRET}`)?.content as { text: string }).text);
+    await save(w, { rkey: SECRET, cid: await cidOf(w, SECRET), text: `${text} and after`, audience: "public" });
+    expect(pictureKeys(w.open)).toHaveLength(1);
+    expect(w.closed.uploads()).toBe(0);
+  });
+
+  test("leaves the repo when a pictures card is saved without it", async () => {
+    const w = await world(CARDS);
+    const content = { kind: "pictures", images: [] };
+    const saved = await save(w, { rkey: SECRET, cid: await cidOf(w, SECRET), content, audience: "public" });
+    expect(saved.body).toMatchObject({ saved: [{ rkey: SECRET }] });
+    await moved(w);
+  });
+
+  test("stays while another public card shows it", async () => {
+    const w = await world(SHARED);
+    const [first] = pictureKeys(w.open);
+    expect((await deleteCard(w)).body).toMatchObject({ deleted: [{ rkey: SECRET }] });
+    expect(pictureKeys(w.open)).toEqual([first as string]);
+    expect((await deleteCard(w, OTHER)).body).toMatchObject({ deleted: [{ rkey: OTHER }] });
+    await moved(w);
+  });
+
+  test("stays when the sign-in has no space to keep it in", async () => {
+    const w = await world(CARDS);
+    const cid = await cidOf(w, SECRET);
+    w.closed.withoutPermission();
+    expect((await save(w, { rkey: SECRET, cid, delete: true })).body).toMatchObject({ deleted: [{ rkey: SECRET }] });
+    expect(pictureKeys(w.open)).toHaveLength(1);
+  });
+
+  test.each(["before a write", "a write to the repo", "a write to a space"] as const)(
+    "is moved by the page job whichever %s the member's server stopped at",
+    async (place) => {
+      let at = 1;
+      for (; at < 30; at += 1) {
+        const w = await world(CARDS);
+        const cid = await cidOf(w, SECRET);
+        const stop = w.gate.stopAt(place, at);
+        const saving = save(w, { rkey: SECRET, cid, delete: true });
+        if ((await Promise.race([stop.reached.then(() => "stopped"), saving.then(() => "over")])) === "over") break;
+        w.gate.setAway(true);
+        stop.resume();
+        await saving;
+        w.gate.setAway(false);
+        await w.look();
+        await settle(w);
+        expect(w.open.records.has(`${CARD_COLLECTION}/${SECRET}`)).toBe(false);
+        await moved(w);
+      }
+      expect(at).toBeGreaterThan(1);
+      expect(at).toBeLessThan(30);
+    },
+    60_000,
+  );
+
+  test("is moved with a card the page job deletes, and one left there before goes with the next save", async () => {
+    const w = await world(CARDS);
+    const cid = await cidOf(w, SECRET);
+    w.gate.setAway(true);
+    await save(w, { rkey: SECRET, cid, delete: true });
+    w.gate.setAway(false);
+    await settle(w);
+    await moved(w);
+    const left = await world(CARDS);
+    left.open.records.delete(`${CARD_COLLECTION}/${SECRET}`);
+    expect(pictureKeys(left.open)).toHaveLength(1);
+    await save(left, { rkey: OTHER, cid: await cidOf(left, OTHER), text: "New words", audience: "public" });
+    await moved(left);
   });
 });
 

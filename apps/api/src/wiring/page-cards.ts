@@ -19,6 +19,7 @@ import { AUDIENCE_SPACES } from "../shared/records/audience.ts";
 import { createLevelTurns, type LevelTimes } from "../modules/page/level-turns.ts";
 import { publishPage, withdrawAudience } from "../modules/page/audience-copies.ts";
 import { recordedCopies } from "../modules/page/copies.ts";
+import { moveLoosePictures } from "../modules/page/loose-pictures.ts";
 import { createProfileVisibility } from "../modules/profile/operations.ts";
 import { createPageLease } from "../shared/documents/page-lease.ts";
 import type { PictureDeletion } from "../modules/page/picture-deletion.ts";
@@ -140,6 +141,7 @@ export function wirePageCards(
       if (!published) log.warn("page.audience_unpublished");
       return published && pageLease.held();
     },
+    moveLoose: async (did) => (await moveLoosePictures({ stores: pageCards, files }, did)) && pageLease.held(),
   });
   const moves: CardMoves = {
     stores: pageCards,

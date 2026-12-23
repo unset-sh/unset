@@ -350,6 +350,13 @@ written in the same commit as the card, and the card names that one. Leaving the
 names leaves it too, so a picture is public on the network exactly while a public card shows it; the space keeps its
 copy for the member's pictures page.
 
+The same holds when a save deletes the card or takes the picture off it, and a text card lists only the pictures its
+words show. Before the audiences' copies are published, `loose-pictures.ts` compares the repo's pictures with its
+cards, copies what no card shows to the space unless the file is there already, and then deletes it from the repo. The
+save recorded in `app.page_unpublished` what it owes before it wrote anything, so when the PDS stops in between, the
+page job does the rest. A sign-in without permission for the space has nowhere to keep a picture: it stays in the repo
+until a save after the next sign-in.
+
 A card names each picture by address and version (CID), and another app can replace the record at that address. A private
 picture is copied into the repo only as the version the card names. If it was replaced, nothing is published: a member
 who opened the card gets `conflict`, and a card that was to follow its opened page waits for the member, shown to nobody

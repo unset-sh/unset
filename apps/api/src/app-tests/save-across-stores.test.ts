@@ -56,6 +56,7 @@ function world() {
       forget: async () => undefined,
     },
     withdraw: (did) => withdrawAudience(did, audiences),
+    moveLoose: async () => true,
     publish: (did) =>
       publishPage(did, { pages: { cardsLevel: async () => "public" }, narrowings, private: own.repo, audiences }),
   });

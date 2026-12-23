@@ -39,9 +39,12 @@ import {
 
 export type Stores = { readonly public: CardRepo; readonly private: CardRepo };
 
-/** A picture's file, read from the store holding library image record `rkey` at `cid`; undefined when unreadable. */
+/**
+ * A picture's file, read from the store holding library image record `rkey` at `cid`; undefined when it cannot be read now, null
+ * when there is none to read: the store does not have it, or has another than the record says.
+ */
 export type PictureFiles = {
-  read(store: keyof Stores, did: Did, rkey: string, cid: string): Promise<Uint8Array | undefined>;
+  read(store: keyof Stores, did: Did, rkey: string, cid: string): Promise<Uint8Array | undefined | null>;
 };
 
 type ReadFile = (
@@ -49,13 +52,14 @@ type ReadFile = (
   rkey: string,
   cid: string,
   viewer: Did,
-) => Promise<{ readonly ok: true; readonly bytes: Uint8Array } | { readonly ok: false }>;
+) => Promise<{ readonly ok: true; readonly bytes: Uint8Array } | { readonly ok: false; readonly reason?: string }>;
 
 /** PictureFiles over a reader for each store: the public library's and the member's personal space's, read as them. */
 export const pictureFiles = (read: { readonly public: ReadFile; readonly private: ReadFile }): PictureFiles => ({
   async read(store, did, rkey, cid) {
     const file = await read[store](did, rkey, cid, did);
-    return file.ok ? file.bytes : undefined;
+    if (file.ok) return file.bytes;
+    return file.reason === "not_found" || file.reason === "failed" ? null : undefined;
   },
 });
 
@@ -186,7 +190,7 @@ async function carryPictures(
   const creates: DocumentWrite[] = [];
   for (const { uri, record, file } of found.missing) {
     const bytes = await files.read(from, did, record.rkey, record.cid);
-    if (bytes === undefined) return { ok: false, reason: "failed" };
+    if (bytes === undefined || bytes === null) return { ok: false, reason: "failed" };
     const sent = await to.uploadPicture(did, bytes);
     if (!sent.ok) return { ok: false, reason: "failure" in sent ? sent.failure : "failed" };
     if (sent.file.ref.$link !== file) return { ok: false, reason: "failed" };
@@ -266,8 +270,11 @@ export async function sameCard(
   return isDeepStrictEqual({ ...(open.value as Entry), content }, closed.value);
 }
 
-/** Takes the card and its page entry out of `side`, and out of the repo each picture no other card there shows. */
-async function remove(did: Did, rkey: string, side: Side, copy: Copy, now: string) {
+/**
+ * Takes the card and its page entry out of `side`. `copied`: its pictures are in the other store by now, so each that no
+ * other card in the repo shows leaves with it. After a deletion the pictures are still to be kept (loose-pictures.ts).
+ */
+async function remove(did: Did, rkey: string, side: Side, copy: Copy, now: string, copied = false) {
   const left = withEntries(
     side.page,
     side.entries.filter((_, index) => index !== copy.at),
@@ -275,7 +282,7 @@ async function remove(did: Did, rkey: string, side: Side, copy: Copy, now: strin
   );
   if (left === null) return { ok: false as const, reason: "page_invalid" as const };
   const pictures =
-    side.name === "public"
+    copied && side.name === "public"
       ? await onlyUsedBy(side.repo, did, rkey, copy.value)
       : { ok: true as const, writes: [] as const };
   if (!pictures.ok) return pictures;
@@ -560,7 +567,7 @@ export async function setCardVisibility(
     return placed;
   }
   if (from.copy !== undefined && (both || keep === undefined)) {
-    const removed = await remove(did, rkey, from, from.copy, now);
+    const removed = await remove(did, rkey, from, from.copy, now, true);
     if (!removed.ok) return removed;
     if (asked !== "public") {
       const value = "value" in placed ? placed.value : keep?.value;
