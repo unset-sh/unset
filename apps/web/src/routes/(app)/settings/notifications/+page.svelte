@@ -1,6 +1,7 @@
 <script lang="ts">
   // One plain form: for each sender, whether its notifications show and whether they count on the bell. Works with no
   // script; with script the save stays on the page. Security is always on and drawn locked.
+  import { asOpened } from "#lib/shell/opened-for.ts";
   import { enhance } from "$app/forms";
   import { resolve } from "$app/paths";
   import * as Alert from "@unset-sh/ui/components/ui/alert/index.js";
@@ -98,7 +99,13 @@
     </Alert.Description>
   </Alert.Root>
 {:else}
-  <form {@attach pending} method="POST" action="?/save#result" use:enhance={keepFocus} class="flex flex-col gap-6">
+  <form
+    {@attach pending}
+    method="POST"
+    action={asOpened("?/save#result")}
+    use:enhance={keepFocus}
+    class="flex flex-col gap-6"
+  >
     <Card.Root role="region" aria-labelledby="core-title">
       <Card.Header>
         <Card.Title><h2 id="core-title">From unset</h2></Card.Title>

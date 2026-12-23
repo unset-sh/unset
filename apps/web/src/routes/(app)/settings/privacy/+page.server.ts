@@ -191,7 +191,12 @@ export const actions = {
       const listsSaved = await services().accounts.setPreferences(member.token, lists, locals.deadline);
       if (!listsSaved.ok) return fail(ERROR_CODES[listsSaved.code].status, { error: shown(listsSaved, cookies) });
     }
-    return { saved: saved.visibility, unmoved: saved.unmoved ?? 0, finishing: saved.unfinished === "moving" };
+    return {
+      saved: saved.visibility,
+      unmoved: saved.unmoved ?? 0,
+      finishing: saved.unfinished === "moving",
+      late: saved.late === true,
+    };
   },
 
   search: async ({ request, locals, cookies }) => {

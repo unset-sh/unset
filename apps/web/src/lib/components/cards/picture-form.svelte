@@ -4,15 +4,14 @@
   Escape leave the picture as it was.
 -->
 <script lang="ts">
-  import IconButton from "../icon-button.svelte";
   import { type ComponentProps, tick, untrack } from "svelte";
   import type { Crop } from "#lib/card-board/cards.ts";
   import type { Aspect } from "#lib/image-library/crop.ts";
   import { altError, PICTURES_LIMITS } from "#lib/card-board/content.ts";
   import CropField from "../../image-library/crop-field.svelte";
   import * as Field from "@unset-sh/ui/components/ui/field/index.js";
-  import * as Popover from "@unset-sh/ui/components/ui/popover/index.js";
   import { Textarea } from "@unset-sh/ui/components/ui/textarea/index.js";
+  import ItemFormActions from "./item-form-actions.svelte";
 
   let {
     alt,
@@ -21,6 +20,7 @@
     aspect,
     refused,
     onapply,
+    onremove,
   }: {
     /** The picture's description as it stands. */
     alt: string;
@@ -33,6 +33,8 @@
     /** The part of this picture the last save refused ("alt", or none for the picture as a whole), and why. */
     refused?: { key: string | undefined; reason: string } | undefined;
     onapply: (alt: string, crop: Crop | undefined) => void;
+    /** Takes it off the card; absent for a new one. */
+    onremove?: () => void;
   } = $props();
 
   const id = $props.id();
@@ -85,10 +87,5 @@
   {#if source !== undefined}
     <CropField {id} {source} {aspect} crop={cropped} onchange={(next) => (cropped = next)} />
   {/if}
-  <div class="sticky bottom-0 -mb-4 flex justify-end gap-2 bg-popover pb-4">
-    <Popover.Close>
-      {#snippet child({ props })}<IconButton {...props} variant="outline" icon="close" label="Cancel" />{/snippet}
-    </Popover.Close>
-    <IconButton type="submit" icon="done" label="Done" />
-  </div>
+  <ItemFormActions item="picture" {onremove} />
 </form>

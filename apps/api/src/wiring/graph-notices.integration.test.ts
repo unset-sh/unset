@@ -1,5 +1,5 @@
-// What a follow puts in another member's notification list, through erasure, against real Postgres as `backend`.
-import { afterAll, beforeAll, expect, test } from "bun:test";
+// What a follow or a community puts in a member's notification list, through erasure, against real Postgres as `backend`.
+import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
 import type { Did, Handle, HandleVerdict } from "../domains/identity/index.ts";
 import { createNotifications } from "../modules/notifications/service.ts";
 import { createMemberRows } from "../libs/postgres/member-rows.ts";
@@ -7,6 +7,7 @@ import { createNotificationStore } from "../libs/postgres/notification-store.ts"
 import type { Pool } from "../libs/postgres/pool.ts";
 import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
 import { createLogger } from "../shared/log/index.ts";
+import { communityTell } from "./communities.ts";
 import { graphNotices } from "./graph.ts";
 
 let postgres: TestPostgres;
@@ -135,4 +136,127 @@ test("an entry about a member is named by who has the handle now, and by the DID
     { status: "last_known", handle: "wanted.unset.ac" as Handle },
   ];
   for (verdict of unproven) expect(await topics(), verdict.status).toEqual(new Set([former, long]));
+});
+
+describe("a notice held up while the member's settings are read", () => {
+  const [about, reader] = [`did:plc:${"j".repeat(24)}` as Did, `did:plc:${"k".repeat(24)}` as Did];
+  const readerId = crypto.randomUUID();
+  /** What the reader has once `meanwhile` happened between the read and the entry. */
+  const after = async (meanwhile: () => Promise<unknown>) => {
+    await backend`DELETE FROM app.notification WHERE user_id = ${readerId}`;
+    const [reached, go] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+    const { tell } = graphNotices({
+      log: createLogger({ service: "api", commit: "test", env: "test", write: () => {} }),
+      memberUser: async () => readerId,
+      identity: { handleOf: async () => ({ status: "invalid" }) },
+      settings: {
+        choose: async () => {
+          reached.resolve();
+          await go.promise;
+          return { show: true, badge: true };
+        },
+      },
+      store: createNotificationStore(backend),
+    });
+    const told = tell(reader, "new_follower", about);
+    await reached.promise;
+    await meanwhile();
+    go.resolve();
+    await told;
+    return (await backend`SELECT reason FROM app.notification WHERE user_id = ${readerId}`) as unknown[];
+  };
+  afterEach(async () => {
+    await backend`DELETE FROM app.erased_member`;
+    await backend`DELETE FROM app.erasure_pending`;
+  });
+
+  test("arrives when neither member leaves", async () => {
+    expect(await after(async () => undefined)).toHaveLength(1);
+  });
+
+  test.each([
+    ["the member it is about", about],
+    ["the member it is for", reader],
+  ])("is not kept once %s was erased, or that has begun", async (_who, did) => {
+    const rows = createMemberRows(backend);
+    const userId = did === reader ? readerId : crypto.randomUUID();
+    expect(await after(() => rows.forget({ did, userId, sessionIds: [] }))).toEqual([]);
+    await backend`DELETE FROM app.erased_member`;
+    expect(await after(() => backend`INSERT INTO app.erasure_pending (did, next_at) VALUES (${did}, now())`)).toEqual(
+      [],
+    );
+  });
+});
+
+describe("a community's notice held up while the member's settings are read", () => {
+  const [group, member] = [`did:plc:${"n".repeat(24)}` as Did, `did:plc:${"o".repeat(24)}` as Did];
+  const userId = crypto.randomUUID();
+  /** What the member has once `meanwhile` happened between the read and the entry. */
+  const after = async (reason: "community_join_request" | "community_accepted", meanwhile: () => Promise<unknown>) => {
+    await backend`DELETE FROM app.notification WHERE user_id = ${userId}`;
+    const tell = communityTell({
+      log: createLogger({ service: "api", commit: "test", env: "test", write: () => {} }),
+      memberUser: async () => userId,
+      settings: {
+        choose: async () => {
+          await meanwhile();
+          return { show: true, badge: true };
+        },
+      },
+      store: createNotificationStore(backend),
+    });
+    await tell(member, reason, group, "bikers.test");
+    return (await backend`SELECT reason FROM app.notification WHERE user_id = ${userId}`) as unknown[];
+  };
+  afterEach(async () => {
+    await backend`DELETE FROM app.erased_member`;
+    await backend`DELETE FROM app.erasure_pending`;
+  });
+
+  describe.each(["community_join_request", "community_accepted"] as const)("%s", (reason) => {
+    test("arrives when the member stays", async () => {
+      expect(await after(reason, async () => undefined)).toEqual([{ reason }]);
+    });
+
+    test("is not kept once the member's erasure has begun", async () => {
+      expect(
+        await after(reason, () => backend`INSERT INTO app.erasure_pending (did, next_at) VALUES (${member}, now())`),
+      ).toEqual([]);
+    });
+
+    test("is not kept once the member was erased", async () => {
+      const erase = () => createMemberRows(backend).forget({ did: member, userId, sessionIds: [] });
+      expect(await after(reason, erase)).toEqual([]);
+    });
+  });
+});
+
+test("an erasure waits for a notice being written, and then takes it", async () => {
+  const [about, reader] = [`did:plc:${"l".repeat(24)}` as Did, `did:plc:${"m".repeat(24)}` as Did];
+  const userId = crypto.randomUUID();
+  const [written, go] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+  /** `backend`, whose transactions end only when told to. */
+  const slow = new Proxy(backend, {
+    get: (pool, key) =>
+      key === "begin"
+        ? (work: (tx: Pool) => Promise<unknown>) =>
+            pool.begin(async (tx) => {
+              const value = await work(tx);
+              written.resolve();
+              await go.promise;
+              return value;
+            })
+        : (Reflect.get(pool, key) as unknown),
+  });
+  const kept = createNotificationStore(slow).insertUnder(userId, { reason: "new_follower", about }, 1, 24, [
+    reader,
+    about,
+  ]);
+  await written.promise;
+  const erased = createMemberRows(backend).forget({ did: about, userId: crypto.randomUUID(), sessionIds: [] });
+  await Bun.sleep(300);
+  go.resolve();
+  expect(await kept).toBe(true);
+  await erased;
+  expect((await backend`SELECT 1 FROM app.notification WHERE user_id = ${userId}`) as unknown[]).toEqual([]);
 });

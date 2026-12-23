@@ -1,0 +1,9 @@
+# Apart from the app: BuildKit needs capabilities and settings (builder.yaml) that only the `privileged` policy lets in,
+# and the app's namespace refuses.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: unset-build
+  labels:
+    pod-security.kubernetes.io/enforce: privileged
+    pod-security.kubernetes.io/warn: privileged

@@ -71,7 +71,7 @@ const housekeeping = wireHousekeeping(stores, uploads, chatAccounts, auth, plugi
 const clients = {
   db: stores.database,
   authDatabase: stores.authDatabase,
-  openfga: stores.authz,
+  authorizer: stores.authorizer,
   openfgaSeed: authzSeed(config),
   valkey: stores.valkeys,
 };
@@ -111,6 +111,7 @@ serve(
     const [jobsExhausted, pages, graphOldestS] = await Promise.all([
       // Not asked during an outage: a silent queue would make every number late.
       away === false ? jobs?.exhausted() : undefined,
+      // Postgres knows these, and they are what shows that an outage leaves work undone.
       pageJob.waiting(),
       graph.graphOldestS(),
     ]);

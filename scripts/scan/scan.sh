@@ -28,7 +28,8 @@ export OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY="$BIN/../osv-db"
 step osv-scanner scan source --config "$HERE/osv-scanner.toml" --offline-vulnerabilities --download-offline-databases --no-resolve "$@"
 
 step trivy fs --quiet --skip-version-check --skip-check-update --scanners misconfig --exit-code 1 \
-  --skip-dirs .agents/vendor --skip-dirs .agents/tools/.runtime --ignorefile "$HERE/trivyignore.yaml" .
+  --skip-dirs .agents/vendor --skip-dirs .agents/tools/.runtime --ignorefile "$HERE/trivyignore.yaml" \
+  --config-data "$HERE/trivy-data" .
 
 step semgrep scan --config "$HERE/semgrep" --error --metrics=off --quiet
 

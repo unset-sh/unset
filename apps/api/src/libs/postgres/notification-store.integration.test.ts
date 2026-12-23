@@ -6,6 +6,7 @@ import type { Did } from "../../domains/identity/index.ts";
 import { type NotificationId, RETIRED_REASONS } from "../../domains/notifications/notifications.ts";
 import type { NotificationViewer } from "../../domains/notifications/store.ts";
 import { createNotificationStore } from "./notification-store.ts";
+import { createMemberRows } from "./member-rows.ts";
 import { createPluginInstallations } from "./plugin-installations.ts";
 import type { Pool } from "./pool.ts";
 import { startTestPostgres, type TestPostgres } from "./test-database.ts";
@@ -327,6 +328,39 @@ describe("notification store", () => {
       expect(await sending).toBe("denied");
       expect(await listed()).toBe(0);
     });
+
+    test.each([undefined, { limit: 2, hours: 1 }])(
+      "is taken by an erasure that began while it was written: %j",
+      async (under) => {
+        await setUp();
+        const { version = "" } = (await createPluginInstallations(backend).get(DID, "hello")) ?? {};
+        const me = member(at(0));
+        const [written, go] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+        /** `backend`, whose transactions end only when told to. */
+        const slow = new Proxy(backend, {
+          get: (pool, key) =>
+            key === "begin"
+              ? (work: (tx: Pool) => Promise<unknown>) =>
+                  pool.begin(async (tx) => {
+                    const value = await work(tx);
+                    written.resolve();
+                    await go.promise;
+                    return value;
+                  })
+              : (Reflect.get(pool, key) as unknown),
+        });
+        const permission = { did: DID, plugin: "hello", operation: NOTIFY, version };
+        const kept = createNotificationStore(slow).insertPermitted(me.userId, notice, permission, under);
+        await written.promise;
+        const erased = createMemberRows(backend).forget({ did: DID, userId: me.userId, sessionIds: [] });
+        while ((await admin("SELECT count(*) FROM pg_locks WHERE NOT granted")) === "0") await Bun.sleep(5);
+        go.resolve();
+        expect(await kept).toBe("inserted");
+        await erased;
+        await admin(`DELETE FROM app.erased_member WHERE did = '${DID}'`);
+        expect(await admin(`SELECT count(*) FROM app.notification WHERE user_id = '${me.userId}'`)).toBe("0");
+      },
+    );
   });
 
   test("notices sent at once never pass the limit together", async () => {

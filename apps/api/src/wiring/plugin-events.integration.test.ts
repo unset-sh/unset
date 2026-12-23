@@ -167,7 +167,10 @@ test("a change runs each plugin that was granted it once, with the event and its
     { plugin: "notes", input: { $type: CHANGED, at } as never },
   ]);
   const held = await queued();
-  expect(held).toContain(JSON.stringify(JSON.stringify({ id: `${CHANGED}/${at}/notes/${ALICE}` })).slice(1, -1));
+  const version = (await store.get(ALICE, "notes"))?.version;
+  expect(held).toContain(
+    JSON.stringify(JSON.stringify({ id: `${CHANGED}/${at}/notes/${version}/${ALICE}` })).slice(1, -1),
+  );
   expect(held).not.toContain(READ);
 }, 60_000);
 
@@ -188,11 +191,12 @@ test("an event raised again while it waits, runs or is done, in any process, run
   expect(runsAt(at)).toHaveLength(1);
 }, 60_000);
 
-test("an event that waited is not run once its plugin was removed, switched off or lost the grant", async () => {
+test("an event that waited is not run once its plugin was removed, switched off, lost the grant or was installed again", async () => {
   for (const change of [
     () => store.remove(ALICE, "notes"),
     () => store.save(ALICE, "notes", { ...HELD, enabled: false }),
     () => store.save(ALICE, "notes", { enabled: true, operations: [READ] }),
+    () => store.remove(ALICE, "notes").then(() => store.save(ALICE, "notes", HELD)),
   ]) {
     runner.answerWith(undefined);
     for (const plugin of ["notes", "feed"]) await store.save(BOB, plugin, HELD);
@@ -210,7 +214,7 @@ test("an event that waited is not run once its plugin was removed, switched off 
     expect(runsAt(at)).toEqual([]);
     await app.kill();
   }
-}, 90_000);
+}, 120_000);
 
 test("a plugin that fails is not run again, and one the runner could not run is", async () => {
   await store.save(ALICE, "notes", HELD);

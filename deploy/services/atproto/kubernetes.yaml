@@ -1,0 +1,300 @@
+# The AT Protocol software on K3s: the PDS, the environment's own PLC directory with its database, Tap, and the DNS
+# answers for the PDS's handles (handle-dns.ts). Settings that name hosts are the environment's (`pds` ConfigMap).
+# The PDS and the PLC server have no *_FILE settings, so their commands read the mounted secrets (compose.yaml).
+apiVersion: v1
+kind: Service
+metadata:
+  name: pds
+  namespace: unset
+  labels: { unset.sh/phase: identity }
+spec:
+  selector: { app: pds }
+  ports: [{ port: 2583 }]
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: pds
+  namespace: unset
+  labels: { unset.sh/phase: identity }
+spec:
+  # Its accounts and repos are SQLite files, so there is never a second one.
+  replicas: 1
+  serviceName: pds
+  selector: { matchLabels: { app: pds } }
+  template:
+    metadata:
+      labels: { app: pds }
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      # The image's own user is 1000, which can be an account of the node; one above 10000 is not.
+      securityContext:
+        {
+          runAsNonRoot: true,
+          runAsUser: 65532,
+          runAsGroup: 65532,
+          fsGroup: 65532,
+          seccompProfile: { type: RuntimeDefault },
+        }
+      initContainers:
+        # An environment may switch off its guard against private addresses, and then only the network rules hold it. So
+        # it starts once they do (../unset/await-policy.ts). Its own image has no Bun.
+        - name: await-policy
+          image: oven/bun:1.5.0-slim@sha256:87bb0c95059d336a4f0eeb75385e4035a6027e7323ac0d91587c2fa83e44123d
+          command: [bun, --no-env-file, /etc/await-policy/await-policy.ts]
+          env:
+            - { name: NODE, valueFrom: { fieldRef: { fieldPath: status.hostIP } } }
+            - { name: FORBIDDEN, value: "$(NODE):10250 $(KUBERNETES_SERVICE_HOST):443" }
+          securityContext:
+            { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+          resources: { requests: { cpu: 50m, memory: 64Mi }, limits: { cpu: 500m, memory: 128Mi } }
+          volumeMounts: [{ name: await-policy, mountPath: /etc/await-policy, readOnly: true }]
+      containers:
+        - name: pds
+          image: ghcr.io/bluesky-social/pds@sha256:56a265473c54e76aa69902f73a6ec6eb44d90b49a40526a725bcf69ec3e22f93
+          securityContext:
+            { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+          command:
+            - /bin/sh
+            - -c
+            - >-
+              PDS_JWT_SECRET="$(cat /run/secrets/pds_jwt_secret)"
+              PDS_ADMIN_PASSWORD="$(cat /run/secrets/pds_admin_password)"
+              PDS_PLC_ROTATION_KEY_K256_PRIVATE_KEY_HEX="$(cat /run/secrets/pds_plc_rotation_key)"
+              exec dumb-init -- node --enable-source-maps index.ts
+          envFrom:
+            - configMapRef: { name: pds }
+            # PDS_LEXICON_AUTHORITY_DID, once the environment's setup has published the lexicons.
+            - configMapRef: { name: pds-lexicon, optional: true }
+          ports: [{ containerPort: 2583 }]
+          readinessProbe: { httpGet: { path: /xrpc/_health, port: 2583 }, timeoutSeconds: 5 }
+          livenessProbe:
+            { httpGet: { path: /xrpc/_health, port: 2583 }, timeoutSeconds: 5, periodSeconds: 20, failureThreshold: 6 }
+          resources: { requests: { cpu: 100m, memory: 256Mi }, limits: { cpu: "1", memory: 1Gi } }
+          volumeMounts:
+            - { name: data, mountPath: /home/node }
+            - { name: secrets, mountPath: /run/secrets, readOnly: true }
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - { name: secrets, secret: { secretName: pds, defaultMode: 0440 } }
+        - { name: await-policy, configMap: { name: await-policy } }
+        - { name: tmp, emptyDir: { sizeLimit: 256Mi } }
+  volumeClaimTemplates:
+    - metadata: { name: data }
+      spec: { accessModes: [ReadWriteOnce], resources: { requests: { storage: 10Gi } } }
+---
+# The directory's own server, so it leaves the app's databases alone.
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: plc-db
+  namespace: unset
+  labels: { unset.sh/phase: data }
+spec:
+  instances: 1
+  # One instance: its disruption budget would block every node drain.
+  enablePDB: false
+  imageName: ghcr.io/cloudnative-pg/postgresql:18-standard-trixie@sha256:098d55e73d851849dc7eb0cc4d7f2c93c33c57696bcccccedbde746641e21b54
+  enableSuperuserAccess: false
+  certificates:
+    serverCASecret: postgres-server-ca
+    serverTLSSecret: plc-db-server-tls
+  bootstrap:
+    initdb: { database: plc, owner: plc, secret: { name: pg-plc }, localeCollate: en_US.utf8, localeCType: en_US.utf8 }
+  postgresql:
+    parameters:
+      # As ../postgres/kubernetes.yaml: no statement's text and no bound value in the log.
+      log_min_duration_statement: "-1"
+      log_min_error_statement: panic
+      log_parameter_max_length: "0"
+      log_parameter_max_length_on_error: "0"
+    pg_hba:
+      - hostssl all all all scram-sha-256
+      - hostnossl all all all reject
+  storage: { size: 5Gi }
+  resources:
+    requests: { cpu: 100m, memory: 256Mi }
+    limits: { cpu: 500m, memory: 512Mi }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: plc
+  namespace: unset
+  labels: { unset.sh/phase: identity }
+spec:
+  selector: { app: plc }
+  ports: [{ port: 2582 }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: plc
+  namespace: unset
+  labels: { unset.sh/phase: identity }
+spec:
+  replicas: 1
+  strategy: { type: Recreate }
+  selector: { matchLabels: { app: plc } }
+  template:
+    metadata:
+      labels: { app: plc }
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        {
+          runAsNonRoot: true,
+          runAsUser: 65532,
+          runAsGroup: 65532,
+          fsGroup: 65532,
+          seccompProfile: { type: RuntimeDefault },
+        }
+      containers:
+        - name: plc
+          image: unset/plc:release
+          securityContext:
+            { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+          command:
+            - /bin/sh
+            - -c
+            - >-
+              DB_CREDS_JSON="{\"host\":\"plc-db-rw\",\"username\":\"plc\",\"database\":\"plc\",\"password\":\"$(cat /run/secrets/plc_db_password)\"}"
+              DB_MIGRATE_CREDS_JSON="$DB_CREDS_JSON"
+              exec dumb-init -- node --enable-source-maps --import=@did-plc/server/telemetry index.js
+          env:
+            - { name: ENABLE_MIGRATIONS, value: "true" }
+            - { name: PORT, value: "2582" }
+            # node-postgres: TLS with the server's chain and name checked, against the CA below.
+            - { name: PGSSLMODE, value: verify-full }
+            - { name: NODE_EXTRA_CA_CERTS, value: /run/secrets/data-ca.crt }
+          ports: [{ containerPort: 2582 }]
+          readinessProbe: { httpGet: { path: /_health, port: 2582 }, timeoutSeconds: 5 }
+          livenessProbe: { tcpSocket: { port: 2582 }, periodSeconds: 20, failureThreshold: 6 }
+          resources: { requests: { cpu: 50m, memory: 128Mi }, limits: { cpu: 500m, memory: 512Mi } }
+          volumeMounts: [{ name: secrets, mountPath: /run/secrets, readOnly: true }, { name: tmp, mountPath: /tmp }]
+      volumes:
+        - { name: secrets, secret: { secretName: plc, defaultMode: 0440 } }
+        - { name: tmp, emptyDir: { sizeLimit: 64Mi } }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: tap
+  namespace: unset
+  labels: { unset.sh/phase: app }
+spec:
+  selector: { app: tap }
+  ports: [{ port: 2480 }]
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: tap
+  namespace: unset
+  labels: { unset.sh/phase: app }
+spec:
+  replicas: 1
+  serviceName: tap
+  selector: { matchLabels: { app: tap } }
+  template:
+    metadata:
+      labels: { app: tap }
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        {
+          runAsNonRoot: true,
+          runAsUser: 65532,
+          runAsGroup: 65532,
+          fsGroup: 65532,
+          seccompProfile: { type: RuntimeDefault },
+        }
+      containers:
+        - name: tap
+          image: ghcr.io/bluesky-social/indigo/tap@sha256:5e20bfe416d29fcd215ed8bf99f10b2ab825a6de4e5599846dd33967ade2abeb
+          securityContext:
+            { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+          # compose.yaml's command and check: Tap answers anyone without a password, so it does not start without one.
+          command:
+            - /bin/sh
+            - -c
+            - |
+              file=/run/secrets/tap_admin_password
+              TAP_ADMIN_PASSWORD="$(head -c 64 "$file")" || exit 1
+              is() { printf "$1" "$TAP_ADMIN_PASSWORD" | cmp -s - "$file"; }
+              refuse() { echo "tap_admin_password must be 64 hexadecimal characters and at most one line end" >&2; exit 1; }
+              case "$TAP_ADMIN_PASSWORD" in *[!0-9A-Fa-f]*) refuse ;; esac
+              [ "${#TAP_ADMIN_PASSWORD}" -eq 64 ] || refuse
+              is '%s' || is '%s\n' || is '%s\r\n' || refuse
+              export TAP_ADMIN_PASSWORD
+              exec dumb-init -- /tap run
+          envFrom: [{ configMapRef: { name: tap } }]
+          ports: [{ containerPort: 2480 }]
+          readinessProbe: &probe
+            exec:
+              command:
+                - /bin/sh
+                - -c
+                - |
+                  basic="$(printf 'admin:%s' "$(head -c 64 /run/secrets/tap_admin_password)" | base64 | tr -d '\n')"
+                  printf 'GET /health HTTP/1.0\r\nAuthorization: Basic %s\r\n\r\n' "$basic" |
+                    nc 127.0.0.1 2480 | head -n 1 | grep -q ' 200 '
+            timeoutSeconds: 5
+          livenessProbe: { <<: *probe, periodSeconds: 20, failureThreshold: 6 }
+          resources: { requests: { cpu: 50m, memory: 64Mi }, limits: { cpu: 500m, memory: 256Mi } }
+          volumeMounts:
+            - { name: data, mountPath: /data }
+            - { name: secrets, mountPath: /run/secrets, readOnly: true }
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - { name: secrets, secret: { secretName: tap, defaultMode: 0440 } }
+        - { name: tmp, emptyDir: { sizeLimit: 64Mi } }
+  volumeClaimTemplates:
+    - metadata: { name: data }
+      spec: { accessModes: [ReadWriteOnce], resources: { requests: { storage: 2Gi } } }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: handle-dns
+  namespace: unset
+  labels: { unset.sh/phase: identity }
+spec:
+  selector: { app: handle-dns }
+  ports: [{ port: 53, targetPort: 5353, protocol: UDP }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: handle-dns
+  namespace: unset
+  labels: { unset.sh/phase: identity }
+spec:
+  replicas: 2
+  selector: { matchLabels: { app: handle-dns } }
+  template:
+    metadata:
+      labels: { app: handle-dns }
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        { runAsNonRoot: true, runAsUser: 65532, runAsGroup: 65532, seccompProfile: { type: RuntimeDefault } }
+      containers:
+        - name: handle-dns
+          image: oven/bun:1.5.0-slim@sha256:87bb0c95059d336a4f0eeb75385e4035a6027e7323ac0d91587c2fa83e44123d
+          securityContext:
+            { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+          command: [bun, --no-env-file, /files/handle-dns.ts]
+          envFrom: [{ configMapRef: { name: handle-dns } }]
+          ports: [{ containerPort: 5353, protocol: UDP }]
+          readinessProbe: { httpGet: { path: /, port: 8080 } }
+          livenessProbe: { httpGet: { path: /, port: 8080 }, periodSeconds: 20, failureThreshold: 6 }
+          resources: { requests: { cpu: 20m, memory: 48Mi }, limits: { cpu: 250m, memory: 128Mi } }
+          volumeMounts: [{ name: files, mountPath: /files, readOnly: true }, { name: tmp, mountPath: /tmp }]
+      volumes:
+        - { name: files, configMap: { name: handle-dns-files } }
+        - { name: tmp, emptyDir: { sizeLimit: 32Mi } }

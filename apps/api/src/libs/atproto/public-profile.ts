@@ -2,9 +2,18 @@
 // member's PDS (com.atproto.repo.getRecord) when the index has not got it. The index goes first: a page's level or card
 // changed moments ago can show as it was until the indexer catches up, which is accepted over a PDS read on every
 // visit. An account erased here, or that its host does not serve, is not found, and nothing of it is read.
-import { heldLevels, type Narrowing, outsideRead } from "../../domains/page/narrowing.ts";
+import {
+  heldLevels,
+  holds,
+  type Narrowing,
+  outsideRead,
+  pictureFile,
+  WHOLE_PAGE,
+} from "../../domains/page/narrowing.ts";
+import { gonePictures, withoutPicturesIn } from "../../domains/page/pictures.ts";
 import {
   CARD_COLLECTION,
+  cardRefs,
   forEveryone,
   type PublicCard,
   publicMember,
@@ -14,7 +23,13 @@ import {
 import { chosenAvatar, readField } from "../../shared/records/profile.ts";
 import { type MemberStyle, publicStyle } from "../../domains/profile/style.ts";
 import { type Did, type HandleNames, identityErrorIn, publicNamesOf } from "../../domains/identity/index.ts";
-import type { Visibility } from "../../domains/page/visibility.ts";
+import {
+  cardVisibility,
+  MAIN_PAGE,
+  PAGE_COLLECTION,
+  readVisibility,
+  type Visibility,
+} from "../../domains/page/visibility.ts";
 import type { Fetch } from "../egress/library-fetch.ts";
 import type { AppviewIndex, IndexRead, Standing } from "../postgres/appview-index.ts";
 import { boundAtprotoFetch } from "./bounded-fetch.ts";
@@ -150,6 +165,24 @@ export function createPublicProfiles(options: PublicProfileOptions) {
       return page.ok && !records.hidden() ? page.visibility : undefined;
     },
 
+    /**
+     * The level others are shown one of the DID's public cards at, or with WHOLE_PAGE the page; undefined when they are
+     * not shown it, or it could not be read. Read as `pageVisibility` reads it.
+     */
+    async shownLevel(did: Did, card: string): Promise<Visibility | undefined> {
+      const narrowings = await narrowingsOf(did);
+      if (narrowings === undefined) return undefined;
+      const records = recordReader(did, await standingOf(did), () => options.identity.pdsOf(did));
+      const read = outsideRead(did, narrowings, records.read);
+      const page = await read(PAGE_COLLECTION, MAIN_PAGE);
+      if (records.hidden() || (!page.ok && page.reason !== "not_found")) return undefined;
+      const stored = page.ok ? page.value : null;
+      if (card === WHOLE_PAGE) return readVisibility(stored);
+      const ref = cardRefs(did, stored).find((each) => each.rkey === card);
+      if (ref === undefined || !(await read(CARD_COLLECTION, card)).ok) return undefined;
+      return cardVisibility(readVisibility(stored), ref.visibility);
+    },
+
     /** The CID of a record's current version in the DID's public repo, from its PDS; undefined when there is none or it could not be read. */
     async recordVersion(did: Did, collection: string, rkey: string): Promise<string | undefined> {
       try {
@@ -188,10 +221,12 @@ export function createPublicProfiles(options: PublicProfileOptions) {
       );
       const [record, ahead] =
         standing === "inactive" ? [records.fromPds, undefined] : [records.read, records.cardsAhead];
+      const gone = gonePictures(resolved.did, narrowings);
+      const outside = outsideRead(resolved.did, narrowings, record);
       const [member, style] = await Promise.all([
         own
           ? publicMember(resolved.did, record, undefined, ahead)
-          : publicMember(resolved.did, outsideRead(resolved.did, narrowings, record), forEveryone, ahead),
+          : publicMember(resolved.did, withoutPicturesIn(gone, outside), forEveryone, ahead),
         publicStyle(record),
       ]);
       if (records.hidden() && !own) return { ok: false, reason: "not_found" };
@@ -202,7 +237,8 @@ export function createPublicProfiles(options: PublicProfileOptions) {
       }
       const displayName = readField("displayName", member.profile);
       const description = readField("description", member.profile);
-      const avatar = chosenAvatar(member.profile);
+      const chosen = chosenAvatar(member.profile);
+      const avatar = narrowings.some((each) => holds(each) && pictureFile(each) === chosen) ? undefined : chosen;
       const held = heldLevels(narrowings);
       return {
         ok: true,
@@ -218,6 +254,7 @@ export function createPublicProfiles(options: PublicProfileOptions) {
         ...(member.noPage ? { noPage: true } : {}),
         ...(member.noLevel ? { noLevel: true } : {}),
         ...(held.size === 0 ? {} : { held }),
+        ...(gone.size === 0 ? {} : { gonePictures: gone }),
         ...(narrowings.length === 0 ? {} : { changes: new Set(narrowings.map((each) => each.version)) }),
         style,
       };

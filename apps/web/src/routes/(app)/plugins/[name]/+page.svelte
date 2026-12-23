@@ -2,6 +2,7 @@
   // A plugin's page: its UI in a sandboxed frame with no origin and no network. Each time the frame loads, this page
   // hands it one end of a private channel; the frame asks for backend runs over it, and the page sends each through
   // the `invoke` action and answers on the same channel with the request's `id`.
+  import { asOpened } from "#lib/shell/opened-for.ts";
   import { onMount } from "svelte";
   import { applyAction, deserialize } from "$app/forms";
   import { invalidate } from "$app/navigation";
@@ -31,7 +32,11 @@
     body.set("input", JSON.stringify(input));
     let outcome: unknown = { ok: false, error: "unavailable" };
     try {
-      const response = await fetch("?/invoke", { method: "POST", body, headers: { "x-sveltekit-action": "true" } });
+      const response = await fetch(asOpened("?/invoke"), {
+        method: "POST",
+        body,
+        headers: { "x-sveltekit-action": "true" },
+      });
       const result = deserialize(await response.text());
       if (result.type === "redirect") {
         await applyAction(result);

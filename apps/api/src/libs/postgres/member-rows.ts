@@ -6,6 +6,7 @@
 // serves their page or pictures and people search stops listing them, until they sign in again. A table added later that names a member is added here
 // (member-rows.integration.test.ts lists the tables it covers against the catalog).
 import type { ErasedMember, MemberRows } from "../../domains/account/erasure.ts";
+import { LockNamespace } from "./lock.ts";
 import type { Pool } from "./pool.ts";
 
 /** The reasons about another member, whose topic shows their handle then, or their DID (wiring/graph.ts `tell`). */
@@ -24,6 +25,8 @@ export function createMemberRows(pool: Pool): MemberRows {
   return {
     async forget(member: ErasedMember) {
       await pool.begin(async (tx) => {
+        // A notice being written for or about them lands first, and goes with the rest (notification-store.ts).
+        await tx`SELECT pg_advisory_xact_lock(${LockNamespace.memberRows}::int4, hashtext(${member.did}))`;
         await tx`DELETE FROM app.notification WHERE user_id = ${member.userId}::uuid`;
         await tx`DELETE FROM app.notification_account_seen WHERE user_id = ${member.userId}::uuid`;
         await tx`DELETE FROM app.notification_session_seen WHERE session_id = ANY(${member.sessionIds}::uuid[])`;

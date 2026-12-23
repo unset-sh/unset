@@ -5,8 +5,8 @@
 // goes through the egress guard's fetch, held to the store's one origin.
 //
 // A write sent and then given up on may still reach the store after the values were removed. So each write replaces the
-// one copy it read (`If-Match` with its ETag), and the first makes an empty object to replace; the store refuses a write
-// whose copy is gone. Every object holds a random mark, so no two copies ever have the same ETag.
+// one copy it read (`If-Match` with its ETag), and the first replaces an empty object made for it; the store refuses a
+// write whose copy is gone. Every object holds a random mark, so no two copies ever have the same ETag.
 import { S3Client } from "bun";
 import type { PluginData } from "../../domains/plugins/index.ts";
 import { internalPolicy, type Fetch, type Policy } from "../egress/index.ts";
@@ -73,10 +73,9 @@ export function createPluginData(options: {
       const { [MARK]: _mark, ...values } = stored;
       return { values, version: etagOf(response) };
     },
+    create: (member, plugin) => put(objectOf(member, plugin), {}, { "if-none-match": "*" }),
     async write(member, plugin, values, version) {
-      const key = objectOf(member, plugin);
-      const held = version ?? (await put(key, {}, { "if-none-match": "*" }));
-      await put(key, values, { "if-match": held });
+      await put(objectOf(member, plugin), values, { "if-match": version });
     },
     async remove(member, plugin) {
       const { status } = await send(objectOf(member, plugin), "DELETE");

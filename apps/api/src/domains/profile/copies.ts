@@ -24,7 +24,8 @@ export function recordedCopies({
   readonly withdraw: (did: Did) => Promise<boolean>;
   readonly publish: (did: Did) => Promise<boolean>;
 }) {
-  /** Undefined when it could not be recorded, and then nothing may change. */
+  /** Undefined when it could not be recorded, and then nothing may change: the caller refuses, and says so. */
+  // ast-grep-ignore: no-silent-catch
   const expected = (did: Did) => unpublished.expect(did).catch(() => undefined);
   return {
     /** For a change that needs no withdrawal; false when it must not be made. */

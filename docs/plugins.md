@@ -60,10 +60,12 @@ saved their profile, and nothing else is said: call `profile.read` for the new o
 
 - **An event is best effort.** It usually arrives within seconds. One raised while Core's queue is away is lost, so read
   the current state when it matters instead of counting events.
-- **It may arrive twice,** when a run was cut off by a restart or could not start and was tried again. A run that ended,
-  also with an error of its own, is not repeated.
-- **Permission is read when the run starts, not when the event happened.** An event for a plugin that was removed,
-  switched off or lost the grant meanwhile runs nothing.
+- **One that Core queued is tried several times, and may arrive more than once.** Core starts it again after a run that
+  was cut off or could not start, up to five starts in all, and then gives it up. The same event, with the same `at`,
+  can also run again after a run that finished, when Core stopped before it had noted that. Make what your backend does safe
+  to repeat: keep the last `at` you handled in storage, for example. Core does not repeat a run because your code threw.
+- **It is for the installation it was raised for.** When the member removed or switched off the plugin, or saved its
+  permissions again, before the run started, the event runs nothing. The next event does.
 
 Core refuses a package that lists an operation not in this table.
 
@@ -147,6 +149,10 @@ opens your page with `href` as its location hash. A plugin lists and removes onl
 the member already keeps answers its key and leaves it theirs. The member's 1,000 bookmarks are shared by them and every
 plugin (past it `too_large`), and a plugin may save 30 an hour for each member (`rate_limited`). When the member removes
 your plugin, the places in your page go with it; records you saved stay theirs.
+
+What your plugin stored goes too. One thing can stay: when its very first write is still on its way as the member removes
+it, an empty object may be left in Core's store. It holds none of your values, but its name holds the member's DID. It goes
+when their account is erased, unless Core no longer offers the plugin by then.
 
 Bundle it with `bun build backend.ts --format=esm --outfile=backend.js`. One file, default export, no `node:` imports.
 

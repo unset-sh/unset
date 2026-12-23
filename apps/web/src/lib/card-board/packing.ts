@@ -1,6 +1,6 @@
 // How read-only boards pack their visible cards on five, three or two columns; editors use it only at narrower widths.
-// Never stored: the page record holds the owner's desktop places, and these packings are derived from them. Each hole
-// takes the first card in display order that fits it; cards whose content reflows then stretch into the holes beside and below.
+// Never stored: the page record holds the owner's desktop places, and these packings are derived from them. The cards keep
+// the desktop's order: one that does not fit wraps, and cards whose content reflows stretch into the holes beside and below.
 
 import type { CardRules } from "@unset-sh/card-grid";
 import { type CardLayout, Cells, type Placed } from "./layout.ts";
@@ -16,7 +16,6 @@ function spanned({ w, h }: CardLayout, columns: Columns): { w: number; h: number
 /** The cards of `placed` (the desktop's display order), each at its place on a board `columns` wide, top row first then left to right. `rulesOf` bounds a stretch. */
 export function pack<T>(placed: readonly Placed<T>[], columns: Columns, rulesOf: (item: T) => CardRules): Placed<T>[] {
   const cells = new Cells();
-  const left = [...placed];
   const out: { item: T; index: number; place: CardLayout }[] = [];
   const fits = (place: CardLayout) => place.x + place.w <= columns && cells.free(place);
   let x = 0;
@@ -28,18 +27,9 @@ export function pack<T>(placed: readonly Placed<T>[], columns: Columns, rulesOf:
       y += 1;
     }
   };
-  while (left.length > 0) {
-    if (!cells.free({ x, y, w: 1, h: 1 })) {
-      next();
-      continue;
-    }
-    // Every card is at most `columns` wide, so the first one left always fits at the start of an empty row.
-    const k = left.findIndex(({ place }) => fits({ x, y, ...spanned(place, columns) }));
-    if (k < 0) {
-      next();
-      continue;
-    }
-    const [{ item, index, place }] = left.splice(k, 1) as [Placed<T>];
+  for (const { item, index, place } of placed) {
+    // Every card is at most `columns` wide, so it fits at the start of an empty row at the latest.
+    while (!fits({ x, y, ...spanned(place, columns) })) next();
     const at = { x, y, ...spanned(place, columns) };
     cells.take(at);
     out.push({ item, index, place: at });
@@ -64,6 +54,6 @@ export function pack<T>(placed: readonly Placed<T>[], columns: Columns, rulesOf:
       card.place = { x: cx, y: cy, w, h };
     }
   }
-  // The holes were filled row by row, so `out` is already in the order this board shows the cards.
+  // Each card starts after the one before it, so `out` is already in the order this board shows the cards.
   return out;
 }

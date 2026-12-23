@@ -371,6 +371,29 @@ sequenceDiagram
 ```
 
 When nobody signed in meanwhile, the same delete removes the set and every session on it, and the member signs in again.
+
+A version alone does not tell whose set it is. A restored session signs every request with the DPoP key it was restored
+with, while the library reads the stored token set anew for each one. Each sign-in makes a key of its own, and the PDS
+takes a token only with the key it was issued to. So each request on a session names the session's key, and reading a set
+of another key fails with `store.superseded` before anything is sent. The session neither spends nor deletes that set.
+`pds-call.ts` then does this for the older call:
+
+| When the second sign-in finished    | The older call                                                                            |
+| ----------------------------------- | ----------------------------------------------------------------------------------------- |
+| before its next request was sent    | restores the session once from the new set, and sends that request and later ones with it |
+| while its request was on its way    | see below                                                                                 |
+| again, right after that new restore | the caller hears "try again"                                                              |
+
+A request that was already on its way can end in two ways. The sign-in asks the PDS to revoke the older grant, and the PDS
+then refuses the request: the caller hears "try again". But the request may have been carried out before that, and the
+library goes on with the sign-in when the revocation fails (`oauth-client.js`, `callback`), so the PDS may also still take
+it. A second sign-in is therefore no promise that an earlier write did not land. Whoever hears "try again" after a write
+reads first what is stored, unless `wroteNothing` says that nothing was sent or accepted.
+
+Inside one sign-in, sign-out or deletion the library's calls take turns, although they share the lock. It would otherwise
+answer a read with the result of another that is under way, and so hand an older session the new set.
+
+A grant that is really dead still ends: its own session, or the restore from the new set, is refused, and the set goes.
 A failure of the database is never a reason to delete: the stores and the lock turn an error they do not know into
 `store.unavailable` or `lock.unavailable`, because the library reads a bare `TypeError` as credentials it cannot use. A
 stored key that does not load counts as such a failure too.
@@ -406,6 +429,7 @@ already exists by then, and is refused while the founder's account is being dele
 
 Tests: [`member-grants.integration.test.ts`](../src/wiring/member-grants.integration.test.ts) with two processes' wiring on
 one database, and [`outage.integration.test.ts`](../src/libs/postgres/outage.integration.test.ts) for the errors.
+[`second-sign-in.check.ts`](../src/wiring/second-sign-in.check.ts) runs second sign-ins against a real PDS, by hand.
 Specification: [OAuth for AT Protocol](https://atproto.com/specs/oauth).
 
 ## Founding a community (`libs/atproto/group-host/provision.ts`)
@@ -477,10 +501,11 @@ flowchart TD
   since when it is owed something, and `pagesOldestS` is the age of the oldest, so looks that fail show too.
 - **A member with no session** has nothing done with their grant. Their page's level is read in public, and when nothing
   private is left to do the row goes. A change to fewer people or a publication that is owed waits for their next sign-in,
-  logged as `page.sync_waits`, and is not counted as stuck.
+  logged as `page.sync_waits`. The try notes that in `sign_in_awaited`, and only then are `pagesStuck` and `pagesOldestS`
+  without the page, until something asks for it, it is tried again or the member signs in.
 - **A member being erased** gets no new row, and a row they have waits. Whether they still may be worked for
-  (`libs/postgres/eligibility.ts`) is asked again, with the lock, before each write to their PDS. Once shutdown begins, no
-  further write starts either.
+  (`libs/postgres/eligibility.ts`) is asked again, with the lock, just before each request that writes to their PDS, one sent
+  again included (`pds-call.ts` `underLease`). Once shutdown begins, no further write starts either.
 - **The page's lock is held throughout** (`domains/page/page-lease.ts`), with two connections of its own per API copy,
   so page jobs never take a request's. A process that lost the lock is refused by the
   [spaces' fence](../../../docs/decisions/0024-a-fence-orders-writes-to-a-members-spaces.md).
@@ -536,7 +561,7 @@ flowchart TD
   without the member.
 - **Everyone is looked at** at each start and once a day (04:00 UTC), or every ten minutes when space hosts cannot tell
   of changes (`SPACE_NOTIFY_KEY` is not set). This finds what no callback told of.
-- **The member's lock** is the requests' own, on two connections kept for the job. Before each write and each notice the
+- **The member's lock** is the requests' own, on two connections kept for the job. Before each request that writes and each notice the
   visit asks whether it still holds it, whether the process is stopping, and whether either member is being erased. If one
   says so it writes nothing more, and the next visit starts from the records as they are then.
 
@@ -545,22 +570,27 @@ queue, takes the other member's host away and shifts the clock.
 
 ## Plugin events
 
-When a member saves their profile, each of their plugins that asked for the event runs once, by the job `plugin-event`
+When a member saves their profile, each of their plugins that asked for the event runs, by the job `plugin-event`
 (`wiring/plugin-events.ts`, `server/jobs/plugin-events.ts`, `domains/plugins/events.ts`).
 
 ```mermaid
 flowchart LR
   A[The member saves their profile] --> B[One job for each installation that holds the event]
-  B --> C{When it runs: still installed, on, granted?}
+  B --> C{When it runs: the same installation, on, granted?}
   C -- no --> D[Nothing runs]
   C -- yes --> E[The plugin runs, each call held to that same permission]
   E -- cut off, or no answer from the runner --> F[Retry: 1, 2, 4 and 8 s later] --> C
   E -- ended, with an error or without --> G[Done]
 ```
 
-- **The job's id is the event:** its name, its time, the plugin and the member. No permission, value or profile text
-  travels in it. `once: true` makes the id stand for one delivery: asked for again while it waits, runs or is kept as
-  finished, it runs once.
+- **The job's id is the event:** its name, its time, the plugin, the installation's version and the member. No permission,
+  value or profile text travels in it. `once: true` makes the id one delivery: asking for it again while it waits, runs
+  or is kept as finished adds none.
+- **A queued event is tried several times and may arrive more than once.** After the fifth start that could not finish it
+  is given up, which `jobs.exhausted` logs. A process that stops after the plugin finished, but before the queue noted it,
+  leaves the job to run again, so a plugin can see a finished event twice. `docs/plugins.md` tells authors.
+- **An event is for one installation.** The job runs only while the installation still has the version the event was
+  raised for. A plugin removed and installed again, or saved with other permissions, never gets an older event.
 - **Permission is read when the job runs,** and every call the plugin makes is checked against the installation the run
   began with. A member who takes a permission away and gives it back during a run gets a new installation version, so the
   old run stays ended.
@@ -570,9 +600,10 @@ flowchart LR
 - **At most two run at once** in one API process, which leaves places for runs members start themselves.
 
 A member's stored values are one object per plugin (`libs/plugin-data`). A write replaces only the copy it read, so one
-that reaches the store after the plugin was removed is refused. The first write makes an empty object to replace, and
-that one can still arrive late. It holds no value of the plugin's, but its name holds the member's DID, so the hourly job
-`plugin-leftovers` (`wiring/plugin-leftovers.ts`) deletes the values of every member erased in the last two days again.
+that reaches the store after the plugin was removed is refused. The first write makes an empty object to replace, asks for
+the permission again and only then sends the values. The empty object can still arrive late. It holds no value of the
+plugin's, but its name holds the member's DID, so the hourly job `plugin-leftovers` (`wiring/plugin-leftovers.ts`) deletes
+the values of every member erased in the last two days again, the earliest first.
 
 [`plugin-events.integration.test.ts`](../src/wiring/plugin-events.integration.test.ts) stops, kills and doubles the
 process, takes the queue away and changes permissions during runs.

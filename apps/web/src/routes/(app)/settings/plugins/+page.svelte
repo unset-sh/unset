@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { asOpened } from "#lib/shell/opened-for.ts";
   import { settingsTitle } from "#lib/shell/settings.ts";
   // Settings › Plugins: what Core offers and the permissions each asks for, as plain forms. Adding one or granting
   // more first asks the member to confirm: on `stepUp` the page runs that step and sends the form once more.
@@ -95,7 +96,7 @@
             </Alert.Description>
           </Alert.Root>
         {/if}
-        <form method="POST" action="?/install" use:enhance={saving} class="flex flex-col gap-3">
+        <form method="POST" action={asOpened("?/install")} use:enhance={saving} class="flex flex-col gap-3">
           <input type="hidden" name="name" value={plugin.name} />
           <input type="hidden" name="author" value={plugin.author} />
           <Field.Set>
@@ -125,7 +126,9 @@
                 : `Add ${plugin.title}`}</Button
             >
             {#if plugin.installation}
-              <Button type="submit" variant="destructive" formaction="?/remove">Remove {plugin.title}</Button>
+              <Button type="submit" variant="destructive" formaction={asOpened("?/remove")}
+                >Remove {plugin.title}</Button
+              >
             {/if}
           </div>
         </form>

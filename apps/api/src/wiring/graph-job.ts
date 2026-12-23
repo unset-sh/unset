@@ -4,6 +4,7 @@
 import { createEligibility } from "../libs/postgres/eligibility.ts";
 import type { GraphDue } from "../libs/postgres/graph-due.ts";
 import type { Pool } from "../libs/postgres/pool.ts";
+import type { WriteLease } from "../libs/atproto/pds/pds-call.ts";
 import { createGraph, type GraphPorts } from "../domains/graph/graph.ts";
 import { type Did, parseDid } from "../domains/identity/index.ts";
 import { createPageLease, type HoldLock } from "../domains/page/page-lease.ts";
@@ -26,8 +27,8 @@ type GraphJobDeps = {
   readonly graphDue: GraphDue;
   /** Whether space hosts tell of changes, so looking at everyone once a day is enough. */
   readonly notified: boolean;
-  /** A visit holds `hold`, and each of its writes asks first whether it may go on. */
-  readonly ports: GraphJobPorts;
+  /** The ports of one visit, whose writes to a member's PDS are made under `lease`. */
+  readonly ports: (lease: WriteLease) => GraphJobPorts;
   readonly hold: HoldLock;
   /** Where a member's repo is, as of the last minutes; throws when nobody can say. */
   readonly pdsOf: (did: Did) => Promise<URL>;
@@ -35,11 +36,12 @@ type GraphJobDeps = {
 
 /**
  * `ports` for one visit to `me`: before each write and notice the member's lock is still held, the visit was not told to
- * stop, and neither `me` nor whoever is written for is being erased. A write that may not be made fails as one to a host
- * that is away does, so the visit ends as unfinished and the next one starts from the records as they are then.
+ * stop, and neither `me` nor whoever is written for is being erased. It is asked again just before each request that
+ * writes, as a port may first look for a space or try twice. A write that may not be made fails as one to a host that is
+ * away does, so the visit ends as unfinished and the next one starts from the records as they are then.
  */
 function visitPorts(
-  ports: GraphJobPorts,
+  portsUnder: GraphJobDeps["ports"],
   hold: HoldLock,
   eligibility: ReturnType<typeof createEligibility>,
   me: Did,
@@ -60,6 +62,7 @@ function visitPorts(
       ]),
     ),
   });
+  const ports = portsUnder({ stillHeld: may });
   const { published, tell, untell } = ports;
   return {
     ...ports,

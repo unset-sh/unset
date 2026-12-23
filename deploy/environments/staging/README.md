@@ -616,7 +616,9 @@ Compose file. Plugins run for events as jobs inside the API now. By hand on the 
    docker ps -a --filter label=com.docker.compose.service=plugin-worker
    ```
 
-3. The permission model has two events fewer, and the API is not ready with another model than its own. Write it from the
+3. The permission model has two events fewer. While Postgres decides (`AUTHZ_MODE` left out) the API starts with the
+   earlier model too, which takes every fact it writes. With `compare` or `openfga` it is not ready until
+   `OPENFGA_MODEL_ID` names its own model, so do this step first then, and at the latest before going to either. Write it from the
    new API image, keep the previous ID, and save the printed one as `OPENFGA_MODEL_ID`:
    `dc run --rm --no-deps openfga-model`.
 4. Deploy the commit with the new pin. The migration takes the hourly and daily grants out of the installations, then
@@ -654,7 +656,19 @@ its new image can only be built from the staging branch, so the order is merge, 
 
 Postgres does, unless `AUTHZ_MODE` in `staging.env` says `compare` or `openfga`. OpenFGA gets the same facts whichever it is. Postgres
 opens a page to others only once the page's own record confirmed its level, so on the first deployment that lets it
-decide, check that first:
+decide, check that first.
+
+| `AUTHZ_MODE`            | Who decides                            | `OPENFGA_URL`, `_STORE_ID`, `_MODEL_ID`, `_KEY_FILE` | The API is ready                                |
+| ----------------------- | -------------------------------------- | ---------------------------------------------------- | ----------------------------------------------- |
+| `postgres`, or left out | Postgres                               | Must be set: it still gets every fact                | Without OpenFGA, and with an earlier model      |
+| `compare`               | OpenFGA; Postgres is counted beside it | Must be set                                          | Only with OpenFGA there, on the API's own model |
+| `openfga`               | OpenFGA                                | Must be set                                          | Only with OpenFGA there, on the API's own model |
+
+Ready is not unaffected. With OpenFGA away, sign-ins and plugin installs fail and a change of a page's level does not
+finish, since all three write to it, and pages of people without an account here cannot be shown. A deployment also
+still waits for its container to be healthy before it starts the API (`depends_on`).
+
+To let Postgres decide for the first time:
 
 1. Set `AUTHZ_MODE=compare` before deploying. OpenFGA decides, and the answers Postgres would give are counted. No API or
    graph worker from before migration `20261222090629_permission_facts` may run any more: it tells OpenFGA alone.
@@ -687,6 +701,13 @@ To go back, OpenFGA must hold exactly what Postgres does. Only the last of these
    dc exec postgres psql -U postgres -d unset -c "SELECT count(*) FROM appview.page_change"
    ```
 
+   Also wait until no account deletion is pending, as OpenFGA may still allow what such a member's plugins were granted.
+   The API tries each again by itself, at `next_at`:
+
+   ```sh
+   dc exec postgres psql -U postgres -d unset -c "SELECT attempts, next_at FROM app.erasure_pending"
+   ```
+
 3. Stop the API too, and compare who owns each profile and account, each page's level and each plugin's grants:
 
    ```sh
@@ -695,6 +716,7 @@ To go back, OpenFGA must hold exactly what Postgres does. Only the last of these
    ```
 
    It prints how many tuples OpenFGA lacks (`missing`) and has too many (`extra`), by relation, and changes nothing.
+   With a deletion pending it compares nothing, prints `erasuresPending` and exits 1.
 
 4. Only if it exited 0, set `AUTHZ_MODE=openfga` and deploy. On any other exit start the services again as they were:
    Postgres goes on deciding, and a difference in a level goes away once its page was tried again.
@@ -797,8 +819,8 @@ An image rollback cannot reverse PDS or Synapse schema changes; retain VM315 unc
 ## Health, metrics and alerts
 
 Every long-running app container has a Docker health check: the image's `HEALTHCHECK` asks
-`127.0.0.1:${PROBE_PORT:-8081}/health` inside the container. The API answers 503 when a Postgres pool or OpenFGA does
-not answer, or when the queue Valkey is older than 9.2 and cannot count the limits. The indexer
+`127.0.0.1:${PROBE_PORT:-8081}/health` inside the container. The API answers 503 when a Postgres pool does not
+answer, when OpenFGA decides permissions and is away or on another model ([who decides](#who-decides-permissions)), or when the queue Valkey is older than 9.2 and cannot count the limits. The indexer
 answers 503 when its loop has not turned for 3 minutes; it also needs Postgres and stops beating while Tap's channel is closed. Tap's own check asks its `/health` with the admin password. `docker inspect --format '{{.State.Health.Status}}' <container>` shows the state.
 Compose does not restart an unhealthy container; it only marks it.
 
@@ -821,8 +843,8 @@ such job is logged once as `jobs.exhausted` (error) with its name. A number abov
 `pagesStuck` is there too: pages still queued after eight tries. Their members' changes are not finished: a card may
 still be where it was, or an audience may lack a new one. Nothing is given up, so the number falls by itself once the
 cause is gone, most often a PDS that does not answer. Each further try logs `page.stuck` (error) with a `reason` and
-nobody's name. A page that was read and only waits for its member to sign in is not counted, nor is one whose member is
-being deleted.
+nobody's name. A page is left out once a try found that it only waits for its member to sign in, and so is one whose
+member is being deleted. While such a page is tried again, every six hours at most, it can show here for seconds.
 
 **The numbers to act on are `pagesOldestS` and `graphOldestS`:** for how many seconds the page, and the member whose
 follows and friendships are due, that waited longest have been waiting. Both are 0 when nothing waits, and grow when each

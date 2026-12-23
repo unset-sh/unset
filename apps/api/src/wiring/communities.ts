@@ -14,16 +14,21 @@ import { createTabStore } from "../libs/atproto/group-host/tab-store.ts";
 import { createCommunityTabs } from "../libs/atproto/group-host/tabs.ts";
 import { serviceDid } from "../libs/atproto/service-identity.ts";
 import { atproto, guardedFetch, libraryFetch } from "../libs/egress/index.ts";
-import { type CommunityNotices, createCommunityNotices } from "../domains/communities/notices.ts";
+import {
+  type CommunityNoticeDeps,
+  type CommunityNotices,
+  createCommunityNotices,
+} from "../domains/communities/notices.ts";
 import { parseDid } from "../domains/identity/index.ts";
 import { MAX_FILE_BYTES } from "../shared/records/image.ts";
 import { checkedRead } from "../domains/image/served.ts";
-import { notify } from "../domains/notifications/notifications.ts";
 import { communitySource } from "../domains/notifications/settings.ts";
 import { IMAGE_COLLECTION } from "../domains/page/page-commit.ts";
 import { warnOnFailure } from "../shared/log/index.ts";
 import type { GraphWiring } from "./graph.ts";
 import type { Images } from "./images.ts";
+import { type MemberNoticeDeps, memberNotices } from "./member-notices.ts";
+import { wirePageLease } from "./page-cards.ts";
 import type { Stores } from "./stores.ts";
 
 export function wireCommunities(
@@ -87,6 +92,7 @@ export function wireCommunities(
           pdsCall,
           fetch: libraryFetch(guard),
         });
+  const tabLease = wirePageLease(stores);
   const communityTabStore =
     config.GROUP_HOST_URL === undefined || groupHostDid === undefined || actAsGroup === undefined
       ? undefined
@@ -96,6 +102,7 @@ export function wireCommunities(
           pdsCall,
           fetch: libraryFetch(guard),
           asGroup: actAsGroup,
+          stillHeld: tabLease.stillHeld,
         });
   const communityJoinForms =
     config.GROUP_HOST_URL === undefined ||
@@ -151,24 +158,7 @@ export function wireCommunities(
             const standing = await communityMembership.standing(member, group);
             return standing.ok && standing.value.admits;
           },
-          tell: async (to, reason, group, topic) => {
-            try {
-              const userId = await memberUser(to);
-              if (userId === null) return;
-              await notify(
-                {
-                  insert: async (notification) => {
-                    const choice = await notificationSettings.choose(to, notification);
-                    if (!choice.show) return;
-                    await notificationStore.insertUnder(userId, { ...notification, counted: choice.badge }, 1, 24);
-                  },
-                },
-                { reason, community: group, ...(topic === undefined ? {} : { topic }) },
-              );
-            } catch {
-              log.warn("communities.tell_failed", { reason });
-            }
-          },
+          tell: communityTell({ log, memberUser, settings: notificationSettings, store: notificationStore }),
           forget: async (member, group) => {
             await notificationSettings.forget(member, communitySource(group));
           },
@@ -203,9 +193,22 @@ export function wireCommunities(
       memberHandle: identity.handleOf,
       tabs: communityTabs,
       tabStore: communityTabStore,
+      tabLease,
       joinForms: communityJoinForms,
       ...(communityNotices === undefined ? {} : { notices: communityNotices }),
     },
+  };
+}
+
+/** What a member's inbox gets from a community. A failure is only logged. */
+export function communityTell({ log, ...deps }: MemberNoticeDeps & Pick<Stores, "log">): CommunityNoticeDeps["tell"] {
+  const tellMember = memberNotices(deps);
+  return async (to, reason, group, topic) => {
+    try {
+      await tellMember(to, { reason, community: group, ...(topic === undefined ? {} : { topic }) });
+    } catch {
+      log.warn("communities.tell_failed", { reason });
+    }
   };
 }
 

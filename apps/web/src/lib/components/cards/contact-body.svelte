@@ -58,6 +58,12 @@
     edit.onopen(null);
   }
 
+  function remove(edit: ItemEditor<ContactContent>, index: number) {
+    const next = edit.content.buttons.toSpliced(index, 1);
+    const focus = next.length === 0 ? edit.cell : itemId(edit, Math.min(index, next.length - 1));
+    edit.onchange({ ...edit.content, buttons: next }, { message: "Button removed", undo: itemId(edit, index), focus });
+  }
+
   function rowsOf(edit: ItemEditor<ContactContent>, index: number) {
     const list = edit.content.buttons;
     return {
@@ -74,14 +80,7 @@
             { message: `Button moved, now ${to + 1} of ${next.length}`, focus: itemId(edit, to) },
           );
         },
-        onremove: () => {
-          const next = list.toSpliced(index, 1);
-          const focus = next.length === 0 ? edit.cell : itemId(edit, Math.min(index, next.length - 1));
-          edit.onchange(
-            { ...edit.content, buttons: next },
-            { message: "Button removed", undo: itemId(edit, index), focus },
-          );
-        },
+        onremove: () => remove(edit, index),
       }),
       closeFocus: edit.closeFocus,
       links: false,
@@ -142,6 +141,7 @@
           onopen={(open) => edit.onopen(open ? index : null)}
           label="Edit button"
           padding={edit.padding}
+          closeFocus={edit.closeFocus}
         >
           {#snippet trigger(props)}
             <Button
@@ -160,6 +160,10 @@
               ? { key: refused.key, reason: edit.problem.reason }
               : undefined}
             onapply={(next) => apply(edit, index, next)}
+            onremove={() => {
+              edit.onopen(null);
+              remove(edit, index);
+            }}
           />
         </ItemPopover>
       {/each}

@@ -1,0 +1,61 @@
+# The one Postgres server on K3s, run by CloudNativePG: a primary and two standbys. The databases and roles are those
+# init/10-openfga.sh and staging's init-app.sh make on Compose: `openfga` owns only its database, `migrator` owns `unset`
+# and may create roles; the migration creates every runtime role. There is no superuser login over the network, and
+# only TLS connections are accepted.
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: postgres
+  labels: { unset.sh/phase: data }
+spec:
+  instances: 3
+  # 18.7
+  imageName: ghcr.io/cloudnative-pg/postgresql:18-standard-trixie@sha256:098d55e73d851849dc7eb0cc4d7f2c93c33c57696bcccccedbde746641e21b54
+  enableSuperuserAccess: false
+  certificates:
+    serverCASecret: postgres-server-ca
+    serverTLSSecret: postgres-server-tls
+  bootstrap:
+    initdb:
+      database: unset
+      owner: migrator
+      secret: { name: pg-migrator }
+      # As the official image's initdb, which every environment's data was made with.
+      localeCollate: en_US.utf8
+      localeCType: en_US.utf8
+      postInitSQL:
+        - CREATE ROLE openfga NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS
+        - CREATE DATABASE openfga OWNER openfga
+        - REVOKE ALL ON DATABASE openfga FROM PUBLIC
+      postInitApplicationSQL:
+        - ALTER ROLE migrator NOSUPERUSER NOCREATEDB CREATEROLE NOREPLICATION NOBYPASSRLS
+        - REVOKE ALL ON DATABASE unset FROM PUBLIC
+  managed:
+    roles:
+      - name: openfga
+        ensure: present
+        login: true
+        passwordSecret: { name: pg-openfga }
+  postgresql:
+    # A commit is on two instances before it is acknowledged, so a failover loses none.
+    synchronous: { method: any, number: 1 }
+    parameters:
+      max_connections: "150"
+      shared_buffers: 512MB
+      # No statement's text and no bound value, not even of a slow or refused one: setting a role's password sends its
+      # verifier in one. Errors are still logged, and so is what a crashed process ran (https://www.postgresql.org/docs/18/runtime-config-logging.html).
+      log_min_duration_statement: "-1"
+      log_min_error_statement: panic
+      log_parameter_max_length: "0"
+      log_parameter_max_length_on_error: "0"
+    pg_hba:
+      - hostssl all all all scram-sha-256
+      - hostnossl all all all reject
+  affinity:
+    enablePodAntiAffinity: true
+    topologyKey: kubernetes.io/hostname
+    podAntiAffinityType: required
+  storage: { size: 10Gi }
+  resources:
+    requests: { cpu: 250m, memory: 1Gi }
+    limits: { cpu: "2", memory: 2Gi }

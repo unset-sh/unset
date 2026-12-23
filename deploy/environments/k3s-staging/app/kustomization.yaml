@@ -1,0 +1,70 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: unset
+resources:
+  - namespace.yaml
+  - network.yaml
+  - setup.yaml
+  - ../../../services/postgres/kubernetes.yaml
+  - ../../../services/valkey/kubernetes.yaml
+  - ../../../services/openfga/kubernetes.yaml
+  - ../../../services/rustfs/kubernetes.yaml
+  - ../../../services/mailpit/kubernetes.yaml
+  - ../../../services/atproto/kubernetes.yaml
+  - ../../../services/unset/kubernetes.yaml
+generatorOptions:
+  labels: { unset.sh/phase: config }
+configMapGenerator:
+  # UNSET_COMMIT, the OpenFGA ids and the plugin package id come from local/.
+  - { name: release, literals: [UNSET_ENV=prod] }
+  - name: postgres-client
+    literals:
+      - PG_HOST=postgres-rw
+      - PG_PORT=5432
+      - PG_DATABASE=unset
+      - PG_SSLMODE=verify-full
+      - PG_SSLROOTCERT=/run/secrets/data-ca.crt
+  - { name: api, envs: [api.env] }
+  - { name: web, envs: [web.env] }
+  - { name: pds, envs: [pds.env] }
+  - name: tap
+    literals:
+      - TAP_DATABASE_URL=sqlite:///data/tap.db
+      - TAP_RELAY_URL=http://pds:2583
+      - TAP_PLC_URL=http://plc:2582
+      - TAP_COLLECTION_FILTERS=sh.unset.*
+      # The relay is the one PDS, which has no listReposByCollection, so Tap lists every repo it hosts.
+      - TAP_FULL_NETWORK=true
+      # Members' repos are fetched from the PDS by its public name, through the edge.
+      - SSL_CERT_FILE=/run/secrets/edge-ca.crt
+  - { name: handle-dns, literals: [HANDLE_DOMAIN=.k3s.unset.name, "PDS_URL=http://pds:2583"] }
+  - { name: handle-dns-files, files: [../../../services/atproto/handle-dns.ts] }
+  - { name: picture-hash-list, files: [../../staging/picture-hash-list.txt] }
+  - name: rustfs-files
+    files:
+      - ../../../services/rustfs/healthcheck.sh
+      - ../../../services/rustfs/bootstrap/buckets.json
+      - ../../../services/rustfs/bootstrap/public-access-block.json
+  - name: plugin-store-files
+    files:
+      - ../../../services/rustfs/plugin-store/account.sh
+      - ../../../services/rustfs/plugin-store/reader-policy.json
+      - ../../../services/rustfs/plugin-store/publisher-policy.json
+  - { name: plugin-data-files, files: [../../../services/rustfs/plugin-data/api-policy.json] }
+  - { name: plugin-publish, files: [../../../services/unset/plugin-store/publish.ts] }
+  - { name: await-policy, files: [../../../services/unset/await-policy.ts] }
+  - { name: openfga-setup, files: [../../../services/openfga/create-store.ts] }
+  - { name: pds-setup, files: [../../chatbrowser/pds-accounts.ts] }
+patches:
+  # The callers of public names ask for them as written. By default a name with fewer than five dots is first tried
+  # under every search domain, the node's own included, and the LAN's resolver was slow enough to fail a sign-in.
+  - target: { kind: Deployment, name: api }
+    patch: |-
+      - { op: add, path: /spec/template/spec/dnsConfig, value: { options: [{ name: ndots, value: "1" }] } }
+  - target: { kind: StatefulSet, name: pds|tap }
+    patch: |-
+      - { op: add, path: /spec/template/spec/dnsConfig, value: { options: [{ name: ndots, value: "1" }] } }
+  # A fixed address, from the part of the service range Kubernetes leaves for them, because cluster-dns.yaml names it.
+  - target: { kind: Service, name: handle-dns }
+    patch: |-
+      - { op: add, path: /spec/clusterIP, value: 10.43.0.81 }

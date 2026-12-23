@@ -1,12 +1,17 @@
 import { render, screen } from "@testing-library/svelte";
 import { beforeEach, expect, test, vi } from "vitest";
 import { messageOf } from "#lib/errors/index.ts";
+import { openedForOf } from "#lib/server/http/policy.ts";
 import Page from "./+page.svelte";
 
-const state = vi.hoisted(() => ({ url: new URL("https://unset.test/me/pictures?shown=48") }));
+const state = vi.hoisted((): { url: URL; data: { openedFor?: string } } => ({
+  url: new URL("https://unset.test/me/pictures?shown=48"),
+  data: {},
+}));
 vi.mock("$app/state", () => ({ page: state }));
 beforeEach(() => {
   state.url = new URL("https://unset.test/me/pictures?shown=48");
+  state.data = {};
 });
 
 type Props = Parameters<typeof Page>[1];
@@ -27,4 +32,58 @@ test("the form's way back says the picture was added, or why not", () => {
   state.url = new URL("https://unset.test/me/pictures?error=picture.unreadable");
   render(Page, { props: { data, form: null } as unknown as Props });
   expect(screen.getByText(messageOf("picture.unreadable"))).toBeInTheDocument();
+});
+
+const FILE = "bafkreibme22gw2h7y2h7tg2fhqotaqjucnbc24deqo72b6mkl2egezxhvy";
+const PICTURE = {
+  file: FILE,
+  width: 4,
+  height: 3,
+  createdAt: "2026-12-02T12:00:00.000Z",
+  records: [{ store: "public", rkey: "pic", cid: "bafyrecord" }],
+  uses: [{ store: "public", card: "card", kind: "pictures" }],
+};
+
+test.each([
+  ["again", /unset keeps trying/],
+  ["asks", /unset stopped trying. Delete it again, or show it again/],
+])(
+  "a picture whose deletion waits (%s) says nobody else sees it, and can be shown or deleted again",
+  (deleting, says) => {
+    state.url = new URL(`https://unset.test/me/pictures?open=${FILE}`);
+    const { container } = render(Page, {
+      props: { data: { ...data, pictures: [{ ...PICTURE, deleting }] }, form: null } as unknown as Props,
+    });
+    expect(screen.getByText(/Nobody else sees this picture/)).toHaveTextContent(says);
+    expect(screen.getByRole("button", { name: "Show it again" }).closest("form")).toHaveAttribute("action", "?/keep");
+    // What the API needs while the member's PDS is away.
+    expect(container.querySelector('form[action="?/delete"] input[name="record"]')).toHaveValue("pic");
+  },
+);
+
+test.each([
+  [{ again: true, reason: "pds_unreachable" }, /unset keeps trying/],
+  [{ again: true, reason: "session_ended" }, /after you sign in again/],
+  [{ again: false, reason: "failed" }, /refused to delete it/],
+  [{ again: false, reason: "scope_missing" }, /Sign in again, then delete it again/],
+  [{ again: false, reason: "card_kept" }, /nobody else sees that card either/],
+])("a deletion answered %o never says deleted, also when the pictures cannot be read", (held, says) => {
+  render(Page, { props: { data, form: { held, file: FILE } } as unknown as Props });
+  expect(screen.getByText(/Nobody else sees this picture any more/)).toHaveTextContent(says);
+  expect(screen.queryByText(/The picture is deleted/)).toBeNull();
+  expect(screen.getByRole("button", { name: "Show it again" })).toBeEnabled();
+});
+
+test.each([
+  ["waiting", { pictures: [{ ...PICTURE, deleting: "asks" }] }, null],
+  ["just answered", {}, { held: { again: true, reason: "pds_unreachable" }, file: FILE }],
+])("a %s deletion's forms name the member the page was drawn for, as the request gate asks", (_when, more, form) => {
+  state.url = new URL(`https://unset.test/me/pictures?open=${FILE}`);
+  state.data = { openedFor: data.did };
+  const { container } = render(Page, { props: { data: { ...data, ...more }, form } as unknown as Props });
+  const forms = [...container.querySelectorAll('form[action^="?/keep"], form[action^="?/delete"]')];
+  expect(forms).toHaveLength(form === null ? 2 : 1);
+  for (const each of forms) {
+    expect(openedForOf(new URL(each.getAttribute("action") ?? "", state.url))).toBe(data.did);
+  }
 });

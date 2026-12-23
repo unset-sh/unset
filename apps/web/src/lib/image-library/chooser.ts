@@ -17,10 +17,11 @@ export const pictureSrc = (did: string, picture: Listed) =>
 
 export class LibraryChooser {
   #chosen: PictureLibrary | null = null;
-  readonly #send: typeof fetch;
+  readonly #send: (address: string, init?: RequestInit) => Promise<Response>;
 
   constructor(send: typeof fetch = fetch) {
-    this.#send = send;
+    // Called on its own: a browser's fetch refuses to be called as a method of another object.
+    this.#send = (address, init) => send(address, init);
   }
 
   /** Chooses `library` and reads its pictures; null when another was chosen before it answered. */

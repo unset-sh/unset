@@ -5,6 +5,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:tes
 import { join } from "node:path";
 import { MIGRATIONS } from "@unset-sh/db/migrate";
 import type { Did } from "../../domains/identity/index.ts";
+import { parseOccurrence, raiseFor } from "../../domains/plugins/events.ts";
 import type { InstallationState } from "../../domains/plugins/index.ts";
 import { createPluginInstallations } from "./plugin-installations.ts";
 import type { Pool } from "./pool.ts";
@@ -24,6 +25,7 @@ beforeEach(() => postgres.empty(database));
 
 const ALICE = `did:plc:${"a".repeat(24)}` as Did;
 const BOB = `did:plc:${"b".repeat(24)}` as Did;
+const CHANGED = "sh.unset.plugin.event.profileChanged";
 
 describe("plugin installations", () => {
   test("save, read back, replace and remove one member's installation", async () => {
@@ -53,6 +55,46 @@ describe("plugin installations", () => {
     }
     expect(new Set(versions).size).toBe(3);
     expect(versions).not.toContain(undefined);
+  });
+
+  test("an event names the installation it was raised for, though the plugin is installed again right after it is read", async () => {
+    const store = createPluginInstallations(backend);
+    const state = { enabled: true, operations: [CHANGED] as const };
+    await store.save(ALICE, "hello", state);
+    await store.save(ALICE, "off", { ...state, enabled: false });
+    await store.save(BOB, "hello", state);
+    const raisedFor = (await store.get(ALICE, "hello"))?.version;
+    const reinstalling = (async (...query: Parameters<Pool>) => {
+      const rows: unknown = await backend(...query);
+      await store.remove(ALICE, "hello");
+      await store.save(ALICE, "hello", state);
+      return rows;
+    }) as unknown as Pool;
+    const asked: (string | undefined)[] = [];
+    const ports = {
+      installations: createPluginInstallations(reinstalling),
+      enqueue: async (id: string) => void asked.push(parseOccurrence(id)?.version),
+    };
+    await raiseFor(ports, ALICE, CHANGED, "2026-12-08T01:02:03.000Z");
+    expect(asked).toEqual([raisedFor]);
+    expect((await store.get(ALICE, "hello"))?.version).not.toBe(raisedFor);
+  });
+
+  test("an event about a member whose erasure began asks for no run", async () => {
+    const store = createPluginInstallations(backend);
+    await store.save(ALICE, "hello", { enabled: true, operations: [CHANGED] });
+    await postgres.sql(
+      database,
+      `INSERT INTO app.erasure_pending (did, next_at, kind) VALUES ('${ALICE}', now(), 'deletion')`,
+    );
+    const asked: string[] = [];
+    await raiseFor(
+      { installations: store, enqueue: async (id) => void asked.push(id) },
+      ALICE,
+      CHANGED,
+      "2026-12-08T01:02:03.000Z",
+    );
+    expect(asked).toEqual([]);
   });
 
   test("keeps the author consented to, and reads a row without one as from before it was kept", async () => {

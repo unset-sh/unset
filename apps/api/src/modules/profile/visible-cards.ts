@@ -59,7 +59,13 @@ export function createVisibleCards({
       if (!side.ok) return { ok: false as const, reason: "unavailable" as const };
       if (side.value !== "accepted") return { ok: false as const, reason: "forbidden" as const };
     }
-    return audiencePages.read(viewer, owner, audience, (ref) => audienceIncludes(audience, levelOf(page, ref)));
+    return audiencePages.read(
+      viewer,
+      owner,
+      audience,
+      (ref) => audienceIncludes(audience, levelOf(page, ref)),
+      page.gonePictures,
+    );
   };
 
   /** A page whose record says public, as someone with no session reads it. */
@@ -121,7 +127,11 @@ export function createVisibleCards({
     }
     if (!members) return { ok: true, cards: uniqueCards([...page.cards, ...audienceCards]) };
     // The owner sees every private card; a member, those marked for signed-in members within the page's level.
-    const extra = await privatePages.read(owner, (ref) => isOwner || levelOf(page, ref) === "signed-in");
+    const extra = await privatePages.read(
+      owner,
+      (ref) => isOwner || levelOf(page, ref) === "signed-in",
+      page.gonePictures,
+    );
     if (!extra.ok && isOwner) return { ok: false, reason: "pds_unreachable" };
     return { ok: true, cards: uniqueCards([...page.cards, ...audienceCards, ...(extra.ok ? extra.cards : [])]) };
   }

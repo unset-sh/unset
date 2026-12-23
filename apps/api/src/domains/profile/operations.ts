@@ -3,6 +3,7 @@
 import type { AuthzFacts, ReadAt } from "../authz/index.ts";
 import type { Did } from "../identity/index.ts";
 import type { DraftPictures } from "../page/own-documents.ts";
+import type { PictureDeletion } from "../page/picture-deletion.ts";
 import type { CardRepo } from "../page/card-repo.ts";
 import { type StoredBlob } from "../../shared/records/profile.ts";
 import { type AvatarPorts, uploadGeneratedAvatar } from "./generated-avatar.ts";
@@ -18,7 +19,17 @@ import {
 } from "./profile.ts";
 import type { StoreFailure } from "../../shared/store-failure.ts";
 import type { RecordStore } from "./store.ts";
-import { heldFor, heldPage, holds, type Narrowing, type Narrowings, stricter, WHOLE_PAGE } from "../page/narrowing.ts";
+import {
+  changeUnread,
+  heldFor,
+  heldPage,
+  holds,
+  type Narrowing,
+  type Narrowings,
+  type ShownLevel,
+  stricter,
+  WHOLE_PAGE,
+} from "../page/narrowing.ts";
 import {
   authzLevel,
   MAIN_PAGE,
@@ -33,6 +44,23 @@ import {
 export type { StoreFailure } from "../../shared/store-failure.ts";
 
 export type ProfileStore = RecordStore<ProfileRecord, never>;
+
+/** The avatar's part in deleting a picture: a member who chose it gets their generated one back. */
+export const dropAvatarIn =
+  (store: ProfileStore): PictureDeletion["dropAvatar"] =>
+  async (did, file) => {
+    const loaded = await store.load(did);
+    if (!loaded.ok) return { ok: false, reason: loaded.failure };
+    if (chosenAvatar(loaded.value) !== file) return { ok: true, dropped: false };
+    // Built from a profile that exists; another picture chosen meanwhile stays.
+    let dropped = false;
+    const saved = await store.save(did, (existing) => {
+      const record = existing as Parameters<typeof withAvatar>[0];
+      dropped = chosenAvatar(existing) === file;
+      return { ok: true, record: dropped ? withAvatar(record, null) : record };
+    });
+    return saved.ok ? { ok: true, dropped } : { ok: false, reason: "failure" in saved ? saved.failure : "failed" };
+  };
 
 export type Profile = {
   readonly did: Did;
@@ -151,6 +179,8 @@ export type VisibilityOptions = {
   readonly store: PageStore;
   readonly facts: Pick<AuthzFacts, "readingNow" | "recordProfileVisibility">;
   readonly narrowings: Narrowings;
+  /** What others are shown now, told without the member's PDS; left out, nobody can tell. */
+  readonly shownLevel?: ShownLevel;
   /** An ISO 8601 time, for a first page's createdAt. */
   readonly now: () => string;
   /** Waits between tries of a level the authorizer refused; a timer unless a test stands in. */
@@ -201,6 +231,19 @@ export function createProfileVisibility(options: VisibilityOptions) {
     const saved = await store.applyWrites(did, [write], over.head);
     if (saved.ok) return undefined;
     return saved.failure === "unconfirmed" ? "pds_unreachable" : saved.failure;
+  };
+  /**
+   * `set` when the page itself cannot be read. A change to fewer people is recorded all the same, and the page job
+   * writes it later; one to more people changes nothing. When neither is certain the level is recorded too, since it
+   * can only close the page, but the answer has no `narrowing`: the member is not told that it is saved.
+   */
+  const setUnread = async (did: Did, visibility: Visibility, reason: VisibilityFailure) => {
+    const row = (await narrowings.of(did)).find((each) => each.card === WHOLE_PAGE);
+    const change = changeUnread(visibility, await options.shownLevel?.(did, WHOLE_PAGE), row);
+    if (change === "wider") return { ok: false as const, reason };
+    const ask = { card: WHOLE_PAGE, level: visibility, ownLevel: null, withPage: false, sourceCid: null };
+    const narrowing = await narrowings.begin(did, ask);
+    return { ok: false as const, reason, ...(change === "narrower" ? { narrowing } : {}) };
   };
 
   return {
@@ -253,13 +296,16 @@ export function createProfileVisibility(options: VisibilityOptions) {
     > {
       const readAt = await readingNow();
       if (readAt === null) return { ok: false, reason: "authorization_unavailable" };
+      const ask = { card: WHOLE_PAGE, level: visibility, ownLevel: null, withPage: false, sourceCid: null };
+      // Before the PDS is asked, which may take long: what others are shown now is known here.
+      const shown = await options.shownLevel?.(did, WHOLE_PAGE);
+      if (shown !== undefined && narrows(shown, visibility)) await narrowings.begin(did, ask);
       const loaded = await load(did);
-      if (!loaded.ok) return { ok: false, reason: loaded.failure };
+      if (!loaded.ok) return setUnread(did, visibility, loaded.failure);
       const row = (await narrowings.of(did)).find((each) => each.card === WHOLE_PAGE);
       const stored = readVisibility(loaded.value);
       const held = row !== undefined && holds(row) ? row : undefined;
       const before = held === undefined ? stored : stricter(stored, held.level);
-      const ask = { card: WHOLE_PAGE, level: visibility, ownLevel: null, withPage: false, sourceCid: null };
 
       // The level it already has is recorded too: a wider one sent before it may still be on its way.
       if (visibility !== "public" && !narrows(visibility, before)) {

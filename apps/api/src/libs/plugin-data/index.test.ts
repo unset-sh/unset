@@ -1,6 +1,7 @@
 import { afterAll, beforeEach, expect, test } from "bun:test";
 import { Secret } from "@unset-sh/server-kit";
 import { parseDid, type Did } from "../../domains/identity/index.ts";
+import type { PluginData } from "../../domains/plugins/index.ts";
 import { guardedFetch } from "../egress/library-fetch.ts";
 import { fakeResolver, loopbackDial } from "../egress/remote.fake.ts";
 import { createNetGuardWith } from "../egress/request.ts";
@@ -55,14 +56,16 @@ const data = createPluginData({
 const ALICE = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;
 const OBJECT = "/plugin-data/notes/did%253Aplc%253Aaaaaaaaaaaaaaaaaaaaaaaaa.json";
 
+/** The version of what is stored now. */
+const versionNow = async (from: PluginData, plugin: string) => (await from.read(ALICE, plugin)).version ?? "none";
+
 const NOTHING = { values: {}, version: null };
 
 test("a member's values live in one signed object under the plugin's prefix, until they are removed", async () => {
   expect(await data.read(ALICE, "notes")).toEqual(NOTHING);
-  await data.write(ALICE, "notes", { cursor: { at: 3 } }, null);
-  const first = await data.read(ALICE, "notes");
-  expect(first.values).toEqual({ cursor: { at: 3 } });
-  await data.write(ALICE, "notes", { cursor: { at: 4 } }, first.version);
+  await data.write(ALICE, "notes", { cursor: { at: 3 } }, await data.create(ALICE, "notes"));
+  expect((await data.read(ALICE, "notes")).values).toEqual({ cursor: { at: 3 } });
+  await data.write(ALICE, "notes", { cursor: { at: 4 } }, await versionNow(data, "notes"));
   expect((await data.read(ALICE, "notes")).values).toEqual({ cursor: { at: 4 } });
   expect(await data.read(ALICE, "other")).toEqual(NOTHING);
   await data.remove(ALICE, "notes");
@@ -73,16 +76,16 @@ test("a member's values live in one signed object under the plugin's prefix, unt
 });
 
 test("a write is refused once the copy it read was replaced or removed, the same values stored again included", async () => {
-  await data.write(ALICE, "notes", { a: {} }, null);
-  const { version } = await data.read(ALICE, "notes");
+  await data.write(ALICE, "notes", { a: {} }, await data.create(ALICE, "notes"));
+  const version = await versionNow(data, "notes");
   await data.write(ALICE, "notes", { a: {} }, version);
   await expect(data.write(ALICE, "notes", { late: {} }, version)).rejects.toThrow();
   await data.remove(ALICE, "notes");
   await expect(data.write(ALICE, "notes", { late: {} }, version)).rejects.toThrow();
   expect(await data.read(ALICE, "notes")).toEqual(NOTHING);
-  await data.write(ALICE, "notes", { a: {} }, null);
+  await data.write(ALICE, "notes", { a: {} }, await data.create(ALICE, "notes"));
   await expect(data.write(ALICE, "notes", { late: {} }, version)).rejects.toThrow();
-  await expect(data.write(ALICE, "notes", { late: {} }, null)).rejects.toThrow();
+  await expect(data.create(ALICE, "notes")).rejects.toThrow();
   expect((await data.read(ALICE, "notes")).values).toEqual({ a: {} });
 });
 
@@ -91,7 +94,7 @@ test("a refusal, or an object that is not values, throws", async () => {
   await expect(data.read(ALICE, "notes")).rejects.toThrow();
   down = true;
   await expect(data.read(ALICE, "notes")).rejects.toThrow();
-  await expect(data.write(ALICE, "notes", { a: {} }, null)).rejects.toThrow();
+  await expect(data.create(ALICE, "notes")).rejects.toThrow();
   await expect(data.write(ALICE, "notes", { a: {} }, '"x"')).rejects.toThrow();
   await expect(data.remove(ALICE, "notes")).rejects.toThrow();
 });
@@ -108,9 +111,9 @@ test("through the egress guard with its own policy, the store can be read, writt
     secretAccessKey: new Secret("local-only-plugin-data-secret"),
     fetch: guardedFetch(guard, pluginDataPolicy(endpoint)),
   });
-  await guarded.write(ALICE, "guarded", { a: {} }, null);
-  const { values, version } = await guarded.read(ALICE, "guarded");
-  expect(values).toEqual({ a: {} });
+  await guarded.write(ALICE, "guarded", { a: {} }, await guarded.create(ALICE, "guarded"));
+  expect((await guarded.read(ALICE, "guarded")).values).toEqual({ a: {} });
+  const version = await versionNow(guarded, "guarded");
   await guarded.write(ALICE, "guarded", { b: {} }, version);
   await expect(guarded.write(ALICE, "guarded", { late: {} }, version)).rejects.toThrow();
   expect((await guarded.read(ALICE, "guarded")).values).toEqual({ b: {} });
