@@ -366,8 +366,9 @@ Postgres.
 ## Sign-in lock (`libs/atproto/oauth/sign-in-lock.ts`)
 
 All browsers of a member use one token set, the one stored for their DID. A browser's session does not end with it: a
-sign-out, an erasure and the session sweep delete sessions themselves. The OAuth library's own `callback` ends the account's stored token set and deletes it before anyone could refuse the new one, so a sign-in does
-not run it over our store. It goes in this order (`oauth/grant.ts` `finish`), and everything that can refuse comes before
+sign-out, an erasure and the session sweep delete sessions themselves. The OAuth library's own `callback` ends the account's stored token set and deletes it before anyone could refuse the new
+one, so a sign-in does not run it over our store. Nor does an ending: it calls the library's `revoke` on a client whose
+only store is its own memory, holding the one set to end (`oauth-client.ts` `endSaved`). A sign-in goes in this order (`oauth/grant.ts` `finish`), and everything that can refuse comes before
 the stored set is touched:
 
 1. Read the sign-in's state without spending it. None: `expired`.
@@ -378,9 +379,8 @@ the stored set is touched:
    `scope_missing`. A server that says it does not know the call: `spaces_unsupported`. Any other answer is no answer:
    `pds_unreachable`. The official PDS before 0.6.0 has no spaces and never says so in its metadata; `private-space-check.ts`
    lists the answers it gives instead.
-6. Take the account's turn and read the stored set. If that fails, whatever the reason, the sign-in fails: a set that
-   cannot be read now, or not with the keys at hand, may be what other browsers use. So with a key missing or wrong, a
-   member who has a grant cannot sign in until the key is back.
+6. Take the account's turn and read the stored set. If the read fails, the sign-in fails. A set that is read but does not
+   open, with its key missing or wrong or the row damaged, does not keep the member out: step 8 sets it aside as it is.
 7. Refuse while the browser is signed in to another account (`other_account`): one browser, one account, and whoever is
    in it signs out first. A session that ended counts for nothing, and one that cannot be read fails the sign-in. Refuse
    too when this browser has started another sign-in since (`replaced`, below). Then make the browser's session
@@ -417,11 +417,20 @@ end. What a process that dies leaves behind:
 | between step 8 and the end | work on the new set         | the old set, alive at the server until the hourly cleanup ends it (`grant.endReplaced`) |
 
 A failure whose outcome nobody knows, such as a lost answer to the write of step 8, ends neither set: the row in
-`app.replaced_grant` exists exactly when the new one is stored. The cleanup asks a server that is away again every hour,
-and after seven days deletes the row anyway. A last sign-out puts its set there too (`retire`) before it asks the server,
-outside the account's turn: a set whose server is away can only be ended from then on, never used. A set that does not
-open, because its key is missing, stays where it is and is reported, at a sign-out and in the hourly pass. An account's
-deletion asks for each once and keeps none.
+`app.replaced_grant` exists exactly when the new one is stored. The cleanup asks a server that is away again every hour, those longest without a try first and at most 50 in one run; it
+notes the try before it makes it, so servers that never answer do not keep the others from their turn. A last sign-out
+puts its set there too (`retire`) before it asks the server, outside the account's turn: a set whose server is away can
+only be ended from then on, never used. An account's deletion asks for each once and keeps none.
+
+**A set waits there for seven days at most.** From then on nothing asks its server again, and the next hourly run deletes
+the row, before that run asks any server. So the row itself is gone within an hour of its time, or once the runs are back.
+
+**A set that does not open is set aside there too**, by a sign-in, a last sign-out or the hourly pass over sessions: its
+ciphertext unchanged and still sealed to the row it came from (`stored_jwe`). It is ended like the others if it opens
+within the seven days, because the key is back or another copy has it. Each logs `oauth.grant_set_aside` once, as an
+error with the reason, and every hourly run logs how many still wait (`oauth.grants_unopened`). With a wrong key for
+everybody, that is one error for every member who signs in or out. What they store meanwhile is sealed with the wrong key:
+keep it in the key ring beside the right one until `seal:rewrap` has moved those, or these members reconnect once.
 
 A signed-in member whose grant ended reconnects (`grant.reconnect`) in the same order, but keeps their session. The state
 names the session that asked, and step 7 makes none: it goes on only while this browser still holds that one, else

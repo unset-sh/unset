@@ -123,7 +123,6 @@ function api() {
         endSaved: serverOf,
         replaced: createReplacedGrantStore<SavedSession>({ pool, sealer, log: silent }),
         askForSpaces: async () => "allowed",
-        dropTokenSet: (did: Did) => signInLock.tokenSets.del(did),
         scopes: signInLock,
         log: silent,
       },

@@ -16,13 +16,22 @@ const COLUMN = {
   group_grant: "app.group_grant.jwe",
 } as const satisfies Record<string, SealedColumnId>;
 
+export type SealedKind = keyof typeof COLUMN;
+
 export type JweRow = { readonly sealed: string; readonly jwe: string | null };
 
 /** Whether this release's form of storage wrote the row last. `sealed` names one write: no two marks are alike. */
 export const isMarked = (sealed: string): boolean => sealed.startsWith(MARK);
 
+/** Why a value did not open, by the error `openJwe` gave for it; undefined for any other failure. */
+export function whyClosed(error: unknown): "key_missing" | "unreadable" | undefined {
+  const cause = error instanceof StoreError ? error.cause : undefined;
+  if (!(cause instanceof SealError)) return undefined;
+  return cause.code === "seal.unknown_kid" ? "key_missing" : "unreadable";
+}
+
 export function createJweRows<V>(options: {
-  readonly kind: keyof typeof COLUMN;
+  readonly kind: SealedKind;
   readonly sealer: JweSealer;
   readonly log: Logger;
 }) {

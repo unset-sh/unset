@@ -31,15 +31,15 @@ type VersionedStore<V> = TokenSetStore<V> & {
   versionOf(value: V): string | undefined;
   /** The version stored for `did`, read without opening it. */
   current(did: string): Promise<string | undefined>;
-  /** What a sign-in is about to replace: its version, and its value unless it is in a form no longer read. */
+  /** What a sign-in is about to replace: its version, and its value unless it does not open or is in a form no longer read. */
   replaceable(did: string): Promise<Replaceable<V> | undefined>;
   /**
-   * Stores a sign-in's `value` over `old`, whose value is kept to be ended; without one, where nothing is stored. Throws
+   * Stores a sign-in's `value` over `old`, which is kept to be ended; without one, where nothing is stored. Throws
    * when something else is, or when the sign-in is no longer admitted.
    */
   setOver(did: string, old: Replaceable<V> | undefined, value: V, admission: Admission): Promise<void>;
-  /** Takes `old` out of use and keeps its value to be ended, under the id it answers. Throws when something else is stored. */
-  retire(did: string, old: { readonly version: string; readonly value: V }): Promise<string>;
+  /** Takes `old` out of use and keeps it to be ended, under the id it answers. Throws when something else is stored. */
+  retire(did: string, old: Replaceable<V>): Promise<string>;
   /** Stores a renewed `value` over one of `known`, trying again for some seconds; throws when another or none is stored. */
   renew(did: string, known: readonly string[], value: V): Promise<void>;
   /** Deletes `did`'s token set if it is one of `known`. */
@@ -72,8 +72,8 @@ type Scope = {
   readonly lost: AbortController;
 };
 
-/** A grant taken out of use: the id it waits for its end under, and its value. */
-export type Retired<V> = { readonly id: string; readonly value: V };
+/** A grant taken out of use: the id it waits for its end under, and its value unless it does not open. */
+export type Retired<V> = { readonly id: string; readonly value: V | undefined };
 
 export function createSignInLock<V>(options: {
   readonly store: VersionedStore<V>;
@@ -305,8 +305,7 @@ export function createSignInLock<V>(options: {
 
   /**
    * Inside `exclusive` or `ending`: takes the set stored when that began out of use, so that all it is good for is to be
-   * ended. Undefined when there was none, or one in a form no longer read, which goes. Throws when it does not open,
-   * and it stays: another key may be missing here only.
+   * ended. Undefined when there was none, or one in a form no longer read, which goes.
    */
   async function retire(did: string): Promise<Retired<V> | undefined> {
     const scope = scopes.getStore();
@@ -317,9 +316,9 @@ export function createSignInLock<V>(options: {
     if (old === undefined) return undefined;
     if (!known.includes(old.version)) throw new Error("sign-in lock: another token set is stored than the one to end");
     await notLost(scope);
-    const { version, value } = old;
-    if (value !== undefined) return { id: await store.retire(did, { version, value }), value };
-    await store.delKnown(did, [version]);
+    if (old.value !== undefined || old.unopened !== undefined)
+      return { id: await store.retire(did, old), value: old.value };
+    await store.delKnown(did, [old.version]);
     return undefined;
   }
 

@@ -57,6 +57,8 @@ export function standInServer() {
     refuseRevoke: false,
     /** Refresh and access tokens the authorization server was asked to revoke. */
     revoked: [] as string[],
+    /** The same, with those it failed for. */
+    askedToRevoke: [] as string[],
     /** Runs once the server has spent a refresh token, before it answers with the new one. */
     refreshed: async () => {},
     /** Takes over a grant that a stand-in in another process gave, by its newest refresh token and its key. */
@@ -126,8 +128,9 @@ export function standInServer() {
       return answered;
     }
     if (pathname === "/oauth/revoke") {
-      if (state.refuseRevoke) return json({ error: "server_error" }, 503);
       const token = body.get("token") ?? "";
+      state.askedToRevoke.push(token);
+      if (state.refuseRevoke) return json({ error: "server_error" }, 503);
       state.revoked.push(token);
       end(token.split("-")[1] ?? "");
       await state.revoking;

@@ -85,6 +85,29 @@ describe("seal:rewrap", () => {
     expect(await old?.open()).toEqual({ authMethod: { method: "none" }, n: 1 });
   });
 
+  test("a grant set aside unopened, still sealed to the row it came from, moves and opens for its member", async () => {
+    type Saved = { authMethod: { method: "none" }; n: number };
+    const DID = `did:plc:${"s".repeat(24)}` as Did;
+    const using = (ring: Keyring) => ({ pool: backend, sealer: createJweSealer(ring.namedByKey()), log: silent });
+    await signUp(admin, DID);
+    const admission = await signedInAs(admin, DID);
+    await createOAuthSessionStore<Saved>(using(onlyA)).setOver(
+      DID,
+      undefined,
+      { authMethod: { method: "none" }, n: 1 },
+      admission,
+    );
+    const without = createOAuthSessionStore<Saved>(using(onlyB));
+    const old = await without.replaceable(DID);
+    if (old === undefined) throw new Error("no grant");
+    await without.retire(DID, old);
+
+    expect(await rewrapSealedColumns({ pool: backend, keyring: aThenB, log: silent })).toBe(0);
+
+    const [aside] = await createReplacedGrantStore<Saved>(using(onlyB)).of(DID);
+    expect(await aside?.open()).toEqual({ authMethod: { method: "none" }, n: 1 });
+  });
+
   test("a second run finds nothing to move", async () => {
     await store(onlyA).set("state-again", { n: 1 });
     const first = recorder();

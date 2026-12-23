@@ -146,8 +146,8 @@ export type Grant = {
   /**
    * Under the account's lock, takes the grant out of use when `remaining` counts no live session of `did` and it is still
    * stored, so two browsers signing out at once end it once; then ends it at its server. One the server does not end is
-   * left to `endReplaced`. When the lock is lost, the lock or the count fails, or the grant does not open, this throws
-   * and the grant stays: other sessions may still use it, and the session sweep finds it again when none does.
+   * left to `endReplaced`, and so is one that does not open. When the lock is lost, or the lock or the count fails, this
+   * throws and the grant stays: other sessions may still use it, and the session sweep finds it again when none does.
    */
   endIfLast(did: Did, remaining: () => Promise<number>, deadline: AbortSignal): Promise<void>;
   /**
@@ -186,8 +186,6 @@ export type GrantOptions = {
   readonly endSaved: (did: Did, saved: SavedSession) => Promise<void>;
   readonly replaced: ReplacedGrantStore<SavedSession>;
   readonly askForSpaces: (grant: NewGrant, did: Did) => Promise<SpacesAnswer>;
-  /** Deletes the token set stored for a DID when its ending began (the sign-in lock's `tokenSets.del`). */
-  readonly dropTokenSet: (did: Did) => Promise<void>;
   readonly scopes: SignInScopes;
   /**
    * identity.ts `resolve`, so the callback knows which account the typed handle named; throws an IdentityError, once
@@ -201,9 +199,8 @@ export type GrantOptions = {
 
 /** How long one server gets to end a grant. */
 const END_OLD_MS = 5_000;
-/** Grants one cleanup asks for, and the days after which it stops asking: their tokens go from here then. */
+/** Grants one cleanup asks for. */
 const REPLACED_PER_RUN = 50;
-const REPLACED_DAYS = 7;
 
 const className = (cause: unknown): string => (cause instanceof Error && cause.name !== "" ? cause.name : "Error");
 
@@ -227,15 +224,10 @@ export function createGrant(options: GrantOptions): Grant {
 
   async function end(did: Did, deadline: AbortSignal): Promise<void> {
     await options.scopes.ending(did, async () => {
-      try {
-        await options.scopes.retire(did);
-      } catch (cause) {
-        // One that does not open cannot be ended, and goes with the account all the same.
-        warn("oauth.revoke_failed")(cause);
-        await options.dropTokenSet(did);
-      }
+      await options.scopes.retire(did);
     });
-    // They go from here also when their server is away.
+    // They go from here also when their server is away, or when they do not open. Those past their time are not asked for.
+    await options.replaced.giveUp();
     const olds = await options.replaced.of(did);
     await Promise.all(
       olds.map(async (old) => {
@@ -392,16 +384,20 @@ export function createGrant(options: GrantOptions): Grant {
         throw cause;
       }
       // Out of the lock, which a server that is slow would keep from the member's next sign-in.
-      if (old !== undefined) {
+      if (old?.value !== undefined) {
         const { id, value } = old;
         await endOne({ id, did, open: () => Promise.resolve(value) }, deadline);
       }
     },
     end,
     async endReplaced(deadline) {
+      // First, so that no server decides how long one is kept.
+      const gone = await options.replaced.giveUp();
       const due = await options.replaced.due(REPLACED_PER_RUN);
       const ended = await Promise.all(due.map((old) => endOne(old, deadline)));
-      return ended.filter(Boolean).length + (await options.replaced.giveUp(REPLACED_DAYS));
+      const unopened = await options.replaced.unopened();
+      if (unopened > 0) log.warn("oauth.grants_unopened", { count: unopened });
+      return gone + ended.filter(Boolean).length;
     },
   };
 }

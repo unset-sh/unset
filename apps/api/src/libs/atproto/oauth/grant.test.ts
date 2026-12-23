@@ -40,7 +40,13 @@ const sealed = (nonce: string, did: Did = DID) => JSON.stringify({ v: 1, nonce, 
 const resolveHandle: GrantOptions["resolveHandle"] = async () => ({ did: DID });
 const nothing = () => Promise.reject(new Error("not asked in this test"));
 /** No grant is waiting to be ended: sign-in-replacement.integration.test.ts has those that are. */
-const replaced = { of: async () => [], due: async () => [], ended: async () => undefined, giveUp: async () => 0 };
+const replaced = {
+  of: async () => [],
+  due: async () => [],
+  ended: async () => undefined,
+  giveUp: async () => 0,
+  unopened: async () => 0,
+};
 /** The session of a browser let in, named by its account. */
 const admit = async (did: Did) => ({
   ok: true as const,
@@ -48,7 +54,6 @@ const admit = async (did: Did) => ({
 });
 const deps = {
   replaced,
-  dropTokenSet: async () => undefined,
   pending: nothing,
   exchange: nothing,
   endSaved: nothing,
@@ -313,20 +318,9 @@ describe("grant", () => {
     expect(asked).toEqual([]);
   });
 
-  test("end_drops_the_token_set_when_it_cannot_be_taken_out_of_use", async () => {
-    const dropped: Did[] = [];
-    const { grant } = ending({
-      scopes: { ...scopes, retire: async () => Promise.reject(new Error("no key")) },
-      dropTokenSet: async (did) => void dropped.push(did),
-    });
-    await grant.end(DID, AbortSignal.timeout(1000));
-    expect(dropped).toEqual([DID]);
-  });
-
   test("end_throws_when_the_token_set_may_remain", async () => {
     const { grant } = ending({
       scopes: { ...scopes, retire: async () => Promise.reject(new Error("db down")) },
-      dropTokenSet: async () => Promise.reject(new Error("db down")),
     });
     await expect(grant.end(DID, AbortSignal.timeout(1000))).rejects.toThrow("db down");
   });

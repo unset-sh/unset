@@ -204,7 +204,6 @@ test.each([
         signInParts: {
           client: { revoke: () => sessionStore.del(member) },
           replaced: createReplacedGrantStore({ pool: pools.pool, sealer, log }),
-          dropTokenSet: () => sessionStore.del(member),
           scopes: signInLock,
           log,
         },

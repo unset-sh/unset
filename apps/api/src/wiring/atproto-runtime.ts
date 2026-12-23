@@ -161,7 +161,6 @@ export async function createMemberGrants(options: MemberGrantsOptions) {
       endSaved,
       replaced: createReplacedGrantStore<SavedSession>({ pool, sealer, log }),
       askForSpaces: askForPrivateSpace,
-      dropTokenSet: (did: string) => signInLock.tokenSets.del(did),
       scopes: signInLock,
       log,
     } satisfies Partial<GrantOptions>,

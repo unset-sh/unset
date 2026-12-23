@@ -197,10 +197,6 @@ function standInGrant(lock: ReturnType<typeof createSignInLock<SavedSession>>): 
     },
     replaced: createReplacedGrantStore({ pool: backend, sealer, log }),
     askForSpaces: async () => (left === "no" ? "not_allowed" : "allowed"),
-    dropTokenSet: async (did) => {
-      if (grantDown) throw new Error("db down");
-      await lock.tokenSets.del(did);
-    },
     scopes: { ...lock, retire: (did) => (grantDown ? Promise.reject(new Error("db down")) : lock.retire(did)) },
     resolveHandle: () => Promise.reject(new IdentityError("not_found")),
     log,

@@ -10,7 +10,7 @@ import { bootOrExit, defineConfig, oneOf, str } from "@unset-sh/server-kit";
 import { createLogger, type Logger } from "../../shared/log/index.ts";
 import { connectionOf, postgresFields } from "./config.ts";
 import { createPool, type Pool } from "./pool.ts";
-import { contextIn, SEALED_COLUMNS, type SealedRegistry, type SealedRow } from "./sealed-columns.ts";
+import { SEALED_COLUMNS, type SealedRegistry, type SealedRow, storedContextIn } from "./sealed-columns.ts";
 
 const DOOR_SCHEMA = "door.";
 
@@ -75,7 +75,7 @@ export async function rewrapSealedColumns(options: {
     const counts = await resealColumn(
       columnStore(pool, column, row),
       sealer,
-      (key) => contextIn(registry, column, key),
+      (key) => storedContextIn(registry, column, key),
       keyring.active,
     );
     for (const [kid, count] of counts.rewrapped) log.info("seal.rewrap_moved", { column, kid, count });

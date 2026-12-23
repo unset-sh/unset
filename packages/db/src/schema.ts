@@ -57,15 +57,24 @@ export const oauthSession = app.table("oauth_session", {
 });
 
 /**
- * A grant that a new sign-in took the place of, until it is ended at the member's server (apps/api replaced-grants.ts).
- * It is written in the statement that replaces it, so a process that stops leaves a record of what is still to end.
+ * A grant out of use, until it is ended at the member's server (apps/api replaced-grants.ts): a new sign-in took its place
+ * or its last browser signed out. It is written in the statement that takes it out of use, so a process that stops leaves
+ * a record of what is still to end. It holds one of the two: `jwe`, or `stored_jwe` when it did not open then, as it was
+ * in `oauth_session` and sealed to that row.
  */
-export const replacedGrant = app.table("replaced_grant", {
-  id: uuid().primaryKey(),
-  did: did().notNull(),
-  jwe: jwe().notNull(),
-  replacedAt: timestamp("replaced_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
-});
+export const replacedGrant = app.table(
+  "replaced_grant",
+  {
+    id: uuid().primaryKey(),
+    did: did().notNull(),
+    jwe: jwe(),
+    replacedAt: timestamp("replaced_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
+    storedJwe: jwe("stored_jwe"),
+    /** When the hourly cleanup last asked the server to end it: the ones longest without a try go first. */
+    triedAt: timestamp("tried_at", { withTimezone: true, mode: "date" }),
+  },
+  (table) => [check("replaced_grant_one_value", sql`num_nonnulls(${table.jwe}, ${table.storedJwe}) = 1`)],
+);
 
 /**
  * unset's OAuth grant on a community (an Atmosphere Group) through one member, the token set

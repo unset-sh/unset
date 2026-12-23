@@ -5,13 +5,13 @@
 import { and, desc, eq, gt, inArray, min, sql } from "drizzle-orm";
 import { askerOf } from "../../shared/identity/index.ts";
 import { compile, createDb, groupGrant } from "@unset-sh/db";
-import { type JweSealer, SealError } from "@unset-sh/seal";
+import type { JweSealer } from "@unset-sh/seal";
 import type { Logger } from "../../shared/log/index.ts";
 import { failingAsStore, keepTrying, type SealedStore } from "./oauth-stores.ts";
 import { StoreError } from "../../shared/store-error.ts";
 import type { Pool } from "./pool.ts";
 import { untilAbort } from "./until-abort.ts";
-import { createJweRows, isMarked, type JweRow } from "./jwe-row.ts";
+import { createJweRows, isMarked, type JweRow, whyClosed } from "./jwe-row.ts";
 
 type BoundToKey = { readonly authMethod: { readonly method: string; readonly kid?: string } };
 
@@ -49,8 +49,7 @@ export const grantOpener = <V>(sealer: JweSealer, log: Logger) => {
     try {
       return await stored.open(key, row);
     } catch (error) {
-      const why = error instanceof StoreError ? error.cause : undefined;
-      if (why instanceof SealError && why.code !== "seal.unknown_kid") return undefined;
+      if (whyClosed(error) === "unreadable") return undefined;
       throw error;
     }
   };

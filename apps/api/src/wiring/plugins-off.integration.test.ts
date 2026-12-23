@@ -183,7 +183,6 @@ function api(settings: Readonly<Record<string, unknown>>) {
     signInParts: {
       client: { revoke: (did: Did) => sessionStore.del(did) },
       replaced: createReplacedGrantStore<SavedSession>({ pool: pools.pool, sealer, log }),
-      dropTokenSet: (did: Did) => signInLock.tokenSets.del(did),
       scopes: signInLock,
       log,
     },

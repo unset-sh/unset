@@ -46,6 +46,11 @@ const sql = (text: string) => postgres.sql(database, text);
 const count = async (from: string) => Number(await sql(`SELECT count(*) FROM ${from}`));
 const bearer = (token: string) => new Headers({ authorization: `Bearer ${token}` });
 const deadline = () => AbortSignal.timeout(10_000);
+/** How long a grant waits for its end, in minutes. */
+const WEEK_MIN = 7 * 24 * 60;
+/** As if `minutes` had passed for the grants that wait for their end. */
+const ageGrants = (minutes: number) =>
+  sql(`UPDATE app.replaced_grant SET replaced_at = replaced_at - interval '${minutes} minutes'`);
 
 /** One place where a process stops, until it is let on. */
 function stop() {
@@ -83,7 +88,7 @@ async function replica(beforeStoring: () => Promise<void> = () => Promise.resolv
   const grants = await memberGrants({ pool: watched, lockPool }, server, undefined, seal, undefined, log);
   const erased = createErasedMembers(pool, { pool: lockPool, log }, grants.signInLock.exclusive);
   const sessions = sessionsOver(grants, auth, (did) => erased.deleting(did));
-  const grant = grantOver(grants);
+  const grant = grantOver(grants, log);
   const answerTo = (started: Awaited<ReturnType<typeof sessions.start>>) => {
     if (!started.ok) throw new Error(`not started: ${started.reason}`);
     return String(new URLSearchParams({ code: "code", iss: PDS, state: server.lastState }));
@@ -113,7 +118,7 @@ async function replica(beforeStoring: () => Promise<void> = () => Promise.resolv
     },
     /** The hourly cleanup of grants that only wait for their end, as if `minutes` had passed. */
     async cleanUp(minutes = 2) {
-      await sql(`UPDATE app.replaced_grant SET replaced_at = replaced_at - interval '${minutes} minutes'`);
+      await ageGrants(minutes);
       return grant.endReplaced(deadline());
     },
     /** What an account's deletion does with the grant. */
@@ -153,14 +158,51 @@ describe("a grant its server did not end at the last sign-out", () => {
     expect([await api.cleanUp(), await waiting(), revoked()]).toEqual([1, 0, ["1"]]);
   });
 
-  test("goes after a week", async () => {
+  test("is asked for until a week is over, and from then on only deleted, however late the pass comes", async () => {
+    const api = await replica();
+    const asked = () => server.askedToRevoke.length;
+    for (const late of [0, 3 * 24 * 60]) {
+      server.refuseRevoke = true;
+      await api.signOut(token(await api.finish(await api.start())));
+      // A minute before the week is over, then at its end or days after.
+      await api.cleanUp(WEEK_MIN - 1);
+      expect(await waiting()).toBe(1);
+      const before = asked();
+      server.refuseRevoke = false;
+      expect(await api.cleanUp(1 + late)).toBe(1);
+      expect([await waiting(), asked() - before]).toEqual([0, 0]);
+    }
+  });
+
+  test("is no longer asked for after a week by the member's next sign-in or their deletion either", async () => {
     const api = await replica();
     server.refuseRevoke = true;
     await api.signOut(token(await api.finish(await api.start())));
-    await api.cleanUp(6 * 24 * 60);
-    expect(await waiting()).toBe(1);
-    await api.cleanUp(2 * 24 * 60);
-    expect(await waiting()).toBe(0);
+    await ageGrants(WEEK_MIN);
+    const before = server.askedToRevoke.length;
+    token(await api.finish(await api.start()));
+    expect(server.askedToRevoke.length).toBe(before);
+    await api.endForDeletion();
+    // One more, for the grant in use.
+    expect([server.askedToRevoke.length - before > 0, await waiting(), await stored()]).toEqual([true, 0, 0]);
+    expect(new Set(server.askedToRevoke.slice(before).map((each) => each.split("-")[1]))).toEqual(new Set(["2"]));
+  });
+
+  test("does not keep others from their turn: with 51 the oldest fifty of which never end, the last ends in the second pass", async () => {
+    const api = await replica();
+    server.refuseRevoke = true;
+    await api.signOut(token(await api.finish(await api.start())));
+    const [last] = (await sql("SELECT id FROM app.replaced_grant")).split("\n");
+    // The fifty are older and do not open, which fails as a dead server does.
+    await sql(`INSERT INTO app.replaced_grant (id, did, jwe, replaced_at)
+      SELECT gen_random_uuid(), did, jwe, replaced_at - interval '1 hour' FROM app.replaced_grant, generate_series(1, 50)`);
+    server.refuseRevoke = false;
+    expect(await api.cleanUp()).toBe(0);
+    expect([await api.cleanUp(), await count(`app.replaced_grant WHERE id = '${last}'`), revoked()]).toEqual([
+      1,
+      0,
+      ["1"],
+    ]);
   });
 
   test("goes with the account when that is deleted, also while the server is away", async () => {
@@ -182,20 +224,54 @@ describe("a grant its server did not end at the last sign-out", () => {
   });
 });
 
-describe("a grant whose key this process does not have", () => {
-  const row = () => sql("SELECT sealed, jwe FROM app.oauth_session");
-  const reported = () => lines.filter((line) => line.includes("oauth.unseal_key_missing")).length;
+describe("a grant that does not open in this process", () => {
+  const events = () => lines.map((line) => JSON.parse(line) as { event: string; level: string; reason?: string });
+  const setAside = () =>
+    events()
+      .filter(({ event, level }) => event === "oauth.grant_set_aside" && level === "error")
+      .map(({ reason }) => reason);
+  const unopened = () => events().filter(({ event }) => event === "oauth.grants_unopened").length;
+  // A key it lacks, and another key under the same name.
+  const closedTo = [
+    ["key_missing", sealerWith("k2", 8)],
+    ["unreadable", sealerWith("k1", 8)],
+  ] as const;
 
-  test("is kept and reported at sign-out and by the hourly pass, and ended by a process that has it", async () => {
-    const [api, keyless] = [await replica(), await replica(undefined, sealerWith("k2", 8))];
+  test.each(closedTo)("(%s) is set aside at sign-out, reported, and ended once it opens", async (why, seal) => {
+    const [api, keyless] = [await replica(), await replica(undefined, seal)];
     const anns = token(await api.finish(await api.start()));
-    const before = await row();
     expect(await keyless.signOut(anns)).toBe("ok");
-    expect([await sessionsLeft(), await row(), reported()]).toEqual([0, before, 1]);
-    await expect(keyless.sweep()).rejects.toThrow("not ended");
-    expect([await row(), reported(), revoked()]).toEqual([before, 2, []]);
-    await api.sweep();
-    expect([await stored(), await waiting(), revoked()]).toEqual([0, 0, ["1"]]);
+    expect([await sessionsLeft(), await stored(), await waiting(), setAside()]).toEqual([0, 0, 1, [why]]);
+    expect([await keyless.cleanUp(), await waiting(), unopened(), setAside(), revoked()]).toEqual([0, 1, 1, [why], []]);
+    expect([await api.cleanUp(), await waiting(), revoked(), unopened()]).toEqual([1, 0, ["1"], 1]);
+  });
+
+  test.each(closedTo)("(%s) is set aside by the hourly pass over grants nobody uses", async (why, seal) => {
+    const [api, keyless] = [await replica(), await replica(undefined, seal)];
+    token(await api.finish(await api.start()));
+    await sql('DELETE FROM auth."session"');
+    await keyless.sweep();
+    expect([await stored(), await waiting(), setAside(), revoked()]).toEqual([0, 1, [why], []]);
+  });
+
+  test.each(closedTo)(
+    "(%s) keeps no one from signing in: the new grant works, the other browser stays",
+    async (why, seal) => {
+      const [api, keyless] = [await replica(), await replica(undefined, seal)];
+      const phone = token(await api.finish(await api.start(undefined, OTHER_BROWSER), undefined, OTHER_BROWSER));
+      const laptop = token(await keyless.finish(await keyless.start()));
+      expect([await keyless.works(), await stored(), await waiting(), setAside()]).toEqual(["ok", 1, 1, [why]]);
+      expect([await keyless.whoIs(phone), await keyless.whoIs(laptop)]).toEqual([ann, ann]);
+      expect(revoked()).toEqual([]);
+      // Its key is back: it is ended, and the new one goes on.
+      expect([await api.cleanUp(), await waiting(), revoked(), await keyless.works()]).toEqual([1, 0, ["1"], "ok"]);
+    },
+  );
+
+  test("goes after a week like any other, never opened", async () => {
+    const [api, keyless] = [await replica(), await replica(undefined, sealerWith("k2", 8))];
+    await keyless.signOut(token(await api.finish(await api.start())));
+    expect([await keyless.cleanUp(WEEK_MIN), await waiting(), revoked()]).toEqual([1, 0, []]);
   });
 
   test("goes with the account when that is deleted", async () => {
@@ -203,6 +279,18 @@ describe("a grant whose key this process does not have", () => {
     token(await api.finish(await api.start()));
     await keyless.endForDeletion();
     expect([await stored(), await waiting()]).toEqual([0, 0]);
+  });
+
+  test("is not set aside by a sign-in that may not store its own", async () => {
+    const at = stop();
+    const [api, keyless] = [await replica(), await replica(() => at.here(), sealerWith("k2", 8))];
+    token(await api.finish(await api.start(undefined, OTHER_BROWSER), undefined, OTHER_BROWSER));
+    const late = keyless.finish(await keyless.start());
+    await at.reached;
+    await api.start();
+    at.release();
+    expect(await late).toEqual({ refused: "replaced" });
+    expect([await api.works(), await waiting(), setAside()]).toEqual(["ok", 0, []]);
   });
 });
 

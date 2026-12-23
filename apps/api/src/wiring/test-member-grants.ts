@@ -50,11 +50,14 @@ export const memberGrants = (
 const NONCE = `${"A".repeat(42)}Q`;
 
 /** The sign-in the API ships over these grants, for an account named by its DID. */
-export const grantOver = (grants: Pick<Awaited<ReturnType<typeof createMemberGrants>>, "signInParts">) =>
+export const grantOver = (
+  grants: Pick<Awaited<ReturnType<typeof createMemberGrants>>, "signInParts">,
+  log: Logger = silent,
+) =>
   createGrant({
     ...grants.signInParts,
     resolveHandle: () => Promise.reject(new IdentityError("not_found")),
-    log: silent,
+    log,
   });
 
 /** The sessions the API ships over these grants, with nobody's account being deleted. */

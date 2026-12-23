@@ -288,17 +288,22 @@ describe("oauth stores", () => {
     await expect(session.get(did)).rejects.toMatchObject({ code: "store.old_format" });
   });
 
-  test("a sign-in does not replace a grant it can't open, whether the key is missing or wrong", async () => {
+  test("a grant that does not open is handed over as it is stored, whether the key is missing or wrong, and stays until then", async () => {
     const did = "did:plc:jjjjjjjjjjjjjjjjjjjjjjjj";
     const { session } = setup();
     await session.set(did, { authMethod: { method: "none" }, tokenSet: { a: "kept" } });
-    for (const kid of ["k1", "k2"]) {
+    const jwe = await admin(`SELECT jwe FROM app.oauth_session WHERE did = '${did}'`);
+    for (const [kid, reason] of [
+      ["k1", "unreadable"],
+      ["k2", "key_missing"],
+    ] as const) {
       const ring = parseKeyring(
         JSON.stringify({ active: kid, keys: { [kid]: Buffer.alloc(32, 9).toString("base64") } }),
       );
       if (ring === undefined) throw new Error("test keyring did not parse");
       const other = createOAuthSessionStore<Saved>({ pool: backend, sealer: createJweSealer(ring), log: silent });
-      await expect(other.replaceable(did)).rejects.toMatchObject({ code: "store.unavailable" });
+      expect(await other.replaceable(did)).toMatchObject({ value: undefined, unopened: { jwe, reason } });
+      await expect(other.get(did)).rejects.toMatchObject({ code: "store.unavailable" });
     }
     expect((await session.get(did))?.tokenSet).toEqual({ a: "kept" });
   });
