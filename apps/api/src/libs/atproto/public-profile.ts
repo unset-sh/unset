@@ -10,7 +10,7 @@ import {
   pictureFile,
   WHOLE_PAGE,
 } from "../../domains/page/narrowing.ts";
-import { gonePictures, withoutPicturesIn } from "../../domains/page/pictures.ts";
+import { gonePictures, withoutPicturesIn } from "../../domains/page/card-pictures.ts";
 import {
   CARD_COLLECTION,
   cardRefs,

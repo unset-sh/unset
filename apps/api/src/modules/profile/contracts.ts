@@ -1,6 +1,6 @@
 // What the profile routes call: the profile operations (src/domains/profile/operations.ts `createProfiles`), for the
 // caller's own DID only. No Elysia here: the controller (./index.ts) turns each outcome into an HTTP answer.
-import type { GonePictures } from "../../domains/page/pictures.ts";
+import type { GonePictures } from "../../domains/page/card-pictures.ts";
 import type { Visibility } from "../../domains/page/visibility.ts";
 import type { Did, HandleNames } from "../../domains/identity/index.ts";
 import type { CardRef, PublicCard } from "../../domains/page/public-page.ts";

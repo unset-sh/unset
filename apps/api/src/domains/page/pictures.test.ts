@@ -3,7 +3,7 @@
 import { describe, expect, test } from "bun:test";
 import type { CardRepo, ListedRecord } from "./card-repo.ts";
 import type { DocumentWrite } from "./page-commit.ts";
-import { addPicture, deletePicture, imageUris, listPictures, type Stores, withoutImages } from "./pictures.ts";
+import { addPicture, deletePicture, listPictures, type Stores } from "./pictures.ts";
 
 const DID = "did:plc:pictures" as Parameters<typeof listPictures>[1];
 const FILE_A = "bafkreibme22gw2h7y2h7tg2fhqotaqjucnbc24deqo72b6mkl2egezxhvy";
@@ -40,40 +40,6 @@ function store(images: Record<string, unknown>, cards: Record<string, unknown>, 
   } as unknown as CardRepo;
   return { repo, written };
 }
-
-describe("imageUris and withoutImages", () => {
-  test("find and drop a picture wherever a card holds it", () => {
-    const projects = { $type: "sh.unset.card.projects", items: [{ title: "A", image: use("a") }, { title: "B" }] };
-    expect([...imageUris(projects)]).toEqual([uri("a")]);
-    expect(withoutImages(projects, new Set([uri("a")]))).toEqual({
-      $type: "sh.unset.card.projects",
-      items: [{ title: "A" }, { title: "B" }],
-    });
-    const pictures = { $type: "sh.unset.card.pictures", images: [use("a"), use("b")] };
-    expect(withoutImages(pictures, new Set([uri("a")]))).toEqual({
-      $type: "sh.unset.card.pictures",
-      images: [use("b")],
-    });
-  });
-
-  test("a markdown card loses the picture from its text too", () => {
-    const doc = {
-      $type: "sh.unset.md.defs#document",
-      text: `Before ![shore](${uri("a")}) after ![b](${uri("b")})`,
-      images: [use("a"), use("b")],
-    };
-    expect(withoutImages(doc, new Set([uri("a")]))).toEqual({
-      $type: "sh.unset.md.defs#document",
-      text: `Before  after ![b](${uri("b")})`,
-      images: [use("b")],
-    });
-  });
-
-  test("a text that still names the picture another way is refused", () => {
-    const doc = { $type: "sh.unset.md.defs#document", text: `![shore][a]\n\n[a]: ${uri("a")}`, images: [use("a")] };
-    expect(withoutImages(doc, new Set([uri("a")]))).toBeUndefined();
-  });
-});
 
 describe("listPictures", () => {
   test("one picture per file, newest first, with every record and the cards using any of them", async () => {

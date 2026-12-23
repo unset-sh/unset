@@ -3,7 +3,7 @@
 // member list; unset only carries the viewer's own grant (space-reader.ts).
 import { type Audience, AUDIENCE_SPACES } from "../../shared/records/audience.ts";
 import { spaceOf } from "../../domains/graph/graph.ts";
-import { type GonePictures, withoutPicturesIn } from "../../domains/page/pictures.ts";
+import { type GonePictures, withoutPicturesIn } from "../../domains/page/card-pictures.ts";
 import type { Did } from "../../domains/identity/index.ts";
 import { PAGE_COLLECTION, MAIN_PAGE } from "../../domains/page/visibility.ts";
 import { type CardRef, type PublicCard, publicPage, type PublicRecordRead } from "../../domains/page/public-page.ts";

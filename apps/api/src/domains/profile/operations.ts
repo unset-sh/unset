@@ -3,7 +3,6 @@
 import type { AuthzFacts, ReadAt } from "../authz/index.ts";
 import type { Did } from "../identity/index.ts";
 import type { DraftPictures } from "../page/own-documents.ts";
-import type { PictureDeletion } from "../page/picture-deletion.ts";
 import type { CardRepo } from "../page/card-repo.ts";
 import { type StoredBlob } from "../../shared/records/profile.ts";
 import { type AvatarPorts, uploadGeneratedAvatar } from "./generated-avatar.ts";
@@ -47,8 +46,13 @@ export type ProfileStore = RecordStore<ProfileRecord, never>;
 
 /** The avatar's part in deleting a picture: a member who chose it gets their generated one back. */
 export const dropAvatarIn =
-  (store: ProfileStore): PictureDeletion["dropAvatar"] =>
-  async (did, file) => {
+  (store: ProfileStore) =>
+  async (
+    did: Did,
+    file: string,
+  ): Promise<
+    { readonly ok: true; readonly dropped: boolean } | { readonly ok: false; readonly reason: WriteFailure }
+  > => {
     const loaded = await store.load(did);
     if (!loaded.ok) return { ok: false, reason: loaded.failure };
     if (chosenAvatar(loaded.value) !== file) return { ok: true, dropped: false };

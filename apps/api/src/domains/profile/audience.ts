@@ -7,7 +7,7 @@ import type { CardRepo } from "../page/card-repo.ts";
 import { heldPage, type Narrowings } from "../page/narrowing.ts";
 import type { DocumentWrite } from "../page/page-commit.ts";
 import { CARD_COLLECTION, cardRef, parsedPage } from "../page/public-page.ts";
-import { gonePictures, withoutGone } from "../page/pictures.ts";
+import { gonePictures, withoutGone } from "../page/card-pictures.ts";
 import { cardVisibility, MAIN_PAGE, PAGE_COLLECTION, type Visibility } from "../page/visibility.ts";
 
 export type AudienceStores = Readonly<Record<Audience, CardRepo>>;
