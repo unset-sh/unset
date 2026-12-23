@@ -53,6 +53,8 @@
 **/*.fake.ts
 **/test-*.ts
 **/fake-*.ts
-apps/api/src/**/test-deps/**
+**/test-deps/**
+**/testing/**
+**/fixtures/**
 # Written in the image.
 packages/lexicons/src/gen/**

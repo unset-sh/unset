@@ -120,8 +120,11 @@ describe("the build context", () => {
     const files = folders.flatMap((folder) =>
       (readdirSync(join(CONTEXT, folder), { recursive: true }) as string[]).map((file) => `${folder}${file}`),
     );
-    const helpers = files.filter((file) => /\.(test|check|fake)\.ts$|\/(test|fake)-[^/]*\.ts$/.test(file));
+    const helpers = files.filter((file) =>
+      /\.(test|check|fake)\.ts$|\/(test|fake)-[^/]*\.ts$|\/(test-deps|testing|fixtures)\//.test(file),
+    );
     expect(helpers).toContain("packages/server-kit/src/test-net.ts");
+    expect(helpers).toContain("apps/api/src/libs/testing/index.ts");
     expect(helpers.filter(included)).toEqual([]);
   });
 
