@@ -583,7 +583,8 @@ charged, because the limits had lifted by then, gives nothing back.
 
 A report sent through unset (`POST /reports`, a chat report) holds a limited member: the seven days no longer lift the
 limits and the page way stops counting, but the other three ways still do, so one report alone cannot keep someone
-limited for good. A report about an established member changes nothing here. A moderator's `restrict` puts any member
+limited for good. `GET /me/trust` says nothing of it until the seven days are over, since the moment of a report would tell
+the member who sent it: until then it answers as for any new member, the page way included. A report about an established member changes nothing here. A moderator's `restrict` puts any member
 back under the limits until a moderator's `release` (moderation, handoff item 9). A member who is limited because they
 are new or reported carries `newMember` on their profile (`GET /users/:actor/profile`), on their requests in the inbox
 (`GET /me/inbox`) and on their chat name (`POST /chat-door/names`); a moderator's restriction does not show.

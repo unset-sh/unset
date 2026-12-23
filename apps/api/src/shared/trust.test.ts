@@ -247,6 +247,19 @@ describe("new accounts earn trust", () => {
     expect((await trust.standing(NEW)).limited).toBe(true);
   });
 
+  test("a review tells a member nothing of a report until their seven days are over", async () => {
+    const { trust, rows, advance } = setup({ joined: joinedToday, signals: { page: true } });
+    const before = await trust.review(NEW);
+    expect(before.ways.filledPage).toBe(true);
+    await trust.hold(NEW);
+    expect(await trust.review(NEW)).toEqual(before);
+    expect(rows.get(NEW)?.state).toBe("held");
+    advance(7 * DAY);
+    const after = await trust.review(NEW);
+    expect(after.standing).toEqual({ limited: true, reason: "reported", liftsAt: null });
+    expect(after.ways.filledPage).toBe(false);
+  });
+
   test("a held account still lifts on two signals other than its page", async () => {
     const { trust } = setup({
       joined: joinedToday,

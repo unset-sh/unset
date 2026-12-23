@@ -165,7 +165,7 @@ export function createTrust(ports: TrustPorts) {
     return !(await standing(did)).limited;
   }
 
-  async function waysOf(did: Did, held: boolean): Promise<Ways> {
+  async function waysOf(did: Did): Promise<Ways> {
     const friend = async () => {
       const friends = (await ports.signals.friends(did)).filter((each) => each !== did).slice(0, FRIENDS_LOOKED_AT);
       let asked = 0;
@@ -181,7 +181,7 @@ export function createTrust(ports: TrustPorts) {
       met(ports.signals.strongSignIn(did)),
       met(ports.signals.networkHistory(did).then((history) => history !== null && seasoned(history, now()))),
       met(friend()),
-      held ? false : met(ports.signals.filledPage(did)),
+      met(ports.signals.filledPage(did)),
     ]);
     return { strongSignIn, networkHistory, friend: hasFriend, filledPage };
   }
@@ -189,14 +189,22 @@ export function createTrust(ports: TrustPorts) {
   async function reviewRow(did: Did, row: TrustRow): Promise<Review> {
     if (row.state === "lifted") return { standing: NOT_LIMITED, ways: NO_WAYS };
     if (row.state === "restricted") return { standing: standingOf(row), ways: NO_WAYS };
-    const ways = await waysOf(did, row.state === "held");
-    const count = Object.values(ways).filter(Boolean).length;
+    const seen = await waysOf(did);
+    const counted = row.state === "held" ? { ...seen, filledPage: false } : seen;
+    const count = Object.values(counted).filter(Boolean).length;
     // A report or a moderator may have come while the ways were looked at, and then their word stands.
     const next = await moved(did, row, count >= WAYS_TO_LIFT ? "lifted" : row.state, now());
-    return { standing: standingOf(next), ways };
+    // The moment of a report would tell the member who sent it, so until their seven days are over a held member is told
+    // what any new member is.
+    if (next.state === "held" && now() < next.liftsAt)
+      return { standing: standingOf({ ...next, state: "limited" }), ways: seen };
+    return { standing: standingOf(next), ways: counted };
   }
 
-  /** The member's standing after looking at the ways again now, and which ways are met. */
+  /**
+   * The member's standing after looking at the ways again now, and which ways are met, as the member may be told: a
+   * report that holds them shows once the seven days are over.
+   */
   async function review(did: Did): Promise<Review> {
     const row = await rowOf(did);
     return row === null ? { standing: NOT_LIMITED, ways: NO_WAYS } : reviewRow(did, row);
