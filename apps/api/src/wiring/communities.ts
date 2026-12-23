@@ -18,10 +18,10 @@ import {
   type CommunityNoticeDeps,
   type CommunityNotices,
   createCommunityNotices,
-} from "../domains/communities/notices.ts";
+} from "../modules/communities/notices.ts";
 import { parseDid } from "../shared/identity/index.ts";
 import { MAX_FILE_BYTES } from "../shared/records/image.ts";
-import { checkedRead } from "../domains/image/served.ts";
+import { checkedRead } from "../modules/image/served.ts";
 import { communitySource } from "../modules/preferences/notification-settings/settings.ts";
 import { IMAGE_COLLECTION } from "../shared/documents/page-commit.ts";
 import { createPageLease } from "../shared/documents/page-lease.ts";

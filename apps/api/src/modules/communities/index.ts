@@ -18,11 +18,11 @@ import { type Did, type HandleVerdict, namesOf, parseDid } from "../../shared/id
 import { within } from "../../utils/within.ts";
 import { authz, type AuthzDeps } from "../../shared/http/route-guards.ts";
 import { ALWAYS, Problem, problem } from "../../shared/http/problem.ts";
-import { activityEntries, activityPage } from "../../domains/communities/activity.ts";
-import { checkFounding } from "../../domains/communities/founding.ts";
-import { checkAnswers, joinFormRecord, joinMessage } from "../../domains/communities/join-form.ts";
+import { activityEntries, activityPage } from "./activity.ts";
+import { checkFounding } from "./founding.ts";
+import { checkAnswers, joinFormRecord, joinMessage } from "./join-form.ts";
 import type { TrustPort } from "../account/trust/contracts.ts";
-import type { CommunityNotices } from "../../domains/communities/notices.ts";
+import type { CommunityNotices } from "./notices.ts";
 
 const BadTabBody = Problem(400, ["invalid_request"]);
 import {
@@ -83,7 +83,7 @@ export type CommunityDeps = AuthzDeps & {
   readonly tabStore: TabStorePort;
   /** One save of a tab, or of the avatar, at a time (shared/documents/page-lease.ts): each is built from what the last left. */
   readonly tabLease: Pick<ReturnType<typeof createPageLease>, "run" | "guard">;
-  /** The caller's uploaded picture drafts (domains/image/upload.ts), which a tab save publishes as the group. */
+  /** The caller's uploaded picture drafts (modules/image/upload.ts), which a tab save publishes as the group. */
   readonly images?: DraftPictures;
   readonly joinForms: JoinFormPort;
   readonly trust: Pick<TrustPort, "allow">;

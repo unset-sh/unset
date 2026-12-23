@@ -1,6 +1,6 @@
 // The Search and AI rules: parsing and limits, what the public page publishes, and the listing's caps and filters.
 import { describe, expect, test } from "bun:test";
-import type { Did, Handle } from "../../shared/identity/index.ts";
+import type { Did, Handle } from "../../../shared/identity/index.ts";
 import {
   createDiscoverability,
   DISCOVERABILITY_OFF,

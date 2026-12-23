@@ -4,7 +4,7 @@ import { Problem } from "../../shared/http/problem.ts";
 import { cardSchema } from "../../shared/http/card-schema.ts";
 import { CidOrNew } from "../../shared/http/document-schema.ts";
 import { closed, HandleNames, Layout } from "../../shared/http/schema.ts";
-import { ROLE_TABS, TAB_NAMES } from "../../domains/communities/tabs.ts";
+import { ROLE_TABS, TAB_NAMES } from "./tabs.ts";
 import { LISTED_ANSWER } from "./contracts.ts";
 
 const JoinPolicyField = t.UnionEnum(["open", "approval", "invite"]);

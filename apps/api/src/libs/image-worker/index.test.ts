@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { MAX_WEBP_BYTES } from "../../domains/image/upload.ts";
+import { MAX_WEBP_BYTES } from "../../modules/image/upload.ts";
 import { createImageConverter } from "./index.ts";
 
 const webp = new Uint8Array([...new TextEncoder().encode("RIFF"), 4, 0, 0, 0, ...new TextEncoder().encode("WEBP")]);

@@ -1,6 +1,6 @@
 // The pages something must still be done for, in appview.page_change as `backend`: one row per page, written before or
 // with the change that needs it and deleted only by the try that finished it. The queue only says when to look
-// (server/jobs/page-job.ts). A try is counted before it starts and leaves the row due again, so a process that dies has
+// (modules/page/page-job.ts). A try is counted before it starts and leaves the row due again, so a process that dies has
 // failed like any other. Every ask and every try gives the row a new version; the indexer and the API of the release
 // before this one move only `due_at`, so that is compared too. Times are Postgres's.
 import { type Did, parseDid } from "../../shared/identity/index.ts";

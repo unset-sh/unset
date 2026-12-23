@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import type { ImageUploads } from "../domains/image/upload.ts";
+import type { ImageUploads } from "../modules/image/upload.ts";
 import { type Did, parseDid } from "../shared/identity/index.ts";
 import { createLogger } from "../shared/log/index.ts";
 import { apiListen, createServer } from "../serve.ts";

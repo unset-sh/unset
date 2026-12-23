@@ -217,22 +217,6 @@ module.exports = {
       to: { path: "^src/", pathNot: "^src/utils/" },
     },
     {
-      name: "page-below-profile",
-      severity: "error",
-      comment:
-        "Page rules know nothing of profiles or picture uploads, not even their types; what they share is in " +
-        "src/shared/records/. Profiles build on pages, so the reverse would be a circle.",
-      from: { path: "^src/domains/page/" },
-      to: { path: "^src/domains/(profile|image)/" },
-    },
-    {
-      name: "image-stands-alone",
-      severity: "error",
-      comment: "Picture uploads know nothing of the pages and profiles that use them.",
-      from: { path: "^src/domains/image/" },
-      to: { path: "^src/domains/(page|profile)/" },
-    },
-    {
       name: "modules-through-ports",
       severity: "error",
       comment:

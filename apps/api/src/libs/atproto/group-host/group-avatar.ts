@@ -6,7 +6,7 @@ import { bytesMatchCid } from "@unset-sh/lexicons";
 import { stripMetadata } from "@unset-sh/picture-metadata";
 import type { Did } from "../../../shared/identity/index.ts";
 import { isWebpFile } from "../../../shared/records/image.ts";
-import type { ImageConverter } from "../../../domains/image/upload.ts";
+import type { ImageConverter } from "../../../modules/image/upload.ts";
 import type { LibraryImagesPort } from "../../../modules/image/contracts.ts";
 import type { Fetch } from "../../egress/index.ts";
 import { boundAtprotoFetch } from "../bounded-fetch.ts";

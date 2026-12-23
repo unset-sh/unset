@@ -7,12 +7,12 @@ import type { Authorizer } from "../../shared/authz/index.ts";
 import { type Did, parseDid } from "../../shared/identity/index.ts";
 import { showsImage } from "../../shared/documents/public-page.ts";
 import { holds, type Narrowings, pictureFile } from "../../shared/documents/narrowing.ts";
-import type { ImageUploads } from "../../domains/image/upload.ts";
+import type { ImageUploads } from "./upload.ts";
 import { ALWAYS, problem } from "../../shared/http/problem.ts";
 import { unreachable } from "../../utils/unreachable.ts";
 import { isIP } from "node:net";
 import { deviceLabel } from "../../utils/device-label.ts";
-import type { UploadContext } from "../../domains/image/safety.ts";
+import type { UploadContext } from "./safety.ts";
 import type { CommunityAvatarsPort, CommunityImagesPort, LibraryImagesPort, PrivateImagesPort } from "./contracts.ts";
 import type { MembersPort, OwnerPage, PublicProfilesPort, VisibleCardsPort } from "../profile/contracts.ts";
 import type { SessionsPort } from "../session/contracts.ts";
@@ -192,7 +192,7 @@ export function plugin({
             "when it is WebP by its own bytes, at most 1,500,000 bytes, and the very file the record's blob CID " +
             "names, so it never changes for that address. `actor` is the owner's DID; a handle is not taken, and a DID unset.sh does not know is `not_found` with nothing fetched, unless it is a community on unset's group host: then the picture comes from its Public tab for anyone, or its Members tab for a signed-in caller the host lets read it, as the host serves it (org.atgrp.internal.getSpaceBlob). A member's picture is answered only to its owner, or with a card of the owner's that the caller is shown and that names this version, wherever the picture is kept; one kept outside the repo also needs a signed-in caller. `not_found`: no such DID, record, version or file, no such card for the caller, or the picture check refused it. " +
             "`failed`: the PDS answered something else. `pds_unreachable`: the PDS or the DID's document could not " +
-            "be read, who may see the owner's cards could not be told, or no picture check is mounted or answered (domains/image/served.ts).",
+            "be read, who may see the owner's cards could not be told, or no picture check is mounted or answered (modules/image/served.ts).",
           tags: ["images"],
         },
       },
@@ -252,7 +252,7 @@ export function plugin({
             " `actor` is the owner's DID. A DID unset.sh does not know as a member is asked of its group host as a community, whose about record (org.atgrp.about) names the avatar, served from its meta space (org.atgrp.internal.getSpaceBlob) up to 2,000,000 bytes. `not_found`: no such DID or profile, an account unset.sh does not know and no community either, no " +
             "chosen picture, or another one than `cid`, or the member deleted it, or the picture check refused it. `failed`: the " +
             "PDS answered something else. `pds_unreachable`: the PDS or the DID's document could not be read, or no " +
-            "picture check is mounted or answered (domains/image/served.ts).",
+            "picture check is mounted or answered (modules/image/served.ts).",
           tags: ["images"],
         },
       },

@@ -6,7 +6,7 @@
 // its metadata, as public-image.ts does.
 import { blobCid } from "@unset-sh/lexicons";
 import { stripMetadata } from "@unset-sh/picture-metadata";
-import { ROLE_TABS } from "../../../domains/communities/tabs.ts";
+import { ROLE_TABS } from "../../../modules/communities/tabs.ts";
 import type { Did } from "../../../shared/identity/index.ts";
 import { isRecordFile, parseImageRecord } from "../../../shared/records/image.ts";
 import { IMAGE_COLLECTION } from "../../../shared/documents/page-commit.ts";

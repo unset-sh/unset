@@ -39,7 +39,7 @@ unset's own, only for pages: a community has three pages, its Public, Members an
 `sh.unset.actor.page/self` and `sh.unset.card` records (card URIs `at://<group>/sh.unset.card/<rkey>`) in a space of
 type `sh.unset.community` under the group: skey `public`, whose `org.atgrp.policy` is `publicRead`; skey `members`;
 and skey `admins`. Tabs nest by role: one ordered list of roles, lowest first (`member`, `admin`, in
-`apps/api/src/domains/communities/tabs.ts`), names the lowest role that reads each tab, and every role above it reads
+`apps/api/src/modules/communities/tabs.ts`), names the lowest role that reads each tab, and every role above it reads
 it too, so a new role such as a moderator is one entry there. Each space is made with `createSpace` on its first save,
 under a policy built from that list that also gives the editing role (`admin`) its write permissions there. Only records the group itself wrote there count.
 

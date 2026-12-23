@@ -8,7 +8,7 @@ import {
   JOIN_FORM_KEY,
   type JoinForm,
   readJoinForm,
-} from "../../../domains/communities/join-form.ts";
+} from "../../../modules/communities/join-form.ts";
 import type { Did } from "../../../shared/identity/index.ts";
 import type { MemberFailure, MemberResult } from "../../../modules/communities/contracts.ts";
 import type { Fetch } from "../../egress/index.ts";

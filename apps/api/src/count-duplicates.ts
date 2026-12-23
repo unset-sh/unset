@@ -5,7 +5,7 @@
 import { bootOrExit, exitOnConfigError } from "@unset-sh/server-kit";
 import { backendConfig } from "./config.ts";
 import { parseDid } from "./shared/identity/index.ts";
-import { countDuplicates } from "./domains/page/duplicates.ts";
+import { countDuplicates } from "./modules/page/duplicates.ts";
 import { createCardRepo } from "./libs/atproto/pds/card-repo.ts";
 import { createSpaceCardRepo } from "./libs/atproto/pds/space-repo.ts";
 import { connectionOf } from "./libs/postgres/config.ts";

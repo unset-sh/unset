@@ -57,7 +57,7 @@ export const PublicProfileBody = closed({
   /** The member is new, still under the new-account limits (GET /me/trust); shown beside their name. */
   newMember: t.Optional(t.Literal(true)),
   /**
-   * How the page meets search (domains/profile/discoverability.ts `searchPresence`): `indexable` only for a public page
+   * How the page meets search (modules/profile/discoverability/discoverability.ts `searchPresence`): `indexable` only for a public page
    * whose member let search engines list it, and the member's search title and description once they opted into
    * search engines or AI search. A read of the choices that fails answers not indexable and no override.
    */

@@ -2,7 +2,7 @@
 // in and what their roles allow, so it stands in here with that decision written out for each standing: a role tab is
 // asked for as the caller, and the host's refusal, or its silence, never becomes a grant.
 import { describe, expect, test } from "bun:test";
-import { TAB_NAMES, type TabName } from "../domains/communities/tabs.ts";
+import { TAB_NAMES, type TabName } from "../modules/communities/tabs.ts";
 import { type Did, parseDid } from "../shared/identity/index.ts";
 import { CARD_COLLECTION } from "../shared/documents/public-page.ts";
 import { PAGE_COLLECTION } from "../shared/documents/visibility.ts";
