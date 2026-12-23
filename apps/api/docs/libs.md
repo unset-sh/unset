@@ -112,11 +112,17 @@ What the package leaves open, the API adds:
 
 - **One reader for each request.** The host checks its member list when it gives a credential, not on each read. A
   reader keeps its credentials to itself, one for each viewer and space. `onePerCall` makes a new one for each call, and
-  its `visit` gives one to a run that reads many records.
+  its `visit` gives one to a run that reads many records. The package's own cache holds a credential for as long as it is
+  valid, up to an hour, so the reader does not use it.
+- **One deadline for a credential.** The tokens from the viewer's PDS and the requests to the space's host share 15
+  seconds. A read that waits for a credential waits no longer than its own 15 seconds.
 - **Whole listings.** The package's iterators end without an error at a repeated cursor and have no limit, so each page
   goes through `listing.ts`.
+- **Answers that say enough.** A successful answer without a valid CID or revision is an error, never "not there": a save
+  is checked against them. All pages of a member's spaces are read before one is made, and an erasure empties every space
+  of a type. An export that finds two of one type is unavailable, since one would pass for all.
 - **Records as they were sent.** The client refuses a whole answer for one record outside the data model. It parses only
-  what surrounds the records of a listing (`as-sent.ts`), so an odd record costs itself.
+  what surrounds the records of a listing (`as-sent.ts`), so a record with odd content costs itself.
 - **Addresses.** A host is where the identity resolver says the account is, through the egress guard, whatever else the
   account's document names.
 - **Conflicts.** The space methods take no swap, so the
@@ -124,7 +130,8 @@ What the package leaves open, the API adds:
   before a write stay.
 
 A read whose credential is refused, or whose record fails its MAC, is sent once more by the package with a new
-credential or key, inside the same 15 seconds. Nothing else is asked twice outside `pdsCall`.
+credential or key, inside the same 15 seconds. Nothing else is asked twice outside `pdsCall`. Letting someone into a space
+is not asked twice there either: they may have been taken off the list in between.
 
 A public read (`public-record.ts`) has four outcomes, and one never stands for another:
 
@@ -170,7 +177,8 @@ cannot be read, the erasure deletes none of them and reports that it did not fin
 
 A listing takes many answers, so `listing.ts` bounds their sum: 10,000 entries and about 16 MiB once parsed. A page too
 large for one answer is asked for again with 10 entries, then with 1. A listing that passes a bound is unavailable,
-never empty or cut short.
+never empty or cut short. So is one with a malformed cursor, or with an entry that does not say which record, member or
+space it is about. What a record holds is not checked here.
 
 ## Identities (`libs/atproto/identity.ts`)
 

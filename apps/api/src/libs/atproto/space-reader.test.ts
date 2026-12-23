@@ -216,6 +216,116 @@ describe("a scan of many pages", () => {
   });
 });
 
+describe("asking for a credential", () => {
+  const inbox = `at:space/${DID}/sh.unset.space.inbox/self`;
+
+  /**
+   * A reader whose servers take `ms` for each step of the exchange, and what was asked of them. `listed` answers the
+   * listing read with it.
+   */
+  async function slow(
+    ms: number | (() => number),
+    callTimeoutMs: number,
+    confirms = true,
+    listed: () => Promise<Response> | Response = () => Response.json({ records: [] }),
+  ) {
+    const step = () => Bun.sleep(typeof ms === "number" ? ms : ms());
+    const host = await spaceHost();
+    const asked: string[] = [];
+    const reader = createSpaceReader(
+      online({
+        callTimeoutMs,
+        pdsCall: (async () => {
+          asked.push("delegation");
+          await step();
+          return { kind: "ok", value: host.delegation() };
+        }) as never,
+        fetch: async (input, init) => {
+          const url = new URL(input instanceof Request ? input.url : String(input));
+          if (url.host === "plc.test")
+            return Response.json({
+              "@context": ["https://www.w3.org/ns/did/v1"],
+              id: DID,
+              verificationMethod: [host.verificationMethod(DID)],
+              service: [{ id: "#atproto_pds", type: "AtprotoPersonalDataServer", serviceEndpoint: "https://pds.test" }],
+            });
+          if (!url.pathname.endsWith("authorizeSpaceSync")) return listed();
+          asked.push("authorize");
+          await step();
+          init?.signal?.throwIfAborted(); // as the guard does
+          const { notify } = JSON.parse(init?.body as string) as { notify?: unknown };
+          const refusal =
+            confirms || notify === undefined
+              ? undefined
+              : Response.json({ error: "RegistrationNotConfirmed" }, { status: 400 });
+          return host.credential({ input, init }, refusal);
+        },
+        notify: (space) => ({ endpoint: "https://unset.test", token: `t:${space}` }),
+      }),
+    );
+    return { asked, list: () => reader.list(DID, inbox, DID, "sh.unset.graph.notice") };
+  }
+
+  test("ends with one deadline, whichever step it has reached", async () => {
+    const { asked, list } = await slow(120, 300, false);
+    const started = performance.now();
+    // Each step alone is well within the time; the second token would be the one past it.
+    expect(await list()).toEqual({ ok: false, reason: "unavailable" });
+    expect(performance.now() - started).toBeLessThan(420);
+    await Bun.sleep(250);
+    expect(asked).toEqual(["delegation", "authorize", "delegation"]);
+  });
+
+  test("a step that never answers holds no read past its time", async () => {
+    const { list } = await slow(5_000, 60);
+    const started = performance.now();
+    const late = { ok: false, reason: "unavailable" } as const;
+    expect(await Promise.all([list(), list()])).toEqual([late, late]);
+    expect(performance.now() - started).toBeLessThan(500);
+  });
+
+  test("a session that never answers is given up, and the next read asks again", async () => {
+    const waits = [5_000];
+    const { asked, list } = await slow(() => waits.shift() ?? 0, 60);
+    expect(await list()).toEqual({ ok: false, reason: "unavailable" });
+    await Bun.sleep(20);
+    expect((await list()).ok).toBe(true);
+    expect(asked).toEqual(["delegation", "delegation", "authorize"]);
+  });
+
+  test("a read whose credential is refused half way waits for the new one within its own time", async () => {
+    let refused = false;
+    const { asked, list } = await slow(
+      () => (refused ? 5_000 : 0),
+      400,
+      true,
+      async () => {
+        await Bun.sleep(250);
+        refused = true;
+        return Response.json({ error: "InvalidSpaceCredential" }, { status: 401 });
+      },
+    );
+    const started = performance.now();
+    expect(await list()).toEqual({ ok: false, reason: "unavailable" });
+    // The new exchange has 400 ms of its own, which would end at 650.
+    expect(performance.now() - started).toBeLessThan(550);
+    expect(asked).toEqual(["delegation", "authorize", "delegation"]);
+  });
+
+  test("keeps the credential no longer than the reader: nothing is timed to outlast the request", async () => {
+    const { asked, list } = await slow(0, 15_000);
+    const timed = spyOn(globalThis, "setTimeout");
+    try {
+      expect((await list()).ok).toBe(true);
+      expect((await list()).ok).toBe(true);
+      expect(asked).toEqual(["delegation", "authorize"]);
+      expect(timed.mock.calls.map(([, ms]) => Number(ms ?? 0)).filter((ms) => ms > 60_000)).toEqual([]);
+    } finally {
+      timed.mockRestore();
+    }
+  });
+});
+
 describe("registering for an inbox's updates", () => {
   async function authorizing(refusal: (notify: unknown) => Response | undefined = () => undefined) {
     const host = await spaceHost();
