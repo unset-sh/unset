@@ -790,6 +790,17 @@ export const UNSET_RECORD_COLLECTIONS: readonly string[] = [
 ];
 
 /**
+ * What a member only ever writes in another person's inbox, which `clearInboxes` empties whole, also of what is from a
+ * time these records were on (docs/decisions/0034). Their own spaces are not asked for it: nothing of ours is there,
+ * and a sign-in without the permission to delete it would leave the erasure refused over what another app put there.
+ */
+const ONLY_IN_INBOXES: ReadonlySet<string> = new Set([
+  sh.unset.friendship.request.$type,
+  sh.unset.friendship.response.$type,
+]);
+const IN_OWN_SPACES = UNSET_RECORD_COLLECTIONS.filter((collection) => !ONLY_IN_INBOXES.has(collection));
+
+/**
  * The spaces an erasure empties: the member's own of every type sign-in asks for. A grant that does not reach a type
  * cannot list it, and unset never made one.
  */
@@ -993,7 +1004,7 @@ export function createMemberRecordsCleanup(pdsCall: PdsCall, timeoutMs = CLEANUP
         }
         for (const type of types) {
           for (const space of await allSpaces(client, did, type)) {
-            for (const collection of UNSET_RECORD_COLLECTIONS) {
+            for (const collection of IN_OWN_SPACES) {
               await emptied(
                 () => spacePages(forKeys(client, did), space, collection),
                 (page) => deleteFromSpace(client, space, collection, page),
