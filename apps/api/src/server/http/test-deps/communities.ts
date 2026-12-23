@@ -14,6 +14,7 @@ export const communityDefaults = {
     joined: unused("membership.joined"),
     answer: unused("membership.answer"),
     setJoinPolicy: unused("membership.setJoinPolicy"),
+    avatar: unused("membership.avatar"),
     setAvatar: unused("membership.setAvatar"),
   },
   memberHandle: () => Promise.resolve({ status: "unavailable" as const }),

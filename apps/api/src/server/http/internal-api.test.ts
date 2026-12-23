@@ -230,7 +230,7 @@ describe("route access", () => {
     "PATCH /me/page/documents": { documents: [] },
     "PATCH /communities/:actor/tabs/:tab/documents": { documents: [] },
     "PATCH /communities/:actor": { joinPolicy: "open" },
-    "PUT /communities/:actor/avatar": { draft: "8f9c2b1e-3d4a-4b5c-9e6f-7a8b9c0d1e2f" },
+    "PUT /communities/:actor/avatar": { draft: "8f9c2b1e-3d4a-4b5c-9e6f-7a8b9c0d1e2f", cid: "" },
     "PUT /communities/:actor/join-form": { rules: [], questions: [] },
     "PUT /me/page/cards/:rkey/visibility": {
       cid: "bafyreicid",

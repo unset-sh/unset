@@ -8,13 +8,14 @@ import type { Did } from "../identity/index.ts";
 export type Built<R, E extends string> =
   { readonly ok: true; readonly record: R } | { readonly ok: false; readonly code: E };
 
-export type RecordStore<R> = {
+/** `F` is why the record's host could not be read or written; a community's record adds the group host's own reasons. */
+export type RecordStore<R, F extends string = StoreFailure> = {
   /** The stored record's value and version, both null when the member has none. */
   load(
     did: Did,
   ): Promise<
     | { readonly ok: true; readonly value: unknown; readonly cid: string | null }
-    | { readonly ok: false; readonly failure: StoreFailure }
+    | { readonly ok: false; readonly failure: F }
   >;
   /**
    * Reads the record, builds the new one from it and writes it back only if it has not changed since (compare-and-swap
@@ -25,7 +26,7 @@ export type RecordStore<R> = {
     build: (existing: unknown, cid: string | null) => Built<R, E>,
   ): Promise<
     | { readonly ok: true; readonly cid: string }
-    | { readonly ok: false; readonly failure: StoreFailure | "conflict" }
+    | { readonly ok: false; readonly failure: F | "conflict" }
     | { readonly ok: false; readonly code: E }
   >;
 };
@@ -37,13 +38,15 @@ type StoredFields = Readonly<Record<string, unknown>>;
  * is no record, as a card's is. An edit names the version it was chosen over, so one made on a page opened before
  * another tab or app changed the record is a conflict, not a silent overwrite.
  */
-export function createVersionedRecord<R extends StoredFields>(store: RecordStore<R>) {
+export function createVersionedRecord<R extends StoredFields, F extends string = StoreFailure>(
+  store: RecordStore<R, F>,
+) {
   return {
     async load(
       did: Did,
     ): Promise<
       | { readonly ok: true; readonly value: unknown; readonly cid: string }
-      | { readonly ok: false; readonly failure: StoreFailure }
+      | { readonly ok: false; readonly failure: F | "pds_unreachable" }
     > {
       const loaded = await store.load(did);
       if (!loaded.ok) return loaded;
@@ -59,7 +62,7 @@ export function createVersionedRecord<R extends StoredFields>(store: RecordStore
       build: (existing: unknown) => R,
     ): Promise<
       | { readonly ok: true; readonly value: unknown; readonly cid: string }
-      | { readonly ok: false; readonly failure: StoreFailure | "conflict" }
+      | { readonly ok: false; readonly failure: F | "conflict" }
     > {
       let held: { readonly value: unknown; readonly cid: string } = { value: null, cid };
       const saved = await store.save<"conflict" | "held">(did, (existing, stored) => {

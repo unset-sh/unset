@@ -27,7 +27,15 @@ export const load: PageServerLoad = async ({ params, locals, cookies }) => {
   const admin = members.ok && members.members.some((each) => each.did === member.did && each.roles.includes("admin"));
   if (!admin) error(403, messageOf("community.settings_forbidden"));
   if (!form.ok) error(ERROR_CODES[refusalCode(form, cookies)].status, messageOf(form.code));
-  return { community: read.community, joinPolicy: standing.standing.joinPolicy ?? "open", form: form.form };
+  const avatar = await accounts.communityAvatar(member.token, did, locals.deadline);
+  if (!avatar.ok) error(ERROR_CODES[refusalCode(avatar, cookies)].status, messageOf(avatar.code));
+  return {
+    community: read.community,
+    joinPolicy: standing.standing.joinPolicy ?? "open",
+    form: form.form,
+    // One read gives the picture shown and its version, so a change is never made over a picture the page did not show.
+    avatar: { file: avatar.avatar, cid: avatar.cid },
+  };
 };
 
 /** The posted join form: rule titles and texts pair up by position, and entries left empty are dropped. */

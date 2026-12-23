@@ -21,12 +21,13 @@ function membership(
   host: (method: string, asked: Asked) => Response,
   auth: Awaited<ReturnType<PdsCall>> | undefined = undefined,
   asTheGroup: (path: string, body: unknown) => Response = () => Response.json({ results: [{}] }),
+  { member: as = ME, stillHeld = true }: { member?: Did; stillHeld?: boolean } = {},
 ) {
   const asked: Asked[] = [];
   const wrote: { space: string; path: string; body: unknown }[] = [];
   const signed: { aud: string; lxm: string }[] = [];
   const pdsCall = (async (_ctx, did, op) => {
-    expect(did).toBe(ME);
+    expect(did).toBe(as);
     if (auth !== undefined) return auth;
     const agent = {
       com: {
@@ -46,8 +47,9 @@ function membership(
     url: new URL("https://groups.unset.test"),
     did: HOST,
     pdsCall,
+    stillHeld: async () => stillHeld,
     asGroup: async (member, group, space) => {
-      expect([member, group]).toEqual([ME, GROUP]);
+      expect([member, group]).toEqual([as, GROUP]);
       return {
         ok: true,
         value: {
@@ -216,51 +218,131 @@ describe("a member's dealings with groups", () => {
     expect(await down.port.setJoinPolicy(ME, GROUP, "open")).toEqual({ ok: false, failure: "host_unreachable" });
   });
 
-  test("a new avatar is uploaded as the group and its about record keeps what it said", async () => {
-    const FILE = {
-      $type: "blob",
-      ref: { $link: "bafkreihdwdcefgh4dqkjv67uzcmw7ojee6xedzdetojuzjevtenxquvyku" },
-      mimeType: "image/webp",
-      size: 3,
+  describe("the avatar", () => {
+    const META = `at:space/${GROUP}/org.atgrp.meta/self`;
+    const file = (link: string) => ({ $type: "blob", ref: { $link: link }, mimeType: "image/webp", size: 1 });
+    const ABOUT = {
+      $type: "org.atgrp.about",
+      displayName: "Riders",
+      description: "We ride.",
+      website: "https://r.test",
+      colour: "green",
     };
-    const about = { group: { did: GROUP, displayName: "Riders", description: "We ride.", website: "https://r.test" } };
-    const { port, wrote } = membership(
-      () => Response.json(about),
-      undefined,
-      (path) => (path.endsWith("uploadBlob") ? Response.json({ blob: FILE }) : Response.json({})),
-    );
-    expect(await port.setAvatar(ME, GROUP, new Uint8Array([1, 2, 3]))).toEqual({ ok: true, value: null });
-    expect(wrote.map(({ path }) => path)).toEqual([
-      "/xrpc/com.atproto.repo.uploadBlob",
-      "/xrpc/com.atproto.space.putRecord",
-    ]);
-    expect(wrote[1]?.body).toEqual({
-      space: `at:space/${GROUP}/org.atgrp.meta/self`,
-      repo: GROUP,
-      collection: "org.atgrp.about",
-      rkey: "self",
-      record: {
-        $type: "org.atgrp.about",
-        displayName: "Riders",
-        description: "We ride.",
-        website: "https://r.test",
-        avatar: FILE,
-      },
-    });
-    const removed = membership(() => Response.json(about));
-    expect(await removed.port.setAvatar(ME, GROUP, null)).toEqual({ ok: true, value: null });
-    expect(removed.wrote.map(({ path }) => path)).toEqual(["/xrpc/com.atproto.space.putRecord"]);
-    expect((removed.wrote[0]?.body as { record: object }).record).not.toHaveProperty("avatar");
-  });
 
-  test("an avatar over the host's limits is image_limit, and one whose roles may not change it is forbidden", async () => {
-    const about = () => Response.json({ group: { did: GROUP, displayName: "Riders" } });
-    const limited = membership(about, undefined, () => Response.json({ error: "RateLimitExceeded" }, { status: 429 }));
-    expect(await limited.port.setAvatar(ME, GROUP, new Uint8Array([1]))).toEqual({ ok: false, code: "image_limit" });
-    const refused = membership(about, undefined, (path) =>
-      path.endsWith("putRecord") ? Response.json({ error: "Forbidden" }, { status: 403 }) : Response.json({}),
-    );
-    expect(await refused.port.setAvatar(ME, GROUP, null)).toEqual({ ok: false, failure: "forbidden" });
+    /** The host's about record as every admin reads and writes it; a picture's CID is `file-<its first byte>`. */
+    function aboutHost(first: object = ABOUT) {
+      const host = { record: first, version: 1, writes: 0 };
+      const cid = () => `about-${host.version}`;
+      const admin = (member: Did, options: { stillHeld?: boolean; refusal?: Response } = {}) => {
+        let picture = 0;
+        const { port } = membership(
+          (method, { query }) => {
+            expect([method, query.get("space"), query.get("collection")]).toEqual([
+              "org.atgrp.internal.listSpaceRecords",
+              META,
+              "org.atgrp.about",
+            ]);
+            const uri = `${META}/${GROUP}/org.atgrp.about/self`;
+            return Response.json({ records: [{ uri, repo: GROUP, cid: cid(), value: host.record }] });
+          },
+          undefined,
+          (path, body) => {
+            if (options.refusal !== undefined) return options.refusal;
+            if (path.endsWith("uploadBlob")) return Response.json({ blob: file(`file-${picture}`) });
+            const { record, ...where } = body as { record: object };
+            expect([path, where]).toEqual([
+              "/xrpc/com.atproto.space.putRecord",
+              { space: META, repo: GROUP, collection: "org.atgrp.about", rkey: "self" },
+            ]);
+            host.record = record;
+            host.version += 1;
+            host.writes += 1;
+            return Response.json({ cid: cid() });
+          },
+          { member, ...options },
+        );
+        return {
+          open: async () => {
+            const read = await port.avatar(member, GROUP);
+            if (!read.ok) throw new Error(read.failure);
+            return read.value;
+          },
+          choose: (byte: number, version: string) => {
+            picture = byte;
+            return port.setAvatar(member, GROUP, new Uint8Array([byte]), version);
+          },
+          remove: (version: string) => port.setAvatar(member, GROUP, null, version),
+        };
+      };
+      return { host, admin };
+    }
+    const CONFLICT = { ok: false, code: "conflict" } as const;
+    const SAVED = { ok: true, value: null } as const;
+
+    test("a new one is uploaded as the group, taking it away leaves none, and the record keeps the rest", async () => {
+      const { host, admin } = aboutHost();
+      const me = admin(ME);
+      expect(await me.open()).toEqual({ cid: "about-1" });
+      expect(await me.choose(1, "about-1")).toEqual(SAVED);
+      expect(host.record).toEqual({ ...ABOUT, avatar: file("file-1") });
+      expect(await me.open()).toEqual({ cid: "about-2", avatar: "file-1" });
+      expect(await me.remove("about-2")).toEqual(SAVED);
+      expect(host.record).toEqual(ABOUT);
+    });
+
+    test("of two admins with the page open, the later save is a conflict until it is made over what the first left", async () => {
+      const { host, admin } = aboutHost();
+      const [me, other] = [admin(ME), admin(ASKER)];
+      const [mine, theirs] = [await me.open(), await other.open()];
+      expect(await other.choose(2, theirs.cid)).toEqual(SAVED);
+      expect(await me.choose(1, mine.cid)).toEqual(CONFLICT);
+      expect(await me.remove(mine.cid)).toEqual(CONFLICT);
+      expect(host).toEqual({ record: { ...ABOUT, avatar: file("file-2") }, version: 2, writes: 1 });
+      expect(await me.choose(1, (await me.open()).cid)).toEqual(SAVED);
+      expect(host.record).toEqual({ ...ABOUT, avatar: file("file-1") });
+    });
+
+    test("an admin's old tab, one naming no version, and a new name since all conflict; the same choice again is saved", async () => {
+      const { host, admin } = aboutHost();
+      const me = admin(ME);
+      const oldTab = await me.open();
+      expect(await me.choose(1, oldTab.cid)).toEqual(SAVED);
+      expect(await me.choose(3, oldTab.cid)).toEqual(CONFLICT);
+      expect(await me.remove("")).toEqual(CONFLICT);
+      // Its answer was lost and it is sent again.
+      expect(await me.choose(1, oldTab.cid)).toEqual(SAVED);
+      const shown = await me.open();
+      host.record = { ...host.record, displayName: "Riders United" };
+      host.version += 1;
+      expect(await me.choose(3, shown.cid)).toEqual(CONFLICT);
+      expect(host).toEqual({
+        record: { ...ABOUT, displayName: "Riders United", avatar: file("file-1") },
+        version: 3,
+        writes: 1,
+      });
+    });
+
+    test("nothing is written once the turn is lost, or over a record that does not name the community", async () => {
+      const lost = aboutHost();
+      expect(await lost.admin(ME, { stillHeld: false }).choose(1, "about-1")).toEqual({
+        ok: false,
+        failure: "host_unreachable",
+      });
+      const nameless = aboutHost({ $type: "org.atgrp.about" });
+      expect(await nameless.admin(ME).remove("about-1")).toEqual({ ok: false, failure: "failed" });
+      expect([lost.host.writes, nameless.host.writes]).toEqual([0, 0]);
+    });
+
+    test("one over the host's limits is image_limit, and one whose roles may not change it is forbidden", async () => {
+      const limited = aboutHost(ABOUT).admin(ME, {
+        refusal: Response.json({ error: "RateLimitExceeded" }, { status: 429 }),
+      });
+      expect(await limited.choose(1, "about-1")).toEqual({ ok: false, code: "image_limit" });
+      const refused = aboutHost({ ...ABOUT, avatar: file("file-1") }).admin(ME, {
+        refusal: Response.json({ error: "Forbidden" }, { status: 403 }),
+      });
+      expect(await refused.remove("about-1")).toEqual({ ok: false, failure: "forbidden" });
+    });
   });
 
   test("turning someone down posts denyJoinRequest as the member, naming them", async () => {
