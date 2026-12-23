@@ -548,16 +548,30 @@ async function switchOff(store: InstallationStore, did: Did, name: string): Prom
   return true;
 }
 
-/**
- * The part of a removal an API without a plugin runner can do: the installation is switched off, so it runs nothing once
- * plugins are on again. What the plugin stored is out of its reach, so the installation stays for the removal that
- * finishes. False when there is none.
- */
-export function createPluginSwitchOff(ports: Pick<PluginPorts, "store" | "serializeInstall">) {
-  const serializeInstall = ports.serializeInstall ?? localQueue();
-  return (did: Did, name: string): Promise<boolean> =>
-    serializeInstall(`${did}/${name}`, () => switchOff(ports.store, did, name));
+/** The member's installations of plugins that are not in `offered`, by name. */
+async function notOffered(store: Pick<InstallationStore, "list">, did: Did, offered: ReadonlySet<string>) {
+  return [...(await store.list(did))]
+    .filter(([name]) => !offered.has(name))
+    .map(([name, { author }]): WithdrawnPlugin => ({ name, ...(author === undefined ? {} : { author }) }))
+    .toSorted((a, b) => a.name.localeCompare(b.name));
 }
+
+/** What an API without a plugin runner still answers about a member's own installations. */
+export function createPluginsWhenOff(ports: Pick<PluginPorts, "store" | "serializeInstall">) {
+  const serializeInstall = ports.serializeInstall ?? localQueue();
+  return {
+    /** All of them: nothing is offered. */
+    withdrawn: (did: Did): Promise<WithdrawnPlugin[]> => notOffered(ports.store, did, new Set()),
+    /**
+     * The part of a removal it can do: the installation is switched off, so it runs nothing once plugins are on again.
+     * What the plugin stored is out of its reach, so the installation stays for the removal that finishes. False when
+     * there is none.
+     */
+    switchOff: (did: Did, name: string): Promise<boolean> =>
+      serializeInstall(`${did}/${name}`, () => switchOff(ports.store, did, name)),
+  };
+}
+export type PluginsWhenOff = ReturnType<typeof createPluginsWhenOff>;
 
 /** A member's plugins: what Core offers, what they installed, and running an installed one for them. */
 export function createPlugins(ports: PluginPorts) {
@@ -648,12 +662,7 @@ export function createPlugins(ports: PluginPorts) {
 
     /** What the member installed that Core offers no longer: it runs nothing, and only removing it is left. */
     async withdrawn(did: Did): Promise<WithdrawnPlugin[]> {
-      const [catalog, mine] = await Promise.all([ports.catalog.list(), ports.store.list(did)]);
-      const offered = new Set(catalog.map((e) => e.manifest.name));
-      return [...mine]
-        .filter(([name]) => !offered.has(name))
-        .map(([name, { author }]) => ({ name, ...(author === undefined ? {} : { author }) }))
-        .toSorted((a, b) => a.name.localeCompare(b.name));
+      return notOffered(ports.store, did, new Set((await ports.catalog.list()).map((e) => e.manifest.name)));
     },
 
     /**

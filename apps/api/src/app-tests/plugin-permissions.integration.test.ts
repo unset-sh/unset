@@ -18,7 +18,7 @@ import { createPublicPages, type PublicPages } from "../shared/authz/public-page
 import { type Did, parseDid } from "../shared/identity/index.ts";
 import {
   createPlugins,
-  createPluginSwitchOff,
+  createPluginsWhenOff,
   type InstallationStore,
   type RunCall,
 } from "../modules/plugins/broker.ts";
@@ -277,7 +277,7 @@ beforeAll(async () => {
       sessions: { current: (headers) => members.sessions.current(headers) },
       authorizer,
       plugins: undefined,
-      switchPluginOff: createPluginSwitchOff({ store, serializeInstall: (key, work) => oneChange(key, work) }),
+      pluginsWhenOff: createPluginsWhenOff({ store, serializeInstall: (key, work) => oneChange(key, work) }),
     }),
   );
   for (const did of [ME, OTHER]) {
@@ -848,6 +848,11 @@ describe("what a member took back or removed", () => {
 
   test("a removal while the API runs without plugins switches the plugin off and says it is not finished", async () => {
     expect(await agree([READ])).toBe(204);
+    // Listed as installed, so the member sees there is something to remove.
+    expect((await as("GET", "/me/plugins", undefined, withoutPlugins)).body).toEqual({
+      data: [],
+      withdrawn: [{ name: "one", author: AUTHOR }],
+    });
     const removal = await as("DELETE", "/me/plugins/one", undefined, withoutPlugins);
     expect(removal).toMatchObject({ status: 503, body: { code: "plugin_data_unavailable" } });
     expect(await may(READ)).toBe("404 not_found");

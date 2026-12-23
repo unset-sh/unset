@@ -14,7 +14,7 @@ import { pluginSource } from "../modules/preferences/notification-settings/setti
 import type { EventName } from "@unset-sh/plugin-contract";
 import {
   createPlugins,
-  createPluginSwitchOff,
+  createPluginsWhenOff,
   MAX_DATA_BYTES,
   NOTICES_PER_HOUR,
   PLUGIN_RUN_TIMEOUT_MS,
@@ -167,7 +167,7 @@ export function wirePlugins(
     plugins,
     raisePluginEvent,
     routes: {
-      switchPluginOff: createPluginSwitchOff({ store: pluginInstallations, serializeInstall }),
+      pluginsWhenOff: createPluginsWhenOff({ store: pluginInstallations, serializeInstall }),
       // Removing a plugin also drops its notification settings entry; a failure leaves an entry nothing reads.
       plugins:
         plugins === undefined
