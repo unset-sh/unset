@@ -941,6 +941,60 @@ describe("saveOwnedDocuments", () => {
     ]);
   });
 
+  describe("a card another editor moved since this one opened the page", () => {
+    const opened = { x: 0, y: 0, w: 2, h: 2 };
+    const theirs = { x: 3, y: 0, w: 2, h: 2 };
+    const mine = { x: 1, y: 0, w: 2, h: 2 };
+    const rkey = "3jzfcijpj2z2a";
+    const saving = async (draft: object, layout: object | undefined) => {
+      const writes: DocumentWrite[][] = [];
+      const entry = { uri: NOTE, ...(layout === undefined ? {} : { layout }) };
+      const result = await saveOwnedDocuments(
+        repo({ ...pageOf([entry, { uri: OTHER }]), ...recording(writes) }),
+        DID,
+        [
+          { rkey, cid: CID, layout: mine, ...draft } as DocumentDraft,
+          { rkey: "3jzfcijpj2z2b", cid: CID, place: true, layout: { x: 0, y: 4, w: 2, h: 2 }, from: [null] },
+        ],
+        NOW,
+      );
+      const page_ = writes.flat().find((write) => write.collection === "sh.unset.actor.page");
+      const cards = (page_ as { record?: { cards?: { uri: string; layout?: unknown }[] } } | undefined)?.record?.cards;
+      return { result, wrote: writes.flat().length, place: cards?.find((card) => card.uri === NOTE)?.layout };
+    };
+
+    test.each([
+      ["moves", { place: true }],
+      ["words", { text: "My words" }],
+      ["surface", { restyle: true, surface: "plain" }],
+    ])("is a conflict, and neither its new place nor its %s are written over", async (_what, change) => {
+      const { result, place, wrote } = await saving({ ...change, from: [opened] }, theirs);
+      expect(result.conflicts).toEqual([{ rkey, index: 0 }]);
+      // The card nobody else moved is saved, and only the page is written.
+      expect(result.saved).toEqual([{ rkey: "3jzfcijpj2z2b", cid: CID, index: 1 }]);
+      expect({ place, wrote }).toEqual({ place: theirs, wrote: 1 });
+    });
+
+    test("is no conflict where it already is, or at any place the editor knows of", async () => {
+      for (const [from, stored] of [
+        [[opened], opened],
+        [[null], undefined],
+        [[opened], mine],
+        [[opened, theirs], theirs],
+      ] as const) {
+        const { result, place } = await saving({ place: true, from }, stored);
+        expect(result.conflicts).toEqual([]);
+        expect(place).toEqual(mine);
+      }
+      expect((await saving({ place: true, from: [null] }, opened)).result.conflicts).toHaveLength(1);
+      expect((await saving({ place: true, from: [opened] }, undefined)).result.conflicts).toHaveLength(1);
+    });
+
+    test("is placed as before by an editor from before it said where it opened the card", async () => {
+      expect((await saving({ place: true }, theirs)).place).toEqual(mine);
+    });
+  });
+
   test("a place-only entry with a removed layout drops it, and one that changes nothing writes nothing", async () => {
     const writes: DocumentWrite[][] = [];
     const laid = pageOf([{ uri: NOTE, layout: { x: 1, y: 0, w: 2, h: 1 } }]);

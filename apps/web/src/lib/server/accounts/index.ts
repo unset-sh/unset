@@ -24,6 +24,8 @@ export type OwnProfile = Answer<Api["me"]["profile"]["get"]>;
  * card of any kind but text holds (#lib/card-board/content.ts), and its surface when one is given; with an empty rkey
  * and CID it creates a card of that kind, with its layout and surface. A delete names the CID it opened.
  */
+/** Where the editor may find a stored card it moves (null: with no layout): found elsewhere, it is a conflict. */
+type PlacedFrom = (CardLayout | null)[];
 export type DocumentDraft =
   | {
       readonly rkey: string;
@@ -34,9 +36,16 @@ export type DocumentDraft =
       readonly audience?: Visibility;
       readonly text: string;
       readonly layout?: CardLayout;
+      readonly from?: PlacedFrom;
       readonly surface?: Surface;
     }
-  | { readonly rkey: string; readonly cid: string; readonly place: true; readonly layout?: CardLayout }
+  | {
+      readonly rkey: string;
+      readonly cid: string;
+      readonly place: true;
+      readonly layout?: CardLayout;
+      readonly from?: PlacedFrom;
+    }
   | {
       readonly rkey: string;
       readonly cid: string;
@@ -44,6 +53,7 @@ export type DocumentDraft =
       readonly audience?: Visibility;
       readonly content: ItemContent;
       readonly layout?: CardLayout;
+      readonly from?: PlacedFrom;
       readonly surface?: Surface;
     }
   | {
@@ -52,6 +62,7 @@ export type DocumentDraft =
       readonly restyle: true;
       readonly surface: Surface;
       readonly layout?: CardLayout;
+      readonly from?: PlacedFrom;
     }
   | { readonly rkey: string; readonly cid: string; readonly delete: true };
 
