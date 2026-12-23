@@ -318,7 +318,11 @@ describe.each(ENDINGS)("$name", ({ audience, actor, letIn, end }) => {
 
 describe("a member whose deletion began, and waits because a step of it failed", () => {
   const forget = () => sql(`DELETE FROM app.erasure_pending WHERE did = '${OWNER}'`);
-  afterEach(forget);
+  /** The start of the deletion signed them out too. */
+  afterEach(async () => {
+    await forget();
+    tokens.set(OWNER, await members.signIn(OWNER));
+  });
 
   test("is shown to nobody else, by any way to them, until they stay after all", async () => {
     const api = copy();
