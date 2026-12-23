@@ -209,6 +209,26 @@ The PDS wants an invite code, which `smoke.ts` shows how to make. Its mail stops
 - **Between nodes** the pod network is not encrypted. Postgres, Valkey, the API and the image worker use TLS
   themselves; the edge to web and the PDS, the API to the plugin runner and RustFS, and Tap's connections do not.
 
+## Approve a plugin, or switch it off
+
+The API offers the plugins in its image (`PLUGIN_SOURCE=bundle`), each only once its package id is approved in the
+database, so on a new cluster, and after a deployment with another version of one, it is off until this is done. The id is
+its `hash` in `packages/plugins/approved.json` of the deployed commit. [What the two commands do](../../../docs/plugins.md#approving-a-plugin-and-switching-it-off-for-everyone).
+This runs one of them as the `migrate` Job runs, with its image and login; for `off`, leave out the id:
+
+```sh
+./cluster.sh kubectl -n unset get job migrate -o json | jq '{apiVersion, kind,
+  metadata: {name: "plugin-switch", namespace: .metadata.namespace},
+  spec: {backoffLimit: 0, template: {metadata: {labels: {app: "migrate"}}, spec: (.spec.template.spec
+    | .containers[0].args = ["/app/packages/db/src/plugin-switch-cli.ts"] + $ARGS.positional)}}}' \
+  --args -- on did:web:unset.sh hello <package id> --by <your name> --reason "<why>" > local/plugin-switch.json
+./cluster.sh kubectl -n unset delete job plugin-switch --ignore-not-found
+./cluster.sh kubectl apply -f local/plugin-switch.json
+./cluster.sh kubectl -n unset logs -f job/plugin-switch
+```
+
+It has not been run on a cluster yet. `smoke.ts` uses the Hello plugin, so approve it first.
+
 ## When a node stops
 
 This is what the parts promise by their documentation. No node has been stopped here to see it.
@@ -283,6 +303,10 @@ no longer in `local/releases/`, build it first with `./images.sh <earlier commit
 version can use the newer database. The queue Valkey does not go back below 9.2.2: an older one cannot read its file, and
 the API is not ready beside one that answers. Going back and forth between two commits with the same migrations has been tried here; a
 restore has not.
+
+An approval does not go back with the commit: a plugin whose older version is in the older image stays off until that
+version is approved again. A commit from before approvals does not ask for one: read
+[going back to an earlier image with plugins](../../README.md#go-back-to-an-earlier-image-with-plugins) first.
 
 Of the commits that still run OpenFGA, `deploy.sh` takes one alone: see [Take OpenFGA away](#take-openfga-away). It
 refuses one that runs a plugin worker, before it changes anything. To go back to one, check it out and run its own `deploy.sh`, which brings back the worker's keys. Stop the API first, as that script does not:

@@ -13,7 +13,7 @@ import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-data
 import { clientOf } from "../libs/valkey/client.ts";
 import { Relay } from "../libs/valkey/test-relay.ts";
 import { wipeQueue } from "../libs/valkey/test-wipe.ts";
-import { AUTHOR, CHANGED, NOTIFY, type PluginAppOptions, READ } from "./test-plugin-app.ts";
+import { AUTHOR, CHANGED, NOTIFY, packageOf, type PluginAppOptions, PLUGINS, READ } from "./test-plugin-app.ts";
 import { startProcess, until } from "./test-process.ts";
 
 const url = process.env.VALKEY_URL;
@@ -56,8 +56,8 @@ const everyone = async (plugin: string, off: boolean) => {
   for (const state of off ? [true] : [true, false])
     await postgres.sql(
       database,
-      `INSERT INTO app.plugin_switch (author, plugin, change, off, reason, operator)
-       SELECT '${AUTHOR}', '${plugin}', count(*) + 1, ${state}, 'a test', 'a test' FROM app.plugin_switch WHERE plugin = '${plugin}'`,
+      `INSERT INTO app.plugin_switch (author, plugin, change, off, package, reason, operator)
+       SELECT '${AUTHOR}', '${plugin}', count(*) + 1, ${state}, ${state ? "NULL" : `'${packageOf(plugin)}'`}, 'a test', 'a test' FROM app.plugin_switch WHERE plugin = '${plugin}'`,
     );
 };
 beforeEach(async () => {
@@ -115,7 +115,7 @@ function startRunner() {
           return ws.data.answered.promise;
         };
         runs.push({
-          plugin: message.plugin,
+          plugin: PLUGINS.find((name) => packageOf(name) === message.plugin) ?? message.plugin,
           input: message.input,
           read: () => call(READ, { key: "k" }),
           notify: (notice) => call(NOTIFY, notice),
@@ -200,7 +200,10 @@ test("a change runs each plugin that was granted it once, with the event and its
   const held = await queued();
   const version = (await store.get(ALICE, "notes"))?.version;
   expect(held).toContain(
-    JSON.stringify(JSON.stringify({ id: `${CHANGED}/${at}/notes/${version}/notes.0/${ALICE}` })).slice(1, -1),
+    JSON.stringify(JSON.stringify({ id: `${CHANGED}/${at}/notes/${version}/${packageOf("notes")}.0/${ALICE}` })).slice(
+      1,
+      -1,
+    ),
   );
   expect(held).not.toContain(READ);
 }, 60_000);

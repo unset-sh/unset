@@ -5,13 +5,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { type Manifest, parseManifest } from "@unset-sh/plugin-contract";
-import {
-  type Approvals,
-  type CatalogEntry,
-  HASH,
-  type PackageStore,
-  type PluginCatalog,
-} from "../../modules/plugins/broker.ts";
+import type { Approvals, CatalogEntry, PackageStore, PluginCatalog } from "../../modules/plugins/contracts.ts";
 import type { Logger } from "../../shared/log/index.ts";
 
 /** packages/plugins, in the repository and in the image alike. */
@@ -19,6 +13,8 @@ export const APPROVED_PLUGINS = join(import.meta.dir, "../../../../../packages/p
 
 /** The largest file a package may hold, as in the package store. */
 const MAX_FILE = 1024 * 1024;
+/** A package's id: a SHA-256, lowercase hex. */
+const HASH = /^[0-9a-f]{64}$/;
 const FOLDER = /^[a-z][a-z0-9-]{1,39}$/;
 
 type Approval = {

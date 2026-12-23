@@ -225,11 +225,12 @@ it, nothing is requested from that site.
   under the first author; adding it again finishes. Settings sends the author the member was shown, and Core records it
   only if the plugin offered is still by that author, checked under the install lock. An installation that names no
   author, from before Core kept one, counts as another author's: it is off, and adding it deletes what it kept.
-- **Taking back and removing.** A permission the member takes back is gone once Postgres has it, whatever else fails: a
-  change that also gives one and cannot be finished is refused, and still leaves out what was taken back. Removing
-  answers 204 only once the plugin and what it stored are gone, and 404 when it was not installed. An API running
-  without plugins cannot reach the stored values: it switches the plugin off and answers 503, and removing it again
-  with plugins on finishes. Settings also lists an installed plugin Core no longer offers, with only its Remove button.
+- **Taking back and removing.** A permission the member takes back is gone once Postgres has the change, which is
+  one write and is all or nothing. Removing answers 204 only once the plugin and what it stored are gone, and 404 when it
+  was not installed. A removal that cannot finish answers 503 and leaves the plugin off; Settings then says so and offers
+  to try again. Saving permissions does not turn it on (`removal_unfinished`): the member has to choose to add it again,
+  and what it kept is deleted first. An API running without plugins cannot reach the stored values, so there a removal
+  always ends that way. Settings also lists an installed plugin Core no longer offers, with only its Remove button.
 - **Stored values.** The API starts with plugins only when it also has its key to their stored values
   (`PLUGIN_DATA_ACCESS_KEY_FILE`, `PLUGIN_DATA_SECRET_KEY_FILE`): without it, nothing could be deleted.
 
@@ -252,15 +253,28 @@ refuses to start with it, because sign-in does not ask for the permission yet (`
   cannot be added, and Settings says that not all of it is deleted.
 - The data export has each such space. When one cannot be read it says the plugin spaces are unavailable.
 
-`apps/api/src/libs/atproto/plugin-spaces.check.ts` (`bun run check:pds`) holds this to a real data server.
+`apps/api/src/wiring/plugin-spaces.check.ts` (`bun run check:pds`) holds this to a real data server.
 
-## Switching a plugin off for everyone
+## Approving a plugin, and switching it off for everyone
 
-`bun packages/db/src/plugin-switch-cli.ts off <author DID> <plugin> --by <operator> --reason <text>`, run with
-the database login `plugin_operator`, which can add these rows and nothing else, switches one author's plugin off everywhere; `on` in place of `off` ends
-it. Where that login has no password (`pg_plugin_operator_password` is not given to the migration), `PG_USER=migrator` does
-it too. Each change is a row of `app.plugin_switch` with who, why, when and the database login, and the rows are the audit:
-the API's own login can only read them. Every API process reads the switch at each check, so nothing is restarted:
+Two commands, run with the database login `plugin_operator`, which can add these rows and nothing else. Where that login
+has no password (`pg_plugin_operator_password` is not given to the migration), `PG_USER=migrator` does it too:
+
+- `bun packages/db/src/plugin-switch-cli.ts on <author DID> <plugin> <package id> --by <operator> --reason <text>` approves
+  that one package. The id is the `hash` in `packages/plugins/approved.json`. The command refuses an author, plugin and id that are not
+  together in that file of the image it runs in, so run it from the image whose plugin you approve.
+- `bun packages/db/src/plugin-switch-cli.ts off <author DID> <plugin> --by <operator> --reason <text>` switches the plugin
+  off everywhere, whatever its package. It needs no list.
+
+Each is a row of `app.plugin_switch` with who, why, when and the database login, and the rows are the audit: the API's own
+login can only read them. The last row counts. Every API process compares the package in its own image with the approved id
+at each check, so nothing is restarted, and approving a correction stops the version before it in every image. With
+`PLUGIN_SOURCE=bundle` a plugin nobody approved is off. With the package store it runs, as `PLUGIN_PACKAGES` names it.
+
+A new version therefore needs its own approval once it is deployed; until then it is off. An API built before this rule
+does not read the approval: see [going back](../deploy/README.md#go-back-to-an-earlier-image-with-plugins).
+
+While a plugin is off, or another package is the approved one:
 
 - No run starts, no page opens and no option is saved. The plugin is listed as switched off and cannot be added or
   given more.
@@ -274,8 +288,9 @@ While the switch cannot be read, calls answer `unavailable`.
 ## Approved packages in the image
 
 The API's image also carries the plugins in `packages/plugins`, as listed in `packages/plugins/approved.json`: folder,
-author, name, version and package id. With `PLUGIN_SOURCE=bundle` the API offers those instead of the package store's; no
-environment sets it yet. A package that differs from its line in the list in any byte, or that the list does not name,
+author, name, version and package id. With `PLUGIN_SOURCE=bundle` the API offers those instead of the package store's; the
+K3s staging sets it, the Compose staging does not. The package store stays until the plugin release has passed, and is then
+removed. A package that differs from its line in the list in any byte, or that the list does not name,
 is not offered, and the API logs `plugin.package_refused`; the others stay. After changing a plugin, print its new id with
 `publish.ts <folder> --print` and put it in the list: `apps/api/src/libs/plugin-bundle/index.test.ts` fails until the two
 agree, and when a new plugin's files are missing from the image.

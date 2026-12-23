@@ -7,7 +7,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { pluginInstallation } from "@unset-sh/db/schema";
 import { isOperation } from "@unset-sh/plugin-contract";
 import type { HeldInstallations, InstallationState, InstallationStore } from "../../modules/plugins/broker.ts";
-import type { ConsentStore } from "../../modules/plugins/consents.ts";
+import type { ConsentStore } from "../../modules/plugins/contracts.ts";
 import { StoreError } from "../../shared/store-error.ts";
 import type { Pool } from "./pool.ts";
 

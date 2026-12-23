@@ -1,17 +1,17 @@
-// What plugins' stored values rely on in a member's own data server (pds/plugin-spaces.ts), checked against a real PDS:
+// What plugins' stored values rely on in a member's own data server (libs/atproto/pds/plugin-spaces.ts), checked against a real PDS:
 // one record key in two plugins' spaces is two values, of two writes built on one read a single one lands, and a write
-// that was under way when its plugin's values were deleted is refused. Run as spaces.check.ts is; it fails, not skips,
+// that was under way when its plugin's values were deleted is refused. Run as libs/atproto/spaces.check.ts is; it fails, not skips,
 // without the PDS.
 import { expect, test } from "bun:test";
 import { sh } from "@unset-sh/lexicons";
-import type { Did } from "../../shared/identity/index.ts";
-import { asUser } from "../../shared/identity/test-user.ts";
-import { createSpaceValues, type PluginDeletions, spaceKeyOf } from "../../modules/plugins/space-values.ts";
-import { newAccount, pdsCall } from "./accounts.check.ts";
-import { PLUGIN_SPACE } from "./oauth/scopes.ts";
-import { createPluginSpaces } from "./pds/plugin-spaces.ts";
-import { context, spaceRecords } from "./pds/space-client.ts";
-import { createMemberRecordsCleanup } from "./pds/space-repo.ts";
+import type { Did } from "../shared/identity/index.ts";
+import { asUser } from "../shared/identity/test-user.ts";
+import { createSpaceValues, type PluginDeletions, spaceKeyOf } from "../modules/plugins/space-values.ts";
+import { newAccount, pdsCall } from "../libs/atproto/accounts.check.ts";
+import { PLUGIN_SPACE } from "../libs/atproto/oauth/scopes.ts";
+import { createPluginSpaces } from "../libs/atproto/pds/plugin-spaces.ts";
+import { context, spaceRecords } from "../libs/atproto/pds/space-client.ts";
+import { createMemberRecordsCleanup } from "../libs/atproto/pds/space-repo.ts";
 
 const NOTES = { author: "did:web:example.com", name: "notes" };
 const FEED = { author: "did:web:example.com", name: "feed" };

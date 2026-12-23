@@ -107,6 +107,22 @@
       "row": {
         "schema": "app",
         "table": "plugin_switch",
+        "name": "package",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "plugin_switch",
         "name": "reason",
         "type": "text",
         "typeSchema": null,
@@ -208,6 +224,16 @@
         "table": "plugin_switch",
         "name": "plugin_switch_change",
         "value": "\"change\" > 0",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "plugin_switch",
+        "name": "plugin_switch_package",
+        "value": "\"off\" = (\"package\" IS NULL) AND \"package\" ~ '^[0-9a-f]{64}$'",
         "entityType": "checks"
       }
     },

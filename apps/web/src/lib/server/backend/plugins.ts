@@ -27,6 +27,7 @@ const PLUGINS = {
   author_changed: "plugins.author_changed",
   switched_off: "plugins.switched_off",
   values_kept: "plugins.values_kept",
+  removal_unfinished: "plugins.removal_unfinished",
   invalid_request: "plugins.not_found",
   failed: "plugins.unavailable",
   passkey_required: "security.passkey_required",
@@ -98,22 +99,20 @@ export function createPlugins({ api, as }: BackendClient) {
       ),
 
     /**
-     * Installs a plugin, or changes its grants, to exactly `operations`, consenting to `author`, the DID the member saw. `kept`: what to do with
-     * what this plugin stored before, once the member was asked (`plugins.values_kept`).
+     * Installs a plugin, or changes its grants, to exactly `operations`, consenting to `author`, the DID the member saw.
+     * `kept`: what to do with what this plugin stored before, once the member was asked (`plugins.values_kept`).
+     * `again`: they chose to add one whose removal did not finish.
      */
     installPlugin: (
       token: string,
       name: string,
       operations: readonly string[],
       author: string,
-      kept: "use" | "delete" | undefined,
+      choices: { readonly kept?: "use" | "delete"; readonly again?: boolean },
       deadline: AbortSignal,
     ) =>
       answer(
-        () =>
-          api.me
-            .plugins({ name })
-            .put({ operations: [...operations], author, ...(kept === undefined ? {} : { kept }) }, as(token, deadline)),
+        () => api.me.plugins({ name }).put({ operations: [...operations], author, ...choices }, as(token, deadline)),
         PLUGINS,
       ),
 

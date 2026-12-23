@@ -52,6 +52,11 @@ const locked = {
   capabilities: { drop: ["ALL"] },
 };
 
+test("the API offers the approved plugins in its image, each only as approved in the database", async () => {
+  const settings = await Bun.file(`${root}deploy/environments/k3s-staging/app/api.env`).text();
+  expect(settings.split("\n")).toContain("PLUGIN_SOURCE=bundle");
+});
+
 test("every workload is hardened and limited, and outside images are pinned by digest", () => {
   expect(workloads.length).toBeGreaterThan(15);
   for (const { metadata, spec } of workloads) {

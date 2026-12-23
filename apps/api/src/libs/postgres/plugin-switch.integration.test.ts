@@ -1,13 +1,20 @@
 // A plugin switched off for everyone while members use it: two API processes, each with its own pool, that only the
-// database tells of the switch. The runner, OpenFGA and the stored values stand in; the broker, the installations, the
+// database tells of the switch. The runner, the authorizer and the stored values stand in; the broker, the installations, the
 // switch and the command that writes it are the real ones.
-import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { adminConnection } from "@unset-sh/db/test-database";
+import { askAllAgain } from "@unset-sh/db/plugin-restore";
 import { switchPlugin } from "@unset-sh/db/plugin-switch";
 import type { Manifest } from "@unset-sh/plugin-contract";
 import type { Did } from "../../shared/identity/index.ts";
 import { asUser } from "../../shared/identity/test-user.ts";
-import { createPlugins, type OperationResult, type RunCall, type RunOutcome } from "../../modules/plugins/broker.ts";
+import {
+  createLocalSlots,
+  createPlugins,
+  type OperationResult,
+  type RunCall,
+  type RunOutcome,
+} from "../../modules/plugins/broker.ts";
 import { createStoredValues } from "../../modules/plugins/stored.ts";
 import { memoryData } from "../../modules/plugins/test-ports.ts";
 import { createPluginInstallations } from "./plugin-installations.ts";
@@ -20,6 +27,8 @@ const [ALICE, BOB] = ["a", "b"].map((letter) => `did:plc:${letter.repeat(24)}`) 
 const [READ, WRITE] = ["sh.unset.plugin.storage.read", "sh.unset.plugin.storage.write"] as const;
 const CHANGED = "sh.unset.plugin.event.profileChanged";
 const AUTHOR = "did:web:unset.sh";
+/** The package in the image running now, and the one in an image from before it. */
+const [PACKAGE, EARLIER] = ["a".repeat(64), "b".repeat(64)] as const;
 const NOTE = { key: "note", value: { text: "kept" } };
 const manifest = {
   name: "notes",
@@ -48,23 +57,33 @@ const values = new Map<string, Readonly<Record<string, object>>>();
 /** What the plugin does in its next runs, and the signal its runner was given. */
 let plugin: (call: RunCall, stopped: AbortSignal | undefined) => Promise<unknown>;
 let runs = 0;
+/** Runs while a run waits for its place. */
+let whileWaiting = async () => {};
 beforeEach(async () => {
   await postgres.empty(database);
   for (const did of [ALICE, BOB]) await signUpAs((sql) => postgres.sql(database, sql), asUser(did));
   values.clear();
   runs = 0;
   plugin = async () => null;
+  whileWaiting = async () => {};
 });
 
-const process = (which: 0 | 1) => {
+const process = (which: 0 | 1, image: { package?: string; approvalRequired?: boolean } = {}) => {
   const store = createPluginInstallations(pools[which]);
-  const catalog = { list: async () => [{ package: "p", manifest, backend: "b", ui: "u" }] };
+  const catalog = { list: async () => [{ package: image.package ?? PACKAGE, manifest, backend: "b", ui: "u" }] };
   const data = memoryData(values);
   const plugins = createPlugins({
     catalog,
     packages: { file: async () => "module" },
     store,
-    switches: createPluginSwitch(pools[which]),
+    switches: createPluginSwitch(pools[which], { approvalRequired: image.approvalRequired ?? false }),
+    slots: {
+      ...createLocalSlots(),
+      take: async () => {
+        await whileWaiting();
+        return "a place";
+      },
+    },
     runner: {
       timeoutMs: 5_000,
       run: async (_plugin, _module, _input, call, signal): Promise<RunOutcome> => {
@@ -90,8 +109,14 @@ const process = (which: 0 | 1) => {
 };
 const install = (did: Did) =>
   process(0).store.save(asUser(did), "notes", { enabled: true, operations: [READ, WRITE, CHANGED], author: AUTHOR });
-const turn = (off: boolean, author = AUTHOR) =>
-  switchPlugin(operator, { author, plugin: "notes", off, operator: "an operator", reason: "it answers wrongly" });
+const turn = (off: boolean, author = AUTHOR, approved = PACKAGE) =>
+  switchPlugin(operator, {
+    author,
+    plugin: "notes",
+    package: off ? null : approved,
+    operator: "an operator",
+    reason: "it answers wrongly",
+  });
 
 test.each([
   ["off", [true]],
@@ -124,6 +149,18 @@ test("a run that calls nothing after the switch still has its result dropped", a
     return "what it worked out";
   };
   expect(await process(0).plugins.invoke(ALICE, "notes", null)).toBeNull();
+});
+
+test.each([
+  ["off", [true]],
+  ["off and on again", [true, false]],
+])("a run that waits for its place while its plugin is switched %s never starts", async (_name, turns) => {
+  await install(ALICE);
+  whileWaiting = async () => {
+    for (const off of turns) await turn(off);
+  };
+  expect(await process(0).plugins.invoke(ALICE, "notes", null)).toBeNull();
+  expect(runs).toBe(0);
 });
 
 test("no process starts a run, shows the page or saves options once it is off, and all do once it is on again", async () => {
@@ -163,7 +200,7 @@ test("while it is off it is listed as off, gives back grants, exports and is rem
   values.set(`${ALICE}/notes`, { note: NOTE.value });
   await turn(true);
   const { plugins, storedValues, store } = process(1);
-  expect((await plugins.list(ALICE))[0]).toMatchObject({ switchedOff: true, authorChanged: false });
+  expect((await plugins.list(ALICE)).offered[0]).toMatchObject({ switchedOff: true, authorChanged: false });
   expect(await plugins.install(asUser(BOB), "notes", [READ], AUTHOR, true)).toEqual({
     ok: false,
     reason: "switched_off",
@@ -177,6 +214,61 @@ test("while it is off it is listed as off, gives back grants, exports and is rem
   expect((await storedValues.held(ALICE))[0]).toMatchObject({ name: "notes", values: { note: NOTE.value } });
   expect(await plugins.remove(asUser(ALICE), "notes")).toBe("removed");
   expect(values.size).toBe(0);
+});
+
+test("while it is off a removal that did not finish is not undone, and adding it again is refused", async () => {
+  await process(0).store.save(asUser(ALICE), "notes", { enabled: false, operations: [READ], author: AUTHOR });
+  await turn(true);
+  const { plugins, store } = process(1);
+  expect(await plugins.install(asUser(ALICE), "notes", [], AUTHOR, true)).toMatchObject({
+    reason: "removal_unfinished",
+  });
+  expect(await plugins.install(asUser(ALICE), "notes", [], AUTHOR, true, { again: true })).toMatchObject({
+    reason: "switched_off",
+  });
+  expect((await store.get(ALICE, "notes"))?.enabled).toBe(false);
+});
+
+describe("where a plugin runs only as approved", () => {
+  const approvalRequired = true;
+  const now = () => process(0, { approvalRequired }).plugins;
+  const before = () => process(1, { approvalRequired, package: EARLIER }).plugins;
+  const ran = { ok: true, value: null } as const;
+
+  test("one nobody approved runs for nobody and cannot be added", async () => {
+    await install(ALICE);
+    expect(await now().invoke(ALICE, "notes", null)).toBeNull();
+    expect((await now().list(ALICE)).offered[0]?.switchedOff).toBe(true);
+    expect(await now().install(asUser(BOB), "notes", [READ], AUTHOR, true)).toMatchObject({ reason: "switched_off" });
+    await turn(false);
+    expect(await now().invoke(ALICE, "notes", null)).toEqual(ran);
+  });
+
+  test("an image with an earlier package runs it no more once a later one is approved, switched off and on or not", async () => {
+    await install(ALICE);
+    await turn(false, AUTHOR, EARLIER);
+    expect(await before().invoke(ALICE, "notes", null)).toEqual(ran);
+    expect(await now().invoke(ALICE, "notes", null)).toBeNull();
+    // The correction is approved over the earlier one, then switched off and on again.
+    for (const off of [false, true, false]) {
+      await turn(off);
+      expect(await before().invoke(ALICE, "notes", null)).toBeNull();
+      expect(await now().invoke(ALICE, "notes", null)).toEqual(off ? null : ran);
+    }
+  });
+
+  test("a run under way is refused once another package is approved", async () => {
+    await install(ALICE);
+    await turn(false, AUTHOR, EARLIER);
+    let late: OperationResult | undefined;
+    plugin = async (call) => {
+      await turn(false);
+      late = await call(WRITE, NOTE);
+    };
+    expect(await before().invoke(ALICE, "notes", null)).toBeNull();
+    expect(late).toEqual({ ok: false, error: "denied" });
+    expect(values.size).toBe(0);
+  });
 });
 
 test("another author's plugin of the same name is not switched with it", async () => {
@@ -199,4 +291,16 @@ test("while the switch cannot be read a call is unavailable and nothing is writt
   } finally {
     await postgres.sql(database, "GRANT SELECT ON app.plugin_switch TO backend");
   }
+});
+
+test("after a restore every plugin stays off until its member accepts it again", async () => {
+  await install(ALICE);
+  const { plugins } = process(0);
+  expect(await plugins.invoke(ALICE, "notes", null)).toEqual({ ok: true, value: null });
+  expect(await askAllAgain(operator)).toBe(1);
+  expect(await askAllAgain(operator)).toBe(0);
+  expect(await plugins.invoke(ALICE, "notes", null)).toBeNull();
+  expect(await plugins.install(asUser(ALICE), "notes", [READ], AUTHOR, false)).toMatchObject({ reason: "unconfirmed" });
+  expect(await plugins.install(asUser(ALICE), "notes", [READ], AUTHOR, true)).toEqual({ ok: true });
+  expect(await plugins.invoke(ALICE, "notes", null)).toEqual({ ok: true, value: null });
 });

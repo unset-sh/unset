@@ -34,8 +34,10 @@ export const CHANGED = "sh.unset.plugin.event.profileChanged";
 export const READ = "sh.unset.plugin.storage.read";
 export const AUTHOR = "did:web:unset.sh";
 export const NOTIFY = "sh.unset.plugin.notify";
-/** The plugins Core offers here; each run is sent under its plugin's name. */
+/** The plugins Core offers here; each run is sent under its package's id. */
 export const PLUGINS = ["notes", "feed"] as const;
+/** The id of a plugin's package here. */
+export const packageOf = (name: string): string => new Bun.CryptoHasher("sha256").update(name).digest("hex");
 
 if (import.meta.main) {
   const options = JSON.parse(process.env.APP ?? "") as PluginAppOptions;
@@ -57,7 +59,7 @@ if (import.meta.main) {
       list: () =>
         Promise.resolve(
           PLUGINS.map((name) => ({
-            package: name,
+            package: packageOf(name),
             manifest: {
               name,
               author: AUTHOR,
@@ -72,7 +74,7 @@ if (import.meta.main) {
     },
     packages: { file: () => Promise.resolve("module") },
     store: installations,
-    switches: createPluginSwitch(pool),
+    switches: createPluginSwitch(pool, { approvalRequired: false }),
     runner: createPluginRunner({ url: options.runner, timeoutMs: 20_000 }),
     authorizer: createPostgresAuthorizer({ pool, log, timeoutMs: 2_000 }),
     core: {

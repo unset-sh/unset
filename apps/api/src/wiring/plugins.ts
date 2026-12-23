@@ -116,7 +116,7 @@ export function wirePlugins(
           ...offered,
           log,
           store: pluginInstallations,
-          switches: createPluginSwitch(pool),
+          switches: createPluginSwitch(pool, { approvalRequired: config.PLUGIN_SOURCE === "bundle" }),
           runner: createPluginRunner({
             url: config.PLUGIN_RUNNER_URL,
             timeoutMs: PLUGIN_RUN_TIMEOUT_MS,
@@ -233,7 +233,7 @@ export function wirePlugins(
         async (did) =>
           plugins === undefined
             ? []
-            : (await plugins.list(did))
+            : (await plugins.list(did)).offered
                 .filter(
                   (plugin) =>
                     plugin.installation?.enabled === true &&

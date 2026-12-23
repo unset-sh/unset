@@ -8,7 +8,7 @@
 import { sh } from "@unset-sh/lexicons";
 import type { Client } from "@atproto/lex-client";
 import type { Did } from "../../../shared/identity/index.ts";
-import type { PluginSpaces, SpaceContents } from "../../../modules/plugins/space-values.ts";
+import type { PluginSpaces, SpaceContents } from "../../../modules/plugins/contracts.ts";
 import { PLUGIN_SPACE } from "../oauth/scopes.ts";
 import type { PdsCall } from "./repo-record.ts";
 import { isRefusal } from "./pds-errors.ts";

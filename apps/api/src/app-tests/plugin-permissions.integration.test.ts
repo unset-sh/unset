@@ -13,8 +13,6 @@ import {
   OPERATION_NAMES,
   type OperationName,
 } from "@unset-sh/plugin-contract";
-import { askAllAgain } from "@unset-sh/db/plugin-restore";
-import { adminConnection } from "@unset-sh/db/test-database";
 import type { Authorizer } from "../shared/authz/index.ts";
 import { createPublicPages, type PublicPages } from "../shared/authz/public-page.ts";
 import { type Did, parseDid } from "../shared/identity/index.ts";
@@ -96,6 +94,8 @@ let oneChange: <T>(key: string, work: () => Promise<T>) => Promise<T>;
 let confirmation: "passkey_required" | null = null;
 /** The step of a removal that fails. */
 let stopsAt: string | null = null;
+/** Runs right after each read of the catalogue: what changes there changes behind that read. */
+let afterCatalogue = () => {};
 let app: ReturnType<typeof internalApi>;
 /** The same API started without a plugin runner. */
 let withoutPlugins: ReturnType<typeof internalApi>;
@@ -196,13 +196,16 @@ beforeAll(async () => {
   const stored = memoryData(values);
   plugins = createPlugins({
     catalog: {
-      list: async () =>
-        offered.map((name) => ({
+      list: async () => {
+        const read = offered.map((name) => ({
           package: name.padEnd(64, "0"),
           manifest: manifest(name),
           backend: "b".repeat(64),
           ui: "c".repeat(64),
-        })),
+        }));
+        afterCatalogue();
+        return read;
+      },
     },
     packages: { file: async () => "export default (input) => input;" },
     store: {
@@ -293,6 +296,7 @@ afterAll(async () => {
 beforeEach(async () => {
   now = Date.now;
   stopsAt = null;
+  afterCatalogue = () => {};
   confirmation = null;
   beforeNotice = async () => {};
   beforeInsert = async () => {};
@@ -520,10 +524,10 @@ describe("installing again with the grants held, while another change of the plu
     expect(await run(ME)).toBe(left === null ? "404 not_found" : "denied");
   });
 
-  test("after a removal that stopped part-way it needs a confirmation, and the plugin stays off", async () => {
+  test("after a removal that stopped part-way it is refused, and the plugin stays off", async () => {
     confirmation = "passkey_required";
     stopsAt = "the stored values";
-    expect(await installBehind(() => change("DELETE"))).toEqual(["plugin_data_unavailable", "passkey_required"]);
+    expect(await installBehind(() => change("DELETE"))).toEqual(["plugin_data_unavailable", "removal_unfinished"]);
     expect(await run(ME)).toBe("404 not_found");
   });
 
@@ -825,21 +829,89 @@ describe("what a member took back or removed", () => {
     return run(ME);
   };
 
-  test("a permission taken back stays taken back when the other permission store cannot be written", async () => {
+  test("a permission taken back is gone for the next call, and the others stay", async () => {
     expect(await agree([READ, WRITE])).toBe(204);
     expect(await may(WRITE)).toBe("ok");
-    stopsAt = "the grants";
     expect(await agree([READ])).toBe(204);
     expect([await may(WRITE), await may(READ)]).toEqual(["denied", "ok"]);
   });
 
-  test("a change that takes one permission back and gives another never leaves the one taken back", async () => {
+  test("a change that fails while Postgres writes it takes nothing back and gives nothing", async () => {
     expect(await agree([READ, WRITE])).toBe(204);
-    stopsAt = "the grants";
-    const answered = await agree([READ, LIST]);
-    expect([await may(WRITE), await may(READ)]).toEqual(["denied", "ok"]);
-    // Refused as a whole, or made as a whole: the member is not told one and left with the other.
-    expect(await may(LIST)).toBe(answered === 204 ? "ok" : "denied");
+    // After the row was changed, so the change is under way when it fails.
+    await postgres.sql(
+      database,
+      `CREATE FUNCTION public.fail_write() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE 'stopped'; END $$;
+       CREATE TRIGGER fail_write AFTER UPDATE ON app.plugin_installation FOR EACH ROW EXECUTE FUNCTION public.fail_write()`,
+    );
+    try {
+      expect(await agree([READ, LIST])).toBe(500);
+      expect([await may(READ), await may(WRITE), await may(LIST)]).toEqual(["ok", "ok", "denied"]);
+    } finally {
+      await postgres.sql(database, "DROP FUNCTION public.fail_write() CASCADE");
+    }
+    expect(await agree([READ, LIST])).toBe(204);
+    expect([await may(READ), await may(WRITE), await may(LIST)]).toEqual(["ok", "denied", "ok"]);
+  });
+
+  describe("a removal that did not finish", () => {
+    const again = async () =>
+      (await as("PUT", "/me/plugins/one", { operations: [READ], author: AUTHOR, again: true })).status;
+    beforeEach(async () => {
+      expect(await agree([READ, WRITE])).toBe(204);
+      values.set(`${ME}/one`, { kept: { a: 1 } });
+      stopsAt = "the stored values";
+      expect((await as("DELETE", "/me/plugins/one")).status).toBe(503);
+    });
+
+    test("is listed as off, offered or not", async () => {
+      const one = async () => {
+        const { data, withdrawn } = (await as("GET", "/me/plugins")).body as {
+          data: { name: string; installation?: { enabled: boolean } }[];
+          withdrawn: unknown;
+        };
+        return [data.find((each) => each.name === "one")?.installation?.enabled, withdrawn];
+      };
+      expect(await one()).toEqual([false, []]);
+      offered = ["two"];
+      expect(await one()).toEqual([undefined, [{ name: "one", author: AUTHOR, enabled: false }]]);
+    });
+
+    test("is not undone by saving permissions, from a page opened before or after it", async () => {
+      stopsAt = null;
+      for (const operations of [[READ, WRITE], [READ], []])
+        expect(await as("PUT", "/me/plugins/one", { operations, author: AUTHOR })).toMatchObject({
+          status: 409,
+          body: { code: "removal_unfinished" },
+        });
+      expect(await may(READ)).toBe("404 not_found");
+      expect((await as("DELETE", "/me/plugins/one")).status).toBe(204);
+      expect(values.size).toBe(0);
+    });
+
+    test("is finished first when the member chooses to add the plugin again, which stays off until then", async () => {
+      expect(await again()).toBe(503);
+      expect(await may(READ)).toBe("404 not_found");
+      stopsAt = null;
+      expect(await again()).toBe(204);
+      expect(values.size).toBe(0);
+      expect([await may(READ), await may(WRITE)]).toEqual(["ok", "denied"]);
+    });
+  });
+
+  test.each([
+    ["leaves", ["one", "two"], ["two"]],
+    ["joins", ["two"], ["one", "two"]],
+  ])("a plugin that %s the catalogue while the list is read is in it once", async (_how, before, after) => {
+    expect(await agree([READ])).toBe(204);
+    offered = before;
+    afterCatalogue = () => (offered = after);
+    const { data, withdrawn } = (await as("GET", "/me/plugins")).body as {
+      data: { name: string; installation?: unknown }[];
+      withdrawn: { name: string }[];
+    };
+    const listed = [...data.filter((each) => each.installation !== undefined), ...withdrawn];
+    expect(listed.map(({ name }) => name)).toEqual(["one"]);
   });
 
   test("a removal while the API runs without plugins switches the plugin off and says it is not finished", async () => {
@@ -848,7 +920,7 @@ describe("what a member took back or removed", () => {
     expect((await as("GET", "/me/plugins", undefined, withoutPlugins)).body).toEqual({
       data: [],
       valuesStay: false,
-      withdrawn: [{ name: "one", author: AUTHOR }],
+      withdrawn: [{ name: "one", author: AUTHOR, enabled: true }],
     });
     const removal = await as("DELETE", "/me/plugins/one", undefined, withoutPlugins);
     expect(removal).toMatchObject({ status: 503, body: { code: "plugin_data_unavailable" } });
@@ -872,11 +944,11 @@ describe("what a member took back or removed", () => {
     const listed = async () =>
       (await as("GET", "/me/plugins")).body as {
         data: { name: string }[];
-        withdrawn: { name: string; author?: string }[];
+        withdrawn: { name: string; author?: string; enabled: boolean }[];
       };
     const { data, withdrawn } = await listed();
     expect(data.map(({ name }) => name)).toEqual(["two"]);
-    expect(withdrawn).toEqual([{ name: "one", author: AUTHOR }]);
+    expect(withdrawn).toEqual([{ name: "one", author: AUTHOR, enabled: true }]);
     expect(await may(READ)).toBe("404 not_found");
     expect((await as("DELETE", "/me/plugins/one")).status).toBe(204);
     expect((await listed()).withdrawn).toEqual([]);
@@ -920,17 +992,6 @@ describe("what a member took back or removed", () => {
     expect(await settle("unread")).toBe(0);
     offered = ["one", "two"];
     expect(await settle()).toBe(0);
-    expect(await may(READ)).toBe("ok");
-  });
-
-  test("after a restore every plugin stays off until its member accepts it again", async () => {
-    expect(await agree([READ])).toBe(204);
-    const operator = adminConnection(database);
-    expect(await askAllAgain(operator)).toBeGreaterThan(0);
-    expect(await askAllAgain(operator)).toBe(0);
-    await operator.close();
-    expect(await may(READ)).toBe("404 not_found");
-    expect(await agree([READ])).toBe(204);
     expect(await may(READ)).toBe("ok");
   });
 });

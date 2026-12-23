@@ -1,7 +1,8 @@
 -- phase: expand
--- The login an operator switches a plugin off for everyone with (src/plugin-switch-cli.ts), so that doing it needs no
--- right to change the schema or read a member. It adds rows to app.plugin_switch and reads how a plugin stands; the
--- reason, the operator and the login of earlier rows it cannot read, and the login and time of its own it cannot name.
+-- The login an operator approves a plugin's package or switches the plugin off for everyone with
+-- (src/plugin-switch-cli.ts), so that doing it needs no right to change the schema or read a member. It adds rows to
+-- app.plugin_switch and reads how a plugin stands; the reason, the operator and the login of earlier rows it cannot
+-- read, and the login and time of its own it cannot name.
 -- Made as migration 0002 makes every roster role. Its password is set by migrate from pg_plugin_operator_password when
 -- that file is there (roles.ts ROSTER); without one nobody logs in with it.
 DO $$
@@ -22,4 +23,4 @@ $$;
 --> statement-breakpoint
 GRANT USAGE ON SCHEMA app TO plugin_operator;
 --> statement-breakpoint
-GRANT SELECT (author, plugin, change, off), INSERT (author, plugin, change, off, reason, operator) ON app.plugin_switch TO plugin_operator;
+GRANT SELECT (author, plugin, change, off, package), INSERT (author, plugin, change, off, package, reason, operator) ON app.plugin_switch TO plugin_operator;

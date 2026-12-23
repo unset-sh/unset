@@ -64,7 +64,6 @@ const LIB_FEATURE_IMPORTS = [
   ["libs/ozone/index.ts", "modules/image/upload.ts"],
   ["libs/plugin-data/index.ts", "modules/plugins/broker.ts"],
   ["libs/plugin-sandbox/index.ts", "modules/plugins/broker.ts"],
-  ["libs/plugin-bundle/index.ts", "modules/plugins/broker.ts"],
   ["libs/plugin-store/catalog.ts", "modules/plugins/broker.ts"],
   ["libs/plugin-store/index.ts", "modules/plugins/broker.ts"],
   ["libs/postgres/appview-index.ts", "modules/search/people.ts"],

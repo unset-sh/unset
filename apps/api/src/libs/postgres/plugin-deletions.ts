@@ -3,7 +3,7 @@
 import { createDb } from "@unset-sh/db";
 import { pluginDeletion } from "@unset-sh/db/schema";
 import { and, eq, sql } from "drizzle-orm";
-import type { PluginDeletions } from "../../modules/plugins/space-values.ts";
+import type { PluginDeletions } from "../../modules/plugins/contracts.ts";
 import { StoreError } from "../../shared/store-error.ts";
 import type { Pool } from "./pool.ts";
 

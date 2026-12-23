@@ -1,18 +1,19 @@
-// Switching a plugin off for everyone and on again (plugin-switch-cli.ts) against real Postgres: each change is a row
+// Approving a plugin's package and switching it off for everyone (plugin-switch-cli.ts) against real Postgres: each change is a row
 // that names who and why, two at once never lose one, and the API's role can read them and nothing more.
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SQL } from "bun";
-import { type PluginSwitchChange, readChange, switchPlugin } from "./plugin-switch-cli.ts";
+import { type PluginSwitchChange, readChange, runSwitch, switchPlugin } from "./plugin-switch-cli.ts";
 import { adminConnection, startTestPostgres, type TestPostgres } from "./test-database.ts";
 
 const AUTHOR = "did:web:unset.sh";
-const change = (plugin: string, off: boolean): PluginSwitchChange => ({
+const [PACKAGE, LATER] = ["a".repeat(64), "b".repeat(64)] as const;
+const change = (plugin: string, approved: string | null): PluginSwitchChange => ({
   author: AUTHOR,
   plugin,
-  off,
+  package: approved,
   operator: "an operator",
   reason: "it answers wrongly",
 });
@@ -32,19 +33,23 @@ afterAll(async () => {
 
 const rows = async (plugin: string) =>
   Array.from(
-    (await admin`SELECT change, off, operator, reason, db_user = session_user AS logged_in, at <= now() AS dated
+    (await admin`SELECT change, off, package, operator, reason, db_user = session_user AS logged_in, at <= now() AS dated
       FROM app.plugin_switch WHERE plugin = ${plugin} ORDER BY change`) as Iterable<unknown>,
   );
 
 test("each switch is written down with who, why, by which login and when; asking for how it stands adds nothing", async () => {
-  expect(await switchPlugin(admin, change("notes", false))).toBeNull();
-  expect(await switchPlugin(admin, change("notes", true))).toBe(1);
-  expect(await switchPlugin(admin, change("notes", true))).toBeNull();
-  expect(await switchPlugin(admin, change("notes", false))).toBe(2);
+  expect(await switchPlugin(admin, change("notes", PACKAGE))).toBe(1);
+  expect(await switchPlugin(admin, change("notes", PACKAGE))).toBeNull();
+  expect(await switchPlugin(admin, change("notes", LATER))).toBe(2);
+  expect(await switchPlugin(admin, change("notes", null))).toBe(3);
+  expect(await switchPlugin(admin, change("notes", null))).toBeNull();
+  expect(await switchPlugin(admin, change("notes", LATER))).toBe(4);
   const said = { operator: "an operator", reason: "it answers wrongly", logged_in: true, dated: true };
   expect(await rows("notes")).toEqual([
-    { change: 1, off: true, ...said },
-    { change: 2, off: false, ...said },
+    { change: 1, off: false, package: PACKAGE, ...said },
+    { change: 2, off: false, package: LATER, ...said },
+    { change: 3, off: true, package: null, ...said },
+    { change: 4, off: false, package: LATER, ...said },
   ]);
 });
 
@@ -54,12 +59,12 @@ test("of two switches at once one is made, and the other is told", async () => {
     const first = Promise.withResolvers<void>();
     const held = Promise.withResolvers<void>();
     const slow = admin.begin(async (tx) => {
-      await switchPlugin(tx, change("twice", true));
+      await switchPlugin(tx, change("twice", null));
       first.resolve();
       await held.promise;
     });
     await first.promise;
-    const second = switchPlugin(other, change("twice", true)).then(
+    const second = switchPlugin(other, change("twice", null)).then(
       () => "made",
       () => "refused",
     );
@@ -80,7 +85,7 @@ test("of two switches at once one is made, and the other is told", async () => {
 });
 
 test("the API's role reads the switches and can neither add, change nor delete one", async () => {
-  await switchPlugin(admin, change("kept", true));
+  await switchPlugin(admin, change("kept", null));
   const backend = new SQL({ adapter: "postgres", ...(await postgres.connectionAs(database, "backend")), max: 1 });
   try {
     const read = (await backend`SELECT off FROM app.plugin_switch WHERE plugin = 'kept'`) as Iterable<unknown>;
@@ -101,6 +106,57 @@ test("the API's role reads the switches and can neither add, change nor delete o
   }
 });
 
+/** The approved packages in the image, and Hello's among them. */
+const LIST = join(import.meta.dir, "../../plugins/approved.json");
+const HELLO = (JSON.parse(readFileSync(LIST, "utf8")) as { author: string; name: string; hash: string }[]).find(
+  ({ name }) => name === "hello",
+) ?? { author: "", name: "", hash: "" };
+
+const WHY = ["--by", "an operator", "--reason", "it answers wrongly"];
+/** The command in this process, on its own connection; `list` in place of the image's. */
+const ends = async (args: readonly string[], list?: string) => {
+  const { exit, says } = await runSwitch(args, () => Promise.resolve(adminConnection(database)), list);
+  return `${exit} ${says.trim()}`;
+};
+
+test("only a package in the image's list, under its author and name, can be approved", async () => {
+  expect(await ends(["on", HELLO.author, "hello", HELLO.hash, ...WHY])).toBe("0 on, change 1");
+  expect(await ends(["on", HELLO.author, "hello", HELLO.hash, ...WHY])).toBe("0 already on");
+  for (const [author, plugin, approved] of [
+    [HELLO.author, "hello", PACKAGE],
+    ["did:web:other.example", "hello", HELLO.hash],
+    [HELLO.author, "command", HELLO.hash],
+  ] as const)
+    expect(await ends(["on", author, plugin, approved, ...WHY])).toStartWith("1 plugin-switch: not approved");
+  expect(await rows("hello")).toMatchObject([{ change: 1, package: HELLO.hash }]);
+  expect(await rows("command")).toEqual([]);
+});
+
+test("without a list that can be read nothing is approved, and a plugin can still be switched off", async () => {
+  const folder = mkdtempSync(join(tmpdir(), "unset-switch-"));
+  writeFileSync(join(folder, "broken.json"), "[");
+  writeFileSync(join(folder, "none.json"), "{}");
+  try {
+    for (const list of ["missing.json", "broken.json", "none.json"].map((name) => join(folder, name))) {
+      expect(await ends(["on", HELLO.author, "hello", HELLO.hash, ...WHY], list)).toStartWith(
+        "1 plugin-switch: not approved",
+      );
+      expect(await ends(["off", AUTHOR, "unlisted", ...WHY], list)).toStartWith("0 ");
+    }
+    expect(await rows("unlisted")).toMatchObject([{ change: 1, off: true }]);
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
+});
+
+test("a change the table refuses, or a database that is away, is said to have failed", async () => {
+  expect(await ends(["off", "not a did", "refused", ...WHY])).toStartWith("1 plugin-switch: not switched; check");
+  expect(await runSwitch(["off", AUTHOR, "away", ...WHY], () => Promise.resolve(null))).toEqual({
+    exit: 1,
+    says: "plugin-switch: not switched; the database cannot be reached\n",
+  });
+});
+
 test("the switch's own login adds a change as itself, and can neither read who made one nor do anything else", async () => {
   const connection = await postgres.connectionAs(database, "plugin_operator");
   const operator = new SQL({ adapter: "postgres", ...connection, max: 1 });
@@ -110,8 +166,9 @@ test("the switch's own login adds a change as itself, and can neither read who m
       (e: { errno?: string }) => e.errno,
     );
   try {
-    expect(await switchPlugin(operator, change("own", true))).toBe(1);
-    expect(await postgres.sql(database, "SELECT db_user FROM app.plugin_switch WHERE plugin = 'own'")).toBe(
+    expect(await switchPlugin(operator, change("own", null))).toBe(1);
+    expect(await switchPlugin(operator, change("own", PACKAGE))).toBe(2);
+    expect(await postgres.sql(database, "SELECT DISTINCT db_user FROM app.plugin_switch WHERE plugin = 'own'")).toBe(
       "plugin_operator",
     );
     for (const refused of [
@@ -136,7 +193,7 @@ test.each([
 ] as const)(
   "the command switches with %s, and says how it ended",
   async (_what, user) => {
-    const plugin = user ?? "command";
+    const plugin = user ?? "itself";
     const folder = mkdtempSync(join(tmpdir(), "unset-switch-"));
     const { password } = await postgres.connectionAs(database, "plugin_operator");
     writeFileSync(join(folder, "password"), user === undefined ? String(password) : postgres.migratorPassword);
@@ -159,13 +216,12 @@ test.each([
       const said = (await new Response(child.stdout).text()) + (await new Response(child.stderr).text());
       return `${await child.exited} ${said.trim()}`;
     };
-    const why = ["--by", "an operator", "--reason", "it answers wrongly"];
     try {
       expect(await run("off", AUTHOR, plugin)).toStartWith("2 usage:");
-      expect(await run("off", AUTHOR, plugin, ...why)).toBe("0 off, change 1");
-      expect(await run("off", AUTHOR, plugin, ...why)).toBe("0 already off");
-      expect(await run("on", AUTHOR, plugin, ...why)).toBe("0 on, change 2");
-      expect(await run("off", "not a did", plugin, ...why)).toStartWith("1 plugin-switch: not switched");
+      expect(await run("off", AUTHOR, plugin, ...WHY)).toBe("0 off, change 1");
+      expect(await run("off", AUTHOR, plugin, ...WHY)).toBe("0 already off");
+      expect(await run("on", AUTHOR, plugin, PACKAGE, ...WHY)).toStartWith("1 plugin-switch: not approved");
+      expect(await run("off", "not a did", plugin, ...WHY)).toStartWith("1 plugin-switch: not switched");
       expect(
         await postgres.sql(database, `SELECT DISTINCT db_user FROM app.plugin_switch WHERE plugin = '${plugin}'`),
       ).toBe(user ?? "plugin_operator");
@@ -177,10 +233,16 @@ test.each([
 );
 
 test.each([
-  [["off", AUTHOR, "notes", "--by", "me", "--reason", "why"], true],
-  [["on", AUTHOR, "notes", "--by", "me", "--reason", "why"], false],
-])("reads %p", (args, off) => {
-  expect(readChange(args)).toEqual({ author: AUTHOR, plugin: "notes", off, operator: "me", reason: "why" });
+  [["off", AUTHOR, "notes", "--by", "me", "--reason", "why"], null],
+  [["on", AUTHOR, "notes", PACKAGE, "--by", "me", "--reason", "why"], PACKAGE],
+])("reads %p", (args, approved) => {
+  expect(readChange(args)).toEqual({
+    author: AUTHOR,
+    plugin: "notes",
+    package: approved,
+    operator: "me",
+    reason: "why",
+  });
 });
 
 test.each([
@@ -188,7 +250,10 @@ test.each([
   [["off", AUTHOR, "notes", "--by", "me"]],
   [["off", AUTHOR, "notes", "--by", "me", "--reason", ""]],
   [["stop", AUTHOR, "notes", "--by", "me", "--reason", "why"]],
-  [["off", AUTHOR, "notes", "more", "--by", "me", "--reason", "why"]],
+  [["on", AUTHOR, "notes", "--by", "me", "--reason", "why"]],
+  [["on", AUTHOR, "notes", "2.3.0", "--by", "me", "--reason", "why"]],
+  [["on", AUTHOR, "notes", PACKAGE, "more", "--by", "me", "--reason", "why"]],
+  [["off", AUTHOR, "notes", PACKAGE, "--by", "me", "--reason", "why"]],
   [["off", AUTHOR, "notes", "--by", "me", "--reason", "why", "--force"]],
 ])("refuses %p", (args) => {
   expect(readChange(args)).toBeNull();

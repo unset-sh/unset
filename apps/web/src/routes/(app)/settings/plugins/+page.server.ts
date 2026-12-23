@@ -2,7 +2,7 @@
 // (with ticked permissions) or remove. Adding or granting more needs a fresh confirmation (`stepUp`), as account deletion does.
 import { error, fail } from "@sveltejs/kit";
 import { ERROR_CODES, messageOf } from "#lib/errors/index.ts";
-import { authorLabel, isOpenable, notAllowed } from "#lib/server/accounts/index.ts";
+import { authorLabel, isOpenable, isRemovalUnfinished, notAllowed } from "#lib/server/accounts/index.ts";
 import { services } from "#lib/server/compose.ts";
 import { only } from "#lib/server/only.ts";
 import { codeCheck, confirmCodeSend, confirmMethods, passkeyCheck, passkeyOptions } from "#lib/server/passkey-check.ts";
@@ -34,8 +34,9 @@ export const load: PageServerLoad = async ({ locals, cookies }) => {
         notAllowed: notAllowed(plugin),
         by: authorLabel(plugin),
         openable: isOpenable(plugin),
+        unfinished: isRemovalUnfinished(plugin),
       })),
-      withdrawn: read.withdrawn.map((plugin) => only(plugin, "name", "author")),
+      withdrawn: read.withdrawn.map((plugin) => only(plugin, "name", "author", "enabled")),
       valuesStay: read.valuesStay,
       /** Null when it cannot be read: the page says so, and never that there is nothing. */
       stored: stored.ok ? stored.stored : null,
@@ -61,8 +62,10 @@ export const actions = {
     if (typeof name !== "string" || !NAME.test(name) || typeof author !== "string")
       return fail(400, { pluginError: messageOf("http.bad_request") });
     const chosen = form.get("kept");
-    const kept = chosen === "use" || chosen === "delete" ? chosen : undefined;
-    const done = await services().accounts.installPlugin(member.token, name, operations, author, kept, locals.deadline);
+    const kept: "use" | "delete" | undefined = chosen === "use" || chosen === "delete" ? chosen : undefined;
+    const choices = { again: form.get("again") === "yes", ...(kept === undefined ? {} : { kept }) };
+    const { accounts } = services();
+    const done = await accounts.installPlugin(member.token, name, operations, author, choices, locals.deadline);
     if (!done.ok) {
       const code = refusalCode(done, cookies);
       return fail(ERROR_CODES[code].status, {
@@ -70,6 +73,7 @@ export const actions = {
         stepUp: code === "security.passkey_required",
         // Asked beside the plugin, with the permissions as they were ticked.
         ...(code === "plugins.values_kept" ? { keptFor: name, ticked: operations } : {}),
+        changed: code === "plugins.removal_unfinished",
       });
     }
     return { done: form.get("adding") === "yes" ? "Added. Open it with its Open button." : "Permissions saved." };
@@ -81,7 +85,10 @@ export const actions = {
     const done = await services().accounts.removePlugin(member.token, name, locals.deadline);
     if (!done.ok) {
       const code = refusalCode(done, cookies);
-      return fail(ERROR_CODES[code].status, { pluginError: messageOf(code) });
+      return fail(ERROR_CODES[code].status, {
+        pluginError: messageOf(code),
+        changed: code === "plugins.not_removed",
+      });
     }
     return { done: "Removed." };
   },

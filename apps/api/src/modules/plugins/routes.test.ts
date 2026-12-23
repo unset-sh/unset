@@ -104,7 +104,7 @@ function app(
         },
       },
       plugins: setup.running === false ? undefined : plugins,
-      pluginsWhenOff: { withdrawn: async () => [], switchOff: async () => false },
+      pluginsWhenOff: { list: async () => ({ offered: [], withdrawn: [] }), switchOff: async () => false },
       ...(setup.inSpaces === undefined ? {} : { spaceValues: setup.inSpaces }),
     }),
   );
@@ -342,6 +342,23 @@ describe("what a plugin stored in the member's own data server", () => {
     // Its own permissions are changed without being asked again.
     await values.store.write(ME, { author: AUTHOR, name: "hello" }, "k", { n: 3 }, async () => true);
     expect((await call("PUT", "/me/plugins/hello", { ...install, operations: [] })).status).toBe(204);
+  });
+
+  test("is asked about too when a plugin whose removal did not finish is added again", async () => {
+    const { values } = await setUp();
+    const { call, records } = app({ inSpaces: values });
+    records.set("hello", { enabled: false, operations: [], author: AUTHOR });
+    const codeOf = async (more: object) => {
+      const answer = await call("PUT", "/me/plugins/hello", { ...install, ...more });
+      return answer.status === 204 ? 204 : ((await answer.json()) as { code: string }).code;
+    };
+    expect(await codeOf({ kept: "delete" })).toBe("removal_unfinished");
+    expect(await codeOf({ again: true })).toBe("values_kept");
+    expect(records.get("hello")?.enabled).toBe(false);
+    expect(await keysIn(await call("GET", "/me/plugin-data"))).toEqual([MINE, THEIRS]);
+    expect(await codeOf({ again: true, kept: "use" })).toBe(204);
+    expect(records.get("hello")?.enabled).toBe(true);
+    expect(await keysIn(await call("GET", "/me/plugin-data"))).toEqual([MINE, THEIRS]);
   });
 
   test("is listed and deleted with plugins switched off, after a fresh confirmation", async () => {

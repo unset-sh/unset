@@ -44,7 +44,7 @@ test("a plugin switched off for everyone says so; it cannot be added, and an ins
 });
 
 test("an installed plugin that is no longer offered can be removed, and not added or opened", () => {
-  const withdrawn = [{ name: "notes", author: "did:web:unset.sh" }];
+  const withdrawn = [{ name: "notes", author: "did:web:unset.sh", enabled: true }];
   render(Page, {
     props: { data: { stored: [], valuesStay: false, plugins: [], withdrawn } as never, params: {}, form: null },
   });
@@ -145,6 +145,24 @@ test("a plugin that stored something before asks what happens to it, and keeps w
   expect(screen.queryByRole("button", { name: "Add Hello" })).not.toBeInTheDocument();
   expect(screen.getByRole("checkbox", { name: "Read your profile" })).not.toBeChecked();
   expect(screen.getByRole("checkbox", { name: "Send you notices" })).toBeChecked();
+});
+
+test("one whose removal did not finish is asked the same when it is added again, and is still added again", () => {
+  const unfinished = {
+    ...plugin,
+    unfinished: true,
+    openable: false,
+    installation: { ...plugin.installation, enabled: false },
+  };
+  const form = { pluginError: "Choose.", stepUp: false, keptFor: "hello", ticked: [] };
+  render(Page, {
+    props: { data: { stored: [], valuesStay: true, plugins: [unfinished] } as never, params: {}, form: form },
+  });
+  const use = screen.getByRole<HTMLButtonElement>("button", { name: "Add and give it back" });
+  expect(use.closest("details")).toHaveAttribute("open");
+  expect(Object.fromEntries(new FormData(use.form ?? undefined, use))).toMatchObject({ again: "yes", kept: "use" });
+  expect(screen.getByText(/has not finished/)).toHaveTextContent("still has to be removed");
+  expect(screen.queryByText(/stored for you is deleted first/)).not.toBeInTheDocument();
 });
 
 test("what plugins stored is listed whether or not the plugin is there, and can be deleted", () => {
