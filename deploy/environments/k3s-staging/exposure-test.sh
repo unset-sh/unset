@@ -28,7 +28,10 @@ if [[ ${1:-} == outside ]]; then
   exit "$failed"
 fi
 . "$here/cluster.sh"
-for node in $(kubectl get nodes -o jsonpath='{.items[*].status.addresses[?(@.type=="InternalIP")].address}{" "}{.items[*].status.addresses[?(@.type=="ExternalIP")].address}'); do
+# On its own line: a command that fails inside the list of a `for` would leave it empty and stop nothing.
+nodes=$(kubectl get nodes -o jsonpath='{.items[*].status.addresses[?(@.type=="InternalIP")].address}{" "}{.items[*].status.addresses[?(@.type=="ExternalIP")].address}')
+[[ $nodes == *[0-9]* ]] || { echo "The cluster named no node, so nothing was tested" >&2; exit 1; }
+for node in $nodes; do
   if ! [[ $node =~ ^(10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.) ]]; then
     echo "WRONG   the node address $node is not a private one"
     failed=1
