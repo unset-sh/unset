@@ -1,7 +1,14 @@
 // Test support: installations and stored values kept in memory, as the real stores answer them.
 import type { PluginDeletions, PluginSpaces } from "./space-values.ts";
-import type { AccountUser } from "../../shared/identity/index.ts";
-import type { HeldInstallation, InstallationState, InstallationStore, PluginData, PluginSwitch } from "./broker.ts";
+import type { AccountUser, Did } from "../../shared/identity/index.ts";
+import type {
+  HeldInstallation,
+  InstallationState,
+  InstallationStore,
+  PluginData,
+  Plugins,
+  PluginSwitch,
+} from "./broker.ts";
 
 /** A record as the store reads it. What was saved stands for its version here, so another object is another version. */
 const versions = new WeakMap<InstallationState, string>();
@@ -11,6 +18,10 @@ export function heldAs(state: InstallationState | null | undefined): HeldInstall
   versions.set(state, version);
   return { ...state, version };
 }
+
+/** Records as the store lists them. */
+export const heldMap = (records: Iterable<readonly [string, InstallationState]>): Map<string, HeldInstallation> =>
+  new Map([...records].map(([name, state]) => [name, heldAs(state) as HeldInstallation]));
 
 /** What a store in memory answers a save with: the version `heldAs` reads it as. */
 export const versionOfSaved = (state: InstallationState): string | null => heldAs(state)?.version ?? null;
@@ -111,6 +122,17 @@ export function memoryDeletions() {
       ),
   };
   return { deletions, marked };
+}
+
+/** Runs a plugin as its page does right after it was opened: with the name the list gave it. */
+export async function runOpened(
+  plugins: Pick<Plugins, "list" | "invoke">,
+  did: Did,
+  name: string,
+  input: unknown,
+): ReturnType<Plugins["invoke"]> {
+  const { offered } = await plugins.list(did);
+  return plugins.invoke(did, name, input, offered.find(({ manifest }) => manifest.name === name)?.opened ?? "none");
 }
 
 /** Writes an installation whatever stood before, as a test sets one up. The API's own writes name what they were decided on. */

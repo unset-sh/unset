@@ -32,10 +32,11 @@ export function createPluginInstallations(pool: Pool): InstallationStore & HeldI
           operations: sql<string[]>`${pluginInstallation.operations}`,
           author: pluginInstallation.author,
           ask_again: pluginInstallation.askAgain,
+          version: sql<string>`extract(epoch FROM ${pluginInstallation.updatedAt})::text`,
         })
         .from(pluginInstallation)
         .where(eq(pluginInstallation.did, did));
-      return new Map(rows.map((row) => [row.plugin, stateOf(row)]));
+      return new Map(rows.map((row) => [row.plugin, { ...stateOf(row), version: row.version }]));
     },
     async get(did, plugin) {
       const [row] = await db.execute<Row & { version: string }>(sql`

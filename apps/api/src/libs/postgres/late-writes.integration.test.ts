@@ -334,7 +334,7 @@ describe("someone who deleted their account and signed up again", () => {
     await expect(putInstallation(store, { did: DID, userId: old }, "hello", INSTALLED)).rejects.toThrow(
       "store.superseded",
     );
-    expect(await store.list(DID)).toEqual(new Map([["hello", chosen]]));
+    expect([...(await store.list(DID))]).toMatchObject([["hello", chosen]]);
   });
 
   test("keeps the Search and AI choices they made since, whatever their old session still saves", async () => {

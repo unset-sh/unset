@@ -23,7 +23,7 @@ import { createPool, type Pool } from "../postgres/pool.ts";
 import { startTestPostgres, type TestPostgres } from "../postgres/test-database.ts";
 import { createPluginCatalog } from "../plugin-store/catalog.ts";
 import { createPluginRunner } from "./index.ts";
-import { memoryData, neverOff, putInstallation } from "../../modules/plugins/test-ports.ts";
+import { memoryData, neverOff, putInstallation, runOpened } from "../../modules/plugins/test-ports.ts";
 import { startTestRunner, type TestRunner } from "./test-runner.ts";
 
 /** Core's bookmark operations for a test that calls none of them. */
@@ -151,7 +151,7 @@ describe("the plugin boundary", () => {
   test("a plugin runs only once installed, and calls only what the member granted and may do", async () => {
     const p = plugins();
     const calls = [readProfile(), readProfile(BOB), readProfile(CAROL)];
-    expect(await p.invoke(ALICE, "driver", { calls })).toBeNull();
+    expect(await runOpened(p, ALICE, "driver", { calls })).toBeNull();
     expect(
       await p.install(
         asUser(ALICE),
@@ -169,18 +169,18 @@ describe("the plugin boundary", () => {
       reason: "unknown",
     });
     expect(await p.install(asUser(ALICE), "driver", [], "did:web:unset.sh", true)).toEqual({ ok: true });
-    expect(await p.invoke(ALICE, "driver", { calls })).toEqual({ ok: true, value: [denied, denied, denied] });
+    expect(await runOpened(p, ALICE, "driver", { calls })).toEqual({ ok: true, value: [denied, denied, denied] });
     expect(
       await p.install(asUser(ALICE), "driver", ["sh.unset.plugin.profile.read"], "did:web:unset.sh", true),
     ).toEqual({
       ok: true,
     });
     // Her own and Bob's public profile; Carol's is Carol's alone, grant or not.
-    expect(await p.invoke(ALICE, "driver", { calls })).toEqual({
+    expect(await runOpened(p, ALICE, "driver", { calls })).toEqual({
       ok: true,
       value: [{ ok: true, value: { did: ALICE } }, { ok: true, value: { did: BOB } }, denied],
     });
-    expect((await p.list(ALICE)).offered.find((e) => e.manifest.name === "driver")?.installation).toEqual({
+    expect((await p.list(ALICE)).offered.find((e) => e.manifest.name === "driver")?.installation).toMatchObject({
       author: "did:web:unset.sh",
       enabled: true,
       operations: ["sh.unset.plugin.profile.read"],
@@ -194,7 +194,7 @@ describe("the plugin boundary", () => {
       { operation: "account.delete@1", input: {} },
       { operation: "sh.unset.plugin.profile.read", input: { did: "not a did" } },
     ];
-    expect(await plugins().invoke(ALICE, "driver", { calls })).toEqual({
+    expect(await runOpened(plugins(), ALICE, "driver", { calls })).toEqual({
       ok: true,
       value: [
         { ok: false, error: "undeclared" },
@@ -207,7 +207,7 @@ describe("the plugin boundary", () => {
   test("a plugin cannot claim another member: the installation it runs for decides", async () => {
     await plugins().install(asUser(BOB), "driver", ["sh.unset.plugin.profile.read"], "did:web:unset.sh", true);
     await plugins().install(asUser(CAROL), "driver", [], "did:web:unset.sh", true);
-    expect(await plugins().invoke(CAROL, "driver", { calls: [readProfile(BOB)], forge: BOB })).toEqual({
+    expect(await runOpened(plugins(), CAROL, "driver", { calls: [readProfile(BOB)], forge: BOB })).toEqual({
       ok: true,
       value: [denied],
     });
@@ -229,7 +229,7 @@ describe("the plugin boundary", () => {
           return { did: profile };
         },
       };
-      expect(await p.invoke(ALICE, "driver", { calls })).toBeNull();
+      expect(await runOpened(p, ALICE, "driver", { calls })).toBeNull();
       return answered;
     };
     const firstOnly = [{ ok: true, value: { did: BOB } }, denied, denied] as const;
@@ -249,13 +249,13 @@ describe("the plugin boundary", () => {
     ).toEqual([...firstOnly]);
     // Removed while running.
     expect(await callsAnswered(async () => void (await p.remove(asUser(ALICE), "driver")))).toEqual([...firstOnly]);
-    expect(await p.invoke(ALICE, "driver", { calls })).toBeNull();
+    expect(await runOpened(p, ALICE, "driver", { calls })).toBeNull();
   });
 
   test("an unavailable authorizer refuses every call", async () => {
     await plugins().install(asUser(ALICE), "driver", ["sh.unset.plugin.profile.read"], "did:web:unset.sh", true);
     const down = createPostgresAuthorizer({ pool: unreachable, log });
-    expect(await plugins(down).invoke(ALICE, "driver", { calls: [readProfile()] })).toEqual({
+    expect(await runOpened(plugins(down), ALICE, "driver", { calls: [readProfile()] })).toEqual({
       ok: true,
       value: [{ ok: false, error: "unavailable" }],
     });

@@ -43,6 +43,9 @@ const SETTINGS = { ...PLUGINS, plugin_data_unavailable: "plugins.settings_unavai
   ErrorCode
 >;
 
+/** Running a plugin from its page: another installation or package than the page shows. */
+const RUN = { ...PLUGINS, installation_changed: "plugins.changed" } as const satisfies Record<Codes, ErrorCode>;
+
 /** What plugins stored in the member's own data server: it being away is about that, not removing a plugin. */
 const STORED = { ...PLUGINS, plugin_data_unavailable: "plugins.stored_unavailable" } as const satisfies Record<
   Codes,
@@ -132,10 +135,11 @@ export function createPlugins({ api, as }: BackendClient) {
         SETTINGS,
       ),
 
-    invokePlugin: (token: string, name: string, input: unknown, deadline: AbortSignal) =>
+    /** Runs the plugin a page shows: `opened` is what the list gave with that page's UI; any other is `plugins.changed`. */
+    invokePlugin: (token: string, name: string, input: unknown, opened: string, deadline: AbortSignal) =>
       answer(
-        () => api.me.plugins({ name }).invoke.post({ input }, as(token, deadline)),
-        PLUGINS,
+        () => api.me.plugins({ name }).invoke.post({ input, opened }, as(token, deadline)),
+        RUN,
         (data) => ({ outcome: data }),
       ),
   };

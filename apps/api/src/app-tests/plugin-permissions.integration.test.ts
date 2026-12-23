@@ -146,7 +146,9 @@ const post = async (path: string, body: unknown, bearer?: string) => {
 
 /** What `member`'s run of `name` answers: the plugin's own value, or why it did not run. */
 async function run(member: Did, name = "one"): Promise<unknown> {
-  const { status, body } = await post(`/me/plugins/${name}/invoke`, { input: null }, tokens.get(member));
+  const { offered } = await plugins.list(member);
+  const opened = offered.find(({ manifest }) => manifest.name === name)?.opened ?? "none";
+  const { status, body } = await post(`/me/plugins/${name}/invoke`, { input: null, opened }, tokens.get(member));
   return status === 200 && body.ok === true ? body.value : status === 200 ? "unavailable" : `${status} ${body.code}`;
 }
 
@@ -747,7 +749,7 @@ describe("a member's run", () => {
     await install(ME, OPERATION_NAMES);
     expect(await run(ME)).toBe("ran");
     expect(await run(OTHER)).toBe("404 not_found");
-    expect((await post("/me/plugins/one/invoke", { input: null })).status).toBe(401);
+    expect((await post("/me/plugins/one/invoke", { input: null, opened: "1/p.0" })).status).toBe(401);
     await install(ME, OPERATION_NAMES, { enabled: false });
     expect(await run(ME)).toBe("404 not_found");
   });

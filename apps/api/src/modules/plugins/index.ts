@@ -80,30 +80,33 @@ export function plugin({
       },
       async ({ session }) => {
         const { offered, withdrawn } = await (plugins ?? pluginsWhenOff).list(session.did);
-        const data = offered.map(({ manifest, ui, installation, authorChanged, switchedOff, authorHandle }) => ({
-          name: manifest.name,
-          version: manifest.version,
-          title: manifest.title,
-          description: manifest.description,
-          author: manifest.author,
-          ...(authorHandle === null ? {} : { authorHandle }),
-          operations: manifest.operations.map((id) => ({
-            id,
-            consent: consentOf(id),
-          })),
-          ui,
-          switchedOff,
-          ...(installation === null
-            ? {}
-            : {
-                installation: {
-                  enabled: installation.enabled,
-                  operations: [...installation.operations],
-                  authorChanged,
-                  askAgain: installation.askAgain === true,
-                },
-              }),
-        }));
+        const data = offered.map(
+          ({ manifest, ui, installation, opened, authorChanged, switchedOff, authorHandle }) => ({
+            name: manifest.name,
+            version: manifest.version,
+            title: manifest.title,
+            description: manifest.description,
+            author: manifest.author,
+            ...(authorHandle === null ? {} : { authorHandle }),
+            operations: manifest.operations.map((id) => ({
+              id,
+              consent: consentOf(id),
+            })),
+            ui,
+            switchedOff,
+            ...(installation === null || opened === null
+              ? {}
+              : {
+                  installation: {
+                    enabled: installation.enabled,
+                    operations: [...installation.operations],
+                    authorChanged,
+                    askAgain: installation.askAgain === true,
+                    opened,
+                  },
+                }),
+          }),
+        );
         return { data, valuesStay, withdrawn: [...withdrawn] };
       },
     )
@@ -311,18 +314,22 @@ export function plugin({
           403: Refused[403],
           404: Refused[404],
           ...ALWAYS,
+          409: InstallationChanged,
         },
         detail: {
           summary: "Run an installed plugin's backend once",
           description:
             "Runs the plugin's backend in its own isolate for the caller. Each Core operation it calls is " +
             "refused unless the caller granted it and may do it themselves. The outcome is the plugin's answer, " +
-            "or why it did not finish.",
+            "or why it did not finish. `opened` is the one the list gave with the UI page that asks: once the " +
+            "installation or the approved package is another it is `installation_changed`, and nothing runs.",
           tags: ["plugins"],
         },
       },
       async ({ session, params, body, status }) => {
-        const outcome = plugins === undefined ? null : await plugins.invoke(session.did, params.name, body.input);
+        const outcome =
+          plugins === undefined ? null : await plugins.invoke(session.did, params.name, body.input, body.opened);
+        if (outcome === "changed") return status(409, problem(409, "installation_changed"));
         return outcome === null ? status(404, problem(404, "not_found")) : outcome;
       },
     )

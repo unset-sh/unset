@@ -47,7 +47,10 @@ describe("plugin installations", () => {
     });
     expect(await store.get(BOB, "hello")).toBeNull();
     await putInstallation(store, asUser(ALICE), "hello", { enabled: false, operations: [] });
-    expect(await store.list(ALICE)).toEqual(new Map([["hello", { enabled: false, operations: [] }]]));
+    const listed = (await store.list(ALICE)).get("hello");
+    expect(listed).toMatchObject({ enabled: false, operations: [] });
+    // The version is the one `get` and `held` give: a page that names it is held to it by both.
+    expect(listed).toEqual((await store.get(ALICE, "hello")) ?? undefined);
     await store.remove(ALICE, "hello");
     expect(await store.list(ALICE)).toEqual(new Map());
   });
@@ -182,6 +185,6 @@ describe("plugin installations", () => {
     );
     expect(await store.get(ALICE, "hello")).toBeNull();
     expect(await store.get(BOB, "hello")).toMatchObject(state);
-    expect(await store.list(ALICE)).toEqual(new Map([["hello", state]]));
+    expect([...(await store.list(ALICE))]).toMatchObject([["hello", state]]);
   });
 });

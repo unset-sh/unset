@@ -6,7 +6,7 @@ import { type Did, parseDid } from "../../shared/identity/index.ts";
 import type { Manifest } from "@unset-sh/plugin-contract";
 import { createPlugins, type InstallationState, type RunCall } from "./broker.ts";
 import { createSpaceValues } from "./space-values.ts";
-import { heldAs, memoryData, memoryDeletions, memorySpaces, versionOfSaved } from "./test-ports.ts";
+import { heldAs, heldMap, memoryData, memoryDeletions, memorySpaces, versionOfSaved } from "./test-ports.ts";
 import { internalApi } from "../../app.ts";
 import { testDeps } from "../../app-tests/test-deps/index.ts";
 
@@ -86,7 +86,7 @@ function app(
       file: async (hash) => (hash === UI_HASH ? UI : hash === BACKEND_HASH ? "export default (i) => i;" : null),
     },
     store: {
-      list: async () => new Map(records),
+      list: async () => heldMap(records),
       get: async (_did, plugin) => heldAs(records.get(plugin)),
       save: async (_did, plugin, state) => (records.set(plugin, state), versionOfSaved(state)),
       remove: async (_did, plugin) => void records.delete(plugin),
@@ -128,12 +128,22 @@ function app(
         ...(body === undefined ? {} : { headers: { "content-type": "application/json" }, body: JSON.stringify(body) }),
       }),
     );
-  return { call, records, stored, gated: () => gated };
+  /** Runs hello as its page does: with the name the list gave with its UI. */
+  const runOpened = async (input: unknown) =>
+    call("POST", "/me/plugins/hello/invoke", { input, opened: (await openedNow(call)) ?? "none" });
+  return { call, runOpened, records, stored, gated: () => gated };
+}
+
+async function openedNow(call: (method: string, path: string) => Response | Promise<Response>) {
+  const { data } = (await (await call("GET", "/me/plugins")).json()) as {
+    data?: { installation?: { opened: string } }[];
+  };
+  return data?.[0]?.installation?.opened;
 }
 
 describe("/me/plugins", () => {
   test("install with chosen grants, use it, change and remove it", async () => {
-    const { call, records } = app();
+    const { call, runOpened, records } = app();
     expect(await (await call("GET", "/me/plugins")).json()).toEqual({
       data: [
         {
@@ -151,7 +161,7 @@ describe("/me/plugins", () => {
       withdrawn: [],
     });
     expect((await call("GET", "/me/plugins/hello/ui")).status).toBe(404);
-    expect((await call("POST", "/me/plugins/hello/invoke", { input: 1 })).status).toBe(404);
+    expect((await runOpened(1)).status).toBe(404);
     expect(
       (await call("PUT", "/me/plugins/hello", { operations: ["sh.unset.plugin.profile.read"], author: AUTHOR })).status,
     ).toBe(204);
@@ -161,7 +171,7 @@ describe("/me/plugins", () => {
       author: "did:web:unset.sh",
     });
     expect(await (await call("GET", "/me/plugins/hello/ui")).json()).toEqual({ html: UI, hash: UI_HASH });
-    expect(await (await call("POST", "/me/plugins/hello/invoke", { input: 1 })).json()).toEqual({
+    expect(await (await runOpened(1)).json()).toEqual({
       ok: true,
       value: { echoed: 1 },
     });
@@ -169,6 +179,23 @@ describe("/me/plugins", () => {
     expect(records.get("hello")).toEqual({ enabled: true, operations: [], author: "did:web:unset.sh" });
     expect((await call("DELETE", "/me/plugins/hello")).status).toBe(204);
     expect(records.size).toBe(0);
+  });
+
+  test("a page runs the installation it was opened with, and no later one of the same name", async () => {
+    const { call } = app();
+    const install = (operations: readonly string[]) => call("PUT", "/me/plugins/hello", { operations, author: AUTHOR });
+    const run = (opened: unknown) => call("POST", "/me/plugins/hello/invoke", { input: 1, opened });
+    await install(["sh.unset.plugin.profile.read"]);
+    const first = await openedNow(call);
+    expect((await run(first)).status).toBe(200);
+    await call("DELETE", "/me/plugins/hello");
+    expect((await run(first)).status).toBe(404);
+    await install([]);
+    const refused = await run(first);
+    expect([refused.status, ((await refused.json()) as { code: string }).code]).toEqual([409, "installation_changed"]);
+    expect((await run(await openedNow(call))).status).toBe(200);
+    // One that names nothing is refused before anything runs.
+    expect((await run(undefined)).status).toBe(422);
   });
 
   test("refusals: unknown plugin, operation not asked for, no session, not allowed", async () => {
@@ -245,6 +272,7 @@ describe("/me/plugins", () => {
       enabled: true,
       operations: [],
       authorChanged: true,
+      opened: expect.any(String) as string,
       askAgain: false,
     });
     expect((await call("GET", "/me/plugins/hello/ui")).status).toBe(404);
@@ -257,14 +285,14 @@ describe("/me/plugins", () => {
 
   test("a plugin switched off for everyone is listed as off, runs for nobody and is not added, and can be removed", async () => {
     let off = false;
-    const { call, records } = app({ off: () => off });
+    const { call, runOpened, records } = app({ off: () => off });
     const READ = "sh.unset.plugin.profile.read";
     expect((await call("PUT", "/me/plugins/hello", { operations: [], author: AUTHOR })).status).toBe(204);
     off = true;
     expect(await (await call("GET", "/me/plugins")).json()).toMatchObject({ data: [{ switchedOff: true }] });
     expect((await call("GET", "/me/plugins/hello/ui")).status).toBe(404);
     expect((await call("GET", "/me/plugins/hello/settings")).status).toBe(404);
-    expect((await call("POST", "/me/plugins/hello/invoke", { input: 1 })).status).toBe(404);
+    expect((await runOpened(1)).status).toBe(404);
     const more = await call("PUT", "/me/plugins/hello", { operations: [READ], author: AUTHOR });
     expect([more.status, await more.json()]).toMatchObject([409, { code: "switched_off" }]);
     expect((await call("DELETE", "/me/plugins/hello")).status).toBe(204);
@@ -394,7 +422,7 @@ describe("what a plugin stored in the member's own data server", () => {
     const removing = async (hold: "count" | "change", kept: "use" | "delete" = "use") => {
       const { values, spaces, held, count, state } = await setUp();
       let told: unknown;
-      const { call, records } = app({
+      const { call, runOpened, records } = app({
         inSpaces: values,
         manifest: writer,
         run: async (core) => (told = await core(WRITE, { key: "late", value: { n: 9 } })),
@@ -416,7 +444,7 @@ describe("what a plugin stored in the member's own data server", () => {
           },
         });
       }
-      const run = call("POST", "/me/plugins/hello/invoke", { input: null });
+      const run = runOpened(null);
       await reached.promise;
       return {
         call,

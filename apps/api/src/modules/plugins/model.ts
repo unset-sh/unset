@@ -6,6 +6,8 @@ import { closed } from "../../shared/http/schema.ts";
 export const PluginParams = closed({ name: t.String({ pattern: "^[a-z][a-z0-9-]{1,39}$" }) });
 const Operation = t.String({ minLength: 1, maxLength: 317 });
 
+/** One installation of a plugin and the approved package it had, as the list named them. */
+const Opened = t.String({ minLength: 1, maxLength: 200 });
 export const PluginList = closed({
   data: t.Array(
     closed({
@@ -26,7 +28,8 @@ export const PluginList = closed({
       /**
        * Absent: not installed. `authorChanged`: the member consented to another author, so it is off until they install
        * it again. `askAgain`: their consent lapsed, as when the plugin was gone for a while; off until then too. Not
-       * `enabled` under the same author: its removal did not finish.
+       * `enabled` under the same author: its removal did not finish. `opened` names this installation and the package
+       * whose `ui` this is: a page showing it runs the plugin with that name.
        */
       installation: t.Optional(
         closed({
@@ -34,6 +37,7 @@ export const PluginList = closed({
           operations: t.Array(Operation),
           authorChanged: t.Boolean(),
           askAgain: t.Boolean(),
+          opened: Opened,
         }),
       ),
     }),
@@ -85,7 +89,8 @@ export const InstallBody = closed({
 export const InstallConflict = Problem(409, ["author_changed", "removal_unfinished", "switched_off", "values_kept"]);
 /** The plugin's own UI page and its SHA-256, served by web in a sandboxed frame with no origin and no network. */
 export const UiBody = closed({ html: t.String({ maxLength: 1 << 20 }), hash: t.String({ pattern: "^[0-9a-f]{64}$" }) });
-export const InvokeBody = closed({ input: t.Unknown() });
+/** `opened`: the one PluginList gave with the `ui` the member has before them. */
+export const InvokeBody = closed({ input: t.Unknown(), opened: Opened });
 export const Outcome = t.Union([
   closed({ ok: t.Literal(true), value: t.Unknown() }),
   closed({

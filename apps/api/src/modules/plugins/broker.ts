@@ -54,7 +54,7 @@ export type HeldPlugin = {
 
 /** The authority on installations (libs/postgres). */
 export type InstallationStore = {
-  list(did: Did): Promise<ReadonlyMap<string, InstallationState>>;
+  list(did: Did): Promise<ReadonlyMap<string, HeldInstallation>>;
   get(did: Did, plugin: string): Promise<HeldInstallation | null>;
   /**
    * Writes the installation when it still has the version `since`, or, for null, when there is none, and answers its new
@@ -100,6 +100,9 @@ export type PluginSwitch = { read(author: string, plugin: string, approved: stri
 
 /** What a plugin offers now, by the package and the switch's last change: an event raised for another is not run. */
 const releaseOf = (entry: CatalogEntry, change: number): string => `${entry.package}.${change}`;
+
+/** What a member opened, as its page names it when it runs the plugin: their installation and what the plugin offered then. */
+const openedAs = ({ version }: HeldInstallation, release: string): string => `${version}/${release}`;
 
 const FILE = /^[a-z0-9-]+(\/[a-z0-9-]+)*\.(js|html|json)$/;
 
@@ -610,6 +613,8 @@ export type { OperationResult, RunOutcome };
 
 export type PluginListing = CatalogEntry & {
   readonly installation: InstallationState | null;
+  /** What `invoke` is asked with from a page showing this `ui`; null when it is not installed. */
+  readonly opened: string | null;
   /** The installation's consent was to another author: it runs nothing until the member installs it again. */
   readonly authorChanged: boolean;
   /** Switched off for everyone: it runs nothing and cannot be added, but can be removed. */
@@ -831,16 +836,17 @@ export function createPlugins(ports: PluginPorts) {
           authors.map(async (author) => [author, (await ports.handleOf?.(author).catch(() => null)) ?? null] as const),
         ),
       );
-      const off = await Promise.all(
-        catalog.map(async (e) => (await ports.switches.read(e.manifest.author, e.manifest.name, e.package)).off),
+      const switches = await Promise.all(
+        catalog.map((e) => ports.switches.read(e.manifest.author, e.manifest.name, e.package)),
       );
       const offered = catalog.map((e, i): PluginListing => {
         const installation = mine.get(e.manifest.name) ?? null;
         return {
           ...e,
           installation,
+          opened: installation === null ? null : openedAs(installation, releaseOf(e, switches[i]?.change ?? 0)),
           authorChanged: installation !== null && installation.author !== e.manifest.author,
-          switchedOff: off[i] === true,
+          switchedOff: switches[i]?.off !== false,
           authorHandle: handles.get(e.manifest.author) ?? null,
         };
       });
@@ -1008,11 +1014,15 @@ export function createPlugins(ports: PluginPorts) {
 
     /**
      * The plugin's answer, or null when the caller has no enabled installation of it, or before it answered they removed
-     * or changed the one it was started for, or it was switched off for everyone.
+     * or changed the one it was started for, or it was switched off for everyone. `opened` is what the page asking shows
+     * (`list`): an installation made or changed since, another author's included, and another package or approval are
+     * `changed`, so no page is answered by a plugin other than its own.
      */
-    async invoke(did: Did, name: string, input: unknown): Promise<RunOutcome | null> {
+    async invoke(did: Did, name: string, input: unknown, opened: string): Promise<RunOutcome | "changed" | null> {
       const found = await installed(did, name);
-      return found === undefined ? null : await start(did, found, input);
+      if (found === undefined) return null;
+      if (openedAs(found.state, releaseOf(found, found.change)) !== opened) return "changed";
+      return await start(did, found, input);
     },
 
     /**

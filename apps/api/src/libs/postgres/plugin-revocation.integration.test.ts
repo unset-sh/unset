@@ -7,7 +7,7 @@ import type { Did } from "../../shared/identity/index.ts";
 import { asUser } from "../../shared/identity/test-user.ts";
 import { createPlugins, type PluginData, type RunCall, type Serialize } from "../../modules/plugins/broker.ts";
 import { createStoredValues } from "../../modules/plugins/stored.ts";
-import { memoryData, neverOff, putInstallation } from "../../modules/plugins/test-ports.ts";
+import { memoryData, neverOff, putInstallation, runOpened } from "../../modules/plugins/test-ports.ts";
 import { createLogger } from "../../shared/log/index.ts";
 import { createErasedMembers } from "./erased-members.ts";
 import { LockNamespace, withAdvisoryLock } from "./lock.ts";
@@ -161,7 +161,7 @@ test("a write allowed before the plugin was removed elsewhere stores nothing aft
   answering = checked.wait;
   const writer = replica(0, (call) => call(WRITE, NOTE));
   await install(writer.store);
-  const run = writer.plugins.invoke(ALICE, "notes", null);
+  const run = runOpened(writer.plugins, ALICE, "notes", null);
   await checked.reached;
   expect(await replica(1).plugins.remove(asUser(ALICE), "notes")).toBe("removed");
   checked.open();
@@ -175,7 +175,7 @@ test("a removal waits for a write already being made, then deletes it", async ()
   writing = written.wait;
   const writer = replica(0, (call) => call(WRITE, NOTE));
   await install(writer.store);
-  const run = writer.plugins.invoke(ALICE, "notes", null);
+  const run = runOpened(writer.plugins, ALICE, "notes", null);
   await written.reached;
   const removal = replica(1).plugins.remove(asUser(ALICE), "notes");
   await someoneWaits();
@@ -187,7 +187,7 @@ test("a removal waits for a write already being made, then deletes it", async ()
 });
 
 test.each([
-  ["a plugin's", (app: Replica) => app.plugins.invoke(ALICE, "notes", null), { ok: false, error: "denied" }],
+  ["a plugin's", (app: Replica) => runOpened(app.plugins, ALICE, "notes", null), { ok: false, error: "denied" }],
   [
     "the member's options as a",
     async (app: Replica) =>
@@ -224,11 +224,11 @@ test("a run going when its member's erasure begins elsewhere can call nothing mo
     return await call(WRITE, NOTE);
   });
   await install(writer.store);
-  const run = writer.plugins.invoke(ALICE, "notes", null);
+  const run = runOpened(writer.plugins, ALICE, "notes", null);
   await started.reached;
   const other = replica(1);
   await other.erased.begin(ALICE);
-  expect(await other.plugins.invoke(ALICE, "notes", null)).toBeNull();
+  expect(await runOpened(other.plugins, ALICE, "notes", null)).toBeNull();
   started.open();
   expect(await run).toBeNull();
   expect(workedOut).toEqual({ ok: false, error: "denied" });
@@ -240,7 +240,7 @@ test("a write allowed before its member's erasure began stores nothing once the 
   answering = checked.wait;
   const writer = replica(0, (call) => call(WRITE, NOTE));
   await install(writer.store);
-  const run = writer.plugins.invoke(ALICE, "notes", null);
+  const run = runOpened(writer.plugins, ALICE, "notes", null);
   await checked.reached;
   const other = replica(1);
   await other.erased.begin(ALICE);
@@ -255,7 +255,7 @@ test("a member whose erasure was called off has their plugins back", async () =>
   const { plugins, store, erased } = replica(0);
   await install(store);
   await erased.begin(ALICE);
-  expect(await plugins.invoke(ALICE, "notes", null)).toBeNull();
+  expect(await runOpened(plugins, ALICE, "notes", null)).toBeNull();
   await erased.returned(ALICE, true);
-  expect(await plugins.invoke(ALICE, "notes", null)).toEqual({ ok: true, value: null });
+  expect(await runOpened(plugins, ALICE, "notes", null)).toEqual({ ok: true, value: null });
 });

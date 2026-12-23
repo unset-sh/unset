@@ -188,6 +188,10 @@ core.then((port) => {
 
 Messages posted to the parent window are ignored.
 
+A page's `invoke` runs only the plugin the page was opened with: the member's installation and the approved package at
+that moment. Once either is another, as after an update, a new permission or another author's plugin under the name, the
+page is answered `unavailable` and nothing runs; unset asks the member to reload.
+
 Every `invoke` is a full backend run (see limits). The page has no shared styling and needs JavaScript.
 
 Content another site serves (a player, a live widget, a map layer, a picture Unset does not proxy) never loads in a

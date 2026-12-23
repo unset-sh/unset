@@ -85,6 +85,7 @@ const leftInBucket = new Map<string, string>();
 const bucketPath = (did: Did) => `/plugin-data/hello/${encodeURIComponent(did)}.json`;
 const startBucket = () =>
   Bun.serve({
+    maxRequestBodySize: 64 * 1024,
     port: 0,
     hostname: "127.0.0.1",
     fetch: ({ url: asked, method }) => {
@@ -279,7 +280,12 @@ test("Hello is approved, added, used, told, switched off, exported, removed and 
   const [one, other] = [await copyOfApi(), await copyOfApi()];
   const [asAda, asAdaElsewhere, asBo] = [one.as(ada), other.as(ada), one.as(bo)];
   const install = { operations, author: AUTHOR };
-  const greet = (as: typeof asAda) => as("POST", "/me/plugins/hello/invoke", { input: {} });
+  /** What the plugin's page was opened with. */
+  const openedBy = async (as: typeof asAda) =>
+    ((await as("GET", "/me/plugins")).body as { data: { installation?: { opened: string } }[] }).data[0]?.installation
+      ?.opened ?? "none";
+  const greet = async (as: typeof asAda) =>
+    as("POST", "/me/plugins/hello/invoke", { input: {}, opened: await openedBy(as) });
   const greeted = (times: number, name = "Ada", hello = "Hello") => ({
     status: 200,
     body: { ok: true, value: { greeting: `${hello}, ${name}!`, times } },
@@ -300,6 +306,7 @@ test("Hello is approved, added, used, told, switched off, exported, removed and 
   // Added, with what it asks for; its page, its option and its value work, in both copies.
   for (const as of [asAda, asBo]) expect((await as("PUT", "/me/plugins/hello", install)).status).toBe(204);
   expect((await asAda("GET", "/me/plugins/hello/ui")).status).toBe(200);
+  const page = await openedBy(asAda);
   expect(await greet(asAda)).toMatchObject(greeted(1));
   expect(await greet(asAdaElsewhere)).toMatchObject(greeted(2));
   expect(await greet(asBo)).toMatchObject(greeted(1, "Bo"));
@@ -357,6 +364,11 @@ test("Hello is approved, added, used, told, switched off, exported, removed and 
   expect((await greet(nextImage)).status).toBe(404);
   expect(await operator("on", next.id)).toContain("not approved");
   expect(await operator("on", next.id, join(next.root, "approved.json"))).toBe("on");
+  // A page opened with the package before it is not answered by this one; reloaded, it is.
+  expect(await nextImage("POST", "/me/plugins/hello/invoke", { input: {}, opened: page })).toMatchObject({
+    status: 409,
+    code: "installation_changed",
+  });
   expect(await greet(nextImage)).toMatchObject(greeted(3, "Ada", "Good day"));
   expect((await greet(asAda)).status).toBe(404);
   expect(await operator("on")).toBe("on");
