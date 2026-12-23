@@ -225,6 +225,9 @@ made once the PDS answers, replaces it as any other. A card's own level follows 
   gone (`modules/profile/visible-cards.ts` `narrowedSince`). If so, the page is read once more; a second change, or no
   answer, is 503. A finished row stays for this too. When a row goes because the page or card is open to everyone again,
   the member's `REOPENED` row gets a new version, so a close and a reopening in between are seen as well.
+- The account's standing and its profile, page and look are one query to the index (`libs/postgres/appview-index.ts`
+  `open`). Unfinished changes are read before it, so a record that is open again never comes without its change. The
+  cards are asked after it: one kept for fewer people leaves the list before anything of it is read.
 - That last question also covers someone who was let in by something that has ended since: ending it gives the page a new
   version, which stays ([what a member ended](libs.md#what-a-member-ended)). The owner's PDS asks its member list only
   when it gives out a space credential, and `libs/atproto/space-reader.ts` keeps one for a single request.
