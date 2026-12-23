@@ -34,6 +34,7 @@ const AS_PICTURE: Partial<Record<ErrorCode, ErrorCode>> = {
   "http.payload_too_large": "picture.too_large",
   "service.unavailable": "picture.unavailable",
   "http.deadline": "picture.unavailable",
+  "http.outcome_unknown": "picture.unavailable",
   "internal.error": "picture.unavailable",
 };
 
