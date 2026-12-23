@@ -412,7 +412,8 @@ nothing of each other. The first use of a session settles it (`arrive`), as web 
 - The sign-in open under that nonce ends, and so does a session it made that has not been used. The browser has the account
   it was shown first, and a start that comes late is refused as `already_signed_in`.
 - When a session of that nonce is in use already, this one's answer has just taken its place in the browser. For another
-  account both end, and the browser is signed out; for the same member the earlier one ends.
+  account both end, and the browser is signed out; for the same member the earlier one ends. A start keeps the session it
+  comes from beside its name (`using`), so this holds while the member reconnects or signs in again for a permission.
 
 What remains: an answer that lands before the other session's first use replaces it unseen, and one whose session
 ended leaves the browser signed out. The session whose cookie was replaced then has no browser. It is listed
