@@ -58,10 +58,10 @@ export const PRIVATE_SPACE = "sh.unset.space.private";
 export const PLUGIN_SPACE = "sh.unset.space.plugin";
 
 /**
- * Lets the API make plugin spaces and read and write values in them, and nothing else. For a member who
+ * In the order the PDS writes it back. Lets the API make plugin spaces and read and write values in them, and nothing else. For a member who
  * did not grant it plugins store nothing until they sign in again.
  */
-export const PLUGIN_SPACES_SCOPE = `space:${PLUGIN_SPACE}?manage=create&collection=${sh.unset.plugin.value.$type}&collection=${sh.unset.fence.$type}`;
+export const PLUGIN_SPACES_SCOPE = `space:${PLUGIN_SPACE}?collection=${sh.unset.fence.$type}&collection=${sh.unset.plugin.value.$type}&manage=create`;
 
 /**
  * The member's chosen look (shared/documents/style.ts): an accent and a typeface pairing, public in their repo.

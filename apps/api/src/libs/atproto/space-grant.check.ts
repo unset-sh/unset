@@ -15,7 +15,7 @@ import { agentOf, newAccount, type TestAccount } from "./accounts.check.ts";
 import { agree, issuer, toPds } from "./browser-sign-in.check.ts";
 import { didDocument } from "./identity.fake.ts";
 import { createOAuthClient, runtimeImplementation, type SavedSession, type SavedState } from "./oauth/oauth-client.ts";
-import { PRIVATE_SPACE, SCOPE } from "./oauth/scopes.ts";
+import { COMING_SPACE_SCOPES, PRIVATE_SPACE, SCOPE } from "./oauth/scopes.ts";
 import { createWebpUpload } from "./pds/blob-upload.ts";
 import { createCardRepo } from "./pds/card-repo.ts";
 import { createPdsCall } from "./pds/pds-call.ts";
@@ -494,11 +494,12 @@ describe("deleting what a member wrote, with the grant a sign-in gives", () => {
   ] as const)(
     "of friendship records in another's inbox, by a sign-in %s the permission for them: %s",
     async (which, outcome, stays) => {
-      const asked = SCOPE.replaceAll(/space:sh\.unset\.space\.inbox\?\S*/g, (scope) =>
-        PORTABLE.reduce((all, collection) => `${all}&collection=${collection}`, scope),
-      );
-      expect(asked).not.toBe(SCOPE);
-      const m = await signedIn(which === "with" ? asked : SCOPE);
+      const coming: readonly string[] = COMING_SPACE_SCOPES;
+      const before = SCOPE.split(" ")
+        .filter((scope) => !coming.includes(scope))
+        .join(" ");
+      expect(before).not.toBe(SCOPE);
+      const m = await signedIn(which === "with" ? SCOPE : before);
       const { did: other } = await newAccount();
       const record = { $type: FOLLOW, subject: other, createdAt: AT };
       await sent(() => createPrivateRecords(m.pdsCall).put(m.did, FOLLOW, other, record));
