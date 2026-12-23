@@ -95,6 +95,13 @@ describe("a member's dealings with groups", () => {
     expect(asked[0]?.query.get("actor")).toBe(ME);
   });
 
+  test("a community's name is listed without direction controls", async () => {
+    const { port } = membership(() =>
+      Response.json({ groups: [{ did: GROUP, handle: "riders.c.unset.test", displayName: "\u202Etesnu" }] }),
+    );
+    expect(await port.communitiesOf(ME)).toMatchObject({ value: { communities: [{ displayName: "tesnu" }] } });
+  });
+
   test("standing reads the viewer's membership, request and whether they admit", async () => {
     const answer = (viewer: object) => () =>
       Response.json({

@@ -1,6 +1,8 @@
 // What a new community's names may be: counted in graphemes as the group host counts them, and names kept for Unset's
-// own accounts refused to anyone else.
+// own accounts refused to anyone else. The name is plain text on one line, as a member's own display name is, and the
+// description plain text.
 import { isReservedName } from "../../shared/identity/index.ts";
+import { isPlainName, isPlainText } from "../../shared/records/member-text.ts";
 import { graphemes } from "./join-form.ts";
 
 /** org.atgrp.internal.provisionGroup takes at most this many graphemes for the display name. */
@@ -20,8 +22,9 @@ export function checkFounding({ name, displayName, description }: FoundingNames,
   const about = description?.trim();
   if (
     shown === "" ||
+    !isPlainName(shown) ||
     graphemes(shown) > DISPLAY_NAME_GRAPHEMES ||
-    (about !== undefined && graphemes(about) > DESCRIPTION_GRAPHEMES)
+    (about !== undefined && (!isPlainText(about, true) || graphemes(about) > DESCRIPTION_GRAPHEMES))
   )
     return { ok: false, refusal: "invalid_request" };
   if (!official && isReservedName(name)) return { ok: false, refusal: "handle_taken" };
