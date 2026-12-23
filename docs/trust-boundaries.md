@@ -62,7 +62,13 @@ it still says. It then writes the page record.
 sign-in of someone who has agreed to the terms reads the page again, as does agreeing. What Tap missed is found once a
 day, after Tap was away and once it read a repo afresh, by comparing the index with each PDS; a page that cannot be compared, or that the index does
 not have, is read from its PDS instead. Until then unset goes by what it last read. Someone another app took off a space's list, or out of a community, is still given the answer under way, for
-30 seconds at most, and is refused with their next request. A card another app closed on the private page can stay
+30 seconds at most, and is refused with their next request. The API holds to that with one time for the whole read of a page, a picture
+or what only a community's members may see: 22 seconds from before the first credential is asked for to the last look (`apps/api/src/shared/change-time.ts`
+`inReadTime`). When it is over the calls still under way are stopped, whatever comes later is thrown away, and the reader is told to try again.
+
+**The moment that decides.** Right before anyone but the owner is given cards or a picture, one statement in Postgres
+reads the owner's changes to fewer people, how the owner's account stands and how the reader's does. A change committed
+before it is in the answer. One committed after it applies to the next request. A card another app closed on the private page can stay
 readable in its copies for longer; [0030](decisions/0030-a-card-keeps-the-store-it-came-from.md) says when.
 
 **What one view asks members' servers.** For a public or signed-in page, in this order: whether the owner blocked the
@@ -72,7 +78,7 @@ people while the copies were read is not shown, and one that shows comes with th
 how long the answer takes does not tell someone that there are cards kept from them: the followers' and friends' spaces
 when the viewer's own side says so, and the space of the people chosen every time, as only the owner's side knows who is
 in it. A viewer the owner blocked is answered as a visitor, after fewer calls. One who measures closely could tell; that
-is accepted, as what they get already differs from what a member gets. A view restores each member's session once and
+is accepted, as what they get already differs from what a member gets. A view restores each member's session once, asks before each read that its credentials are still the ones stored, and
 looks for their private space once (`apps/api/src/shared/one-view.ts`). It keeps no record, no decision and no credential
 of a space for the next view.
 

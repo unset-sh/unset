@@ -116,7 +116,9 @@ What the package leaves open, the API adds:
   its `visit` gives one to a run that reads many records. The package's own cache holds a credential for as long as it is
   valid, up to an hour, so the reader does not use it.
 - **One deadline for a credential.** The tokens from the viewer's PDS and the requests to the space's host share 15
-  seconds. A read that waits for a credential waits no longer than its own 15 seconds.
+  seconds. A read that waits for a credential waits no longer than its own 15 seconds. All of them end with the request's
+  read or change they are part of (`shared/change-time.ts`): a page's cards are read eight at a time, and each batch
+  would otherwise get 15 seconds more.
 - **Whole listings.** The package's iterators end without an error at a repeated cursor and have no limit, so each page
   goes through `listing.ts`.
 - **Answers that say enough.** A successful answer without a valid CID or revision is an error, never "not there": a save
@@ -488,6 +490,15 @@ renewals out too and uses no connection while a member's server answers. Inside 
 takes its turn once however often the library asks. An `exclusive` scope's lease is renewed for up to five minutes. An account's
 deletion holds an `exclusive` scope too, until its user is gone (`libs/auth/accounts.ts`), and stops before its next step
 when `lost` says the turn went ([decision 0026](../../../docs/decisions/0026-long-work-holds-a-lease.md)).
+
+**The reads of one view of a page take one turn** (`atproto/oauth/view-session.ts`, `atproto/pds/view-reads.ts`): the one
+their session is restored under. Each read then uses the credentials that turn brought, once it has asked Postgres that
+their version is still the one stored. A sign-out, an erasure, a renewal or a sign-in elsewhere changes or
+removes it, and the read goes the library's way, under the lock: it takes the new ones or sends nothing. So does a read
+when they end within 40 seconds, when the server refuses them, or when the member is known to have moved, and so does
+every request that writes. The end and the move are looked at after Postgres answered, as either can come meanwhile.
+Without the lock a read stores, renews and deletes nothing. A session that cannot be restored is tried once in a view,
+and every read of that view over it fails alike; the next view tries again.
 
 Right before a refresh token is sent, a renewal asks whether it still has the lease (`renewals.ts`): a server that sees a token twice
 ends the whole grant.

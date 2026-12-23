@@ -1,10 +1,17 @@
-// The time one change to a member's things has in all: every call it makes to a member's server or a space's host, tries
-// again included, and its waits for its turn. A change holds a database connection meanwhile, so a server that never
+// The time one read, or one change to a member's things, has in all: every call it makes to a member's server or a
+// space's host, tries again included, and its waits for its turn. A change holds a database connection meanwhile, so a server that never
 // answers must not keep it for as long as each of its calls may take (docs/decisions/0026).
 import { AsyncLocalStorage } from "node:async_hooks";
 
 /** Less than web waits for an answer (30 s), with the look at who is signed in before it. */
 export const CHANGE_MS = 20_000;
+
+/**
+ * How long one read of what not everyone may see takes at most, from before the first credential to the last look. The
+ * 30 s that docs/trust-boundaries.md gives someone who was taken off a list, less the 8 s web adds to a page
+ * (web's extras.ts).
+ */
+export const READ_MS = 22_000;
 
 /** How long each call to someone else's server may hold up a removal, whose own part is done by then. */
 const BRIEF_MS = 3_000;
@@ -19,6 +26,31 @@ export const inChangeTime = <T>(work: () => Promise<T>, ms = CHANGE_MS): Promise
   current.getStore() === undefined
     ? current.run({ deadline: AbortSignal.timeout(ms), deadlineAt: performance.now() + ms }, work)
     : work();
+
+/**
+ * Runs `work`, a whole read for one reader, and gives what it found, or `late()` once its time is over: whatever comes
+ * after that is thrown away. Every call in it to a member's server or a space's host ends by then too.
+ */
+export async function inReadTime<T, L>(work: () => Promise<T>, late: () => L, ms = READ_MS): Promise<T | L> {
+  const time: ChangeTime = { deadline: AbortSignal.timeout(ms), deadlineAt: performance.now() + ms };
+  const { promise: over, resolve } = Promise.withResolvers<void>();
+  time.deadline.addEventListener("abort", () => resolve(), { once: true });
+  // The clock decides: the signal comes later when the process is busy.
+  const isOver = () => time.deadline.aborted || performance.now() >= time.deadlineAt;
+  try {
+    const found = await Promise.race([current.run(time, work).then((value) => ({ value })), over]);
+    return found === undefined || isOver() ? late() : found.value;
+  } catch (error) {
+    if (isOver()) return late();
+    throw error;
+  }
+}
+
+/** The end of a call that may take `ms`, and no longer than what it is part of. */
+export function withinTime(ms: number): AbortSignal {
+  const [own, time] = [AbortSignal.timeout(ms), changeTime()];
+  return time === undefined ? own : AbortSignal.any([own, time.deadline]);
+}
 
 /** Runs `work`, for which nobody waits, until `stop` or for `ms`: a job stops asking servers when it is stopped. */
 export const untilStopped = <T>(stop: AbortSignal, ms: number, work: () => Promise<T>): Promise<T> =>

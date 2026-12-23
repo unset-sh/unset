@@ -1,6 +1,7 @@
 // GET /users/:actor/profile is public. The resolver's handle string is returned as-is, including handle.invalid.
 import { describe, expect, test } from "bun:test";
 import { internalApi } from "../../app.ts";
+import { problemOf } from "../../app-tests/test-deps/requests.ts";
 import { testDeps } from "../../app-tests/test-deps/index.ts";
 import { storeOf } from "../../app-tests/test-deps/pages.ts";
 import {
@@ -663,6 +664,35 @@ describe("a signed-in reader while a data server does not answer", () => {
     expect(await Promise.race([waiting.then(() => "answered"), after(LATE + 200, "waiting")()])).toBe("waiting");
   });
 
+  test.each<[string, string, Parameters<typeof ask>[1], "public" | "signed-in"]>([
+    ["the cards for members never come", READER, { members: silent }, "signed-in"],
+    ["the cards for members come late", READER, { members: after(400, FOR_MEMBERS) }, "signed-in"],
+    ["who is blocked is never said", READER, { safety: silent }, "signed-in"],
+    ["the owner's own server never answers them", DID, { own: silent }, "public"],
+  ])("a page that is not public is given up after its one time: %s", async (_what, viewer, servers, visibility) => {
+    const began = performance.now();
+    const response = await ask(viewer, servers, visibility, { readMs: 250 });
+    const took = performance.now() - began;
+    expect(response.status).toBe(503);
+    expect(await problemOf(response)).toMatchObject({ code: "pds_unreachable" });
+    expect(took).toBeGreaterThan(200);
+    expect(took).toBeLessThan(380);
+  });
+
+  test("a last look that comes too late gives nothing of the page", async () => {
+    const response = await ask(READER, {}, "signed-in", {
+      readMs: 200,
+      narrowings: {
+        ...testDeps().narrowings,
+        lastLook: async () => {
+          await Bun.sleep(300);
+          return { changes: [], owner: "member", reader: "member" };
+        },
+      },
+    });
+    expect([response.status, (await response.text()).includes("PRIVATE")]).toEqual([503, false]);
+  });
+
   test("a page that changes meanwhile is read again within the same wait", async () => {
     let reads = 0;
     const began = performance.now();
@@ -682,7 +712,10 @@ describe("a signed-in reader while a data server does not answer", () => {
           };
         },
       },
-      narrowings: { of: async () => [{ version: "change" }] } as never,
+      narrowings: {
+        ...testDeps().narrowings,
+        lastLook: async () => ({ changes: ["change"], owner: "member", reader: "member" }),
+      },
     });
     const took = performance.now() - began;
     expect([response.status, reads, await textsOf(response)]).toEqual([200, 2, ["For everyone"]]);

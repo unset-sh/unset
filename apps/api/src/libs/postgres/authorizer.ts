@@ -165,18 +165,10 @@ function allowed(
 }
 
 /**
- * Each owner's standing for shared/authz/public-page.ts, in one statement. An inactive member is `inactive` also when
- * their page is closed for another reason: both keep the page from others, and only this one says how they read.
+ * The standing of `o.did` for shared/authz/public-page.ts. An inactive member is `inactive` also when their page is
+ * closed for another reason: both keep the page from others, and only this one says how they read.
  */
-export const createStandings =
-  (pool: Pool, timeoutMs = TIMEOUT_MS) =>
-  async (owners: readonly Did[]): Promise<ReadonlyMap<Did, Standing>> => {
-    const db = createDb(pool);
-    const rows = await untilAbort(
-      compile<{ did: Did; standing: Standing }[]>(
-        pool,
-        db.execute(sql`
-        SELECT o.did,
+export const STANDING = sql`
           CASE
             WHEN EXISTS (SELECT 1 FROM app.member WHERE did = o.did)
               AND EXISTS (SELECT 1 FROM appview.account WHERE did = o.did AND NOT active) THEN 'inactive'
@@ -188,7 +180,19 @@ export const createStandings =
                 THEN 'inactive' ELSE 'member' END
             WHEN EXISTS (SELECT 1 FROM app.profile_level WHERE did = o.did) THEN 'closed'
             ELSE 'outsider'
-          END AS standing
+          END`;
+
+/** Each owner's standing, in one statement. */
+export const createStandings =
+  (pool: Pool, timeoutMs = TIMEOUT_MS) =>
+  async (owners: readonly Did[]): Promise<ReadonlyMap<Did, Standing>> => {
+    const db = createDb(pool);
+    const rows = await untilAbort(
+      compile<{ did: Did; standing: Standing }[]>(
+        pool,
+        db.execute(sql`
+        SELECT o.did,
+          ${STANDING} AS standing
         FROM jsonb_array_elements_text(${JSON.stringify(owners)}::text::jsonb) AS o (did)`),
       ),
       AbortSignal.timeout(timeoutMs),

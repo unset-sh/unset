@@ -272,8 +272,9 @@ made once the PDS answers, replaces it as any other. A card's own level follows 
   made from an older list leaves every other card as it is.
 - If Postgres cannot say what is unfinished, everyone but the member gets 503.
 - A request already on its way when the member closes a page or card does not show what was closed. Before anyone else is
-  answered with cards or a picture, Postgres is asked whether a change began since the page was read, or the account is
-  gone (`modules/profile/visible-cards.ts` `narrowedSince`). If so, the page is read once more; a second change, or no
+  answered with cards or a picture, one statement asks Postgres whether a change began since the page was read, whether the
+  owner's account is gone or inactive, and whether the reader's became inactive (`modules/profile/visible-cards.ts`
+  `narrowedSince`). That statement is the moment that decides: a change committed after it applies to the next request. If so, the page is read once more; a second change, or no
   answer, is 503. A finished row stays for this too. When a row goes because the page or card is open to everyone again,
   the member's `REOPENED` row gets a new version, so a close and a reopening in between are seen as well.
 - The account's standing and its profile, page and look are one query to the index (`libs/postgres/appview-index.ts`
