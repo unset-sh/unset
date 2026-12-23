@@ -34,6 +34,14 @@ http:
       tls:
         certResolver: letsencrypt
   middlewares:
+    # At every entry point (../traefik.override.yaml): nobody outside starts or joins a trace of ours, and an empty value
+    # removes the header (docs/rules/config-and-observability.md, Traces).
+    no-outside-trace:
+      headers:
+        customRequestHeaders:
+          traceparent: ""
+          tracestate: ""
+          baggage: ""
     # deploy/services/traefik/extension/src/github.com/unset-sh/requestid: a new random UUID in X-Request-Id on
     # every request, whatever the client sent; on web's routers, an error web never sent becomes a page showing only it.
     request-id:
