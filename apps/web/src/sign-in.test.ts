@@ -994,7 +994,6 @@ describe("signing in", () => {
     const browser = await signedIn();
     const token = decodeURIComponent(browser.jar.get("__Host-sid") ?? "");
     expect(state.tokens.has(token)).toBe(true);
-    expect(browser.jar.has("__Host-oauth_nonce")).toBe(false);
     const profile = await browser.call("/settings/profile");
     expect(profile.status).toBe(200);
     expect(profile.body).toContain("@alice.example.com");
@@ -1108,7 +1107,8 @@ describe("signing in", () => {
     await browser.call("/login", { form: { handle: "alice.example.com" } });
     const denied = await browser.call("/auth/callback?error=access_denied&state=s");
     expect(denied.headers.location).toBe("/login?error=login.consent_denied");
-    expect(browser.jar.has("__Host-oauth_nonce")).toBe(false);
+    // It may be the one of a sign-in started in another tab since, so it is left to expire.
+    expect(cookieLine(denied, "__Host-oauth_nonce")).toBeUndefined();
   });
 
   test("a_backend_that_fails_says_so_and_starts_nothing", async () => {

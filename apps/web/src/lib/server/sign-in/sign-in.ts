@@ -93,8 +93,8 @@ export function storedTarget(request: Request): string | null {
 /**
  * GET /auth/callback: the query and this browser's nonce go to backend for a session token or a refusal. Without a
  * nonce backend is not asked. `address` is the one a sign-in keeps, null when the edge names none. A refusal returns to
- * the form with its code and touches no session; it keeps the nonce only for `state_mismatch`, an answer to a sign-in
- * another tab has started over since.
+ * the form with its code and touches no session. No answer clears the nonce or the target: by the time it lands, both can
+ * be those of a sign-in started since. They expire by themselves, and backend takes each sign-in once.
  * Always throws a 303.
  */
 export async function completeSignIn(
@@ -107,10 +107,7 @@ export async function completeSignIn(
   const query = new URL(request.url).search.slice(1);
   const nonce = cookieValue(request.headers.get("cookie"), "nonce");
   if (nonce === null || !NONCE.test(nonce)) back("login.state_mismatch");
-  if (query === "" || query.length > MAX_QUERY) {
-    dropCookie(cookies, "nonce");
-    back("login.expired");
-  }
+  if (query === "" || query.length > MAX_QUERY) back("login.expired");
   const completed = await accounts
     .completeSignIn(query, nonce, { userAgent: request.headers.get("user-agent"), address }, deadline)
     .catch((cause: unknown) => {
@@ -119,7 +116,6 @@ export async function completeSignIn(
       throw cause;
     });
   if (!completed.ok) {
-    if (completed.code !== "login.state_mismatch") dropCookie(cookies, "nonce");
     log.info("auth.login_denied", { code: completed.code });
     back(completed.code);
   }
@@ -129,8 +125,6 @@ export async function completeSignIn(
   if (replaced !== null && replaced !== completed.token) {
     await accounts.signOut(replaced, deadline).catch(() => log.warn("auth.replaced_session_kept", {}));
   }
-  dropCookie(cookies, "nonce");
-  dropCookie(cookies, "target");
   putSessionCookie(cookies, completed.token, new Date(completed.expiresAt));
   log.info("auth.login_succeeded", {});
   // Sent to sign in from the chat hop: back to it, with the door's value (routes/chat/sign-in).

@@ -31,11 +31,16 @@ function browser() {
   const started = new Map<string, string>();
   startSignIn.mockImplementation((did: string, nonce: string) => {
     started.set(did, nonce);
+    spent.delete(did);
     return Promise.resolve({ ok: true, url: "https://pds.example/oauth/authorize?request_uri=urn%3Aexample" });
   });
+  const spent = new Set<string>();
   completeSignIn.mockImplementation((query: string, nonce: string) => {
     const did = new URLSearchParams(query).get("state") ?? "";
+    // As backend: a state that is spent or unknown is gone, so nothing can say whose it was.
+    if (spent.has(did) || !started.has(did)) return Promise.resolve({ ok: false, code: "login.expired" });
     if (started.get(did) !== nonce) return Promise.resolve({ ok: false, code: "login.state_mismatch" });
+    spent.add(did);
     return Promise.resolve({ ok: true, token: `session-of-${did}`, expiresAt: "2030-01-01T00:00:00.000Z" });
   });
   const landed = async (run: unknown) => {
@@ -51,6 +56,8 @@ function browser() {
       ...init,
       headers: { cookie: [...jar].map(([name, value]) => `${name}=${value}`).join("; ") },
     });
+  const callback = (query: string) =>
+    landed(GET({ request: request(`/auth/callback${query}`), cookies, locals: { deadline } } as never));
   return {
     jar,
     start: (did: string) =>
@@ -61,8 +68,8 @@ function browser() {
           locals: { member: { did, token: "unused" }, deadline },
         } as never),
       ),
-    answer: (did: string) =>
-      landed(GET({ request: request(`/auth/callback?code=c&state=${did}`), cookies, locals: { deadline } } as never)),
+    answer: (did: string) => callback(`?code=c&state=${did}`),
+    callback,
   };
 }
 
@@ -91,6 +98,70 @@ describe("GET /auth/callback", () => {
     expect(jar.has(SESSION)).toBe(false);
     expect(await answer("second")).toBe("/setup/continue");
     expect(jar.get(SESSION)).toBe("session-of-second");
+  });
+
+  test.each([
+    ["one that was used before", "?code=c&state=used"],
+    ["one nobody started", "?code=c&state=unknown"],
+    ["one without a query", ""],
+    ["one with an oversized query", `?state=${"x".repeat(5_000)}`],
+  ])("an answer that is not the waiting sign-in's leaves it waiting: %s", async (_name, query) => {
+    const { jar, start, answer, callback } = browser();
+    await start("used");
+    await answer("used");
+    await start("waiting");
+    expect(await callback(query)).toBe("/login?error=login.expired");
+    expect(jar.get(SESSION)).toBe("session-of-used");
+    expect(await answer("waiting")).toBe("/setup/continue");
+    expect(jar.get(SESSION)).toBe("session-of-waiting");
+  });
+
+  test("the same answer twice at once signs in once, and the sign-in started since still finishes", async () => {
+    const { jar, start, answer } = browser();
+    await start("first");
+    const both = [answer("first"), answer("first")];
+    await start("second");
+    expect((await Promise.all(both)).sort()).toEqual(["/login?error=login.expired", "/setup/continue"]);
+    expect(await answer("second")).toBe("/setup/continue");
+    expect(jar.get(SESSION)).toBe("session-of-second");
+  });
+
+  test.each([
+    ["signs in", undefined, "session-of-first"],
+    ["is refused", { ok: false, code: "login.consent_denied" }, undefined],
+  ])(
+    "an answer under way that %s after another sign-in started leaves that one waiting",
+    async (_name, held, session) => {
+      const { jar, start, answer } = browser();
+      await start("first");
+      const go = Promise.withResolvers<void>();
+      const result = held ?? { ok: true, token: "session-of-first", expiresAt: "2030-01-01T00:00:00.000Z" };
+      completeSignIn.mockImplementationOnce(() => go.promise.then(() => result));
+      const late = answer("first");
+      await start("second");
+      go.resolve();
+      await late;
+      expect(jar.get(SESSION)).toBe(session);
+      expect(await answer("second")).toBe("/setup/continue");
+      expect(jar.get(SESSION)).toBe("session-of-second");
+    },
+  );
+
+  test("two answers under way: the browser keeps the session of whichever came back last", async () => {
+    // Accepted: the server cannot recall an answer. What a page then does is held to the account it was made for.
+    const { jar, start, answer } = browser();
+    await start("first");
+    const go = Promise.withResolvers<void>();
+    completeSignIn.mockImplementationOnce(() =>
+      go.promise.then(() => ({ ok: true, token: "session-of-first", expiresAt: "2030-01-01T00:00:00.000Z" })),
+    );
+    const late = answer("first");
+    await start("second");
+    expect(await answer("second")).toBe("/setup/continue");
+    expect(jar.get(SESSION)).toBe("session-of-second");
+    go.resolve();
+    expect(await late).toBe("/setup/continue");
+    expect(jar.get(SESSION)).toBe("session-of-first");
   });
 
   test("signing in again: a refusal keeps the session, a new sign-in replaces and ends it", async () => {

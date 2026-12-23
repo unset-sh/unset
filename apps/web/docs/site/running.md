@@ -353,6 +353,13 @@ Web holds no grant and no account data. It keeps three cookies, all `__Host-`, `
 - `__Host-login_target`: for two minutes, where `/login/continue` sends the browser next. It is `SameSite=Strict`,
   so only our own sign-in form leads there.
 
+The callback clears neither of the last two. When its answer lands, the browser may hold those of a sign-in started since,
+in another tab, and an old, repeated or broken callback must not cancel that one. They expire by themselves, and backend
+takes each sign-in once.
+
+Two sign-ins whose callbacks are both under way can finish in either order, and the browser keeps the session of the one
+that answers last.
+
 `/login` takes a handle and sends the browser to that account's server, which sends it back to `/auth/callback`. Its "Create an account" posts to `/login/create`, which sends the browser to the API's sign-up server (`SIGN_UP_SERVER`, prompt=create) instead, back through the same callback. Sign-up is closed unless the API has that setting: the button is still shown, and pressing it answers "Creating an account here isn't open yet."
 A member whose sign-in predates a permission unset now asks for gets "Sign in again", a form posting to `/login/again`: it starts the authorization for the member's own DID, keeps this browser's session until the new sign-in is there, and brings them back to the page they were on (`next`).
 The settings pages need a session; without one they send the visitor to `/login`. `POST /logout` ends this browser's session
