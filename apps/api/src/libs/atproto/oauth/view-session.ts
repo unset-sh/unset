@@ -25,15 +25,17 @@ export function viewSession<V extends { readonly tokenSet: TokenSet }>(
   session: OAuthSession,
   { used, stillStored, moved }: ViewSessionOptions<V>,
 ): OAuthSession {
-  // Protected in the library's types; its own `fetchHandler` asks it for the credentials of each request.
+  // Protected in the library's types; its own `fetchHandler` asks it for the credentials of each request, which
+  // view-session.test.ts holds against the library's class.
   const own = session as unknown as { getTokenSet(refresh: boolean | "auto"): Promise<TokenSet> };
   let held = used();
   const lasts = ({ expires_at }: TokenSet) =>
     expires_at === undefined || Date.parse(expires_at) > Date.now() + LEAST_LEFT_MS;
   const getTokenSet: typeof own.getTokenSet = async (refresh) => {
     const last = held;
-    if (refresh === "auto" && last !== undefined && lasts(last.value.tokenSet) && !moved(last.value)) {
-      if (await stillStored(last.version)) return last.value.tokenSet;
+    // The time and the server last: both can change while Postgres is asked.
+    if (refresh === "auto" && last !== undefined && (await stillStored(last.version))) {
+      if (lasts(last.value.tokenSet) && !moved(last.value)) return last.value.tokenSet;
     }
     const tokenSet = await own.getTokenSet(refresh);
     held = used() ?? held;

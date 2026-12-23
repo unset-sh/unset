@@ -353,6 +353,30 @@ describe("a view of a page", () => {
     expect(counted.turns).toBe(2);
   });
 
+  test("without a pause between them, holds up no change of the member's on another replica", async () => {
+    const [a, b] = [await replica(), await replica()];
+    await a.signIn("first");
+    let [views, over] = [0, false];
+    const viewing = Array.from({ length: 3 }, async () => {
+      while (!over) {
+        await viewAround(a, async () => {});
+        views += 1;
+      }
+    });
+    try {
+      for (let nth = 0; nth < 5; nth += 1) {
+        const [began, before] = [performance.now(), views];
+        await until(async () => views > before);
+        // As a removal works: a turn for the call, and one for each of its requests.
+        expect((await callAround(b, async () => {})).kind).toBe("ok");
+        expect(performance.now() - began).toBeLessThan(5_000);
+      }
+    } finally {
+      over = true;
+      await Promise.all(viewing);
+    }
+  }, 30_000);
+
   test("takes a turn for each request that writes", async () => {
     const counted: Broken = {};
     const on = await replica(undefined, counted);

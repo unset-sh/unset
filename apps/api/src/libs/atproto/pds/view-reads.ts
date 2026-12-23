@@ -5,10 +5,16 @@ import type { Client } from "@atproto/lex-client";
 import type { Did } from "../../../shared/identity/index.ts";
 import { viewMemo } from "../../../shared/one-view.ts";
 import type { PdsContext, PdsResult } from "./pds-call.ts";
-import type { PdsCall, PdsOperation } from "./repo-record.ts";
+import type { PdsCall, PdsOperation, PdsRead } from "./repo-record.ts";
 import { context, findSpace } from "./space-client.ts";
 
-/** A read over `did`'s session: the one this view restored, once it has, or a new one. */
+/** Why a view has no session of a member's; undefined once it has one. */
+type NoSession = Exclude<PdsResult<never>, { readonly kind: "ok" }>;
+
+/**
+ * A read over `did`'s session: the one this view restored, or a new one outside a view. A view tries to restore it once:
+ * when that fails, every read of it fails in the same way, instead of each waiting for a turn of the lock.
+ */
 export async function readAs<T>(
   pdsCall: PdsCall,
   did: Did,
@@ -19,28 +25,31 @@ export async function readAs<T>(
   if (memo === undefined) return pdsCall(ctx, did, op, { idempotent: true });
   const shared = { ...ctx, memo };
   const key = `opening:${did}`;
-  const opening = memo.get(key) as Promise<void> | undefined;
-  if (opening !== undefined) {
-    await opening;
-    return pdsCall(shared, did, op, { idempotent: true });
-  }
-  // Settles once the session is there, or the read is over without one: the next then restores its own.
-  const { promise, resolve } = Promise.withResolvers<void>();
+  const opening = memo.get(key) as Promise<NoSession | undefined> | undefined;
+  if (opening !== undefined) return (await opening) ?? pdsCall(shared, did, op, { idempotent: true });
+  const { promise, resolve, reject } = Promise.withResolvers<NoSession | undefined>();
   memo.set(key, promise);
+  // The first read passes its own failure on; there may be no other to hear of it here.
+  // ast-grep-ignore: no-silent-catch
+  promise.catch(() => undefined);
   const opened: PdsOperation<T> = (agent, client) => {
-    resolve();
+    resolve(undefined);
     return op(agent, client);
   };
   try {
-    return await pdsCall(shared, did, opened, { idempotent: true });
-  } finally {
-    resolve();
+    const result = await pdsCall(shared, did, opened, { idempotent: true });
+    // Nothing once the session is there: then this is how one read went.
+    resolve(result.kind === "ok" ? undefined : result);
+    return result;
+  } catch (error) {
+    reject(error);
+    throw error;
   }
 }
 
-/** `pdsCall` for calls that only read, whose `opts` are then settled: each goes the way of `readAs`. */
+/** `pdsCall` for calls that only read: each goes the way of `readAs`. */
 export const forReads =
-  (pdsCall: PdsCall): PdsCall =>
+  (pdsCall: PdsCall): PdsRead =>
   (ctx, did, op) =>
     readAs(pdsCall, did, op, ctx ?? context());
 

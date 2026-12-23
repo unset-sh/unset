@@ -6,6 +6,7 @@ import { asOneView } from "../../../shared/one-view.ts";
 import { createPdsCall } from "./pds-call.ts";
 import { readOwnedStores } from "../../../shared/documents/owned-stores.ts";
 import { createCardRepo } from "./card-repo.ts";
+import { forReads } from "./view-reads.ts";
 import { createPrivatePages, createPrivateRecords, createSpaceCardRepo } from "./space-repo.ts";
 
 const [ONE, TWO] = ["did:plc:aaaaaaaaaaaaaaaaaaaaaaaa", "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb"] as [Did, Did];
@@ -144,7 +145,17 @@ test.each([
   },
 );
 
-test("one read that fails leaves the others to ask for themselves", async () => {
+test("a read of a view takes no limit, stop or lease, which it would not keep to", async () => {
+  const read = forReads(async () => ({ kind: "ok", value: null as never }));
+  const op = () => Promise.resolve(null);
+  expect((await read(null, ONE, op, { idempotent: true })).kind).toBe("ok");
+  // @ts-expect-error a time of its own
+  await read(null, ONE, op, { idempotent: true, timeoutMs: 1 });
+  // @ts-expect-error a signal that stops it
+  await read(null, ONE, op, { idempotent: true, stop: new AbortController().signal });
+});
+
+test("a read whose server refuses it leaves the others of its view as they are", async () => {
   const pds = servers();
   await asOneView(async () => {
     pds.answer(400);
@@ -152,14 +163,21 @@ test("one read that fails leaves the others to ask for themselves", async () => 
     pds.answer(200);
     expect(await pds.read(ONE, "a")).toMatchObject({ ok: true });
   });
+  expect(times(pds.asked, `${ONE} session`)).toBe(1);
+});
+
+test("a session that cannot be restored is tried once for all reads of a view, and again by the next", async () => {
   let up = false;
   const away = servers({ signedIn: () => up });
+  const eight = Array.from("abcdefgh");
   await asOneView(async () => {
-    expect(await Promise.all([away.read(ONE, "a"), away.read(ONE, "b")])).toEqual([
-      { ok: false, failure: "pds_unreachable" },
-      { ok: false, failure: "pds_unreachable" },
-    ]);
+    const reads = await Promise.all(eight.map((rkey) => away.read(ONE, rkey)));
+    expect(reads).toEqual(eight.map(() => ({ ok: false, failure: "pds_unreachable" })));
     up = true;
-    expect(await away.read(ONE, "a")).toMatchObject({ ok: true });
+    expect(await away.read(ONE, "a")).toEqual({ ok: false, failure: "pds_unreachable" });
+    expect(times(away.asked, `${ONE} session`)).toBe(1);
+    // Another member's session is another try.
+    expect(await away.read(TWO, "a")).toMatchObject({ ok: true });
   });
+  expect(await asOneView(() => away.read(ONE, "a"))).toMatchObject({ ok: true });
 });

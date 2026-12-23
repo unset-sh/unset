@@ -480,7 +480,9 @@ their session is restored under. Each read then uses the credentials that turn b
 their version is still the one stored. A sign-out, an erasure, a renewal or a sign-in elsewhere changes or
 removes it, and the read goes the library's way, under the lock: it takes the new ones or sends nothing. So does a read
 when they end within 40 seconds, when the server refuses them, or when the member is known to have moved, and so does
-every request that writes. Without the lock a read stores, renews and deletes nothing.
+every request that writes. The end and the move are looked at after Postgres answered, as either can come meanwhile.
+Without the lock a read stores, renews and deletes nothing. A session that cannot be restored is tried once in a view,
+and every read of that view over it fails alike; the next view tries again.
 
 Right before a refresh token is sent, a renewal asks whether it still has the lease (`renewals.ts`): a server that sees a token twice
 ends the whole grant.
