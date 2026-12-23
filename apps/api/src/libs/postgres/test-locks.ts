@@ -1,11 +1,16 @@
 // Takes locks away from their holders in a test, as when a holder's connection went or it slept for longer than a lease.
 import type { Did } from "../../shared/identity/index.ts";
-import { LockNamespace } from "./lock.ts";
+import { LockNamespace, lockNumber } from "./lock.ts";
 
-/** SQL, for a superuser, that ends the connections holding a lock of `namespace` in this database. */
-export const endHolders = (namespace: LockNamespace) => `
+/** SQL for `pg_locks`: the locks on one of `keys`. A bigint lock shows its two halves there, and 1 as `objsubid`. */
+export const lockedOn = (namespace: LockNamespace, ...keys: string[]) => `
+  locktype = 'advisory' AND objsubid = 1
+    AND (classid::bigint << 32) | objid::bigint IN (${keys.map((key) => `(${lockNumber(namespace, key)})`).join(", ")})`;
+
+/** SQL, for a superuser, that ends the connections holding the lock on one of `keys` in this database. */
+export const endHolders = (namespace: LockNamespace, ...keys: string[]) => `
   SELECT count(pg_terminate_backend(pid)) FROM pg_locks
-   WHERE locktype = 'advisory' AND classid = ${namespace} AND objsubid = 2 AND granted
+   WHERE ${lockedOn(namespace, ...keys)} AND granted
      AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`;
 
 /** SQL that ends every lease held now. */
