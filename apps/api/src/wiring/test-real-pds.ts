@@ -113,6 +113,7 @@ type Hold = { readonly picks: (method: string, body: string) => boolean; reached
 function startGate(pds: string) {
   const calls: string[] = [];
   let hold: Hold | undefined;
+  let slowness = 0;
   const server = Bun.serve({
     port: 0,
     hostname: "127.0.0.1",
@@ -121,14 +122,15 @@ function startGate(pds: string) {
     fetch: async (request) => {
       const url = new URL(request.url);
       const method = url.pathname.slice("/xrpc/".length);
-      const body = request.method === "POST" ? await request.text() : undefined;
+      const body = request.method === "POST" ? await request.arrayBuffer() : undefined;
       calls.push(method);
-      const here = hold?.picks(method, body ?? "") === true ? hold : undefined;
+      const here = hold?.picks(method, new TextDecoder().decode(body)) === true ? hold : undefined;
       if (here !== undefined) {
         hold = undefined;
         here.reached();
         await here.go;
       }
+      if (slowness > 0) await Bun.sleep(slowness);
       const headers = new Headers(request.headers);
       for (const name of ["host", "connection", "content-length", "accept-encoding"]) headers.delete(name);
       return loopbackFetch(`${pds}${url.pathname}${url.search}`, {
@@ -141,6 +143,10 @@ function startGate(pds: string) {
   return {
     port: Number(server.port),
     calls,
+    /** Makes every call wait this long before it reaches the PDS. */
+    slowBy: (ms: number) => {
+      slowness = ms;
+    },
     /** Holds the next call `picks` names before it reaches the PDS. It goes on even when whoever sent it is gone. */
     holdNext: (picks: Hold["picks"]) => {
       const [reached, go] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
