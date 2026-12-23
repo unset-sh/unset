@@ -6,7 +6,7 @@ import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-data
 import { END_LEASES } from "../libs/postgres/test-locks.ts";
 import type { ErasureStep } from "../modules/account/erasure.ts";
 import type { Did } from "../shared/identity/index.ts";
-import { outside, startAccountApi } from "../wiring/test-account-api.ts";
+import { logged, outside, startAccountApi } from "../wiring/test-account-api.ts";
 
 const MEMBER = `did:plc:${"a".repeat(24)}` as Did;
 const OTHER = `did:plc:${"b".repeat(24)}` as Did;
@@ -262,4 +262,18 @@ describe("someone who deleted their account and signs in again", () => {
     expect(await api.agree(token)).toBe(true);
     expect(await admin(`SELECT visibility, verified FROM app.profile_level WHERE did = '${MEMBER}'`)).toBe("public|t");
   });
+});
+
+test("a sign-in is refused while nobody can say whether the account is being deleted, and the log says so", async () => {
+  const api = await start();
+  await signedIn(api, MEMBER);
+  await admin(`ALTER TABLE app.erasure_pending RENAME TO elsewhere`);
+  logged.length = 0;
+  expect(await api.signIn(MEMBER)).toBeNull();
+  const lines = logged.filter((line) => line.includes("auth.deletion_unread"));
+  expect(lines).toHaveLength(1);
+  expect(lines[0]).toContain('"kind":');
+  expect(logged.join()).not.toContain(MEMBER);
+  await admin(`ALTER TABLE app.elsewhere RENAME TO erasure_pending`);
+  await signedIn(api, MEMBER);
 });

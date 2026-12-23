@@ -37,6 +37,8 @@ rules:
         - /apps/api/src/wiring/test-process.ts
         - /apps/api/src/wiring/test-page-app.ts
         - /apps/api/src/wiring/test-graph-app.ts
+        - /apps/api/src/wiring/test-cleanup-app.ts
+        - /apps/api/src/wiring/test-turn-app.ts
         # The PDS that tests start, or the address of a real one to test against.
         - /apps/api/src/libs/atproto/test-pds.ts
         # A one-shot tool run by hand and in CI to write the OpenFGA model, outside any service.

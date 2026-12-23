@@ -192,6 +192,8 @@ const EVENTS = [
   // Better Auth (src/libs/auth/): a message from the library at warn or above (its level as kind, never the
   // message, which can carry request data).
   "auth.library",
+  // Whether an account is being deleted could not be read at its sign-in, which is refused until it can: by class only.
+  "auth.deletion_unread",
   // The MCP server (src/libs/auth/agents.ts) failed a request out of band: its error class as kind.
   "agents.mcp_failed",
   // The automatic text checks (shared/text-safety): a flag raised (kind address, term or classifier), a classifier
