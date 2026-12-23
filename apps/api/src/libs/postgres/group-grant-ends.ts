@@ -42,6 +42,8 @@ export type GroupGrantEnds<E> = {
   notBefore(id: string, at: Date): Promise<void>;
   /** Drops all whose time is over by `by`: how many, and how many of those were never tried. */
   dropExpired(by: Date): Promise<{ readonly count: number; readonly untried: number }>;
+  /** How many are kept past their time, which happens only while no pass runs. */
+  overdue(): Promise<number>;
 };
 
 /** `keep` takes from a grant what revoking it needs; no more is stored. */
@@ -116,6 +118,11 @@ export function createGroupGrantEnds<V, E>({
         WITH dropped AS (DELETE FROM app.group_grant_end WHERE expires_at <= ${by}::timestamptz RETURNING attempts)
         SELECT count(*)::int AS count, (count(*) FILTER (WHERE attempts = 0))::int AS untried FROM dropped`);
       return row ?? { count: 0, untried: 0 };
+    },
+    async overdue() {
+      const [row] = await db.execute<{ count: number }>(sql`
+        SELECT count(*)::int AS count FROM app.group_grant_end WHERE expires_at <= now()`);
+      return row?.count ?? 0;
     },
   };
 }

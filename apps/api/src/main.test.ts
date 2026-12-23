@@ -11,6 +11,7 @@ import { createSpaceNotify } from "./shared/ingestion/space-notify.ts";
 import { type Did, parseDid } from "./shared/identity/index.ts";
 import { startTestMembers } from "./libs/auth/test-members.ts";
 import { startTestPostgres, type TestPostgres } from "./libs/postgres/test-database.ts";
+import { clientOf } from "./libs/valkey/client.ts";
 import { Relay } from "./libs/valkey/test-relay.ts";
 
 const apiDir = `${import.meta.dir}/..`;
@@ -239,12 +240,21 @@ describe("boot with its services", () => {
     expect({ health, code, logs }).toEqual({ health: 200, code: 0, logs: "" });
   }, 60_000);
 
-  test("deletes expired sign-in state and leases unused for an hour at each start, by jobs whose failures its health answer counts", async () => {
+  test("deletes expired sign-in state and leases unused for an hour at each start, by jobs whose failures its health answer counts, and has each other sweep on the schedule", async () => {
     const database = await postgres.migratedDatabase();
     // A Valkey database of its own: another boot on the same queue would do this one's job in its own Postgres.
     const own = { ...env, PG_DATABASE: database, VALKEY_QUEUE_URL: `${valkeyUrl}/7` };
     const states = () => postgres.sql(database, "SELECT string_agg(key, ',' ORDER BY key) FROM app.oauth_state");
     const leases = () => postgres.sql(database, "SELECT string_agg(key, ',' ORDER BY key) FROM app.work_lease");
+    const queue = clientOf({ url: own.VALKEY_QUEUE_URL, password: valkeyPassword as string, timeoutMs: 1_000 });
+    const sweeps = ["evidence", "notifications", "erasures", "abandoned-sign-ups", "agent-tokens", "sessions"];
+    /** When the queue has each sweep run, null for one it has no schedule of. */
+    const patterns = async () =>
+      Object.fromEntries(
+        await Promise.all(
+          sweeps.map(async (sweep) => [sweep, await queue.send("HGET", [`bull:${sweep}:repeat:all`, "pattern"])]),
+        ),
+      ) as Record<string, string | null>;
     for (const start of ["first", "second"]) {
       await postgres.sql(
         database,
@@ -287,12 +297,23 @@ describe("boot with its services", () => {
         pagesStuck: 0,
         pagesOldestS: 0,
         graphOldestS: 0,
+        grantsOverdue: 0,
+      });
+      while (performance.now() < deadline && Object.values(await patterns()).includes(null)) await Bun.sleep(100);
+      expect(await patterns()).toEqual({
+        evidence: "0 * * * *",
+        notifications: "0 * * * *",
+        erasures: "*/5 * * * *",
+        "abandoned-sign-ups": "0 * * * *",
+        "agent-tokens": "0 * * * *",
+        sessions: "0 * * * *",
       });
       child.kill("SIGTERM");
       expect(await child.exited).toBe(0);
     }
     expect(await states()).toBe("first-live,second-live");
     expect(await leases()).toBe("first-recent,second-recent");
+    queue.close();
   }, 90_000);
 
   test.each([

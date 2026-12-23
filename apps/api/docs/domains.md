@@ -6,7 +6,7 @@ params:
 ---
 
 Features are moving into `src/modules/<feature>/` (model, service, routes); this page shrinks as each moves. What it says
-of `src/domains/`, OpenFGA, plugin runs and hourly sweeps describes today
+of `src/domains/`, OpenFGA, and plugin runs describes today
 ([what changes, and when](../../../docs/current-status.md#rules-that-are-changing)).
 
 This page records behaviour of the code in `src/domains/` that a single file's name and types do not show. The
@@ -608,7 +608,7 @@ a late session, passkey, authenticator app, agent consent or agent token (trigge
 leaves a row under the ended session, which confirms nothing and lapses within five minutes. When a later step does not finish,
 `DELETE /me/account` answers 202 and the retry does the rest without them. The start is recorded once: asking again does
 not move it. From then on nobody else sees them, even while a later step fails and waits: their page, pictures and plugins
-answer others as if they were gone, and people search and the index leave them out. Page and graph work begins no write for them. An hourly retry (`createErasureRetry`, 60 s per run) takes up to 20 due DIDs, longest waiting first, finds
+answer others as if they were gone, and people search and the index leave them out. Page and graph work begins no write for them. A retry every five minutes (`createErasureRetry`, 60 s per run) takes up to 20 due DIDs, longest waiting first, finds
 each one's Better Auth user older than the erasure, runs the whole erasure again and deletes the user, whose foreign keys
 take its sessions, accounts, passkeys, two-factor rows and agent tokens and consents. A DID becomes due 15 minutes after
 its erasure began; a failed try waits an hour, doubling to a day. Once the user is gone the row is deleted, so finished

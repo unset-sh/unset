@@ -12,7 +12,12 @@ import { signUp } from "../libs/postgres/test-account.ts";
 import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
 import type { Did } from "../shared/identity/index.ts";
 import type { Logger } from "../shared/log/index.ts";
-import { createGrantEndPass } from "./group-grant-ends.ts";
+import { clientOf } from "../libs/valkey/client.ts";
+import { createJobs } from "../libs/valkey/jobs.ts";
+import { Relay } from "../libs/valkey/test-relay.ts";
+import { wipeQueue } from "../libs/valkey/test-wipe.ts";
+import { createGrantEndPass, wireGrantEnds } from "./group-grant-ends.ts";
+import { until } from "./test-process.ts";
 
 const MEMBER = `did:plc:${"a".repeat(24)}` as Did;
 const OTHER = `did:plc:${"b".repeat(24)}` as Did;
@@ -215,6 +220,35 @@ test("a grant under a key this copy lacks waits for one that has it; one that ca
   await pass();
   expect(await kept()).toBe("0");
 });
+
+test("one the queue was away for past its 24 hours is counted, and goes once the queue is back", async () => {
+  const [url, password] = [process.env.VALKEY_URL, process.env.VALKEY_PASSWORD];
+  if (!url || !password) throw new Error("group-grant-ends.integration.test.ts needs VALKEY_URL and VALKEY_PASSWORD");
+  const valkey = { url, password, timeoutMs: 1_000 };
+  const prefix = `grant-ends-test-${crypto.randomUUID()}`;
+  const relay = new Relay(url);
+  await relay.up();
+  await relay.down();
+  const jobs = createJobs({ valkey: { ...valkey, url: relay.url }, log, prefix, restoreEveryMs: 200 });
+  try {
+    await grantsOf(MEMBER).set(GROUP, grantAt("https://one.test", "rt-one"));
+    await leaves(MEMBER);
+    expect(await endsUnder().overdue()).toBe(0);
+    await admin(`UPDATE app.group_grant_end SET expires_at = now() - interval '2 hours'`);
+    wireGrantEnds({ log, ends: endsUnder(), revoke: () => Promise.reject(new Error("too late to ask")) }, jobs);
+    expect(await endsUnder().overdue()).toBe(1);
+    await relay.up();
+    await until(async () => (await kept()) === "0");
+    expect(await endsUnder().overdue()).toBe(0);
+    expect(logged).toContainEqual(["community.grant_unrevoked", { count: 1, reason: "never_tried" }]);
+  } finally {
+    await jobs.stop();
+    await relay.down();
+    const direct = clientOf(valkey);
+    await wipeQueue(direct, prefix);
+    direct.close();
+  }
+}, 60_000);
 
 test("no role but backend may read them", async () => {
   const readers = await admin(`SELECT string_agg(rolname, ',') FROM pg_roles

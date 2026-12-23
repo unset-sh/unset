@@ -905,6 +905,10 @@ dc exec postgres psql -U postgres -d unset -c \
   "SELECT did, attempts, due_at, owed_since FROM app.graph_due WHERE due_at <= now() OR attempts > 0 ORDER BY owed_since LIMIT 20"
 ```
 
+`grantsOverdue` counts what is left to revoke of deleted members' community grants past its 24 hours. A job drops each in
+time, every minute, so a number above 0 means that the job does not run: look at `queueAway` and `jobs.failed` with
+`job: community-grant-ends`. The rows go by themselves in its next run.
+
 OpenFGA serves Prometheus metrics on `openfga:2112/metrics` and Synapse on `synapse:9000/_synapse/metrics`. Neither
 port is published or routed by Traefik, so only containers on the same internal network reach them. Nothing scrapes
 them yet.
