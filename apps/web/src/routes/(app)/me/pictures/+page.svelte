@@ -283,7 +283,7 @@
             {/if}
           </div>
           <div class="flex flex-col gap-2">
-            <AvatarPicker chosen={data.avatar !== null} picture={fileOf(selected)} />
+            <AvatarPicker chosen={data.avatar !== null} version={data.profileCid} picture={fileOf(selected)} />
             <IconButton
               href={fileOf(selected)}
               download="picture-{selected.createdAt.slice(0, 10)}.webp"
@@ -358,7 +358,7 @@
           <p class="text-sm text-muted-foreground">
             Your avatar is part of your public page. Choose another, or go back to your generated one.
           </p>
-          <AvatarPicker chosen={data.avatar !== null} />
+          <AvatarPicker chosen={data.avatar !== null} version={data.profileCid} />
         {/if}
       </section>
     {/if}

@@ -17,7 +17,7 @@ import {
   withGeneratedAvatar,
 } from "./profile.ts";
 import type { StoreFailure } from "../../shared/store-failure.ts";
-import type { RecordStore } from "./store.ts";
+import { createVersionedRecord, type RecordStore } from "./store.ts";
 import {
   changeUnread,
   heldFor,
@@ -42,7 +42,7 @@ import {
 
 export type { StoreFailure } from "../../shared/store-failure.ts";
 
-export type ProfileStore = RecordStore<ProfileRecord, never>;
+export type ProfileStore = RecordStore<ProfileRecord>;
 
 /** The avatar's part in deleting a picture: a member who chose it gets their generated one back. */
 export const dropAvatarIn =
@@ -74,6 +74,8 @@ export type Profile = {
   /** The CID of the picture the member chose (profile.ts `chosenAvatar`); absent shows the generated avatar. */
   readonly avatar?: string;
 };
+/** The member's own profile with the version of its record (./store.ts `createVersionedRecord`). */
+export type OwnProfile = Profile & { readonly cid: string };
 
 export type ReadFailure = StoreFailure;
 export type WriteFailure = StoreFailure | "conflict";
@@ -110,8 +112,8 @@ export type ProfilesOptions = {
 };
 
 export function createProfiles(options: ProfilesOptions) {
-  const { store } = options;
-  const profileOf = async (did: Did, value: unknown): Promise<Profile> => {
+  const store = createVersionedRecord(options.store);
+  const profileOf = async (did: Did, { value, cid }: { value: unknown; cid: string }): Promise<OwnProfile> => {
     const handle = await options.handleOf(did);
     const fields: { [F in ProfileField]?: string } = {};
     for (const field of ["displayName", "description"] as const) {
@@ -119,25 +121,33 @@ export function createProfiles(options: ProfilesOptions) {
       if (read !== undefined) fields[field] = read;
     }
     const avatar = chosenAvatar(value);
-    return { did, ...(handle === undefined ? {} : { handle }), ...fields, ...(avatar === undefined ? {} : { avatar }) };
+    return {
+      did,
+      cid,
+      ...(handle === undefined ? {} : { handle }),
+      ...fields,
+      ...(avatar === undefined ? {} : { avatar }),
+    };
   };
 
   return {
-    async get(did: Did): Promise<{ ok: true; profile: Profile } | { ok: false; reason: ReadFailure }> {
+    async get(did: Did): Promise<{ ok: true; profile: OwnProfile } | { ok: false; reason: ReadFailure }> {
       const loaded = await store.load(did);
       if (!loaded.ok) return { ok: false, reason: loaded.failure };
-      return { ok: true, profile: await profileOf(did, loaded.value) };
+      return { ok: true, profile: await profileOf(did, loaded) };
     },
 
     /**
      * Changes the fields the edit names, removing any left empty after trimming; other fields are kept. A record without
      * a generated avatar gains one, uploaded before the compare-and-swap save; if that fails the edit saves without it.
      * `avatar` names a picture draft to show instead, or null for the generated one; left out, the avatar is kept.
+     * `cid` is the version the edit was chosen over: a record changed since, in any field, is a conflict.
      */
     async edit(
       did: Did,
       raw: { readonly [F in ProfileField]?: unknown } & { readonly avatar?: string | null },
-    ): Promise<{ ok: true; profile: Profile } | ({ ok: false } & EditRefusal)> {
+      cid: string,
+    ): Promise<{ ok: true; profile: OwnProfile } | ({ ok: false } & EditRefusal)> {
       const parsed = parseEdit(raw, options.official(did));
       if (!parsed.ok) return { ok: false, reason: "field_refused", field: parsed.field, code: parsed.code };
       let picture: StoredBlob | null | undefined = raw.avatar === null ? null : undefined;
@@ -155,17 +165,14 @@ export function createProfiles(options: ProfilesOptions) {
       const loaded = await store.load(did);
       const avatar =
         loaded.ok && !holdsGeneratedAvatar(loaded.value) ? await uploadGeneratedAvatar(options.avatar, did) : undefined;
-      let written: unknown = null;
-      const saved = await store.save(did, (existing) => {
-        const built = withEdit(parsed.edit, existing, options.now());
-        if (!built.ok) return built;
-        const generated = avatar === undefined ? built.record : withGeneratedAvatar(built.record, avatar);
-        const record = picture === undefined ? generated : withAvatar(generated, picture);
-        written = record;
-        return { ok: true, record };
+      const fields = [...Object.keys(parsed.edit), ...(picture === undefined ? [] : ["avatar"])];
+      const saved = await store.save(did, { cid, fields }, (existing) => {
+        const { record } = withEdit(parsed.edit, existing, options.now());
+        const generated = avatar === undefined ? record : withGeneratedAvatar(record, avatar);
+        return picture === undefined ? generated : withAvatar(generated, picture);
       });
-      if (!saved.ok) return { ok: false, reason: "code" in saved ? saved.code : saved.failure };
-      return { ok: true, profile: await profileOf(did, written) };
+      if (!saved.ok) return { ok: false, reason: saved.failure };
+      return { ok: true, profile: await profileOf(did, saved) };
     },
   };
 }
