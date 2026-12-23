@@ -1,5 +1,5 @@
 // The composition root: it refuses to start while Better Auth's telemetry variables are set, whatever else is
-// configured (better-auth.ts TELEMETRY_VARIABLES), and with its required configuration on real Postgres, OpenFGA and
+// configured (better-auth.ts TELEMETRY_VARIABLES), and with its required configuration on real Postgres and
 // Valkey it starts, answers its probe and exits cleanly on SIGTERM. The processes that use Postgres refuse to start
 // on a database that lacks one of their migrations. Fails, never skips, without those services.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
@@ -40,8 +40,6 @@ describe("boot", () => {
   });
 });
 
-const fgaUrl = process.env.FGA_URL ?? "http://127.0.0.1:8080";
-const fgaKey = process.env.FGA_KEY ?? "local-only-openfga-key";
 const valkeyUrl = process.env.VALKEY_URL;
 const valkeyPassword = process.env.VALKEY_PASSWORD;
 
@@ -64,53 +62,6 @@ const secretFile = async (name: string, value: string): Promise<string> => {
   return path;
 };
 
-const fgaStore = async (): Promise<{ storeId: string; modelId: string }> => {
-  const made = await fetch(`${fgaUrl}/stores`, {
-    method: "POST",
-    headers: { authorization: `Bearer ${fgaKey}`, "content-type": "application/json" },
-    body: JSON.stringify({ name: `boot-${crypto.randomUUID()}` }),
-  });
-  if (!made.ok) throw new Error(`OpenFGA store not created: ${made.status}`);
-  const { id: storeId } = (await made.json()) as { id: string };
-  const writer = Bun.spawn(["bun", "src/openfga/write-model.ts"], {
-    cwd: `${apiDir}/../../packages/authz`,
-    env: { PATH: process.env.PATH ?? "", FGA_URL: fgaUrl, FGA_KEY: fgaKey, FGA_STORE_ID: storeId },
-    stdout: "pipe",
-    stderr: "inherit",
-  });
-  const [code, out] = await Promise.all([writer.exited, new Response(writer.stdout).text()]);
-  if (code !== 0) throw new Error(`OpenFGA model not written: exit ${code}`);
-  return { storeId, modelId: out.trim() };
-};
-
-/** A model in the same store with one relation the API's own does not have, as after a change of the model. */
-const anotherModel = async (): Promise<string> => {
-  const models = `${fgaUrl}/stores/${env.OPENFGA_STORE_ID}/authorization-models`;
-  const headers = { authorization: `Bearer ${fgaKey}`, "content-type": "application/json" };
-  const read = await fetch(`${models}/${env.OPENFGA_MODEL_ID}`, { headers });
-  const { authorization_model: own } = (await read.json()) as {
-    authorization_model: {
-      schema_version: string;
-      type_definitions: {
-        type: string;
-        relations: Record<string, object>;
-        metadata: { relations: Record<string, object> };
-      }[];
-    };
-  };
-  const installation = own.type_definitions.find(({ type }) => type === "installation");
-  if (installation === undefined) throw new Error("the model has no installation");
-  installation.relations.granted_more = { this: {} };
-  installation.metadata.relations.granted_more = { directly_related_user_types: [{ type: "member" }] };
-  const written = await fetch(models, {
-    method: "POST",
-    headers,
-    body: JSON.stringify({ schema_version: own.schema_version, type_definitions: own.type_definitions }),
-  });
-  if (!written.ok) throw new Error(`OpenFGA model not written: ${written.status}`);
-  return ((await written.json()) as { authorization_model_id: string }).authorization_model_id;
-};
-
 beforeAll(async () => {
   if (valkeyUrl === undefined || valkeyPassword === undefined) {
     throw new Error("The boot test needs VALKEY_URL and VALKEY_PASSWORD for a Valkey.");
@@ -120,7 +71,6 @@ beforeAll(async () => {
   const database = await postgres.migratedDatabase();
   const backend = await postgres.connectionAs(database, "backend");
   const auth = await postgres.connectionAs(database, "backend_auth");
-  const { storeId, modelId } = await fgaStore();
   probePort = freePort();
   env = {
     PATH: process.env.PATH ?? "",
@@ -139,10 +89,6 @@ beforeAll(async () => {
     PG_AUTH_PASSWORD_FILE: await secretFile("pg-auth-password", auth.password),
     PG_POOL_MAX: "2",
     PG_SSLMODE: "disable",
-    OPENFGA_URL: fgaUrl,
-    OPENFGA_STORE_ID: storeId,
-    OPENFGA_MODEL_ID: modelId,
-    OPENFGA_KEY_FILE: await secretFile("openfga-key", fgaKey),
     BETTER_AUTH_SECRETS_FILE: await secretFile("better-auth-secrets", `1:${"s".repeat(48)}`),
     SEAL_KEYRING_FILE: await secretFile(
       "seal-keyring",
@@ -189,20 +135,6 @@ const signedIn = async (did: Did): Promise<string> => {
      INSERT INTO appview.page_change (did, due_at) VALUES ('${did}', now() + interval '1 hour')`,
   );
   return token;
-};
-
-/** The first status its probe answers, ready or not. */
-const answerWithin = async (child: Bun.Subprocess, ms: number, port: number): Promise<number | undefined> => {
-  const deadline = performance.now() + ms;
-  while (performance.now() < deadline && child.exitCode === null) {
-    const status = await fetch(`http://127.0.0.1:${port}/health`).then(
-      (r) => r.status,
-      () => undefined,
-    );
-    if (status !== undefined) return status;
-    await Bun.sleep(250);
-  }
-  return undefined;
 };
 
 const healthWithin = async (child: Bun.Subprocess, ms: number, port = probePort): Promise<number | undefined> => {
@@ -274,80 +206,25 @@ describe("boot with its services", () => {
     expect(await states()).toBe("first-live,second-live");
   }, 90_000);
 
-  test.each([
-    ["Postgres decides unless told otherwise", {}, 200],
-    ["OpenFGA decides again when asked to", { AUTHZ_MODE: "openfga" }, 403],
-  ])(
-    "%s",
-    async (what, mode, status) => {
-      const did = parseDid(`did:plc:${(status === 200 ? "d" : "e").repeat(24)}`) as Did;
-      // Whose account this is, only Postgres was told.
-      const token = await signedIn(did);
-      const [listen, probe, calls] = [freePort(), freePort(), freePort()];
-      const child = Bun.spawn(["bun", "src/main.ts"], {
-        cwd: apiDir,
-        env: {
-          ...env,
-          ...mode,
-          LISTEN_PORT: String(listen),
-          PROBE_PORT: String(probe),
-          PLUGIN_CALLS_PORT: String(calls),
-        },
-        stdout: "ignore",
-        stderr: "inherit",
-        timeout: 60_000,
-      });
-      expect(await healthWithin(child, 30_000, probe)).toBe(200);
-      const answer = await fetch(`http://127.0.0.1:${listen}/me/passkeys`, {
-        headers: { authorization: `Bearer ${token}` },
-      });
-      child.kill("SIGTERM");
-      expect({ what, status: answer.status, exit: await child.exited }).toEqual({ what, status, exit: 0 });
-    },
-    60_000,
-  );
-
-  // OpenFGA decides with `compare` too: Postgres is only asked beside it, so there is nothing to serve by without it.
-  test.each([
-    ["postgres", { own: true, other: true, away: true }],
-    ["compare", { own: true, other: false, away: false }],
-    ["openfga", { own: true, other: false, away: false }],
-  ])(
-    "with AUTHZ_MODE=%s is ready by whoever decides, whether OpenFGA has its own model, another one or is away",
-    async (mode, expected) => {
-      const openfga = {
-        own: {},
-        other: { OPENFGA_MODEL_ID: await anotherModel() },
-        away: { OPENFGA_URL: "http://127.0.0.1:9" },
-      };
-      const ready = async (settings: Record<string, string>) => {
-        const [listen, probe, calls] = [freePort(), freePort(), freePort()];
-        const child = Bun.spawn(["bun", "src/main.ts"], {
-          cwd: apiDir,
-          env: {
-            ...env,
-            ...settings,
-            AUTHZ_MODE: mode,
-            LISTEN_PORT: String(listen),
-            PROBE_PORT: String(probe),
-            PLUGIN_CALLS_PORT: String(calls),
-          },
-          stdout: "ignore",
-          stderr: "ignore",
-          timeout: 60_000,
-        });
-        // It runs and answers; what it answers then has to stay for a while to count as not ready.
-        const answered = await answerWithin(child, 30_000, probe);
-        const health = answered === 200 ? answered : await healthWithin(child, 3_000, probe);
-        child.kill("SIGTERM");
-        expect({ answered: typeof answered, exit: await child.exited }).toEqual({ answered: "number", exit: 0 });
-        return health === 200;
-      };
-      const [own, other, away] = await Promise.all([ready(openfga.own), ready(openfga.other), ready(openfga.away)]);
-      expect({ own, other, away }).toEqual(expected);
-    },
-    90_000,
-  );
+  test("serves a member their account, and nobody without a session, with only Postgres to decide", async () => {
+    const did = parseDid(`did:plc:${"d".repeat(24)}`) as Did;
+    const token = await signedIn(did);
+    const [listen, probe, calls] = [freePort(), freePort(), freePort()];
+    const child = Bun.spawn(["bun", "src/main.ts"], {
+      cwd: apiDir,
+      env: { ...env, LISTEN_PORT: String(listen), PROBE_PORT: String(probe), PLUGIN_CALLS_PORT: String(calls) },
+      stdout: "ignore",
+      stderr: "inherit",
+      timeout: 60_000,
+    });
+    expect(Object.keys(env).filter((key) => /FGA|AUTHZ/.test(key))).toEqual([]);
+    expect(await healthWithin(child, 30_000, probe)).toBe(200);
+    const passkeys = (headers: Record<string, string>) =>
+      fetch(`http://127.0.0.1:${listen}/me/passkeys`, { headers }).then(({ status }) => status);
+    const answers = { member: await passkeys({ authorization: `Bearer ${token}` }), visitor: await passkeys({}) };
+    child.kill("SIGTERM");
+    expect({ answers, exit: await child.exited }).toEqual({ answers: { member: 200, visitor: 401 }, exit: 0 });
+  }, 60_000);
 
   test("serves members while the queue is away, also from its start, and its health answer shows the outage", async () => {
     const database = await postgres.migratedDatabase();
@@ -362,7 +239,6 @@ describe("boot with its services", () => {
       env: {
         ...env,
         PG_DATABASE: database,
-        AUTHZ_MODE: "postgres",
         VALKEY_QUEUE_URL: queueUrl,
         LISTEN_PORT: String(listen),
         PROBE_PORT: String(probe),
@@ -422,37 +298,6 @@ describe("boot with its services", () => {
     }
     expect(child.exitCode).toBe(0);
   }, 90_000);
-
-  test("comparing the two that can decide, reports what it counted as it stops, naming nobody", async () => {
-    const did = parseDid(`did:plc:${"c".repeat(24)}`) as Did;
-    // OpenFGA was never told whose account this is, so it denies its owner what Postgres would allow.
-    const token = await signedIn(did);
-    // Its own ports: the other boot runs beside it.
-    const [listen, probe, calls] = [freePort(), freePort(), freePort()];
-    const child = Bun.spawn(["bun", "src/main.ts"], {
-      cwd: apiDir,
-      env: {
-        ...env,
-        AUTHZ_MODE: "compare",
-        LISTEN_PORT: String(listen),
-        PROBE_PORT: String(probe),
-        PLUGIN_CALLS_PORT: String(calls),
-      },
-      stdout: "pipe",
-      stderr: "pipe",
-    });
-    const output = Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text()]);
-    expect(await healthWithin(child, 30_000, probe)).toBe(200);
-    const answer = await fetch(`http://127.0.0.1:${listen}/me/passkeys`, {
-      headers: { authorization: `Bearer ${token}` },
-    });
-    expect(answer.status).toBe(403);
-    child.kill("SIGTERM");
-    expect(await child.exited).toBe(0);
-    const lines = (await output).join("");
-    for (const said of ["authz.compared", "authz.wider", "deny_allow"]) expect(lines).toContain(`"${said}"`);
-    expect(lines).not.toContain(did);
-  }, 60_000);
 
   test("a space host's word that an inbox changed has its owner visited, once", async () => {
     const database = await postgres.migratedDatabase();

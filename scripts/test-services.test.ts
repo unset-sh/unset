@@ -7,7 +7,6 @@ const root = join(import.meta.dir, "..");
 const markers: Record<Service, RegExp> = {
   postgres: /startTestPostgres\(|startIndexDatabase\(|startDoorDatabase\(/,
   valkey: /process\.env\.VALKEY_URL/,
-  openfga: /process\.env\.FGA_URL|startTestOpenFga\(/,
   synapse: /process\.env\.SYNAPSE|env\("SYNAPSE_URL"\)/,
   docker: /process\.env\.HEALTH_STACK/,
 };
@@ -43,7 +42,6 @@ test("a test that reads a service's variables is listed under that service", asy
 test.each<[Service, string]>([
   ["postgres", "await startTestPostgres()"],
   ["valkey", "process.env.VALKEY_URL"],
-  ["openfga", "await startTestOpenFga(fetch)"],
   ["synapse", 'env("SYNAPSE_URL")'],
   ["docker", "process.env.HEALTH_STACK"],
 ])("an unlisted test that uses %s is found", (service, source) => {

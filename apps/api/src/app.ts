@@ -67,7 +67,7 @@ export type InternalApiDeps = health.HealthDeps &
 
 /**
  * A throwing `may` is no decision: the same `unavailable` a route already refuses with 503, before it calls the PDS,
- * the store, or anything else. The authorizer in packages/authz already answers `unavailable` instead of throwing;
+ * the store, or anything else. The authorizer (libs/postgres/authorizer.ts) already answers `unavailable` instead of throwing;
  * this covers a check that throws anyway.
  */
 function withDecision(authorizer: Authorizer): Authorizer {
@@ -79,7 +79,6 @@ function withDecision(authorizer: Authorizer): Authorizer {
         return "unavailable";
       }
     },
-    ready: () => authorizer.ready(),
   };
 }
 

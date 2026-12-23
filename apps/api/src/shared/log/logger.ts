@@ -122,20 +122,6 @@ const EVENTS = [
   // A revocation that failed when a grant ended (libs/atproto/oauth/grant.ts: the last browser's sign-out, a
   // refused callback's stray grant, or a lock or count that failed). `kind` is the class name. No DID.
   "oauth.revoke_failed",
-  // A fact the API wrote to OpenFGA (libs/openfga): the fact's kind, and its op (record, retract or forget) as
-  // phase. No DID, plugin, level or store id.
-  "authz.fact_changed",
-  // Recording an owner fact failed. `kind` is the error class. No DID, URL or store id.
-  "openfga.fact_failed",
-  // OpenFGA and Postgres compared (wiring/authz.ts, AUTHZ_MODE=compare): decisions both answered, those only OpenFGA
-  // was asked, and each difference with the action as kind and the two answers, OpenFGA's first, as reason. Counts only.
-  "authz.compared",
-  "authz.compare_skipped",
-  "authz.differs",
-  // Decisions that differ only because the page's level was copied and its record has not confirmed it yet.
-  "authz.compare_unverified",
-  // Postgres would allow what OpenFGA just denied: the action as kind, at most once a minute each.
-  "authz.wider",
   // Members' page levels in Postgres at each daily page sweep (wiring/page-job.ts), by kind: verified, unverified or missing.
   "authz.levels",
   "authz.levels_uncounted",
@@ -152,9 +138,6 @@ const EVENTS = [
   "plugin.leftovers_done",
   // The API could not queue an event about a member for their plugins (modules/plugins/events.ts raiseFor). No member.
   "plugin.event_raise_failed",
-  // A failed install whose earlier record or its tuples could not be put back (modules/plugins install). No member or
-  // plugin.
-  "plugin.install_rollback_failed",
   // Deleting an account stopped part-way (modules/account/erasure.ts): the step that did not finish as reason (chat,
   // rows, grant or facts) only. No DID, user id or localpart.
   "account.erase_incomplete",
@@ -208,7 +191,6 @@ const EVENTS = [
   "sign_in.inbox_failed",
   "sign_in.account_check_failed",
   "sign_in.page_sync_failed",
-  "sign_in.plugin_sync_failed",
   "graph.untell_failed",
   "graph.pending_failed",
   "graph.requeue_failed",

@@ -9,7 +9,7 @@ Unset for Alex.
 - [docs/README.md](docs/README.md) maps the apps, packages and services, and says where each change belongs.
 - [docs/adding-a-feature.md](docs/adding-a-feature.md) lists the steps a new feature needs (lexicon, API route,
   authorization, error catalog, OAuth scope, web page).
-- [docs/testing.md](docs/testing.md) says how to run the tests and which ones need Postgres, Valkey or OpenFGA.
+- [docs/testing.md](docs/testing.md) says how to run the tests and which ones need Postgres or Valkey.
 - [docs/configuration.md](docs/configuration.md) and [docs/env/](docs/env) list the settings each app reads.
 - Each folder's `AGENTS.md` holds the rules for that folder; the root [AGENTS.md](AGENTS.md) holds the shared ones.
 

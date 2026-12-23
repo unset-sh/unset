@@ -46,7 +46,6 @@ describe("the build context", () => {
       `!${APP}/tsconfig.json`,
       `!${APP}/src/`,
       "!packages/authz/src/",
-      "!packages/authz/model/",
       "!packages/card-grid/src/",
       "!packages/db/src/",
       "!packages/db/migrations/",
@@ -86,10 +85,9 @@ describe("the build context", () => {
     expect(included("packages/lexicons/src/index.test.ts")).toBe(false);
   });
 
-  test("holds packages/authz and its model, but not its tests", () => {
-    expect(included("packages/authz/src/openfga/index.ts")).toBe(true);
-    expect(included("packages/authz/model/core.fga")).toBe(true);
-    expect(included("packages/authz/src/openfga/openfga.test.ts")).toBe(false);
+  test("holds packages/authz, but not its tests", () => {
+    expect(included("packages/authz/src/visibility.ts")).toBe(true);
+    expect(included("packages/authz/src/visibility.test.ts")).toBe(false);
   });
 
   test("holds packages/card-grid, but not its tests", () => {
@@ -174,9 +172,7 @@ describe("the build context", () => {
   });
 
   test("a package file left out is found, with who imports it", () => {
-    const left = "packages/authz/src/openfga/index.ts";
-    expect(missingImports((path) => path !== left && inImage(path))).toEqual([
-      `${APP}/src/libs/openfga/compare-cli.ts -> ${left}`,
-    ]);
+    const left = "packages/seal/src/index.ts";
+    expect(missingImports((path) => path !== left && inImage(path))).toEqual([`${APP}/src/config.ts -> ${left}`]);
   });
 });

@@ -17,7 +17,6 @@ import { twoFactor } from "better-auth/plugins/two-factor";
 import { inArray, like, or } from "drizzle-orm";
 import { CONSENT_SCOPES } from "../../modules/agents/contracts.ts";
 import type { Fetch } from "../egress/index.ts";
-import type { AuthzFacts } from "../../shared/authz/index.ts";
 import { type Did, parseDid } from "../../shared/identity/index.ts";
 import { StoreError } from "../../shared/store-error.ts";
 import type { Secret } from "@unset-sh/server-kit";
@@ -124,8 +123,6 @@ export type AuthOptions = {
   /** Web's origin, the one trusted origin: a request that carries a cookie must come from it. */
   readonly webOrigin: string;
   readonly grant: Grant;
-  /** Where a sign-in records that the member owns their profile and account (shared/authz). */
-  readonly facts: Pick<AuthzFacts, "recordProfileOwner" | "recordAccountOwner">;
   /**
    * Erases everything unset.sh keeps about a user but the user row itself (user-erasure.ts), before Better Auth deletes
    * it. Throws when a step did not finish; the user then stays, so the member can try again and the hourly retry finds it.
@@ -248,7 +245,7 @@ export function createAuth(options: AuthOptions) {
         allowDynamicClientRegistration: false,
       }),
       cimd({ fetchClientMetadataResource: options.clientMetadataFetch, metadataProfile: "mcp-2026-07-28" }),
-      atproto(options.grant, options.facts, options.returned),
+      atproto(options.grant, options.returned),
       // Passkeys and security keys (WebAuthn) with web's host as relying party. Every use asks for user verification,
       // so a passkey alone is two factors; a key that cannot verify its user is refused. Discoverable.
       // An authenticator app (TOTP) and backup codes as further ways to confirm, reached only through `auth.api`
