@@ -38,12 +38,14 @@ import { createNotificationStore } from "../libs/postgres/notification-store.ts"
 import { createPageNarrowings } from "../libs/postgres/page-narrowings.ts";
 import { createPostgresAuthorizer, createProfileLevels, createStandings } from "../libs/postgres/authorizer.ts";
 import { createPool, type Pool } from "../libs/postgres/pool.ts";
+import { nothingHidden } from "../libs/postgres/test-choices.ts";
 import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
 import { createNotifications } from "../modules/notifications/service.ts";
 import { createLogger } from "../shared/log/index.ts";
 import { internalApi } from "../app.ts";
 import { testDeps, WEB_ORIGIN } from "./test-deps/index.ts";
 import { sampleOf } from "./test-deps/route-samples.ts";
+import { silent } from "../libs/postgres/test-log.ts";
 
 const did = (name: string) => parseDid(`did:plc:${name.padEnd(24, "a")}`) as Did;
 
@@ -452,6 +454,7 @@ beforeAll(async () => {
     service: "test",
     max: 1,
     connectTimeoutS: 1,
+    log: silent,
   });
   /** As wiring/authz.ts puts them together. */
   const together = (authorizer: Authorizer, database: Pool): Deciding => ({
@@ -1101,7 +1104,7 @@ const OPERATIONS: Parameters<typeof testDeps>[0] = {
     takeStepUp: async () => null,
   },
   notifications: {
-    list: forSession({ ok: true, list: { entries: [], count: 0, more: false } }),
+    list: forSession({ ok: true, list: { entries: [], count: 0, more: false, waiting: false } }),
     markSeen: forSession({ ok: true }),
   },
   deletionRequests: { ...testDeps().deletionRequests, current: forSession(null) },
@@ -1139,6 +1142,7 @@ describe("a member's own routes", () => {
       store,
       (headers) => members.sessions.viewer(headers),
       async () => ({ status: "invalid" }),
+      nothingHidden(pool),
     );
     const as = (viewer: Did, path: string, body?: unknown) =>
       ask(path, viewer, {}, body === undefined ? {} : { method: "POST", body: JSON.stringify(body) }, {

@@ -26,6 +26,7 @@ import type { Logger } from "../shared/log/index.ts";
 import { wireAuth } from "./auth.ts";
 import { wirePageCards } from "./page-cards.ts";
 import { wirePlugins } from "./plugins.ts";
+import { silent } from "../libs/postgres/test-log.ts";
 
 const log: Logger = { info: () => {}, warn: () => {}, error: () => {}, logError: () => undefined };
 const keyring = parseKeyring(JSON.stringify({ active: "k1", keys: { k1: Buffer.alloc(32, 7).toString("base64") } }));
@@ -51,17 +52,20 @@ afterAll(() => postgres.stop());
 
 /** One API process's pools. */
 function database(LOCK_POOL_MAX: number): Database {
-  const made = createDatabase({
-    PG_HOST: connection.hostname,
-    PG_PORT: connection.port,
-    PG_DATABASE: connection.database,
-    PG_USER: connection.username,
-    PG_PASSWORD: { reveal: () => connection.password },
-    PG_SSLMODE: "disable",
-    PG_POOL_MAX: 2,
-    LOCK_POOL_MAX,
-    PG_CONNECT_TIMEOUT_S: 5,
-  } as unknown as Parameters<typeof createDatabase>[0]);
+  const made = createDatabase(
+    {
+      PG_HOST: connection.hostname,
+      PG_PORT: connection.port,
+      PG_DATABASE: connection.database,
+      PG_USER: connection.username,
+      PG_PASSWORD: { reveal: () => connection.password },
+      PG_SSLMODE: "disable",
+      PG_POOL_MAX: 2,
+      LOCK_POOL_MAX,
+      PG_CONNECT_TIMEOUT_S: 5,
+    } as unknown as Parameters<typeof createDatabase>[0],
+    { warn: () => undefined },
+  );
   open.push(made);
   return made;
 }
@@ -177,6 +181,7 @@ test.each([
     connection: await postgres.connectionAs(name, "backend_auth"),
     max: 2,
     connectTimeoutS: 5,
+    log: silent,
   });
   try {
     const token = await signedIn.signIn(member);
@@ -210,13 +215,13 @@ test.each([
           // The erasure's first step.
           find: async () => {
             if (loses) {
-              await postgres.sql(name, endHolders(LockNamespace.signIn));
+              await postgres.sql(name, endHolders(LockNamespace.signIn, `@atproto-oauth-client-${member}`));
             }
             return null;
           },
         },
       } as never,
-      {} as never,
+      { notificationSettings: {} } as never,
       {} as never,
       { storedValues: { forget: async () => undefined } } as never,
     );

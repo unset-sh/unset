@@ -106,14 +106,21 @@ export type AccessEnded = {
    * graph job in case the caller is cut off, and tells answers already on their way that the pages it closes have
    * changed. What lets the person in and is not checked yet is `stale` from then on (`GIVES_UP`). `records` names what they meant, where it is known; asked again with nothing left there, it stays what it
    * was. `finished` takes the visit back. `kept` is false when either account is erased or being erased: no row
-   * names it then, so the caller has to finish `ended` itself.
+   * names it then, so the caller has to finish `ended` itself. Asked with `since` (`versions`), it records nothing and
+   * answers null when either ended something after that. The `since` it answers is from right after this ask.
    */
   readonly begin: (
     ask: Pick<Ended, "actor" | "other" | "askedAt"> & {
       readonly actions: readonly EndedAction[];
       readonly records?: Readonly<Partial<Record<EndedAction, Seen | undefined>>>;
+      readonly since?: string;
     },
-  ) => Promise<{ readonly ended: readonly Ended[]; readonly kept: boolean; readonly finished: () => Promise<void> }>;
+  ) => Promise<{
+    readonly ended: readonly Ended[];
+    readonly kept: boolean;
+    readonly since: string;
+    readonly finished: () => Promise<void>;
+  } | null>;
   /**
    * Names the last time either of two people ended anything, with anyone. It stays when what they ended is finished, so
    * someone who lets the other in compares it with the one from before they began, and what was ended since then wins.

@@ -152,7 +152,11 @@ or none, `deploy.sh` stops both copies, waits until they are gone and only then 
 with errors for a minute or so. The first commit with migration `20261223000500_work_lease` is such a change, and so is
 going back to one from before it. The name changes too when a running copy would save something where the new ones do
 not read it, as with a look saved in the page (`page-look`,
-[0032](../../../docs/decisions/0032-a-look-is-part-of-its-page.md)). Use this `deploy.sh` for going back too: that
+[0032](../../../docs/decisions/0032-a-look-is-part-of-its-page.md)), or would show what the new ones hide, as with a
+sender hidden in Postgres (`inbox-choices`,
+[0031](../../../docs/decisions/0031-the-inbox-reads-what-a-member-hides-from-postgres.md)) or an event a member was told
+of already or that was taken back (`notice-events`,
+[One event, one notice](../../../docs/protocol/notification-settings.md#one-event-one-notice)). Use this `deploy.sh` for going back too: that
 commit's own does not stop them.
 
 ### Keep room on the nodes
@@ -164,7 +168,7 @@ every volume. Measured on one build of six images, and by removing 63 old ones f
 | -------------------------- | ------------------------------------------------------------------------------------------ | --------------------------------------------- |
 | Volume disk, each node     | About 4 GiB while `images.sh` runs, and 12 GiB that Longhorn must still be able to promise | When the build ends                           |
 | Registry volume, each node | About 0.14 GiB, of 20                                                                      | Never: nothing deletes images there           |
-| System disk                | About 0.8 GiB on a node that runs every image, less elsewhere                              | When the kubelet clears old images, or you do |
+| System disk                | About 0.8 GiB on every node, because each keeps all our services' images                   | When the kubelet clears old images, or you do |
 
 - **Keep 10 GiB of the system disk free on each node,** and look before each deployment: `df -h /`. The kubelet starts to
   delete unused images only when the disk is 85 per cent full, and stops pods to make room when 5 per cent is left
@@ -191,21 +195,30 @@ To make room on a system disk, remove images on that node, never in the registry
 
 `network-test.sh` prints `ok`, `WRONG` or `UNCLEAR` for each path. A closed path is `ok` only if something else gets through
 to the same address at that moment, so it puts a pod without limits on each node (`network-control.yaml`) and removes it
-again. `postgres-log-test.sh` sends each database slow and refused statements with a made-up password verifier, and
-fails if one reaches a log. Statements are not logged, so no log names a slow query either.
+again. `postgres-log-test.sh` sends each database slow and refused statements with a made-up password verifier and DID, and
+fails if one reaches a log, or if a statement was not refused with the expected SQLSTATE. Statements are not logged, so no
+log names a slow query either.
 
-The database logs can still hold a value in two cases, which no setting used here closes:
+A refused statement is not in the database's log, because its error quotes the key or row, such as a member's DID. Look
+in the log of the API, its worker or the indexer: each writes `database.refused` with the SQLSTATE
+(https://www.postgresql.org/docs/18/errcodes-appendix.html) and the constraint. The first of a kind is written at once,
+and those that follow as a `count` each minute. A failed migration writes
+`migrate.failed` with the SQLSTATE. `log_error_verbosity: terse`, which removes the detail on Compose, does not help here:
+CloudNativePG fixes the log to `csvlog`, and Postgres writes the detail there at every setting.
 
-- When a Postgres process crashes, the server logs the statement that process was running, up to its first
-  1,024 bytes.
-- An error's own message or detail can quote a value, such as the key that was already taken or a word it could not read.
+`log_min_messages: log`, which does this, also leaves out Postgres's warnings and the errors of its own background work,
+such as a failed vacuum. What ends a session or the server is still logged. To look for the rest, set it to `warning` in
+`../../services/postgres/kubernetes.yaml` for as long as you need it, and treat the log as holding members' identifiers.
 
-Treat these logs as private, and replace a role's password if a crash was logged while it was being set.
-`log_error_verbosity: terse`, which removes the detail on Compose, does not help here: CloudNativePG fixes the log to
-`csvlog`, and Postgres writes the detail there at every setting.
+The log can still hold a value when a Postgres process crashes: the server logs the statement that process was running,
+up to its first 1,024 bytes. Treat these logs as private, and replace a role's password if a crash was logged while it was
+being set.
 
-No log here has an age limit. The kubelet keeps a container's last files by size
-(https://kubernetes.io/docs/concepts/cluster-administration/logging/), so a quiet container's lines stay for months.
+Kubernetes gives a log no age limit: the kubelet starts a new file at a size only
+(https://kubernetes.io/docs/concepts/cluster-administration/logging/), so a quiet container's lines would stay for months.
+Each node therefore needs a daily job, which the role `container_logs` of the playbook that sets up the nodes installs. It
+starts a new file for every running container and deletes those closed 29 days ago or more. `kubectl logs` then shows a day
+at most; older files are in `/var/log/pods` on the node. A backup of a node's system disk keeps its logs for longer.
 
 `smoke.ts` signs up a new member on the PDS, confirms the mailed
 code, makes a profile with a picture, opens it signed out, signs in again, uses a plugin, and writes a record straight to
@@ -261,11 +274,30 @@ This runs one of them as the `migrate` Job runs, with its image and login; for `
 ./cluster.sh kubectl -n unset logs -f job/plugin-switch
 ```
 
-It has not been run on a cluster yet. `smoke.ts` uses the Hello plugin, so approve it first.
+It prints `on, change <number>`. `smoke.ts` uses the Hello plugin, so approve it first.
 
 ## When a node stops
 
-This is what the parts promise by their documentation. No node has been stopped here to see it.
+Two cases differ. **A drained node** (`kubectl drain`, before maintenance) hands its pods over in order: this was tried on
+two nodes, one after the other, and nothing was lost. **A lost node** stops without a word. That has not been tried here,
+and what follows about it is what the parts promise by their documentation.
+
+### After a drain
+
+| Part                        | From the new pod until it is ready                                                                        |
+| --------------------------- | --------------------------------------------------------------------------------------------------------- |
+| Plugin runner, image worker | About 5 seconds when the new node has the image, 75 to 80 when it had to wait for the image registry      |
+| PLC server and its database | 80 to 100 seconds, before the server waited for its database instead of restarting; the database takes 35 |
+| RustFS                      | About 25 seconds                                                                                          |
+| Tap, queue Valkey           | About 40 seconds                                                                                          |
+| PDS                         | Not on a drained node, so not tried                                                                       |
+| Postgres                    | About 4 seconds until another copy leads, and about 100 until there are three copies again                |
+
+The image registry moves too, and for 25 to 50 seconds no node can pull from it. So the DaemonSet `images` keeps the
+images of all our services on every node. `deploy.sh` does not wait for it: after a deployment, look before you drain a node.
+`./cluster.sh kubectl -n unset rollout status daemonset/images` ends when every node has them.
+
+### After a loss
 
 - **No address moves.** A client whose node is gone must use another one.
 - **With copies elsewhere:** web, the API, `handle-dns`, Traefik and Postgres. Web needs a ready API, and the API

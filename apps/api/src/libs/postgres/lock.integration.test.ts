@@ -4,10 +4,12 @@
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { type AddressInfo, connect, createServer, type Socket } from "node:net";
 import type { LogEvent, LogFields, Logger } from "../../shared/log/index.ts";
-import { LockError, LockNamespace, type LockPool, withAdvisoryLock } from "./lock.ts";
+import { LockError, LockNamespace, lockNumber, type LockPool, withAdvisoryLock } from "./lock.ts";
 import { MIGRATE_LOCK_ID } from "@unset-sh/db/migrate";
+import { lockedOn } from "./test-locks.ts";
 import { createPool, type Pool } from "./pool.ts";
 import { startTestPostgres, type TestPostgres } from "./test-database.ts";
+import { silent } from "./test-log.ts";
 
 let postgres: TestPostgres;
 let database: string;
@@ -219,9 +221,9 @@ describe("advisory lock", () => {
       DID,
       async () => {
         next = late("next");
-        await side`SELECT pg_terminate_backend(pid) FROM pg_locks
-                    WHERE locktype = 'advisory' AND classid = ${LockNamespace.oauth} AND objsubid = 2
-                      AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`;
+        await side.unsafe(`SELECT pg_terminate_backend(pid) FROM pg_locks
+                    WHERE ${lockedOn(LockNamespace.oauth, DID)}
+                      AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`);
         await sleep(20);
       },
       { onLost: () => Bun.sleepSync(150) },
@@ -289,10 +291,22 @@ describe("advisory lock", () => {
   test("releases_on_success", async () => {
     const { lock } = await replica();
     expect(await withAdvisoryLock(lock, LockNamespace.oauth, "a lock name", async () => 7)).toBe(7);
-    const rows = await side<unknown[]>`
-      SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND classid = ${LockNamespace.oauth} AND objsubid = 2
-        AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`;
+    const rows = await side.unsafe<unknown[]>(`
+      SELECT 1 FROM pg_locks WHERE ${lockedOn(LockNamespace.oauth, "a lock name")}
+        AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`);
     expect(rows.length).toBe(0);
+  });
+
+  test("a name picked to have another member's 32-bit hash does not hold that member up", async () => {
+    // Found among 200,000 names; Postgres's hashtext gives both 1761366941.
+    const [chosen, member] = ["did:web:member-10980.unset.test", "did:web:member-29001.unset.test"];
+    const [hashes] = await side<{ same: boolean }[]>`SELECT hashtext(${chosen}) = hashtext(${member}) AS same`;
+    expect(hashes?.same).toBe(true);
+    const [a, b] = [await replica(), await replica()];
+    const free = await withAdvisoryLock(a.lock, LockNamespace.graph, chosen, () =>
+      withAdvisoryLock(b.lock, LockNamespace.graph, member, async () => "free", { waitMs: 500 }),
+    );
+    expect(free).toBe("free");
   });
 
   test("namespace_isolated", async () => {
@@ -300,9 +314,10 @@ describe("advisory lock", () => {
     const holder = await postgres.connectAs(database, "backend", 1);
     open.push(holder);
     await holder.begin(async (tx) => {
-      // The migration runner's bigint lock, and the bigint whose halves equal (oauth, hashtext(key)).
+      // The migration runner's lock, another kind of work on the same key, and the key in the space of two int4.
       await tx`SELECT pg_advisory_xact_lock(${MIGRATE_LOCK_ID}::bigint),
-                      pg_advisory_xact_lock((${LockNamespace.oauth}::bigint << 32) | (hashtext(${DID})::bigint & 4294967295))`;
+                      pg_advisory_xact_lock(${lockNumber(LockNamespace.graph, DID)}::bigint),
+                      pg_advisory_xact_lock(${LockNamespace.oauth}::int4, hashtext(${DID}))`;
       expect(await withAdvisoryLock(lock, LockNamespace.oauth, DID, async () => "free", { waitMs: 500 })).toBe("free");
     });
   });
@@ -311,10 +326,10 @@ describe("advisory lock", () => {
     const { lock, logged } = await replica();
     const result = await withAdvisoryLock(lock, LockNamespace.oauth, DID, async () => {
       // Postgres ends the transaction's connection under it; the lock goes with it.
-      await side`SELECT pg_terminate_backend(pid) FROM pg_locks
-                  WHERE locktype = 'advisory' AND classid = ${LockNamespace.oauth} AND objsubid = 2
+      await side.unsafe(`SELECT pg_terminate_backend(pid) FROM pg_locks
+                  WHERE ${lockedOn(LockNamespace.oauth, DID)}
                     AND pid <> pg_backend_pid()
-          AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`;
+          AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`);
       await sleep(200);
       return 42;
     });
@@ -394,10 +409,10 @@ describe("advisory lock", () => {
       LockNamespace.pageAudience,
       DID,
       async () => {
-        await side`SELECT pg_terminate_backend(pid) FROM pg_locks
-        WHERE locktype = 'advisory' AND classid = ${LockNamespace.pageAudience} AND objsubid = 2
+        await side.unsafe(`SELECT pg_terminate_backend(pid) FROM pg_locks
+        WHERE ${lockedOn(LockNamespace.pageAudience, DID)}
           AND pid <> pg_backend_pid()
-          AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`;
+          AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`);
         await sleep(200);
         return { saved: ["canonical-card"], stopped: lost > 0 };
       },
@@ -427,6 +442,7 @@ describe("advisory lock", () => {
       service: "test",
       max: 1,
       connectTimeoutS: 5,
+      log: silent,
     });
     let told = 0;
     try {

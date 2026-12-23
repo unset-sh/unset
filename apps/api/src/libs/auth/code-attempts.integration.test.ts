@@ -4,6 +4,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { startTestPostgres, type TestPostgres } from "../postgres/test-database.ts";
 import { createCodeAttempts, type CodeAttempts } from "./code-attempts.ts";
 import { createAuthDatabase } from "./database.ts";
+import { silent } from "../postgres/test-log.ts";
 
 let postgres: TestPostgres;
 let close: () => Promise<void>;
@@ -16,6 +17,7 @@ beforeAll(async () => {
     connection: await postgres.connectionAs(database, "backend_auth"),
     max: 8,
     connectTimeoutS: 5,
+    log: silent,
   });
   close = authDatabase.close;
   attempts = createCodeAttempts(authDatabase);

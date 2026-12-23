@@ -1,6 +1,7 @@
 // The ports every graph step shares, with the inbox reader that drops records off their lexicon, and `tell`.
 import { fromJson, sh } from "@unset-sh/lexicons";
 import type { Did } from "../../shared/identity/index.ts";
+import type { TakenBack } from "../../shared/notifications.ts";
 import type { AdmittingList } from "./contracts.ts";
 import { blockEnded, lostFollowers } from "./ended.ts";
 import {
@@ -10,6 +11,7 @@ import {
   MUTE,
   NOTICE,
   OK,
+  TELL_REASONS,
   type GraphPorts,
   type Outcome,
   type SpaceReading,
@@ -67,12 +69,16 @@ export type Context = {
   readonly reader: SpaceReading;
   /** A reader for one run that reads many records in one space. */
   readonly visit: () => SpaceReading;
-  readonly tell: (to: Did, reason: TellReason, about: Did) => Promise<void>;
-  /** Takes `about`'s friend request out of `to`'s notification list; false when that failed. */
-  readonly untell: (to: Did, about: Did) => Promise<boolean>;
+  readonly tell: (to: Did, reason: TellReason, about: Did, event: string | undefined) => Promise<void>;
+  /** Takes `about`'s friend request `event` out of `to`'s notification list, which `to` or `about` asked for `at`. */
+  readonly untell: (to: Did, about: Did, event: string | undefined, at: string) => Promise<void>;
+  /** Takes all that either was told about the other out of their notification lists; false when some may be left. */
+  readonly untellBoth: (one: Did, other: Did) => Promise<boolean>;
   /** Whether `me` blocked `other`, from the moment they asked for it. */
   readonly blocked: (me: Did, other: Did) => Promise<Outcome<boolean>>;
   readonly watch: (one: Did, other: Did) => Promise<Watch>;
+  /** The watch from `since` on. */
+  readonly watchFrom: (one: Did, other: Did, since: string) => Watch;
   /**
    * Puts `person` on `list` of `owner`, the only way there is. What either ended since `watch` was taken wins: they are
    * not put there, or taken off again, and it fails. A process that dies in between leaves the graph job to do that
@@ -88,9 +94,18 @@ export function createContext(ports: GraphPorts): Context {
   const { visit } = ports.reader;
   const reader = lexicalReader(ports.reader);
 
-  const untell = async (to: Did, about: Did): Promise<boolean> =>
+  const takeBack = async (to: Did, reason: TellReason, about: Did, what: TakenBack): Promise<boolean> =>
     // The port logs its own failure.
-    (await ports.untell?.(to, "friend_request", about).catch(() => false)) !== false;
+    (await ports.untell?.(to, reason, about, what).catch(() => false)) !== false;
+  /** One whose record has no id to name it is known by its time alone, so what came after `at` stays. */
+  const untell: Context["untell"] = async (to, about, event, at) =>
+    void (await takeBack(to, "friend_request", about, { event, until: at }));
+  const untellBoth = async (one: Did, other: Did): Promise<boolean> => {
+    const taken = await Promise.all(
+      TELL_REASONS.flatMap((reason) => [takeBack(one, reason, other, "all"), takeBack(other, reason, one, "all")]),
+    );
+    return taken.every(Boolean);
+  };
 
   /** What is unfinished is read first: once it is gone, the record it was about is there. */
   const blocked = async (me: Did, other: Did): Promise<Outcome<boolean>> => {
@@ -99,10 +114,11 @@ export function createContext(ports: GraphPorts): Context {
     return held.ok ? { ok: true, value: held.value !== null } : fail(held.failure);
   };
 
-  const watch = async (one: Did, other: Did): Promise<Watch> => {
-    const since = await ended.versions(one, other);
-    return { since, unchanged: async () => (await ended.versions(one, other)) === since };
-  };
+  const watchFrom = (one: Did, other: Did, since: string): Watch => ({
+    since,
+    unchanged: async () => (await ended.versions(one, other)) === since,
+  });
+  const watch = async (one: Did, other: Did) => watchFrom(one, other, await ended.versions(one, other));
 
   const admit: Context["admit"] = async (owner, person, list, { since }, made) => {
     const admission = await ended.admitting({ owner, person, list, since, made: made ?? null });
@@ -118,23 +134,23 @@ export function createContext(ports: GraphPorts): Context {
     return fail("failed");
   };
 
-  /** Whether `to` blocked or muted `about`; true when that cannot be read. */
+  /** Whether `to` blocked or muted `about`, or `about` blocked `to`; true when that cannot be read. */
   const shutOut = async (to: Did, about: Did): Promise<boolean> => {
-    const [shut, muted] = await Promise.all([blocked(to, about), own.get(to, MUTE, about)]);
-    return !shut.ok || !muted.ok || shut.value || muted.value !== null;
+    const [shut, left, muted] = await Promise.all([blocked(to, about), blocked(about, to), own.get(to, MUTE, about)]);
+    return !shut.ok || !left.ok || !muted.ok || shut.value || left.value || muted.value !== null;
   };
 
   /**
-   * A pointer in `to`'s notification list, unless `to` blocked or muted `about`: what the inbox hides is never
-   * announced. A block or mute that cannot be read sends nothing either, and never fails the step that sent it.
+   * A pointer in `to`'s notification list, unless `to` muted `about` or either blocked the other: what the inbox hides is
+   * never announced. A block or mute that cannot be read sends nothing either, and never fails the step that sent it.
    */
-  const tell = async (to: Did, reason: TellReason, about: Did) => {
+  const tell = async (to: Did, reason: TellReason, about: Did, event: string | undefined) => {
     if (await shutOut(to, about)) return;
     // The port logs its own failure.
     // ast-grep-ignore: no-silent-catch
-    await ports.tell(to, reason, about).catch(() => undefined);
-    // A block made while a request was announced has already taken back what it found, so it is read again.
-    if (reason === "friend_request" && (await shutOut(to, about))) await untell(to, about);
+    await ports.tell(to, reason, about, event).catch(() => undefined);
+    // A block made while it was announced has already taken back what it found, so it is read again.
+    if (await shutOut(to, about)) await takeBack(to, reason, about, { event, until: now() });
   };
   const followers = async (me: Did): Promise<Outcome<readonly string[]>> => {
     const lost = lostFollowers(await ended.of(me), me);
@@ -153,8 +169,10 @@ export function createContext(ports: GraphPorts): Context {
     visit: () => (visit === undefined ? reader : lexicalReader(visit())),
     tell,
     untell,
+    untellBoth,
     blocked,
     watch,
+    watchFrom,
     admit,
     followers,
   };

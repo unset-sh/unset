@@ -56,6 +56,7 @@ export async function startAccountApi(postgres: TestPostgres, database: string, 
     connection: await postgres.connectionAs(database, "backend_auth"),
     max: 2,
     connectTimeoutS: 5,
+    log,
   });
   const stopped = Promise.withResolvers<void>();
   /** `work` as a step of a deletion; the copy goes no further than the one it stops after. */

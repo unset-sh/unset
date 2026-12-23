@@ -1,14 +1,14 @@
 // The per-key advisory lock: work keyed on one member runs in at most one place at a time across every backend replica.
 // It holds a connection for as long as the work runs, and stays held while the process is paused. So it is for work whose
 // late writes nothing would refuse; work whose writes are refused when they come late takes a lease, which holds no
-// connection (work-lease.ts, docs/decisions/0026). A transaction-level lock in
-// the two-int4 key space (namespace, hashtext(key)), which never overlaps the migration runner's bigint lock and which
-// Postgres releases when the transaction ends. On Bun.sql each lock is one `sql.begin` transaction on its own pool, so
-// waiting on a lock never takes a connection from normal queries.
+// connection (work-lease.ts, docs/decisions/0026). A transaction-level lock on the number `lockNumber` gives the key,
+// which Postgres releases when the transaction ends. On Bun.sql each lock is one `sql.begin` transaction on its own
+// pool, so waiting on a lock never takes a connection from normal queries.
+import { createHash } from "node:crypto";
 import type { Logger } from "../../shared/log/index.ts";
 import { type Pool, sqlstateOf } from "./pool.ts";
 
-/** What each lock serialises: the first int4 of the lock key. */
+/** What each lock serialises: the part of its number that keeps kinds of work apart. */
 export const LockNamespace = {
   oauth: 1,
   codeAttempts: 2,
@@ -34,6 +34,18 @@ export const LockNamespace = {
   signInAttempts: 16,
 } as const;
 export type LockNamespace = (typeof LockNamespace)[keyof typeof LockNamespace];
+
+/**
+ * The advisory lock of one key, as the text of a bigint. Postgres locks a number and not a text, and work holds these
+ * while a member's own server answers, so nobody may be able to pick a name with another member's number. Its own
+ * hashtext gives 32 bits, which takes a `did:web` minutes to match; these are 64 bits of SHA-256. The short locks that
+ * SQL takes (`memberRows`, `codeAttempts`) end with their statement's transaction and stay with hashtext, in the space
+ * of two int4, which no bigint lock meets.
+ */
+export function lockNumber(namespace: LockNamespace, key: string): string {
+  const digest = createHash("sha256").update(`${namespace}:${key}`).digest();
+  return digest.readBigInt64BE(0).toString();
+}
 
 /** `lock.unavailable`: Postgres or its driver failed before the lock was held; the cause says how. */
 export type LockErrorCode = "lock.timeout" | "lock.unavailable";
@@ -192,7 +204,7 @@ export async function withAdvisoryLock<T>(
       const roleTimeout = await tx<{ value: string }[]>`SELECT current_setting('statement_timeout') AS value`;
       await tx`SELECT set_config('statement_timeout', ${`${leftMs + 1000}ms`}, true)`;
       try {
-        await tx`SELECT pg_advisory_xact_lock(${namespace}::int4, hashtext(${key}))`;
+        await tx`SELECT pg_advisory_xact_lock(${lockNumber(namespace, key)}::bigint)`;
       } catch (error) {
         const code = sqlstateOf(error);
         throw code === LOCK_NOT_AVAILABLE || code === QUERY_CANCELED

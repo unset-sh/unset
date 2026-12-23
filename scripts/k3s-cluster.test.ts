@@ -288,11 +288,32 @@ async function deployBeside(live: string, mark = (manifest: string) => manifest)
 }
 const at = (words: string) => calls().findIndex((call) => call.includes(words));
 const unmarked = (manifest: string) => manifest.replace(/^.*member-locks: .*\n/m, "");
+const narrowKeys = (manifest: string) => manifest.replace(/member-locks: [a-z-]+/, "member-locks: leases-page-look");
 
 test.each([
   { how: "a release that takes leases, over one from before them", live: "", mark: undefined },
-  { how: "a release that saves a member's look in their page", live: "leases", mark: undefined },
-  { how: "a rollback to one from before them", live: "leases", mark: unmarked },
+  {
+    how: "a release that numbers its locks another way",
+    live: "leases-page-look-inbox-choices-notice-events",
+    mark: undefined,
+  },
+  { how: "a release that saves a member's look in their page", live: "leases-wide-keys", mark: undefined },
+  {
+    how: "a release that lists the inbox by the choices in Postgres",
+    live: "leases-wide-keys-page-look",
+    mark: undefined,
+  },
+  { how: "a release that tells of an event once", live: "leases-wide-keys-page-look-inbox-choices", mark: undefined },
+  {
+    how: "a rollback to one from before them",
+    live: "leases-wide-keys-page-look-inbox-choices-notice-events",
+    mark: unmarked,
+  },
+  {
+    how: "a rollback to one with the older numbers",
+    live: "leases-wide-keys-page-look-inbox-choices-notice-events",
+    mark: narrowKeys,
+  },
 ])("deploy.sh stops every running API before it starts $how", async ({ live, mark }) => {
   const { code, out, err } = await deployBeside(live, mark);
   expect({ code, err }).toEqual({ code: 0, err: "" });
@@ -308,7 +329,10 @@ test.each([
 });
 
 test("deploy.sh replaces the API's copies one after the other when both take the same locks", async () => {
-  expect(await deployBeside("leases-page-look")).toMatchObject({ code: 0, err: "" });
+  expect(await deployBeside("leases-wide-keys-page-look-inbox-choices-notice-events")).toMatchObject({
+    code: 0,
+    err: "",
+  });
   expect(at("delete deployment/api")).toBe(-1);
   expect(at("-l unset.sh/phase=app ")).toBeGreaterThan(-1);
 });
@@ -326,6 +350,33 @@ test("deploy.sh changes nothing when it cannot read ids", async () => {
   expect(code).not.toBe(0);
   expect(err).toContain("Could not read ids");
   expect(calls().filter((call) => /apply|create|patch|delete/.test(call))).toEqual([]);
+});
+
+test.each([
+  ["42704 23505", "", 0, "ok      postgres"],
+  ["42704 42501 42P01 42P01", "", 1, "UNCLEAR postgres: it refused 42704 42501 42P01 42P01"],
+  ["", "", 1, "UNCLEAR postgres: it refused nothing"],
+  // The connection breaks after the first lines, so what is missing says nothing.
+  ["42704 23505", "logs db-1", 1, "UNCLEAR postgres: its log could not be read"],
+  ["42704 23505", "logs deployment/cnpg", 1, "UNCLEAR operator: its log could not be read"],
+])("postgres-log-test.sh passes only on expected refusals and whole logs: %p, broken %p", async (...row) => {
+  const [refused, broken, code, says] = row;
+  writeFileSync(join(repo, "bin/sleep"), "#!/bin/sh\n", { mode: 0o755 });
+  writeFileSync(
+    join(repo, "bin/kubectl"),
+    `#!/usr/bin/env bash
+case "$*" in
+  *"get namespace kube-system"*) printf %s "$FAKE_UID" ;;
+  *"get cluster"*) printf db-1 ;;
+  *" exec "*) grep -o "control-made-up-[0-9]*" > "$FAKE_LOG"; for each in $FAKE_REFUSED; do echo "ERROR:  $each" >&2; done ;;
+  *"logs db-1"*) cat "$FAKE_LOG" ;;
+esac
+[[ -z $FAKE_BROKEN || $* != *"$FAKE_BROKEN"* ]]
+`,
+  );
+  const done = await run(script("postgres-log-test.sh"), { FAKE_REFUSED: refused, FAKE_BROKEN: broken });
+  expect(done.out).toContain(says);
+  expect(done.code).toBe(code);
 });
 
 test("cluster.sh runs a command by hand on the recorded cluster only", async () => {

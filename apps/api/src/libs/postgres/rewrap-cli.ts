@@ -91,7 +91,7 @@ export async function rewrapSealedColumns(options: {
 if (import.meta.main) {
   const cfg = bootOrExit(rewrapConfig);
   const log = createLogger({ service: "seal-rewrap", commit: cfg.UNSET_COMMIT, env: cfg.UNSET_ENV });
-  const pool = createPool({ connection: connectionOf(cfg), service: "seal-rewrap", max: 1, connectTimeoutS: 5 });
+  const pool = createPool({ connection: connectionOf(cfg), service: "seal-rewrap", max: 1, connectTimeoutS: 5, log });
   try {
     process.exitCode = (await rewrapSealedColumns({ pool, keyring: cfg.SEAL_KEYRING, log })) === 0 ? 0 : 1;
   } finally {

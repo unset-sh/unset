@@ -25,6 +25,7 @@ import {
 } from "../modules/plugins/broker.ts";
 import { memoryData, neverOff } from "../modules/plugins/test-ports.ts";
 import { startTestMembers } from "../libs/auth/test-members.ts";
+import { nothingHidden } from "../libs/postgres/test-choices.ts";
 import { createNotificationStore } from "../libs/postgres/notification-store.ts";
 import { createPluginInstallations } from "../libs/postgres/plugin-installations.ts";
 import { createPostgresAuthorizer, createProfileLevels, createStandings } from "../libs/postgres/authorizer.ts";
@@ -36,6 +37,7 @@ import { createLogger } from "../shared/log/index.ts";
 import { pluginNotices } from "../wiring/plugin-notices.ts";
 import { internalApi } from "../app.ts";
 import { testDeps, WEB_ORIGIN } from "./test-deps/index.ts";
+import { silent } from "../libs/postgres/test-log.ts";
 
 const ME = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;
 const OTHER = parseDid("did:plc:bbbbbbbbbbbbbbbbbbbbbbbb") as Did;
@@ -164,6 +166,7 @@ beforeAll(async () => {
     service: "test",
     max: 1,
     connectTimeoutS: 1,
+    log: silent,
   });
   authorizer = {
     up: createPostgresAuthorizer({ pool, log, timeoutMs: 2_000 }),
@@ -233,9 +236,9 @@ beforeAll(async () => {
           },
         },
         limit: async () => true,
-        choose: async () => {
+        wants: async () => {
           await beforeNotice();
-          return { show: true, badge: true };
+          return true;
         },
       }),
       saveBookmark: async () => ({ key: "a".repeat(32) }),
@@ -268,6 +271,7 @@ beforeAll(async () => {
         notifications,
         (headers) => members.sessions.viewer(headers),
         async () => ({ status: "invalid" }),
+        nothingHidden(pool),
       ),
     }),
   );

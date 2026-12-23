@@ -73,8 +73,17 @@ coverage rounded down to 5%; raise one when the tests do. Generated lexicon code
 `iphone`, `pixel`) and the real-PDS checks (space copy, spaces, PDS contract), against
 `deploy/environments/chatbrowser` on the images published for the commit (a run started by hand on another branch builds
 its own), and, in a second job, the Synapse suites (`./apps/chat-server-policy/test` and `./apps/chat/test`), so they run even
-when nothing in chat changed. A job of its own runs `bun run check:communities` on a real group host, and another runs `check:fence`, `check:pds-away`,
-`check:removals` and `check:audiences` on real PDS.
+when nothing in chat changed. A job of its own runs `bun run check:communities` on a real group host. The job `members` runs these on real PDS, each as a step of its own:
+
+| Command                                   | What it runs                                                                                            |
+| ----------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| `bun run with:pds bun run check:fence`    | The fence, moving a card (`card-move.check.ts`), what a sign-in may do, a second sign-in and page turns |
+| `bun run with:pds bun run check:pds-away` | Fewer people chosen, or a deletion, while the PDS is stopped                                            |
+| `bun run check:removals`                  | Ended access, with a PDS stopped or a process killed                                                    |
+| `bun run check:relationships`             | Friend requests, blocks and lost notices                                                                |
+| `bun run check:audiences`                 | Who may see what on a page                                                                              |
+| `bun run check:page-reads`                | How often one visit asks a PDS and Postgres                                                             |
+
 It runs on every push to `staging`, nightly at 04:41 UTC and by hand (`workflow_dispatch`), never on pull requests,
 by Alex's decision.
 
@@ -167,7 +176,7 @@ people, or a deletion, holds while the PDS is away. Give it a container nobody e
 
 `bun run check:page-reads` counts what one visit to a member's page, a community's page and a picture reads: the calls to
 two real PDS, which it starts and removes, and to a stand-in group host, and the queries Postgres ran. It also says how many of those calls wait
-for one another. It needs a Postgres started with `-c shared_preload_libraries=pg_stat_statements`, and fails when a
+for one another. It needs a Postgres started with `-c shared_preload_libraries=pg_stat_statements`, as the one in the root `compose.yaml` is, and fails when a
 count changes.
 
 No check yet: the group host's `resolveHandle`, `provisionGroup` and picture calls (`libs/atproto/group-host/*.test.ts`),

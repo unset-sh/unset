@@ -211,8 +211,8 @@ test("the server gate accepts a full source preference payload with escaped Unic
   let saved: unknown;
   const preferences = createPreferences(
     {
-      load: async () => ({ ok: true, value: null }),
-      save: async (_did, value) => {
+      load: async () => ({ ok: true, value: null, cid: null }),
+      saveOver: async (_did, value) => {
         saved = value;
         return { ok: true };
       },

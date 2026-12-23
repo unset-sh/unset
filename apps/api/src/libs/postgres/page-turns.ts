@@ -6,7 +6,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { createDb } from "@unset-sh/db";
 import { sql } from "drizzle-orm";
 import type { Logger } from "../../shared/log/index.ts";
-import { type HoldLock, LockNamespace, lockOn, REQUEST_QUEUE_MS } from "./lock.ts";
+import { type HoldLock, LockNamespace, lockNumber, lockOn, REQUEST_QUEUE_MS } from "./lock.ts";
 import type { Pool } from "./pool.ts";
 import { type Lease, LeaseError, type LeaseTimes, withLease } from "./work-lease.ts";
 
@@ -42,7 +42,7 @@ export function createPageTurns(
     const until = performance.now() + waitMs;
     for (;;) {
       const [row] = await db.execute<{ free: boolean }>(sql`
-        SELECT pg_try_advisory_xact_lock(${LockNamespace.pageAudience}::int4, hashtext(${did})) AS free`);
+        SELECT pg_try_advisory_xact_lock(${lockNumber(LockNamespace.pageAudience, did)}::bigint) AS free`);
       if (row?.free === true) return;
       if (performance.now() >= until) throw new LeaseError("lease.busy");
       await Bun.sleep(LOOK_AGAIN_MS);

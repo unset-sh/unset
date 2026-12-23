@@ -102,9 +102,12 @@ export function world(chatKeeps = true) {
       told.push(`${reason} ${about} -> ${to}`);
       return Promise.resolve();
     },
-    untell: (to, reason, about) => {
-      const at = told.indexOf(`${reason} ${about} -> ${to}`);
-      if (at >= 0) told.splice(at, 1);
+    untell: (to, reason, about, what) => {
+      const line = `${reason} ${about} -> ${to}`;
+      do {
+        const at = told.indexOf(line);
+        if (at >= 0) told.splice(at, 1);
+      } while (what === "all" && told.includes(line));
       return Promise.resolve();
     },
     chat: (me, other, on) => {
@@ -166,7 +169,8 @@ export function endedInMemory(ahead = new Set<Did>()): AccessEnded {
   return {
     of: (did) => Promise.resolve(holding(did)),
     between: (one, other) => Promise.resolve(holding(one).filter((row) => row.actor === other || row.other === other)),
-    begin: ({ actions, records = {}, ...ask }) => {
+    begin: ({ actions, records = {}, since, ...ask }) => {
+      if (since !== undefined && since !== versionsOf(ask.actor, ask.other)) return Promise.resolve(null);
       for (const [key, each] of admissions)
         for (const action of actions) {
           const { own, theirs } = GIVES_UP[action];
@@ -188,7 +192,7 @@ export function endedInMemory(ahead = new Set<Did>()): AccessEnded {
       versions.set(ask.actor, crypto.randomUUID());
       ahead.add(ask.actor);
       const finished = () => Promise.resolve(void ahead.delete(ask.actor));
-      return Promise.resolve({ ended, kept: true, finished });
+      return Promise.resolve({ ended, kept: true, since: versionsOf(ask.actor, ask.other), finished });
     },
     versions: (one, other) => Promise.resolve(versionsOf(one, other)),
     admitting: ({ since, ...ask }) => {

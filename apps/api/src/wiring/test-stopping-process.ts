@@ -11,7 +11,7 @@ import { STOP_WITHIN_MS } from "../libs/atproto/oauth/renewals.ts";
 import { memberGrants, silent } from "./test-member-grants.ts";
 
 const connection = JSON.parse(process.env.GRANTS_POSTGRES ?? "") as Connection;
-const pool = (service: string) => createPool({ connection, service, max: 2, connectTimeoutS: 2 });
+const pool = (service: string) => createPool({ connection, service, max: 2, connectTimeoutS: 2, log: silent });
 const server = standInServer();
 server.refreshed = async () => {
   process.stdout.write("spent\n");

@@ -190,7 +190,7 @@ test("the two that handle what strangers wrote are nobody on the node", () => {
   }
 });
 
-test("no database logs a statement's text or its values", async () => {
+test("no database logs a statement's text, its values or a refusal that quotes them", async () => {
   type Database = {
     kind: string;
     spec: { postgresql?: { parameters?: object } };
@@ -202,6 +202,7 @@ test("no database logs a statement's text or its values", async () => {
   for (const { spec } of databases) {
     expect(spec.postgresql?.parameters).toMatchObject({
       log_min_duration_statement: "-1",
+      log_min_messages: "log",
       log_min_error_statement: "panic",
       log_parameter_max_length: "0",
       log_parameter_max_length_on_error: "0",
@@ -240,6 +241,17 @@ test("a plugin runner that is finishing its runs gets no new ones and is not res
     readinessProbe: { httpGet: { path: "/health" } },
     livenessProbe: { httpGet: { path: "/health/live" } },
   });
+});
+
+test("every node keeps the image of each of our services, so a pod can move while the registry is away", () => {
+  const ours = ({ template }: Manifest["spec"]) =>
+    [...(template?.spec.initContainers ?? []), ...(template?.spec.containers ?? [])]
+      .map(({ image }) => image)
+      .filter((image) => image.startsWith("unset/"));
+  const services = workloads.filter(({ kind }) => ["Deployment", "StatefulSet"].includes(kind));
+  const needed = new Set(services.flatMap(({ spec }) => ours(spec)));
+  expect(needed.size).toBeGreaterThan(4);
+  expect(ours(named(workloads, "images")).toSorted()).toEqual([...needed].toSorted());
 });
 
 test("one indexer reads Tap", () => {

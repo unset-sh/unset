@@ -47,6 +47,7 @@ async function replica(deleting: () => Promise<void> = () => Promise.resolve()) 
     connection: await postgres.connectionAs(database, "backend_auth"),
     max: 4,
     connectTimeoutS: 5,
+    log: silent,
   });
   closing.push(() => Promise.all([auth.close(), ...pools.map((each) => each.close())]));
   const grants = await memberGrants({ pool, lockPool, signInLockPool }, server);

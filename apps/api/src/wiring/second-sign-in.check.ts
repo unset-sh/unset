@@ -200,6 +200,7 @@ describe("a second sign-in", () => {
       connection: await postgres.connectionAs(database, "backend_auth"),
       max: 4,
       connectTimeoutS: 5,
+      log: silent,
     });
     open.push(auth);
     const sessions = sessionsOver(api, auth);

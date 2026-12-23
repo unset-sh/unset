@@ -13,8 +13,8 @@ function app(stored: unknown) {
   let record = stored;
   const preferences = createPreferences(
     {
-      load: async () => ({ ok: true, value: record }),
-      save: async (_did, value) => {
+      load: async () => ({ ok: true, value: record, cid: null }),
+      saveOver: async (_did, value) => {
         record = value;
         return { ok: true };
       },
@@ -76,9 +76,8 @@ describe("/me/preferences", () => {
       }),
     );
     expect(response.status).toBe(200);
-    expect(stored()).toMatchObject({
-      sensitivePictures: { nudity: "show", sexual: "hide", porn: "hide", graphicMedia: "blur" },
-    });
+    // graphicMedia was never chosen, so it stays absent and follows the default.
+    expect(stored()).toHaveProperty("sensitivePictures", { nudity: "show", porn: "hide", sexual: "hide" });
   });
 
   test("a picture label choice outside show, blur and hide is refused", async () => {

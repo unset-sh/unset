@@ -2,13 +2,15 @@
 // keeping the fields other apps own.
 import { fromJson, sh } from "@unset-sh/lexicons";
 import {
+  PICTURE_CHOICES,
+  PICTURE_LABELS,
   type Preferences,
   PREFERENCES_COLLECTION,
   readPreferences,
   type SensitivePictures,
 } from "../../shared/records/preferences.ts";
-import type { StoreFailure } from "../../shared/store-failure.ts";
 import type { Did } from "../../shared/identity/index.ts";
+import { changeRecord, failureOf, fieldsOf, type PrivateRecordStore } from "./private-record.ts";
 
 const lexicon = sh.unset.actor.preferences;
 
@@ -18,35 +20,35 @@ export type PreferencesEdit = Partial<Omit<Preferences, "sensitivePictures">> & 
 };
 
 /**
- * The record to write over `existing`: the edit applied, every field written out, other fields (theme, muted words)
- * kept.
+ * The record to write over `existing`: the edit applied and nothing else, so a choice the member never made stays absent
+ * and follows the lexicon's default. Other fields (theme, muted words) are kept.
  */
-export function withPreferences(edit: PreferencesEdit, existing: unknown, now: string) {
-  const kept = typeof existing === "object" && existing !== null && !Array.isArray(existing) ? existing : {};
-  const read = readPreferences(existing);
+export function withPreferences(edit: PreferencesEdit, existing: unknown, now: string): Record<string, unknown> {
+  const kept = fieldsOf(existing);
+  const { sensitivePictures, ...fields } = edit;
   return {
     ...kept,
-    ...read,
-    ...edit,
-    sensitivePictures: { ...read.sensitivePictures, ...edit.sensitivePictures },
+    ...fields,
+    ...(sensitivePictures === undefined
+      ? {}
+      : { sensitivePictures: { ...readablePictures(kept.sensitivePictures), ...sensitivePictures } }),
     $type: PREFERENCES_COLLECTION,
     updatedAt: now,
   };
 }
 
-type Store = {
-  load(did: Did): Promise<{ ok: true; value: unknown } | { ok: false; failure: StoreFailure }>;
-  save(
-    did: Did,
-    record: Readonly<Record<string, unknown>>,
-  ): Promise<{ ok: true } | { ok: false; failure: StoreFailure }>;
-};
-type Failure = "session_ended" | "scope_missing" | "pds_unreachable" | "failed";
-const failureOf = (failure: StoreFailure): Failure =>
-  failure === "session_ended" || failure === "scope_missing" || failure === "pds_unreachable" ? failure : "failed";
+/** The stored picture choices less those no reader understands, which would make the record invalid. */
+const readablePictures = (stored: unknown) =>
+  Object.fromEntries(
+    Object.entries(fieldsOf(stored)).filter(
+      ([label, choice]) =>
+        !(PICTURE_LABELS as readonly string[]).includes(label) ||
+        (PICTURE_CHOICES as readonly unknown[]).includes(choice),
+    ),
+  );
 
 /** The caller's preferences, read and changed in their private space. */
-export function createPreferences(store: Store, now: () => string) {
+export function createPreferences(store: PrivateRecordStore, now: () => string) {
   return {
     async get(did: Did) {
       const loaded = await store.load(did);
@@ -55,23 +57,32 @@ export function createPreferences(store: Store, now: () => string) {
         : { ok: false as const, reason: failureOf(loaded.failure) };
     },
     async edit(did: Did, edit: PreferencesEdit) {
-      const loaded = await store.load(did);
-      if (!loaded.ok) return { ok: false as const, reason: failureOf(loaded.failure) };
-      const merged = withPreferences(edit, loaded.value, now());
-      if (
-        merged.searchEnabledEngines.some((name) => merged.searchDisabledEngines.includes(name)) ||
-        Object.keys(edit).some((key) => !valid(key, merged[key as keyof Preferences]))
-      )
-        return { ok: false as const, reason: "invalid_request" as const };
-      const record = Object.fromEntries(
-        Object.entries(merged).filter(([key, value]) => key in edit || valid(key, value)),
-      ) as typeof merged;
-      const saved = await store.save(did, record);
-      return saved.ok
-        ? { ok: true as const, preferences: readPreferences(record) }
-        : { ok: false as const, reason: failureOf(saved.failure) };
+      const keys = Object.keys(edit) as (keyof PreferencesEdit)[];
+      const changed = await changeRecord(store, did, {
+        over: (existing) => merged(edit, existing, now()),
+        touches: (existing) => keys.map((key) => fieldsOf(existing)[key] ?? null),
+      });
+      return changed.ok
+        ? { ok: true as const, preferences: readPreferences(changed.record) }
+        : { ok: false as const, reason: changed.reason };
     },
   };
+}
+
+/** `edit` over `existing`, or "invalid" when the outcome breaks the lexicon in a field the edit sets. */
+function merged(edit: PreferencesEdit, existing: unknown, now: string) {
+  const record = withPreferences(edit, existing, now);
+  const { searchEnabledEngines: enabled, searchDisabledEngines: disabled } = { ...readPreferences(existing), ...edit };
+  if (enabled.some((name) => disabled.includes(name))) return "invalid";
+  if (Object.keys(edit).some((key) => !valid(key, record[key]))) return "invalid";
+  const engines = readPreferences(existing);
+  return Object.fromEntries(
+    Object.entries(record).flatMap(([key, value]) => {
+      if (key in edit || valid(key, value)) return [[key, value]];
+      // One name no reader understands does not switch the other engines back on.
+      return key === "searchEnabledEngines" || key === "searchDisabledEngines" ? [[key, engines[key]]] : [];
+    }),
+  );
 }
 
 /**

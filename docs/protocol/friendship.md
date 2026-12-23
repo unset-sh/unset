@@ -80,7 +80,9 @@ The person is not told of the block, so their own side keeps looking as it did: 
 answered yet, and a follow looks made. They ask anew by withdrawing the request first, or by unfollowing.
 
 The block is finished before it is lifted, whoever made it. If another app wrote it, or finishing it stopped half-way, the
-friendship, the member's own follow and the places on their lists end first. The block stays when that fails.
+friendship, the member's own follow and the places on their lists end first. The block stays when that fails. It also
+stays when either of the two ended anything after the unblock was asked for: a newer block is never lifted by an older
+unblock, even one that lost its lock on the way.
 
 In the records, unset leaves a `graph.answer` for them that is `denied` and says `until` when everything they asked is
 answered, also what arrives later, because the asker's app sends a waiting request again on each visit. It names the

@@ -57,8 +57,14 @@ if (import.meta.main) {
   const options = (await Bun.stdin.json()) as TurnOptions;
   const { pds, member, place, rkey, text } = options;
   const { did } = member;
-  const pool = createPool({ connection: options.postgres, service: "turn", max: 2, connectTimeoutS: 5 });
-  const pageLockPool = createPool({ connection: options.postgres, service: "turn-page", max: 2, connectTimeoutS: 5 });
+  const pool = createPool({ connection: options.postgres, service: "turn", max: 2, connectTimeoutS: 5, log: silent });
+  const pageLockPool = createPool({
+    connection: options.postgres,
+    service: "turn-page",
+    max: 2,
+    connectTimeoutS: 5,
+    log: silent,
+  });
   const statuses: number[] = [];
   const send = writeCheckedFetch(async (input, init) => {
     const url = input instanceof Request ? input.url : input.toString();

@@ -28,18 +28,22 @@ const SETTINGS = {
   pds_unreachable: "profile.pds_unavailable",
   failed: "notifications.unavailable",
   invalid_request: "http.bad_request",
+  settings_full: "notifications.settings_full",
   conflict: "notifications.settings_conflict",
 } as const satisfies Record<SettingsCodes, ErrorCode>;
 
 export function createNotifications(client: BackendClient) {
   const { api, as } = client;
   return {
-    /** The caller's notifications, newest first, at most `limit`. `count`: how many are unseen, capped at 10. `more`: older ones exist. */
+    /** The caller's notifications, newest first, at most `limit`. `count`: how many are unseen, capped at 10. `more`: older ones exist. `heldBack`: some are held
+     * back, as which senders the caller hides could not be read yet. */
     notifications: (token: string, deadline: AbortSignal, limit: number) =>
       answer(
         () => api.me.notifications.get({ query: { limit }, ...as(token, deadline) }),
         NOTIFICATIONS,
-        ({ data, count, cursor }) => ({ list: { entries: data, count, more: cursor !== undefined } }),
+        ({ data, count, cursor, waiting }) => ({
+          list: { entries: data, count, more: cursor !== undefined, heldBack: waiting === true },
+        }),
       ),
 
     /** The senders that may notify the caller, and whether each is shown and counted on the badge. */
@@ -47,7 +51,7 @@ export function createNotifications(client: BackendClient) {
       answer(
         () => api.me["notification-settings"].get(as(token, deadline)),
         SETTINGS,
-        (data) => ({ sources: data.data }),
+        (data) => ({ sources: data.data, old: data.old === true }),
       ),
 
     /** Marks the inbox seen up to `upTo`. An id this browser may not see marks nothing. */
@@ -63,7 +67,7 @@ export function createNotifications(client: BackendClient) {
       answer(
         () => api.me["notification-settings"].patch({ changes: [...changes] }, as(token, deadline)),
         SETTINGS,
-        (data) => ({ sources: data.data }),
+        (data) => ({ sources: data.data, old: data.old === true }),
       ),
 
     /** Deletes every visible entry sent no later than `upTo`. */
