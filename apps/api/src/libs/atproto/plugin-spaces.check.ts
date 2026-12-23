@@ -1,0 +1,97 @@
+// What plugins' stored values rely on in a member's own data server (pds/plugin-spaces.ts), checked against a real PDS:
+// one record key in two plugins' spaces is two values, of two writes built on one read a single one lands, and a write
+// that was under way when its plugin's values were deleted is refused. Run as spaces.check.ts is; it fails, not skips,
+// without the PDS.
+import { expect, test } from "bun:test";
+import { sh } from "@unset-sh/lexicons";
+import type { Did } from "../../shared/identity/index.ts";
+import { asUser } from "../../shared/identity/test-user.ts";
+import { createSpaceValues, type PluginDeletions, spaceKeyOf } from "../../modules/plugins/space-values.ts";
+import { newAccount, pdsCall } from "./accounts.check.ts";
+import { PLUGIN_SPACE } from "./oauth/scopes.ts";
+import { createPluginSpaces } from "./pds/plugin-spaces.ts";
+import { context, spaceRecords } from "./pds/space-client.ts";
+import { createMemberRecordsCleanup } from "./pds/space-repo.ts";
+
+const NOTES = { author: "did:web:example.com", name: "notes" };
+const FEED = { author: "did:web:example.com", name: "feed" };
+const OTHER = { author: "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa", name: "notes" };
+const spaces = createPluginSpaces(pdsCall);
+const keyOf = (plugin: typeof NOTES) => spaceKeyOf(plugin) as string;
+const always = () => Promise.resolve(true);
+
+function valuesOf() {
+  const marked = new Set<string>();
+  const deletions: PluginDeletions = {
+    begin: (_who, key) => Promise.resolve(void marked.add(key)),
+    end: (_did, key) => Promise.resolve(void marked.delete(key)),
+    keys: () => Promise.resolve(new Set(marked)),
+  };
+  const installations = { list: () => Promise.resolve(new Map()) };
+  return { marked, ...createSpaceValues({ spaces, deletions, installations, countWrite: always }) };
+}
+
+const recordsOf = (did: Did, key: string, collection: string) =>
+  pdsCall(
+    context(),
+    did,
+    async (_agent, client) => {
+      const found: string[] = [];
+      for await (const page of spaceRecords(client, `at:space/${did}/${PLUGIN_SPACE}/${key}`, collection))
+        found.push(...page.map(({ rkey }) => rkey as string));
+      return found;
+    },
+    { idempotent: true },
+  );
+
+test("one key in two plugins, and in two authors' plugins of one name, holds a value for each", async () => {
+  const { did } = await newAccount();
+  const values = valuesOf();
+  for (const plugin of [NOTES, FEED, OTHER])
+    expect(await values.store.write(did, plugin, "k", { from: keyOf(plugin) }, always)).toBe("ok");
+  expect(await values.store.write(did, NOTES, "k", { from: "again" }, always)).toBe("ok");
+  expect(await values.store.read(did, NOTES, "k")).toEqual({ from: "again" });
+  expect(await values.store.read(did, FEED, "k")).toEqual({ from: keyOf(FEED) });
+  expect(await values.store.read(did, OTHER, "k")).toEqual({ from: keyOf(OTHER) });
+  expect(await values.store.read(did, FEED, "other")).toBeUndefined();
+  expect((await values.kept(did)).map(({ key }) => key).toSorted()).toEqual([FEED, NOTES, OTHER].map(keyOf).toSorted());
+}, 60_000);
+
+test("of writes that read the same values one lands, and the others are told so", async () => {
+  const { did } = await newAccount();
+  // The first ones make the space, its fence and the value at the same time.
+  const [opened] = await Promise.all([1, 2, 3].map(() => spaces.open(did, keyOf(NOTES))));
+  if (opened === undefined) throw new Error("not opened");
+  const put = (n: number) =>
+    spaces.change(did, keyOf(NOTES), opened.fence, [{ op: "put", rkey: `k.${n}`, value: { n }, held: false }]);
+  const said = await Promise.all([put(1), put(2), put(3)]);
+  expect(said.toSorted()).toEqual(["made", "superseded", "superseded"]);
+  expect((await spaces.read(did, keyOf(NOTES)))?.values.size).toBe(1);
+}, 60_000);
+
+test("a write under way when the plugin's values are deleted is refused, and the fence stays", async () => {
+  const { did } = await newAccount();
+  const values = valuesOf();
+  await values.store.write(did, NOTES, "k", { n: 1 }, always);
+  await values.store.write(did, FEED, "k", { n: 1 }, always);
+  const before = await spaces.open(did, keyOf(NOTES));
+  expect(await values.delete(asUser(did), keyOf(NOTES))).toBe("deleted");
+  expect(
+    await spaces.change(did, keyOf(NOTES), before.fence, [{ op: "put", rkey: "k.late", value: {}, held: false }]),
+  ).toBe("superseded");
+  expect(values.marked.size).toBe(0);
+  expect(await recordsOf(did, keyOf(NOTES), sh.unset.plugin.value.$type)).toMatchObject({ kind: "ok", value: [] });
+  const fence = await recordsOf(did, keyOf(NOTES), sh.unset.fence.$type);
+  expect(fence.kind === "ok" ? fence.value : []).toContain("first");
+  expect((await values.kept(did)).map(({ key }) => key)).toEqual([keyOf(FEED)]);
+  expect(await values.delete(asUser(did), "never:did:web:example.com")).toBe("not_found");
+}, 60_000);
+
+test("deleting what unset saved empties the plugins' spaces too, once sign-in asks for them", async () => {
+  const { did } = await newAccount();
+  const values = valuesOf();
+  await values.store.write(did, NOTES, "k", { n: 1 }, always);
+  expect(await createMemberRecordsCleanup(pdsCall, undefined, [PLUGIN_SPACE])(did)).toBe("ok");
+  expect(await values.kept(did)).toEqual([]);
+  expect(await recordsOf(did, keyOf(NOTES), sh.unset.fence.$type)).toMatchObject({ kind: "ok" });
+}, 60_000);

@@ -1,6 +1,8 @@
 // Plugins run in the plugin runner, from packages in RustFS read with the API's read-only key; all of it or none. Their
 // stored values sit in the same RustFS behind the API's own key to bucket plugin-data.
 import { type AccountUser, type Did, parseDid } from "../shared/identity/index.ts";
+import { ASKS_FOR_PLUGIN_SPACES } from "../libs/atproto/oauth/scopes.ts";
+import { createPluginSpaces } from "../libs/atproto/pds/plugin-spaces.ts";
 import { guardedFetch, internalPolicy } from "../libs/egress/index.ts";
 import { createPluginData, pluginDataPolicy } from "../libs/plugin-data/index.ts";
 import { APPROVED_PLUGINS, readPluginBundle } from "../libs/plugin-bundle/index.ts";
@@ -8,6 +10,7 @@ import { createPluginRunner } from "../libs/plugin-sandbox/index.ts";
 import { createPluginCatalog } from "../libs/plugin-store/catalog.ts";
 import { createPackageStore, MAX_FILE as MAX_PACKAGE_FILE } from "../libs/plugin-store/index.ts";
 import { LockNamespace, withAdvisoryLock } from "../libs/postgres/lock.ts";
+import { createPluginDeletions } from "../libs/postgres/plugin-deletions.ts";
 import { createPluginInstallations } from "../libs/postgres/plugin-installations.ts";
 import { createPluginSwitch } from "../libs/postgres/plugin-switch.ts";
 import { createNoticeLimit } from "../libs/valkey/plugin-notices.ts";
@@ -22,6 +25,7 @@ import {
   PLUGIN_RUN_TIMEOUT_MS,
 } from "../modules/plugins/broker.ts";
 import { createConsentUpkeep } from "../modules/plugins/consents.ts";
+import { createSpaceValues, VALUE_WRITES_PER_HOUR } from "../modules/plugins/space-values.ts";
 import { createStoredValues } from "../modules/plugins/stored.ts";
 import { createNotificationSettingsService } from "../modules/preferences/notification-settings/service.ts";
 import { pluginNotices } from "./plugin-notices.ts";
@@ -44,6 +48,7 @@ export function wirePlugins(
     log,
     guard,
     pool,
+    pdsCall,
     pluginDataLockPool,
     pluginInstallLockPool,
     queueValkey,
@@ -77,8 +82,21 @@ export function wirePlugins(
           }),
         })
       : undefined;
-  const noticeLimit = queueValkey === undefined ? undefined : createNoticeLimit(queueValkey, NOTICES_PER_HOUR);
   const pluginInstallations = createPluginInstallations(pool);
+  // Built wherever sign-in asks for the spaces, whatever PLUGIN_VALUES says: values already there are still listed,
+  // exported and deleted.
+  const valueLimit =
+    queueValkey === undefined ? undefined : createNoticeLimit(queueValkey, VALUE_WRITES_PER_HOUR, "plugin-values");
+  const spaceValues = ASKS_FOR_PLUGIN_SPACES
+    ? createSpaceValues({
+        spaces: createPluginSpaces(pdsCall),
+        deletions: createPluginDeletions(pool),
+        installations: pluginInstallations,
+        // One count for all of a member's plugins: the limit is the account's.
+        countWrite: async (member) => (await valueLimit?.(member, "all")) ?? false,
+      })
+    : undefined;
+  const noticeLimit = queueValkey === undefined ? undefined : createNoticeLimit(queueValkey, NOTICES_PER_HOUR);
   // The bundle is in the image, so it is offered with no package store; plugins still need the store's RustFS for values.
   const offered =
     config.PLUGIN_SOURCE === "bundle"
@@ -113,6 +131,7 @@ export function wirePlugins(
           },
           mayOpen: (owner) => publicPages.mayOpen(owner),
           data: pluginData,
+          inSpaces: config.PLUGIN_VALUES === "space" ? spaceValues : undefined,
           serialize,
           serializeInstall,
           // With Valkey, a member's places are counted across every API process.
@@ -187,8 +206,12 @@ export function wirePlugins(
       data: pluginData,
       serialize,
     }),
+    /** What plugins stored in members' own data servers; undefined while sign-in does not ask for those spaces. */
+    spaceValues,
     raisePluginEvent,
     routes: {
+      spaceValues,
+      valuesStay: config.PLUGIN_VALUES === "space",
       pluginsWhenOff: createPluginsWhenOff({ store: pluginInstallations, serializeInstall }),
       // Removing a plugin also drops its notification settings entry; a failure leaves an entry nothing reads.
       plugins:

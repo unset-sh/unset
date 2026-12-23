@@ -41,7 +41,7 @@ import type { PdsResult } from "./pds-call.ts";
 import { opFailure } from "./pds-errors.ts";
 import { memberClient } from "./repo-client.ts";
 import type { PdsCall } from "./repo-record.ts";
-import { PRIVATE_SPACE } from "../oauth/scopes.ts";
+import { ASKS_FOR_PLUGIN_SPACES, PLUGIN_SPACE, PRIVATE_SPACE } from "../oauth/scopes.ts";
 import { type Fence, type FenceWrite, passFence, readFence } from "./space-fence.ts";
 import {
   allSpaces,
@@ -54,6 +54,7 @@ import {
   isNotFound,
   isRecordVersion,
   latestRev,
+  type ListedSpaceType,
   publicRecords,
   putMembers,
   putRecord,
@@ -96,7 +97,8 @@ function failureOf(result: Exclude<PdsResult<unknown>, { kind: "ok" }>): StoreFa
 }
 
 const NO_FENCE: Fence = { begun: false, newest: undefined };
-const REFUSED_FENCE = new Set(["RecordNotFound", "RecordAlreadyExists"]);
+/** What a batch is refused with when another ended the fence it names. */
+export const REFUSED_FENCE = new Set(["RecordNotFound", "RecordAlreadyExists"]);
 /** What a save swaps on: the space's rev and its fence, as one string. */
 const headOf = (rev: string, { begun, newest = "" }: Fence): string => [rev, begun ? "begun" : "", newest].join(" ");
 function readHead(head: string): { readonly rev: string; readonly fence: Fence } {
@@ -643,6 +645,16 @@ export const UNSET_RECORD_COLLECTIONS: readonly string[] = [
   sh.unset.graph.mute.$type,
   sh.unset.graph.notice.$type,
   sh.unset.notification.settings.$type,
+  sh.unset.plugin.value.$type,
+];
+
+/**
+ * The spaces an erasure empties: the member's own of every type sign-in asks for. A grant that does not reach a type
+ * cannot list it, and unset never made one.
+ */
+const ERASED_SPACES: readonly ListedSpaceType[] = [
+  ...(Object.keys(SPACE_POLICIES) as SpaceType[]),
+  ...(ASKS_FOR_PLUGIN_SPACES ? ([PLUGIN_SPACE] as const) : []),
 ];
 
 /** How long the whole cleanup may take: a member with many cards and pictures needs many calls. */
@@ -826,7 +838,7 @@ async function clearInboxWrites(client: Client, did: Did, other: string) {
  * (pds-call.ts `stop`); one already sent may still be carried out. @atproto/pds 0.6.0 lists and deletes the member's
  * records in the inbox of another account it hosts too; unverified when that account is on another server.
  */
-export function createMemberRecordsCleanup(pdsCall: PdsCall, timeoutMs = CLEANUP_MS) {
+export function createMemberRecordsCleanup(pdsCall: PdsCall, timeoutMs = CLEANUP_MS, types = ERASED_SPACES) {
   /** Whose inboxes a member's earlier tries cleared. In memory: after a restart, or an hour, a try reads them again. */
   const earlier = new Map<Did, { readonly at: number; readonly cleared: Set<string> }>();
   return async (did: Did, stop?: AbortSignal): Promise<"ok" | "session_ended" | "failed"> => {
@@ -856,7 +868,7 @@ export function createMemberRecordsCleanup(pdsCall: PdsCall, timeoutMs = CLEANUP
             },
           );
         }
-        for (const type of Object.keys(SPACE_POLICIES) as SpaceType[]) {
+        for (const type of types) {
           for (const space of await allSpaces(client, did, type)) {
             for (const collection of UNSET_RECORD_COLLECTIONS) {
               await emptied(

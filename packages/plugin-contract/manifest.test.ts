@@ -20,6 +20,9 @@ test("a manifest names an exact version, its author, the Core it runs on, known 
   expect(parseManifest({ ...valid, $type: undefined })).toMatchObject({ refused: "$type" });
   expect(parseManifest({ ...valid, version: "^1.2.3" })).toMatchObject({ refused: "version" });
   expect(parseManifest({ ...valid, author: "alice" })).toMatchObject({ refused: "author" });
+  // Neither fits the record key its stored values are kept under.
+  for (const author of ["did:web:localhost%3A3000", `did:web:${"a".repeat(441)}`])
+    expect(parseManifest({ ...valid, author })).toMatchObject({ refused: "author" });
   expect(parseManifest({ ...valid, core: "^1.0.0" })).toMatchObject({ refused: "core" });
   expect(parseManifest({ ...valid, core: "not a range" })).toMatchObject({ refused: "core" });
   expect(parseManifest({ ...valid, operations: ["sh.unset.account.delete"] })).toMatchObject({ refused: "operations" });

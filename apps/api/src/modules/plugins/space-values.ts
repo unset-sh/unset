@@ -1,0 +1,208 @@
+// Plugins' stored values in the member's own data server (libs/atproto/pds/plugin-spaces.ts), one space for each plugin
+// and author. Whether a plugin may run or write is Postgres's alone: nothing read from a space gives a permission.
+// The values outlive the installation, so deleting them is a step of its own, which needs neither the plugin, the
+// catalogue nor the runner.
+import type { AccountUser, Did } from "../../shared/identity/index.ts";
+import {
+  type InstallationStore,
+  localQueue,
+  MAX_DATA_BYTES,
+  type PluginId,
+  SETTINGS_KEY,
+  type ValueStore,
+} from "./broker.ts";
+
+export type SpaceContents<Fence> = {
+  /** What a write names, so that of all writes built on one read a single one lands. */
+  readonly fence: Fence;
+  /** Each record's value by its key, as the data server sent it. */
+  readonly values: ReadonlyMap<string, unknown>;
+};
+export type SpaceChange =
+  | { readonly op: "put"; readonly rkey: string; readonly value: object; readonly held: boolean }
+  | { readonly op: "delete"; readonly rkey: string };
+
+/** The plugins' spaces on one member's data server. Each throws when it cannot answer. */
+export type PluginSpaces<Fence = unknown> = {
+  /** The key of every plugin space the member has, to the last page; throws rather than answer some of them. */
+  readonly keys: (member: Did) => Promise<readonly string[]>;
+  /** Null when there is no such space. */
+  readonly read: (member: Did, key: string) => Promise<SpaceContents<Fence> | null>;
+  /** As `read`, making the space and its fence first when they are not there. */
+  readonly open: (member: Did, key: string) => Promise<SpaceContents<Fence>>;
+  /** Makes every change or none; `superseded` when another write came after `fence` was read. */
+  readonly change: (
+    member: Did,
+    key: string,
+    fence: Fence,
+    changes: readonly SpaceChange[],
+  ) => Promise<"made" | "superseded">;
+};
+
+/** Which plugins' values are being deleted (libs/postgres/plugin-deletions.ts): a stopped deletion shows nowhere else. */
+export type PluginDeletions = {
+  /** Throws when the account is gone or being erased. */
+  readonly begin: (who: AccountUser, key: string) => Promise<void>;
+  readonly end: (member: Did, key: string) => Promise<void>;
+  readonly keys: (member: Did) => Promise<ReadonlySet<string>>;
+};
+
+/**
+ * Writes plugins may make in one member's data server in an hour, all of them together. The server counts points for the
+ * whole account: 5,000 an hour and 35,000 a day (@atproto/pds 0.6.0 rate-limits.js), shared with what the member saves
+ * themselves. A write costs 6 (two records made and one deleted) and is sent twice at most, so this takes at most 1,200
+ * points an hour and, sent once each, 14,400 a day.
+ */
+export const VALUE_WRITES_PER_HOUR = 100;
+
+/** Deletes in one batch at most; the batch holds the fence's own writes as well (com.atproto.space.applyWrites takes 200). */
+const DELETES_PER_BATCH = 190;
+/** How often a deletion starts over because something was written meanwhile, or goes on with what one batch left. */
+const DELETION_TRIES = 100;
+
+/** The options the member chose, which the plugin's own keys cannot name: those all start with `k.`. */
+const OPTIONS = "settings";
+const OWN = "k.";
+
+const NAME = /^[a-z][a-z0-9-]{1,39}$/;
+/** What a data server takes in a key (atproto.com/specs/record-key), and so in an author's DID here. */
+const AUTHOR = /^did:[a-z]+:[A-Za-z0-9._:-]+$/;
+const MAX_KEY = 512;
+
+/** A plugin's space key; null for an author whose DID no key can hold, such as a did:web with a port. */
+export const spaceKeyOf = ({ author, name }: PluginId): string | null => {
+  const key = `${name}:${author}`;
+  return NAME.test(name) && AUTHOR.test(author) && key.length <= MAX_KEY ? key : null;
+};
+
+/** The plugin a space key names; null when it is not one of ours, and then no plugin is given it. */
+export const pluginOf = (key: string): PluginId | null => {
+  const at = key.indexOf(":");
+  const plugin = { name: key.slice(0, at), author: key.slice(at + 1) };
+  return at > 0 && spaceKeyOf(plugin) === key ? plugin : null;
+};
+
+const keyFor = (plugin: PluginId): string => {
+  const key = spaceKeyOf(plugin);
+  if (key === null) throw new Error("plugin space: no key for this author");
+  return key;
+};
+
+const isObject = (value: unknown): value is object =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+/** What is kept for a member under one space key. */
+export type KeptValues = {
+  readonly key: string;
+  /** Null when the key names no plugin of ours. */
+  readonly plugin: PluginId | null;
+  /** A deletion of it began and has not finished: nothing is written to it until it has. */
+  readonly deleting: boolean;
+  /** The member has this author's plugin installed now. */
+  readonly installed: boolean;
+  /** Each value by its record key, as the data server holds it. */
+  readonly values: Readonly<Record<string, unknown>>;
+};
+
+export type SpaceValuePorts<Fence> = {
+  readonly spaces: PluginSpaces<Fence>;
+  readonly deletions: PluginDeletions;
+  readonly installations: Pick<InstallationStore, "list">;
+  /** Counts one write and answers whether it is within VALUE_WRITES_PER_HOUR (libs/valkey). */
+  readonly countWrite: (member: Did) => Promise<boolean>;
+};
+
+export function createSpaceValues<Fence>({ spaces, deletions, installations, countWrite }: SpaceValuePorts<Fence>) {
+  // One process's writes for a plugin go one after another, so they do not refuse each other; another process's are
+  // what the fence is for.
+  const inTurn = localQueue();
+  const rkeyOf = (key: string) => (key === SETTINGS_KEY ? OPTIONS : OWN + key);
+  const isDeleting = async (member: Did, key: string) => (await deletions.keys(member)).has(key);
+
+  const store: ValueStore = {
+    async read(member, plugin, key) {
+      const value = (await spaces.read(member, keyFor(plugin)))?.values.get(rkeyOf(key));
+      return isObject(value) ? value : undefined;
+    },
+
+    write: (member, plugin, key, value, allowed) => {
+      const space = keyFor(plugin);
+      const rkey = rkeyOf(key);
+      return inTurn(`${member}/${space}`, async () => {
+        for (let attempt = 0; attempt < 2; attempt += 1) {
+          const { fence, values } = await spaces.open(member, space);
+          const after = Object.fromEntries([...values, [rkey, value]]);
+          if (new TextEncoder().encode(JSON.stringify(after)).length > MAX_DATA_BYTES) return "too_large";
+          // After the fence was read: a deletion or a removal that these do not see yet passes the fence after it, and
+          // the write is then refused.
+          if (await isDeleting(member, space)) throw new Error("plugin space: being deleted");
+          if (!(await allowed())) return "denied";
+          if (!(await countWrite(member))) return "rate_limited";
+          const change = { op: "put", rkey, value, held: values.has(rkey) } as const;
+          if ((await spaces.change(member, space, fence, [change])) === "made") return "ok";
+        }
+        throw new Error("plugin space: other writes came first");
+      });
+    },
+  };
+
+  return {
+    store,
+
+    /** Everything plugins stored for the member, installed or not. Throws unless all of it could be read. */
+    kept: async (member: Did): Promise<readonly KeptValues[]> => {
+      const [keys, deleting, mine] = await Promise.all([
+        spaces.keys(member),
+        deletions.keys(member),
+        installations.list(member),
+      ]);
+      const found = await Promise.all(
+        keys.map(async (key): Promise<KeptValues> => {
+          const plugin = pluginOf(key);
+          return {
+            key,
+            plugin,
+            deleting: deleting.has(key),
+            installed: plugin !== null && mine.get(plugin.name)?.author === plugin.author,
+            values: Object.fromEntries((await spaces.read(member, key))?.values ?? []),
+          };
+        }),
+      );
+      // An emptied space stays, since deleting it would let a late write land in the next one of its name.
+      return found.filter(({ values, deleting }) => deleting || Object.keys(values).length > 0);
+    },
+
+    /** Whether this author's plugin has values of the member's, or a deletion of them is unfinished. */
+    state: async (member: Did, plugin: PluginId): Promise<"none" | "kept" | "deleting"> => {
+      const key = keyFor(plugin);
+      if (await isDeleting(member, key)) return "deleting";
+      return ((await spaces.read(member, key))?.values.size ?? 0) > 0 ? "kept" : "none";
+    },
+
+    /**
+     * Deletes everything under one space key; `not_found` when the member has no such space. It is on record before the
+     * first delete and until nothing is left, and no plugin writes there meanwhile, so one that stopped half way is
+     * finished by asking again. Throws then.
+     */
+    delete: async (who: AccountUser, key: string): Promise<"deleted" | "not_found"> => {
+      const member = who.did;
+      if ((await spaces.read(member, key)) === null) return "not_found";
+      await deletions.begin(who, key);
+      let passed = false;
+      for (let attempt = 0; attempt < DELETION_TRIES; attempt += 1) {
+        const held = await spaces.read(member, key);
+        if (held === null) throw new Error("plugin space: gone while its values were deleted");
+        if (passed && held.values.size === 0) {
+          await deletions.end(member, key);
+          return "deleted";
+        }
+        // Passed even when nothing is there: a write under way may have read the fence before the deletion began.
+        const gone = [...held.values.keys()].slice(0, DELETES_PER_BATCH);
+        const changes = gone.map((rkey) => ({ op: "delete", rkey }) as const);
+        passed = (await spaces.change(member, key, held.fence, changes)) === "made" || passed;
+      }
+      throw new Error("plugin space: values are still being written");
+    },
+  };
+}
+export type SpaceValues = ReturnType<typeof createSpaceValues>;

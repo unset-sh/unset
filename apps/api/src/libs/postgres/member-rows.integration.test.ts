@@ -45,6 +45,7 @@ async function seed(letter: string) {
     INSERT INTO app.member_trust (did, state, lifts_at) VALUES ('${member.did}', 'held', now());
     INSERT INTO app.plugin_installation (did, plugin, enabled, operations, updated_at)
       VALUES ('${member.did}', 'hello', true, '["sh.unset.plugin.profile.read"]', now());
+    INSERT INTO app.plugin_deletion (did, space) VALUES ('${member.did}', 'hello:did:web:unset.sh');
     INSERT INTO app.profile_level (did, visibility, verified) VALUES ('${member.did}', 'public', true);
     INSERT INTO app.group_grant (key, group_did, member_did, sealed, client_kid, updated_at)
       VALUES ('did:plc:${"g".repeat(24)} ${member.did}', 'did:plc:${"g".repeat(24)}', '${member.did}', 's1.k1.AAAA', 'A', now());
@@ -71,6 +72,7 @@ const countsOf = async (member: Awaited<ReturnType<typeof seed>>) =>
     (SELECT count(*) FROM app.discoverability WHERE did = '${member.did}'),
     (SELECT count(*) FROM app.member_trust WHERE did = '${member.did}'),
     (SELECT count(*) FROM app.plugin_installation WHERE did = '${member.did}'),
+    (SELECT count(*) FROM app.plugin_deletion WHERE did = '${member.did}'),
     (SELECT count(*) FROM app.profile_level WHERE did = '${member.did}'),
     (SELECT count(*) FROM app.group_grant WHERE member_did = '${member.did}'),
     (SELECT count(*) FROM app.page_narrowing WHERE did = '${member.did}'),
@@ -84,8 +86,8 @@ describe("member rows", () => {
     const [gone, kept] = [await seed("a"), await seed("b")];
     await eraseRows(backend, gone);
     await eraseRows(backend, gone);
-    expect(await countsOf(gone)).toBe("0|0|0|0|0|0|0|0|0|0|0|0|0|0");
-    expect(await countsOf(kept)).toBe("1|1|2|1|1|1|1|1|1|2|2|1|1|1");
+    expect(await countsOf(gone)).toBe("0|0|0|0|0|0|0|0|0|0|0|0|0|0|0");
+    expect(await countsOf(kept)).toBe("1|1|2|1|1|1|1|1|1|1|2|2|1|1|1");
     expect(await admin(`SELECT did FROM app.erased_member`)).toBe(gone.did);
   });
 
@@ -96,7 +98,7 @@ describe("member rows", () => {
     // Nor for an erasure they asked for since: it is another one.
     await admin(`INSERT INTO app.erasure_pending (did, next_at) VALUES ('${back.did}', now())`);
     await expect(createMemberRows(backend).forget({ ...back, erasure })).rejects.toThrow("not on record");
-    expect(await countsOf(back)).toBe("1|1|2|1|1|1|1|1|1|2|2|1|1|1");
+    expect(await countsOf(back)).toBe("1|1|2|1|1|1|1|1|1|1|2|2|1|1|1");
   });
 
   test("other members' notifications naming the member by DID or handle go; others' and their own stay", async () => {
@@ -132,7 +134,7 @@ describe("member rows", () => {
   test("a member with no session left still loses the rest", async () => {
     const member = await seed("c");
     await eraseRows(backend, { ...member, sessionIds: [] });
-    expect(await countsOf(member)).toBe("0|0|2|0|0|0|0|0|0|0|0|0|0|0");
+    expect(await countsOf(member)).toBe("0|0|2|0|0|0|0|0|0|0|0|0|0|0|0");
   });
 
   test("every column in any schema that names a member is one erasure covers, or a named exception", async () => {
@@ -156,6 +158,7 @@ describe("member rows", () => {
       "app.notification_session_seen.session_id",
       "app.page_narrowing.did",
       "app.page_unpublished.did",
+      "app.plugin_deletion.did",
       "app.plugin_installation.did",
       "app.profile_level.did",
       "appview.account.did",

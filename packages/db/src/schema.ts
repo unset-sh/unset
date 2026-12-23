@@ -441,6 +441,23 @@ export const pluginInstallation = app.table(
 );
 
 /**
+ * What plugins stored in a member's own data server and is being deleted there (ADR 0014), by the space's key. The row
+ * is there from before the first delete until nothing is left; meanwhile no plugin writes there or is added.
+ */
+export const pluginDeletion = app.table(
+  "plugin_deletion",
+  {
+    did: did().notNull(),
+    space: text().notNull(),
+    startedAt: timestamp("started_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.did, table.space] }),
+    check("plugin_deletion_space", sql`length(${table.space}) BETWEEN 1 AND 512`),
+  ],
+);
+
+/**
  * Every time a plugin was switched off for everyone, or on again (ADR 0014): the row with the highest `change` is how it
  * stands, no row means it was never off, and the rows together are the audit. An operator adds rows
  * (src/plugin-switch-cli.ts) as `plugin_operator`; no running service may, and none is changed or deleted. The key makes `change` count one by

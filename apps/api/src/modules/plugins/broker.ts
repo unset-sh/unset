@@ -16,6 +16,7 @@ import {
 } from "@unset-sh/plugin-contract";
 import type { OperationResult, RunOutcome } from "@unset-sh/plugin-sdk";
 import { type Authorizer, type Decision, principalOf } from "../../shared/authz/index.ts";
+import type { SpaceValues } from "./space-values.ts";
 import { type AccountUser, type Did, parseDid } from "../../shared/identity/index.ts";
 
 /**
@@ -300,7 +301,7 @@ export type PluginData = {
  * Where Core keeps the member's options for a plugin, among the plugin's own values. The storage operations' keys
  * cannot name it, so only Core writes it and the plugin reads it through sh.unset.plugin.settings.read.
  */
-const SETTINGS_KEY = "$settings";
+export const SETTINGS_KEY = "$settings";
 
 /** One plugin's values for one member together, as JSON: past it a write answers `too_large`. */
 export const MAX_DATA_BYTES = LIMITS.storedBytes;
@@ -309,7 +310,7 @@ export const MAX_DATA_BYTES = LIMITS.storedBytes;
 export type Serialize = <T>(key: string, work: () => Promise<T>) => Promise<T>;
 
 /** One queue per key in this process: enough with one API process, and for tests. */
-function localQueue(): Serialize {
+export function localQueue(): Serialize {
   const queues = new Map<string, Promise<unknown>>();
   return <T>(id: string, work: () => Promise<T>): Promise<T> => {
     const next = (queues.get(id) ?? Promise.resolve()).then(work, work);
@@ -323,6 +324,28 @@ function localQueue(): Serialize {
     return next;
   };
 }
+
+/** A plugin as it is known everywhere: its author's DID and its name. */
+export type PluginId = { readonly author: string; readonly name: string };
+
+/** Where a plugin's values are read and written as it runs. Each throws when the values cannot be reached. */
+export type ValueStore = {
+  readonly read: (member: Did, plugin: PluginId, key: string) => Promise<object | undefined>;
+  /** Stores one value once `allowed` still says so, right before it is sent. */
+  readonly write: (
+    member: Did,
+    plugin: PluginId,
+    key: string,
+    value: object,
+    allowed: StillAllowed,
+  ) => Promise<"ok" | "too_large" | "denied" | "rate_limited">;
+};
+
+/** The values kept by unset, by the plugin's name alone: a removal deletes them, and so does another author's plugin. */
+const keptByName = (held: ReturnType<typeof serialized>): ValueStore => ({
+  read: (member, { name }, key) => held.read(member, name, key),
+  write: (member, { name }, key, value, allowed) => held.write(member, name, key, value, allowed),
+});
 
 /** Reads and writes each member's plugin values one at a time, so two runs' writes never lose one another. */
 export function serialized(data: PluginData, serialize: Serialize) {
@@ -381,7 +404,7 @@ export const broker =
     store: Pick<InstallationStore, "get">,
     switches: PluginSwitch,
     core: CoreOperations,
-    data: ReturnType<typeof serialized>,
+    values: ValueStore,
     blockedBy: BlockedBy,
     mayOpen: PluginPorts["mayOpen"],
     now: () => number,
@@ -458,7 +481,7 @@ export const broker =
         if (params === null) return { ok: false, error: "invalid" };
         const decision = await granted;
         if (decision !== "allow") return refusal(decision);
-        const value = await data.read(member, manifest.name, params.key).catch(() => null);
+        const value = await values.read(member, manifest, params.key).catch(() => null);
         if (value === null) return { ok: false, error: "unavailable" };
         return await handOver(value === undefined ? { key: params.key } : { key: params.key, value });
       }
@@ -466,7 +489,7 @@ export const broker =
         if (parseInput(operation, input) === null) return { ok: false, error: "invalid" };
         const decision = await granted;
         if (decision !== "allow") return refusal(decision);
-        const stored = await data.read(member, manifest.name, SETTINGS_KEY).then(
+        const stored = await values.read(member, manifest, SETTINGS_KEY).then(
           (value) => ({ value }),
           () => null,
         );
@@ -478,9 +501,7 @@ export const broker =
         if (body === null) return { ok: false, error: "invalid" };
         const decision = await granted;
         if (decision !== "allow") return refusal(decision);
-        const written = await data
-          .write(member, manifest.name, body.key, body.value as object, allowed)
-          .catch(() => null);
+        const written = await values.write(member, manifest, body.key, body.value as object, allowed).catch(() => null);
         if (written === null) return { ok: false, error: "unavailable" };
         return written === "ok" ? { ok: true, value: {} } : { ok: false, error: written };
       }
@@ -552,8 +573,10 @@ export type PluginPorts = {
   readonly blockedBy: BlockedBy;
   /** Whether a profile may be shown to anyone but its owner at all (shared/authz/public-page.ts). */
   readonly mayOpen: (owner: Did) => Promise<Decision>;
-  /** Where plugins' values are kept. */
+  /** Where plugins' values are kept, unless `inSpaces` is there. */
   readonly data: PluginData;
+  /** Keeps values in the member's own data server instead, where they outlive a removal (space-values.ts). */
+  readonly inSpaces?: Pick<SpaceValues, "store" | "state" | "delete"> | undefined;
   /** Keeps one member's values of one plugin to one writer at a time; this process's own queue when absent. */
   readonly serialize?: Serialize;
   /** Keeps one member's installs and removals of one plugin to one at a time; a removal takes `serialize` inside it. */
@@ -585,6 +608,22 @@ export type WithdrawnPlugin = { readonly name: string; readonly author?: string 
 
 /** Runs one member may have going at once; past it a run answers `unavailable`. */
 export const MAX_RUNS_PER_MEMBER = LIMITS.runsAtOnce;
+
+/** What an installation starts with: nothing, or what its author's plugin stored before and the member lets it have. */
+async function settleKept(
+  inSpaces: Pick<SpaceValues, "state" | "delete">,
+  who: AccountUser,
+  plugin: PluginId,
+  kept: "use" | "delete" | undefined,
+): Promise<"settled" | "values_kept" | "unavailable"> {
+  const state = await inSpaces.state(who.did, plugin);
+  // The member asked for the deletion and it goes on where Settings lists it; nothing is written there until it is done.
+  if (state === "deleting") return "unavailable";
+  if (state === "none" || kept === "use") return "settled";
+  if (kept === undefined) return "values_kept";
+  await inSpaces.delete(who, `${plugin.name}:${plugin.author}`);
+  return "settled";
+}
 
 /** Switches an installation off, before anything else of its removal; false when there is none. */
 async function switchOff(store: InstallationStore, who: AccountUser, name: string): Promise<boolean> {
@@ -625,6 +664,8 @@ export function createPlugins(ports: PluginPorts) {
   const slots = ports.slots ?? createLocalSlots();
   const serialize = ports.serialize ?? localQueue();
   const data = serialized(ports.data, serialize);
+  const { inSpaces } = ports;
+  const values = inSpaces?.store ?? keptByName(data);
   const serializeInstall = ports.serializeInstall ?? localQueue();
   const oneChange = <T>(did: Did, name: string, work: () => Promise<T>) => serializeInstall(`${did}/${name}`, work);
   const answer = broker(
@@ -632,7 +673,7 @@ export function createPlugins(ports: PluginPorts) {
     ports.store,
     ports.switches,
     ports.core,
-    data,
+    values,
     ports.blockedBy,
     ports.mayOpen,
     now,
@@ -697,7 +738,10 @@ export function createPlugins(ports: PluginPorts) {
       await slots.give(did, place).catch(() => {});
     }
   };
-  /** Deletes a plugin's stored values and the places in its page the member bookmarked; false when one could not be. */
+  /**
+   * Deletes what unset kept for a plugin, by its name, and the places in its page the member bookmarked; false when one
+   * could not be. What is in the member's own data server stays theirs.
+   */
   const clearKept = async (did: Did, name: string): Promise<boolean> => {
     try {
       await data.clear(did, name);
@@ -747,7 +791,9 @@ export function createPlugins(ports: PluginPorts) {
      * the member accepts another author, or the record names none, what was kept for them is deleted first, as a removal
      * does, and while that fails the plugin stays off. What the member takes back stays taken back whatever else fails:
      * a change that only takes away is done once it is recorded, and an earlier record put back is without it. One
-     * switched off for everyone is given nothing (`switched_off`); its grants can still be taken back.
+     * switched off for everyone is given nothing (`switched_off`); its grants can still be taken back. When the member's
+     * data server still holds what this author's plugin stored before, adding it asks what to do with it
+     * (`values_kept`), and gives it to the plugin only when `kept` says `use`.
      */
     async install(
       who: AccountUser,
@@ -755,12 +801,13 @@ export function createPlugins(ports: PluginPorts) {
       operations: readonly OperationName[],
       author: string,
       confirmed: boolean,
+      kept?: "use" | "delete",
     ): Promise<
       | { ok: true }
       | Unknown
       | {
           ok: false;
-          reason: "not_requested" | "author_changed" | "switched_off" | "unconfirmed" | "unavailable";
+          reason: "not_requested" | "author_changed" | "switched_off" | "unconfirmed" | "values_kept" | "unavailable";
         }
     > {
       const { did } = who;
@@ -775,6 +822,10 @@ export function createPlugins(ports: PluginPorts) {
         if (!confirmed && wider) return { ok: false, reason: "unconfirmed" } as const;
         if (!operations.every((op) => found.manifest.operations.includes(op)))
           return { ok: false, reason: "not_requested" } as const;
+        if (inSpaces !== undefined && previous?.author !== author) {
+          const held = await settleKept(inSpaces, who, { author, name }, kept).catch(() => "unavailable" as const);
+          if (held !== "settled") return { ok: false, reason: held } as const;
+        }
         let before = previous;
         if (previous !== null && previous.author !== author) {
           // Off first, so no run of the earlier author's plugin writes after this. A process that stops anywhere below
@@ -871,7 +922,7 @@ export function createPlugins(ports: PluginPorts) {
       const { settings } = found.manifest;
       const { version } = found.state;
       if (settings.length === 0) return { settings, values: {}, version };
-      const stored = await data.read(did, name, SETTINGS_KEY).then(
+      const stored = await values.read(did, found.manifest, SETTINGS_KEY).then(
         (value) => ({ value }),
         () => null,
       );
@@ -894,8 +945,8 @@ export function createPlugins(ports: PluginPorts) {
       const parsed = parseSettingValues(found.manifest.settings, sent);
       if (!parsed.ok) return { refused: parsed.refused };
       const allowed = async () => (await installed(did, name))?.state.version === version;
-      const written = await data.write(did, name, SETTINGS_KEY, parsed.values, allowed).catch(() => null);
-      if (written === null) return "unavailable";
+      const written = await values.write(did, found.manifest, SETTINGS_KEY, parsed.values, allowed).catch(() => null);
+      if (written === null || written === "rate_limited") return "unavailable";
       if (written === "denied") return "changed";
       return written === "too_large" ? "too_large" : "saved";
     },

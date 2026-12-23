@@ -33,7 +33,7 @@ Read the limits at the end first: plugins are early, and only the operator of an
 ```
 
 `packages/plugin-contract/manifest.ts` (`parseManifest`) is the rule. `name` is `[a-z][a-z0-9-]{1,39}`; `version` is
-exactly `MAJOR.MINOR.PATCH`; `author` is a DID; `core` is a semver range that must take in `CORE_VERSION` (2.4.0);
+exactly `MAJOR.MINOR.PATCH`; `author` is a DID that fits a record key, so a `did:web` names no port; `core` is a semver range that must take in `CORE_VERSION` (2.4.0);
 `title` and `description` are plain text with no control characters; `backend` ends in `.js` and `ui` in `.html`, each a
 lowercase path of `[a-z0-9-]` segments (no underscores). `operations` names each operation once. A field Core does not know is refused, so a manifest written for a
 newer Core fails loudly instead of losing options. A refusal names only the first bad field.
@@ -230,6 +230,27 @@ it, nothing is requested from that site.
   with plugins on finishes. Settings also lists an installed plugin Core no longer offers, with only its Remove button.
 - **Stored values.** The API starts with plugins only when it also has its key to their stored values
   (`PLUGIN_DATA_ACCESS_KEY_FILE`, `PLUGIN_DATA_SECRET_KEY_FILE`): without it, nothing could be deleted.
+
+## Values in the member's own data server
+
+`PLUGIN_VALUES=space` keeps what plugins store with the member instead of in unset's bucket. It is off, and the API
+refuses to start with it, because sign-in does not ask for the permission yet (`PLUGIN_SPACES_SCOPE` in
+`apps/api/src/libs/atproto/oauth/scopes.ts`). Values already in the bucket are not moved. With it on:
+
+- Each plugin of each author has one personal space, `sh.unset.space.plugin`, whose key is `<name>:<author DID>`. A value
+  is a record of `sh.unset.plugin.value` under `k.<key>`; the member's options are under `settings`.
+- What a plugin may do stays in Postgres alone. Nothing read from a space gives a permission.
+- A write reads the space's fence, asks Postgres whether the plugin still may, and sends the value and the next fence in
+  one batch, so a write that a removal or a deletion overtook is refused. Two plugins never share a fence.
+- All of a member's plugins together may write 100 times an hour (`VALUE_WRITES_PER_HOUR`), a small part of what the data
+  server allows the account; past it a write answers `rate_limited`.
+- Removing a plugin leaves its values. Settings > Plugins lists them with a button to delete them, for a plugin that is
+  gone from the catalogue and with the runner off too. Adding the plugin again asks whether it gets them back.
+- A deletion is on record in `app.plugin_deletion` until nothing is left. Until then the plugin stores nothing and
+  cannot be added, and Settings says that not all of it is deleted.
+- The data export has each such space. When one cannot be read it says the plugin spaces are unavailable.
+
+`apps/api/src/libs/atproto/plugin-spaces.check.ts` (`bun run check:pds`) holds this to a real data server.
 
 ## Switching a plugin off for everyone
 

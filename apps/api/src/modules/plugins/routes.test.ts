@@ -5,7 +5,8 @@ import type { Decision } from "../../shared/authz/index.ts";
 import { type Did, parseDid } from "../../shared/identity/index.ts";
 import type { Manifest } from "@unset-sh/plugin-contract";
 import { createPlugins, type InstallationState } from "./broker.ts";
-import { heldAs, memoryData } from "./test-ports.ts";
+import { createSpaceValues } from "./space-values.ts";
+import { heldAs, memoryData, memoryDeletions, memorySpaces } from "./test-ports.ts";
 import { internalApi } from "../../app.ts";
 import { testDeps } from "../../app-tests/test-deps/index.ts";
 
@@ -39,6 +40,20 @@ const BACKEND_HASH = "b".repeat(64);
 
 type Gate = "no_session" | "sign_in_again" | "passkey_required" | null;
 
+/** The member's data server, with something this author's plugin and another author's one stored there before. */
+function spaceValues() {
+  const memory = memorySpaces();
+  const values = createSpaceValues({
+    ...memory,
+    ...memoryDeletions(),
+    installations: { list: async () => new Map() },
+    countWrite: async () => true,
+  });
+  const store = (author: string, value: object) =>
+    values.store.write(ME, { author, name: "hello" }, "k", value, async () => true);
+  return { ...memory, values, store };
+}
+
 function app(
   setup: {
     routeDecision?: Decision;
@@ -47,6 +62,9 @@ function app(
     gate?: () => Gate;
     manifest?: Manifest;
     off?: () => boolean;
+    /** Values are kept in the member's data server; `false`: plugins are switched off besides. */
+    inSpaces?: ReturnType<typeof spaceValues>["values"];
+    running?: false;
   } = {},
 ) {
   const stored = new Map<string, Readonly<Record<string, object>>>();
@@ -79,6 +97,7 @@ function app(
     mayOpen: async () => "allow",
     core: { readProfile: async () => null, notify: async () => "sent", ...noBookmarks },
     data: memoryData(stored, (_did, plugin) => plugin),
+    inSpaces: setup.inSpaces,
   });
   const api = internalApi(
     testDeps({
@@ -90,7 +109,9 @@ function app(
           return setup.gate?.() ?? null;
         },
       },
-      plugins,
+      plugins: setup.running === false ? undefined : plugins,
+      pluginsWhenOff: { withdrawn: async () => [], switchOff: async () => false },
+      ...(setup.inSpaces === undefined ? {} : { spaceValues: setup.inSpaces }),
     }),
   );
   const call = (method: string, path: string, body?: unknown) =>
@@ -119,6 +140,7 @@ describe("/me/plugins", () => {
           switchedOff: false,
         },
       ],
+      valuesStay: false,
       withdrawn: [],
     });
     expect((await call("GET", "/me/plugins/hello/ui")).status).toBe(404);
@@ -218,7 +240,12 @@ describe("/me/plugins", () => {
     const { call, records, gated } = app({ gate: () => null });
     records.set("hello", { enabled: true, operations: [], author: "did:web:someone-else.example" });
     const listed = (await (await call("GET", "/me/plugins")).json()) as { data: { installation: unknown }[] };
-    expect(listed.data[0]?.installation).toEqual({ enabled: true, operations: [], authorChanged: true });
+    expect(listed.data[0]?.installation).toEqual({
+      enabled: true,
+      operations: [],
+      authorChanged: true,
+      askAgain: false,
+    });
     expect((await call("GET", "/me/plugins/hello/ui")).status).toBe(404);
     const before = gated();
     expect((await call("PUT", "/me/plugins/hello", { operations: [], author: AUTHOR })).status).toBe(204);
@@ -295,5 +322,60 @@ describe("/me/plugins", () => {
     expect((await call("PUT", "/me/plugins/hello", { operations: [], author: AUTHOR })).status).toBe(204);
     expect(await (await call("GET", "/me/plugins/hello/settings")).json()).toMatchObject({ settings: [], values: {} });
     expect((await call("PUT", "/me/plugins/hello/settings", { version: "1", values: {} })).status).toBe(404);
+  });
+});
+
+describe("what a plugin stored in the member's own data server", () => {
+  const OTHER = "did:web:other.example";
+  const [MINE, THEIRS] = [`hello:${AUTHOR}`, `hello:${OTHER}`];
+  const install = { operations: ["sh.unset.plugin.profile.read"], author: AUTHOR };
+  const setUp = async () => {
+    const spaces = spaceValues();
+    await spaces.store(AUTHOR, { n: 1 });
+    await spaces.store(OTHER, { n: 2 });
+    return spaces;
+  };
+  const keysIn = async (answer: Response) =>
+    ((await answer.json()) as { data: { key: string }[] }).data.map((d) => d.key);
+
+  test("stays when the plugin is removed, and is given to it again only when the member says so", async () => {
+    const { values } = await setUp();
+    const { call, records } = app({ inSpaces: values });
+    const asked = await call("PUT", "/me/plugins/hello", install);
+    expect([asked.status, ((await asked.json()) as { code: string }).code]).toEqual([409, "values_kept"]);
+    expect(records.size).toBe(0);
+    expect((await call("PUT", "/me/plugins/hello", { ...install, kept: "use" })).status).toBe(204);
+    expect((await call("DELETE", "/me/plugins/hello")).status).toBe(204);
+    expect(records.size).toBe(0);
+    expect(await keysIn(await call("GET", "/me/plugin-data"))).toEqual([MINE, THEIRS]);
+    expect((await call("PUT", "/me/plugins/hello", { ...install, kept: "delete" })).status).toBe(204);
+    // Another author's plugin of the same name is not touched.
+    expect(await keysIn(await call("GET", "/me/plugin-data"))).toEqual([THEIRS]);
+    // Its own permissions are changed without being asked again.
+    await values.store.write(ME, { author: AUTHOR, name: "hello" }, "k", { n: 3 }, async () => true);
+    expect((await call("PUT", "/me/plugins/hello", { ...install, operations: [] })).status).toBe(204);
+  });
+
+  test("is listed and deleted with plugins switched off, after a fresh confirmation", async () => {
+    const { values } = await setUp();
+    let gate: Gate = "passkey_required";
+    const { call } = app({ inSpaces: values, running: false, gate: () => gate });
+    const path = `/me/plugin-data/${encodeURIComponent(MINE)}`;
+    expect((await call("DELETE", path)).status).toBe(403);
+    expect(await keysIn(await call("GET", "/me/plugin-data"))).toEqual([MINE, THEIRS]);
+    gate = null;
+    expect((await call("DELETE", path)).status).toBe(204);
+    expect(await keysIn(await call("GET", "/me/plugin-data"))).toEqual([THEIRS]);
+    expect((await call("DELETE", `/me/plugin-data/${encodeURIComponent("never:did:web:unset.sh")}`)).status).toBe(404);
+  });
+
+  test("is unavailable, not empty, while the data server is away, and nothing is installed over it", async () => {
+    const { values, state } = await setUp();
+    const { call, records } = app({ inSpaces: values });
+    state.away = true;
+    expect((await call("GET", "/me/plugin-data")).status).toBe(503);
+    expect((await call("DELETE", `/me/plugin-data/${encodeURIComponent(MINE)}`)).status).toBe(503);
+    expect((await call("PUT", "/me/plugins/hello", { ...install, kept: "use" })).status).toBe(503);
+    expect(records.size).toBe(0);
   });
 });

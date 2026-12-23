@@ -19,6 +19,7 @@ import { createGroupGrantStores } from "./group-grants.ts";
 import { createNotificationStore } from "./notification-store.ts";
 import { createPageNarrowings } from "./page-narrowings.ts";
 import { createPageUnpublished } from "./page-unpublished.ts";
+import { createPluginDeletions } from "./plugin-deletions.ts";
 import { createPluginInstallations } from "./plugin-installations.ts";
 import type { Pool } from "./pool.ts";
 import { signUp } from "./test-account.ts";
@@ -84,6 +85,11 @@ const WRITES: readonly Write[] = [
     name: "a plugin's installation",
     into: "app.plugin_installation.did",
     write: (pool, userId) => createPluginInstallations(pool).save({ did: DID, userId }, "hello", INSTALLED),
+  },
+  {
+    name: "a deletion of what a plugin stored",
+    into: "app.plugin_deletion.did",
+    write: (pool, userId) => createPluginDeletions(pool).begin({ did: DID, userId }, "hello:did:web:unset.sh"),
   },
   {
     name: "a new member's limits",

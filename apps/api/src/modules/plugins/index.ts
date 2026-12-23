@@ -4,6 +4,7 @@ import { Elysia, t } from "elysia";
 import type { Authorizer } from "../../shared/authz/index.ts";
 import { consentOf, isOperation } from "@unset-sh/plugin-contract";
 import type { Plugins, PluginsWhenOff } from "./broker.ts";
+import type { SpaceValues } from "./space-values.ts";
 import { authz } from "../../shared/http/route-guards.ts";
 import { ALWAYS, problem } from "../../shared/http/problem.ts";
 import type { PasskeysPort } from "../security/passkey/contracts.ts";
@@ -24,6 +25,9 @@ import {
   SettingsBody,
   SettingsRefused,
   SettingsUnavailable,
+  StoredList,
+  StoredParams,
+  StoredUnavailable,
   UiBody,
 } from "./model.ts";
 
@@ -35,11 +39,23 @@ export type PluginDeps = {
   readonly plugins?: Plugins | undefined;
   /** What stands in then for the caller's own installations. */
   readonly pluginsWhenOff: PluginsWhenOff;
+  /** What plugins stored in members' own data servers, whether or not plugins run. Undefined while nothing can be there. */
+  readonly spaceValues?: Pick<SpaceValues, "kept" | "delete"> | undefined;
+  /** Whether plugins store there now, so that a removal leaves the values. */
+  readonly valuesStay?: boolean;
 };
 
 const manage = { resource: "account", action: "manage_security" } as const;
 
-export function plugin({ sessions, authorizer, passkeys, plugins, pluginsWhenOff }: PluginDeps) {
+export function plugin({
+  sessions,
+  authorizer,
+  passkeys,
+  plugins,
+  pluginsWhenOff,
+  spaceValues,
+  valuesStay = false,
+}: PluginDeps) {
   return new Elysia({ name: "plugins" })
     .use(authz({ sessions, authorizer }))
     .get(
@@ -89,6 +105,7 @@ export function plugin({ sessions, authorizer, passkeys, plugins, pluginsWhenOff
                 }),
           }),
         ),
+        valuesStay,
         withdrawn: await (plugins ?? pluginsWhenOff).withdrawn(session.did),
       }),
     )
@@ -117,7 +134,8 @@ export function plugin({ sessions, authorizer, passkeys, plugins, pluginsWhenOff
             "operation left out is revoked. A plugin switched off for everyone is given nothing (`switched_off`). Installing, enabling, granting an " +
             "operation it did not hold, or consenting to an author not yet recorded needs a confirmation from the last " +
             "five minutes, as deleting the account does (`passkey_required`, or `sign_in_again` for a member with no " +
-            "way to confirm); revoking alone does not.",
+            "way to confirm); revoking alone does not. When this author's plugin stored something in the caller's data server " +
+            "before, adding it is `values_kept` until `kept` says whether it gets that or it is deleted first.",
           tags: ["plugins"],
         },
       },
@@ -126,8 +144,8 @@ export function plugin({ sessions, authorizer, passkeys, plugins, pluginsWhenOff
         const who = await sessions.viewer(request.headers);
         if (who === null) return status(401, problem(401, "no_session"));
         if (!body.operations.every(isOperation)) return status(400, problem(400, "not_requested"));
-        const { operations, author } = body;
-        const install = (confirmed: boolean) => plugins.install(who, params.name, operations, author, confirmed);
+        const { operations, author, kept } = body;
+        const install = (confirmed: boolean) => plugins.install(who, params.name, operations, author, confirmed, kept);
         let result = await install(false);
         if (!result.ok && result.reason === "unconfirmed") {
           const gate = await passkeys.gate(request.headers);
@@ -138,6 +156,7 @@ export function plugin({ sessions, authorizer, passkeys, plugins, pluginsWhenOff
         if (result.ok) return status(204, undefined);
         if (result.reason === "unknown") return status(404, problem(404, "not_found"));
         if (result.reason === "author_changed") return status(409, problem(409, "author_changed"));
+        if (result.reason === "values_kept") return status(409, problem(409, "values_kept"));
         if (result.reason === "switched_off") return status(409, problem(409, "switched_off"));
         if (result.reason === "not_requested") return status(400, problem(400, "not_requested"));
         return status(503, problem(503, "authorization_unavailable"));
@@ -300,6 +319,68 @@ export function plugin({ sessions, authorizer, passkeys, plugins, pluginsWhenOff
       async ({ session, params, body, status }) => {
         const outcome = plugins === undefined ? null : await plugins.invoke(session.did, params.name, body.input);
         return outcome === null ? status(404, problem(404, "not_found")) : outcome;
+      },
+    )
+    .get(
+      "/me/plugin-data",
+      {
+        authz: manage,
+        response: {
+          200: StoredList,
+          401: Refused[401],
+          403: Refused[403],
+          503: StoredUnavailable,
+          ...ALWAYS,
+        },
+        detail: {
+          summary: "What plugins stored in the caller's own data server",
+          description:
+            "One entry for each plugin and author with something there, installed or not, offered or not. An unreadable " +
+            "one makes the whole answer `plugin_data_unavailable`. The values themselves are in the caller's data export.",
+          tags: ["plugins"],
+        },
+      },
+      async ({ session, status }) => {
+        if (spaceValues === undefined) return { data: [] };
+        // ast-grep-ignore: no-silent-catch -- answered as unavailable, never as an empty list
+        const kept = await spaceValues.kept(session.did).catch(() => null);
+        if (kept === null) return status(503, problem(503, "plugin_data_unavailable"));
+        return { data: kept.map(({ key, plugin, installed, deleting }) => ({ key, ...plugin, installed, deleting })) };
+      },
+    )
+    .delete(
+      "/me/plugin-data/:key",
+      {
+        authz: manage,
+        params: StoredParams,
+        response: {
+          204: t.Undefined(),
+          401: Refused[401],
+          403: InstallRefused,
+          404: Refused[404],
+          503: StoredUnavailable,
+          ...ALWAYS,
+        },
+        detail: {
+          summary: "Delete what a plugin stored in the caller's own data server",
+          description:
+            "Works for a plugin that is removed or no longer offered, and while plugins are switched off. It needs a " +
+            "confirmation from the last five minutes. On a 503 it is unfinished: the plugin stores nothing until " +
+            "deleting it again has finished.",
+          tags: ["plugins"],
+        },
+      },
+      async ({ request, params, status }) => {
+        const gate = await passkeys.gate(request.headers);
+        if (gate === "no_session") return status(401, problem(401, "no_session"));
+        if (gate !== null) return status(403, problem(403, gate));
+        if (spaceValues === undefined) return status(404, problem(404, "not_found"));
+        const who = await sessions.viewer(request.headers);
+        if (who === null) return status(401, problem(401, "no_session"));
+        // ast-grep-ignore: no-silent-catch -- answered as unavailable; the deletion stays on record
+        const deleted = await spaceValues.delete(who, params.key).catch(() => null);
+        if (deleted === null) return status(503, problem(503, "plugin_data_unavailable"));
+        return deleted === "deleted" ? status(204, undefined) : status(404, problem(404, "not_found"));
       },
     );
 }

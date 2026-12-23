@@ -6,7 +6,7 @@ import { lexicons } from "@atproto/lex-space";
 import type { Did } from "../../../shared/identity/index.ts";
 import { asSent, type Json, LISTED, RECORD } from "../as-sent.ts";
 import { type Allowance, charge, listingAllowance, type PageQuery, pagesOf } from "../listing.ts";
-import { PRIVATE_SPACE } from "../oauth/scopes.ts";
+import { PLUGIN_SPACE, PRIVATE_SPACE } from "../oauth/scopes.ts";
 import type { PdsContext } from "./pds-call.ts";
 import { isRefusal, notFound } from "./pds-errors.ts";
 import { memberClient } from "./repo-client.ts";
@@ -198,8 +198,12 @@ export async function removeMembers(client: Client, space: string, dids: readonl
   await client.xrpc(memberspace.removeMembers, { ...UNCHECKED, body });
 }
 
+/** Only the account and the apps it allows. */
+export const PERSONAL = { $type: "com.atproto.personalspace.policy" } as const;
+
+/** The spaces a member has one of each. Plugins' (PLUGIN_SPACE) are one for each plugin: plugin-spaces.ts. */
 export const SPACE_POLICIES = {
-  [PRIVATE_SPACE]: { $type: "com.atproto.personalspace.policy" },
+  [PRIVATE_SPACE]: PERSONAL,
   // Anyone signed in may leave a request or a notice; only the member reads them.
   "sh.unset.space.inbox": { $type: "com.atproto.memberspace.policy", publicWrite: true },
   "sh.unset.space.followers": { $type: "com.atproto.memberspace.policy" },
@@ -207,6 +211,7 @@ export const SPACE_POLICIES = {
   "sh.unset.space.chosen": { $type: "com.atproto.memberspace.policy" },
 } as const;
 export type SpaceType = keyof typeof SPACE_POLICIES;
+export type ListedSpaceType = SpaceType | typeof PLUGIN_SPACE;
 
 /** Makes a space of the account's own; its address, as the PDS answers it. A policy may be the group host's own type. */
 export async function createSpace(
@@ -224,7 +229,7 @@ export async function updateSpace(client: Client, space: string, policy: { reado
   await client.xrpc(spaces.updateSpace, { ...UNCHECKED, body });
 }
 
-const isSpaceOf = (did: Did, type: SpaceType, space: unknown): space is SpaceAddress => {
+const isSpaceOf = (did: Did, type: ListedSpaceType, space: unknown): space is SpaceAddress => {
   const at = `at:space/${did}/${type}/`;
   return typeof space === "string" && space.startsWith(at) && space.length > at.length;
 };
@@ -234,7 +239,7 @@ const isSpaceOf = (did: Did, type: SpaceType, space: unknown): space is SpaceAdd
  * and the authority (an unfiltered listing needs a wildcard). One without a usable address throws: taken for "none", it
  * would have a second one made.
  */
-const spacePages = (client: Client, did: Did, type: SpaceType) =>
+const spacePages = (client: Client, did: Did, type: ListedSpaceType) =>
   pages(
     client,
     "spaces",
@@ -257,7 +262,7 @@ export async function findSpace(
 }
 
 /** Every space of `type` the member has. Unset makes one of each; another app with the grant may have made more. */
-export async function allSpaces(client: Client, did: Did, type: SpaceType): Promise<string[]> {
+export async function allSpaces(client: Client, did: Did, type: ListedSpaceType): Promise<string[]> {
   const found: string[] = [];
   for await (const page of spacePages(client, did, type)) found.push(...page.map(({ space }) => space as string));
   return found;
@@ -283,7 +288,7 @@ export async function ensureSpace(client: Client, did: Did, type: SpaceType = PR
 }
 
 /** @atproto/pds 0.6.0 answers 400; the other is what HTTP has for the same thing. */
-const ALREADY_THERE = { names: ["SpaceAlreadyExists"], statuses: [400, 409] };
+export const ALREADY_THERE = { names: ["SpaceAlreadyExists"], statuses: [400, 409] };
 
 export function context(ms = 15_000): PdsContext {
   return { memo: new Map(), deadline: AbortSignal.timeout(ms), deadlineAt: performance.now() + ms };

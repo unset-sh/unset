@@ -1,4 +1,5 @@
 // Test support: installations and stored values kept in memory, as the real stores answer them.
+import type { PluginDeletions, PluginSpaces } from "./space-values.ts";
 import type { HeldInstallation, InstallationState, PluginData, PluginSwitch } from "./broker.ts";
 
 /** A record as the store reads it. What was saved stands for its version here, so another object is another version. */
@@ -46,3 +47,54 @@ export function memoryData(
 
 /** No plugin was ever switched off. */
 export const neverOff: PluginSwitch = { read: () => Promise.resolve({ off: false, change: 0 }) };
+
+/** Members' plugin spaces, where one of the changes built on one read is made, as the fence has it. */
+export function memorySpaces() {
+  const held = new Map<string, { fence: number; values: Map<string, unknown> }>();
+  const at = (member: string, key: string) => `${member}/${key}`;
+  const copyOf = (space: { fence: number; values: Map<string, unknown> } | undefined) =>
+    space === undefined ? null : { fence: space.fence, values: new Map(space.values) };
+  const state = { away: false };
+  const answer = async <T>(work: () => T): Promise<T> => {
+    await Promise.resolve();
+    if (state.away) throw new Error("the data server is away");
+    return work();
+  };
+  const spaces: PluginSpaces<number> = {
+    keys: (member) =>
+      answer(() => [...held.keys()].filter((k) => k.startsWith(at(member, ""))).map((k) => k.slice(member.length + 1))),
+    read: (member, key) => answer(() => copyOf(held.get(at(member, key)))),
+    open: (member, key) =>
+      answer(() => {
+        const space = held.get(at(member, key)) ?? { fence: 0, values: new Map<string, unknown>() };
+        held.set(at(member, key), space);
+        return { fence: space.fence, values: new Map(space.values) };
+      }),
+    change: (member, key, fence, changes) =>
+      answer(() => {
+        const space = held.get(at(member, key));
+        if (space === undefined) throw new Error("no such space");
+        if (space.fence !== fence) return "superseded";
+        space.fence += 1;
+        for (const change of changes)
+          if (change.op === "delete") space.values.delete(change.rkey);
+          else space.values.set(change.rkey, change.value);
+        return "made";
+      }),
+  };
+  return { spaces, held, state };
+}
+
+/** Which deletions are unfinished, kept in memory. */
+export function memoryDeletions() {
+  const marked = new Set<string>();
+  const deletions: PluginDeletions = {
+    begin: ({ did }, key) => Promise.resolve(void marked.add(`${did}/${key}`)),
+    end: (member, key) => Promise.resolve(void marked.delete(`${member}/${key}`)),
+    keys: (member) =>
+      Promise.resolve(
+        new Set([...marked].filter((k) => k.startsWith(`${member}/`)).map((k) => k.slice(member.length + 1))),
+      ),
+  };
+  return { deletions, marked };
+}

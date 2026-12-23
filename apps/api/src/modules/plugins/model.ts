@@ -38,6 +38,8 @@ export const PluginList = closed({
     }),
     { maxItems: 100 },
   ),
+  /** Whether what a plugin stores is the caller's to keep when it is removed (`/me/plugin-data`); deleted with it otherwise. */
+  valuesStay: t.Boolean(),
   /** What the caller installed that Core offers no longer: it runs nothing, and can be removed. */
   withdrawn: t.Array(closed({ name: t.String(), author: t.Optional(t.String()) })),
 });
@@ -65,12 +67,16 @@ export const InstallationChanged = Problem(409, ["installation_changed"]);
 export const SettingsRefused = Problem(400, ["invalid_request", "setting_invalid", "settings_too_large"]);
 export const SettingsUnavailable = Problem(503, ["plugin_data_unavailable"]);
 
-/** `author`: the author's DID the member was shown; another author is `author_changed`. */
+/**
+ * `author`: the author's DID the member was shown; another author is `author_changed`. `kept`: what to do with what this
+ * plugin stored in the member's data server before, once asked (`values_kept`).
+ */
 export const InstallBody = closed({
   operations: t.Array(Operation, { maxItems: 16 }),
   author: t.String({ maxLength: 2048 }),
+  kept: t.Optional(t.UnionEnum(["use", "delete"])),
 });
-export const InstallConflict = Problem(409, ["author_changed", "switched_off"]);
+export const InstallConflict = Problem(409, ["author_changed", "switched_off", "values_kept"]);
 /** The plugin's own UI page and its SHA-256, served by web in a sandboxed frame with no origin and no network. */
 export const UiBody = closed({ html: t.String({ maxLength: 1 << 20 }), hash: t.String({ pattern: "^[0-9a-f]{64}$" }) });
 export const InvokeBody = closed({ input: t.Unknown() });
@@ -93,3 +99,19 @@ export const InstallRefused = Problem(403, ["untrusted_origin", "forbidden", "si
 /** Removing a plugin whose stored values could not be deleted yet; removing it again retries. */
 export const RemoveUnavailable = Problem(503, ["authorization_unavailable", "plugin_data_unavailable"]);
 export const NotRequested = Problem(400, ["invalid_request", "not_requested"]);
+
+/** What plugins stored in the caller's own data server, by the space it is in; `name` and `author` when the key names one. */
+export const StoredList = closed({
+  data: t.Array(
+    closed({
+      key: t.String(),
+      name: t.Optional(t.String()),
+      author: t.Optional(t.String()),
+      installed: t.Boolean(),
+      /** A deletion of it began and has not finished: deleting it again finishes. */
+      deleting: t.Boolean(),
+    }),
+  ),
+});
+export const StoredParams = closed({ key: t.String({ minLength: 1, maxLength: 512 }) });
+export const StoredUnavailable = Problem(503, ["authorization_unavailable", "plugin_data_unavailable"]);

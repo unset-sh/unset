@@ -1,0 +1,113 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "0bc6a104-996e-45fa-80b5-aa2dd47ad855",
+  "prevIds": [
+    "fb2fbf3e-4aff-4ad0-868b-b5384abe219f"
+  ],
+  "footprints": [
+    {
+      "statementType": "create_table",
+      "statementTarget": [
+        "table",
+        "app",
+        "plugin_deletion"
+      ],
+      "writes": [
+        "s|tbl|app.plugin_deletion",
+        "n|tbl|app.plugin_deletion",
+        "e|tbl|app.plugin_deletion",
+        "n|rel|app.plugin_deletion",
+        "n|type|app.plugin_deletion",
+        "n|rel|app.plugin_deletion_pkey"
+      ],
+      "reads": [
+        "n|sch|app"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "name": "plugin_deletion",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "plugin_deletion",
+        "name": "did",
+        "type": "types.did",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "plugin_deletion",
+        "name": "space",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "plugin_deletion",
+        "name": "started_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "plugin_deletion",
+        "name": "plugin_deletion_pkey",
+        "columns": [
+          "did",
+          "space"
+        ],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "plugin_deletion",
+        "name": "plugin_deletion_space",
+        "value": "length(\"space\") BETWEEN 1 AND 512",
+        "entityType": "checks"
+      }
+    }
+  ]
+}

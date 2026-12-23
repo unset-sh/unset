@@ -1,4 +1,5 @@
-// How many notices a plugin has sent a member in the current hour, or bookmarks it saved, counted when done and not from
+// How many notices a plugin has sent a member in the current hour, bookmarks it saved, or values all their plugins stored
+// in their data server, counted when done and not from
 // the inbox or the bookmarks, so a member clearing either does not give the plugin the limit again. The hour starts with
 // the first.
 import type { ValkeyClient } from "./client.ts";
@@ -15,7 +16,7 @@ export type NoticeLimit = (member: string, title: string) => Promise<boolean>;
 export function createNoticeLimit(
   client: ValkeyClient,
   limit: number,
-  counter: "plugin-notices" | "plugin-bookmarks" = "plugin-notices",
+  counter: "plugin-notices" | "plugin-bookmarks" | "plugin-values" = "plugin-notices",
 ): NoticeLimit {
   return async (member, title) => {
     const key = `${counter}:${member}:${new Bun.CryptoHasher("sha256").update(title).digest("hex")}`;
