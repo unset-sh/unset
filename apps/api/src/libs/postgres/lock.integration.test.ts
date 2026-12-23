@@ -80,7 +80,12 @@ const codeOf = (promise: Promise<unknown>) =>
  * Holds `key` on `lock` for `ms`, recording when `fn` started and ended. `started` resolves once `fn` holds the lock,
  * so a test waits for that rather than for a fixed delay. A `gate` keeps `fn` from starting its `ms` until it opens.
  */
-function hold(lock: LockPool, key: string, ms: number, options: { waitMs?: number; gate?: Promise<void> } = {}) {
+function hold(
+  lock: LockPool,
+  key: string,
+  ms: number,
+  options: { waitMs?: number; queueMs?: number; gate?: Promise<void> } = {},
+) {
   const { gate, ...lockOptions } = options;
   const times = { start: 0, end: 0 };
   let markStarted = (): void => undefined;
@@ -158,6 +163,25 @@ describe("advisory lock", () => {
     // The connection is free again and works, and nobody who gave up runs late.
     expect(await hold(lock, DID, 100, { waitMs: 200 }).done).toBe("held");
     expect(others.map(({ times }) => times.start)).toEqual([0, 0, 0]);
+  });
+
+  test("a_wait_for_others'_connections_leaves_the_wait_for_the_lock_whole", async () => {
+    const [{ lock }, elsewhere] = [await replica(1), await replica(1)];
+    const mine = "did:plc:mine";
+    const busy = hold(lock, DID, 800);
+    await busy.started;
+    // Nobody else works on this key, so other work's 800 ms are no reason to give up after 200.
+    const queued = { waitMs: 200, queueMs: 10_000 };
+    expect(await hold(lock, mine, 10, queued).done).toBe("held");
+    expect(await busy.done).toBe("held");
+    const same = hold(elsewhere.lock, mine, 1_500);
+    await same.started;
+    expect(await codeOf(hold(lock, mine, 10, queued).done)).toBe("lock.timeout");
+    expect(await same.done).toBe("held");
+    const again = hold(lock, DID, 800);
+    await again.started;
+    expect(await codeOf(hold(lock, mine, 10, { waitMs: 5_000, queueMs: 100 }).done)).toBe("lock.timeout");
+    await again.done;
   });
 
   test("one_member's_waiting_work_leaves_the_other_connections_to_others", async () => {

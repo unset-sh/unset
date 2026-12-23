@@ -13,7 +13,7 @@ import { type Lease, LeaseError, sweepLeases, withLease } from "./work-lease.ts"
 
 const PAGE = LockNamespace.pageAudience;
 /** The API's pool on staging (deploy/environments/staging, PG_POOL_MAX). */
-const API_POOL = 10;
+const API_POOL = 7;
 
 let postgres: TestPostgres;
 let database: string;

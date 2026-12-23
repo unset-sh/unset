@@ -218,7 +218,7 @@ async function closingThatEnds(queued: boolean) {
       log,
       pool,
       lockPool: pool,
-      pageLockPool: pool,
+      memberServerLockPool: pool,
       sessionStore: { get: () => Promise.resolve(undefined) },
       pdsCall: call,
       facts: {

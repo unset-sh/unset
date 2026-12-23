@@ -152,7 +152,7 @@ async function signedInMember() {
   return {
     pool,
     lockPool,
-    pageLockPool: signInLockPool,
+    memberServerLockPool: signInLockPool,
     sessionStore: grants.sessionStore,
     identity,
     pdsCall: grants.pdsCall,

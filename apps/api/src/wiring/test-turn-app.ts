@@ -94,7 +94,7 @@ if (import.meta.main) {
       log: silent,
       pool,
       lockPool: pool,
-      pageLockPool,
+      memberServerLockPool: pageLockPool,
       sessionStore: {
         get: () => Promise.resolve({ tokenSet: { scope: options.unfenced ? "atproto" : SCOPE } } as SavedSession),
       },

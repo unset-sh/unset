@@ -38,7 +38,7 @@ beforeAll(async () => {
   cutTurns = () => postgres.sql(database, endHolders(LockNamespace.pageAudience));
   // One after the other: the first gives the role its password for this run.
   const pools = [await postgres.connectAs(database, "backend"), await postgres.connectAs(database, "backend")];
-  leases = pools.map((pageLockPool) => wireTabLease({ log: silent, pageLockPool }));
+  leases = pools.map((memberServerLockPool) => wireTabLease({ log: silent, memberServerLockPool }));
 }, 60_000);
 afterAll(() => postgres?.stop());
 

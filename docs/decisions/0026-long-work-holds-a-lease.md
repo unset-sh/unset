@@ -58,11 +58,20 @@ lease, and neither sees the other. There is no code that takes both. The API's m
 turns, and the K3s deployment stops the running copies first when that name changes, in either direction. On Coolify this
 is done by hand ([staging](../../deploy/environments/staging/README.md#verify-and-recover)).
 
-Each lock costs a connection for as long as the member's server takes. Each kind has a small pool of its own, so slow
-servers hold up others with the same kind of work and nobody else. One API copy may open 40 connections as `backend`, two
-copies 80 of the 84 that role may hold. Another kind needs a higher limit first. Leases share one pool of four, and
-nothing may keep one of those. [0017](0017-packages-db-is-the-database-home.md) names four pools for each API process;
-these come on top, within the budget that `scripts/staging-connection-budget.test.ts` checks.
+Each lock costs a connection for as long as the member's server takes. The pools are small and separate by what the work
+waits on: a member's server, the chat server, or only our own stores. A lock that is taken inside another never comes from
+the same pool, so no two wait for each other's connection (`libs/postgres/create.ts`). Slow members' servers can hold up
+bookmarks, community tabs and the graph job of others, but no saved page that has the fence. A request waits up to 20
+seconds for a connection, apart from the time it waits for others' work on the same thing, so other members' work never
+reads as "another change is being saved" on one's own page. A page saved with a sign-in from before the
+fence keeps a connection for all of its change, so on a slow server a few of them at once still make the next ones wait
+in vain, until those members have signed in again.
+
+One API copy may open 27 connections as `backend`. During a rollout a copy that is stopping may live on beside two others,
+and those three may open 81 of the 84 that role may hold. Another pool needs a higher limit first. Leases share one pool
+of three, and nothing may keep one of those. Twenty members who each closed a page of thirty cards at once, on a server
+that took 300 ms for each call, all succeeded in about twenty seconds, with four connections for queries as with ten. [0017](0017-packages-db-is-the-database-home.md) names four pools for each API process;
+these come on top, within the budgets of both environments that `scripts/staging-connection-budget.test.ts` checks.
 
 A held lock ends when its connection does, for example at a failover. A process that sleeps through that and wakes
 between its question and its write can still land it late. The graph job reads and repairs follows, friends and blocks at

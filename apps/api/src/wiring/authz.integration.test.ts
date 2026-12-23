@@ -157,7 +157,7 @@ function backend(over: { store?: Partial<PageStore>; facts?: AuthzFacts; locks?:
     {
       pool,
       lockPool: over.locks ?? lockPool,
-      pageLockPool: lockPool,
+      memberServerLockPool: lockPool,
       sessionStore: { get: async () => undefined },
       log,
     },

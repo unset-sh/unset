@@ -23,25 +23,20 @@ export function createDatabase(config: PoolConfig) {
     // connections: every page save and token read waits behind it.
     lockPool: pool("backend-lock", config.LOCK_POOL_MAX),
     // A sign-in from its callback to its session, and whatever ends a grant. Renewals take only the lease inside it.
-    signInLockPool: pool("sign-in-lock", 4),
+    signInLockPool: pool("sign-in-lock", 3),
     // Taken inside a sign-in's lock.
     erasureLockPool: pool("erasure-lock", 2),
-    // Whom a member follows, admits or blocks, and their settings; none of these takes another of them.
-    graphLockPool: pool("graph-lock", 2),
-    // The graph job's, one for each member it visits at once, so it never takes a request's.
-    graphJobLockPool: pool("graph-job-lock", 2),
-    // Community tabs, and pages whose writes carry no fence.
-    pageLockPool: pool("page-lock", 4),
-    bookmarkLockPool: pool("bookmark-lock", 2),
-    // Taken by a plugin removal inside its install lock.
-    pluginDataLockPool: pool("plugin-data-lock", 2),
-    pluginInstallLockPool: pool("plugin-install-lock", 2),
-    // Held for a whole account deletion, which takes the plugin data lock.
-    deletionLockPool: pool("deletion-lock", 2),
-    // A member's ways to confirm, in this database only.
-    confirmationLockPool: pool("confirmation-lock", 2),
+    // Whom a member follows, admits or blocks, and their settings. A block takes the chat lock inside it.
+    graphLockPool: pool("graph-lock", 3),
+    // Other work on a member's server, which takes no lock inside its own: bookmarks, community tabs, pages whose writes
+    // carry no fence, and the graph job, which visits two members at once.
+    memberServerLockPool: pool("member-server-lock", 4),
+    // Whole account deletions and plugin installs, which take locks from the other pools.
+    outerLockPool: pool("outer-lock", 2),
+    // In our own stores only, so soon over: what plugins keep, and a member's ways to confirm.
+    ownStoreLockPool: pool("own-store-lock", 2),
     // Held across calls to the chat server.
-    chatLockPool: pool("chat-lock", 2),
+    chatLockPool: pool("chat-lock", 1),
   } satisfies Record<string, Pool>;
   /** Whether the main pool can run a query now; never throws. */
   const ready = () =>

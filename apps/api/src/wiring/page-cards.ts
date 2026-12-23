@@ -51,8 +51,9 @@ const SAVE_MS = 5 * 60_000;
 export function wirePageLease(
   {
     sessionStore,
+    memberServerLockPool: pageLockPool,
     ...stores
-  }: Pick<Stores, "log" | "pool" | "lockPool" | "pageLockPool"> & {
+  }: Pick<Stores, "log" | "pool" | "lockPool" | "memberServerLockPool"> & {
     readonly sessionStore: Pick<Stores["sessionStore"], "get">;
   },
   times: LeaseTimes = { totalMs: SAVE_MS },
@@ -60,6 +61,7 @@ export function wirePageLease(
   const { hold, locked, within } = createPageTurns(
     {
       ...stores,
+      pageLockPool,
       fenced: async (did) => {
         const scope = (await sessionStore.get(did))?.tokenSet.scope;
         return scope === undefined || allowsFence(scope, did);

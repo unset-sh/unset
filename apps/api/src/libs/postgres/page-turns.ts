@@ -6,7 +6,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { createDb } from "@unset-sh/db";
 import { sql } from "drizzle-orm";
 import type { Logger } from "../../shared/log/index.ts";
-import { type HoldLock, LockNamespace, lockOn } from "./lock.ts";
+import { type HoldLock, LockNamespace, lockOn, REQUEST_QUEUE_MS } from "./lock.ts";
 import type { Pool } from "./pool.ts";
 import { type Lease, LeaseError, type LeaseTimes, withLease } from "./work-lease.ts";
 
@@ -29,7 +29,10 @@ export function createPageTurns(
 ) {
   const db = createDb(pool);
   const turns = new AsyncLocalStorage<{ readonly lease: Lease; readonly locked: boolean }>();
-  const lock = lockOn({ pool: pageLockPool, log }, LockNamespace.pageAudience, { waitMs });
+  const lock = lockOn({ pool: pageLockPool, log }, LockNamespace.pageAudience, {
+    waitMs,
+    queueMs: REQUEST_QUEUE_MS,
+  });
 
   /**
    * Waits until nobody holds the page's lock: a turn from before the member's grant could write the fence may still have
