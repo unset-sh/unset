@@ -240,6 +240,7 @@ describe("boot with its services", () => {
         pagesStuck: 0,
         pagesOldestS: 0,
         graphOldestS: 0,
+        evidenceUnreportedS: 0,
         grantsOverdue: 0,
         leftoversOverdue: 0,
       });

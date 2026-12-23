@@ -3,7 +3,7 @@ import type { Did } from "../../shared/identity/index.ts";
 import { REASON_TYPES } from "../../shared/reports/report.ts";
 import { Secret } from "@unset-sh/server-kit";
 import { loadServiceIdentity, type ServiceIdentity } from "../atproto/service-identity.ts";
-import { ozoneAt } from "./ozone.fake.ts";
+import { ozoneAt } from "../atproto/ozone.fake.ts";
 import { createServiceReports } from "./service-report.ts";
 
 const MOD = "did:web:ozone.unset.test";
@@ -75,6 +75,15 @@ describe("createServiceReports", () => {
       reasonType: "tools.ozone.report.defs#reasonChildSafetyCSAM",
       subject: { $type: "com.atproto.admin.defs#repoRef", did: OWNER },
       modTool: { name: "unset", meta: { isAutomated: true } },
+    });
+  });
+
+  test("marks a report that was sent before", async () => {
+    const { asked, file } = ozone();
+    const report = { subject: { kind: "account" as const, did: OWNER }, reasonType: REASON_TYPES.childSafetyCsam };
+    await file({ ...report, automated: true, again: true });
+    expect(JSON.parse(asked[0]?.init?.body as string)).toMatchObject({
+      modTool: { name: "unset", meta: { isAutomated: true, sentAgain: true } },
     });
   });
 

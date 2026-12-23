@@ -12,15 +12,16 @@ export const OZONE_DID = "did:web:ozone.unset.test";
 
 const OUR_HOST = `
 const { createServer } = require("node:https");
-createServer({ key: process.env.HOST_KEY, cert: process.env.HOST_CERT }, async (req, res) => {
+const of = (name) => Buffer.from(process.env[name], "base64");
+createServer({ key: of("HOST_KEY"), cert: of("HOST_CERT") }, async (req, res) => {
   const answer = await fetch(process.env.HOST_ANSWERS + req.url).catch(() => undefined);
   res.writeHead(answer?.status ?? 502, { "content-type": "application/json" });
   res.end(await answer?.text());
 }).listen(443, "127.0.0.1");`;
 const START = `
-printf '%s' "$HOST_CERT" > /tmp/host.pem
+printf '%s' "$HOST_CERT" | base64 -d > /tmp/host.pem
 export NODE_EXTRA_CA_CERTS=/tmp/host.pem
-node -e "$OUR_HOST" &
+node -e "$0" &
 exec node ./service`;
 
 /** `host` answers for `https://unset.test`. */
@@ -52,14 +53,13 @@ export async function startOzone(postgres: TestPostgres, host: (path: string) =>
     LOG_ENABLED: "true",
     HOST_ANSWERS: `http://host.docker.internal:${answers.port}`,
   };
-  // As environment variables of this process, so no secret is on the command line.
+  const base64 = (text: string) => Buffer.from(text).toString("base64");
   const secrets = {
     OZONE_SIGNING_KEY_HEX: `7f${randomBytes(31).toString("hex")}`,
     OZONE_ADMIN_PASSWORD: password,
-    OZONE_DB_POSTGRES_URL: `postgresql://${encodeURIComponent(process.env.PGUSER ?? "postgres")}:${encodeURIComponent(process.env.PGPASSWORD ?? "")}@host.docker.internal:${rows.port}/${database}`,
-    HOST_KEY: key,
-    HOST_CERT: cert,
-    OUR_HOST,
+    OZONE_DB_POSTGRES_URL: `postgresql://migrator:${postgres.migratorPassword}@host.docker.internal:${rows.port}/${database}`,
+    HOST_KEY: base64(key),
+    HOST_CERT: base64(cert),
   };
   await docker(
     [
@@ -73,16 +73,20 @@ export async function startOzone(postgres: TestPostgres, host: (path: string) =>
       "host.docker.internal:host-gateway",
       "--add-host",
       "unset.test:127.0.0.1",
+      // From stdin, so no secret is on the command line.
+      "--env-file",
+      "/dev/stdin",
       ...Object.entries(settings).flatMap(([setting, value]) => ["--env", `${setting}=${value}`]),
-      ...Object.keys(secrets).flatMap((secret) => ["--env", secret]),
       "--entrypoint",
       "/bin/sh",
       await imageOf("ozone", COMPOSE),
       "-c",
       START,
+      OUR_HOST,
     ],
-    "",
-    secrets,
+    Object.entries(secrets)
+      .map(([secret, value]) => `${secret}=${value}\n`)
+      .join(""),
   );
   const url = `http://127.0.0.1:${port}`;
   const stop = async () => {

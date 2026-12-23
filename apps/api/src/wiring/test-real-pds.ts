@@ -40,10 +40,8 @@ const log = createLogger({ service: "backend", commit: "0".repeat(40), env: "tes
 /** A member and the gate in front of their PDS. */
 export type Placed = { readonly did: Did; readonly bearer: string; readonly gate: string };
 
-/** `env` is for values a container gets by name (`--env NAME`), which the command line then does not show. */
-export async function docker(args: readonly string[], stdin = "", env: Record<string, string> = {}): Promise<string> {
+export async function docker(args: readonly string[], stdin = ""): Promise<string> {
   const child = Bun.spawn(["docker", ...args], {
-    env: { ...process.env, ...env },
     stdin: new Blob([stdin]),
     stdout: "pipe",
     stderr: "pipe",
@@ -90,7 +88,7 @@ type Operation = {
  * host-gateway-ip), where nothing on the loopback answers, so there it listens on both, at one port.
  */
 export async function serveContainers(fetch: (request: Request) => Response | Promise<Response>) {
-  return listenForContainers(async (hostname, port) => {
+  return listenForContainers((hostname, port) => {
     // A call held back by a check outlives the default idle time.
     const server = Bun.serve({ hostname, port, idleTimeout: 0, fetch });
     return { port: Number(server.port), stop: () => server.stop(true) };
@@ -120,7 +118,7 @@ export async function relayContainers(to: { readonly host: string; readonly port
     await once(server.listen(port, hostname), "listening");
     return {
       port: (server.address() as AddressInfo).port,
-      stop: async () => {
+      stop: () => {
         server.close();
         for (const socket of open) socket.destroy();
       },
@@ -128,16 +126,21 @@ export async function relayContainers(to: { readonly host: string; readonly port
   });
 }
 
-async function listenForContainers(
-  listen: (hostname: string, port: number) => Promise<{ readonly port: number; readonly stop: () => Promise<void> }>,
-) {
+type Listening = { readonly port: number; readonly stop: () => void | Promise<void> };
+
+async function listenForContainers(listen: (hostname: string, port: number) => Listening | Promise<Listening>) {
   const here = await listen("127.0.0.1", 0);
   const servers = [here];
   if (process.platform === "linux") {
     const bridge = await docker(["network", "inspect", "bridge", "--format", "{{(index .IPAM.Config 0).Gateway}}"]);
     servers.push(await listen(bridge, here.port));
   }
-  return { port: here.port, stop: () => Promise.all(servers.map((server) => server.stop())) };
+  return {
+    port: here.port,
+    stop: async () => {
+      for (const server of servers) await server.stop();
+    },
+  };
 }
 
 /** Keeps the last operation of each account, unchecked, and names the gate of its PDS as the containers reach it. */

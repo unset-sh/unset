@@ -121,6 +121,35 @@ describe("the hashes of pictures", () => {
   });
 });
 
+describe("a known-abuse match that is still to be reported", () => {
+  const USES = [
+    ["reads", "SELECT id, created_at, unreported, report_next_at, report_tries FROM evidence.package"],
+    ["puts off", "UPDATE evidence.package SET report_next_at = now(), report_tries = report_tries + 1"],
+    ["ends", "UPDATE evidence.package SET unreported = NULL"],
+  ] as const;
+
+  test.each(USES)("backend %s it", async (_what, statement) => {
+    expect(await answerTo("backend", statement)).toBe("allowed");
+  });
+
+  test.each(ROLES.filter((role) => role !== "backend").flatMap((role) => USES.map((use) => [role, ...use] as const)))(
+    "%s never %s it",
+    async (role, _what, statement) => {
+      expect(await answerTo(role, statement)).toBe("42501");
+    },
+  );
+
+  test.each([
+    ["reads the evidence", "SELECT sealed FROM evidence.package"],
+    ["reads its manifest", "SELECT manifest FROM evidence.package"],
+    ["changes the evidence", "UPDATE evidence.package SET sealed = sealed"],
+    ["changes how long it is kept", "UPDATE evidence.package SET notified_at = NULL, held_until = NULL"],
+    ["deletes it", "DELETE FROM evidence.package"],
+  ])("backend never %s", async (_what, statement) => {
+    expect(await answerTo("backend", statement)).toBe("42501");
+  });
+});
+
 describe.each([
   ["that a member deleted their account", "DELETE FROM app.erased_member", []],
   ["what the index knows of an account", "DELETE FROM appview.account", ["backend"]],

@@ -951,6 +951,16 @@ could not be stored, which Tap sends again, and `indexSilentS` the seconds since
 the process that reads. `indexWaiting` stays out while another process reads and when Tap does not say within half a
 second. None turns the check unhealthy.
 
+`evidenceUnreportedS` is how many seconds the oldest match on the known-abuse list has waited for Ozone to take its report. A job
+sends it again, at most 6 hours apart. Above an hour, look at Ozone first (`dc logs ozone`), then at `evidence.unreported` in
+the API's log: `unavailable` is an Ozone that did not answer or failed, `refused` one that will not take it, and
+`unreadable` a missing `SEAL_KEYRING` key. The package's id is in the database, and Alex can open the package itself:
+
+```sh
+dc exec postgres psql -U postgres -d unset -c \
+  "SELECT id, created_at, report_tries, report_next_at FROM evidence.package WHERE unreported IS NOT NULL ORDER BY created_at"
+```
+
 `grantsOverdue` counts what is left to revoke of the community grants of members who left or were deleted, past its 24 hours. A job drops each in
 time, every minute, so a number above 0 means that the job does not run: look at `queueAway` and `jobs.failed` with
 `job: community-grant-ends`. The rows go by themselves in its next run.

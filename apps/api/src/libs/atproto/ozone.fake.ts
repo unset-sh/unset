@@ -1,4 +1,4 @@
-// Ozone's createReport for tests, as strict about who reports as the real one is. Ozone 0.10.9 reads the reporter from
+// Ozone's createReport for tests of libs/ozone, as strict about who reports as the real one is. Ozone 0.10.9 reads the reporter from
 // the token's `iss`, and asks that DID's document for a signing key, a handle and a PDS before it looks at the
 // signature (@atproto/identity 0.5.20 did/atproto-data.js `ensureAtpDocument`); without all three it answers 500.
 // wiring/own-reports.check.ts asks the real one the same.

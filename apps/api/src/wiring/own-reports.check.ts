@@ -1,14 +1,14 @@
 // What unset reports in its own name, on the Ozone unset runs: it arrives, with unset as its reporter. The stand-in the
-// unit tests use (libs/ozone/ozone.fake.ts) must take and refuse the same documents. And on a real PDS: nobody gets an
+// unit tests use (libs/atproto/ozone.fake.ts) must take and refuse the same documents. And on a real PDS: nobody gets an
 // account under unset's DID or under the site's own name.
 //   bun run check:reports
 // It starts its own containers and removes them. It fails, not skips, without Docker and the Postgres PGHOST names.
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import { Secret } from "@unset-sh/server-kit";
+import { ozoneAt } from "../libs/atproto/ozone.fake.ts";
 import { loadServiceIdentity, type ServiceIdentity } from "../libs/atproto/service-identity.ts";
 import { loopbackFetch } from "../libs/egress/test-loopback.ts";
-import { ozoneAt } from "../libs/ozone/ozone.fake.ts";
 import { createServiceReports } from "../libs/ozone/service-report.ts";
 import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
 import type { Did } from "../shared/identity/index.ts";
@@ -52,7 +52,10 @@ test("a report in unset's own name arrives with unset as its reporter", async ()
   published = identity.document();
   const did = someone();
   expect(await reportTo(ozone.url, loopbackFetch)(about(did))).toBe("filed");
+  // Sent again, as when the first answer was lost: Ozone keeps both, and the second says so.
+  expect(await reportTo(ozone.url, loopbackFetch)({ ...about(did), again: true })).toBe("filed");
   expect(await ozone.reportsOn(did)).toMatchObject([
+    { createdBy: "did:web:unset.test", modTool: { name: "unset", meta: { isAutomated: true, sentAgain: true } } },
     {
       createdBy: "did:web:unset.test",
       event: { reportType: REASON_TYPES.childSafetyCsam, comment: "A check of unset's own." },
@@ -84,7 +87,7 @@ test("the stand-in answers each document as Ozone does", async () => {
     const report = about(someone());
     answers[name] = [
       await reportTo(ozone.url, loopbackFetch)(report),
-      await reportTo("http://ozone.test", standIn.fetch as typeof loopbackFetch)(report),
+      await reportTo("http://ozone.test", standIn.fetch)(report),
     ];
   }
   expect(answers).toEqual({

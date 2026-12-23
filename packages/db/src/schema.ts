@@ -1001,7 +1001,9 @@ export const appviewPageChange = appview.table("page_change", {
 
 /**
  * Evidence packages for a known-abuse picture match (apps/api modules/image/evidence.ts), apart from member data and
- * outside account deletion. `backend` may only insert a package; nothing it runs can read one back. The
+ * outside account deletion. `backend` may insert a package and read or change `unreported` and its next try, nothing
+ * else of one: the account a match is still to be reported for (apps/api wiring/evidence-reports.ts), sealed to the
+ * package's id, and null once the moderators' service took the report or where there is none. The
  * `evidence_reader` group asks for one with `evidence.ask`, which logs it, and reads it with `evidence.read` once that line
  * is committed. Packages are destroyed 21 days after the police were notified unless a court order holds them longer.
  */
@@ -1018,6 +1020,12 @@ export const evidencePackage = evidence.table(
       .default(sql`now()`),
     notifiedAt: timestamp("notified_at", { withTimezone: true, mode: "date" }),
     heldUntil: timestamp("held_until", { withTimezone: true, mode: "date" }),
+    unreported: sealed(),
+    /** Not before the first report, sent as the package is kept, has had its time. */
+    reportNextAt: timestamp("report_next_at", { withTimezone: true, mode: "date" })
+      .notNull()
+      .default(sql`now() + interval '5 minutes'`),
+    reportTries: integer("report_tries").notNull().default(0),
   },
   (table) => [
     check("package_sealed", sql`${table.sealed} ~ '^b1\\.[A-Za-z0-9_-]{43}\\.[A-Za-z0-9_-]{16}\\.[A-Za-z0-9_-]+$'`),
