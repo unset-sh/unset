@@ -273,8 +273,7 @@ async function standing(
     SELECT
       (SELECT coalesce(string_agg(version::text, ' ' ORDER BY did), '') FROM app.page_narrowing
         WHERE did = ANY(${sql.param(dids)}::text[]) AND card = ${ENDED}) AS since,
-      EXISTS (SELECT 1 FROM app.erased_member WHERE did = ANY(${sql.param(dids)}::text[]))
-        OR EXISTS (SELECT 1 FROM app.erasure_pending WHERE did = ANY(${sql.param(dids)}::text[])) AS erased,
+      EXISTS (SELECT 1 FROM app.account_leaving WHERE did = ANY(${sql.param(dids)}::text[])) AS erased,
       (SELECT state FROM app.access_ended WHERE actor = ${one} AND other = ${other}
           AND action = ${note?.action ?? null}::text AND version = ${note?.version ?? null}::uuid) AS note`);
   if (row === undefined) throw new Error("standing not read");
@@ -286,8 +285,7 @@ async function isErased(tx: Db | Tx, dids: readonly Did[]): Promise<boolean> {
   const [row] = await tx.execute<{
     erased: boolean;
   }>(sql`
-    SELECT EXISTS (SELECT 1 FROM app.erased_member WHERE did = ANY(${sql.param(dids)}::text[]))
-        OR EXISTS (SELECT 1 FROM app.erasure_pending WHERE did = ANY(${sql.param(dids)}::text[])) AS erased`);
+    SELECT EXISTS (SELECT 1 FROM app.account_leaving WHERE did = ANY(${sql.param(dids)}::text[])) AS erased`);
   return row?.erased !== false;
 }
 

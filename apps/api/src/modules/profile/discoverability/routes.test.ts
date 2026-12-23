@@ -21,7 +21,7 @@ const signedIn = { current: async () => ({ did: ME, expiresAt: new Date() }) };
 
 const memoryStore = (rows: Map<Did, Discoverability>): DiscoverabilityStore => ({
   get: async (did) => rows.get(did) ?? DISCOVERABILITY_OFF,
-  save: async (did, value) => {
+  save: async ({ did }, value) => {
     if (isAllOff(value)) rows.delete(did);
     else rows.set(did, value);
   },

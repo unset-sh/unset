@@ -31,6 +31,8 @@ export const ERROR_MESSAGES: Record<PublicCode, string> = {
   "login.consent_denied": "Sign-in was cancelled at the account's server.",
   "login.scope_insufficient": "Your account provider did not grant what unset needs. Try again and allow access.",
   "login.account_mismatch": "You signed in as a different account than the one you typed. Try again.",
+  "login.deleting":
+    "This unset account is still being deleted. You can sign in to start a new one once that has finished.",
   "login.session_ended": "That sign-in ended. Sign in again.",
   "logout.failed": "Could not sign you out, try again.",
   "email.unavailable": "Your account provider did not answer just now. Try again in a minute.",
@@ -61,6 +63,7 @@ export const ERROR_MESSAGES: Record<PublicCode, string> = {
   "pictures.unavailable": "Your pictures could not be reached right now. Try again in a minute.",
   "pictures.not_found": "That picture is already gone.",
   "pictures.changed": "Your cards changed while the picture was being deleted. Nothing was lost; try again.",
+  "page.busy": "Another change to this page is still being saved, so yours was not. Try again in a few seconds.",
   "privacy.conflict": "Your page changed somewhere else since you opened this. Reload, then choose again.",
   "privacy.sign_in_again": "To save these choices, unset needs a fresh sign-in. Sign in again, then save.",
   "privacy.unavailable": "Your choice could not be read or saved right now. Reload to see what is set, then try again.",
@@ -177,11 +180,10 @@ export const ERROR_MESSAGES: Record<PublicCode, string> = {
   "account.request_sign_in_again":
     "To ask for deletion, sign out and sign in again, then come back within ten minutes.",
   "account.not_needed": "You can delete your account now, below. No request is needed.",
-  "account.no_request": "There is no deletion request to cancel.",
+  "account.no_request": "That deletion request is no longer pending.",
   "account.records_failed":
     "Not everything unset saved in your account could be deleted. Your unset account is still here. Try again.",
-  "account.delete_failed":
-    "Your account could not be fully deleted just now. Try again. If you are signed out, sign in and try again.",
+  "account.delete_failed": "Your account could not be deleted just now. Try again.",
   "export.sign_in_again": "To download your data, sign out and sign in again, then download it straight away.",
   "export.forbidden": "Your account is not allowed to download its data.",
   "export.passkey_required": "Confirm it's you, then download your data again.",

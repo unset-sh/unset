@@ -31,6 +31,7 @@ line names it. New records for this repository go only in this folder.
 | [0023](0023-a-pending-change-only-removes-access.md)            | A pending change may remove access, never grant it                |
 | [0024](0024-a-fence-orders-writes-to-a-members-spaces.md)       | A fence orders the writes to a member's spaces                    |
 | [0025](0025-ended-access-holds-before-the-records-say-so.md)    | Access a member ended is gone before the records say so           |
+| [0026](0026-long-work-holds-a-lease.md)                         | A lease where late writes are refused, a held lock elsewhere      |
 | [0027](0027-the-chat-door-gets-its-own-api-listener.md)         | The chat door gets its own API listener                           |
 
 ## Rules at a glance

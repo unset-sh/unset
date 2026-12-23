@@ -15,10 +15,14 @@ import { changeGate } from "./confirmations.ts";
 
 const MAIL_DEADLINE_MS = 10_000;
 
+type Warning = "requested" | "deleted";
+
 export type DeletionRequestOptions = {
   /** Tells the member's sessions, all but `sessionId`, that a deletion was asked for (shared/notifications.ts). */
   readonly announce: (userId: string, sessionId: string) => Promise<void>;
   readonly sendMail: SendMail | undefined;
+  /** Hears that a warning was refused or never answered, by which one it was. */
+  readonly mailFailed: (warning: Warning, result: "failed" | "unanswered") => void;
   /** Runs `work` while no other deletion or cancel for `userId` runs (a per-member advisory lock). */
   readonly alone: <T>(userId: string, work: () => Promise<T>) => Promise<T>;
   readonly now?: () => Date;
@@ -26,9 +30,14 @@ export type DeletionRequestOptions = {
 
 type Row = { readonly value: string; readonly expiresAt: Date | string };
 
+/** The row's value: when it was asked, and an id of its own. One from before requests had ids is known by its time. */
+const valueOf = (at: Date) => `${at.toISOString()} ${crypto.randomUUID()}`;
+
 const requestOf = (row: Row): DeletionRequest => {
-  const requestedAt = new Date(row.value);
+  const [at = "", id = at] = row.value.split(" ");
+  const requestedAt = new Date(at);
   return {
+    id,
     requestedAt,
     deletableFrom: new Date(requestedAt.getTime() + DELETE_WAIT_S * 1000),
     expiresAt: new Date(row.expiresAt),
@@ -39,7 +48,7 @@ const when = (at: Date) => `${at.toISOString().slice(0, 16).replace("T", " ")} U
 
 export function createDeletionRequests(
   auth: Auth,
-  { announce, sendMail, alone, now = () => new Date() }: DeletionRequestOptions,
+  { announce, sendMail, mailFailed, alone, now = () => new Date() }: DeletionRequestOptions,
 ): DeletionRequestsPort {
   const sessionOf = (headers: Headers) => auth.api.getSession({ headers, query: { disableCookieCache: true } });
   type Found = NonNullable<Awaited<ReturnType<typeof sessionOf>>>;
@@ -57,9 +66,25 @@ export function createDeletionRequests(
     return row !== null && new Date(row.expiresAt).getTime() > now().getTime() ? row : null;
   }
 
-  async function mail(to: string, subject: string, text: string): Promise<void> {
+  /** Takes back exactly the request `row` holds, in one statement; false when another, or none, is kept by now. */
+  async function takeBack(userId: string, row: Row): Promise<boolean> {
+    const taken = await (
+      await auth.$context
+    ).adapter.deleteMany({
+      model: "verification",
+      where: [
+        { field: "identifier", value: deletionRequestKey(userId) },
+        { field: "value", value: row.value },
+      ],
+    });
+    return taken > 0;
+  }
+
+  /** Sends once. The notice in unset stands without it, so a mail that fails refuses nothing. */
+  async function mail(warning: Warning, to: string, subject: string, text: string): Promise<void> {
     if (sendMail === undefined) return;
-    await sendMail({ to, subject, text }, AbortSignal.timeout(MAIL_DEADLINE_MS));
+    const result = await sendMail({ to, subject, text }, AbortSignal.timeout(MAIL_DEADLINE_MS));
+    if (result !== "sent") mailFailed(warning, result);
   }
 
   return {
@@ -91,7 +116,7 @@ export function createDeletionRequests(
       });
       const at = now();
       const row = {
-        value: at.toISOString(),
+        value: valueOf(at),
         expiresAt: new Date(at.getTime() + (DELETE_WAIT_S + DELETE_WINDOW_S) * 1000),
       };
       if (!(await context.internalAdapter.reserveVerificationValue({ identifier, ...row }))) {
@@ -103,12 +128,13 @@ export function createDeletionRequests(
       try {
         await announce(found.user.id, found.session.id);
       } catch (error) {
-        await context.internalAdapter.consumeVerificationValue(identifier);
+        await takeBack(found.user.id, row);
         throw error;
       }
       const email = emailOf(found);
       if (email !== null) {
         await mail(
+          "requested",
           email,
           "Someone asked to delete your unset account",
           `Someone signed in to your unset account asked to delete it without confirming it's you.\n\n` +
@@ -119,13 +145,14 @@ export function createDeletionRequests(
       return { ok: true, created: true, request };
     },
 
-    async cancel(headers) {
+    async cancel(headers, id) {
       const found = await sessionOf(headers);
       if (found === null) return "no_session";
       const userId = found.user.id;
       return alone(userId, async () => {
-        const kept = await (await auth.$context).internalAdapter.consumeVerificationValue(deletionRequestKey(userId));
-        return kept !== null && new Date(kept.expiresAt).getTime() > now().getTime() ? "ok" : "not_found";
+        const row = await pending(userId);
+        if (row === null || requestOf(row).id !== id) return "not_found";
+        return (await takeBack(userId, row)) ? "ok" : "not_found";
       });
     },
 
@@ -145,6 +172,7 @@ export function createDeletionRequests(
 
     async tellDeleted(email) {
       await mail(
+        "deleted",
         email,
         "Your unset account was deleted",
         "Your unset account was deleted, as asked from a browser signed in to it. Your account with your account provider is not " +

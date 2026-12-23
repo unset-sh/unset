@@ -16,7 +16,7 @@ import {
 } from "@unset-sh/plugin-contract";
 import type { OperationResult, RunOutcome } from "@unset-sh/plugin-sdk";
 import { type Authorizer, type Decision, principalOf } from "../../shared/authz/index.ts";
-import { type Did, parseDid } from "../../shared/identity/index.ts";
+import { type AccountUser, type Did, parseDid } from "../../shared/identity/index.ts";
 
 /**
  * What a member chose for one plugin. No record: not installed. `author` is the DID they consented to; absent on a
@@ -48,7 +48,8 @@ export type HeldPlugin = {
 export type InstallationStore = {
   list(did: Did): Promise<ReadonlyMap<string, InstallationState>>;
   get(did: Did, plugin: string): Promise<HeldInstallation | null>;
-  save(did: Did, plugin: string, state: InstallationState): Promise<void>;
+  /** Throws once the account of `who` is being deleted or is another user's. */
+  save(who: AccountUser, plugin: string, state: InstallationState): Promise<void>;
   remove(did: Did, plugin: string): Promise<void>;
 };
 
@@ -308,7 +309,7 @@ function localQueue(): Serialize {
 }
 
 /** Reads and writes each member's plugin values one at a time, so two runs' writes never lose one another. */
-function serialized(data: PluginData, serialize: Serialize) {
+export function serialized(data: PluginData, serialize: Serialize) {
   const queued = <T>(member: Did, plugin: string, work: () => Promise<T>): Promise<T> =>
     serialize(`${member}/${plugin}`, work);
   return {
@@ -567,10 +568,10 @@ export type WithdrawnPlugin = { readonly name: string; readonly author?: string 
 export const MAX_RUNS_PER_MEMBER = LIMITS.runsAtOnce;
 
 /** Switches an installation off, before anything else of its removal; false when there is none. */
-async function switchOff(store: InstallationStore, did: Did, name: string): Promise<boolean> {
-  const installation = await store.get(did, name);
+async function switchOff(store: InstallationStore, who: AccountUser, name: string): Promise<boolean> {
+  const installation = await store.get(who.did, name);
   if (installation === null) return false;
-  await store.save(did, name, { ...installation, enabled: false });
+  await store.save(who, name, { ...installation, enabled: false });
   return true;
 }
 
@@ -593,8 +594,8 @@ export function createPluginsWhenOff(ports: Pick<PluginPorts, "store" | "seriali
      * What the plugin stored is out of its reach, so the installation stays for the removal that finishes. False when
      * there is none.
      */
-    switchOff: (did: Did, name: string): Promise<boolean> =>
-      serializeInstall(`${did}/${name}`, () => switchOff(ports.store, did, name)),
+    switchOff: (who: AccountUser, name: string): Promise<boolean> =>
+      serializeInstall(`${who.did}/${name}`, () => switchOff(ports.store, who, name)),
   };
 }
 export type PluginsWhenOff = ReturnType<typeof createPluginsWhenOff>;
@@ -730,7 +731,7 @@ export function createPlugins(ports: PluginPorts) {
      * switched off for everyone is given nothing (`switched_off`); its grants can still be taken back.
      */
     async install(
-      did: Did,
+      who: AccountUser,
       name: string,
       operations: readonly OperationName[],
       author: string,
@@ -743,6 +744,7 @@ export function createPlugins(ports: PluginPorts) {
           reason: "not_requested" | "author_changed" | "switched_off" | "unconfirmed" | "unavailable";
         }
     > {
+      const { did } = who;
       return oneChange(did, name, async () => {
         const found = await entry(name);
         if (found === undefined) return { ok: false, reason: "unknown" } as const;
@@ -759,11 +761,11 @@ export function createPlugins(ports: PluginPorts) {
           // Off first, so no run of the earlier author's plugin writes after this. A process that stops anywhere below
           // leaves that: the values gone or not, the plugin off under its earlier author, and the next try clearing again.
           before = { ...previous, enabled: false };
-          await ports.store.save(did, name, before);
+          await ports.store.save(who, name, before);
           if (!(await clearKept(did, name))) return { ok: false, reason: "unavailable" } as const;
         }
         const state = { enabled: true, operations: [...new Set(operations)], author };
-        await ports.store.save(did, name, state);
+        await ports.store.save(who, name, state);
         try {
           await ports.projection.project(did, name, state);
           return { ok: true } as const;
@@ -778,7 +780,7 @@ export function createPlugins(ports: PluginPorts) {
               ? null
               : { ...before, operations: before.operations.filter((op) => operations.includes(op)) };
           try {
-            await (left === null ? ports.store.remove(did, name) : ports.store.save(did, name, left));
+            await (left === null ? ports.store.remove(did, name) : ports.store.save(who, name, left));
             await ports.projection.project(did, name, left);
           } catch {
             ports.onRollbackFailed?.();
@@ -796,11 +798,12 @@ export function createPlugins(ports: PluginPorts) {
      * when the record cannot be read or written.
      */
     async remove(
-      did: Did,
+      who: AccountUser,
       name: string,
     ): Promise<"removed" | "not_installed" | "authorization_unavailable" | "data_unavailable"> {
+      const { did } = who;
       return oneChange(did, name, async () => {
-        const wasInstalled = await switchOff(ports.store, did, name);
+        const wasInstalled = await switchOff(ports.store, who, name);
         try {
           await ports.projection.project(did, name, null);
         } catch {
@@ -813,23 +816,6 @@ export function createPlugins(ports: PluginPorts) {
       });
     },
 
-    /**
-     * Every plugin the member installed, with what it may do, and what any plugin stored for them, for their data
-     * export. Throws when the store cannot answer.
-     */
-    async held(did: Did): Promise<readonly HeldPlugin[]> {
-      const [catalog, mine] = await Promise.all([ports.catalog.list(), ports.store.list(did)]);
-      const names = [...new Set([...mine.keys(), ...catalog.map((e) => e.manifest.name)])].toSorted();
-      const held = await Promise.all(
-        names.map(async (name): Promise<HeldPlugin | null> => {
-          const values = await data.all(did, name);
-          const installed = mine.get(name) ?? null;
-          return installed === null && Object.keys(values).length === 0 ? null : { name, installed, values };
-        }),
-      );
-      return held.filter((plugin) => plugin !== null);
-    },
-
     /** Each plugin Core offers, by name, with its title. */
     async titles(): Promise<ReadonlyMap<string, string>> {
       return new Map((await ports.catalog.list()).map((e) => [e.manifest.name, e.manifest.title]));
@@ -839,16 +825,6 @@ export function createPlugins(ports: PluginPorts) {
     async sync(did: Did): Promise<void> {
       const mine = await ports.store.list(did);
       await Promise.all([...mine].map(([name, state]) => ports.projection.project(did, name, state)));
-    },
-
-    /**
-     * Deletes what every plugin stored for the member, as their account is erased. Throws when the store cannot answer;
-     * repeating is harmless.
-     */
-    async forget(did: Did): Promise<void> {
-      const [catalog, mine] = await Promise.all([ports.catalog.list(), ports.store.list(did)]);
-      const names = new Set([...catalog.map((e) => e.manifest.name), ...mine.keys()]);
-      await Promise.all([...names].map((name) => data.clear(did, name)));
     },
 
     /** The plugin's UI page and its hash, for a member who has it enabled; null otherwise. */

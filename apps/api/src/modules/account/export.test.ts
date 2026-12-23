@@ -86,3 +86,37 @@ test("a chat server that does not answer is unavailable; no chat account is null
   expect(typeof down === "object" && down.chatServer).toEqual({ available: false });
   expect(typeof none === "object" && none.chatServer).toBeNull();
 });
+
+test("a member deleted while their copy is gathered gets none of it", async () => {
+  let [signedIn, user] = [true, "u"];
+  const ports: ExportPorts = {
+    sessions: async () => (signedIn ? { ok: true, sessions: [] } : { ok: false, reason: "no_session" }),
+    userOf: async () => user,
+    auth: async () => ({
+      joinedAt: new Date(0),
+      agreed: null,
+      emailCheckedAt: null,
+      securityEmail: null,
+      authenticatorApp: false,
+      passkeys: [],
+      agentConsents: [],
+    }),
+    app: async () => ({
+      notifications: [],
+      searchAndAi: null,
+      newMemberLimits: null,
+      chat: null,
+      communities: [],
+      removals: [],
+    }),
+    plugins: async () => [],
+    spaces: async () => [],
+    chatServer: async () => null,
+  };
+  const during = (happens: () => void) =>
+    exportMember({ ...ports, spaces: async () => (happens(), []) }, DID, new Headers());
+  expect(await during(() => undefined)).toMatchObject({ account: { did: DID } });
+  expect(await during(() => (user = "another"))).toBe("no_session");
+  user = "u";
+  expect(await during(() => (signedIn = false))).toBe("no_session");
+});

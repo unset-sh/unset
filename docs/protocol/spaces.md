@@ -40,6 +40,8 @@ The API's [graph job](../../apps/api/docs/libs.md#graph-work) reads a member's i
 
 A member has one space of each type, with the key `self`. A private space made before it was given that key has a key of its own and stays the one in use: the API finds a space by its type and makes one only when there is none.
 
+Someone's first profile is published only once their private space is there: a server or a sign-in that cannot make it leaves them without a profile, and saving again goes on from there.
+
 The protocol pages for [friendships](friendship.md), [profiles](profile.md), [bookmarks](bookmark.md) and [communities](community.md) explain how each feature uses these spaces.
 
 ## The behaviour Unset depends on
@@ -66,6 +68,8 @@ SPACES_PDS=http://localhost:2583 SPACES_PLC=http://localhost:2582 SPACES_HANDLE_
 ```
 
 [`space-fence.check.ts`](../../apps/api/src/libs/atproto/space-fence.check.ts) moves, edits, lays out and publishes a card while batches arrive late, twice or without an answer. [`space-grant.check.ts`](../../apps/api/src/libs/atproto/space-grant.check.ts) signs a member in through the PDS's own pages with our OAuth client, and shows what that grant may write. The first also needs a Postgres (`PGHOST` and the rest), so both have their own command, `bun run check:fence`, and `check:pds` leaves it out. A PDS that takes sign-ups without an invitation needs `SPACES_OPEN_SIGN_UP=true` in place of the admin password.
+
+[`page-turns.check.ts`](../../apps/api/src/wiring/page-turns.check.ts) puts one process to sleep between its last question about the page's lease and its write, lets a second one save, and wakes the first: the PDS must refuse the late write, and must take it when the write names no `swapCommit` and no fence. For a sign-in from before the fence, the second one must wait until the first is done. `bun run check:fence` runs these four with a Postgres.
 
 [`access-removal.check.ts`](../../apps/api/src/wiring/access-removal.check.ts) needs no PDS of yours: `bun run check:removals` starts two in Docker, one for each of two members, with a stand-in for the PLC directory, and removes them. It needs a Postgres (`PGHOST` and the rest). Two copies of the API let a follower in and take them off at the same time, a PDS is stopped during an unfollow and a block, and a process is killed between its write to a member list and the check of it ([0025](../decisions/0025-ended-access-holds-before-the-records-say-so.md)). Each case is also shown without its protection. The last case shows that `space.deleteRecord` takes no condition; when it fails after a PDS update, a gap named in 0025 can be closed.
 

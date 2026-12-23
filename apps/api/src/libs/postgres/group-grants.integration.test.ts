@@ -43,11 +43,42 @@ describe("group grants", () => {
 
     expect(await grants.forMember(ALICE).get(GROUP)).toEqual(grant("alice-refreshed"));
     expect(await grants.forMember(BOB).get(GROUP)).toBeUndefined();
-    expect(await grants.groupsOf(ALICE)).toEqual([GROUP]);
+    expect(await grants.holdersOf(GROUP, 9)).toEqual([ALICE]);
     expect(await postgres.sql(database, "SELECT sealed FROM app.group_grant")).not.toContain("alice-refreshed");
 
     await grants.forMember(ALICE).del(GROUP);
-    expect(await grants.groupsOf(ALICE)).toEqual([]);
+    expect(await grants.holdersOf(GROUP, 9)).toEqual([]);
+  });
+
+  test("an erasure ends the grants it found, and neither one renewed since nor any once another erasure is on record", async () => {
+    const grants = createGroupGrantStores<Saved>({ pool: backend, sealer, log });
+    const grant = (access: string): Saved => ({
+      authMethod: { method: "private_key_jwt", kid: "A" },
+      tokenSet: { access },
+    });
+    const [renewed, kept] = [GROUP, "did:plc:hhhhhhhhhhhhhhhhhhhhhhhh"];
+    await grants.forMember(ALICE).set(renewed, grant("old"));
+    await grants.forMember(ALICE).set(kept, grant("same"));
+    await expect(grants.toEnd(ALICE, "2026-12-22 12:00:00+00")).rejects.toThrow("not on record");
+    const erasure = await postgres.sql(
+      database,
+      `INSERT INTO app.erasure_pending (did, next_at) VALUES ('${ALICE}', now()) RETURNING since::text`,
+    );
+    const { groups, store } = await grants.toEnd(ALICE, erasure);
+    expect(groups.toSorted()).toEqual([renewed, kept].toSorted());
+    // Another copy's renewal, before the revocation reads the grant.
+    const renewing = grants.forMember(ALICE);
+    await renewing.get(renewed);
+    await renewing.set(renewed, grant("new"));
+
+    await expect(store.get(renewed)).rejects.toMatchObject({ code: "store.superseded" });
+    await store.del(renewed);
+    expect(await store.get(kept)).toEqual(grant("same"));
+    await store.del(kept);
+    expect(await grants.forMember(ALICE).get(renewed)).toEqual(grant("new"));
+    expect(await grants.holdersOf(kept, 9)).toEqual([]);
+    await postgres.sql(database, "UPDATE app.erasure_pending SET since = since + interval '1 microsecond'");
+    await expect(grants.toEnd(ALICE, erasure)).rejects.toThrow("not on record");
   });
 
   test("a community founded while its founder's account is being deleted leaves no grant behind", async () => {

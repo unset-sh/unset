@@ -16,6 +16,7 @@ import {
 import type { Authorizer } from "../shared/authz/index.ts";
 import { createPublicPages, type PublicPages } from "../shared/authz/public-page.ts";
 import { type Did, parseDid } from "../shared/identity/index.ts";
+import { asUser } from "../shared/identity/test-user.ts";
 import {
   createPlugins,
   createPluginsWhenOff,
@@ -146,7 +147,7 @@ async function install(
   { name = "one", enabled = true, author = AUTHOR } = {},
 ): Promise<void> {
   const state = { enabled, operations, author };
-  await store.save(member, name, state);
+  await store.save(asUser(member), name, state);
   await fga.access.plugins.project(member, name, state);
 }
 
@@ -368,7 +369,7 @@ describe.each(DECIDERS)("decided by %s", (by) => {
     test("needs the record and the authorizer to agree, and is refused when the authorizer cannot answer", async () => {
       plugin = call;
       // OpenFGA's copy is written after the row; Postgres decides from the row itself.
-      await store.save(ME, "one", { enabled: true, operations: [operation], author: AUTHOR });
+      await store.save(asUser(ME), "one", { enabled: true, operations: [operation], author: AUTHOR });
       expect(await run(ME)).toBe(by === "OpenFGA" ? "denied" : "ok");
       await install(ME, [operation]);
       decides = { may: async () => "deny" };
@@ -418,7 +419,7 @@ describe.each(DECIDERS)("decided by %s", (by) => {
         plugin = async (core) => {
           answers.push(await callCore(core, step, INPUTS[step]));
           stopsAt = failing;
-          const removal = await plugins.remove(ME, "one").catch(() => "failed");
+          const removal = await plugins.remove(asUser(ME), "one").catch(() => "failed");
           answers.push(removal === "removed", await callCore(core, step, INPUTS[step]));
         };
         await run(ME);
@@ -435,7 +436,7 @@ describe.each(DECIDERS)("decided by %s", (by) => {
           ),
         ).toBeNull();
         stopsAt = null;
-        expect(await plugins.remove(ME, "one")).toBe("removed");
+        expect(await plugins.remove(asUser(ME), "one")).toBe("removed");
         expect(await store.get(ME, "one")).toBeNull();
       },
     );
@@ -443,7 +444,7 @@ describe.each(DECIDERS)("decided by %s", (by) => {
     test("before anything was changed leaves the plugin as it was", async () => {
       await install(ME, [step]);
       stopsAt = "switching it off";
-      expect(await plugins.remove(ME, "one").catch(() => "failed")).toBe("failed");
+      expect(await plugins.remove(asUser(ME), "one").catch(() => "failed")).toBe("failed");
       stopsAt = null;
       plugin = (core) => callCore(core, step, INPUTS[step]);
       expect(await run(ME)).toBe("ok");
@@ -685,7 +686,7 @@ describe("a plugin offered by another author under the same name", () => {
   });
 
   test("gets nothing of an installation that names no author, which is off until it is accepted", async () => {
-    await store.save(ME, "one", { enabled: true, operations: [READ, WRITE, SETTINGS] });
+    await store.save(asUser(ME), "one", { enabled: true, operations: [READ, WRITE, SETTINGS] });
     values.set(`${ME}/one`, kept);
     plugin = readDiary;
     expect(await run(ME)).toBe("404 not_found");

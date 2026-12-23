@@ -317,7 +317,11 @@ describe("backend accounts", () => {
 
   test("delete_account_sends_the_session_and_maps_every_refusal", async () => {
     const deleted = over(204);
-    expect(await deleted.accounts.deleteAccount(TOKEN, deadline(), false)).toEqual({ ok: true });
+    expect(await deleted.accounts.deleteAccount(TOKEN, deadline(), false)).toEqual({
+      ok: true,
+      finished: true,
+    });
+    expect(await over(202).accounts.deleteAccount(TOKEN, deadline(), false)).toEqual({ ok: true, finished: false });
     expect([deleted.seen[0]?.method, deleted.seen[0]?.url, deleted.seen[0]?.headers.get("authorization")]).toEqual([
       "DELETE",
       "http://backend.internal:3000/me/account",

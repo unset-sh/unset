@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import type { ChatAccount, Localpart } from "../../domains/chat/account.ts";
 import type { Did } from "../../shared/identity/index.ts";
-import { type ErasedMember, ErasureIncomplete, type ErasurePorts, eraseMember } from "./erasure.ts";
+import type { ErasedMember } from "./contracts.ts";
+import { ErasureIncomplete, type ErasurePorts, eraseMember } from "./erasure.ts";
 
 const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
 const LOCAL = "abcdefghijklmnopqrstuvwx" as Localpart;
@@ -12,7 +13,10 @@ const MEMBER: ErasedMember = {
 };
 
 /** Ports that record each call in order; `fail` names the step whose port throws. Forgetting the rows drops the chat row. */
-function ports(initial: ChatAccount | null, options: { fail?: string; deactivated?: boolean; noChat?: true } = {}) {
+function ports(
+  initial: ChatAccount | null,
+  options: { fail?: string; deactivated?: boolean; lostAt?: number; noChat?: true } = {},
+) {
   const calls: string[] = [];
   let chat = initial;
   const run = (name: string) => {
@@ -37,9 +41,11 @@ function ports(initial: ChatAccount | null, options: { fail?: string; deactivate
     endGrant: async () => run("grant"),
     endGroupGrants: async () => run("groups"),
     facts: { forgetMember: async () => run("facts") },
+    stillAlone: async () => options.lostAt !== calls.length,
     erased: {
       begin: async () => {
         if (options.fail === "start") throw new Error("start down");
+        return "first";
       },
     },
   };
@@ -76,9 +82,45 @@ describe("eraseMember", () => {
     expect(calls).toEqual([]);
   });
 
+  test("one that no longer keeps sign-ins out does not go on record", async () => {
+    const { given } = ports(null, { lostAt: 0 });
+    const begun: Did[] = [];
+    const erased = { begin: async (did: Did) => String(begun.push(did)) };
+    expect(await stepOf(eraseMember({ ...given, erased }, MEMBER, deadline()))).toBe("start");
+    expect(begun).toEqual([]);
+  });
+
+  test.each([
+    ["chat", 0, []],
+    ["groups", 1, [`deactivate ${LOCAL}`]],
+    ["rows", 3, [`deactivate ${LOCAL}`, "groups", "plugins"]],
+    ["grant", 4, [`deactivate ${LOCAL}`, "groups", "plugins", "rows"]],
+    ["facts", 8, [`deactivate ${LOCAL}`, "groups", "plugins", "rows", "grant", "groups", "plugins", "rows"]],
+    ["facts", 9, [`deactivate ${LOCAL}`, "groups", "plugins", "rows", "grant", "groups", "plugins", "rows", "facts"]],
+  ])("one that no longer keeps sign-ins out stops before %s, after %i calls", async (step, lostAt, done) => {
+    const { given, calls } = ports({ localpart: LOCAL, state: "ready" }, { lostAt });
+    expect(await stepOf(eraseMember(given, { ...MEMBER, erasure: "first" }, deadline()))).toBe(step);
+    expect(calls).toEqual(done);
+  });
+
   test("an erasure already on record is not begun again, so the retry keeps its kind and start", async () => {
     const { given } = ports(null, { fail: "start" });
-    expect(await stepOf(eraseMember(given, { ...MEMBER, queued: true }, deadline()))).toBe("done");
+    expect(await stepOf(eraseMember(given, { ...MEMBER, erasure: "first" }, deadline()))).toBe("done");
+  });
+
+  test.each([
+    ["begun here", MEMBER, "first"],
+    ["already on record", { ...MEMBER, erasure: "second" }, "second"],
+  ])("the rows and the community grants go for the erasure %s", async (_which, member, erasure) => {
+    const { given } = ports(null);
+    const named: string[] = [];
+    const naming = {
+      ...given,
+      rows: { forget: async (asked: { erasure: string }) => void named.push(asked.erasure) },
+      endGroupGrants: async (_did: Did, asked: string) => void named.push(asked),
+    };
+    expect(await stepOf(eraseMember(naming, member, deadline()))).toBe("done");
+    expect(named).toEqual([erasure, erasure, erasure, erasure]);
   });
 
   test("the cached DID document and handle are dropped once every step is done, and not before", async () => {
@@ -185,11 +227,10 @@ describe("eraseMember", () => {
     }
   });
 
-  test("what plugins stored is deleted in both passes, and needs no plugins configured", async () => {
+  test("what plugins stored is deleted in both passes, before the rows that name it", async () => {
     const { given, calls } = ports(null);
-    const { forgetPlugins: _, ...withoutPlugins } = given;
-    expect(await stepOf(eraseMember(withoutPlugins, MEMBER, deadline()))).toBe("done");
-    expect(calls).toEqual(["groups", "rows", "grant", "groups", "rows", "facts"]);
+    expect(await stepOf(eraseMember(given, MEMBER, deadline()))).toBe("done");
+    expect(calls).toEqual(["groups", "plugins", "rows", "grant", "groups", "plugins", "rows", "facts"]);
   });
 
   test("its error carries no identifier", async () => {

@@ -104,11 +104,11 @@ function readHead(head: string): { readonly rev: string; readonly fence: Fence }
   return { rev, fence: { begun: begun === "begun", newest: newest === "" ? undefined : newest } };
 }
 
-/** `unfenced` hears of each batch that went without the fence, for the log. */
+/** `unfenced` is asked whether a batch may go without the fence, once the grant turned out not to allow one. */
 export function createSpaceCardRepo(
   pdsCall: PdsCall,
   type: SpaceType = PRIVATE_SPACE,
-  unfenced: () => void = () => undefined,
+  unfenced: () => boolean = () => false,
 ): CardRepo {
   const call = <T>(did: Did, op: (client: Client) => Promise<T>, idempotent: boolean) =>
     pdsCall(context(), did, (_agent, client) => op(client), { idempotent });
@@ -194,8 +194,7 @@ export function createSpaceCardRepo(
           } catch (error) {
             // A sign-in from before the fence may not write it, and the refusal wrote nothing. The member keeps their
             // page, with the protection it had before, until they sign in again. Decision 0024 says when this goes.
-            if (opFailure(error).kind !== "scope_missing") throw error;
-            unfenced();
+            if (opFailure(error).kind !== "scope_missing" || !unfenced()) throw error;
             return { kind: "saved" as const, records: await send(client, space, writes) };
           }
         },
@@ -314,6 +313,14 @@ export function createPrivateImages(pdsCall: PdsCall) {
     },
   };
 }
+
+/** Finds the member's personal space or makes it, before anything is written to it. */
+export const createPrivateSpace =
+  (pdsCall: PdsCall) =>
+  async (did: Did): Promise<{ ok: true } | { ok: false; failure: StoreFailure }> => {
+    const result = await pdsCall(context(), did, (_agent, client) => ensureSpace(client, did), { idempotent: true });
+    return result.kind === "ok" ? { ok: true } : { ok: false, failure: failureOf(result) };
+  };
 
 /**
  * One record under a fixed key in the member's personal space (their preferences), read and written with their own

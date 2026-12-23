@@ -18,6 +18,8 @@ import type { Actions, PageServerLoad } from "./$types";
 
 /** Where a deleted account lands: the signed-out page, told to say the account is gone. */
 const DELETED_PATH = "/signed-out?deleted=1";
+/** The same page, for a deletion that goes on after the member left. */
+const DELETING_PATH = "/signed-out?deleted=soon";
 
 /** The member's account as the page shows it, or the refusal's code. */
 async function accountOf(member: Member, locals: App.Locals, cookies: Cookies): Promise<ShownAccount | ErrorCode> {
@@ -83,8 +85,11 @@ export const actions = {
     return { requested: true };
   },
 
-  cancelDeletion: async ({ locals, cookies }) => {
-    const cancelled = await services().accounts.cancelDeletion(memberOf(locals).token, locals.deadline);
+  /** Cancels the request the page showed, so one opened before a newer request leaves that one. */
+  cancelDeletion: async ({ request, locals, cookies }) => {
+    const id = single(await request.formData(), "request");
+    if (!id) return requestRefused("account.no_request");
+    const cancelled = await services().accounts.cancelDeletion(memberOf(locals).token, id, locals.deadline);
     if (!cancelled.ok) return requestRefused(refusalCode(cancelled, cookies));
     return { cancelled: true };
   },
@@ -114,6 +119,6 @@ export const actions = {
     dropCookie(cookies, "session");
     dropCookie(cookies, "nonce");
     dropCookie(cookies, "target");
-    redirect(303, DELETED_PATH);
+    redirect(303, deleted.finished ? DELETED_PATH : DELETING_PATH);
   },
 } satisfies Actions;

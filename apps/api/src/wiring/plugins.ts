@@ -1,6 +1,6 @@
 // Plugins run in the plugin runner, from packages in RustFS read with the API's read-only key; all of it or none. Their
 // stored values sit in the same RustFS behind the API's own key to bucket plugin-data.
-import { type Did, parseDid } from "../shared/identity/index.ts";
+import { type AccountUser, type Did, parseDid } from "../shared/identity/index.ts";
 import { guardedFetch, internalPolicy } from "../libs/egress/index.ts";
 import { createPluginData, pluginDataPolicy } from "../libs/plugin-data/index.ts";
 import { APPROVED_PLUGINS, readPluginBundle } from "../libs/plugin-bundle/index.ts";
@@ -19,9 +19,9 @@ import {
   createPluginsWhenOff,
   MAX_DATA_BYTES,
   NOTICES_PER_HOUR,
-  type PackageStore,
   PLUGIN_RUN_TIMEOUT_MS,
 } from "../modules/plugins/broker.ts";
+import { createStoredValues } from "../modules/plugins/stored.ts";
 import { createNotificationSettingsService } from "../modules/preferences/notification-settings/service.ts";
 import { pluginNotices } from "./plugin-notices.ts";
 import type { Bookmarks } from "../modules/bookmarks/service.ts";
@@ -78,17 +78,24 @@ export function wirePlugins(
       : undefined;
   const noticeLimit = queueValkey === undefined ? undefined : createNoticeLimit(queueValkey, NOTICES_PER_HOUR);
   const pluginInstallations = createPluginInstallations(pool);
-  const offeredFrom = (packages: PackageStore) =>
+  // The bundle is in the image, so it is offered with no package store; plugins still need the store's RustFS for values.
+  const offered =
     config.PLUGIN_SOURCE === "bundle"
       ? readPluginBundle(APPROVED_PLUGINS, log)
-      : { catalog: createPluginCatalog(packages, config.PLUGIN_PACKAGES, log), packages };
+      : pluginStore && {
+          catalog: createPluginCatalog(pluginStore, config.PLUGIN_PACKAGES, log),
+          packages: pluginStore,
+        };
+  // Read, merge and write of one member's values hold this lock, so API replicas never lose each other's writes.
+  const serialize = <T>(key: string, work: () => Promise<T>): Promise<T> =>
+    withAdvisoryLock({ pool: pluginDataLockPool, log }, LockNamespace.pluginData, key, work);
   const serializeInstall = <T>(key: string, work: () => Promise<T>): Promise<T> =>
     withAdvisoryLock({ pool: pluginInstallLockPool, log }, LockNamespace.pluginInstall, key, work, { keepAlive: true });
   const plugins =
-    config.PLUGIN_RUNNER_URL === undefined || pluginStore === undefined || pluginData === undefined
+    config.PLUGIN_RUNNER_URL === undefined || offered === undefined || pluginData === undefined
       ? undefined
       : createPlugins({
-          ...offeredFrom(pluginStore),
+          ...offered,
           log,
           store: pluginInstallations,
           switches: createPluginSwitch(pool),
@@ -105,9 +112,7 @@ export function wirePlugins(
           },
           mayOpen: (owner) => publicPages.mayOpen(owner),
           data: pluginData,
-          // Read, merge and write of one member's values hold this lock, so API replicas never lose each other's writes.
-          serialize: (key, work) =>
-            withAdvisoryLock({ pool: pluginDataLockPool, log }, LockNamespace.pluginData, key, work),
+          serialize,
           serializeInstall,
           // With Valkey, a member's places are counted across every API process.
           ...(queueValkey === undefined ? {} : { slots: createRunSlots(queueValkey) }),
@@ -172,6 +177,13 @@ export function wirePlugins(
   const raisePluginEvent = (did: Did, event: EventName, at: Date): void => raise?.(did, event, at);
   return {
     plugins,
+    /** What plugins stored, whether or not they can run. */
+    storedValues: createStoredValues({
+      store: pluginInstallations,
+      catalog: offered?.catalog,
+      data: pluginData,
+      serialize,
+    }),
     raisePluginEvent,
     routes: {
       pluginsWhenOff: createPluginsWhenOff({ store: pluginInstallations, serializeInstall }),
@@ -181,10 +193,10 @@ export function wirePlugins(
           ? undefined
           : {
               ...plugins,
-              async remove(did: Did, name: string) {
-                const removed = await plugins.remove(did, name);
+              async remove(who: AccountUser, name: string) {
+                const removed = await plugins.remove(who, name);
                 if (removed === "removed") {
-                  const forgot = await notificationSettings.forget(did, pluginSource(name)).catch(() => null);
+                  const forgot = await notificationSettings.forget(who.did, pluginSource(name)).catch(() => null);
                   if (forgot?.ok !== true) log.warn("notification.settings_forget_failed");
                 }
                 return removed;

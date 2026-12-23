@@ -6,11 +6,14 @@ import { adminConnection } from "@unset-sh/db/test-database";
 import { switchPlugin } from "@unset-sh/db/plugin-switch";
 import type { Manifest } from "@unset-sh/plugin-contract";
 import type { Did } from "../../shared/identity/index.ts";
+import { asUser } from "../../shared/identity/test-user.ts";
 import { createPlugins, type OperationResult, type RunCall, type RunOutcome } from "../../modules/plugins/broker.ts";
+import { createStoredValues } from "../../modules/plugins/stored.ts";
 import { memoryData } from "../../modules/plugins/test-ports.ts";
 import { createPluginInstallations } from "./plugin-installations.ts";
 import { createPluginSwitch } from "./plugin-switch.ts";
 import type { Pool } from "./pool.ts";
+import { signUpAs } from "./test-account.ts";
 import { startTestPostgres, type TestPostgres } from "./test-database.ts";
 
 const [ALICE, BOB] = ["a", "b"].map((letter) => `did:plc:${letter.repeat(24)}`) as [Did, Did];
@@ -47,6 +50,7 @@ let plugin: (call: RunCall, stopped: AbortSignal | undefined) => Promise<unknown
 let runs = 0;
 beforeEach(async () => {
   await postgres.empty(database);
+  for (const did of [ALICE, BOB]) await signUpAs((sql) => postgres.sql(database, sql), asUser(did));
   values.clear();
   runs = 0;
   plugin = async () => null;
@@ -54,8 +58,10 @@ beforeEach(async () => {
 
 const process = (which: 0 | 1) => {
   const store = createPluginInstallations(pools[which]);
+  const catalog = { list: async () => [{ package: "p", manifest, backend: "b", ui: "u" }] };
+  const data = memoryData(values);
   const plugins = createPlugins({
-    catalog: { list: async () => [{ package: "p", manifest, backend: "b", ui: "u" }] },
+    catalog,
     packages: { file: async () => "module" },
     store,
     switches: createPluginSwitch(pools[which]),
@@ -78,12 +84,13 @@ const process = (which: 0 | 1) => {
     },
     blockedBy: async () => false,
     mayOpen: async () => "allow",
-    data: memoryData(values),
+    data,
   });
-  return { plugins, store };
+  const storedValues = createStoredValues({ store, catalog, data, serialize: (_key, work) => work() });
+  return { plugins, storedValues, store };
 };
 const install = (did: Did) =>
-  process(0).store.save(did, "notes", { enabled: true, operations: [READ, WRITE, CHANGED], author: AUTHOR });
+  process(0).store.save(asUser(did), "notes", { enabled: true, operations: [READ, WRITE, CHANGED], author: AUTHOR });
 const turn = (off: boolean, author = AUTHOR) =>
   switchPlugin(operator, { author, plugin: "notes", off, operator: "an operator", reason: "it answers wrongly" });
 
@@ -149,15 +156,20 @@ test("while it is off it is listed as off, gives back grants, exports and is rem
   await install(ALICE);
   values.set(`${ALICE}/notes`, { note: NOTE.value });
   await turn(true);
-  const { plugins, store } = process(1);
+  const { plugins, storedValues, store } = process(1);
   expect((await plugins.list(ALICE))[0]).toMatchObject({ switchedOff: true, authorChanged: false });
-  expect(await plugins.install(BOB, "notes", [READ], AUTHOR, true)).toEqual({ ok: false, reason: "switched_off" });
+  expect(await plugins.install(asUser(BOB), "notes", [READ], AUTHOR, true)).toEqual({
+    ok: false,
+    reason: "switched_off",
+  });
   expect(await store.get(BOB, "notes")).toBeNull();
-  expect(await plugins.install(ALICE, "notes", [READ], AUTHOR, false)).toEqual({ ok: true });
-  expect(await plugins.install(ALICE, "notes", [READ, WRITE], AUTHOR, true)).toMatchObject({ reason: "switched_off" });
+  expect(await plugins.install(asUser(ALICE), "notes", [READ], AUTHOR, false)).toEqual({ ok: true });
+  expect(await plugins.install(asUser(ALICE), "notes", [READ, WRITE], AUTHOR, true)).toMatchObject({
+    reason: "switched_off",
+  });
   expect((await store.get(ALICE, "notes"))?.operations).toEqual([READ]);
-  expect((await plugins.held(ALICE))[0]).toMatchObject({ name: "notes", values: { note: NOTE.value } });
-  expect(await plugins.remove(ALICE, "notes")).toBe("removed");
+  expect((await storedValues.held(ALICE))[0]).toMatchObject({ name: "notes", values: { note: NOTE.value } });
+  expect(await plugins.remove(asUser(ALICE), "notes")).toBe("removed");
   expect(values.size).toBe(0);
 });
 

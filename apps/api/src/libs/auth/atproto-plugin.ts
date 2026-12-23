@@ -40,7 +40,7 @@ const signedToken = async (token: string, secret: string): Promise<string> =>
 
 export type CompleteResult =
   | { readonly ok: true; readonly sessionToken: string; readonly expiresAt: Date }
-  | { readonly ok: false; readonly reason: FinishFailure };
+  | { readonly ok: false; readonly reason: FinishFailure | "deleting" };
 export type SignOutResult = { readonly ok: true } | { readonly ok: false; readonly reason: "failed" };
 
 /**
@@ -121,6 +121,7 @@ export function atproto(
   grant: Grant,
   facts: Pick<AuthzFacts, "recordProfileOwner" | "recordAccountOwner">,
   returned: (did: Did, signedUp: boolean) => Promise<void>,
+  deleting: (did: Did) => Promise<boolean>,
 ) {
   return {
     id: "atproto",
@@ -147,7 +148,9 @@ export function atproto(
           const adapter = ctx.context.internalAdapter;
           const outcome = await grant.signingIn(
             async (): Promise<
-              CompleteResult | Exclude<FinishResult, { ok: true }> | { ok: false; reason: "failed"; stray: Did }
+              | CompleteResult
+              | Exclude<FinishResult, { ok: true }>
+              | { ok: false; reason: "failed" | "deleting"; stray: Did }
             > => {
               const finished = await grant.finish(new URLSearchParams(ctx.body.query), ctx.body.nonce);
               if (!finished.ok) return finished;
@@ -155,6 +158,12 @@ export function atproto(
               const key = { providerId: PROVIDER_ID, accountId: did };
               let account = await adapter.findAccountByKey(key);
               const signedUp = account === null;
+              // Until the old account is gone, whoever deleted it cannot come back to it. The new grant ends below.
+              if (account !== null) {
+                const unfinished = await deleting(did).catch(() => undefined);
+                if (unfinished !== false)
+                  return { ok: false, reason: unfinished === undefined ? "failed" : "deleting", stray: did };
+              }
               if (account === null) {
                 try {
                   const created = await adapter.createOAuthUser(

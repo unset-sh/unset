@@ -54,6 +54,11 @@ const EVENTS = [
   // with the namespace as kind, never the key, which is usually a DID).
   "lock.hold_exceeded",
   "lock.lost",
+  // A lease (libs/postgres/work-lease.ts) that ended while its work still ran: the namespace as kind, and as reason
+  // `lost`, or `over` when its total time passed. Never the key.
+  "lease.lost",
+  // Leases unused for an hour, deleted by their job (wiring/housekeeping.ts): count and duration only.
+  "lease.sweep_done",
   // The OAuth stores: a stored state or token set whose seal did not open (a value moved to another row, or
   // damaged); the row is deleted. The kind is `state` or `session`, never the key.
   "oauth.unseal_failed",
@@ -167,6 +172,9 @@ const EVENTS = [
   // run or one removal that failed (the step as reason). No DID or user id.
   "account.signup_abandoned",
   "account.signup_sweep_failed",
+  // A deletion's email warning was not sent (libs/auth/deletion-requests.ts): `requested` or `deleted` as kind, and
+  // whether the mail server refused it or never answered as reason. No address.
+  "account.deletion_mail_failed",
   "agents.token_sweep_done",
   "agents.token_sweep_failed",
   // A chat key reset's or history deletion's email notice was not sent (wiring/chat.ts `tell`); the inbox has it. The

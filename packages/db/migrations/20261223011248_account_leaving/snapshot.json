@@ -1,0 +1,46 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "e471665d-108e-4d44-ba94-d8864e32e7ae",
+  "prevIds": [
+    "e138b493-998a-43b5-a6e7-2cf84feb08a6",
+    "ff33d6b9-2d18-461f-8e01-5a1a51515b4b"
+  ],
+  "footprints": [
+    {
+      "statementType": "create_view",
+      "statementTarget": [
+        "view",
+        "app",
+        "account_leaving"
+      ],
+      "writes": [
+        "s|view|app.account_leaving",
+        "n|view|app.account_leaving",
+        "e|view|app.account_leaving",
+        "n|rel|app.account_leaving",
+        "n|type|app.account_leaving"
+      ],
+      "reads": [
+        "n|sch|app"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "name": "account_leaving",
+        "definition": "\n  SELECT did, 'gone' AS state FROM app.erased_member\n  UNION ALL\n  SELECT p.did, 'going' FROM app.erasure_pending p\n   WHERE NOT EXISTS (SELECT 1 FROM app.erased_member e WHERE e.did = p.did)",
+        "with": null,
+        "withNoData": null,
+        "using": null,
+        "tablespace": null,
+        "materialized": false,
+        "entityType": "views"
+      }
+    }
+  ]
+}

@@ -32,6 +32,7 @@ import {
 const iso = (at: Date | null) => (at === null ? null : at.toISOString());
 
 const timesOf = (request: DeletionRequest) => ({
+  id: request.id,
   requestedAt: request.requestedAt.toISOString(),
   deletableFrom: request.deletableFrom.toISOString(),
   expiresAt: request.expiresAt.toISOString(),
@@ -164,6 +165,7 @@ export function plugin({
         authz: { resource: "account", action: "delete" },
         query: t.Object({ records: t.Optional(t.Literal("delete")) }),
         response: {
+          202: t.Object({ finished: t.Literal(false) }),
           204: t.Undefined(),
           401: DeleteRefused[401],
           403: DeleteRefused[403],
@@ -185,8 +187,10 @@ export function plugin({
             "waited, from a session signed in within ten minutes; before then, `deletion_waiting`. The request stays " +
             "until the account is gone, so a failed try can be repeated. " +
             "With `records=delete`, every record Unset wrote on the member's PDS is deleted first, while the grant still " +
-            "allows it; when that does not finish, nothing on unset.sh is deleted (`records_failed`). `failed`: a " +
-            "step did not finish; trying again is safe, after signing in again if this session has ended.",
+            "allows it; when that does not finish, nothing on unset.sh is deleted (`records_failed`). `failed`: the " +
+            "deletion did not start, and may be tried again. 202: it started, which ended every session and agent " +
+            "connection of the member, but a step did not finish; unset.sh finishes it by itself, and refuses a " +
+            "sign-in to the account until then.",
           tags: ["account"],
         },
       },
@@ -198,6 +202,8 @@ export function plugin({
           switch (outcome) {
             case "ok":
               return status(204, undefined);
+            case "unfinished":
+              return status(202, { finished: false });
             case "no_session":
               return status(401, problem(401, outcome));
             case "records_failed":
@@ -214,7 +220,8 @@ export function plugin({
             if (waited.reason === "none") return status(403, problem(403, "passkey_required"));
             return status(403, problem(403, waited.reason === "waiting" ? "deletion_waiting" : "sign_in_again"));
           }
-          if (waited.result === "ok" && waited.email !== null) await deletionRequests.tellDeleted(waited.email);
+          if ((waited.result === "ok" || waited.result === "unfinished") && waited.email !== null)
+            await deletionRequests.tellDeleted(waited.email);
           return answer(waited.result);
         }
         if (gate !== null) return status(403, problem(403, gate));
@@ -294,6 +301,7 @@ export function plugin({
       "/me/account/deletion-request",
       {
         authz: { resource: "account", action: "delete" },
+        query: t.Object({ id: t.String({ minLength: 1, maxLength: 64 }) }),
         response: {
           204: t.Undefined(),
           401: DeletionCancelRefused[401],
@@ -303,13 +311,15 @@ export function plugin({
           ...ALWAYS,
         },
         detail: {
-          summary: "Cancel the pending deletion request",
-          description: "From any of the member's sessions, however old. `not_found`: none is pending.",
+          summary: "Cancel one deletion request",
+          description:
+            "The one with this `id`, from any of the member's sessions, however old. `not_found`: it is no longer " +
+            "pending; a newer one stays.",
           tags: ["account"],
         },
       },
-      async ({ request, status }) => {
-        const cancelled = await deletionRequests.cancel(request.headers);
+      async ({ request, query, status }) => {
+        const cancelled = await deletionRequests.cancel(request.headers, query.id);
         if (cancelled === "no_session") return status(401, problem(401, cancelled));
         if (cancelled === "not_found") return status(404, problem(404, cancelled));
         return status(204, undefined);

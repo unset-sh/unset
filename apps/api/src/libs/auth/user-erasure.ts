@@ -3,8 +3,9 @@
 // `beforeDelete` (better-auth.ts); the hourly retry runs it for an erasure that stopped part-way, then deletes the user,
 // whose foreign keys take its sessions, accounts, passkeys, two-factor rows and agent tokens and consents.
 import { and, asc, eq, gte, isNull, lt, sql } from "drizzle-orm";
-import type { ErasedMember, ErasedMembers, ErasureKind } from "../../modules/account/erasure.ts";
-import { ErasureIncomplete } from "../../modules/account/erasure.ts";
+import type { ErasedMember, ErasureId } from "../../modules/account/contracts.ts";
+import type { ErasedMembers, ErasureKind } from "../../modules/account/erasure.ts";
+import { ABANDONED_AFTER, ErasureIncomplete } from "../../modules/account/erasure.ts";
 import { type Did, parseDid } from "../../shared/identity/index.ts";
 import type { Logger } from "../../shared/log/index.ts";
 import {
@@ -30,7 +31,7 @@ export type EraseRest = (member: ErasedMember, deadline: AbortSignal) => Promise
 export function createUserErasure(database: AuthDatabase, eraseRest: EraseRest) {
   const { db } = database;
   /** The member behind a Better Auth user: their DID from the atproto account, and every session id they have. */
-  async function memberOf(userId: string, queued: boolean): Promise<ErasedMember> {
+  async function memberOf(userId: string, erasure?: ErasureId): Promise<ErasedMember> {
     const [linked] = await db
       .select({ did: schema.account.accountId })
       .from(schema.account)
@@ -42,14 +43,14 @@ export function createUserErasure(database: AuthDatabase, eraseRest: EraseRest) 
       .select({ id: schema.session.id })
       .from(schema.session)
       .where(eq(schema.session.userId, userId));
-    return { userId, did, sessionIds: sessions.map((row) => row.id), queued };
+    return { userId, did, sessionIds: sessions.map((row) => row.id), ...(erasure && { erasure }) };
   }
   /**
    * Erases everything about the user but the user row, within ERASE_DEADLINE_MS and `signal`; throws ErasureIncomplete
-   * naming the step that did not finish. `queued` when the retry runs an erasure already on record.
+   * naming the step that did not finish. `erasure` is the one on record when the retry runs it.
    */
-  return async function eraseUser(userId: string, signal?: AbortSignal, queued = false): Promise<void> {
-    const member = await memberOf(userId, queued);
+  return async function eraseUser(userId: string, signal?: AbortSignal, erasure?: ErasureId): Promise<void> {
+    const member = await memberOf(userId, erasure);
     const deadline = AbortSignal.timeout(ERASE_DEADLINE_MS);
     await eraseRest(member, signal === undefined ? deadline : AbortSignal.any([signal, deadline]));
     // Registration challenges last five minutes and are not looked for here.
@@ -70,9 +71,6 @@ export type ErasureRetryOptions = {
   readonly log: Logger;
   readonly now?: () => Date;
 };
-
-/** A sign-up that never agreed to the terms, with no sign-in for this long, is abandoned (Alex's 30-day rule). */
-const ABANDONED_AFTER = "30 days";
 
 /**
  * Still an abandoned sign-up: no agreement to the terms, and no sign-in for ABANDONED_AFTER. Each sign-in touches the
@@ -108,12 +106,12 @@ export function createErasureRetry({ database, eraseUser, erased, log, now = () 
     for (const did of await erased.due(at, RETRIES_PER_RUN)) {
       if (signal.aborted) break;
       await erased
-        .retry(did, at, async ({ since, kind, attempt, held }) => {
+        .retry(did, at, async ({ id, since, kind, attempt, held }) => {
           const user = await userOf(did, since, kind);
           if (user === null) return "done";
           if (user.back) return "returned";
           try {
-            await eraseUser(user.id, AbortSignal.any([signal, held]), true);
+            await eraseUser(user.id, AbortSignal.any([signal, held]), id);
             held.throwIfAborted();
             await db.delete(schema.user).where(eq(schema.user.id, user.id));
             finished += 1;
@@ -142,14 +140,14 @@ const SWEPT_FROM = new Date("2026-12-15T00:00:00Z");
 
 export type SignUpSweepOptions = {
   readonly database: AuthDatabase;
-  readonly erased: Pick<ErasedMembers, "begin">;
+  readonly erased: Pick<ErasedMembers, "queueAbandoned">;
   readonly sweptFrom?: Date;
 };
 
 /**
  * Queues abandoned sign-ups for erasure: users created since SWEPT_FROM who never agreed to the terms, over 30 days old,
  * with no sign-in in that time. The hourly erasure retry erases each and deletes its user, with its own
- * spacing between failed tries; signing in again takes one off the queue. Answers how many it found.
+ * spacing between failed tries; signing in again or agreeing takes one off the queue. Answers how many it queued.
  */
 export function createSignUpSweep({ database, erased, sweptFrom = SWEPT_FROM }: SignUpSweepOptions) {
   const { db } = database;
@@ -170,8 +168,7 @@ export function createSignUpSweep({ database, erased, sweptFrom = SWEPT_FROM }: 
     for (const row of abandoned) {
       const did = parseDid(row.did);
       if (did === null) continue;
-      await erased.begin(did, "abandoned");
-      queued += 1;
+      if (await erased.queueAbandoned(did)) queued += 1;
     }
     return queued;
   };

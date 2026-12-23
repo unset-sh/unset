@@ -79,7 +79,10 @@ export type PageDeps = {
     readonly withdraw: (did: Did) => Promise<boolean>;
     /** Records that a change needing no withdrawal owes them a publication; false when it must not be made. */
     readonly expect: (did: Did) => Promise<boolean>;
-    /** Same owner lock as sign-in backfill; held across withdrawal, source mutation and publication. */
+    /**
+     * The owner's page lease, which every write to the page needs; held across withdrawal, source mutation and
+     * publication. Throws when the page stays busy (shared/busy.ts), which the server answers with 503 `busy`.
+     */
     run<T>(did: Did, operation: () => Promise<T>): Promise<T>;
   };
   /** A card's pictures move with it between the repo and the space, read from wherever they are now. */
@@ -634,7 +637,9 @@ export function plugin({
         },
       },
       async ({ session, body, status }) => {
-        const result = await addPicture(privateCards, images, session.did, body.draft, new Date().toISOString());
+        const result = await audiences.run(session.did, () =>
+          addPicture(privateCards, images, session.did, body.draft, new Date().toISOString()),
+        );
         if (result.ok) return status(201, result.record);
         if ("code" in result) {
           const { code } = result;

@@ -33,8 +33,7 @@ describe("sql.unsafe", () => {
 /** The files that still ask a pool or its transaction itself, each with why. Take a name out once its file has moved. */
 const NATIVE = {
   "libs/postgres/lock.ts": "advisory locks, which Drizzle cannot hold a session for",
-  "libs/postgres/erased-members.ts": "moves with the leases that replace some of its locks",
-  "libs/postgres/member-rows.ts": "moves with the leases that replace some of its locks",
+  "libs/postgres/work-lease.ts": "leases, which replace some of those locks; moves with the locks' own pools",
   "libs/postgres/group-grants.ts": "moves with the leases, which change it",
   "libs/postgres/chat-account-store.ts": "chat's own",
   "libs/postgres/chat-jti-store.ts": "chat's own",

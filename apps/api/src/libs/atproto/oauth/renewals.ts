@@ -20,6 +20,8 @@ const REVOKE_WITHIN_MS = 2_000;
 export const STOP_WITHIN_MS = 20_000;
 
 type Renewal = {
+  /** Whether the account's lock is held at this moment. */
+  readonly stillHeld: () => Promise<boolean>;
   readonly since: number;
   readonly ended: PromiseWithResolvers<void>;
   /** When storing gives up, once the server has answered with a new set. */
@@ -34,8 +36,13 @@ export function createRenewals() {
     /** `work` as the OAuth library runs it under an account's lock: it reads the token set and may renew it. */
     under:
       <T>(work: () => T | PromiseLike<T>) =>
-      async (): Promise<T> => {
-        const renewal = { since: performance.now(), ended: Promise.withResolvers<void>(), storeUntil: undefined };
+      async (stillHeld: () => Promise<boolean>): Promise<T> => {
+        const renewal = {
+          stillHeld,
+          since: performance.now(),
+          ended: Promise.withResolvers<void>(),
+          storeUntil: undefined,
+        };
         try {
           return await current.run(renewal, async () => work());
         } finally {
@@ -56,7 +63,10 @@ export function createRenewals() {
         }
         // The token is unspent, so this reads as a server that did not answer: the next request tries again.
         if (stopping) throw new NetGuardError("egress.timeout");
+        // Counted before the question, so a stop that comes meanwhile waits for the answer too.
         spending.add(renewal);
+        // Whoever has the lock by now may have spent this token, and a server that sees it twice ends the whole grant.
+        if (!(await renewal.stillHeld())) throw new NetGuardError("egress.timeout");
         return send(input, init);
       },
     /** When the renewal under way must have stored its new set, on `performance.now()`'s clock. */

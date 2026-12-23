@@ -127,11 +127,13 @@ export type AuthOptions = {
   readonly facts: Pick<AuthzFacts, "recordProfileOwner" | "recordAccountOwner">;
   /**
    * Erases everything unset.sh keeps about a user but the user row itself (user-erasure.ts), before Better Auth deletes
-   * it. Throws when a step did not finish; the user then stays, so the member can try again and the hourly retry finds it.
+   * it. Throws when a step did not finish; the user then stays, and the retry finishes it.
    */
   readonly erase: (userId: string) => Promise<void>;
-  /** Forgets that the DID's account was erased, at each sign-in (app.erased_member); a failure fails the sign-in. */
+  /** Takes an erasure the member came back from off record, at each sign-in; a failure fails the sign-in. */
   readonly returned: (did: Did, signedUp: boolean) => Promise<void>;
+  /** Whether the DID's account is being deleted by its member, which refuses the sign-in. */
+  readonly deleting: (did: Did) => Promise<boolean>;
   /**
    * Draws a new member's pending chat account after Better Auth inserts their atproto account; absent where chat is not
    * configured, so no chat row exists there (domains/chat/account.ts createChatAccountMaker `draw`).
@@ -247,7 +249,7 @@ export function createAuth(options: AuthOptions) {
         allowDynamicClientRegistration: false,
       }),
       cimd({ fetchClientMetadataResource: options.clientMetadataFetch, metadataProfile: "mcp-2026-07-28" }),
-      atproto(options.grant, options.facts, options.returned),
+      atproto(options.grant, options.facts, options.returned, options.deleting),
       // Passkeys and security keys (WebAuthn) with web's host as relying party. Every use asks for user verification,
       // so a passkey alone is two factors; a key that cannot verify its user is refused. Discoverable.
       // An authenticator app (TOTP) and backup codes as further ways to confirm, reached only through `auth.api`

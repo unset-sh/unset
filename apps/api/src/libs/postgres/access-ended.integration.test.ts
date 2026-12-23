@@ -4,10 +4,10 @@ import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import type { Did } from "../../shared/identity/index.ts";
 import { createAccessEnded } from "./access-ended.ts";
 import { createErasedMembers } from "./erased-members.ts";
-import { createMemberRows } from "./member-rows.ts";
 import type { Pool } from "./pool.ts";
 import { createLogger } from "../../shared/log/index.ts";
 import { startTestPostgres, type TestPostgres } from "./test-database.ts";
+import { eraseRows } from "./test-erasure.ts";
 
 const ACTOR = `did:plc:${"a".repeat(24)}` as Did;
 const OTHER = `did:plc:${"b".repeat(24)}` as Did;
@@ -23,7 +23,7 @@ const ask = () => ({
   actions: ["remove_chosen"] as const,
   askedAt: new Date().toISOString(),
 });
-const erase = (did: Did) => createMemberRows(pool).forget({ userId: crypto.randomUUID(), did, sessionIds: [] });
+const erase = (did: Did) => eraseRows(pool, { did });
 
 beforeAll(async () => {
   postgres = await startTestPostgres();
@@ -99,6 +99,7 @@ test.each([ACTOR, OTHER])(
     expect(await ended.admitting(admission(since))).toBe(null);
     const lock = { pool, log };
     await createErasedMembers(pool, lock, (_did, work) => work(new AbortController().signal)).returned(did, true);
+    await sql(`SELECT app.come_back('${did}')`);
     expect(await sql("SELECT count(*) FROM app.erased_member")).toBe("0");
     expect(await ended.versions(ACTOR, OTHER)).not.toBe(since);
     expect(await ended.admitting(admission(since))).toBe(null);

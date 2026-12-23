@@ -17,17 +17,22 @@ import { join } from "node:path";
 
 const root = new URL("..", import.meta.url).pathname;
 const K3S = "deploy/environments/k3s-staging";
+const API = "deploy/services/unset/kubernetes.yaml";
 const made: string[] = [];
 let repo = "";
 let log = "";
 
 // Answers as the cluster FAKE_UID names. A pod or lock that exists cannot be created again. It stops a deployment at
-// the first thing applied, and writes down what that was.
+// the first thing applied, and writes down what that was; with FAKE_JOBS it lets one run to its end. FAKE_LOCKS is what
+// the running API is marked with.
 const KUBECTL = `#!/usr/bin/env bash
 echo "$*" | tr '\\n' ' ' >> "$FAKE_LOG"; echo >> "$FAKE_LOG"
 case "$*" in
   *"get namespace kube-system"*) printf %s "$FAKE_UID" ;;
-  *"kustomize "*) for last; do :; done; [[ $last == */edge ]] || sed -nE 's/.*newName: ([^,]*), digest: "(.*)" .*/image: \\1@\\2/p' "$last/kustomization.yaml" | tee -a "$FAKE_LOG"; [[ $last == */edge ]] || grep -E "PG_DATABASE|OPENFGA_STORE_ID" "$last/kustomization.yaml" >> "$FAKE_LOG" ;;
+  *"kustomize "*) for last; do :; done; [[ $last == */edge ]] || sed -nE 's/.*newName: ([^,]*), digest: "(.*)" .*/image: \\1@\\2/p' "$last/kustomization.yaml" | tee -a "$FAKE_LOG"; [[ $last == */edge ]] || grep -E "PG_DATABASE|OPENFGA_STORE_ID" "$last/kustomization.yaml" >> "$FAKE_LOG"; [[ $last == */edge ]] || grep -hE "member-locks|phase: app" "$last/../../../../services/unset/kubernetes.yaml" || true ;;
+  *"get deployment/api "*) [[ \${FAKE_LOCKS:-} != unread ]] || exit 1; printf %s "\${FAKE_LOCKS:-}" ;;
+  *"get job "*) printf 1 ;;
+  *"logs job/"*) printf 'PDS_LEXICON_AUTHORITY_DID=did:plc:x\n%064d\n' 0 ;;
   # As kubectl: an absent object is an error, unless --ignore-not-found makes it an empty answer.
   *"get configmap $FAKE_UNREAD"*) echo "Unable to connect to the server" >&2; exit 1 ;;
   *"get configmap ids"*) if [[ -n \${FAKE_IDS:-} ]]; then echo "$FAKE_IDS"; elif [[ $* != *--ignore-not-found* ]]; then exit 1; fi ;;
@@ -38,7 +43,7 @@ case "$*" in
   *"exec -i builder"*) cat > /dev/null; sleep "\${FAKE_BUILD_S:-0}" ;;
   *"exec builder -- cat"*) printf '{"containerimage.digest":"sha256:%064d"}' "$(($(wc -l < "$FAKE_LOG")))" ;;
   *"apply --server-side"*) for last; do :; done; echo "applied: $(cat "$last")" >> "$FAKE_LOG"; exit "\${FAKE_APPLY:-1}" ;;
-  *"create configmap deploy-lock"*) exit 1 ;;
+  *"create configmap deploy-lock"*) [[ -n \${FAKE_JOBS:-} ]] || exit 1 ;;
 esac
 `;
 
@@ -72,8 +77,9 @@ beforeEach(() => {
   made.push(repo);
   log = join(repo, "calls");
   cpSync(join(root, K3S), join(repo, K3S), { recursive: true, filter: (path) => !path.includes("/local") });
-  mkdirSync(join(repo, "packages/lexicons/lexicons"), { recursive: true });
-  writeFileSync(join(repo, "packages/lexicons/lexicons/x.json"), "{}");
+  cpSync(join(root, API), join(repo, API));
+  mkdirSync(join(repo, "packages/lexicons/lexicons/sh/unset"), { recursive: true });
+  writeFileSync(join(repo, "packages/lexicons/lexicons/sh/unset/x.json"), "{}");
   mkdirSync(join(repo, "bin"));
   writeFileSync(join(repo, "bin/kubectl"), KUBECTL);
   // The registry's check opens connections; its answer is this test's to give.
@@ -239,6 +245,47 @@ test("deploy.sh takes the database and the OpenFGA store the cluster names, and 
   await run(script("deploy.sh"));
   expect(calls().join("\n")).not.toContain("PG_DATABASE=");
   expect(calls().some((call) => call.startsWith("applied: "))).toBe(true);
+});
+
+/** Deploys the API as this repository marks it, or as `mark` makes it, beside a running one marked `live`. */
+async function deployBeside(live: string, mark = (manifest: string) => manifest) {
+  writeFileSync(join(repo, K3S, "secrets.sh"), "");
+  chmodSync(join(repo, K3S, "secrets.sh"), 0o755);
+  writeFileSync(join(repo, API), mark(readFileSync(join(root, API), "utf8")));
+  release(commit(), digests());
+  return run(script("deploy.sh"), { FAKE_APPLY: "0", FAKE_JOBS: "1", FAKE_LOCKS: live });
+}
+const at = (words: string) => calls().findIndex((call) => call.includes(words));
+const unmarked = (manifest: string) => manifest.replace(/^.*member-locks: .*\n/m, "");
+
+test.each([
+  { how: "a release that takes leases, over one from before them", live: "", mark: undefined },
+  { how: "a rollback to one from before them", live: "leases", mark: unmarked },
+])("deploy.sh stops every running API before it starts $how", async ({ live, mark }) => {
+  const { code, out, err } = await deployBeside(live, mark);
+  expect({ code, err }).toEqual({ code: 0, err: "" });
+  expect(out).toContain("Stopping the running API");
+  const order = [
+    "delete job migrate",
+    "delete deployment/api --ignore-not-found --cascade=foreground --wait",
+    "-l unset.sh/phase=app ",
+    "rollout status deployment/api",
+  ].map(at);
+  expect(order).not.toContain(-1);
+  expect(order).toEqual(order.toSorted((a, b) => a - b));
+});
+
+test("deploy.sh replaces the API's copies one after the other when both take the same locks", async () => {
+  expect(await deployBeside("leases")).toMatchObject({ code: 0, err: "" });
+  expect(at("delete deployment/api")).toBe(-1);
+  expect(at("-l unset.sh/phase=app ")).toBeGreaterThan(-1);
+});
+
+test("deploy.sh starts no new API when it cannot read what the running one takes", async () => {
+  const { code, err } = await deployBeside("unread");
+  expect(code).not.toBe(0);
+  expect(err).toContain("Could not read which locks");
+  expect([at("delete deployment/api"), at("-l unset.sh/phase=app ")]).toEqual([-1, -1]);
 });
 
 test("deploy.sh changes nothing when it cannot read ids", async () => {

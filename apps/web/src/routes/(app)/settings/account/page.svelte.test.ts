@@ -108,6 +108,7 @@ test("before asking, the deletion request says when deletion becomes possible, w
 
 test("a pending request shows its times and a cancel button", () => {
   const request = {
+    id: "r1",
     requestedAt: "2026-12-10T08:00:00.000Z",
     deletableFrom: "2026-12-13T08:00:00.000Z",
     expiresAt: "2026-12-20T08:00:00.000Z",
@@ -121,10 +122,9 @@ test("a pending request shows its times and a cancel button", () => {
   expect(screen.getByText("Deletion requested")).toBeInTheDocument();
   expect(screen.getAllByText(when(request.deletableFrom), { exact: false }).length).toBeGreaterThan(0);
   expect(screen.getAllByText(when(request.expiresAt), { exact: false }).length).toBeGreaterThan(0);
-  expect(screen.getByRole("button", { name: /Cancel the deletion request/ }).closest("form")).toHaveAttribute(
-    "action",
-    "?/cancelDeletion",
-  );
+  const form = screen.getByRole("button", { name: /Cancel the deletion request/ }).closest("form");
+  expect(form).toHaveAttribute("action", "?/cancelDeletion");
+  expect(form?.querySelector('input[name="request"]')).toHaveValue("r1");
   expect(screen.queryByText("Can't confirm it's you?")).not.toBeInTheDocument();
 });
 

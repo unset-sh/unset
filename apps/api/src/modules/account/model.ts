@@ -112,12 +112,13 @@ export const ExportRefused = {
 } as const;
 
 const DeletionTimes = {
+  id: t.String(),
   requestedAt: date,
   deletableFrom: date,
   expiresAt: date,
 };
 
-/** A pending deletion request's times. */
+/** A pending deletion request: its id, which a cancel names, and its times. */
 export const DeletionRequestBody = closed(DeletionTimes);
 
 /** The caller's pending request, if any, how long a new one would wait and stay usable, and what deletion removes. */

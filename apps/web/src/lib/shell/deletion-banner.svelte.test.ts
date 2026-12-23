@@ -6,6 +6,7 @@ test("the banner says when the account can be deleted and links to cancel, with 
   render(DeletionBanner, {
     props: {
       request: {
+        id: "r1",
         requestedAt: "2026-12-14T23:00:00.000Z",
         deletableFrom: "2026-12-17T23:00:00.000Z",
         expiresAt: "2026-12-24T23:00:00.000Z",

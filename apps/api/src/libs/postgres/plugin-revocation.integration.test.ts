@@ -4,13 +4,16 @@
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import type { Manifest } from "@unset-sh/plugin-contract";
 import type { Did } from "../../shared/identity/index.ts";
-import { createPlugins, type PluginData, type RunCall } from "../../modules/plugins/broker.ts";
+import { asUser } from "../../shared/identity/test-user.ts";
+import { createPlugins, type PluginData, type RunCall, type Serialize } from "../../modules/plugins/broker.ts";
+import { createStoredValues } from "../../modules/plugins/stored.ts";
 import { memoryData, neverOff } from "../../modules/plugins/test-ports.ts";
 import { createLogger } from "../../shared/log/index.ts";
 import { createErasedMembers } from "./erased-members.ts";
 import { LockNamespace, withAdvisoryLock } from "./lock.ts";
 import { createPluginInstallations } from "./plugin-installations.ts";
 import type { Pool } from "./pool.ts";
+import { signUpAs } from "./test-account.ts";
 import { startTestPostgres, type TestPostgres } from "./test-database.ts";
 
 const ALICE = `did:plc:${"a".repeat(24)}` as Did;
@@ -56,6 +59,7 @@ const nothing = async () => {};
 
 beforeEach(async () => {
   await postgres.empty(database);
+  await signUpAs((sql) => postgres.sql(database, sql), asUser(ALICE));
   values.clear();
   projected = true;
   answering = nothing;
@@ -79,8 +83,11 @@ const data: PluginData = {
 const replica = (index: 0 | 1, plugin: (call: RunCall) => Promise<unknown> = async () => null) => {
   const { main, locks, installs } = pools[index] as (typeof pools)[number];
   const store = createPluginInstallations(main);
+  const catalog = { list: async () => [{ package: "p", manifest, backend: "b", ui: "u" }] };
+  const serialize: Serialize = (key, work) =>
+    withAdvisoryLock({ pool: locks, log }, LockNamespace.pluginData, key, work);
   const plugins = createPlugins({
-    catalog: { list: async () => [{ package: "p", manifest, backend: "b", ui: "u" }] },
+    catalog,
     packages: { file: async () => "module" },
     store,
     switches: neverOff,
@@ -108,11 +115,12 @@ const replica = (index: 0 | 1, plugin: (call: RunCall) => Promise<unknown> = asy
     blockedBy: async () => false,
     mayOpen: async () => "allow",
     data,
-    serialize: (key, work) => withAdvisoryLock({ pool: locks, log }, LockNamespace.pluginData, key, work),
+    serialize,
     serializeInstall: (key, work) => withAdvisoryLock({ pool: installs, log }, LockNamespace.pluginInstall, key, work),
   });
   const erased = createErasedMembers(main, { pool: locks, log }, (_did, work) => work(new AbortController().signal));
-  return { plugins, store, erased };
+  const storedValues = createStoredValues({ store, catalog, data, serialize });
+  return { plugins, storedValues, store, erased };
 };
 
 type Replica = ReturnType<typeof replica>;
@@ -136,7 +144,7 @@ const gate = () => {
 };
 
 const install = (store: ReturnType<typeof createPluginInstallations>) =>
-  store.save(ALICE, "notes", { enabled: true, operations: [WRITE], author: AUTHOR });
+  store.save(asUser(ALICE), "notes", { enabled: true, operations: [WRITE], author: AUTHOR });
 
 /** Waits until a session of this database waits for an advisory lock. */
 const someoneWaits = async () => {
@@ -154,7 +162,7 @@ test("a write allowed before the plugin was removed elsewhere stores nothing aft
   await install(writer.store);
   const run = writer.plugins.invoke(ALICE, "notes", null);
   await checked.reached;
-  expect(await replica(1).plugins.remove(ALICE, "notes")).toBe("removed");
+  expect(await replica(1).plugins.remove(asUser(ALICE), "notes")).toBe("removed");
   checked.open();
   expect(await run).toEqual({ ok: true, value: { ok: false, error: "denied" } });
   expect(await stored()).toEqual({});
@@ -167,7 +175,7 @@ test("a removal waits for a write already being made, then deletes it", async ()
   await install(writer.store);
   const run = writer.plugins.invoke(ALICE, "notes", null);
   await written.reached;
-  const removal = replica(1).plugins.remove(ALICE, "notes");
+  const removal = replica(1).plugins.remove(asUser(ALICE), "notes");
   await someoneWaits();
   written.open();
   expect(await run).toEqual({ ok: true, value: { ok: true, value: {} } });
@@ -197,7 +205,7 @@ test.each([
       "SELECT pg_terminate_backend(pid) FROM pg_locks WHERE locktype = 'advisory' AND granted",
     );
     const other = replica(1);
-    expect(await other.plugins.remove(ALICE, "notes")).toBe("removed");
+    expect(await other.plugins.remove(asUser(ALICE), "notes")).toBe("removed");
     await install(other.store);
     sent.open();
     expect(await writes).toEqual(typeof refused === "string" ? refused : { ok: true, value: refused });
@@ -231,7 +239,7 @@ test("a write allowed before its member's erasure began stores nothing once the 
   await checked.reached;
   const other = replica(1);
   await other.erased.begin(ALICE);
-  await other.plugins.forget(ALICE);
+  await other.storedValues.forget(ALICE);
   checked.open();
   expect(await run).toEqual({ ok: true, value: { ok: false, error: "denied" } });
   expect(await stored()).toEqual({});

@@ -4,7 +4,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { type AddressInfo, connect, createServer, type Socket } from "node:net";
 import type { LogEvent, LogFields, Logger } from "../../shared/log/index.ts";
-import { createRequestLock, LockError, LockNamespace, type LockPool, withAdvisoryLock } from "./lock.ts";
+import { LockError, LockNamespace, type LockPool, withAdvisoryLock } from "./lock.ts";
 import { MIGRATE_LOCK_ID } from "@unset-sh/db/migrate";
 import { createPool, type Pool } from "./pool.ts";
 import { startTestPostgres, type TestPostgres } from "./test-database.ts";
@@ -426,13 +426,6 @@ describe("advisory lock", () => {
       wire.stop();
       await cut.close();
     }
-  });
-
-  test("adapter_shape", async () => {
-    const { lock } = await replica();
-    const requestLock = createRequestLock(lock);
-    expect(await requestLock("k", () => 42)).toBe(42);
-    expect(await requestLock(DID, async () => "async")).toBe("async");
   });
 
   test("bad_wait_refused", async () => {
