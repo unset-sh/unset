@@ -11,6 +11,7 @@ type Container = {
   resources?: { limits?: object };
   securityContext?: object;
   env?: { name: string; value?: string }[];
+  livenessProbe?: { exec?: { command: string[] } };
 };
 type Pod = {
   hostUsers?: boolean;
@@ -145,6 +146,15 @@ test("what this cluster runs beside our images is what Compose runs", async () =
       running.filter((image) => !pinned.includes(image)),
       service,
     ).toEqual([]);
+  }
+});
+
+test("a process that waits for a dependency is not restarted for it", () => {
+  // The runner has no dependency, and web and the API are asked for an open port only.
+  for (const name of ["indexer", "image-worker"]) {
+    const { template } = named(workloads, name);
+    const asked = template?.spec.containers[0]?.livenessProbe?.exec?.command.join(" ");
+    expect(asked, name).toContain("/health/live'");
   }
 });
 
