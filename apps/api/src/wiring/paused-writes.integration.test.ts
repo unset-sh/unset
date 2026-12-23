@@ -95,6 +95,8 @@ function servers() {
   };
   return {
     answer,
+    /** Whom the server itself lets into `owner`'s space of `type`. */
+    listed: (owner: Did, type: string) => [...(spaces.get(`at:space/${owner}/${type}/self`)?.members.keys() ?? [])],
     /** Keeps the next call of `nsid` from arriving until `arrive`; it has left its process by then. */
     hold(nsid: string) {
       const [reached, arrives] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
@@ -195,7 +197,9 @@ test.each([
     () => first.graph.choose(me, OTHER, true),
     () => newer(second.graph, me),
   );
-  expect(ended).toMatchObject([OK, OK]);
+  // The late one sees that it was overtaken: it takes them off again and never says that they were added.
+  expect(ended).toMatchObject([{ ok: false, failure: "failed" }, OK]);
+  expect(world.listed(me, "sh.unset.space.chosen")).toEqual([]);
   expect(await second.graph.chosen(me)).toEqual({ ok: true, value: [] });
 });
 
