@@ -186,10 +186,11 @@ export function plugin({
             "their way to confirm may instead use a deletion request (`POST /me/account/deletion-request`) once it has " +
             "waited, from a session signed in within ten minutes; before then, `deletion_waiting`. The request stays " +
             "until the account is gone, so a failed try can be repeated. " +
-            "With `records=delete`, every record Unset wrote on the member's PDS is deleted first, while the grant still " +
+            "With `records=delete`, what Unset wrote on the member's PDS is deleted first, while the grant still " +
             "allows it; when that does not finish, nothing on unset.sh is deleted: `records_failed`, which " +
             "may be tried again, or `records_refused` when the PDS does not let this sign-in delete them, which only " +
-            "a new sign-in can change. Without `records=delete` the account can be deleted either way. `failed`: the " +
+            "a new sign-in can change. Without `records=delete` the account can be deleted either way. A notice to " +
+            "someone the member no longer follows, or who no longer follows them, may stay on the PDS. `failed`: the " +
             "deletion did not start, and may be tried again. 202: it started, which ended every session and agent " +
             "connection of the member, but a step did not finish; unset.sh finishes it by itself, and refuses a " +
             "sign-in to the account until then.",

@@ -108,6 +108,7 @@ export const DELETION_LIST = {
   kept: {
     pdsAccount: "Your main account, handle and password, with your account provider",
     spaces: "Your page, cards, pictures, follows and friends there, unless you also delete what unset saved",
+    notices: "Notices unset left there for people you no longer follow, or who no longer follow you",
   },
 } as const;
 
