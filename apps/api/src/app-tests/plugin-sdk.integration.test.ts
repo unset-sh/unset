@@ -149,7 +149,7 @@ beforeAll(async () => {
           notify: pluginNotices({
             memberUser: userOf,
             store: createNotificationStore(pool),
-            choose: async () => ({ show: true, badge: true }),
+            wants: async () => true,
           }),
           saveBookmark: async (member, plugin, target, allowed) => {
             const saved = await bookmarks.saveFor(member, plugin, target, allowed);

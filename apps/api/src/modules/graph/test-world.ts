@@ -108,9 +108,12 @@ export function world(chatKeeps = true) {
       told.push(`${reason} ${about} -> ${to}`);
       return Promise.resolve();
     },
-    untell: (to, reason, about) => {
-      const at = told.indexOf(`${reason} ${about} -> ${to}`);
-      if (at >= 0) told.splice(at, 1);
+    untell: (to, reason, about, what) => {
+      const line = `${reason} ${about} -> ${to}`;
+      do {
+        const at = told.indexOf(line);
+        if (at >= 0) told.splice(at, 1);
+      } while (what === "all" && told.includes(line));
       return Promise.resolve();
     },
     chat: (me, other, on) => {

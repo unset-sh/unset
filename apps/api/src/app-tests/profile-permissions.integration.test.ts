@@ -37,6 +37,7 @@ import { createNotificationStore } from "../libs/postgres/notification-store.ts"
 import { createPageNarrowings } from "../libs/postgres/page-narrowings.ts";
 import { createPostgresAuthorizer, createProfileLevels, createStandings } from "../libs/postgres/authorizer.ts";
 import { createPool, type Pool } from "../libs/postgres/pool.ts";
+import { nothingHidden } from "../libs/postgres/test-choices.ts";
 import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
 import { createNotifications } from "../modules/notifications/service.ts";
 import { createLogger } from "../shared/log/index.ts";
@@ -265,6 +266,8 @@ function memoryRepo(owner: Did, records = new Map<string, unknown>()) {
 
 /** The level each owner's own page record says. */
 const LEVEL_ON_RECORD = new Map<Did, Visibility>();
+/** What each owner's PDS holds in their public repo, and in their personal space. */
+const inRepo = new Map<Did, CardRepo>();
 const personal = new Map<Did, ReturnType<typeof memoryRepo>>();
 const audiences = new Map<Did, Record<Audience, ReturnType<typeof memoryRepo>>>();
 
@@ -297,6 +300,7 @@ async function savePage(owner: Did, level: string | undefined): Promise<void> {
   const open: readonly Card[] = visibility === "public" ? ["public"] : [];
   const repo = memoryRepo(owner);
   repo.fill(level, open);
+  inRepo.set(owner, repo.repo);
   await indexRepo(owner, repo.records);
   const own = memoryRepo(owner);
   own.fill(
@@ -364,6 +368,14 @@ function api(outage: Outage = {}, ports: Parameters<typeof testDeps>[0] = {}) {
         people: (await index.people(words, 50, excluded)).map((row) => personOf(row, { status: "invalid" })),
         more: false,
       }),
+      cards: {
+        loadPage: (did) => (inRepo.get(did) ?? memoryRepo(did).repo).loadPage(did),
+        listRecords: (did, collection) => (inRepo.get(did) ?? memoryRepo(did).repo).listRecords(did, collection),
+      },
+      privateCards: {
+        loadPage: (did) => (personal.get(did) ?? memoryRepo(did)).repo.loadPage(did),
+        listRecords: (did, collection) => (personal.get(did) ?? memoryRepo(did)).repo.listRecords(did, collection),
+      },
       privatePages: {
         read: async (owner, keep) => {
           const listed: CardRef[] = [];
@@ -479,6 +491,7 @@ beforeAll(async () => {
   for (const [level, owner] of Object.entries(DELETED)) {
     await savePage(owner, level);
     await sql.run(`DELETE FROM appview.record WHERE did = '${owner}' AND collection = '${PAGE_COLLECTION}'`);
+    inRepo.delete(owner);
     // What the worker records when it finds no page.
     await recordLevel(owner, authzLevel(readVisibility(null)));
   }
@@ -487,6 +500,7 @@ beforeAll(async () => {
     await sql.run(`DELETE FROM appview.record WHERE did = '${owner}'`);
     const repo = memoryRepo(owner);
     repo.fill(undefined, ["public"]);
+    inRepo.set(owner, repo.repo);
     // No profile beside it, so that people search, which answers 50 at most, stays about the others.
     for (const [path, value] of repo.records) await indexed(owner, path.split("/")[0] ?? "", value, path.split("/")[1]);
     // What the worker records when it reads the new page.
@@ -792,6 +806,7 @@ describe("cards the public repo holds for fewer people", () => {
   beforeAll(async () => {
     const misplaced = memoryRepo(MISPLACED);
     misplaced.fill("public", [...CARDS, "everyone"]);
+    inRepo.set(MISPLACED, misplaced.repo);
     await indexRepo(MISPLACED, misplaced.records);
 
     // The real move, whose last step, the commit that takes the card out of the public repo, does not land.
@@ -817,6 +832,7 @@ describe("cards the public repo holds for fewer people", () => {
     );
     expect(moved).toEqual({ ok: false, reason: "pds_unreachable" });
     personal.set(HALF_MOVED, own);
+    inRepo.set(HALF_MOVED, open.repo);
     await indexRepo(HALF_MOVED, open.records);
   });
 
@@ -845,6 +861,7 @@ describe("an account its host does not serve", () => {
     for (const [status, owner] of Object.entries(INACTIVE)) {
       const repo = memoryRepo(owner);
       repo.fill("public", ["public"]);
+      inRepo.set(owner, repo.repo);
       await indexRepo(owner, repo.records);
       served.set(owner, new Map([["sh.unset.actor.profile/self", PROFILE], ...repo.records]));
       await sql.run(`INSERT INTO appview.account (did, handle, active, status, updated_at)
@@ -1057,7 +1074,7 @@ const OPERATIONS: Parameters<typeof testDeps>[0] = {
     takeStepUp: async () => null,
   },
   notifications: {
-    list: forSession({ ok: true, list: { entries: [], count: 0, more: false } }),
+    list: forSession({ ok: true, list: { entries: [], count: 0, more: false, waiting: false } }),
     markSeen: forSession({ ok: true }),
   },
   deletionRequests: { ...testDeps().deletionRequests, current: forSession(null) },
@@ -1095,6 +1112,7 @@ describe("a member's own routes", () => {
       store,
       (headers) => members.sessions.viewer(headers),
       async () => ({ status: "invalid" }),
+      nothingHidden(pool),
     );
     const as = (viewer: Did, path: string, body?: unknown) =>
       ask(path, viewer, {}, body === undefined ? {} : { method: "POST", body: JSON.stringify(body) }, {

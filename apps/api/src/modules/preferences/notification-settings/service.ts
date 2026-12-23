@@ -2,15 +2,15 @@
 // plugin the member installed that holds the notify grant. A plugin without the grant leaves the list; its stored
 // entry stays until the plugin is removed.
 import type { Did } from "../../../shared/identity/index.ts";
+import type { Change, Source } from "./contracts.ts";
 import {
-  type Change,
   choiceFor,
   communitySource,
   LOCKED,
   parseSource,
   type NotificationSettings,
   pluginSource,
-  type Settings,
+  type Standing,
 } from "./settings.ts";
 import type { NotificationSettingsPort, SourceView } from "./contracts.ts";
 
@@ -30,39 +30,50 @@ export function createNotificationSettingsService(
     return listed?.filter((community) => parseSource(communitySource(community.did)) !== null) ?? null;
   };
   const viewsOf = (
-    stored: Settings,
+    { settings: stored, saving }: Standing,
     plugins: readonly NotifyingPlugin[],
     communities: readonly MemberCommunity[] | null,
-  ): SourceView[] => [
-    { source: LOCKED, locked: true, ...choiceFor(stored, LOCKED) },
-    { source: "people", locked: false, ...choiceFor(stored, "people") },
-    { source: "communities", locked: false, ...choiceFor(stored, "communities") },
-    ...(communities ?? []).map((community) => ({
-      source: communitySource(community.did),
-      locked: false,
-      community,
-      ...choiceFor(stored, communitySource(community.did)),
-    })),
-    ...plugins.map((plugin) => ({
-      source: pluginSource(plugin.name),
-      locked: false,
-      plugin,
-      ...choiceFor(stored, pluginSource(plugin.name)),
-    })),
-  ];
+  ): SourceView[] => {
+    const view = (source: Source) => ({
+      source,
+      locked: source === LOCKED,
+      ...choiceFor(stored, source),
+      ...(stored.has(source) ? { chosen: true as const } : {}),
+      ...(saving.includes(source) ? { saving: true as const } : {}),
+    });
+    return [
+      view(LOCKED),
+      view("people"),
+      view("communities"),
+      ...(communities ?? []).map((community) => ({ ...view(communitySource(community.did)), community })),
+      ...plugins.map((plugin) => ({ ...view(pluginSource(plugin.name)), plugin })),
+    ];
+  };
+  const answered = (
+    standing: Standing,
+    plugins: readonly NotifyingPlugin[],
+    communities: readonly MemberCommunity[] | null,
+  ) => ({
+    ok: true as const,
+    sources: viewsOf(standing, plugins, communities),
+    ...(standing.old === true ? { old: true as const } : {}),
+  });
   return {
-    async list(did) {
+    async list(member) {
       const [read, plugins, communities] = await Promise.all([
-        settings.get(did),
-        notifying(did).catch(() => null),
-        communitiesFor(did),
+        settings.get(member),
+        notifying(member.did).catch(() => null),
+        communitiesFor(member.did),
       ]);
       if (!read.ok) return read;
       if (plugins === null) return { ok: false, reason: "failed" };
-      return { ok: true, sources: viewsOf(read.settings, plugins, communities) };
+      return answered(read, plugins, communities);
     },
-    async edit(did, changes: readonly Change[]) {
-      const [plugins, communities] = await Promise.all([notifying(did).catch(() => null), communitiesFor(did)]);
+    async edit(member, changes: readonly Change[]) {
+      const [plugins, communities] = await Promise.all([
+        notifying(member.did).catch(() => null),
+        communitiesFor(member.did),
+      ]);
       if (plugins === null) return { ok: false, reason: "failed" };
       const listed = new Set<string>([
         "people",
@@ -71,8 +82,8 @@ export function createNotificationSettingsService(
         ...(communities ?? []).map((community) => communitySource(community.did)),
       ]);
       if (!changes.every((change) => listed.has(change.source))) return { ok: false, reason: "invalid_request" };
-      const saved = await settings.edit(did, changes);
-      return saved.ok ? { ok: true, sources: viewsOf(saved.settings, plugins, communities) } : saved;
+      const saved = await settings.edit(member, changes);
+      return saved.ok ? answered(saved, plugins, communities) : saved;
     },
   };
 }

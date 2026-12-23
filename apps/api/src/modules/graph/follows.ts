@@ -25,6 +25,7 @@ import {
   SIDE,
   fail,
   field,
+  followEvent,
   spaceOf,
   stateOf,
   theirs,
@@ -134,7 +135,7 @@ export function createFollows({
     if (made === undefined) return current;
     // The follow is made; the notification is best-effort and must not delay the answer.
     // ast-grep-ignore: no-silent-catch
-    void tell(other, "new_follower", me).catch(() => undefined);
+    void tell(other, "new_follower", me, followEvent(me, other, made)).catch(() => undefined);
     return { ok: true, value: "accepted" };
   }
 

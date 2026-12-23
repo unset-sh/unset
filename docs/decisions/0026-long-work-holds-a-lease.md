@@ -58,6 +58,11 @@ lease, and neither sees the other. There is no code that takes both. The API's m
 turns, and the K3s deployment stops the running copies first when that name changes, in either direction. On Coolify this
 is done by hand ([staging](../../deploy/environments/staging/README.md#verify-and-recover)).
 
+A held lock is on a number, 64 bits of SHA-256 over the kind of work and its key. Postgres's own `hashtext` gives 32
+bits: anyone can find a `did:web` with another member's number in minutes, and a slow server of theirs would then hold
+that member's work up. The way the number is made is part of the way copies take turns, so changing it changes the name
+in the manifest too.
+
 Each lock costs a connection for as long as the member's server takes. The pools are small and separate by what the work
 waits on: a member's server, the chat server, or only our own stores. A lock that is taken inside another never comes from
 the same pool, so no two wait for each other's connection (`libs/postgres/create.ts`). Slow members' servers can hold up

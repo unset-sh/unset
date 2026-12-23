@@ -1,4 +1,4 @@
-import { expect, test } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { createSessionCache, type SessionAnswer } from "./session-cache.ts";
 
 const ANSWER: SessionAnswer = {
@@ -7,6 +7,16 @@ const ANSWER: SessionAnswer = {
   email: "confirmed",
   legal: null,
 };
+
+const END = Date.parse(ANSWER.expiresAt);
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"], now: END - 3_600_000 });
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 function cache() {
   let time = 0;
@@ -20,6 +30,18 @@ test("an answer is fresh for ten seconds, then read again", () => {
   wait(9_999);
   expect(kept.fresh("token-a")).toEqual(ANSWER);
   wait(1);
+  expect(kept.fresh("token-a")).toBeUndefined();
+});
+
+test("an answer is not used past the end of its session, however lately it was read", () => {
+  const { kept, wait } = cache();
+  vi.setSystemTime(END - 2_000);
+  kept.keep("token-a", ANSWER);
+  wait(1_999);
+  vi.setSystemTime(END - 1);
+  expect(kept.fresh("token-a")).toEqual(ANSWER);
+  wait(1);
+  vi.setSystemTime(END);
   expect(kept.fresh("token-a")).toBeUndefined();
 });
 

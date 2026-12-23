@@ -3,7 +3,12 @@
 import { TID } from "@atproto/common-web";
 import { recordCid } from "@unset-sh/lexicons";
 import { createWebpUpload } from "./blob-upload.ts";
-import { type CardLoad, type CardRepo, type ListedRecord } from "../../../shared/documents/card-repo.ts";
+import {
+  type CardLoad,
+  type CardRepo,
+  type ListedRecord,
+  type ReadUntil,
+} from "../../../shared/documents/card-repo.ts";
 import { CARD_COLLECTION } from "../../../shared/documents/public-page.ts";
 import { MAIN_PAGE, PAGE_COLLECTION } from "../../../shared/documents/visibility.ts";
 import type { PdsContext } from "./pds-call.ts";
@@ -11,8 +16,12 @@ import { failureOf } from "./record-store.ts";
 import { applyRecordWrites, latestCommit, loadRecord, type PdsCall } from "./repo-record.ts";
 import { publicRecords } from "./space-client.ts";
 
-function context(): PdsContext {
-  return { memo: new Map(), deadline: AbortSignal.timeout(15_000), deadlineAt: performance.now() + 15_000 };
+function context(until?: ReadUntil): PdsContext {
+  return {
+    memo: new Map(),
+    deadline: until?.deadline ?? AbortSignal.timeout(15_000),
+    deadlineAt: until?.deadlineAt ?? performance.now() + 15_000,
+  };
 }
 
 export function createCardRepo(pdsCall: PdsCall): CardRepo {
@@ -22,8 +31,8 @@ export function createCardRepo(pdsCall: PdsCall): CardRepo {
       if (result.kind !== "ok") return { ok: false, failure: failureOf(result) };
       return { ok: true, ...result.value };
     },
-    async loadPage(did) {
-      const result = await loadRecord(pdsCall, context(), did, {
+    async loadPage(did, until) {
+      const result = await loadRecord(pdsCall, context(until), did, {
         collection: PAGE_COLLECTION,
         rkey: MAIN_PAGE,
       });
@@ -36,9 +45,9 @@ export function createCardRepo(pdsCall: PdsCall): CardRepo {
       if (result.value === null) return { ok: false, failure: "not_found" };
       return { ok: true, value: result.value.value, cid: result.value.cid };
     },
-    async listRecords(did, collection) {
+    async listRecords(did, collection, until) {
       const result = await pdsCall(
-        context(),
+        context(until),
         did,
         async (_agent, client) => {
           const records: ListedRecord[] = [];

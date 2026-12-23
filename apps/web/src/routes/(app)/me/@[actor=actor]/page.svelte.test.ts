@@ -30,6 +30,13 @@ test("cards that failed to load show the problem with Try again, never an empty 
   expect(screen.queryByText(/couldn't be loaded/)).not.toBeInTheDocument();
 });
 
+test("a sign-in that may not read the private cards says so and offers a new one, never an editor without them", () => {
+  const view = render(Page, { props: { data: { ...data, signInAgain: true }, form: null } as unknown as Props });
+  expect(screen.getByText("Sign in again to edit your page")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Sign in again" })).toBeInTheDocument();
+  expect(view.container.querySelector('form[action^="?/save"]')).not.toBeInTheDocument();
+});
+
 test("a page whose audience could not be read says so, and is not taken for a public one", () => {
   const unread = render(Page, {
     props: { data: { ...data, cards: [], pageLevel: null }, form: null } as unknown as Props,

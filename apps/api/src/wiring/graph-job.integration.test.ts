@@ -563,7 +563,7 @@ test("a visit whose lock went to another while its process slept writes nothing 
   const held = hosts.holdNext("before", "own.put");
   await held.reached;
   slow.pause();
-  await sql(endHolders(LockNamespace.graph));
+  await sql(endHolders(LockNamespace.graph, A));
   expect((await graph.block(A, B)).ok).toBe(true);
   await due.changed(A);
   const quick = start("quick");

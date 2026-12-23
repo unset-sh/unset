@@ -92,6 +92,8 @@ export const load: PageServerLoad = async ({ params, url, locals }) => {
     profile: only(read.profile, "did", "cid", "handle", "displayName", "description", "avatar"),
     name: profileName(read.profile),
     cards: own.ok ? own.cards : null,
+    // This sign-in may not read the member's private cards, so there is no whole page to edit.
+    signInAgain: !own.ok && own.code === "profile.sign_in_again",
     versions: own.ok ? (own.versions ?? []) : [],
     publicCards: [],
     asPublic: false,

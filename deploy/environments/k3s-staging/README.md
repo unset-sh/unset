@@ -152,7 +152,11 @@ or none, `deploy.sh` stops both copies, waits until they are gone and only then 
 with errors for a minute or so. The first commit with migration `20261223000500_work_lease` is such a change, and so is
 going back to one from before it. The name changes too when a running copy would save something where the new ones do
 not read it, as with a look saved in the page (`page-look`,
-[0032](../../../docs/decisions/0032-a-look-is-part-of-its-page.md)). Use this `deploy.sh` for going back too: that
+[0032](../../../docs/decisions/0032-a-look-is-part-of-its-page.md)), or would show what the new ones hide, as with a
+sender hidden in Postgres (`inbox-choices`,
+[0031](../../../docs/decisions/0031-the-inbox-reads-what-a-member-hides-from-postgres.md)) or an event a member was told
+of already or that was taken back (`notice-events`,
+[One event, one notice](../../../docs/protocol/notification-settings.md#one-event-one-notice)). Use this `deploy.sh` for going back too: that
 commit's own does not stop them.
 
 ### Keep room on the nodes
@@ -164,7 +168,7 @@ every volume. Measured on one build of six images, and by removing 63 old ones f
 | -------------------------- | ------------------------------------------------------------------------------------------ | --------------------------------------------- |
 | Volume disk, each node     | About 4 GiB while `images.sh` runs, and 12 GiB that Longhorn must still be able to promise | When the build ends                           |
 | Registry volume, each node | About 0.14 GiB, of 20                                                                      | Never: nothing deletes images there           |
-| System disk                | About 0.8 GiB on a node that runs every image, less elsewhere                              | When the kubelet clears old images, or you do |
+| System disk                | About 0.8 GiB on every node, because each keeps all our services' images                   | When the kubelet clears old images, or you do |
 
 - **Keep 10 GiB of the system disk free on each node,** and look before each deployment: `df -h /`. The kubelet starts to
   delete unused images only when the disk is 85 per cent full, and stops pods to make room when 5 per cent is left
@@ -270,11 +274,30 @@ This runs one of them as the `migrate` Job runs, with its image and login; for `
 ./cluster.sh kubectl -n unset logs -f job/plugin-switch
 ```
 
-It has not been run on a cluster yet. `smoke.ts` uses the Hello plugin, so approve it first.
+It prints `on, change <number>`. `smoke.ts` uses the Hello plugin, so approve it first.
 
 ## When a node stops
 
-This is what the parts promise by their documentation. No node has been stopped here to see it.
+Two cases differ. **A drained node** (`kubectl drain`, before maintenance) hands its pods over in order: this was tried on
+two nodes, one after the other, and nothing was lost. **A lost node** stops without a word. That has not been tried here,
+and what follows about it is what the parts promise by their documentation.
+
+### After a drain
+
+| Part                        | From the new pod until it is ready                                                                        |
+| --------------------------- | --------------------------------------------------------------------------------------------------------- |
+| Plugin runner, image worker | About 5 seconds when the new node has the image, 75 to 80 when it had to wait for the image registry      |
+| PLC server and its database | 80 to 100 seconds, before the server waited for its database instead of restarting; the database takes 35 |
+| RustFS                      | About 25 seconds                                                                                          |
+| Tap, queue Valkey           | About 40 seconds                                                                                          |
+| PDS                         | Not on a drained node, so not tried                                                                       |
+| Postgres                    | About 4 seconds until another copy leads, and about 100 until there are three copies again                |
+
+The image registry moves too, and for 25 to 50 seconds no node can pull from it. So the DaemonSet `images` keeps the
+images of all our services on every node. `deploy.sh` does not wait for it: after a deployment, look before you drain a node.
+`./cluster.sh kubectl -n unset rollout status daemonset/images` ends when every node has them.
+
+### After a loss
 
 - **No address moves.** A client whose node is gone must use another one.
 - **With copies elsewhere:** web, the API, `handle-dns`, Traefik and Postgres. Web needs a ready API, and the API

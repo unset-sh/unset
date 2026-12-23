@@ -68,8 +68,10 @@ metadata:
   labels: { unset.sh/phase: app }
   # How its copies keep out of each other's work on one member. Copies that differ in it must not run together, so a
   # deployment that changes it stops the old ones first (deploy.sh). Change it with the locks (docs/decisions/0026), and
-  # when a copy would save something where the others no longer read it: `page-look` is a look saved in the page (0032).
-  annotations: { unset.sh/member-locks: leases-page-look }
+  # when a copy would save something where the others no longer read it: `page-look` is a look saved in the page (0032), and
+  # `inbox-choices` a sender hidden in Postgres, which an older copy still lists (0031), and `notice-events` what a member
+  # was told of, which an older copy tells of again (docs/protocol/notification-settings.md).
+  annotations: { unset.sh/member-locks: leases-wide-keys-page-look-inbox-choices-notice-events }
 spec:
   replicas: 2
   # The `backend` role may hold 112 connections, enough for four copies: two new ones and two that are still stopping,
@@ -501,3 +503,63 @@ spec:
       volumes:
         - { name: secrets, secret: { secretName: web, defaultMode: 0440 } }
         - { name: tmp, emptyDir: { sizeLimit: 64Mi } }
+---
+# Keeps the release's images on every node. A pod that moves then starts without the registry, which has one copy and may
+# be on the very node that went away. An image counts as used while a pod has a container of it, a finished one included,
+# so the kubelet does not delete it to make room.
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: images
+  namespace: unset
+  labels: { unset.sh/phase: app }
+spec:
+  selector: { matchLabels: { app: images } }
+  updateStrategy: { rollingUpdate: { maxUnavailable: 100% } }
+  template:
+    metadata:
+      labels: { app: images }
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        {
+          runAsNonRoot: true,
+          runAsUser: 65532,
+          runAsGroup: 65532,
+          fsGroup: 65532,
+          seccompProfile: { type: RuntimeDefault },
+        }
+      initContainers:
+        - name: image-worker
+          image: unset/image-worker:release
+          command: [bun, --version]
+          securityContext:
+            { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+          resources: { requests: { cpu: 10m, memory: 32Mi }, limits: { cpu: 500m, memory: 128Mi } }
+        - name: plugin-runner
+          image: unset/plugin-runner:release
+          command: [bun, --version]
+          securityContext:
+            { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+          resources: { requests: { cpu: 10m, memory: 32Mi }, limits: { cpu: 500m, memory: 128Mi } }
+        - name: plc
+          image: unset/plc:release
+          command: [node, --version]
+          securityContext:
+            { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+          resources: { requests: { cpu: 10m, memory: 32Mi }, limits: { cpu: 500m, memory: 128Mi } }
+        - name: web
+          image: unset/web:release
+          command: [bun, --version]
+          securityContext:
+            { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+          resources: { requests: { cpu: 10m, memory: 32Mi }, limits: { cpu: 500m, memory: 128Mi } }
+      containers:
+        - name: api
+          image: unset/api:release
+          command:
+            [bun, --no-env-file, -e, "process.on('SIGTERM', () => process.exit()); setInterval(() => {}, 3_600_000)"]
+          securityContext:
+            { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+          resources: { requests: { cpu: 10m, memory: 48Mi }, limits: { cpu: 100m, memory: 128Mi } }
