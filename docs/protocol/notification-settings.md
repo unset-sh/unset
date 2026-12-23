@@ -61,15 +61,15 @@ Listing, counting, dismissing and marking seen read it in the same statement as 
   yet, and it is saved with the next read that succeeds. If the server refuses, the save takes its own hiding back.
   Saves can cross, so the row keeps each hidden sender with the request that hid it:
 
-  | Moment                                              | What happens to the hiding                                   |
-  | --------------------------------------------------- | ------------------------------------------------------------ |
-  | The request arrives                                 | Added; the sender is hidden while any request holds it       |
-  | A save that found it in the row succeeds            | Ends: that save wrote it, or a choice made after it          |
-  | A save that began before it succeeds                | Stays                                                        |
-  | Its own save has its turn, and a later one ended it | Not written; what else the request asked for is              |
-  | Its own save is refused                             | Ends, and nothing another request holds                      |
-  | Its own save gets no answer                         | Stays, and no request can take it back any more              |
-  | The list is full (500 senders)                      | Stays and waits for room; other changes are saved without it |
+  | Moment                                              | What happens to the hiding                                                                                                                       |
+  | --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+  | The request arrives                                 | Added; the sender is hidden while any request holds it                                                                                           |
+  | A save that found it in the row succeeds            | Ends: that save wrote it, or a choice made after it                                                                                              |
+  | A save that began before it succeeds                | Stays                                                                                                                                            |
+  | Its own save has its turn, and a later one ended it | Not written; what else the request asked for is                                                                                                  |
+  | Its own save is refused                             | Ends, and nothing another request holds                                                                                                          |
+  | Its own save gets no answer                         | Stays, and no request can take it back any more                                                                                                  |
+  | The list is full (500 senders)                      | One noted already stays and waits for room; other changes are saved without it. A new one is refused as `settings_full` while the server answers |
 
   When a save came counts, not when its turn did. One that would show a sender again is refused as changed meanwhile when
   a sender was hidden after it came, and the page then shows the present choices.

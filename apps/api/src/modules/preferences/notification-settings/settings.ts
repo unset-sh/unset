@@ -97,7 +97,8 @@ function entriesWith(sources: readonly unknown[], changes: readonly Change[]): r
  * Every entry no change names stays as it was written, and so do the fields this version does not know, since other
  * apps write here too. What a change leaves out stays as it applies now, so a community taken off the badge while all
  * communities are hidden stays hidden. A choice stays the member's own when it equals the default, until it is reset.
- * In a full list, what is new and says nothing is left out, and then those who wait: no change fails for them.
+ * In a full list no change fails for those who wait: they are left out, and so is one of them who is only shown again.
+ * A sender hidden by name is never left out for being hidden with others, since those may be shown again.
  */
 export function withChanges(
   existing: unknown,
@@ -115,16 +116,15 @@ export function withChanges(
   const had = new Set<Source | null>(before.map(sourceIn));
   const changed = new Set<Source | null>(changes.map(({ source }) => parseSource(source)));
   const without = (source: Source) => (sources ?? []).filter((entry) => sourceIn(entry) !== source);
-  for (const source of changed) {
-    if (sources.length <= MAX_SOURCES) break;
-    if (source === null || had.has(source)) continue;
-    const other = without(source);
-    const [own, applies] = [choiceFor(settingsIn(sources), source), choiceFor(settingsIn(other), source)];
-    if (own.show === applies.show && own.badge === applies.badge) sources = other;
-  }
   for (const source of waiting.toReversed()) {
     if (sources.length <= MAX_SOURCES) break;
-    if (!had.has(source) && !changed.has(source)) sources = without(source);
+    if (had.has(source)) continue;
+    if (changed.has(source)) {
+      const other = without(source);
+      const [own, applies] = [choiceFor(settingsIn(sources), source), choiceFor(settingsIn(other), source)];
+      if (!own.show || !applies.show || own.badge !== applies.badge) continue;
+    }
+    sources = without(source);
   }
   if (sources.length > Math.max(MAX_SOURCES, before.length)) return null;
   if (sources.slice(MAX_SOURCES).some((entry) => changed.has(sourceIn(entry)))) return null;
@@ -178,7 +178,7 @@ export type Standing = {
 export type SettingsRead = ({ readonly ok: true } & Standing) | { readonly ok: false; readonly reason: ReadFailure };
 export type SettingsSaved =
   | ({ readonly ok: true } & Standing)
-  | { readonly ok: false; readonly reason: ReadFailure | "invalid_request" | "conflict" };
+  | { readonly ok: false; readonly reason: ReadFailure | "invalid_request" | "full" | "conflict" };
 
 export function createNotificationSettings({ store, choices, serialize, watch, now }: SettingsPorts) {
   // The watch logs its own failures (wiring/notification-settings.ts); without it a change elsewhere is read later.
@@ -220,7 +220,8 @@ export function createNotificationSettings({ store, choices, serialize, watch, n
           return changes.map(({ source }) => settings.get(source as Source) ?? null);
         },
       });
-      if (!changed.ok) return changed;
+      // Its senders are known ones by now, so what cannot be written is one more than the list holds.
+      if (!changed.ok) return changed.reason === "invalid_request" ? { ok: false, reason: "full" } : changed;
       const settings = readSettings(changed.record);
       watched(did);
       // One the full list had no room for waits on.
@@ -342,7 +343,7 @@ export function createNotificationSettings({ store, choices, serialize, watch, n
 }
 
 /** A save of nothing but what was hidden before is never invalid; a conflict is tried again. */
-const refused = (reason: ReadFailure | "invalid_request" | "conflict"): ReadFailure =>
-  reason === "invalid_request" || reason === "conflict" ? "failed" : reason;
+const refused = (reason: ReadFailure | "invalid_request" | "full" | "conflict"): ReadFailure =>
+  reason === "invalid_request" || reason === "full" || reason === "conflict" ? "failed" : reason;
 
 export type NotificationSettings = ReturnType<typeof createNotificationSettings>;

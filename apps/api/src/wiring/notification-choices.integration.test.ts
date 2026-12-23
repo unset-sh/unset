@@ -338,11 +338,51 @@ describe("a list that is full", () => {
     expect(await list()).toMatchObject({ from: [] });
   });
 
+  describe("with all communities hidden", () => {
+    const full = [{ source: "communities", show: false }, ...others.slice(1)];
+    const own = communitySource(GROUP);
+
+    test("refuses hiding one by name, which showing them all would otherwise undo", async () => {
+      const { at, asked, list, save } = server({ sources: full });
+      await asked(GROUP);
+      expect(await save({ source: own, show: false })).toEqual({ ok: false, reason: "full" });
+      expect(at.record).toEqual({ sources: full });
+      // Refused, so nothing of it is left: the member was told.
+      expect(await save({ source: "communities", show: true })).toMatchObject({ ok: true, saving: [] });
+      await asked(GROUP);
+      expect(await list()).toMatchObject({ from: [GROUP] });
+    });
+
+    test("keeps one hidden by name while the server was away, also once all are shown", async () => {
+      const { at, asked, list, save, settings } = server({ sources: full });
+      await settings.get(me);
+      at.fails = "pds_unreachable";
+      expect(await save({ source: own, show: false })).toMatchObject({ ok: true, saving: [own] });
+      at.fails = null;
+      expect(await save({ source: "communities", show: true })).toMatchObject({ ok: true, saving: [own] });
+      await asked(GROUP);
+      expect(await list()).toMatchObject({ from: [] });
+      expect(await save({ source: own, show: true })).toMatchObject({ ok: true, saving: [] });
+      await asked(GROUP);
+      expect(await list()).toMatchObject({ from: [GROUP] });
+    });
+  });
+
+  test("with room, keeps a community hidden by name though all are, and it stays so once all are shown", async () => {
+    const { at, asked, list, save } = server(hiding("communities"));
+    const own = communitySource(GROUP);
+    expect(await save({ source: own, show: false })).toMatchObject({ ok: true, saving: [] });
+    expect(at.record).toMatchObject({ sources: [{ source: "communities" }, { source: own, show: false }] });
+    expect(await save({ source: "communities", show: true })).toMatchObject({ ok: true });
+    await asked(GROUP);
+    expect(await list()).toMatchObject({ from: [] });
+  });
+
   test("refuses one more while the server answers, and one it would not read back", async () => {
     const { save } = server({ sources: others });
-    expect(await save({ source: "people", show: false })).toEqual({ ok: false, reason: "invalid_request" });
+    expect(await save({ source: "people", show: false })).toEqual({ ok: false, reason: "full" });
     const over = server({ sources: [...others, { source: "people", badge: true }] });
-    expect(await over.save({ source: "people", show: false })).toEqual({ ok: false, reason: "invalid_request" });
+    expect(await over.save({ source: "people", show: false })).toEqual({ ok: false, reason: "full" });
     expect(await over.save({ source: "plugin:p1", show: true })).toMatchObject({ ok: true });
   });
 });

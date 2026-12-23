@@ -54,5 +54,5 @@ export const SettingsRefused = {
   503: Problem(503, ["authorization_unavailable", "pds_unreachable"]),
 } as const;
 export const SettingsFailed = Problem(502, ["failed"]);
-export const SettingsInvalid = Problem(422, ["invalid_request"]);
+export const SettingsInvalid = Problem(422, ["invalid_request", "settings_full"]);
 export const SettingsConflict = Problem(409, ["conflict"]);

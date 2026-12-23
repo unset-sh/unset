@@ -191,6 +191,14 @@ describe("/me/notification-settings", () => {
     expect(response.status).toBe(422);
   });
 
+  test("one sender more than the list holds answers that it is full, and changes nothing", async () => {
+    const full = { sources: Array.from({ length: 500 }, (_, n) => ({ source: `plugin:p${n}`, show: false })) };
+    const { api, stored } = app(full);
+    const response = await api.handle(patch([{ source: "people", show: false }]));
+    expect([response.status, await response.json()]).toEqual([422, expect.objectContaining({ code: "settings_full" })]);
+    expect(stored()).toEqual(full);
+  });
+
   test("a record changed elsewhere answers conflict", async () => {
     const response = await app(null, { conflict: true }).api.handle(patch([{ source: "people", badge: false }]));
     expect(response.status).toBe(409);

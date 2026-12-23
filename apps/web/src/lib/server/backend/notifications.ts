@@ -28,6 +28,7 @@ const SETTINGS = {
   pds_unreachable: "profile.pds_unavailable",
   failed: "notifications.unavailable",
   invalid_request: "http.bad_request",
+  settings_full: "notifications.settings_full",
   conflict: "notifications.settings_conflict",
 } as const satisfies Record<SettingsCodes, ErrorCode>;
 

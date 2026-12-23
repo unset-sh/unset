@@ -90,5 +90,5 @@ export type NotificationSettingsPort = {
   edit(
     member: Member,
     changes: readonly Change[],
-  ): Promise<SourcesRead | { ok: false; reason: Failure | "invalid_request" | "conflict" }>;
+  ): Promise<SourcesRead | { ok: false; reason: Failure | "invalid_request" | "full" | "conflict" }>;
 };

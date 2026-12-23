@@ -1,3 +1,4 @@
+import { messageOf } from "#lib/errors/index.ts";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { actions, load } from "./+page.server.ts";
 
@@ -116,6 +117,17 @@ describe("notification settings page", () => {
       { source: "people", reset: true, was: { show: true, badge: false } },
     ]);
     expect(result).toMatchObject({ status: 409, data: { sources: [people], old: false } });
+  });
+
+  test("a save the full list has no room for says so", async () => {
+    setNotificationSettings.mockResolvedValue({ ok: false, code: "notifications.settings_full" });
+    const result = await actions.save?.(
+      post([
+        ["source", "people"],
+        ["was:people", "11"],
+      ]),
+    );
+    expect(result).toMatchObject({ status: 422, data: { error: messageOf("notifications.settings_full") } });
   });
 
   test("a save from a sign-in older than the settings permission offers a fresh sign-in", async () => {

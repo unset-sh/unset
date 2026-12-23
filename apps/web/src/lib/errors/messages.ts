@@ -196,6 +196,8 @@ export const ERROR_MESSAGES: Record<PublicCode, string> = {
   "notifications.unavailable": "Your notifications could not be read or changed right now. Try again.",
   "notifications.settings_conflict":
     "Your notification settings changed somewhere else since you opened this. Reload, then choose again.",
+  "notifications.settings_full":
+    "Your list of notification settings is full, so nothing was saved. Choose Back to the default for a sender to make room, then save again.",
   "notifications.renew_sign_in":
     "To save notification settings, unset needs a fresh sign-in. Sign in again, then save.",
   "search.unavailable": "Web search is not answering right now. Try again in a moment.",
