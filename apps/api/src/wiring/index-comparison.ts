@@ -1,6 +1,7 @@
 // Compares the index with members' own PDSes: Tap never reports some deletes (indigo #1561), and what it lost while it
 // was away it does not know. Everyone is compared once a day, at start and after Tap was away; one account after Tap
-// read its repo again. A PDS that does not answer leaves the rows as they are until the next time.
+// read its repo again. A PDS that does not answer leaves the rows as they are until the next time, and the
+// page job asks about the member's page.
 import type { IndexWriter } from "../libs/postgres/appview-ingest.ts";
 import type { LeftRepos } from "../libs/postgres/left-repos.ts";
 import type { PublicRepos } from "../libs/atproto/pds/page-store.ts";
@@ -28,12 +29,17 @@ type Limit = Parameters<IndexWriter["compare"]>[4];
 
 type ComparisonDeps = {
   readonly log: Logger;
-  readonly writer: Pick<IndexWriter, "accounts" | "reached" | "reach" | "collectionsOf" | "missing" | "compare">;
+  readonly writer: Pick<
+    IndexWriter,
+    "accounts" | "reached" | "reach" | "collectionsOf" | "missing" | "compare" | "pageAfter"
+  >;
   readonly left: Pick<LeftRepos, "readAgain">;
   readonly publicRepos: PublicRepos;
+  /** Has a member's page looked at, which no comparison could vouch for. */
+  readonly doubt: (did: Did) => Promise<void>;
 };
 
-export function createIndexComparison({ log, writer, left, publicRepos }: ComparisonDeps) {
+export function createIndexComparison({ log, writer, left, publicRepos, doubt }: ComparisonDeps) {
   async function read(did: Did, collections: readonly string[], signal: AbortSignal): Promise<Read> {
     let repo: PublicRepo = { ok: false, reason: "unavailable" };
     try {
@@ -53,13 +59,17 @@ export function createIndexComparison({ log, writer, left, publicRepos }: Compar
     return repo;
   }
 
-  return async function compare(did: Did, signal: AbortSignal): Promise<void> {
+  /** Whether the index has the account's page as its PDS does now, or has nothing of it at all. */
+  async function compared(did: Did, signal: AbortSignal): Promise<boolean> {
     const limit = { signal, until: performance.now() + RUN_MS };
     const collections = await writer.collectionsOf(did, limit);
-    if (collections.length === 0) return;
+    if (collections.length === 0) return true;
     const repo = await read(did, collections, signal);
     signal.throwIfAborted();
-    if (!repo.ok) return log.info("index.compare_failed", { reason: repo.reason });
+    if (!repo.ok) {
+      log.info("index.compare_failed", { reason: repo.reason });
+      return false;
+    }
     // Tap sends what is missing once it reads the repo from the start. Asked for before anything goes: were this cut off
     // after the account's last row went, nothing would lead back to it.
     const missing = await writer.missing(did, collections, repo.records, limit);
@@ -70,6 +80,16 @@ export function createIndexComparison({ log, writer, left, publicRepos }: Compar
     }
     const { removed, corrected } = await writer.compare(did, repo.rev, collections, repo.records, limit);
     if (removed + corrected > 0) log.info("index.corrected", { count: removed + corrected });
+    return !(await writer.pageAfter(did, repo.rev, limit));
+  }
+
+  return async function compare(did: Did, signal: AbortSignal): Promise<void> {
+    let vouched = false;
+    try {
+      vouched = await compared(did, signal);
+    } finally {
+      if (!vouched) await doubt(did);
+    }
   };
 }
 

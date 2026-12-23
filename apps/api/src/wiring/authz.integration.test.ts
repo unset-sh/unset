@@ -598,9 +598,11 @@ describe("a page nobody can read", () => {
         await triesFor(hours);
         await arrive(did, rev, level);
       }
-      expect([await open(did), await standing(did)]).toEqual([OPEN, "member"]);
+      // Held to what arrived for fewer people, and not opened again by what arrived for more.
+      expect([(await levels.held(did))?.visibility, await standing(did)]).toEqual(["signed-in", "member"]);
+      expect(await open(did)).toEqual(CLOSED);
       await triesFor(26);
-      expect([await open(did), await standing(did)]).toEqual([CLOSED, "closed"]);
+      expect([(await levels.held(did))?.visibility, await standing(did)]).toEqual(["owner-only", "closed"]);
     },
     HOUR_BY_HOUR_MS,
   );
@@ -812,7 +814,7 @@ describe("everybody gets the answer the rules require", () => {
 
     for (const { story, did } of told)
       expect({ story, ...(await answers(did)) }).toEqual({ story, ...required(story, false) });
-    await changes.sweep();
+    await changes.sweep(false);
     await workerFinishes();
     for (const { story, did } of told)
       expect({ story, ...(await answers(did)) }).toEqual({ story, ...required(story, true) });
@@ -828,7 +830,7 @@ describe("everybody gets the answer the rules require", () => {
         SELECT unnest(ARRAY['${copied}', '${closed}', '${away}']), 'public', false, '-infinity'`);
     for (const did of [copied, missing, closed, away]) expect(await open(did)).toBe("deny");
 
-    await changes.sweep();
+    await changes.sweep(false);
     await workerPass({
       store: {
         loadPage: async (did) =>

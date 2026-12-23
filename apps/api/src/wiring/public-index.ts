@@ -4,6 +4,7 @@
 import { createIndexWriter } from "../libs/postgres/appview-ingest.ts";
 import { connectionOf } from "../libs/postgres/config.ts";
 import { createLeftRepos } from "../libs/postgres/left-repos.ts";
+import { createPageChanges } from "../libs/postgres/page-changes.ts";
 import { createPool } from "../libs/postgres/pool.ts";
 import { wireIndexComparison } from "./index-comparison.ts";
 import { createIndexReader } from "./index-reader.ts";
@@ -12,7 +13,7 @@ import { wirePublicRepos } from "./public-repos.ts";
 import type { Stores } from "./stores.ts";
 
 export function wirePublicIndex(
-  { config, log, guard, identity }: Pick<Stores, "config" | "log" | "guard" | "identity">,
+  { config, log, pool: requests, guard, identity }: Pick<Stores, "config" | "log" | "pool" | "guard" | "identity">,
   jobs: JobsWiring,
 ) {
   const { TAP_URL, TAP_ADMIN_PASSWORD, PG_INDEXER_PASSWORD } = config;
@@ -32,6 +33,8 @@ export function wirePublicIndex(
       writer: createIndexWriter(pool),
       left: createLeftRepos(pool),
       publicRepos: wirePublicRepos(guard, identity).publicRepos,
+      // Whether a member is signed in is not the indexer's to read.
+      doubt: createPageChanges(requests).doubt,
     },
     jobs,
   );

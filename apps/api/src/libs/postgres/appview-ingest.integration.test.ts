@@ -320,6 +320,13 @@ describe("the index compared with a member's PDS", () => {
     expect(await held()).toEqual({ self: { rev: READ, value: page("only-me") } });
   });
 
+  test("a page whose visibility Postgres cannot hold names no level, and does not read as one that has none", async () => {
+    await apply(at("sh.unset.actor.page", "self", OLD, page("public")));
+    const said = { ...page("only-me"), visibility: "a\0b" };
+    await compare(OWNER, READ, ["sh.unset.actor.page"], [listed("sh.unset.actor.page", "self", said, OTHER_CID)]);
+    expect(await held()).toEqual({ self: { rev: READ, value: page("") } });
+  });
+
   test("adds nothing: a record the index has not got may have been deleted since the PDS was read", async () => {
     await compare(OWNER, READ, ["sh.unset.card"], [listed("sh.unset.card", KEYS.gone, text("back"))]);
     expect(await held()).toEqual({});

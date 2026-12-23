@@ -63,7 +63,7 @@ const bookmarks = createBookmarks({
     }),
 });
 const plugins = wirePlugins(stores, graph, bookmarks, communities, jobs);
-const pageJob = wirePageJob(stores, images, jobs);
+const pageJob = wirePageJob(stores, images, jobs, stores.config.TAP_URL !== undefined);
 const pages = wirePages(stores, images, uploads, wirePageCards(stores, images), plugins, pageJob);
 const moderation = await wireModeration(stores, graph, uploads);
 const auth = wireAuth(stores, chatAccounts, graph, pages, plugins);

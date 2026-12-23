@@ -548,7 +548,8 @@ flowchart TD
 - **A member with no session** has nothing done with their grant. Their page's level is read in public, and when nothing
   private is left to do the row goes. A change to fewer people or a publication that is owed waits for their next sign-in,
   logged as `page.sync_waits`. The try notes that in `sign_in_awaited`, and only then are `pagesStuck` and `pagesOldestS`
-  without the page, until something asks for it, it is tried again or the member signs in.
+  without the page, until something asks for it, it is tried again or the member signs in. Neither counts their page
+  once it was closed because nobody could read it for a day: nobody is shown it, and a PDS may be gone for good.
 - **A member being erased** gets no new row, and a row they have waits. Whether they still may be worked for
   (`libs/postgres/eligibility.ts`) is asked again, with the lease, just before each request that writes to their PDS, one sent
   again included (`pds-call.ts` `underLease`). Once shutdown begins, no further write starts either.
@@ -561,14 +562,20 @@ flowchart TD
   copies when a card moved or a publication is owed.
 - **The page record is read from the public repo** when the member's grant does not read it. A page nobody can read keeps
   its level for a day from the first try that failed (`unread_since`). Then it is closed to everyone but its owner
-  (`page.closed_unread`) until it can be read.
+  (`page.closed_unread`) until it can be read. When the index has it for fewer people than the recorded level, it is
+  held to that from the first such try on. The index never opens a page: what Tap delivered can be late, cut down to what
+  can be stored, or from a repo that was put back since.
 - **A level is recorded in one statement** (`libs/postgres/authorizer.ts`), and the later read of the page record wins. A
   level whose own record has not confirmed it opens the page to nobody else.
 - **A look that fails** is logged as `page.look_failed` and is not counted in `jobsExhausted`: the next one is five
   seconds away.
-- **Everyone is looked at once a day** (03:30 UTC) and at each start: every signed-in member's page is queued, so
-  anything lost outside these rules is repaired within a day. So is each page whose level its own record has not
-  confirmed, signed in or not: Postgres keeps it closed to others until it was read. The same run logs `authz.levels`.
+- **What the index cannot vouch for is looked at once a day** (03:30 UTC) and at each start: a page the index does not
+  have, one whose host does not serve the account, and one whose level its own record has not confirmed, which Postgres
+  keeps closed to others until it was read. A change to any other page is found by the comparison of the index with each
+  PDS, once a day and whenever Tap was away (`wiring/index-comparison.ts`). When that cannot read a member's
+  repo, or finds it at an earlier revision than the page the index has, it queues their page here. An API that reads no Tap has no
+  comparison and looks at every signed-in member's page. The same run logs `authz.levels`; its `unindexed` is how many
+  members' pages the index does not have.
 - **An account reported active again** is asked about at its own PDS every ten seconds (`modules/account/account-checks.ts`).
 
 [`page-job.integration.test.ts`](../src/wiring/page-job.integration.test.ts) kills, pauses and doubles the process, empties

@@ -4,7 +4,8 @@
 // half written. A write refused by its lexicon still drops the record's earlier copy, so nothing stale stays; the main
 // page is stored as the repo holds it instead, since a missing page reads as public and its visibility must apply. One
 // nested too deep to handle, or with text Postgres cannot hold, is treated the same, and of a main page only the plain
-// fields that can be stored, its visibility among them:
+// fields that can be stored, its visibility among them. One that cannot be kept becomes a level nobody knows, which is
+// the owner's alone, as without any the page would be public:
 // the depth is checked before the parse, and what lies below those fields is never parsed.
 import { fromJson } from "@unset-sh/lexicons";
 import { parseDid } from "../../shared/identity/index.ts";
@@ -77,9 +78,16 @@ function matchesLexicon(collection: string, value: object): boolean {
 
 type RecordWrite = Extract<TapEvent, { type: "record" }>["write"];
 
-/** The plain fields of a main page that can be stored, its visibility among them. */
-const plainFields = (page: object): object =>
-  Object.fromEntries(Object.entries(page).filter((field) => typeof field[1] !== "object" && isStorable(field)));
+/**
+ * The plain fields of a main page that can be stored. A visibility that cannot be is kept as "", which names no level:
+ * left out, the page would read as one that has none.
+ */
+function plainFields(page: object): object {
+  const plain = Object.fromEntries(
+    Object.entries(page).filter((field) => typeof field[1] !== "object" && isStorable(field)),
+  );
+  return "visibility" in page && !("visibility" in plain) ? { ...plain, visibility: "" } : plain;
+}
 
 /**
  * What the index holds of a record's version: nothing when its type is not public, its lexicon refuses it or Postgres

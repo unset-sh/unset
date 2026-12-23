@@ -9,7 +9,8 @@
 // Raw SQL where a write depends on another table or on the row it replaces, and for the row lock.
 import { createDb, type Db, type Pool, type Tx } from "@unset-sh/db";
 import { appviewComparison, appviewPageChange, appviewReaderTurn, appviewRecord } from "@unset-sh/db/schema";
-import { and, eq, inArray, lte, sql } from "drizzle-orm";
+import { and, eq, gt, inArray, lte, sql } from "drizzle-orm";
+import { MAIN_PAGE, PAGE_COLLECTION } from "../../shared/documents/visibility.ts";
 import { asIndexed, isMainPage, type TapEvent } from "../tap/event.ts";
 import { PUBLIC_RECORDS } from "../tap/public-records.ts";
 
@@ -252,6 +253,27 @@ export function createIndexWriter(pool: Pool) {
           PUBLIC_RECORDS.has(collection) &&
           asIndexed(collection, rkey, { action: "update", cid, value: value as object }).action !== "delete",
       ).length;
+    },
+
+    /**
+     * Whether the main page here is of a later revision than `rev`, so a comparison at `rev` says nothing about it: it
+     * was written since, or the repo was put back to an earlier state and goes on from there.
+     */
+    async pageAfter(did: string, rev: string, limit: Limit): Promise<boolean> {
+      const rows = await transactionWithin(db, limit, (tx) =>
+        tx
+          .select({ rev: appviewRecord.rev })
+          .from(appviewRecord)
+          .where(
+            and(
+              eq(appviewRecord.did, did),
+              eq(appviewRecord.collection, PAGE_COLLECTION),
+              eq(appviewRecord.rkey, MAIN_PAGE),
+              gt(appviewRecord.rev, rev),
+            ),
+          ),
+      );
+      return rows.length > 0;
     },
 
     /**
