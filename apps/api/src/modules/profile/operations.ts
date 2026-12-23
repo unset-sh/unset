@@ -92,6 +92,10 @@ export type ProfilesOptions = {
   readonly handleOf: (did: Did) => Promise<string | undefined>;
   /** An ISO 8601 time, for a first profile's createdAt. */
   readonly now: () => string;
+  /** Finds or makes the member's private space, which a member's server must be able to keep. */
+  readonly privateSpace: (
+    did: Did,
+  ) => Promise<{ readonly ok: true } | { readonly ok: false; readonly failure: StoreFailure }>;
   /** Whether the account is one of Unset's own, which may take a reserved display name. */
   readonly official: (did: Did) => boolean;
   /** The member's picture drafts, and the upload of one draft's WebP to their PDS, for a chosen avatar. */
@@ -135,6 +139,7 @@ export function createProfiles(options: ProfilesOptions) {
      * Changes the fields the edit names, removing any left empty after trimming; other fields are kept.
      * `avatar` names a picture draft to show, or null for no chosen picture; left out, the avatar is kept.
      * `cid` is the version the edit was chosen over: a record changed since, in any field, is a conflict.
+     * A first profile makes someone a member, so it is written only once their private space is there.
      */
     async edit(
       did: Did,
@@ -143,6 +148,10 @@ export function createProfiles(options: ProfilesOptions) {
     ): Promise<{ ok: true; profile: OwnProfile } | ({ ok: false } & EditRefusal)> {
       const parsed = parseEdit(raw, options.official(did));
       if (!parsed.ok) return { ok: false, reason: "field_refused", field: parsed.field, code: parsed.code };
+      if (cid === "") {
+        const space = await options.privateSpace(did);
+        if (!space.ok) return { ok: false, reason: space.failure };
+      }
       let picture: StoredBlob | null | undefined = raw.avatar === null ? null : undefined;
       if (typeof raw.avatar === "string") {
         const file = await options.pictures.draft(did, raw.avatar);
