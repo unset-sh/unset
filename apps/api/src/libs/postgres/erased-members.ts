@@ -43,7 +43,7 @@ export function createErasedMembers(pool: Pool, lock: LockPool, signIns: SignInE
    * since. Answers whether it was.
    */
   const settle = (did: Did, erasure: Pending, outcome: RetryOutcome, at: Date): Promise<boolean> =>
-    pool.begin(async (tx) => {
+    pool.begin<boolean>(async (tx) => {
       if (outcome === "failed") {
         const waits = await tx<unknown[]>`
           UPDATE app.erasure_pending
@@ -61,7 +61,7 @@ export function createErasedMembers(pool: Pool, lock: LockPool, signIns: SignInE
         await tx`DELETE FROM app.profile_level WHERE did = ${did}`;
       }
       return true;
-    }) as Promise<boolean>;
+    });
   return {
     async begin(did, kind = "deletion") {
       const [row] = (await pool`

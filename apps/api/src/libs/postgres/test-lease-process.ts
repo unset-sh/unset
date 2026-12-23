@@ -3,7 +3,7 @@
 // wrote and ended, by the clock both processes share.
 import { writeSync } from "node:fs";
 import type { Connection } from "./config.ts";
-import { LockNamespace } from "./lock.ts";
+import { LockNamespace, lockOn } from "./lock.ts";
 import { createPool } from "./pool.ts";
 import { LeaseError, withLease } from "./work-lease.ts";
 
@@ -16,6 +16,8 @@ type Plan = {
   readonly turns?: number;
   /** A second lease to take while holding the first. */
   readonly inner?: string;
+  /** Holds the advisory lock with its connection in place of a lease. */
+  readonly held?: true;
 };
 
 export type Said = {
@@ -65,13 +67,20 @@ if (import.meta.main) {
   const lock = { pool, log: { info() {}, warn() {}, error() {}, logError() {} } };
   const say = (what: Said["what"], more: Partial<Said> = {}) =>
     writeSync(1, `${JSON.stringify({ what, at: Date.now(), ...more })}\n`);
-  const { key, workMs, inner, turns = 1, ...options } = plan;
+  const { key, workMs, inner, held, turns = 1, ...options } = plan;
   const refused = (error: unknown) => {
     if (!(error instanceof LeaseError)) throw error;
     say(error.code);
   };
   await pool`SELECT 1`;
-  for (let turn = 0; turn < turns; turn++) {
+  if (held)
+    await lockOn(lock, LockNamespace.pageAudience, { waitMs: options.waitMs })(key, async (stillHeld) => {
+      say("start");
+      await Bun.sleep(workMs);
+      say((await stillHeld()) ? "write" : "no write");
+      say("end");
+    });
+  for (let turn = 0; !held && turn < turns; turn++) {
     await withLease(
       lock,
       LockNamespace.pageAudience,

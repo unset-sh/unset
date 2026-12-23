@@ -101,7 +101,7 @@ export function wirePageJob(
   images: Pick<Images, "libraryImages" | "privateImages">,
   jobs: JobsWiring,
 ) {
-  const { log, pool, pdsCall } = stores;
+  const { log, pool } = stores;
   // No member is at hand to sign in again, so what the public repo holds is read without their grant too.
   const { publicRepos, hostStatus } = wirePublicRepos(guard, identity);
   const { pageLease, pageChanges, narrowings, unpublished, finishPage, confirmPage } = wirePageCards(

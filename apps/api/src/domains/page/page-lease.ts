@@ -1,5 +1,6 @@
 // The page's lease: one writer at a time for a member's page, its cards and their audience copies, across every
-// process. A member's follows and friends have one like it (wiring/graph.ts). Each write through a guarded store first asks
+// process. A community's tab and a member's follows and blocks take their turns with these same pieces, by a held lock
+// (wiring/communities.ts, wiring/graph.ts). Each write through a guarded store first asks
 // Postgres whether the lease is still held, so a process that was paused, or lost its database, stops there; a write
 // outside a lease is refused. A request already on its way cannot be called back: the public repo refuses it if its head
 // moved meanwhile, the private and audience spaces by their fence (decisions 0024 and 0026).

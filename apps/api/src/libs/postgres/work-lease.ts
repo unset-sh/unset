@@ -113,7 +113,7 @@ export async function withLease<T>(
         const [own] = await holds(tx, claim, generation);
         if (own === undefined) throw new LeaseError("lease.lost");
         return write(tx);
-      }) as Promise<Awaited<ReturnType<typeof write>>>;
+      });
     };
     const renewal = setInterval(() => void stillHeld(), Math.floor(leaseMs / 3));
     const total = setTimeout(() => end("over"), totalMs);

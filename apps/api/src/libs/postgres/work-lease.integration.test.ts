@@ -172,6 +172,24 @@ describe("two replicas", () => {
     expect((await second.done()).map(({ what }) => what)).toEqual(["start", "write", "end"]);
   }, 20_000);
 
+  test("a held lock outlives such a stop: the next waits for the late write, and only then begins", async () => {
+    const plan = { key: newKey(), leaseMs: 600, waitMs: 10_000, held: true as const };
+    const first = startReplica(connection, { ...plan, workMs: 300 });
+    await first.until("start");
+    first.signal("SIGSTOP");
+    const second = startReplica(connection, { ...plan, workMs: 1 });
+    // As long as the stop above lasts for a lease to end, and the next to have it.
+    await Bun.sleep(2_500);
+    expect(second.said).toEqual([]);
+    first.signal("SIGCONT");
+    const [late, next] = [await first.done(), await second.done()];
+    expect([late, next].map((said) => said.map(({ what }) => what))).toEqual([
+      ["start", "write", "end"],
+      ["start", "write", "end"],
+    ]);
+    expect(next[0]?.at ?? 0).toBeGreaterThanOrEqual(late.at(-1)?.at ?? Number.POSITIVE_INFINITY);
+  }, 20_000);
+
   test("two that want each other's lease are both told to try again", async () => {
     const [a, b] = [newKey(), newKey()];
     const plan = { workMs: 700, leaseMs: 600, waitMs: 800 };
@@ -383,6 +401,65 @@ describe("one replica", () => {
       { leaseMs: 300 },
     );
     expect(lock.logged).toEqual([{ event: "lease.lost", fields: { kind: "pageAudience", reason: "lost" } }]);
+  });
+});
+
+describe("a write in one transaction with the look at its lease", () => {
+  /** A row of `key` that says who wrote it: here, the end of a lease nobody else asks for. */
+  const note = (key: string, who: string) => (tx: Pool) => tx`
+    INSERT INTO app.work_lease (namespace, key, holder, expires_at)
+    VALUES (${LockNamespace.graph}, ${`${key}/${who}`}, gen_random_uuid(), now())`;
+  const notesOf = async (key: string) => {
+    const keys = await admin(`SELECT key FROM app.work_lease WHERE key LIKE '${key}/%' ORDER BY key`);
+    return keys.split("\n").flatMap((line) => line.split("/")[1] ?? []);
+  };
+
+  test("is done while the lease is held, and not once it has ended or another has it", async () => {
+    const [own, key] = [replica(), newKey()];
+    await withLease(own, PAGE, key, async (lease) => {
+      await lease.within(own.pool, note(key, "holder"));
+      await admin(`UPDATE app.work_lease SET expires_at = now() WHERE key = '${key}'`);
+      expect(await codeOf(lease.within(own.pool, note(key, "ended")))).toBe("lease.lost");
+      await withLease(other, PAGE, key, (next) => next.within(other.pool, note(key, "next")));
+      await withLease(other, PAGE, key, async () => {
+        expect(await codeOf(lease.within(own.pool, note(key, "overtaken")))).toBe("lease.lost");
+      });
+    });
+    expect(await notesOf(key)).toEqual(["holder", "next"]);
+  });
+
+  test("keeps the next holder waiting until it is committed, although the lease ends meanwhile", async () => {
+    const [own, key, order] = [replica(), newKey(), [] as string[]];
+    let next: Promise<unknown> | undefined;
+    await withLease(
+      own,
+      PAGE,
+      key,
+      (lease) =>
+        lease.within(own.pool, async (tx) => {
+          // A stopped process renews nothing: the lease ends in the middle of the transaction.
+          next = withLease(other, PAGE, key, async () => {
+            order.push((await notesOf(key)).join());
+          });
+          await Bun.sleep(1_500);
+          await note(key, "holder")(tx);
+        }),
+      { leaseMs: 600 },
+    ).catch(() => undefined);
+    await next;
+    expect(order).toEqual(["holder"]);
+  }, 10_000);
+
+  test("is taken back when it fails", async () => {
+    const [own, key] = [replica(), newKey()];
+    const failed = withLease(own, PAGE, key, (lease) =>
+      lease.within(own.pool, async (tx) => {
+        await note(key, "holder")(tx);
+        throw new Error("no");
+      }),
+    );
+    expect(await codeOf(failed)).toBe("Error: no");
+    expect(await notesOf(key)).toEqual([]);
   });
 });
 

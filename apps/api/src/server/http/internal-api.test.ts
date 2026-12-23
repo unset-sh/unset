@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { type Did, parseDid } from "../../domains/identity/index.ts";
+import { LockError } from "../../libs/postgres/lock.ts";
 import { LeaseError } from "../../libs/postgres/work-lease.ts";
 import { createLogger } from "../../shared/log/index.ts";
 import { routeAuthz } from "./route-guards.ts";
@@ -52,14 +53,16 @@ describe("every refusal is an RFC 9457 problem document", () => {
           body: JSON.stringify({ visibility: "public" }),
         }),
       );
-    const busy = await failing(new LeaseError("lease.busy"));
-    expect([busy.status, busy.headers.get("retry-after")]).toEqual([503, "2"]);
-    expect(await problemOf(busy)).toEqual({
-      type: "about:blank",
-      title: "Service Unavailable",
-      status: 503,
-      code: "busy",
-    });
+    for (const late of [new LeaseError("lease.busy"), new LockError("lock.timeout")]) {
+      const busy = await failing(late);
+      expect([busy.status, busy.headers.get("retry-after")]).toEqual([503, "2"]);
+      expect(await problemOf(busy)).toEqual({
+        type: "about:blank",
+        title: "Service Unavailable",
+        status: 503,
+        code: "busy",
+      });
+    }
     expect(lines).toEqual([]);
     const down = await failing(new LeaseError("lease.unavailable"));
     expect([down.status, down.headers.get("retry-after")]).toEqual([500, null]);
