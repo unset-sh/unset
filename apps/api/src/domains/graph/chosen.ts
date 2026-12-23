@@ -1,5 +1,5 @@
 // The people a member chooses for their "People I choose" pages.
-import type { Did } from "../identity/index.ts";
+import type { Did } from "../../shared/identity/index.ts";
 import type { Context, Watch } from "./context.ts";
 import { DONE, type Finished } from "./ended.ts";
 import { CHOSEN_LIMIT, OK, fail, type Outcome } from "./types.ts";

@@ -11,8 +11,8 @@ import {
   GIVES_UP,
   type Seen,
 } from "../../domains/graph/ended.ts";
-import { ENDED, REOPENED } from "../../domains/page/narrowing.ts";
-import type { Did } from "../../domains/identity/index.ts";
+import { ENDED, REOPENED } from "../../shared/documents/narrowing.ts";
+import type { Did } from "../../shared/identity/index.ts";
 import { askAhead, createGraphDue } from "./graph-due.ts";
 import { LockNamespace } from "./lock.ts";
 import type { Pool } from "./pool.ts";

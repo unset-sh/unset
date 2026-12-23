@@ -6,15 +6,15 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { AccessEnded } from "../domains/graph/ended.ts";
 import { spaceOf } from "../domains/graph/graph.ts";
-import type { Did } from "../domains/identity/index.ts";
-import { CARD_COLLECTION } from "../domains/page/public-page.ts";
-import { MAIN_PAGE, PAGE_COLLECTION } from "../domains/page/visibility.ts";
+import type { Did } from "../shared/identity/index.ts";
+import { CARD_COLLECTION } from "../shared/documents/public-page.ts";
+import { MAIN_PAGE, PAGE_COLLECTION } from "../shared/documents/visibility.ts";
 import { createAudiencePages } from "../libs/atproto/audience-pages.ts";
 import { context, xrpc } from "../libs/atproto/pds/space-client.ts";
 import { startTestMembers } from "../libs/auth/test-members.ts";
 import type { Pool } from "../libs/postgres/pool.ts";
 import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
-import { WEB_ORIGIN } from "../server/http/test-deps/index.ts";
+import { WEB_ORIGIN } from "../app-tests/test-deps/index.ts";
 import { removalApi } from "./test-removal-api.ts";
 import { type LettingIn, realPorts, startTwoPds, unguarded } from "./test-real-pds.ts";
 

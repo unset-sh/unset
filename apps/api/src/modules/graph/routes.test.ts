@@ -1,9 +1,9 @@
 // The graph routes: the caller's own side, a request to an account with no inbox, and the inbox with names.
 import { describe, expect, test } from "bun:test";
-import type { Did } from "../../domains/identity/index.ts";
-import { DEFAULT_STYLE } from "../../domains/profile/style.ts";
-import { internalApi } from "../../server/http/internal-api.ts";
-import { testDeps, WEB_ORIGIN } from "../../server/http/test-deps/index.ts";
+import type { Did } from "../../shared/identity/index.ts";
+import { DEFAULT_STYLE } from "../../shared/documents/style.ts";
+import { internalApi } from "../../app.ts";
+import { testDeps, WEB_ORIGIN } from "../../app-tests/test-deps/index.ts";
 
 const ME = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
 const OTHER = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb" as Did;

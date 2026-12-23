@@ -156,7 +156,7 @@
           "toolCall": {
             "name": "get_symbols_overview",
             "arguments": {
-              "relative_path": "apps/api/src/shared/unreachable.ts",
+              "relative_path": "apps/api/src/utils/unreachable.ts",
               "depth": 0,
               "max_answer_chars": 3000
             }

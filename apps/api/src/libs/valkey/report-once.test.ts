@@ -1,6 +1,6 @@
 // The one-open-report rule against a real Valkey; fails, never skips, without one (VALKEY_URL, VALKEY_PASSWORD).
 import { expect, test } from "bun:test";
-import { type Did, parseDid } from "../../domains/identity/index.ts";
+import { type Did, parseDid } from "../../shared/identity/index.ts";
 import { clientOf } from "./client.ts";
 import { reportOnce } from "./report-once.ts";
 

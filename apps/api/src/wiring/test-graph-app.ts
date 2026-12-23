@@ -3,7 +3,7 @@
 // over HTTP, so processes share them and the test can hold a call or take their hosts away.
 import type { Connection } from "@unset-sh/server-kit";
 import { createGraph, type GraphPorts } from "../domains/graph/graph.ts";
-import type { Did } from "../domains/identity/index.ts";
+import type { Did } from "../shared/identity/index.ts";
 import { loopbackFetch } from "../libs/egress/test-loopback.ts";
 import { createAccessEnded } from "../libs/postgres/access-ended.ts";
 import { createGraphDue } from "../libs/postgres/graph-due.ts";

@@ -1,7 +1,7 @@
 // What members ended, beside the erasure of either of them: an erased account is named by no row, whichever of the two
 // comes first, and what the store keeps to order two asks by. Real Postgres, as `backend`. Fails, never skips, without it.
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
-import type { Did } from "../../domains/identity/index.ts";
+import type { Did } from "../../shared/identity/index.ts";
 import { createAccessEnded } from "./access-ended.ts";
 import { createErasedMembers } from "./erased-members.ts";
 import { createMemberRows } from "./member-rows.ts";

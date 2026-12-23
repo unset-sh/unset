@@ -1,6 +1,6 @@
 import type { Agent } from "@atproto/api";
 import { blobCid, bytesMatchCid, fromJson, sh } from "@unset-sh/lexicons";
-import type { Did } from "../../../domains/identity/index.ts";
+import type { Did } from "../../../shared/identity/index.ts";
 import { KEY_COPY_READ } from "../../egress/library-fetch.ts";
 import { allowsKeyCopy } from "../oauth/scopes.ts";
 import { isXrpcError, type PdsCall } from "./repo-record.ts";

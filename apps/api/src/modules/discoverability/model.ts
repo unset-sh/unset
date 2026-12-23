@@ -1,8 +1,8 @@
 // The discoverability routes' request and response schemas.
 import { t } from "elysia";
 import { DISCOVERABILITY_LIMITS } from "../../domains/profile/discoverability.ts";
-import { FieldProblem, Problem } from "../../server/http/problem.ts";
-import { closed } from "../../server/http/schema.ts";
+import { FieldProblem, Problem } from "../../shared/http/problem.ts";
+import { closed } from "../../shared/http/schema.ts";
 
 /**
  * The member's choices. A text that is absent has none. The domain counts code points and trims

@@ -1,6 +1,6 @@
 // The inbox's store port, implemented by the postgres adapter.
-import type { Did } from "../identity/index.ts";
-import type { Entry, Notification, NotificationId, Reason } from "./notifications.ts";
+import type { Did } from "../../shared/identity/index.ts";
+import type { Entry, Notification, NotificationId, Reason } from "../../shared/notifications.ts";
 
 /** The browser this inbox is read as. The user id and session id never leave the API. */
 export type NotificationViewer = {

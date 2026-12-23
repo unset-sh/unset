@@ -1,7 +1,7 @@
 // What `backend` keeps about one member, read for their data export (domains/account/export.ts): the same tables
 // erasure deletes (member-rows.ts), less the AppView's copy of their public records, which their PDS holds.
 import type { AppHeld } from "../../domains/account/export.ts";
-import type { Did } from "../../domains/identity/index.ts";
+import type { Did } from "../../shared/identity/index.ts";
 import type { Pool } from "./pool.ts";
 
 type Notification = AppHeld["notifications"][number];

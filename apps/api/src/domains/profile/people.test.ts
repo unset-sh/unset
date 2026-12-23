@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { Did, Handle } from "../identity/index.ts";
+import type { Did, Handle } from "../../shared/identity/index.ts";
 import { personOf } from "./people.ts";
 
 const ADA = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;

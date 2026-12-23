@@ -2,7 +2,7 @@
 // (upload.ts): its PDQ hash is matched against a list unset holds, so no picture, private or public, leaves unset for
 // it. A match is never kept or published, the member sees the same refusal as any other, unset's moderators are
 // flagged, and an evidence package is sealed to a key the server cannot open (evidence.ts). See docs/domains.md.
-import type { Did } from "../identity/index.ts";
+import type { Did } from "../../shared/identity/index.ts";
 
 /** The converted file the screen is shown: the very bytes a draft would keep. */
 export type ScreenedImage = { readonly webp: Uint8Array; readonly width: number; readonly height: number };
@@ -72,7 +72,7 @@ export type UploadContext = {
   readonly at: Date;
   /** The member's address as web saw it, when web passed it on. */
   readonly address?: string | undefined;
-  /** The browser and system name (domains/identity/device-label.ts), never the full user agent. */
+  /** The browser and system name (utils/device-label.ts), never the full user agent. */
   readonly device?: string | undefined;
 };
 

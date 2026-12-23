@@ -1,10 +1,10 @@
 // The caller's notification inbox: the newest entries, marking them seen, and dismissing them. Each route asks
 // the authorizer before it acts. Looking (GET) changes nothing; opening the bell or the page is a separate POST.
 import { Elysia, t } from "elysia";
-import { authz } from "../../server/http/route-guards.ts";
-import type { Authorizer } from "../../domains/authz/index.ts";
-import { PAGE_LIMIT } from "../../domains/notifications/notifications.ts";
-import { ALWAYS, problem } from "../../server/http/problem.ts";
+import { authz } from "../../shared/http/route-guards.ts";
+import type { Authorizer } from "../../shared/authz/index.ts";
+import { PAGE_LIMIT } from "../../shared/notifications.ts";
+import { ALWAYS, problem } from "../../shared/http/problem.ts";
 import type { SessionsPort } from "../session/contracts.ts";
 import { DismissBody, NotificationList, NotificationQuery, NotificationRefused, SeenBody } from "./model.ts";
 import type { NotificationsPort } from "./service.ts";

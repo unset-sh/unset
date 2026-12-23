@@ -3,7 +3,7 @@
 import { describe, expect, test } from "bun:test";
 import type { Agent } from "@atproto/api";
 import { recordCid } from "@unset-sh/lexicons";
-import type { Did } from "../../../domains/identity/index.ts";
+import type { Did } from "../../../shared/identity/index.ts";
 import { KEY_COPY_READ } from "../../egress/library-fetch.ts";
 import { SCOPE, SPACES_SCOPE } from "../oauth/scopes.ts";
 import {
@@ -16,7 +16,7 @@ import {
   spaceWrite,
   UNSET_RECORD_COLLECTIONS,
 } from "./space-repo.ts";
-import type { CardRepo } from "../../../domains/page/card-repo.ts";
+import type { CardRepo } from "../../../shared/documents/card-repo.ts";
 import { context, xrpc } from "./space-client.ts";
 import { createPdsCall, type PdsResult } from "./pds-call.ts";
 import type { PdsCall } from "./repo-record.ts";

@@ -234,7 +234,7 @@ export const erasurePending = app.table(
 );
 
 /**
- * A change to fewer people that has not finished (apps/api domains/page/narrowing.ts), written before any other effect:
+ * A change to fewer people that has not finished (apps/api shared/documents/narrowing.ts), written before any other effect:
  * outside reads take the stricter of `level` and the record. `card` is a card's record key, or empty for the whole
  * page. `own_level` is what the card's page entry gets, null to follow the page; `with_page` when the card only moved
  * because its page did. `version` changes with each ask. `source_cid` is the public version an unfinished change
@@ -321,7 +321,7 @@ export const accessEnded = app.table(
 );
 
 /**
- * A member's standing as a new account (apps/api domains/trust): limited, held by a report, restricted by a moderator,
+ * A member's standing as a new account (apps/api shared/trust.ts): limited, held by a report, restricted by a moderator,
  * or lifted. Only the resulting state is kept, never the ways that lifted it. `lifts_at` is seven days after they
  * joined; `checked_at` is when the ways were last looked at.
  */

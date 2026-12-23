@@ -1,10 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { type Did, parseDid } from "../../domains/identity/index.ts";
+import { type Did, parseDid } from "../../shared/identity/index.ts";
 import { WEBAUTHN_JSON_BYTES } from "./model.ts";
-import { internalApi } from "../../server/http/internal-api.ts";
-import { MAX_REQUEST_BODY_BYTES } from "../../server/http/serve.ts";
-import { testDeps } from "../../server/http/test-deps/index.ts";
-import { problemOf, post } from "../../server/http/test-deps/requests.ts";
+import { internalApi } from "../../app.ts";
+import { MAX_REQUEST_BODY_BYTES } from "../../serve.ts";
+import { testDeps } from "../../app-tests/test-deps/index.ts";
+import { problemOf, post } from "../../app-tests/test-deps/requests.ts";
 
 describe("the caller's passkeys", () => {
   const ME = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;

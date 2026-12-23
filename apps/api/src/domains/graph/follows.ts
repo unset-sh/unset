@@ -1,5 +1,5 @@
 // A member's follows: the follow itself, their side of it, ending it and the notices to the other account.
-import type { Did } from "../identity/index.ts";
+import type { Did } from "../../shared/identity/index.ts";
 import type { Context, Watch } from "./context.ts";
 import {
   DONE,

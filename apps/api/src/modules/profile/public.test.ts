@@ -1,12 +1,12 @@
 // GET /users/:actor/profile is public. The resolver's handle string is returned as-is, including handle.invalid.
 import { describe, expect, test } from "bun:test";
-import { internalApi } from "../../server/http/internal-api.ts";
-import { testDeps } from "../../server/http/test-deps/index.ts";
-import type { PublicCard } from "../../domains/page/public-page.ts";
-import type { Authorizer } from "../../domains/authz/index.ts";
-import type { Did } from "../../domains/identity/index.ts";
+import { internalApi } from "../../app.ts";
+import { testDeps } from "../../app-tests/test-deps/index.ts";
+import type { PublicCard } from "../../shared/documents/public-page.ts";
+import type { Authorizer } from "../../shared/authz/index.ts";
+import type { Did } from "../../shared/identity/index.ts";
 import { DISCOVERABILITY_OFF, type Discoverability } from "../../domains/profile/discoverability.ts";
-import { DEFAULT_STYLE } from "../../domains/profile/style.ts";
+import { DEFAULT_STYLE } from "../../shared/documents/style.ts";
 import type { PublicProfilesPort } from "./contracts.ts";
 
 const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";

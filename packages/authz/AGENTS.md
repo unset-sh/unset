@@ -28,7 +28,7 @@ Load the matching guidance before the relevant work.
   cases, to go back to; a rule changed here changes there. It gets the level Postgres holds, never one from a caller.
 - Writing a level: take the page's lock, ask `readingNow` before reading the page, and queue the page before the first
   write. A check afterwards does not help when the process dies first.
-- Who may read a page whose record says public or signed-in is decided in apps/api `domains/authz/public-page.ts` alone, also for
+- Who may read a page whose record says public or signed-in is decided in apps/api `shared/authz/public-page.ts` alone, also for
   someone with no account here and for the listings search engines get. Whatever else shows part of a page to someone
   other than its owner asks its `mayOpen` first, a page for an audience included.
 - The application database remains authoritative. Relationship projections need explicit permitted writers, reconciliation and partial-failure handling; cross-system writes are not atomic.

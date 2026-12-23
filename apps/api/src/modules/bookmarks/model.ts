@@ -1,8 +1,8 @@
 // The bookmark routes' request and response schemas.
 import { t } from "elysia";
 import { BOOKMARK_LIMIT } from "./service.ts";
-import { Problem } from "../../server/http/problem.ts";
-import { closed, HandleNames } from "../../server/http/schema.ts";
+import { Problem } from "../../shared/http/problem.ts";
+import { closed, HandleNames } from "../../shared/http/schema.ts";
 
 /** at:// address of a page or card, written with the DID (packages/lexicons/lexicons/sh/unset/bookmark.json). */
 const SubjectUri = t.String({ minLength: 8, maxLength: 2048, pattern: "^at://" });

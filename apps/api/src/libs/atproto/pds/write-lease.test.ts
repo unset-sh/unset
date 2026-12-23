@@ -2,7 +2,7 @@
 // asked for just before each request that writes, so one lost while the adapter looks for a space, or waits to try again,
 // stops there.
 import { describe, expect, test } from "bun:test";
-import type { Did } from "../../../domains/identity/index.ts";
+import type { Did } from "../../../shared/identity/index.ts";
 import { StoreError } from "../../../shared/store-error.ts";
 import { createCardRepo } from "./card-repo.ts";
 import { createPdsCall, underLease } from "./pds-call.ts";

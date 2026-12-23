@@ -83,7 +83,7 @@ OpenFGA does not answer, and the job goes on looking. Only a read of the page st
 meanwhile does not. The copy in the AppView index does not keep the page open: it can be as old as the level.
 
 **Two standings are decided before either store or a space is asked**
-(`apps/api/src/domains/authz/public-page.ts`). A page is closed when its member was erased or their erasure has begun, when they came back and it
+(`apps/api/src/shared/authz/public-page.ts`). A page is closed when its member was erased or their erasure has begun, when they came back and it
 has not been read since, or when nobody could read it for a day: no one else sees a card of it, a private picture on one,
 or the member in people search. Unless they are erased or being erased, their name, picture and description stay readable, as they are on
 every restricted page. Someone who never signed in to unset.sh has nothing to decide from: once a read shows that nothing is held about them, their
@@ -94,7 +94,7 @@ then ends in the middle of one can leave an older level there until the page is 
 sign-in, or within a day while they are signed in anywhere. The page's own record still limits it meanwhile. unset.sh
 cannot take back what others have copied from a public repo.
 
-The cases both stores must answer alike are in `apps/api/src/domains/authz/test-permission-cases.ts`; what each failure
+The cases both stores must answer alike are in `apps/api/src/shared/authz/test-permission-cases.ts`; what each failure
 leaves behind is in `apps/api/src/wiring/authz.integration.test.ts`.
 
 ## Boundaries and their checks

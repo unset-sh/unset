@@ -1,12 +1,12 @@
 // Which of a member's cards one viewer sees: the rule GET /users/:actor/profile answers with, and the one a picture
 // that is not public follows (GET /users/:actor/images), so a picture is shown exactly where a card that shows it is.
-import { type Authorizer, type Decision, ownProfile, principalOf } from "../../domains/authz/index.ts";
-import type { PublicPages } from "../../domains/authz/public-page.ts";
-import type { Did } from "../../domains/identity/index.ts";
+import { type Authorizer, type Decision, ownProfile, principalOf } from "../../shared/authz/index.ts";
+import type { PublicPages } from "../../shared/authz/public-page.ts";
+import type { Did } from "../../shared/identity/index.ts";
 import { isAudience } from "../../shared/records/audience.ts";
 import { audienceIncludes } from "@unset-sh/authz/visibility";
-import { type CardRef, uniqueCards, type PublicCard } from "../../domains/page/public-page.ts";
-import { levelHeld, type Narrowings } from "../../domains/page/narrowing.ts";
+import { type CardRef, uniqueCards, type PublicCard } from "../../shared/documents/public-page.ts";
+import { levelHeld, type Narrowings } from "../../shared/documents/narrowing.ts";
 import type { GraphPort } from "../graph/contracts.ts";
 import type { AudiencePagesPort, OwnerPage, PrivatePagesPort, SeenCards } from "./contracts.ts";
 

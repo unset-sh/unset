@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import type { Did } from "../../domains/identity/index.ts";
-import type { Notification } from "../../domains/notifications/notifications.ts";
+import type { Did } from "../../shared/identity/index.ts";
+import type { Notification } from "../../shared/notifications.ts";
 import type { Choice } from "../../domains/notifications/settings.ts";
 import { pluginNotices } from "./plugin-notices.ts";
 

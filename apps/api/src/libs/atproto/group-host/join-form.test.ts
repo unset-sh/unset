@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { type Did, parseDid } from "../../../domains/identity/index.ts";
+import { type Did, parseDid } from "../../../shared/identity/index.ts";
 import type { ServiceIdentity } from "../service-identity.ts";
 import type { ActAsGroup } from "./as-group.ts";
 import { createJoinForms } from "./join-form.ts";

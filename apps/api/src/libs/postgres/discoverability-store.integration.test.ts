@@ -2,7 +2,7 @@
 // Postgres, connected as `backend`: no row is all off, all off deletes the row, the listing reads only who opted in,
 // and the table's own checks hold the limits the domain checks first.
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import type { Did } from "../../domains/identity/index.ts";
+import type { Did } from "../../shared/identity/index.ts";
 import { DISCOVERABILITY_OFF } from "../../domains/profile/discoverability.ts";
 import { createDiscoverabilityStore } from "./discoverability-store.ts";
 import type { Pool } from "./pool.ts";

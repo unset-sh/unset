@@ -2,7 +2,7 @@
 // src/libs/auth/accounts.ts `createAccounts`. No Elysia here: the controller (./index.ts) answers each outcome.
 
 import type { MemberExport } from "../../domains/account/export.ts";
-import type { Did } from "../../domains/identity/index.ts";
+import type { Did } from "../../shared/identity/index.ts";
 
 /** The caller's data export (domains/account/export.ts `exportMember`); throws when a store cannot answer. */
 export type ExportPort = (did: Did, headers: Headers) => Promise<MemberExport | "no_session" | "sign_in_again">;

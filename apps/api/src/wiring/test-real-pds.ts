@@ -5,7 +5,7 @@ import { randomBytes } from "node:crypto";
 import type { Connection } from "@unset-sh/server-kit";
 import { createGraph, type GraphPorts } from "../domains/graph/graph.ts";
 import type { AccessEnded } from "../domains/graph/ended.ts";
-import type { Did } from "../domains/identity/index.ts";
+import type { Did } from "../shared/identity/index.ts";
 import { createIdentity } from "../libs/atproto/identity.ts";
 import {
   createForeignSpaceWrites,

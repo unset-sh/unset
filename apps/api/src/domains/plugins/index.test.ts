@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { Manifest } from "@unset-sh/plugin-contract";
-import { type Did, parseDid } from "../identity/index.ts";
+import { type Did, parseDid } from "../../shared/identity/index.ts";
 import {
   MAX_CALLS,
   MAX_DATA_BYTES,

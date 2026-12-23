@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { internalApi } from "../../server/http/internal-api.ts";
-import { testDeps } from "../../server/http/test-deps/index.ts";
-import { get } from "../../server/http/test-deps/requests.ts";
+import { internalApi } from "../../app.ts";
+import { testDeps } from "../../app-tests/test-deps/index.ts";
+import { get } from "../../app-tests/test-deps/requests.ts";
 
 describe("GET /official-accounts", () => {
   test("lists the official DIDs to anyone, and none when unset", async () => {

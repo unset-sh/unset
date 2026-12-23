@@ -35,7 +35,7 @@ import {
   identityErrorIn,
   parseDid,
   parseHandle,
-} from "../../domains/identity/index.ts";
+} from "../../shared/identity/index.ts";
 import { type Fetch, isPublicHost, isUnreachable, NetGuardError } from "../egress/index.ts";
 import { NestedTooDeepError } from "./bounded-fetch.ts";
 import { createSharedLookups, createTieredCache } from "./identity-cache.ts";

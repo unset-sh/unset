@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { Did } from "../identity/index.ts";
+import type { Did } from "../../shared/identity/index.ts";
 import { activityEntries, activityPage, type ActivityEntry } from "./activity.ts";
 
 const joined = (n: number): ActivityEntry => ({

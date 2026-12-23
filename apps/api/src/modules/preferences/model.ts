@@ -1,8 +1,8 @@
 // The preferences routes' request and response schemas (packages/lexicons/lexicons/sh/unset/actor/preferences.json).
 import { t } from "elysia";
 import { AUDIENCES, EXTERNAL_CONTENT, PICTURE_CHOICES } from "../../shared/records/preferences.ts";
-import { Problem } from "../../server/http/problem.ts";
-import { closed } from "../../server/http/schema.ts";
+import { Problem } from "../../shared/http/problem.ts";
+import { closed } from "../../shared/http/schema.ts";
 
 /**
  * Two lists of 500 names, up to 100 characters each. JSON may encode one supplementary Unicode character as

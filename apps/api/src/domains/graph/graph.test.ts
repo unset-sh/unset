@@ -2,7 +2,7 @@
 import { describe, expect, jest, setSystemTime, test } from "bun:test";
 import { isEnded } from "./ended.ts";
 import { fromJson, sh } from "@unset-sh/lexicons";
-import type { Did } from "../identity/index.ts";
+import type { Did } from "../../shared/identity/index.ts";
 import { CHOSEN_LIMIT, createGraph, type Graph, type GraphPorts, UNREAD } from "./graph.ts";
 import friendshipFixtures from "./fixtures/friendship-v1.json";
 import { A, B, C, inboxOf, inPages, world } from "./test-world.ts";

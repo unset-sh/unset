@@ -2,7 +2,7 @@
 // PDS without passing an upload here. Verdicts are kept by record and SHA-256 for as long as the store keeps them. It
 // fails closed: with no check mounted, or one that throws or cannot answer, nothing is served.
 import { createHash } from "node:crypto";
-import { parseDid } from "../identity/index.ts";
+import { parseDid } from "../../shared/identity/index.ts";
 import type { PictureCheck } from "./upload.ts";
 
 /** Verdicts by record and file hash. A miss, or a cache that cannot answer, means checking again. */

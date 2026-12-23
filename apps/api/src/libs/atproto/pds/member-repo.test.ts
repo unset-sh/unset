@@ -3,7 +3,7 @@
 // real one).
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { gzipSync } from "node:zlib";
-import type { Did } from "../../../domains/identity/index.ts";
+import type { Did } from "../../../shared/identity/index.ts";
 import { libraryFetch } from "../../egress/index.ts";
 import {
   type FakeServer,

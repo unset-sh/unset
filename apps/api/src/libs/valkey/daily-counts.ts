@@ -1,7 +1,7 @@
-// A limited new member's use of each daily allowance (domains/trust), counted per UTC day and forgotten two days later.
+// A limited new member's use of each daily allowance (shared/trust.ts), counted per UTC day and forgotten two days later.
 // Each call names the moment the action was asked for, so one given back after midnight returns to the day it came from.
-import type { Did } from "../../domains/identity/index.ts";
-import type { Counted, TrustPorts } from "../../domains/trust/trust.ts";
+import type { Did } from "../../shared/identity/index.ts";
+import type { Counted, TrustPorts } from "../../shared/trust.ts";
 import type { ValkeyClient } from "./client.ts";
 import { countOne, uncountOne } from "./counter.ts";
 

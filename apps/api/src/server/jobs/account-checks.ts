@@ -1,5 +1,5 @@
 // One pass over the hidden accounts reported active again: each PDS is asked, and only its answer shows the account.
-import type { Did } from "../../domains/identity/index.ts";
+import type { Did } from "../../shared/identity/index.ts";
 
 type Check = { readonly did: Did; readonly attempts: number; readonly version: string };
 type Answer = { readonly active: boolean; readonly status?: string };

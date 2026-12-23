@@ -5,8 +5,11 @@ message: An API domain does no I/O; take it as a port an adapter implements.
 note: Pure Bun built-ins stay allowed (Bun.sleep as an injectable default, Bun.CryptoHasher, Bun.markdown).
 files:
   - apps/api/src/domains/**/*.ts
+  - apps/api/src/modules/**/*.ts
+  - apps/api/src/shared/**/*.ts
+  - apps/api/src/utils/**/*.ts
 ignores:
-  - apps/api/src/domains/**/*.test.ts
+  - apps/api/src/**/*.test.ts
 rule:
   any:
     - pattern: Bun.$CALL

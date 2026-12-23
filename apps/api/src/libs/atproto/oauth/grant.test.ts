@@ -2,7 +2,7 @@
 // account that started it; a wrong scope or a mismatch names its grant for the caller to end once it is the last;
 // ending a grant leaves no token set even when the revocation fails.
 import { describe, expect, test } from "bun:test";
-import { type Did, IdentityError, type IdentityErrorKind } from "../../../domains/identity/index.ts";
+import { type Did, IdentityError, type IdentityErrorKind } from "../../../shared/identity/index.ts";
 import type { Logger } from "../../../shared/log/index.ts";
 import { didDocument, identityOver, plcAnswering } from "../identity.fake.ts";
 import { createGrant, type GrantOptions, type SignInScopes } from "./grant.ts";

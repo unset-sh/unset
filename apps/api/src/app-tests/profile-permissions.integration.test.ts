@@ -1,0 +1,1088 @@
+// Who sees what of a member's page, and who may use a member's own routes, through the internal API: real sessions and
+// the AppView index in Postgres, the decisions of OpenFGA and of Postgres, which must be the same, and the pages the real publishing leaves in each space. Only the
+// network stands in: the DID directory, the owner's PDS, and the space hosts, which admit whoever `ADMITTED` names.
+// Fails, never skips, without Postgres and OpenFGA.
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { type AuthzFacts, type Authorizer, principalOf, type ProfileVisibility } from "../shared/authz/index.ts";
+import { createPublicPages, type PublicPages } from "../shared/authz/public-page.ts";
+import { type Did, parseDid } from "../shared/identity/index.ts";
+import type { CardRepo } from "../shared/documents/card-repo.ts";
+import { setCardVisibility } from "../domains/page/card-visibility.ts";
+import { CARD_COLLECTION, publicPage, type PublicRecordRead } from "../shared/documents/public-page.ts";
+import {
+  authzLevel,
+  MAIN_PAGE,
+  PAGE_COLLECTION,
+  readVisibility,
+  VISIBILITIES,
+  type Visibility,
+} from "../shared/documents/visibility.ts";
+import { createDiscoverability } from "../domains/profile/discoverability.ts";
+import { personOf } from "../domains/profile/people.ts";
+import { type Audience } from "../shared/records/audience.ts";
+import { publishAudience } from "../domains/profile/audience.ts";
+import { createAudiencePages } from "../libs/atproto/audience-pages.ts";
+import { online } from "../libs/atproto/identity.fake.ts";
+import { createPublicProfiles } from "../libs/atproto/public-profile.ts";
+import { startTestMembers } from "../libs/auth/test-members.ts";
+import { startTestOpenFga } from "../libs/openfga/test-store.ts";
+import { createAppviewIndex } from "../libs/postgres/appview-index.ts";
+import { createErasedMembers } from "../libs/postgres/erased-members.ts";
+import { createDiscoverabilityStore } from "../libs/postgres/discoverability-store.ts";
+import { createMembers } from "../libs/postgres/members.ts";
+import { createNotificationStore } from "../libs/postgres/notification-store.ts";
+import { createPageNarrowings } from "../libs/postgres/page-narrowings.ts";
+import { createPostgresAuthorizer, createProfileLevels, createStandings } from "../libs/postgres/authorizer.ts";
+import { createPool, type Pool } from "../libs/postgres/pool.ts";
+import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
+import { createNotifications } from "../modules/notifications/service.ts";
+import { createLogger } from "../shared/log/index.ts";
+import { internalApi } from "../app.ts";
+import { testDeps, WEB_ORIGIN } from "./test-deps/index.ts";
+
+const did = (name: string) => parseDid(`did:plc:${name.padEnd(24, "a")}`) as Did;
+
+/** One card for each level, named after it, as the owner marked it. A page's own level still bounds each. */
+const CARDS = ["public", "signed-in", "followers", "friends", "chosen", "only-me"] as const;
+type Card = (typeof CARDS)[number];
+
+/** Everyone who looks. `blocked` holds every audience as well, so only the block can keep them out. */
+const VIEWERS = {
+  stranger: did("stranger"),
+  follower: did("follower"),
+  friend: did("friend"),
+  chosen: did("chosen"),
+  blocked: did("blocked"),
+} as const;
+type Viewer = "owner" | "visitor" | keyof typeof VIEWERS;
+
+/** Their own side of both relationships still says accepted, but the owners' space hosts let them in no longer. */
+const REVOKED = did("revoked");
+/** The hosts still let them into both spaces, but their own side of both relationships has ended. */
+const ENDED = did("ended");
+
+/** Whom the owners' space hosts let in. */
+const ADMITTED: Record<Audience, readonly Did[]> = {
+  followers: [VIEWERS.follower, VIEWERS.blocked, ENDED],
+  friends: [VIEWERS.friend, VIEWERS.blocked, ENDED],
+  chosen: [VIEWERS.chosen, VIEWERS.blocked],
+};
+/** Whose own side of the relationship says accepted. */
+const ACCEPTED: Record<"follow" | "friend", readonly Did[]> = {
+  follow: [VIEWERS.follower, VIEWERS.blocked, REVOKED],
+  friend: [VIEWERS.friend, VIEWERS.blocked, REVOKED],
+};
+
+const NOTHING = "restricted";
+const MEMBERS: readonly Card[] = ["public", "signed-in"];
+const FOLLOWERS: readonly Card[] = [...MEMBERS, "followers"];
+const FRIENDS: readonly Card[] = [...FOLLOWERS, "friends"];
+const CHOSEN: readonly Card[] = [...FRIENDS, "chosen"];
+type Seen = readonly Card[] | typeof NOTHING;
+
+/** The cards each viewer gets from a page at each level, or that the page is kept from them. */
+const SEEN: Record<Visibility | "a level unset does not know", Record<Viewer, Seen>> = {
+  public: {
+    owner: CARDS,
+    visitor: ["public"],
+    stranger: MEMBERS,
+    follower: FOLLOWERS,
+    friend: FRIENDS,
+    chosen: CHOSEN,
+    blocked: ["public"],
+  },
+  "signed-in": {
+    owner: CARDS,
+    visitor: NOTHING,
+    stranger: MEMBERS,
+    follower: FOLLOWERS,
+    friend: FRIENDS,
+    chosen: CHOSEN,
+    blocked: NOTHING,
+  },
+  followers: {
+    owner: CARDS,
+    visitor: NOTHING,
+    stranger: NOTHING,
+    follower: FOLLOWERS,
+    friend: FRIENDS,
+    chosen: CHOSEN,
+    blocked: NOTHING,
+  },
+  friends: {
+    owner: CARDS,
+    visitor: NOTHING,
+    stranger: NOTHING,
+    follower: NOTHING,
+    friend: FRIENDS,
+    chosen: CHOSEN,
+    blocked: NOTHING,
+  },
+  chosen: {
+    owner: CARDS,
+    visitor: NOTHING,
+    stranger: NOTHING,
+    follower: NOTHING,
+    friend: NOTHING,
+    chosen: CHOSEN,
+    blocked: NOTHING,
+  },
+  "only-me": {
+    owner: CARDS,
+    visitor: NOTHING,
+    stranger: NOTHING,
+    follower: NOTHING,
+    friend: NOTHING,
+    chosen: NOTHING,
+    blocked: NOTHING,
+  },
+  "owner-only": {
+    owner: CARDS,
+    visitor: NOTHING,
+    stranger: NOTHING,
+    follower: NOTHING,
+    friend: NOTHING,
+    chosen: NOTHING,
+    blocked: NOTHING,
+  },
+  "a level unset does not know": {
+    owner: CARDS,
+    visitor: NOTHING,
+    stranger: NOTHING,
+    follower: NOTHING,
+    friend: NOTHING,
+    chosen: NOTHING,
+    blocked: NOTHING,
+  },
+};
+const LEVELS = Object.keys(SEEN) as (keyof typeof SEEN)[];
+
+/** The owner of a page at each level, and the members whose page is a case of its own. */
+const OWNERS = Object.fromEntries(LEVELS.map((level, i) => [level, did(`owner${"bcdefghi"[i] ?? ""}`)])) as Record<
+  (typeof LEVELS)[number],
+  Did
+>;
+/** Signed in and saved a profile, but no page. */
+const NO_PAGE = did("nopage");
+/** Had a page kept from everyone, or from some, and deleted its record with another app; their cards are still there. */
+const DELETED = {
+  "signed-in": did("gonesigned"),
+  followers: did("gonefollow"),
+  friends: did("gonefriend"),
+  chosen: did("gonechosen"),
+  "only-me": did("goneonly"),
+} as const;
+/** The same, and then another app wrote a new page that names no level, with one public card. */
+const REMADE = {
+  "signed-in": did("remadesigned"),
+  followers: did("remadefollow"),
+  friends: did("remadefriend"),
+  chosen: did("remadechosen"),
+  "only-me": did("remadeonly"),
+} as const;
+/** Saved a page that names no level. */
+const NO_LEVEL = did("nolevel");
+/** Has a session and a page for signed-in members, but nothing says who owns either. */
+const UNOWNED = did("unowned");
+/** Has a public page and a public level on record, but no account here to own them. */
+const UNCLAIMED = did("unclaimed");
+/** Never signed in to unset.sh; another app wrote their public page. */
+const OUTSIDER = did("outsider");
+/** Had a public page, then deleted their account. Their records are still on their PDS and in the index. */
+const ERASED = did("erased");
+/** Erased as well, and then a level was recorded by work that began before the erasure. */
+const ERASED_LATE = did("erasedlate");
+/** Erased and back, by what their page's record still says; OpenFGA got that level again from work that was late. */
+const RETURNED = {
+  public: did("backpublic"),
+  "signed-in": did("backsigned"),
+  followers: did("backfollow"),
+  friends: did("backfriend"),
+  chosen: did("backchosen"),
+} as const;
+/** Inactive accounts, by the status the index holds. Their records are in the index, and their PDS still serves them. */
+const INACTIVE = { suspended: did("suspended"), deactivated: did("deactivated") } as const;
+/** Public pages for which the authorizer holds a stricter level, or none, as while a narrowing is under way. */
+const STRICTER = {
+  "owner-only": did("strictowner"),
+  "signed-in": did("strictsigned"),
+  none: did("strictnone"),
+} as const;
+/** A public page whose public record lists cards for fewer people, one at a level unset does not know. */
+const MISPLACED = did("misplaced");
+/** Made their public card private, but it could not be taken out of the public repo. */
+const HALF_MOVED = did("halfmoved");
+
+/** One repo or space, in memory: the records the real publishing and readers write and read. */
+function memoryRepo(owner: Did, records = new Map<string, unknown>()) {
+  const read = async (collection: string, rkey: string): Promise<PublicRecordRead> =>
+    records.has(`${collection}/${rkey}`)
+      ? { ok: true, value: records.get(`${collection}/${rkey}`) }
+      : { ok: false, reason: "not_found" };
+  const repo: CardRepo = {
+    ...testDeps().cards,
+    latestCommit: async () => ({ ok: true, cid: "head" }),
+    loadPage: async () => ({ ok: true, value: records.get(`${PAGE_COLLECTION}/${MAIN_PAGE}`) ?? null }),
+    loadCard: async (_did, rkey) => {
+      const value = records.get(`${CARD_COLLECTION}/${rkey}`);
+      return value === undefined ? { ok: false, failure: "not_found" } : { ok: true, value, cid: "cid" };
+    },
+    listRecords: async (_did, collection) => ({
+      ok: true,
+      records: [...records]
+        .filter(([path]) => path.startsWith(`${collection}/`))
+        .map(([path, value]) => ({ rkey: path.slice(collection.length + 1), cid: "cid", value })),
+    }),
+    applyWrites: async (_did, writes) => {
+      for (const write of writes) {
+        if (write.op === "delete") records.delete(`${write.collection}/${write.rkey}`);
+        else records.set(`${write.collection}/${write.rkey}`, write.record);
+      }
+      return { ok: true, records: [] };
+    },
+  };
+  const fill = (visibility: string | undefined, cards: readonly string[]) => {
+    const createdAt = "2026-12-01T12:00:00.000Z";
+    for (const card of cards) {
+      records.set(`${CARD_COLLECTION}/${card}`, {
+        $type: CARD_COLLECTION,
+        content: { $type: "sh.unset.md.defs#document", text: card },
+      });
+    }
+    records.set(`${PAGE_COLLECTION}/${MAIN_PAGE}`, {
+      $type: PAGE_COLLECTION,
+      createdAt,
+      visibility,
+      cards: cards.map((card) => ({ uri: `at://${owner}/${CARD_COLLECTION}/${card}`, visibility: card })),
+    });
+  };
+  return { read, repo, records, fill };
+}
+
+/** The level each owner's own page record says. */
+const LEVEL_ON_RECORD = new Map<Did, Visibility>();
+const personal = new Map<Did, ReturnType<typeof memoryRepo>>();
+const audiences = new Map<Did, Record<Audience, ReturnType<typeof memoryRepo>>>();
+
+let postgres: TestPostgres;
+let members: Awaited<ReturnType<typeof startTestMembers>>;
+let fga: Awaited<ReturnType<typeof startTestOpenFga>>;
+let pool: Pool;
+/** A database nothing answers for. */
+let unreachable: Pool;
+let index: ReturnType<typeof createAppviewIndex>;
+
+/** Who decides. Every answer is asked of both. */
+const DECIDERS = ["OpenFGA", "Postgres"] as const;
+type Decider = (typeof DECIDERS)[number];
+type Deciding = { readonly authorizer: Authorizer; readonly publicPages: PublicPages };
+let deciders: Record<Decider, { readonly up: Deciding; readonly down: Deciding }>;
+const tokens = new Map<Did, string>();
+/** The records a member's PDS serves, by path; it answers for no other member. */
+const served = new Map<Did, ReadonlyMap<string, unknown>>();
+const sql = { run: async (_text: string): Promise<unknown> => undefined };
+
+const indexed = (owner: Did, collection: string, value: unknown, rkey = MAIN_PAGE) =>
+  sql.run(`INSERT INTO appview.record (did, collection, rkey, cid, rev, value)
+    VALUES ('${owner}', '${collection}', '${rkey}', 'bafy', '3n3pfgfshrz2d', '${JSON.stringify(value)}')`);
+
+const PROFILE = { $type: "sh.unset.actor.profile", displayName: "Owner" };
+
+/** Saves `owner`'s page at `level`, or naming none, with every card, where the real publishing puts each. */
+async function savePage(owner: Did, level: string | undefined): Promise<void> {
+  const visibility = readVisibility({ visibility: level });
+  LEVEL_ON_RECORD.set(owner, visibility);
+  // Only a public card on a public page is in the public repo; the rest are in the personal space.
+  const open: readonly Card[] = visibility === "public" ? ["public"] : [];
+  const repo = memoryRepo(owner);
+  repo.fill(level, open);
+  await indexRepo(owner, repo.records);
+  const own = memoryRepo(owner);
+  own.fill(
+    level,
+    CARDS.filter((card) => !open.includes(card)),
+  );
+  personal.set(owner, own);
+  const spaces = { followers: memoryRepo(owner), friends: memoryRepo(owner), chosen: memoryRepo(owner) };
+  audiences.set(owner, spaces);
+  const published = await publishAudience(owner, visibility, {
+    private: own.repo,
+    audiences: { followers: spaces.followers.repo, friends: spaces.friends.repo, chosen: spaces.chosen.repo },
+  });
+  if (!published) throw new Error(`the page for ${level} was not published`);
+}
+
+/** Puts what `owner`'s public repo holds in the index, and a profile beside it. */
+async function indexRepo(owner: Did, records: ReadonlyMap<string, unknown>): Promise<void> {
+  await indexed(owner, "sh.unset.actor.profile", PROFILE);
+  for (const [path, value] of records) await indexed(owner, path.split("/")[0] ?? "", value, path.split("/")[1]);
+}
+
+/** What stands behind the API for one test: who decides, and an outage of that, the viewer's own grant, or the blocks. */
+type Outage = { by?: Decider; authorizer?: boolean; viewerGrant?: boolean; blocks?: boolean };
+
+function api(outage: Outage = {}, ports: Parameters<typeof testDeps>[0] = {}) {
+  const { authorizer, publicPages } = deciders[outage.by ?? "Postgres"][outage.authorizer ? "down" : "up"];
+  const { sessions } = members;
+  return internalApi(
+    testDeps({
+      sessions: { current: (headers) => sessions.current(headers) },
+      authorizer,
+      publicPages,
+      publicProfiles: createPublicProfiles(
+        online({
+          index,
+          narrowings: createPageNarrowings(pool),
+          // The directory knows every DID; the PDS holds only what `served` says.
+          fetch: async (input) => {
+            const url = new URL(input instanceof Request ? input.url : String(input));
+            if (url.pathname === "/xrpc/com.atproto.sync.getRepoStatus")
+              return Response.json({ did: url.searchParams.get("did"), active: true });
+            if (url.host !== "plc.test") {
+              const [repo, path] = [
+                url.searchParams.get("repo"),
+                `${url.searchParams.get("collection")}/${url.searchParams.get("rkey")}`,
+              ];
+              const value = served.get(repo as Did)?.get(path);
+              return value === undefined
+                ? Response.json({ error: "RecordNotFound" }, { status: 400 })
+                : Response.json({ uri: `at://${repo}/${path}`, value });
+            }
+            return Response.json({
+              "@context": ["https://www.w3.org/ns/did/v1"],
+              id: decodeURIComponent(url.pathname.slice(1)),
+              alsoKnownAs: [],
+              service: [{ id: "#atproto_pds", type: "AtprotoPersonalDataServer", serviceEndpoint: "https://pds.test" }],
+            });
+          },
+        }),
+      ),
+      discoverability: { get: async () => ({ searchEngines: false, aiSearch: false }) as never },
+      members: createMembers(pool),
+      searchPeople: async (words, excluded) => ({
+        people: (await index.people(words, 50, excluded)).map((row) => personOf(row, { status: "invalid" })),
+        more: false,
+      }),
+      privatePages: {
+        read: async (owner, keep) => {
+          const page = await publicPage(owner, personal.get(owner)?.read ?? memoryRepo(owner).read, keep);
+          return page.ok ? page : { ok: false };
+        },
+      },
+      audiencePages: createAudiencePages(() => ({
+        read: async (viewer, space, owner, collection, rkey) => {
+          if (outage.viewerGrant) return { ok: false, reason: "unavailable" };
+          const audience = space.split("/")[2]?.replace("sh.unset.space.", "") as Audience;
+          if (!ADMITTED[audience].includes(viewer)) return { ok: false, reason: "forbidden" };
+          const found = await (audiences.get(owner)?.[audience] ?? memoryRepo(owner)).read(collection, rkey);
+          return found.ok ? { ok: true, value: found.value, cid: null } : { ok: false, reason: "not_found" };
+        },
+      })),
+      graph: {
+        ...testDeps().graph,
+        safety: async (_owner, viewer) =>
+          outage.blocks
+            ? { ok: false, failure: "pds_unreachable" }
+            : { ok: true, value: { blocked: viewer === VIEWERS.blocked, muted: false } },
+        side: async (viewer, _owner, kind) => ({
+          ok: true,
+          value: ACCEPTED[kind].includes(viewer) ? "accepted" : "none",
+        }),
+      },
+      ...ports,
+    }),
+  );
+}
+
+const ask = async (
+  path: string,
+  viewer: Did | null,
+  outage: Outage = {},
+  init: RequestInit = {},
+  ports: Parameters<typeof testDeps>[0] = {},
+) => {
+  const token = viewer === null ? undefined : tokens.get(viewer);
+  const response = await api(outage, ports).handle(
+    new Request(`http://backend${path}`, {
+      ...init,
+      headers: {
+        ...(init.body === undefined ? {} : { "content-type": "application/json" }),
+        ...(token === undefined ? {} : { authorization: `Bearer ${token}` }),
+      },
+    }),
+  );
+  const body = response.status === 204 ? {} : ((await response.json()) as Record<string, unknown>);
+  return { status: response.status, body };
+};
+
+/** What a request for `owner`'s page shows `viewer`, which is the same whoever decides. */
+async function seen(owner: Did, viewer: Did | null, outage: Outage = {}, query = "") {
+  const [onOpenFga, onPostgres] = await Promise.all(
+    DECIDERS.map((by) => seenBy(owner, viewer, { ...outage, by }, query)),
+  );
+  expect({ Postgres: onPostgres }).toEqual({ Postgres: onOpenFga });
+  return onPostgres;
+}
+
+/** Its cards by name, that it is kept from them, or the refusal. */
+async function seenBy(owner: Did, viewer: Did | null, outage: Outage, query: string) {
+  const { status, body } = await ask(`/users/${owner}/profile${query}`, viewer, outage);
+  if (status !== 200) return `${status} ${String(body.code)}`;
+  const cards = (body.cards as { text: string }[]).map((card) => card.text).toSorted();
+  return body.restricted === true && cards.length === 0 ? NOTHING : cards;
+}
+const sorted = (what: Seen) => (what === NOTHING ? what : what.toSorted());
+
+beforeAll(async () => {
+  postgres = await startTestPostgres();
+  const database = await postgres.migratedDatabase();
+  sql.run = (text) => postgres.sql(database, text);
+  pool = await postgres.connectAs(database, "backend");
+  index = createAppviewIndex(pool);
+  members = await startTestMembers(postgres, database, WEB_ORIGIN);
+  fga = await startTestOpenFga(fetch);
+  const log = createLogger({ service: "backend", commit: "0".repeat(40), env: "test", write: () => undefined });
+  unreachable = createPool({
+    connection: { ...(await postgres.connectionAs(database, "backend")), port: 9 },
+    service: "test",
+    max: 1,
+    connectTimeoutS: 1,
+  });
+  /** As wiring/authz.ts puts them together. */
+  const deciding = (authorizer: Authorizer, database: Pool, recorded: Authorizer): Deciding => ({
+    authorizer,
+    publicPages: createPublicPages({ authorizer, standings: createStandings(database, 2_000), recorded }),
+  });
+  const { access, down } = fga;
+  deciders = {
+    OpenFGA: {
+      up: deciding(access.authorizer, pool, access.authorizer),
+      down: deciding(down.authorizer, pool, down.authorizer),
+    },
+    Postgres: {
+      up: deciding(createPostgresAuthorizer({ pool, log, timeoutMs: 2_000 }), pool, access.authorizer),
+      down: deciding(createPostgresAuthorizer({ pool: unreachable, log }), unreachable, access.authorizer),
+    },
+  };
+  const levels = createProfileLevels(pool);
+  const recordLevel = async (owner: Did, level: ProfileVisibility) =>
+    facts.recordProfileVisibility(owner, level, await facts.readingNow());
+  // Each decider's facts, as wiring/authz.ts records them.
+  const facts: AuthzFacts = {
+    ...fga.access.facts,
+    readingNow: () => levels.readingNow(),
+    async recordProfileVisibility(owner, level, readAt) {
+      await levels.record(owner, level, readAt);
+      await fga.access.facts.recordProfileVisibility(owner, level);
+    },
+    async forgetMember(owner) {
+      await levels.forgetMember(owner);
+      await fga.access.facts.forgetMember(owner);
+    },
+  };
+  const signedIn = [
+    ...[...Object.values(VIEWERS), ...Object.values(OWNERS), REVOKED, ENDED],
+    ...[NO_PAGE, NO_LEVEL, ERASED, ERASED_LATE, ...Object.values(RETURNED), ...Object.values(DELETED)],
+    ...Object.values(REMADE),
+    ...[...Object.values(STRICTER), MISPLACED, HALF_MOVED, ...Object.values(INACTIVE)],
+  ];
+  for (const member of signedIn) {
+    tokens.set(member, await members.signIn(member));
+    await facts.recordProfileOwner(member);
+    await facts.recordAccountOwner(member);
+  }
+  for (const level of LEVELS) {
+    const stored = level === "a level unset does not know" ? "everyone" : level;
+    await savePage(OWNERS[level], stored);
+    await recordLevel(OWNERS[level], authzLevel(readVisibility({ visibility: stored })));
+  }
+  for (const [level, owner] of Object.entries(DELETED)) {
+    await savePage(owner, level);
+    await sql.run(`DELETE FROM appview.record WHERE did = '${owner}' AND collection = '${PAGE_COLLECTION}'`);
+    // What the worker records when it finds no page.
+    await recordLevel(owner, authzLevel(readVisibility(null)));
+  }
+  for (const [level, owner] of Object.entries(REMADE)) {
+    await savePage(owner, level);
+    await sql.run(`DELETE FROM appview.record WHERE did = '${owner}'`);
+    const repo = memoryRepo(owner);
+    repo.fill(undefined, ["public"]);
+    // No profile beside it, so that people search, which answers 50 at most, stays about the others.
+    for (const [path, value] of repo.records) await indexed(owner, path.split("/")[0] ?? "", value, path.split("/")[1]);
+    // What the worker records when it reads the new page.
+    await recordLevel(owner, authzLevel(readVisibility({})));
+  }
+  await indexed(NO_PAGE, "sh.unset.actor.profile", { $type: "sh.unset.actor.profile", displayName: "New" });
+  tokens.set(UNOWNED, await members.signIn(UNOWNED));
+  await sql.run(`DELETE FROM auth.account WHERE "accountId" = '${UNOWNED}'`);
+  await savePage(UNOWNED, "signed-in");
+  await savePage(OUTSIDER, "public");
+  await savePage(UNCLAIMED, "public");
+  await recordLevel(UNCLAIMED, "public");
+  await savePage(NO_LEVEL, undefined);
+  await recordLevel(NO_LEVEL, authzLevel(readVisibility({})));
+  for (const erased of [ERASED, ERASED_LATE]) {
+    await savePage(erased, "public");
+    await recordLevel(erased, "public");
+    await sql.run(`INSERT INTO app.erased_member (did) VALUES ('${erased}');
+      DELETE FROM app.oauth_session WHERE did = '${erased}'`);
+    await facts.forgetMember(erased);
+  }
+  await recordLevel(ERASED_LATE, "public");
+  const erasures = createErasedMembers(pool, { pool, log }, (_did, work) => work(new AbortController().signal));
+  for (const [name, back] of Object.entries(RETURNED)) {
+    await savePage(back, name);
+    const level = authzLevel(readVisibility({ visibility: name }));
+    await recordLevel(back, level);
+    await sql.run(`INSERT INTO app.erased_member (did) VALUES ('${back}')`);
+    await facts.forgetMember(back);
+    await erasures.returned(back, false);
+    await fga.access.facts.recordProfileVisibility(back, level);
+  }
+  // Their PDS ended unset's grant with the account, so only their records can still show them.
+  for (const owner of Object.values(INACTIVE)) await sql.run(`DELETE FROM app.oauth_session WHERE did = '${owner}'`);
+  for (const [level, owner] of Object.entries(STRICTER)) {
+    await savePage(owner, "public");
+    if (level !== "none") await recordLevel(owner, authzLevel(readVisibility({ visibility: level })));
+  }
+  for (const owner of [MISPLACED, HALF_MOVED, ...Object.values(INACTIVE)]) await recordLevel(owner, "public");
+}, 60_000);
+
+afterAll(async () => {
+  await unreachable?.close();
+  await members?.close();
+  await postgres?.stop();
+});
+
+/** Runs `work` with `owner`'s page read again since they came back, at `level`. */
+async function whileRead(owner: Did, level: string, work: () => Promise<void>): Promise<void> {
+  const levels = createProfileLevels(pool);
+  await levels.record(owner, authzLevel(readVisibility({ visibility: level })), await levels.readingNow());
+  try {
+    await work();
+  } finally {
+    await sql.run(`UPDATE app.profile_level SET verified = false WHERE did = '${owner}'`);
+  }
+}
+
+const viewerDid = (viewer: Viewer, owner: Did): Did | null =>
+  viewer === "visitor" ? null : viewer === "owner" ? owner : VIEWERS[viewer];
+
+describe("a member's page and each of its cards", () => {
+  test("the table has all seven levels, and the owners a page each", () => {
+    expect(new Set<string>(LEVELS)).toEqual(new Set([...VISIBILITIES, "a level unset does not know"]));
+    expect(new Set(Object.values(OWNERS)).size).toBe(LEVELS.length);
+  });
+
+  test.each(
+    LEVELS.flatMap((level) =>
+      (Object.entries(SEEN[level]) as [Viewer, Seen][]).map(([viewer, expected]) => [level, viewer, expected] as const),
+    ),
+  )("a page for %s, seen by %s", async (level, viewer, expected) => {
+    const owner = OWNERS[level];
+    expect(await seen(owner, viewerDid(viewer, owner))).toEqual(sorted(expected));
+  });
+
+  test.each(["visitor", "stranger", "follower", "blocked"] as const)(
+    "asking to preview as another audience changes nothing for a %s",
+    async (viewer) => {
+      const owner = OWNERS.friends;
+      expect(await seen(owner, viewerDid(viewer, owner), {}, "?as=chosen")).toBe(NOTHING);
+    },
+  );
+});
+
+describe("a page with something missing", () => {
+  test("a member who saved no page has an empty one, kept from everyone else", async () => {
+    expect(await seen(NO_PAGE, NO_PAGE)).toEqual([]);
+    for (const viewer of [null, VIEWERS.stranger, VIEWERS.follower]) expect(await seen(NO_PAGE, viewer)).toBe(NOTHING);
+  });
+
+  test.each(Object.entries(DELETED))(
+    "a page for %s whose record was deleted elsewhere shows its cards to its owner alone",
+    async (_level, owner) => {
+      for (const viewer of [null, ...Object.values(VIEWERS)]) expect(await seen(owner, viewer)).toBe(NOTHING);
+      expect(await seen(owner, owner)).toEqual(sorted(CARDS));
+      for (const audience of ["public", "followers", "friends", "chosen"])
+        expect(await seen(owner, owner, {}, `?as=${audience}`)).toBe(NOTHING);
+    },
+  );
+
+  test.each([...Object.entries(REMADE), ["no one in particular", NO_LEVEL]] as const)(
+    "a page for %s, made again with no level, shows others only the cards in its public repo",
+    async (_level, owner) => {
+      for (const viewer of [null, ...Object.values(VIEWERS)]) expect(await seen(owner, viewer)).toEqual(["public"]);
+      expect(await seen(owner, owner)).toEqual(sorted(CARDS));
+      for (const audience of ["public", "followers", "friends", "chosen"])
+        expect(await seen(owner, owner, {}, `?as=${audience}`)).toEqual(["public"]);
+      expect(await seen(owner, VIEWERS.stranger, { authorizer: true })).toBe("503 authorization_unavailable");
+    },
+  );
+
+  test("a page for signed-in members whose level was never recorded is kept from them", async () => {
+    expect(await seen(UNOWNED, VIEWERS.stranger)).toBe(NOTHING);
+    expect(await seen(UNOWNED, null)).toBe(NOTHING);
+  });
+
+  test("someone who never signed in here has the public page their records say, and no more", async () => {
+    for (const viewer of [null, VIEWERS.stranger, VIEWERS.blocked]) {
+      expect(await seen(OUTSIDER, viewer)).toEqual(["public"]);
+      expect(await seen(OUTSIDER, viewer, { authorizer: true })).toBe("503 authorization_unavailable");
+    }
+  });
+
+  test.each([
+    ["a public page nobody here owns", UNCLAIMED, NOTHING],
+    ["an erased member's page, its level recorded late", ERASED_LATE, "404 not_found"],
+  ] as const)("%s reaches nobody, though OpenFGA alone would open it", async (_what, owner, answer) => {
+    const resource = { kind: "profile", id: owner } as const;
+    for (const viewer of [null, ...Object.values(VIEWERS)]) {
+      const asker = principalOf(viewer === null ? null : { did: viewer });
+      expect(await deciders.OpenFGA.up.authorizer.may(asker, "read", resource)).toBe("allow");
+      expect(await deciders.Postgres.up.authorizer.may(asker, "read", resource)).toBe("deny");
+      expect(await seen(owner, viewer)).toBe(answer);
+    }
+  });
+
+  test("an erased member has no page for anyone, though their records are still indexed", async () => {
+    for (const viewer of [null, VIEWERS.stranger, VIEWERS.follower, ERASED]) {
+      expect(await seen(ERASED, viewer)).toBe("404 not_found");
+      expect(await seen(ERASED_LATE, viewer)).toBe("404 not_found");
+    }
+  });
+
+  test.each([
+    ["public", "someone signed out", null, ["public"]],
+    ["public", "a member", VIEWERS.stranger, MEMBERS],
+    ["public", "someone they blocked", VIEWERS.blocked, ["public"]],
+    ["public", "a follower", VIEWERS.follower, FOLLOWERS],
+    ["signed-in", "a member", VIEWERS.stranger, MEMBERS],
+    ["signed-in", "a friend", VIEWERS.friend, FRIENDS],
+    ["followers", "a follower", VIEWERS.follower, FOLLOWERS],
+    ["friends", "a friend", VIEWERS.friend, FRIENDS],
+    ["chosen", "someone they chose", VIEWERS.chosen, CHOSEN],
+  ] as const)(
+    "a member back from an erasure has their %s page kept from %s until it is read again",
+    async (level, _who, viewer, then) => {
+      const owner = RETURNED[level];
+      expect(await seen(owner, viewer)).toBe(NOTHING);
+      await whileRead(owner, level, async () => expect(await seen(owner, viewer)).toEqual(sorted(then)));
+    },
+  );
+
+  test("people search lists a member back from an erasure only once their page is read again", async () => {
+    const listed = async () => {
+      const { body } = await ask("/search/people", null);
+      return (body.data as { did: Did }[]).map((person) => person.did);
+    };
+    for (const [level, owner] of Object.entries(RETURNED)) {
+      expect({ level, listed: (await listed()).includes(owner) }).toEqual({ level, listed: false });
+      await whileRead(owner, level, async () => expect(await listed()).toContain(owner));
+    }
+  });
+
+  test("a picture on a card for followers is kept from a follower until the page is read again", async () => {
+    const owner = RETURNED.followers;
+    const [rkey, cid] = ["3n3pfgfshrz2d", "bafkreigh2akiscaildcqabsyg3dfr6chu3fgpregiymsck7e7aqa4s52zy"];
+    const uri = `at://${owner}/sh.unset.embed.image/${rkey}`;
+    const spaces = audiences.get(owner);
+    const path = `${CARD_COLLECTION}/followers`;
+    const text = spaces?.followers.records.get(path);
+    spaces?.followers.records.set(path, {
+      $type: CARD_COLLECTION,
+      content: { $type: "sh.unset.card.pictures", images: [{ image: { uri, cid }, alt: "" }] },
+    });
+    const picture = async () => {
+      const response = await api(
+        {},
+        {
+          libraryImages: { read: async () => ({ ok: false, reason: "not_found" }) },
+          privateImages: { read: async () => ({ ok: true, bytes: new Uint8Array([1]) }) },
+        },
+      ).handle(
+        new Request(`http://backend/users/${owner}/images/${rkey}/${cid}`, {
+          headers: { authorization: `Bearer ${tokens.get(VIEWERS.follower)}` },
+        }),
+      );
+      return response.status;
+    };
+    try {
+      expect(await picture()).toBe(404);
+      await whileRead(owner, "followers", async () => expect(await picture()).toBe(200));
+    } finally {
+      spaces?.followers.records.set(path, text);
+    }
+  });
+
+  test("a caller whose session ended with their account, or ran out, sees what a visitor sees", async () => {
+    const expired = did("expired");
+    tokens.set(expired, await members.signIn(expired));
+    expect(await seen(OWNERS["signed-in"], ERASED)).toBe(NOTHING);
+    await sql.run(`UPDATE auth."session" SET "expiresAt" = now() - interval '1 second' WHERE did = '${expired}'`);
+    expect(await seen(OWNERS["signed-in"], expired)).toBe(NOTHING);
+    expect(await seen(OWNERS.public, expired)).toEqual(["public"]);
+  });
+});
+
+describe("a public page and the authorizer disagree", () => {
+  // The stricter of the two holds (packages/authz/AGENTS.md), for whoever has no session or is blocked as well.
+  test.each([
+    ["for its owner only", STRICTER["owner-only"], NOTHING, NOTHING],
+    ["for signed-in members", STRICTER["signed-in"], NOTHING, MEMBERS],
+    ["at no level", STRICTER.none, NOTHING, NOTHING],
+  ] as const)("a public page the authorizer holds %s", async (_what, owner, open, member) => {
+    expect(await seen(owner, null)).toEqual(open);
+    expect(await seen(owner, VIEWERS.blocked)).toEqual(open);
+    expect(await seen(owner, VIEWERS.stranger)).toEqual(sorted(member));
+    expect(await seen(owner, owner)).toEqual(sorted(CARDS));
+  });
+});
+
+describe("a relationship and the space behind it disagree", () => {
+  const levels = ["public", "signed-in", "followers", "friends"] as const;
+  test.each(levels)("accepted, but let into no space: a page for %s is a stranger's", async (level) => {
+    expect(await seen(OWNERS[level], REVOKED)).toEqual(sorted(SEEN[level].stranger));
+  });
+  test.each(levels)("ended, but still let into the space: a page for %s is a stranger's", async (level) => {
+    expect(await seen(OWNERS[level], ENDED)).toEqual(sorted(SEEN[level].stranger));
+  });
+});
+
+describe("cards the public repo holds for fewer people", () => {
+  beforeAll(async () => {
+    const misplaced = memoryRepo(MISPLACED);
+    misplaced.fill("public", [...CARDS, "everyone"]);
+    await indexRepo(MISPLACED, misplaced.records);
+
+    // The real move, whose last step, the commit that takes the card out of the public repo, does not land.
+    const [open, own] = [memoryRepo(HALF_MOVED), memoryRepo(HALF_MOVED)];
+    open.fill("public", ["public"]);
+    const publicRepo: CardRepo = {
+      ...open.repo,
+      applyWrites: async () => ({ ok: false, failure: "pds_unreachable" }),
+    };
+    const moved = await setCardVisibility(
+      {
+        stores: { public: publicRepo, private: own.repo },
+        files: { read: async () => undefined },
+        narrowings: createPageNarrowings(pool),
+        withdraw: async () => true,
+        now: () => "2026-12-02T12:00:00.000Z",
+      },
+      HALF_MOVED,
+      "public",
+      "cid",
+      "only-me",
+    );
+    expect(moved).toEqual({ ok: false, reason: "pds_unreachable" });
+    personal.set(HALF_MOVED, own);
+    await indexRepo(HALF_MOVED, open.records);
+  });
+
+  test.each(["visitor", "stranger", "follower", "friend", "blocked"] as const)(
+    "a %s is shown only the public ones, whatever the public page lists",
+    async (viewer) => {
+      expect(await seen(MISPLACED, viewer === "visitor" ? null : VIEWERS[viewer])).toEqual(["public"]);
+    },
+  );
+
+  test.each(["visitor", "stranger", "follower", "friend", "blocked"] as const)(
+    "a %s is not shown a card made private whose public copy could not be removed",
+    async (viewer) => {
+      expect(await seen(HALF_MOVED, viewer === "visitor" ? null : VIEWERS[viewer])).toEqual([]);
+    },
+  );
+
+  test("the member sees each of them once", async () => {
+    expect(await seen(MISPLACED, MISPLACED)).toEqual([...CARDS, "everyone"].toSorted());
+    expect(await seen(HALF_MOVED, HALF_MOVED)).toEqual(["public"]);
+  });
+});
+
+describe("an account its host does not serve", () => {
+  beforeAll(async () => {
+    for (const [status, owner] of Object.entries(INACTIVE)) {
+      const repo = memoryRepo(owner);
+      repo.fill("public", ["public"]);
+      await indexRepo(owner, repo.records);
+      served.set(owner, new Map([["sh.unset.actor.profile/self", PROFILE], ...repo.records]));
+      await sql.run(`INSERT INTO appview.account (did, handle, active, status, updated_at)
+        VALUES ('${owner}', '${status}.test', false, '${status}', now())`);
+    }
+  });
+
+  test.each(
+    Object.entries(INACTIVE).flatMap(([status, owner]) =>
+      (["visitor", "stranger", "blocked"] as const).map((viewer) => [status, viewer, owner] as const),
+    ),
+  )("a %s member has no page for a %s while their PDS still serves it", async (_status, viewer, owner) => {
+    expect(await seen(owner, viewer === "visitor" ? null : VIEWERS[viewer])).toBe("404 not_found");
+  });
+
+  test("the member still sees their own page once signed in again", async () => {
+    for (const owner of Object.values(INACTIVE)) {
+      await sql.run(
+        `DELETE FROM auth."user" WHERE id IN (SELECT "userId" FROM auth.account WHERE "accountId" = '${owner}')`,
+      );
+      tokens.set(owner, await members.signIn(owner));
+      expect(await seen(owner, owner)).toEqual(["public"]);
+    }
+  });
+
+  test("they are in no people search, and have no bare page once their records are gone", async () => {
+    const { body } = await ask("/search/people", null);
+    const listed = (body.data as { did: Did }[]).map((person) => person.did);
+    for (const owner of Object.values(INACTIVE)) {
+      expect(listed).not.toContain(owner);
+      const records = served.get(owner);
+      served.delete(owner);
+      await sql.run(`DELETE FROM appview.record WHERE did = '${owner}'`);
+      expect(await seen(owner, null)).toBe("404 not_found");
+      if (records !== undefined) served.set(owner, records);
+    }
+  });
+});
+
+describe("the pages search engines are told of", () => {
+  test("only public pages a visitor may read are listed, whoever decides, and none while it cannot be decided", async () => {
+    const optedIn = [
+      ...Object.values(OWNERS),
+      ...Object.values(STRICTER),
+      ...[NO_LEVEL, UNOWNED, OUTSIDER, ERASED, ERASED_LATE],
+    ];
+    const store = createDiscoverabilityStore(pool);
+    for (const owner of optedIn)
+      await store.save(owner, { searchEngines: true, aiSearch: false, title: "", description: "" });
+    const listed = async (by: Decider, authorizer?: true) => {
+      const { publicPages } = deciders[by][authorizer ? "down" : "up"];
+      const discoverability = createDiscoverability({
+        store,
+        // The records themselves, which an erased member's PDS still serves.
+        pageVisibility: async (owner) => LEVEL_ON_RECORD.get(owner),
+        openToVisitors: (owners) => publicPages.openToVisitors(owners),
+        handleOf: async () => ({ status: "invalid" }),
+      });
+      const path = "/discoverable-profiles?for=search-engines";
+      const { status, body } = await ask(path, null, { by }, {}, { discoverability });
+      expect(status).toBe(200);
+      return (body.data as { did: Did }[]).map((each) => each.did);
+    };
+    for (const by of DECIDERS) {
+      expect({ by, listed: await listed(by) }).toEqual({
+        by,
+        listed: [OWNERS.public, NO_LEVEL, OUTSIDER].toSorted(),
+      });
+      expect(await listed(by, true)).toEqual([]);
+    }
+  });
+});
+
+describe("people search and membership", () => {
+  const found = async (viewer: Did | null) => {
+    const { status, body } = await ask("/search/people", viewer);
+    expect(status).toBe(200);
+    return (body.data as { did: Did }[]).map(({ did: person }) => person);
+  };
+
+  test("a page is listed at the levels others can see, and never for an erased member or an unknown level", async () => {
+    const listed = [
+      ...(["public", "signed-in", "followers", "friends", "chosen"] as const).map((level) => OWNERS[level]),
+      NO_PAGE,
+      NO_LEVEL,
+      UNOWNED,
+    ];
+    const looked = new Set([...Object.values(OWNERS), NO_PAGE, NO_LEVEL, UNOWNED, ERASED, ERASED_LATE]);
+    expect((await found(null)).filter((person) => looked.has(person)).toSorted()).toEqual(listed.toSorted());
+  });
+
+  test("a member with nothing saved has a bare page, a stranger to unset none, and an erased one none", async () => {
+    expect(await ask(`/users/${VIEWERS.stranger}/profile`, null)).toMatchObject({
+      status: 200,
+      body: { did: VIEWERS.stranger, restricted: true, cards: [] },
+    });
+    expect(await seen(did("nobody"), VIEWERS.stranger)).toBe("404 not_found");
+    expect(await seen(ERASED, VIEWERS.stranger)).toBe("404 not_found");
+  });
+});
+
+describe("when a decision cannot be had", () => {
+  const CASES: readonly {
+    without: string;
+    outage: Outage;
+    level: Visibility;
+    viewer: Viewer;
+    shows: string | readonly Card[];
+  }[] = [
+    ...(["visitor", "stranger", "blocked"] as const).map((viewer) => ({
+      without: "the authorizer",
+      outage: { authorizer: true },
+      level: "public" as const,
+      viewer,
+      shows: "503 authorization_unavailable",
+    })),
+    { without: "the authorizer", outage: { authorizer: true }, level: "public", viewer: "owner", shows: CARDS },
+    {
+      without: "the authorizer",
+      outage: { authorizer: true },
+      level: "signed-in",
+      viewer: "stranger",
+      shows: "503 authorization_unavailable",
+    },
+    { without: "the authorizer", outage: { authorizer: true }, level: "signed-in", viewer: "visitor", shows: NOTHING },
+    { without: "the authorizer", outage: { authorizer: true }, level: "only-me", viewer: "stranger", shows: NOTHING },
+    {
+      without: "the viewer's grant",
+      outage: { viewerGrant: true },
+      level: "public",
+      viewer: "follower",
+      shows: MEMBERS,
+    },
+    {
+      without: "the viewer's grant",
+      outage: { viewerGrant: true },
+      level: "followers",
+      viewer: "follower",
+      shows: "503 pds_unreachable",
+    },
+    {
+      without: "the viewer's grant",
+      outage: { viewerGrant: true },
+      level: "chosen",
+      viewer: "chosen",
+      shows: "503 pds_unreachable",
+    },
+    {
+      without: "the viewer's grant",
+      outage: { viewerGrant: true },
+      level: "only-me",
+      viewer: "chosen",
+      shows: NOTHING,
+    },
+    { without: "the owner's blocks", outage: { blocks: true }, level: "public", viewer: "follower", shows: ["public"] },
+    { without: "the owner's blocks", outage: { blocks: true }, level: "followers", viewer: "follower", shows: NOTHING },
+  ];
+
+  test.each(CASES)("without $without, a page for $level seen by $viewer", async ({ outage, level, viewer, shows }) => {
+    const shown = await seen(OWNERS[level], viewerDid(viewer, OWNERS[level]), outage);
+    expect(shown).toEqual(typeof shows === "string" ? shows : shows.toSorted());
+  });
+});
+
+test("a page for followers needs no authorizer, only to know from Postgres that it is not closed", async () => {
+  const asked = (by: Decider) => seenBy(OWNERS.followers, VIEWERS.follower, { by, authorizer: true }, "");
+  // Without OpenFGA, and without Postgres.
+  expect(await asked("OpenFGA")).toEqual(sorted(FOLLOWERS));
+  expect(await asked("Postgres")).toBe("503 authorization_unavailable");
+});
+
+/** The members each protected operation was reached for, in order. */
+let reached: (Did | undefined)[] = [];
+/** An operation that is told its member, or finds them by the request's session, and answers `answer`. */
+const forMember =
+  <T>(answer: T) =>
+  async (member: Did): Promise<T> => {
+    reached.push(member);
+    return answer;
+  };
+const forSession =
+  <T>(answer: T) =>
+  async (headers: Headers): Promise<T> => {
+    reached.push((await members.sessions.current(headers))?.did);
+    return answer;
+  };
+
+/**
+ * One route for each thing a route can need (route-policies.test.ts lists every route with its need), and the status
+ * it gives once its operation, a stand-in here, has answered.
+ */
+const OWN_ROUTES: readonly [need: string, route: string, body: unknown, done: number][] = [
+  ["profile read", "GET /me/profile", undefined, 502],
+  ["profile update", "PATCH /me/page", { visibility: "public" }, 502],
+  ["account manage_security", "GET /me/passkeys", undefined, 200],
+  ["account read_notifications", "GET /me/notifications", undefined, 200],
+  [
+    "account manage_notifications",
+    "POST /me/notifications/seen",
+    { upTo: "00000000-0000-4000-8000-000000000001" },
+    204,
+  ],
+  ["account delete", "GET /me/account/deletion-request", undefined, 200],
+  ["account export", "GET /me/export", undefined, 403],
+];
+const OPERATIONS: Parameters<typeof testDeps>[0] = {
+  profiles: { get: forMember({ ok: false, reason: "failed" }) },
+  pages: { set: forMember({ ok: false, reason: "failed" }) },
+  passkeys: {
+    list: forSession({ ok: true, passkeys: [] }),
+    gate: async () => null,
+    takeStepUp: async () => null,
+  },
+  notifications: {
+    list: forSession({ ok: true, list: { entries: [], count: 0, more: false } }),
+    markSeen: forSession({ ok: true }),
+  },
+  deletionRequests: { ...testDeps().deletionRequests, current: forSession(null) },
+  exportOf: forMember("sign_in_again" as const),
+};
+
+describe("a member's own routes", () => {
+  beforeEach(() => {
+    reached = [];
+  });
+
+  test.each(DECIDERS.flatMap((by) => OWN_ROUTES.map((each) => [by, ...each] as const)))(
+    "decided by %s, %s: %s reaches its operation only for the owner on record",
+    async (by, _need, route, body, done) => {
+      const [method = "", path = ""] = route.split(" ");
+      const init = { method, ...(body === undefined ? {} : { body: JSON.stringify(body) }) };
+      const refused = async (caller: Did | null, outage: Outage = {}) => {
+        const { status, body: answer } = await ask(path, caller, { ...outage, by }, init, OPERATIONS);
+        return `${status} ${String(answer.code)}`;
+      };
+      expect(await refused(UNOWNED)).toBe("403 forbidden");
+      expect(await refused(null)).toBe("401 no_session");
+      expect(await refused(ERASED)).toBe("401 no_session");
+      expect(await refused(VIEWERS.stranger, { authorizer: true })).toBe("503 authorization_unavailable");
+      expect(reached).toEqual([]);
+      expect((await ask(path, VIEWERS.stranger, { by }, init, OPERATIONS)).status).toBe(done);
+      expect(reached).toEqual([VIEWERS.stranger]);
+    },
+  );
+
+  test("a notification's id does nothing in another member's hands", async () => {
+    const [mine, theirs] = [VIEWERS.stranger, VIEWERS.follower];
+    const store = createNotificationStore(pool);
+    const notifications = createNotifications(
+      store,
+      (headers) => members.sessions.viewer(headers),
+      async () => ({ status: "invalid" }),
+    );
+    const as = (viewer: Did, path: string, body?: unknown) =>
+      ask(path, viewer, {}, body === undefined ? {} : { method: "POST", body: JSON.stringify(body) }, {
+        notifications,
+      });
+    // Theirs is the older one, so reading or dismissing up to mine would reach it.
+    for (const member of [theirs, mine]) {
+      const viewer = await members.sessions.viewer(new Headers({ authorization: `Bearer ${tokens.get(member)}` }));
+      if (viewer === null) throw new Error("no session");
+      await store.insert(viewer.userId, { reason: "plugin", plugin: "one", text: member }, undefined);
+    }
+    const inbox = async (viewer: Did) => {
+      const { status, body } = await as(viewer, "/me/notifications");
+      expect(status).toBe(200);
+      return { entries: body.data as { id: string; text: string; seen: boolean }[], count: body.count };
+    };
+    const before = await inbox(mine);
+    expect(before.entries.map((entry) => [entry.text, entry.seen])).toEqual([[mine, false]]);
+    const id = before.entries[0]?.id;
+    expect((await as(theirs, "/me/notifications/seen", { upTo: id })).status).toBe(204);
+    expect((await as(theirs, "/me/notifications/dismissals", { ids: [id] })).status).toBe(204);
+    expect((await as(theirs, "/me/notifications/dismissals", { upTo: id })).status).toBe(204);
+    expect((await as(theirs, `/me/notifications?cursor=${id}`)).body.data).toEqual([]);
+    expect(await inbox(mine)).toEqual(before);
+    expect((await inbox(theirs)).entries.map((entry) => [entry.text, entry.seen])).toEqual([[theirs, false]]);
+    // The same calls by the member the entry belongs to do take effect.
+    expect((await as(mine, "/me/notifications/dismissals", { ids: [id] })).status).toBe(204);
+    expect((await inbox(mine)).entries).toEqual([]);
+  });
+});

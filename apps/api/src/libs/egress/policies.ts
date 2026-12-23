@@ -35,7 +35,7 @@ export const plc: Policy = {
   hosts: ["plc.directory"],
 };
 
-/** Bluesky's public AppView, for an account's public history elsewhere on the network (domains/trust). */
+/** Bluesky's public AppView, for an account's public history elsewhere on the network (shared/trust.ts). */
 export const networkHistory: Policy = {
   name: "network-history",
   kind: "fixed",

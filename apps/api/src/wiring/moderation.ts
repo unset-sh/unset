@@ -1,5 +1,5 @@
-// Keeping members safe: new accounts earn trust (domains/trust), members' reports go to the moderation service, and
-// the automatic text checks (domains/text-safety) flag to Ozone as unset's own reports.
+// Keeping members safe: new accounts earn trust (shared/trust.ts), members' reports go to the moderation service, and
+// the automatic text checks (shared/text-safety) flag to Ozone as unset's own reports.
 import { createNetworkHistory } from "../libs/atproto/network-history.ts";
 import { createAccountReports } from "../libs/atproto/pds/report.ts";
 import { createMemberJoined, createStrongSignIn } from "../libs/auth/member-user.ts";
@@ -10,11 +10,11 @@ import { watchListFile } from "../libs/text-lists/index.ts";
 import { createDailyCounts, createLocalDailyCounts } from "../libs/valkey/daily-counts.ts";
 import { reportOnce } from "../libs/valkey/report-once.ts";
 import { ConfigError, exitOnConfigError } from "@unset-sh/server-kit";
-import { type Did, parseDid } from "../domains/identity/index.ts";
-import { reportedAccount } from "../domains/moderation/report.ts";
-import { EMPTY_LISTS } from "../domains/text-safety/lists.ts";
-import { createTextSafety } from "../domains/text-safety/screen.ts";
-import { createTrust } from "../domains/trust/trust.ts";
+import { type Did, parseDid } from "../shared/identity/index.ts";
+import { reportedAccount } from "../shared/reports/report.ts";
+import { EMPTY_LISTS } from "../shared/text-safety/lists.ts";
+import { createTextSafety } from "../shared/text-safety/screen.ts";
+import { createTrust } from "../shared/trust.ts";
 import { warnOnFailure } from "../shared/log/index.ts";
 import type { GraphWiring } from "./graph.ts";
 import type { Stores } from "./stores.ts";

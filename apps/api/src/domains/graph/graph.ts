@@ -10,7 +10,7 @@
 // Unset stores none of this, only what a member ended until the records say so too (./ended.ts): the inbox is read when the member opens it, and the notices in it bring the
 // member's own records up to date then. Every step is safe to repeat, so a failure part way is finished by the next.
 // This file composes the steps, each in its own file, behind the member's lock and the public copies.
-import type { Did } from "../identity/index.ts";
+import type { Did } from "../../shared/identity/index.ts";
 import type { Audience } from "../../shared/records/audience.ts";
 import { createBlocks } from "./blocks.ts";
 import { createChosen } from "./chosen.ts";

@@ -1,6 +1,6 @@
-// What other modules call to keep a limited new member to their limits (src/domains/trust/trust.ts `createTrust`).
+// What other modules call to keep a limited new member to their limits (src/shared/trust.ts `createTrust`).
 // No Elysia here.
-import type { Trust } from "../../domains/trust/trust.ts";
+import type { Trust } from "../../shared/trust.ts";
 
 export type TrustPort = Pick<Trust, "allow" | "refund" | "mayMessage" | "newcomer" | "hold">;
 

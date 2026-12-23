@@ -7,7 +7,7 @@ import type { Client } from "@atproto/lex-client";
 import { toJson } from "@unset-sh/lexicons";
 import type { StoredBlob } from "../../../shared/records/profile.ts";
 import type { AvatarPorts } from "../../../domains/profile/generated-avatar.ts";
-import type { Did } from "../../../domains/identity/index.ts";
+import type { Did } from "../../../shared/identity/index.ts";
 import type { StoreFailure } from "../../../shared/store-failure.ts";
 import { failureOf, operationContext, RECORD_OPERATION_MS } from "./record-store.ts";
 import type { PdsCall } from "./repo-record.ts";
@@ -25,7 +25,7 @@ async function uploadBlob(client: Client, bytes: Uint8Array, encoding: "image/we
 }
 
 /**
- * The card picture port (domains/page/card-repo.ts `uploadPicture`): one WebP a draft holds, to the member's own
+ * The card picture port (shared/documents/card-repo.ts `uploadPicture`): one WebP a draft holds, to the member's own
  * PDS, under `blob:image/webp` (oauth/scopes.ts). Its own deadline, as one avatar upload has.
  */
 export function createWebpUpload(pdsCall: PdsCall, operationMs = AVATAR_UPLOAD_MS) {

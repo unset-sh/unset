@@ -20,7 +20,7 @@ export const PAGE_NSIDS = [PROFILE_NSID, "sh.unset.actor.page", "sh.unset.card"]
 /** The generated avatar's pictures, uploaded as PNG blobs. Asked for, not part of REQUIRED_GRANT. */
 export const AVATAR_BLOB_SCOPE = "blob:image/png";
 
-/** Card pictures (domains/page/own-documents.ts): a draft's WebP file and the library image record that holds it. Optional. */
+/** Card pictures (shared/documents/own-documents.ts): a draft's WebP file and the library image record that holds it. Optional. */
 export const PICTURE_SCOPES = ["blob:image/webp", "repo:sh.unset.embed.image"] as const;
 
 /** The member's encrypted chat key copy (pds/space-repo.ts createChatKeyCopies): a JSON ciphertext blob named by a record in their private space. Optional. */
@@ -34,7 +34,7 @@ export const allowsKeyCopy = (granted: string): boolean =>
 export const PRIVATE_SPACE = "sh.unset.space.private";
 
 /**
- * The member's chosen look (domains/profile/style.ts): an accent and a typeface pairing, public in their repo. Asked
+ * The member's chosen look (shared/documents/style.ts): an accent and a typeface pairing, public in their repo. Asked
  * for, not part of REQUIRED_GRANT: a member signed in before it was asked for keeps their session, and a style save
  * stops with `scope_missing` until they sign in again.
  */
@@ -73,7 +73,7 @@ export const SPACES_SCOPE = new IncludeScope(sh.unset.authSpaces.main.nsid)
   .join(" ");
 
 /**
- * Whether the member's email is confirmed (domains/identity/email.ts, pds/email-check.ts). The PDS leaves `email` and
+ * Whether the member's email is confirmed (shared/identity/email.ts, pds/email-check.ts). The PDS leaves `email` and
  * `emailConfirmed` out of com.atproto.server.getSession unless the grant allows `account:email` read. Optional; the
  * address itself is never kept or logged.
  */

@@ -3,7 +3,7 @@
 // manifest of content hashes and times shows the package unaltered. Packages live apart from member data, outside
 // account deletion; who may open one, and when they are destroyed, is in docs/domains.md.
 import { createHash, randomUUID } from "node:crypto";
-import type { Did } from "../identity/index.ts";
+import type { Did } from "../../shared/identity/index.ts";
 import type { EvidenceKeeper, MatchedUpload } from "./safety.ts";
 
 export type EvidenceManifest = {

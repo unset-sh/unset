@@ -3,7 +3,7 @@
 // (accounts.check.ts). A gate in front of either cuts, delays or loses answers.
 import { TokenRefreshError } from "@atproto/oauth-client";
 import { recordCid } from "@unset-sh/lexicons";
-import type { Did } from "../../domains/identity/index.ts";
+import type { Did } from "../../shared/identity/index.ts";
 import type { Logger } from "../../shared/log/index.ts";
 import { loopbackFetch } from "../egress/test-loopback.ts";
 import { createPdsCall } from "./pds/pds-call.ts";

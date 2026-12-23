@@ -4,7 +4,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import { MIGRATIONS } from "@unset-sh/db/migrate";
-import type { Did } from "../../domains/identity/index.ts";
+import type { Did } from "../../shared/identity/index.ts";
 import { parseOccurrence, raiseFor } from "../../domains/plugins/events.ts";
 import type { InstallationState } from "../../domains/plugins/index.ts";
 import { createPluginInstallations } from "./plugin-installations.ts";

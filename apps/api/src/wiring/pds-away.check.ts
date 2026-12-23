@@ -8,16 +8,16 @@
 // It fails, not skips, without them.
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { createPublicPages } from "../domains/authz/public-page.ts";
-import type { Did } from "../domains/identity/index.ts";
-import { CARD_COLLECTION } from "../domains/page/public-page.ts";
-import { IMAGE_COLLECTION } from "../domains/page/page-commit.ts";
-import { PAGE_COLLECTION } from "../domains/page/visibility.ts";
+import { createPublicPages } from "../shared/authz/public-page.ts";
+import type { Did } from "../shared/identity/index.ts";
+import { CARD_COLLECTION } from "../shared/documents/public-page.ts";
+import { IMAGE_COLLECTION } from "../shared/documents/page-commit.ts";
+import { PAGE_COLLECTION } from "../shared/documents/visibility.ts";
 import { DISCOVERABILITY_OFF } from "../domains/profile/discoverability.ts";
 import { PROFILE_COLLECTION } from "../shared/records/profile.ts";
-import { STYLE_COLLECTION } from "../domains/profile/style.ts";
-import { internalApi } from "../server/http/internal-api.ts";
-import { testDeps } from "../server/http/test-deps/index.ts";
+import { STYLE_COLLECTION } from "../shared/documents/style.ts";
+import { internalApi } from "../app.ts";
+import { testDeps } from "../app-tests/test-deps/index.ts";
 import type { Logger } from "../shared/log/index.ts";
 import type { JobsWiring } from "./jobs.ts";
 import { wirePageCards } from "./page-cards.ts";

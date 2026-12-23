@@ -5,9 +5,9 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { createGraph, type GraphPorts } from "../domains/graph/graph.ts";
 import { A as OWNER, B as READER, world } from "../domains/graph/test-world.ts";
-import type { Did } from "../domains/identity/index.ts";
-import { CARD_COLLECTION, type PublicRecordRead } from "../domains/page/public-page.ts";
-import { MAIN_PAGE, PAGE_COLLECTION } from "../domains/page/visibility.ts";
+import type { Did } from "../shared/identity/index.ts";
+import { CARD_COLLECTION, type PublicRecordRead } from "../shared/documents/public-page.ts";
+import { MAIN_PAGE, PAGE_COLLECTION } from "../shared/documents/visibility.ts";
 import { startTestMembers } from "../libs/auth/test-members.ts";
 import { createAudiencePages } from "../libs/atproto/audience-pages.ts";
 import { createAccessEnded } from "../libs/postgres/access-ended.ts";
@@ -15,7 +15,7 @@ import { createGraphDue } from "../libs/postgres/graph-due.ts";
 import { createMemberExport } from "../libs/postgres/member-export.ts";
 import type { Pool } from "../libs/postgres/pool.ts";
 import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
-import { WEB_ORIGIN } from "../server/http/test-deps/index.ts";
+import { WEB_ORIGIN } from "../app-tests/test-deps/index.ts";
 import { removalApi } from "./test-removal-api.ts";
 
 type Audience = "followers" | "friends" | "chosen";

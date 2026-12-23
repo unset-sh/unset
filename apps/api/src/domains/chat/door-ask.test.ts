@@ -1,6 +1,6 @@
 // A door envelope's claims to its question: exactly the fields its `cmd` names, signed by the door, each in its form.
 import { describe, expect, test } from "bun:test";
-import type { Did } from "../identity/index.ts";
+import type { Did } from "../../shared/identity/index.ts";
 import type { Localpart } from "./account.ts";
 import { parseDoorAsk } from "./door-ask.ts";
 

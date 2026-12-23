@@ -1,6 +1,6 @@
 // A community's Activity: who joined, from the membership records in its members space, and, for whoever admits
 // people, who is asking to join. Newest first, a page at a time.
-import type { Did } from "../identity/index.ts";
+import type { Did } from "../../shared/identity/index.ts";
 
 export const ACTIVITY_PAGE = 50;
 

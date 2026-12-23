@@ -1,7 +1,7 @@
 // Finishing what a member ended (./ended.ts): the records are brought to say it too, and only then is it forgotten. The
 // request that asked tries at once, and the graph job goes on after a failure. Both hold the member's lock.
-import { within } from "../../shared/within.ts";
-import type { Did } from "../identity/index.ts";
+import { within } from "../../utils/within.ts";
+import type { Did } from "../../shared/identity/index.ts";
 import type { Context } from "./context.ts";
 import { type Ended, type EndedAction, type Finished, isEnded, type Seen } from "./ended.ts";
 import { fail, grantGone, OK, type Outcome } from "./types.ts";

@@ -1,9 +1,9 @@
 // Test support: one copy of the API as two members see it, for the tests of what someone still gets after access was
 // ended. Sessions, permissions, locks and rows are real, in Postgres; the caller brings the members' data servers, in
 // memory (access-removal.integration.test.ts) or real (access-removal.check.ts).
-import { createPublicPages } from "../domains/authz/public-page.ts";
+import { createPublicPages } from "../shared/authz/public-page.ts";
 import { createGraph, type GraphPorts } from "../domains/graph/graph.ts";
-import type { Did } from "../domains/identity/index.ts";
+import type { Did } from "../shared/identity/index.ts";
 import type { createAudiencePages } from "../libs/atproto/audience-pages.ts";
 import { didDocument, online, plcAnswering } from "../libs/atproto/identity.fake.ts";
 import { createPublicProfiles } from "../libs/atproto/public-profile.ts";
@@ -15,8 +15,8 @@ import { createMembers } from "../libs/postgres/members.ts";
 import { createPageNarrowings } from "../libs/postgres/page-narrowings.ts";
 import type { Pool } from "../libs/postgres/pool.ts";
 import { createLogger } from "../shared/log/index.ts";
-import { internalApi } from "../server/http/internal-api.ts";
-import { testDeps } from "../server/http/test-deps/index.ts";
+import { internalApi } from "../app.ts";
+import { testDeps } from "../app-tests/test-deps/index.ts";
 
 const log = createLogger({ service: "backend", commit: "0".repeat(40), env: "test", write: () => undefined });
 

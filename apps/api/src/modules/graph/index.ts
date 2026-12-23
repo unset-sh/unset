@@ -1,12 +1,12 @@
 // Follows, friendships and the requests between members, and who the caller picked for their "People I choose"
 // pages. Each route acts as the caller, on their own records and the other account's inbox (src/domains/graph).
 import { Elysia } from "elysia";
-import type { Authorizer } from "../../domains/authz/index.ts";
+import type { Authorizer } from "../../shared/authz/index.ts";
 import { CHOSEN_LIMIT, type Failure, type Removed } from "../../domains/graph/graph.ts";
-import type { Did, HandleNames } from "../../domains/identity/index.ts";
-import { authz } from "../../server/http/route-guards.ts";
-import { ALWAYS, Problem, problem } from "../../server/http/problem.ts";
-import { unreachable } from "../../shared/unreachable.ts";
+import type { Did, HandleNames } from "../../shared/identity/index.ts";
+import { authz } from "../../shared/http/route-guards.ts";
+import { ALWAYS, Problem, problem } from "../../shared/http/problem.ts";
+import { unreachable } from "../../utils/unreachable.ts";
 import type { PublicProfilesPort } from "../profile/contracts.ts";
 import type { SessionsPort } from "../session/contracts.ts";
 import type { TrustPort } from "../trust/contracts.ts";
@@ -27,7 +27,7 @@ import {
   StateBody,
 } from "./model.ts";
 import type { GraphPort } from "./contracts.ts";
-import { within } from "../../shared/within.ts";
+import { within } from "../../utils/within.ts";
 
 export type GraphDeps = {
   readonly sessions: Pick<SessionsPort, "current">;
