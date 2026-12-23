@@ -1174,6 +1174,29 @@ describe("signing in", () => {
     expect(visitor.querySelector('input[name="handle"]')).not.toBeNull();
   });
 
+  test.each([
+    ["account_mismatch", "You signed in as a different account than the one you typed."],
+    ["state_mismatch", "That sign-in was started in another browser or tab."],
+    ["consent_denied", "Sign-in was cancelled at the account's server."],
+  ])("after_%s_a_signed_in_browser_reads_why_and_can_sign_out_first", async (code, why) => {
+    const browser = await signedIn();
+    const held = browser.jar.get("__Host-sid");
+    const answer = await browser.call(`/login?error=login.${code}`);
+    expect(answer.headers["cache-control"]).toContain("no-store");
+    const page = parsed(answer);
+    const text = page.querySelector("main")?.textContent?.replace(/\s+/g, " ");
+    expect(text).toContain(why);
+    expect(text).toContain("This browser is signed in as @alice.example.com. Sign out first to use another account.");
+    // The form would start nothing here.
+    expect(page.querySelector('input[name="handle"]')).toBeNull();
+    expect(browser.jar.get("__Host-sid")).toBe(held);
+    expect(page.querySelector('form[action="/logout"] button')?.textContent).toContain("Sign out");
+    // Nobody signed in: the same reason, with the form.
+    const visitor = parsed(await new Browser().call(`/login?error=login.${code}`));
+    expect(visitor.querySelector("main")?.textContent).toContain(why);
+    expect(visitor.querySelector('input[name="handle"]')).not.toBeNull();
+  });
+
   test("a_backend_that_fails_says_so_and_starts_nothing", async () => {
     state.broken = 500;
     const browser = new Browser();

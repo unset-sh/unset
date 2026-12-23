@@ -14,14 +14,19 @@ export const load: PageServerLoad = async ({ url, locals, cookies, setHeaders })
   // A page's "Sign in" link names where to come back to; the callback reads it from this cookie.
   const next = url.searchParams.get("next");
   if (next !== null && SITE_PATH.test(next)) putCookie(cookies, "next", next);
-  if (error === "login.other_account" && locals.member !== undefined) {
-    // Names the member, so no cache keeps it.
+  if (error !== null && locals.member !== undefined) {
+    // The form starts nothing in a signed-in browser: one browser, one account, and only signing out makes room for
+    // another. Names the member, so no cache keeps it.
     setHeaders({ "cache-control": "private, no-store", vary: "Cookie" });
     const { did, token } = locals.member;
     const found = await services()
       .accounts.identity(did, token, locals.deadline)
       .catch(() => null);
-    return { error: null, signedInAs: { handle: found?.ok ? found.handle : null } };
+    return {
+      // The page's own words say this one, now that it knows who is signed in.
+      error: error === "login.other_account" ? null : messageOf(error),
+      signedInAs: { handle: found?.ok ? found.handle : null },
+    };
   }
   return { error: error === null ? null : messageOf(error), signedInAs: null };
 };

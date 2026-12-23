@@ -20,6 +20,9 @@
     <Card.Root class="w-full" role="region" aria-labelledby="signed-in-title">
       <Card.Header>
         <Card.Title><h1 id="signed-in-title">You are already signed in</h1></Card.Title>
+        {#if data.error !== null}
+          <p class="m-0 text-sm font-medium">{data.error}</p>
+        {/if}
         <Card.Description>
           This browser is signed in as {data.signedInAs.handle === null
             ? "someone else"
