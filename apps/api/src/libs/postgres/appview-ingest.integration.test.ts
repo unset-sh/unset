@@ -273,6 +273,13 @@ describe("the index compared with a member's PDS", () => {
     expect(await pageChanges()).toBe(1);
   });
 
+  test("a copy of a type meant for a space goes, though the PDS still has it", async () => {
+    const mute = { $type: "sh.unset.graph.mute" };
+    await store().apply(at(mute.$type, KEYS.same, OLD, mute));
+    await store().compare(OWNER, READ, [mute.$type], [listed(mute.$type, KEYS.same, mute)]);
+    expect(await held()).toEqual({});
+  });
+
   test("a main page deleted unseen queues the page work too", async () => {
     await store().apply(at("sh.unset.actor.page", "self", OLD, page("only-me")));
     await db.owner`DELETE FROM appview.page_change WHERE did = ${OWNER}`;

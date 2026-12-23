@@ -8,6 +8,7 @@
 // Keep a deleted revision per account before the indexer reads any feed that replays more.
 import type { SQL } from "bun";
 import { asIndexed, isMainPage, type TapEvent } from "../tap/event.ts";
+import { PUBLIC_RECORDS } from "../tap/public-records.ts";
 
 type RecordEvent = Omit<Extract<TapEvent, { type: "record" }>, "id" | "type">;
 
@@ -80,7 +81,7 @@ export function createIndexWriter(pool: SQL) {
     /**
      * Makes the index's records of `did` in `collections` what the PDS had at `rev`: `listed`, every record it holds in
      * them. Tap never reports some deletes (indigo #1561) nor what it could not check. A write newer than `rev` is
-     * left alone. A record missing here is not added: a delete Tap reported since `rev` leaves nothing to tell it by.
+     * left alone, and one of a type that is not public goes. A record missing here is not added: a delete Tap reported since `rev` leaves nothing to tell it by.
      */
     async compare(
       did: string,
@@ -97,7 +98,7 @@ export function createIndexWriter(pool: SQL) {
         const done = { removed: 0, corrected: 0 };
         for (const { collection, rkey, cid } of rows) {
           const now = there.get(`${collection}/${rkey}`);
-          if (now?.cid === cid) continue;
+          if (now?.cid === cid && PUBLIC_RECORDS.has(collection)) continue;
           const write =
             now === undefined
               ? ({ action: "delete" } as const)

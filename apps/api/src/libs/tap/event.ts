@@ -5,8 +5,9 @@
 // page is stored as the repo holds it instead, since a missing page reads as public and its visibility must apply. One
 // nested too deep to handle is treated the same, and of a main page only the plain fields, its visibility among them:
 // the depth is checked before the parse, and what lies below those fields is never parsed.
-import { fromJson, recordSchema } from "@unset-sh/lexicons";
+import { fromJson } from "@unset-sh/lexicons";
 import { cutBelow, nestedTooDeep } from "../../utils/json-depth.ts";
+import { PUBLIC_RECORDS } from "./public-records.ts";
 
 export type TapEvent =
   | {
@@ -49,9 +50,9 @@ const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 const str = (value: unknown, pattern: RegExp) => typeof value === "string" && pattern.test(value);
 
-/** Whether `value` is a valid record of `collection`; a collection with no lexicon, or a value it cannot read, is not. */
+/** Whether `value` is a valid record of `collection`; one that is not public, or a value it cannot read, is not. */
 function matchesLexicon(collection: string, value: object): boolean {
-  const lexicon = recordSchema(collection);
+  const lexicon = PUBLIC_RECORDS.get(collection);
   if (lexicon === undefined) return false;
   try {
     return lexicon.$safeParse(fromJson(value)).success;
@@ -62,7 +63,7 @@ function matchesLexicon(collection: string, value: object): boolean {
 
 type RecordWrite = Extract<TapEvent, { type: "record" }>["write"];
 
-/** What the index holds of a record's version: nothing when its lexicon refuses it, except of a main page (above). */
+/** What the index holds of a record's version: nothing when its type is not public or its lexicon refuses it, except of a main page (above). */
 export const asIndexed = (collection: string, rkey: string, write: RecordWrite): RecordWrite =>
   write.action === "delete" || isMainPage(collection, rkey) || matchesLexicon(collection, write.value)
     ? write
