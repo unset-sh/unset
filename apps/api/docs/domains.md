@@ -331,6 +331,8 @@ makes the next (`libs/atproto/pds/space-fence.ts`,
 A delete, an edit or a layout that arrives after a later batch is refused whole, and the caller reads the page again.
 Before a card's other copy goes, the page of the copy that stays is written, which ends the fence every older batch was
 built on.
+Before copies for an audience are made, the turn ends the personal space's fence as well, unless its own save has just
+done so. A save that outlived its turn then cannot change the page after it was read.
 A change to one card that is answered `busy` has begun nothing, so a card the member wanted to close stays as visible as
 it was. Only the whole page's level holds before its turn (`level-turns.ts`). It also stops what has the turn: a save, a
 card being opened or a change to a picture asks before each write whether the member chose again who sees the page, and

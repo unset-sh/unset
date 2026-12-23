@@ -197,12 +197,17 @@ export async function publishPage(
     readonly narrowings: Pick<Narrowings, "of">;
     readonly private: CardRepo;
     readonly audiences: AudienceStores;
+    /**
+     * Has the PDS refuse a batch to the private page that is still on its way, before the page is read: one that landed
+     * after that would leave the copies with what the member has changed. False when that is not certain.
+     */
+    readonly refuseLate: () => Promise<boolean>;
     /** Whether the member's account is active. */
     readonly active: (did: Did) => Promise<boolean>;
   },
 ): Promise<boolean> {
   const level = await pages.cardsLevel(did);
-  if (level === null) return false;
+  if (level === null || !(await stores.refuseLate())) return false;
   const held = await narrowings.of(did);
   const gone = gonePictures(did, held);
   return publishAudience(did, level, {

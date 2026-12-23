@@ -107,7 +107,22 @@ export function wirePageCards(
     ...levels.narrowings,
     begin: pageLease.only(levels.narrowings.begin),
   };
-  const pageCards = { public: pageLease.guard(createCardRepo(pdsCall)), private: guardedSpace(PRIVATE_SPACE) };
+  const privateCards = guardedSpace(PRIVATE_SPACE);
+  /** The turns whose last batch to the private page has landed: no batch from before it can any more. */
+  const settledTurns = new WeakSet<object>();
+  const pageCards = {
+    public: pageLease.guard(createCardRepo(pdsCall)),
+    private: {
+      ...privateCards,
+      applyWrites: async (...batch: Parameters<typeof privateCards.applyWrites>) => {
+        const turn = pageLease.spaces();
+        if (turn !== undefined) settledTurns.delete(turn);
+        const saved = await privateCards.applyWrites(...batch);
+        if (turn !== undefined && saved.ok) settledTurns.add(turn);
+        return saved;
+      },
+    },
+  };
   const profiles = createProfileStore(pdsCall);
   const dropAvatar: PictureDeletion["dropAvatar"] = async (did, file) =>
     pageLease.held() ? dropAvatarIn(profiles)(did, file) : { ok: false, reason: "pds_unreachable" };
@@ -140,6 +155,10 @@ export function wirePageCards(
         narrowings,
         private: createSpaceCardRepo(pdsCall, PRIVATE_SPACE, pageLease.spaces),
         audiences: audienceStores,
+        refuseLate: async () => {
+          const turn = pageLease.spaces();
+          return (turn !== undefined && settledTurns.has(turn)) || privateCards.refuseLate(did);
+        },
         active,
       });
       if (!published) log.warn("page.audience_unpublished");

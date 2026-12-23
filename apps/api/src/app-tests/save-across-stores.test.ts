@@ -66,6 +66,7 @@ function world() {
         narrowings,
         private: own.repo,
         audiences,
+        refuseLate: async () => true,
         active: async () => true,
       }),
   });
