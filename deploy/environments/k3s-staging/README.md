@@ -261,7 +261,7 @@ This runs one of them as the `migrate` Job runs, with its image and login; for `
 ./cluster.sh kubectl -n unset logs -f job/plugin-switch
 ```
 
-It has not been run on a cluster yet. `smoke.ts` uses the Hello plugin, so approve it first.
+It prints `on, change <number>`. `smoke.ts` uses the Hello plugin, so approve it first.
 
 ## When a node stops
 
