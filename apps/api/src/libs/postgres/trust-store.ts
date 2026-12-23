@@ -23,7 +23,8 @@ export function createTrustStore(pool: Pool): TrustPorts["store"] {
       // A conflict waits for the other first sight, locks its row and returns it, so both answer the one kept.
       const [kept] = (await pool`
         INSERT INTO app.member_trust (did, state, lifts_at, checked_at)
-        VALUES (${did}, ${row.state}, ${row.liftsAt}, ${row.checkedAt})
+        SELECT ${did}::text, ${row.state}::text, ${row.liftsAt}::timestamptz, ${row.checkedAt}::timestamptz
+         WHERE app.hold_account(${did}) = 'here'
         ON CONFLICT (did) DO UPDATE SET state = app.member_trust.state
         RETURNING state, lifts_at, checked_at`) as Row[];
       return kept === undefined ? row : rowOf(kept);
@@ -31,7 +32,8 @@ export function createTrustStore(pool: Pool): TrustPorts["store"] {
     async put(did, row) {
       await pool`
         INSERT INTO app.member_trust (did, state, lifts_at, checked_at, updated_at)
-        VALUES (${did}, ${row.state}, ${row.liftsAt}, ${row.checkedAt}, now())
+        SELECT ${did}::text, ${row.state}::text, ${row.liftsAt}::timestamptz, ${row.checkedAt}::timestamptz, now()
+         WHERE app.hold_account(${did}) = 'here'
         ON CONFLICT (did) DO UPDATE SET state = excluded.state, lifts_at = excluded.lifts_at,
           checked_at = excluded.checked_at, updated_at = excluded.updated_at`;
     },

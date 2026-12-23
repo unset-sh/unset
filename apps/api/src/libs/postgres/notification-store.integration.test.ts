@@ -9,6 +9,7 @@ import { createNotificationStore } from "./notification-store.ts";
 import { createMemberRows } from "./member-rows.ts";
 import { createPluginInstallations } from "./plugin-installations.ts";
 import type { Pool } from "./pool.ts";
+import { signUp } from "./test-account.ts";
 import { startTestPostgres, type TestPostgres } from "./test-database.ts";
 
 let postgres: TestPostgres;
@@ -19,6 +20,10 @@ beforeAll(async () => {
   postgres = await startTestPostgres();
   database = await postgres.migratedDatabase();
   backend = await postgres.connectAs(database, "backend");
+  users = await signUp(
+    admin,
+    ...Array.from({ length: 60 }, (_, n) => `did:plc:${"u".repeat(22)}${"abcdefgh"[n >> 3]}${"abcdefgh"[n & 7]}`),
+  );
 });
 afterAll(() => postgres.stop());
 
@@ -26,7 +31,14 @@ const admin = (text: string) => postgres.sql(database, text);
 // Minutes after an hour ago, so every entry stays inside the 30-day keep window whenever the suite runs.
 const base = Date.now() - 3_600_000;
 const at = (minutes: number) => new Date(base + minutes * 60_000);
-const member = (sessionCreatedAt: Date, userId: string = crypto.randomUUID()): NotificationViewer => ({
+/** Members nobody has been given yet. */
+let users: string[] = [];
+const nextUser = () => {
+  const user = users.pop();
+  if (user === undefined) throw new Error("no member left: sign up more");
+  return user;
+};
+const member = (sessionCreatedAt: Date, userId: string = nextUser()): NotificationViewer => ({
   userId,
   sessionId: crypto.randomUUID(),
   sessionCreatedAt,

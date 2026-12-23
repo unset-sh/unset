@@ -7,6 +7,7 @@ import {
   isAllOff,
 } from "../../modules/profile/discoverability/discoverability.ts";
 import type { Did } from "../../shared/identity/index.ts";
+import { StoreError } from "../../shared/store-error.ts";
 import type { Pool } from "./pool.ts";
 
 type Row = {
@@ -36,13 +37,16 @@ export function createDiscoverabilityStore(pool: Pool): DiscoverabilityStore {
         return;
       }
       // One statement, so two saves at once leave the later one whole, with no read in between.
-      await pool`
+      const saved = await pool`
         INSERT INTO app.discoverability (did, search_engines, ai_search, search_title, search_description, updated_at)
-        VALUES (${did}, ${value.searchEngines}, ${value.aiSearch}, nullif(${value.title}, ''),
-                nullif(${value.description}, ''), now())
+        SELECT ${did}::text, ${value.searchEngines}::boolean, ${value.aiSearch}::boolean, nullif(${value.title}::text, ''),
+               nullif(${value.description}::text, ''), now()
+         WHERE app.hold_account(${did}) = 'here'
         ON CONFLICT (did) DO UPDATE SET search_engines = excluded.search_engines, ai_search = excluded.ai_search,
           search_title = excluded.search_title, search_description = excluded.search_description,
-          updated_at = excluded.updated_at`;
+          updated_at = excluded.updated_at
+        RETURNING did`;
+      if (saved.length === 0) throw new StoreError("store.superseded");
     },
     async optedIn(kind, limit) {
       // Ordered by DID, so a capped list keeps the same members from one fetch to the next.

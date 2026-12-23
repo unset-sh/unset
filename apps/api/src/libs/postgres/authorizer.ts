@@ -189,7 +189,7 @@ export function createProfileLevels(pool: Pool): Pick<AuthzFacts, "readingNow" |
       await pool`
         INSERT INTO app.profile_level AS l (did, visibility, verified, read_at)
         SELECT ${did}::text, ${visibility}::text, true, ${readAt}::timestamptz
-         WHERE NOT EXISTS (SELECT 1 FROM app.erased_member WHERE did = ${did})
+         WHERE app.hold_account(${did}) <> 'gone'
         ON CONFLICT (did) DO UPDATE SET visibility = excluded.visibility, verified = true, read_at = excluded.read_at
           WHERE l.read_at <= excluded.read_at`;
     },
@@ -207,7 +207,7 @@ export function createProfileLevels(pool: Pool): Pick<AuthzFacts, "readingNow" |
       const rows = (await pool`
         INSERT INTO app.profile_level AS l (did, visibility, verified, read_at)
         SELECT did, 'owner-only', false, clock_timestamp() FROM app.member
-         WHERE did = ${did} AND NOT EXISTS (SELECT 1 FROM app.erased_member WHERE did = ${did})
+         WHERE did = ${did} AND app.hold_account(${did}) <> 'gone'
         ON CONFLICT (did) DO UPDATE
           SET visibility = excluded.visibility, verified = excluded.verified, read_at = excluded.read_at
           WHERE (l.verified OR l.read_at = '-infinity') AND l.read_at < excluded.read_at - ${UNREAD}::interval
