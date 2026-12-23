@@ -277,8 +277,8 @@ test.each([
 const lateSaves = {
   "new words for": (_did, _cards, _cid, update) =>
     Promise.resolve([{ op: "update", collection: CARD_COLLECTION, rkey: KEY, record: card("new") }, update("friends")]),
-  "the deletion of": async (did, { narrowings }, cid, update) => {
-    await holdDeletes(narrowings, did, [{ rkey: KEY, cid, delete: true }]);
+  "the deletion of": async (did, { narrowings, pageCards }, cid, update) => {
+    await holdDeletes({ ...pageCards, narrowings }, did, [{ rkey: KEY, cid, delete: true }]);
     return [{ op: "delete", collection: CARD_COLLECTION, rkey: KEY }, update(undefined)];
   },
   "a level for fewer people of": async (did, { narrowings }, cid, update) => {
