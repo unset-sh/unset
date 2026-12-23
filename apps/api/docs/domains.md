@@ -190,6 +190,10 @@ made once the PDS answers, replaces it as any other. A card's own level follows 
 - `PATCH /me/page` and the card's own route answer 200 with `unfinished: "moving"` when the change is recorded but a
   later step failed: it is in effect, and the page job finishes it (`finish-narrowings.ts`). A request works on a page for
   at most five minutes. The cards it has not moved by then are left to the job in the same way, counted in `unmoved`.
+- The cards of a page closed to fewer people leave the repo in one commit, so other apps stop finding them at the same
+  moment. The space holds every private copy before that commit, so whatever stops it, each card is in one of the two
+  (`card-visibility.ts` `closeTogether`). A card with the member's own pictures, one with two versions and one with a
+  change of its own go one by one, and so does every card of a page opened to more people.
 - Both answer 200 with `late: true` when a change to more people is in effect but the copies for followers, friends or
   close friends could not be published. They are [owed](#copies-the-audiences-are-owed) by then, so the page job
   publishes them and nobody has to save again.

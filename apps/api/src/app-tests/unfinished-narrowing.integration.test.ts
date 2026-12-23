@@ -1063,6 +1063,16 @@ const CHANGES: readonly Change[] = [
     holds: async (w) => (await w.own()).page.visibility === "only-me",
     after: { visitor: [], stranger: [], follower: [], friend: [] },
   },
+  {
+    name: "a public page whose cards leave together, now only for the member",
+    cards: [
+      { rkey: SECRET, text: SECRET },
+      { rkey: OTHER, text: OTHER },
+    ],
+    ask: (w) => setPage(w, "only-me"),
+    holds: async (w) => (await w.own()).page.visibility === "only-me",
+    after: { visitor: [], stranger: [], follower: [], friend: [] },
+  },
 ];
 
 /** What `now` shows anyone beyond `most`. */
@@ -1576,11 +1586,19 @@ describe("while a change to fewer people is unfinished", () => {
     expect((await w.everyone()).visitor).toEqual([OTHER, SECRET]);
   });
 
-  test.each([2, 3, 4])(
-    "a page whose turn ends at write %i is closed all the same, and its member is told it goes on",
-    async (at) => {
-      const more = ["third", "fourth"].map((text) => ({ rkey: text, text }));
-      const w = await world([{ rkey: SECRET, text: SECRET }, { rkey: OTHER, text: OTHER }, ...more]);
+  test.each([
+    { at: 2, picture: false },
+    { at: 3, picture: false },
+    // A card with a picture moves by itself.
+    { at: 2, picture: true },
+    { at: 3, picture: true },
+    { at: 4, picture: true },
+  ])(
+    "a page whose turn ends at write $at is closed all the same, and its member is told it goes on (pictures: $picture)",
+    async ({ at, picture }) => {
+      const w = await world(
+        [SECRET, OTHER, "third", "fourth"].map((text) => ({ rkey: text, text, ...(picture ? { picture } : {}) })),
+      );
       const stop = w.gate.stopAt("before a write", at);
       const closing = setPage(w, "only-me");
       await stop.reached;
@@ -1597,6 +1615,26 @@ describe("while a change to fewer people is unfinished", () => {
     },
     20_000,
   );
+
+  test("a page's cards leave the repo in one commit, once the member's space holds every one", async () => {
+    const names = [SECRET, OTHER, "third", "fourth", "fifth"];
+    const w = await world(names.map((text) => ({ rkey: text, text })));
+    const cardsIn = (store: Store) =>
+      [...store.records.keys()].filter((path) => path.startsWith(`${CARD_COLLECTION}/`)).length;
+    // The page's own level is the first write to the repo.
+    const stop = w.gate.stopAt("a write to the repo", 2);
+    const closing = setPage(w, "only-me");
+    await stop.reached;
+    expect([cardsIn(w.open), cardsIn(w.closed)]).toEqual([5, 5]);
+    const next = w.gate.stopAt("a write to the repo", 1);
+    stop.resume();
+    expect(await Promise.race([closing.then(() => "answered"), next.reached.then(() => "another commit")])).toBe(
+      "answered",
+    );
+    expect([cardsIn(w.open), cardsIn(w.closed)]).toEqual([0, 5]);
+    expect((await closing).body.unfinished).toBeUndefined();
+    expect((await texts(w)).toSorted()).toEqual(names.toSorted());
+  });
 
   test("what another app writes to the page while it is being closed is kept, and the page still closes", async () => {
     const w = await world(CARDS);
