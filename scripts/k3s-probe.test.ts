@@ -29,3 +29,15 @@ test("over UDP only an answer is open", async () => {
   await new Promise<void>((resolve) => server.close(() => resolve()));
   expect(await probe("dns", "127.0.0.1", port)).toBe("refused");
 }, 20_000);
+
+test("the one for SearXNG's Python tells the same", async () => {
+  const python = async (port: number) => {
+    const program = new URL("../deploy/environments/k3s-staging/probe.py", import.meta.url).pathname;
+    const child = Bun.spawn(["python3", program, "tcp", "127.0.0.1", String(port)], { stdout: "pipe" });
+    return (await new Response(child.stdout).text()).trim();
+  };
+  const server = Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { data() {} } });
+  expect(await python(server.port)).toBe("open");
+  server.stop(true);
+  expect(await python(server.port)).toBe("refused");
+});

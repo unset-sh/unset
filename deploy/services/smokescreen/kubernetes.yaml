@@ -54,4 +54,5 @@ spec:
           # The image has no shell and answers no health path, so an open port is all there is to ask.
           readinessProbe: { tcpSocket: { port: 4750 } }
           livenessProbe: { tcpSocket: { port: 4750 }, periodSeconds: 20, failureThreshold: 6 }
-          resources: { requests: { cpu: 10m, memory: 32Mi }, limits: { cpu: 250m, memory: 128Mi } }
+          # 2 MiB at rest and 10 with 480 pictures through it (measured on the K3s staging, 2026-12-23).
+          resources: { requests: { cpu: 10m, memory: 16Mi }, limits: { cpu: 250m, memory: 128Mi } }

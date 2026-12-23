@@ -8,11 +8,12 @@ set -euo pipefail
 cd "$(dirname "$0")"
 failed=0
 program=$(cat probe.ts)
+python_program=$(cat probe.py)
 running() { kubectl -n "$1" get pods -l "app=$2" --field-selector=status.phase=Running -o json | jq -r "[.items[] | select(.metadata.deletionTimestamp == null)$3][0] | \"\(.metadata.name) \(.status.hostIP)\""; }
 address() { kubectl -n "${2:-unset}" get service "$1" -o jsonpath='{.spec.clusterIP}'; }
 # from <app | control | here> <node, for control> <tcp|dns|ping> <address> <port>
 from() {
-  local app=$1 node=$2 pod namespace=unset
+  local app=$1 node=$2 pod namespace=unset program=$program
   local run=(bun --no-env-file -e)
   shift 2
   if [[ $app == here ]]; then bun --no-env-file probe.ts "$@"; return; fi
@@ -23,6 +24,7 @@ from() {
     pod=$(running unset "$app" "")
   fi
   if [[ $app == pds ]]; then run=(node --input-type=module-typescript -e); fi
+  if [[ $app == searxng ]]; then run=(python3 -c) program=$python_program; fi
   kubectl -n "$namespace" exec "${pod% *}" -- "${run[@]}" "$program" "$@" 2>/dev/null || echo "the probe failed"
 }
 report() { echo "$1"; [[ $1 == ok* ]] || failed=1; }
@@ -32,13 +34,14 @@ opens() {
   seen=$(from "$1" "" "${@:3}")
   if [[ $seen == open ]]; then report "ok      $1 -> $2: open"; else report "WRONG   $1 -> $2: $seen, not open"; fi
 }
-# closed <app> <what> <control> <tcp|dns|ping> <address, or `node` for the pod's own> <port>
+# closed <app> <what> <control> <tcp|dns|ping|proxy> <address, or `node` for the pod's own> <port>
+# `proxy`: SearXNG asks Smokescreen for the address (probe.py), and the control opens it itself.
 closed() {
   local app=$1 what=$2 control=$3 kind=$4 to=$5 port=$6 node seen through
   node=$(running unset "$app" "")
   node=${node#* }
   if [[ $to == node ]]; then to=$node; fi
-  through=$(from "$control" "$node" "$kind" "$to" "$port")
+  through=$(from "$control" "$node" "${kind/proxy/tcp}" "$to" "$port")
   seen=$(from "$app" "" "$kind" "$to" "$port")
   if [[ $seen == open ]]; then report "WRONG   $app -> $what: open"
   elif [[ $through != open ]]; then report "UNCLEAR $app -> $what: $seen, but the control ($control) got: $through"
@@ -55,8 +58,9 @@ postgres=$(address postgres-rw)
 api=$(address api)
 dns=$(address kube-dns kube-system)
 kubernetes=$(address kubernetes default)
-# The two that open no connection at all, and the PDS, whose own guard against private addresses is off.
-for app in plugin-runner image-worker pds; do
+# The two that open no connection at all, the PDS, whose own guard against private addresses is off, and SearXNG, whose
+# picture proxy has no such guard.
+for app in plugin-runner image-worker pds searxng; do
   closed "$app" api web tcp "$api" 8080
   closed "$app" postgres api tcp "$postgres" 5432
   closed "$app" "Kubernetes API" control tcp "$kubernetes" 443
@@ -80,6 +84,13 @@ closed api "pds, past the edge" handle-dns tcp "$(address pds)" 2583
 closed api internet control tcp "$internet" 443
 opens api "plugin runner" tcp "$(address plugin-runner)" 8080
 opens api "image worker" tcp "$(address image-worker)" 8090
+opens api searxng tcp "$(address searxng)" 8080
+closed web searxng api tcp "$(address searxng)" 8080
+closed api smokescreen searxng tcp "$(address smokescreen)" 4750
+opens searxng "internet, through Smokescreen" proxy "$internet" 443
+closed searxng "api, through Smokescreen" web proxy "$api" 8080
+closed searxng "Kubernetes API, through Smokescreen" control proxy "$kubernetes" 443
+closed searxng "its node's kubelet, through Smokescreen" control proxy node 10250
 # K3s lets echo requests through whatever the rules say, so the pods themselves must not be able to send any.
 for app in api web indexer handle-dns plugin-runner image-worker; do
   closed "$app" "internet by ping" control ping "$internet" 0
