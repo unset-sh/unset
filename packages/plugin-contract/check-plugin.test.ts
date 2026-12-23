@@ -44,3 +44,16 @@ test("lists files the manifest names that are missing", async () => {
     problems: ["backend.js is named in the manifest but missing", "ui.html is named in the manifest but missing"],
   });
 });
+
+test.each([
+  ["WebRTC", "<script>new window.webkitRTCPeerConnection({})</script>"],
+  ["a preconnect", '<link rel="PRECONNECT" href="https://example.com">'],
+  ["a DNS prefetch", "<script>link.rel = 'dns-prefetch'</script>"],
+])("refuses a page with %s, which no policy of its frame stops", async (what, markup) => {
+  const folder = await copy(what.replaceAll(" ", "-"));
+  await writeFile(join(folder, "ui.html"), `<!doctype html>${markup}`);
+  expect(await checkPlugin(folder)).toEqual({
+    ok: false,
+    problems: [`ui.html has ${what}: a plugin's page may reach no network`],
+  });
+});

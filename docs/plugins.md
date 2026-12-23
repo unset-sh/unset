@@ -162,8 +162,9 @@ Bundle it with `bun build backend.ts --format=esm --outfile=backend.js`. One fil
 
 ## The page
 
-`ui.html` runs in an iframe with `sandbox="allow-scripts"`: no network, no cookies, an opaque origin. Once the frame
-has loaded, its parent sends one `{ type: "port" }` message carrying a `MessagePort` and no data. Wait for it, then talk
+`ui.html` runs in an iframe with `sandbox="allow-scripts"`: no cookies, an opaque origin, and a policy under which it
+loads and sends nothing (what that leaves open is under [Known limits](#known-limits)). It cannot take its frame to
+another address, and opens in that frame only. Once the frame has loaded, its parent sends one `{ type: "port" }` message carrying a `MessagePort` and no data. Wait for it, then talk
 to your backend only over that port:
 
 ```js
@@ -184,7 +185,8 @@ core.then((port) => {
 });
 ```
 
-Messages posted to the parent window are ignored.
+Messages posted to the parent window are ignored. The port comes once for each opening of the page: a page that loads
+itself again gets no other, so keep it and draw anew instead of calling `location.reload()`.
 
 A page's `invoke` runs only the plugin the page was opened with: the member's installation and the approved package at
 that moment. Once either is another, as after an update, a new permission or another author's plugin under the name, the
@@ -200,7 +202,7 @@ it, nothing is requested from that site.
 ## Build, test and package
 
 - **Check.** `unset-plugin validate <folder>` (from `@unset-sh/plugin-sdk`) reads the folder as Core will and says why it would
-  refuse it.
+  refuse it. It also refuses a page that names WebRTC, a preconnect or a DNS prefetch.
 - **Test.** `fakeCore({ manifest, granted })` from `@unset-sh/plugin-sdk/testing` answers every operation as Core does for one
   member, from memory: it checks inputs against their lexicons, refuses undeclared and ungranted operations, keeps
   storage and options, and records `calls` and `notices`. It grants nothing you do not list in
@@ -281,6 +283,8 @@ has no password (`pg_plugin_operator_password` is not given to the migration), `
 - `bun packages/db/src/plugin-switch-cli.ts on <author DID> <plugin> <package id> --by <operator> --reason <text>` approves
   that one package. The id is the `hash` in `packages/plugins/approved.json`. The command refuses an author, plugin and id that are not
   together in that file of the image it runs in, so run it from the image whose plugin you approve.
+  Read the package's page first: `unset-plugin validate` finds WebRTC, a preconnect and a DNS prefetch only where they are plainly
+  written, and nothing else stops them.
 - `bun packages/db/src/plugin-switch-cli.ts off <author DID> <plugin> --by <operator> --reason <text>` switches the plugin
   off everywhere, whatever its package. It needs no list.
 
@@ -360,8 +364,16 @@ is missing, an export of a member with a plugin fails and their deletion stays u
   returning `undefined` gives `{ ok: true, value: null }`. A package refusal on an instance is a server log line the
   author never sees.
 - **Run limits** (`LIMITS` in `packages/plugin-contract/operations.ts`, and `apps/plugin-runner/src/workerd.ts` for the answer size): 10 s per run, 50 Core
-  calls per run, 2 concurrent runs per member, 2 of one plugin and 4 in all at once (one more answers `unavailable`), 256 KiB stored per member per plugin, 10 notices per plugin per member
+  calls per run, 1 run at a time per member, 2 of one plugin and 4 in all, 4 of a member's Core calls and 32 in all worked on at once in each API process, 256 KiB stored per member per plugin, 10 notices per plugin per member
   per hour, an answer of at most 1 MiB, page input of at most 16 KiB. Notify text is 140 graphemes, meant as one line.
+- **A run waits its turn, for a few seconds.** For the member's other run up to 3 s, then for a place at the runner up to
+  4 s, first come first served; then it answers `unavailable`. A call past the member's 4 waits within its own 5 s. So one member,
+  however slow their data server is, leaves a plugin to the others, but members who work together can still make them wait:
+  two fill one plugin's places, four fill all of them.
+- **A plugin's page can reach a server past its policy.** No browser enforces a policy directive on WebRTC: in Chromium
+  156, WebKit 27.2 and Firefox 146 an `RTCPeerConnection` reaches any address, from a frame the page makes as well, and tells
+  it the member's IP address and whatever the page puts in. In WebKit a preconnect does too. CSP's `webrtc 'block'`
+  changed nothing in Chromium and WebKit, and only Chromium enforces the `Connection-Allowlist` header. What holds is that only approved packages run and that their page is read first.
 - **A notice cannot be withdrawn**, only replaced through its `dedupeKey`, and the plugin cannot see whether it was read.
 - **Options are simple.** A toggle, one line of text or a fixed choice; no numbers, lists or per-option validation.
 - **Few events, no network, little member content.** The one event is a profile change. The isolate has no outbound network. The
