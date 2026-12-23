@@ -429,25 +429,30 @@ describe("a write in one transaction with the look at its lease", () => {
   });
 
   test("keeps the next holder waiting until it is committed, although the lease ends meanwhile", async () => {
-    const [own, key, order] = [replica(), newKey(), [] as string[]];
+    const [asking, own, key] = [replica({ max: 1 }), replica(), newKey()];
+    const found: string[] = [];
     let next: Promise<unknown> | undefined;
     await withLease(
-      own,
+      asking,
       PAGE,
       key,
       (lease) =>
         lease.within(own.pool, async (tx) => {
-          // A stopped process renews nothing: the lease ends in the middle of the transaction.
-          next = withLease(other, PAGE, key, async () => {
-            order.push((await notesOf(key)).join());
-          });
-          await Bun.sleep(1_500);
+          // As in a stopped process, nothing renews the lease: the one connection for that is taken.
+          const taken = asking.pool`SELECT pg_sleep(1.5)`.execute();
+          next = withLease(other, PAGE, key, async () => void found.push((await notesOf(key)).join()));
+          await Bun.sleep(1_200);
+          expect(await admin(`SELECT expires_at < clock_timestamp() FROM app.work_lease WHERE key = '${key}'`)).toBe(
+            "t",
+          );
+          expect(found).toEqual([]);
           await note(key, "holder")(tx);
+          await taken;
         }),
       { leaseMs: 600 },
-    ).catch(() => undefined);
+    );
     await next;
-    expect(order).toEqual(["holder"]);
+    expect(found).toEqual(["holder"]);
   }, 10_000);
 
   test("is taken back when it fails", async () => {
