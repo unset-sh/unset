@@ -1,10 +1,13 @@
 // The one reader of Tap's channel, which writes members' public records into the index. Any number of processes may run
 // one: a lock in Postgres lets a single one read, and the next takes over once that one stops or its connection ends.
 // The API (public-index.ts) and the process src/indexer.ts take the same lock, so they never read side by side.
+import type { NetGuard } from "../libs/egress/index.ts";
 import { createIndexWriter } from "../libs/postgres/appview-ingest.ts";
 import { LockError, LockNamespace, withAdvisoryLock } from "../libs/postgres/lock.ts";
+import { type Added, createLeftRepos } from "../libs/postgres/left-repos.ts";
 import type { Pool } from "../libs/postgres/pool.ts";
 import { type ConsumeLog, consume, type Store } from "../libs/tap/consume.ts";
+import { createTapRepos } from "../libs/tap/repos.ts";
 import { type Logger, warnSparingly } from "../shared/log/index.ts";
 
 const EVENTS = {
@@ -18,12 +21,22 @@ const EVENTS = {
 const AWAY_MS = 60_000;
 /** An account whose repo Tap reads again is compared once nothing more of it came for this long. */
 const REREAD_QUIET_MS = 30_000;
+/** How often the reader looks for members who deleted their account or came back since. */
+const LEFT_EVERY_MS = 30_000;
+/** For how long at least a member who is back is asked after. Tap gives no limit for a removal given up here. */
+const RETURN_WATCHED_MS = 10 * 60_000;
+/** How long one round of asking after them lasts, so that removals and returns get their turn. */
+const RETURN_CHECK_MS = 10_000;
+/** Repos named to Tap in one request. */
+const LEFT_BATCH = 100;
 
 export type IndexReaderOptions = {
   readonly log: Logger;
   readonly pool: Pool;
   /** The connection the lock is held on, and nothing else. */
   readonly lockPool: Pool;
+  /** What reaches Tap's admin routes. */
+  readonly guard: NetGuard;
   readonly url: URL;
   readonly password: string;
   /** Called while this process reads and Tap answers, and while another one reads. */
@@ -36,6 +49,9 @@ export type IndexReaderOptions = {
   readonly waitMs?: number;
   readonly pingMs?: number;
   readonly rereadQuietMs?: number;
+  readonly leftEveryMs?: number;
+  readonly returnWatchedMs?: number;
+  readonly returnCheckMs?: number;
 };
 
 export function createIndexReader(options: IndexReaderOptions) {
@@ -43,6 +59,9 @@ export function createIndexReader(options: IndexReaderOptions) {
   const writer = createIndexWriter(pool);
   // Tap sends an event that was not stored again and again, for each account that has one.
   const warn = warnSparingly(log);
+  const authorization = `Basic ${btoa(`admin:${options.password}`)}`;
+  const left = createLeftRepos(pool);
+  const repos = createTapRepos({ guard: options.guard, url: options.url, authorization });
   let reading = false;
   /** When Tap last answered this process, while it reads. */
   let answered = performance.now();
@@ -52,11 +71,71 @@ export function createIndexReader(options: IndexReaderOptions) {
   const stuck = new Map<string, number>();
   /** Events Tap sent that could not be stored, until they are. */
   const failing = new Set<number>();
+  /** The last member `checkBack` looked at, while there are more after them. */
+  let checkedTo = "";
 
   const heard = () => {
     answered = performance.now();
     beat?.();
   };
+
+  /** Has Tap forget the repos of members who deleted their account. */
+  async function forgetLeft(signal: AbortSignal): Promise<void> {
+    const leaving = await left.leaving(LEFT_BATCH);
+    if (leaving.dids.length === 0) return;
+    await repos.remove(leaving.dids, signal);
+    await left.removed(leaving);
+    log.info("index.repos_removed", { count: leaving.dids.length });
+  }
+
+  /** Has Tap read the repos of members who are back from the start. */
+  async function followBack(signal: AbortSignal): Promise<void> {
+    const back = await left.returning(LEFT_BATCH);
+    if (back.length === 0) return;
+    const dids = back.map(({ did }) => did);
+    // Removed first: Tap leaves a repo it holds as it is, and what it sent of this one was not stored.
+    await repos.remove(dids, signal);
+    await left.adding(back);
+    await repos.add(dids, signal);
+    log.info("index.repos_added", { count: back.length });
+  }
+
+  /**
+   * Looks whether Tap does follow members who are back. A removal it was too slow to answer may happen after they were
+   * added, so they are added again when it does not. Nobody is let go before Tap has read their whole repo, something of
+   * it has come in here and ten minutes have gone by. A removal even later goes unnoticed until the member's next write.
+   */
+  async function checkBack(signal: AbortSignal): Promise<void> {
+    const round = AbortSignal.any([signal, AbortSignal.timeout(options.returnCheckMs ?? RETURN_CHECK_MS)]);
+    const added = await left.added(checkedTo, LEFT_BATCH, options.returnWatchedMs ?? RETURN_WATCHED_MS);
+    for (const member of added) {
+      // Passed over whatever the answer, so that one Tap cannot answer for holds up nobody behind them.
+      checkedTo = member.did;
+      await check(member, round).catch((error: unknown) => failed(signal, error));
+      if (round.aborted) return;
+    }
+    if (added.length < LEFT_BATCH) checkedTo = "";
+  }
+
+  async function check(member: Added, signal: AbortSignal): Promise<void> {
+    const { follows, whole, records } = await repos.state(member.did, signal);
+    if (!follows) await left.lost([member]);
+    else if (whole && member.long && (member.seen || records === 0)) await left.followed([member]);
+  }
+
+  function failed(signal: AbortSignal, error: unknown): void {
+    if (!signal.aborted) log.warn("index.repos_failed", { kind: error instanceof Error ? error.name : typeof error });
+  }
+
+  /** All three again and again until `signal`. What Tap or Postgres fails is tried the next time, and holds up no other. */
+  async function keepTelling(signal: AbortSignal): Promise<void> {
+    const ended = new Promise<void>((resolve) => signal.addEventListener("abort", () => resolve(), { once: true }));
+    while (!signal.aborted) {
+      for (const tell of [forgetLeft, checkBack, followBack])
+        await tell(signal).catch((error: unknown) => failed(signal, error));
+      await Promise.race([Bun.sleep(options.leftEveryMs ?? LEFT_EVERY_MS), ended]);
+    }
+  }
 
   /** Reads until `signal` or the lock is lost. */
   async function read(held: () => Promise<boolean>, signal: AbortSignal): Promise<void> {
@@ -69,6 +148,7 @@ export function createIndexReader(options: IndexReaderOptions) {
         if (!(await held())) throw new Error("another process reads the channel");
         try {
           await apply(event);
+          await left.seen(event.did);
         } catch (error) {
           failing.add(event.id);
           // Tap holds back what comes after it for this account, a page made private included, so its PDS is asked. The
@@ -96,18 +176,22 @@ export function createIndexReader(options: IndexReaderOptions) {
           options.onReread?.(did);
         }
     }, rereadQuietMs / 4);
+    const reads = new AbortController();
+    const telling = keepTelling(AbortSignal.any([signal, reads.signal]));
     try {
       await consume({
         url: options.url,
         store,
         log: said,
-        authorization: `Basic ${btoa(`admin:${options.password}`)}`,
+        authorization,
         signal,
         beat: heard,
         ...(options.pingMs === undefined ? {} : { pingMs: options.pingMs }),
       });
     } finally {
       clearInterval(flush);
+      reads.abort();
+      await telling;
       // The next reader's comparison of everyone covers them.
       rereads.clear();
       stuck.clear();

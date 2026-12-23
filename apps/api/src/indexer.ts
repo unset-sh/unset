@@ -3,6 +3,7 @@
 // (indexerConfig) holds only Tap, its own database login and the probe port.
 import { bootOrExit, heartbeat, NO_BODY_BYTES, onProcessEvents, probeAnswer } from "@unset-sh/server-kit";
 import { indexerConfig } from "./config.ts";
+import { createNetGuard } from "./libs/egress/index.ts";
 import { connectionOf } from "./libs/postgres/config.ts";
 import { createPool, ping } from "./libs/postgres/pool.ts";
 import { requireSchema } from "./libs/postgres/require-schema.ts";
@@ -35,6 +36,7 @@ const probe = Bun.serve({
 const shutdown = new AbortController();
 const reader = createIndexReader({
   log,
+  guard: createNetGuard({ internalHosts: [], allowLoopback: false, commit: config.UNSET_COMMIT }),
   pool,
   lockPool,
   url: new URL(config.TAP_URL),

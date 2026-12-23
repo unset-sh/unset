@@ -28,7 +28,7 @@ export type GraphAppOptions = {
   readonly notified: boolean;
   /** What one member asks of this process, as over HTTP, instead of it having the graph job. */
   readonly ask?: {
-    readonly step: "ask" | "choose" | "unblock" | "answer";
+    readonly step: "ask" | "choose" | "answer";
     readonly me: Did;
     readonly other: Did;
   };
@@ -96,7 +96,6 @@ if (import.meta.main) {
     });
     if (step === "ask") await graph.ask(me, other, "follow");
     if (step === "choose") await graph.choose(me, other, true);
-    if (step === "unblock") await graph.unblock(me, other);
     if (step === "answer") await graph.answer(me, other, true);
     process.exit(0);
   }

@@ -1,10 +1,13 @@
 // Who reads Tap's channel when several processes could: one at a time, over the real lock in Postgres, with the next
 // one taking over. Tap stands in. Fails, never skips, without Postgres.
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from "bun:test";
+import { createNetGuard } from "../libs/egress/index.ts";
 import { LockNamespace } from "../libs/postgres/lock.ts";
+import { eraseRows } from "../libs/postgres/test-erasure.ts";
 import type { Pool } from "../libs/postgres/pool.ts";
 import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
 import { type FakeTap, fakeTap } from "../libs/tap/tap.fake.ts";
+import type { Did } from "../shared/identity/index.ts";
 import type { Logger } from "../shared/log/index.ts";
 import { createIndexReader, type IndexReaderOptions } from "./index-reader.ts";
 
@@ -27,7 +30,10 @@ beforeAll(async () => {
 }, 60_000);
 afterAll(() => postgres?.stop());
 beforeEach(async () => {
-  await postgres.sql(database, "DELETE FROM appview.record");
+  await postgres.sql(
+    database,
+    "DELETE FROM appview.record; DELETE FROM appview.left_repo; DELETE FROM app.erased_member",
+  );
   tap = fakeTap();
 });
 afterEach(async () => {
@@ -49,11 +55,13 @@ async function start(options: Partial<IndexReaderOptions> = {}) {
   const lockPool = await postgres.connectAs(database, "indexer", 1);
   const reader = createIndexReader({
     log: silent,
+    guard: createNetGuard({ internalHosts: [], allowLoopback: false, commit: "a".repeat(40) }),
     pool,
     lockPool,
     url: tap.url,
     password: "",
     waitMs: 200,
+    returnWatchedMs: 100,
     ...options,
   });
   const stopping = new AbortController();
@@ -282,4 +290,151 @@ test("an account is compared though its event is sent again without a pause and 
     clearInterval(again);
     await postgres.sql(database, "ALTER TABLE appview.record DROP CONSTRAINT mistake");
   }
+});
+
+const erase = (did: string) => postgres.sql(database, `INSERT INTO app.erased_member (did) VALUES ('${did}')`);
+const comeBack = (did: string) => postgres.sql(database, `DELETE FROM app.erased_member WHERE did = '${did}'`);
+const kept = () => postgres.sql(database, "SELECT count(*) FROM appview.left_repo");
+const OTHER = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb";
+
+test("Tap forgets the repo of an erased member, and forgets it again when it sends something of them", async () => {
+  await start({ leftEveryMs: 50 });
+  await until(() => tap.open() === 1);
+  await erase(DID);
+  await until(() => tap.told.length === 1);
+  await Bun.sleep(200);
+  expect(tap.told).toEqual([`remove ${DID}`]);
+  tap.write(DID, KEYS[0], REV, CARD, CID);
+  tap.write(OTHER, KEYS[1], REV, CARD, CID);
+  await until(() => tap.told.length === 2);
+  await Bun.sleep(200);
+  expect(tap.told).toEqual([`remove ${DID}`, `remove ${DID}`]);
+  expect(await stored()).toBe(KEYS[1]);
+});
+
+test("a member who comes back while nothing reads is followed from the start by the next reader", async () => {
+  const first = await start({ leftEveryMs: 50 });
+  await erase(DID);
+  await until(() => tap.told.length === 1);
+  await first.stop();
+  await comeBack(DID);
+  await start({ leftEveryMs: 50 });
+  await until(async () => (await kept()) === "0");
+  await Bun.sleep(200);
+  expect(tap.told).toEqual([`remove ${DID}`, `remove ${DID}`, `add ${DID}`]);
+});
+
+test("a Tap that fails is told again until it takes it, and the channel is read meanwhile", async () => {
+  const log: string[] = [];
+  const note = (event: string) => void log.push(event);
+  await start({ leftEveryMs: 50, log: { ...silent, info: note, warn: note } });
+  tap.refuse(true);
+  await erase(DID);
+  await until(() => log.includes("index.repos_failed"));
+  tap.write(OTHER, KEYS[0], REV, CARD, CID);
+  await until(() => tap.waiting() === 0);
+  tap.refuse(false);
+  await until(() => tap.told.length === 1);
+  tap.refuse(true);
+  await comeBack(DID);
+  await Bun.sleep(200);
+  expect(await kept()).toBe("1");
+  tap.refuse(false);
+  await until(async () => (await kept()) === "0");
+  expect(tap.told).toEqual([`remove ${DID}`, `remove ${DID}`, `add ${DID}`]);
+});
+
+test("a member who deleted their account and is back before anyone looked is followed from the start", async () => {
+  await postgres.sql(
+    database,
+    `INSERT INTO appview.record (did, collection, rkey, cid, rev, value)
+    VALUES ('${DID}', 'sh.unset.card', '${KEYS[0]}', '${CID}', '${REV}', '{}')`,
+  );
+  const backend = await postgres.connectAs(database, "backend", 1);
+  try {
+    await eraseRows(backend, { did: DID as Did });
+    await comeBack(DID);
+    await start({ leftEveryMs: 50 });
+    await until(async () => tap.told.length > 0 && (await kept()) === "0");
+    expect(tap.told).toEqual([`remove ${DID}`, `add ${DID}`]);
+  } finally {
+    await backend.close();
+  }
+});
+
+test("a removal that happens in Tap only after the member was added again is made good", async () => {
+  const added = () => tap.told.filter((what) => what.startsWith("add")).length;
+  tap.holds(DID, 1);
+  await start({ leftEveryMs: 50 });
+  await erase(DID);
+  await until(() => tap.told.length === 1);
+  await comeBack(DID);
+  await until(() => added() === 1);
+  tap.removeLate(DID);
+  await until(() => added() === 2);
+  tap.reading(true);
+  tap.write(DID, KEYS[0], REV, CARD, CID, false);
+  await until(async () => (await stored()) === KEYS[0]);
+  await Bun.sleep(200);
+  // Something of it came in, but Tap has not read it to its end.
+  expect(await kept()).toBe("1");
+  tap.reading(false);
+  await until(async () => (await kept()) === "0");
+  expect(added()).toBe(2);
+});
+
+test("a member who is back is waited for until something of their repo has come in", async () => {
+  tap.holds(DID, 1);
+  await start({ leftEveryMs: 50 });
+  await erase(DID);
+  await until(() => tap.told.length === 1);
+  await comeBack(DID);
+  await until(() => tap.told.includes(`add ${DID}`));
+  await Bun.sleep(200);
+  expect(await kept()).toBe("1");
+  tap.write(DID, KEYS[0], REV, CARD, CID, false);
+  await until(async () => (await kept()) === "0");
+});
+
+test("removals that keep failing hold up nobody who is back", async () => {
+  await start({ leftEveryMs: 50 });
+  tap.refuse(OTHER);
+  await erase(DID);
+  await until(() => tap.told.length === 1);
+  await erase(OTHER);
+  await comeBack(DID);
+  await until(() => tap.told.includes(`add ${DID}`));
+  expect(tap.told).not.toContain(`remove ${OTHER}`);
+  tap.refuse(false);
+  await until(() => tap.told.includes(`remove ${OTHER}`));
+});
+
+test("a removal that happens after all of a returned member's records came in is made good as well", async () => {
+  tap.holds(DID, 1);
+  await start({ leftEveryMs: 50, returnWatchedMs: 1_000 });
+  await erase(DID);
+  await until(() => tap.told.length === 1);
+  await comeBack(DID);
+  await until(() => tap.told.includes(`add ${DID}`));
+  tap.write(DID, KEYS[0], REV, CARD, CID, false);
+  await until(() => tap.waiting() === 0);
+  await Bun.sleep(200);
+  tap.removeLate(DID);
+  await until(() => tap.told.filter((what) => what === `add ${DID}`).length === 2);
+});
+
+test.each([
+  ["fails", (did: string) => tap.refuse(did)],
+  ["never comes", (did: string) => tap.silentAbout(did)],
+])("one member whose answer always %s keeps no other from being settled, nor a removal", async (_what, spoil) => {
+  const [LAST, GONE] = ["did:plc:cccccccccccccccccccccccc", "did:plc:dddddddddddddddddddddddd"];
+  for (const did of [DID, OTHER, LAST])
+    await postgres.sql(database, `INSERT INTO appview.left_repo (did, added_at) VALUES ('${did}', now())`);
+  for (const did of [OTHER, LAST]) tap.follow(did);
+  spoil(DID);
+  await start({ leftEveryMs: 50, returnCheckMs: 200 });
+  await until(async () => (await kept()) === "1");
+  expect(await postgres.sql(database, "SELECT did FROM appview.left_repo")).toBe(DID);
+  await erase(GONE);
+  await until(() => tap.told.includes(`remove ${GONE}`));
 });

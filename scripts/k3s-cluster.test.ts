@@ -291,6 +291,7 @@ const unmarked = (manifest: string) => manifest.replace(/^.*member-locks: .*\n/m
 
 test.each([
   { how: "a release that takes leases, over one from before them", live: "", mark: undefined },
+  { how: "a release that saves a member's look in their page", live: "leases", mark: undefined },
   { how: "a rollback to one from before them", live: "leases", mark: unmarked },
 ])("deploy.sh stops every running API before it starts $how", async ({ live, mark }) => {
   const { code, out, err } = await deployBeside(live, mark);
@@ -307,7 +308,7 @@ test.each([
 });
 
 test("deploy.sh replaces the API's copies one after the other when both take the same locks", async () => {
-  expect(await deployBeside("leases")).toMatchObject({ code: 0, err: "" });
+  expect(await deployBeside("leases-page-look")).toMatchObject({ code: 0, err: "" });
   expect(at("delete deployment/api")).toBe(-1);
   expect(at("-l unset.sh/phase=app ")).toBeGreaterThan(-1);
 });
