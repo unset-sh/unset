@@ -1,0 +1,165 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "e367a226-7d36-4116-893e-b93d8717de26",
+  "prevIds": [
+    "7f7f25b1-bd1a-4cde-abd7-01458e2a5abe"
+  ],
+  "footprints": [
+    {
+      "statementType": "create_table",
+      "statementTarget": [
+        "table",
+        "app",
+        "picture_hash"
+      ],
+      "writes": [
+        "s|tbl|app.picture_hash",
+        "n|tbl|app.picture_hash",
+        "e|tbl|app.picture_hash",
+        "n|rel|app.picture_hash",
+        "n|type|app.picture_hash",
+        "n|rel|app.picture_hash_pkey"
+      ],
+      "reads": [
+        "n|sch|app"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "app",
+        "picture_hash",
+        "picture_hash_seen"
+      ],
+      "writes": [
+        "s|idx|app.picture_hash_seen",
+        "n|idx|app.picture_hash_seen",
+        "e|idx|app.picture_hash_seen",
+        "n|rel|app.picture_hash_seen"
+      ],
+      "reads": [
+        "n|tbl|app.picture_hash",
+        "n|sch|app",
+        "n|col|app.picture_hash.seen_on"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "name": "picture_hash",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "picture_hash",
+        "name": "file",
+        "type": "bytea",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "picture_hash",
+        "name": "pdqs",
+        "type": "jsonb",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "picture_hash",
+        "name": "seen_on",
+        "type": "date",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "CURRENT_DATE",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "picture_hash",
+        "name": "picture_hash_seen",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "seen_on",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "picture_hash",
+        "name": "picture_hash_pkey",
+        "columns": [
+          "file"
+        ],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "picture_hash",
+        "name": "picture_hash_file",
+        "value": "length(\"file\") = 32",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "picture_hash",
+        "name": "picture_hash_pdqs",
+        "value": "jsonb_typeof(\"pdqs\") = 'array'",
+        "entityType": "checks"
+      }
+    }
+  ]
+}

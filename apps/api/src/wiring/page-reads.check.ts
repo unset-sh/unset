@@ -279,7 +279,12 @@ async function world() {
   });
   const authorizer = createPostgresAuthorizer({ pool, log });
   const publicPages = createPublicPages({ authorizer, standings: createStandings(pool) });
-  const libraryImages = createPublicImages({ fetch: loopbackFetch, fileFetch: loopbackFetch, identity: { pdsOf } });
+  const libraryImages = createPublicImages({
+    fetch: loopbackFetch,
+    fileFetch: loopbackFetch,
+    identity: { pdsOf },
+    avatar: (bytes) => Promise.resolve({ ok: true, bytes }),
+  });
   const membership = createGroupMembership({
     ...community,
     asGroup: () => Promise.resolve({ ok: false, failure: "forbidden" }),

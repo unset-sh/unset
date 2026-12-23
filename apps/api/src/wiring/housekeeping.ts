@@ -1,7 +1,7 @@
 // The narrow housekeeping the API runs, each a BullMQ job (libs/valkey/jobs.ts). At startup too, with or without the queue
 // (cleanup.ts), and then hourly: old notifications, expired sessions with their grants and chat devices, evidence past
 // retention, sign-ups abandoned before the terms, agents' expired tokens and plugin consents to settle with what is
-// offered; every five minutes, erasures that stopped part-way. Only by the queue: expired OAuth state, old leases and
+// offered; daily, hashes of pictures nobody looked at for a year; every five minutes, erasures that stopped part-way. Only by the queue: expired OAuth state, old leases and
 // what plugins left of erased members, hourly, and community grants still to revoke, every minute. Reads enforce each
 // expiry without them.
 import {
@@ -26,6 +26,7 @@ import type { Stores } from "./stores.ts";
 import type { Uploads } from "./uploads.ts";
 
 const HOURLY = "0 * * * *";
+const DAILY = "20 4 * * *";
 const EVERY_FIVE_MINUTES = "*/5 * * * *";
 
 /** How long an ended session waits for a door that is not configured: 30 days. */
@@ -38,6 +39,7 @@ export function wireHousekeeping(
   { grant, eraseUser, erasedMembers }: AuthWiring,
   { storedValues, settleConsents }: PluginWiring,
   { groupFounders }: Pick<Communities, "groupFounders">,
+  sweepPictureHashes: (options?: { readonly signal?: AbortSignal }) => Promise<number>,
   jobs: JobsWiring,
 ) {
   if (jobs !== undefined) wirePluginLeftovers({ log, erased: erasedMembers, storedValues }, jobs);
@@ -81,6 +83,13 @@ export function wireHousekeeping(
       log,
       events: { done: "notification.sweep_done", failed: "notification.sweep_failed" },
       job: { jobs, name: "notifications", cron: HOURLY },
+    }),
+    startCleanup({
+      sweep: sweepPictureHashes,
+      log,
+      events: { done: "image.hash_sweep_done", failed: "image.hash_sweep_failed" },
+      job: { jobs, name: "picture-hashes", cron: DAILY },
+      timeoutMs: 30_000,
     }),
     startCleanup({
       sweep: createErasureRetry({ database: authDatabase, eraseUser, erased: erasedMembers, log }),

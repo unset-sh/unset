@@ -48,7 +48,7 @@ export default defineConfig({
       provider: "v8",
       reporter: ["text", "lcov"],
       include: ["src/**"],
-      exclude: ["src/**/*.test.ts", "src/**/*.spec.ts", "e2e/**", "src/**/*.d.ts"],
+      exclude: ["src/**/*.test.ts", "src/**/*.spec.ts", "e2e/**", "src/**/*.d.ts", "src/app.html"],
     },
   },
   plugins: [
