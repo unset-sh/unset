@@ -143,6 +143,12 @@ const memberRefusals = {
 /** How long a list waits for all of its names together: anyone can put a slow host behind theirs. */
 const NAME_PATIENCE_MS = 2_000;
 
+/**
+ * Acting in a community takes what saving one's own page does, and the community's host decides the rest. Leaving one
+ * takes a session alone.
+ */
+const OWN_WRITES = { resource: "profile", action: "update" } as const;
+
 export function plugin({
   sessions,
   authorizer,
@@ -287,7 +293,7 @@ export function plugin({
     .post(
       "/communities",
       {
-        authz: { resource: "profile", action: "update" },
+        authz: OWN_WRITES,
         parse: "json",
         body: FoundBody,
         response: {
@@ -353,7 +359,7 @@ export function plugin({
     .patch(
       "/communities/:actor",
       {
-        caller: true,
+        authz: OWN_WRITES,
         params: CommunityParams,
         parse: "json",
         body: CommunitySettingsBody,
@@ -405,7 +411,7 @@ export function plugin({
     .put(
       "/communities/:actor/avatar",
       {
-        caller: true,
+        authz: OWN_WRITES,
         params: CommunityParams,
         parse: "json",
         body: CommunityAvatarBody,
@@ -452,7 +458,7 @@ export function plugin({
     .delete(
       "/communities/:actor/avatar",
       {
-        caller: true,
+        authz: OWN_WRITES,
         params: CommunityParams,
         query: CommunityAvatarVersion,
         response: {
@@ -528,7 +534,7 @@ export function plugin({
     .put(
       "/communities/:actor/join-form",
       {
-        caller: true,
+        authz: OWN_WRITES,
         params: CommunityParams,
         parse: "json",
         body: JoinFormBody,
@@ -617,7 +623,7 @@ export function plugin({
     .put(
       "/me/communities/:actor",
       {
-        caller: true,
+        authz: OWN_WRITES,
         params: CommunityParams,
         body: JoinBody,
         response: {
@@ -695,7 +701,7 @@ export function plugin({
     .put(
       "/communities/:actor/members/:did",
       {
-        caller: true,
+        authz: OWN_WRITES,
         params: CommunityPersonParams,
         response: { ...memberRefusals, 204: t.Void() },
         detail: {
@@ -726,7 +732,7 @@ export function plugin({
     .delete(
       "/communities/:actor/requests/:did",
       {
-        caller: true,
+        authz: OWN_WRITES,
         params: CommunityPersonParams,
         response: { ...memberRefusals, 204: t.Void() },
         detail: {
@@ -945,7 +951,7 @@ export function plugin({
     .patch(
       "/communities/:actor/tabs/:tab/documents",
       {
-        caller: true,
+        authz: OWN_WRITES,
         parse: "json",
         params: TabParams,
         body: DocumentEditBody,

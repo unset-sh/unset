@@ -48,6 +48,7 @@ function world(
     authorizer,
     publicPages: {
       mayOpen: async () => "allow",
+      readsAs: async () => "member",
       mayRead: (principal, owner) => authorizer.may(principal, "read", ownProfile(owner)),
     },
     privatePages: {

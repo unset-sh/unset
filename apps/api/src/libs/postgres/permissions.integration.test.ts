@@ -18,6 +18,7 @@ import { authzLevel, readVisibility } from "../../shared/documents/visibility.ts
 import { createLogger } from "../../shared/log/index.ts";
 import { startTestMembers } from "../auth/test-members.ts";
 import { createPostgresAuthorizer, createProfileLevels, createStandings } from "./authorizer.ts";
+import { createIndexWriter } from "./appview-ingest.ts";
 import { createErasedMembers } from "./erased-members.ts";
 import { createPluginInstallations } from "./plugin-installations.ts";
 import { createPool } from "./pool.ts";
@@ -44,6 +45,8 @@ async function onPostgres(): Promise<Implementation> {
   const erased = createErasedMembers(pool, lock, (_did, work) => work(new AbortController().signal));
   const levels = createProfileLevels(pool);
   const installations = createPluginInstallations(pool);
+  const indexer = await postgres.connectAs(database, "indexer");
+  const index = await createIndexWriter(indexer).takeTurn(async () => true);
   const unreachable = createPool({
     connection: { ...(await postgres.connectionAs(database, "backend")), port: 9 },
     service: "test",
@@ -64,6 +67,15 @@ async function onPostgres(): Promise<Implementation> {
           `DELETE FROM app.oauth_session WHERE did = '${did}';
            DELETE FROM auth."user" WHERE id IN (SELECT "userId" FROM auth.account WHERE "accountId" = '${did}')`,
         );
+      } else if (happened === "inactive") {
+        await index.apply({
+          id: 1,
+          type: "identity",
+          did,
+          handle: "handle.invalid",
+          active: false,
+          status: "deactivated",
+        });
       } else if ("page" in happened)
         await levels.record(did, authzLevel(readVisibility({ visibility: happened.page })), await levels.readingNow());
       else if (happened.may === null) await installations.remove(did, happened.plugin);
@@ -84,6 +96,8 @@ async function onPostgres(): Promise<Implementation> {
 }
 
 const MEMBER = parseDid("did:plc:zzzzzzzzzzzzzzzzzzzzzzzz") as Did;
+/** Signed in, while the host of their own account reports it inactive. */
+const INACTIVE_MEMBER = parseDid("did:plc:yyyyyyyyyyyyyyyyyyyyyyyy") as Did;
 let made = 0;
 /** A member no other case has touched, so no case sees another's facts. */
 const newMember = () =>
@@ -95,7 +109,9 @@ const newMember = () =>
   ) as Did;
 
 const principal = (asker: Asker, owner: Did): Principal =>
-  asker === "visitor" ? principalOf(null) : principalOf({ did: asker === "owner" ? owner : MEMBER });
+  asker === "visitor"
+    ? principalOf(null)
+    : principalOf({ did: { owner, member: MEMBER, inactive: INACTIVE_MEMBER }[asker] });
 
 const resource = (owner: Did, { kind, plugin }: PermissionCase["asked"]): Resource => ({
   kind,
@@ -107,6 +123,8 @@ describe("permissions decided by Postgres", () => {
   beforeAll(async () => {
     on = await onPostgres();
     await on.record(MEMBER, "signed in");
+    await on.record(INACTIVE_MEMBER, "signed in");
+    await on.record(INACTIVE_MEMBER, "inactive");
   });
   afterAll(() => on?.stop());
 
@@ -206,12 +224,15 @@ const HELD = {
   account: [true, false],
   erased: [true, false],
   erasing: [true, false],
+  inactive: [true, false],
   level: ["none", "public", "public, not verified", "signed-in", "owner-only"],
 } as const;
 type Held = { readonly [K in keyof typeof HELD]: (typeof HELD)[K][number] };
 const COMBINATIONS: readonly Held[] = HELD.account.flatMap((account) =>
   HELD.erased.flatMap((erased) =>
-    HELD.erasing.flatMap((erasing) => HELD.level.map((level) => ({ account, erased, erasing, level }))),
+    HELD.erasing.flatMap((erasing) =>
+      HELD.inactive.flatMap((inactive) => HELD.level.map((level) => ({ account, erased, erasing, inactive, level }))),
+    ),
   ),
 );
 
@@ -244,7 +265,7 @@ describe("reading a page whose own record says public", () => {
     };
     owners = COMBINATIONS.map((held) => [newMember(), held]);
     const rows: string[] = [];
-    for (const [did, { account, erased, erasing, level }] of owners) {
+    for (const [did, { account, erased, erasing, inactive, level }] of owners) {
       if (account)
         rows.push(`WITH u AS (INSERT INTO auth."user" (name, email, "emailVerified")
             VALUES ('', encode(sha256('${did}'), 'hex') || '@did.invalid', false) RETURNING id)
@@ -253,6 +274,9 @@ describe("reading a page whose own record says public", () => {
       if (erased) rows.push(`INSERT INTO app.erased_member (did) VALUES ('${did}')`);
       if (erasing)
         rows.push(`INSERT INTO app.erasure_pending (did, next_at, kind) VALUES ('${did}', now(), 'deletion')`);
+      if (inactive)
+        rows.push(`INSERT INTO appview.account (did, handle, active, status, updated_at)
+          VALUES ('${did}', 'handle.invalid', false, 'suspended', now())`);
       if (level !== "none")
         rows.push(`INSERT INTO app.profile_level (did, visibility, verified)
           VALUES ('${did}', '${level.split(",")[0]}', ${!level.includes("not")})`);
@@ -267,7 +291,9 @@ describe("reading a page whose own record says public", () => {
   /** The rule, for a visitor and for a signed-in member who is not the owner. */
   const expected = (held: Held, asker: "visitor" | "member") => {
     if (held.erased || held.erasing) return "deny";
+    // Someone unset knows nothing about whose account is inactive has no page to read (atproto/public-profile.ts).
     if (!held.account) return held.level === "none" ? "allow" : "deny";
+    if (held.inactive) return "deny";
     return held.level === "public" || (asker === "member" && held.level === "signed-in") ? "allow" : "deny";
   };
 
@@ -288,7 +314,7 @@ describe("reading a page whose own record says public", () => {
   });
 
   const find = (held: Held) => owners.find(([, each]) => Bun.deepEquals(each, held))?.[0] as Did;
-  const nothing: Held = { account: false, erased: false, erasing: false, level: "none" };
+  const nothing: Held = { account: false, erased: false, erasing: false, inactive: false, level: "none" };
   const visitor = principalOf(null);
 
   test.each(["visitor", "member"] as const)(

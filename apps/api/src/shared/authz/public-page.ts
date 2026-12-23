@@ -1,7 +1,7 @@
 // Who may read a page whose own record says it is public or for signed-in members: the one place this is decided, asked
 // for every reader but the owner and for the listings search engines get. A
 // page for followers, friends or chosen people is its space's to open, and asks `mayOpen` here first. A reason to hold
-// every page of an owner's back that the authorizer does not know (an account's status) joins `notClosed` here, and one that holds
+// every page of an owner's back that the authorizer does not know joins `notClosed` here, and one that holds
 // only a level back (a restriction not carried out yet) joins `decide`.
 import { type Authorizer, type Decision, ownProfile, type Principal, principalOf } from "./index.ts";
 import type { Did } from "../identity/index.ts";
@@ -10,9 +10,9 @@ import type { Did } from "../identity/index.ts";
  * What unset.sh holds about whoever a page belongs to. `member`: an account that signed in here. `outsider`: nothing at
  * all, which a read has established: no account, no erasure done or under way, no level recorded. `closed`: erased or
  * being erased, back from it with their page not read again yet, a page nobody could read for a day, or traces without the account they
- * belong to.
+ * belong to. `inactive`: a member whose account its host reports deactivated, suspended or taken down.
  */
-export type Standing = "member" | "outsider" | "closed";
+export type Standing = "member" | "outsider" | "closed" | "inactive";
 
 export type PublicPages = {
   /** `level` is what the page's own record says. */
@@ -22,6 +22,8 @@ export type PublicPages = {
    * nothing: the page's space, or the authorizer, still decides for whom.
    */
   mayOpen(owner: Did): Promise<Decision>;
+  /** Whether `reader`, who is signed in, reads other people's pages as a member or, inactive, as a visitor does. */
+  readsAs(reader: Did): Promise<"member" | "visitor" | "unknown">;
   /** Those of `owners` whose public page a visitor may read; one that cannot be decided is left out. */
   openToVisitors(owners: readonly Did[]): Promise<ReadonlySet<Did>>;
 };
@@ -40,6 +42,7 @@ export function createPublicPages({
       case "outsider":
         return "allow";
       case "closed":
+      case "inactive":
         return "deny";
       // Not read, or a word this version does not know.
       default:
@@ -64,6 +67,11 @@ export function createPublicPages({
     mayRead: async (principal, owner, level) =>
       decide(principal, owner, level, (await standingsOf([owner])).get(owner)),
     mayOpen: async (owner) => notClosed((await standingsOf([owner])).get(owner)),
+    async readsAs(reader) {
+      const standing = (await standingsOf([reader])).get(reader);
+      if (standing === undefined) return "unknown";
+      return standing === "inactive" ? "visitor" : "member";
+    },
     async openToVisitors(owners) {
       if (owners.length === 0) return new Set();
       const known = await standingsOf(owners);
