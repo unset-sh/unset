@@ -7,6 +7,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { recordCid } from "@unset-sh/lexicons";
 import { createPageLease } from "../shared/documents/page-lease.ts";
 import { type Did, parseDid } from "../shared/identity/index.ts";
+import { tabPolicy } from "../libs/atproto/group-host/tab-policy.ts";
 import { createTabStore } from "../libs/atproto/group-host/tab-store.ts";
 import { tabSpace } from "../libs/atproto/group-host/tabs.ts";
 import type { PdsCall } from "../libs/atproto/pds/repo-record.ts";
@@ -73,10 +74,15 @@ function groupHost(
     return Response.json({ records: found.map(([uri, record]) => ({ uri, repo: GROUP, ...record })) });
   };
   const write = async (token: number, path: string, init: RequestInit) => {
-    const nsid = path.replace("/xrpc/com.atproto.space.", "");
+    const nsid = path.replace("/xrpc/com.atproto.space.", "").replace(/\?.*/, "");
     asked.push(nsid);
     const answered = await host.answer?.(nsid, token);
     if (answered !== undefined) return answered;
+    if (nsid.startsWith("getSpace")) {
+      // From before tabs held pictures, so a refused save is one that adds them (tab-policy.ts).
+      const earlier = JSON.stringify(tabPolicy(GROUP, "public")).replace(/&collection=[^&]*(image|joinForm)/gi, "");
+      return Response.json({ policy: JSON.parse(earlier) as unknown });
+    }
     if (nsid !== "applyWrites") return Response.json({});
     const { space, writes } = JSON.parse(init.body as string) as {
       space: string;
@@ -185,7 +191,7 @@ test.each([
       answer: async (nsid: string, token: number) => (nsid === "applyWrites" && token === 1 ? refused() : undefined),
       renewing: () => cutTurns(),
     },
-    sent: ["applyWrites", "updateSpace"],
+    sent: ["applyWrites", "getSpace", "updateSpace"],
   },
   {
     name: "while a new token is asked for, after the tab's space was made",

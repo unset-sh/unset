@@ -1,8 +1,8 @@
 // A community's join form (sh.unset.community.joinForm/self) in its Public space, the one the tabs use (tabs.ts). Anyone
 // may read that space, so unset reads it as itself. An admin's save is a putRecord as the group, with a token as-group.ts
-// gets for them. A Public space made before join forms has a policy without the collection, so the save puts the
-// tabs' current policy on it (com.atproto.space.updateSpace, which the host lets only roles that configure the space do)
-// and tries once more.
+// gets for them. A Public space made before join forms has a policy without the collection, so the save adds
+// it (tab-policy.ts, com.atproto.space.updateSpace, which the host lets only roles that configure the space do) and tries
+// once more.
 import {
   JOIN_FORM_COLLECTION,
   JOIN_FORM_KEY,
@@ -16,7 +16,7 @@ import { xrpc } from "../pds/space-client.ts";
 import { boundAtprotoFetch } from "../bounded-fetch.ts";
 import type { ServiceIdentity } from "../service-identity.ts";
 import type { ActAsGroup, GroupSession } from "./as-group.ts";
-import { tabPolicy } from "./tab-store.ts";
+import { tabPolicy, widerPolicy } from "./tab-policy.ts";
 import { LIST_RECORDS, readTab, TAB_SPACE_TYPE, tabSpace } from "./tabs.ts";
 
 const AUTH_TTL_S = 60;
@@ -90,9 +90,9 @@ export function createJoinForms(options: JoinFormsOptions) {
           return { ok: true, value: null };
         } catch (error) {
           if (failureOf(error) !== "forbidden") throw error;
-          await xrpc(first.value, "com.atproto.space.updateSpace", {
-            body: { space, policy: tabPolicy(group, "public") },
-          });
+          const policy = await widerPolicy(first.value, group, "public");
+          if (policy === undefined) throw error;
+          await xrpc(first.value, "com.atproto.space.updateSpace", { body: { space, policy } });
           return await again();
         }
       } catch (error) {

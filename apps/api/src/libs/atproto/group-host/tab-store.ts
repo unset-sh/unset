@@ -1,14 +1,12 @@
 // A community tab as its admins edit it: the CardRepo saveOwnedDocuments and readOwnedDocuments use for a member's own
 // page, over the group's tab space (tabs.ts). Reads come from the host's space index as the member; writes are one
 // com.atproto.space.applyWrites as the group, with a token as-group.ts gets for the member, which the host gives only
-// to roles the space's policy lets write there. The first save makes the space, under tabPolicy; a space made under an
-// older policy is given the current one (com.atproto.space.updateSpace) and the writes go again. Pictures are uploaded as
+// to roles the space's policy lets write there. The first save makes the space, under tabPolicy; a space whose policy lets
+// admins write only what tabs held before gains the rest (tab-policy.ts) and the writes go again. Pictures are uploaded as
 // the group (com.atproto.repo.uploadBlob), and the host keeps a file only while a record holds it.
 import { recordCid } from "@unset-sh/lexicons";
 import type { CardRepo, ListedRecord } from "../../../shared/documents/card-repo.ts";
 import type { Did } from "../../../shared/identity/index.ts";
-import { JOIN_FORM_COLLECTION } from "../../../modules/communities/join-form.ts";
-import { EDITOR_ROLE, readersOf } from "../../../modules/communities/tabs.ts";
 import { IMAGE_COLLECTION } from "../../../shared/documents/page-commit.ts";
 import { CARD_COLLECTION } from "../../../shared/documents/public-page.ts";
 import type { StoreFailure } from "../../../shared/store-failure.ts";
@@ -22,36 +20,10 @@ import { boundAtprotoFetch } from "../bounded-fetch.ts";
 import type { ActAsGroup, GroupSession } from "./as-group.ts";
 import { uploadAsGroup } from "./group-upload.ts";
 import { memberServiceAuth } from "./membership.ts";
+import { tabPolicy, widerPolicy } from "./tab-policy.ts";
 import { LIST_RECORDS, picturesNeedSignIn, readTab, TAB_SPACE_TYPE, tabSpace } from "./tabs.ts";
 
 type Tab = CommunityTab["tab"];
-
-/**
- * Who reads a tab and who writes it as the group: anyone on Public, else the tab's role and every role above it
- * (modules/communities/tabs.ts). The editor role writes the page, its cards and their pictures, and on Public the
- * join form. The permission names the group itself; the host checks the editor holds what it gives
- * (group_spaces.rs `escalates`).
- */
-export const tabPolicy = (group: Did, tab: Tab) => {
-  const collections = [
-    PAGE_COLLECTION,
-    CARD_COLLECTION,
-    IMAGE_COLLECTION,
-    ...(tab === "public" ? [JOIN_FORM_COLLECTION] : []),
-  ];
-  const edits =
-    `space:${TAB_SPACE_TYPE}?authority=${group}&skey=${tab}` +
-    collections.map((collection) => `&collection=${collection}`).join("") +
-    "&action=create&action=update&action=delete";
-  const readers = tab === "public" ? [EDITOR_ROLE] : readersOf(tab);
-  return {
-    $type: "org.atgrp.policy",
-    publicRead: tab === "public",
-    grants: readers.map((role) =>
-      role === EDITOR_ROLE ? { role, read: true, permissions: [edits] } : { role, read: true },
-    ),
-  };
-};
 
 export type TabStoreOptions = {
   readonly url: URL;
@@ -179,7 +151,10 @@ export function createTabStore(options: TabStoreOptions): TabStore {
             const status = statusOf(error);
             if (status !== 401 && status !== 403) throw error;
             // A space made under an older policy lets no one write what the tab now holds (pictures).
-            await send(agent.value, "com.atproto.space.updateSpace", { space, policy: tabPolicy(group, tab) });
+            if (!(await options.stillHeld())) throw new TurnLost();
+            const policy = await widerPolicy(agent.value, group, tab);
+            if (policy === undefined) throw error;
+            await send(agent.value, "com.atproto.space.updateSpace", { space, policy });
             const next = await renew();
             if (!next.ok) return { ok: false, failure: storeFailure(next.failure) };
             return await apply(next.value);
