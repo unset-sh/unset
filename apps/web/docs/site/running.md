@@ -153,7 +153,9 @@ Look again when adapter-bun exports a handler or a hook that runs for every resp
   gets 503. The calls to the API made for the request stop then, and also when the browser goes away first, which is
   logged with the status 499. A session read cut short this way never signs anyone out.
 - What a page can be drawn without, such as the bell or the viewer's follow, gets 8 seconds of that (`src/lib/server/extras.ts`).
-  The API gives a signed-in reader's extra cards on a public page 15 seconds, then answers with what a visitor sees.
+  The API stops waiting for a signed-in reader's extra cards on a public page 15 seconds after the request began, also
+  when the page changed and is read again, and answers with what a visitor sees. The 15 seconds do not limit the reads a
+  visitor waits for too. With every optional read silent the page takes about 23 seconds, so those have about 7.
 - The renewed session cookie, once, on whatever the answer is: a page, a redirect, an error or a refusal. Only a
   refusal after the route began, as at the deadline, leaves it out: the route may have ended or replaced the session.
 - One log line per response the hook handles, one per response `server.ts` answers itself (a host refusal as
