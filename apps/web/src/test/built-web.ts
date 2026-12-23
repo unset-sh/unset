@@ -6,7 +6,7 @@ import { createServer, type IncomingHttpHeaders, request as httpRequest } from "
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 
-export const WEB = join(import.meta.dirname, "..");
+export const WEB = join(import.meta.dirname, "..", "..");
 export const HOST = "unset.test";
 export const ORIGIN = `https://${HOST}`;
 

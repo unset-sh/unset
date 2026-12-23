@@ -5,7 +5,7 @@ import { connect } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
-import { type ApiAnswer, problem, spawnWeb, startApi, startWeb, WEB } from "./built-web.ts";
+import { type ApiAnswer, problem, spawnWeb, startApi, startWeb, WEB } from "./test/built-web.ts";
 import { AGENT_PATHS } from "#lib/server/agents/paths.ts";
 
 const undo: (() => unknown)[] = [];

@@ -13,7 +13,7 @@ import {
   problem,
   startApi,
   startWeb,
-} from "./built-web.ts";
+} from "./test/built-web.ts";
 import { ROUTES } from "#lib/server/http/routes.ts";
 import { AGREED_VERSIONS } from "#lib/legal/documents.ts";
 
