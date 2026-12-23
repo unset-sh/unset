@@ -1,5 +1,5 @@
 // The hash child (hash-job.ts) in its own process: it reads only WebP, so a PNG or bytes dressed as WebP get no hash.
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeEach, describe, expect, test } from "bun:test";
 import sharp from "sharp";
 import type { Hashed } from "./hash-job.ts";
 import { convert } from "./convert.ts";
@@ -15,10 +15,10 @@ const picture = () =>
   ]);
 const hashOf = (webp: Uint8Array) => runChild<Hashed>(HASH_JOB, { webp });
 
-// Hashing here leaves only WebP readable in this process; the files after this one read other formats.
-afterAll(async () => {
-  await convert(new Uint8Array(await picture().png().toBuffer()));
-});
+// Hashing leaves only WebP readable in its process, which all test files share: open the other formats again.
+const openFormats = async () => void (await convert(new Uint8Array(await picture().png().toBuffer())));
+beforeEach(openFormats);
+afterAll(openFormats);
 
 test("the hash child is killed at its own deadline, so a short one gives no answer", async () => {
   const webp = new Uint8Array(await picture().webp().toBuffer());

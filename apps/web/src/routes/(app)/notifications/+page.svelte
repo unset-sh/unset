@@ -368,7 +368,7 @@
     key="dismiss-all"
     action={asOpened(`?/dismissAll&${returnQuery}`)}
     title="Dismiss all notifications?"
-    description="This permanently removes all notifications, including older ones not shown. It cannot be undone. Pending friend requests are not answered by dismissal."
+    description="This permanently removes all notifications, including older ones not shown. It cannot be undone. Security notices stay in your other browsers. Pending friend requests are not answered by dismissal."
     confirmLabel="Dismiss all"
     cancelLabel="Keep notifications"
   >
@@ -428,10 +428,16 @@
         <p class="text-sm text-muted-foreground">This request has been answered or withdrawn.</p>
       {/if}
     {/if}
-    <form method="POST" autocomplete="off" action={asOpened(`?/dismiss&${returnQuery}`)}>
-      <input type="hidden" name="id" value={entry.id} />
-      <Button type="submit" variant="ghost" size="sm">Dismiss notification</Button>
-    </form>
+    {#if entry.own}
+      <p class="text-sm text-muted-foreground">
+        This was asked for in this browser, so it can't be dismissed here. It goes after 30 days.
+      </p>
+    {:else}
+      <form method="POST" autocomplete="off" action={asOpened(`?/dismiss&${returnQuery}`)}>
+        <input type="hidden" name="id" value={entry.id} />
+        <Button type="submit" variant="ghost" size="sm">Dismiss notification</Button>
+      </form>
+    {/if}
   </div>
 {/snippet}
 

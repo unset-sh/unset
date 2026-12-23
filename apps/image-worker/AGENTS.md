@@ -21,7 +21,7 @@ Use `platform-engineer` for its image and Compose service, `code-security-review
 - Animated pictures and pixel counts are judged from the header, never from libvips' error text.
 - Each conversion runs in its own process (`src/job.ts`) with an empty environment, killed after its time limit or
   when the caller goes away. One converts at a time and one more may wait (`src/turn.ts`); the next gets `busy`.
-  Each process seals its memory (`src/seal.ts`). Measure before raising a pixel limit or running two at once
+  Each process seals its memory, and a job can start no process (`src/seal.ts`). Measure before raising a pixel limit or running two at once
   ([docs/design.md](docs/design.md#memory)).
 - Each answer carries the output's PDQ hash (`src/pdq.ts`, `picture-pdq` and `picture-pdq-quality` headers), taken
   in its own process (`src/hash-job.ts`) from the WebP alone. The worker never holds a hash list or decides a match:

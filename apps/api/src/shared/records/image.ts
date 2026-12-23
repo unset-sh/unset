@@ -67,15 +67,10 @@ export function newImageRecord(
 export const MAX_FILE_BYTES = 1_500_000;
 
 /** A WebP file starts `RIFF`, four length bytes, `WEBP` (RFC 9649 section 2.4). */
-const isWebp = (bytes: Uint8Array) =>
+export const isWebp = (bytes: Uint8Array) =>
   bytes.length >= 12 &&
   new TextDecoder().decode(bytes.subarray(0, 4)) === "RIFF" &&
   new TextDecoder().decode(bytes.subarray(8, 12)) === "WEBP";
-
-/** Whether `bytes` are a WebP within `maxBytes` and the very file blob CID `cid` names. */
-export async function isWebpFile(cid: string, bytes: Uint8Array, maxBytes: number): Promise<boolean> {
-  return bytes.length <= maxBytes && isWebp(bytes) && bytesMatchCid(cid, bytes);
-}
 
 export async function isRecordFile(record: sh.unset.embed.image.Main, bytes: Uint8Array): Promise<boolean> {
   if (bytes.length > MAX_FILE_BYTES || !isWebp(bytes)) return false;

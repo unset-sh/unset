@@ -200,6 +200,22 @@ describe("createImageUploads", () => {
     expect(put).toEqual([]);
   });
 
+  test("a_kept_picture_is_named_as_cleared_and_a_refused_one_is_not", async () => {
+    const cleared: unknown[] = [];
+    const send = (screen: PictureScreen) =>
+      createImageUploads({
+        check: clears,
+        convert: converts,
+        screen,
+        drafts: keeps,
+        cleared: async (...file) => (cleared.push(file), Promise.reject(new Error("down"))),
+      }).upload(did, image.webp, context, signedIn);
+    expect((await send(() => Promise.resolve("refused"))).ok).toBe(false);
+    expect(cleared).toEqual([]);
+    expect((await send(passes)).ok).toBe(true);
+    expect(cleared).toEqual([[image.webp, pdqs]]);
+  });
+
   /** A day of `most` pictures, and what `send` answers for each picture and how often the worker had one. */
   async function day(most: number, tries: number, answer: Awaited<ReturnType<ImageConverter>>) {
     let [used, converted] = [0, 0];

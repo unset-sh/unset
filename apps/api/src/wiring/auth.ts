@@ -214,6 +214,7 @@ export function wireAuth(
         database: authDatabase,
         webOrigin: config.WEB_ORIGIN,
         tools: agentTools({ publicProfiles: stores.publicProfiles }),
+        active: createInactiveAccounts(stores.pool).active,
         budget:
           stores.queueValkey === undefined
             ? createLocalAgentBudget(AGENT_CALLS_PER_HOUR)

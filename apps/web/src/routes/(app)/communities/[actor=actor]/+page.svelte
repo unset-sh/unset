@@ -290,11 +290,21 @@
                   {/if}
                 </span>
                 <span class="flex gap-2">
-                  <form {@attach pending} method="POST" autocomplete="off" action={asOpened(withQuery("/admit"))}>
+                  <form
+                    {@attach pending}
+                    method="POST"
+                    autocomplete="off"
+                    action={asOpened(withQuery(`community=${data.community.did}&/admit`))}
+                  >
                     <input type="hidden" name="did" value={request.did} />
                     <Button type="submit" size="sm" aria-label="Let {who} in">Let in</Button>
                   </form>
-                  <form {@attach pending} method="POST" autocomplete="off" action={asOpened(withQuery("/decline"))}>
+                  <form
+                    {@attach pending}
+                    method="POST"
+                    autocomplete="off"
+                    action={asOpened(withQuery(`community=${data.community.did}&/decline`))}
+                  >
                     <input type="hidden" name="did" value={request.did} />
                     <Button type="submit" size="sm" variant="outline" aria-label="Decline {who}">Decline</Button>
                   </form>

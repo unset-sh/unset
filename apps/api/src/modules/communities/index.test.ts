@@ -276,6 +276,27 @@ describe("a member and their communities", () => {
     expect(joins).toEqual([[ME, GROUP, "Why join?\nFun\n\nWhere do you ride?\nHills"]]);
   });
 
+  test("nobody asks to join while the host does not say how the community lets people in", async () => {
+    let joins = 0;
+    const app = internalApi(
+      testDeps({
+        sessions: signedIn,
+        authorizer: ownWrites,
+        communities: riders,
+        membership: membership({
+          standing: async () => ({ ok: true, value: { status: "none", admits: false, tabs: ["public"] } }),
+          join: async () => {
+            joins += 1;
+            return { ok: true, value: "pending" };
+          },
+        }),
+      }),
+    );
+    const answer = await call(app, "PUT", "/me/communities/riders.c.unset.test");
+    expect([answer.status, ((await answer.json()) as { code: string }).code]).toEqual([503, "host_unreachable"]);
+    expect(joins).toBe(0);
+  });
+
   test("an open community takes no answers, and its join form is never read", async () => {
     const joins: (string | undefined)[] = [];
     const app = internalApi(
@@ -379,7 +400,7 @@ describe("a member and their communities", () => {
           membership: membership({
             standing: async () => ({
               ok: true,
-              value: { status: "none", admits: false, tabs: ["public"] },
+              value: { status: "none", joinPolicy: "open", admits: false, tabs: ["public"] },
             }),
             join: async () => ({ ok: false, failure }),
           }),
@@ -679,6 +700,40 @@ describe("a member and their communities", () => {
       expect((await call(away, "DELETE", `${riding}/requests/${LAPSED}`)).status).toBe(204);
       expect(admitted).toEqual([LAPSED]);
       expect((await call(away, "PUT", `${riding}/members/${VERIFIED}`)).status).toBe(204);
+    });
+
+    test("are not named to someone whose own account is inactive, who may still see where they stand to leave", async () => {
+      const as = async (decision: "allow" | "deny" | "unavailable") => {
+        const app = internalApi(
+          testDeps({
+            sessions: signedIn,
+            authorizer: { may: () => Promise.resolve(decision) },
+            communities: riders,
+            memberHandle: async (did) => verdicts.get(did) ?? { status: "invalid" },
+            membership: membership({
+              standing: async () => ({
+                ok: true,
+                value: {
+                  status: "member",
+                  admits: true,
+                  tabs: ["public"],
+                  requests: [{ did: VERIFIED, createdAt: at }],
+                },
+              }),
+            }),
+          }),
+        );
+        const answer = await call(app, "GET", "/me/communities/riders.c.unset.test");
+        expect(answer.status).toBe(200);
+        return (await answer.json()) as Record<string, unknown>;
+      };
+      expect(await as("allow")).toMatchObject({ status: "member", admits: true, requests: [{ did: VERIFIED }] });
+      for (const decision of ["deny", "unavailable"] as const) {
+        const standing = await as(decision);
+        expect(standing).toMatchObject({ status: "member", admits: false });
+        expect(standing).not.toHaveProperty("requests");
+        expect(standing).not.toHaveProperty("moreRequests");
+      }
     });
 
     test("cannot be listed while nobody can say who is away", async () => {
