@@ -8,7 +8,7 @@ describe("an XRPC answer held to its output lexicon", () => {
   test("passes an answer the lexicon allows, unchanged", () => {
     const body = { bookmarks: [bookmark], cursor: "1" };
     expect(xrpcOutput(LIST, body)).toBe(body);
-    expect(xrpcOutput("sh.unset.plugin.notify", undefined)).toBeUndefined();
+    expect(xrpcOutput("sh.unset.plugin.notify", {})).toEqual({});
   });
 
   test("fails a field of the wrong type, a missing required field or a value past a limit", () => {
@@ -18,8 +18,8 @@ describe("an XRPC answer held to its output lexicon", () => {
     expect(() => xrpcOutput("sh.unset.plugin.storage.read", { key: "x".repeat(129) })).toThrow(/output lexicon/u);
   });
 
-  test("fails a body from a method with no output, and a name that is no method", () => {
-    expect(() => xrpcOutput("sh.unset.plugin.notify", { sent: true })).toThrow(/has no output/u);
+  test("fails a missing answer, and a name that is no method", () => {
+    expect(() => xrpcOutput("sh.unset.plugin.notify", undefined)).toThrow(/output lexicon/u);
     expect(() => xrpcOutput("sh.unset.plugin.event.profileChanged", {})).toThrow(/not an XRPC method/u);
     expect(() => xrpcOutput("app.bsky.actor.getProfile", {})).toThrow(/not an XRPC method/u);
   });

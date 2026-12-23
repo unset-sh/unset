@@ -17,6 +17,18 @@ const manifest = parseManifest({
 });
 if ("refused" in manifest) throw new Error(manifest.why);
 
+test("grants nothing a test did not say the member granted", async () => {
+  const { call } = fakeCore({ manifest });
+  expect(await call("sh.unset.plugin.notify", { text: "hi" })).toEqual({ ok: false, error: "denied" });
+});
+
+test("a call with nothing to say answers an empty object", async () => {
+  const { call } = fakeCore({ manifest, granted: manifest.operations });
+  const empty = { ok: true, value: {} } as const;
+  expect(await call("sh.unset.plugin.notify", { text: "hi" })).toStrictEqual(empty);
+  expect(await call("sh.unset.plugin.storage.write", { key: "a", value: { n: 1 } })).toStrictEqual(empty);
+});
+
 test("answers as Core does: undeclared, denied, invalid", async () => {
   const { call } = fakeCore({ manifest, granted: ["sh.unset.plugin.storage.write"] });
   expect(await call("sh.unset.plugin.profile.read", {})).toEqual({ ok: false, error: "undeclared" });
@@ -28,7 +40,7 @@ test("answers as Core does: undeclared, denied, invalid", async () => {
 });
 
 test("refuses a write past the stored limit and keeps the earlier value", async () => {
-  const fake = fakeCore({ manifest });
+  const fake = fakeCore({ manifest, granted: manifest.operations });
   await fake.call("sh.unset.plugin.storage.write", { key: "a", value: { n: 1 } });
   const big = { text: "x".repeat(LIMITS.storedBytes) };
   expect(await fake.call("sh.unset.plugin.storage.write", { key: "a", value: big })).toEqual({
@@ -39,7 +51,7 @@ test("refuses a write past the stored limit and keeps the earlier value", async 
 });
 
 test("fills in options the member never set", async () => {
-  const { call } = fakeCore({ manifest });
+  const { call } = fakeCore({ manifest, granted: manifest.operations });
   expect(await call("sh.unset.plugin.settings.read", {})).toEqual({ ok: true, value: { values: { tone: "calm" } } });
 });
 
@@ -49,7 +61,7 @@ test("keeps the plugin's bookmarks: one per record or place, newest first, remov
     operations: ["sh.unset.plugin.bookmark.add", "sh.unset.plugin.bookmark.list", "sh.unset.plugin.bookmark.remove"],
   });
   if ("refused" in marking) throw new Error(marking.why);
-  const { call } = fakeCore({ manifest: marking });
+  const { call } = fakeCore({ manifest: marking, granted: marking.operations });
   const post = "at://did:plc:aaaaaaaaaaaaaaaaaaaaaaaa/app.bsky.feed.post/3l";
   const first = await call("sh.unset.plugin.bookmark.add", { subject: post });
   expect(await call("sh.unset.plugin.bookmark.add", { subject: post })).toEqual(first);
@@ -62,7 +74,7 @@ test("keeps the plugin's bookmarks: one per record or place, newest first, remov
     "list?id=7",
     undefined,
   ]);
-  expect(await call("sh.unset.plugin.bookmark.remove", { key })).toEqual({ ok: true, value: undefined });
+  expect(await call("sh.unset.plugin.bookmark.remove", { key })).toEqual({ ok: true, value: {} });
   expect(await call("sh.unset.plugin.bookmark.remove", { key })).toEqual({ ok: false, error: "not_found" });
   expect(await call("sh.unset.plugin.bookmark.add", { href: "a b" })).toEqual({ ok: false, error: "invalid" });
   for (let i = 3; i < LIMITS.bookmarksPerHour; i++) await call("sh.unset.plugin.bookmark.add", { subject: post });

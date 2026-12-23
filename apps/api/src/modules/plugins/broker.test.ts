@@ -37,8 +37,8 @@ const noBookmarks: Pick<CoreOperations, "saveBookmark" | "listBookmarks" | "remo
 
 const ALICE = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;
 const BOB = parseDid("did:plc:bbbbbbbbbbbbbbbbbbbbbbbb") as Did;
-const manifest = { name: "hello", operations: [] } as unknown as Manifest;
 const AUTHOR = "did:web:unset.sh";
+const manifest = { name: "hello", author: AUTHOR, operations: [] } as unknown as Manifest;
 
 test("a run that throws is answered unavailable, and its error is logged", async () => {
   const logged: unknown[] = [];
@@ -47,7 +47,7 @@ test("a run that throws is answered unavailable, and its error is logged", async
     packages: { file: async () => "export default () => null;" },
     store: {
       list: async () => new Map(),
-      get: async () => ({ enabled: true, operations: [], version: "1" }),
+      get: async () => ({ enabled: true, operations: [], version: "1", author: AUTHOR }),
       save: async () => {},
       remove: async () => {},
     },
@@ -58,6 +58,7 @@ test("a run that throws is answered unavailable, and its error is logged", async
         throw new TypeError("runner down");
       },
     },
+    data: memoryData(new Map()),
     authorizer: { may: async () => "allow", ready: async () => true },
     core: { readProfile: async () => null, notify: async () => "sent", ...noBookmarks },
     blockedBy: async () => false,
@@ -76,7 +77,7 @@ test(`a member past ${MAX_RUNS_PER_MEMBER} runs at once is answered unavailable,
     packages: { file: async () => "export default () => null;" },
     store: {
       list: async () => new Map(),
-      get: async () => ({ enabled: true, operations: [], version: "1" }),
+      get: async () => ({ enabled: true, operations: [], version: "1", author: AUTHOR }),
       save: async () => {},
       remove: async () => {},
     },
@@ -85,6 +86,7 @@ test(`a member past ${MAX_RUNS_PER_MEMBER} runs at once is answered unavailable,
       timeoutMs: 1_000,
       run: () => new Promise<RunOutcome>((done) => held.push(() => done({ ok: true, value: null }))),
     },
+    data: memoryData(new Map()),
     authorizer: { may: async () => "allow", ready: async () => true },
     blockedBy: async () => false,
     mayOpen: async () => "allow",
@@ -105,7 +107,7 @@ test(`a member past ${MAX_RUNS_PER_MEMBER} runs at once is answered unavailable,
 });
 
 describe("a run's calls to Core", () => {
-  const notes = { name: "notes", operations: ["sh.unset.plugin.profile.read"] } as unknown as Manifest;
+  const notes = { name: "notes", author: AUTHOR, operations: ["sh.unset.plugin.profile.read"] } as unknown as Manifest;
   let granted: string[] = ["sh.unset.plugin.profile.read"];
   let clock = 0;
   /** A runner that keeps each run's way to call Core, and ends the run when `end` is called. */
@@ -115,7 +117,12 @@ describe("a run's calls to Core", () => {
     packages: { file: async () => "export default () => null;" },
     store: {
       list: async () => new Map(),
-      get: async () => ({ enabled: true, operations: granted as InstallationState["operations"], version: "1" }),
+      get: async () => ({
+        enabled: true,
+        operations: granted as InstallationState["operations"],
+        version: "1",
+        author: AUTHOR,
+      }),
       save: async () => {},
       remove: async () => {},
     },
@@ -129,6 +136,7 @@ describe("a run's calls to Core", () => {
     blockedBy: async () => false,
     mayOpen: async () => "allow",
     core: { readProfile: async (member) => ({ did: member }), notify: async () => "sent", ...noBookmarks },
+    data: memoryData(new Map()),
     now: () => clock,
   });
   const read = { ok: true, value: { did: ALICE } } as const;
@@ -174,6 +182,7 @@ describe("a run's calls to Core", () => {
     const asked: unknown[] = [];
     const plugins = createPlugins({
       ...ports(),
+      data: memoryData(new Map()),
       authorizer: {
         may: async (principal, action, resource) => {
           if (action !== "read") return "allow";
@@ -231,6 +240,7 @@ describe("a run's calls to Core", () => {
     let read = 0;
     const plugins = createPlugins({
       ...ports(),
+      data: memoryData(new Map()),
       authorizer: { may: () => checked.promise, ready: async () => true },
       core: { readProfile: async () => ((read += 1), null), notify: async () => "sent", ...noBookmarks },
     });
@@ -280,6 +290,7 @@ describe("a run's calls to Core", () => {
 describe("storage", () => {
   const notes = {
     name: "notes",
+    author: AUTHOR,
     operations: ["sh.unset.plugin.storage.read", "sh.unset.plugin.storage.write", "sh.unset.plugin.settings.read"],
     settings: [
       { key: "digest", label: "Daily digest", kind: "toggle" },
@@ -305,7 +316,7 @@ describe("storage", () => {
       packages: { file: async () => "export default () => null;" },
       store: {
         list: async () => new Map(),
-        get: async () => ({ enabled: true, operations: options.granted ?? both, version: "1" }),
+        get: async () => ({ enabled: true, operations: options.granted ?? both, version: "1", author: AUTHOR }),
         save: async () => {},
         remove: async (_did, name) => void removed.push(name),
       },
@@ -319,7 +330,7 @@ describe("storage", () => {
       blockedBy: async () => false,
       mayOpen: async () => "allow",
       core: { readProfile: async () => null, notify: async () => "sent", ...noBookmarks },
-      ...(options.data === undefined ? {} : { data: options.data }),
+      data: options.data ?? memoryData(new Map()),
       ...(options.serialize === undefined ? {} : { serialize: options.serialize }),
     });
     const start = async (did: Did) => {
@@ -385,7 +396,7 @@ describe("storage", () => {
     const { plugins, start } = setup({ data });
     const alice = await start(ALICE);
     expect(await alice.call(READ, { key: "cursor" })).toEqual({ ok: true, value: { key: "cursor" } });
-    expect(await alice.call(WRITE, { key: "cursor", value: { at: 1 } })).toEqual({ ok: true, value: undefined });
+    expect(await alice.call(WRITE, { key: "cursor", value: { at: 1 } })).toEqual({ ok: true, value: {} });
     expect(await alice.call(READ, { key: "cursor" })).toEqual({ ok: true, value: { key: "cursor", value: { at: 1 } } });
     const bob = await start(BOB);
     expect(await bob.call(READ, { key: "cursor" })).toEqual({ ok: true, value: { key: "cursor" } });
@@ -401,10 +412,11 @@ describe("storage", () => {
     expect(await plugins.settings(ALICE, "notes")).toEqual({
       settings: notes.settings,
       values: { digest: false, tone: "Warm" },
+      version: "1",
     });
-    expect(await plugins.saveSettings(ALICE, "notes", { tone: "Loud" })).toEqual({ refused: "tone" });
-    expect(await plugins.saveSettings(ALICE, "other", { tone: "Plain" })).toBe("not_found");
-    expect(await plugins.saveSettings(ALICE, "notes", { digest: true, tone: "Plain" })).toBe("saved");
+    expect(await plugins.saveSettings(ALICE, "notes", "1", { tone: "Loud" })).toEqual({ refused: "tone" });
+    expect(await plugins.saveSettings(ALICE, "other", "1", { tone: "Plain" })).toBe("not_found");
+    expect(await plugins.saveSettings(ALICE, "notes", "1", { digest: true, tone: "Plain" })).toBe("saved");
     const run = await start(ALICE);
     expect(await run.call(SETTINGS, {})).toEqual({ ok: true, value: { values: { digest: true, tone: "Plain" } } });
     expect(await run.call(READ, { key: "$settings" })).toEqual({ ok: false, error: "invalid" });
@@ -416,7 +428,11 @@ describe("storage", () => {
     const ungranted = await setup({ data, granted: [READ] as InstallationState["operations"] }).start(ALICE);
     expect(await ungranted.call(SETTINGS, {})).toEqual({ ok: false, error: "denied" });
     await ungranted.end();
-    expect(await setup({}).plugins.settings(ALICE, "notes")).toBe("unavailable");
+    const fail = async () => {
+      throw new Error("down");
+    };
+    const down = setup({ data: { read: fail, create: fail, write: fail, remove: fail } });
+    expect(await down.plugins.settings(ALICE, "notes")).toBe("unavailable");
     expect(await plugins.remove(ALICE, "notes")).toBe("removed");
     expect(objects.size).toBe(0);
   });
@@ -505,7 +521,7 @@ describe("storage", () => {
     const { start } = setup({ data });
     const run = await start(ALICE);
     const half = { text: "x".repeat(MAX_DATA_BYTES / 2) };
-    expect(await run.call(WRITE, { key: "a", value: half })).toEqual({ ok: true, value: undefined });
+    expect(await run.call(WRITE, { key: "a", value: half })).toEqual({ ok: true, value: {} });
     expect(await run.call(WRITE, { key: "b", value: half })).toEqual({ ok: false, error: "too_large" });
     expect(Object.keys(objects.get(`${ALICE}/notes`) ?? {})).toEqual(["a"]);
     await run.end();
@@ -551,14 +567,16 @@ describe("storage", () => {
     expect(await unprojected.plugins.remove(ALICE, "notes")).toBe("authorization_unavailable");
     expect(unprojected.removed).toEqual([]);
     expect(kept.objects.size).toBe(1);
-    const none = await setup({}).start(ALICE);
-    expect(await none.call(READ, { key: "k" })).toEqual({ ok: false, error: "unavailable" });
-    await none.end();
   });
 });
 
 describe("notify", () => {
-  const notes = { name: "notes", title: "Notes", operations: ["sh.unset.plugin.notify"] } as unknown as Manifest;
+  const notes = {
+    name: "notes",
+    author: AUTHOR,
+    title: "Notes",
+    operations: ["sh.unset.plugin.notify"],
+  } as unknown as Manifest;
   const setup = (answer: () => Promise<"sent" | "rate_limited" | "no_inbox">, fga = "allow") => {
     const runs: { call: RunCall; end: () => void }[] = [];
     const sent: [Did, string, PluginNotice][] = [];
@@ -567,7 +585,7 @@ describe("notify", () => {
       packages: { file: async () => "export default () => null;" },
       store: {
         list: async () => new Map(),
-        get: async () => ({ enabled: true, operations: ["sh.unset.plugin.notify"], version: "1" }),
+        get: async () => ({ enabled: true, operations: ["sh.unset.plugin.notify"], version: "1", author: AUTHOR }),
         save: async () => {},
         remove: async () => {},
       },
@@ -577,6 +595,7 @@ describe("notify", () => {
         run: (_plugin, _module, _input, call) =>
           new Promise<RunOutcome>((done) => runs.push({ call, end: () => done({ ok: true, value: null }) })),
       },
+      data: memoryData(new Map()),
       authorizer: { may: async () => fga as "allow", ready: async () => true },
       blockedBy: async () => false,
       mayOpen: async () => "allow",
@@ -601,9 +620,9 @@ describe("notify", () => {
 
   test("sends the notice to the member it runs for, from the plugin", async () => {
     const s = setup(async () => "sent");
-    expect(await call(s, { text: "3 new posts" })).toEqual({ ok: true, value: undefined });
+    expect(await call(s, { text: "3 new posts" })).toEqual({ ok: true, value: {} });
     const notice = { text: "Due today", topic: "Reminders", href: "list/7?tab=due", dedupeKey: "due:7" };
-    expect(await call(s, notice)).toEqual({ ok: true, value: undefined });
+    expect(await call(s, notice)).toEqual({ ok: true, value: {} });
     expect(s.sent).toEqual([
       [ALICE, "notes", { text: "3 new posts" }],
       [ALICE, "notes", notice],
@@ -646,8 +665,8 @@ describe("notify", () => {
 
 describe("an event run", () => {
   const CHANGED = "sh.unset.plugin.event.profileChanged";
-  const notes = { name: "notes", title: "Notes", operations: [CHANGED] } as unknown as Manifest;
-  const raised = { did: ALICE, plugin: "notes", event: CHANGED, version: "1" } as const;
+  const notes = { name: "notes", author: AUTHOR, title: "Notes", operations: [CHANGED] } as unknown as Manifest;
+  const raised = { did: ALICE, plugin: "notes", event: CHANGED, at: "2026-12-08T01:02:03.000Z", version: "1" } as const;
   const setup = (granted: string[], fga = "allow") => {
     const inputs: unknown[] = [];
     /** What Core answers the plugin when it calls the event itself. */
@@ -657,7 +676,12 @@ describe("an event run", () => {
       packages: { file: async () => "export default () => null;" },
       store: {
         list: async () => new Map(),
-        get: async () => ({ enabled: true, operations: granted as InstallationState["operations"], version: "1" }),
+        get: async () => ({
+          enabled: true,
+          operations: granted as InstallationState["operations"],
+          version: "1",
+          author: AUTHOR,
+        }),
         save: async () => {},
         remove: async () => {},
       },
@@ -670,6 +694,7 @@ describe("an event run", () => {
           return { ok: true, value: "done" };
         },
       },
+      data: memoryData(new Map()),
       authorizer: { may: async () => fga as "allow", ready: async () => true },
       blockedBy: async () => false,
       mayOpen: async () => "allow",
@@ -696,7 +721,11 @@ describe("an event run", () => {
 
 test("syncing a member writes each installation they hold to the authorizer again, as stored", async () => {
   const projected: unknown[] = [];
-  const held: InstallationState = { enabled: true, operations: ["sh.unset.plugin.event.profileChanged"] };
+  const held: InstallationState = {
+    enabled: true,
+    operations: ["sh.unset.plugin.event.profileChanged"],
+    author: AUTHOR,
+  };
   const plugins = createPlugins({
     catalog: { list: async () => [] },
     packages: { file: async () => null },
@@ -708,6 +737,7 @@ test("syncing a member writes each installation they hold to the authorizer agai
     },
     projection: { project: async (did, name, state) => void projected.push([did, name, state]) },
     runner: { timeoutMs: 1_000, run: async () => ({ ok: true, value: null }) },
+    data: memoryData(new Map()),
     authorizer: { may: async () => "allow", ready: async () => true },
     blockedBy: async () => false,
     mayOpen: async () => "allow",
@@ -721,7 +751,12 @@ describe("bookmarks", () => {
   const ADD = "sh.unset.plugin.bookmark.add";
   const LIST = "sh.unset.plugin.bookmark.list";
   const REMOVE = "sh.unset.plugin.bookmark.remove";
-  const notes = { name: "notes", title: "Notes", operations: [ADD, LIST, REMOVE] } as unknown as Manifest;
+  const notes = {
+    name: "notes",
+    author: AUTHOR,
+    title: "Notes",
+    operations: [ADD, LIST, REMOVE],
+  } as unknown as Manifest;
   const POST = "at://did:plc:bbbbbbbbbbbbbbbbbbbbbbbb/app.bsky.feed.post/3l";
   const setup = (over: Partial<CoreOperations> = {}, granted: string[] = [ADD, LIST, REMOVE]) => {
     const runs: { call: RunCall; end: () => void }[] = [];
@@ -732,7 +767,12 @@ describe("bookmarks", () => {
       packages: { file: async () => "export default () => null;" },
       store: {
         list: async () => new Map(),
-        get: async () => ({ enabled: true, operations: granted as InstallationState["operations"], version: "1" }),
+        get: async () => ({
+          enabled: true,
+          operations: granted as InstallationState["operations"],
+          version: "1",
+          author: AUTHOR,
+        }),
         save: async () => {},
         remove: async (_did, name) => void removed.push(name),
       },
@@ -742,6 +782,7 @@ describe("bookmarks", () => {
         run: (_plugin, _module, _input, call) =>
           new Promise<RunOutcome>((done) => runs.push({ call, end: () => done({ ok: true, value: null }) })),
       },
+      data: memoryData(new Map()),
       authorizer: { may: async () => "allow", ready: async () => true },
       blockedBy: async () => false,
       mayOpen: async () => "allow",
@@ -867,6 +908,7 @@ describe("installing when the authorizer write fails", () => {
         },
       },
       runner: { timeoutMs: 1_000, run: async () => ({ ok: true, value: null }) },
+      data: memoryData(new Map()),
       authorizer: { may: async () => "allow", ready: async () => true },
       blockedBy: async () => false,
       mayOpen: async () => "allow",
@@ -890,7 +932,11 @@ describe("installing when the authorizer write fails", () => {
   });
 
   test("changing the grants puts the earlier grants back", async () => {
-    const earlier: InstallationState = { enabled: true, operations: ["sh.unset.plugin.profile.read"] };
+    const earlier: InstallationState = {
+      enabled: true,
+      operations: ["sh.unset.plugin.profile.read"],
+      author: AUTHOR,
+    };
     const { plugins, records, projected } = setup({ project: true, restore: false }, earlier);
     expect(
       await plugins.install(
@@ -937,6 +983,7 @@ describe("installing when the authorizer write fails", () => {
         },
       },
       runner: { timeoutMs: 1_000, run: async () => ({ ok: true, value: null }) },
+      data: memoryData(new Map()),
       authorizer: { may: async () => "allow", ready: async () => true },
       blockedBy: async () => false,
       mayOpen: async () => "allow",
@@ -972,6 +1019,7 @@ describe("installing when the authorizer write fails", () => {
         },
       },
       runner: { timeoutMs: 1_000, run: async () => ({ ok: true, value: null }) },
+      data: memoryData(new Map()),
       authorizer: { may: async () => "allow", ready: async () => true },
       blockedBy: async () => false,
       mayOpen: async () => "allow",
@@ -1058,12 +1106,13 @@ describe("an author change", () => {
     expect(await plugins.invoke(ALICE, "hello", null)).toEqual({ ok: true, value: "ran" });
   });
 
-  test("keeps a record from before authors were kept, and fills it at the next consent", async () => {
+  test("keeps a record that names no author off, until the member accepts one", async () => {
     const { plugins, row } = setup({ enabled: true, operations: [] });
-    expect(await plugins.invoke(ALICE, "hello", null)).toEqual({ ok: true, value: "ran" });
-    expect((await plugins.list(ALICE))[0]?.authorChanged).toBe(false);
+    expect(await plugins.invoke(ALICE, "hello", null)).toBeNull();
+    expect((await plugins.list(ALICE))[0]?.authorChanged).toBe(true);
     await plugins.install(ALICE, "hello", [], NEW, true);
     expect(row()?.author).toBe(NEW);
+    expect(await plugins.invoke(ALICE, "hello", null)).toEqual({ ok: true, value: "ran" });
   });
 
   test("lists no handle when it does not verify", async () => {
@@ -1079,6 +1128,7 @@ describe("an author change", () => {
       },
       projection: { project: async () => {} },
       runner: { timeoutMs: 1_000, run: async () => ({ ok: true, value: null }) },
+      data: memoryData(new Map()),
       authorizer: { may: async () => "allow", ready: async () => true },
       blockedBy: async () => false,
       mayOpen: async () => "allow",
@@ -1095,7 +1145,12 @@ describe("an author change", () => {
     const changed = { enabled: true, operations: [READ, CHANGED], author: OLD } as InstallationState;
     const { plugins } = setup(changed);
     const { version = "" } = heldAs(changed) ?? {};
-    expect(await plugins.runEvent({ did: ALICE, plugin: "hello", event: CHANGED, version }, null)).toBeNull();
+    expect(
+      await plugins.runEvent(
+        { did: ALICE, plugin: "hello", event: CHANGED, at: "2026-12-08T01:02:03.000Z", version },
+        null,
+      ),
+    ).toBeNull();
     expect(await plugins.settings(ALICE, "hello")).toBeNull();
 
     let answer: unknown;

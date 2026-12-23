@@ -1,6 +1,7 @@
-import { expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { Secret } from "@unset-sh/server-kit";
 import { createMail } from "./create.ts";
+import { startFakeSmtp } from "./fake-smtp.ts";
 
 const from = "Unset <noreply@mail.test>";
 const smtp = (url: string) => new Secret(url);
@@ -49,4 +50,29 @@ test("a valid URL and sender give a mailer", () => {
       false,
     ),
   ).toBeFunction();
+});
+
+describe("what a send answers", () => {
+  const mail = { to: "member@x.example", subject: "A subject", text: "Some words." };
+  const mailerTo = (port: number) =>
+    createMail({ MAIL_SMTP_URL: smtp(`smtp://127.0.0.1:${port}`), MAIL_FROM: from }, true);
+
+  test.each([
+    ["take", "sent", 1],
+    ["refuse_recipient", "failed", 0],
+    ["refuse_message", "failed", 0],
+    ["lose_answer", "unanswered", 1],
+  ] as const)("when the server does %s, it is %s", async (way, result, delivered) => {
+    const server = startFakeSmtp();
+    server.does(way);
+    expect(await mailerTo(server.port)?.(mail, AbortSignal.timeout(5_000))).toBe(result);
+    expect(server.deliveries).toHaveLength(delivered);
+    server.stop();
+  });
+
+  test("when no server is there, it failed", async () => {
+    const server = startFakeSmtp();
+    server.stop();
+    expect(await mailerTo(server.port)?.(mail, AbortSignal.timeout(5_000))).toBe("failed");
+  });
 });

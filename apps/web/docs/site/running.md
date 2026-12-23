@@ -42,7 +42,7 @@ no setting is read, so the build needs no runtime values and never sees a secret
 | `TRUSTED_PROXY_CIDRS`   | in `header` mode | The edge's addresses, as CIDRs.                                                                                                                                                                                                                                                           |
 | `TRUSTED_PROXY_HOPS`    | no               | How many trusted proxies append to the header. Default 1.                                                                                                                                                                                                                                 |
 | `REQUEST_DEADLINE_MS`   | no               | How long a request may run, 5000 to 60000. Default 30000.                                                                                                                                                                                                                                 |
-| `SHUTDOWN_GRACE_MS`     | no               | How long requests in flight may finish after SIGTERM. Default 10000.                                                                                                                                                                                                                      |
+| `SHUTDOWN_GRACE_MS`     | no               | How long requests in flight may finish after SIGTERM. Default 20000.                                                                                                                                                                                                                      |
 | `RATE_LIMIT_MAX_KEYS`   | no               | Rate-limit buckets held at once. Default 100000.                                                                                                                                                                                                                                          |
 | `SEARCH_LISTING`        | no               | `off` (the default) puts `noindex` on every response and blocks crawling. `on` permits only explicitly eligible public pages and the default brand sharing image.                                                                                                                         |
 | `PRIVACY_CONTACT`       | no               | The privacy contact the legal pages name: an email address or an `https:` link. Unset, they say "not published yet".                                                                                                                                                                      |
@@ -354,7 +354,7 @@ Web holds no grant and no account data. It keeps three cookies, all `__Host-`, `
   so only our own sign-in form leads there.
 
 `/login` takes a handle and sends the browser to that account's server, which sends it back to `/auth/callback`. Its "Create an account" posts to `/login/create`, which sends the browser to the API's sign-up server (`SIGN_UP_SERVER`, prompt=create) instead, back through the same callback. Sign-up is closed unless the API has that setting: the button is still shown, and pressing it answers "Creating an account here isn't open yet."
-A member whose sign-in predates a permission unset now asks for gets "Sign in again", a form posting to `/login/again`: it starts the authorization for the member's own DID, ends this browser's session only once that has started, and brings them back to the page they were on (`next`).
+A member whose sign-in predates a permission unset now asks for gets "Sign in again", a form posting to `/login/again`, taken only from that member's own window: it starts the authorization for the member's own DID, ends this browser's session only once that has started, and brings them back to the page they were on (`next`).
 The settings pages need a session; without one they send the visitor to `/login`. `POST /logout` ends this browser's session
 only, and the account's other browsers stay signed in.
 
@@ -369,9 +369,10 @@ Every post therefore names the member its page was drawn for (`src/lib/shell/ope
 compares the two before it counts the request, applies the setup gates or reads the body, and answers a mismatch or a
 missing name with 409 `account.changed`: nothing is sent to backend, and an editor keeps its words. The few posts taken
 for whoever is signed in are listed by form action, each with its reason, in their route's policy (`takesAnyMember`,
-`src/lib/server/http/routes.ts`): what stays in this browser alone, signing in and out, and chat's confirm page.
-`src/posts.test.ts` reads every route file and sends every other post as the wrong member, as nobody and after a
-sign-out, so a new form that names no member, or a route the gate cannot check, fails there.
+`src/lib/server/http/routes.ts`): what stays in this browser alone, signing in or out, error reports, and chat's confirm
+page. `src/posts.test.ts` reads every route file and sends every other post as the wrong member, as nobody and after a
+sign-out, so a new form that names no member, or a route the gate cannot check, fails there. It sends each listed post
+from another member's window too, and holds what that does.
 
 A window keeps the member it was opened for as long as its document lives (`openFor`, called by the root layout). Every
 sign-in and sign-out loads a new document. Coming back to a page draws it anew for the member signed in by then, so no

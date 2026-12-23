@@ -33,7 +33,7 @@
     "group": "static",
     "limit": "default",
     "writeLimit": "profile",
-    "maxBody": 256,
+    "maxBody": 1024,
     "session": "required"
   },
   "/(app)/communities/[actor=actor]/join": {
@@ -95,7 +95,7 @@
     "group": "static",
     "limit": "default",
     "writeLimit": "profile",
-    "maxBody": 256,
+    "maxBody": 1024,
     "session": "required"
   },
   "/(app)/me/bookmarks": {
@@ -193,7 +193,7 @@
     "group": "app",
     "limit": "default",
     "writeLimit": "codes",
-    "maxBody": 1024,
+    "maxBody": 8192,
     "deadlineMs": 90000,
     "session": "onboarding"
   },
@@ -239,7 +239,7 @@
     "group": "app",
     "limit": "default",
     "writeLimit": "profile",
-    "maxBody": 12288,
+    "maxBody": 32768,
     "session": "required"
   },
   "/(app)/settings/search": {
@@ -361,10 +361,7 @@
     "limit": "default",
     "writeLimit": "signInAgain",
     "maxBody": 1024,
-    "session": "required",
-    "takesAnyMember": {
-      "default": "signs the member signed in now in again"
-    }
+    "session": "required"
   },
   "/login/continue": {
     "group": "public",
@@ -455,7 +452,7 @@
     "group": "app",
     "limit": "default",
     "writeLimit": "profile",
-    "maxBody": 12288,
+    "maxBody": 32768,
     "session": "required"
   },
   "/setup/security-email": {

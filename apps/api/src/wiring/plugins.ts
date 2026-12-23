@@ -70,7 +70,7 @@ export function wirePlugins(
   const noticeLimit = queueValkey === undefined ? undefined : createNoticeLimit(queueValkey, NOTICES_PER_HOUR);
   const pluginInstallations = createPluginInstallations(pool);
   const plugins =
-    config.PLUGIN_RUNNER_URL === undefined || pluginStore === undefined
+    config.PLUGIN_RUNNER_URL === undefined || pluginStore === undefined || pluginData === undefined
       ? undefined
       : createPlugins({
           catalog: createPluginCatalog(pluginStore, config.PLUGIN_PACKAGES, log),
@@ -89,7 +89,7 @@ export function wirePlugins(
             return read?.ok !== true || read.value.blocked;
           },
           mayOpen: (owner) => publicPages.mayOpen(owner),
-          ...(pluginData === undefined ? {} : { data: pluginData }),
+          data: pluginData,
           // Read, merge and write of one member's values hold this lock, so API replicas never lose each other's writes.
           serialize: (key, work) =>
             withAdvisoryLock({ pool: pluginDataLockPool, log }, LockNamespace.pluginData, key, work),
@@ -153,14 +153,16 @@ export function wirePlugins(
             },
           },
         });
-  const raise =
+  const events =
     plugins === undefined || jobs === undefined
       ? undefined
       : wirePluginEvents({ log, installations: pluginInstallations, plugins }, jobs);
-  const raisePluginEvent = (did: Did, event: EventName, at: Date): void => raise?.(did, event, at);
+  const raisePluginEvent = (did: Did, event: EventName, at: Date): void => events?.raise(did, event, at);
   return {
     plugins,
     raisePluginEvent,
+    /** Resolves once the events raised so far are in the queue or given up. */
+    pluginEventsRaised: async () => events?.raised(),
     routes: {
       // Removing a plugin also drops its notification settings entry; a failure leaves an entry nothing reads.
       plugins:
@@ -193,7 +195,7 @@ export function wirePlugins(
         async (did) => {
           if (communityMembership === undefined) return [];
           const listed = await communityMembership.communitiesOf(did);
-          return listed.ok ? listed.value : null;
+          return listed.ok ? listed.value.communities : null;
         },
       ),
     },

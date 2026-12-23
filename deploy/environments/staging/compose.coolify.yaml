@@ -584,7 +584,7 @@ services:
       PORT: "2600"
       PROVISIONING_CLIENTS: https://staging.unset.sh/oauth-client-metadata.json
       PUBLIC_URL: https://groups.staging.unset.ac
-      RUST_LOG: info
+      RUST_LOG: warn
     image: ghcr.io/bluesky-social/group-host@sha256:9d16c0e1245e305000f61be137b8e4901bf24ce0079f7ecf930491494f2b5e5b
     logging:
       driver: journald
@@ -666,6 +666,7 @@ services:
         target: /run/secrets/api_server_ca
     security_opt:
       - no-new-privileges:true
+    stop_grace_period: 30s
     tmpfs:
       - /tmp:size=64m
     user: 65532:65532
@@ -929,6 +930,7 @@ services:
         ./service
     environment:
       LOG_ENABLED: "true"
+      LOG_LEVEL: warn
       OZONE_ADMIN_DIDS: ${OZONE_ADMIN_DIDS:-}
       OZONE_APPVIEW_DID: did:web:staging.unset.ac
       OZONE_APPVIEW_URL: http://pds:2583
@@ -978,6 +980,12 @@ services:
       - FOWNER
     cap_drop:
       - ALL
+    command:
+      - postgres
+      - -c
+      - log_error_verbosity=terse
+      - -c
+      - "log_line_prefix=%m [%p] %e "
     cpus: 0.5
     environment:
       POSTGRES_DB: ozone
@@ -1471,6 +1479,12 @@ services:
       - FOWNER
     cap_drop:
       - ALL
+    command:
+      - postgres
+      - -c
+      - log_error_verbosity=terse
+      - -c
+      - "log_line_prefix=%m [%p] %e "
     cpus: 0.5
     environment:
       POSTGRES_DB: plc
@@ -1614,6 +1628,7 @@ services:
         target: /run/secrets/api_server_ca
     security_opt:
       - no-new-privileges:true
+    stop_grace_period: 30s
     tmpfs:
       - /tmp
   plugin-store-account:
@@ -1699,6 +1714,12 @@ services:
       - shared_buffers=512MB
       - -c
       - log_min_duration_statement=500
+      - -c
+      - log_parameter_max_length=0
+      - -c
+      - log_error_verbosity=terse
+      - -c
+      - "log_line_prefix=%m [%p] %e "
     cpus: 2
     environment:
       POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
@@ -2123,6 +2144,7 @@ services:
       TAP_COLLECTION_FILTERS: sh.unset.*
       TAP_DATABASE_URL: sqlite:///data/tap.db
       TAP_FULL_NETWORK: "true"
+      TAP_LOG_LEVEL: warn
       TAP_PLC_URL: https://plc.directory
       TAP_RELAY_URL: http://pds:2583
     healthcheck:

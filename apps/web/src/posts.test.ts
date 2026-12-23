@@ -1,6 +1,6 @@
 // Every post the site takes, read from the route files themselves: each is refused from any window but the signed-in
 // member's own, unless its route lists it with a reason (lib/server/http/policy.ts `takesAnyMember`). A new route or
-// form action is found here without being added.
+// form action is found here without being added, and a new listed one fails until what it does is written down here.
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import { AGREED_VERSIONS } from "#lib/legal/documents.ts";
 import { policyOf } from "#lib/server/http/routes.ts";
@@ -12,7 +12,12 @@ vi.mock("#lib/server/runtime.ts", () => ({ config: {} }));
 
 const ADA = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
 const BEN = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb";
+/** Signed in for the listed posts alone, so what the others spent of a member's limits does not count. */
+const CLEO = "did:plc:cccccccccccccccccccccccc";
 const TOKEN = `${"b".repeat(32)}.${"s".repeat(43)}=`;
+const ADAS_TOKEN = `${"a".repeat(32)}.${"s".repeat(43)}=`;
+const CLEOS_TOKEN = `${"c".repeat(32)}.${"s".repeat(43)}=`;
+const MEMBERS: Record<string, string> = { [TOKEN]: BEN, [ADAS_TOKEN]: ADA, [CLEOS_TOKEN]: CLEO };
 
 /** What a value in a route's address may be; an address with any other one is no route's, and fails below. */
 const VALUES: Record<string, string> = {
@@ -55,10 +60,14 @@ let web: Awaited<ReturnType<typeof startWeb>>;
 beforeAll(async () => {
   api = await startApi(({ method, path, token }: ApiCall) => {
     if (method !== "GET") writes.push(`${method} ${path}`);
+    if (/^\/auth\/sign-(in|up)\/atproto$/.test(path)) return json({ url: "https://pds.example/authorize" });
+    if (path === "/auth/sign-out") return { status: 204 };
+    if (path === "/me/notification-settings") return problem(403, "scope_missing");
     if (path !== "/me/session") return problem(404, "not_found");
-    if (token !== TOKEN) return problem(401, "no_session");
+    const did = MEMBERS[token ?? ""];
+    if (did === undefined) return problem(401, "no_session");
     const expiresAt = new Date(Date.now() + 86_400_000).toISOString();
-    return json({ did: BEN, expiresAt, email: "confirmed", legal: AGREED_VERSIONS });
+    return json({ did, expiresAt, email: "confirmed", legal: AGREED_VERSIONS });
   });
   web = await startWeb({ BACKEND_URL: api.url });
 });
@@ -68,19 +77,25 @@ afterAll(async () => {
 });
 
 /** A script's post by default, whose refusal is its plain code; `text/html` for a form's, whose redirect is one. */
-async function send(address: string, cookie?: string, accept = "*/*") {
+async function send(address: string, cookie?: string, accept = "*/*", fields: Record<string, string> = {}) {
   writes = [];
+  const body = new URLSearchParams(fields).toString();
   const answer = await web.call(address, {
     method: "POST",
     headers: {
       origin: ORIGIN,
       accept,
       "content-type": "application/x-www-form-urlencoded",
-      "content-length": "0",
+      "content-length": String(body.length),
       ...(cookie === undefined ? {} : { cookie: `__Host-sid=${cookie}` }),
     },
+    body,
   });
-  return { status: answer.status, body: answer.body.trim(), location: answer.headers.location, writes };
+  // Each cookie the answer sets, `-` before one it drops. The session's own is sent again as it was, so only its end counts.
+  const cookies = (answer.headers["set-cookie"] ?? [])
+    .map((line) => `${line.includes("Max-Age=0") ? "-" : ""}${line.split("=")[0]}`)
+    .filter((name) => name !== "__Host-sid");
+  return { status: answer.status, body: answer.body.trim(), location: answer.headers.location, writes, cookies };
 }
 
 describe("the routes' lists", () => {
@@ -125,4 +140,82 @@ describe("every other post", () => {
     expect(answer.body).not.toBe("account.changed");
     expect(answer.body).not.toContain('"location":"/login');
   });
+});
+
+describe("a listed post, sent from Ada's window with Cleo signed in", () => {
+  const CEREMONY = "c".repeat(43);
+  type Listed = {
+    readonly fields?: Record<string, string>;
+    /** The rest of the address its page has. */
+    readonly query?: string;
+    readonly status?: number;
+    readonly location?: string;
+    /** What it asks of the API for Cleo. */
+    readonly writes?: string[];
+    readonly cookies?: string[];
+  };
+  const chat = `&state=${"s".repeat(43)}`;
+  const DOES: Record<string, Listed> = {
+    // Kept in this browser alone.
+    "/?/theme": { fields: { theme: "dark" }, cookies: ["__Host-theme"] },
+    "/home?/hidePasskey": { cookies: ["__Host-quiet"] },
+    "/home?/hideStarters": { cookies: ["__Host-started"] },
+    "/home?/takeBreak": { fields: { days: "7" }, cookies: ["__Host-break"] },
+    "/home?/endBreak": { cookies: ["-__Host-break"] },
+    "/settings/accessibility": { fields: { textSize: "text-large" }, cookies: ["__Host-access"] },
+    // Names no account.
+    "/client-errors": { fields: { route: "/", kind: "Error", status: "0" }, status: 204 },
+    // Cleo is signed in, so no sign-in starts to replace her session.
+    "/login": { fields: { handle: "ada.example.com" }, status: 303, location: "/setup/continue" },
+    "/login/create": { status: 303, location: "/setup/continue" },
+    // Ends Cleo's session.
+    "/logout": {
+      status: 303,
+      location: "/signed-out",
+      writes: ["POST /auth/sign-out"],
+      cookies: ["-__Host-sid", "-__Host-oauth_nonce", "-__Host-login_target"],
+    },
+    // Ask Cleo to confirm, for chat: a code goes to her address, never to Ada's. This API refuses each.
+    "/chat/confirm?/passkeyOptions": { query: chat, status: 400, writes: ["POST /me/passkey-assertions/options"] },
+    "/chat/confirm?/passkeyCheck": {
+      query: chat,
+      status: 400,
+      fields: { response: "{}" },
+      writes: ["POST /me/passkey-assertions"],
+      cookies: ["-__Host-passkey"],
+    },
+    "/chat/confirm?/confirmCodeSend": { query: chat, status: 400, writes: ["POST /me/confirmation-codes"] },
+    "/chat/confirm?/codeCheck": {
+      query: chat,
+      status: 400,
+      fields: { method: "email", code: "123456" },
+      writes: ["POST /me/confirmations"],
+    },
+  };
+
+  test("is one of these", () => {
+    const named = posts.filter(listed).map(({ address }) => address);
+    expect(named.sort()).toEqual(Object.keys(DOES).sort());
+  });
+
+  test.each(Object.entries(DOES))("%s", async (address, { fields, query = "", ...does }) => {
+    const { body: _, ...answer } = await send(
+      naming(address + query, ADA),
+      `${CLEOS_TOKEN}; __Host-passkey=${CEREMONY}`,
+      "text/html",
+      fields,
+    );
+    expect(answer).toEqual({ status: 200, location: undefined, writes: [], cookies: [], ...does });
+  });
+});
+
+test('Ada\'s "Sign in again", with no script, leaves Ben signed in and starts nothing', async () => {
+  const drawn = await web.call("/settings/notifications", { headers: { cookie: `__Host-sid=${ADAS_TOKEN}` } });
+  const action = /<form[^>]*action="([^"]*login\/again[^"]*)"/.exec(drawn.body)?.[1] ?? "";
+  expect(action).not.toBe("");
+  const sent = await send(action, TOKEN, "text/html", { next: "/settings/notifications" });
+  expect(sent).toMatchObject({ status: 409, writes: [], cookies: [] });
+  const own = await send(action, ADAS_TOKEN, "text/html", { next: "/settings/notifications" });
+  expect(own).toMatchObject({ status: 303, location: "/login/continue" });
+  expect(own.writes).toContain("POST /auth/sign-in/atproto");
 });

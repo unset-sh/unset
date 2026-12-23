@@ -116,7 +116,8 @@ export class Copy {
     this.#out.set(part, at);
     this.#length += part.byteLength;
   }
+  /** What was written: a view, since a copy would hold a large picture's memory twice. */
   done(): Uint8Array<ArrayBuffer> {
-    return this.#out.slice(0, this.#length);
+    return this.#out.subarray(0, this.#length);
   }
 }

@@ -40,9 +40,9 @@ export function createCardRepo(pdsCall: PdsCall): CardRepo {
       const result = await pdsCall(
         context(),
         did,
-        async (agent) => {
+        async (_agent, client) => {
           const records: ListedRecord[] = [];
-          for await (const page of publicRecords(agent, did, collection)) records.push(...page);
+          for await (const page of publicRecords(client, collection)) records.push(...page);
           return records;
         },
         { idempotent: true },

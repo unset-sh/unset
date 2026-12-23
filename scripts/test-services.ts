@@ -22,6 +22,7 @@ export const SERVICES: Record<Service, ServiceInfo> = {
       "apps/api/src/app-tests/card-visibility.integration.test.ts",
       "apps/api/src/app-tests/chat-contact.integration.test.ts",
       "apps/api/src/app-tests/plugin-permissions.integration.test.ts",
+      "apps/api/src/app-tests/plugin-sdk.integration.test.ts",
       "apps/api/src/app-tests/profile-permissions.integration.test.ts",
       "apps/api/src/app-tests/profile-visibility.integration.test.ts",
       "apps/api/src/app-tests/security-email.integration.test.ts",
@@ -76,7 +77,9 @@ export const SERVICES: Record<Service, ServiceInfo> = {
       "deploy/test/health/health.test.ts",
       "deploy/test/atproto/atproto.test.ts",
       "deploy/test/edge/edge.test.ts",
+      "deploy/test/image-worker/converter.test.ts",
       "deploy/test/image-worker/image-worker.test.ts",
+      "deploy/test/image-worker/uploads.test.ts",
     ],
   },
 };

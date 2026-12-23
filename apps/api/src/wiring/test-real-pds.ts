@@ -14,7 +14,7 @@ import {
   createPublicRecords,
 } from "../libs/atproto/pds/space-repo.ts";
 import type { PdsCall } from "../libs/atproto/pds/repo-record.ts";
-import { createSpaceReader } from "../libs/atproto/space-reader.ts";
+import { createSpaceReader, onePerCall } from "../libs/atproto/space-reader.ts";
 import { callsTo } from "../libs/atproto/test-pds.ts";
 import { loopbackFetch } from "../libs/egress/test-loopback.ts";
 import { createAccessEnded } from "../libs/postgres/access-ended.ts";
@@ -29,7 +29,7 @@ const log = createLogger({ service: "backend", commit: "0".repeat(40), env: "tes
 /** A member and the gate in front of their PDS. */
 export type Placed = { readonly did: Did; readonly bearer: string; readonly gate: string };
 
-async function docker(args: readonly string[], stdin = ""): Promise<string> {
+export async function docker(args: readonly string[], stdin = ""): Promise<string> {
   const child = Bun.spawn(["docker", ...args], {
     stdin: new Blob([stdin]),
     stdout: "pipe",
@@ -57,7 +57,7 @@ async function answering(url: string) {
   throw new Error("the PDS did not start");
 }
 
-function freePort(): number {
+export function freePort(): number {
   const taken = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => new Response() });
   const { port } = taken;
   void taken.stop(true);
@@ -72,7 +72,7 @@ type Operation = {
 };
 
 /** Keeps the last operation of each account, unchecked, and names the gate of its PDS as the containers reach it. */
-function startDirectory(gateOf: (endpoint: string) => string) {
+export function startDirectory(gateOf: (endpoint: string) => string) {
   const operations = new Map<string, Operation>();
   const server = Bun.serve({
     port: 0,
@@ -275,13 +275,14 @@ export function realPorts(members: readonly Placed[], directory: number, pool: P
     const gate = members.find((member) => member.did === did)?.gate;
     return gate === undefined ? Promise.reject(new Error("unknown account")) : Promise.resolve(new URL(gate));
   };
-  const newReader = () => createSpaceReader({ pdsCall, fetch: loopbackFetch, identity: { documentOf, pdsOf } });
+  const reading = { pdsCall, fetch: loopbackFetch, identity: { documentOf, pdsOf } };
+  const newReader = () => createSpaceReader(reading);
   const ports: GraphPorts = {
     own: createPrivateRecords(pdsCall),
     published: createPublicRecords(pdsCall),
     foreign: createForeignSpaceWrites(pdsCall),
     members: createMemberLists(pdsCall, log),
-    reader: newReader(),
+    reader: onePerCall(reading),
     ended: createAccessEnded(pool),
     isMember: (did: Did) => Promise.resolve(calls.has(did)),
     tell: () => Promise.resolve(),
