@@ -1,20 +1,26 @@
 // The bookmark routes' request and response schemas.
 import { t } from "elysia";
-import { BOOKMARK_LIMIT } from "./service.ts";
+import { RECORD_LIMIT, TID } from "./service.ts";
 import { Problem } from "../../shared/http/problem.ts";
 import { closed, HandleNames } from "../../shared/http/schema.ts";
 
-/** at:// address of a page or card, written with the DID (packages/lexicons/lexicons/sh/unset/bookmark.json). */
-const SubjectUri = t.String({ minLength: 8, maxLength: 2048, pattern: "^at://" });
+/** An address as saved; targets.ts says which can be. */
+const Subject = t.String({ minLength: 8, maxLength: 2048 });
 
-export const SubjectBody = closed({ subject: SubjectUri });
-export const KeyParams = t.Object({ key: t.String({ minLength: 32, maxLength: 32, pattern: "^[a-z2-7]{32}$" }) });
+export const SaveBody = closed({ subject: Subject, key: t.String({ pattern: TID.source }) });
+/** A record of the member's and the version they were shown; any key, as another app may have made it. */
+const SeenRecord = closed({
+  key: t.String({ pattern: "^[A-Za-z0-9._:~-]{1,512}$" }),
+  version: t.String({ minLength: 1, maxLength: 256 }),
+});
+export const UnsaveBody = closed({ records: t.Array(SeenRecord, { minItems: 1, maxItems: RECORD_LIMIT }) });
 export const ListQuery = t.Object({
-  subject: t.Optional(SubjectUri),
-  /** Only the cards saved from this member's or community's page, all of them, with no cursor. */
+  subject: t.Optional(Subject),
+  /** Only this member's or community's page and the cards saved from it, all of them, with no cursor. */
   owner: t.Optional(t.String({ minLength: 8, maxLength: 2048, pattern: "^did:" })),
   limit: t.Optional(t.Numeric({ minimum: 1, maximum: 100 })),
-  cursor: t.Optional(t.String({ maxLength: 8, pattern: "^[0-9]+$" })),
+  /** As the page before gave it. */
+  cursor: t.Optional(t.String({ maxLength: 800, pattern: "^[A-Za-z0-9_-]+$" })),
 });
 
 const Owner = closed({
@@ -23,28 +29,32 @@ const Owner = closed({
   displayName: t.Optional(t.String()),
   avatar: t.Optional(t.String()),
 });
-const Plugin = closed({ name: t.String(), title: t.String() });
 export const BookmarkBody = closed({
   key: t.String(),
   /**
-   * A community's page is `community`; a card names its card by `rkey`; `record` is any other record, shown as a plain
-   * link; `place` is a place in a plugin's page, with no subject.
+   * A community's page is `community`; a card names its card by `rkey`; `record` is any other record and `link` a
+   * website, both shown as a plain link; `other` is an address unset cannot open.
    */
-  kind: t.UnionEnum(["page", "card", "community", "record", "place"]),
-  subject: t.Optional(t.String()),
+  kind: t.UnionEnum(["page", "card", "community", "record", "link", "other"]),
+  /** In a space its owner lets some people read. Not a promise that it is there, or that the caller may read it. */
+  protected: t.Optional(t.Literal(true)),
+  subject: t.String(),
   did: t.Optional(t.String()),
   rkey: t.Optional(t.String()),
   createdAt: t.String(),
-  /** Who holds a saved page or card; absent when it can no longer be found. */
+  /** Every record of this address, for a removal to name. */
+  records: t.Array(SeenRecord),
+  /** Who holds a saved page or card; absent when they can no longer be found. */
   owner: t.Optional(Owner),
-  /** A place in the plugin's page, which opens with `href` as its location hash. */
-  place: t.Optional(closed({ plugin: Plugin, href: t.String() })),
-  /** The plugin that saved it; absent when the member did. */
-  via: t.Optional(Plugin),
 });
-export const SavedBody = closed({ key: t.String(), subject: t.String(), createdAt: t.String() });
+export const SavedBody = closed({
+  key: t.String(),
+  subject: t.String(),
+  createdAt: t.String(),
+  records: t.Array(SeenRecord),
+});
 export const ListBody = closed({
-  data: t.Array(BookmarkBody, { maxItems: BOOKMARK_LIMIT }),
+  data: t.Array(BookmarkBody, { maxItems: RECORD_LIMIT }),
   cursor: t.Optional(t.String()),
 });
 
@@ -52,7 +62,7 @@ export const BookmarksRefused = {
   400: Problem(400, ["invalid_request"]),
   401: Problem(401, ["no_session", "session_ended"]),
   403: Problem(403, ["untrusted_origin", "forbidden", "scope_missing"]),
-  409: Problem(409, ["bookmarks_full"]),
+  409: Problem(409, ["bookmarks_full", "bookmark_changed"]),
   502: Problem(502, ["failed"]),
   503: Problem(503, ["authorization_unavailable", "pds_unreachable"]),
 } as const;

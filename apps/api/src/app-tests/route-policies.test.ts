@@ -27,7 +27,6 @@ const POLICIES: Readonly<Record<string, readonly string[]>> = {
     "GET /users/:actor/relationship",
   ],
   "profile update": [
-    "DELETE /me/bookmarks/:key",
     "DELETE /me/chosen/:did",
     "DELETE /me/followers/:did",
     "DELETE /me/pictures/:file",
@@ -42,6 +41,7 @@ const POLICIES: Readonly<Record<string, readonly string[]>> = {
     "PATCH /me/style",
     "POST /communities",
     "POST /me/bookmarks",
+    "POST /me/bookmarks/removals",
     "POST /me/images",
     "POST /me/images/from-library",
     "POST /me/inbox/answers",
