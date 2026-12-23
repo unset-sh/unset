@@ -219,11 +219,11 @@ module.exports = {
       name: "modules-through-ports",
       severity: "error",
       comment:
-        "A feature module is handed the clients it uses (its plugin's parameters) and never imports a lib, its " +
+        "A feature module is handed the clients it uses (its plugin's parameters) and never imports a lib, the " +
         "config or the wiring; its tests may take fakes from src/libs/testing/.",
       from: { path: "^src/modules/" },
       to: {
-        path: "^src/(libs|wiring)/|^src/main\\.ts$",
+        path: "^src/(libs|wiring)/|^src/(main|config)\\.ts$",
         pathNot: "^src/libs/testing/index\\.ts$",
       },
     },
