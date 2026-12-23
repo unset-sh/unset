@@ -22,8 +22,10 @@ with `Could not resolve '@unset-sh/ui/...'`. Run it again when one of those pack
 Settings come from the environment. They are declared to SvelteKit in `src/env.ts`
 ([environment variables](https://svelte.dev/docs/kit/environment-variables)) from the fields in
 `src/lib/server/config/web.ts`, and app code reads them from `$app/env/private`. SvelteKit checks each one when the app
-starts; the rules across settings run right after. `server.ts` checks the same variables before it listens. A missing
-or invalid setting stops the process with exit code 78 and names the setting, never its value. While SvelteKit builds,
+starts; the rules across settings run right after. Before that, `server.ts` reads the same fields with the loader every
+app uses. A missing or invalid setting stops the process with exit code 78 and a `config.invalid` line for each one,
+which names the setting (`BACKEND_TLS_KEY` for a bad `BACKEND_TLS_KEY_FILE`), never its value. An `UNSET_*` variable web
+does not read is named in a `config.unknown_keys` line, and web starts. While SvelteKit builds,
 no setting is read, so the build needs no runtime values and never sees a secret.
 
 | Setting                 | Required         | What it is                                                                                                                                                                                                                                                                                |

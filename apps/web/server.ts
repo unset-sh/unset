@@ -7,9 +7,8 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { once } from "node:events";
 import { AGENT_MAX_BODY, AGENT_PATHS, type AgentLane } from "./src/lib/server/agents/paths.ts";
 import { BODY_CAP } from "./src/lib/server/http/body-cap.ts";
-import { ConfigError, exitOnConfigError, hstsHeader, onProcessEvents } from "@unset-sh/server-kit";
-import { readVariables } from "./src/lib/server/config/env-vars.ts";
-import { schema, webConfig } from "./src/lib/server/config/web.ts";
+import { bootOrExit, exitOnConfigError, hstsHeader, onProcessEvents } from "@unset-sh/server-kit";
+import { schema } from "./src/lib/server/config/web.ts";
 import { STATIC_CSP } from "./src/lib/server/http/csp.ts";
 import {
   createEdgeRequestId,
@@ -23,7 +22,8 @@ import { CALLER_GONE, createLogger, methodField } from "./src/lib/server/log/ind
 import { NOTE_KEY, type ProcessNote } from "./src/lib/server/note.ts";
 import { DEFAULT_SHARE_IMAGE_PATH } from "./src/lib/server/seo.ts";
 
-const config = settingsOrExit();
+// The settings src/env.ts declares to SvelteKit too, read before its handler loads; refused, the process exits 78.
+const config = bootOrExit(schema);
 const log = createLogger({
   service: "web",
   commit: config.UNSET_COMMIT,
@@ -33,17 +33,6 @@ const log = createLogger({
 // Installed first: without it the runtime prints a raw error past the scrubbing logger, and a library message can
 // carry a DID or handle. A rejection drains as SIGTERM does, then exits 1.
 onProcessEvents(log, () => stopServing(), { graceMs: config.SHUTDOWN_GRACE_MS + HOOK_TIMEOUT_MS + 1_000 });
-/** The settings src/env.ts declares, read before the handler checks them too; refused, the process exits 78. */
-function settingsOrExit() {
-  try {
-    return webConfig(readVariables(schema.fields, process.env));
-  } catch (error) {
-    if (error instanceof ConfigError) return exitOnConfigError(error);
-    process.stderr.write(`${JSON.stringify({ event: "config.load_failed" })}\n`);
-    return process.exit(1);
-  }
-}
-
 /** The path SvelteKit's build stylesheet is served at, kept only in the form the build writes it. */
 const BUILD_STYLESHEET = /^_app\/immutable\/assets\/[\w.-]+\.css$/;
 
