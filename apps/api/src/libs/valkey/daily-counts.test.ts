@@ -1,6 +1,6 @@
 // The daily allowance counts against a real Valkey; fails, never skips, without one (VALKEY_URL, VALKEY_PASSWORD).
 import { afterAll, expect, test } from "bun:test";
-import type { Did } from "../../domains/identity/index.ts";
+import type { Did } from "../../shared/identity/index.ts";
 import { clientOf } from "./client.ts";
 import { createDailyCounts, createLocalDailyCounts } from "./daily-counts.ts";
 

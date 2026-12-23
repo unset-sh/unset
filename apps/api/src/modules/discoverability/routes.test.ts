@@ -1,9 +1,9 @@
 // The Search and AI routes through the internal API, over the real operations (domains/profile/discoverability.ts)
 // and an in-memory store: who may read and change the choices, each refusal, and what the listing names.
 import { describe, expect, test } from "bun:test";
-import type { Decision } from "../../domains/authz/index.ts";
-import { type Did, type Handle, type HandleVerdict, parseDid } from "../../domains/identity/index.ts";
-import type { Visibility } from "../../domains/page/visibility.ts";
+import type { Decision } from "../../shared/authz/index.ts";
+import { type Did, type Handle, type HandleVerdict, parseDid } from "../../shared/identity/index.ts";
+import type { Visibility } from "../../shared/documents/visibility.ts";
 import {
   createDiscoverability,
   type Discoverability,
@@ -11,8 +11,8 @@ import {
   type DiscoverabilityStore,
   isAllOff,
 } from "../../domains/profile/discoverability.ts";
-import { internalApi } from "../../server/http/internal-api.ts";
-import { testDeps } from "../../server/http/test-deps/index.ts";
+import { internalApi } from "../../app.ts";
+import { testDeps } from "../../app-tests/test-deps/index.ts";
 
 const ME = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;
 const OTHER = parseDid("did:plc:bbbbbbbbbbbbbbbbbbbbbbbb") as Did;

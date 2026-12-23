@@ -3,7 +3,7 @@
 // response.js), so every fetch it is given here counts the answer first. It sends each request once: retries are
 // pds-call.ts's.
 import { Client } from "@atproto/lex-client";
-import type { Did } from "../../../domains/identity/index.ts";
+import type { Did } from "../../../shared/identity/index.ts";
 import type { Fetch } from "../../egress/library-fetch.ts";
 
 /** A DID as the generated types write one. */

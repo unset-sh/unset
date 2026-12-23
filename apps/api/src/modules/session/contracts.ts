@@ -1,7 +1,7 @@
 // What the session routes call: the Unset session over Better Auth, implemented by src/libs/auth/index.ts
 // `createSessions`. No Elysia here: the controller (./index.ts) turns each outcome into an HTTP answer.
-import type { EmailCheck } from "../../domains/identity/email.ts";
-import type { Did } from "../../domains/identity/index.ts";
+import type { EmailCheck } from "../../shared/identity/email.ts";
+import type { Did } from "../../shared/identity/index.ts";
 
 /** The public OAuth registration document. Only public ES256 coordinates can cross this boundary. */
 /** unset's did:web document: one `#atproto` Multikey. */
@@ -70,7 +70,7 @@ export type SessionSummary = {
   readonly id: string;
   /** The browser this request came from. */
   readonly current: boolean;
-  /** "Firefox on macOS": coarse, from the User-Agent it sent at sign-in (domains/identity/device-label.ts). */
+  /** "Firefox on macOS": coarse, from the User-Agent it sent at sign-in (utils/device-label.ts). */
   readonly label: string;
   readonly createdAt: Date;
   /** When it was last renewed: Better Auth renews a session on its first use each day, so this is within a day. */
@@ -96,7 +96,7 @@ export type SessionsPort = {
   current(headers: Headers): Promise<{ readonly did: Did; readonly expiresAt: Date } | null>;
   /**
    * Whether the caller's email is confirmed, as their PDS says: the cached answer, or a new one when it is stale or
-   * `fresh` is set (domains/identity/email.ts). Null when there is no session; status `ended` when the PDS showed the
+   * `fresh` is set (shared/identity/email.ts). Null when there is no session; status `ended` when the PDS showed the
    * grant was revoked, which has already ended every session on it.
    */
   email(headers: Headers, fresh: boolean): Promise<EmailCheck | null>;

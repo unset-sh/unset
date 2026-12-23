@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { type Did, parseDid } from "../../domains/identity/index.ts";
-import { type NotificationId, PAGE_LIMIT } from "../../domains/notifications/notifications.ts";
-import { internalApi } from "../../server/http/internal-api.ts";
-import { testDeps } from "../../server/http/test-deps/index.ts";
-import { problemOf } from "../../server/http/test-deps/requests.ts";
+import { type Did, parseDid } from "../../shared/identity/index.ts";
+import { type NotificationId, PAGE_LIMIT } from "../../shared/notifications.ts";
+import { internalApi } from "../../app.ts";
+import { testDeps } from "../../app-tests/test-deps/index.ts";
+import { problemOf } from "../../app-tests/test-deps/requests.ts";
 
 describe("the caller's notification inbox", () => {
   const ME = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;

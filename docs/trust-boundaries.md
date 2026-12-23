@@ -73,7 +73,7 @@ closes nothing. After a day it is closed to everyone but its owner (`page.closed
 meanwhile does not. The copy in the AppView index does not keep the page open: it can be as old as the level.
 
 **Two standings are decided before the level or a space is asked**
-(`apps/api/src/domains/authz/public-page.ts`). A page is closed when its member was erased or their erasure has begun, when they came back and it
+(`apps/api/src/shared/authz/public-page.ts`). A page is closed when its member was erased or their erasure has begun, when they came back and it
 has not been read since, or when nobody could read it for a day: no one else sees a card of it, a private picture on one,
 or the member in people search. Unless they are erased or being erased, their name, picture and description stay readable, as they are on
 every restricted page. Someone who never signed in to unset.sh has nothing to decide from: once a read shows that nothing is held about them, their
@@ -81,7 +81,7 @@ public page's own record decides.
 
 **What this does not cover.** unset.sh cannot take back what others have copied from a public repo.
 
-Who may do what, case by case, is in `apps/api/src/domains/authz/test-permission-cases.ts`; what each failure
+Who may do what, case by case, is in `apps/api/src/shared/authz/test-permission-cases.ts`; what each failure
 leaves behind is in `apps/api/src/wiring/authz.integration.test.ts`.
 
 ## Boundaries and their checks
@@ -92,7 +92,7 @@ API. Until N31 a browser session ends with the member's AT Protocol grant. After
 credentials are separate: losing the grant asks the member to reconnect, and erasure ends both at once.
 
 **Web to API.** Mutual TLS from one internal CA (`apps/api/src/config.ts`), then the member's session token as a
-bearer credential. Every product route names its resource and action, and `may()` (`apps/api/src/domains/authz`) decides,
+bearer credential. Every product route names its resource and action, and `may()` (`apps/api/src/shared/authz`) decides,
 from the `backend` role's own reads in Postgres, refusing when Postgres cannot answer. The cards
 of a public or signed-in page show to someone other than its owner only when its record and the decision both allow it, so
 while the decision cannot be had a visitor gets an error instead of the page. A page for followers, friends or chosen

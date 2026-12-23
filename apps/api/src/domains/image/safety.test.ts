@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { generateKeyPairSync } from "node:crypto";
 import { openSealed, sealContext, sealTo } from "@unset-sh/seal";
-import type { Did } from "../identity/index.ts";
+import type { Did } from "../../shared/identity/index.ts";
 import { createEvidenceKeeper, type EvidencePackage } from "./evidence.ts";
 import { createPictureScreen, type MatchedUpload, parseHeldList, type Pdq } from "./safety.ts";
 

@@ -1,6 +1,6 @@
 // Who decides who may do what, and what the decision reads: Postgres, for every permission.
-import type { AuthzFacts } from "../domains/authz/index.ts";
-import { createPublicPages } from "../domains/authz/public-page.ts";
+import type { AuthzFacts } from "../shared/authz/index.ts";
+import { createPublicPages } from "../shared/authz/public-page.ts";
 import { createPostgresAuthorizer, createProfileLevels, createStandings } from "../libs/postgres/authorizer.ts";
 import type { Pool } from "../libs/postgres/pool.ts";
 import type { Logger } from "../shared/log/index.ts";

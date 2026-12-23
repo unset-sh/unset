@@ -5,10 +5,10 @@
 // environment has none.
 import { describe, expect, test } from "bun:test";
 import { Agent } from "@atproto/api";
-import type { CardRepo } from "../../domains/page/card-repo.ts";
-import { type DocumentDraft, saveOwnedDocuments } from "../../domains/page/own-documents.ts";
-import { CARD_COLLECTION } from "../../domains/page/public-page.ts";
-import type { Did } from "../../domains/identity/index.ts";
+import type { CardRepo } from "../../shared/documents/card-repo.ts";
+import { type DocumentDraft, saveOwnedDocuments } from "../../shared/documents/own-documents.ts";
+import { CARD_COLLECTION } from "../../shared/documents/public-page.ts";
+import type { Did } from "../../shared/identity/index.ts";
 import { agentOf, newAccount } from "./accounts.check.ts";
 import { createCardRepo } from "./pds/card-repo.ts";
 import type { PdsCall } from "./pds/repo-record.ts";

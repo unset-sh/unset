@@ -4,7 +4,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { Secret } from "@unset-sh/server-kit";
 import { makeSignature } from "better-auth/crypto";
-import type { Did } from "../../domains/identity/index.ts";
+import type { Did } from "../../shared/identity/index.ts";
 import { createLogger } from "../../shared/log/index.ts";
 import type { Grant } from "../atproto/oauth/grant.ts";
 import { startTestPostgres, type TestPostgres } from "../postgres/test-database.ts";

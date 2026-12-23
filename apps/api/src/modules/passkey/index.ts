@@ -3,10 +3,10 @@
 // the authorizer before it acts; Better Auth's passkey plugin then does the WebAuthn and
 // keeps the rows (src/libs/auth/passkeys.ts).
 import { Elysia, t } from "elysia";
-import { authz } from "../../server/http/route-guards.ts";
-import type { Authorizer } from "../../domains/authz/index.ts";
-import { ALWAYS, problem } from "../../server/http/problem.ts";
-import { unreachable } from "../../shared/unreachable.ts";
+import { authz } from "../../shared/http/route-guards.ts";
+import type { Authorizer } from "../../shared/authz/index.ts";
+import { ALWAYS, problem } from "../../shared/http/problem.ts";
+import { unreachable } from "../../utils/unreachable.ts";
 import type { ProfilesPort } from "../profile/contracts.ts";
 import type { SessionsPort } from "../session/contracts.ts";
 import {

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { Did } from "../identity/index.ts";
+import type { Did } from "../../shared/identity/index.ts";
 import { ADMINS_ASKED, createCommunityNotices, type CommunityNotice } from "./notices.ts";
 
 const GROUP = "did:plc:group" as Did;

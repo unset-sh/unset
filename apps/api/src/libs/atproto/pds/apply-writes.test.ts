@@ -1,7 +1,7 @@
 // One applyWrites is the commit, swapped on the repo head: the batch has a swapCommit and no per-record swapRecord. The
 // client is the official one over a fake fetchHandler, so each request and each error is the library's own.
 import { describe, expect, test } from "bun:test";
-import type { Did } from "../../../domains/identity/index.ts";
+import type { Did } from "../../../shared/identity/index.ts";
 import { createCardRepo } from "./card-repo.ts";
 import { createPdsCall } from "./pds-call.ts";
 import { applyRecordWrites, latestCommit } from "./repo-record.ts";

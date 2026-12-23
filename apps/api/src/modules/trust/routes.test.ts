@@ -1,9 +1,9 @@
 // GET /me/trust: an established member, a limited one with the ways and today's use, a review that fails, and a caller
 // with no session or whom the authorizer refuses.
 import { describe, expect, test } from "bun:test";
-import type { Did } from "../../domains/identity/index.ts";
-import { internalApi } from "../../server/http/internal-api.ts";
-import { testDeps } from "../../server/http/test-deps/index.ts";
+import type { Did } from "../../shared/identity/index.ts";
+import { internalApi } from "../../app.ts";
+import { testDeps } from "../../app-tests/test-deps/index.ts";
 
 const ME = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
 const signedIn = { current: async () => ({ did: ME, expiresAt: new Date() }) };

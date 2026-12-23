@@ -17,7 +17,7 @@ import { twoFactor } from "better-auth/plugins/two-factor";
 import { inArray, like, or } from "drizzle-orm";
 import { CONSENT_SCOPES } from "../../modules/agents/contracts.ts";
 import type { Fetch } from "../egress/index.ts";
-import { type Did, parseDid } from "../../domains/identity/index.ts";
+import { type Did, parseDid } from "../../shared/identity/index.ts";
 import type { Secret } from "@unset-sh/server-kit";
 import type { Logger } from "../../shared/log/index.ts";
 import type { Grant } from "../atproto/oauth/grant.ts";
@@ -174,7 +174,7 @@ export function createAuth(options: AuthOptions) {
     // Account deletion is Better Auth's `deleteUser`, with a delete token accounts.ts mints after the route's fresh
     // confirmation. `beforeDelete` erases the rest first; when it throws, nothing is deleted. No mail is sent.
     // `emailVerified` holds the member's PDS's last answer on whether their email is confirmed and `emailCheckedAt`
-    // when it gave it (null: never; domains/identity/email.ts). `legalTerms`, `legalPrivacy` and `legalAcceptedAt` are
+    // when it gave it (null: never; shared/identity/email.ts). `legalTerms`, `legalPrivacy` and `legalAcceptedAt` are
     // the versions the member last agreed to and when. Server-only (`input: false`).
     user: {
       additionalFields: {

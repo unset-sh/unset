@@ -1,9 +1,9 @@
 // A member's "Search and AI" choices: whether search engines may list their public page, whether the named AI search
 // crawlers may show it, and an optional title and description. Both switches start off. They count only while the page
 // is public (visibility.ts), and are app data (packages/db `discoverability`), not a PDS record.
-import type { Did, HandleVerdict } from "../identity/index.ts";
+import type { Did, HandleVerdict } from "../../shared/identity/index.ts";
 import { isPlainName, isPlainText } from "../../shared/records/member-text.ts";
-import type { Visibility } from "../page/visibility.ts";
+import type { Visibility } from "../../shared/documents/visibility.ts";
 
 export type Discoverability = {
   readonly searchEngines: boolean;

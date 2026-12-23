@@ -9,7 +9,7 @@ import {
   type JoinForm,
   readJoinForm,
 } from "../../../domains/communities/join-form.ts";
-import type { Did } from "../../../domains/identity/index.ts";
+import type { Did } from "../../../shared/identity/index.ts";
 import type { MemberFailure, MemberResult } from "../../../modules/communities/contracts.ts";
 import type { Fetch } from "../../egress/index.ts";
 import { xrpc } from "../pds/space-client.ts";

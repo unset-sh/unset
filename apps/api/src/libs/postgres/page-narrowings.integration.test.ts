@@ -1,8 +1,8 @@
 // Recorded changes to fewer people (page-narrowings.ts) against real Postgres, as `backend`: a late answer never
 // touches a newer ask, and an unfinished change keeps coming back to the page job, less and less often.
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import type { Did } from "../../domains/identity/index.ts";
-import type { Ask } from "../../domains/page/narrowing.ts";
+import type { Did } from "../../shared/identity/index.ts";
+import type { Ask } from "../../shared/documents/narrowing.ts";
 import { createPageChanges } from "./page-changes.ts";
 import { createPageNarrowings } from "./page-narrowings.ts";
 import type { Pool } from "./pool.ts";

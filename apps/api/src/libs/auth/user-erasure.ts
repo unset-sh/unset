@@ -5,7 +5,7 @@
 import { and, asc, eq, gte, isNull, lt, sql } from "drizzle-orm";
 import type { ErasedMember, ErasedMembers, ErasureKind } from "../../domains/account/erasure.ts";
 import { ErasureIncomplete } from "../../domains/account/erasure.ts";
-import { type Did, parseDid } from "../../domains/identity/index.ts";
+import { type Did, parseDid } from "../../shared/identity/index.ts";
 import type { Logger } from "../../shared/log/index.ts";
 import {
   codeDayKey,

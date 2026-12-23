@@ -1,9 +1,9 @@
 // The profile operations for the signed-in member: read their profile, edit its name and description, and choose who
 // sees it. The record lives in their repo behind the ProfileStore port (./store.ts).
-import type { AuthzFacts, ReadAt } from "../authz/index.ts";
-import type { Did } from "../identity/index.ts";
-import type { DraftPictures } from "../page/own-documents.ts";
-import type { CardRepo } from "../page/card-repo.ts";
+import type { AuthzFacts, ReadAt } from "../../shared/authz/index.ts";
+import type { Did } from "../../shared/identity/index.ts";
+import type { DraftPictures } from "../../shared/documents/own-documents.ts";
+import type { CardRepo } from "../../shared/documents/card-repo.ts";
 import { type StoredBlob } from "../../shared/records/profile.ts";
 import { type AvatarPorts, uploadGeneratedAvatar } from "./generated-avatar.ts";
 import { type ProfileField, chosenAvatar, MAX_AVATAR_BYTES, readField } from "../../shared/records/profile.ts";
@@ -17,7 +17,7 @@ import {
   withGeneratedAvatar,
 } from "./profile.ts";
 import type { StoreFailure } from "../../shared/store-failure.ts";
-import { createVersionedRecord, type RecordStore } from "./store.ts";
+import { createVersionedRecord, type RecordStore } from "../../shared/documents/record-store.ts";
 import {
   changeUnread,
   heldFor,
@@ -28,7 +28,7 @@ import {
   type ShownLevel,
   stricter,
   WHOLE_PAGE,
-} from "../page/narrowing.ts";
+} from "../../shared/documents/narrowing.ts";
 import {
   authzLevel,
   MAIN_PAGE,
@@ -38,7 +38,7 @@ import {
   readVisibility,
   type Visibility,
   withVisibility,
-} from "../page/visibility.ts";
+} from "../../shared/documents/visibility.ts";
 
 export type { StoreFailure } from "../../shared/store-failure.ts";
 
@@ -203,7 +203,7 @@ const RETRY_MS = [100, 400] as const;
 
 /**
  * Who sees the member's profile: read from their main page, changed there and in the authorizer. A narrowing is
- * recorded (domains/page/narrowing.ts) before anything else and holds from then on: a failure after that leaves it to
+ * recorded (shared/documents/narrowing.ts) before anything else and holds from then on: a failure after that leaves it to
  * the page job's `resume`, and nothing here goes back to the wider level. A widening reaches the page first, then
  * the authorizer. Each level is tried three times. Readers (modules/profile/visible-cards.ts) hold a page to the
  * stricter of its record, the unfinished change and the recorded level; `sync` reconciles that level. The page

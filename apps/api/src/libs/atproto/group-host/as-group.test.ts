@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { OAuthClient } from "@atproto/oauth-client";
-import { type Did, parseDid } from "../../../domains/identity/index.ts";
+import { type Did, parseDid } from "../../../shared/identity/index.ts";
 import { createActAsGroup } from "./as-group.ts";
 
 const ME = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;

@@ -1,7 +1,7 @@
 // What the notification routes call. No Elysia here: the controller turns each outcome into an HTTP answer.
 // The viewer is this browser's Better Auth session. The user id and session id stay inside the API.
-import { deviceLabel } from "../../domains/identity/device-label.ts";
-import type { Did, HandleVerdict } from "../../domains/identity/index.ts";
+import { deviceLabel } from "../../utils/device-label.ts";
+import type { Did, HandleVerdict } from "../../shared/identity/index.ts";
 import {
   type Entry,
   listOf,
@@ -9,9 +9,9 @@ import {
   parseNotificationId,
   parseNotificationIds,
   readSize,
-} from "../../domains/notifications/notifications.ts";
+} from "../../shared/notifications.ts";
 import type { NotificationStore, NotificationViewer } from "../../domains/notifications/store.ts";
-import { within } from "../../shared/within.ts";
+import { within } from "../../utils/within.ts";
 
 export type InboxViewer = NotificationViewer & { readonly did: Did };
 

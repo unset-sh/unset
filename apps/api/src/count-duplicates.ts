@@ -4,7 +4,7 @@
 //   bun src/count-duplicates.ts --all
 import { bootOrExit, exitOnConfigError } from "@unset-sh/server-kit";
 import { backendConfig } from "./config.ts";
-import { parseDid } from "./domains/identity/index.ts";
+import { parseDid } from "./shared/identity/index.ts";
 import { countDuplicates } from "./domains/page/duplicates.ts";
 import { createCardRepo } from "./libs/atproto/pds/card-repo.ts";
 import { createSpaceCardRepo } from "./libs/atproto/pds/space-repo.ts";

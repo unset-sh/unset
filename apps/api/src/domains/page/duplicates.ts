@@ -1,8 +1,8 @@
 // How many cards are in both of a member's stores, for the owner's count of what earlier failed moves left behind
 // (count-duplicates.ts). It reads and counts; it names no member or card, and changes nothing.
-import type { Did } from "../identity/index.ts";
+import type { Did } from "../../shared/identity/index.ts";
 import { sameCard, type Stores } from "./card-visibility.ts";
-import { CARD_COLLECTION } from "./public-page.ts";
+import { CARD_COLLECTION } from "../../shared/documents/public-page.ts";
 
 export type DuplicateCount = {
   readonly members: number;

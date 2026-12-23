@@ -31,7 +31,7 @@ describe("dependency-cruiser rules", () => {
   test("each fixture breaks its rule, and the allowed import breaks none", async () => {
     const found = await violations();
     expect(found.get("src/modules/demo/service.ts")).toContain("sdk-home:elysia");
-    expect(found.get("src/server/http/helpers.ts")).toContain("sdk-home:elysia");
+    expect(found.get("src/shared/http/helpers.ts")).toContain("sdk-home:elysia");
     expect(found.get("src/modules/demo/index.ts")).toContain("sdk-home:@elysia/[^/]+");
     expect(found.get("src/libs/demo/db.ts")).toContain("sdk-home:drizzle-orm");
     expect(found.get("src/libs/demo/files.ts")).toContain("bun-home");
@@ -45,9 +45,21 @@ describe("dependency-cruiser rules", () => {
     expect(found.get("src/modules/demo/uses-fakes.test.ts")).toBeUndefined();
     expect(found.get("src/modules/demo/uses-config.ts")).toEqual(["modules-through-ports"]);
     expect(found.get("src/server/jobs/reach-adapter.ts")).toEqual(["server-imports"]);
-    expect(found.get("src/server/jobs/page-sync.ts")).toEqual(["server-imports"]);
+    expect(found.get("src/app.ts")).toEqual(["server-imports"]);
     expect(found.get("src/libs/demo/module-service.ts")).toEqual(["libs-through-contracts"]);
     expect(found.get("src/libs/demo/module-contract.ts")).toBeUndefined();
+    expect(found.get("src/libs/demo/module-rules.ts")).toEqual(["libs-through-contracts"]);
+    expect(found.get("src/modules/demo/uses-part-value.ts")).toEqual(["contracts-are-types"]);
+    expect(found.get("src/modules/demo/uses-part-both.ts")).toEqual(["contracts-are-types"]);
+    expect(found.get("src/modules/demo/uses-app.ts")).toEqual(["features-below-app"]);
+    expect(found.get("src/modules/demo/uses-test-app.ts")).toEqual(["features-below-app"]);
+    expect(found.get("src/modules/demo/uses-test-app.test.ts")).toBeUndefined();
+    expect(found.get("src/modules/image/index.ts")).toEqual(["domain-no-io"]);
+    expect(found.get("src/modules/demo/uses-part.ts")).toBeUndefined();
+    expect(found.get("src/modules/demo/part/index.ts")).toBeUndefined();
+    expect(found.get("src/modules/demo/uses-rules.ts")).toEqual(["modules-meet-through-contracts"]);
+    expect(found.get("src/modules/demo/reads-file.ts")).toEqual(["domain-no-io"]);
+    expect(found.get("src/utils/uses-shared.ts")).toEqual(["utils-import-nothing"]);
     expect(found.get("src/domains/demo/reads-file.ts")).toEqual(["domain-no-io"]);
     expect(found.get("src/domains/demo/uses-adapter.ts")).toEqual(["domain-inward-only"]);
     expect(found.get("src/libs/demo/dials.ts")).toEqual(["egress-home"]);

@@ -1,10 +1,10 @@
 // The public profile reader over the shared identity resolver and a fake network: an account that is not there is
 // not_found, one that could not be asked for is not.
 import { describe, expect, test } from "bun:test";
-import type { Did } from "../../domains/identity/index.ts";
+import type { Did } from "../../shared/identity/index.ts";
 import { NetGuardError } from "../egress/index.ts";
 import type { Fetch } from "../egress/library-fetch.ts";
-import { DEFAULT_STYLE } from "../../domains/profile/style.ts";
+import { DEFAULT_STYLE } from "../../shared/documents/style.ts";
 import type { AppviewIndex, Standing } from "../postgres/appview-index.ts";
 import { didDocument, identityOver } from "./identity.fake.ts";
 import { createPublicProfiles } from "./public-profile.ts";

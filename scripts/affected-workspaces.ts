@@ -45,7 +45,7 @@ const PATH_READERS: Record<string, string[]> = {
   "apps/api/src/libs/chat-server": ["chat"],
   "apps/api/src/libs/media-bucket": ["chat"],
   "apps/api/src/domains/chat": ["chat"],
-  "apps/api/src/domains/identity": ["chat"],
+  "apps/api/src/shared/identity": ["chat"],
   "packages/chat-envelope": ["chat"],
   deploy: ["chat"],
   "compose.yaml": ["chat"],

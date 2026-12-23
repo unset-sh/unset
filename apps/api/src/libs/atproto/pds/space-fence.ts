@@ -5,7 +5,7 @@
 import { TID } from "@atproto/common-web";
 import type { Agent } from "@atproto/api";
 import { sh } from "@unset-sh/lexicons";
-import type { Did } from "../../../domains/identity/index.ts";
+import type { Did } from "../../../shared/identity/index.ts";
 import { isNotFound, type Json, xrpc } from "./space-client.ts";
 
 const FENCE = sh.unset.fence.$type;

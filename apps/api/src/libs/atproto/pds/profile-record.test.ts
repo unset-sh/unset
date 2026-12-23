@@ -2,7 +2,7 @@
 // fetchHandler, so the request it sends and the error it parses are the library's own.
 
 import { expect, test } from "bun:test";
-import type { Did } from "../../../domains/identity/index.ts";
+import type { Did } from "../../../shared/identity/index.ts";
 import type { Logger } from "../../../shared/log/index.ts";
 import { createPdsCall } from "./pds-call.ts";
 import { loadProfileRecord, saveProfileRecord } from "./profile-record.ts";

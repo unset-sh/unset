@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { type Authorizer, type Decision, ownProfile } from "../../domains/authz/index.ts";
-import type { Did } from "../../domains/identity/index.ts";
-import { showsImage, type PublicCard } from "../../domains/page/public-page.ts";
-import type { Visibility } from "../../domains/page/visibility.ts";
+import { type Authorizer, type Decision, ownProfile } from "../../shared/authz/index.ts";
+import type { Did } from "../../shared/identity/index.ts";
+import { showsImage, type PublicCard } from "../../shared/documents/public-page.ts";
+import type { Visibility } from "../../shared/documents/visibility.ts";
 import { createVisibleCards, type VisibleCardsDeps } from "./visible-cards.ts";
 
 const OWNER = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;

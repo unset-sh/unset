@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { OAuthClient } from "@atproto/oauth-client";
 import { Secret } from "@unset-sh/server-kit";
-import { type Did, parseDid } from "../../../domains/identity/index.ts";
+import { type Did, parseDid } from "../../../shared/identity/index.ts";
 import { NetGuardError } from "../../egress/index.ts";
 import type { PdsResult } from "../pds/pds-call.ts";
 import type { PdsCall } from "../pds/repo-record.ts";

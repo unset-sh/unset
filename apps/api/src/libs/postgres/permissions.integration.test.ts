@@ -1,19 +1,19 @@
-// The permission table (domains/authz/test-permission-cases.ts) on Postgres, which decides and answers every case as the
+// The permission table (shared/authz/test-permission-cases.ts) on Postgres, which decides and answers every case as the
 // rules require: what happened to a member goes through the code that records it in the running system. Fails, never
 // skips, without Postgres (PGHOST, PGUSER).
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { GRANTS, grantOf, OPERATION_NAMES } from "@unset-sh/plugin-contract";
-import { type Authorizer, type Principal, principalOf, type Resource } from "../../domains/authz/index.ts";
-import { createPublicPages } from "../../domains/authz/public-page.ts";
+import { type Authorizer, type Principal, principalOf, type Resource } from "../../shared/authz/index.ts";
+import { createPublicPages } from "../../shared/authz/public-page.ts";
 import {
   type Asker,
   EVERY_ACTION,
   type Happened,
   PERMISSION_CASES,
   type PermissionCase,
-} from "../../domains/authz/test-permission-cases.ts";
-import { type Did, parseDid } from "../../domains/identity/index.ts";
-import { authzLevel, readVisibility } from "../../domains/page/visibility.ts";
+} from "../../shared/authz/test-permission-cases.ts";
+import { type Did, parseDid } from "../../shared/identity/index.ts";
+import { authzLevel, readVisibility } from "../../shared/documents/visibility.ts";
 import { createLogger } from "../../shared/log/index.ts";
 import { startTestMembers } from "../auth/test-members.ts";
 import { createPostgresAuthorizer, createProfileLevels, createStandings } from "./authorizer.ts";

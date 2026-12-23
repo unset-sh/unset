@@ -9,7 +9,7 @@ import {
   type Session,
   type TokenSet,
 } from "@atproto/oauth-client";
-import type { Did } from "../../../domains/identity/index.ts";
+import type { Did } from "../../../shared/identity/index.ts";
 import type { FoundFailure, FoundOutcome, NewCommunity } from "../../../modules/communities/contracts.ts";
 import type { PdsResult } from "../pds/pds-call.ts";
 import type { PdsCall } from "../pds/repo-record.ts";

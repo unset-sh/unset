@@ -1,10 +1,10 @@
 // Test support: members with real sessions, for a test about what a signed-in caller may do rather than how they
-// signed in (server/http/sign-in.integration.test.ts goes through the sign-in itself). The rows are the ones a sign-in
+// signed in (app-tests/sign-in.integration.test.ts goes through the sign-in itself). The rows are the ones a sign-in
 // leaves; the session is read back by the real Better Auth code as `backend_auth`.
 import { createHash } from "node:crypto";
 import { Secret } from "@unset-sh/server-kit";
 import { makeSignature } from "better-auth/crypto";
-import type { Did } from "../../domains/identity/index.ts";
+import type { Did } from "../../shared/identity/index.ts";
 import type { AccountsPort } from "../../modules/account/contracts.ts";
 import { createLogger } from "../../shared/log/index.ts";
 import type { Grant } from "../atproto/oauth/grant.ts";

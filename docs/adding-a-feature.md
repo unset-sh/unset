@@ -16,20 +16,20 @@ how it is done today; [what changes, and when](current-status.md#rules-that-are-
    outside system (PDS, Postgres) is a port the domain names and an adapter in `apps/api/src/libs/` implements.
 4. **Route** (this layout until N17). `apps/api/src/modules/<area>/`: `contracts.ts` (the port the routes call), `index.ts` (the routes) and a
    `routes.test.ts` (or `index.test.ts`). Every route declares exactly one of `public: true`, `caller: true` or
-   `authz: { resource, action }` (`apps/api/src/server/http/route-guards.ts`); `apps/api/src/server/http/internal-api.test.ts` fails a route that declares
+   `authz: { resource, action }` (`apps/api/src/shared/http/route-guards.ts`); `apps/api/src/app.test.ts` fails a route that declares
    none. A new permission also gets its rows in
-   `apps/api/src/domains/authz/test-permission-cases.ts`.
+   `apps/api/src/shared/authz/test-permission-cases.ts`.
 
    A feature converted to the module layout has three files: `model.ts` (the schemas), `service.ts` (the rules, with
    no HTTP, SQL or outside libraries) and `index.ts` (the routes, a function of the
    [shared clients](../apps/api/docs/libs.md#shared-clients-handed-to-features) it uses that returns a named Elysia
-   instance and declares the authz macro). Test it through the test app, `testApp(fakes, deps)` in `apps/api/src/server/http/test-deps/app.ts`, which
+   instance and declares the authz macro). Test it through the test app, `testApp(fakes, deps)` in `apps/api/src/app-tests/test-deps/app.ts`, which
    calls `app.handle()`. Every module's `index.ts` exports `plugin(...)`, which `internal-api.ts` mounts.
-   `modules/health` and `modules/bookmarks` are the converted examples: `apps/api/src/main.ts` builds what they take
+   `shared/http/health` and `modules/bookmarks` are the converted examples: `apps/api/src/main.ts` builds what they take
    from `src/libs/`. Steps 3 and 5 (domain, port, wiring) stay the path for features not yet converted.
 
 5. **Wire it** (until N17). The area's file in `apps/api/src/wiring/` builds the domain and passes it to the module. Add the fake to
-   the matching area file in `apps/api/src/server/http/test-deps/` so the contract tests still build.
+   the matching area file in `apps/api/src/app-tests/test-deps/` so the contract tests still build.
 6. **The Eden type follows.** `bun run generate` in `apps/api` compiles the routes' type with `tsc` into `dist/`, and web
    imports it as `@unset-sh/api/app`. The API and web type checks and web's tests run it first; nothing is committed.
 7. **Error codes.** A new failure the page may show needs an entry in `apps/web/src/lib/errors/catalog.ts` and its

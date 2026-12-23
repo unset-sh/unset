@@ -8,7 +8,7 @@ import {
   type SensitivePictures,
 } from "../../shared/records/preferences.ts";
 import type { StoreFailure } from "../../shared/store-failure.ts";
-import type { Did } from "../identity/index.ts";
+import type { Did } from "../../shared/identity/index.ts";
 
 const lexicon = sh.unset.actor.preferences;
 

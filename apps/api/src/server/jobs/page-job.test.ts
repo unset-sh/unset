@@ -1,6 +1,6 @@
 // One try at a member's page (page-job.ts): how it ends, what the queue is told, and what the log says of it.
 import { describe, expect, test } from "bun:test";
-import type { Did } from "../../domains/identity/index.ts";
+import type { Did } from "../../shared/identity/index.ts";
 import { createLogger } from "../../shared/log/index.ts";
 import { type PageSync, reportPageTry, syncPage, tryPage } from "./page-job.ts";
 

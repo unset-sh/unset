@@ -1,7 +1,7 @@
-// An account's public history elsewhere on the network, for the new-member way that counts it (domains/trust): its age,
+// An account's public history elsewhere on the network, for the new-member way that counts it (shared/trust.ts): its age,
 // posts and followers from Bluesky's public AppView (app.bsky.actor.getProfile), never from the account's own PDS.
 // Only the DID is sent. An account the AppView does not know, or an answer that is not a profile of that DID, has none.
-import type { NetworkHistory } from "../../domains/trust/trust.ts";
+import type { NetworkHistory } from "../../shared/trust.ts";
 import type { Fetch } from "../egress/library-fetch.ts";
 
 export const NETWORK_HISTORY_ORIGIN = "https://public.api.bsky.app";

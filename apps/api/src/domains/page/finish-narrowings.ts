@@ -3,11 +3,11 @@
 // the page, publishes to the audiences what a save still owes them, then ends each change whose writes have all landed.
 // Everything it does may be repeated. It opens a card to more people only when the member opened its page and nothing but
 // the page kept the card in (card-visibility.ts `rehomeCards`).
-import type { Did } from "../identity/index.ts";
+import type { Did } from "../../shared/identity/index.ts";
 import { type CardMoves, finishDelete, landed, rehomeCards, setCardVisibility } from "./card-visibility.ts";
-import { heldFor, LATE_COPIES, type Narrowing, pictureFile, WHOLE_PAGE } from "./narrowing.ts";
+import { heldFor, LATE_COPIES, type Narrowing, pictureFile, WHOLE_PAGE } from "../../shared/documents/narrowing.ts";
 import { type PictureDeletion, tryPicture } from "./picture-deletion.ts";
-import { narrows, type Visibility } from "./visibility.ts";
+import { narrows, type Visibility } from "../../shared/documents/visibility.ts";
 
 /** The page's own level, kept in line with the authorizer (domains/profile/operations.ts `createProfileVisibility`). */
 type PageLevel = {

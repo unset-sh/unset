@@ -2,16 +2,16 @@
 // `GET /users/:actor/images/...` serves a library image from its owner's PDS, only for accounts unset.sh knows, or from a
 // community's tab on unset's group host.
 import { Elysia, t } from "elysia";
-import { authz } from "../../server/http/route-guards.ts";
-import type { Authorizer } from "../../domains/authz/index.ts";
-import { type Did, parseDid } from "../../domains/identity/index.ts";
-import { showsImage } from "../../domains/page/public-page.ts";
-import { holds, type Narrowings, pictureFile } from "../../domains/page/narrowing.ts";
+import { authz } from "../../shared/http/route-guards.ts";
+import type { Authorizer } from "../../shared/authz/index.ts";
+import { type Did, parseDid } from "../../shared/identity/index.ts";
+import { showsImage } from "../../shared/documents/public-page.ts";
+import { holds, type Narrowings, pictureFile } from "../../shared/documents/narrowing.ts";
 import type { ImageUploads } from "../../domains/image/upload.ts";
-import { ALWAYS, problem } from "../../server/http/problem.ts";
-import { unreachable } from "../../shared/unreachable.ts";
+import { ALWAYS, problem } from "../../shared/http/problem.ts";
+import { unreachable } from "../../utils/unreachable.ts";
 import { isIP } from "node:net";
-import { deviceLabel } from "../../domains/identity/device-label.ts";
+import { deviceLabel } from "../../utils/device-label.ts";
 import type { UploadContext } from "../../domains/image/safety.ts";
 import type { CommunityAvatarsPort, CommunityImagesPort, LibraryImagesPort, PrivateImagesPort } from "./contracts.ts";
 import type { MembersPort, OwnerPage, PublicProfilesPort, VisibleCardsPort } from "../profile/contracts.ts";
@@ -164,7 +164,7 @@ export function plugin({
   };
   // One conversion per member at a time in this process, so one account cannot take several of the worker's slots.
   // It cannot bound memory: Elysia has read the body before the handler runs. The server bounds that before the body
-  // is read (server/http/upload-places.ts), and web's receive.ts holds one body per member.
+  // is read (shared/http/upload-places.ts), and web's receive.ts holds one body per member.
   const uploading = new Set<string>();
   // A copy of the headers: the session read for these very ones is kept, and would answer as it was.
   const stillSignedIn = (did: Did, headers: Headers) => async () =>

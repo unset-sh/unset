@@ -40,13 +40,13 @@ The shares are a guide, not a quota. Google suggests 80/15/5 by count; Dodds put
 
 Tests live next to the code they test, and the file name says what kind of test it is, so a person or an agent can tell from the path alone.
 
-| Kind                      | Where                                                  | File name                   | Runner     |
-| ------------------------- | ------------------------------------------------------ | --------------------------- | ---------- |
-| Unit                      | Beside the source file, in the same package            | `thing.test.ts`             | bun test   |
-| Integration               | Beside the route or service it covers                  | `thing.integration.test.ts` | bun test   |
-| Authorization table       | Beside the port it tests, `apps/api/src/domains/authz` | `test-permission-cases.ts`  | bun test   |
-| End to end                | `e2e/` inside each app, one file per journey           | `journey-name.e2e.ts`       | Playwright |
-| Shared fixtures and fakes | One internal package, for example `packages/test-kit`  | Named for what they build   | Imported   |
+| Kind                      | Where                                                 | File name                   | Runner     |
+| ------------------------- | ----------------------------------------------------- | --------------------------- | ---------- |
+| Unit                      | Beside the source file, in the same package           | `thing.test.ts`             | bun test   |
+| Integration               | Beside the route or service it covers                 | `thing.integration.test.ts` | bun test   |
+| Authorization table       | Beside the port it tests, `apps/api/src/shared/authz` | `test-permission-cases.ts`  | bun test   |
+| End to end                | `e2e/` inside each app, one file per journey          | `journey-name.e2e.ts`       | Playwright |
+| Shared fixtures and fakes | One internal package, for example `packages/test-kit` | Named for what they build   | Imported   |
 
 - **T7 One suffix per kind.** Bun picks up `*.test.ts`, `*_test.ts`, `*.spec.ts` and `*_spec.ts` by default ([Bun docs](https://bun.com/docs/test/discovery)). Use only `.test.ts` for Bun. Playwright files use `.e2e.ts` with a matching `testMatch` and live in each app's `e2e/` folder; Bun's default patterns don't match `.e2e.ts`, so neither runner picks up the other's files.
 - **T8 Names describe behavior.** The `describe` names the unit or route; each test name is a sentence about the behavior, such as `returns 403 when the viewer is not a member`. "A test's name should summarize the behavior it is testing" ([SWE ch. 12](https://abseil.io/resources/swe-book/html/ch12.html)).
@@ -86,7 +86,7 @@ Every test brings its own data and cleans up after itself, so tests pass in any 
 
 Access is denied unless a test proves it should be allowed, and every route has a test that tries the wrong user. OWASP's rules are to "deny access by default" and to validate permission "on every request", backed by unit and integration tests for the authorization logic ([OWASP Authorization Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Authorization_Cheat_Sheet.html)).
 
-- **T21 Test the permission table on its own.** `apps/api/src/domains/authz/test-permission-cases.ts` writes out, for every permission, who is allowed and who is denied. `permissions.integration.test.ts` runs it on real Postgres. A new permission comes with at least one row that allows and one that denies.
+- **T21 Test the permission table on its own.** `apps/api/src/shared/authz/test-permission-cases.ts` writes out, for every permission, who is allowed and who is denied. `permissions.integration.test.ts` runs it on real Postgres. A new permission comes with at least one row that allows and one that denies.
 - **T22 A permission matrix per route.** For each route, one integration test runs the same request as each kind of actor: signed out, another user, member, owner and admin, and checks allow or deny for each. Write it as a table of cases with `test.each`, so adding a role is one line.
 - **T23 New routes can't skip the matrix.** One test lists every route the Elysia app registers and fails if any route has no entry in the matrix. This is our own guard, built on OWASP's "every request" rule.
 - **T24 Lists don't leak.** For every list or feed, a test seeds an item the viewer must not see and checks it never appears in the response.

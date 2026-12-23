@@ -36,7 +36,7 @@ version or copied-source revision.
 
 **Tailwind 4** is the Vite plugin plus `@import "tailwindcss"` in `packages/ui/src/styles/theme.css`, which `apps/web/src/app.css` imports as `@unset-sh/ui/theme.css`. Colours and fonts come from `@unset-sh/brand` stylesheets imported beside it. UI components are shadcn-svelte copies in `packages/ui`, pinned in `packages/ui/src/lib/components/ui/source.json`; web and chat import them from `@unset-sh/ui`, as the `dist/` that [`@sveltejs/package`](https://svelte.dev/docs/kit/packaging) 3.0.3 (`svelte-package`) builds: SvelteKit's documented way to ship Svelte components as a library.
 
-**Elysia** routes live one feature to a folder under `apps/api/src/modules/`: `index.ts` is the controller and `model.ts` declares transport schemas. Feature-local `contracts.ts` files define dependency interfaces and associated types. They can also export literal vocabularies and limits: report reasons, session failure codes and search limits live alongside their contracts. This filename is Unset’s convention. Chat, notifications and health have a `service.ts`, where they implement executable operations. Domain services implement product operations, and adapters (the `src/libs/` folder) implement external access. Shared clients (database, authorizer, cache) are built once in `src/main.ts` and passed to the features that use them as parameters, never decorated onto the request context. `src/server/http/internal-api.ts` mounts the route groups; `src/wiring/` supplies their dependencies, called from `src/main.ts`. Each route factory returns a chained Elysia instance so the generated Eden contract remains specific to its routes.
+**Elysia** routes live one feature to a folder under `apps/api/src/modules/`: `index.ts` is the controller and `model.ts` declares transport schemas. Feature-local `contracts.ts` files define dependency interfaces and associated types. They can also export literal vocabularies and limits: report reasons, session failure codes and search limits live alongside their contracts. This filename is Unset’s convention. Chat, notifications and health have a `service.ts`, where they implement executable operations. Domain services implement product operations, and adapters (the `src/libs/` folder) implement external access. Shared clients (database, authorizer, cache) are built once in `src/main.ts` and passed to the features that use them as parameters, never decorated onto the request context. `src/app.ts` mounts the route groups; `src/wiring/` supplies their dependencies, called from `src/main.ts`. Each route factory returns a chained Elysia instance so the generated Eden contract remains specific to its routes.
 
 In the chat module, `index.ts` owns HTTP routes, `model.ts` owns HTTP schemas, and `contracts.ts` defines the contracts. `notices.ts` composes notification mail; `key-copy.ts` implements encrypted key-copy status, save and read operations. `service.ts` exports `createChat`, coordinating those operations with tickets, key resets and history deletion. These files separate chat’s contracts, mail composition and operations by responsibility.
 
@@ -47,7 +47,7 @@ requirements, including removal of undeclared JSON fields before handlers and ge
 
 Elysia publishes no release notes for its candidates, and advisories written for 1.x say nothing about them. Before
 `2.0.0-rc.10` was adopted, the cases of those advisories were tried on it, and
-`apps/api/src/server/http/route-guards.test.ts` keeps the ones the routes rely on: a refusal holds on every kind of
+`apps/api/src/shared/http/route-guards.test.ts` keeps the ones the routes rely on: a refusal holds on every kind of
 route, a query limit is enforced, and an undeclared field reaches neither the handler nor the answer. For example,
 `2.0.0-rc.6` accepted `?size=5` where the schema allowed only 1.
 
@@ -61,7 +61,7 @@ that names the package and version and expires. The exception ends with the refa
 
 **API Postgres clients.** Product queries use Bun's `SQL` client (`apps/api/src/libs/postgres/pool.ts`). The constructor is given the adapter and the connection fields, which [take precedence over `PG*` and `DATABASE_URL`](https://bun.com/docs/runtime/sql). Better Auth's tables use their own pool of the same client, also through Drizzle, logged in as its own role (`apps/api/src/libs/auth/database.ts`). Better Auth's HTTP handler is not mounted; the internal routes call `auth.api`.
 
-**Permissions.** `may()` (`apps/api/src/domains/authz`) decides who may do what with a member's own resources, from Postgres (`apps/api/src/libs/postgres/authorizer.ts`). A check that does not answer is `unavailable`, and the caller refuses. Synapse separately enforces Matrix room and device policy.
+**Permissions.** `may()` (`apps/api/src/shared/authz`) decides who may do what with a member's own resources, from Postgres (`apps/api/src/libs/postgres/authorizer.ts`). A check that does not answer is `unavailable`, and the caller refuses. Synapse separately enforces Matrix room and device policy.
 
 **Markdown cards.** A profile card is stored markdown, edited and shown by different libraries, each kept to one folder of `apps/web/src/lib` by `apps/web/.dependency-cruiser.cjs`:
 

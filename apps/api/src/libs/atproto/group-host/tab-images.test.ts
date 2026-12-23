@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { type Did, parseDid } from "../../../domains/identity/index.ts";
+import { type Did, parseDid } from "../../../shared/identity/index.ts";
 import type { PdsCall } from "../pds/repo-record.ts";
 import type { ServiceIdentity } from "../service-identity.ts";
 import { createTabImages } from "./tab-images.ts";

@@ -3,12 +3,12 @@
 // count, so a plugin cannot learn the member's settings. Whether the plugin still may is asked last, and once more in
 // the transaction that stores the notice, so one removed while its notice was on the way delivers nothing. With Valkey the notices sent are counted, so clearing the
 // inbox does not reset the count; without it the inbox's own entries are.
-import type { Did } from "../../domains/identity/index.ts";
-import { notify } from "../../domains/notifications/notifications.ts";
+import type { Did } from "../../shared/identity/index.ts";
+import { notify } from "../../shared/notifications.ts";
 import type { Choice } from "../../domains/notifications/settings.ts";
 import type { NotificationStore } from "../../domains/notifications/store.ts";
 import { type CoreOperations, NOTICES_PER_HOUR } from "../../domains/plugins/index.ts";
-import type { Notification } from "../../domains/notifications/notifications.ts";
+import type { Notification } from "../../shared/notifications.ts";
 
 export type PluginNoticePorts = {
   readonly memberUser: (did: Did) => Promise<string | null>;

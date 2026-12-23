@@ -1,7 +1,7 @@
 // The shared identity resolver through the real egress guard, against a PLC directory, `.well-known` hosts and a DNS
 // server of our own on loopback: what a handle, a DID and a PDS address answer as they change, end or go silent.
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { type Did, IdentityError, parseDid } from "../../domains/identity/index.ts";
+import { type Did, IdentityError, parseDid } from "../../shared/identity/index.ts";
 import { dnsServer, type Reply } from "../egress/dns.fake.ts";
 import { type FakeServer, httpsServer, testCertificate } from "../egress/remote.fake.ts";
 import { createNetGuardWith } from "../egress/request.ts";

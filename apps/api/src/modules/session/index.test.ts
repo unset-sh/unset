@@ -1,12 +1,12 @@
 import { describe, expect, test } from "bun:test";
-import type { EmailCheck } from "../../domains/identity/email.ts";
-import { type Did, parseDid } from "../../domains/identity/index.ts";
+import type { EmailCheck } from "../../shared/identity/email.ts";
+import { type Did, parseDid } from "../../shared/identity/index.ts";
 import { createLogger } from "../../shared/log/index.ts";
-import { internalApi } from "../../server/http/internal-api.ts";
-import { createServer } from "../../server/http/serve.ts";
-import { testDeps } from "../../server/http/test-deps/index.ts";
+import { internalApi } from "../../app.ts";
+import { createServer } from "../../serve.ts";
+import { testDeps } from "../../app-tests/test-deps/index.ts";
 import type { OAuthClientMetadata } from "./contracts.ts";
-import { get, problemOf } from "../../server/http/test-deps/requests.ts";
+import { get, problemOf } from "../../app-tests/test-deps/requests.ts";
 
 describe("OAuth client discovery", () => {
   const publicKey = {

@@ -14,8 +14,8 @@ import {
   settingValues,
 } from "@unset-sh/plugin-contract";
 import type { OperationResult, RunOutcome } from "@unset-sh/plugin-sdk";
-import { type Authorizer, type Decision, principalOf } from "../authz/index.ts";
-import { type Did, parseDid } from "../identity/index.ts";
+import { type Authorizer, type Decision, principalOf } from "../../shared/authz/index.ts";
+import { type Did, parseDid } from "../../shared/identity/index.ts";
 
 /**
  * What a member chose for one plugin. No record: not installed. `author` is the DID they consented to; absent on a
@@ -490,7 +490,7 @@ export type PluginPorts = {
   readonly core: CoreOperations;
   /** A member a profile's owner blocked reads that profile through a plugin as a visitor would. */
   readonly blockedBy: BlockedBy;
-  /** Whether a profile may be shown to anyone but its owner at all (domains/authz/public-page.ts). */
+  /** Whether a profile may be shown to anyone but its owner at all (shared/authz/public-page.ts). */
   readonly mayOpen: (owner: Did) => Promise<Decision>;
   /** Where plugins' values are kept; without it, storage calls answer `unavailable`. */
   readonly data?: PluginData;
@@ -503,7 +503,7 @@ export type PluginPorts = {
   readonly now?: () => number;
   /** Where a failure answered as `unavailable` is logged, by its kind only. */
   readonly log?: { readonly logError: (error: unknown) => void };
-  /** The author's handle, verified both ways (domains/identity); null when it does not verify or cannot be checked. */
+  /** The author's handle, verified both ways (shared/identity); null when it does not verify or cannot be checked. */
   readonly handleOf?: (did: string) => Promise<string | null>;
 };
 

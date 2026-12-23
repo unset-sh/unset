@@ -1,6 +1,6 @@
 // The events about a member that Core runs their plugins for, one background job each (server/jobs/plugin-events.ts).
 import { type EventName, isEvent } from "@unset-sh/plugin-contract";
-import { type Did, parseDid } from "../identity/index.ts";
+import { type Did, parseDid } from "../../shared/identity/index.ts";
 import type { HeldInstallations } from "./index.ts";
 
 /** One event of one member's for one of their plugins. */

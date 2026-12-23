@@ -14,7 +14,7 @@ source files carry a one-line header and point here for the longer contract.
 
 ## Who may do what
 
-`may(principal, action, resource)` (`src/domains/authz`) answers `allow`, `deny` or `unavailable`, and anything but `allow`
+`may(principal, action, resource)` (`src/shared/authz`) answers `allow`, `deny` or `unavailable`, and anything but `allow`
 is refused. It decides about a member's profile, their account and each plugin they installed. The answer comes from one
 read of Postgres (`libs/postgres/authorizer.ts`):
 
@@ -30,9 +30,9 @@ read of Postgres (`libs/postgres/authorizer.ts`):
   `app.page_narrowing` only removes access ([how a level is written and closed](../../../docs/trust-boundaries.md#who-decides-who-may-read-a-page)).
 - **Writing a level:** take the page's lock and ask `readingNow` before reading the page. Fewer people is recorded before
   the page record is written, more people after it.
-- **Whatever shows part of a page to someone other than its owner** asks `mayOpen` in `domains/authz/public-page.ts` first,
+- **Whatever shows part of a page to someone other than its owner** asks `mayOpen` in `shared/authz/public-page.ts` first,
   a page for followers, friends or chosen people included. It also decides for people without an account here.
-- **Every permission is written out** in `domains/authz/test-permission-cases.ts`, allowed and denied.
+- **Every permission is written out** in `shared/authz/test-permission-cases.ts`, allowed and denied.
 
 Organisations, roles and communities have no permissions here until a feature writes them. Alex's rules for them
 (2026-11-30) hold: a grant on an organisation's object counts only for that organisation's members (no outside guests
@@ -287,7 +287,7 @@ These rules cover what unset shows. The member's own PDS answers anyone directly
 another app may keep what it has already read.
 
 The behaviour is tested by interrupting each step in
-[`unfinished-narrowing.integration.test.ts`](../src/server/http/unfinished-narrowing.integration.test.ts). To count
+[`unfinished-narrowing.integration.test.ts`](../src/app-tests/unfinished-narrowing.integration.test.ts). To count
 cards stored twice, without printing content or changing anything, run `bun run duplicates:count <did>` or
 `bun run duplicates:count --all` in `apps/api`.
 
@@ -379,7 +379,7 @@ memory, so neither the check nor the worker sees a file that still carries it, a
 file that cannot be stripped is refused with the code the device would have given.
 
 One API process takes two uploads at a time, since a picture of up to 30 MB is held whole while it is stripped, checked
-and converted (`server/http/upload-places.ts`). A place is taken before any of the body is read; an upload that finds
+and converted (`shared/http/upload-places.ts`). A place is taken before any of the body is read; an upload that finds
 none waits up to 5 seconds and then gets `busy`. The body then has 40 seconds to arrive, as long as web waits for the
 answer: past them the read is cancelled. The place is given back once the request is over, however it ended.
 
@@ -428,7 +428,7 @@ holds.
 ## Text safety
 
 Every card a save writes, on a member's page, in their personal space or on a community tab, passes the automatic text
-checks (`domains/text-safety`) on unset's own servers; no words are sent anywhere else. The checks read every string a
+checks (`shared/text-safety`) on unset's own servers; no words are sent anywhere else. The checks read every string a
 record holds except types, links to records and blobs, CIDs and dates, and the web addresses in it, alone or inside
 words, with or without `http(s)://`.
 
@@ -445,7 +445,7 @@ words, with or without `http(s)://`.
   Tracking parameters are not removed from addresses: address matching is exact by design. Once a card is saved, a
   listed term or a classifier label scored at or above the threshold sends it to review in Ozone as unset itself,
   through the automatic reports of
-  `domains/moderation` (marked automated). A list hit reports as child sexual abuse material, a child-safety label as
+  `shared/reports` (marked automated). A list hit reports as child sexual abuse material, a child-safety label as
   child safety, anything else as other. Nothing is removed automatically; moderators decide. A record in a repo is reported by its strong ref. Ozone cannot name a space record, so one in a space is
   reported by its author's account and where it is, without its words.
 - The checks after a save run in the background, so a classifier that is down never holds a save; it is logged
@@ -508,7 +508,7 @@ as members signed in through it, and only while that unset.sh session lasts. Com
 
 ## New member limits
 
-A new account earns trust (`src/domains/trust/trust.ts`). For seven days after a member first signed in to unset.sh
+A new account earns trust (`src/shared/trust.ts`). For seven days after a member first signed in to unset.sh
 (their Better Auth user's creation) they are limited: 20 follows, 10 friend requests and 20 picture uploads a UTC day,
 no new conversation with someone who neither follows them nor is their friend, and no founding a community. Unset's own
 accounts may still found one. The rules live in the API, so web, chat and a future mobile app refuse the same things:

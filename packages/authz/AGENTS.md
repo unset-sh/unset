@@ -4,7 +4,7 @@ Apply the [root instructions](../../AGENTS.md). This package holds one thing: th
 (`src/visibility.ts`), which level is stricter, and which level a card has on its page. The API enforces them and web
 shows them, so both read the same rules. It has no dependencies.
 
-`may()`, the port that decides who may do what, is the API's: `apps/api/src/domains/authz`, decided from Postgres. Its
+`may()`, the port that decides who may do what, is the API's: `apps/api/src/shared/authz`, decided from Postgres. Its
 rules are under [who may do what](../../apps/api/docs/domains.md#who-may-do-what).
 
 ## Local rules

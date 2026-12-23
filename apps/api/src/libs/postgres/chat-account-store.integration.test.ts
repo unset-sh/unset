@@ -2,7 +2,7 @@
 // connected as `backend`: one localpart per member however many first tickets race, and the table's own checks.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { type Localpart, newLocalpart } from "../../domains/chat/account.ts";
-import type { Did } from "../../domains/identity/index.ts";
+import type { Did } from "../../shared/identity/index.ts";
 import {
   createChatAccountStore,
   createChatHistoryMarks,

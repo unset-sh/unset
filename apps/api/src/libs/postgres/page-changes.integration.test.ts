@@ -1,7 +1,7 @@
 // The queue of pages (page-changes.ts) against real Postgres, as `backend`: a try is counted before it starts, only the
 // try that finished takes its page off, and whatever asked for the page meanwhile is still there afterwards.
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import type { Did } from "../../domains/identity/index.ts";
+import type { Did } from "../../shared/identity/index.ts";
 import { createPageChanges, STUCK_TRIES } from "./page-changes.ts";
 import { startTestPostgres, type TestPostgres } from "./test-database.ts";
 

@@ -1,6 +1,6 @@
 // Finding people on Unset (GET /search/people). A profile's name, avatar and description are public on the network
 // whatever the page's audience, so a result shows only those; the profile page still decides who sees the page.
-import { type Did, type HandleNames, type HandleVerdict, namesOf } from "../identity/index.ts";
+import { type Did, type HandleNames, type HandleVerdict, namesOf } from "../../shared/identity/index.ts";
 import { chosenAvatar, readField } from "../../shared/records/profile.ts";
 
 /** A row the index proposes: the account and its profile record. The index's own handle finds it, and is never shown. */

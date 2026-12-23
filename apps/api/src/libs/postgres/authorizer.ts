@@ -1,4 +1,4 @@
-// The Authorizer port (domains/authz) decided from Postgres, as `backend`. Each decision reads the facts where they are
+// The Authorizer port (shared/authz) decided from Postgres, as `backend`. Each decision reads the facts where they are
 // kept: app.member (Better Auth's accounts) says who owns a profile and an account, app.erased_member whose are gone,
 // app.erasure_pending whose are going, app.plugin_installation what a plugin may do, and app.profile_level who sees a page. Only the level is written for
 // this: the choice itself is a record on the member's PDS. A fact that is missing denies; a read that fails or takes
@@ -12,9 +12,9 @@ import type {
   ReadAt,
   Resource,
   Resources,
-} from "../../domains/authz/index.ts";
-import type { Standing } from "../../domains/authz/public-page.ts";
-import { type Did, parseDid } from "../../domains/identity/index.ts";
+} from "../../shared/authz/index.ts";
+import type { Standing } from "../../shared/authz/public-page.ts";
+import { type Did, parseDid } from "../../shared/identity/index.ts";
 import type { Logger } from "../../shared/log/index.ts";
 import { UNREAD } from "./page-changes.ts";
 import type { Pool } from "./pool.ts";
@@ -134,7 +134,7 @@ function allowed(
   }
 }
 
-/** Each owner's standing for domains/authz/public-page.ts, in one statement. */
+/** Each owner's standing for shared/authz/public-page.ts, in one statement. */
 export const createStandings =
   (pool: Pool, timeoutMs = TIMEOUT_MS) =>
   async (owners: readonly Did[]): Promise<ReadonlyMap<Did, Standing>> => {

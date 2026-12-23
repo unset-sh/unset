@@ -142,7 +142,7 @@ describe("the build context", () => {
     .toSorted();
 
   test("leaves out the tests and their helpers", () => {
-    for (const file of ["src/main.test.ts", "src/server/http/test-deps/index.ts", "src/libs/egress/remote.fake.ts"]) {
+    for (const file of ["src/main.test.ts", "src/app-tests/test-deps/index.ts", "src/libs/egress/remote.fake.ts"]) {
       expect(sources).toContain(file);
       expect(included(`${APP}/${file}`)).toBe(false);
     }

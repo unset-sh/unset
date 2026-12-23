@@ -13,7 +13,7 @@
 //
 // A member whose erasure began gets no new row, and one they have waits: they may still sign in and stay.
 import type { Pool } from "./pool.ts";
-import { parseDid, type Did } from "../../domains/identity/index.ts";
+import { parseDid, type Did } from "../../shared/identity/index.ts";
 
 /** A visit under way. `tries` counts it; `place` is where the one before stopped in the member's inbox. */
 export type GraphVisit = {

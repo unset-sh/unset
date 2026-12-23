@@ -5,7 +5,7 @@ import { countProfileLevels, createProfileLevels, createStandings, ERASED } from
 import { createEligibility } from "../libs/postgres/eligibility.ts";
 import { type PageChanges, STUCK_TRIES } from "../libs/postgres/page-changes.ts";
 import type { Pool } from "../libs/postgres/pool.ts";
-import { type Did, parseDid } from "../domains/identity/index.ts";
+import { type Did, parseDid } from "../shared/identity/index.ts";
 import { checkAccounts } from "../server/jobs/account-checks.ts";
 import { reportPageTry, syncPage, tryPage } from "../server/jobs/page-job.ts";
 import { type Logger, warnOf } from "../shared/log/index.ts";

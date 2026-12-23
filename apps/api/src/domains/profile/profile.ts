@@ -9,7 +9,7 @@ import {
   storedObject,
   type StoredBlob,
 } from "../../shared/records/profile.ts";
-import { isReservedName } from "../identity/index.ts";
+import { isReservedName } from "../../shared/identity/index.ts";
 
 /** Why one field was refused: text it may not hold, more than the lexicon allows, or a name kept for Unset's own. */
 export type FieldCode = "text_invalid" | "text_too_long" | "name_reserved";

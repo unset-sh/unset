@@ -5,9 +5,9 @@
 // The lexicons are not published: the PDS gets nothing but the scope. It fails, not skips, without the PDS.
 import { describe, expect, test } from "bun:test";
 import { buildAtprotoLoopbackClientMetadata, OAuthClient } from "@atproto/oauth-client";
-import type { CardRepo } from "../../domains/page/card-repo.ts";
-import { CARD_COLLECTION } from "../../domains/page/public-page.ts";
-import { PAGE_COLLECTION } from "../../domains/page/visibility.ts";
+import type { CardRepo } from "../../shared/documents/card-repo.ts";
+import { CARD_COLLECTION } from "../../shared/documents/public-page.ts";
+import { PAGE_COLLECTION } from "../../shared/documents/visibility.ts";
 import { AUDIENCE_SPACES } from "../../shared/records/audience.ts";
 import type { Logger } from "../../shared/log/index.ts";
 import { newAccount, type TestAccount } from "./accounts.check.ts";

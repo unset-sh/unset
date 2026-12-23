@@ -31,7 +31,7 @@ This is today's shape. The folders and hourly cleanup change step by step, and e
 Better Auth and AT Protocol stay in `src/libs/`.
 
 HTTP is Elysia, one feature to a folder under `src/modules/`: the controller, its schemas, and the port it calls.
-`src/server/http/internal-api.ts` mounts those groups. A refusal is a problem document on every route, including a body
+`src/app.ts` mounts those groups. A refusal is a problem document on every route, including a body
 that fails its schema and a path that matches nothing.
 
 Product queries use Bun's SQL client, with the connection given in code. Better Auth's tables use a separate
@@ -103,7 +103,7 @@ query time and backlog before adding an index or batching.
 ## Expired sessions
 
 At startup and hourly, a timer in the API
-([cleanup.ts](https://github.com/unset-sh/unset/blob/staging/apps/api/src/server/jobs/cleanup.ts)) ends what a member
+([cleanup.ts](https://github.com/unset-sh/unset/blob/staging/apps/api/src/wiring/cleanup.ts)) ends what a member
 who stopped visiting left behind. Better Auth deletes an expired session row
 only when its token comes back, and the member's AT Protocol grant (which can write to their repository) lives as
 long as any row rides on it. Each run ends the grant of up to 50 accounts whose sessions have all expired, through

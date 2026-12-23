@@ -4,7 +4,7 @@
 // VALKEY_PASSWORD.
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from "bun:test";
 import type { Connection } from "@unset-sh/server-kit";
-import type { Did } from "../domains/identity/index.ts";
+import type { Did } from "../shared/identity/index.ts";
 import type { InstallationStore } from "../domains/plugins/index.ts";
 import { startTestMembers } from "../libs/auth/test-members.ts";
 import { createPluginInstallations } from "../libs/postgres/plugin-installations.ts";

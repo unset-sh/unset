@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { type Did, parseDid } from "../../domains/identity/index.ts";
-import { DEFAULT_STYLE } from "../../domains/profile/style.ts";
-import { internalApi } from "../../server/http/internal-api.ts";
-import { testDeps } from "../../server/http/test-deps/index.ts";
-import { PICTURE, requestBody, problemOf } from "../../server/http/test-deps/requests.ts";
+import { type Did, parseDid } from "../../shared/identity/index.ts";
+import { DEFAULT_STYLE } from "../../shared/documents/style.ts";
+import { internalApi } from "../../app.ts";
+import { testDeps } from "../../app-tests/test-deps/index.ts";
+import { PICTURE, requestBody, problemOf } from "../../app-tests/test-deps/requests.ts";
 
 describe("a picture upload", () => {
   const ME = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;

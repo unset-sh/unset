@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { Did } from "../../../domains/identity/index.ts";
+import type { Did } from "../../../shared/identity/index.ts";
 import type { GroupGrantStores } from "../../postgres/group-grants.ts";
 import type { SavedSession } from "../oauth/oauth-client.ts";
 import { createGroupGrantRevocation } from "./revoke.ts";

@@ -2,7 +2,7 @@
 // one thing the Better Auth `atproto` plugin (src/libs/auth/) knows of the OAuth client, so the plugin holds no
 // @atproto type and this file holds no Better Auth one.
 import { timingSafeEqual } from "node:crypto";
-import { type Did, identityErrorIn, parseDid, parseHandle } from "../../../domains/identity/index.ts";
+import { type Did, identityErrorIn, parseDid, parseHandle } from "../../../shared/identity/index.ts";
 import type { Logger } from "../../../shared/log/index.ts";
 import type { createOAuthClient } from "./oauth-client.ts";
 import { withRevokeTimeout } from "./revoke-timeout.ts";

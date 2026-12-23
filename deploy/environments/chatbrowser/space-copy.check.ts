@@ -5,7 +5,7 @@ import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { createChatKeyCopies } from "../../../apps/api/src/libs/atproto/pds/space-repo.ts";
 import type { PdsCall } from "../../../apps/api/src/libs/atproto/pds/repo-record.ts";
-import type { Did } from "../../../apps/api/src/domains/identity/index.ts";
+import type { Did } from "../../../apps/api/src/shared/identity/index.ts";
 import { SCOPE } from "../../../apps/api/src/libs/atproto/oauth/scopes.ts";
 
 const PDS = "https://pds.local.unset.sh";

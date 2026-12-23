@@ -6,8 +6,8 @@ import type { Agent } from "@atproto/api";
 import type { Client } from "@atproto/lex-client";
 import { toJson } from "@unset-sh/lexicons";
 import { com } from "@unset-sh/lexicons/atproto";
-import type { DocumentWrite } from "../../../domains/page/page-commit.ts";
-import type { Did } from "../../../domains/identity/index.ts";
+import type { DocumentWrite } from "../../../shared/documents/page-commit.ts";
+import type { Did } from "../../../shared/identity/index.ts";
 import type { CallOpts, PdsContext, PdsResult } from "./pds-call.ts";
 import { INVALID_SWAP, isRefusal, notFound, writeFailure } from "./pds-errors.ts";
 

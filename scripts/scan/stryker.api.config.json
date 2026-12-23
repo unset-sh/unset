@@ -2,12 +2,12 @@
   "$schema": "../../node_modules/@stryker-mutator/core/schema/stryker-schema.json",
   "testRunner": "command",
   "commandRunner": {
-    "command": "bun test apps/api/src/libs/postgres/permissions.integration.test.ts apps/api/src/libs/postgres/authorizer.integration.test.ts apps/api/src/server/http/route-guards.test.ts apps/api/src/server/http/internal-api.test.ts apps/api/src/modules apps/api/src/config.test.ts"
+    "command": "bun test apps/api/src/libs/postgres/permissions.integration.test.ts apps/api/src/libs/postgres/authorizer.integration.test.ts apps/api/src/shared/http/route-guards.test.ts apps/api/src/app.test.ts apps/api/src/modules apps/api/src/config.test.ts"
   },
   "mutate": [
     "apps/api/src/libs/postgres/authorizer.ts",
-    "apps/api/src/domains/authz/public-page.ts",
-    "apps/api/src/server/http/route-guards.ts"
+    "apps/api/src/shared/authz/public-page.ts",
+    "apps/api/src/shared/http/route-guards.ts"
   ],
   "incremental": true,
   "incrementalFile": "reports/stryker-api-incremental.json",
