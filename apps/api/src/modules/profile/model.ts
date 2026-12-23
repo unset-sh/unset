@@ -28,8 +28,10 @@ export const ProfileBody = closed({
 const PublicCard = cardSchema(
   {
     layout: t.Optional(Layout),
-    /** A public card's record key (at://<did>/sh.unset.card/<rkey>), to bookmark it; cards shared privately have none. */
+    /** A public card's record key (at://<did>/sh.unset.card/<rkey>), to bookmark it; no other card has one. */
     rkey: t.Optional(t.String({ pattern: "^[A-Za-z0-9._:~-]{1,512}$" })),
+    /** To bookmark a card shared with followers, friends or chosen people: its address in that audience's space. */
+    address: t.Optional(t.String({ pattern: "^at:space/did:" })),
   },
   { keepEmpty: false },
 );
@@ -49,6 +51,8 @@ export const PublicProfileBody = closed({
   cards: t.Array(PublicCard, { maxItems: 200 }),
   /** The member keeps their page from this caller: the name, avatar and description show, and no cards. */
   restricted: t.Optional(t.Literal(true)),
+  /** The page's address in its audience's space, when it is for followers, friends or chosen people this caller is of. */
+  address: t.Optional(t.String({ pattern: "^at:space/did:" })),
   /**
    * The page is private for now: its member has not published it (no page yet, or one kept for themselves alone).
    * Others see only the name, avatar and description; the member sees their cards and a way to publish.
