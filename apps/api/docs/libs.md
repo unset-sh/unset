@@ -476,6 +476,10 @@ when a community is founded, and revoked when the member leaves the community or
 for 4 s, because the community already exists by then, and is refused while the founder's account is being deleted. A
 grant that could not be saved is revoked at once, or by the same job as the others if the host does not answer.
 
+One that does not open is never deleted for it. As its member leaves or deletes the account it moves to
+`app.group_grant_end` still sealed to its old row, so `seal:rewrap` counts it as failed for the 24 hours it is kept at
+most.
+
 Tests: [`member-grants.integration.test.ts`](../src/wiring/member-grants.integration.test.ts) with two processes' wiring on
 one database, and [`outage.integration.test.ts`](../src/libs/postgres/outage.integration.test.ts) for the errors.
 [`second-sign-in.check.ts`](../src/wiring/second-sign-in.check.ts) runs second sign-ins against a real PDS, every night (`bun run check:fence`).
@@ -493,14 +497,16 @@ its `#atproto` key. For the signed-in member, unset:
    auth names the founder, and the body carries unset's client assertion with a DPoP proof, as at the host's token
    endpoint. The answer holds a token response for the new group, kept as the member's grant on it;
 4. ends the founder status the admission gave (`org.atgrp.internal.removeFounder`, by unset's own service auth, which
-   the host takes from its operators), whatever step 3 did, and also when step 2 got no answer. A member founds through
+   the host takes from its operators), whatever step 3 did, and also when step 2 got no answer. The host ends anyone's
+   status when asked (group-host v0.13.0 `founders.rs` `remove_founder`), so unset first reads in its list of founders
+   that unset's own admission gave this one; someone who was a founder before stays one. A member founds through
    unset and its checks, not by calling `createGroup` on the host directly. Their groups stay.
 
 The status is for the whole host, so between steps 2 and 4 the host also takes a `createGroup` of the member's own. If
-the host does not answer step 4, or the process stops before it, a job ends the status later (`community-founder-ends`,
-every five minutes): it asks the host for its founders (`org.atgrp.internal.listFounders`) and ends each that unset's
-own admission made more than two minutes ago. unset stores nothing for this, and leaves those an invite code or another
-operator admitted.
+the host does not answer step 4, or not who let the member in, or the process stops before it, a job ends the status
+later (`community-founder-ends`, every five minutes): it asks the host for its founders
+(`org.atgrp.internal.listFounders`) and ends each that unset's own admission made more than two minutes ago. unset
+stores nothing for this, and leaves those an invite code or another operator admitted.
 
 The DPoP proof and client assertion come from the OAuth library's own `OAuthServerAgent`, extended only to post to the
 XRPC route and answer its nonce challenge. Its token set is checked as `exchangeCode` checks one: the group's DID must

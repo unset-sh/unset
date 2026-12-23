@@ -37,7 +37,35 @@ export function createGroupFounders(options: GroupFoundersOptions) {
       signal: AbortSignal.timeout(CALL_TIMEOUT_MS),
     });
   };
+  /** The founders unset's own admissions made, newest first, a page at a time. Throws when the host does not say. */
+  async function* admitted(): AsyncGenerator<{ readonly member: Did; readonly at: number }> {
+    let cursor: string | undefined;
+    for (let read = 0; read < MOST_PAGES; read += 1) {
+      const query = new URLSearchParams({ limit: String(PAGE), ...(cursor === undefined ? {} : { cursor }) });
+      const response = await call(LIST_FOUNDERS, `?${query.toString()}`);
+      if (!response.ok) throw new Error(`listFounders: ${String(response.status)}`);
+      const page = (await response.json()) as { founders?: unknown; cursor?: unknown };
+      if (!Array.isArray(page.founders)) throw new Error("listFounders: no list");
+      for (const entry of page.founders as unknown[]) {
+        const { did, admittedBy, admittedAt } = (entry ?? {}) as Record<string, unknown>;
+        const member = typeof did === "string" ? parseDid(did) : null;
+        // One the host's own operator added, or an invite code admitted, is not unset's to end.
+        if (member === null || admittedBy !== options.identity.did || typeof admittedAt !== "string") continue;
+        yield { member, at: Date.parse(admittedAt) };
+      }
+      if (typeof page.cursor !== "string" || page.cursor === cursor) return;
+      cursor = page.cursor;
+    }
+  }
   return {
+    /**
+     * Whether unset's own admission made `member` a founder. removeFounder ends anyone's status, whoever gave it, and an
+     * admission is answered alike for someone who was a founder before. Throws when the host does not say.
+     */
+    admits: async (member: Did): Promise<boolean> => {
+      for await (const founder of admitted()) if (founder.member === member) return true;
+      return false;
+    },
     /** Ends `member`'s founder status, which one who has none is answered the same: the host's status. */
     end: async (member: string): Promise<number> => {
       const response = await call(REMOVE_FOUNDER, "", {
@@ -50,23 +78,7 @@ export function createGroupFounders(options: GroupFoundersOptions) {
     /** Those unset's own admissions made founders before `before`, by the host's clock. Throws when the host does not say. */
     admittedBefore: async (before: Date): Promise<Did[]> => {
       const left: Did[] = [];
-      let cursor: string | undefined;
-      for (let read = 0; read < MOST_PAGES; read += 1) {
-        const query = new URLSearchParams({ limit: String(PAGE), ...(cursor === undefined ? {} : { cursor }) });
-        const response = await call(LIST_FOUNDERS, `?${query.toString()}`);
-        if (!response.ok) throw new Error(`listFounders: ${String(response.status)}`);
-        const page = (await response.json()) as { founders?: unknown; cursor?: unknown };
-        if (!Array.isArray(page.founders)) throw new Error("listFounders: no list");
-        for (const entry of page.founders as unknown[]) {
-          const { did, admittedBy, admittedAt } = (entry ?? {}) as Record<string, unknown>;
-          const member = typeof did === "string" ? parseDid(did) : null;
-          // One the host's own operator added, or an invite code admitted, is not unset's to end.
-          if (member === null || admittedBy !== options.identity.did || typeof admittedAt !== "string") continue;
-          if (Date.parse(admittedAt) < before.getTime()) left.push(member);
-        }
-        if (typeof page.cursor !== "string" || page.cursor === cursor) return left;
-        cursor = page.cursor;
-      }
+      for await (const { member, at } of admitted()) if (at < before.getTime()) left.push(member);
       return left;
     },
   };

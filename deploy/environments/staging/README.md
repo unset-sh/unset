@@ -780,6 +780,10 @@ definitions, and add `TAP_ADMIN_PASSWORD_FILE` and the secret to the older `inde
 indexer image of `af8d07d0` already reads that variable. Without it that indexer starts and at first reports healthy
 although Tap refuses it, so check that its log says `channel_open`.
 
+An API image from before migration `20261223175101_grant_ends_kept` can't open a community grant moved with `sealed_as`,
+and uses up its tries. A new installation starts empty and has none; do not run both versions side by side on one that
+is not.
+
 Before restoring an API image from before migration `20261222102933_page_narrowing`, finish the changes to fewer people
 that are under way. That image does not read `app.page_narrowing`, so it would show the public copy of a card whose
 member was told it is hidden ([decision 0023](../../../docs/decisions/0023-a-pending-change-only-removes-access.md)):

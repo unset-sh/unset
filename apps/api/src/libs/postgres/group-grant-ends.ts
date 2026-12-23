@@ -1,15 +1,18 @@
 // What is left to revoke of community grants whose member deleted their account or left the community, or that could
 // not be saved (schema `group_grant_end`). A deletion moves them here as it starts, and leaving moves the one, so
-// nothing finds one again to use, and neither waits for a community's server. Only
-// the pass that revokes them reads this (wiring/group-grant-ends.ts), and each goes within KEPT_MS, revoked or not.
+// nothing finds one again to use, and neither waits for a community's server, nor for a grant that does not open: it
+// moves as it is, sealed to the row it came from (`sealed_as`), since an end sealed anew by a process with a wrong key
+// would never open. Only the pass that revokes them reads this (wiring/group-grant-ends.ts), and each goes within
+// KEPT_MS, revoked or not. A member who is leaving is noted on their grant first (`leave_check_at`), so that the pass
+// also finds one that could not be moved.
 // Raw SQL: rows are claimed with SKIP LOCKED, and the clock and the locks are Postgres's own.
 import { createDb, type Pool } from "@unset-sh/db";
-import { SealError, type Sealer } from "@unset-sh/seal";
+import type { Sealer } from "@unset-sh/seal";
 import { sql } from "drizzle-orm";
 import type { ErasureId } from "../../modules/account/contracts.ts";
 import type { Did } from "../../shared/identity/index.ts";
 import type { Logger } from "../../shared/log/index.ts";
-import { grantOpener } from "./group-grants.ts";
+import { grantContext, type OpenedGrant, openedGrant } from "./group-grants.ts";
 import { sealedContext } from "./sealed-columns.ts";
 
 const MINUTE_MS = 60_000;
@@ -18,13 +21,19 @@ export const KEPT_MS = 24 * 60 * MINUTE_MS;
 /** From each try to the next. The last is within KEPT_MS; after it there is none. */
 export const GAPS_MS = [15, 60, 120, 240, 480, 480].map((minutes) => minutes * MINUTE_MS);
 
-/**
- * One to revoke now, or why it can't be yet: `key_missing`, it is under a key this process does not have; `unreadable`,
- * it does not open, damaged or under another key of the same id. Another copy, or a corrected key ring, may open either.
- */
-export type GrantEnd<E> = { readonly id: string } & (
-  { readonly value: E } | { readonly closed: "unreadable" | "key_missing" }
-);
+/** Longer than leaving takes, each of its calls being cut off after ten seconds. */
+const LEAVING_MS = 2 * MINUTE_MS;
+/** From asking a host whether someone left to asking again. */
+const ASK_AGAIN_MS = 15 * MINUTE_MS;
+
+/** One to revoke now, or why it can't be yet. */
+export type GrantEnd<E> = { readonly id: string } & OpenedGrant<E>;
+
+/** The longest a host is asked whether someone left; then their grant is ended without its word. */
+export const LEAVING_KEPT_MS = 7 * KEPT_MS;
+
+/** Someone who is leaving a community and has a grant on it; `turn` names this look at it. */
+export type Leaving = { readonly member: Did; readonly group: Did; readonly turn: string };
 
 export type GroupGrantEnds<E> = {
   /**
@@ -34,8 +43,17 @@ export type GroupGrantEnds<E> = {
   retire(member: Did, erasure: ErasureId): Promise<void>;
   /** Moves the member's grant on `group` here, if they hold one. */
   retireOne(member: Did, group: Did): Promise<void>;
-  /** Keeps a grant that no row holds. */
-  add(grant: E): Promise<void>;
+  /** Notes on the member's grant on `group`, if they hold one, that they are leaving. Before the host is asked. */
+  leaving(member: Did, group: Did): Promise<Leaving | undefined>;
+  /**
+   * Up to `limit` whose leaving must be over by `now`, though their grant did not move. Each is given again later;
+   * `overdue` once they began to leave LEAVING_KEPT_MS ago.
+   */
+  takeLeaving(now: Date, limit: number): Promise<(Leaving & { readonly overdue: boolean })[]>;
+  /** The member did not leave. Nothing changes when they have been leaving again since. */
+  stays(leaving: Leaving): Promise<void>;
+  /** Keeps a grant that no row holds, to be tried no sooner than `notBefore`. */
+  add(grant: E, notBefore?: Date): Promise<void>;
   /**
    * Up to `limit` due at `now`, the longest due first. Each has its next try set as it is taken, so a process that stops
    * here, or another beside it, does not ask the same server again at once.
@@ -64,29 +82,30 @@ export function createGroupGrantEnds<V, E>({
   readonly keep: (grant: V) => E;
 }): GroupGrantEnds<E> {
   const db = createDb(pool);
-  const openGrant = grantOpener<V>(sealer, log);
   const context = (id: string) => sealedContext("app.group_grant_end.sealed", id);
-  const open = (id: string, sealed: string): GrantEnd<E> => {
-    try {
-      return { id, value: sealer.unsealJson(sealed, context(id)) as E };
-    } catch (error) {
-      if (!(error instanceof SealError)) throw error;
-      const missing = error.code === "seal.unknown_kid";
-      log.warn(missing ? "oauth.unseal_key_missing" : "oauth.unseal_failed", { kind: "group_grant_end" });
-      return { id, closed: missing ? "key_missing" : "unreadable" };
-    }
-  };
+  const open = (id: string, sealed: string, sealedAs: string | null): OpenedGrant<E> =>
+    openedGrant(log, "group_grant_end", () =>
+      sealedAs === null
+        ? sealer.unsealJson(sealed, context(id))
+        : keep(sealer.unsealJson(sealed, grantContext(sealedAs)) as V),
+    );
   type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
-  const insert = async (on: Transaction | typeof db, grant: E) => {
+  const insert = async (on: Transaction | typeof db, grant: E, notBefore: Date | null = null) => {
     const id = crypto.randomUUID();
     await on.execute(sql`
-      INSERT INTO app.group_grant_end (id, sealed, expires_at)
-      VALUES (${id}::uuid, ${sealer.sealJson(grant, context(id))}, now() + ${KEPT_MS} * interval '1 millisecond')`);
+      INSERT INTO app.group_grant_end (id, sealed, expires_at, next_at)
+      VALUES (${id}::uuid, ${sealer.sealJson(grant, context(id))}, now() + ${KEPT_MS} * interval '1 millisecond',
+        greatest(now(), ${notBefore}::timestamptz))`);
   };
+  const insertAsItIs = (tx: Transaction, sealed: string, key: string) =>
+    tx.execute(sql`
+      INSERT INTO app.group_grant_end (id, sealed, sealed_as, expires_at)
+      VALUES (${crypto.randomUUID()}::uuid, ${sealed}, ${key}, now() + ${KEPT_MS} * interval '1 millisecond')`);
   const move = async (tx: Transaction, held: readonly { readonly key: string; readonly sealed: string }[]) => {
     for (const { key, sealed } of held) {
-      const grant = openGrant(sealed, key);
-      if (grant !== undefined) await insert(tx, keep(grant));
+      const opened = openedGrant<V>(log, "group_grant", () => sealer.unsealJson(sealed, grantContext(key)));
+      if ("closed" in opened) await insertAsItIs(tx, sealed, key);
+      else await insert(tx, keep(opened.value));
       await tx.execute(sql`DELETE FROM app.group_grant WHERE key = ${key}`);
     }
   };
@@ -110,9 +129,35 @@ export function createGroupGrantEnds<V, E>({
         await move(tx, held);
       });
     },
-    add: (grant) => insert(db, grant),
+    async leaving(member, group) {
+      const [row] = await db.execute<{ turn: string }>(sql`
+        UPDATE app.group_grant
+           SET leaving_since = coalesce(leaving_since, now()),
+             leave_check_at = now() + ${LEAVING_MS} * interval '1 millisecond'
+         WHERE member_did = ${member} AND group_did = ${group}
+        RETURNING leave_check_at::text AS turn`);
+      return row === undefined ? undefined : { member, group, turn: row.turn };
+    },
+    async takeLeaving(now, limit) {
+      const rows = await db.execute<{ member: Did; group: Did; turn: string; overdue: boolean }>(sql`
+        UPDATE app.group_grant AS held
+           SET leave_check_at = ${now}::timestamptz + ${ASK_AGAIN_MS} * interval '1 millisecond'
+          FROM (SELECT key FROM app.group_grant WHERE leave_check_at <= ${now}::timestamptz
+                 ORDER BY leave_check_at, key LIMIT ${limit}
+                 FOR UPDATE SKIP LOCKED) AS due
+         WHERE held.key = due.key
+        RETURNING held.member_did AS member, held.group_did AS "group", held.leave_check_at::text AS turn,
+          held.leaving_since <= ${now}::timestamptz - ${LEAVING_KEPT_MS} * interval '1 millisecond' AS overdue`);
+      return [...rows];
+    },
+    async stays({ member, group, turn }) {
+      await db.execute(sql`
+        UPDATE app.group_grant SET leaving_since = NULL, leave_check_at = NULL
+         WHERE member_did = ${member} AND group_did = ${group} AND leave_check_at = ${turn}::timestamptz`);
+    },
+    add: (grant, notBefore) => insert(db, grant, notBefore),
     async take(now, limit) {
-      const rows = await db.execute<{ id: string; sealed: string }>(sql`
+      const rows = await db.execute<{ id: string; sealed: string; sealed_as: string | null }>(sql`
         UPDATE app.group_grant_end AS held
            SET attempts = held.attempts + 1,
              next_at = coalesce(
@@ -123,8 +168,8 @@ export function createGroupGrantEnds<V, E>({
                  ORDER BY next_at, id LIMIT ${limit}
                  FOR UPDATE SKIP LOCKED) AS due
          WHERE held.id = due.id
-        RETURNING held.id, held.sealed`);
-      return rows.map(({ id, sealed }) => open(id, sealed));
+        RETURNING held.id, held.sealed, held.sealed_as`);
+      return rows.map(({ id, sealed, sealed_as }) => ({ id, ...open(id, sealed, sealed_as) }));
     },
     async drop(id) {
       await db.execute(sql`DELETE FROM app.group_grant_end WHERE id = ${id}::uuid`);
