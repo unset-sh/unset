@@ -41,7 +41,18 @@
   const waitHours = $derived(Math.round(deletion.waitS / 3600));
 </script>
 
-{#if asked !== null}
+{#if asked?.begun}
+  <Alert.Root role="region" aria-labelledby="deletion-request-title">
+    <Icon name="warning" size={16} />
+    <Alert.Title id="deletion-request-title">Deletion begun</Alert.Title>
+    <Alert.Description>
+      <p class="m-0">
+        Some of what unset saved in your account may already be deleted, so this can no longer be cancelled. To finish,
+        sign out, sign in again and delete your account below within ten minutes.
+      </p>
+    </Alert.Description>
+  </Alert.Root>
+{:else if asked !== null}
   <Alert.Root role="region" aria-labelledby="deletion-request-title">
     <Icon name="warning" size={16} />
     <Alert.Title id="deletion-request-title">Deletion requested</Alert.Title>

@@ -39,6 +39,31 @@ export const madeSince = (at: unknown, askedAt: string): boolean =>
   typeof at === "string" && Date.parse(at) > Date.parse(askedAt);
 
 /**
+ * Whether the member's `answer` to someone answers `request` of theirs: it names it, or it answers all they asked `until`
+ * then, as lifting a block does. Without ids on either side their times decide.
+ */
+const answersIt = (answer: unknown, request: unknown): boolean => {
+  const [id, named] = [idOf(request), idOf(answer)];
+  if (id !== undefined && id === named) return true;
+  const until = field(answer, "until") ?? (id === undefined && named === undefined ? field(answer, "createdAt") : null);
+  const at = field(request, "createdAt");
+  return typeof until === "string" && typeof at === "string" && !madeSince(at, until);
+};
+
+/**
+ * Whether `request`, dated after `now` by a clock that is ahead, may be from before the block that `answer` lifted: its
+ * server was away then, so the answer could not name it. Whoever reads it first names it (`settleInbox`).
+ */
+export const unnamed = (answer: unknown, request: unknown, now: string): boolean =>
+  typeof field(answer, "until") === "string" &&
+  idOf(answer) === undefined &&
+  idOf(request) !== undefined &&
+  madeSince(field(request, "createdAt"), now);
+
+export const isAnswered = (answer: unknown, request: unknown, now: string): boolean =>
+  answersIt(answer, request) || unnamed(answer, request, now);
+
+/**
  * Whether `me`'s follow of `other`, made at `createdAt`, has ended whatever the record says: `me` ended it, or `other`
  * took them off or blocked them. After the latter two a new follow is a new one: anyone may follow anyone, and one who
  * is blocked is not told.

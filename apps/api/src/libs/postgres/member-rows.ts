@@ -52,7 +52,6 @@ export function createMemberRows(pool: Pool): MemberRows {
         await tx.execute(sql`DELETE FROM app.page_narrowing WHERE did = ${member.did}`);
         await tx.execute(sql`DELETE FROM app.page_unpublished WHERE did = ${member.did}`);
         await tx.execute(sql`DELETE FROM app.member_trust WHERE did = ${member.did}`);
-        await tx.execute(sql`DELETE FROM app.plugin_installation WHERE did = ${member.did}`);
         await tx.execute(sql`DELETE FROM app.profile_level WHERE did = ${member.did}`);
         // The erasure moved the grants it began with to those it revokes (group-grant-ends.ts). One that is here was stored
         // since: deleted now it would stay valid at its host, so nothing goes, and the next try moves it first.
@@ -69,6 +68,7 @@ export function createMemberRows(pool: Pool): MemberRows {
         await tx.execute(sql`DELETE FROM appview.page_change WHERE did = ${member.did}`);
         await tx.execute(sql`DELETE FROM app.graph_due WHERE did = ${member.did}`);
         await recordErased(tx, member.did);
+        await tx.execute(sql`DELETE FROM app.plugin_installation WHERE did = ${member.did}`);
       });
     },
   };

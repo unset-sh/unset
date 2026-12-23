@@ -2,7 +2,8 @@
 // as one Better Auth verification row per member (`deletionRequestKey`), holding when it was made and lapsing with the
 // row. The request alone deletes nothing: DELETE /me/account accepts it once DELETE_WAIT_S has passed, from a session
 // signed in within ten minutes, and the start of the erasure uses it up in its own transaction, so a deletion that never
-// began can be tried again and one that has can no longer be cancelled. Every session but the asking one gets a notice, sessions signed in later too, and any may cancel it.
+// began can be tried again and one that has can no longer be cancelled. One that first clears the member's own server marks
+// the row before that (`commit`), which has the same effect. Every session but the asking one gets a notice, sessions signed in later too, and any may cancel it.
 import {
   DELETE_WAIT_S,
   DELETE_WINDOW_S,
@@ -39,14 +40,20 @@ type Row = { readonly value: string; readonly expiresAt: Date | string };
 /** The row's value: when it was asked, and an id of its own. One from before requests had ids is known by its time. */
 const valueOf = (at: Date) => `${at.toISOString()} ${crypto.randomUUID()}`;
 
+/** Ends the value of a request whose deletion has begun. */
+const BEGUN = "begun";
+/** A begun request does not lapse: what is gone stays gone, so it waits for the try that finishes it. */
+const NEVER = new Date("9999-12-31T00:00:00Z");
+
 const requestOf = (row: Row): DeletionRequest => {
-  const [at = "", id = at] = row.value.split(" ");
+  const [at = "", id = at, state] = row.value.split(" ");
   const requestedAt = new Date(at);
   return {
     id,
     requestedAt,
     deletableFrom: new Date(requestedAt.getTime() + DELETE_WAIT_S * 1000),
     expiresAt: new Date(row.expiresAt),
+    begun: state === BEGUN,
   };
 };
 
@@ -84,6 +91,26 @@ export function createDeletionRequests(
       ],
     });
     return taken > 0;
+  }
+
+  /** `DeletionClaim.commit`: one statement on exactly the request `row` holds, so a cancel or this comes first. */
+  async function commit(userId: string, row: Row): Promise<string | null> {
+    if (requestOf(row).begun) return row.value;
+    const [at = "", id = at] = row.value.split(" ");
+    const value = `${at} ${id} ${BEGUN}`;
+    const changed = await (
+      await auth.$context
+    ).adapter.updateMany({
+      model: "verification",
+      where: [
+        { field: "identifier", value: deletionRequestKey(userId) },
+        { field: "value", value: row.value },
+      ],
+      update: { value, expiresAt: NEVER },
+    });
+    if (changed > 0) return value;
+    const kept = await pending(userId);
+    return kept?.value === value ? value : null;
   }
 
   /** Sends once. The notice in unset stands without it, so a mail that fails refuses nothing. */
@@ -157,7 +184,11 @@ export function createDeletionRequests(
       const userId = found.user.id;
       return alone(userId, async () => {
         const row = await pending(userId);
-        if (row !== null && requestOf(row).id === id && (await takeBack(userId, row))) return "ok";
+        if (row !== null && requestOf(row).id === id) {
+          if (!requestOf(row).begun && (await takeBack(userId, row))) return "ok";
+          const kept = await pending(userId);
+          if (kept !== null && requestOf(kept).id === id) return "begun";
+        }
         // The start of a deletion ends every session with the request it uses up.
         if ((await sessionOf(headers)) !== null) return "not_found";
         const did = parseDid(found.session.did ?? "");
@@ -175,7 +206,11 @@ export function createDeletionRequests(
         if (row === null) return { ok: false, reason: "none" } as const;
         if (now().getTime() < requestOf(row).deletableFrom.getTime()) return { ok: false, reason: "waiting" } as const;
         if (!signedInLately(found)) return { ok: false, reason: "sign_in_again" } as const;
-        return { ok: true, email: emailOf(found), result: await work({ request: row.value, lost }) } as const;
+        return {
+          ok: true,
+          email: emailOf(found),
+          result: await work({ request: row.value, lost, commit: () => commit(found.user.id, row) }),
+        } as const;
       });
     },
 
