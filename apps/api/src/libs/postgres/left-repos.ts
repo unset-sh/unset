@@ -5,6 +5,7 @@
 // Raw SQL for the comparison with app.erased_member and for Postgres's own clock.
 import { createDb, type Pool } from "@unset-sh/db";
 import { sql } from "drizzle-orm";
+import { holdingRecords, noteDeletion } from "./appview-ingest.ts";
 
 /** Members of whom Tap may hold something, as asked at `at`. */
 type Leaving = { readonly dids: readonly string[]; readonly at: string };
@@ -89,9 +90,17 @@ export function createLeftRepos(pool: Pool) {
       await db.execute(sql`UPDATE appview.left_repo l SET added_at = NULL WHERE ${still(back)}`);
     },
 
-    /** Tap follows them again, and nothing is left to do. */
-    async followed(back: readonly Back[]): Promise<void> {
-      await db.execute(sql`DELETE FROM appview.left_repo l WHERE ${still(back)}`);
+    /**
+     * Tap follows them again and has read their repo up to `rev`, and nothing is left to do. What it sends of the repo
+     * from before that, however late, still waits to be confirmed: `rev` takes the place of their last delete here, which
+     * nobody knows any more.
+     */
+    async followed(back: Back, rev: string): Promise<void> {
+      await db.transaction(async (tx) => {
+        await tx.execute(holdingRecords(back.did));
+        const gone = await tx.execute(sql`DELETE FROM appview.left_repo l WHERE ${still([back])} RETURNING l.did`);
+        if (gone.length > 0) await noteDeletion(tx, back.did, rev);
+      });
     },
   };
 }

@@ -1,0 +1,345 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "0ecdd0bc-ac30-4039-9b81-f081c5d9661c",
+  "prevIds": [
+    "fe6f47a2-005e-4bc0-9728-2e280942ab42"
+  ],
+  "footprints": [
+    {
+      "statementType": "create_table",
+      "statementTarget": [
+        "table",
+        "appview",
+        "comparison_due"
+      ],
+      "writes": [
+        "s|tbl|appview.comparison_due",
+        "n|tbl|appview.comparison_due",
+        "e|tbl|appview.comparison_due",
+        "n|rel|appview.comparison_due",
+        "n|type|appview.comparison_due",
+        "n|rel|appview.comparison_due_pkey"
+      ],
+      "reads": [
+        "n|sch|appview"
+      ]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": [
+        "table",
+        "appview",
+        "deletion"
+      ],
+      "writes": [
+        "s|tbl|appview.deletion",
+        "n|tbl|appview.deletion",
+        "e|tbl|appview.deletion",
+        "n|rel|appview.deletion",
+        "n|type|appview.deletion",
+        "n|rel|appview.deletion_pkey"
+      ],
+      "reads": [
+        "n|sch|appview"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "appview",
+        "record",
+        "unconfirmed"
+      ],
+      "writes": [
+        "s|col|appview.record.unconfirmed",
+        "n|col|appview.record.unconfirmed",
+        "e|col|appview.record.unconfirmed"
+      ],
+      "reads": [
+        "n|tbl|appview.record",
+        "n|sch|appview"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "appview",
+        "record",
+        "behind_since"
+      ],
+      "writes": [
+        "s|col|appview.record.behind_since",
+        "n|col|appview.record.behind_since",
+        "e|col|appview.record.behind_since"
+      ],
+      "reads": [
+        "n|tbl|appview.record",
+        "n|sch|appview"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "appview",
+        "comparison_due",
+        "comparison_due_at"
+      ],
+      "writes": [
+        "s|idx|appview.comparison_due_at",
+        "n|idx|appview.comparison_due_at",
+        "e|idx|appview.comparison_due_at",
+        "n|rel|appview.comparison_due_at"
+      ],
+      "reads": [
+        "n|tbl|appview.comparison_due",
+        "n|sch|appview",
+        "n|col|appview.comparison_due.due_at"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "appview",
+        "record",
+        "record_unconfirmed"
+      ],
+      "writes": [
+        "s|idx|appview.record_unconfirmed",
+        "n|idx|appview.record_unconfirmed",
+        "e|idx|appview.record_unconfirmed",
+        "n|rel|appview.record_unconfirmed"
+      ],
+      "reads": [
+        "n|tbl|appview.record",
+        "n|sch|appview",
+        "n|col|appview.record.did"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "appview",
+        "name": "comparison_due",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "appview",
+        "name": "deletion",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "appview",
+        "table": "comparison_due",
+        "name": "did",
+        "type": "types.did",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "appview",
+        "table": "comparison_due",
+        "name": "due_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "appview",
+        "table": "comparison_due",
+        "name": "attempts",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "0",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "appview",
+        "table": "comparison_due",
+        "name": "version",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "pg_catalog.gen_random_uuid()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "appview",
+        "table": "deletion",
+        "name": "did",
+        "type": "types.did",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "appview",
+        "table": "deletion",
+        "name": "rev",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "appview",
+        "table": "record",
+        "name": "unconfirmed",
+        "type": "boolean",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "false",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "appview",
+        "table": "record",
+        "name": "behind_since",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "appview",
+        "table": "comparison_due",
+        "name": "comparison_due_at",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "due_at",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "appview",
+        "table": "record",
+        "name": "record_unconfirmed",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "did",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": "\"unconfirmed\"",
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "appview",
+        "table": "comparison_due",
+        "name": "comparison_due_pkey",
+        "columns": [
+          "did"
+        ],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "appview",
+        "table": "deletion",
+        "name": "deletion_pkey",
+        "columns": [
+          "did"
+        ],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    }
+  ]
+}

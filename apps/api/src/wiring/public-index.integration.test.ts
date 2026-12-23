@@ -18,7 +18,8 @@ if (!url || !password) throw new Error("this test needs a Valkey: set VALKEY_URL
 const DID = `did:plc:${"a".repeat(24)}`;
 const CID = "bafyreifrkdbnkvfjujntdaeigolnrjj3srrs53tfixjhmacclps72qlov4";
 const CARD = { $type: "sh.unset.card", content: { $type: "sh.unset.card.code", text: "hi" } };
-const [KEPT, UNSEEN, REPLAYED, MISSED] = ["3n3nteahpxc2a", "3n3nteahpxc2b", "3n3nteahpxc2c", "3n3nteahpxc2f"];
+const PAGE = { $type: "sh.unset.actor.page", visibility: "public" };
+const [KEPT, UNSEEN, REPLAYED, MISSED] = ["3n3nteahpxc2a", "3n3nteahpxc2b", "3n3nteahpxc2c", "self"];
 const [WRITTEN, DELETED, NOW] = ["3n3nteahpxc2d", "3n3nteahpxc2e", "3n3pfgfshrz2d"];
 const silent: Logger = { info: () => {}, warn: () => {}, error: () => {}, logError: () => {} };
 
@@ -26,16 +27,18 @@ let postgres: TestPostgres;
 let pds: ReturnType<typeof Bun.serve>;
 beforeAll(async () => {
   postgres = await startTestPostgres();
-  // The member's repo as it is now: two cards, one of which Tap never sent.
+  // The member's repo as it is now: a card, and a page Tap never sent.
   pds = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
     fetch: (request) => {
       const { pathname, searchParams } = new URL(request.url);
       if (pathname.endsWith("getLatestCommit")) return Response.json({ cid: CID, rev: NOW });
-      const keys = searchParams.get("collection") === CARD.$type ? [KEPT, MISSED] : [];
+      const collection = searchParams.get("collection");
+      const has = { [CARD.$type]: { rkey: KEPT, value: CARD }, [PAGE.$type]: { rkey: MISSED, value: PAGE } };
+      const found = has[collection ?? ""];
       return Response.json({
-        records: keys.map((rkey) => ({ uri: `at://${DID}/${CARD.$type}/${rkey}`, cid: CID, value: CARD })),
+        records: found ? [{ uri: `at://${DID}/${collection}/${found.rkey}`, cid: CID, value: found.value }] : [],
       });
     },
   });
@@ -61,6 +64,15 @@ test("what Tap never reported, or sent an older version of, is made good though 
   await apply(event(REPLAYED, DELETED, { action: "delete" }));
   await apply(create(REPLAYED));
 
+  // A member of ours, so a type of which the index has nothing is looked for as well.
+  await postgres.sql(
+    database,
+    `WITH u AS (INSERT INTO auth."user" (name, email, "emailVerified")
+      VALUES ('', encode(sha256('a'), 'hex') || '@did.invalid', false) RETURNING id)
+      INSERT INTO auth.account ("accountId", "providerId", "userId", "updatedAt") SELECT '${DID}', 'atproto', id, now() FROM u`,
+  );
+
+  const requests = await postgres.connectAs(database, "backend", 2);
   const login = await postgres.connectionAs(database, "indexer");
   const jobs = createJobs({
     valkey: { url, password, timeoutMs: 1_000 },
@@ -77,6 +89,7 @@ test("what Tap never reported, or sent an older version of, is made good though 
   const index = wirePublicIndex(
     {
       config: {
+        INTERNAL_HOSTS: [],
         PG_HOST: login.hostname,
         PG_PORT: login.port,
         PG_DATABASE: database,
@@ -88,6 +101,7 @@ test("what Tap never reported, or sent an older version of, is made good though 
         PG_INDEXER_PASSWORD: new Secret(login.password),
       },
       log: silent,
+      pool: requests,
       guard,
       identity: { pdsOf: () => Promise.resolve(pds.url) },
     } as never,
@@ -105,7 +119,7 @@ test("what Tap never reported, or sent an older version of, is made good though 
     // Tap is to send the missed one, by reading the repo from the start.
     await until(() => tap.told.length >= 2);
     expect(tap.told).toEqual([`remove ${DID}`, `add ${DID}`]);
-    tap.write(DID, MISSED, NOW, CARD, CID, false);
+    tap.write(DID, MISSED, NOW, PAGE, CID, false);
     await until(async () => (await left()) === `${KEPT},${MISSED}`);
     expect(await left()).toBe(`${KEPT},${MISSED}`);
   } finally {
@@ -113,6 +127,6 @@ test("what Tap never reported, or sent an older version of, is made good though 
     await reading;
     await jobs.stop();
     await index?.stop();
-    await Promise.all([pool.close(), lockPool.close(), tap.stop()]);
+    await Promise.all([pool.close(), lockPool.close(), requests.close(), tap.stop()]);
   }
 }, 60_000);

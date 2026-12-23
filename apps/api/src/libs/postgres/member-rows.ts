@@ -71,6 +71,8 @@ export function createMemberRows(pool: Pool): MemberRows {
         await tx.execute(sql`DELETE FROM appview.record WHERE did = ${member.did}`);
         await tx.execute(sql`DELETE FROM appview.account WHERE did = ${member.did}`);
         await tx.execute(sql`DELETE FROM appview.page_change WHERE did = ${member.did}`);
+        await tx.execute(sql`DELETE FROM appview.comparison_due WHERE did = ${member.did}`);
+        await tx.execute(sql`DELETE FROM appview.deletion WHERE did = ${member.did}`);
         await tx.execute(sql`DELETE FROM app.graph_due WHERE did = ${member.did}`);
         await recordErased(tx, member.did);
         await tx.execute(sql`DELETE FROM app.plugin_installation WHERE did = ${member.did}`);

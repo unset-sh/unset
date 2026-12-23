@@ -19,8 +19,8 @@ const EVENTS = {
 } as const;
 /** What Tap was away this long may have missed for good, so the index is compared once it is back. */
 const AWAY_MS = 60_000;
-/** An account whose repo Tap reads again is compared once nothing more of it came for this long. */
-const REREAD_QUIET_MS = 30_000;
+/** An account is compared this long after an event of it could not be stored, or after Tap began to read its repo again. */
+const QUIET_MS = 30_000;
 /** How often the reader looks for members who deleted their account or came back since. */
 const LEFT_EVERY_MS = 30_000;
 /** For how long at least a member who is back is asked after. Tap gives no limit for a removal given up here. */
@@ -45,12 +45,10 @@ export type IndexReaderOptions = {
   readonly beat?: () => void;
   /** Tap may have missed something about anyone: it was away, or another process read before this one. */
   readonly onReturn?: () => void;
-  /** The index may differ from this account's repo: Tap read it whole again, or an event of it could not be stored. */
-  readonly onReread?: (did: string) => void;
   /** How long one wait for the lock lasts before the next. */
   readonly waitMs?: number;
   readonly pingMs?: number;
-  readonly rereadQuietMs?: number;
+  readonly quietMs?: number;
   readonly leftEveryMs?: number;
   readonly returnWatchedMs?: number;
   readonly returnCheckMs?: number;
@@ -58,8 +56,8 @@ export type IndexReaderOptions = {
 };
 
 export function createIndexReader(options: IndexReaderOptions) {
-  const { log, pool, lockPool, beat, waitMs = 10_000, rereadQuietMs = REREAD_QUIET_MS } = options;
-  const writer = createIndexWriter(pool);
+  const { log, pool, lockPool, beat, waitMs = 10_000, quietMs = QUIET_MS } = options;
+  const writer = createIndexWriter(pool, { quietMs });
   // Tap sends an event that was not stored again and again, for each account that has one.
   const warn = warnSparingly(log);
   const authorization = `Basic ${btoa(`admin:${options.password}`)}`;
@@ -68,8 +66,6 @@ export function createIndexReader(options: IndexReaderOptions) {
   let reading = false;
   /** When Tap last answered this process, while it reads. */
   let answered = performance.now();
-  /** Accounts to compare, and since when nothing more came for them. */
-  const rereads = new Map<string, number>();
   /** Accounts with an event that could not be stored since they were last compared, and since when. */
   const stuck = new Map<string, number>();
   /** Events Tap sent that could not be stored, until they are. */
@@ -106,6 +102,7 @@ export function createIndexReader(options: IndexReaderOptions) {
   /**
    * Looks whether Tap does follow members who are back. A removal it was too slow to answer may happen after they were
    * added, so they are added again when it does not. Nobody is let go before Tap has read their whole repo, something of
+   * it, and says up to which revision, something of
    * it has come in here and ten minutes have gone by. A removal even later goes unnoticed until the member's next write.
    */
   async function checkBack(signal: AbortSignal): Promise<void> {
@@ -121,9 +118,10 @@ export function createIndexReader(options: IndexReaderOptions) {
   }
 
   async function check(member: Added, signal: AbortSignal): Promise<void> {
-    const { follows, whole, records } = await repos.state(member.did, signal);
+    const { follows, whole, records, rev } = await repos.state(member.did, signal);
     if (!follows) await left.lost([member]);
-    else if (whole && member.long && (member.seen || records === 0)) await left.followed([member]);
+    else if (whole && rev !== undefined && member.long && (member.seen || records === 0))
+      await left.followed(member, rev);
   }
 
   function failed(signal: AbortSignal, error: unknown): void {
@@ -160,7 +158,6 @@ export function createIndexReader(options: IndexReaderOptions) {
           throw error;
         }
         failing.delete(event.id);
-        if (event.type === "record" && event.reread === true) rereads.set(event.did, performance.now());
       },
     };
     const said: ConsumeLog = (event, fields = {}) => {
@@ -172,13 +169,13 @@ export function createIndexReader(options: IndexReaderOptions) {
       else warn(EVENTS[event], fields);
     };
     const flush = setInterval(() => {
-      for (const since of [rereads, stuck])
-        for (const [did, at] of since) {
-          if (performance.now() - at < rereadQuietMs) continue;
-          since.delete(did);
-          options.onReread?.(did);
-        }
-    }, rereadQuietMs / 4);
+      for (const [did, at] of stuck) {
+        if (performance.now() - at < quietMs) continue;
+        stuck.delete(did);
+        // Asked for again when Postgres does not take it: the event has not been stored either.
+        writer.askNow(did).catch(() => void (stuck.has(did) || stuck.set(did, at)));
+      }
+    }, quietMs / 4);
     const reads = new AbortController();
     const telling = keepTelling(AbortSignal.any([signal, reads.signal]));
     try {
@@ -195,8 +192,7 @@ export function createIndexReader(options: IndexReaderOptions) {
       clearInterval(flush);
       reads.abort();
       await telling;
-      // The next reader's comparison of everyone covers them.
-      rereads.clear();
+      // Tap sends the next reader what was not stored.
       stuck.clear();
       failing.clear();
     }

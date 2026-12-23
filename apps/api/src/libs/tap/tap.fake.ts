@@ -5,6 +5,8 @@ export type FakeTap = ReturnType<typeof fakeTap>;
 export function fakeTap() {
   let ids = 0;
   const waiting = new Map<number, string>();
+  /** Every event so far: Tap loses which were acknowledged last when it stops. */
+  const sent = new Map<number, string>();
   const open = new Set<Bun.ServerWebSocket<undefined>>();
   let connections = 0;
   const told: string[] = [];
@@ -12,10 +14,20 @@ export function fakeTap() {
   /** The repos it was told to follow, and how many records it has of each. */
   const follows = new Map<string, number>();
   const holds = new Map<string, number>();
+  /** The revision it has read each repo up to. */
+  const revs = new Map<string, string>();
   let reading = false;
   let silent: string | undefined;
   /** Commits it holds back for repos it is still reading, or `undefined` when it does not answer how many. */
   let heldBack: number | undefined = 0;
+  /** Numbers an event and sends it to everyone who listens. */
+  const send = (record: object) => {
+    const id = (ids += 1);
+    const event = JSON.stringify({ id, type: "record", record });
+    waiting.set(id, event);
+    sent.set(id, event);
+    for (const socket of open) socket.send(event);
+  };
   const server = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
@@ -38,9 +50,15 @@ export function fakeTap() {
         if (did === silent) return await new Promise<Response>(() => undefined);
         const records = follows.get(did);
         if (records === undefined) return new Response(null, { status: 404 });
-        return Response.json({ did, state: reading ? "resyncing" : "active", records });
+        return Response.json({
+          did,
+          state: reading ? "resyncing" : "active",
+          records,
+          rev: revs.get(did) ?? "3n3nteahpxc2z",
+        });
       }
-      if (pathname === "/stats/outbox-buffer") return Response.json({ outbox_buffer: waiting.size });
+      // As Tap does: what was acknowledged counts, and can be sent again, until it is noted (indigo 4f47add4 cmd/tap).
+      if (pathname === "/stats/outbox-buffer") return Response.json({ outbox_buffer: sent.size });
       if (pathname === "/stats/resync-buffer")
         return heldBack === undefined
           ? await new Promise<Response>(() => undefined)
@@ -65,13 +83,11 @@ export function fakeTap() {
     /** How many events nobody has acknowledged. */
     waiting: () => waiting.size,
     /** Sends a write of `record`; `live` is false for one read with the whole repo. */
-    write: (did: string, rkey: string, rev: string, record: { readonly $type: string }, cid: string, live = true) => {
-      const id = (ids += 1);
-      const at = { did, rev, collection: record.$type, rkey, action: "create", cid, live, record };
-      const event = JSON.stringify({ id, type: "record", record: at });
-      waiting.set(id, event);
-      for (const socket of open) socket.send(event);
-    },
+    write: (did: string, rkey: string, rev: string, record: { readonly $type: string }, cid: string, live = true) =>
+      send({ did, rev, collection: record.$type, rkey, action: "create", cid, live, record }),
+    /** Sends that the record is deleted. */
+    delete: (did: string, rkey: string, rev: string, collection: string) =>
+      send({ did, rev, collection, rkey, action: "delete", live: true }),
     /** Sends what nobody has acknowledged again, as Tap does once it has waited long enough. */
     resend: () => {
       for (const socket of open) for (const event of waiting.values()) socket.send(event);
@@ -84,6 +100,8 @@ export function fakeTap() {
     silentAbout: (did: string) => void (silent = did),
     /** How many records the repo of `did` has, once it follows it. */
     holds: (did: string, records: number) => void holds.set(did, records),
+    /** The revision it has read the repo of `did` up to. */
+    at: (did: string, rev: string) => void revs.set(did, rev),
     /** Whether it is still reading the repos it follows. */
     reading: (now: boolean) => void (reading = now),
     /** How many commits it holds back until it has read a repo; `undefined` leaves the question open. */
@@ -92,8 +110,13 @@ export function fakeTap() {
     follow: (did: string) => void follows.set(did, 0),
     /** A removal it was told of earlier happens only now. */
     removeLate: (did: string) => void follows.delete(did),
-    /** Ends every connection, as a Tap that restarts. */
+    /** Ends every connection, as a network does. */
     drop: () => {
+      for (const socket of open) socket.close();
+    },
+    /** Restarts before it noted what was acknowledged, so it sends that again, in order. */
+    restart: () => {
+      for (const [id, event] of sent) waiting.set(id, event);
       for (const socket of open) socket.close();
     },
     stop: () => server.stop(true),

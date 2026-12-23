@@ -1,6 +1,7 @@
 // The AppView's index (schema appview, written by the indexer process from Tap), as `backend`, which may only read it. A copy
 // of members' public records, never authoritative: a record it lacks may simply not be indexed yet, so `missing` is not
-// a "not found" and the caller asks the member's PDS. `hidden` and `unavailable` are answers: neither is read elsewhere.
+// a "not found" and the caller asks the member's PDS. So is one that Tap sent again and that may be deleted since
+// (`unconfirmed`, appview-ingest.ts). `hidden` and `unavailable` are answers: neither is read elsewhere.
 // Raw SQL: each read answers from several tables at once, which the builder has no FROM for.
 import { createDb } from "@unset-sh/db";
 import { sql } from "drizzle-orm";
@@ -42,7 +43,7 @@ export function createAppviewIndex(pool: Pool) {
             OR EXISTS (SELECT 1 FROM appview.account WHERE did = ${did} AND NOT active) AS hidden,
           r.did IS NOT NULL AS found, r.value, r.cid, r.rev
         FROM unnest(${sql.param(rkeys)}::text[]) WITH ORDINALITY AS asked (rkey, place) LEFT JOIN appview.record r
-          ON r.did = ${did} AND r.collection = ${collection} AND r.rkey = asked.rkey
+          ON r.did = ${did} AND r.collection = ${collection} AND r.rkey = asked.rkey AND NOT r.unconfirmed
         ORDER BY asked.place`);
       return rkeys.map((_, place) => {
         const row = rows[place];
@@ -81,7 +82,8 @@ export function createAppviewIndex(pool: Pool) {
             (SELECT active FROM appview.account WHERE did = ${did}) AS active,
             r.did IS NOT NULL AS found, r.value, r.cid, r.rev
           FROM unnest(${sql.param(collections)}::text[]) WITH ORDINALITY AS asked (collection, place)
-            LEFT JOIN appview.record r ON r.did = ${did} AND r.collection = asked.collection AND r.rkey = ${rkey}
+            LEFT JOIN appview.record r
+              ON r.did = ${did} AND r.collection = asked.collection AND r.rkey = ${rkey} AND NOT r.unconfirmed
           ORDER BY asked.place`);
         const [first] = rows;
         if (first === undefined || rows.length !== collections.length) throw new Error("the index answered too little");
@@ -126,7 +128,8 @@ export function createAppviewIndex(pool: Pool) {
      * never signed in, their record decides, and a level without its account keeps them out. Of these, those whose
      * handle, display name or description holds `words` (every one, when null), handle prefixes first, then the latest
      * profile edits or, for "joined", the newest `createdAt` the profile records (one in the future or not an ISO 8601
-     * UTC time goes last), from `offset` on. DIDs in `excluded` are left out first. Throws when the database cannot
+     * UTC time goes last), from `offset` on. Nobody is listed whose profile or page
+     * is unconfirmed. DIDs in `excluded` are left out first. Throws when the database cannot
      * answer.
      * shortcut: ILIKE scans every profile row; add a pg_trgm index on handle, displayName and description once a search is slow.
      */
@@ -150,6 +153,7 @@ export function createAppviewIndex(pool: Pool) {
         LEFT JOIN appview.account a ON a.did = p.did
         LEFT JOIN appview.record g ON g.did = p.did AND g.collection = 'sh.unset.actor.page' AND g.rkey = 'self'
         WHERE p.collection = 'sh.unset.actor.profile' AND p.rkey = 'self' AND a.active IS NOT FALSE
+          AND NOT p.unconfirmed AND g.unconfirmed IS NOT TRUE
           AND (g.value->'visibility' IS NULL OR g.value->>'visibility' = ANY(${sql.param(SHARED_VISIBILITIES)}::text[]))
           AND NOT EXISTS (SELECT 1 FROM app.account_leaving e WHERE e.did = p.did)
           AND NOT EXISTS (SELECT 1 FROM app.page_narrowing n

@@ -4,39 +4,40 @@ This repository's own decisions. Each record is `NNNN-title-with-dashes.md`, wri
 Numbers are never reused, and an accepted record is not edited: a later one supersedes it, and the old one's status
 line names it. New records for this repository go only in this folder.
 
-| Record                                                            | Decision                                                          |
-| ----------------------------------------------------------------- | ----------------------------------------------------------------- |
-| [0001](0001-card-grid-format.md)                                  | How the profile page's card grid is stored (lexicon)              |
-| [0002](0002-type-only-edges.md)                                   | Type-only imports may form cycles and reach the API app           |
-| [0003](0003-agent-sessions-are-their-own-kind.md)                 | Agent sessions are their own kind                                 |
-| [0004](0004-recovery-proves-identity-inside-unset.md)             | Recovery proves identity inside unset first                       |
-| [0005](0005-brand-contract-and-guide.md)                          | Brand: own the brand contract and its guide                       |
-| [0006](0006-brand-initial-contract-version.md)                    | Brand: start the contract and guide at 0.1.1                      |
-| [0007](0007-brand-design-system-carry-back.md)                    | Brand: carry back the unset.sh design system                      |
-| [0008](0008-brand-monorepo-only.md)                               | Brand lives only in the monorepo                                  |
-| [0009](0009-brand-transparent-assets.md)                          | Brand: transparent marks and icons                                |
-| [0010](0010-follow-each-tools-documented-way.md)                  | Follow each tool's documented way                                 |
-| [0011](0011-apps-and-packages-at-the-top-level.md)                | Apps for what we deploy, packages for the rest                    |
-| [0012](0012-api-code-follows-elysia-feature-folders.md)           | API code follows Elysia's feature folders                         |
-| [0013](0013-background-work-runs-inside-the-api.md)               | Background work runs inside the API; untrusted work apart         |
-| [0014](0014-plugins-are-approved-packages-run-in-isolation.md)    | Plugins are approved packages, bundled and run in isolation       |
-| [0015](0015-extensions-live-with-the-software-they-extend.md)     | Extensions live with the software they extend                     |
-| [0016](0016-outside-services-one-folder-each.md)                  | Outside services: one folder each, named after the software       |
-| [0017](0017-packages-db-is-the-database-home.md)                  | packages/db is the one home for unset's database                  |
-| [0018](0018-every-pds-is-treated-the-same.md)                     | Every PDS is treated the same, ours included                      |
-| [0019](0019-sveltekit-starts-trusted-traces.md)                   | SvelteKit starts trusted traces                                   |
-| [0020](0020-core-uses-community-lexicons.md)                      | Core uses community lexicons; app ones only through add-ons       |
-| [0021](0021-bun-runs-and-each-app-tests-with-its-own-runner.md)   | Bun runs and installs; each app tests with its framework's runner |
-| [0022](0022-built-ins-and-proven-packages-first.md)               | Built-ins and proven packages come before our own code            |
-| [0023](0023-a-pending-change-only-removes-access.md)              | A pending change may remove access, never grant it                |
-| [0024](0024-a-fence-orders-writes-to-a-members-spaces.md)         | A fence orders the writes to a member's spaces                    |
-| [0025](0025-ended-access-holds-before-the-records-say-so.md)      | Access a member ended is gone before the records say so           |
-| [0026](0026-long-work-holds-a-lease.md)                           | A lease where late writes are refused, a held lock elsewhere      |
-| [0027](0027-the-chat-door-gets-its-own-api-listener.md)           | The chat door gets its own API listener                           |
-| [0030](0030-a-card-keeps-the-store-it-came-from.md)               | A card keeps the store it came from                               |
-| [0031](0031-the-inbox-reads-what-a-member-hides-from-postgres.md) | The inbox reads what a member hides from Postgres                 |
-| [0032](0032-a-look-is-part-of-its-page.md)                        | A look is part of its page                                        |
-| [0034](0034-friendships-other-apps-can-read.md)                   | A friendship is a request and a response any app can read         |
+| Record                                                                   | Decision                                                          |
+| ------------------------------------------------------------------------ | ----------------------------------------------------------------- |
+| [0001](0001-card-grid-format.md)                                         | How the profile page's card grid is stored (lexicon)              |
+| [0002](0002-type-only-edges.md)                                          | Type-only imports may form cycles and reach the API app           |
+| [0003](0003-agent-sessions-are-their-own-kind.md)                        | Agent sessions are their own kind                                 |
+| [0004](0004-recovery-proves-identity-inside-unset.md)                    | Recovery proves identity inside unset first                       |
+| [0005](0005-brand-contract-and-guide.md)                                 | Brand: own the brand contract and its guide                       |
+| [0006](0006-brand-initial-contract-version.md)                           | Brand: start the contract and guide at 0.1.1                      |
+| [0007](0007-brand-design-system-carry-back.md)                           | Brand: carry back the unset.sh design system                      |
+| [0008](0008-brand-monorepo-only.md)                                      | Brand lives only in the monorepo                                  |
+| [0009](0009-brand-transparent-assets.md)                                 | Brand: transparent marks and icons                                |
+| [0010](0010-follow-each-tools-documented-way.md)                         | Follow each tool's documented way                                 |
+| [0011](0011-apps-and-packages-at-the-top-level.md)                       | Apps for what we deploy, packages for the rest                    |
+| [0012](0012-api-code-follows-elysia-feature-folders.md)                  | API code follows Elysia's feature folders                         |
+| [0013](0013-background-work-runs-inside-the-api.md)                      | Background work runs inside the API; untrusted work apart         |
+| [0014](0014-plugins-are-approved-packages-run-in-isolation.md)           | Plugins are approved packages, bundled and run in isolation       |
+| [0015](0015-extensions-live-with-the-software-they-extend.md)            | Extensions live with the software they extend                     |
+| [0016](0016-outside-services-one-folder-each.md)                         | Outside services: one folder each, named after the software       |
+| [0017](0017-packages-db-is-the-database-home.md)                         | packages/db is the one home for unset's database                  |
+| [0018](0018-every-pds-is-treated-the-same.md)                            | Every PDS is treated the same, ours included                      |
+| [0019](0019-sveltekit-starts-trusted-traces.md)                          | SvelteKit starts trusted traces                                   |
+| [0020](0020-core-uses-community-lexicons.md)                             | Core uses community lexicons; app ones only through add-ons       |
+| [0021](0021-bun-runs-and-each-app-tests-with-its-own-runner.md)          | Bun runs and installs; each app tests with its framework's runner |
+| [0022](0022-built-ins-and-proven-packages-first.md)                      | Built-ins and proven packages come before our own code            |
+| [0023](0023-a-pending-change-only-removes-access.md)                     | A pending change may remove access, never grant it                |
+| [0024](0024-a-fence-orders-writes-to-a-members-spaces.md)                | A fence orders the writes to a member's spaces                    |
+| [0025](0025-ended-access-holds-before-the-records-say-so.md)             | Access a member ended is gone before the records say so           |
+| [0026](0026-long-work-holds-a-lease.md)                                  | A lease where late writes are refused, a held lock elsewhere      |
+| [0027](0027-the-chat-door-gets-its-own-api-listener.md)                  | The chat door gets its own API listener                           |
+| [0029](0029-the-index-remembers-up-to-where-it-knows-what-is-deleted.md) | The index remembers up to where it knows what is deleted          |
+| [0030](0030-a-card-keeps-the-store-it-came-from.md)                      | A card keeps the store it came from                               |
+| [0031](0031-the-inbox-reads-what-a-member-hides-from-postgres.md)        | The inbox reads what a member hides from Postgres                 |
+| [0032](0032-a-look-is-part-of-its-page.md)                               | A look is part of its page                                        |
+| [0034](0034-friendships-other-apps-can-read.md)                          | A friendship is a request and a response any app can read         |
 
 ## Rules at a glance
 
@@ -90,6 +91,8 @@ corrected on 2026-12-22 and describe where the refactor goes. What binds until e
   the same; it never gives any.
 - 0027: the chat door calls the API on a listener of its own with its own CA, so the TLS handshake proves which caller
   it is.
+- 0029: the index keeps the revision of each account's last delete; an older write that would add a record is shown to
+  nobody until the member's PDS was asked.
 - 0030: a picture is given only through a card its asker is shown, and a member's is read from that card's store alone, so
   no protected card's picture is looked for in public.
 - 0031: the inbox lists and counts by the member's notification choices as last read, kept in Postgres; hiding a sender
