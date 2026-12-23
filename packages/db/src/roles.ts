@@ -26,15 +26,27 @@ export type RosterEntry = {
   readonly passwordFrom: string;
   /** A deployment may leave its password out: the role then has none, and nobody logs in with it. */
   readonly optional?: true;
+  /** What the role's sessions start with, as its migration set it. A login can change its own, so each run sets them again. */
+  readonly settings?: Readonly<Record<string, string>>;
 };
+
+const SETTINGS = {
+  idle_in_transaction_session_timeout: "10s",
+  idle_session_timeout: "10min",
+  lock_timeout: "3s",
+  search_path: "",
+  statement_timeout: "2s",
+  TimeZone: "UTC",
+} as const;
+const SLOWER = { ...SETTINGS, statement_timeout: "5s" } as const;
 
 /** The login roles migration 0002 (chat_door for `door`, appview for `indexer`, plugin_operator for its own) creates, each with the secret file deployment mounts for it. */
 export const ROSTER: readonly RosterEntry[] = [
-  { name: "backend", passwordFrom: "pg_backend_password" },
-  { name: "backend_auth", passwordFrom: "pg_backend_auth_password" },
-  { name: "door", passwordFrom: "pg_door_password" },
-  { name: "indexer", passwordFrom: "pg_indexer_password" },
-  { name: "plugin_operator", passwordFrom: "pg_plugin_operator_password", optional: true },
+  { name: "backend", passwordFrom: "pg_backend_password", settings: SETTINGS },
+  { name: "backend_auth", passwordFrom: "pg_backend_auth_password", settings: SETTINGS },
+  { name: "door", passwordFrom: "pg_door_password", settings: SETTINGS },
+  { name: "indexer", passwordFrom: "pg_indexer_password", settings: SLOWER },
+  { name: "plugin_operator", passwordFrom: "pg_plugin_operator_password", optional: true, settings: SLOWER },
 ];
 
 export type PasswordSyncResult =
@@ -83,6 +95,20 @@ function lockRoleSql(role: string): string {
   return `COMMENT ON ROLE "${role}" IS NULL`;
 }
 
+/** Takes away every setting a role has, for the whole server and for one database, and gives it the roster's. */
+async function resetSettings(tx: SQL, role: string, settings: Readonly<Record<string, string>>): Promise<void> {
+  if (!ROLE_NAME.test(role)) throw new Error("refused: not a role name");
+  const databases = await tx<{ name: string }[]>`
+    SELECT pg_catalog.quote_ident(d.datname) AS name FROM pg_catalog.pg_db_role_setting s
+      JOIN pg_catalog.pg_database d ON d.oid = s.setdatabase JOIN pg_catalog.pg_roles r ON r.oid = s.setrole
+     WHERE r.rolname = ${role}`;
+  for (const { name } of databases) await tx.unsafe(`ALTER ROLE "${role}" IN DATABASE ${name} RESET ALL`);
+  await tx.unsafe(`ALTER ROLE "${role}" RESET ALL`);
+  // The names and values are this file's own.
+  for (const [name, value] of Object.entries(settings))
+    await tx.unsafe(`ALTER ROLE "${role}" SET ${name} = '${value}'`);
+}
+
 /** Reads every password file first, through the reader the services use (`secretFile`), so both see the same bytes. */
 function readPasswords(roles: readonly RosterEntry[], dir: string): Map<string, Secret> | PasswordSyncResult {
   const passwords = new Map<string, Secret>();
@@ -104,8 +130,9 @@ function readPasswords(roles: readonly RosterEntry[], dir: string): Map<string, 
 }
 
 /**
- * Sets every roster password, and takes it from an optional role whose file is not there, all or none: the roster is
- * checked, every file read and every role found before the first ALTER ROLE, and the statements run in one transaction. A second run at the same moment waits for this one.
+ * Sets every roster password and the settings beside it, and takes the password from an optional role whose file is not
+ * there, all or none: the roster is checked, every file read and every role found before the first ALTER ROLE, and the
+ * statements run in one transaction. A second run at the same moment waits for this one.
  */
 export async function syncRolePasswords(options: PasswordSyncOptions): Promise<PasswordSyncResult> {
   const roster = options.roster ?? ROSTER;
@@ -134,6 +161,7 @@ export async function syncRolePasswords(options: PasswordSyncOptions): Promise<P
       // In one order everywhere, so two runs with other rosters never wait for each other in a circle.
       const emptied = without.filter((name) => present.has(name));
       for (const name of [...names, ...emptied].toSorted()) await tx.unsafe(lockRoleSql(name));
+      for (const { name, settings = {} } of roster) if (present.has(name)) await resetSettings(tx, name, settings);
       // A file that is gone takes its password with it. Sessions already open stay.
       for (const name of emptied) await tx.unsafe(`ALTER ROLE "${name}" PASSWORD NULL`);
       for (const name of names) {

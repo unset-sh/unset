@@ -192,6 +192,40 @@ describe("role passwords against Postgres", () => {
     }
   });
 
+  test("the_roster_holds_the_settings_the_migrations_give_each_role", async () => {
+    for (const { name, settings } of ROSTER) {
+      const set = await pg.sql(database, `SELECT unnest(rolconfig) FROM pg_roles WHERE rolname = '${name}'`);
+      const listed = Object.entries(settings ?? {}).map(([key, value]) => `${key}=${value === "" ? '""' : value}`);
+      expect([name, set.split("\n").toSorted()]).toEqual([name, listed.toSorted()]);
+    }
+  });
+
+  test("a_run_takes_away_what_a_login_set_for_itself_and_sets_the_roster's_settings_again", async () => {
+    newPasswords(secrets, roster);
+    const sync = () => syncRolePasswords({ connection: asMigrator(), secretsDir: secrets, roster });
+    const kept = () =>
+      pg.sql(
+        database,
+        `SELECT r.rolname, coalesce(d.datname, 'everywhere'), unnest(s.setconfig) FROM pg_db_role_setting s
+           JOIN pg_roles r ON r.oid = s.setrole LEFT JOIN pg_database d ON d.oid = s.setdatabase
+          WHERE r.rolname IN (${roster.map(({ name }) => `'${name}'`).join(", ")}) ORDER BY 1, 2, 3`,
+      );
+    expect((await sync()).ok).toBe(true);
+    const before = await kept();
+    expect(before).toContain(`${named("backend")}|everywhere|statement_timeout=2s`);
+    // The optional one has no password then, and loses its own settings all the same.
+    rmSync(join(secrets, "pg_plugin_operator_password"));
+    for (const name of [named("indexer"), named("plugin_operator")])
+      await pg.sql(
+        database,
+        `SET ROLE ${name}; ALTER ROLE ${name} SET default_transaction_read_only = on;
+         ALTER ROLE ${name} SET statement_timeout = 0; ALTER ROLE ${name} IN DATABASE ${database} SET lock_timeout = 0`,
+      );
+    expect(await kept()).not.toBe(before);
+    expect((await sync()).ok).toBe(true);
+    expect(await kept()).toBe(before);
+  });
+
   test("runs at the same moment wait for each other, and each sets every password or none", async () => {
     const runs = 4;
     const folders = Array.from({ length: runs }, () => mkdtempSync(join(tmpdir(), "backend-role-passwords-")));
