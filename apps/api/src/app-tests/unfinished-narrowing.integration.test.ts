@@ -2813,7 +2813,14 @@ describe("a new card on a page that is not public", () => {
   const write = (w: World) =>
     w.ask("/me/page/documents", "PATCH", {
       documents: [
-        { rkey: "", cid: "", audience: "public", text: "my secret note", layout: { x: 0, y: 4, w: 2, h: 2 } },
+        {
+          rkey: "",
+          cid: "",
+          key: "3jzfcijpj2z2k",
+          audience: "public",
+          text: "my secret note",
+          layout: { x: 0, y: 4, w: 2, h: 2 },
+        },
       ],
     });
   const inRepo = (w: World) => JSON.stringify([...w.open.records]).includes("my secret note");
@@ -2900,7 +2907,7 @@ describe("what a save sends to the public repo", () => {
     { rkey: OTHER, text: OTHER },
   ];
   const page = `${PAGE_COLLECTION}/self`;
-  const NEW = { rkey: "", cid: "", audience: "public", text: "my secret note" };
+  const NEW = { rkey: "", cid: "", key: "3jzfcijpj2z2k", audience: "public", text: "my secret note" };
   const save = (w: World, draft: object) => w.ask("/me/page/documents", "PATCH", { documents: [draft] });
   const inRepo = (w: World) => JSON.stringify([...w.open.records]).includes("my secret note");
   /** Another app gives the page, or the card on it, to the member only. */
@@ -4529,7 +4536,14 @@ describe("the member's own list while a card is between its two places", () => {
       const saved = await w.ask("/me/page/documents", "PATCH", {
         documents: [
           { rkey: OTHER, cid: other?.cid, text: "new words", audience: "public", layout: { x: 0, y: 0, w: 2, h: 2 } },
-          { rkey: "", cid: "", text: "new card", audience: "public", layout: { x: 0, y: 4, w: 2, h: 2 } },
+          {
+            rkey: "",
+            cid: "",
+            key: "3jzfcijpj2z2k",
+            text: "new card",
+            audience: "public",
+            layout: { x: 0, y: 4, w: 2, h: 2 },
+          },
         ],
       });
       expect(saved.body).toMatchObject({ saved: [{ rkey: OTHER }, {}], conflicts: [], refused: [], unsaved: [] });
@@ -4541,7 +4555,14 @@ describe("the member's own list while a card is between its two places", () => {
 
 describe("when the member's page is not there", () => {
   const PAGE = `${PAGE_COLLECTION}/self`;
-  const NEW = { rkey: "", cid: "", audience: "public", text: "new words", layout: { x: 0, y: 4, w: 2, h: 2 } };
+  const NEW = {
+    rkey: "",
+    cid: "",
+    key: "3jzfcijpj2z2k",
+    audience: "public",
+    text: "new words",
+    layout: { x: 0, y: 4, w: 2, h: 2 },
+  };
   const save = (w: World, documents: readonly object[], more: object = {}) =>
     w.ask("/me/page/documents", "PATCH", { documents, ...more });
   const inRepo = (w: World) => JSON.stringify([...w.open.records]);

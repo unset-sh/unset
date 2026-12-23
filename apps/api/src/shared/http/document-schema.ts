@@ -125,7 +125,7 @@ export const OwnedDocumentsBody = closed({
  * content (any kind but markdown), its other fields kept, and places it as `place` does; an optional `surface` changes
  * its surface in the same write, refused as a restyle's is, and an absent one keeps the stored surface. With an empty
  * rkey and CID it creates a card of the content's kind, its lists possibly empty, answered with its new rkey and CID.
- * A create may name its record `key`; one whose key holds a card, or held one the caller deleted here, is a conflict and writes nothing. A
+ * A create names its record `key`, or is a 400; one whose key holds a card, or held one the caller deleted here, is a conflict and writes nothing. A
  * `key` on a stored card is a 400. `audience`, on an entry that writes text or content to the caller's own page, is the level the
  * editor showed the card at (its own, else the page's); one that more people would read now is refused
  * (`audience_widened`), and an absent one counts as only the caller. A community's tab is its audience: it is not read.
@@ -202,7 +202,7 @@ export const SavedDocumentsBody = closed({
 });
 
 /**
- * Whether every entry says of one card, once, what it is: a new card has no rkey and no CID, and may name its `key`; a
+ * Whether every entry says of one card, once, what it is: a new card has no rkey and no CID, and names its `key`; a
  * known one names the CID the editor opened, and no key. So a card is never both edited and deleted.
  */
 export function namesEachCardOnce(
@@ -211,7 +211,9 @@ export function namesEachCardOnce(
   const seen = new Set<string>();
   for (const { rkey, cid, key } of documents) {
     if ((rkey === "") !== (cid === "")) return false;
-    if (rkey !== "" && (seen.has(rkey) || key !== undefined)) return false;
+    // Without one, a create sent again after its answer was lost would make a second card.
+    if ((rkey === "") !== (key !== undefined)) return false;
+    if (rkey !== "" && seen.has(rkey)) return false;
     seen.add(rkey);
   }
   return true;

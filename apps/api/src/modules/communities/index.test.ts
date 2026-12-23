@@ -1081,7 +1081,7 @@ describe("a member and their communities", () => {
           method: "PATCH",
           headers: { "content-type": "application/json" },
           body: JSON.stringify({
-            documents: [{ rkey: "", cid: "", text: "Welcome." }],
+            documents: [{ rkey: "", cid: "", key: "3jzfcijpj2z2k", text: "Welcome." }],
           }),
         }),
       );
@@ -1146,6 +1146,7 @@ describe("a member and their communities", () => {
               {
                 rkey: "",
                 cid: "",
+                key: "3jzfcijpj2z2k",
                 content: { kind: "pictures", images: [{ draft: "8f9c2b1e-3d4a-4b5c-9e6f-7a8b9c0d1e2f", alt: "Ride" }] },
               },
             ],

@@ -167,6 +167,9 @@ describe("saving the caller's cards", () => {
     for (const documents of [
       [{ rkey: "3jzfcijpj2z2a", cid: "", text: "Later" }],
       [{ rkey: "", cid: CID, text: "A new shore" }],
+      // A new card without the key it is to have.
+      [{ rkey: "", cid: "", text: "A new shore" }],
+      [{ rkey: "", cid: "", content: { kind: "skills", items: ["Clay"] } }],
       // The key of a card to make, on one that is there.
       [{ rkey: "3jzfcijpj2z2a", cid: CID, key: "3jzfcijpj2z2k", text: "Later" }],
       [{ rkey: "3jzfcijpj2z2a", cid: CID, key: "3jzfcijpj2z2a", content: { kind: "skills", items: ["Clay"] } }],
@@ -813,13 +816,14 @@ describe("saving the caller's cards", () => {
       testDeps({
         sessions: signedIn,
         authorizer: allowed,
+        privateCards: { loadCard: async () => ({ ok: false, failure: "not_found" }) },
         cards: {
           latestCommit: async () => ({ ok: true, cid: CID }),
           loadPage: async () => ({
             ok: true,
             value: { $type: "sh.unset.actor.page", cards: [] },
           }),
-          allocateRkey: () => "3jzfcijpj2z2n",
+          loadCard: async () => ({ ok: false, failure: "not_found" }),
           applyWrites: async (_did, writes) => {
             written.push(...writes.map((write) => write.record));
             return {
@@ -834,6 +838,7 @@ describe("saving the caller's cards", () => {
       {
         rkey: "",
         cid: "",
+        key: "3jzfcijpj2z2n",
         audience: "public",
         content: { kind: "skills", items: ["Svelte"] },
         surface: "outlined",
@@ -942,8 +947,8 @@ describe("saving the caller's cards", () => {
       }),
     );
     const response = await save(app, [
-      { rkey: "", cid: "", text: "One" },
-      { rkey: "", cid: "", text: "Two" },
+      { rkey: "", cid: "", key: "3jzfcijpj2z2k", text: "One" },
+      { rkey: "", cid: "", key: "3jzfcijpj2z2m", text: "Two" },
     ]);
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({

@@ -392,7 +392,7 @@ export function plugin({
             "commit; a page that cannot list it refuses it (`page_full`, `page_invalid`). Its `key`, a TID the editor " +
             "chose, is the new record's key, so a create sent again after a lost answer cannot make the card twice: a " +
             "key that already holds a card, in the repo or the personal space, is a conflict and that card is left as " +
-            "it is. Without one the API picks the key. An entry with `text` or `content` says in `audience` whom its " +
+            "it is. An entry with `text` or `content` says in `audience` whom its " +
             "editor showed as reading it: the card's own level, else the page's. When more people would read it now, " +
             "nothing of that entry is written, its pictures included, and it is `audience_widened`; fewer is no " +
             "refusal, and no `audience` counts as only the caller. The page is rewritten only " +
@@ -400,7 +400,7 @@ export function plugin({
             "go last), `layout` replaces an entry's layout (`null` removes it, absent keeps it), and every entry the " +
             "request does not name keeps its place and fields. An entry that changes a stored card's layout lists in " +
             "`from` where its editor may find the card (`null`: no layout); a card found anywhere else but the new " +
-            "place is a conflict, and nothing of that entry is written. A card both edited and deleted, or named twice, or a `key` on a stored one, is a " +
+            "place is a conflict, and nothing of that entry is written. A card both edited and deleted, or named twice, a `key` on a stored one, or a new one without it, is a " +
             "400. Without a page only a save with `firstPage: true` makes one, from an editor that `GET` told `noPage`; any " +
             "other entry but a delete is then a conflict, as a new card with `firstPage` is once there is a page. " +
             "Empty text is refused and omitted. A missing card is a conflict and is not created. Every entry " +

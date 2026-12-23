@@ -26,6 +26,8 @@ function draftOf(fields: readonly (FormDataEntryValue | undefined)[]): DocumentD
   if (typeof op !== "string" || typeof rkey !== "string" || typeof cid !== "string") return null;
   if (typeof text !== "string" || typeof layout !== "string" || typeof surface !== "string") return null;
   if (typeof key !== "string" || (key !== "" && (rkey !== "" || !TID.test(key)))) return null;
+  // The API takes no new card without its key.
+  if (rkey === "" && key === "") return null;
   if (audience !== "" && !(isVisibility(audience) && (op === "edit" || op === "content"))) return null;
   if (typeof from !== "string" || (from !== "" && (layout === "" || rkey === ""))) return null;
   const places = from === "" ? undefined : parsePlacesField(from);
@@ -94,7 +96,7 @@ export function draftsOfForm(data: FormData): DocumentDraft[] | null {
   const columns = FIELDS.map((field) => data.getAll(field));
   const count = columns[0]?.length ?? 0;
   if (!columns.every((values) => values.length === count)) return null;
-  // A page opened before new cards had keys sends none: the API picks them. One opened before entries named an audience
+  // A page opened before new cards had keys sends none, and can save only the cards it has. One opened before entries named an audience
   // names none: the API then takes the words for the member's own eyes. One opened before entries said where a moved card
   // was says nothing: the API then places it wherever it is.
   const added = ["key", "audience", "from"].map((field) => data.getAll(field));
