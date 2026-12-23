@@ -250,7 +250,7 @@ export function createVisibleCards({
    * visitor does, also where the space's host would still let them in.
    */
   async function seen(viewer: Did | null, owner: Did, page: OwnerPage): Promise<SeenCards> {
-    if (viewer === owner) return ownCards(owner, page);
+    if (viewer === owner) return asOneView(() => ownCards(owner, page));
     if (viewer === null) return seenBy(null, owner, page);
     const reads = await publicPages.readsAs(viewer);
     if (reads !== "unknown") return seenBy(reads === "member" ? viewer : null, owner, page);

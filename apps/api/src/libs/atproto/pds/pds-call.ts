@@ -10,6 +10,7 @@ import { Agent } from "@atproto/api";
 import { untilAbort } from "@unset-sh/server-kit";
 import type { Did } from "../../../shared/identity/index.ts";
 import { type Logger, warnOf } from "../../../shared/log/index.ts";
+import { viewMemo } from "../../../shared/one-view.ts";
 import { StoreError } from "../../../shared/store-error.ts";
 import { askingToWrite } from "../write-check.ts";
 import { className, opFailure, restoreOutcome, statusOf, wroteNothing } from "./pds-errors.ts";
@@ -76,6 +77,11 @@ export type PdsCallDeps<S extends SessionFetch> = {
    * session here that an old request must not use. Without it, nobody asks.
    */
   readonly sameAccount?: (did: Did) => Promise<boolean>;
+  /**
+   * `session`, restored just now inside `attempt`, for the requests of one view that only read: they share the turn of
+   * the lock the restore took (oauth/view-session.ts). Without it, each request takes its own.
+   */
+  readonly forReads?: (did: Did, session: S) => S;
   readonly log: Logger;
   readonly callTimeoutMs?: number;
 };
@@ -155,9 +161,20 @@ function delay(ms: number, deadline: AbortSignal): Promise<void> {
   });
 }
 
+/** A restored session, and what its requests that only read go over. */
+type Restored<S> = { readonly session: S; readonly reads: S };
+
+const onlyReads = (init: RequestInit): boolean => (init.method ?? "GET").toUpperCase() === "GET";
+
 export function createPdsCall<S extends SessionFetch>(deps: PdsCallDeps<S>) {
   const timeoutDefault = deps.callTimeoutMs ?? PDS_CALL_TIMEOUT_MS;
   const sameAccount = deps.sameAccount ?? (() => Promise.resolve(true));
+
+  /** Inside `attempt`. In a view of a page its reads share the turn of the lock this takes. */
+  async function restored(did: Did, inView: boolean): Promise<Restored<S>> {
+    const session = await deps.client.restore(did);
+    return { session, reads: inView ? (deps.forReads?.(did, session) ?? session) : session };
+  }
 
   /**
    * The XRPC client over one restored session. Only this file constructs it (pds-call.guard). Each request is its own
@@ -169,23 +186,30 @@ export function createPdsCall<S extends SessionFetch>(deps: PdsCallDeps<S>) {
    * The request that finds out was not sent, so it goes out once on a session restored from the new set, and so do those
    * after it. `mayWrite` is asked again for each.
    */
-  function xrpcFromSession(did: Did, session: S, mayWrite: () => Promise<void>, stop?: AbortSignal): Agent {
-    const requestsOn = (own: S): SessionFetch["fetchHandler"] => {
-      const send = own.fetchHandler.bind(own);
+  function xrpcFromSession(
+    did: Did,
+    opened: Restored<S>,
+    inView: boolean,
+    mayWrite: () => Promise<void>,
+    stop?: AbortSignal,
+  ): Agent {
+    const { session } = opened;
+    const requestsOn = ({ session: own, reads }: Restored<S>): SessionFetch["fetchHandler"] => {
+      const [send, read] = [own.fetchHandler.bind(own), reads.fetchHandler.bind(reads)];
       return (url, init) =>
         deps.attempt(async () => {
           stop?.throwIfAborted();
-          return askingToWrite(mayWrite, () => send(url, init));
+          return askingToWrite(mayWrite, () => (onlyReads(init) ? read : send)(url, init));
         }, own);
     };
-    let send = requestsOn(session);
+    let send = requestsOn(opened);
     session.fetchHandler = async (url, init) => {
       try {
         return await send(url, init);
       } catch (error: unknown) {
         if (!(error instanceof StoreError) || error.code !== "store.superseded") throw error;
         if (!(await sameAccount(did))) throw new Error("another account's sign-in", { cause: error });
-        send = requestsOn(await deps.attempt(() => deps.client.restore(did)));
+        send = requestsOn(await deps.attempt(() => restored(did, inView)));
         return send(url, init);
       }
     };
@@ -206,10 +230,10 @@ export function createPdsCall<S extends SessionFetch>(deps: PdsCallDeps<S>) {
   }
 
   /** The session, or how restoring it failed. */
-  function restore(did: Did): Promise<S | PdsResult<never>> {
+  function restore(did: Did, inView: boolean): Promise<Restored<S> | PdsResult<never>> {
     return deps.attempt(async () => {
       try {
-        return await deps.client.restore(did);
+        return await restored(did, inView);
       } catch (error: unknown) {
         const outcome = restoreOutcome(error);
         if (outcome === "auth_dead") return authDead(did);
@@ -244,14 +268,15 @@ export function createPdsCall<S extends SessionFetch>(deps: PdsCallDeps<S>) {
     };
     // A client that stops or asks is this call's own, never the request's shared one.
     const shared = stop === undefined && lease === undefined;
+    const inView = shared && ctx !== null && ctx.memo === viewMemo();
     let xrpc = shared ? (ctx?.memo.get(key) as Agent | undefined) : undefined;
     if (xrpc === undefined) {
       const same = await sameAccount(did).catch(warnOf(deps.log, "pds.account_unread"));
       if (same === undefined) return notSent;
       if (!same) return dead;
-      const session = await restore(did);
+      const session = await restore(did, inView);
       if ("kind" in session) return session;
-      xrpc = xrpcFromSession(did, session, mayWrite, stop);
+      xrpc = xrpcFromSession(did, session, inView, mayWrite, stop);
       if (shared) ctx?.memo.set(key, xrpc);
     }
     const timeoutMs = opts.timeoutMs ?? timeoutDefault;

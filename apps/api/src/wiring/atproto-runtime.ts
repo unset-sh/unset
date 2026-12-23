@@ -2,6 +2,7 @@ import { createIdentity } from "../libs/atproto/identity.ts";
 import { createIdentityNetwork } from "../libs/atproto/identity-network.ts";
 import {
   createOAuthClient,
+  hasMoved,
   keyOfSession,
   keyOfSet,
   type OAuthClientOptions,
@@ -11,6 +12,7 @@ import {
 import type { GrantOptions } from "../libs/atproto/oauth/grant.ts";
 import { createRenewals } from "../libs/atproto/oauth/renewals.ts";
 import { createSignInLock } from "../libs/atproto/oauth/sign-in-lock.ts";
+import { viewSession } from "../libs/atproto/oauth/view-session.ts";
 import { createPdsCall } from "../libs/atproto/pds/pds-call.ts";
 import { askForPrivateSpace } from "../libs/atproto/pds/private-space-check.ts";
 import { createNetGuard, libraryFetch } from "../libs/egress/index.ts";
@@ -137,6 +139,12 @@ export async function createMemberGrants(options: MemberGrantsOptions) {
   const { pdsCall: untimed, checkGrant } = createPdsCall({
     client,
     attempt: (use, session) => signInLock.attempt(use, session === undefined ? undefined : keyOfSession(session)),
+    forReads: (did, session) =>
+      viewSession<SavedSession>(session, {
+        used: signInLock.used,
+        stillStored: (version) => signInLock.stillStored(did, version),
+        moved: (saved) => hasMoved(options.knownPds, did, saved),
+      }),
     forgetGrant: (did) => signInLock.tokenSets.del(did),
     tokenSetRemains: (did) => oauthSessionExists(pool, did),
     async sameAccount(did) {

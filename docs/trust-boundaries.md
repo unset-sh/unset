@@ -72,7 +72,7 @@ people while the copies were read is not shown, and one that shows comes with th
 how long the answer takes does not tell someone that there are cards kept from them: the followers' and friends' spaces
 when the viewer's own side says so, and the space of the people chosen every time, as only the owner's side knows who is
 in it. A viewer the owner blocked is answered as a visitor, after fewer calls. One who measures closely could tell; that
-is accepted, as what they get already differs from what a member gets. A view restores each member's session once and
+is accepted, as what they get already differs from what a member gets. A view restores each member's session once, asks before each read that its credentials are still the ones stored, and
 looks for their private space once (`apps/api/src/shared/one-view.ts`). It keeps no record, no decision and no credential
 of a space for the next view.
 

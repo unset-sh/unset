@@ -4,7 +4,9 @@ import { expect, test } from "bun:test";
 import type { Did } from "../../../shared/identity/index.ts";
 import { asOneView } from "../../../shared/one-view.ts";
 import { createPdsCall } from "./pds-call.ts";
-import { createPrivatePages, createPrivateRecords } from "./space-repo.ts";
+import { readOwnedStores } from "../../../shared/documents/owned-stores.ts";
+import { createCardRepo } from "./card-repo.ts";
+import { createPrivatePages, createPrivateRecords, createSpaceCardRepo } from "./space-repo.ts";
 
 const [ONE, TWO] = ["did:plc:aaaaaaaaaaaaaaaaaaaaaaaa", "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb"] as [Did, Did];
 const FOLLOW = "sh.unset.graph.follow";
@@ -65,6 +67,8 @@ function servers({
   const own = createPrivateRecords(pdsCall);
   return {
     asked,
+    open: createCardRepo(pdsCall),
+    closed: createSpaceCardRepo(pdsCall),
     listed: async (did: Did) =>
       (await createPrivatePages(pdsCall).read(did, () => false)).listed?.map(({ rkey }) => rkey),
     read: (did: Did, rkey: string) => own.get(did, FOLLOW, rkey),
@@ -86,6 +90,16 @@ test("reads of one member in one view, also side by side, restore one session an
   }
   // Every record is read, however often it was before.
   expect(times(pds.asked, `${ONE} getRecord`)).toBe(3);
+});
+
+test("an owner's view of their own cards restores one session for both stores, and a write in it its own", async () => {
+  const pds = servers();
+  await asOneView(async () => {
+    await readOwnedStores({ public: pds.open, private: pds.closed }, ONE, () => Promise.resolve());
+    expect(times(pds.asked, `${ONE} session`)).toBe(1);
+    await pds.open.applyWrites(ONE, [], "bafyreig5deljnyk6f3rjgqinajcuyx4umgrcjhponvl4oxzgj2xlqorxqi");
+    expect(times(pds.asked, `${ONE} session`)).toBe(2);
+  });
 });
 
 test("the next view, and a read in none, share nothing", async () => {

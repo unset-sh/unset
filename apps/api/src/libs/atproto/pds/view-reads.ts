@@ -1,5 +1,5 @@
 // What one view of a page (shared/one-view.ts) asks members' servers once instead of for each read: a member's session,
-// restored, and the address of their private space. No record, no credential a space host gave and no decision is kept,
+// restored, with one turn of its lock (oauth/view-session.ts), and the address of their private space. No record, no credential a space host gave and no decision is kept,
 // so who may see what is read anew by every view, and each read in it. Writes take nothing from here.
 import type { Client } from "@atproto/lex-client";
 import type { Did } from "../../../shared/identity/index.ts";
@@ -37,6 +37,12 @@ export async function readAs<T>(
     resolve();
   }
 }
+
+/** `pdsCall` for calls that only read, whose `opts` are then settled: each goes the way of `readAs`. */
+export const forReads =
+  (pdsCall: PdsCall): PdsCall =>
+  (ctx, did, op) =>
+    readAs(pdsCall, did, op, ctx ?? context());
 
 /** `did`'s private space, or undefined when they have none. A view remembers only one that is there. */
 export function privateSpaceOf(client: Client, did: Did): Promise<string | undefined> {

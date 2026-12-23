@@ -119,8 +119,8 @@ export function createSpaceCardRepo(
 ): SpaceCardRepo {
   const together = new AsyncLocalStorage<Map<string, string>>();
   const remembered = () => known() ?? together.getStore();
-  const call = <T>(did: Did, op: (client: Client) => Promise<T>, idempotent: boolean, until?: ReadUntil) =>
-    pdsCall({ ...context(), ...until }, did, (_agent, client) => op(client), { idempotent });
+  const ask = <T>(did: Did, op: (client: Client) => Promise<T>, until?: ReadUntil) =>
+    readAs(pdsCall, did, (_agent, client) => op(client), { ...context(), ...until });
   /** The member's space, found once in a turn: `find` is not asked again for one that is there. */
   const spaceFor = async <T extends string | undefined>(did: Did, find: () => Promise<T>): Promise<T | string> => {
     const key = `${type} ${did}`;
@@ -132,14 +132,10 @@ export function createSpaceCardRepo(
   const revOf = async (client: Client, space: string): Promise<string> => (await latestRev(client, space)) ?? "none";
   /** Whether the batch that made fence record `key` landed; false too when the space gives no answer. */
   const landed = async (did: Did, key: string): Promise<boolean> => {
-    const read = await call(
-      did,
-      async (client) => {
-        const space = await spaceOfMember(client, did);
-        return space === undefined ? undefined : (await readFence(client, space)).newest;
-      },
-      true,
-    );
+    const read = await ask(did, async (client) => {
+      const space = await spaceOfMember(client, did);
+      return space === undefined ? undefined : (await readFence(client, space)).newest;
+    });
     return read.kind === "ok" && read.value === key;
   };
   const read = async (client: Client, did: Did, collection: string, rkey: string) =>
@@ -149,44 +145,39 @@ export function createSpaceCardRepo(
     // (space-fence.ts), and the rev, read again just before the write. shortcut: another app's or an older image's
     // write between that and ours is not seen, as it ends no fence; upgrade when the space API takes a swap.
     async latestCommit(did) {
-      const result = await call(
-        did,
-        async (client) => {
-          const space = await spaceOfMember(client, did);
-          if (space === undefined) return headOf("none", NO_FENCE);
-          const [fence, rev] = await Promise.all([readFence(client, space), revOf(client, space)]);
-          return headOf(rev, fence);
-        },
-        true,
-      );
+      const result = await ask(did, async (client) => {
+        const space = await spaceOfMember(client, did);
+        if (space === undefined) return headOf("none", NO_FENCE);
+        const [fence, rev] = await Promise.all([readFence(client, space), revOf(client, space)]);
+        return headOf(rev, fence);
+      });
       return result.kind === "ok" ? { ok: true, cid: result.value } : { ok: false, failure: failureOf(result) };
     },
     async revision(did, until) {
-      const result = await call(
+      const result = await ask(
         did,
         async (client) => {
           const space = await spaceOfMember(client, did);
           return space === undefined ? "none" : revOf(client, space);
         },
-        true,
         until,
       );
       return result.kind === "ok" ? { ok: true, rev: result.value } : { ok: false, failure: failureOf(result) };
     },
     asOne: (reads) => together.run(new Map(), reads),
     async loadPage(did, until) {
-      const result = await call(did, (client) => read(client, did, PAGE_COLLECTION, MAIN_PAGE), true, until);
+      const result = await ask(did, (client) => read(client, did, PAGE_COLLECTION, MAIN_PAGE), until);
       if (result.kind !== "ok") return { ok: false, failure: failureOf(result) };
       return { ok: true, value: result.value === null ? null : result.value.value };
     },
     async loadCard(did, rkey): Promise<CardLoad> {
-      const result = await call(did, (client) => read(client, did, CARD_COLLECTION, rkey), true);
+      const result = await ask(did, (client) => read(client, did, CARD_COLLECTION, rkey));
       if (result.kind !== "ok") return { ok: false, failure: failureOf(result) };
       if (result.value === null) return { ok: false, failure: "not_found" };
       return { ok: true, value: result.value.value, cid: result.value.cid };
     },
     async listRecords(did, collection, until) {
-      const result = await call(
+      const result = await ask(
         did,
         async (client) => {
           const space = await spaceOfMember(client, did);
@@ -200,7 +191,6 @@ export function createSpaceCardRepo(
           }
           return records;
         },
-        true,
         until,
       );
       return result.kind === "ok" ? { ok: true, records: result.value } : { ok: false, failure: failureOf(result) };
@@ -217,14 +207,15 @@ export function createSpaceCardRepo(
         // The fence's writes come last, and their records are nobody's business.
         return recordsOf(results, all)?.slice(0, writes.filter((write) => write.op !== "delete").length);
       };
-      const result = await call(
+      const result = await pdsCall(
+        context(),
         did,
-        async (client) => {
+        async (_agent, client) => {
           const space = await spaceFor(did, () => ensureSpace(client, did, type));
           if ((await revOf(client, space)) !== rev) return { kind: "conflict" as const };
           return { kind: "saved" as const, records: await send(client, space, [...writes, ...pass.writes]) };
         },
-        false,
+        { idempotent: false },
       );
       if (result.kind === "ok" && result.value.kind === "conflict") return { ok: false, failure: "conflict" };
       if (result.kind === "ok" && result.value.records !== undefined)
