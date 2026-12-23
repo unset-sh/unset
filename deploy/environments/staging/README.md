@@ -769,7 +769,7 @@ definitions, and add `TAP_ADMIN_PASSWORD_FILE` and the secret to the older `inde
 indexer image of `af8d07d0` already reads that variable. Without it that indexer starts and at first reports healthy
 although Tap refuses it, so check that its log says `channel_open`.
 
-An API image from before migration `20261223173647_grant_ends_kept` can't open a community grant moved with `sealed_as`,
+An API image from before migration `20261223175101_grant_ends_kept` can't open a community grant moved with `sealed_as`,
 and uses up its tries. A new installation starts empty and has none; do not run both versions side by side on one that
 is not.
 
