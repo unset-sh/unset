@@ -4,7 +4,7 @@
 import { access } from "node:fs/promises";
 import { join } from "node:path";
 import type { Browser, BrowserContext, CDPSession, Frame, Page } from "@playwright/test";
-import { fence } from "./guard.ts";
+import { fence, isOn } from "./guard.ts";
 import { placeOf } from "./memory.ts";
 import { observe } from "./observe.ts";
 import type { DeviceKind, Persona } from "./persona.ts";
@@ -160,10 +160,7 @@ export async function openVisit(persona: Persona, secrets: Secrets, kind: Device
 
   const messages = (): Frame | null => {
     const page = current().page;
-    return (
-      page.frames().find((frame) => frame !== page.mainFrame() && frame.url().startsWith(deps.origins.chat.origin)) ??
-      null
-    );
+    return page.frames().find((frame) => frame !== page.mainFrame() && isOn(frame, deps.origins.chat)) ?? null;
   };
   const showsSecret = async (page: Page) => {
     for (const frame of page.frames())
@@ -199,9 +196,11 @@ export async function openVisit(persona: Persona, secrets: Secrets, kind: Device
     });
   const captureKey = async () => {
     for (const frame of [current().page.mainFrame(), messages()]) {
-      const field = frame?.getByLabel("Recovery key", { exact: true }).first();
-      const value = field === undefined ? "" : await field.inputValue({ timeout: 500 }).catch(() => "");
-      if (value.length >= 20 && value !== recoveryKey && (await field?.isEditable().catch(() => true)) === false)
+      // Only the Messages site shows a new key; a field of that name anywhere else is not one.
+      if (frame === null || !isOn(frame, deps.origins.chat)) continue;
+      const field = frame.getByLabel("Recovery key", { exact: true }).first();
+      const value = await field.inputValue({ timeout: 500 }).catch(() => "");
+      if (value.length >= 20 && value !== recoveryKey && (await field.isEditable().catch(() => true)) === false)
         recoveryKey = value;
     }
   };
@@ -226,7 +225,7 @@ export async function openVisit(persona: Persona, secrets: Secrets, kind: Device
         page = await ready();
       }
       await captureKey();
-      if (page.url().startsWith(deps.origins.web.origin)) places.add(placeOf(new URL(page.url()).pathname));
+      if (isOn(page.mainFrame(), deps.origins.web)) places.add(placeOf(new URL(page.url()).pathname));
       for (const error of errors.splice(0)) {
         if (reported.has(error) || reported.size >= MAX_PAGE_BUGS) continue;
         reported.add(error);
@@ -254,6 +253,7 @@ export async function openVisit(persona: Persona, secrets: Secrets, kind: Device
           page,
           input: device.input,
           web: deps.origins.web,
+          chat: deps.origins.chat,
           messages,
           recoveryKey: () => recoveryKey,
           picture: (picture) => pictures.get(picture.toLowerCase()) ?? null,
