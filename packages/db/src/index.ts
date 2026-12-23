@@ -3,6 +3,8 @@
 export { compile, createDb, type Db, type Pool, ping, type Refusal, refusalOf, sqlstateOf, type Tx } from "./db.ts";
 export {
   appviewAccount,
+  appviewComparisonDue,
+  appviewDeletion,
   appviewRecord,
   chatAccount,
   chatJti,

@@ -131,7 +131,8 @@ export function createPageChanges(pool: Pool) {
          WHERE NOT EXISTS (SELECT 1 FROM app.erased_member e WHERE e.did = m.did)
            AND (l.verified IS NOT TRUE OR (${compared}::boolean AND NOT EXISTS (
              SELECT 1 FROM appview.record r
-              WHERE r.did = m.did AND r.collection = ${PAGE_COLLECTION} AND r.rkey = ${MAIN_PAGE})))
+              WHERE r.did = m.did AND r.collection = ${PAGE_COLLECTION} AND r.rkey = ${MAIN_PAGE}
+                AND NOT r.unconfirmed)))
         ON CONFLICT (did) DO NOTHING`);
     },
     /**

@@ -60,7 +60,7 @@ it still says. It then writes the page record.
 
 **A change made in another app.** The indexer queues the page when it sees its visibility change on the network, each
 sign-in of someone who has agreed to the terms reads the page again, as does agreeing. What Tap missed is found once a
-day and after Tap was away, by comparing the index with each PDS; a page that cannot be compared, or that the index does
+day, after Tap was away and once it read a repo afresh, by comparing the index with each PDS; a page that cannot be compared, or that the index does
 not have, is read from its PDS instead. Until then unset goes by what it last read. Someone another app took off a space's list, or out of a community, is still given the answer under way, for
 30 seconds at most, and is refused with their next request. A card another app closed on the private page can stay
 readable in its copies for longer; [0030](decisions/0030-a-card-keeps-the-store-it-came-from.md) says when.
@@ -189,7 +189,9 @@ Smokescreen, which refuses private addresses.
 
 **Services to data stores.** Postgres gives each process its own role: `migrator`, `backend`, `door` and `indexer`. The
 API has a second one, `backend_auth`, for Better Auth's tables, and `backend` has no access to those. Only `migrator` can change the schema;
-the queue Valkey gives each its own ACL user.
+the queue Valkey gives each its own ACL user. `backend` cannot write the index of public records, with
+one exception: it may say what a member's PDS has at a record that waits to be confirmed, which shows or deletes that
+record. The database takes its word for it, so whoever holds that login could show a waiting record that was deleted.
 
 ## Known gaps
 

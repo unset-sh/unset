@@ -32,7 +32,10 @@ function publicReadFailure(error: unknown, missing: "RecordNotFound" | "BlobNotF
   return { ok: false, reason: error instanceof XrpcFetchError && refused(error.cause) ? "failed" : "unavailable" };
 }
 
-/** `com.atproto.repo.getRecord` at `service` for `repo`, at version `cid` when given, as the JSON the PDS sent. */
+/**
+ * `com.atproto.repo.getRecord` at `service` for the repo of the DID `repo`, at version `cid` when given, as the JSON the
+ * PDS sent. An answer about another record is no answer. `signal` ends the request.
+ */
 export async function readPublicRecord(
   fetch: Fetch,
   service: URL,
@@ -40,12 +43,15 @@ export async function readPublicRecord(
   collection: string,
   rkey: string,
   cid?: string,
+  signal?: AbortSignal,
 ): Promise<PublicRecord> {
   try {
     // Client.getRecord takes no `cid`.
     const { body } = await publicClient(fetch, service).xrpc(com.atproto.repo.getRecord, {
       params: { repo, collection, rkey, ...(cid === undefined ? {} : { cid }) } as com.atproto.repo.getRecord.$Params,
+      ...(signal === undefined ? {} : { signal }),
     });
+    if (body.uri !== `at://${repo}/${collection}/${rkey}`) return { ok: false, reason: "failed" };
     return { ok: true, value: toJson(body.value), ...(body.cid === undefined ? {} : { cid: body.cid }) };
   } catch (error: unknown) {
     return publicReadFailure(error, "RecordNotFound");

@@ -299,6 +299,7 @@ export async function countProfileLevels(pool: Pool): Promise<LevelCounts> {
            count(*) FILTER (WHERE r.did IS NULL)::int AS unindexed
       FROM app.member m LEFT JOIN app.profile_level l ON l.did = m.did
       LEFT JOIN appview.record r ON r.did = m.did AND r.collection = ${PAGE_COLLECTION} AND r.rkey = ${MAIN_PAGE}
+       AND NOT r.unconfirmed
      WHERE NOT EXISTS (SELECT 1 FROM app.erased_member e WHERE e.did = m.did)`);
   if (row === undefined) throw new Error("postgres: no count");
   return row;

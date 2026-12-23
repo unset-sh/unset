@@ -84,6 +84,15 @@ describe("a public record", () => {
     expect(new URL(asked()[0] ?? "", PDS).searchParams.get("cid")).toBe(CID);
   });
 
+  test("is asked for no longer than whoever asks waits", async () => {
+    const over = new AbortController();
+    answer = () => over.abort();
+    const { records } = network();
+    const began = performance.now();
+    const answered = await readPublicRecord(records, PDS, DID, COLLECTION, "self", undefined, over.signal);
+    expect([answered, performance.now() - began < 2_000]).toEqual([{ ok: false, reason: "unavailable" }, true]);
+  });
+
   test("the PDS does not hold is not found", async () => {
     answer = json({ error: "RecordNotFound", message: "Could not locate record" }, 400);
     expect(await read()).toEqual({ ok: false, reason: "not_found" });
@@ -96,6 +105,8 @@ describe("a public record", () => {
 
   test.each([
     ["is no object", json({ uri: `at://${DID}/${COLLECTION}/self`, cid: CID, value: "text" })],
+    ["is of another record", json({ uri: `at://${DID}/${COLLECTION}/other`, cid: CID, value: {} })],
+    ["is of another account", json({ uri: `at://did:plc:other/${COLLECTION}/self`, cid: CID, value: {} })],
     ["has no address", json({ cid: CID, value: {} })],
     ["holds a fraction, which no record can", record({ $type: COLLECTION, ratio: 1.5 })],
     ["is no JSON", (_: Request, response: Reply) => response.end("<html>")],

@@ -4,6 +4,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test
 import { handle } from "../tap/consume.ts";
 import type { TapEvent } from "../tap/event.ts";
 import { createIndexWriter } from "./appview-ingest.ts";
+import { LockNamespace } from "./lock.ts";
 import { createPool, type Pool } from "./pool.ts";
 import { startTestPostgres, type TestPostgres } from "./test-database.ts";
 import { silent } from "./test-log.ts";
@@ -74,6 +75,85 @@ describe("the index", () => {
     expect(await stored(RKEY)).toHaveLength(1);
     await store.apply(del("3n3pfgfshrz2e"));
     expect(await stored(RKEY)).toEqual([]);
+  });
+
+  test("the last delete's revision only rises, whatever Tap repeats, and says nothing of what was deleted", async () => {
+    const store = await createIndexWriter(db.indexer).takeTurn(async () => true);
+    const MARKED = "did:plc:mmmmmmmmmmmmmmmmmmmmmmmm";
+    const gone = (rev: string, rkey: string) =>
+      store.apply({ ...card(rev, "", rkey), did: MARKED, write: { action: "delete" } } as TapEvent);
+    const marker = async () => (await db.owner`SELECT * FROM appview.deletion WHERE did = ${MARKED}`) as unknown[];
+    await gone("3n3pfgfshrz2d", "never-here");
+    expect(await marker()).toEqual([{ did: MARKED, rev: "3n3pfgfshrz2d" }]);
+    await gone("3n3ntgxp46p2d", "another");
+    expect(await marker()).toEqual([{ did: MARKED, rev: "3n3pfgfshrz2d" }]);
+    await store.apply({ id: 3, type: "identity", did: MARKED, handle: "m.example", active: true, status: "active" });
+    await gone("3n3pfgfshrz2e", "never-here");
+    expect(await marker()).toEqual([{ did: MARKED, rev: "3n3pfgfshrz2e" }]);
+  });
+
+  test("a card that is shown stays so when Tap repeats it after a delete of another, but not with other content", async () => {
+    const store = await createIndexWriter(db.indexer).takeTurn(async () => true);
+    const HERE = "did:plc:hhhhhhhhhhhhhhhhhhhhhhhh";
+    const write = (cid: string) => {
+      const event = card("3n3ntgxp46p2d", "x");
+      return store.apply({ ...event, did: HERE, write: { action: "update", cid, value: {} } } as TapEvent);
+    };
+    const held = async () =>
+      (await db.owner`SELECT cid, unconfirmed FROM appview.record WHERE did = ${HERE}`) as unknown[];
+    await write(CID);
+    const gone = { ...card("3n3pfgfshrz2d", "", "other"), did: HERE, write: { action: "delete" } };
+    await store.apply(gone as TapEvent);
+    await write(CID);
+    expect(await held()).toEqual([{ cid: CID, unconfirmed: false }]);
+    await write("bafyother");
+    expect(await held()).toEqual([{ cid: "bafyother", unconfirmed: true }]);
+  });
+
+  test("a card of an account its host deleted is not shown when Tap repeats it", async () => {
+    const CLOSED = "did:plc:kkkkkkkkkkkkkkkkkkkkkkkk";
+    const store = await createIndexWriter(db.indexer).takeTurn(async () => true);
+    const theirs = { ...card("3n3ntgxp46p2d", "x"), did: CLOSED };
+    await store.apply(theirs);
+    await store.apply({ id: 4, type: "identity", did: CLOSED, handle: null, active: false, status: "deleted" });
+    await store.apply(theirs);
+    expect(await db.owner`SELECT unconfirmed FROM appview.record WHERE did = ${CLOSED}`).toEqual([
+      { unconfirmed: true },
+    ]);
+  });
+
+  test("a write and a comparison wait for whoever writes of the account, with the locks the indexer's login may take", async () => {
+    const WAITS = `did:plc:${"w".repeat(24)}`;
+    const store = createIndexWriter(db.indexer);
+    const { apply } = await store.takeTurn(async () => true);
+    const write = { ...card("3n3ntgxp46p2d", "held"), did: WAITS };
+    const raw = Promise.resolve(
+      db.indexer`SELECT pg_advisory_xact_lock(${LockNamespace.memberRows}, hashtext(${WAITS}))`,
+    );
+    expect(await raw.catch((error: { errno?: string }) => error.errno)).toBe("42501");
+    const rows = async () =>
+      ((await db.backend`SELECT 1 FROM appview.record WHERE did = ${WAITS}`) as unknown[]).length;
+    const compared = () =>
+      store.compare(WAITS, "3n3pfgfshrz2d", ["sh.unset.card"], [], {
+        signal: AbortSignal.timeout(20_000),
+        until: performance.now() + 20_000,
+      });
+    for (const [work, before, after] of [
+      [() => apply(write), 0, 1],
+      [compared, 1, 0],
+    ] as const) {
+      let working: Promise<unknown> | undefined;
+      await db.owner.begin(async (tx) => {
+        // Shared, as every write about a member has it: only one that wants the account alone waits for it.
+        await tx`SELECT app.hold_account(${WAITS})`;
+        working = work();
+        const waiting = () => tx`SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND classid = 13 AND NOT granted`;
+        while (((await waiting()) as unknown[]).length === 0) await Bun.sleep(5);
+        expect(await rows()).toBe(before);
+      });
+      await working;
+      expect(await rows()).toBe(after);
+    }
   });
 
   test("an identity is stored and replaced", async () => {
@@ -237,7 +317,7 @@ describe("the index", () => {
 
 describe("the index compared with a member's PDS", () => {
   const OWNER = "did:plc:cccccccccccccccccccccccc";
-  const [OLD, READ, NEWER] = ["3n3ntgxp46p2d", "3n3pfgfshrz2d", "3n3pfgfshrz2e"];
+  const [OLD, READ, BETWEEN, NEWER] = ["3n3ntgxp46p2d", "3n3pfgfshrz2d", "3n3pfgfshrz2e", "3n3pfgfshrz2f"];
   const OTHER_CID = "bafyreie5737gdxlw5i64vzichcalba3z2v5n6icifvx5xytvske7mr3hpm";
   const text = (value: string) => ({ $type: "sh.unset.card", content: { $type: "sh.unset.card.code", text: value } });
   const page = (visibility: string) => ({ $type: "sh.unset.actor.page", visibility });
@@ -275,6 +355,7 @@ describe("the index compared with a member's PDS", () => {
   afterEach(async () => {
     await db.owner`DELETE FROM appview.record WHERE did = ${OWNER}`;
     await db.owner`DELETE FROM appview.page_change WHERE did = ${OWNER}`;
+    await db.owner`DELETE FROM appview.deletion WHERE did = ${OWNER}`;
   });
 
   test("loses what the PDS no longer has and takes its current version, and leaves newer writes alone", async () => {
@@ -306,31 +387,99 @@ describe("the index compared with a member's PDS", () => {
     expect(await held()).toEqual({ self: { rev: READ, value: page("only-me") } });
   });
 
-  test("a repo put back to an earlier state takes back what the index had of a later one", async () => {
-    await apply(at("sh.unset.card", KEYS.gone, NEWER, text("made later")));
-    await apply(at("sh.unset.card", KEYS.same, NEWER, text("same")));
-    await apply(at("sh.unset.actor.page", "self", NEWER, page("only-me")));
-    // The PDS had these a day ago, so one that is at an earlier revision now has gone back.
-    await db.owner`UPDATE appview.record SET indexed_at = now() - interval '1 day' WHERE did = ${OWNER}`;
-    // Written while the PDS was read.
-    await apply(at("sh.unset.card", KEYS.later, NEWER, text("later")));
-    const done = await compare(
-      OWNER,
-      READ,
-      ["sh.unset.card", "sh.unset.actor.page"],
-      [
+  describe("whose repo is at an earlier state than what the index had an hour ago", () => {
+    const CARDS_AND_PAGE = ["sh.unset.card", "sh.unset.actor.page"];
+    const old = () => db.owner`UPDATE appview.record SET indexed_at = now() - interval '1 day' WHERE did = ${OWNER}`;
+    /** Since the PDS was first read at the earlier state. */
+    const later = (hours: number) =>
+      db.owner`UPDATE appview.record SET behind_since = behind_since - ${hours} * interval '1 hour' WHERE did = ${OWNER}`;
+    const self = (visibility: string, cid = OTHER_CID) => listed("sh.unset.actor.page", "self", page(visibility), cid);
+
+    test("loses at once what is not there, and is given what was there before once a later reading says it too", async () => {
+      await apply(at("sh.unset.card", KEYS.gone, NEWER, text("made later")));
+      await apply(at("sh.unset.card", KEYS.edited, NEWER, text("edited later")));
+      await apply(at("sh.unset.card", KEYS.same, NEWER, text("same")));
+      await apply(at("sh.unset.actor.page", "self", NEWER, page("only-me")));
+      await old();
+      // Written while the PDS was read.
+      await apply(at("sh.unset.card", KEYS.later, NEWER, text("later")));
+      const now = [
         listed("sh.unset.card", KEYS.same, text("same")),
-        listed("sh.unset.actor.page", "self", page("public"), OTHER_CID),
-      ],
-    );
-    expect(done).toEqual({ removed: 1, corrected: 1 });
-    expect(await held()).toEqual({
-      [KEYS.same]: { rev: READ, value: text("same") },
-      [KEYS.later]: { rev: NEWER, value: text("later") },
-      self: { rev: READ, value: page("public") },
+        listed("sh.unset.card", KEYS.edited, text("before"), OTHER_CID),
+        self("public"),
+      ];
+      const kept = {
+        [KEYS.edited]: { rev: NEWER, value: text("edited later") },
+        [KEYS.same]: { rev: NEWER, value: text("same") },
+        [KEYS.later]: { rev: NEWER, value: text("later") },
+        self: { rev: NEWER, value: page("only-me") },
+      };
+      expect(await compare(OWNER, READ, CARDS_AND_PAGE, now)).toEqual({ removed: 1, corrected: 0 });
+      expect(await held()).toEqual(kept);
+      await later(5);
+      expect(await compare(OWNER, READ, CARDS_AND_PAGE, now)).toEqual({ removed: 0, corrected: 0 });
+      expect(await held()).toEqual(kept);
+      expect(await store().pageAfter(OWNER, READ, inTime())).toBe(true);
+      await later(2);
+      expect(await compare(OWNER, READ, CARDS_AND_PAGE, now)).toEqual({ removed: 0, corrected: 2 });
+      expect(await held()).toEqual({
+        [KEYS.edited]: { rev: READ, value: text("before") },
+        [KEYS.same]: { rev: READ, value: text("same") },
+        [KEYS.later]: { rev: NEWER, value: text("later") },
+        self: { rev: READ, value: page("public") },
+      });
+      expect(await store().pageAfter(OWNER, READ, inTime())).toBe(false);
+      expect(await pageChanges()).toBe(1);
     });
-    expect(await store().pageAfter(OWNER, READ, inTime())).toBe(false);
-    expect(await pageChanges()).toBe(1);
+
+    test("has a card it lost by that stay unseen when Tap sends it once more", async () => {
+      await apply(at("sh.unset.card", KEYS.gone, NEWER, text("made later")));
+      await old();
+      await compare(OWNER, READ, ["sh.unset.card"], []);
+      await apply(at("sh.unset.card", KEYS.gone, NEWER, text("made later")));
+      const [row] = (await db.owner`SELECT unconfirmed FROM appview.record WHERE did = ${OWNER}`) as unknown[];
+      expect(row).toEqual({ unconfirmed: true });
+    });
+
+    test("begins anew once the PDS was seen at the later state in between", async () => {
+      await apply(at("sh.unset.actor.page", "self", NEWER, page("only-me")));
+      await old();
+      await compare(OWNER, READ, CARDS_AND_PAGE, [self("public")]);
+      await later(7);
+      await compare(OWNER, NEWER, CARDS_AND_PAGE, [self("only-me", CID)]);
+      await compare(OWNER, READ, CARDS_AND_PAGE, [self("public")]);
+      expect(await held()).toEqual({ self: { rev: NEWER, value: page("only-me") } });
+    });
+
+    test.each([
+      { had: "public", was: "only-me", shows: "only-me" },
+      { had: "only-me", was: undefined, shows: "only-me" },
+    ])("has a page that is $had, and was $was before, be $shows at once", async ({ had, was, shows }) => {
+      await apply(at("sh.unset.actor.page", "self", NEWER, page(had)));
+      await old();
+      await compare(OWNER, READ, CARDS_AND_PAGE, was === undefined ? [] : [self(was)]);
+      expect(await held()).toEqual({ self: { rev: NEWER, value: page(shows) } });
+      // A public version from in between, late.
+      await apply(at("sh.unset.actor.page", "self", BETWEEN, page("public")));
+      expect(await held()).toEqual({ self: { rev: NEWER, value: page(shows) } });
+    });
+
+    test("is shown what waits to be confirmed only once that state is established, and loses the rest at once", async () => {
+      await db.owner`INSERT INTO appview.deletion (did, rev) VALUES (${OWNER}, ${NEWER})`;
+      for (const rkey of [KEYS.same, KEYS.gone]) await apply(at("sh.unset.card", rkey, NEWER, text("same")));
+      await old();
+      const [{ version }] = (await db.owner`SELECT version FROM appview.comparison_due WHERE did = ${OWNER}`) as [
+        { version: string },
+      ];
+      const now = [listed("sh.unset.card", KEYS.same, text("same"))];
+      const again = () => store().compare(OWNER, READ, ["sh.unset.card"], now, inTime(), version);
+      const rows = () => db.owner`SELECT rkey, rev, unconfirmed FROM appview.record WHERE did = ${OWNER}`;
+      expect(await again()).toEqual({ removed: 1, corrected: 0 });
+      expect(await rows()).toEqual([{ rkey: KEYS.same, rev: NEWER, unconfirmed: true }]);
+      await later(7);
+      await again();
+      expect(await rows()).toEqual([{ rkey: KEYS.same, rev: READ, unconfirmed: false }]);
+    });
   });
 
   test("text Postgres cannot hold drops the record, and leaves a main page its plain fields", async () => {
