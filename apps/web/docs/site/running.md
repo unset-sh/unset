@@ -152,7 +152,8 @@ Look again when adapter-bun exports a handler or a hook that runs for every resp
 - A deadline, `REQUEST_DEADLINE_MS` unless the route has its own, counted from the first rate limit. Past it the visitor
   gets 503. The calls to the API made for the request stop then, and also when the browser goes away first, which is
   logged with the status 499. A session read cut short this way never signs anyone out.
-- The renewed session cookie, once, on whatever the answer is: a page, a redirect, an error or a refusal.
+- The renewed session cookie, once, on whatever the answer is: a page, a redirect, an error or a refusal. Only a
+  refusal after the route began, as at the deadline, leaves it out: the route may have ended or replaced the session.
 - One log line per response the hook handles, one per response `server.ts` answers itself (a host refusal as
   `/unrouted`, an agent's call by its path), and one for a refusal SvelteKit sends before the hook (its Origin check's
   403, as `/unrouted`). It names the route template, the method, the status, the time until the response's headers

@@ -97,6 +97,8 @@ async function gate(
       (await addressProblem(event, policy, limit)) ?? (await sessionProblem(event, policy, limit, deadline));
     if (stopped) return stopped;
     deadline.throwIfAborted();
+    // From here the route may end or replace the session, so a refusal after it no longer sends the gate's cookie.
+    delete event.locals.sessionCookie;
     return timed("resolve", () => resolve(event, { transformPageChunk: themed(policy, event) })).finally(() =>
       forgetSession(event.request),
     );

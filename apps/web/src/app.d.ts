@@ -12,7 +12,7 @@ declare global {
       reqId: string;
       /** How long each named step took (timing.ts), for Server-Timing and the log line. */
       steps: import("./lib/server/timing.ts").StepTime[];
-      /** The `Set-Cookie` line with which the gate renewed or removed the session cookie, for an answer no route gives. */
+      /** The `Set-Cookie` line with which the gate renewed or removed the session cookie, for a refusal before the route runs. */
       sessionCookie?: string;
       /** The member's chat setup, asked at most once a request (setup.ts `chatSetupOf`). */
       chatSetup?: Promise<import("./lib/shell/nav.ts").ChatSetup | null>;
