@@ -2,10 +2,22 @@
 // and by its own `call` only, and stop with the run.
 import { afterAll, beforeEach, describe, expect, test } from "bun:test";
 import { currentRequestId, withRequestId } from "@unset-sh/server-kit";
-import { RUN_GRACE_MS, type RunCall } from "../../modules/plugins/broker.ts";
-import { createPluginRunner, MAX_ANSWER_BYTES, MAX_CALL_BYTES, MAX_CALLS_IN_FLIGHT } from "./index.ts";
+import { MAX_CALLS, RUN_GRACE_MS, type RunCall } from "../../modules/plugins/broker.ts";
+import type { Did } from "../../shared/identity/index.ts";
+import {
+  createPluginRunner,
+  MAX_ANSWER_BYTES,
+  MAX_CALL_BYTES,
+  MAX_CALLS_IN_FLIGHT,
+  MAX_CALLS_PER_MEMBER,
+  MAX_MESSAGE_LENGTH,
+} from "./index.ts";
 
 const PLUGIN = "p".repeat(64);
+const ALICE = "did:plc:alice" as Did;
+const BOB = "did:plc:bob" as Did;
+/** As many members as it takes to use every place for calls, each with all of their own. */
+const MANY = Array.from({ length: MAX_CALLS_IN_FLIGHT / MAX_CALLS_PER_MEMBER }, (_, i) => `did:plc:many${i}` as Did);
 type Socket = Bun.ServerWebSocket<undefined>;
 type Received = { type: string; id?: number; input?: unknown; result?: unknown };
 /** What the runner does with each message from the API. */
@@ -34,6 +46,8 @@ const runWith = (call: RunCall, options: { timeoutMs?: number; callTimeoutMs?: n
     "m",
     null,
     call,
+    undefined,
+    ALICE,
   );
 
 beforeEach(() => {
@@ -49,6 +63,22 @@ const calling = (...inputs: unknown[]) => {
     answers[(id ?? 0) - 1] = result;
     if (answers.filter(Boolean).length === inputs.length)
       say(ws, { type: "outcome", outcome: { ok: true, value: answers } });
+  };
+};
+
+/** The same for several runs at once: each makes `count` calls and ends with its own answers. */
+const eachRun = new WeakMap<Socket, { readonly count: number; readonly answers: unknown[] }>();
+const callingEach = (count: number) => {
+  onMessage = (ws, { type, result }) => {
+    if (type === "run") {
+      eachRun.set(ws, { count, answers: [] });
+      return say(ws, ...Array.from({ length: count }, (_, index) => callOf(index + 1)));
+    }
+    const run = eachRun.get(ws);
+    if (run === undefined) throw new Error("an answer to no run");
+    const { answers } = run;
+    answers.push(result);
+    if (answers.length === run.count) say(ws, { type: "outcome", outcome: { ok: true, value: answers } });
   };
 };
 
@@ -97,18 +127,59 @@ describe("a plugin's call to Core", () => {
       ok: true,
       value: [down],
     });
-    // Every call that reached Core waits for the one that was refused.
-    const refused = Promise.withResolvers<undefined>();
-    calling(...Array.from({ length: MAX_CALLS_IN_FLIGHT + 1 }, () => ({})));
-    const runner = onMessage;
-    onMessage = (ws, message) => {
-      runner(ws, message);
-      if (message.type === "answer") refused.resolve(undefined);
+    // Many members hold every place, and one more call is refused at once.
+    const runner = createPluginRunner({ url: `http://127.0.0.1:${fake.port}`, timeoutMs: 5_000 });
+    const held = Promise.withResolvers<undefined>();
+    let going = 0;
+    const full = Promise.withResolvers<undefined>();
+    const holds: RunCall = async () => {
+      going += 1;
+      if (going === MAX_CALLS_IN_FLIGHT) full.resolve(undefined);
+      await held.promise;
+      return { ok: true, value: "reached" };
     };
-    const reached = { ok: true, value: "reached" } as const;
-    expect(await runWith(() => refused.promise.then(() => reached))).toEqual({
+    callingEach(MAX_CALLS_PER_MEMBER);
+    const runs = MANY.map((member) => runner.run(PLUGIN, "m", null, holds, undefined, member));
+    await full.promise;
+    callingEach(1);
+    expect(await runner.run(PLUGIN, "m", null, holds, undefined, BOB)).toEqual({ ok: true, value: [down] });
+    held.resolve(undefined);
+    const reached = Array.from({ length: MAX_CALLS_PER_MEMBER }, () => ({ ok: true, value: "reached" }));
+    expect<unknown>(await Promise.all(runs)).toEqual(MANY.map(() => ({ ok: true, value: reached })));
+  });
+
+  test("waits its turn past the member's own places, so a run that sends all it may at once has each answered", async () => {
+    let [going, most] = [0, 0];
+    const counted: RunCall = async (_operation, input) => {
+      going += 1;
+      most = Math.max(most, going);
+      await Bun.sleep(1);
+      going -= 1;
+      return { ok: true, value: input };
+    };
+    calling(...Array.from({ length: MAX_CALLS }, (_, index) => index));
+    expect(await runWith(counted)).toEqual({
       ok: true,
-      value: [...Array.from({ length: MAX_CALLS_IN_FLIGHT }, () => reached), down],
+      value: Array.from({ length: MAX_CALLS }, (_, value) => ({ ok: true, value })),
+    });
+    expect(most).toBe(MAX_CALLS_PER_MEMBER);
+  });
+
+  test("of a member whose work hangs takes no other member's place, in this run or the next", async () => {
+    const runner = createPluginRunner({ url: `http://127.0.0.1:${fake.port}`, timeoutMs: 5_000, callTimeoutMs: 50 });
+    let hanging = 0;
+    const hangs: RunCall = () => ((hanging += 1), new Promise(() => undefined));
+    for (let run = 0; run < 3; run += 1) {
+      callingEach(MAX_CALLS);
+      const { value } = (await runner.run(PLUGIN, "m", null, hangs, undefined, ALICE)) as { value: unknown[] };
+      expect(value).toEqual(Array.from({ length: MAX_CALLS }, () => ({ ok: false, error: "unavailable" })));
+    }
+    expect(hanging).toBe(MAX_CALLS_PER_MEMBER);
+    callingEach(1);
+    const quick: RunCall = async () => ({ ok: true, value: "reached" });
+    expect(await runner.run(PLUGIN, "m", null, quick, undefined, BOB)).toEqual({
+      ok: true,
+      value: [{ ok: true, value: "reached" }],
     });
   });
 
@@ -118,15 +189,18 @@ describe("a plugin's call to Core", () => {
     const slow: RunCall = (_operation, _input, signal) =>
       new Promise((resolve) => work.push({ signal, end: () => resolve({ ok: true, value: "late" }) }));
     const down = { ok: false, error: "unavailable" };
-    calling(...Array.from({ length: MAX_CALLS_IN_FLIGHT }, () => ({})));
-    await runner.run(PLUGIN, "m", null, slow);
-    expect(work.filter(({ signal }) => signal?.aborted === true)).toHaveLength(MAX_CALLS_IN_FLIGHT);
+    callingEach(MAX_CALLS_PER_MEMBER);
+    await runner.run(PLUGIN, "m", null, slow, undefined, ALICE);
+    expect(work.filter(({ signal }) => signal?.aborted === true)).toHaveLength(MAX_CALLS_PER_MEMBER);
     const quick: RunCall = async () => ({ ok: true, value: "reached" });
     calling({});
-    expect(await runner.run(PLUGIN, "m", null, quick)).toEqual({ ok: true, value: [down] });
+    expect(await runner.run(PLUGIN, "m", null, quick, undefined, ALICE)).toEqual({ ok: true, value: [down] });
     work[0]?.end();
     calling({});
-    expect(await runner.run(PLUGIN, "m", null, quick)).toEqual({ ok: true, value: [{ ok: true, value: "reached" }] });
+    expect(await runner.run(PLUGIN, "m", null, quick, undefined, ALICE)).toEqual({
+      ok: true,
+      value: [{ ok: true, value: "reached" }],
+    });
   });
 
   test("whose work never ends gives its place back in the end, and says so", async () => {
@@ -142,13 +216,14 @@ describe("a plugin's call to Core", () => {
         if (reason === "abandoned") abandoned.resolve(undefined);
       },
     });
-    calling(...Array.from({ length: MAX_CALLS_IN_FLIGHT }, () => ({})));
-    await runner.run(PLUGIN, "m", null, () => new Promise(() => undefined));
+    callingEach(MAX_CALLS_PER_MEMBER);
+    await runner.run(PLUGIN, "m", null, () => new Promise(() => undefined), undefined, ALICE);
     expect(new Set(reasons)).toEqual(new Set(["unavailable"]));
     await abandoned.promise;
     await Bun.sleep(0);
     calling({});
-    expect(await runner.run(PLUGIN, "m", null, async () => ({ ok: true, value: "reached" }))).toEqual({
+    const quick: RunCall = async () => ({ ok: true, value: "reached" });
+    expect(await runner.run(PLUGIN, "m", null, quick, undefined, ALICE)).toEqual({
       ok: true,
       value: [{ ok: true, value: "reached" }],
     });
@@ -205,6 +280,8 @@ describe("a run ends", () => {
     ["a call numbered twice", [callOf(1), callOf(1)]],
     ["a call out of order", [callOf(2)]],
     ["a message of no known type", [{ type: "file" }]],
+    ["more calls than a run has", Array.from({ length: MAX_CALLS + 1 }, (_, index) => callOf(index + 1))],
+    ["a message longer than a runner sends", [{ ...DONE, more: "x".repeat(MAX_MESSAGE_LENGTH) }]],
   ])("as protocol on %s", async (_what, messages) => {
     onMessage = (ws, message) => (message.type === "run" ? say(ws, ...messages) : undefined);
     expect(await runWith(async () => ({ ok: true, value: null }))).toEqual({ ok: false, error: "protocol" });
@@ -233,9 +310,9 @@ describe("a run ends", () => {
     let runs = 0;
     const [reached, closed] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
     onMessage = () => ((runs += 1), reached.resolve());
-    expect(await runner.run(PLUGIN, "m", null, nobody, AbortSignal.abort())).toEqual(down);
+    expect(await runner.run(PLUGIN, "m", null, nobody, AbortSignal.abort(), ALICE)).toEqual(down);
     const stopping = new AbortController();
-    const run = runner.run(PLUGIN, "m", null, nobody, stopping.signal);
+    const run = runner.run(PLUGIN, "m", null, nobody, stopping.signal, ALICE);
     await reached.promise;
     onClose = () => closed.resolve();
     stopping.abort();

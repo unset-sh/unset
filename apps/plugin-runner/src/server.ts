@@ -3,6 +3,7 @@
 // a call is, so no message names one. It checks no caller: the API is its only one.
 import type { RunOutcome } from "@unset-sh/plugin-sdk";
 import { isRequestId, probeAnswer } from "@unset-sh/server-kit";
+import { createPlaces } from "./places.ts";
 import type { Call, WorkerdRunner } from "./workerd.ts";
 
 const MAX_TIMEOUT_MS = 30_000;
@@ -18,10 +19,6 @@ const ANSWER_TIMEOUT_MS = 6_000;
 const MAX_ANSWER = 1 << 20;
 /** A package's name: the SHA-256 of its index. */
 const PLUGIN = /^[0-9a-f]{64}$/;
-/** Runs at once across every plugin, each a workerd process; a run past it answers `unavailable`. */
-export const MAX_RUNS = 4;
-/** Runs at once of one plugin, so no plugin takes every slot; a run past it answers `unavailable`. */
-export const MAX_PER_PLUGIN = 2;
 
 const unavailable = { ok: false, error: "unavailable" } as const;
 
@@ -83,31 +80,17 @@ function askCore(ws: Socket, { id, operation, input }: Call): Promise<unknown> {
   });
 }
 
-export function runnerServer(isolates: WorkerdRunner, report: Report = () => undefined) {
-  let running = 0;
-  const perPlugin = new Map<string, number>();
+/** `placeWaitMs` is PLACE_WAIT_MS unless a test shortens it. */
+export function runnerServer(isolates: WorkerdRunner, report: Report = () => undefined, placeWaitMs?: number) {
+  const takePlace = createPlaces(placeWaitMs);
   // Not ready while a stop lets the last runs finish, though still alive.
   const health = probeAnswer(() => Promise.resolve(isolates.takesRuns()));
-
-  /** Takes one of the slots for `plugin`, or answers null when none is free; the slot frees when called. */
-  const takeSlot = (plugin: string): (() => void) | null => {
-    const ofPlugin = perPlugin.get(plugin) ?? 0;
-    if (running >= MAX_RUNS || ofPlugin >= MAX_PER_PLUGIN) return null;
-    running += 1;
-    perPlugin.set(plugin, ofPlugin + 1);
-    return () => {
-      running -= 1;
-      const left = (perPlugin.get(plugin) ?? 1) - 1;
-      if (left === 0) perPlugin.delete(plugin);
-      else perPlugin.set(plugin, left);
-    };
-  };
 
   const start = async (ws: Socket, { plugin, module, input, timeoutMs, reqId }: RunMessage): Promise<void> => {
     const started = performance.now();
     const ended = (reason: string) =>
       report({ reason, ms: Math.round(performance.now() - started), ...(reqId === undefined ? {} : { reqId }) });
-    const free = takeSlot(plugin);
+    const free = await takePlace(plugin, ws.data.abort.signal);
     if (free === null) {
       ended("unavailable");
       ws.send(JSON.stringify({ type: "outcome", outcome: unavailable }));

@@ -786,7 +786,7 @@ describe("a member's run", () => {
     expect(kept && (await callCore(kept, "sh.unset.plugin.settings.read", {}))).toBe("denied");
   });
 
-  test("a member has two runs at once, and another member's are their own", async () => {
+  test("a member has one run at once, and another member's are their own", async () => {
     await install(ME, OPERATION_NAMES);
     await install(OTHER, OPERATION_NAMES);
     const started = Promise.withResolvers<undefined>();
@@ -803,7 +803,7 @@ describe("a member's run", () => {
     expect(await run(ME)).toBe("unavailable");
     expect(await run(OTHER)).toBe("ran");
     finish.resolve("done");
-    expect(await Promise.all(held)).toEqual(["done", "done"]);
+    expect(await Promise.all(held)).toEqual(Array.from({ length: LIMITS.runsAtOnce }, () => "done"));
     expect(await run(ME)).toBe("ran");
   });
 
