@@ -3,15 +3,15 @@
 import { Elysia, t } from "elysia";
 import type { Authorizer } from "../../shared/authz/index.ts";
 import { consentOf, isOperation } from "@unset-sh/plugin-contract";
-import type { Plugins } from "./broker.ts";
+import type { Plugins, PluginsWhenOff } from "./broker.ts";
 import { authz } from "../../shared/http/route-guards.ts";
 import { ALWAYS, problem } from "../../shared/http/problem.ts";
 import type { PasskeysPort } from "../security/passkey/contracts.ts";
 import type { SessionsPort } from "../session/contracts.ts";
 import {
-  AuthorChanged,
   InstallationChanged,
   InstallBody,
+  InstallConflict,
   InstallRefused,
   InvokeBody,
   NotRequested,
@@ -31,13 +31,15 @@ export type PluginDeps = {
   readonly sessions: Pick<SessionsPort, "current" | "viewer">;
   readonly authorizer: Authorizer;
   readonly passkeys: Pick<PasskeysPort, "gate">;
-  /** Undefined where no plugin runner is configured: the routes answer an empty list and 404. */
+  /** Undefined where no plugin runner is configured: nothing is offered, and running anything answers 404. */
   readonly plugins?: Plugins | undefined;
+  /** What stands in then for the caller's own installations. */
+  readonly pluginsWhenOff: PluginsWhenOff;
 };
 
 const manage = { resource: "account", action: "manage_security" } as const;
 
-export function plugin({ sessions, authorizer, passkeys, plugins }: PluginDeps) {
+export function plugin({ sessions, authorizer, passkeys, plugins, pluginsWhenOff }: PluginDeps) {
   return new Elysia({ name: "plugins" })
     .use(authz({ sessions, authorizer }))
     .get(
@@ -55,36 +57,37 @@ export function plugin({ sessions, authorizer, passkeys, plugins }: PluginDeps) 
           summary: "The plugins Core offers and the caller's installations",
           description:
             "Each plugin with its author and the operations it asks for, and what the caller installed and granted. " +
-            "An installation whose author changed since the caller consented runs nothing until they install it again.",
+            "An installation whose author changed since the caller consented runs nothing until they install it again. " +
+            "One that is not `enabled` is off because its removal did not finish. `withdrawn` names the caller's installations of plugins Core does not offer now: all of them while plugins are switched off.",
           tags: ["plugins"],
         },
       },
-      async ({ session }) => ({
-        data: (plugins === undefined ? [] : await plugins.list(session.did)).map(
-          ({ manifest, ui, installation, authorChanged, authorHandle }) => ({
-            name: manifest.name,
-            version: manifest.version,
-            title: manifest.title,
-            description: manifest.description,
-            author: manifest.author,
-            ...(authorHandle === null ? {} : { authorHandle }),
-            operations: manifest.operations.map((id) => ({
-              id,
-              consent: consentOf(id),
-            })),
-            ui,
-            ...(installation === null
-              ? {}
-              : {
-                  installation: {
-                    enabled: installation.enabled,
-                    operations: [...installation.operations],
-                    authorChanged,
-                  },
-                }),
-          }),
-        ),
-      }),
+      async ({ session }) => {
+        const { offered, withdrawn } = await (plugins ?? pluginsWhenOff).list(session.did);
+        const data = offered.map(({ manifest, ui, installation, authorChanged, authorHandle }) => ({
+          name: manifest.name,
+          version: manifest.version,
+          title: manifest.title,
+          description: manifest.description,
+          author: manifest.author,
+          ...(authorHandle === null ? {} : { authorHandle }),
+          operations: manifest.operations.map((id) => ({
+            id,
+            consent: consentOf(id),
+          })),
+          ui,
+          ...(installation === null
+            ? {}
+            : {
+                installation: {
+                  enabled: installation.enabled,
+                  operations: [...installation.operations],
+                  authorChanged,
+                },
+              }),
+        }));
+        return { data, withdrawn: [...withdrawn] };
+      },
     )
     .put(
       "/me/plugins/:name",
@@ -101,7 +104,7 @@ export function plugin({ sessions, authorizer, passkeys, plugins }: PluginDeps) 
           503: Refused[503],
           ...ALWAYS,
           400: NotRequested,
-          409: AuthorChanged,
+          409: InstallConflict,
         },
         detail: {
           summary: "Install a plugin, or change its grants",
@@ -111,7 +114,8 @@ export function plugin({ sessions, authorizer, passkeys, plugins }: PluginDeps) 
             "operation left out is revoked. A plugin added since is `not_found`. Installing, enabling, granting an " +
             "operation it did not hold, or consenting to an author not yet recorded needs a confirmation from the last " +
             "five minutes, as deleting the account does (`passkey_required`, or `sign_in_again` for a member with no " +
-            "way to confirm); revoking alone does not.",
+            "way to confirm); revoking alone does not. One whose removal did not finish is `removal_unfinished` unless " +
+            "`again` is true: what it kept is then deleted first, and it starts anew.",
           tags: ["plugins"],
         },
       },
@@ -120,8 +124,8 @@ export function plugin({ sessions, authorizer, passkeys, plugins }: PluginDeps) 
         const who = await sessions.viewer(request.headers);
         if (who === null) return status(401, problem(401, "no_session"));
         if (!body.operations.every(isOperation)) return status(400, problem(400, "not_requested"));
-        const { operations, author } = body;
-        const install = (confirmed: boolean) => plugins.install(who, params.name, operations, author, confirmed);
+        const { operations, author, again } = body;
+        const install = (confirmed: boolean) => plugins.install(who, params.name, operations, author, confirmed, again);
         let result = await install(false);
         if (!result.ok && result.reason === "unconfirmed") {
           const gate = await passkeys.gate(request.headers);
@@ -131,7 +135,8 @@ export function plugin({ sessions, authorizer, passkeys, plugins }: PluginDeps) 
         }
         if (result.ok) return status(204, undefined);
         if (result.reason === "unknown") return status(404, problem(404, "not_found"));
-        if (result.reason === "author_changed") return status(409, problem(409, "author_changed"));
+        if (result.reason === "author_changed" || result.reason === "removal_unfinished")
+          return status(409, problem(409, result.reason));
         if (result.reason === "not_requested") return status(400, problem(400, "not_requested"));
         return status(503, problem(503, "authorization_unavailable"));
       },
@@ -145,6 +150,7 @@ export function plugin({ sessions, authorizer, passkeys, plugins }: PluginDeps) 
           204: t.Undefined(),
           401: Refused[401],
           403: Refused[403],
+          404: Refused[404],
           503: RemoveUnavailable,
           ...ALWAYS,
         },
@@ -153,15 +159,21 @@ export function plugin({ sessions, authorizer, passkeys, plugins }: PluginDeps) 
           description:
             "Switches the plugin off, which revokes every grant it held, deletes what it stored for the caller, then the " +
             "installation. On a 503 the plugin stays installed, switched off; removing again finishes. " +
-            "Removing one not installed is harmless.",
+            "One not installed is `not_found`.",
           tags: ["plugins"],
         },
       },
       async ({ request, params, status }) => {
         const who = await sessions.viewer(request.headers);
         if (who === null) return status(401, problem(401, "no_session"));
-        const removed = plugins === undefined ? "removed" : await plugins.remove(who, params.name);
+        const removed =
+          plugins !== undefined
+            ? await plugins.remove(who, params.name)
+            : (await pluginsWhenOff.switchOff(who, params.name))
+              ? "data_unavailable"
+              : "not_installed";
         if (removed === "removed") return status(204, undefined);
+        if (removed === "not_installed") return status(404, problem(404, "not_found"));
         return status(503, problem(503, "plugin_data_unavailable"));
       },
     )

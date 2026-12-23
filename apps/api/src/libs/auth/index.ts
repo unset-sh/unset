@@ -14,7 +14,7 @@ import type { SessionSummary } from "../../modules/session/contracts.ts";
 import type { Logger } from "../../shared/log/index.ts";
 import type { StartResult } from "../atproto/oauth/grant.ts";
 import type { CompleteResult } from "./atproto-plugin.ts";
-import type { Auth } from "./better-auth.ts";
+import { asCaller, type Auth, readSession } from "./better-auth.ts";
 
 export { createAuth, TELEMETRY_VARIABLES, telemetryVariablesSet } from "./better-auth.ts";
 export { createAuthDatabase } from "./database.ts";
@@ -83,7 +83,7 @@ const notFresh = (error: unknown): boolean =>
 /** The longest browser description kept: a real one is a few hundred characters at most. */
 export const USER_AGENT_MAX = 512;
 
-function viewerOf(found: NonNullable<Awaited<ReturnType<Auth["api"]["getSession"]>>>): SessionViewer | null {
+function viewerOf(found: NonNullable<Awaited<ReturnType<typeof readSession>>>): SessionViewer | null {
   const did = parseDid(found.session.did);
   const userId = found.user.id.toLowerCase();
   const sessionId = found.session.id.toLowerCase();
@@ -96,7 +96,7 @@ function viewerOf(found: NonNullable<Awaited<ReturnType<Auth["api"]["getSession"
 }
 
 /** The member and their cached email answer from a session read; null when the ids do not hold their shape. */
-function emailMemberOf(found: NonNullable<Awaited<ReturnType<Auth["api"]["getSession"]>>>): EmailMember | null {
+function emailMemberOf(found: NonNullable<Awaited<ReturnType<typeof readSession>>>): EmailMember | null {
   const viewer = viewerOf(found);
   if (viewer === null) return null;
   const { emailVerified, emailCheckedAt } = found.user;
@@ -116,11 +116,10 @@ export type SessionsOptions = {
 
 export function createSessions(auth: Auth, options: SessionsOptions): Sessions {
   // One session read per request: the authz macro's `current` and a route's own `email` share it, keyed by the
-  // request's Headers object. `disableCookieCache` keeps every read on the database, so a session ended elsewhere is
-  // seen on the next request.
-  const reads = new WeakMap<Headers, ReturnType<Auth["api"]["getSession"]>>();
+  // request's Headers object. Each asks the database, so a session ended elsewhere is seen on the next request.
+  const reads = new WeakMap<Headers, ReturnType<typeof readSession>>();
   const get = async (headers: Headers) => {
-    const read = reads.get(headers) ?? auth.api.getSession({ headers, query: { disableCookieCache: true } });
+    const read = reads.get(headers) ?? readSession(auth, headers);
     reads.set(headers, read);
     const found = await read;
     const viewer = found === null ? null : viewerOf(found);
@@ -211,7 +210,7 @@ export function createSessions(auth: Auth, options: SessionsOptions): Sessions {
     email,
     async signOut(headers) {
       try {
-        const result = await auth.api.atprotoSignOut({ headers });
+        const result = await asCaller(auth, headers, () => auth.api.atprotoSignOut({ headers }));
         return result.ok ? "ok" : "failed";
       } catch (error) {
         if (unauthorized(error)) return "no_session";
@@ -222,10 +221,10 @@ export function createSessions(auth: Auth, options: SessionsOptions): Sessions {
     // Better Auth's `listSessions` answers only the caller's live sessions and asks for a fresh one. Its rows carry
     // each token; none leaves this file.
     async list(headers) {
-      const me = await auth.api.getSession({ headers, query: { disableCookieCache: true } });
+      const me = await readSession(auth, headers);
       if (me === null) return { ok: false, reason: "no_session" };
       try {
-        const rows = await auth.api.listSessions({ headers });
+        const rows = await asCaller(auth, headers, () => auth.api.listSessions({ headers }));
         const sessions = rows
           .map((row): SessionSummary => ({
             id: row.id,
@@ -250,13 +249,15 @@ export function createSessions(auth: Auth, options: SessionsOptions): Sessions {
     // the AT Protocol grant when it is the account's last (atproto-plugin.ts `atprotoSignOut`). Another browser's is
     // never the last, since this one stays, so the grant stays too.
     async end(headers, id) {
-      const me = await auth.api.getSession({ headers, query: { disableCookieCache: true } });
+      const me = await readSession(auth, headers);
       if (me === null) return "no_session";
       if (id === me.session.id) return "current";
       try {
-        const target = (await auth.api.listSessions({ headers })).find((row) => row.id === id);
+        const target = (await asCaller(auth, headers, () => auth.api.listSessions({ headers }))).find(
+          (row) => row.id === id,
+        );
         if (target === undefined) return "not_found";
-        await auth.api.revokeSession({ headers, body: { token: target.token } });
+        await asCaller(auth, headers, () => auth.api.revokeSession({ headers, body: { token: target.token } }));
         return "ok";
       } catch (error) {
         if (notFresh(error)) return "sign_in_again";
@@ -266,7 +267,7 @@ export function createSessions(auth: Auth, options: SessionsOptions): Sessions {
     },
 
     async endOthers(headers) {
-      const me = await auth.api.getSession({ headers, query: { disableCookieCache: true } });
+      const me = await readSession(auth, headers);
       if (me === null) return "no_session";
       const context = await auth.$context;
       const ended = (await context.internalAdapter.listSessions(me.user.id))
@@ -274,7 +275,7 @@ export function createSessions(auth: Auth, options: SessionsOptions): Sessions {
         .map((row) => row.id);
       await options.disconnectAgents(me.user.id);
       try {
-        await auth.api.revokeOtherSessions({ headers });
+        await asCaller(auth, headers, () => auth.api.revokeOtherSessions({ headers }));
       } catch (error) {
         if (unauthorized(error)) return "no_session";
         throw error;

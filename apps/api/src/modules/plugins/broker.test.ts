@@ -908,20 +908,20 @@ describe("an author change", () => {
     const { plugins, row } = setup({ enabled: true, operations: [], author: OLD });
     expect(await plugins.invoke(ALICE, "hello", null)).toBeNull();
     expect(await plugins.ui(ALICE, "hello")).toBeNull();
-    const [listed] = await plugins.list(ALICE);
+    const [listed] = (await plugins.list(ALICE)).offered;
     expect(listed?.authorChanged).toBe(true);
     expect(listed?.authorHandle).toBe("new.example");
 
     expect(await plugins.install(asUser(ALICE), "hello", [], NEW, true)).toEqual({ ok: true });
     expect(row()?.author).toBe(NEW);
-    expect((await plugins.list(ALICE))[0]?.authorChanged).toBe(false);
+    expect((await plugins.list(ALICE)).offered[0]?.authorChanged).toBe(false);
     expect(await plugins.invoke(ALICE, "hello", null)).toEqual({ ok: true, value: "ran" });
   });
 
   test("keeps a record that names no author off, until the member accepts one", async () => {
     const { plugins, row } = setup({ enabled: true, operations: [] });
     expect(await plugins.invoke(ALICE, "hello", null)).toBeNull();
-    expect((await plugins.list(ALICE))[0]?.authorChanged).toBe(true);
+    expect((await plugins.list(ALICE)).offered[0]?.authorChanged).toBe(true);
     await plugins.install(asUser(ALICE), "hello", [], NEW, true);
     expect(row()?.author).toBe(NEW);
     expect(await plugins.invoke(ALICE, "hello", null)).toEqual({ ok: true, value: "ran" });
@@ -948,8 +948,8 @@ describe("an author change", () => {
         throw new Error("network down");
       },
     });
-    expect((await failing.list(ALICE))[0]?.authorHandle).toBeNull();
-    expect((await plugins.list(ALICE))[0]?.installation).toBeNull();
+    expect((await failing.list(ALICE)).offered[0]?.authorHandle).toBeNull();
+    expect((await plugins.list(ALICE)).offered[0]?.installation).toBeNull();
   });
 
   test("refuses events, settings and Core calls for an installation consented to another author", async () => {

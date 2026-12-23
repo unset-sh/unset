@@ -191,7 +191,7 @@ export function createGraph(ports: GraphPorts) {
     }),
     unblock: lettingIn("block", graph.unblock),
     mute: locked(graph.mute),
-    chosen: locked(graph.chosen),
+    chosen: reading(graph.chosen),
     /** Adds `other` to the people the member picked (`on`), once an earlier removal is finished, or takes them off. */
     choose: async (me: Did, other: Did, on: boolean): Promise<Outcome<Removed>> => {
       if (!on) return unchoose(me, other);

@@ -22,6 +22,7 @@ const PLUGINS = {
   not_found: "plugins.not_found",
   not_requested: "plugins.not_requested",
   author_changed: "plugins.author_changed",
+  removal_unfinished: "plugins.removal_unfinished",
   invalid_request: "plugins.not_found",
   failed: "plugins.unavailable",
   passkey_required: "security.passkey_required",
@@ -39,13 +40,14 @@ const SETTINGS = { ...PLUGINS, plugin_data_unavailable: "plugins.settings_unavai
 
 export function createPlugins({ api, as }: BackendClient) {
   return {
-    /** The plugins Core offers and the member's installations of them. */
+    /** The plugins Core offers, the member's installations of them, and those of plugins it offers no longer. */
     plugins: (token: string, deadline: AbortSignal) =>
       answer(
         () => api.me.plugins.get(as(token, deadline)),
         PLUGINS,
         (data) => ({
           plugins: data.data,
+          withdrawn: data.withdrawn,
         }),
       ),
 
@@ -72,15 +74,22 @@ export function createPlugins({ api, as }: BackendClient) {
         }),
       ),
 
-    /** Installs a plugin, or changes its grants, to exactly `operations`, consenting to `author`, the DID the member saw. */
+    /**
+     * Installs a plugin, or changes its grants, to exactly `operations`, consenting to `author`, the DID the member saw.
+     * `again`: they chose to add one whose removal did not finish.
+     */
     installPlugin: (
       token: string,
       name: string,
       operations: readonly string[],
       author: string,
+      again: boolean,
       deadline: AbortSignal,
     ) =>
-      answer(() => api.me.plugins({ name }).put({ operations: [...operations], author }, as(token, deadline)), PLUGINS),
+      answer(
+        () => api.me.plugins({ name }).put({ operations: [...operations], author, again }, as(token, deadline)),
+        PLUGINS,
+      ),
 
     removePlugin: (token: string, name: string, deadline: AbortSignal) =>
       answer(() => api.me.plugins({ name }).delete(undefined, as(token, deadline)), PLUGINS),

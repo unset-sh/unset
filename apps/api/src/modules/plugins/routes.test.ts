@@ -110,6 +110,7 @@ describe("/me/plugins", () => {
           ui: UI_HASH,
         },
       ],
+      withdrawn: [],
     });
     expect((await call("GET", "/me/plugins/hello/ui")).status).toBe(404);
     expect((await call("POST", "/me/plugins/hello/invoke", { input: 1 })).status).toBe(404);
