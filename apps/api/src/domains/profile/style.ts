@@ -1,11 +1,10 @@
 // The member's chosen look: sh.unset.actor.style/self, public in their repo (packages/lexicons/lexicons/sh/unset/actor/style.json). Read
 // leniently, so no record, no field or a value this version does not know is the default look.
 import { sh } from "@unset-sh/lexicons";
-import { unreachable } from "../../shared/unreachable.ts";
 import type { Did } from "../identity/index.ts";
 import { readLeniently } from "./lenient-record.ts";
 import type { PublicRecordRead } from "../page/public-page.ts";
-import type { RecordStore, StoreFailure } from "./store.ts";
+import { createVersionedRecord, type RecordStore, type StoreFailure } from "./store.ts";
 
 const lexicon = sh.unset.actor.style;
 export const STYLE_COLLECTION = lexicon.$nsid;
@@ -51,24 +50,28 @@ export function withStyle(edit: Partial<MemberStyle>, existing: unknown, now: st
   return { ...kept, ...edit, $type: STYLE_COLLECTION, createdAt: kept.createdAt ?? now };
 }
 
-/** The caller's look, read from and written to their own repo with a compare-and-swap on the CID read. */
-export function createStyles(store: RecordStore<Readonly<Record<string, unknown>>, never>, now: () => string) {
+/** The caller's own look with its version (./store.ts `createVersionedRecord`). */
+export type OwnStyle = MemberStyle & { readonly cid: string };
+
+/** The caller's look, read from and written to their own repo. An edit names the version it was chosen over. */
+export function createStyles(store: RecordStore<Readonly<Record<string, unknown>>>, now: () => string) {
+  const record = createVersionedRecord(store);
   return {
-    async get(did: Did): Promise<{ ok: true; style: MemberStyle } | { ok: false; reason: StoreFailure }> {
-      const loaded = await store.load(did);
-      return loaded.ok ? { ok: true, style: readStyle(loaded.value) } : { ok: false, reason: loaded.failure };
+    async get(did: Did): Promise<{ ok: true; style: OwnStyle } | { ok: false; reason: StoreFailure }> {
+      const loaded = await record.load(did);
+      if (!loaded.ok) return { ok: false, reason: loaded.failure };
+      return { ok: true, style: { ...readStyle(loaded.value), cid: loaded.cid } };
     },
     async edit(
       did: Did,
       edit: Partial<MemberStyle>,
-    ): Promise<{ ok: true; style: MemberStyle } | { ok: false; reason: StoreFailure | "conflict" }> {
-      let written: Record<string, unknown> = {};
-      const saved = await store.save(did, (existing) => {
-        written = withStyle(edit, existing, now());
-        return { ok: true, record: written };
-      });
-      if (saved.ok) return { ok: true, style: readStyle(written) };
-      return "failure" in saved ? { ok: false, reason: saved.failure } : unreachable(saved.code);
+      cid: string,
+    ): Promise<{ ok: true; style: OwnStyle } | { ok: false; reason: StoreFailure | "conflict" }> {
+      const saved = await record.save(did, { cid, fields: Object.keys(edit) }, (existing) =>
+        withStyle(edit, existing, now()),
+      );
+      if (!saved.ok) return { ok: false, reason: saved.failure };
+      return { ok: true, style: { ...readStyle(saved.value), cid: saved.cid } };
     },
   };
 }

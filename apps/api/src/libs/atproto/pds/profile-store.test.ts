@@ -14,6 +14,8 @@ import { createProfileStore } from "./profile-store.ts";
 
 const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
 const NOW = "2026-11-24T02:00:00.000Z";
+/** The version of the record, whichever it is; the version tests name theirs. */
+const VERSION = expect.any(String) as string;
 const log: Logger = { info: () => undefined, warn: () => undefined, error: () => undefined, logError: () => undefined };
 
 /** Valid dag-cbor CIDs (sha256 of "r0".."r3"), one per revision of the record. */
@@ -120,27 +122,33 @@ function world(options: { restore?: () => never; answer?: (path: string) => Resp
       upload: createWebpUpload(pdsCall),
     },
   });
-  return { repo, puts, uploads, skipped, ended, profiles };
+  const version = () => (repo.value === null ? "" : cidOf(repo.cid));
+  /** An edit from a page opened just now, unless `cid` names the version of an older one. */
+  const edit = (change: Parameters<typeof profiles.edit>[1], cid = version()) => profiles.edit(DID, change, cid);
+  return { repo, puts, uploads, skipped, ended, profiles, version, edit };
 }
 
 describe("choosing an avatar", () => {
   test("a picture draft becomes the avatar in every frame, and null goes back to the generated one", async () => {
     const w = world();
-    await w.profiles.edit(DID, { displayName: "Alice" });
-    const chosen = await w.profiles.edit(DID, { avatar: DRAFT });
-    expect(chosen).toEqual({ ok: true, profile: { did: DID, displayName: "Alice", avatar: BLOB_CIDS[4] as string } });
+    await w.edit({ displayName: "Alice" });
+    const chosen = await w.edit({ avatar: DRAFT });
+    expect(chosen).toEqual({
+      ok: true,
+      profile: { did: DID, cid: VERSION, displayName: "Alice", avatar: BLOB_CIDS[4] as string },
+    });
     expect(w.uploads.at(-1)).toEqual({ type: "image/webp", bytes: [5] });
     expect(w.repo.value).toMatchObject({ generatedAvatar: GENERATED, avatar: { ref: { $link: BLOB_CIDS[4] } } });
-    expect(await w.profiles.edit(DID, { avatar: null })).toEqual({
+    expect(await w.edit({ avatar: null })).toEqual({
       ok: true,
-      profile: { did: DID, displayName: "Alice" },
+      profile: { did: DID, cid: VERSION, displayName: "Alice" },
     });
     expect(w.repo.value).toMatchObject({ avatar: GENERATED.circleDark });
   });
 
   test("a draft that expired or is someone else's is refused and nothing is written", async () => {
     const w = world();
-    expect(await w.profiles.edit(DID, { avatar: "00000000-0000-4000-8000-000000000000" })).toEqual({
+    expect(await w.edit({ avatar: "00000000-0000-4000-8000-000000000000" })).toEqual({
       ok: false,
       reason: "avatar_refused",
       code: "image_draft_missing",
@@ -152,13 +160,19 @@ describe("choosing an avatar", () => {
 describe("reading the profile", () => {
   test("a member with no record yet has a profile with no name", async () => {
     const { profiles } = world({ handle: "alice.example.com" });
-    expect(await profiles.get(DID)).toEqual({ ok: true, profile: { did: DID, handle: "alice.example.com" } });
+    expect(await profiles.get(DID)).toEqual({
+      ok: true,
+      profile: { did: DID, cid: VERSION, handle: "alice.example.com" },
+    });
   });
 
   test("the stored name shows; an unverified handle is left out", async () => {
     const w = world();
     w.repo.value = { $type: "sh.unset.actor.profile", displayName: "Alice", createdAt: NOW };
-    expect(await w.profiles.get(DID)).toEqual({ ok: true, profile: { did: DID, displayName: "Alice" } });
+    expect(await w.profiles.get(DID)).toEqual({
+      ok: true,
+      profile: { did: DID, cid: VERSION, displayName: "Alice" },
+    });
   });
 
   test("a dead grant ends the sessions and answers session_ended", async () => {
@@ -194,9 +208,9 @@ describe("reading the profile", () => {
 describe("editing the profile", () => {
   test("a first profile is created with the name and createdAt, swapping on no record", async () => {
     const w = world();
-    expect(await w.profiles.edit(DID, { displayName: " Alice " })).toEqual({
+    expect(await w.edit({ displayName: " Alice " })).toEqual({
       ok: true,
-      profile: { did: DID, displayName: "Alice" },
+      profile: { did: DID, cid: VERSION, displayName: "Alice" },
     });
     expect(w.puts).toHaveLength(1);
     expect(w.puts[0]).toMatchObject({
@@ -218,11 +232,11 @@ describe("editing the profile", () => {
 
   test("the record holding the avatar is read back as JSON and edited again without new uploads", async () => {
     const w = world();
-    await w.profiles.edit(DID, { displayName: "Alice" });
+    await w.edit({ displayName: "Alice" });
     const first = w.repo.value;
-    expect(await w.profiles.edit(DID, { description: "Designer" })).toEqual({
+    expect(await w.edit({ description: "Designer" })).toEqual({
       ok: true,
-      profile: { did: DID, displayName: "Alice", description: "Designer" },
+      profile: { did: DID, cid: VERSION, displayName: "Alice", description: "Designer" },
     });
     expect(w.uploads).toHaveLength(4);
     expect(w.repo.value).toEqual({ ...first, description: "Designer" });
@@ -238,9 +252,9 @@ describe("editing the profile", () => {
             )
           : null,
     });
-    expect(await w.profiles.edit(DID, { displayName: "Alice" })).toEqual({
+    expect(await w.edit({ displayName: "Alice" })).toEqual({
       ok: true,
-      profile: { did: DID, displayName: "Alice" },
+      profile: { did: DID, cid: VERSION, displayName: "Alice" },
     });
     expect(w.repo.value).toEqual({ $type: "sh.unset.actor.profile", displayName: "Alice", createdAt: NOW });
     expect(w.skipped).toEqual(["scope_missing"]);
@@ -251,7 +265,7 @@ describe("editing the profile", () => {
     const w = world({
       answer: (path) => (path === "/xrpc/com.atproto.repo.uploadBlob" ? new Response("down", { status: 502 }) : null),
     });
-    expect((await w.profiles.edit(DID, { displayName: "Alice" })).ok).toBe(true);
+    expect((await w.edit({ displayName: "Alice" })).ok).toBe(true);
     expect(w.repo.value).toEqual({ $type: "sh.unset.actor.profile", displayName: "Alice", createdAt: NOW });
     expect(w.skipped).toEqual(["pds_unreachable"]);
   });
@@ -266,7 +280,7 @@ describe("editing the profile", () => {
       generatedAvatar: GENERATED,
       createdAt: "2026-10-01T00:00:00.000Z",
     };
-    await w.profiles.edit(DID, { displayName: "New" });
+    await w.edit({ displayName: "New" });
     expect(w.repo.value).toEqual({
       $type: "sh.unset.actor.profile",
       displayName: "New",
@@ -275,9 +289,9 @@ describe("editing the profile", () => {
       generatedAvatar: GENERATED,
       createdAt: "2026-10-01T00:00:00.000Z",
     });
-    expect(await w.profiles.edit(DID, { displayName: "" })).toEqual({
+    expect(await w.edit({ displayName: "" })).toEqual({
       ok: true,
-      profile: { did: DID, description: "Designer" },
+      profile: { did: DID, cid: VERSION, description: "Designer" },
     });
     expect(w.repo.value).not.toHaveProperty("displayName");
   });
@@ -290,9 +304,9 @@ describe("editing the profile", () => {
       generatedAvatar: GENERATED,
       createdAt: NOW,
     };
-    expect(await w.profiles.edit(DID, { description: "  Designer\nand writer \n" })).toEqual({
+    expect(await w.edit({ description: "  Designer\nand writer \n" })).toEqual({
       ok: true,
-      profile: { did: DID, displayName: "Alice", description: "Designer\nand writer" },
+      profile: { did: DID, cid: VERSION, displayName: "Alice", description: "Designer\nand writer" },
     });
     expect(w.repo.value).toEqual({
       $type: "sh.unset.actor.profile",
@@ -313,7 +327,7 @@ describe("editing the profile", () => {
     });
     const original = { $type: "sh.unset.actor.profile", displayName: "Old", createdAt: NOW };
     w.repo.value = original;
-    expect(await w.profiles.edit(DID, { displayName: "New" })).toEqual({ ok: false, reason: "conflict" });
+    expect(await w.edit({ displayName: "New" })).toEqual({ ok: false, reason: "conflict" });
     expect(w.repo.value).toEqual(original);
   });
 
@@ -321,19 +335,61 @@ describe("editing the profile", () => {
     const w = world();
     w.repo.value = { $type: "sh.unset.actor.profile", displayName: "Old", createdAt: NOW };
     w.repo.cid = 3;
-    await w.profiles.edit(DID, { displayName: "New" });
+    await w.edit({ displayName: "New" });
     expect(w.puts[0]?.swapRecord).toBe(CIDS[3]);
+  });
+
+  test("the later of two tabs opened on one profile is a conflict in any field, the avatar too, and writes nothing", async () => {
+    for (const first of [null, { $type: "sh.unset.actor.profile", displayName: "Old", createdAt: NOW }]) {
+      const w = world();
+      w.repo.value = first;
+      const read = await w.profiles.get(DID);
+      if (!read.ok) throw new Error(read.reason);
+      const { cid: opened } = read.profile;
+      const saved = await w.edit({ displayName: "First" }, opened);
+      if (!saved.ok) throw new Error(saved.reason);
+      for (const later of [{ displayName: "Second" }, { description: "Second" }, { avatar: DRAFT }])
+        expect(await w.edit(later, opened)).toEqual({ ok: false, reason: "conflict" });
+      expect(w.puts).toHaveLength(1);
+      // The version a save answers is the one to edit next.
+      expect(await w.edit({ displayName: "Second" }, saved.profile.cid)).toMatchObject({ ok: true });
+    }
+  });
+
+  test("a profile another app wrote since the page was opened is kept, whatever it changed", async () => {
+    const w = world();
+    await w.edit({ displayName: "Alice" });
+    const opened = w.version();
+    const theirs = { ...w.repo.value, pronouns: "they/them" };
+    w.repo.value = theirs;
+    w.repo.cid += 1;
+    for (const change of [{ displayName: "Bea" }, { avatar: DRAFT }])
+      expect(await w.edit(change, opened)).toEqual({ ok: false, reason: "conflict" });
+    expect(w.repo.value).toEqual(theirs);
+  });
+
+  test("an edit sent again after its answer was lost is saved already, not a conflict", async () => {
+    const w = world();
+    await w.edit({ displayName: "Alice", description: "Old" });
+    for (const change of [{ displayName: "Bea", description: "" }, { avatar: DRAFT }, { avatar: null }]) {
+      const opened = w.version();
+      const saved = await w.edit(change, opened);
+      const writes = w.puts.length;
+      expect(saved.ok).toBe(true);
+      expect(await w.edit(change, opened)).toEqual(saved);
+      expect(w.puts).toHaveLength(writes);
+    }
   });
 
   test("a refused field never reaches the PDS, and the refusal names it", async () => {
     const w = world();
-    expect(await w.profiles.edit(DID, { displayName: "a‮b" })).toEqual({
+    expect(await w.edit({ displayName: "a‮b" })).toEqual({
       ok: false,
       reason: "field_refused",
       field: "displayName",
       code: "text_invalid",
     });
-    expect(await w.profiles.edit(DID, { displayName: "Alice", description: "a".repeat(257) })).toEqual({
+    expect(await w.edit({ displayName: "Alice", description: "a".repeat(257) })).toEqual({
       ok: false,
       reason: "field_refused",
       field: "description",
@@ -353,9 +409,9 @@ describe("editing the profile", () => {
       size: 10,
     };
     w.repo.value = { $type: "sh.unset.actor.profile", avatar, generatedAvatar: GENERATED, createdAt: NOW };
-    expect(await w.profiles.edit(DID, { displayName: "Alice" })).toEqual({
+    expect(await w.edit({ displayName: "Alice" })).toEqual({
       ok: true,
-      profile: { did: DID, displayName: "Alice", avatar: avatar.ref.$link },
+      profile: { did: DID, cid: VERSION, displayName: "Alice", avatar: avatar.ref.$link },
     });
     expect(w.repo.value).toEqual({
       $type: "sh.unset.actor.profile",
@@ -369,7 +425,7 @@ describe("editing the profile", () => {
   test("a stored record another client broke keeps the broken field and saves the edited one", async () => {
     const w = world();
     w.repo.value = { $type: "sh.unset.actor.profile", description: 7, createdAt: NOW };
-    expect(await w.profiles.edit(DID, { displayName: "Alice" })).toMatchObject({
+    expect(await w.edit({ displayName: "Alice" })).toMatchObject({
       ok: true,
       profile: { displayName: "Alice" },
     });

@@ -3,7 +3,7 @@
 // kept in their repo through the API so it travels with the account. Plain forms, so both work with no script. A refused
 // look comes back as it was chosen (`attempted`), over what the page has now.
 import { fail } from "@sveltejs/kit";
-import { messageOf } from "#lib/errors/index.ts";
+import { AppError, messageOf } from "#lib/errors/index.ts";
 import { isAccent, isTypography, type PageStyle } from "#lib/page-style/choices.ts";
 import { services } from "#lib/server/compose.ts";
 import { memberOf } from "#lib/server/route.ts";
@@ -12,12 +12,18 @@ import { single } from "#lib/server/sign-in/sign-in.ts";
 import { isTheme, themeOr } from "#lib/theme.ts";
 import type { Actions, PageServerLoad } from "./$types";
 
-export const load: PageServerLoad = async ({ cookies, locals }) => {
+export const load: PageServerLoad = async ({ request, cookies, locals }) => {
   const theme = cookies.get("__Host-theme");
-  const look = await services().accounts.style(memberOf(locals).token, locals.deadline);
+  const look = await services()
+    .accounts.style(memberOf(locals).token, locals.deadline)
+    .catch((cause: unknown) => {
+      // The page after a save still shows what was chosen when the look cannot be read.
+      if (request.method === "POST" && cause instanceof AppError && cause.code === "service.unavailable") return null;
+      throw cause;
+    });
   return {
     theme: themeOr(theme),
-    pageStyle: look.ok ? look.style : null,
+    pageStyle: look?.ok === true ? look.style : null,
   };
 };
 
@@ -36,24 +42,30 @@ export const actions = {
     if (!isAccent(accent) || !isTypography(typography)) {
       return fail(400, { styleError: messageOf("prefs.invalid") });
     }
+    // The version the choice was made over, empty for no look yet. A form that names none, as one from an older page, or
+    // two is refused as one over an older version is.
+    const cid = single(form, "was-cid");
     const edit: Partial<{ -readonly [K in keyof PageStyle]: PageStyle[K] }> = {};
     const was = { accent: single(form, "was-accent"), typography: single(form, "was-typography") };
     if (accent !== was.accent) edit.accent = accent;
     if (typography !== was.typography) edit.typography = typography;
-    if (Object.keys(edit).length === 0) return { styleSaved: { accent, typography }, unchanged: true };
-    const saved = await services().accounts.setStyle(memberOf(locals).token, edit, locals.deadline);
+    if (Object.keys(edit).length === 0) return { styleSaved: { accent, typography, cid }, unchanged: true };
+    const saved =
+      cid === null
+        ? { ok: false as const, code: "style.conflict" as const }
+        : await services().accounts.setStyle(memberOf(locals).token, { ...edit, cid }, locals.deadline);
     if (!saved.ok) {
       const refused = { styleError: messageOf(saved.code), attempted: edit };
-      if (saved.code === "style.conflict") {
-        const now = await services().accounts.style(memberOf(locals).token, locals.deadline);
-        return fail(409, { ...refused, ...(now.ok ? { current: now.style } : {}) });
-      }
-      // What the form was opened on, for a page whose own read of the look fails as well.
+      // What the form was opened on, so the page never takes a newer look for it unsaid.
       const opened =
         isAccent(was.accent) && isTypography(was.typography)
-          ? { accent: was.accent, typography: was.typography }
-          : null;
-      return fail(400, { ...refused, ...(opened === null ? {} : { opened }) });
+          ? { opened: { accent: was.accent, typography: was.typography, cid } }
+          : {};
+      if (saved.code !== "style.conflict") return fail(400, { ...refused, ...opened });
+      const now = await services()
+        .accounts.style(memberOf(locals).token, locals.deadline)
+        .catch(() => null);
+      return fail(409, { ...refused, ...(now?.ok === true ? { current: now.style } : opened) });
     }
     return { styleSaved: saved.style };
   },
