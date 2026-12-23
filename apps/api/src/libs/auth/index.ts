@@ -12,7 +12,6 @@ import { deviceLabel, storedDevice } from "../../utils/device-label.ts";
 import { askedBy, type Did, parseDid } from "../../shared/identity/index.ts";
 import type { SessionSummary } from "../../modules/session/contracts.ts";
 import type { Logger } from "../../shared/log/index.ts";
-import { StoreError } from "../../shared/store-error.ts";
 import type { StartResult } from "../atproto/oauth/grant.ts";
 import type { CompleteResult } from "./atproto-plugin.ts";
 import { asCaller, type Auth, lookAtSession, readSession, signInUnfinished } from "./better-auth.ts";

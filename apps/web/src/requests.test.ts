@@ -1,4 +1,4 @@
-// What every request to the built server keeps, whatever kind of answer it gets: the renewed session cookie, the
+// What every request to the built server keeps, whatever kind of answer it gets: the session cookie left as it is, the
 // security headers, redirects to our own paths, one member's data only, deadlines, and other protocols' exact bytes.
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";

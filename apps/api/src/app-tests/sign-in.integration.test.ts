@@ -2530,7 +2530,7 @@ describe("sign-in and session", () => {
         await admin(`SELECT extract(epoch FROM "expiresAt" - now())::int FROM auth.session WHERE token = '${stored}'`),
       );
     expect(Math.abs((await secondsLeft()) - SESSION_EXPIRES_IN_S)).toBeLessThan(60);
-    // The session check answers that end, so web's cookie can end with it.
+    // The session check answers that end, for web's kept answers.
     const info = (await (await call("GET", "/me/session", { headers: bearer(token) })).json()) as { expiresAt: string };
     expect(Math.abs((Date.parse(info.expiresAt) - Date.now()) / 1000 - SESSION_EXPIRES_IN_S)).toBeLessThan(60);
     // Used within a day of its renewal: unchanged.
