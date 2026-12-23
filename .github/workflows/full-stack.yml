@@ -83,6 +83,7 @@ jobs:
             -w /app pds-setup test ./deploy/environments/chatbrowser/space-copy.check.ts
           docker compose -p chatbrowser run --rm -T --entrypoint bun \
             -w /app pds-setup test ./apps/api/src/libs/atproto/spaces.check.ts \
+              ./apps/api/src/libs/atproto/space-reader.check.ts \
               ./apps/api/src/libs/atproto/pds-contract.check.ts ./apps/api/src/libs/atproto/new-card-race.check.ts
       - name: Service logs on failure
         if: failure()

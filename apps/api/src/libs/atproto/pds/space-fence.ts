@@ -3,10 +3,9 @@
 // RecordNotFound and RecordAlreadyExists). So each batch deletes the newest fence record and creates the next under a
 // key used once: of all batches built on the same read, one lands. See docs/decisions/0024.
 import { TID } from "@atproto/common-web";
-import type { Agent } from "@atproto/api";
+import type { Client } from "@atproto/lex-client";
 import { sh } from "@unset-sh/lexicons";
-import type { Did } from "../../../shared/identity/index.ts";
-import { isNotFound, type Json, xrpc } from "./space-client.ts";
+import { isNotFound, recordKeys } from "./space-client.ts";
 
 const FENCE = sh.unset.fence.$type;
 /** Created by the first fenced batch and never deleted: without it a late first batch would find nothing in its way. */
@@ -24,12 +23,9 @@ export type FenceWrite =
 export type Fence = { readonly begun: boolean; readonly newest: string | undefined };
 
 /** The space's fence. Read it before anything a batch is judged by. */
-export async function readFence(agent: Agent, did: Did, space: string): Promise<Fence> {
+export async function readFence(client: Client, space: string): Promise<Fence> {
   try {
-    const data = await xrpc(agent, "com.atproto.space.listRecords", {
-      query: { space, repo: did, collection: FENCE, limit: 100 },
-    });
-    const keys = (Array.isArray(data.records) ? (data.records as Json[]) : []).map((record) => String(record.rkey));
+    const keys = await recordKeys(client, space, FENCE);
     return {
       begun: keys.includes(FIRST),
       newest: keys

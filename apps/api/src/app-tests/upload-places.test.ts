@@ -46,13 +46,13 @@ const PIXELS = { width: 4, height: 3 };
 /** The API with a member per `x-member` header, whose picture work ends when the test says so. */
 function server(
   waitMs: number,
-  upload?: () => Promise<UploadResult>,
+  upload?: (did: Did, picture: Uint8Array) => Promise<UploadResult>,
   bodyMs?: number,
   trust: Partial<ReturnType<typeof testDeps>["trust"]> = {},
 ) {
   const working: ((result: UploadResult) => void)[] = [];
   const started = { count: 0, more: () => {} };
-  const work =
+  const work: NonNullable<typeof upload> =
     upload ??
     (() =>
       new Promise<UploadResult>((done) => {
@@ -76,7 +76,7 @@ function server(
       images: {
         open: true,
         upload: work,
-        reuse: work,
+        reuse: (did) => work(did, new Uint8Array(0)),
       },
     }),
     quiet,
@@ -187,6 +187,26 @@ describe("uploads at once", () => {
     expect(statuses).toEqual([401, 500, 401, 500, 401, 500]);
     works = true;
     expect((await send("a")).status).toBe(201);
+  });
+
+  test("a picture's memory is given back once it is answered, whether it became a draft, was refused or failed", async () => {
+    const pictures: Uint8Array[] = [];
+    const sizes: number[] = [];
+    const answers = [
+      async () => DRAFT,
+      async () => ({ ok: false, code: "refused" }) as const,
+      () => Promise.reject(new Error("the store is gone")),
+    ];
+    const { send } = server(LONG_MS, async (_did, picture) => {
+      pictures.push(picture);
+      sizes.push(picture.byteLength);
+      return (answers[pictures.length - 1] as (typeof answers)[number])();
+    });
+    const statuses: number[] = [];
+    for (let at = 0; at < answers.length; at += 1) statuses.push((await send("a")).status);
+    expect(statuses).toEqual([201, 422, 500]);
+    expect(sizes).toEqual([16, 16, 16]);
+    expect(pictures.map(({ byteLength }) => byteLength)).toEqual([0, 0, 0]);
   });
 
   test("as many slow senders as fit in memory are cut off, and the pictures waiting behind them land", async () => {

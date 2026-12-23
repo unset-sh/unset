@@ -1,7 +1,6 @@
 // How much of a server's answers one read takes. The servers here are hostile or very full; the calls, the session and
 // the readers are the real ones over a fake network.
 import { describe, expect, test } from "bun:test";
-import { P256Keypair } from "@atproto/crypto";
 import { spacesOf } from "../../modules/account/export.ts";
 import { endedInMemory } from "../../modules/graph/test-world.ts";
 import { createGraph, type GraphPorts } from "../../modules/graph/graph.ts";
@@ -10,6 +9,8 @@ import type { Logger } from "../../shared/log/index.ts";
 import { boundAtprotoFetch } from "./bounded-fetch.ts";
 import { createCardRepo } from "./pds/card-repo.ts";
 import { createPdsCall } from "./pds/pds-call.ts";
+import { memberClient } from "./pds/repo-client.ts";
+import type { PdsOperation } from "./pds/repo-record.ts";
 import {
   createForeignSpaceWrites,
   createMemberRecordsCleanup,
@@ -20,7 +21,8 @@ import {
   createSpaceFinder,
 } from "./pds/space-repo.ts";
 import { online } from "./identity.fake.ts";
-import { createSpaceReader } from "./space-reader.ts";
+import { spaceHost } from "./space-host.fake.ts";
+import { onePerCall } from "./space-reader.ts";
 
 const ME = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
 const STRANGER = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb" as Did;
@@ -35,13 +37,14 @@ const LISTINGS = ["repo.listRecords", "space.listRecords", "memberspace.listMemb
 /** The member's own PDS, whose listings `pages` answers, and how many pages were asked for. */
 function memberPds(pages: Pages, { callTimeoutMs, most = 300 }: { callTimeoutMs?: number; most?: number } = {}) {
   const asked = { pages: 0 };
+  let tokens = 0;
   const answer = async (input: string | URL | Request) => {
     const url = new URL(input instanceof Request ? input.url : input);
     const method = url.pathname.slice("/xrpc/com.atproto.".length);
     if (method === "space.listSpaces") {
       return Response.json({ spaces: [{ space: `at:space/${ME}/${url.searchParams.get("spaceType")}/self` }] });
     }
-    if (method === "space.getDelegationToken") return Response.json({ token: "delegation" });
+    if (method === "space.getDelegationToken") return Response.json({ token: `delegation-${(tokens += 1)}` });
     if (LISTINGS.includes(method)) {
       asked.pages += 1;
       // A read without a bound must fail the test, not hang it.
@@ -71,34 +74,33 @@ async function network(
   pages: (repo: Did) => Pages,
   writers: Pages = () => Response.json({ repos: [{ repo: STRANGER }, { repo: FRIEND }] }),
 ) {
-  const key = (await P256Keypair.create()).did().slice("did:key:".length);
+  const host = await spaceHost();
   const asked: string[] = [];
-  const reader = createSpaceReader(
+  const authorized: string[] = [];
+  const reader = onePerCall(
     online({
       pdsCall,
-      fetch: async (input) => {
+      fetch: async (input, init) => {
         const url = new URL(input instanceof Request ? input.url : String(input));
         if (url.host === "plc.test") {
           const did = decodeURIComponent(url.pathname.slice(1));
           return Response.json({
             "@context": ["https://www.w3.org/ns/did/v1"],
             id: did,
-            verificationMethod: [
-              { id: `${did}#atproto_kem`, type: "Multikey", controller: did, publicKeyMultibase: key },
-            ],
+            verificationMethod: [host.verificationMethod(did)],
             service: [{ id: "#atproto_pds", type: "AtprotoPersonalDataServer", serviceEndpoint: "https://pds.test" }],
           });
         }
         const method = url.pathname.slice("/xrpc/com.atproto.space.".length);
         const repo = url.searchParams.get("repo") as Did;
-        if (method === "authorizeSpaceSync") return Response.json({ credential: "credential" });
+        if (method === "authorizeSpaceSync") {
+          authorized.push(url.host);
+          return host.credential({ input, init });
+        }
         if (method === "listWriters") return writers(url.searchParams);
         if (method === "getRecord") {
           return repo === FRIEND && url.searchParams.get("collection") === "sh.unset.graph.friendRequest"
-            ? Response.json({
-                cid: CID,
-                value: { subject: ME, createdAt: "2026-12-05T12:00:00.000Z", requestId: "r1" },
-              })
+            ? host.record({ input, init }, { subject: ME, createdAt: "2026-12-05T12:00:00.000Z", requestId: "r1" })
             : Response.json({ error: "RecordNotFound" }, { status: 400 });
         }
         asked.push(repo);
@@ -107,7 +109,7 @@ async function network(
       },
     }),
   );
-  return { asked, reader };
+  return { asked, authorized, reader };
 }
 
 const next = (query: URLSearchParams) => Number(query.get("cursor") ?? 0) + 1;
@@ -115,6 +117,7 @@ const entry = (rkey: string, value: unknown = {}) => ({
   uri: `at://${ME}/sh.unset.card/${rkey}`,
   did: `did:plc:${rkey.padEnd(24, "a")}`,
   read: true,
+  write: false,
   rkey,
   cid: CID,
   value,
@@ -130,7 +133,10 @@ const heavy: Pages = (query) =>
   });
 /** The same size of text, all of it empty arrays, which fill many times their length in memory. */
 const hollow: Pages = (query) =>
-  new Response(`{"${listOf(query)}":[{"rkey":"a","value":[${"[],".repeat(330_000)}[]]}],"cursor":"${next(query)}"}`);
+  new Response(
+    `{"${listOf(query)}":[{"uri":"at://${ME}/sh.unset.card/a","did":"${STRANGER}","read":true,"write":false,` +
+      `"rkey":"a","cid":"${CID}","value":[${"[],".repeat(330_000)}[]]}],"cursor":"${next(query)}"}`,
+  );
 /** `count` small records, 100 to a page, as an ordinary PDS lists them. */
 const full =
   (count: number): Pages =>
@@ -156,12 +162,12 @@ const large =
 /** More than one answer may hold (bounded-fetch.ts). */
 const TOO_LARGE = 1024 * 1024 + 1;
 
-/** Pages of one entry without a key or CID that never end, `ms` apart. */
+/** Pages of one entry that never end, `ms` apart. */
 const slowly =
   (ms: number): Pages =>
   async (query) => {
     await Bun.sleep(ms);
-    return Response.json({ [listOf(query)]: [{ value: {} }], cursor: String(next(query)) });
+    return Response.json({ [listOf(query)]: [entry("a")], cursor: String(next(query)) });
   };
 
 /** No page is asked for any more: the one under way may still be counted, and then nothing is. */
@@ -177,7 +183,7 @@ const listings: [string, (pdsCall: PdsCall) => Promise<{ ok: boolean; failure?: 
   ["the private records", async (call) => sized(await createPrivateRecords(call).list(ME, "sh.unset.bookmark"))],
   ["the private cards", async (call) => sized(await createSpaceCardRepo(call).listRecords(ME, "sh.unset.card"))],
   ["the public cards", async (call) => sized(await createCardRepo(call).listRecords(ME, "sh.unset.card"))],
-  ["the public copies", async (call) => sized(await createPublicRecords(call).list(ME, "sh.unset.graph.follow"))],
+  ["the public copies", async (call) => sized(await createPublicRecords(call).list(ME, "sh.unset.card"))],
   ["a member list", async (call) => sized(await createMemberLists(call, silent).list(ME, "sh.unset.space.friends"))],
 ];
 function sized(
@@ -185,6 +191,31 @@ function sized(
 ) {
   return result.ok ? { ok: true, size: (result.value ?? result.records ?? []).length } : result;
 }
+
+/** Pages that do not say all they should. Each holds one good entry, so a listing of size 1 is a part taken for the whole. */
+const incomplete: [string, (query: URLSearchParams) => object][] = [
+  ["an entry that is nothing", () => ({ entries: [entry("a"), null] })],
+  ["an entry that is a list", () => ({ entries: [entry("a"), []] })],
+  ["an entry that names nothing", () => ({ entries: [entry("a"), { value: {} }] })],
+  [
+    "an entry under no usable name",
+    () => ({
+      entries: [entry("a"), { ...entry("b"), rkey: "b/c", did: "nobody", uri: `at://${ME}/sh.unset.card/b/c` }],
+    }),
+  ],
+  [
+    "an entry without its version, or without what a member may do",
+    () => ({ entries: [entry("a"), { ...entry("b"), cid: "bafyreicid", read: "yes" }] }),
+  ],
+  ["a cursor that is a number", () => ({ entries: [entry("a")], cursor: 2 })],
+  ["a cursor that is null", () => ({ entries: [entry("a")], cursor: null })],
+];
+const pageOf =
+  (made: (query: URLSearchParams) => object): Pages =>
+  (query) => {
+    const { entries, ...rest } = made(query) as { entries: unknown };
+    return Response.json({ [listOf(query)]: entries, ...rest });
+  };
 
 describe.each(listings)("%s", (_name, list) => {
   test("that never end are unavailable after 16 MB", async () => {
@@ -209,6 +240,16 @@ describe.each(listings)("%s", (_name, list) => {
     expect(await list(pdsCall)).toEqual({ ok: false, failure: "pds_unreachable" });
   });
 
+  test.each(incomplete)("with %s are unavailable, never listed without it", async (_what, made) => {
+    expect(await list(memberPds(pageOf(made)).pdsCall)).toEqual({ ok: false, failure: "pds_unreachable" });
+  });
+
+  test("whose content is odd are listed all the same", async () => {
+    const odd = [null, 7, "text", [], { $type: 1 }, JSON.parse('{"__proto__": {}}') as unknown];
+    const { pdsCall } = memberPds(pageOf(() => ({ entries: odd.map((value, at) => entry(`k${at}`, value)) })));
+    expect(await list(pdsCall)).toEqual({ ok: true, size: odd.length });
+  });
+
   test("that repeat a cursor are unavailable", async () => {
     const { asked, pdsCall } = memberPds((query) =>
       Response.json({ [listOf(query)]: [entry("a")], cursor: next(query) % 2 === 0 ? "2" : "1" }),
@@ -218,7 +259,7 @@ describe.each(listings)("%s", (_name, list) => {
   });
 
   test("stop being asked for once the call's time is over", async () => {
-    // Entries nobody can use, a new cursor each time, and a server that takes its time.
+    // A new cursor each time, and a server that takes its time.
     const { asked, pdsCall } = memberPds(slowly(5), { callTimeoutMs: 40 });
     expect(await list(pdsCall)).toEqual({ ok: false, failure: "pds_unreachable" });
     await expectQuiet(asked);
@@ -254,6 +295,37 @@ describe("records others wrote in a space", () => {
     });
   });
 
+  test.each(incomplete)("with %s are unavailable", async (_what, made) => {
+    const { reader } = await network(memberPds(full(0)).pdsCall, () => pageOf(made));
+    expect(await reader.list(ME, space, STRANGER, "sh.unset.graph.notice")).toEqual({
+      ok: false,
+      reason: "unavailable",
+    });
+  });
+
+  test.each([
+    ["an entry that is nothing", { repos: [{ repo: FRIEND }, null] }],
+    ["an entry that names nobody", { repos: [{ repo: FRIEND }, {}] }],
+    ["an entry under no usable name", { repos: [{ repo: FRIEND }, { repo: "nobody" }] }],
+    ["a removal of nobody", { repos: [{ repo: FRIEND }, { $type: "com.atproto.space.defs#repoRemoved" }] }],
+    ["a cursor that is a number", { repos: [{ repo: FRIEND }], cursor: 5 }],
+    ["a cursor that is null", { repos: [{ repo: FRIEND }], cursor: null }],
+  ])("have writers that are unavailable with %s", async (_what, answer) => {
+    const { reader } = await network(
+      memberPds(full(0)).pdsCall,
+      () => full(0),
+      () => Response.json(answer),
+    );
+    expect(await reader.writers(ME, space, 100)).toEqual({ ok: false, reason: "unavailable" });
+  });
+
+  test("have a writer unset cannot resolve named with the rest, who must not cost the owner the page", async () => {
+    const odd = "did:web:localhost%3A3000";
+    const answer = () => Response.json({ repos: [{ repo: odd }, { repo: FRIEND }] });
+    const { reader } = await network(memberPds(full(0)).pdsCall, () => full(0), answer);
+    expect(await reader.writers(ME, space, 100)).toEqual({ ok: true, repos: [odd as Did, FRIEND] });
+  });
+
   test("that cannot be listed whole leave their space out of an export, which says so", async () => {
     const { pdsCall } = memberPds(full(0));
     const { reader } = await network(
@@ -266,7 +338,7 @@ describe("records others wrote in a space", () => {
 
   test("cost a member's inbox one page of a stranger who left too much, and nothing of anyone else", async () => {
     const { pdsCall } = memberPds(full(0));
-    const { asked, reader } = await network(pdsCall, (repo) => (repo === STRANGER ? heavy : full(0)));
+    const { asked, authorized, reader } = await network(pdsCall, (repo) => (repo === STRANGER ? heavy : full(0)));
     const graph = createGraph({
       own: createPrivateRecords(pdsCall),
       foreign: createForeignSpaceWrites(pdsCall),
@@ -283,6 +355,8 @@ describe("records others wrote in a space", () => {
       value: { requests: [{ did: FRIEND, kind: "friend", createdAt: "2026-12-05T12:00:00.000Z" }], notices: [] },
     });
     expect(asked.filter((repo) => repo === STRANGER)).toHaveLength(1);
+    // One run asks the inbox's host for access once, however many people wrote there.
+    expect(authorized).toHaveLength(1);
   });
 
   test("have writers named a page at a time, without those removed, and never a page longer than asked", async () => {
@@ -329,6 +403,7 @@ describe("a list of followers near its limit", () => {
       Array.from({ length: Math.min(100, count - from) }, (_, at) => ({
         did: `did:web:${from + at}.test`,
         read: true,
+        write: false,
       }));
     const fetchHandler = async (path: string) => {
       const url = new URL(path, "https://pds.test");
@@ -337,9 +412,9 @@ describe("a list of followers near its limit", () => {
       const members = page(from);
       return Response.json({ members, ...(from + 100 < count ? { cursor: String(from + 100) } : {}) });
     };
-    const pdsCall = (async (_ctx: unknown, _did: unknown, op: (agent: unknown) => Promise<unknown>) => {
+    const pdsCall = (async (_ctx: unknown, _did: unknown, op: PdsOperation<unknown>) => {
       try {
-        return { kind: "ok", value: await op({ fetchHandler }) };
+        return { kind: "ok", value: await op({ fetchHandler } as never, memberClient({ fetchHandler }, ME)) };
       } catch {
         return { kind: "pds_unreachable" };
       }
@@ -372,6 +447,8 @@ describe("erasing what a member wrote", () => {
     readonly loses?: boolean;
     /** The first entry it lists of these holds a value nested 5,000 levels deep. */
     readonly deep?: (at: string) => boolean;
+    /** Another private space of theirs, which the PDS names on a second page of spaces, after an empty first one. */
+    readonly second?: string;
     /** Runs once, after the first page of the public cards was answered. */
     readonly meanwhile?: (kept: Map<string, string[]>) => void;
   };
@@ -432,12 +509,16 @@ describe("erasing what a member wrote", () => {
       switch (url.pathname.slice("/xrpc/com.atproto.".length)) {
         case "space.listSpaces": {
           const space = [OWN, FOLLOWERS].find((each) => each.includes(`/${query.get("spaceType")}/`));
+          if (behaviour.second !== undefined && space === OWN) {
+            if (query.get("cursor") === null) return Response.json({ spaces: [], cursor: "more" });
+            return Response.json({ spaces: [{ space: OWN }, { space: behaviour.second }] });
+          }
           return Response.json({ spaces: space === undefined ? [] : [{ space }] });
         }
         case "memberspace.listMembers": {
           const { rkeys, ...rest } = page(`${query.get("space")} members`, query);
           const more = behaviour.deep?.("members") === true ? { note: DEEP } : {};
-          return Response.json({ members: rkeys.map((did) => ({ did, read: true, ...more })), ...rest });
+          return Response.json({ members: rkeys.map((did) => ({ did, read: true, write: false, ...more })), ...rest });
         }
         case "space.listRecords": {
           const at = `${query.get("space")} ${query.get("collection")}`;
@@ -448,7 +529,10 @@ describe("erasing what a member wrote", () => {
             subject: rkey,
             ...(deep && index === 0 ? { note: DEEP } : {}),
           });
-          return Response.json({ records: rkeys.map((rkey, index) => ({ rkey, value: value(rkey, index) })), ...rest });
+          return Response.json({
+            records: rkeys.map((rkey, index) => ({ rkey, cid: CID, value: value(rkey, index) })),
+            ...rest,
+          });
         }
         case "repo.listRecords": {
           const { rkeys, ...rest } = page(`${ME} ${query.get("collection")}`, query);
@@ -500,6 +584,15 @@ describe("erasing what a member wrote", () => {
   }
   const keys = (count: number) => Array.from({ length: count }, (_, at) => `k${String(at).padStart(4, "0")}`);
   const full250 = { [CARDS]: keys(250), [`${OWN} sh.unset.bookmark`]: keys(250) };
+
+  test("reaches every private space of theirs, on whatever page it is named", async () => {
+    const [other = ""] = PEOPLE;
+    const second = `at:space/${ME}/sh.unset.space.private/3n3nuu23k2l2d`;
+    const more = { ...full250, [`${second} sh.unset.bookmark`]: keys(3), [`${second} sh.unset.graph.follow`]: [other] };
+    const { pdsCall, left } = store({ second }, more, PEOPLE.slice(1));
+    expect(await createMemberRecordsCleanup(pdsCall)(ME)).toBe("ok");
+    expect(left()).toBe(0);
+  });
 
   test("leaves nothing on a server that pages by position either", async () => {
     const { pdsCall, left } = store({ pages: "position" }, full250);

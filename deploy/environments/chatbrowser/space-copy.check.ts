@@ -4,6 +4,7 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { createChatKeyCopies } from "../../../apps/api/src/libs/atproto/pds/space-repo.ts";
+import { memberClient } from "../../../apps/api/src/libs/atproto/pds/repo-client.ts";
 import type { PdsCall } from "../../../apps/api/src/libs/atproto/pds/repo-record.ts";
 import type { Did } from "../../../apps/api/src/shared/identity/index.ts";
 import { SCOPE } from "../../../apps/api/src/libs/atproto/oauth/scopes.ts";
@@ -57,7 +58,7 @@ test("a key copy goes into the member's private space, comes back whole, is repl
   const { did, agent } = await newAccount();
   const pdsCall = (async (_ctx, _did, op) => {
     try {
-      return { kind: "ok", value: await op(agent as never, undefined as never) };
+      return { kind: "ok", value: await op(agent as never, memberClient(agent, did)) };
     } catch {
       return { kind: "rejected", xrpcError: "rejected", status: 400 };
     }
