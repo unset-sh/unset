@@ -34,7 +34,7 @@ export function wirePublicIndex(
     username: config.PG_INDEXER_USER,
     password: PG_INDEXER_PASSWORD.reveal(),
   };
-  // Of the role's ten connections each copy of the API takes two, and a third to read the channel.
+  // Of the role's sixteen connections each copy of the API takes two, and a third to read the channel.
   const poolOf = (max: number) =>
     createPool({ connection, service: "indexer", max, connectTimeoutS: config.PG_CONNECT_TIMEOUT_S, log });
   const pool = poolOf(2);

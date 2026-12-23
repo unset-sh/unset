@@ -470,6 +470,63 @@ describe("boot with its services", () => {
     }
   }, 60_000);
 
+  test("main.ts reads the public records in the indexer's place, one copy at a time, and each may take over", async () => {
+    const tap = fakeTap();
+    const database = await postgres.migratedDatabase();
+    const start = (entry: string, settings: Record<string, string>) => {
+      const probe = freePort();
+      const child = stoppedAfter(
+        Bun.spawn(["bun", entry], {
+          cwd: apiDir,
+          env: { ...settings, PG_DATABASE: database, TAP_URL: tap.url.origin, PROBE_PORT: String(probe) },
+          stdout: "ignore",
+          stderr: "inherit",
+          timeout: 80_000,
+        }),
+      );
+      return { child, probe };
+    };
+    type Started = ReturnType<typeof start>;
+    const api = () =>
+      start("src/main.ts", {
+        ...env,
+        VALKEY_QUEUE_URL: `${valkeyUrl}/5`,
+        TAP_ADMIN_PASSWORD_FILE: indexerEnv.TAP_ADMIN_PASSWORD_FILE ?? "",
+        PG_INDEXER_PASSWORD_FILE: indexerEnv.PG_PASSWORD_FILE ?? "",
+        LISTEN_PORT: String(freePort()),
+        PLUGIN_CALLS_PORT: String(freePort()),
+      });
+    const reads = async ({ probe }: Started) => {
+      const answer = await fetch(`http://127.0.0.1:${probe}/health`);
+      return ((await answer.json()) as { indexReader?: number }).indexReader;
+    };
+    const becomesReader = async (one: Started) => {
+      const deadline = Date.now() + 20_000;
+      while ((await reads(one)) !== 1 || tap.open() !== 1) {
+        if (Date.now() > deadline) throw new Error("it did not take over");
+        await Bun.sleep(50);
+      }
+    };
+    try {
+      const first = api();
+      expect(await healthWithin(first.child, 30_000, first.probe)).toBe(200);
+      await becomesReader(first);
+      const second = api();
+      expect(await healthWithin(second.child, 30_000, second.probe)).toBe(200);
+      expect(await reads(second)).toBe(0);
+      first.child.kill("SIGKILL");
+      await becomesReader(second);
+      const indexer = start("src/indexer.ts", indexerEnv);
+      expect(await healthWithin(indexer.child, 30_000, indexer.probe)).toBe(200);
+      expect(await reads(indexer)).toBe(0);
+      second.child.kill("SIGTERM");
+      expect(await second.child.exited).toBe(0);
+      await becomesReader(indexer);
+    } finally {
+      await tap.stop();
+    }
+  }, 90_000);
+
   test("a request still arriving when the process stops is answered, and the job it asks for waits for the next", async () => {
     const database = await postgres.migratedDatabase();
     const key = "k".repeat(32);

@@ -14,6 +14,8 @@ resources:
   - ../../../services/unset/kubernetes.yaml
   - ../../../services/searxng/kubernetes.yaml
   - ../../../services/smokescreen/kubernetes.yaml
+# Who reads the public records: with this line the API does, without it the separate indexer (README).
+components: [../index-in-api]
 generatorOptions:
   labels: { unset.sh/phase: config }
 configMapGenerator:

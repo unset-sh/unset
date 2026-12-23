@@ -331,7 +331,66 @@ test("the indexer goes by the API's own word on whether members are real", async
   expect(word("indexer")).toEqual(word("api"));
 });
 
-test("one indexer reads Tap", () => {
+describe("the setting by which the API reads Tap in the indexer's place", () => {
+  type Change = { op: "add" | "replace"; path: string; value: unknown };
+  type Json = Record<string, unknown>;
+  const folder = `${root}deploy/environments/k3s-staging`;
+  const yaml = async (path: string) => YAML.parse(await Bun.file(`${folder}/${path}`).text()) as Json;
+
+  /** The manifest `name` with the setting's changes made, as kustomize makes them. */
+  async function changed(from: Manifest[], kind: string, name: string): Promise<Manifest["spec"]> {
+    const found = structuredClone(from.find((each) => each.kind === kind && each.metadata.name === name));
+    const { patches } = (await yaml("index-in-api/kustomization.yaml")) as {
+      patches: { target: { kind: string; name: string }; patch: string }[];
+    };
+    const { patch } = patches.find(({ target }) => target.kind === kind && target.name === name) ?? {};
+    if (found === undefined || patch === undefined) throw new Error(`the setting changes no ${kind} ${name}`);
+    for (const { op, path, value } of YAML.parse(patch) as Change[]) {
+      const steps = path.split("/").slice(1);
+      const last = steps.pop() ?? "";
+      const at = steps.reduce<unknown>((within, step) => (within as Json)[step], found);
+      if (op === "add") {
+        expect([last, Array.isArray(at)]).toEqual(["-", true]);
+        (at as unknown[]).push(value);
+      } else {
+        expect(at).toHaveProperty(last);
+        (at as Json)[last] = value;
+      }
+    }
+    return found.spec;
+  }
+
+  test("is one line of the app, and on", async () => {
+    expect((await yaml("app/kustomization.yaml")).components).toEqual(["../index-in-api"]);
+  });
+
+  test("starts no indexer, and gives the API its login, Tap's password and the way to Tap, which nobody else has", async () => {
+    expect(await changed(workloads, "Deployment", "indexer")).toMatchObject({ replicas: 0 });
+    const pod = (await changed(workloads, "Deployment", "api")).template?.spec as Pod & { volumes: object[] };
+    const env = [
+      { name: "TAP_URL", value: "http://tap:2480" },
+      { name: "TAP_ADMIN_PASSWORD_FILE", value: "/run/indexer/tap_admin_password" },
+      { name: "PG_INDEXER_PASSWORD_FILE", value: "/run/indexer/pg_indexer_password" },
+    ];
+    for (const each of env) expect(pod.containers[0]?.env).toContainEqual(each);
+    expect(pod.containers[0]).toHaveProperty(
+      "volumeMounts",
+      expect.arrayContaining([{ name: "indexer", mountPath: "/run/indexer", readOnly: true }]),
+    );
+    const items = ["tap_admin_password", "pg_indexer_password"].map((key) => ({ key, path: key }));
+    // Kubernetes reads 0440 as octal, and Bun, as YAML 1.2, does not.
+    expect(pod.volumes).toContainEqual({ name: "indexer", secret: { secretName: "indexer", defaultMode: 440, items } });
+    const to = [{ podSelector: { matchLabels: { app: "tap" } } }];
+    expect((await changed(policies, "NetworkPolicy", "api")).egress).toContainEqual({ ports: [{ port: 2480 }], to });
+    const from = [{ podSelector: { matchLabels: { app: "api" } } }];
+    expect((await changed(policies, "NetworkPolicy", "tap")).ingress).toEqual([{ ports: [{ port: 2480 }], from }]);
+  });
+});
+
+test("without the setting, one indexer reads Tap, and the API holds nothing for it", async () => {
+  expect(JSON.stringify([named(workloads, "api"), named(policies, "api").egress])).not.toMatch(/tap|indexer/i);
+  const settings = await Bun.file(`${root}deploy/environments/k3s-staging/app/api.env`).text();
+  expect(settings).not.toMatch(/^(TAP|PG_INDEXER)_/m);
   expect(named(workloads, "indexer")).toMatchObject({
     replicas: 1,
     strategy: { type: "Recreate" },

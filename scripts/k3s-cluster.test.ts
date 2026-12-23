@@ -30,7 +30,9 @@ echo "$*" | tr '\\n' ' ' >> "$FAKE_LOG"; echo >> "$FAKE_LOG"
 case "$*" in
   *"get namespace kube-system"*) printf %s "$FAKE_UID" ;;
   *"kustomize "*) for last; do :; done; [[ $last == */edge ]] || sed -nE 's/.*newName: ([^,]*), digest: "(.*)" .*/image: \\1@\\2/p' "$last/kustomization.yaml" | tee -a "$FAKE_LOG"; [[ $last == */edge ]] || grep -E "PG_DATABASE|PLUGIN_PACKAGES|components" "$last/kustomization.yaml" >> "$FAKE_LOG"; [[ $last == */edge ]] || grep -hE "member-locks|plugin-source|phase: app" "$last/../../../../services/unset/kubernetes.yaml" || true ;;
+  *"get deployment/indexer"*"spec.replicas"*) printf %s "\${FAKE_INDEXERS:-2}" ;;
   *"get deployment/"*"spec.replicas"*) printf 2 ;;
+  *"get deployment/api -o jsonpath"*TAP_URL*) printf %s "\${FAKE_API_READS:-}" ;;
   *"get deployment/api --ignore-not-found"*plugin-source*) [[ \${FAKE_PLUGINS:-} != unread ]] || exit 1; printf %s "\${FAKE_PLUGINS:-}" ;;
   *"get deployment/api --ignore-not-found"*) [[ \${FAKE_LOCKS:-} != unread ]] || exit 1; printf %s "\${FAKE_LOCKS:-}" ;;
   # As kubectl: an absent object is an error, unless --ignore-not-found makes it an empty answer.
@@ -720,6 +722,18 @@ describe("comparing OpenFGA with Postgres before it leaves", () => {
     // One answer is enough: the site doesn't stay away while the Job tries again.
     expect(calls().findLast((call) => call.includes("job authz-compare"))).toContain("delete job authz-compare");
     startedAgain();
+  });
+
+  test("leaves the indexer away where the API reads in its place, and starts nothing where nobody does", async () => {
+    expect((await compare({ FAKE_INDEXERS: "0", FAKE_API_READS: "TAP_URL" })).code).toBe(0);
+    expect(calls().filter((call) => call.includes("scale deployment/indexer"))).not.toContainEqual(
+      expect.not.stringContaining("--replicas=0"),
+    );
+    expect(calls().findLast((call) => call.includes("scale deployment/api"))).toContain("--replicas=2");
+    rmSync(log);
+    const { code, err } = await compare({ FAKE_INDEXERS: "0" });
+    expect(code).not.toBe(0);
+    expect(err).toContain("Nothing was changed: indexer does not run");
   });
 
   test("restarts the API once every deletion's second look is due, and never compares while one is pending", async () => {

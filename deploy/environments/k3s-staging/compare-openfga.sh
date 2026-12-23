@@ -14,10 +14,12 @@ wait_s=${WAIT_S:-3600}
 [[ -n $(k get deployment/openfga --ignore-not-found -o name) ]] || { echo "Nothing was changed: this cluster has no OpenFGA to compare" >&2; exit 1; }
 database=$(k get configmap ids --ignore-not-found -o json | jq -r '.data.PG_DATABASE // "unset"')
 primary=$(k get pods -l cnpg.io/cluster=postgres,cnpg.io/instanceRole=primary -o name)
+# While the API reads the public records, the indexer is not started and stays that way (index-in-api/).
+api_reads=$(k get deployment/api -o jsonpath='{.spec.template.spec.containers[0].env[?(@.name=="TAP_URL")].name}')
 for each in api web indexer; do
   declare "copies_$each=$(k get "deployment/$each" -o jsonpath='{.spec.replicas}')"
   copies=copies_$each
-  [[ ${!copies} -gt 0 ]] || { echo "Nothing was changed: $each does not run. Start it first: ./cluster.sh kubectl -n unset scale deployment/$each --replicas=<copies>" >&2; exit 1; }
+  [[ ${!copies} -gt 0 || ($each == indexer && -n $api_reads) ]] || { echo "Nothing was changed: $each does not run. Start it first: ./cluster.sh kubectl -n unset scale deployment/$each --replicas=<copies>" >&2; exit 1; }
 done
 k create configmap deploy-lock --from-literal=deploying=compare-openfga --from-literal=since="$(date -u +%FT%TZ)" >/dev/null || {
   echo "Another deployment runs, or one was cut off (deploy-lock); nothing was changed" >&2
