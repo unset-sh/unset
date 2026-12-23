@@ -193,12 +193,27 @@ export function createNotificationSettings({ store, choices, serialize, watch, n
     return { ok: true, settings, saving: [] };
   };
 
-  /** Brings what is held up to date when it is due; a failure leaves it as it was. */
+  /** The reads under way in this process, by user. */
+  const reading = new Map<string, Promise<unknown>>();
+
+  /**
+   * Brings what is held up to date when it is due; a failure leaves it as it was. Notices that come together wait for
+   * one read. If the record changed during it, what it found is not held, so it is read once more.
+   */
   const refresh = async (member: Member): Promise<HeldChoices> => {
-    const held = await choices.of(member.userId);
-    if (!held.due) return held;
-    // Another change to their settings that holds the lock too long counts as a server that did not answer.
-    await read(member, held).catch(() => choices.failed(member.userId));
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const held = await choices.of(member.userId);
+      if (!held.due) return held;
+      let underway = reading.get(member.userId);
+      if (underway === undefined) {
+        // Another change to their settings that holds the lock too long counts as a server that did not answer.
+        underway = read(member, held)
+          .catch(() => choices.failed(member.userId))
+          .finally(() => reading.delete(member.userId));
+        reading.set(member.userId, underway);
+      }
+      await underway;
+    }
     return await choices.of(member.userId);
   };
 

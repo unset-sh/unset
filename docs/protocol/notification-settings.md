@@ -70,7 +70,7 @@ Listing, counting, dismissing and marking seen read it in the same statement as 
   listed.
 
 The record is read again when the last read is an hour old, when a sender hidden here is not saved yet, or when the
-space host reports a change; after a read that failed, not for a minute. Each read also authorizes a sync of the
+space host reports a change; after a read that failed, not for a minute. Notices that come together wait for one read in each API process. Each read also authorizes a sync of the
 member's private space with unset's notify endpoint (the one inboxes use too, with a token made for that space). A
 registration lasts as long as its sync credential; the host's first notice after it lapses (`registrationExpired`) counts
 as a change, and the next read registers again. Without `SPACE_NOTIFY_KEY`, a change made in another app is read within

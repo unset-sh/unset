@@ -314,6 +314,22 @@ describe("a choice", () => {
     expect(await list()).toMatchObject({ from: [ASKER] });
   });
 
+  test("is read once for all the notices that come together, and again when it changed as it was read", async () => {
+    const { at, follow, list, settings, watched } = server();
+    await follow(ASKER);
+    await later(61);
+    [at.reads, watched.length] = [0, 0];
+    await Promise.all(Array.from({ length: 20 }, () => follow(OTHER)));
+    expect([at.reads, watched]).toEqual([1, [ME]]);
+    await later(61);
+    at.afterReading = async () => {
+      at.change(hiding("people"));
+      await settings.changedElsewhere(me.userId);
+    };
+    expect(await Promise.all([list(), list()])).toMatchObject([{ from: [] }, { from: [] }]);
+    expect(at.reads).toBe(3);
+  });
+
   test("another app changed meanwhile is a conflict only when it is the same one", async () => {
     const { at, save } = server({ sources: [] });
     at.beforeWriting = async () => at.change({ ...hiding("plugin:hello"), theirs: 1 });
