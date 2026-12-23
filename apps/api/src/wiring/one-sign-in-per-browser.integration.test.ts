@@ -4,12 +4,12 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { did as ann, otherDid as bob, PDS, standInServer } from "../libs/atproto/oauth/test-oauth-server.ts";
 import type { CompleteResult } from "../libs/auth/atproto-plugin.ts";
-import { createAuthDatabase } from "../libs/auth/index.ts";
+import { createAuthDatabase, createSessionSweep } from "../libs/auth/index.ts";
 import type { Pool } from "../libs/postgres/pool.ts";
 import { signUp } from "../libs/postgres/test-account.ts";
 import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
 import type { Did } from "../shared/identity/index.ts";
-import { memberGrants, sessionsOver } from "./test-member-grants.ts";
+import { grantOver, memberGrants, sessionsOver, silent } from "./test-member-grants.ts";
 
 /** Two browsers' nonces. */
 const [BROWSER, OTHER_BROWSER] = [`${"A".repeat(42)}Q`, `${"B".repeat(42)}Q`];
@@ -70,6 +70,8 @@ async function replica(deleting: () => Promise<void> = () => Promise.resolve()) 
       return outcome(await sessions.complete(answer, browser, undefined, undefined, held));
     },
     whoIs: async (token: string) => (await sessions.current(bearer(token)))?.did ?? null,
+    /** The hourly pass over sessions and grants (housekeeping.ts). */
+    sweep: createSessionSweep(auth, grantOver(grants), grants.liveGrants, silent),
     endAs: async (token: string) => sessions.signOut(bearer(token)),
     /** How a call for `account` to its server ends. */
     works: async (account: Did) =>
@@ -129,6 +131,23 @@ describe("two sign-ins in one browser, neither answer there yet", () => {
     // The answer lands, and the second callback brings a session that is over.
     expect(await two.whoIs(token(await two.finish(forBob, bob, anns)))).toBe(bob);
     expect(await signedIn()).toEqual([bob]);
+  });
+
+  test("the grant of the account whose last session ended so is revoked by the hourly pass, and another's stays", async () => {
+    const api = await replica();
+    const held = async () => (await sql("SELECT did FROM app.oauth_session ORDER BY did")).split("\n").filter(Boolean);
+    token(await api.finish(await api.start(ann), ann));
+    const bobs = token(await api.finish(await api.start(bob), bob));
+    expect([await signedIn(), await held()]).toEqual([[bob], [ann, bob].toSorted()]);
+    // A grant this young may belong to a sign-in that is still making its session.
+    await api.sweep();
+    expect(await held()).toEqual([ann, bob].toSorted());
+    await sql("UPDATE app.oauth_session SET updated_at = now() - interval '2 hours'");
+    const revoked = server.revoked.length;
+    await api.sweep();
+    expect([await held(), server.revoked.length - revoked]).toEqual([[bob], 1]);
+    expect(await api.whoIs(bobs)).toBe(bob);
+    expect([await api.works(ann), await api.works(bob)]).toEqual(["auth_dead", "ok"]);
   });
 
   test("started and finished at once on two replicas, over and over: never more than one account", async () => {
