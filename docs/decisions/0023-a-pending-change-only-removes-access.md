@@ -31,8 +31,8 @@ unfinished, the CID of the public version it started from. It never holds conten
   takes it away with its last step, so a process that dies halfway leaves the page as it was. Where the order of two
   choices cannot be told, the one for fewer people stays, and the member can open the page again.
 - **The answer is what holds.** The member is answered after about 22 seconds at the latest, before web gives up. The answer
-  names the change that is in effect and unfinished, or says that it was not made; it never says that a change failed
-  which still goes on. This is for the page's own level. One card's change still waits for the page's turn.
+  names the change that is in effect and unfinished, or says that it was not made, or that this cannot be told yet when
+  Postgres does not say in time. It never says that a change failed which still goes on. This is for the page's own level. One card's change still waits for the page's turn.
 - **A failure keeps the stricter level.** Only the member asking again, through unset, lifts it.
 - **Nothing is deleted on a guess.** A retry removes the public copy only while it still matches the private one. If
   either changed meanwhile, both stay, nobody else sees them, and the member chooses. A member who deletes the private

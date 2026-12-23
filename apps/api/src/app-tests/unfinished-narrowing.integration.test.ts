@@ -630,7 +630,7 @@ async function world(cards: readonly Card[], levels: Levels = memoryLevels()) {
     chosen: memoryStore(gate, "chosen"),
   };
   let locks = lockPool;
-  const levelTimes = { turnMs: 15_000, answerMs: 22_000, leaseMs: 3_000 };
+  const levelTimes = { turnMs: 15_000, waitMs: 18_000, answerMs: 22_000, leaseMs: 3_000 };
   /** Those who asked for the page's lease and do not have it yet. */
   let waiting = 0;
   const lease = createPageLease((member, work, onLost) => {
@@ -1831,10 +1831,8 @@ describe("choices of who sees the page that overlap", () => {
   }, 30_000);
 
   test("a card closed during a long page change is refused with nothing begun, or hidden before the answer", async () => {
-    const ofCard = (w: World) =>
-      pool`SELECT level FROM app.page_narrowing WHERE did = ${w.owner} AND card = ${SECRET}`.then(
-        (rows) => rows.length,
-      );
+    const ofCard = async (w: World) =>
+      ((await pool`SELECT 1 FROM app.page_narrowing WHERE did = ${w.owner} AND card = ${SECRET}`) as unknown[]).length;
     for (const ends of [false, true]) {
       const w = await slowMachine();
       await setPage(w, "public");
@@ -1928,7 +1926,7 @@ describe("choices of who sees the page that overlap", () => {
 
   test("a closing that runs out of time is answered as unfinished while its last write is still out", async () => {
     const w = await slowMachine();
-    Object.assign(w.levelTimes, { turnMs: 200, answerMs: 400 });
+    Object.assign(w.levelTimes, { turnMs: 200, waitMs: 400 });
     const stop = w.gate.stopAt("a write to the repo", 1);
     const asked = performance.now();
     const { status, body } = await setPage(w, "only-me");
@@ -1959,7 +1957,7 @@ describe("choices of who sees the page that overlap", () => {
 
   test("an opening that runs out of time is not saved, also when its last write still lands", async () => {
     const w = await closedPage();
-    Object.assign(w.levelTimes, { turnMs: 200, answerMs: 400 });
+    Object.assign(w.levelTimes, { turnMs: 200, waitMs: 400 });
     const stop = w.gate.stopAt("a write to the repo", 1);
     expect((await setPage(w, "public")).status).toBe(503);
     expect((await w.own()).page.visibility).toBe("only-me");
@@ -3770,8 +3768,10 @@ describe("when a member closes their page while the worker syncs it", () => {
       // Without the page's lock the other one would be through by now.
       await Promise.race([w.lockWanted(), other]);
       stop.resume();
-      expect((await one).status).toBe(200);
+      // The member's choice holds before its turn comes. A worker under way then stops, and its next try finds the rest.
+      expect((await one).status).toBe(first === "the worker" ? 503 : 200);
       expect((await other).status).toBe(200);
+      if (first === "the worker") expect((await worker()).status).toBe(200);
 
       expect(await may(null)).toBe("deny");
       expect(await may(VIEWERS.stranger)).toBe("deny");
