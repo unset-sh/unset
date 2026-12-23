@@ -3,9 +3,9 @@
 // each write is idempotent and a revision older than the stored one changes nothing (TIDs sort as strings). A record of
 // a DID whose unset.sh account was erased (app.erased_member) is not stored, and an account its host deleted loses its
 // records. An event that says an inactive account is active only has its PDS asked (account-checks.ts), which lifts it.
-// shortcut: a delete leaves no tombstone, so an older create replayed after it would bring the record back; Tap sends a
-// repo's next event only after the last one is acked, so that needs a redelivery out of order. Keep the deleted rev
-// before the indexer reads any feed that does not wait for acks (Jetstream, a firehose replay).
+// shortcut: a delete leaves nothing behind, so an older create replayed after it brings the record back until its delete
+// is replayed too. Tap replays up to 10 s of acknowledged events when it is killed, since it keeps acks in batches.
+// Keep a deleted revision per account before the indexer reads any feed that replays more.
 import type { SQL } from "bun";
 import { asIndexed, isMainPage, type TapEvent } from "../tap/event.ts";
 
