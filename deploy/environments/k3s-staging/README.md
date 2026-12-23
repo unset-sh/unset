@@ -100,6 +100,7 @@ scan findings accepted for it, and for the edge's port 443, with their reasons a
 | `builder/`, `images.sh`                   | Builds the images of a commit inside the cluster and serves them there                         |
 | `secrets.sh`                              | Makes the missing secrets, straight into Kubernetes                                            |
 | `deploy.sh`                               | Applies everything in dependency order; the migration finishes before the API starts           |
+| `compare-openfga.sh`                      | Whether OpenFGA and Postgres hold the same, asked just before OpenFGA leaves                   |
 | `cluster.sh`, `release.sh`                | Shared: the one cluster the scripts may touch, and what a complete release is                  |
 | `network-test.sh`, `network-control.yaml` | Shows from the running pods which paths are open and which are refused                         |
 | `exposure-test.sh`                        | Shows which of the nodes' ports answer from where it runs                                      |
@@ -292,28 +293,28 @@ still runs it goes in this order. Write down what the comparisons print, with th
 1. Compare for a day with `AUTHZ_MODE=compare`, then deploy that release with `AUTHZ_MODE=postgres`, both with its own scripts.
    [Steps 1 and 2 of the staging page](../staging/README.md#take-openfga-away) say when to go on. The log is
    `./cluster.sh kubectl -n unset logs -l app=api --prefix=false --tail=-1`. It goes with the pods, so read it first.
-2. Compare once more with nothing changing. Stop web and the indexer, wait as step 3 of that page says, then stop the API
-   and let one pod with its settings compare:
+2. Compare once more with nothing changing, and switch only if both hold the same. Do not leave this out: step 1 shows only
+   what somebody asked for.
 
    ```sh
-   ./cluster.sh kubectl -n unset scale deployment/web deployment/indexer --replicas=0
-   ./cluster.sh kubectl -n unset exec <the primary> -c postgres -- psql -d unset -c \
-     "SELECT (SELECT count(*) FROM appview.page_change) AS pages, (SELECT count(*) FROM app.erasure_pending) AS erasures"
-   ./cluster.sh kubectl -n unset get deployment/api -o json | jq '{apiVersion: "v1", kind: "Pod",
-     metadata: {name: "authz-compare", namespace: "unset", labels: {app: "api"}},
-     spec: (.spec.template.spec | .restartPolicy = "Never" | del(.topologySpreadConstraints)
-       | .containers[0] |= (del(.readinessProbe, .livenessProbe, .startupProbe, .lifecycle) | .args = ["src/libs/openfga/compare-cli.ts"]))}' > compare.json
-   ./cluster.sh kubectl -n unset scale deployment/api --replicas=0
-   ./cluster.sh kubectl -n unset wait --for=delete pod -l app=api --timeout=120s
-   ./cluster.sh kubectl create -f compare.json
-   ./cluster.sh kubectl -n unset logs -f authz-compare
-   ./cluster.sh kubectl -n unset delete pod authz-compare
+   ./compare-openfga.sh && ./deploy.sh
    ```
 
-   Explain every row in both directions with step 4 of that page. Its two queries run in the primary's `postgres` container.
-   Then start everything again: `scale deployment/api deployment/web --replicas=2` and `scale deployment/indexer --replicas=1`.
+   `compare-openfga.sh` stops web and the indexer, waits until the API has finished every page change and deletion, stops the
+   API, and runs the comparison of the release that is running as a Job, with the API's own image, settings, Secrets and network rules. However it
+   ends, it starts everything again. The site is away for about a minute, or up to 20 when somebody has just deleted their
+   account. It exits 0 only for `{"missing":{},"extra":{}}`. Anything else stops the switch:
 
-3. Run `./deploy.sh`. It changes nothing while `openfga_release` at its top is empty, or while an API copy runs that does
+   | It says                                    | What to do                                                                          |
+   | ------------------------------------------ | ----------------------------------------------------------------------------------- |
+   | `Do not switch: they differ`, with numbers | Explain every row in both directions with step 4 of that page, then run it again    |
+   | `deletions are still pending`              | Run it again later                                                                  |
+   | `Could not compare`                        | Read the error it prints; OpenFGA or Postgres did not answer, or a setting is wrong |
+
+   Its two queries run in the primary's `postgres` container. If rows remain that you have explained and accept, write that
+   down and run `./deploy.sh` alone.
+
+3. `./deploy.sh` changes nothing while `openfga_release` at its top is empty, or while an API copy runs that does
    not let Postgres decide. The earlier copies keep
    their way to OpenFGA, and what they read as they start, until the last one has ended, so sign-ins and changes of a
    plugin's rights go on working. Only then does the script remove OpenFGA's pods, service, network rules and
