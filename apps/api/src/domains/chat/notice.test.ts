@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import type { Did } from "../identity/index.ts";
-import type { Notification } from "../notifications/notifications.ts";
+import type { Did } from "../../shared/identity/index.ts";
+import type { Notification } from "../../shared/notifications.ts";
 import { type ChatNotice, type ChatNoticePorts, createChatNotice } from "./notice.ts";
 
 const A = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;

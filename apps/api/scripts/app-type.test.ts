@@ -6,9 +6,9 @@ import { readFileSync } from "node:fs";
 import { treaty } from "@elysia/eden";
 import type { DefaultMetadata, DefaultSingleton, Elysia } from "elysia";
 import type { Routes } from "../dist/scripts/app-type.d.ts";
-import { type Did, parseDid } from "../src/domains/identity/index.ts";
-import { internalApi } from "../src/server/http/internal-api.ts";
-import { testDeps } from "../src/server/http/test-deps/index.ts";
+import { type Did, parseDid } from "../src/shared/identity/index.ts";
+import { internalApi } from "../src/app.ts";
+import { testDeps } from "../src/app-tests/test-deps/index.ts";
 
 const DID = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;
 const TOKEN = "session-token";

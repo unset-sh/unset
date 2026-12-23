@@ -1,7 +1,7 @@
 // Outbound mail over SMTP (nodemailer): `secure` opens TLS before the greeting and `requireTLS` forces STARTTLS. The
 // server is a fixed host from config, never from a request.
 import { createTransport } from "nodemailer";
-import { MAIL_ADDRESS, type SendMail } from "../../modules/confirmation/contracts.ts";
+import { MAIL_ADDRESS, type SendMail } from "../../modules/security/confirmation/contracts.ts";
 
 const ADDRESS = new RegExp(MAIL_ADDRESS);
 

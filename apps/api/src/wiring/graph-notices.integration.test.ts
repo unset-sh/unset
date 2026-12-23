@@ -1,6 +1,6 @@
 // What a follow or a community puts in a member's notification list, through erasure, against real Postgres as `backend`.
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
-import type { Did, Handle, HandleVerdict } from "../domains/identity/index.ts";
+import type { Did, Handle, HandleVerdict } from "../shared/identity/index.ts";
 import { createNotifications } from "../modules/notifications/service.ts";
 import { createMemberRows } from "../libs/postgres/member-rows.ts";
 import { createNotificationStore } from "../libs/postgres/notification-store.ts";

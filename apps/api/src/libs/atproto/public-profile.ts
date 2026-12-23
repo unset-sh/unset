@@ -9,8 +9,8 @@ import {
   outsideRead,
   pictureFile,
   WHOLE_PAGE,
-} from "../../domains/page/narrowing.ts";
-import { gonePictures, withoutPicturesIn } from "../../domains/profile/pictures.ts";
+} from "../../shared/documents/narrowing.ts";
+import { gonePictures, withoutPicturesIn } from "../../shared/documents/card-pictures.ts";
 import {
   CARD_COLLECTION,
   cardRefs,
@@ -19,17 +19,17 @@ import {
   publicMember,
   publicPage,
   type PublicRecordRead,
-} from "../../domains/page/public-page.ts";
-import { chosenAvatar, readField } from "../../domains/profile/profile.ts";
-import { type MemberStyle, publicStyle } from "../../domains/profile/style.ts";
-import { type Did, type HandleNames, identityErrorIn, publicNamesOf } from "../../domains/identity/index.ts";
+} from "../../shared/documents/public-page.ts";
+import { chosenAvatar, readField } from "../../shared/records/profile.ts";
+import { type MemberStyle, publicStyle } from "../../shared/documents/style.ts";
+import { type Did, type HandleNames, identityErrorIn, publicNamesOf } from "../../shared/identity/index.ts";
 import {
   cardVisibility,
   MAIN_PAGE,
   PAGE_COLLECTION,
   readVisibility,
   type Visibility,
-} from "../../domains/page/visibility.ts";
+} from "../../shared/documents/visibility.ts";
 import type { Fetch } from "../egress/library-fetch.ts";
 import type { AppviewIndex, IndexRead, Standing } from "../postgres/appview-index.ts";
 import { boundAtprotoFetch } from "./bounded-fetch.ts";
@@ -53,7 +53,7 @@ export type PublicProfileResult =
       readonly visibility: Visibility;
       /** The member has saved no page yet. */
       readonly noPage?: true;
-      /** The page names no level (domains/page/public-page.ts). */
+      /** The page names no level (shared/documents/public-page.ts). */
       readonly noLevel?: true;
       /** The most open level of each card an unfinished change still holds, by record key; absent when none is. */
       readonly held?: ReadonlyMap<string, Visibility>;

@@ -1,7 +1,7 @@
 // Whether background work may be done for a member now, the one question the page and graph jobs ask before they begin
 // and again before each write (page-lease.ts). `gone`: their account was erased, or that has begun, and nothing more is
 // done for them. `signed_out`: only what needs no grant of theirs. As `backend`.
-import type { Did } from "../../domains/identity/index.ts";
+import type { Did } from "../../shared/identity/index.ts";
 import type { Pool } from "./pool.ts";
 
 export type Eligibility = "gone" | "signed_out" | "signed_in";

@@ -86,15 +86,17 @@ export async function startTestPostgres(): Promise<TestPostgres> {
     databases.push(name);
     return name;
   };
-  const passwords = new Map<RuntimeRole, string>();
+  // The promise, so two pools asked for at once for one role share its password.
+  const passwords = new Map<RuntimeRole, Promise<string>>();
+  const givePassword = async (role: RuntimeRole): Promise<string> => {
+    const password = randomPassword();
+    await admin.unsafe(`ALTER ROLE ${role} PASSWORD '${password}'`);
+    return password;
+  };
   const connectionAs = async (database: string, role: RuntimeRole): Promise<Connection> => {
-    let password = passwords.get(role);
-    if (password === undefined) {
-      password = randomPassword();
-      await admin.unsafe(`ALTER ROLE ${role} PASSWORD '${password}'`);
-      passwords.set(role, password);
-    }
-    return { hostname: host, port, database, username: role, password, tls: false };
+    const given = passwords.get(role) ?? givePassword(role);
+    passwords.set(role, given);
+    return { hostname: host, port, database, username: role, password: await given, tls: false };
   };
   const silent = createMigrateLogger({
     service: "migrate",

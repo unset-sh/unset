@@ -10,7 +10,7 @@ import {
   OAuthSession,
   type SessionGetter,
 } from "@atproto/oauth-client";
-import type { Did } from "../../../domains/identity/index.ts";
+import type { Did } from "../../../shared/identity/index.ts";
 import type { MemberFailure, MemberResult } from "../../../modules/communities/contracts.ts";
 import type { Fetch } from "../../egress/index.ts";
 import type { PdsCall } from "../pds/repo-record.ts";

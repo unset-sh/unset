@@ -5,14 +5,14 @@
 // older policy is given the current one (com.atproto.space.updateSpace) and the writes go again. Pictures are uploaded as
 // the group (com.atproto.repo.uploadBlob), and the host keeps a file only while a record holds it.
 import { recordCid } from "@unset-sh/lexicons";
-import type { CardRepo, ListedRecord } from "../../../domains/page/card-repo.ts";
-import type { Did } from "../../../domains/identity/index.ts";
-import { JOIN_FORM_COLLECTION } from "../../../domains/communities/join-form.ts";
-import { EDITOR_ROLE, readersOf } from "../../../domains/communities/tabs.ts";
-import { IMAGE_COLLECTION } from "../../../domains/page/page-commit.ts";
-import { CARD_COLLECTION } from "../../../domains/page/public-page.ts";
-import type { StoreFailure } from "../../../domains/profile/store.ts";
-import { MAIN_PAGE, PAGE_COLLECTION } from "../../../domains/page/visibility.ts";
+import type { CardRepo, ListedRecord } from "../../../shared/documents/card-repo.ts";
+import type { Did } from "../../../shared/identity/index.ts";
+import { JOIN_FORM_COLLECTION } from "../../../modules/communities/join-form.ts";
+import { EDITOR_ROLE, readersOf } from "../../../modules/communities/tabs.ts";
+import { IMAGE_COLLECTION } from "../../../shared/documents/page-commit.ts";
+import { CARD_COLLECTION } from "../../../shared/documents/public-page.ts";
+import type { StoreFailure } from "../../../shared/store-failure.ts";
+import { MAIN_PAGE, PAGE_COLLECTION } from "../../../shared/documents/visibility.ts";
 import type { CommunityTab, MemberFailure, MemberResult } from "../../../modules/communities/contracts.ts";
 import type { Fetch } from "../../egress/index.ts";
 import type { PdsCall } from "../pds/repo-record.ts";
@@ -28,7 +28,7 @@ type Tab = CommunityTab["tab"];
 
 /**
  * Who reads a tab and who writes it as the group: anyone on Public, else the tab's role and every role above it
- * (domains/communities/tabs.ts). The editor role writes the page, its cards and their pictures, and on Public the
+ * (modules/communities/tabs.ts). The editor role writes the page, its cards and their pictures, and on Public the
  * join form. The permission names the group itself; the host checks the editor holds what it gives
  * (group_spaces.rs `escalates`).
  */
@@ -61,7 +61,7 @@ export type TabStoreOptions = {
   readonly asGroup: ActAsGroup;
   /** The egress guard's libraryFetch. */
   readonly fetch: Fetch;
-  /** Whether the tab's turn is held at this moment (domains/page/page-lease.ts): asked before each write to the host. */
+  /** Whether the tab's turn is held at this moment (shared/documents/page-lease.ts): asked before each write to the host. */
   readonly stillHeld: () => Promise<boolean>;
 };
 

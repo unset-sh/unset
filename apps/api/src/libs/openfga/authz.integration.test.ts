@@ -4,8 +4,8 @@
 // owner's allow, every other deny, and that a server that cannot answer is `unavailable`, never an allow.
 import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { join } from "node:path";
-import { ownProfile, principalOf } from "../../domains/authz/index.ts";
-import { type Did, parseDid } from "../../domains/identity/index.ts";
+import { ownProfile, principalOf } from "../../shared/authz/index.ts";
+import { type Did, parseDid } from "../../shared/identity/index.ts";
 import { Secret } from "@unset-sh/server-kit";
 import { createLogger } from "../../shared/log/index.ts";
 import { createOpenFgaAuthz } from "./index.ts";

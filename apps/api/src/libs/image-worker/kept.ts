@@ -2,7 +2,7 @@
 // conversion is kept: every read still asks for the profile, the file and the picture check, so a removed or
 // blocked avatar is gone at once.
 import { createHash } from "node:crypto";
-import type { ImageConverter } from "../../domains/image/upload.ts";
+import type { ImageConverter } from "../../modules/image/upload.ts";
 
 /** About 100 converted avatars of ordinary size, and at least 20 of the largest (MAX_WEBP_BYTES). */
 const KEPT_BYTES = 32 * 1024 * 1024;

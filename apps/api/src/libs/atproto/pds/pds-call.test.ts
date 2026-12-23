@@ -3,7 +3,7 @@
 
 import { describe, expect, test } from "bun:test";
 import { AuthMethodUnsatisfiableError, TokenInvalidError, TokenRefreshError } from "@atproto/oauth-client";
-import type { Did } from "../../../domains/identity/index.ts";
+import type { Did } from "../../../shared/identity/index.ts";
 import type { LogEvent, Logger } from "../../../shared/log/index.ts";
 import { createPdsCall, type PdsContext } from "./pds-call.ts";
 import { applyRecordWrites } from "./repo-record.ts";

@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { Agent } from "@atproto/api";
 import type { PdsCall } from "./pds/repo-record.ts";
 import { createIdentity } from "./identity.ts";
-import type { Did } from "../../domains/identity/index.ts";
+import type { Did } from "../../shared/identity/index.ts";
 import { memberClient } from "./pds/repo-client.ts";
 
 export const PDS = process.env.SPACES_PDS ?? "https://pds.local.unset.sh";

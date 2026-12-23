@@ -3,7 +3,7 @@
 Apply the [root instructions](../../AGENTS.md). This app runs each plugin backend call the API asks for in a
 workerd process of its own (`src/workerd.ts`). The API sends each run's bundled module, read from
 the package store by hash; the runner reads no package and holds no socket to a container engine (apps/api
-domains/plugins and libs/plugin-sandbox own every decision about who may run what).
+modules/plugins and libs/plugin-sandbox own every decision about who may run what).
 
 ## Local rules
 

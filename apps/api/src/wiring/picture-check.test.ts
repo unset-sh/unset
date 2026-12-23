@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { NetGuard } from "../libs/egress/index.ts";
-import type { Did } from "../domains/identity/index.ts";
+import type { Did } from "../shared/identity/index.ts";
 import { createPictureCheck } from "./picture-check.ts";
 
 const OWNER = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;

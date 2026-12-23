@@ -1,7 +1,7 @@
 // Accounts held as inactive that were since reported active (appview-ingest.ts) or signed in: each stays hidden until
 // its PDS says it is active. An answer counts only while the row is the one the question was asked about, by its
 // `updated_at`, which every status write changes. As `backend`.
-import { type Did, parseDid } from "../../domains/identity/index.ts";
+import { type Did, parseDid } from "../../shared/identity/index.ts";
 import type { Pool } from "./pool.ts";
 
 export type AccountCheck = { readonly did: Did; readonly attempts: number; readonly version: string };

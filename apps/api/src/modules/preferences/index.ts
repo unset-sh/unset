@@ -2,10 +2,10 @@
 // their follows and friendships also go public. Stored in their private space, where only they and the apps they
 // allow read them; each route asks the authorizer about the caller's profile first.
 import { Elysia } from "elysia";
-import type { Authorizer } from "../../domains/authz/index.ts";
-import { authz } from "../../server/http/route-guards.ts";
-import { ALWAYS, problem } from "../../server/http/problem.ts";
-import { unreachable } from "../../shared/unreachable.ts";
+import type { Authorizer } from "../../shared/authz/index.ts";
+import { authz } from "../../shared/http/route-guards.ts";
+import { ALWAYS, problem } from "../../shared/http/problem.ts";
+import { unreachable } from "../../utils/unreachable.ts";
 import type { SessionsPort } from "../session/contracts.ts";
 import { BadBody, PreferencesBody, PreferencesEditBody, PreferencesFailed, PreferencesRefused } from "./model.ts";
 import type { PreferencesPort } from "./contracts.ts";

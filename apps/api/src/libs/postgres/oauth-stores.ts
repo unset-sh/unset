@@ -4,7 +4,7 @@
 // an expired login for state, a new sign-in for a token set. A row sealed under a key id this process does not hold is
 // kept and the read fails as unavailable, because a corrected key ring would open it. Every other failure is thrown as
 // `store.unavailable` too, whatever the driver threw: the library deletes a token set on any TypeError it meets.
-import type { Did } from "../../domains/identity/index.ts";
+import type { Did } from "../../shared/identity/index.ts";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import type { Logger } from "../../shared/log/index.ts";
 import { SealError, type Sealer } from "@unset-sh/seal";

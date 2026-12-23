@@ -3,7 +3,7 @@ import { REASON_SCREENS } from "./reasons.ts";
 
 describe("notification reasons", () => {
   test("the sign-in alert and the follow and friendship pointers are the inbox this app sends", () => {
-    // The API's domains/notifications REASONS less RETIRED_REASONS, which it never lists.
+    // The API's shared/notifications.ts REASONS less RETIRED_REASONS, which it never lists.
     expect(Object.keys(REASON_SCREENS)).toEqual([
       "sign_in",
       "follow_request",

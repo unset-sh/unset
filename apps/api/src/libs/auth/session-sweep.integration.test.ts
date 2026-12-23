@@ -1,7 +1,7 @@
 // The expired-session sweep against the migrated database: grants with no live session are ended, a grant with one
 // stays, and expired rows go.
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import type { Did } from "../../domains/identity/index.ts";
+import type { Did } from "../../shared/identity/index.ts";
 import { createLogger } from "../../shared/log/index.ts";
 import { createPdsCall } from "../atproto/pds/pds-call.ts";
 import { NetGuardError } from "../egress/index.ts";

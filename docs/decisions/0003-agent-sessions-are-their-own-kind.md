@@ -22,7 +22,7 @@ JWTs and are not stored.
   newest consent or carrying a scope it no longer covers (`apps/api/src/adapters/auth/agents.ts:81-106`), and a budget
   of 300 calls an hour for each member and agent (`AGENT_CALLS_PER_HOUR`, `apps/api/src/modules/agents/contracts.ts`).
 - Work package P09 (browser sessions) adds "end all other sessions" (PR #840, open), which ends agents too, for now.
-- Work package P08 (export and erasure) made the export list the member's agent consents (`apps/api/src/domains/account/export.ts`), and account
+- Work package P08 (export and erasure) made the export list the member's agent consents (`apps/api/src/modules/account/export.ts`), and account
   erasure removes tokens and consents through the user row's cascades (`apps/api/src/adapters/auth/user-erasure.ts`).
 
 ## Decision

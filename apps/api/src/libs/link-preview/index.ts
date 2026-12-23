@@ -1,7 +1,7 @@
 // Reads what an article's page says about itself (Open Graph, Twitter and plain HTML tags) for a card the member is
 // filling in, through the egress guard: the page under the link-page policy, its picture under picture-source, both
 // https to public addresses only, under a deadline and byte caps. Bun's HTMLRewriter reads the tags.
-import type { LinkPreviewPort, LinkPreviewRead } from "../../modules/link-previews/contracts.ts";
+import type { LinkPreviewPort, LinkPreviewRead } from "../../modules/page/link-previews/contracts.ts";
 import { isUnreachable, linkPage, mediaType, type NetGuard, NetGuardError, pictureSource } from "../egress/index.ts";
 
 const REDIRECTS = 3;

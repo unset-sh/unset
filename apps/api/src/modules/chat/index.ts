@@ -2,13 +2,13 @@
 // caller's count of conversations with new messages. The door asks the contact and partner-name questions with a
 // signed envelope and gets the same answers as the member its browser signed in as.
 import { Elysia, t } from "elysia";
-import type { Authorizer } from "../../domains/authz/index.ts";
+import type { Authorizer } from "../../shared/authz/index.ts";
 import { chatReportComment } from "../../domains/chat/report.ts";
 import { parseDoorState } from "../../domains/chat/ticket.ts";
-import type { Failure } from "../../domains/graph/graph.ts";
-import { type Did, parseDid } from "../../domains/identity/index.ts";
-import { authz } from "../../server/http/route-guards.ts";
-import { ALWAYS, problem, UNTRUSTED_ORIGIN } from "../../server/http/problem.ts";
+import type { Failure } from "../graph/contracts.ts";
+import { type Did, parseDid } from "../../shared/identity/index.ts";
+import { authz } from "../../shared/http/route-guards.ts";
+import { ALWAYS, problem, UNTRUSTED_ORIGIN } from "../../shared/http/problem.ts";
 import type { SessionsPort } from "../session/contracts.ts";
 import {
   ActorDidParam,
@@ -50,7 +50,7 @@ import {
 } from "./model.ts";
 import type { GraphPort } from "../graph/contracts.ts";
 import type { ReportPort } from "../reports/contracts.ts";
-import type { TrustPort } from "../trust/contracts.ts";
+import type { TrustPort } from "../account/trust/contracts.ts";
 import type { ChatPort } from "./contracts.ts";
 
 export type ChatDeps = {

@@ -1,7 +1,7 @@
 // The chat door's lookups. The door on unset.cc has no unset.sh session, so it asks the API with an envelope signed by
 // its own key (kid `door`, audience `api`, libs/chat-server); the command set and checks are in docs/domains.md.
 import { DEVICE_ID, VALUE_43 as SESSION_REF } from "@unset-sh/chat-envelope";
-import { type Did, parseDid } from "../identity/index.ts";
+import { type Did, parseDid } from "../../shared/identity/index.ts";
 import { type ChatSetupReport, LOCALPART, type Localpart, MEDIA_ID, type MediaId } from "./account.ts";
 import { sessionRef } from "./ticket.ts";
 

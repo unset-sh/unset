@@ -6,9 +6,9 @@
 // as-group.ts gets for the admin; the host refuses it for anyone with no request waiting (JoinRequestNotFound,
 // group-host v0.13.0 crates/group-host/src/member_writes.rs). So is changing how people join, its config record in its
 // meta space, and its avatar, a picture uploaded as the group that its about record holds.
-import { tabsReadBy } from "../../../domains/communities/tabs.ts";
-import type { Did } from "../../../domains/identity/index.ts";
-import { createVersionedRecord } from "../../../domains/profile/store.ts";
+import { tabsReadBy } from "../../../modules/communities/tabs.ts";
+import type { Did } from "../../../shared/identity/index.ts";
+import { createVersionedRecord } from "../../../shared/documents/record-store.ts";
 import type {
   CommunityMember,
   Joined,
@@ -59,7 +59,7 @@ export type GroupMembershipOptions = {
   readonly asGroup: (member: Did, group: Did, space: string) => Promise<MemberResult<Parameters<typeof xrpc>[0]>>;
   /** The egress guard's libraryFetch. */
   readonly fetch: Fetch;
-  /** Whether the caller's turn is held at this moment (domains/page/page-lease.ts), asked before the about is written. */
+  /** Whether the caller's turn is held at this moment (shared/documents/page-lease.ts), asked before the about is written. */
   readonly stillHeld: () => Promise<boolean>;
 };
 
@@ -185,7 +185,7 @@ export function createGroupMembership(options: GroupMembershipOptions): NonNulla
   };
 
   /**
-   * A group's about record, read as `member` and written with `session`, as versions (domains/profile/store.ts). A space
+   * A group's about record, read as `member` and written with `session`, as versions (shared/documents/record-store.ts). A space
    * write takes no swap, so a save is one only inside the caller's turn (modules/communities), and it stops without it.
    */
   const aboutAs = (member: Did, session?: Parameters<typeof xrpc>[0]) => {

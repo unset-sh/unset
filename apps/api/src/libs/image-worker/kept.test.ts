@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import type { ImageConverter } from "../../domains/image/upload.ts";
+import type { ImageConverter } from "../../modules/image/upload.ts";
 import { keepConversions } from "./kept.ts";
 
 const file = (name: number) => new Uint8Array([name]);

@@ -1,12 +1,12 @@
 // A member's plugins: what Core offers, installing one with the grants they choose, removing it, its UI page and
 // running it. Each route acts on the caller's own installations; installing more access also needs a fresh confirmation.
 import { Elysia, t } from "elysia";
-import type { Authorizer } from "../../domains/authz/index.ts";
+import type { Authorizer } from "../../shared/authz/index.ts";
 import { consentOf, isOperation } from "@unset-sh/plugin-contract";
-import type { Plugins } from "../../domains/plugins/index.ts";
-import { authz } from "../../server/http/route-guards.ts";
-import { ALWAYS, problem } from "../../server/http/problem.ts";
-import type { PasskeysPort } from "../passkey/contracts.ts";
+import type { Plugins } from "./broker.ts";
+import { authz } from "../../shared/http/route-guards.ts";
+import { ALWAYS, problem } from "../../shared/http/problem.ts";
+import type { PasskeysPort } from "../security/passkey/contracts.ts";
 import type { SessionsPort } from "../session/contracts.ts";
 import {
   AuthorChanged,

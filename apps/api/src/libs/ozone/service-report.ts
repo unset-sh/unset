@@ -3,7 +3,7 @@
 // records unset as the reporter; a member's own report goes through their PDS instead (libs/atproto/pds/report.ts).
 import type { ServiceIdentity } from "../atproto/service-identity.ts";
 import type { Fetch } from "../egress/index.ts";
-import { fitComment, type ServiceReportPort, subjectRef } from "../../domains/moderation/report.ts";
+import { fitComment, type ServiceReportPort, subjectRef } from "../../shared/reports/report.ts";
 
 const CREATE_REPORT = "com.atproto.moderation.createReport";
 const AUTH_TTL_S = 60;

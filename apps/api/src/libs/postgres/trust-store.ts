@@ -1,7 +1,7 @@
 // A member's standing as a new account (migration 20261210004955_member_trust), as `backend`. Every statement names one
 // member's DID.
-import type { Did } from "../../domains/identity/index.ts";
-import type { TrustPorts, TrustRow, TrustState } from "../../domains/trust/trust.ts";
+import type { Did } from "../../shared/identity/index.ts";
+import type { TrustPorts, TrustRow, TrustState } from "../../shared/trust.ts";
 import type { Pool } from "./pool.ts";
 
 type Row = { state: TrustState; lifts_at: Date; checked_at: Date | null };

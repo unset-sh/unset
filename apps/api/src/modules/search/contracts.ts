@@ -1,4 +1,4 @@
-import type { Person } from "../../domains/profile/people.ts";
+import type { Person } from "./people.ts";
 
 // What the web-search route calls (docs/roadmap.md "Search and discovery"): one search of the wider web. The
 // provider behind it is SearXNG today (libs/searxng); a paid search API could replace it behind the same port.
@@ -125,7 +125,7 @@ export const MAX_PEOPLE_PAGE = 50;
 export type PeopleOrder = "updated" | "joined";
 
 /**
- * Members with an unset profile (domains/profile/people.ts) whose handle, name or description holds `words`, or every
+ * Members with an unset profile (modules/search/people.ts) whose handle, name or description holds `words`, or every
  * one when it is null, in `order`, leaving out the DIDs in `excluded`: page `page` of MAX_PEOPLE, and whether another
  * follows. Throws when the index cannot answer.
  */

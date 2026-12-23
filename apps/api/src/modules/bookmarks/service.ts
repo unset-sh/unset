@@ -4,8 +4,8 @@
 // nothing else about them.
 import { sh } from "@unset-sh/lexicons";
 import { LIMITS } from "@unset-sh/plugin-contract";
-import { type Did, parseDid } from "../../domains/identity/index.ts";
-import type { StoreFailure } from "../../domains/profile/store.ts";
+import { type Did, parseDid } from "../../shared/identity/index.ts";
+import type { StoreFailure } from "../../shared/store-failure.ts";
 
 export const BOOKMARK = sh.unset.bookmark.$nsid;
 const PAGE = sh.unset.actor.page.$nsid;

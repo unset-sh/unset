@@ -9,7 +9,7 @@ import { extractAtprotoData } from "@atproto/did";
 import { createOzoneCheck } from "../ozone/index.ts";
 import { createAccountReports } from "./pds/report.ts";
 import { identity, newAccount, pdsCall, PDS } from "./accounts.check.ts";
-import { parseDid } from "../../domains/identity/syntax.ts";
+import { parseDid } from "../../shared/identity/syntax.ts";
 import { createLogger } from "../../shared/log/index.ts";
 
 const OZONE_URL = process.env.OZONE_URL ?? "http://ozone:3000";

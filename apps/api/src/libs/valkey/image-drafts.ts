@@ -1,4 +1,4 @@
-// The draft store (domains/image/upload.ts `DraftStore`) on the cache Valkey, through Bun's built-in client, as web's
+// The draft store (modules/image/upload.ts `DraftStore`) on the cache Valkey, through Bun's built-in client, as web's
 // rate limits are (apps/web/src/lib/server/valkey/buckets.ts). Valkey's own key expiry removes a draft after a day, so
 // nothing sweeps. The cache (deploy/services/valkey) keeps nothing on disk and evicts the least recently used keys when
 // full, so a restart or memory pressure can lose a draft, and the member uploads again.
@@ -8,8 +8,9 @@
 import type { ValkeyClient } from "./client.ts";
 import { countOne } from "./counter.ts";
 import { KEEP_DAY_MS, utcDay } from "./daily-counts.ts";
-import type { CheckVerdicts } from "../../domains/image/served.ts";
-import type { ConvertedImage, DraftStore, StillSignedIn } from "../../domains/image/upload.ts";
+import type { CheckVerdicts } from "../../modules/image/served.ts";
+import type { ConvertedImage } from "../../shared/records/image.ts";
+import type { DraftStore, StillSignedIn } from "../../modules/image/upload.ts";
 
 /** How long a draft lasts. */
 const DAY_S = 24 * 60 * 60;
@@ -47,7 +48,7 @@ export function createDraftStore(
 // Short, so a label or takedown applied in Ozone stops a picture within minutes.
 const VERDICT_S = 300;
 
-/** Picture check verdicts by record and file hash (domains/image/served.ts `CheckVerdicts`), kept five minutes. */
+/** Picture check verdicts by record and file hash (modules/image/served.ts `CheckVerdicts`), kept five minutes. */
 export function createCheckVerdicts(client: ValkeyClient): CheckVerdicts {
   const key = (hash: string) => `picture-check:${hash}`;
   return {

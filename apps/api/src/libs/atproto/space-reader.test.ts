@@ -1,7 +1,7 @@
 // The space reader's own rules: a member of a member space reads its record, a non-member is refused, the owner reads it.
 import { describe, expect, spyOn, test } from "bun:test";
 import { P256Keypair } from "@atproto/crypto";
-import type { Did } from "../../domains/identity/index.ts";
+import type { Did } from "../../shared/identity/index.ts";
 import { online } from "./identity.fake.ts";
 import { createSpaceReader, spaceAuthority } from "./space-reader.ts";
 

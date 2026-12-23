@@ -1,6 +1,6 @@
 // How an event about a member or a community reaches a member's notification list (graph.ts, communities.ts).
-import type { Did } from "../domains/identity/index.ts";
-import { type Notification, notify } from "../domains/notifications/notifications.ts";
+import type { Did } from "../shared/identity/index.ts";
+import { type Notification, notify } from "../shared/notifications.ts";
 import type { memberNotificationSettings } from "./notification-settings.ts";
 import type { Stores } from "./stores.ts";
 

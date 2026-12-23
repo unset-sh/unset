@@ -1,6 +1,6 @@
 // Plugins run in the plugin runner, from packages in RustFS read with the API's read-only key; all of it or none. Their
 // stored values sit in the same RustFS behind the API's own key to bucket plugin-data.
-import { type Did, parseDid } from "../domains/identity/index.ts";
+import { type Did, parseDid } from "../shared/identity/index.ts";
 import { guardedFetch, internalPolicy } from "../libs/egress/index.ts";
 import { createPluginData, pluginDataPolicy } from "../libs/plugin-data/index.ts";
 import { createPluginRunner } from "../libs/plugin-sandbox/index.ts";
@@ -10,11 +10,11 @@ import { LockNamespace, withAdvisoryLock } from "../libs/postgres/lock.ts";
 import { createPluginInstallations } from "../libs/postgres/plugin-installations.ts";
 import { createNoticeLimit } from "../libs/valkey/plugin-notices.ts";
 import { createRunSlots } from "../libs/valkey/plugin-run-slots.ts";
-import { pluginSource } from "../domains/notifications/settings.ts";
+import { pluginSource } from "../modules/preferences/notification-settings/settings.ts";
 import type { EventName } from "@unset-sh/plugin-contract";
-import { createPlugins, MAX_DATA_BYTES, NOTICES_PER_HOUR, PLUGIN_RUN_TIMEOUT_MS } from "../domains/plugins/index.ts";
-import { createNotificationSettingsService } from "../modules/notification-settings/service.ts";
-import { pluginNotices } from "../server/jobs/plugin-notices.ts";
+import { createPlugins, MAX_DATA_BYTES, NOTICES_PER_HOUR, PLUGIN_RUN_TIMEOUT_MS } from "../modules/plugins/broker.ts";
+import { createNotificationSettingsService } from "../modules/preferences/notification-settings/service.ts";
+import { pluginNotices } from "./plugin-notices.ts";
 import type { Bookmarks } from "../modules/bookmarks/service.ts";
 import type { Communities } from "./communities.ts";
 import type { GraphWiring } from "./graph.ts";

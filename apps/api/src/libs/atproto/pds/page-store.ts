@@ -1,7 +1,7 @@
 // How the page job reads a member's main page when their grant does not: the page record is public.
-import type { Did } from "../../../domains/identity/index.ts";
-import type { PageStore } from "../../../domains/profile/operations.ts";
-import { MAIN_PAGE, PAGE_COLLECTION } from "../../../domains/page/visibility.ts";
+import type { Did } from "../../../shared/identity/index.ts";
+import type { PageStore } from "../../../modules/profile/operations.ts";
+import { MAIN_PAGE, PAGE_COLLECTION } from "../../../shared/documents/visibility.ts";
 import type { Fetch } from "../../egress/library-fetch.ts";
 import { readPublicRecord } from "./public-record.ts";
 

@@ -1,7 +1,7 @@
 // The account routes' answers: the data export's body and each route's refusals.
 import { t } from "elysia";
-import { Problem } from "../../server/http/problem.ts";
-import { closed } from "../../server/http/schema.ts";
+import { Problem } from "../../shared/http/problem.ts";
+import { closed } from "../../shared/http/schema.ts";
 
 /**
  * No session (401); the origin gate, a denial, a session older than a day, or no passkey confirmed in the last five
@@ -17,7 +17,7 @@ export const DeleteRefused = {
 const date = t.String({ format: "date-time" });
 const maybe = t.Nullable;
 
-/** Everything unset.sh keeps about the caller (domains/account/export.ts); never a token, secret or key. */
+/** Everything unset.sh keeps about the caller (modules/account/export.ts); never a token, secret or key. */
 export const ExportBody = closed({
   account: closed({
     did: t.String(),

@@ -14,10 +14,10 @@ const EVENTS = [
   "graph.look_failed",
   "graph.sync_done",
   "graph.sync_failed",
-  // The page job asking the PDS of accounts reported active again (server/jobs/account-checks.ts). Counts only.
+  // The page job asking the PDS of accounts reported active again (modules/account/account-checks.ts). Counts only.
   "account.checked",
   "account.check_failed",
-  // One try of the page job (server/jobs/page-job.ts), by its number as attempt and how it ended as reason: cards, unread,
+  // One try of the page job (modules/page/page-job.ts), by its number as attempt and how it ended as reason: cards, unread,
   // closed or unsettled. `stuck` from the eighth on: the page stays queued, and someone has to look. `look_failed`: the
   // pages that are due could not be read; the next look is seconds away. No DID.
   "page.look_failed",
@@ -29,7 +29,7 @@ const EVENTS = [
   "page.closed_unread",
   // Queuing a page whose cards a level change left in the wrong place for the page job failed (wiring/pages.ts). No DID.
   "page.retry_unqueued",
-  // The page job's move of a page's cards threw or lost the page lock (server/jobs/page-job.ts syncPage). No DID.
+  // The page job's move of a page's cards threw or lost the page lock (modules/page/page-job.ts syncPage). No DID.
   "page.rehome_failed",
   // The HTTP server kit: one line per response, a failed listen, and the shutdown drain.
   "http.request",
@@ -85,7 +85,7 @@ const EVENTS = [
   // A sign-in alert that could not be stored. The sign-in itself already succeeded. No identifier.
   "notification.sign_in_failed",
   "notification.settings_forget_failed",
-  // The confirmed-email cache (domains/identity/email.ts): its write failed, or the check at sign-in threw. The answer
+  // The confirmed-email cache (shared/identity/email.ts): its write failed, or the check at sign-in threw. The answer
   // is asked for again later; no identifier, and never the address.
   "email.save_failed",
   "email.check_failed",
@@ -115,7 +115,7 @@ const EVENTS = [
   // A member's founder status on the group host that unset could not end after founding (provision.ts endFounder):
   // the host's status or the error's class name as kind. No DID.
   "community.founder_kept",
-  // A profile saved without the generated avatar (domains/profile/generated-avatar.ts): the reason word only, such as
+  // A profile saved without the generated avatar (modules/profile/generated-avatar.ts): the reason word only, such as
   // scope_missing or draw_failed. No DID.
   "profile.avatar_skipped",
   "page.audience_unpublished",
@@ -142,23 +142,23 @@ const EVENTS = [
   // One call a running plugin made to Core (libs/plugin-sandbox): how it was answered as reason, and ms. No operation
   // or DID.
   "plugin.call",
-  // A plugin package's manifest that Core refused (domains/plugins parseManifest): which field, as reason. No name.
+  // A plugin package's manifest that Core refused (modules/plugins parseManifest): which field, as reason. No name.
   "plugin.package_refused",
-  // A member's event for one of their plugins (server/jobs/plugin-events.ts): the plugin's run failed (its error as
+  // A member's event for one of their plugins (modules/plugins/plugin-events.ts): the plugin's run failed (its error as
   // reason), and a job whose id names no event this build knows. No member or plugin.
   "plugin.event_failed",
   "plugin.event_unreadable",
   // The stored values of lately erased members deleted again (wiring/plugin-leftovers.ts); `count` is how many members.
   "plugin.leftovers_done",
-  // The API could not queue an event about a member for their plugins (domains/plugins/events.ts raiseFor). No member.
+  // The API could not queue an event about a member for their plugins (modules/plugins/events.ts raiseFor). No member.
   "plugin.event_raise_failed",
-  // A failed install whose earlier record or its tuples could not be put back (domains/plugins install). No member or
+  // A failed install whose earlier record or its tuples could not be put back (modules/plugins install). No member or
   // plugin.
   "plugin.install_rollback_failed",
-  // Deleting an account stopped part-way (domains/account/erasure.ts): the step that did not finish as reason (chat,
+  // Deleting an account stopped part-way (modules/account/erasure.ts): the step that did not finish as reason (chat,
   // rows, grant or facts) only. No DID, user id or localpart.
   "account.erase_incomplete",
-  // Deleting an account where chat is not configured found a chat row that was not pending (domains/account/
+  // Deleting an account where chat is not configured found a chat row that was not pending (modules/account/
   // erasure.ts): the row goes with the others, since no homeserver is reachable to hold anything. No field.
   "account.erase_chat_unconfigured",
   // The hourly retry of erasures that stopped part-way (libs/auth/user-erasure.ts): how many it finished, and a
@@ -185,7 +185,7 @@ const EVENTS = [
   "auth.library",
   // The MCP server (src/libs/auth/agents.ts) failed a request out of band: its error class as kind.
   "agents.mcp_failed",
-  // The automatic text checks (domains/text-safety): a flag raised (kind address, term or classifier), a classifier
+  // The automatic text checks (shared/text-safety): a flag raised (kind address, term or classifier), a classifier
   // that did not answer, and a flag not filed with the moderators (the answer as reason). No DID, words or address.
   "text_check.flagged",
   "text_check.unavailable",
@@ -193,7 +193,7 @@ const EVENTS = [
   // The known-abuse list file: loaded (entry count), or a reload that failed and kept the last lists (error class).
   "text_check.lists_loaded",
   "text_check.lists_kept",
-  // A new picture matched the known-abuse list (domains/image/safety.ts): whether its evidence was kept (phase) and
+  // A new picture matched the known-abuse list (modules/image/safety.ts): whether its evidence was kept (phase) and
   // its flag filed (kind), never the member, the picture or the match.
   "picture.screen_matched",
   // Evidence retention (libs/postgres/evidence-store.ts): packages destroyed, aggregate count only.

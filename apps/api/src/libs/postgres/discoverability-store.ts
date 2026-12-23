@@ -1,8 +1,12 @@
 // A member's "Search and AI" choices (migration 20261202204000_discoverability), as `backend`. Every statement but the
 // listing names one member's DID, the caller's own from the session. Saving all off deletes the row: no row is the
 // same as all off, so nothing is kept that says nothing.
-import { DISCOVERABILITY_OFF, type DiscoverabilityStore, isAllOff } from "../../domains/profile/discoverability.ts";
-import type { Did } from "../../domains/identity/index.ts";
+import {
+  DISCOVERABILITY_OFF,
+  type DiscoverabilityStore,
+  isAllOff,
+} from "../../modules/profile/discoverability/discoverability.ts";
+import type { Did } from "../../shared/identity/index.ts";
 import type { Pool } from "./pool.ts";
 
 type Row = {

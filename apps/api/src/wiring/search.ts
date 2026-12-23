@@ -9,7 +9,7 @@ import {
   createWebSearch,
   SEARCH_MEDIA_TYPES,
 } from "../libs/searxng/index.ts";
-import { personOf } from "../domains/profile/people.ts";
+import { personOf } from "../modules/search/people.ts";
 import {
   MAX_MEDIA_BYTES,
   MAX_PEOPLE,
@@ -19,7 +19,7 @@ import {
   type SearchMediaPort,
   type WebSearchPort,
 } from "../modules/search/contracts.ts";
-import { within } from "../shared/within.ts";
+import { within } from "../utils/within.ts";
 import type { Stores } from "./stores.ts";
 
 /** How long the results wait for one person's handle: anyone can put a slow host behind theirs. */

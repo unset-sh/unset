@@ -1,9 +1,9 @@
 // The session routes: sign in with AT Protocol, sign out, who the caller is, and the member's signed-in browsers.
 // Each wraps a Better Auth server call (src/libs/auth); Better Auth's own routes are not mounted.
 import { Elysia, t } from "elysia";
-import { authz } from "../../server/http/route-guards.ts";
-import type { Authorizer } from "../../domains/authz/index.ts";
-import { ALWAYS, problem, UNTRUSTED_ORIGIN } from "../../server/http/problem.ts";
+import { authz } from "../../shared/http/route-guards.ts";
+import type { Authorizer } from "../../shared/authz/index.ts";
+import { ALWAYS, problem, UNTRUSTED_ORIGIN } from "../../shared/http/problem.ts";
 import {
   answers,
   CallbackBody,
@@ -32,9 +32,9 @@ import {
   START_STATUS,
   StartRefused,
 } from "./model.ts";
-import { unreachable } from "../../shared/unreachable.ts";
-import type { Did } from "../../domains/identity/index.ts";
-import type { PasskeysPort } from "../passkey/contracts.ts";
+import { unreachable } from "../../utils/unreachable.ts";
+import type { Did } from "../../shared/identity/index.ts";
+import type { PasskeysPort } from "../security/passkey/contracts.ts";
 import type {
   OAuthClientMetadata,
   ServiceDidDocument as DidDocument,
@@ -247,7 +247,7 @@ export function plugin({
             "Wraps Better Auth's `auth.api.getSession` (no cookie cache) as a cheap signed-in check that answers " +
             "the DID and the session's current end, which moves forward while it is used, so web's cookie can end " +
             "with it. `email` is their PDS's answer on whether the email is confirmed, cached for 15 minutes and " +
-            "asked again when older (domains/identity/email.ts). Web never sees Better Auth's session or user objects.",
+            "asked again when older (shared/identity/email.ts). Web never sees Better Auth's session or user objects.",
           tags: ["auth"],
         },
       },

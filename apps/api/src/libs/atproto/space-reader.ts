@@ -9,7 +9,7 @@ import { P256Keypair } from "@atproto/crypto";
 import { extractKemKey } from "@atproto/did";
 import { createSpaceSigHeaders, encapsulate, formatMacRequest, RECORD_MAC_PROFILE } from "@atproto/space";
 import { fromJson, sh } from "@unset-sh/lexicons";
-import { type Did, parseDid } from "../../domains/identity/index.ts";
+import { type Did, parseDid } from "../../shared/identity/index.ts";
 import type { Fetch } from "../egress/library-fetch.ts";
 import { BodyTooLargeError } from "@unset-sh/server-kit";
 import { boundAtprotoFetch } from "./bounded-fetch.ts";

@@ -1,10 +1,10 @@
 // Who decides who may do what, and where the facts go. Postgres decides unless AUTHZ_MODE says otherwise; what it and
 // OpenFGA decide from is recorded in both whatever the mode, so either can take over from the other.
 import type { BackendConfig } from "../config.ts";
-import { type ComparisonReport, compareAuthorizers } from "../domains/authz/comparison.ts";
-import { type AuthzFacts, type Authorizer, ownProfile, principalOf } from "../domains/authz/index.ts";
-import type { Did } from "../domains/identity/index.ts";
-import { createPublicPages } from "../domains/authz/public-page.ts";
+import { type ComparisonReport, compareAuthorizers } from "../shared/authz/comparison.ts";
+import { type AuthzFacts, type Authorizer, ownProfile, principalOf } from "../shared/authz/index.ts";
+import type { Did } from "../shared/identity/index.ts";
+import { createPublicPages } from "../shared/authz/public-page.ts";
 import { createAuthz } from "../libs/openfga/create.ts";
 import {
   createPostgresAuthorizer,
@@ -73,7 +73,7 @@ async function settleLevel(
 }
 
 /**
- * For a queued change (server/jobs/page-job.ts), before its page is read: settles a level narrower than the one
+ * For a queued change (modules/page/page-job.ts), before its page is read: settles a level narrower than the one
  * OpenFGA holds. Never a wider one: a process of a version that knows only
  * OpenFGA narrows a page there and leaves Postgres as it was, so only reading the page can show that it is open.
  */

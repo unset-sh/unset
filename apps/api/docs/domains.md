@@ -253,14 +253,14 @@ Two kinds of writer end no fence: an API or worker image from before it, and a m
 permission to write it (each such batch logs `pds.space_unfenced`). What they send late can still land. After taking the
 public copy away, the move therefore looks for the private card once more and puts it back if it is gone. The first
 publish to an audience starts with an empty page, so that taking copies away always meets something to end
-(`domains/profile/audience.ts`). The member's editor reads the page, its cards and their pictures by name, so the fence never
+(`modules/page/audience-copies.ts`). The member's editor reads the page, its cards and their pictures by name, so the fence never
 shows there.
 
 These rules cover what unset shows. The member's own PDS answers anyone directly until the public copy is deleted, and
 another app may keep what it has already read.
 
 The behaviour is tested by interrupting each step in
-[`unfinished-narrowing.integration.test.ts`](../src/server/http/unfinished-narrowing.integration.test.ts). To count
+[`unfinished-narrowing.integration.test.ts`](../src/app-tests/unfinished-narrowing.integration.test.ts). To count
 cards stored twice, without printing content or changing anything, run `bun run duplicates:count <did>` or
 `bun run duplicates:count --all` in `apps/api`.
 
@@ -268,7 +268,7 @@ cards stored twice, without printing content or changing anything, run `bun run 
 
 A save writes the member's page first and the audiences' copies after it, in other spaces, so it can end between the
 two. `app.page_unpublished` therefore says that a publication is owed from before the first of these writes until one
-publication has finished (`domains/profile/copies.ts`). If it cannot be recorded, nothing is saved.
+publication has finished (`modules/page/copies.ts`). If it cannot be recorded, nothing is saved.
 
 For example, a member changes the words of a card for friends, and the API is stopped before it reaches the friends'
 space. The member's own page has the new words and their friends still see the old ones. The page job finds the row
@@ -352,7 +352,7 @@ memory, so neither the check nor the worker sees a file that still carries it, a
 file that cannot be stripped is refused with the code the device would have given.
 
 One API process takes two uploads at a time, since a picture of up to 30 MB is held whole while it is stripped, checked
-and converted (`server/http/upload-places.ts`). A place is taken before any of the body is read; an upload that finds
+and converted (`shared/http/upload-places.ts`). A place is taken before any of the body is read; an upload that finds
 none waits up to 5 seconds and then gets `busy`. The body then has 40 seconds to arrive, as long as web waits for the
 answer: past them the read is cancelled. The place is given back once the request is over, however it ended.
 
@@ -362,7 +362,7 @@ configured, the only check is `skipCheckForTestAccounts`, mounted only on the cl
 accounts are all test accounts; that list does not grow by configuration.
 
 A picture read back from a PDS passes the same check before anyone but its owner is given it, whether it is in the repo
-or in the personal space, since another client can put one in either (`domains/image/served.ts`). The owner always
+or in the personal space, since another client can put one in either (`modules/image/served.ts`). The owner always
 gets their own private pictures, to see, move or remove them. Ozone cannot label a record in a space, so for those the
 labels that count are the account's and those of a public copy under the same key.
 
@@ -372,14 +372,14 @@ profile, the file and the check, so a removed or blocked avatar is gone at once.
 
 ### The known-abuse screen
 
-The last step before a draft is kept is the screen (`domains/image/safety.ts`), so drafts, private pictures and public
+The last step before a draft is kept is the screen (`modules/image/safety.ts`), so drafts, private pictures and public
 ones are all covered. The worker answers the PDQ hash of the very WebP it wrote, and the API matches it in memory
 against the held list (`PICTURE_HASH_LIST`, one hash per line with its list's name): at most 31 bits apart is a match,
 and a hash of quality under 50 matches nothing. No picture or hash leaves unset for this check. A picture reused from
 the library is screened the same way; the worker only hashes it, and the stored file is kept as it is.
 
 On a match nothing is kept or published, and the member sees `refused`, the same answer as any other refusal. The API
-seals an evidence package (`domains/image/evidence.ts`): the picture, the DID and the handle, the upload time, the
+seals an evidence package (`modules/image/evidence.ts`): the picture, the DID and the handle, the upload time, the
 address and the browser and system name that web passed on with the upload, and the match. It holds nothing else:
 nothing is collected after a match that unset did not already have. The package is sealed to `EVIDENCE_PUBLIC_KEY`
 with a `b1` box (`packages/seal`), whose private key Alex keeps offline, and a plaintext manifest holds the SHA-256 of
@@ -401,7 +401,7 @@ holds.
 ## Text safety
 
 Every card a save writes, on a member's page, in their personal space or on a community tab, passes the automatic text
-checks (`domains/text-safety`) on unset's own servers; no words are sent anywhere else. The checks read every string a
+checks (`shared/text-safety`) on unset's own servers; no words are sent anywhere else. The checks read every string a
 record holds except types, links to records and blobs, CIDs and dates, and the web addresses in it, alone or inside
 words, with or without `http(s)://`.
 
@@ -418,7 +418,7 @@ words, with or without `http(s)://`.
   Tracking parameters are not removed from addresses: address matching is exact by design. Once a card is saved, a
   listed term or a classifier label scored at or above the threshold sends it to review in Ozone as unset itself,
   through the automatic reports of
-  `domains/moderation` (marked automated). A list hit reports as child sexual abuse material, a child-safety label as
+  `shared/reports` (marked automated). A list hit reports as child sexual abuse material, a child-safety label as
   child safety, anything else as other. Nothing is removed automatically; moderators decide. A record in a repo is reported by its strong ref. Ozone cannot name a space record, so one in a space is
   reported by its author's account and where it is, without its words.
 - The checks after a save run in the background, so a classifier that is down never holds a save; it is logged
@@ -484,7 +484,7 @@ as members signed in through it, and only while that unset.sh session lasts. Com
 
 ## New member limits
 
-A new account earns trust (`src/domains/trust/trust.ts`). For seven days after a member first signed in to unset.sh
+A new account earns trust (`src/shared/trust.ts`). For seven days after a member first signed in to unset.sh
 (their Better Auth user's creation) they are limited: 20 follows, 10 friend requests and 20 picture uploads a UTC day,
 no new conversation with someone who neither follows them nor is their friend, and no founding a community. Unset's own
 accounts may still found one. The rules live in the API, so web, chat and a future mobile app refuse the same things:
@@ -594,7 +594,7 @@ the member is back and both rows go; no user at all means the erasure finished a
 
 ## Data export
 
-`GET /me/export` (`domains/account/export.ts`) answers everything unset.sh keeps about the caller, for a session signed
+`GET /me/export` (`modules/account/export.ts`) answers everything unset.sh keeps about the caller, for a session signed
 in within the day: the account and its agreements, sign-ins with their addresses, passkeys, the agents they allowed
 (Better Auth's `oauthConsent`: client, scopes and times), notifications, Search and AI choices, new member limits, the
 chat account, community grants and plugin data. It also reads, with the member's own grant, their records in each of
@@ -603,7 +603,7 @@ marked `available: false` rather than failing the export. The chat server is ask
 many rooms they are in; their messages are encrypted on their devices and are only listed as held.
 
 `sections` labels each part with its source (unset, your PDS, chat server) and how long it is kept, from one table
-(`domains/account/held.ts`) whose unset rows must quote the privacy notice's "How long we keep it" (`held.test.ts`).
+(`modules/account/held.ts`) whose unset rows must quote the privacy notice's "How long we keep it" (`held.test.ts`).
 Secrets stay out: session tokens, the authenticator secret and backup codes, sealed grants and keys, the chat key copy.
 So do sealed picture-safety evidence and the public records in the member's repo, which their PDS's own copy holds.
 

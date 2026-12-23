@@ -1,15 +1,15 @@
 // What the account route calls: deleting the caller's unset.sh account over Better Auth, implemented by
 // src/libs/auth/accounts.ts `createAccounts`. No Elysia here: the controller (./index.ts) answers each outcome.
 
-import type { MemberExport } from "../../domains/account/export.ts";
-import type { Did } from "../../domains/identity/index.ts";
+import type { MemberExport } from "./export.ts";
+import type { Did } from "../../shared/identity/index.ts";
 
-/** The caller's data export (domains/account/export.ts `exportMember`); throws when a store cannot answer. */
+/** The caller's data export (modules/account/export.ts `exportMember`); throws when a store cannot answer. */
 export type ExportPort = (did: Did, headers: Headers) => Promise<MemberExport | "no_session" | "sign_in_again">;
 
 /**
  * `no_session`: no live session. `records_failed`: their PDS did not clear their records, and nothing on unset.sh was
- * deleted. `failed`: a step of the erasure did not finish (domains/account/erasure.ts); nothing that remains is lost by
+ * deleted. `failed`: a step of the erasure did not finish (modules/account/erasure.ts); nothing that remains is lost by
  * trying again.
  */
 export type DeleteOutcome = "ok" | "no_session" | "records_failed" | "failed";
@@ -78,7 +78,7 @@ export type DeletionRequestsPort = {
 
 /**
  * What deleting the account removes and what stays, as the account page lists it. Keyed by the data export's sections
- * (domains/account/held.ts), plus the grant and the member's own PDS account.
+ * (modules/account/held.ts), plus the grant and the member's own PDS account.
  */
 export const DELETION_LIST = {
   deleted: {

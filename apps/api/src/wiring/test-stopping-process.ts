@@ -3,8 +3,8 @@
 // refresh token is used up, and its authorization server answers only GRANTS_SLOW_MS later.
 import type { Connection } from "@unset-sh/server-kit";
 import { createPool } from "../libs/postgres/pool.ts";
-import { createServer, serve } from "../server/http/serve.ts";
-import { testDeps } from "../server/http/test-deps/index.ts";
+import { createServer, serve } from "../serve.ts";
+import { testDeps } from "../app-tests/test-deps/index.ts";
 import { did, standInServer } from "../libs/atproto/oauth/test-oauth-server.ts";
 import { STOP_WITHIN_MS } from "../libs/atproto/oauth/renewals.ts";
 import { memberGrants, silent } from "./test-member-grants.ts";

@@ -18,7 +18,7 @@ import {
   TokenRevokedError,
 } from "@atproto/oauth-client";
 import { buildAtprotoLoopbackClientMetadata } from "@atproto/oauth-types";
-import type { Did } from "../../../domains/identity/index.ts";
+import type { Did } from "../../../shared/identity/index.ts";
 import type { Logger } from "../../../shared/log/index.ts";
 import { StoreError } from "../../../shared/store-error.ts";
 import { ConfigError, type Secret } from "@unset-sh/server-kit";

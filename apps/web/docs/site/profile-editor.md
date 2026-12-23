@@ -243,7 +243,7 @@ A save can fail or finish only partly. Your unsaved changes stay on the page.
 
 The shared `@unset-sh/authz/visibility` policy defines the audience order used by the editor, API and owner previews. **Close friends** keeps the stored identifier `chosen`. The API copies follower cards into follower, friend and chosen spaces, friend cards into friend and chosen spaces, and chosen cards into the chosen space. Public cards remain in the public repository; **Only me** cards are never copied to an audience space. Existing space membership still decides who may read each copy with their own credentials.
 
-In `apps/api/src/domains/profile/audience.ts`, withdrawal removes existing audience copies before a change can narrow access or remove content. If withdrawal fails, content is not changed. Publication then reads the current canonical records and page visibility, removing forbidden copies before adding permitted ones. A later failure can leave an audience without its cards, or with older words, until the page job publishes the page again, usually within a minute or two ([copies the audiences are owed](../../../api/docs/domains.md#copies-the-audiences-are-owed)). After a change to more people the API answers `late: true` then, and the privacy form and the editor say that the choice is saved and that some people get the cards a little later. A document-save response retains saved keys and CIDs with `stopped: pds_unreachable`, which the editor presents as **Save incomplete**.
+In `apps/api/src/modules/page/audience-copies.ts`, withdrawal removes existing audience copies before a change can narrow access or remove content. If withdrawal fails, content is not changed. Publication then reads the current canonical records and page visibility, removing forbidden copies before adding permitted ones. A later failure can leave an audience without its cards, or with older words, until the page job publishes the page again, usually within a minute or two ([copies the audiences are owed](../../../api/docs/domains.md#copies-the-audiences-are-owed)). After a change to more people the API answers `late: true` then, and the privacy form and the editor say that the choice is saved and that some people get the cards a little later. A document-save response retains saved keys and CIDs with `stopped: pds_unreachable`, which the editor presents as **Save incomplete**.
 
 A change to fewer people that fails part way, or is made while the member's PDS is away, is in effect all the same, and the API's page job finishes it ([how a card moves](../../../api/docs/domains.md#changes-to-fewer-people)). The editor marks such a card (`src/lib/page-editor/unfinished-notice.svelte`) and asks the member to choose only when the two copies differ, the card was opened again from outside unset, or its deletion was refused. Nobody else sees a card once its deletion was asked for. While a deletion is still tried the notice says so and offers **Show it again**; after a refusal it also offers **Delete it again**. The save bar says the same right after the save (`undeleted` in the answer). The pictures page (`/me/pictures`) does the same for a picture deleted there, and sends the keys of its records with the request, since the PDS that knows them may be away.
 
@@ -357,7 +357,7 @@ on to the API's `POST /me/images` as `application/octet-stream` (`uploadImage` i
 composed into the accounts adapter by `accounts.ts`). Eden Treaty 2.0.0-rc.1 sends any object body as JSON, so that
 one call uses the shared `client.ts` fetch directly.
 Each refusal is a catalog code (`picture.*`), answered as plain text like the gate's own. See
-`apps/api/src/domains/page/own-documents.ts` and `save-content.ts`.
+`apps/api/src/shared/documents/own-documents.ts` and `save-content.ts`.
 
 The route's work is in `receive.ts`, with its numbers in `limits.ts`:
 
@@ -403,7 +403,7 @@ them, so it is not sent, and closing its form takes it away. A new pictures card
 - A saved draft takes the reloaded card's `cid` only when that card holds the words or content and surface that were
   sent. A card still on the opened CID was not written; one with other words was changed elsewhere, so the draft keeps
   its CID and its next save reports the conflict. Its layout is taken once the card sits where it was sent. The API
-  stores the text it is sent unchanged (`apps/api/src/domains/profile/save-document.ts`).
+  stores the text it is sent unchanged (`apps/api/src/shared/documents/save-document.ts`).
 - A new card is found by its `key`, whether the answer names it, says it is a conflict or never came; two cards that
   hold the same are never confused. The draft takes the card's `cid` only when the card is still as it was sent. One
   changed in another window, or made by another app at that key, is not written over: the draft stays new, and each save

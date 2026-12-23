@@ -2,13 +2,13 @@
 // then through the page job's pass. The PDS is a stand-in that keeps records; visitors are served by an index that
 // still has the card, as it does until Tap catches up. The change is recorded in Postgres.
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
-import type { ReadAt } from "../../../domains/authz/index.ts";
-import type { Did } from "../../../domains/identity/index.ts";
-import { type CardMoves, setCardVisibility } from "../../../domains/page/card-visibility.ts";
-import { finishPage } from "../../../domains/page/finish-narrowings.ts";
-import type { Narrowings } from "../../../domains/page/narrowing.ts";
-import { saveOwnedPages } from "../../../domains/page/own-documents.ts";
-import { createProfileVisibility } from "../../../domains/profile/operations.ts";
+import type { ReadAt } from "../../../shared/authz/index.ts";
+import type { Did } from "../../../shared/identity/index.ts";
+import { type CardMoves, setCardVisibility } from "../../../modules/page/card-visibility.ts";
+import { finishPage } from "../../../modules/page/finish-narrowings.ts";
+import type { Narrowings } from "../../../shared/documents/narrowing.ts";
+import { saveOwnedPages } from "../../../shared/documents/own-documents.ts";
+import { createProfileVisibility } from "../../../modules/profile/operations.ts";
 import type { Fetch } from "../../egress/index.ts";
 import type { AppviewIndex } from "../../postgres/appview-index.ts";
 import { createPageNarrowings } from "../../postgres/page-narrowings.ts";
@@ -284,7 +284,7 @@ test("a deletion that was never sent tells the member their PDS is out of reach,
   const them = member();
   const saved = await them.deleteCard(() => them.pds.signInAnswers(false));
   expect(saved).toMatchObject({ unsaved: [{ rkey: RKEY }], conflicts: [], stopped: "pds_unreachable" });
-  // A deletion that did not get as far as the PDS is held to all the same (domains/page/own-documents.ts).
+  // A deletion that did not get as far as the PDS is held to all the same (shared/documents/own-documents.ts).
   expect([them.pds.holdsCard(), await them.shown()]).toEqual([true, 0]);
   for (let pass = 0; pass < 3; pass += 1) {
     expect(await them.finish()).not.toBe("done");
