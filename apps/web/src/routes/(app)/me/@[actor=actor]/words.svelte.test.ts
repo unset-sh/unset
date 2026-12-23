@@ -4,7 +4,7 @@
 // which ProseMirror reads back.
 import { render, screen, waitFor } from "@testing-library/svelte";
 import { tick } from "svelte";
-import { beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import Page from "./+page.svelte";
 
 vi.mock("$app/state", () => ({
@@ -47,7 +47,15 @@ const dataWith = (text: string) => ({
   style: null,
 });
 
+const scrolled = vi.fn();
+const scrollIntoView = Object.getOwnPropertyDescriptor(Element.prototype, "scrollIntoView");
+afterEach(() => {
+  if (scrollIntoView === undefined) Reflect.deleteProperty(Element.prototype, "scrollIntoView");
+  else Object.defineProperty(Element.prototype, "scrollIntoView", scrollIntoView);
+});
 beforeEach(() => {
+  scrolled.mockClear();
+  Element.prototype.scrollIntoView = scrolled;
   server.sent = [];
   server.answer = () => Promise.resolve();
 });
@@ -71,6 +79,26 @@ async function opened(text: string) {
 async function type(words: HTMLElement, text: string) {
   (words.querySelector("p")?.firstChild as Text).data = text;
   await new Promise((done) => setTimeout(done, 0));
+}
+
+const POINTERS = {
+  mouse: { before: ["pointerdown", "mousedown"], after: ["pointerup", "mouseup"] },
+  finger: { before: ["pointerdown", "pointerup", "mousedown"], after: ["mouseup"] },
+};
+/** A press that takes focus from the words to `button`, up to where the browser would send its mouseup. */
+async function pressFrom(words: HTMLElement, button: HTMLElement, pointer: keyof typeof POINTERS) {
+  const send = async (types: string[]) => {
+    for (const type of types) {
+      button.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true }));
+      await tick();
+    }
+  };
+  await send(POINTERS[pointer].before);
+  words.dispatchEvent(new FocusEvent("blur", { relatedTarget: button }));
+  words.dispatchEvent(new FocusEvent("focusout", { bubbles: true, relatedTarget: button }));
+  button.focus();
+  await tick();
+  return () => send(POINTERS[pointer].after);
 }
 
 /** One key going down, followed by the microtasks a browser runs before the next. */
@@ -121,4 +149,54 @@ test("a picture address the API's parser refuses is said on the card, and the wo
   const said = await screen.findAllByText(/A picture in this card isn't one from your library/);
   expect(said.filter((line) => !line.classList.contains("sr-only"))).toHaveLength(1);
   expect(view.words).toHaveTextContent("A day.");
+}, 60_000);
+
+test.each(["mouse", "finger"] as const)(
+  "nothing moves under a %s's press on Add a card after typing: no scroll, and the save bar waits for its end",
+  async (pointer) => {
+    const { words } = await opened("A day.");
+    const add = screen.getByRole("button", { name: /^Add a card/ });
+    const save = () => screen.queryByRole("button", { name: /^Save/ });
+    await type(words, "A day on the coast.");
+    const letGo = await pressFrom(words, add, pointer);
+    expect(save()).toBeNull();
+    await letGo();
+    expect(save()).toBeVisible();
+    words.focus();
+    scrolled.mockClear();
+    const again = await pressFrom(words, add, pointer);
+    await again();
+    expect(scrolled).not.toHaveBeenCalled();
+    // Focus from the keyboard still brings the tile out from under the bar.
+    words.focus();
+    scrolled.mockClear();
+    add.focus();
+    expect(scrolled).toHaveBeenCalled();
+  },
+  60_000,
+);
+
+test.each(["mouse", "finger"] as const)(
+  "a card whose words were cleared keeps its place under a %s's press, and is gone before the click",
+  async (pointer) => {
+    const { words } = await opened("A day.");
+    const cards = () => screen.queryAllByRole("article", { name: /^Text card/ });
+    await type(words, "");
+    const letGo = await pressFrom(words, screen.getByRole("button", { name: /^Add a card/ }), pointer);
+    expect(cards()).toHaveLength(1);
+    await letGo();
+    expect(cards()).toHaveLength(0);
+  },
+  60_000,
+);
+
+test("a press that ends in no click, as a scroll or a drag does, does not hold the save bar back", async () => {
+  const { words } = await opened("A day.");
+  for (const end of ["pointercancel", "pointerup"]) {
+    words.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true }));
+    await type(words, `A day, ${end}.`);
+    words.dispatchEvent(new FocusEvent("blur"));
+    words.dispatchEvent(new MouseEvent(end, { bubbles: true }));
+    expect(await screen.findByRole("button", { name: /^Save/ })).toBeVisible();
+  }
 }, 60_000);
