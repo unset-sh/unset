@@ -5,6 +5,7 @@
 // hourly budget.
 import { requireMcpAuth } from "@better-auth/mcp";
 import { createMcpHandler, McpServer } from "@modelcontextprotocol/server";
+import { returnAddress } from "@unset-sh/server-kit/return-address";
 import { APIError } from "better-auth/api";
 import { and, desc, eq, isNotNull, max, sql } from "drizzle-orm";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
@@ -268,6 +269,10 @@ export function createAgents({ auth, database, webOrigin, tools, active, budget,
       }
     },
     async consent(headers, oauthQuery, accept) {
+      // The one address the answer goes to, and one the browser may be sent to. The call below checks the signature of this same text.
+      const [back, ...others] = new URLSearchParams(oauthQuery).getAll("redirect_uri");
+      if (back === undefined || others.length > 0 || returnAddress(back) === null)
+        return { ok: false, reason: "invalid_request" };
       try {
         const answer = await auth.api.oauth2Consent({
           headers,
