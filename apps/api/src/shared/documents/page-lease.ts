@@ -18,7 +18,11 @@ export type HoldLock = <T>(
 ) => Promise<T>;
 
 export function createPageLease(hold: HoldLock) {
-  const lease = new AsyncLocalStorage<{ active: boolean; ask: () => Promise<boolean> }>();
+  const lease = new AsyncLocalStorage<{
+    active: boolean;
+    ask: () => Promise<boolean>;
+    spaces: Map<string, string>;
+  }>();
   /** False once the lease this call runs under is known to be lost, and outside one. */
   const held = () => lease.getStore()?.active === true;
   /** Whether the lease this call runs under is held now and its work may go on; false outside one. */
@@ -35,7 +39,11 @@ export function createPageLease(hold: HoldLock) {
     return hold(
       name,
       (ask) => {
-        const state = { active: true, ask: async () => (await ask()) && (await goesOn()) };
+        const state = {
+          active: true,
+          ask: async () => (await ask()) && (await goesOn()),
+          spaces: new Map<string, string>(),
+        };
         lost = () => {
           state.active = false;
         };
@@ -46,6 +54,8 @@ export function createPageLease(hold: HoldLock) {
   };
   return {
     held,
+    /** The addresses of spaces found in this turn, gone with it; undefined outside one, where nothing is remembered. */
+    spaces: (): Map<string, string> | undefined => lease.getStore()?.spaces,
     /** For a store whose one write is several requests: asked again before each of them. */
     stillHeld,
     /** `repo`, refusing writes once the lease is lost or the work may not go on. */

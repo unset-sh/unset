@@ -59,6 +59,7 @@ import {
   putRecord,
   readFile,
   readRecord,
+  recordIn,
   removeMembers,
   SPACE_POLICIES,
   spaceMembers,
@@ -109,22 +110,33 @@ export function createSpaceCardRepo(
   pdsCall: PdsCall,
   type: SpaceType = PRIVATE_SPACE,
   unfenced: () => boolean = () => false,
+  known: () => Map<string, string> | undefined = () => undefined,
 ): CardRepo {
   const call = <T>(did: Did, op: (client: Client) => Promise<T>, idempotent: boolean) =>
     pdsCall(context(), did, (_agent, client) => op(client), { idempotent });
+  /** The member's space, found once in a turn: `find` is not asked again for one that is there. */
+  const spaceFor = async <T extends string | undefined>(did: Did, find: () => Promise<T>): Promise<T | string> => {
+    const key = `${type} ${did}`;
+    const found = known()?.get(key) ?? (await find());
+    if (found !== undefined) known()?.set(key, found);
+    return found;
+  };
+  const spaceOfMember = (client: Client, did: Did) => spaceFor(did, () => findSpace(client, did, type));
   const revOf = async (client: Client, space: string): Promise<string> => (await latestRev(client, space)) ?? "none";
   /** Whether the batch that made fence record `key` landed; false too when the space gives no answer. */
   const landed = async (did: Did, key: string): Promise<boolean> => {
     const read = await call(
       did,
       async (client) => {
-        const space = await findSpace(client, did, type);
+        const space = await spaceOfMember(client, did);
         return space === undefined ? undefined : (await readFence(client, space)).newest;
       },
       true,
     );
     return read.kind === "ok" && read.value === key;
   };
+  const read = async (client: Client, did: Did, collection: string, rkey: string) =>
+    recordIn(client, await spaceOfMember(client, did), { collection, rkey });
   return {
     // A space commit takes no swap, so what stands for the head here is the fence, which the batch itself ends
     // (space-fence.ts), and the rev, read again just before the write. shortcut: another app's or an older image's
@@ -133,7 +145,7 @@ export function createSpaceCardRepo(
       const result = await call(
         did,
         async (client) => {
-          const space = await findSpace(client, did, type);
+          const space = await spaceOfMember(client, did);
           if (space === undefined) return headOf("none", NO_FENCE);
           const [fence, rev] = await Promise.all([readFence(client, space), revOf(client, space)]);
           return headOf(rev, fence);
@@ -143,12 +155,12 @@ export function createSpaceCardRepo(
       return result.kind === "ok" ? { ok: true, cid: result.value } : { ok: false, failure: failureOf(result) };
     },
     async loadPage(did) {
-      const result = await call(did, (client) => getRecord(client, did, PAGE_COLLECTION, MAIN_PAGE, type), true);
+      const result = await call(did, (client) => read(client, did, PAGE_COLLECTION, MAIN_PAGE), true);
       if (result.kind !== "ok") return { ok: false, failure: failureOf(result) };
       return { ok: true, value: result.value === null ? null : result.value.value };
     },
     async loadCard(did, rkey): Promise<CardLoad> {
-      const result = await call(did, (client) => getRecord(client, did, CARD_COLLECTION, rkey, type), true);
+      const result = await call(did, (client) => read(client, did, CARD_COLLECTION, rkey), true);
       if (result.kind !== "ok") return { ok: false, failure: failureOf(result) };
       if (result.value === null) return { ok: false, failure: "not_found" };
       return { ok: true, value: result.value.value, cid: result.value.cid };
@@ -157,7 +169,7 @@ export function createSpaceCardRepo(
       const result = await call(
         did,
         async (client) => {
-          const space = await findSpace(client, did, type);
+          const space = await spaceOfMember(client, did);
           const records: ListedRecord[] = [];
           if (space === undefined) return records;
           const pages = spaceRecords(client, space, collection);
@@ -187,7 +199,7 @@ export function createSpaceCardRepo(
       const result = await call(
         did,
         async (client) => {
-          const space = await ensureSpace(client, did, type);
+          const space = await spaceFor(did, () => ensureSpace(client, did, type));
           if ((await revOf(client, space)) !== rev) return { kind: "conflict" as const };
           try {
             return { kind: "saved" as const, records: await send(client, space, [...writes, ...pass.writes]) };

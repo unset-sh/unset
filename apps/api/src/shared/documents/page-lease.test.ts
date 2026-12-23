@@ -116,6 +116,16 @@ describe("the page lease", () => {
     expect(writes).toEqual(["written"]);
   });
 
+  test("what a turn found of the member's spaces goes with it", async () => {
+    const lease = createPageLease(lockThatDrops().hold);
+    expect(lease.spaces()).toBeUndefined();
+    await lease.run(A, async () => {
+      lease.spaces()?.set("private", "at:space/a");
+      expect([...(lease.spaces() ?? [])]).toEqual([["private", "at:space/a"]]);
+    });
+    await lease.run(A, async () => expect(lease.spaces()?.size).toBe(0));
+  });
+
   test("a change within a lease uses it, lost or not, and takes one only outside", async () => {
     const lock = lockThatDrops();
     const lease = createPageLease(lock.hold);

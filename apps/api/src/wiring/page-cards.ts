@@ -83,7 +83,8 @@ export function wirePageCards(
     if (locked()) log.warn("pds.space_unfenced");
     return locked();
   };
-  const guardedSpace = (type: SpaceType) => pageLease.guard(createSpaceCardRepo(pdsCall, type, unfenced));
+  const guardedSpace = (type: SpaceType) =>
+    pageLease.guard(createSpaceCardRepo(pdsCall, type, unfenced, pageLease.spaces));
   const files = pictureFiles({ public: libraryImages.read, private: privateImages.read });
   const recorded = createPageNarrowings(pool);
   const narrowings: typeof recorded = {
@@ -121,7 +122,7 @@ export function wirePageCards(
       const published = await publishPage(did, {
         pages,
         narrowings,
-        private: createSpaceCardRepo(pdsCall),
+        private: createSpaceCardRepo(pdsCall, PRIVATE_SPACE, undefined, pageLease.spaces),
         audiences: audienceStores,
       });
       if (!published) log.warn("page.audience_unpublished");
