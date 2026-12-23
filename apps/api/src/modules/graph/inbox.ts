@@ -196,13 +196,15 @@ export function createInbox(
     requestId?: string,
     peerRequestId?: string,
     ref?: Ref,
-  ): Promise<Outcome<boolean | "later" | "quiet">> {
+  ): Promise<Outcome<boolean | "later" | "quiet" | "waits">> {
     if (ref !== undefined && requestId !== undefined && (kind === "friend-accepted" || kind === "friend-ended")) {
       const notice = await friendships.noticeOf(me, from, kind, requestId, ref);
       if (!notice.ok) return notice;
       if (notice.value === null) return { ok: true, value: false };
       const applied = await applyFriend(me, from, notice.value.kind, at, notice.value.requestId, requestId, [ref]);
-      return applied.ok && applied.value && notice.value.kind === DECLINED ? { ok: true, value: "quiet" } : applied;
+      return applied.ok && applied.value === true && notice.value.kind === DECLINED
+        ? { ok: true, value: "quiet" }
+        : applied;
     }
     if (kind === "friend-accepted" || kind === "friend-ended" || kind === DECLINED) {
       return applyFriend(me, from, kind, at, requestId, peerRequestId);
@@ -475,6 +477,7 @@ export function createInbox(
         );
         if (!applied.ok) return applied;
         if (applied.value === "later") later = true;
+        if (applied.value === "waits") unread = true;
         if (applied.value !== true || muted.has(writer) || kind === DECLINED) continue;
         notices.push({ did: writer, kind: kind as NoticeKind, createdAt });
       }
@@ -620,15 +623,20 @@ export function createInbox(
     return found;
   }
 
-  /** Applies what `fetchAcceptances` found, once every notice was. True when the member's side moved. */
-  async function settleAcceptances(me: Did, found: readonly Acceptance[]): Promise<Outcome<boolean>> {
+  /** Applies what `fetchAcceptances` found, once every notice was: whether the member's side moved, or one waits. */
+  async function settleAcceptances(
+    me: Did,
+    found: readonly Acceptance[],
+  ): Promise<Outcome<{ readonly moved: boolean; readonly waits: boolean }>> {
     let moved = false;
+    let waits = false;
     for (const each of found) {
       const applied = await friendships.applyAcceptance(me, each);
       if (!applied.ok) return applied;
-      moved ||= applied.value;
+      moved ||= applied.value === true;
+      waits ||= applied.value === "waits";
     }
-    return { ok: true, value: moved };
+    return { ok: true, value: { moved, waits } };
   }
 
   /** What the next writers left for `reconcile`, from `place`, where its last run stopped. */
@@ -665,9 +673,9 @@ export function createInbox(
     const carried = await friendships.carryOver(me);
     if (!carried.ok) return carried;
     if (sent.pending || later) return fail("pds_unreachable");
-    if (sent.delivered || repaired.value || accepted.value || mended.value || carried.value)
+    if (sent.delivered || repaired.value || accepted.value.moved || mended.value || carried.value)
       return { ok: true, value: null };
-    if (unread || sent.waits) return { ok: true, value: UNREAD };
+    if (unread || sent.waits || accepted.value.waits) return { ok: true, value: UNREAD };
     const seen = [...settled.value.requests, ...settled.value.notices].map(
       (item) => `${item.did}:${item.kind}:${item.createdAt}`,
     );

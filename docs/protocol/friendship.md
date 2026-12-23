@@ -89,8 +89,9 @@ Each visit leaves up to three of the member's acceptances again, others each tim
 A refusal may be written by another app, and then unset's own records still say `accepted`. It is noticed when the inbox it lies
 in is read, with that person's sign-in: it is recorded as ended by its writer in `app.access_ended`, holds for both at once, and
 is finished on the writer's own visit. Before anyone is let in or put back on a friends list, both people's responses are read
-again; a refusal ends the friendship, and one that cannot be read lets nobody in. The one exception is the asker reading an
-acceptance in their own inbox: it counts although their own withdrawal, in the other person's inbox, cannot be read. How long
+again; a refusal ends the friendship, and one that cannot be read lets nobody in. That goes for the asker
+who learns of an acceptance too, from the response or from the other person's friend record: their own withdrawal would lie in the
+other person's inbox, so without that person's sign-in they stay waiting, and unset looks again within the hour. How long
 access can last is in [0034](../decisions/0034-friendships-other-apps-can-read.md#how-long-an-ended-friendship-can-still-give-access).
 
 ### Next to the earlier records

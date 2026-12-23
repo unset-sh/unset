@@ -77,10 +77,14 @@ describe("asking and accepting", () => {
     expect([left(w, A, B, OLD_REQUEST), left(w, B, A, OLD_NOTICE)]).toEqual([{}, {}]);
   });
 
-  test("the asker's own grant is enough to learn of the acceptance", async () => {
+  test("the acceptance lets nobody in while the asker's own withdrawal could lie unread in the other inbox", async () => {
     const w = world();
     await accepted(w);
     onlyTheInbox(w, B);
+    // It waits and has not failed: it is looked at again within the hour.
+    expect(await w.graph.reconcile(A)).toMatchObject({ ok: true, value: "unread" });
+    expect(await state(w, A, B)).toBe("pending");
+    w.gone.delete(B);
     await visit(w, A);
     expect(await state(w, A, B)).toBe("accepted, listed");
   });
@@ -92,7 +96,8 @@ describe("asking and accepting", () => {
     w.gone.add(A);
     await visit(w, B);
     w.gone.delete(A);
-    onlyTheInbox(w, B);
+    // Their own record of it is not read: the response is all there is.
+    w.localMembers.delete(B);
     await visit(w, A);
     expect(await state(w, A, B)).toBe("accepted, listed");
   });
@@ -561,6 +566,110 @@ describe("a no one of them wrote with another app, once they were friends", () =
     expect(await state(w, A, B)).toBe("none");
     await visit(w, B, A);
     expect(await states(w)).toEqual(APART);
+  });
+
+  describe("their own record still says yes while the asker waits", () => {
+    /** B accepted, and said no with another app before A read anything. */
+    const stale = async (): Promise<World> => {
+      const w: World = world();
+      await accepted(w);
+      noting(w);
+      await refuseElsewhere(w, B, A);
+      return w;
+    };
+    const away = { ok: false as const, reason: "unavailable" as const };
+    /** A's look through the inbox misses what B left; `single`: one record of it cannot be read either. */
+    const missing = (w: World, single: boolean) => {
+      const { reader } = w.ports;
+      const real = { ...reader };
+      const list: typeof reader.list = (...asked) =>
+        asked[0] === A && asked[2] === B ? Promise.resolve(away) : real.list(...asked);
+      const read: typeof reader.read = (...asked) =>
+        single && asked[0] === A && asked[2] === B ? Promise.resolve(away) : real.read(...asked);
+      Object.assign(reader, { list, read });
+      return () => Object.assign(reader, real);
+    };
+
+    test("a visit that missed the no in the inbox reads it before it lets them in", async () => {
+      const w = await stale();
+      missing(w, false);
+      await visit(w, A);
+      expect(await state(w, A, B)).toBe("none");
+      await visit(w, B);
+      expect(await states(w)).toEqual(APART);
+    });
+
+    test("also where both had asked, and the friendship has the other request's id", async () => {
+      const w: World = world();
+      await asks(w, B, A);
+      await asks(w, A, B);
+      noting(w);
+      expect(await w.graph.answer(B, A, true)).toMatchObject({ ok: true });
+      await refuseElsewhere(w, B, A);
+      missing(w, false);
+      await visit(w, A);
+      expect(await state(w, A, B)).toBe("none");
+      await visit(w, B);
+      expect(await states(w)).toEqual(APART);
+    });
+
+    test("and lets nobody in while it cannot be read", async () => {
+      const w = await stale();
+      const back = missing(w, true);
+      await visit(w, A);
+      expect(await state(w, A, B)).toBe("pending");
+      back();
+      await visit(w, A, B);
+      expect(await states(w)).toEqual(APART);
+    });
+
+    test("a yes only their own record tells of waits, and is looked at again, while their inbox cannot be read", async () => {
+      const w = world();
+      await accepted(w);
+      lose(w, B, A, RESPONSE);
+      const { reader } = w.ports;
+      const real = { ...reader };
+      Object.assign(reader, {
+        read: (...asked: Parameters<typeof reader.read>) =>
+          asked[0] === B ? Promise.resolve(away) : real.read(...asked),
+      });
+      expect(await w.graph.reconcile(A)).toMatchObject({ ok: true, value: "unread" });
+      expect(await state(w, A, B)).toBe("pending");
+      Object.assign(reader, real);
+      await visit(w, A);
+      expect(await state(w, A, B)).toBe("accepted, listed");
+    });
+
+    test("asking once more reads it as well, and is a new request", async () => {
+      const w = await stale();
+      await asks(w, A, B);
+      expect(await state(w, A, B)).toBe("pending");
+      expect(Object.keys(left(w, A, B, REQUEST))).not.toContain(w.sent?.[0]);
+      await visit(w, B);
+      expect(await state(w, B, A)).toBe("none");
+      expect(await requests(w, B)).toEqual([A]);
+    });
+
+    test("a no that comes between reading the yes and using it counts", async () => {
+      const w: World = world();
+      await accepted(w);
+      noting(w);
+      const { reader } = w.ports;
+      const real = { ...reader };
+      let once = false;
+      const list: typeof reader.list = async (...asked) => {
+        const read = await real.list(...asked);
+        if (!once && asked[0] === A && asked[3] === RESPONSE) {
+          once = true;
+          await refuseElsewhere(w, B, A);
+        }
+        return read;
+      };
+      Object.assign(reader, { list });
+      await visit(w, A);
+      expect(once).toBe(true);
+      expect(await state(w, A, B)).toBe("none");
+    });
   });
 
   test("a yes begun before the request was withdrawn lets nobody in when it is finished later", async () => {

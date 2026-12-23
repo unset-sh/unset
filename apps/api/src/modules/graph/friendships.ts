@@ -435,7 +435,7 @@ export function createFriendships({
    * Brings `me`'s side in line with what `readAcceptance` found, under their lock. That may be old by now: nothing
    * changes unless `me` still waits on that request and neither ended anything since. Answers whether it did.
    */
-  async function applyAcceptance(me: Did, acceptance: Acceptance): Promise<Outcome<boolean>> {
+  async function applyAcceptance(me: Did, acceptance: Acceptance): Promise<Outcome<boolean | "waits">> {
     const { other, request, at, accepted, refs, watching } = acceptance;
     const held = await own.get(me, FRIEND, other);
     if (!held.ok) return fail(held.failure);
@@ -635,17 +635,24 @@ export function createFriendships({
     if (!blockedBy.ok && !grantGone(blockedBy.failure)) return fail(blockedBy.failure);
     const held = await own.get(me, FRIEND, other);
     if (!held.ok) return fail(held.failure);
-    const value = held.value?.value;
+    let value = held.value?.value;
     // `other` ended it, and the member's record does not say so yet: asking begins a new one, as after an ended one.
     const over = friendEndedBy(await endings.between(me, other), me, other, value);
-    const state = over ? "ended" : field(value, "state");
+    let state = over ? "ended" : field(value, "state");
     if (state === "accepted") return { ok: true, value: "accepted" };
     if (state === "pending") {
       const request = idOf(value);
       const found = request === undefined ? null : await readAcceptance(me, other, request);
       const accepted = found === null ? { ok: true as const, value: false } : await applyAcceptance(me, found);
       if (!accepted.ok) return accepted;
-      if (accepted.value) return { ok: true, value: "accepted" };
+      if (accepted.value === true) return { ok: true, value: "accepted" };
+      if (found !== null) {
+        // Their yes may have been followed by a no, which ended this request: asking begins a new one then too.
+        const after = await own.get(me, FRIEND, other);
+        if (!after.ok) return fail(after.failure);
+        value = after.value?.value;
+        state = field(value, "state");
+      }
     }
     const pendingRecord = (requestId: string, createdAt: string) => ({
       $type: FRIEND,
@@ -882,6 +889,7 @@ export function createFriendships({
     await ports.pending?.(from).catch(() => undefined);
   }
 
+  /** Whether it changed the member's side. `waits`: a yes that counts once both people's responses can be read. */
   async function applyFriend(
     me: Did,
     from: Did,
@@ -891,7 +899,7 @@ export function createFriendships({
     peerRequestId?: string,
     refs: readonly Ref[] = [],
     asked?: Watch,
-  ): Promise<Outcome<boolean>> {
+  ): Promise<Outcome<boolean | "waits">> {
     const watching = asked ?? (await watch(me, from));
     const held = await own.get(me, FRIEND, from);
     if (!held.ok) return fail(held.failure);
@@ -961,12 +969,23 @@ export function createFriendships({
     const noted = requestsOf(current);
     const known = noted.length > 0 && refs.every((ref) => refTo(noted, keyOf(ref)) !== undefined);
     if (handshake.portable && field(current, "state") === "accepted" && known) return { ok: true, value: true };
-    // Withdrawn with another app: that no lies in their inbox. Where it cannot be read, their yes is all there is to go by.
-    const mine = [...(await restsOn(me, from, current)), ...refs];
-    if (refs.length > 0 && (await handshake.isRefused(reader, from, me, mine)) === true) {
+    // Either may have said no since with another app: whatever told of this yes, a notice or their own record, may be older.
+    // The member's own no lies in the other inbox. While one of the two cannot be read, nobody is let in.
+    const requests = [...(await restsOn(me, from, current)), ...refs];
+    const [theirs, mine] = await Promise.all([
+      handshake.isRefused(reader, me, from, requests),
+      handshake.isRefused(reader, from, me, requests),
+    ]);
+    if (theirs === true) {
+      const no = field(current, "state") === "pending" ? DECLINED : "friend-ended";
+      const over = await applyFriend(me, from, no, now(), idOf(current) ?? requestId, peerRequestId, requests);
+      return over.ok ? { ok: true, value: false } : over;
+    }
+    if (mine === true) {
       const over = await endFriend(me, from, current);
       return over.ok ? { ok: true, value: false } : over;
     }
+    if (theirs === undefined || mine === undefined) return { ok: true, value: "waits" };
     const asRecorded = await restingOn(me, from, current, refs);
     if (!asRecorded.ok) return asRecorded;
     const accepted = await own.put(me, FRIEND, from, {
