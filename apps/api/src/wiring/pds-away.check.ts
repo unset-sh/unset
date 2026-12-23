@@ -190,9 +190,10 @@ async function world() {
   function resolved(actor: string) {
     return Promise.resolve({ did: actor, handle: { status: "unknown" }, pds: new URL(PDS) });
   }
+  const stores = { pool, lockPool, pageLockPool: lockPool, sessionStore: { get: () => Promise.resolve(undefined) } };
   /** One process's own wiring of members' pages. */
   const processOf = (more: object) =>
-    wirePageCards({ log: silent, pool, lockPool, pdsCall, facts, ...more } as never, images as never);
+    wirePageCards({ log: silent, ...stores, pdsCall, facts, ...more } as never, images as never);
   const recorded = processOf({}).narrowings;
   const publicProfiles = createPublicProfiles({
     ...(reads as object),
@@ -212,8 +213,7 @@ async function world() {
   wirePageJob(
     {
       log: silent,
-      pool,
-      lockPool,
+      ...stores,
       pdsCall,
       guard: createNetGuard({ internalHosts: [], allowLoopback: true, commit: "a".repeat(40) }),
       identity,

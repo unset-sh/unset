@@ -8,6 +8,8 @@ import { loopbackFetch } from "../libs/egress/test-loopback.ts";
 import { createCardRepo } from "../libs/atproto/pds/card-repo.ts";
 import { writeCheckedFetch } from "../libs/atproto/write-check.ts";
 import { createPdsCall, underLease } from "../libs/atproto/pds/pds-call.ts";
+import type { SavedSession } from "../libs/atproto/oauth/oauth-client.ts";
+import { SCOPE } from "../libs/atproto/oauth/scopes.ts";
 import { createSpaceCardRepo } from "../libs/atproto/pds/space-repo.ts";
 import type { PdsMember } from "../libs/atproto/test-pds.ts";
 import { createPool, type PoolOptions } from "../libs/postgres/pool.ts";
@@ -24,6 +26,8 @@ export type TurnOptions = {
   readonly text: string;
   /** False sends the batch without what has the PDS refuse a late one: the control. */
   readonly guarded: boolean;
+  /** Whether the member's grant is from before the fence, so that their PDS takes no batch that carries one. */
+  readonly unfenced?: true;
   readonly sleeps: boolean;
 };
 /** What the process prints: the turn's two ends, how each batch was answered, and what the save came to. */
@@ -54,10 +58,13 @@ if (import.meta.main) {
   const { pds, member, place, rkey, text } = options;
   const { did } = member;
   const pool = createPool({ connection: options.postgres, service: "turn", max: 2, connectTimeoutS: 5 });
+  const pageLockPool = createPool({ connection: options.postgres, service: "turn-page", max: 2, connectTimeoutS: 5 });
   const statuses: number[] = [];
   const send = writeCheckedFetch(async (input, init) => {
     const url = input instanceof Request ? input.url : input.toString();
     const isBatch = url.endsWith(".applyWrites");
+    if (isBatch && options.unfenced && (init?.body as string).includes("sh.unset.fence"))
+      return Response.json({ error: "ScopeMissingError", message: "Missing required scope" }, { status: 403 });
     // The lease has just been asked for. SIGSTOP stops every thread, the lease's renewal too, until the check's SIGCONT.
     if (isBatch && options.sleeps) process.kill(process.pid, "SIGSTOP");
     const body = isBatch && !options.guarded ? unguarded(init?.body as string) : init?.body;
@@ -82,12 +89,23 @@ if (import.meta.main) {
     log: silent,
     callTimeoutMs: 60_000,
   });
-  const lease = wirePageLease({ log: silent, lockPool: pool }, { waitMs: 30_000, leaseMs: LEASE_MS });
+  const lease = wirePageLease(
+    {
+      log: silent,
+      pool,
+      lockPool: pool,
+      pageLockPool,
+      sessionStore: {
+        get: () => Promise.resolve({ tokenSet: { scope: options.unfenced ? "atproto" : SCOPE } } as SavedSession),
+      },
+    },
+    { waitMs: 30_000, leaseMs: LEASE_MS },
+  );
   const call = underLease(pdsCall, lease);
   const repo =
     place === "public"
       ? createCardRepo(call)
-      : createSpaceCardRepo(call, ...(place === "friends" ? [AUDIENCE_SPACES.friends] : []));
+      : createSpaceCardRepo(call, place === "friends" ? AUDIENCE_SPACES.friends : undefined, lease.locked);
   const now = async () => {
     const [row] = await pool<{ ms: number }[]>`SELECT extract(epoch FROM clock_timestamp())::float8 * 1000 AS ms`;
     return row?.ms ?? Number.NaN;
@@ -102,4 +120,5 @@ if (import.meta.main) {
   });
   process.stdout.write(JSON.stringify(turn));
   await pool.close();
+  await pageLockPool.close();
 }

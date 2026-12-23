@@ -105,7 +105,11 @@ async function signedIn(scope: string) {
     log,
   });
   let unfenced = 0;
-  const space = (type: (typeof TYPES)[number]) => createSpaceCardRepo(pdsCall, type, () => void (unfenced += 1));
+  const space = (type: (typeof TYPES)[number]) =>
+    createSpaceCardRepo(pdsCall, type, () => {
+      unfenced += 1;
+      return true;
+    });
   return {
     did,
     pdsCall,

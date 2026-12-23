@@ -14,9 +14,8 @@ import type { PdsCall } from "../libs/atproto/pds/repo-record.ts";
 import { createSpaceReader } from "../libs/atproto/space-reader.ts";
 import { libraryFetch } from "../libs/egress/index.ts";
 import { createGraphDue } from "../libs/postgres/graph-due.ts";
-import { LockNamespace } from "../libs/postgres/lock.ts";
+import { LockNamespace, lockOn } from "../libs/postgres/lock.ts";
 import { createMembers } from "../libs/postgres/members.ts";
-import { JOB_WAIT_MS, leaseOn, type LeaseTimes } from "../libs/postgres/work-lease.ts";
 import type { Did } from "../domains/identity/index.ts";
 import { createGraph } from "../domains/graph/graph.ts";
 import { createPageLease } from "../domains/page/page-lease.ts";
@@ -28,7 +27,7 @@ import {
   PREFERENCES_KEY,
 } from "../domains/profile/preferences.ts";
 import { UNNOTIFIED_SWEEP_MS } from "../server/jobs/graph-visit.ts";
-import { type GraphJob, type GraphJobPorts, VISIT_MS, wireGraphJob } from "./graph-job.ts";
+import { type GraphJob, type GraphJobPorts, wireGraphJob } from "./graph-job.ts";
 import type { JobsWiring } from "./jobs.ts";
 import { type MemberNoticeDeps, memberNotices } from "./member-notices.ts";
 import { memberNotificationSettings } from "./notification-settings.ts";
@@ -50,8 +49,8 @@ export function wireGraph(deps: GraphDeps, chatBlocks: ChatAccounts["chatBlocks"
     config,
     log,
     pool,
-    lockPool,
-    settingsLockPool,
+    graphLockPool,
+    graphJobLockPool,
     pdsCall,
     guard,
     valkey,
@@ -98,12 +97,7 @@ export function wireGraph(deps: GraphDeps, chatBlocks: ChatAccounts["chatBlocks"
   });
   // Which senders' notifications the member wants shown and counted, from their private space; delivery reads the
   // copy, which every copy of the API shares.
-  const notificationSettings = memberNotificationSettings(
-    pdsCall,
-    valkey,
-    { pool: settingsLockPool, log },
-    spaceReader,
-  );
+  const notificationSettings = memberNotificationSettings(pdsCall, valkey, { pool: graphLockPool, log }, spaceReader);
   const ports: GraphJobPorts = {
     ...spaces,
     reader: spaceReader,
@@ -114,9 +108,9 @@ export function wireGraph(deps: GraphDeps, chatBlocks: ChatAccounts["chatBlocks"
     newKey: newRecordKey,
     now: () => new Date().toISOString(),
   };
-  // One change at a time to whom a member follows, admits or blocks, in every process, their preferences included.
-  const holdGraph = (times?: LeaseTimes) => leaseOn({ pool: lockPool, log }, LockNamespace.graph, times);
-  const lease = createPageLease(holdGraph());
+  // One change at a time to whom a member follows, admits or blocks, in every process, their preferences included. No
+  // host refuses such a write because it comes late, so the lock is one that a paused process keeps.
+  const lease = createPageLease(lockOn({ pool: graphLockPool, log }, LockNamespace.graph));
   const leasedCall = underLease(pdsCall, lease);
   const graph = createGraph({
     ...ports,
@@ -131,7 +125,7 @@ export function wireGraph(deps: GraphDeps, chatBlocks: ChatAccounts["chatBlocks"
       graphDue,
       notified: spaceNotify !== undefined,
       ports: (lease) => ({ ...ports, ...memberSpaces(underLease(pdsCall, lease), log) }),
-      hold: holdGraph({ waitMs: JOB_WAIT_MS, totalMs: VISIT_MS }),
+      hold: lockOn({ pool: graphJobLockPool, log }, LockNamespace.graph),
       pdsOf: (did) => identity.pdsOf(did),
     },
     jobs,
@@ -193,8 +187,8 @@ type GraphDeps = Pick<
   | "config"
   | "log"
   | "pool"
-  | "lockPool"
-  | "settingsLockPool"
+  | "graphLockPool"
+  | "graphJobLockPool"
   | "pdsCall"
   | "guard"
   | "valkey"

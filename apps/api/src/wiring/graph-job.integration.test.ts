@@ -13,8 +13,10 @@ import { renewingPds, sessionOver } from "../libs/atproto/pds/test-session.ts";
 import { createGraphDue, type GraphDue } from "../libs/postgres/graph-due.ts";
 import { createErasedMembers } from "../libs/postgres/erased-members.ts";
 import { eraseRows } from "../libs/postgres/test-erasure.ts";
+import { LockNamespace } from "../libs/postgres/lock.ts";
 import type { Pool } from "../libs/postgres/pool.ts";
 import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
+import { endHolders } from "../libs/postgres/test-locks.ts";
 import { clientOf } from "../libs/valkey/client.ts";
 import { createLogger } from "../shared/log/index.ts";
 import { memberSpaces } from "./graph.ts";
@@ -428,14 +430,14 @@ test("the other member gets no notice from someone whose erasure began before it
   expect(endings()).toBe(0);
 }, 60_000);
 
-test("a visit whose lease went to another while its process slept writes nothing more when it wakes", async () => {
+test("a visit whose lock went to another while its process slept writes nothing more when it wakes", async () => {
   await accepted();
   const slow = start("slow");
   // Her own record of the friendship; her list of friends is written after it.
   const held = hosts.holdNext("before", "own.put");
   await held.reached;
   slow.pause();
-  await sql("UPDATE app.work_lease SET expires_at = now()");
+  await sql(endHolders(LockNamespace.graph));
   expect((await graph.block(A, B)).ok).toBe(true);
   await due.changed(A);
   const quick = start("quick");
@@ -445,7 +447,7 @@ test("a visit whose lease went to another while its process slept writes nothing
   const before = hosts.writes().length;
   held.release();
   slow.resume();
-  await until(() => slow.logged("lease.lost").length > 0);
+  await until(() => slow.logged("lock.lost").length > 0);
   await Bun.sleep(2_000);
   expect(hosts.writes().slice(before)).toEqual([]);
   expect(friends().mine).toBe(false);

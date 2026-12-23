@@ -13,7 +13,7 @@ import { type Logger, warnOf } from "../shared/log/index.ts";
 import type { AuthzWiring } from "./authz.ts";
 import type { Images } from "./images.ts";
 import type { JobsWiring } from "./jobs.ts";
-import { type PageCards, wirePageCards } from "./page-cards.ts";
+import { type PageCards, wirePageCards, type wirePageLease } from "./page-cards.ts";
 import { wirePublicRepos } from "./public-repos.ts";
 import type { Stores } from "./stores.ts";
 
@@ -97,18 +97,16 @@ export function wirePageTry({
 
 /** Starts the job. `prompt` has a page looked at now; a queue that did not take it only leaves that to the next look. */
 export function wirePageJob(
-  { log, pool, lockPool, pdsCall, guard, identity, queued, accountChecks }: PageJobStores,
+  { guard, identity, queued, accountChecks, ...stores }: PageJobStores,
   images: Pick<Images, "libraryImages" | "privateImages">,
   jobs: JobsWiring,
 ) {
+  const { log, pool, pdsCall } = stores;
   // No member is at hand to sign in again, so what the public repo holds is read without their grant too.
   const { publicRepos, hostStatus } = wirePublicRepos(guard, identity);
   const { pageLease, pageChanges, narrowings, unpublished, finishPage, confirmPage } = wirePageCards(
     {
-      log,
-      pool,
-      lockPool,
-      pdsCall,
+      ...stores,
       facts: queued.facts,
       publicRepos,
       leaseTimes: { waitMs: JOB_WAIT_MS, totalMs: TRY_MS },
@@ -194,7 +192,8 @@ export function wirePageJob(
   };
 }
 
-type PageJobStores = Pick<Stores, "log" | "pool" | "lockPool" | "pdsCall" | "guard" | "queued" | "accountChecks"> & {
-  readonly identity: Pick<Stores["identity"], "pdsOf">;
-};
+type PageJobStores = Parameters<typeof wirePageLease>[0] &
+  Pick<Stores, "pdsCall" | "guard" | "queued" | "accountChecks"> & {
+    readonly identity: Pick<Stores["identity"], "pdsOf">;
+  };
 export type PageJob = ReturnType<typeof wirePageJob>;

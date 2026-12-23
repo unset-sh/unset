@@ -2,15 +2,15 @@
 // pictures through the upload's check, so a picture Ozone refused stays where it is. The API's requests and its page job
 // (page-job.ts) move cards with these same pieces.
 import { createCardRepo } from "../libs/atproto/pds/card-repo.ts";
-import { PRIVATE_SPACE } from "../libs/atproto/oauth/scopes.ts";
+import { allowsFence, PRIVATE_SPACE } from "../libs/atproto/oauth/scopes.ts";
 import { underLease } from "../libs/atproto/pds/pds-call.ts";
 import { type PublicRepos, readWithoutGrant } from "../libs/atproto/pds/page-store.ts";
 import { createSpaceCardRepo, type SpaceType } from "../libs/atproto/pds/space-repo.ts";
-import { LockNamespace } from "../libs/postgres/lock.ts";
 import { createPageChanges } from "../libs/postgres/page-changes.ts";
 import { createPageNarrowings } from "../libs/postgres/page-narrowings.ts";
 import { createPageUnpublished } from "../libs/postgres/page-unpublished.ts";
-import { leaseOn, type LeaseTimes } from "../libs/postgres/work-lease.ts";
+import { createPageTurns } from "../libs/postgres/page-turns.ts";
+import type { LeaseTimes } from "../libs/postgres/work-lease.ts";
 import type { AuthzFacts } from "../domains/authz/index.ts";
 import type { Did } from "../domains/identity/index.ts";
 import { type CardMoves, pictureFiles } from "../domains/page/card-visibility.ts";
@@ -42,24 +42,52 @@ export const leasedFacts = <F extends Pick<AuthzFacts, "readingNow" | "recordPro
 /** A save may move pictures between a member's places, each in calls to their PDS. */
 const SAVE_MS = 2 * 60_000;
 
-/** One writer at a time for a page, in every process: a member's, by their DID, or a community's tab. */
-export const wirePageLease = (
-  { log, lockPool }: Pick<Stores, "log" | "lockPool">,
+/** One writer at a time for a member's page, in every process (libs/postgres/page-turns.ts). */
+export function wirePageLease(
+  {
+    sessionStore,
+    ...stores
+  }: Pick<Stores, "log" | "pool" | "lockPool" | "pageLockPool"> & {
+    readonly sessionStore: Pick<Stores["sessionStore"], "get">;
+  },
   times: LeaseTimes = { totalMs: SAVE_MS },
-) => createPageLease(leaseOn({ pool: lockPool, log }, LockNamespace.pageAudience, times));
+) {
+  const { hold, locked, within } = createPageTurns(
+    {
+      ...stores,
+      fenced: async (did) => {
+        const scope = (await sessionStore.get(did))?.tokenSet.scope;
+        return scope === undefined || allowsFence(scope, did);
+      },
+    },
+    times,
+  );
+  return { ...createPageLease(hold), locked, written: within };
+}
 
 export function wirePageCards(
-  { log, pool, lockPool, pdsCall: unleased, facts, publicRepos, publicProfiles, leaseTimes }: PageCardDeps,
+  deps: PageCardDeps,
   { libraryImages, privateImages }: Pick<Images, "libraryImages" | "privateImages">,
 ) {
-  const pageLease = wirePageLease({ log, lockPool }, leaseTimes);
+  const { log, pool, pdsCall: unleased, facts, publicRepos, publicProfiles } = deps;
+  const { locked, written, ...pageLease } = wirePageLease(deps, deps.leaseTimes);
   // The guard stops a store before it starts; this, each request that writes, after what the store reads first.
   const pdsCall = underLease(unleased, pageLease);
-  const guardedSpace = (type: SpaceType) =>
-    pageLease.guard(createSpaceCardRepo(pdsCall, type, () => log.warn("pds.space_unfenced")));
+  /** A grant from before the fence keeps the page's lock for its whole turn; any other turn sends nothing without it. */
+  const unfenced = () => {
+    if (locked()) log.warn("pds.space_unfenced");
+    return locked();
+  };
+  const guardedSpace = (type: SpaceType) => pageLease.guard(createSpaceCardRepo(pdsCall, type, unfenced));
   const files = pictureFiles({ public: libraryImages.read, private: privateImages.read });
   const recorded = createPageNarrowings(pool);
-  const narrowings = { ...recorded, begin: pageLease.only(recorded.begin) };
+  const narrowings: typeof recorded = {
+    ...recorded,
+    // The one write to a narrowing that names no version, so it is one with the look at the turn.
+    begin: pageLease.only((...ask: Parameters<typeof recorded.begin>) =>
+      written((tx) => createPageNarrowings(tx).begin(...ask)),
+    ),
+  };
   const pageCards = { public: pageLease.guard(createCardRepo(pdsCall)), private: guardedSpace(PRIVATE_SPACE) };
   const profiles = createProfileStore(pdsCall);
   const dropAvatar: PictureDeletion["dropAvatar"] = async (did, file) =>
@@ -113,12 +141,13 @@ export function wirePageCards(
   };
 }
 
-type PageCardDeps = Pick<Stores, "log" | "pool" | "lockPool" | "pdsCall" | "facts"> & {
-  /** For the page job, which has no member at hand to sign in again: pages are read without a grant too. */
-  readonly publicRepos?: PublicRepos;
-  /** For the API, where members choose who sees their page: the page job never does. */
-  readonly publicProfiles?: Pick<Stores["publicProfiles"], "shownLevel">;
-  /** How long one turn on a page may last and be waited for; left out, a member's save's. */
-  readonly leaseTimes?: LeaseTimes;
-};
+type PageCardDeps = Pick<Stores, "pdsCall" | "facts"> &
+  Parameters<typeof wirePageLease>[0] & {
+    /** For the page job, which has no member at hand to sign in again: pages are read without a grant too. */
+    readonly publicRepos?: PublicRepos;
+    /** For the API, where members choose who sees their page: the page job never does. */
+    readonly publicProfiles?: Pick<Stores["publicProfiles"], "shownLevel">;
+    /** How long one turn on a page may last and be waited for; left out, a member's save's. */
+    readonly leaseTimes?: LeaseTimes;
+  };
 export type PageCards = ReturnType<typeof wirePageCards>;

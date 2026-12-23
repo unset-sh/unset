@@ -34,16 +34,18 @@ afterEach(async () => {
 
 /** An API process, for every member. */
 async function startProcess() {
-  const [pool, lockPool] = [
+  const [pool, lockPool, signInLockPool] = [
+    await postgres.connectAs(database, "backend", 4),
     await postgres.connectAs(database, "backend", 4),
     await postgres.connectAs(database, "backend", 4),
   ];
-  open.push(pool, lockPool);
+  open.push(pool, lockPool, signInLockPool);
   /** Keeps the next call for a member on its way, its token already on it, until `deliver`. */
   let held: { sent: () => void; delivery: Promise<void> } | undefined;
   const grants = await createMemberGrants({
     pool,
     lockPool,
+    signInLockPool,
     sealer,
     log: silent,
     redirectUri: "http://127.0.0.1:8080/auth/callback",

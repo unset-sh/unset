@@ -1,7 +1,7 @@
 // One sign-in at a time per account, against the last browser's sign-out. The library's `callback` revokes and deletes
 // the account's stored token set before it stores the new one, and every session rides on its DID's token set
-// (migration 0006). So a sign-in (`during`) and a last-browser sign-out (`exclusive`) each hold the account's own OAuth
-// lock for their whole scope (docs/libs.md, "Sign-in lock"); inside a scope the library's lock calls reuse it. A
+// (migration 0006). So a sign-in (`during`) and a last-browser sign-out (`exclusive`) each hold the account's sign-in
+// turn for their whole scope (docs/libs.md, "Sign-in lock"); inside a scope the library's lock calls reuse it. A
 // delete inside a sign-in waits for the end and is dropped when a store follows it. A lock can go while the work under it
 // runs on, and every other use of a token set (`attempt`) holds none by the time it deletes one that failed. So whatever
 // a scope writes or deletes names the versions it knows, and leaves alone one stored since.
@@ -69,9 +69,13 @@ type Scope = {
 
 export function createSignInLock<V>(options: {
   readonly store: VersionedStore<V>;
+  /** What a renewal holds. */
   readonly lock: NamedLock;
-  /** The lock an `exclusive` scope holds: one that stays held however long its work runs. */
-  readonly exclusiveLock?: NamedLock;
+  /**
+   * What a sign-in and whatever ends a grant hold for their whole scope: it keeps out `lock`'s holders and each other,
+   * also while the process is paused. Left out, `lock`.
+   */
+  readonly turn?: NamedLock;
 }): {
   tokenSets: TokenSetStore<V>;
   requestLock: NamedLock;
@@ -85,7 +89,7 @@ export function createSignInLock<V>(options: {
   stillHeld: () => Promise<boolean>;
 } {
   const { store, lock } = options;
-  const exclusiveLock = options.exclusiveLock ?? lock;
+  const turn = options.turn ?? lock;
   const scopes = new AsyncLocalStorage<Scope>();
   /** The key of the session whose request runs now; undefined while a session is restored or ended. */
   const signing = new AsyncLocalStorage<string | undefined>();
@@ -247,12 +251,12 @@ export function createSignInLock<V>(options: {
   }
 
   /** A sign-in: a delete waits for the end and is dropped when a store follows it. */
-  const during = <T>(fn: () => Promise<T>): Promise<T> => run(fn, true, lock);
+  const during = <T>(fn: () => Promise<T>): Promise<T> => run(fn, true, turn);
 
   /**
    * Runs `fn` holding `did`'s lock for its whole run; the library's lock calls inside it reuse that lock, and a delete
-   * goes to the store at once, ending the sessions on it while `fn` still runs. It holds `exclusiveLock`; `lost` aborts
-   * if that lock goes before `fn` ends.
+   * goes to the store at once, ending the sessions on it while `fn` still runs. `lost` aborts if the lock goes before
+   * `fn` ends.
    */
   const exclusive = <T>(did: string, fn: (lost: AbortSignal) => Promise<T>): Promise<T> =>
     run(
@@ -262,7 +266,7 @@ export function createSignInLock<V>(options: {
         return fn(scope.lost.signal);
       },
       false,
-      exclusiveLock,
+      turn,
     );
 
   /**

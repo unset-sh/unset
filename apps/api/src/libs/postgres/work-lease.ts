@@ -2,7 +2,16 @@
 // row in `app.work_lease` with an end by Postgres's clock, renewed while the work runs, so no connection is held
 // meanwhile. Two rules keep it safe: only a clear answer from Postgres that came in time counts, and a finished row stays
 // for a while. A lease cannot call back a request that has left, so what the work writes elsewhere keeps its own guard.
-import { LockNamespace, type LockPool, milliseconds, namespaceName, queuesFor, takePlace } from "./lock.ts";
+import {
+  type HoldLock,
+  LockNamespace,
+  lockOn,
+  type LockPool,
+  milliseconds,
+  namespaceName,
+  queuesFor,
+  takePlace,
+} from "./lock.ts";
 import type { Pool } from "./pool.ts";
 import { untilAbort } from "./until-abort.ts";
 
@@ -27,6 +36,13 @@ export type Lease = {
   readonly signal: AbortSignal;
   /** Asks Postgres, and on a yes the lease starts anew: for right before each write to another server. */
   readonly stillHeld: () => Promise<boolean>;
+  /**
+   * Runs `write` in a transaction of `pool` that first checks the lease and keeps its row from changing hands until the
+   * commit, so a write from a holder that slept never lands after the next one's. Throws `lease.lost`, with nothing
+   * written, when the lease is no longer this holder's. For writes to this database only: nothing in it may wait on
+   * another server, as whoever asks for the lease waits too.
+   */
+  readonly within: <T>(pool: Pool, write: (tx: Pool) => Promise<T>) => Promise<T>;
 };
 
 export type LeaseTimes = { readonly waitMs?: number; readonly leaseMs?: number; readonly totalMs?: number };
@@ -91,10 +107,18 @@ export async function withLease<T>(
       if (!renewed) end("lost");
       return !done && !ended.signal.aborted;
     };
+    const within: Lease["within"] = async (database, write) => {
+      if (done || ended.signal.aborted) throw new LeaseError("lease.lost");
+      return database.begin(async (tx) => {
+        const [own] = await holds(tx, claim, generation);
+        if (own === undefined) throw new LeaseError("lease.lost");
+        return write(tx);
+      }) as Promise<Awaited<ReturnType<typeof write>>>;
+    };
     const renewal = setInterval(() => void stillHeld(), Math.floor(leaseMs / 3));
     const total = setTimeout(() => end("over"), totalMs);
     try {
-      return await work({ signal: ended.signal, stillHeld });
+      return await work({ signal: ended.signal, stillHeld, within });
     } finally {
       done = true;
       clearInterval(renewal);
@@ -108,16 +132,9 @@ export async function withLease<T>(
   }
 }
 
-/** Work that hears of a lost turn by a call and asks for it by a function: the shape the page's lease takes. */
-export type HoldLease = <T>(
-  key: string,
-  work: (stillHeld: () => Promise<boolean>) => Promise<T>,
-  onLost?: () => void,
-) => Promise<T>;
-
 /** `withLease` for one kind of work. A lease whose total time is over counts as lost. */
 export const leaseOn =
-  (lock: LockPool, namespace: LockNamespace, times: LeaseTimes = {}): HoldLease =>
+  (lock: LockPool, namespace: LockNamespace, times: LeaseTimes = {}): HoldLock =>
   (key, work, onLost) =>
     withLease(
       lock,
@@ -139,6 +156,29 @@ export function createRequestLock(lock: LockPool, times: LeaseTimes = {}) {
     fn: (stillHeld: () => Promise<boolean>) => T | PromiseLike<T>,
     onLost?: () => void,
   ): Promise<T> => hold(name, async (stillHeld) => fn(stillHeld), onLost);
+}
+
+/** A sign-in, a sign-out, or an account's deletion with the member's records on their PDS. */
+const ENDING_MS = 5 * 60_000;
+
+/**
+ * What a sign-in and whatever ends a grant hold for all of it. They exclude each other by a lock that a paused process
+ * keeps (`turns`): a deletion that woke late would otherwise end what a member who is back has made since. The lease
+ * inside it keeps renewals out.
+ */
+export function createSignInTurn(turns: LockPool, leases: LockPool) {
+  const turn = lockOn(turns, LockNamespace.signIn);
+  const noRenewals = createRequestLock(leases, { totalMs: ENDING_MS });
+  return <T>(
+    name: string,
+    fn: (stillHeld: () => Promise<boolean>) => T | PromiseLike<T>,
+    onLost?: () => void,
+  ): Promise<T> =>
+    turn(
+      name,
+      (turnHeld) => noRenewals(name, (held) => fn(async () => (await turnHeld()) && (await held())), onLost),
+      onLost,
+    );
 }
 
 /** A process's work on one thing, one after the other: when the last of it ends, and since when it kept others out. */
@@ -208,6 +248,13 @@ const renew = ({ pool, namespace, key, holder, leaseMs }: Claim, generation: str
   WHERE namespace = ${namespace}::int4 AND key = ${key} AND holder = ${holder}::uuid
     AND generation = ${generation}::int8 AND expires_at > clock_timestamp()
   RETURNING 1`;
+
+/** One row, locked for `tx`, when the lease is still this holder's. A renewal waits for the lock as another holder does. */
+const holds = (tx: Pool, { namespace, key, holder }: Claim, generation: string) => tx<unknown[]>`
+  SELECT 1 FROM app.work_lease
+  WHERE namespace = ${namespace}::int4 AND key = ${key} AND holder = ${holder}::uuid
+    AND generation = ${generation}::int8 AND expires_at > clock_timestamp()
+  FOR SHARE`;
 
 /** Ends the lease if it is still this holder's. Its row stays, for `sweepLeases`. */
 const finish = ({ pool, namespace, key, holder }: Claim) => pool<unknown[]>`

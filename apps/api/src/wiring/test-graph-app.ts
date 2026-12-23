@@ -6,8 +6,7 @@ import type { GraphPorts } from "../domains/graph/graph.ts";
 import type { Did } from "../domains/identity/index.ts";
 import { loopbackFetch } from "../libs/egress/test-loopback.ts";
 import { createGraphDue } from "../libs/postgres/graph-due.ts";
-import { LockNamespace } from "../libs/postgres/lock.ts";
-import { JOB_WAIT_MS, leaseOn } from "../libs/postgres/work-lease.ts";
+import { LockNamespace, lockOn } from "../libs/postgres/lock.ts";
 import { createPool } from "../libs/postgres/pool.ts";
 import type { ValkeyOptions } from "../libs/valkey/client.ts";
 import { createJobs } from "../libs/valkey/jobs.ts";
@@ -81,7 +80,7 @@ if (import.meta.main) {
       graphDue: createGraphDue(pool),
       notified: options.notified,
       ports: () => portsAt(options.hosts),
-      hold: leaseOn({ pool: locks, log }, LockNamespace.graph, { waitMs: JOB_WAIT_MS }),
+      hold: lockOn({ pool: locks, log }, LockNamespace.graph),
       pdsOf: () => Promise.resolve(new URL(options.hosts)),
     },
     jobs,

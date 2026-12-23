@@ -24,11 +24,12 @@ import { MAX_FILE_BYTES } from "../domains/image/image.ts";
 import { checkedRead } from "../domains/image/served.ts";
 import { communitySource } from "../domains/notifications/settings.ts";
 import { IMAGE_COLLECTION } from "../domains/page/page-commit.ts";
+import { createPageLease } from "../domains/page/page-lease.ts";
+import { LockNamespace, lockOn } from "../libs/postgres/lock.ts";
 import { warnOnFailure } from "../shared/log/index.ts";
 import type { GraphWiring } from "./graph.ts";
 import type { Images } from "./images.ts";
 import { type MemberNoticeDeps, memberNotices } from "./member-notices.ts";
-import { wirePageLease } from "./page-cards.ts";
 import type { Stores } from "./stores.ts";
 
 export function wireCommunities(
@@ -36,8 +37,8 @@ export function wireCommunities(
   { pictureCheck, verdicts, avatarConverter }: Images,
   { notificationSettings }: GraphWiring,
 ) {
-  const { config, log, client, pdsCall, guard, serviceIdentity, groupGrants, memberUser, notificationStore, identity } =
-    stores;
+  const { config, log, client, pdsCall, guard, serviceIdentity, groupGrants } = stores;
+  const { memberUser, notificationStore, identity } = stores;
   const groupHostDid = config.GROUP_HOST_URL === undefined ? undefined : serviceDid(config.GROUP_HOST_URL);
   const foundCommunity =
     config.GROUP_HOST_URL === undefined || groupHostDid === undefined || serviceIdentity === undefined
@@ -92,7 +93,7 @@ export function wireCommunities(
           pdsCall,
           fetch: libraryFetch(guard),
         });
-  const tabLease = wirePageLease(stores);
+  const tabLease = wireTabLease(stores);
   const communityTabStore =
     config.GROUP_HOST_URL === undefined || groupHostDid === undefined || actAsGroup === undefined
       ? undefined
@@ -199,6 +200,13 @@ export function wireCommunities(
     },
   };
 }
+
+/**
+ * One writer at a time for a community's tab, in every process. The group host takes a tab's writes without a version to
+ * compare, so the lock is one that a paused process keeps.
+ */
+export const wireTabLease = ({ log, pageLockPool }: Pick<Stores, "log" | "pageLockPool">) =>
+  createPageLease(lockOn({ pool: pageLockPool, log }, LockNamespace.pageAudience));
 
 /** What a member's inbox gets from a community. A failure is only logged. */
 export function communityTell({ log, ...deps }: MemberNoticeDeps & Pick<Stores, "log">): CommunityNoticeDeps["tell"] {

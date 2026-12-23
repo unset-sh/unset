@@ -153,7 +153,16 @@ const NO_CARDS: CardRepo = {
 const PDS_DOWN: Partial<PageStore> = { loadPage: async () => ({ ok: false, failure: "pds_unreachable" }) };
 /** One process: its page's lease, and what it does to a page under it. */
 function backend(over: { store?: Partial<PageStore>; facts?: AuthzFacts; locks?: Pool } = {}) {
-  const lease = wirePageLease({ lockPool: over.locks ?? lockPool, log }, { leaseMs: LEASE_MS });
+  const lease = wirePageLease(
+    {
+      pool,
+      lockPool: over.locks ?? lockPool,
+      pageLockPool: lockPool,
+      sessionStore: { get: async () => undefined },
+      log,
+    },
+    { leaseMs: LEASE_MS },
+  );
   const store = { ...pageStore, ...over.store };
   const narrowings = createPageNarrowings(pool);
   const operations = createProfileVisibility({

@@ -80,6 +80,7 @@ function turn(options: Omit<TurnOptions, "postgres" | "pds" | "rkey">) {
     asleep: async () => (await Bun.$`ps -o stat= -p ${child.pid}`.nothrow().text()).startsWith("T"),
     wake: () => child.kill("SIGCONT"),
     ended: async () => JSON.parse(await new Response(child.stdout).text()) as Turn,
+    running: () => child.exitCode === null,
   };
 }
 
@@ -122,4 +123,35 @@ describe.each<Place>(["public", "private", "friends"])("a batch to the %s page t
     expect(late.statuses).toEqual([200]);
     expect(words).toBe("late");
   }, 30_000);
+});
+
+describe.each<Place>(["private", "friends"])("a batch to the %s page from before the fence", (place) => {
+  test.each([
+    ["such a sign-in", true],
+    ["a newer sign-in", undefined],
+  ] as const)(
+    "keeps the next turn, from %s, waiting while its process sleeps",
+    async (_who, unfenced) => {
+      const { made, words } = await member(place);
+      const slow = turn({ member: made, place, text: "late", guarded: true, sleeps: true, unfenced: true });
+      await until(() => slow.asleep());
+      const quick = turn({
+        member: made,
+        place,
+        text: "newer",
+        guarded: true,
+        sleeps: false,
+        ...(unfenced && { unfenced }),
+      });
+      // Longer than the sleeper's lease lasts.
+      await Bun.sleep(6_000);
+      expect(quick.running()).toBe(true);
+      expect(await words()).toBe("first");
+      slow.wake();
+      expect(await slow.ended()).toMatchObject({ statuses: [200], saved: { ok: true } });
+      expect(await quick.ended()).toMatchObject({ statuses: [200], saved: { ok: true } });
+      expect(await words()).toBe("newer");
+    },
+    60_000,
+  );
 });

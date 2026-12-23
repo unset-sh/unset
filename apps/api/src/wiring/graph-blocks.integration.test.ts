@@ -5,8 +5,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:tes
 import { createGraph, type GraphPorts } from "../domains/graph/graph.ts";
 import type { Did, Handle } from "../domains/identity/index.ts";
 import { startTestMembers } from "../libs/auth/test-members.ts";
-import { LockNamespace } from "../libs/postgres/lock.ts";
-import { leaseOn } from "../libs/postgres/work-lease.ts";
+import { LockNamespace, lockOn } from "../libs/postgres/lock.ts";
 import { createNotificationStore } from "../libs/postgres/notification-store.ts";
 import type { Pool } from "../libs/postgres/pool.ts";
 import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
@@ -131,7 +130,7 @@ beforeEach(async () => {
       notifications: createNotifications(store, (headers) => members.sessions.viewer(headers), handleOf),
       graph: createGraph({
         ...servers(),
-        serialize: (did, work) => leaseOn({ pool: lockPool, log }, LockNamespace.graph)(did, work),
+        serialize: (did, work) => lockOn({ pool: lockPool, log }, LockNamespace.graph)(did, work),
         isMember: async () => true,
         ...graphNotices({
           log,

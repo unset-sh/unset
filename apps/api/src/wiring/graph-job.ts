@@ -18,7 +18,7 @@ const MEMBERS = "members";
 /** Members asked for in one look; the rest are still the longest waiting at the next. */
 const LOOK = 500;
 /** One visit, its turns on the member's graph included. */
-export const VISIT_MS = 5 * 60_000;
+const VISIT_MS = 5 * 60_000;
 
 /** What a visit works on: a member's spaces, public repo and notices, with no lock of its own. */
 export type GraphJobPorts = Omit<GraphPorts, "serialize" | "chat">;

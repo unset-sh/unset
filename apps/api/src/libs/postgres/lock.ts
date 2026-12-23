@@ -1,6 +1,7 @@
 // The per-key advisory lock: work keyed on one member runs in at most one place at a time across every backend replica.
-// It holds a connection for as long as the work runs, so work that calls other servers takes a lease instead
-// (work-lease.ts), unless its writes have no guard of their own (docs/decisions/0026). A transaction-level lock in
+// It holds a connection for as long as the work runs, and stays held while the process is paused. So it is for work whose
+// late writes nothing would refuse; work whose writes are refused when they come late takes a lease, which holds no
+// connection (work-lease.ts, docs/decisions/0026). A transaction-level lock in
 // the two-int4 key space (namespace, hashtext(key)), which never overlaps the migration runner's bigint lock and which
 // Postgres releases when the transaction ends. On Bun.sql each lock is one `sql.begin` transaction on its own pool, so
 // waiting on a lock never takes a connection from normal queries.
@@ -23,6 +24,7 @@ export const LockNamespace = {
   deletionRequest: 12,
   /** Taken inside a transaction: shared to write a row naming a member, alone to delete all of theirs. */
   memberRows: 13,
+  signIn: 14,
 } as const;
 export type LockNamespace = (typeof LockNamespace)[keyof typeof LockNamespace];
 
@@ -197,6 +199,26 @@ export async function withAdvisoryLock<T>(
   const outcome = await (running as Promise<Outcome<T>>);
   return settle(outcome);
 }
+
+/**
+ * `withAdvisoryLock` for one kind of work that calls other servers: held until the work ends, however long that takes,
+ * or its connection goes. The same shape as a lease (work-lease.ts).
+ */
+export const lockOn =
+  (lock: LockPool, namespace: LockNamespace, times: { waitMs?: number; holdMs?: number } = {}): HoldLock =>
+  (key, work, onLost) =>
+    withAdvisoryLock(lock, namespace, key, work, {
+      ...times,
+      keepAlive: true,
+      ...(onLost === undefined ? {} : { onLost }),
+    });
+
+/** Work that hears of a lost turn by a call, and asks whether it still has it by a function. */
+export type HoldLock = <T>(
+  key: string,
+  work: (stillHeld: () => Promise<boolean>) => Promise<T>,
+  onLost?: () => void,
+) => Promise<T>;
 
 /** Whether `query` succeeds within `ms`: a connection cut without a word leaves it waiting. */
 async function answeredWithin(query: PromiseLike<unknown>, ms: number): Promise<boolean> {

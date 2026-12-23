@@ -12,11 +12,13 @@ import { createAuthDatabase } from "../libs/auth/index.ts";
 import { startTestMembers } from "../libs/auth/test-members.ts";
 import { createNetGuard } from "../libs/egress/index.ts";
 import { createDatabase, type Database } from "../libs/postgres/create.ts";
+import { LockNamespace } from "../libs/postgres/lock.ts";
 import { createErasedMembers } from "../libs/postgres/erased-members.ts";
 import { createOAuthSessionStore } from "../libs/postgres/oauth-stores.ts";
 import { createPluginInstallations } from "../libs/postgres/plugin-installations.ts";
 import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
-import { createRequestLock } from "../libs/postgres/work-lease.ts";
+import { endHolders } from "../libs/postgres/test-locks.ts";
+import { createRequestLock, createSignInTurn } from "../libs/postgres/work-lease.ts";
 import type { Logger } from "../shared/log/index.ts";
 import { wireAuth } from "./auth.ts";
 import { wirePageCards } from "./page-cards.ts";
@@ -61,6 +63,14 @@ function database(LOCK_POOL_MAX: number): Database {
   return made;
 }
 
+/** The members' sign-in lock over `pools`, as atproto-runtime.ts makes it. */
+const signInLockOf = ({ pool, lockPool, signInLockPool }: Database) =>
+  createSignInLock({
+    store: { ...createOAuthSessionStore<SavedSession>({ pool, sealer, log }), keyOf: keyOfSet },
+    lock: createRequestLock({ pool: lockPool, log }),
+    turn: createSignInTurn({ pool: signInLockPool, log }, { pool: lockPool, log }),
+  });
+
 /** What `work` gave, or "stuck" when it has not ended in time. */
 const ends = <T>(work: Promise<T>) => Promise.race([work, Bun.sleep(5_000).then(() => "stuck" as const)]);
 
@@ -69,7 +79,13 @@ test("25 members save at once over 4 lock connections, others still sign in, and
   const oauthLock = createRequestLock({ pool: pools.lockPool, log });
   const lockFor = (did: string) => oauthLock(`@atproto-oauth-client-${did}`, () => did);
   const { pageLease } = wirePageCards(
-    { ...pools, log, pdsCall: () => Promise.reject(new Error("not reached")), facts: {} } as never,
+    {
+      ...pools,
+      log,
+      sessionStore: { get: async () => undefined },
+      pdsCall: () => Promise.reject(new Error("not reached")),
+      facts: {},
+    } as never,
     { libraryImages: {}, privateImages: {} } as never,
   );
   let holding = 0;
@@ -107,12 +123,8 @@ test("an erasure tried again deletes what plugins stored, with one connection fo
   try {
     const pools = database(1);
     const [member] = members as [Did];
-    const lock = createRequestLock({ pool: pools.lockPool, log });
-    const signIns = createSignInLock({
-      store: { ...createOAuthSessionStore<SavedSession>({ pool: pools.pool, sealer, log }), keyOf: keyOfSet },
-      lock,
-    });
-    const erased = createErasedMembers(pools.pool, { pool: pools.lockPool, log }, signIns.exclusive);
+    const signIns = signInLockOf(pools);
+    const erased = createErasedMembers(pools.pool, { pool: pools.erasureLockPool, log }, signIns.exclusive);
     const key = new Secret("local-only-plugin-key");
     const { plugins } = wirePlugins(
       {
@@ -169,7 +181,6 @@ test.each([
       `INSERT INTO app.profile_level (did, visibility, verified) VALUES ('${member}', 'public', true)`,
     );
     const sessionStore = createOAuthSessionStore<SavedSession>({ pool: pools.pool, sealer, log });
-    const lock = createRequestLock({ pool: pools.lockPool, log });
     const { routes } = wireAuth(
       {
         ...pools,
@@ -178,7 +189,7 @@ test.each([
         config: { WEB_ORIGIN: webOrigin, BETTER_AUTH_SECRET: new Secret("s".repeat(48)), UNSET_ENV: "test" },
         client: { revoke: () => sessionStore.del(member) },
         sessionStore,
-        signInLock: createSignInLock({ store: { ...sessionStore, keyOf: keyOfSet }, lock }),
+        signInLock: signInLockOf(pools),
         groupGrants: { groupsOf: async () => [] },
         identity: { forget: () => undefined },
         facts: { forgetMember: async () => undefined },
@@ -188,7 +199,7 @@ test.each([
           // The erasure's first step.
           find: async () => {
             if (loses) {
-              await postgres.sql(name, "UPDATE app.work_lease SET expires_at = now()");
+              await postgres.sql(name, endHolders(LockNamespace.signIn));
             }
             return null;
           },
@@ -237,7 +248,7 @@ test("a page save that finds its lock gone while it looks at the space writes no
     log,
   });
   const { pageLease, pageCards } = wirePageCards(
-    { ...pools, log, pdsCall, facts: {} } as never,
+    { ...pools, log, sessionStore: { get: async () => undefined }, pdsCall, facts: {} } as never,
     { libraryImages: {}, privateImages: {} } as never,
   );
   const record = { $type: "sh.unset.card", content: { $type: "sh.unset.md.defs#document", text: "Later" } };

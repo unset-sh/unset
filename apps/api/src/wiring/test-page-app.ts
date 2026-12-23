@@ -64,6 +64,8 @@ if (import.meta.main) {
       log,
       pool,
       lockPool,
+      pageLockPool: lockPool,
+      sessionStore: { get: () => Promise.resolve(undefined) },
       pdsCall: callsTo(options.pds, options.members, log),
       guard: createNetGuard({ internalHosts: [], allowLoopback: true, commit: "a".repeat(40) }),
       identity: { pdsOf: () => Promise.resolve(new URL(options.pds)) },

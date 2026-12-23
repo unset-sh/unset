@@ -10,8 +10,10 @@ import { IdentityError } from "../domains/identity/index.ts";
 import { did, PDS, standInServer } from "../libs/atproto/oauth/test-oauth-server.ts";
 import type { PdsOperation } from "../libs/atproto/pds/repo-record.ts";
 import { createGroupGrantStores } from "../libs/postgres/group-grants.ts";
+import { LockNamespace } from "../libs/postgres/lock.ts";
 import type { Pool } from "../libs/postgres/pool.ts";
 import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
+import { END_LEASES, endHolders } from "../libs/postgres/test-locks.ts";
 import { memberGrants, sealer, silent } from "./test-member-grants.ts";
 
 const PAST = "2026-01-01T00:00:00.000Z";
@@ -94,15 +96,17 @@ function breakable(pool: Pool, broken: Broken, part: "store" | "lock"): Pool {
 }
 
 async function replica(pause?: ReturnType<typeof pauseAt>, broken: Broken = {}) {
-  const [pool, lockPool] = [
+  const [pool, lockPool, signInLockPool] = [
+    await postgres.connectAs(database, "backend", 2),
     await postgres.connectAs(database, "backend", 2),
     await postgres.connectAs(database, "backend", 2),
   ];
-  open.push(pool, lockPool);
+  open.push(pool, lockPool, signInLockPool);
   const grants = await memberGrants(
     {
       pool: breakable(pause === undefined ? pool : pause.wrap(pool), broken, "store"),
       lockPool: breakable(lockPool, broken, "lock"),
+      signInLockPool,
     },
     server,
   );
@@ -553,8 +557,8 @@ test("a stored key the library cannot load is an outage, not the end of the memb
   expect((await a.callPds()).kind).toBe("ok");
 });
 
-/** Every replica loses its sign-in locks, as when it slept for longer than they last. */
-const loseLocks = () => sql("UPDATE app.work_lease SET expires_at = now()");
+/** Every replica loses its sign-in locks, as when its connections went. */
+const loseLocks = () => sql(endHolders(LockNamespace.signIn)).then(() => sql(END_LEASES));
 
 /** Waits until `ready`, for at most a few seconds. */
 async function until(ready: () => boolean) {
@@ -954,7 +958,7 @@ test("a renewal that lost the account's lock while it read the credentials spend
   const call = slow.callPds();
   await pause.reached;
   expect(await sql("SELECT count(*) FROM app.work_lease WHERE expires_at > now()")).toBe("1");
-  await sql("UPDATE app.work_lease SET expires_at = now()");
+  await sql(END_LEASES);
   pause.resume();
   expect(await call).toMatchObject({ kind: "transient" });
   expect(renewed).toBe(0);

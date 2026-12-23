@@ -1,7 +1,7 @@
 // Two admins save one community tab at the same moment, or one loses the turn in the middle of a save. The tab's page
 // is one record and the group host takes no swap, so without a turn each the later page is written without the earlier
 // save's card, which is then stored but on no page. The group host stands in, with an index and commits that keep what
-// they are sent. Two connection pools in this one process take the leases, as two processes would; the leases are Postgres's.
+// they are sent. Two connection pools in this one process take the locks, as two processes would; the locks are Postgres's.
 // Fails, never skips, without Postgres.
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { recordCid } from "@unset-sh/lexicons";
@@ -10,9 +10,11 @@ import { type Did, parseDid } from "../domains/identity/index.ts";
 import { createTabStore } from "../libs/atproto/group-host/tab-store.ts";
 import { tabSpace } from "../libs/atproto/group-host/tabs.ts";
 import type { PdsCall } from "../libs/atproto/pds/repo-record.ts";
+import { LockNamespace } from "../libs/postgres/lock.ts";
+import { endHolders } from "../libs/postgres/test-locks.ts";
 import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
 import type { Logger } from "../shared/log/index.ts";
-import { wirePageLease } from "./page-cards.ts";
+import { wireTabLease } from "./communities.ts";
 import { internalApi } from "../server/http/internal-api.ts";
 import { testDeps } from "../server/http/test-deps/index.ts";
 
@@ -22,17 +24,17 @@ const BEA = parseDid("did:plc:bbbbbbbbbbbbbbbbbbbbbbbb") as Did;
 const GROUP = parseDid("did:plc:cccccccccccccccccccccccc") as Did;
 
 let postgres: TestPostgres;
-/** Two holders of leases, each with a connection pool of its own, as two processes of the API have. */
+/** Two holders of locks, each with a connection pool of its own, as two processes of the API have. */
 let leases: ReturnType<typeof createPageLease>[];
-/** Ends the turns, as when their holder slept for longer than a lease lasts; whoever asks next has one. */
+/** Ends the turns, as when their holder lost its connection; whoever asks next has one. */
 let cutTurns: () => Promise<unknown>;
 beforeAll(async () => {
   postgres = await startTestPostgres();
   const database = await postgres.migratedDatabase();
-  cutTurns = () => postgres.sql(database, "UPDATE app.work_lease SET expires_at = now()");
+  cutTurns = () => postgres.sql(database, endHolders(LockNamespace.pageAudience));
   // One after the other: the first gives the role its password for this run.
   const pools = [await postgres.connectAs(database, "backend"), await postgres.connectAs(database, "backend")];
-  leases = pools.map((lockPool) => wirePageLease({ log: silent, lockPool }));
+  leases = pools.map((pageLockPool) => wireTabLease({ log: silent, pageLockPool }));
 }, 60_000);
 afterAll(() => postgres?.stop());
 

@@ -8,7 +8,7 @@ const DID = `did:plc:${"a".repeat(24)}`;
 const NAME = `@atproto-oauth-client-${DID}`;
 
 /** A store that records every call, and a lock that queues callers and records when it is held. */
-function world(options: { failSet?: boolean; exclusiveLock?: NamedLock } = {}) {
+function world(options: { failSet?: boolean; turn?: NamedLock } = {}) {
   const rows = new Map<string, string>([[DID, "old"]]);
   const log: string[] = [];
   const store = {
@@ -60,8 +60,11 @@ function world(options: { failSet?: boolean; exclusiveLock?: NamedLock } = {}) {
     );
     return run;
   };
-  const exclusiveLock = options.exclusiveLock;
-  return { rows, log, ...createSignInLock({ store, lock, ...(exclusiveLock === undefined ? {} : { exclusiveLock }) }) };
+  return {
+    rows,
+    log,
+    ...createSignInLock({ store, lock, ...(options.turn === undefined ? {} : { turn: options.turn }) }),
+  };
 }
 
 describe("signInLock", () => {
@@ -165,27 +168,33 @@ describe("signInLock", () => {
     expect(log).toEqual(["lock", "del", "gone", "unlock"]);
   });
 
-  test("an_exclusive_scope_holds_the_exclusive_lock", async () => {
+  test("a_sign_in_and_an_exclusive_scope_hold_the_turn_and_a_renewal_does_not", async () => {
     const used: string[] = [];
-    const exclusiveLock: NamedLock = async (name, fn) => {
+    const turn: NamedLock = async (name, fn) => {
       used.push(name);
       return await fn(async () => true);
     };
-    const { tokenSets, requestLock, exclusive } = world({ exclusiveLock });
+    const { log, tokenSets, requestLock, during, exclusive } = world({ turn });
     await exclusive(DID, () => requestLock(NAME, () => tokenSets.get(DID)));
     expect(used).toEqual([NAME]);
+    await during(() => tokenSets.set(DID, "new"));
+    expect(used).toEqual([NAME, NAME]);
+    expect(log).not.toContain("lock");
+    await requestLock(NAME, () => tokenSets.get(DID));
+    expect(used).toHaveLength(2);
+    expect(log).toContain("lock");
   });
 
   test("an_exclusive_scope_hears_when_its_lock_is_lost", async () => {
-    const exclusiveLock: NamedLock = async (_name, fn, onLost) => {
-      const result = fn(async () => true);
-      onLost?.();
-      return await result;
+    let lose = () => {};
+    const turn: NamedLock = async (_name, fn, onLost) => {
+      lose = () => onLost?.();
+      return await fn(async () => true);
     };
-    const { exclusive } = world({ exclusiveLock });
+    const { exclusive } = world({ turn });
     let seen = false;
     await exclusive(DID, async (lost) => {
-      await Promise.resolve();
+      lose();
       seen = lost.aborted;
     });
     expect(seen).toBe(true);
