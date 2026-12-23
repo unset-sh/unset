@@ -8,9 +8,10 @@ import { services } from "#lib/server/compose.ts";
 import { uploadOrigin } from "#lib/server/upload-origin.ts";
 import type { RequestHandler } from "./$types";
 import { receivePlainPicture } from "./plain-form.ts";
-import { createInFlight, receivePicture } from "./receive.ts";
+import { receivePicture } from "./receive.ts";
+import { createUploadPlaces } from "./upload-places.ts";
 
-const inFlight = createInFlight();
+const places = createUploadPlaces();
 
 export const POST: RequestHandler = async ({ request, url, locals }) => {
   // The policy requires a session, so the gate sent a visitor to sign in already; this stays closed if that changes.
@@ -25,7 +26,7 @@ export const POST: RequestHandler = async ({ request, url, locals }) => {
     request,
     did: member.did,
     deadline: locals.deadline,
-    inFlight,
+    places,
     upload: (picture: Blob, deadline: AbortSignal) =>
       services().accounts.uploadImage(member.token, picture, origin, deadline),
   };
