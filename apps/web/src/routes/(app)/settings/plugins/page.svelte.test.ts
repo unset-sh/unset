@@ -1,5 +1,5 @@
 // Settings › Plugins, for an installed plugin whose newer version asks for more.
-import { render, screen } from "@testing-library/svelte";
+import { render, screen, within } from "@testing-library/svelte";
 import { expect, test } from "vitest";
 import Page from "./+page.svelte";
 
@@ -23,6 +23,15 @@ test("an installed plugin that asks for a permission the member has not allowed 
   render(Page, { props: { data: { plugins: [plugin] } as never, params: {}, form: null } });
   expect(screen.getByText(/asks for 1 permission you have not allowed/)).toBeInTheDocument();
   expect(screen.getByRole("checkbox", { name: "Send you notices" })).not.toBeChecked();
+});
+
+test("an installed plugin that is no longer offered can be removed, and not added or opened", () => {
+  const withdrawn = [{ name: "notes", author: "did:web:unset.sh", enabled: true }];
+  render(Page, { props: { data: { plugins: [], withdrawn } as never, params: {}, form: null } });
+  const section = within(screen.getByRole("region", { name: /notes/ }));
+  expect(section.getByText(/isn't offered right now/)).toBeInTheDocument();
+  expect(section.getAllByRole("button").map((button) => button.textContent.trim())).toEqual(["Remove notes"]);
+  expect(section.queryByRole("link")).not.toBeInTheDocument();
 });
 
 test("a plugin with everything allowed shows no notice", () => {
