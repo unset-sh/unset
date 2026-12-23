@@ -11,6 +11,7 @@ import { IMAGE_COLLECTION } from "../shared/documents/page-commit.ts";
 import { PROFILE_COLLECTION } from "../shared/records/profile.ts";
 import { MAIN_PAGE } from "../shared/documents/visibility.ts";
 import { createPictureCheck } from "./picture-check.ts";
+import { inPlaces } from "../modules/image/private-reads.ts";
 import { createFoundPictures } from "../modules/image/found-pictures.ts";
 import { REASON_TYPES } from "../shared/reports/report.ts";
 import type { HeldPictures } from "./held-pictures.ts";
@@ -82,11 +83,10 @@ export function wireImages({ config, log, guard, identity, pdsCall, valkey }: Im
     ),
   };
   // The owner's own reads show, move and remove their pictures; anyone else's passes the check, as a public one does.
-  const ownImages = createPrivateImages(pdsCall);
-  const checkedPrivate = checkedRead(ownImages.read, pictureCheck, verdicts, imageRecord);
+  const readOwn = inPlaces(createPrivateImages(pdsCall).read);
+  const checkedPrivate = checkedRead(readOwn, pictureCheck, verdicts, imageRecord);
   const privateImages: PrivateImagesPort = {
-    read: (did, rkey, cid, viewer) =>
-      viewer === did ? ownImages.read(did, rkey, cid) : checkedPrivate(did, rkey, cid),
+    read: (did, rkey, cid, viewer) => (viewer === did ? readOwn(did, rkey, cid) : checkedPrivate(did, rkey, cid)),
   };
   return {
     pictureCheck,

@@ -81,6 +81,50 @@ test("the owner sees their own private picture whatever the check says", async (
   expect(await picture(OWNER, "down")).toBe(200);
 });
 
+test("a process reads 48 private pictures at once and 6 of one member's, and gives each read its turn", async () => {
+  const under = new Map<string, number>();
+  const waiting: (() => void)[] = [];
+  let most = 0;
+  let mostEach = 0;
+  const pdsCall = async (_context: unknown, did: string) => {
+    under.set(did, (under.get(did) ?? 0) + 1);
+    mostEach = Math.max(mostEach, under.get(did) ?? 0);
+    most = Math.max(
+      most,
+      [...under.values()].reduce((sum, each) => sum + each, 0),
+    );
+    await new Promise<void>((resolve) => waiting.push(resolve));
+    under.set(did, (under.get(did) ?? 0) - 1);
+    return { kind: "ok", value: { bytes: FILE, pixels: { width: 1, height: 1 } } };
+  };
+  const { privateImages } = wireImages(
+    {
+      config: { WEB_ORIGIN: "http://127.0.0.1:8080" } as never,
+      log: createLogger({ service: "api", commit: "test", env: "test", write: () => {} }),
+      guard: {} as NetGuard,
+      identity: identityOver({ fetch: plcAnswering(() => undefined) }),
+      pdsCall: pdsCall as never,
+      valkey: undefined,
+    },
+    { list: undefined, reports: undefined, verdicts: undefined, hashes: undefined },
+  );
+  const owners = Array.from({ length: 10 }, (_, at) => `did:plc:${"abcdefghij"[at]?.repeat(24)}` as Did);
+  // The owner's own reads and a viewer's share the places.
+  const reads = owners.flatMap((owner) =>
+    Array.from({ length: 8 }, (_, at) => privateImages.read(owner, RKEY, VERSION, at % 2 === 0 ? owner : FOLLOWER)),
+  );
+  let ended = false;
+  const all = Promise.all(reads).finally(() => (ended = true));
+  await Bun.sleep(20);
+  expect([most, mostEach, waiting.length]).toEqual([48, 6, 48]);
+  while (!ended) {
+    waiting.shift()?.();
+    await Bun.sleep(1);
+  }
+  expect((await all).every((read) => read.ok)).toBe(true);
+  expect([most, mostEach]).toEqual([48, 6]);
+});
+
 const LISTED = "a".repeat(32) + "5".repeat(32);
 /** The CID of a file as its bytes give it: CIDv1, raw, SHA-256, in base32 (https://atproto.com/specs/data-model). */
 function cidOf(bytes: Uint8Array): string {

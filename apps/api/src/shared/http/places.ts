@@ -1,6 +1,6 @@
 // How much of one kind of heavy work an API process does at once: a number of places given in turn, and one each for a
-// member. Picture uploads (upload-places.ts), link previews (modules/page/link-previews) and the picture screening job
-// (modules/image/page-pictures.ts) use it.
+// member. Picture uploads (upload-places.ts), link previews (modules/page/link-previews), private pictures
+// (modules/image/private-reads.ts) and the picture screening job (modules/image/page-pictures.ts) use it.
 
 /** `busy`: no place came free, or this member already has one. `incomplete`: the caller left before it began. */
 export type NoPlace = "busy" | "incomplete";
