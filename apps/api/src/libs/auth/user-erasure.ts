@@ -13,6 +13,7 @@ import {
   codeFailuresKey,
   chatResetKey,
   deletionRequestKey,
+  recordsLeftKey,
   emailCodeKey,
   forgetVerifications,
   stepUpKey,
@@ -61,6 +62,7 @@ export function createUserErasure(database: AuthDatabase, eraseRest: EraseRest) 
       codeFailuresKey(userId),
       codeDayKey(userId),
       deletionRequestKey(userId),
+      recordsLeftKey(userId),
     ];
     await forgetVerifications(db, userId, keys);
   };

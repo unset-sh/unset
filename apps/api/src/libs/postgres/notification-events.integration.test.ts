@@ -1,7 +1,7 @@
 // One event, one notice: what a member is told when the same event is delivered again, late, at once or taken back,
 // over the real store as `backend`. An event is known by the `sourceKey` its sender gives it.
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import type { NotificationViewer } from "../../modules/notifications/store.ts";
+import type { NotificationViewer } from "../../modules/notifications/contracts.ts";
 import type { Did } from "../../shared/identity/index.ts";
 import type { Notification } from "../../shared/notifications.ts";
 import { createNotificationStore } from "./notification-store.ts";

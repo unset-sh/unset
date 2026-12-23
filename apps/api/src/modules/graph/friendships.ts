@@ -141,19 +141,45 @@ export function createFriendships({
   }
 
   /**
-   * Tells `did` what `job` says of the requests it names, in the records other apps read. False when it names none, or the
-   * member has not agreed to those records yet: then a notice says it.
+   * Tells `did` what `job` says of the requests it names, in the records other apps read. `notice` when it names none, or
+   * the member has not agreed to those records yet: then a notice says it. `contradicted`: another response of the
+   * member's lies in the place of this yes. One that is `noted` was said before, so the place is taken by it.
    */
-  async function respond(me: Did, did: Did, job: unknown, at: string): Promise<Outcome<boolean>> {
+  async function respond(
+    me: Did,
+    did: Did,
+    job: unknown,
+    at: string,
+    noted = false,
+  ): Promise<Outcome<"said" | "notice" | "contradicted">> {
     const [kind, requests] = [field(job, "kind"), requestsOf(job)];
     const answered = refTo(requests, field(job, "responseTo"));
-    if (kind === "friend-ended" ? requests.length === 0 : answered === undefined) return { ok: true, value: false };
-    const said =
-      kind === "friend-accepted"
-        ? await handshake.accept(me, did, answered as Ref, at)
-        : await handshake.decline(me, did, kind === DECLINED ? [answered as Ref] : requests, at);
-    if (said.ok) return { ok: true, value: true };
-    return said.failure === "scope_missing" ? { ok: true, value: false } : said;
+    if (kind === "friend-ended" ? requests.length === 0 : answered === undefined) return { ok: true, value: "notice" };
+    if (kind !== "friend-accepted") {
+      const said = await handshake.decline(me, did, kind === DECLINED ? [answered as Ref] : requests, at);
+      if (said.ok) return { ok: true, value: "said" };
+      return said.failure === "scope_missing" ? { ok: true, value: "notice" } : said;
+    }
+    const made = await handshake.accept(me, did, answered as Ref, at);
+    if (!made.ok) return made.failure === "scope_missing" ? { ok: true, value: "notice" } : made;
+    if (made.value || noted) return { ok: true, value: "said" };
+    const same = await handshake.isAccepted(reader, me, did, answered as Ref);
+    return same.ok ? { ok: true, value: same.value ? "said" : "contradicted" } : same;
+  }
+
+  /** Takes back a yes that cannot be said, so the request is answered with the no that lies there. */
+  async function giveUpAccepting(me: Did, did: Did, key: string, answered: string | undefined, at: string) {
+    const kept = await own.put(me, ANSWER, `friend:${did}`, {
+      $type: ANSWER,
+      subject: did,
+      kind: "friend",
+      answer: "denied",
+      createdAt: at,
+      ...version(answered),
+    });
+    if (!kept.ok) return fail(kept.failure);
+    const removed = await own.remove(me, DELIVERY, key);
+    return fail(removed.ok ? "failed" : removed.failure);
   }
 
   /** A pending local write intent stays in the owner's PDS until local effects and delivery both finish. */
@@ -227,6 +253,7 @@ export function createFriendships({
       });
       if (!answered.ok) return { local: fail(answered.failure), delivered: false };
     }
+    let said: "said" | "notice" | undefined;
     if (kind === "friend-accepted") {
       const blocked = await hasBlocked(me, did);
       if (!blocked.ok) return { local: fail(blocked.failure), delivered: false };
@@ -252,6 +279,16 @@ export function createFriendships({
           return { local: removed.ok ? OK : fail(removed.failure), delivered: false };
         }
       }
+      // Where other apps read it first: nobody is let in on a yes that is not there, or that a no stands in place of.
+      const noted = field(current, "state") === "accepted" && sameAttempt(current, requestId);
+      const yes = await respond(me, did, value, at, noted);
+      if (!yes.ok) return { local: yes, delivered: false };
+      if (yes.value === "contradicted") {
+        const responseTo = field(value, "responseTo");
+        const answered = typeof responseTo === "string" ? responseTo : requestId;
+        return { local: await giveUpAccepting(me, did, key, answered, at), delivered: false };
+      }
+      said = yes.value;
       const accepted = await own.put(me, FRIEND, did, {
         $type: FRIEND,
         subject: did,
@@ -269,9 +306,12 @@ export function createFriendships({
       const admitted = await admit(me, did, "sh.unset.space.friends", watching);
       if (!admitted.ok) return { local: fail(admitted.failure), delivered: false };
     }
-    const said = await respond(me, did, value, at);
-    if (!said.ok) return { local: OK, delivered: false };
-    if (!said.value) {
+    if (said === undefined) {
+      const told = await respond(me, did, value, at);
+      if (!told.ok) return { local: OK, delivered: false };
+      said = told.value === "notice" ? "notice" : "said";
+    }
+    if (said === "notice") {
       const sent = await foreign.put(me, spaceOf(did, INBOX), NOTICE, key, {
         $type: NOTICE,
         subject: did,
@@ -326,7 +366,8 @@ export function createFriendships({
       requestId,
       undefined,
       typeof field(current, "peerRequestId") === "string" ? String(field(current, "peerRequestId")) : requestId,
-      await restsOn(me, other, current),
+      // A yes that was said before the friendship was noted is taken back as well.
+      [...(await restsOn(me, other, current)), ...requestsOf(accepting?.value)],
     );
     if (!job.ok) return job;
     return settle(me, job.key, job.value);

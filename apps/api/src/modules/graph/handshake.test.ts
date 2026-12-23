@@ -145,6 +145,107 @@ describe("asking and accepting", () => {
   });
 });
 
+describe("accepting where a response lies in the place of theirs already", () => {
+  /** The version of some other record. */
+  const OTHER_CID = "bafyreiclp443lavogvhj3d2ob2cxbfuscni2k5jk7bebjzg7khl3esabwq";
+  /** A asked B; B's repo has `said` where the response to it goes, as another app or an earlier try left it. */
+  const answeredBefore = async (w: World, said: (request: { uri: string; cid: string }) => object) => {
+    await asks(w, A, B);
+    const [[id = "", request] = []] = Object.entries(left(w, A, B, REQUEST));
+    const ref = { uri: `${inboxOf(B)}/${A}/${REQUEST}/${id}`, cid: await recordCid(request) };
+    const record = { $type: RESPONSE, request: ref, createdAt: "2026-12-01T00:00:00Z", ...said(ref) };
+    w.spaces.set(`${inboxOf(A)} ${B} ${RESPONSE} ${id}`, record);
+    return { id, record };
+  };
+
+  test.each([
+    ["a no to this request", () => ({ status: "declined" })],
+    [
+      "a yes to another version of it",
+      ({ uri }: { uri: string }) => ({ status: "accepted", request: { uri, cid: OTHER_CID } }),
+    ],
+    [
+      "a yes to another request under the same key",
+      ({ uri, cid }: { uri: string; cid: string }) => ({
+        status: "accepted",
+        request: { uri: uri.replace(`/self/${A}/`, `/self/${C}/`), cid },
+      }),
+    ],
+  ])("%s lets nobody in, and is not written over", async (_name, said) => {
+    const w = world();
+    const { id, record } = await answeredBefore(w, said);
+    expect(await w.graph.answer(B, A, true)).toEqual({ ok: false, failure: "failed" });
+    await visit(w, B, B);
+    expect(await state(w, B, A)).toBe("none");
+    expect(left(w, B, A, RESPONSE)).toEqual({ [id]: record });
+    expect(await requests(w, B)).toEqual([]);
+    // Asked anew, it can be answered.
+    await visit(w, A);
+    if ((await state(w, A, B)) === "pending") expect(await w.graph.end(A, B, "friend")).toMatchObject({ ok: true });
+    await befriend(w);
+  });
+
+  test("the same yes, whose answer was lost, makes them friends", async () => {
+    const w = world();
+    await answeredBefore(w, () => ({ status: "accepted" }));
+    expect(await w.graph.answer(B, A, true)).toMatchObject({ ok: true });
+    await visit(w, A);
+    expect(await states(w)).toEqual(FRIENDLY);
+  });
+
+  test("one that cannot be read lets nobody in until it can", async () => {
+    const w = world();
+    await answeredBefore(w, () => ({ status: "accepted" }));
+    const { reader } = w.ports;
+    const read: typeof reader.read = (...asked) => earlier.read(...asked);
+    const earlier = { ...reader };
+    const away = { ok: false as const, reason: "unavailable" as const };
+    const reading: typeof read = async (...asked) => (asked[3] === RESPONSE ? away : read(...asked));
+    Object.assign(w.ports.reader, { read: reading });
+    expect(await w.graph.answer(B, A, true)).toEqual({ ok: false, failure: "pds_unreachable" });
+    await w.graph.reconcile(B);
+    expect(w.list(B, FRIENDS).has(A)).toBe(false);
+    Object.assign(w.ports.reader, { read });
+    await visit(w, B, A);
+    expect(await states(w)).toEqual(FRIENDLY);
+  });
+
+  test("a yes that was said before the friendship was noted is taken back with it, where both had asked", async () => {
+    const w = world();
+    await asks(w, A, B);
+    await asks(w, B, A);
+    const earlier = { ...w.ports.own };
+    const put: typeof earlier.put = (...asked) => earlier.put(...asked);
+    const failing: typeof put = (did, collection, rkey, record) =>
+      field(record, "state") === "accepted"
+        ? Promise.resolve({ ok: false, failure: "failed" })
+        : put(did, collection, rkey, record);
+    Object.assign(w.ports.own, { put: failing });
+    expect(await w.graph.answer(B, A, true)).toMatchObject({ ok: false });
+    expect(Object.values(left(w, B, A, RESPONSE))).toMatchObject([{ status: "accepted" }]);
+    Object.assign(w.ports.own, { put });
+    expect(await w.graph.end(B, A, "friend")).toMatchObject({ ok: true });
+    // The acceptance that had begun finds the no in its place, once, and is dropped.
+    for (const did of [A, B]) await w.graph.reconcile(did);
+    await visit(w, A, B);
+    expect(await states(w)).toEqual(APART);
+    const said = Object.values(left(w, B, A, RESPONSE));
+    expect(said.map((each) => field(each, "status"))).not.toContain("accepted");
+  });
+
+  test("nobody is let in by a yes the data server did not take", async () => {
+    const w = world();
+    await asks(w, A, B);
+    const [id = ""] = Object.keys(left(w, A, B, REQUEST));
+    w.refused.add(id);
+    expect(await w.graph.answer(B, A, true)).toMatchObject({ ok: false });
+    expect(w.list(B, FRIENDS).has(A)).toBe(false);
+    w.refused.delete(id);
+    await visit(w, B, A);
+    expect(await states(w)).toEqual(FRIENDLY);
+  });
+});
+
 describe("saying no, and ending", () => {
   test("a refusal takes the request off the asker's side, unseen, and they may ask anew", async () => {
     const w = world();

@@ -23,6 +23,7 @@ import {
   type AccountsPort,
   DELETE_WAIT_S,
   DELETE_WINDOW_S,
+  type DeleteOutcome,
   DELETION_LIST,
   type DeletionClaim,
   type DeletionRequest,
@@ -30,6 +31,14 @@ import {
   type ExportPort,
   type MemberRecordsPort,
 } from "./contracts.ts";
+
+/** The outcomes after which the account is gone, or goes without the member. */
+const BEGUN: ReadonlySet<DeleteOutcome> = new Set([
+  "ok",
+  "ok_records_left",
+  "unfinished",
+  "unfinished_records_left",
+] as const);
 
 const iso = (at: Date | null) => (at === null ? null : at.toISOString());
 
@@ -170,7 +179,8 @@ export function plugin({
         authz: { resource: "account", action: "delete", whileInactive: "own account" },
         query: t.Object({ records: t.Optional(t.Literal("delete")) }),
         response: {
-          202: t.Object({ finished: t.Literal(false) }),
+          200: t.Object({ finished: t.Literal(true), recordsLeft: t.Literal(true) }),
+          202: t.Object({ finished: t.Literal(false), recordsLeft: t.Boolean() }),
           204: t.Undefined(),
           401: DeleteRefused[401],
           403: DeleteRefused[403],
@@ -196,7 +206,9 @@ export function plugin({
             "With `records=delete`, what Unset wrote on the member's PDS is deleted first, while the grant still " +
             "allows it; when that does not finish, nothing on unset.sh is deleted: `records_failed`, which " +
             "may be tried again, or `records_refused` when the PDS does not let this sign-in delete them, which only " +
-            "a new sign-in can change. Without `records=delete` the account can be deleted either way. A notice to " +
+            "a new sign-in can change. What no sign-in may delete, such as a record another app made or one of a type " +
+            "Unset no longer has, stays and does not hold up the rest: the answer then has `recordsLeft: true` (200, or " +
+            "202), and does not say what stayed. Without `records=delete` the account can be deleted either way. A notice to " +
             "someone the member no longer follows, or who no longer follows them, may stay on the PDS. `failed`: the " +
             "deletion did not start, and may be tried again. 202: it started, which ended every session and agent " +
             "connection of the member, but a step did not finish; unset.sh finishes it by itself, and refuses a " +
@@ -213,8 +225,12 @@ export function plugin({
           switch (outcome) {
             case "ok":
               return status(204, undefined);
+            case "ok_records_left":
+              return status(200, { finished: true, recordsLeft: true });
             case "unfinished":
-              return status(202, { finished: false });
+              return status(202, { finished: false, recordsLeft: false });
+            case "unfinished_records_left":
+              return status(202, { finished: false, recordsLeft: true });
             case "no_session":
               return status(401, problem(401, outcome));
             case "records_refused":
@@ -233,8 +249,7 @@ export function plugin({
             if (waited.reason === "none") return status(403, problem(403, "passkey_required"));
             return status(403, problem(403, waited.reason === "waiting" ? "deletion_waiting" : "sign_in_again"));
           }
-          if ((waited.result === "ok" || waited.result === "unfinished") && waited.email !== null)
-            await deletionRequests.tellDeleted(waited.email);
+          if (BEGUN.has(waited.result) && waited.email !== null) await deletionRequests.tellDeleted(waited.email);
           return answer(waited.result);
         }
         if (gate !== null) return status(403, problem(403, gate));

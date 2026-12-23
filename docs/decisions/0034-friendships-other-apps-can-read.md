@@ -82,7 +82,8 @@ ends a friendship leaves a declined response; taking someone off a member list a
   the member's own records may be lost, or changed by another app. Finding it takes the permission to see which spaces the
   member wrote in (`read_self` on other people's inboxes), which a sign-in does not ask for today.
 - **The permission to delete them has to stay in the sign-in for as long as members have such records**, also if the switch
-  is turned off again. Without it their data server refuses the whole deletion.
+  is turned off again. Without it these records stay where they are. The rest of the deletion goes on, and the member is told that some
+  records had to stay.
 - **When a person's own inbox space is deleted**, what others wrote for it stays in those writers' repositories until
   the writers delete it.
 
@@ -95,7 +96,8 @@ To be decided with this record, before the lexicons are published. Each has our 
 
 1. **Two requests that crossed under the same key.** A response has its request's key, and one person's responses to both
    requests lie in the same place. Keys are made from the time, so two alike are very unlikely, but another app may choose
-   one. The second response then finds the place taken. An acceptance is not written, so nobody is let in; a refusal is
+   one. The second response then finds the place taken. An acceptance is not written, so nobody is let in (unset reads the
+   response that is there with the asker's sign-in, and waits while it cannot); a refusal is
    written over the other. _Recommendation:_ keep the request's key, and make it a rule that readers compare the address
    and not only the key, as unset does. A key made from the address would rule it out, but a person looking at the records
    could no longer see which belong together.

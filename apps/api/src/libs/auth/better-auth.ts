@@ -97,6 +97,8 @@ export const chatResetKey = (sessionId: string) => `chat-reset-step-up:${session
 export const CHAT_RESET_S = 60;
 export const JWKS_ROTATION_S = 90 * 24 * 60 * 60;
 export const JWKS_GRACE_S = 30 * 24 * 60 * 60;
+/** That a deletion under way leaves records unset may not delete (accounts.ts); it does not say which or where. */
+export const recordsLeftKey = (userId: string) => `records-left:${userId}`;
 /** A member's request to delete their account without a confirmation, holding when it was made (deletion-requests.ts). */
 export const deletionRequestKey = (userId: string) => `account-delete-request:${userId}`;
 /** The plugin's assertion route, which would sign in; here it only confirms the member already signed in. */

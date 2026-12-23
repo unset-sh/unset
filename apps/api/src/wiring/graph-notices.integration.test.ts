@@ -175,7 +175,7 @@ describe("a notice held up while the member's settings are read", () => {
     return (await backend`SELECT reason FROM app.notification WHERE user_id = ${readerId}`) as unknown[];
   };
   afterEach(async () => {
-    await backend`DELETE FROM app.erased_member`;
+    await postgres.sql(database, "DELETE FROM app.erased_member");
     await backend`DELETE FROM app.erasure_pending`;
   });
 
@@ -189,7 +189,7 @@ describe("a notice held up while the member's settings are read", () => {
   ])("is not kept once %s was erased, or that has begun", async (_who, did) => {
     const userId = did === reader ? readerId : crypto.randomUUID();
     expect(await after(() => eraseRows(backend, { did, userId }))).toEqual([]);
-    await backend`DELETE FROM app.erased_member`;
+    await postgres.sql(database, "DELETE FROM app.erased_member");
     await backend`DELETE FROM app.erasure_pending`;
     expect(await after(() => backend`INSERT INTO app.erasure_pending (did, next_at) VALUES (${did}, now())`)).toEqual(
       [],
@@ -221,7 +221,7 @@ describe("a community's notice held up while the member's settings are read", ()
     return (await backend`SELECT reason FROM app.notification WHERE user_id = ${userId}`) as unknown[];
   };
   afterEach(async () => {
-    await backend`DELETE FROM app.erased_member`;
+    await postgres.sql(database, "DELETE FROM app.erased_member");
     await backend`DELETE FROM app.erasure_pending`;
   });
 

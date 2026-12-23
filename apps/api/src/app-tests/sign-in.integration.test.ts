@@ -126,7 +126,9 @@ const forgotten: Did[] = [];
 /** Whose PDS records `DELETE /me/account?records=delete` cleared: a stand-in, as no PDS runs here. */
 const recordsCleared: Did[] = [];
 /** How their PDS clears them. */
-let clearing = async (): Promise<"ok" | "session_ended" | "refused" | "failed"> => "ok";
+let clearing = async (
+  _leaving?: () => Promise<void>,
+): Promise<"ok" | { left: number } | "session_ended" | "refused" | "failed"> => "ok";
 const announced: string[] = [];
 /** Where a deletion request is locked: a call from another copy of the API has its own connections. */
 let requestLocks: Pool;
@@ -324,9 +326,9 @@ beforeAll(async () => {
           ),
         leaving: (did) => erasedMembers.leaving(did),
       }),
-      clearRecords: async (did) => {
+      clearRecords: async (did, _stop, leaving) => {
         recordsCleared.push(did);
-        return clearing();
+        return clearing(leaving);
       },
       exportOf: (did, headers) =>
         exportMember(
@@ -1994,6 +1996,35 @@ describe("deleting the account", () => {
       expect(await remove(token, "?records=delete")).toEqual([status, code]);
       expect([await userIdOf(DID_C), forgotten, await pendingRow(DID_C)]).toEqual([userId, [], "0"]);
       await signOutEverywhere(DID_C);
+    });
+
+    test("records no sign-in may delete do not keep the account, and the answer and the log say that some are left", async () => {
+      const token = await signIn(DID_C);
+      const from = lines.length;
+      clearing = async () => ({ left: 2 });
+      const answer = await call("DELETE", "/me/account?records=delete", { headers: bearer(token) });
+      expect([answer.status, await answer.json()]).toEqual([200, { finished: true, recordsLeft: true }]);
+      expect([await userIdOf(DID_C), await whoami(token)]).toEqual(["", 401]);
+      const logged = lines.slice(from).filter((line) => line.includes("account.records_left"));
+      expect(logged).toHaveLength(1);
+      expect(logged[0]).toContain('"count":2');
+      expect(logged[0]).not.toContain("did:");
+    });
+
+    test("a try that stopped once records were known to stay is not forgotten by the one that finishes it", async () => {
+      const token = await signIn(DID_C);
+      const flags = () => admin(`SELECT count(*) FROM auth.verification WHERE identifier LIKE 'records-left:%'`);
+      clearing = async (leaving) => {
+        await leaving?.();
+        return "failed";
+      };
+      for (const _try of [1, 2]) expect(await remove(token, "?records=delete")).toEqual([503, "records_failed"]);
+      expect(await flags()).toBe("1");
+      // The next one, on another copy, finds nothing that names what stays.
+      clearing = async () => "ok";
+      const answer = await call("DELETE", "/me/account?records=delete", { headers: bearer(token) });
+      expect([answer.status, await answer.json()]).toEqual([200, { finished: true, recordsLeft: true }]);
+      expect([await userIdOf(DID_C), await flags()]).toEqual(["", "0"]);
     });
 
     test("only the member's own records are cleared, whatever the request names, and none unless asked", async () => {

@@ -9,8 +9,9 @@ import { ErasureIncomplete } from "../../modules/account/erasure.ts";
 import { type Did, parseDid } from "../../shared/identity/index.ts";
 import type { AccountsPort, DeleteOutcome } from "../../modules/account/contracts.ts";
 import type { Logger } from "../../shared/log/index.ts";
-import { asCaller, type Auth, keepVerification, readSession } from "./better-auth.ts";
+import { asCaller, type Auth, keepVerification, readSession, recordsLeftKey } from "./better-auth.ts";
 import { deletingWith } from "./deletion-claim.ts";
+import { NEVER } from "./deletion-requests.ts";
 
 /** Long enough for the one call it is minted for; the erasure runs after the token is used up. */
 const DELETE_TOKEN_S = 60;
@@ -35,6 +36,7 @@ export function createAccounts(
       const asked = await memberOf();
       if (asked === null) return "no_session";
       let started = false;
+      let recordsLeft = false;
       const remove = async (lost: AbortSignal): Promise<DeleteOutcome> => {
         // Another deletion may have had the account before this one's turn came.
         const member = await memberOf();
@@ -44,14 +46,26 @@ export function createAccounts(
         const request =
           claim === undefined || clearRecords === undefined ? claim?.request : ((await claim.commit()) ?? undefined);
         if (claim !== undefined && request === undefined) throw new Error("account: the deletion request is gone");
-        const cleared = await clearRecords?.(member.did, stop);
+        const { internalAdapter } = await auth.$context;
+        const identifier = recordsLeftKey(member.userId);
+        const cleared = await clearRecords?.(member.did, stop, async () => {
+          // False when an earlier try has it on record already.
+          await internalAdapter.reserveVerificationValue({ identifier, value: "left", expiresAt: NEVER });
+        });
         if (cleared === "session_ended") return "no_session";
         if (stop.aborted) throw new Error("account: a lock is lost");
         if (cleared === "refused") return "records_refused";
         if (cleared === "failed") return "records_failed";
+        const known = cleared === "ok" && (await internalAdapter.findVerificationValue(identifier)) !== null;
+        if (typeof cleared === "object" || known) {
+          recordsLeft = true;
+          // In how many places only, at least one where an earlier try found them: a collection's name is whatever the
+          // app that made it chose.
+          log.warn("account.records_left", { count: typeof cleared === "object" ? cleared.left : 1 });
+        }
         started = true;
         const token = randomBytes(32).toString("base64url");
-        await keepVerification((await auth.$context).internalAdapter, {
+        await keepVerification(internalAdapter, {
           identifier: `delete-account-${token}`,
           value: member.userId,
           expiresAt: new Date(Date.now() + DELETE_TOKEN_S * 1000),
@@ -59,7 +73,7 @@ export function createAccounts(
         await deletingWith({ request }, () =>
           asCaller(auth, headers, () => auth.api.deleteUser({ headers, body: { token } })),
         );
-        return "ok";
+        return recordsLeft ? "ok_records_left" : "ok";
       };
       try {
         return await alone(asked.did, remove);
@@ -72,7 +86,8 @@ export function createAccounts(
         if (error instanceof ErasureIncomplete) {
           // The step only: no DID, user id or localpart.
           log.warn("account.erase_incomplete", { reason: error.step });
-          return error.step === "start" ? "failed" : "unfinished";
+          if (error.step === "start") return "failed";
+          return recordsLeft ? "unfinished_records_left" : "unfinished";
         }
         throw error;
       }

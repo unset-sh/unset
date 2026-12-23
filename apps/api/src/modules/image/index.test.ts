@@ -261,9 +261,11 @@ describe("a library image", () => {
 
   test("a_picture_outside_the_repo_is_shown_only_through_a_card_the_caller_is_shown_that_names_it", async () => {
     const OTHER = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb";
+    const sourceUri = `at://${DID}/sh.unset.card/${RKEY}`;
     const card = (cid: string) =>
       ({
         type: "image",
+        sourceUri,
         image: {
           image: { uri: `at://${DID}/sh.unset.embed.image/${RKEY}`, cid },
           alt: "",
@@ -319,7 +321,11 @@ describe("a library image", () => {
             }),
           },
           privatePages: {
-            read: async () => ({ ok: true, cards: privateCards, listed: [] }),
+            read: async (_owner, keep) => {
+              const level = followerCards === null ? "signed-in" : "followers";
+              const ref = { uri: sourceUri, rkey: RKEY, visibility: level };
+              return { ok: true, cards: keep(ref) ? privateCards : [], listed: [ref] };
+            },
           },
           audiencePages: {
             read: async (_viewer, _owner, audience) =>

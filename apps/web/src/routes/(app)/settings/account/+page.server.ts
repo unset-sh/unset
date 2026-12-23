@@ -119,6 +119,6 @@ export const actions = {
     dropCookie(cookies, "session");
     dropCookie(cookies, "nonce");
     dropCookie(cookies, "target");
-    redirect(303, deleted.finished ? DELETED_PATH : DELETING_PATH);
+    redirect(303, `${deleted.finished ? DELETED_PATH : DELETING_PATH}${deleted.recordsLeft ? "&records=left" : ""}`);
   },
 } satisfies Actions;

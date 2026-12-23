@@ -3,6 +3,7 @@ import type { Did } from "../../shared/identity/index.ts";
 import type { Context, Watch } from "./context.ts";
 import type { Ended, Closing, Seen } from "./contracts.ts";
 import {
+  blockEnded,
   closedAudiences,
   DONE,
   type Finished,
@@ -16,10 +17,12 @@ import {
   STANDS,
 } from "./ended.ts";
 import {
+  BLOCK,
   FOLLOW,
   FOLLOW_REQUEST,
   DELIVERY,
   INBOX,
+  MUTE,
   NOTICE,
   OK,
   SIDE,
@@ -32,6 +35,7 @@ import {
   type Outcome,
   type State,
   type Access,
+  type Relationship,
   type Kind,
   type Failure,
 } from "./types.ts";
@@ -203,6 +207,29 @@ export function createFollows({
     };
   }
 
+  /** Both of the member's sides with `other`, and whether they blocked and muted them, from one look at their records. */
+  async function relationship(me: Did, other: Did): Promise<Outcome<Relationship>> {
+    // Before the records, which say so themselves once this is gone.
+    const ended = await endings.between(me, other);
+    const held = await own.getAll(me, [
+      [SIDE.follow, other],
+      [SIDE.friend, other],
+      [BLOCK, other],
+      [MUTE, other],
+    ]);
+    if (!held.ok) return fail(held.failure);
+    const [follow = null, friend = null, block = null, mute = null] = held.value;
+    return {
+      ok: true,
+      value: {
+        follow: sideIn(ended, me, other, "follow", follow),
+        friend: sideIn(ended, me, other, "friend", friend),
+        blocked: blockEnded(ended, me, other) || block !== null,
+        muted: mute !== null,
+      },
+    };
+  }
+
   const see = async (me: Did, other: Did): Promise<Seen | undefined> => {
     const held = await own.get(me, FOLLOW, other);
     return held.ok ? seenOf(held.value?.value) : undefined;
@@ -270,7 +297,7 @@ export function createFollows({
     return admit(me, other, FOLLOWERS, watching);
   }
 
-  return { follow, see, side, access, notify, finishUnfollow, finishRemoveFollower, followedAgain };
+  return { follow, see, side, access, relationship, notify, finishUnfollow, finishRemoveFollower, followedAgain };
 }
 
 /** When `other` last took `me` off or blocked them, of what is unfinished. */
