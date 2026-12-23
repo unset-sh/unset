@@ -88,6 +88,9 @@ const EVENTS = [
   // A member left a community and unset's own row of their grant on it stayed, for the pass to move later, or the pass
   // could not; the class name as kind. No DID.
   "community.grant_kept",
+  // The host did not say within seven days whether a member left a community, and their grant on it was ended all the
+  // same: how many.
+  "community.leave_unconfirmed",
   // The health answer could not count the grants kept past their time.
   "community.overdue_unread",
   // The same for erased members whose plugins' leftovers are not cleaned in time.

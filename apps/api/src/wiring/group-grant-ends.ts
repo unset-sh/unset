@@ -98,6 +98,7 @@ export function createGrantEndPass({ log, ends, revoke, standing, now = () => ne
       });
       if (member === true) await ends.stays(leaving);
       else if (member === false || leaving.overdue) await ends.retireOne(leaving.member, leaving.group);
+      if (member === undefined && leaving.overdue) log.warn("community.leave_unconfirmed", { count: 1 });
     };
     const leavers = await ends.takeLeaving(now(), BATCH);
     await Promise.all(leavers.map((leaving) => check(leaving).catch(warnOf(log, "community.grant_kept"))));
@@ -107,6 +108,8 @@ export function createGrantEndPass({ log, ends, revoke, standing, now = () => ne
     // Kept for its next try, until its time is over.
     if ("closed" in grant) return grant.closed;
     const answer = await revoke(grant.value, signal);
+    // Before it is gone, and by itself: another of its batch may fail.
+    if (answer.outcome === "refused") log.warn("community.grant_unrevoked", { count: 1, reason: "refused" });
     if (answer.outcome !== "later") await ends.drop(id);
     else if (answer.notBefore !== undefined) await ends.notBefore(id, answer.notBefore);
     return answer.outcome;
@@ -124,8 +127,6 @@ export function createGrantEndPass({ log, ends, revoke, standing, now = () => ne
       const ended = await Promise.all(due.map((grant) => end(grant, signal)));
       const revoked = ended.filter((outcome) => outcome === "revoked").length;
       if (revoked > 0) log.info("community.grant_revoked", { count: revoked });
-      const refused = ended.filter((outcome) => outcome === "refused").length;
-      if (refused > 0) log.warn("community.grant_unrevoked", { count: refused, reason: "refused" });
     }
   };
 }

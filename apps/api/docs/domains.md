@@ -755,11 +755,14 @@ that could not be saved when a community was founded, no sooner than its server 
 let a member go, that is noted on their grant (`leave_check_at`), and nobody leaves while it can't be. If the grant then
 did not move, the job asks the host where they stand, after two minutes and then every 15 until it says: one who has
 left has the grant moved, one who is still in keeps it. The host can't be asked about someone who is signed out
-everywhere, so seven days after they asked to leave the grant is moved without its word (`leaving_since`). The host
-itself ends a grant as its member leaves or is put out (group-host v0.13.0 `group_members.rs` `cut_off`; `bun run
-check:communities` asks a real one). The row of someone put out stays here until they leave or delete their account, and
-opens nothing. A community is on the list anyone can find while a member holds a grant on it, so it goes from that list
-when its founder leaves.
+everywhere, so seven days after they asked to leave the grant is moved without its word (`leaving_since`), which the log
+says. Should they still be in, they go on as before, since no action in a community uses this grant
+(`group-host/as-group.ts`); but the community leaves the list if nobody else holds one, and they get no more notices of
+requests to join. The host itself ends a grant as its member leaves or is put out (group-host v0.13.0 `group_members.rs`
+`cut_off`; `bun run check:communities` asks a real one). The row of someone put out stays here until they leave or
+delete their account, and opens nothing. A community is on the list anyone can find while a member holds a grant on it,
+so it goes from that list when its founder leaves. Limit: a grant the host has issued and the process did not store
+before it died is known nowhere here, so nothing revokes it.
 
 Once every step is done, this process drops its cached DID document and handle (others
 stop using theirs within `IDENTITY_CACHE_TTL_S`, and drop them within the hour). Chat deletes every key backup version before the

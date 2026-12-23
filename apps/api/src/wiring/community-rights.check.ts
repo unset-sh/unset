@@ -585,6 +585,24 @@ test("the host ends an app's grant as its member leaves or is put out, and that 
   }
 });
 
+test("an admin who left and joined again acts for the community, though the host ended the grant they had before", async () => {
+  const { admin, second } = await community();
+  const { group, ...grant } = await host.grantTo(second);
+  await host.joins(admin, group);
+  await host.setRoles(second, group, admin, ["member", "admin"]);
+  const send = api();
+  const save = async (text: string) =>
+    (await send(second, "PATCH", `/communities/${group}/tabs/public/documents`, card(text))).body.saved;
+  expect(await save("before")).toHaveLength(1);
+  await host.ask(second, "org.atgrp.leaveGroup", { group });
+  expect(await save("while away")).toBeUndefined();
+  await host.joins(second, group);
+  await host.setRoles(admin, group, second, ["member", "admin"]);
+  // Each save asks the host for a token of its own, so the ended grant is neither used nor in the way.
+  expect(await save("back")).toHaveLength(1);
+  expect(await grant.renews()).toBe(false);
+});
+
 test("a tab's editor is told by what the host lets a role write: its cards, not some other record", async () => {
   const { admin, member, group } = await community();
   const space = tabSpace(group, "public");

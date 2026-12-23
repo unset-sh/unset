@@ -193,6 +193,19 @@ test("one its server refuses for good is dropped, and one never tried is told ap
   ]);
 });
 
+test("a grant refused for good is reported also when another of its batch fails", async () => {
+  await grantsOf(MEMBER).set(GROUP, grantAt("https://no.test", "rt-no"));
+  await grantsOf(MEMBER).set(SECOND, grantAt("https://two.test", "rt-two"));
+  await leaves(MEMBER);
+  const ends = endsUnder();
+  const revoke = async ({ token }: EndedGrant) =>
+    token === "rt-no" ? { outcome: "refused" as const } : { outcome: "later" as const, notBefore: new Date() };
+  const notBefore = () => Promise.reject(new Error("Postgres is away"));
+  const pass = createGrantEndPass({ log, ends: { ...ends, notBefore }, revoke });
+  await expect(pass(AbortSignal.timeout(5_000))).rejects.toThrow("away");
+  expect(logged).toEqual([["community.grant_unrevoked", { count: 1, reason: "refused" }]]);
+});
+
 test("someone who comes back never gets an old grant, and keeps the one they made since", async () => {
   await grantsOf(MEMBER).set(GROUP, grantAt("https://silent.test", "rt-old"));
   const erasure = await leaves(MEMBER);
@@ -373,7 +386,12 @@ test("a grant whose host never says whether its member left is ended seven days 
   await admin(`UPDATE app.group_grant
     SET leaving_since = leaving_since - interval '7 days', leave_check_at = now() - interval '1 minute'
     WHERE leaving_since IS NOT NULL`);
+  logged.length = 0;
   await pass(0, endsUnder(), signedOut);
+  expect(logged).toEqual([
+    ["community.leave_unconfirmed", { count: 1 }],
+    ["community.grant_revoked", { count: 1 }],
+  ]);
   expect(await admin("SELECT string_agg(key, ',') FROM app.group_grant")).toBe(`${GROUP} ${OTHER}`);
   expect(asked).toEqual(["rt-one"]);
 });
