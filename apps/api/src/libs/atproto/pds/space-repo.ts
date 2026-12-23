@@ -1171,10 +1171,10 @@ export function createMemberRecordsCleanup(
       { idempotent: true, timeoutMs, stop: deadline },
     );
     if (result.kind === "ok") {
-      const left = result.value + inboxes.size;
-      if (left > 0) return { left };
+      // Over, whatever had to stay: the member may come back, write to the same people and erase again.
       earlier.delete(did);
-      return "ok";
+      const left = result.value + inboxes.size;
+      return left > 0 ? { left } : "ok";
     }
     if (result.kind === "auth_dead") return "session_ended";
     return result.kind === "scope_missing" ? "refused" : "failed";
