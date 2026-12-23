@@ -1141,7 +1141,8 @@ describe("telling the other member", () => {
       notices.untell = async (_to, _reason, _about, what) => void names.push(what === "all" ? what : what.event);
       await graph.ask(A, B, "friend");
       await (how === "answered" ? graph.answer(B, A, true) : graph.end(A, B, "friend"));
-      expect(names).toEqual([expect.stringContaining("#"), names[0]]);
+      expect(names[0]).toContain("#");
+      expect(names).toEqual([names[0], names[0]]);
     },
   );
 
