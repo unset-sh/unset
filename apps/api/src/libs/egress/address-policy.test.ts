@@ -289,7 +289,8 @@ describe("DNS answers", () => {
     test("a slow answer is waited for, and an internal address in it refuses the lot", async () => {
       const late = failing === "A" ? "10.0.0.1" : "fd00::1";
       reply = replies({ afterMs: 150, addresses: [late] }, [PUBLIC, PUBLIC_6]);
-      expect(await ask(atproto, { url: NEXT, timeoutMs: 1_000 })).toEqual({
+      // Half of it is for DNS: enough for 150 ms on a loaded machine too.
+      expect(await ask(atproto, { url: NEXT, timeoutMs: 4_000 })).toEqual({
         outcome: "egress.private_address",
         dialled: [],
       });

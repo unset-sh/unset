@@ -426,8 +426,8 @@ test("a delivery asked for again while it waits, runs or is done runs once, whic
 
 test("a restarted process finds what was saved and never asked for", async () => {
   await setUp();
-  const first = apart("first");
   await want("alice");
+  const first = apart("first");
   await until(() => isDone("alice"));
   first.kill("SIGTERM");
   expect(await first.exited).toBe(0);
