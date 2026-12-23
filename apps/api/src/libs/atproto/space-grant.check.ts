@@ -464,6 +464,59 @@ describe("deleting what a member wrote, with the grant a sign-in gives", () => {
     SLOW,
   );
 
+  // docs/decisions/0034: written only while its switch is on, by a sign-in that asks for these two as well.
+  const PORTABLE = ["sh.unset.friendship.request", "sh.unset.friendship.response"] as const;
+  /** Writes one of each in `space`, as the whole account may. */
+  const portable = async (did: Did, space: string) => {
+    for (const collection of PORTABLE) {
+      const record = { $type: collection, createdAt: AT };
+      const answer = await agentOf(did).fetchHandler("/xrpc/com.atproto.space.putRecord", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ space, repo: did, collection, rkey: KEY, record, validate: false }),
+      });
+      expect(answer.status).toBe(200);
+    }
+    const there = await held(did, space);
+    expect(PORTABLE.filter((collection) => !there.includes(`${collection}/${KEY}`))).toEqual([]);
+  };
+
+  test(
+    "is not stopped by friendship records another app keeps in the member's own spaces",
+    async () => {
+      const m = await signedIn(SCOPE);
+      const { did: other } = await newAccount();
+      const record = { $type: FOLLOW, subject: other, createdAt: AT };
+      await sent(() => createPrivateRecords(m.pdsCall).put(m.did, FOLLOW, other, record));
+      const own = `at:space/${m.did}/${PRIVATE_SPACE}/self`;
+      await portable(m.did, own);
+      expect(await cleaned(m)).toBe("ok");
+      expect(await held(m.did, own)).toEqual(PORTABLE.map((collection) => `${collection}/${KEY}`));
+    },
+    SLOW,
+  );
+
+  test.each([
+    ["with", "ok", []],
+    ["without", "refused", PORTABLE.map((collection) => `${collection}/${KEY}`)],
+  ] as const)(
+    "of friendship records in another's inbox, by a sign-in %s the permission for them: %s",
+    async (which, outcome, stays) => {
+      const asked = SCOPE.replaceAll(/space:sh\.unset\.space\.inbox\?\S*/g, (scope) =>
+        PORTABLE.reduce((all, collection) => `${all}&collection=${collection}`, scope),
+      );
+      expect(asked).not.toBe(SCOPE);
+      const m = await signedIn(which === "with" ? asked : SCOPE);
+      const { did: other } = await newAccount();
+      const record = { $type: FOLLOW, subject: other, createdAt: AT };
+      await sent(() => createPrivateRecords(m.pdsCall).put(m.did, FOLLOW, other, record));
+      await portable(m.did, inboxOf(other));
+      expect(await cleaned(m)).toBe(outcome);
+      expect(await held(m.did, inboxOf(other))).toEqual([...stays]);
+    },
+    SLOW,
+  );
+
   type Case = {
     own?: string;
     key?: (did: Did) => string;

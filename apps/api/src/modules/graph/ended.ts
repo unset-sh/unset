@@ -38,13 +38,19 @@ export const STANDS = { ok: true as const, value: "stands" as const };
 export const madeSince = (at: unknown, askedAt: string): boolean =>
   typeof at === "string" && Date.parse(at) > Date.parse(askedAt);
 
+/** What an answer calls `request` by: its id, or the version of one that has none. */
+export const nameOf = (request: unknown): string | undefined => {
+  const cid = field(request, "cid");
+  return idOf(request) ?? (typeof cid === "string" ? cid : undefined);
+};
+
 /**
  * Whether the member's `answer` to someone answers `request` of theirs: it names it, or it answers all they asked `until`
  * then, as lifting a block does. Without ids on either side their times decide.
  */
 const answersIt = (answer: unknown, request: unknown): boolean => {
   const [id, named] = [idOf(request), idOf(answer)];
-  if (id !== undefined && id === named) return true;
+  if (named !== undefined && nameOf(request) === named) return true;
   const until = field(answer, "until") ?? (id === undefined && named === undefined ? field(answer, "createdAt") : null);
   const at = field(request, "createdAt");
   return typeof until === "string" && typeof at === "string" && !madeSince(at, until);
@@ -57,7 +63,7 @@ const answersIt = (answer: unknown, request: unknown): boolean => {
 export const unnamed = (answer: unknown, request: unknown, now: string): boolean =>
   typeof field(answer, "until") === "string" &&
   idOf(answer) === undefined &&
-  idOf(request) !== undefined &&
+  nameOf(request) !== undefined &&
   madeSince(field(request, "createdAt"), now);
 
 export const isAnswered = (answer: unknown, request: unknown, now: string): boolean =>
