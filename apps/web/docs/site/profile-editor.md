@@ -197,6 +197,10 @@ Removing an item or a card can be undone from the save bar until your next chang
 Changes appear in a bar at the bottom of the window. It always stays in view, and the page leaves room under it.
 
 - **Save** (or Ctrl+S) writes every changed card in one request. Only one save runs at a time.
+- Words you put back after a save bring their picture back too, as the one you had. If it was deleted, or another
+  app has put a different picture in its place, the card is refused, and the message says to remove it.
+- A picture no public card shows any more is made private. While that has not worked yet, a notice above the board says
+  that it can still be opened outside unset.
 - **Discard** asks first, then puts the page back as it was when you opened it: cards you added go too.
 - **Undo** brings back the last deleted card or item. It has no time limit, and stops when you make another change or
   a save goes through.
