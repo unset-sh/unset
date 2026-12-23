@@ -75,7 +75,7 @@ const auth = wireAuth(stores, chatAccounts, graph, pages, plugins);
 const chat = await wireChat(stores, chatAccounts, graph, auth);
 const search = wireSearch(stores);
 const publicIndex = wirePublicIndex(stores, jobs);
-const housekeeping = wireHousekeeping(stores, uploads, chatAccounts, auth, plugins, jobs);
+const housekeeping = wireHousekeeping(stores, uploads, chatAccounts, auth, plugins, communities, jobs);
 
 const clients = {
   db: stores.database,

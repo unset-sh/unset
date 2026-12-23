@@ -17,7 +17,7 @@ import {
 } from "../../shared/http/document-schema.ts";
 import { type Did, type HandleVerdict, namesOf, parseDid } from "../../shared/identity/index.ts";
 import { within } from "../../utils/within.ts";
-import { authz, type AuthzDeps } from "../../shared/http/route-guards.ts";
+import { authz, type AuthzDeps, isActiveMember } from "../../shared/http/route-guards.ts";
 import { ALWAYS, Problem, problem } from "../../shared/http/problem.ts";
 import { NoBody } from "../../shared/http/schema.ts";
 import { activityEntries, activityPage } from "./activity.ts";
@@ -292,7 +292,8 @@ export function plugin({
           description:
             "The group on unset's group host that `actor`, its handle or DID, names, as a caller who is not a member " +
             "sees it: its name and description while its meta space is public, else only its DID and handle. " +
-            "`not_found` for a handle or DID that is no group of this host, or one switched off; " +
+            "`not_found` for a handle or DID that is no group of this host by its own DID document, or one switched off; " +
+            "`host_unreachable` also when that could not be looked up; " +
             "`communities_unavailable` when no group host is configured.",
           tags: ["communities"],
         },
@@ -607,7 +608,8 @@ export function plugin({
           description:
             "The groups on unset's group host the caller is a member of, as the host lists them for the caller " +
             "themselves (org.atgrp.internal.getActorGroups, signed by their PDS). Up to a thousand, " +
-            "with `more` when they are in others too. unset keeps no copy.",
+            "with `more` when they are in others too, or when one could not be checked just now. Each is shown by its " +
+            "verified handle, and only when its DID document names the host. unset keeps no copy.",
           tags: ["communities"],
         },
       },
@@ -632,7 +634,8 @@ export function plugin({
           description:
             "Whether the caller is a member of the community `actor` names, is waiting on their request to join, or " +
             "neither; how it lets people in; how many are in it (members only); and whether the caller may admit people, " +
-            "with the newest hundred requests waiting when they may. `moreRequests` says older ones may wait behind them.",
+            "with the newest hundred requests waiting when they may. `moreRequests` says older ones may wait behind them. " +
+            "A caller whose account is inactive may admit nobody and is shown no requests.",
           tags: ["communities"],
         },
       },
@@ -644,7 +647,10 @@ export function plugin({
             : refuseMember(status, group.failure);
         const read = await group.membership.standing(session.did, group.did);
         if (!read.ok) return refuseMember(status, read.failure);
-        return standingBody(group.did, read.value);
+        // Open so that anyone can leave; managing is for an active member, and no decision is no.
+        const manages = read.value.admits && (await isActiveMember(authorizer, session)) === "allow";
+        const { requests, moreRequests, ...standing } = read.value;
+        return standingBody(group.did, manages ? read.value : { ...standing, admits: false });
       },
     )
     .put(
@@ -664,7 +670,8 @@ export function plugin({
             "Asks to join the community `actor` names (org.atgrp.requestJoin as the caller). An open community lets " +
             "them in at once; one that approves members leaves their request waiting, with `answers` to its join " +
             "form's questions in order (`answers_needed` until each has one of up to 250 characters). `join_closed` " +
-            "for one that takes members only by invitation. Asking again changes nothing. Answers where they stand afterwards.",
+            "for one that takes members only by invitation, `host_unreachable` also while the host does not say which it is. " +
+            "Asking again changes nothing. Answers where they stand afterwards.",
           tags: ["communities"],
         },
       },
@@ -678,6 +685,8 @@ export function plugin({
         // Unanswered, it does not say whether the community asks its questions first.
         if (!before.ok) return refuseMember(status, before.failure);
         if (before.value.status !== "none") return standingBody(group.did, before.value);
+        // Nor does an answer without the policy, which the host gives those who may read the community's settings.
+        if (before.value.joinPolicy === undefined) return refuseMember(status, "host_unreachable");
         let message: string | undefined;
         let given: readonly string[] = [];
         if (before.value.joinPolicy === "approval" && joinForms !== undefined) {

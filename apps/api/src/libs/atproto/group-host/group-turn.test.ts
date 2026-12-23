@@ -136,6 +136,7 @@ async function groupHost(losing?: string) {
     did: "did:web:groups.unset.test",
     pdsCall,
     fetch,
+    hosted: async () => ({ ok: true, handle: "riders.c.unset.test" }) as const,
   };
   const inTurn = {
     ...host,

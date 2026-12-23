@@ -72,8 +72,8 @@ export const groupGrant = app.table(
 );
 
 /**
- * What is left to revoke of the `group_grant`s of members whose account was deleted (apps/api
- * libs/postgres/group-grant-ends.ts): the token, its key and the host, sealed to `id`, and nothing outside the seal
+ * What is left to revoke of the `group_grant`s of members who deleted their account or left the community, and of one
+ * that could not be saved (apps/api libs/postgres/group-grant-ends.ts): the token, its key and the host, sealed to `id`, and nothing outside the seal
  * that names a member or a community. A row goes once its host has answered, and by `expires_at` in any case.
  */
 export const groupGrantEnd = app.table(

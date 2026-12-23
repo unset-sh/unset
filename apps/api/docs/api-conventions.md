@@ -284,7 +284,7 @@ Chat, which asks the member's Chat account itself. `app-tests/test-deps/inactive
 `profile-permissions.integration.test.ts` calls every other one as such a member. A public route that shows a signed-in
 caller more takes them for a visitor then (`isActiveMember`, `PublicPages.readsAs`).
 An open route that can also give something away asks `isActiveMember` before that part: installing a plugin or giving it
-more, and allowing an agent.
+more, allowing an agent, and showing a community's waiting requests to who may admit people.
 
 - **Agents:** the OAuth authorization server's public paths and the MCP endpoint need no session, because an agent
   has none; the server checks its own tokens and signatures, and the MCP endpoint answers only a verified access

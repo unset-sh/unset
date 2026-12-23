@@ -947,7 +947,7 @@ could not be stored, which Tap sends again, and `indexSilentS` the seconds since
 the process that reads. `indexWaiting` stays out while another process reads and when Tap does not say within half a
 second. None turns the check unhealthy.
 
-`grantsOverdue` counts what is left to revoke of deleted members' community grants past its 24 hours. A job drops each in
+`grantsOverdue` counts what is left to revoke of the community grants of members who left or were deleted, past its 24 hours. A job drops each in
 time, every minute, so a number above 0 means that the job does not run: look at `queueAway` and `jobs.failed` with
 `job: community-grant-ends`. The rows go by themselves in its next run.
 
@@ -1126,7 +1126,8 @@ covers it. Community handles need:
   the API's `SERVICE_SIGNING_KEY_FILE`. Only a member founding through unset gets an admission the host accepts.
 - `HOST_ADMINS` (in compose.yaml): unset's DID, so after each founding unset ends the founder status the admission gave
   (`removeFounder`); a member founds only through unset. Without it the host refuses that call and the API logs
-  `community.founder_kept`.
+  `community.founder_kept`. A job asks again every five minutes (`community-founder-ends`) and logs
+  `community.founder_ended` with how many it ended.
 
 The first two were in place on 2026-12-08.
 

@@ -80,10 +80,13 @@ const EVENTS = [
   "oauth.unseal_failed",
   // A stored value sealed under a key id the key ring lacks: the row is kept and the read fails as unavailable.
   "oauth.unseal_key_missing",
-  // Community grants of deleted accounts (wiring/group-grant-ends.ts): how many their communities' servers took back, and
-  // how many were dropped without that, by reason: refused, expired or never_tried. Never whose or where.
+  // Community grants of deleted accounts, of members who left and of foundings that could not save theirs
+  // (wiring/group-grant-ends.ts): how many their communities' servers took back, and how many were dropped without that,
+  // by reason: refused, expired, never_tried or never_kept. Never whose or where.
   "community.grant_revoked",
   "community.grant_unrevoked",
+  // A member left a community and unset's own row of their grant on it stayed; the class name as kind. No DID.
+  "community.grant_kept",
   // The health answer could not count the grants kept past their time.
   "community.overdue_unread",
   // The same for erased members whose plugins' leftovers are not cleaned in time.
@@ -147,6 +150,8 @@ const EVENTS = [
   // A member's founder status on the group host that unset could not end after founding (provision.ts endFounder):
   // the host's status or the error's class name as kind. No DID.
   "community.founder_kept",
+  // Founders a founding left on the group host, ended by the job (wiring/founder-ends.ts): how many. No DID.
+  "community.founder_ended",
   "page.audience_unpublished",
   // A revocation that failed when a grant ended (libs/atproto/oauth/grant.ts: the last browser's sign-out, a
   // refused callback's stray grant, or a lock or count that failed). `kind` is the class name. No DID.

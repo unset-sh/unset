@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { type Did, parseDid } from "../../../shared/identity/index.ts";
 import type { ServiceIdentity } from "../service-identity.ts";
 import { createGroupAvatars } from "./group-avatar.ts";
+import type { HostedGroups } from "./hosted.ts";
 
 const HOST = "did:web:groups.unset.test";
 const GROUP = parseDid("did:plc:cccccccccccccccccccccccc") as Did;
@@ -12,7 +13,7 @@ const WEBP_CID = "bafkreih4j5i765zcp45qgcgt4eprrhjytufkk6xtshmulofcf7tju7dlum";
 
 type Host = { group?: () => Response; file?: () => Response };
 
-function avatars(host: Host = {}) {
+function avatars(host: Host = {}, hosted: HostedGroups = async () => ({ ok: true, handle: "riders.c.unset.test" })) {
   const asked: { lxm: string; auth: string | null; query: URLSearchParams }[] = [];
   const identity = {
     signServiceJwt: async ({ aud, lxm }: { aud: string; lxm: string }) => `unset-${aud}-${lxm}`,
@@ -29,6 +30,7 @@ function avatars(host: Host = {}) {
     url: new URL("https://groups.unset.test"),
     did: HOST,
     identity,
+    hosted,
     fetch,
     fileFetch: fetch,
   });
@@ -51,6 +53,16 @@ describe("a community's avatar", () => {
       repo: GROUP,
       cid: WEBP_CID,
     });
+  });
+
+  test("an account that is not this host's has none here, and the host is not asked", async () => {
+    for (const reason of ["not_found", "unavailable"] as const) {
+      const { read, asked } = avatars({}, async () => ({ ok: false, reason }));
+      expect(await read(GROUP, WEBP_CID)).toEqual({ ok: false, reason });
+      expect(asked).toEqual([]);
+    }
+    const another = Response.json({ group: { did: "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa", avatar: WEBP_CID } });
+    expect(await avatars({ group: () => another }).read(GROUP, WEBP_CID)).toEqual({ ok: false, reason: "not_found" });
   });
 
   test("no avatar, another one than asked for, or a file that is not the one named is refused", async () => {
