@@ -82,7 +82,7 @@ export async function dnsServer(reply: (query: Query, before: number) => Reply, 
     // not sent: ask for that one again.
     const send = (): void =>
       socket.send(answerTo(packet, answer), from.port, from.address, (error) => {
-        if ((error as NodeJS.ErrnoException | null)?.code === "ECONNREFUSED") send();
+        if (error && "code" in error && error.code === "ECONNREFUSED") send();
       });
     if (typeof answer === "object" && "addresses" in answer && answer.afterMs) setTimeout(send, answer.afterMs);
     else send();
