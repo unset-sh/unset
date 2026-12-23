@@ -52,7 +52,6 @@ test("a run that throws is answered unavailable, and its error is logged", async
       save: async () => {},
       remove: async () => {},
     },
-    projection: { project: async () => {} },
     runner: {
       timeoutMs: 1_000,
       run: async () => {
@@ -60,7 +59,7 @@ test("a run that throws is answered unavailable, and its error is logged", async
       },
     },
     data: memoryData(new Map()),
-    authorizer: { may: async () => "allow", ready: async () => true },
+    authorizer: { may: async () => "allow" },
     core: { readProfile: async () => null, notify: async () => "sent", ...noBookmarks },
     blockedBy: async () => false,
     mayOpen: async () => "allow",
@@ -82,13 +81,12 @@ test(`a member past ${MAX_RUNS_PER_MEMBER} runs at once is answered unavailable,
       save: async () => {},
       remove: async () => {},
     },
-    projection: { project: async () => {} },
     runner: {
       timeoutMs: 1_000,
       run: () => new Promise<RunOutcome>((done) => held.push(() => done({ ok: true, value: null }))),
     },
     data: memoryData(new Map()),
-    authorizer: { may: async () => "allow", ready: async () => true },
+    authorizer: { may: async () => "allow" },
     blockedBy: async () => false,
     mayOpen: async () => "allow",
     core: { readProfile: async () => null, notify: async () => "sent", ...noBookmarks },
@@ -127,13 +125,12 @@ describe("a run's calls to Core", () => {
       save: async () => {},
       remove: async () => {},
     },
-    projection: { project: async () => {} },
     runner: {
       timeoutMs: 1_000,
       run: (_plugin, _module, _input, call) =>
         new Promise<RunOutcome>((done) => runs.push({ call, end: () => done({ ok: true, value: null }) })),
     },
-    authorizer: { may: async () => "allow", ready: async () => true },
+    authorizer: { may: async () => "allow" },
     blockedBy: async () => false,
     mayOpen: async () => "allow",
     core: { readProfile: async (member) => ({ did: member }), notify: async () => "sent", ...noBookmarks },
@@ -190,7 +187,6 @@ describe("a run's calls to Core", () => {
           asked.push(principal);
           return principal.kind === "member" || resource.id === BOB ? "allow" : "deny";
         },
-        ready: async () => true,
       },
       mayOpen: async () => "allow",
       blockedBy: async (owner, viewer) => {
@@ -242,7 +238,7 @@ describe("a run's calls to Core", () => {
     const plugins = createPlugins({
       ...ports(),
       data: memoryData(new Map()),
-      authorizer: { may: () => checked.promise, ready: async () => true },
+      authorizer: { may: () => checked.promise },
       core: { readProfile: async () => ((read += 1), null), notify: async () => "sent", ...noBookmarks },
     });
     const pending = plugins.invoke(ALICE, "notes", null);
@@ -306,8 +302,7 @@ describe("storage", () => {
   const setup = (options: {
     granted?: InstallationState["operations"];
     data?: PluginPorts["data"];
-    fga?: string;
-    projection?: PluginPorts["projection"];
+    decision?: string;
     serialize?: PluginPorts["serialize"];
   }) => {
     const runs: { call: RunCall; end: () => void }[] = [];
@@ -321,13 +316,12 @@ describe("storage", () => {
         save: async () => {},
         remove: async (_did, name) => void removed.push(name),
       },
-      projection: options.projection ?? { project: async () => {} },
       runner: {
         timeoutMs: 1_000,
         run: (_plugin, _module, _input, call) =>
           new Promise<RunOutcome>((done) => runs.push({ call, end: () => done({ ok: true, value: null }) })),
       },
-      authorizer: { may: async () => (options.fga ?? "allow") as "allow", ready: async () => true },
+      authorizer: { may: async () => (options.decision ?? "allow") as "allow" },
       blockedBy: async () => false,
       mayOpen: async () => "allow",
       core: { readProfile: async () => null, notify: async () => "sent", ...noBookmarks },
@@ -384,7 +378,7 @@ describe("storage", () => {
     const { objects, data } = memory();
     const options: Parameters<typeof setup>[0] = {
       data,
-      serialize: (_key, work) => ((options.fga = "unavailable"), work()),
+      serialize: (_key, work) => ((options.decision = "unavailable"), work()),
     };
     const run = await setup(options).start(ALICE);
     expect(await run.call(WRITE, { key: "note", value: {} })).toEqual({ ok: false, error: "unavailable" });
@@ -537,11 +531,11 @@ describe("storage", () => {
     const readOnly = await setup({ data, granted: [READ] as InstallationState["operations"] }).start(ALICE);
     expect(await readOnly.call(WRITE, { key: "k", value: {} })).toEqual({ ok: false, error: "denied" });
     await readOnly.end();
-    for (const [fga, error] of [
+    for (const [decision, error] of [
       ["deny", "denied"],
       ["unavailable", "unavailable"],
     ] as const) {
-      const run = await setup({ data, fga }).start(ALICE);
+      const run = await setup({ data, decision }).start(ALICE);
       expect(await run.call(READ, { key: "k" })).toEqual({ ok: false, error });
       await run.end();
     }
@@ -555,19 +549,6 @@ describe("storage", () => {
     await run.end();
     expect(await down.plugins.remove(asUser(ALICE), "notes")).toBe("data_unavailable");
     expect(down.removed).toEqual([]);
-    const kept = memory();
-    const unprojected = setup({
-      data: kept.data,
-      projection: {
-        project: async () => {
-          throw new Error("down");
-        },
-      },
-    });
-    kept.objects.set(`${ALICE}/notes`, { k: {} });
-    expect(await unprojected.plugins.remove(asUser(ALICE), "notes")).toBe("authorization_unavailable");
-    expect(unprojected.removed).toEqual([]);
-    expect(kept.objects.size).toBe(1);
   });
 });
 
@@ -578,7 +559,7 @@ describe("notify", () => {
     title: "Notes",
     operations: ["sh.unset.plugin.notify"],
   } as unknown as Manifest;
-  const setup = (answer: () => Promise<"sent" | "rate_limited" | "no_inbox">, fga = "allow") => {
+  const setup = (answer: () => Promise<"sent" | "rate_limited" | "no_inbox">, decision = "allow") => {
     const runs: { call: RunCall; end: () => void }[] = [];
     const sent: [Did, string, PluginNotice][] = [];
     const plugins = createPlugins({
@@ -590,14 +571,13 @@ describe("notify", () => {
         save: async () => {},
         remove: async () => {},
       },
-      projection: { project: async () => {} },
       runner: {
         timeoutMs: 1_000,
         run: (_plugin, _module, _input, call) =>
           new Promise<RunOutcome>((done) => runs.push({ call, end: () => done({ ok: true, value: null }) })),
       },
       data: memoryData(new Map()),
-      authorizer: { may: async () => fga as "allow", ready: async () => true },
+      authorizer: { may: async () => decision as "allow" },
       blockedBy: async () => false,
       mayOpen: async () => "allow",
       core: {
@@ -668,7 +648,7 @@ describe("an event run", () => {
   const CHANGED = "sh.unset.plugin.event.profileChanged";
   const notes = { name: "notes", author: AUTHOR, title: "Notes", operations: [CHANGED] } as unknown as Manifest;
   const raised = { did: ALICE, plugin: "notes", event: CHANGED, at: "2026-12-08T01:02:03.000Z", version: "1" } as const;
-  const setup = (granted: string[], fga = "allow") => {
+  const setup = (granted: string[], decision = "allow") => {
     const inputs: unknown[] = [];
     /** What Core answers the plugin when it calls the event itself. */
     const answers: unknown[] = [];
@@ -686,7 +666,6 @@ describe("an event run", () => {
         save: async () => {},
         remove: async () => {},
       },
-      projection: { project: async () => {} },
       runner: {
         timeoutMs: 1_000,
         run: async (_plugin, _module, input, call) => {
@@ -696,7 +675,7 @@ describe("an event run", () => {
         },
       },
       data: memoryData(new Map()),
-      authorizer: { may: async () => fga as "allow", ready: async () => true },
+      authorizer: { may: async () => decision as "allow" },
       blockedBy: async () => false,
       mayOpen: async () => "allow",
       core: { readProfile: async () => null, notify: async () => "sent", ...noBookmarks },
@@ -704,7 +683,7 @@ describe("an event run", () => {
     return { plugins, inputs, answers };
   };
 
-  test("runs only for a member who granted the event, as OpenFGA agrees, and the plugin cannot call it", async () => {
+  test("runs only for a member who granted the event, as the authorizer agrees, and the plugin cannot call it", async () => {
     const yes = setup([CHANGED]);
     expect(await yes.plugins.runEvent(raised, { at: "t" })).toEqual({ ok: true, value: "done" });
     expect(yes.inputs).toEqual([{ at: "t" }]);
@@ -718,34 +697,6 @@ describe("an event run", () => {
     expect(await yes.plugins.runEvent({ ...raised, plugin: "other" }, {})).toBeNull();
     expect(await yes.plugins.runEvent({ ...raised, version: "2" }, {})).toBeNull();
   });
-});
-
-test("syncing a member writes each installation they hold to the authorizer again, as stored", async () => {
-  const projected: unknown[] = [];
-  const held: InstallationState = {
-    enabled: true,
-    operations: ["sh.unset.plugin.event.profileChanged"],
-    author: AUTHOR,
-  };
-  const plugins = createPlugins({
-    catalog: { list: async () => [] },
-    packages: { file: async () => null },
-    store: {
-      list: async () => new Map([["notes", held]]),
-      get: async () => heldAs(held),
-      save: async () => {},
-      remove: async () => {},
-    },
-    projection: { project: async (did, name, state) => void projected.push([did, name, state]) },
-    runner: { timeoutMs: 1_000, run: async () => ({ ok: true, value: null }) },
-    data: memoryData(new Map()),
-    authorizer: { may: async () => "allow", ready: async () => true },
-    blockedBy: async () => false,
-    mayOpen: async () => "allow",
-    core: { readProfile: async () => null, notify: async () => "sent", ...noBookmarks },
-  });
-  await plugins.sync(ALICE);
-  expect(projected).toEqual([[ALICE, "notes", held]]);
 });
 
 describe("bookmarks", () => {
@@ -777,14 +728,13 @@ describe("bookmarks", () => {
         save: async () => {},
         remove: async (_did, name) => void removed.push(name),
       },
-      projection: { project: async () => {} },
       runner: {
         timeoutMs: 1_000,
         run: (_plugin, _module, _input, call) =>
           new Promise<RunOutcome>((done) => runs.push({ call, end: () => done({ ok: true, value: null }) })),
       },
       data: memoryData(new Map()),
-      authorizer: { may: async () => "allow", ready: async () => true },
+      authorizer: { may: async () => "allow" },
       blockedBy: async () => false,
       mayOpen: async () => "allow",
       core: {
@@ -872,184 +822,44 @@ describe("bookmarks", () => {
   });
 });
 
-describe("installing when the authorizer write fails", () => {
+test("two installs at once are made one after the other, and the record holds what the last one chose", async () => {
   const notes = {
     name: "notes",
     author: AUTHOR,
     operations: ["sh.unset.plugin.profile.read", "sh.unset.plugin.event.profileChanged"],
   } as unknown as Manifest;
-  const setup = (failing: { project: boolean; restore: boolean }, earlier?: InstallationState) => {
-    const records = new Map<string, InstallationState>(earlier === undefined ? [] : [["notes", earlier]]);
-    const projected: (InstallationState | null)[] = [];
-    let saves = 0;
-    let rollbackFailures = 0;
-    const plugins = createPlugins({
-      catalog: { list: async () => [{ package: "p", manifest: notes, backend: "b", ui: "u" }] },
-      packages: { file: async () => null },
-      store: {
-        list: async () => new Map(records),
-        get: async (_did, name) => heldAs(records.get(name)),
-        save: async (_did, name, state) => {
-          saves += 1;
-          if (failing.restore && saves > 1) throw new Error("store down");
-          records.set(name, state);
-        },
-        remove: async (_did, name) => {
-          if (failing.restore) throw new Error("store down");
-          records.delete(name);
-        },
+  const records = new Map<string, InstallationState>();
+  const first = Promise.withResolvers<void>();
+  let saves = 0;
+  const plugins = createPlugins({
+    catalog: { list: async () => [{ package: "p", manifest: notes, backend: "b", ui: "u" }] },
+    packages: { file: async () => null },
+    store: {
+      list: async () => new Map(records),
+      get: async (_did, name) => heldAs(records.get(name)),
+      save: async (_did, name, state) => {
+        saves += 1;
+        if (saves === 1) await first.promise;
+        records.set(name, state);
       },
-      projection: {
-        project: async (_did, _name, state) => {
-          if (failing.project && projected.length === 0) {
-            projected.push(state);
-            throw new Error("authorizer down");
-          }
-          projected.push(state);
-        },
-      },
-      runner: { timeoutMs: 1_000, run: async () => ({ ok: true, value: null }) },
-      data: memoryData(new Map()),
-      authorizer: { may: async () => "allow", ready: async () => true },
-      blockedBy: async () => false,
-      mayOpen: async () => "allow",
-      core: { readProfile: async () => null, notify: async () => "sent", ...noBookmarks },
-      onRollbackFailed: () => void (rollbackFailures += 1),
-    });
-    return { plugins, records, projected, rollbackFailures: () => rollbackFailures };
-  };
-
-  test("a fresh install leaves no record, and a later sign-in sync projects nothing", async () => {
-    const { plugins, records, projected } = setup({ project: true, restore: false });
-    expect(await plugins.install(asUser(ALICE), "notes", ["sh.unset.plugin.profile.read"], AUTHOR, true)).toEqual({
-      ok: false,
-      reason: "unavailable",
-    });
-    expect(records.size).toBe(0);
-    expect(projected.at(-1)).toBeNull();
-    projected.length = 0;
-    await plugins.sync(ALICE);
-    expect(projected).toEqual([]);
+      remove: async (_did, name) => void records.delete(name),
+    },
+    runner: { timeoutMs: 1_000, run: async () => ({ ok: true, value: null }) },
+    data: memoryData(new Map()),
+    authorizer: { may: async () => "allow" },
+    blockedBy: async () => false,
+    mayOpen: async () => "allow",
+    core: { readProfile: async () => null, notify: async () => "sent", ...noBookmarks },
   });
-
-  test("changing the grants puts the earlier grants back", async () => {
-    const earlier: InstallationState = {
-      enabled: true,
-      operations: ["sh.unset.plugin.profile.read"],
-      author: AUTHOR,
-    };
-    const { plugins, records, projected } = setup({ project: true, restore: false }, earlier);
-    expect(
-      await plugins.install(
-        asUser(ALICE),
-        "notes",
-        ["sh.unset.plugin.profile.read", "sh.unset.plugin.event.profileChanged"],
-        AUTHOR,
-        true,
-      ),
-    ).toEqual({ ok: false, reason: "unavailable" });
-    expect(records.get("notes")).toMatchObject(earlier);
-    expect(projected.at(-1)).toMatchObject(earlier);
-  });
-
-  test("a restore that fails is reported and answered unavailable, leaving the new record for removal", async () => {
-    const { plugins, records, rollbackFailures } = setup({ project: true, restore: true });
-    expect(await plugins.install(asUser(ALICE), "notes", ["sh.unset.plugin.profile.read"], AUTHOR, true)).toEqual({
-      ok: false,
-      reason: "unavailable",
-    });
-    expect(rollbackFailures()).toBe(1);
-    expect(records.get("notes")).toEqual({
-      enabled: true,
-      operations: ["sh.unset.plugin.profile.read"],
-      author: AUTHOR,
-    });
-  });
-
-  test("restored tuples that cannot be written are reported", async () => {
-    const records = new Map<string, InstallationState>();
-    let failures = 0;
-    const plugins = createPlugins({
-      catalog: { list: async () => [{ package: "p", manifest: notes, backend: "b", ui: "u" }] },
-      packages: { file: async () => null },
-      store: {
-        list: async () => new Map(records),
-        get: async (_did, name) => heldAs(records.get(name)),
-        save: async (_did, name, state) => void records.set(name, state),
-        remove: async (_did, name) => void records.delete(name),
-      },
-      projection: {
-        project: async () => {
-          throw new Error("authorizer down");
-        },
-      },
-      runner: { timeoutMs: 1_000, run: async () => ({ ok: true, value: null }) },
-      data: memoryData(new Map()),
-      authorizer: { may: async () => "allow", ready: async () => true },
-      blockedBy: async () => false,
-      mayOpen: async () => "allow",
-      core: { readProfile: async () => null, notify: async () => "sent", ...noBookmarks },
-      onRollbackFailed: () => void (failures += 1),
-    });
-    expect(await plugins.install(asUser(ALICE), "notes", ["sh.unset.plugin.profile.read"], AUTHOR, true)).toEqual({
-      ok: false,
-      reason: "unavailable",
-    });
-    expect(records.size).toBe(0);
-    expect(failures).toBe(1);
-  });
-
-  test("a rollback never undoes another tab's install that succeeded", async () => {
-    const records = new Map<string, InstallationState>();
-    const writes: (() => void)[] = [];
-    let calls = 0;
-    const plugins = createPlugins({
-      catalog: { list: async () => [{ package: "p", manifest: notes, backend: "b", ui: "u" }] },
-      packages: { file: async () => null },
-      store: {
-        list: async () => new Map(records),
-        get: async (_did, name) => heldAs(records.get(name)),
-        save: async (_did, name, state) => void records.set(name, state),
-        remove: async (_did, name) => void records.delete(name),
-      },
-      projection: {
-        project: () => {
-          calls += 1;
-          if (calls !== 1) return Promise.resolve();
-          return new Promise<void>((_done, failed) => writes.push(() => failed(new Error("down"))));
-        },
-      },
-      runner: { timeoutMs: 1_000, run: async () => ({ ok: true, value: null }) },
-      data: memoryData(new Map()),
-      authorizer: { may: async () => "allow", ready: async () => true },
-      blockedBy: async () => false,
-      mayOpen: async () => "allow",
-      core: { readProfile: async () => null, notify: async () => "sent", ...noBookmarks },
-    });
-    const first = plugins.install(asUser(ALICE), "notes", ["sh.unset.plugin.profile.read"], AUTHOR, true);
-    const second = plugins.install(asUser(ALICE), "notes", ["sh.unset.plugin.event.profileChanged"], AUTHOR, true);
-    await Bun.sleep(0);
-    writes.splice(0).forEach((fail) => fail());
-    expect(await first).toEqual({ ok: false, reason: "unavailable" });
-    expect(await second).toEqual({ ok: true });
-    expect(records.get("notes")).toEqual({
-      enabled: true,
-      operations: ["sh.unset.plugin.event.profileChanged"],
-      author: AUTHOR,
-    });
-  });
-
-  test("an install whose authorizer write succeeds keeps its record", async () => {
-    const { plugins, records, rollbackFailures } = setup({ project: false, restore: false });
-    expect(await plugins.install(asUser(ALICE), "notes", ["sh.unset.plugin.profile.read"], AUTHOR, true)).toEqual({
-      ok: true,
-    });
-    expect(records.get("notes")).toEqual({
-      enabled: true,
-      operations: ["sh.unset.plugin.profile.read"],
-      author: AUTHOR,
-    });
-    expect(rollbackFailures()).toBe(0);
+  const one = plugins.install(asUser(ALICE), "notes", ["sh.unset.plugin.profile.read"], AUTHOR, true);
+  const two = plugins.install(asUser(ALICE), "notes", ["sh.unset.plugin.event.profileChanged"], AUTHOR, true);
+  await Bun.sleep(0);
+  first.resolve();
+  expect(await Promise.all([one, two])).toEqual([{ ok: true }, { ok: true }]);
+  expect(records.get("notes")).toEqual({
+    enabled: true,
+    operations: ["sh.unset.plugin.event.profileChanged"],
+    author: AUTHOR,
   });
 });
 
@@ -1074,12 +884,11 @@ describe("an author change", () => {
           row = null;
         },
       },
-      projection: { project: async () => {} },
       runner: {
         timeoutMs: 1_000,
         run: async (_plugin, _module, _input, call) => (run === undefined ? { ok: true, value: "ran" } : run(call)),
       },
-      authorizer: { may: async () => "allow", ready: async () => true },
+      authorizer: { may: async () => "allow" },
       blockedBy: async () => false,
       mayOpen: async () => "allow",
       core: { readProfile: async (member) => ({ did: member }), notify: async () => "sent", ...noBookmarks },
@@ -1129,10 +938,9 @@ describe("an author change", () => {
         save: async () => {},
         remove: async () => {},
       },
-      projection: { project: async () => {} },
       runner: { timeoutMs: 1_000, run: async () => ({ ok: true, value: null }) },
       data: memoryData(new Map()),
-      authorizer: { may: async () => "allow", ready: async () => true },
+      authorizer: { may: async () => "allow" },
       blockedBy: async () => false,
       mayOpen: async () => "allow",
       core: { readProfile: async () => null, notify: async () => "sent", ...noBookmarks },

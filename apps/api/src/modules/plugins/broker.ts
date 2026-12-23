@@ -56,11 +56,6 @@ export type InstallationStore = {
 /** Every installation a member holds, each with its version, as one read; none once the member's erasure began. */
 export type HeldInstallations = { held(did: Did): Promise<ReadonlyMap<string, HeldInstallation>> };
 
-/** OpenFGA's copy of an installation; `null` deletes it. Throws when it could not write. */
-export type InstallationProjection = {
-  project(did: Did, plugin: string, state: InstallationState | null): Promise<void>;
-};
-
 /** A SHA-256, lowercase hex: a package is named by its index's, and each of its files by its own. */
 export const HASH = /^[0-9a-f]{64}$/;
 
@@ -516,7 +511,6 @@ export type PluginPorts = {
   readonly catalog: PluginCatalog;
   readonly packages: PackageStore;
   readonly store: InstallationStore;
-  readonly projection: InstallationProjection;
   readonly runner: PluginRunner;
   readonly authorizer: Authorizer;
   readonly core: CoreOperations;
@@ -535,8 +529,6 @@ export type PluginPorts = {
   readonly now?: () => number;
   /** Where a failure answered as `unavailable` is logged, by its kind only. */
   readonly log?: { readonly logError: (error: unknown) => void };
-  /** Told when a failed install could not put the earlier record back. */
-  readonly onRollbackFailed?: () => void;
   /** The author's handle, verified both ways (shared/identity); null when it does not verify or cannot be checked. */
   readonly handleOf?: (did: string) => Promise<string | null>;
 };
@@ -648,12 +640,10 @@ export function createPlugins(ports: PluginPorts) {
      * Installs or changes the plugin with exactly these grants, consenting to `author`, the one the member was shown:
      * it is compared with the catalogue inside the lock, so a package swapped since is `author_changed`. Whether this
      * gives the plugin more than it holds is decided there too, from the record as it is by then, and refused as
-     * `unconfirmed` when the member did not just confirm, so a removal or revoke that came first stands. The record is
-     * written first, so a failed projection write never grants more than chosen; the earlier record is then put back,
-     * so the sign-in sync never projects an install the member was told had failed. Installs and removals of one plugin
-     * for one member run one at a time, so a rollback never undoes another tab's change. A plugin is its author's: when
-     * the member accepts another author, or the record names none, what was kept for them is deleted first, as a removal
-     * does, and while that fails the plugin stays off.
+     * `unconfirmed` when the member did not just confirm, so a removal or revoke that came first stands. Installs
+     * and removals of one plugin for one member run one at a time. A plugin is its author's: when the member accepts
+     * another author, or the record names none, what was kept for them is deleted first, as a removal does, and while
+     * that fails the plugin stays off. Throws when the record cannot be read or written.
      */
     async install(
       who: AccountUser,
@@ -673,50 +663,28 @@ export function createPlugins(ports: PluginPorts) {
         if (!confirmed && widens(previous, operations, author)) return { ok: false, reason: "unconfirmed" } as const;
         if (!operations.every((op) => found.manifest.operations.includes(op)))
           return { ok: false, reason: "not_requested" } as const;
-        let before = previous;
         if (previous !== null && previous.author !== author) {
           // Off first, so no run of the earlier author's plugin writes after this. A process that stops anywhere below
           // leaves that: the values gone or not, the plugin off under its earlier author, and the next try clearing again.
-          before = { ...previous, enabled: false };
-          await ports.store.save(who, name, before);
+          await ports.store.save(who, name, { ...previous, enabled: false });
           if (!(await clearKept(did, name))) return { ok: false, reason: "unavailable" } as const;
         }
-        const state = { enabled: true, operations: [...new Set(operations)], author };
-        await ports.store.save(who, name, state);
-        try {
-          await ports.projection.project(did, name, state);
-          return { ok: true } as const;
-        } catch {
-          try {
-            await (before === null ? ports.store.remove(did, name) : ports.store.save(who, name, before));
-            await ports.projection.project(did, name, before);
-          } catch {
-            ports.onRollbackFailed?.();
-          }
-          return { ok: false, reason: "unavailable" } as const;
-        }
+        await ports.store.save(who, name, { enabled: true, operations: [...new Set(operations)], author });
+        return { ok: true } as const;
       });
     },
 
     /**
-     * Switches the plugin off, revokes the grants, deletes its stored values and the places in its page among the
+     * Switches the plugin off, deletes its stored values and the places in its page among the
      * member's bookmarks, then the record. Records it bookmarked stay the member's. Off comes first, so whichever step
-     * fails the plugin can do nothing more, whoever decides; it stays installed, and removing again finishes the job.
+     * fails the plugin can do nothing more; it stays installed, and removing again finishes the job.
      * Throws when the record cannot be read or written.
      */
-    async remove(
-      who: AccountUser,
-      name: string,
-    ): Promise<"removed" | "authorization_unavailable" | "data_unavailable"> {
+    async remove(who: AccountUser, name: string): Promise<"removed" | "data_unavailable"> {
       const { did } = who;
       return oneChange(did, name, async () => {
         const installation = await ports.store.get(did, name);
         if (installation !== null) await ports.store.save(who, name, { ...installation, enabled: false });
-        try {
-          await ports.projection.project(did, name, null);
-        } catch {
-          return "authorization_unavailable";
-        }
         if (!(await clearKept(did, name))) return "data_unavailable";
         await ports.store.remove(did, name);
         return "removed";
@@ -743,12 +711,6 @@ export function createPlugins(ports: PluginPorts) {
     /** Each plugin Core offers, by name, with its title. */
     async titles(): Promise<ReadonlyMap<string, string>> {
       return new Map((await ports.catalog.list()).map((e) => [e.manifest.name, e.manifest.title]));
-    },
-
-    /** Writes each of the member's installations to the authorizer again, so its tuples match what they chose. */
-    async sync(did: Did): Promise<void> {
-      const mine = await ports.store.list(did);
-      await Promise.all([...mine].map(([name, state]) => ports.projection.project(did, name, state)));
     },
 
     /**

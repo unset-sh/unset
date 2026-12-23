@@ -5,10 +5,10 @@ Protocol integration and its image; [packages/db](../../packages/db/AGENTS.md) o
 screens and device integrations, `deploy/` topology and rollout. PDS image work is outside this repository.
 
 Use `api-engineer` (including Better Auth, sessions, passkeys and OAuth); add `authorization-engineer` for permission
-semantics or tuple lifecycle, `data-engineer` for persistence or migrations, `atproto-engineer` for protocol changes
+semantics, `data-engineer` for persistence or migrations, `atproto-engineer` for protocol changes
 ([specialist guide](../../.agents/specialists/README.md)). Load the skills in [skills and tools by task](docs/skills-and-tools.md) before the work: the vendored
-[Elysia v2 skill](../../.agents/skills/elysiajs/SKILL.md) for routes, and (until N13) [openfga](../../.agents/skills/openfga/SKILL.md)
-with the [access instructions](../../packages/authz/AGENTS.md) for resource access.
+[Elysia v2 skill](../../.agents/skills/elysiajs/SKILL.md) for routes, and the
+[access rules](docs/domains.md#who-may-do-what) for resource access.
 
 ## Contracts and layout
 
@@ -28,9 +28,9 @@ with the [access instructions](../../packages/authz/AGENTS.md) for resource acce
 - Authentication does not replace object authorization. Use `may()`; refuse deny and unavailable. Test anonymous,
   wrong-member, revoked or expired session and provider-failure paths.
 - For each new or changed route, record whether it is public or which resource and permission it needs, and check the
-  macro and the handler's object-level enforcement. Keep the model and SDK in `packages/authz`. Test cross-user and
-  cross-organisation denial. If projected relationships change, define tuple creation, removal and recovery from stale
-  or failed writes.
+  macro and the handler's object-level enforcement. Test cross-user and
+  cross-organisation denial. Permissions are decided from Postgres alone (`libs/postgres/authorizer.ts`); a new one gets
+  its rows in `shared/authz/test-permission-cases.ts`.
 - Profile visibility has two levels and the stricter wins ([domains](docs/domains.md#visibility-levels)).
 - Keep separate runtime, auth and migrator roles, mTLS, OAuth state and session binding, and key custody. Never weaken
   cookie, origin, CSRF, redirect or SSRF controls for local convenience.
@@ -53,7 +53,7 @@ with the [access instructions](../../packages/authz/AGENTS.md) for resource acce
 ## Verification
 
 From `apps/api`: `bun run check` (Eden types, types, boundaries, auth and schema drift, live contract tests) and
-`bun run generate`. Use disposable Postgres and OpenFGA (until N13) from the root test Compose with synthetic fixtures;
+`bun run generate`. Use disposable Postgres and Valkey from the root test Compose with synthetic fixtures;
 integration tests fail rather than skip without services. Image: `docker build -f apps/api/Dockerfile .`.
 A route change is complete when its access classification, object authorization, failure cases, live contract tests and
 generated Eden consumer agree. A data change is complete when the reviewed migration, drift checks and disposable

@@ -25,7 +25,6 @@ export const auth = createAuth({
   secret: new Secret("cli-only-never-signs-anything-".repeat(2)),
   webOrigin: "http://127.0.0.1:5173",
   grant: {} as Grant,
-  facts: { recordProfileOwner: () => Promise.resolve(), recordAccountOwner: () => Promise.resolve() },
   erase: () => Promise.resolve(),
   returned: () => Promise.resolve(),
   deleting: () => Promise.resolve(false),

@@ -16,7 +16,6 @@ export type SignInFollowUps = {
   readonly memberLists: Pick<GraphWiring["memberLists"], "ensure">;
   readonly accountChecks: Pick<Stores["accountChecks"], "request">;
   readonly page: Pick<PageWiring, "runPageMutation" | "settlePage" | "publishAudiences">;
-  readonly syncPlugins: ((did: Did) => Promise<unknown>) | undefined;
   readonly recordSignIn: (viewer: InboxViewer, userAgent: string | undefined) => Promise<void>;
 };
 
@@ -36,8 +35,8 @@ export const createSignInFollowUps = (deps: SignInFollowUps) => {
       // The member's inbox, so a follow or friend request reaches them from the start; the next sign-in or their first
       // visit to Notifications makes it if this fails.
       void deps.memberLists.ensure(did, INBOX).catch(warnOf(log, "sign_in.inbox_failed"));
-      // The authorizer's tuples reconciled with the page record, so a level that failed to land or one another app wrote
-      // reaches them, and the cards moved to match it; then a page for an audience made before pages were copied to its
+      // The level the page is held to reconciled with its record, so one that failed to land or that another app wrote
+      // takes effect, and the cards moved to match it; then a page for an audience made before pages were copied to its
       // space gets copied.
       void page
         .runPageMutation(did, async () => {
@@ -45,7 +44,6 @@ export const createSignInFollowUps = (deps: SignInFollowUps) => {
           return page.publishAudiences(did);
         })
         .catch(warnOf(log, "sign_in.page_sync_failed"));
-      void deps.syncPlugins?.(did).catch(warnOf(log, "sign_in.plugin_sync_failed"));
     },
   };
 };

@@ -138,7 +138,6 @@ beforeAll(async () => {
         },
         packages: { file: async (name) => files.get(name) ?? null },
         store: createPluginInstallations(pool),
-        projection: { project: async () => {} },
         runner: createPluginRunner({ url: runner.url, timeoutMs: LIMITS.runMs }),
         authorizer,
         blockedBy: async () => false,

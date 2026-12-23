@@ -59,8 +59,7 @@ export function createMemberRows(pool: Pool): MemberRows {
                 OR topic = (SELECT handle FROM appview.account WHERE did = ${member.did}))))`);
         await tx.execute(sql`DELETE FROM appview.record WHERE did = ${member.did}`);
         await tx.execute(sql`DELETE FROM appview.account WHERE did = ${member.did}`);
-        // One not due yet may stand for a level still on its way to OpenFGA; the page job clears it when it is due.
-        await tx.execute(sql`DELETE FROM appview.page_change WHERE did = ${member.did} AND due_at <= now()`);
+        await tx.execute(sql`DELETE FROM appview.page_change WHERE did = ${member.did}`);
         await tx.execute(sql`DELETE FROM app.graph_due WHERE did = ${member.did}`);
         await recordErased(tx, member.did);
       });

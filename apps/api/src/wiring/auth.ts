@@ -99,7 +99,6 @@ export function wireAuth(
     secrets: config.BETTER_AUTH_SECRETS,
     webOrigin: config.WEB_ORIGIN,
     grant,
-    facts,
     erase: (userId) => eraseUser(userId, signInLock.lost()),
     returned: (did, signedUp) => erasedMembers.returned(did, signedUp),
     deleting: (did) => erasedMembers.deleting(did),
@@ -137,7 +136,6 @@ export function wireAuth(
     memberLists,
     accountChecks: stores.accountChecks,
     page: { runPageMutation, settlePage, publishAudiences },
-    syncPlugins: plugins === undefined ? undefined : (did) => plugins.sync(did),
     recordSignIn: (viewer, userAgent) => notifications.recordSignIn(viewer, userAgent),
   });
   return {

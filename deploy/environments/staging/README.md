@@ -1,6 +1,6 @@
 # Run staging on the homelab VM
 
-This page describes what runs today; OpenFGA and the indexer stay until their rows land
+This page describes what runs today; the indexer stays until its row lands
 ([what changes, and when](../../../docs/current-status.md#rules-that-are-changing)).
 
 This environment runs web/API, the chat door and policy Synapse, dedicated chat storage, and a fresh public PDS
@@ -12,7 +12,7 @@ requirements; `SEARCH_LISTING=off` keeps staging out of search indexes.
 ```text
 Browser → HTTPS Pangolin → tunnel + HTTPS Traefik :8443 → private HTTP web :3000
                                                         web → mTLS API :8080
-                                                        API → Postgres / HTTPS OpenFGA
+                                                        API → Postgres
 PDS apex → HTTPS Pangolin → verified HTTPS Traefik :8444 → private HTTP PDS :2583
 PDS handles → Pangolin TCP/TLS passthrough → Traefik :8444 (browser verifies VM646 certificate)
 API → HTTPS Traefik :443 on pds-api (as staging.unset.ac) → private HTTP PDS :2583
@@ -22,8 +22,8 @@ The API reaches our own PDS inside the VM: on the `pds-api` network Traefik answ
 `staging.unset.ac` with the same certificate, and `INTERNAL_HOSTS` lets the API's egress guard accept that private
 address for this one host. Out through the Pangolin gate and back cost about 50 ms per PDS call.
 
-Only Traefik joins the connector network. Web, API, Postgres and OpenFGA publish no host ports. The API has
-an egress network for identity/PDS requests; Postgres and OpenFGA stay on the private data network. Web uses
+Only Traefik joins the connector network. Web, API and Postgres publish no host ports. The API has
+an egress network for identity/PDS requests; Postgres stays on the private data network. Web uses
 its documented in-memory rate limiter with `TRUSTED_PROXY_MODE=header`: it takes the visitor's address from
 `X-Forwarded-For`, trusting only Traefik's fixed address on `web-edge` (a network holding only Traefik and web) and the
 connector network. Pangolin replaces the header with the visitor's address and the connector appends its own (seen
@@ -76,8 +76,7 @@ Copy `staging.env.example` to `staging.env` and fill in its non-secret values. T
 `API_IMAGE_DIGEST`, `WEB_IMAGE_DIGEST`, `CHAT_DOOR_IMAGE_DIGEST`, `SYNAPSE_IMAGE_DIGEST`,
 `IMAGE_WORKER_IMAGE_DIGEST` and `PERSONAS_IMAGE_DIGEST` contain only the 64 hex characters after `sha256:`. Record the correct service for
 each output; all six must be built
-from the same reviewed source SHA set as `UNSET_COMMIT`. The OpenFGA
-IDs may remain empty while initializing infrastructure; API startup refuses them until populated.
+from the same reviewed source SHA set as `UNSET_COMMIT`.
 
 Verify each image before pulling it into the running environment. Replace the placeholders with the
 chosen image reference, source SHA and the caller's pinned tooling revision; every application image needs a check:
@@ -126,7 +125,7 @@ Traefik's DNS-01 challenge.
 
 `STAGING_SECRETS_DIR` defaults in the example to `/etc/unset/staging/secrets`. Keep that host directory
 restricted to the operator; mount only the files a service needs. Compose file-backed secrets retain host
-file permissions, so provision files readable by each container's UID. API, web, migration and OpenFGA run
+file permissions, so provision files readable by each container's UID. API, web and migration run
 as 65532; chat-door also uses 65532, Synapse 991, RustFS/media-account 10001, PDS 1000, and Traefik 65534. Check the pinned infrastructure images' runtime UIDs when provisioning
 their files.
 Do not put secrets in `staging.env`, shell arguments, Compose values or captured logs.
@@ -134,12 +133,9 @@ Do not put secrets in `staging.env`, shell arguments, Compose values or captured
 | File in the secret directory                                          | Consumer and content                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | --------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `postgres-password`                                                   | Postgres superuser password                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| `openfga-db-password`                                                 | OpenFGA database-role password; matches its datastore URI                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | `pg-migrator-password`                                                | Product database owner's password, at least 16 bytes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | `pg-backend-password`, `pg-backend-auth-password`, `pg-door-password` | Separate runtime-role passwords (`pg-door-password`: the chat door); printable ASCII, at least 16 bytes                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | `pg-indexer-password`                                                 | Indexer runtime-role password; printable ASCII, at least 16 bytes; required by product migration                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| `openfga-config.yaml`                                                 | OpenFGA datastore URI and preshared-key configuration, described below                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
-| `openfga-key`                                                         | The same preshared key for API and first-boot administration, at least 16 bytes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | `better-auth-secret`                                                  | Application-session signing secret, at least 32 bytes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | `seal-keyring.json`                                                   | Sealing keyring accepted by the [seal keyring parser](../../../packages/seal/src/keyring.ts)                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | `atproto-oauth-keyset.json`                                           | API-only private JWKS for confidential OAuth; unique `kid`, active ES256/P-256 key                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
@@ -147,8 +143,6 @@ Do not put secrets in `staging.env`, shell arguments, Compose values or captured
 | `server-ca.crt`                                                       | CA trusted by web and the door for the API server certificate                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | `web.crt`, `web.key`                                                  | Web's separate client certificate/key, client-auth usage                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | `client-ca.crt`                                                       | CA trusted by API for web and door client certificates                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
-| `openfga.crt`, `openfga.key`                                          | OpenFGA HTTPS server certificate/key, DNS SAN `openfga`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| `openfga-ca.crt`                                                      | Dedicated internal CA trusted by API and OpenFGA bootstrap commands                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | `desec-token`                                                         | Restricted DNS-01 credential, read by Traefik through `DESEC_TOKEN_FILE`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | `valkey-password`, `valkey.conf`                                      | Cache Valkey (`valkey`: picture drafts, check verdicts and notification-settings copies) password for the API (at least 32 bytes); `valkey.conf` has `requirepass` with the same value, plus `maxmemory 192mb` (container limit is 256m)                                                                                                                                                                                                                                                                                                                        |
 | `valkey-queue.conf`, `valkey-queue-api-password`                      | Queue Valkey (`valkey-queue`: background jobs, running places, limits, daily counts and report-once claims, append-only file on `valkey-queue-data`). A password of at least 32 bytes, different from `valkey-password`. `valkey-queue.conf` holds `maxmemory 192mb`, `user default off` and `user api on #<sha256 of the API password> ~* &* +@all`; once web shares its rate limits there (`VALKEY_USER=web`), also `user web on #<sha256 of web's password> ~rl:* +@all -@dangerous`, since every bucket key starts with `rl:` (hash with `printf %s "$pw" \ | sha256sum`) |
@@ -237,25 +231,7 @@ Provision the internal certificates with your existing PKI procedure and renew t
 The image worker accepts callers whose certificate chains to `server-ca.crt`, and the API presents `api.crt`
 as its client certificate there, so `api.crt` needs both server-auth and client-auth extended key usage.
 Traefik's Let's Encrypt certificate does not replace these mTLS and internal-service certificates.
-`NODE_EXTRA_CA_CERTS` adds the OpenFGA CA to API's process-wide default trust; keep that CA dedicated and
-verify both its expected certificate and rejection of an unrelated one. The explicit web/API mTLS CA
-configuration retains its separate trust roots.
-
-Create `openfga-config.yaml` privately, following this structure. Replace the placeholders locally; the
-URI password is URL-encoded and matches `openfga-db-password`, while `keys` contains `openfga-key`:
-
-```yaml
-datastore:
-  engine: postgres
-  uri: postgresql://openfga:URL_ENCODED_PASSWORD@postgres:5432/openfga?sslmode=disable
-authn:
-  method: preshared
-  preshared:
-    keys: [PRESHARED_KEY]
-```
-
-OpenFGA migration and runtime both read this mounted secret. TLS flags are set by Compose. Postgres uses
-plain TCP only within the isolated Compose data network, as allowed by the API's service-name contract.
+Postgres uses plain TCP only within the isolated Compose data network, as allowed by the API's service-name contract.
 
 Follow [Configure staging TLS](traefik/README.md) for the deSEC token, ACME contact, persistent state
 permissions, initial test issuance and trusted Let's Encrypt issuance. Keep ACME account/certificate state
@@ -263,8 +239,8 @@ and the application sealing keyring in restricted backups; do not recreate them 
 
 ## Initialize and start
 
-The Postgres init scripts run only on an empty data volume. They create separate `openfga` and `unset`
-databases; `migrator` owns the latter. Each script reads its role password from the secret file and sends
+The Postgres init scripts run only on an empty data volume. `init-app.sh` creates the `unset`
+database, which `migrator` owns. It reads the role password from the secret file and sends
 PostgreSQL a SCRAM-SHA-256 verifier in the form `scramVerifier()` builds
 (`packages/db/src/roles.ts`), so the cleartext is not in the statement. Reusing an old
 volume does not run newly added init scripts.
@@ -275,24 +251,7 @@ From the repository root, with `dc` defined above and the approved image referen
 
 ```sh
 dc pull
-dc up -d postgres openfga
-dc run --rm --no-deps openfga-store
-```
-
-Wait for OpenFGA to finish its database migration and start before the last command. A successful store
-creation prints a non-secret ULID. Save it as `OPENFGA_STORE_ID` in `staging.env` immediately. This command
-creates a store on every successful invocation; do not rerun it for upgrades or after receiving an ID.
-If the response is lost, inspect existing stores before retrying. Then write the model from the same API
-image the application will run:
-
-```sh
-dc run --rm --no-deps openfga-model
-```
-
-Save the printed model ID as `OPENFGA_MODEL_ID`. A model is immutable; retain previous model IDs for
-compatible rollback. Now run the product migration and start the app:
-
-```sh
+dc up -d postgres
 dc run --rm migrate
 dc up -d
 dc ps
@@ -415,8 +374,8 @@ Traefik therefore mounts the existing `/var/lib/unset-staging/acme-production-20
 a concrete path in Compose. `ACME_STORAGE_DIR` no longer overrides it. Retain that directory and its
 permissions; this change does not move or recreate the existing ACME account, certificates or private keys.
 
-Both `migrate` and `openfga-migrate` set `restart: "no"`. They must exit successfully before their dependent
-services start; a successful exited migration container is expected. Provision `pg-indexer-password` before
+`migrate` sets `restart: "no"`. It must exit successfully before the services that depend on it
+start; a successful exited migration container is expected. Provision `pg-indexer-password` before
 deploying: the product migration synchronizes every role in its roster, and the `indexer` service (the API image
 with `src/indexer.ts`, reading Tap) connects as that role.
 
@@ -458,11 +417,10 @@ list of records with ours, since after the next change the revisions agree and a
 Complete these prerequisites:
 
 - **Variables in Coolify:** `UNSET_COMMIT`, the six image digests, `CHAT_TICKET_PUBLIC_KEY`,
-  `CHAT_DOOR_PUBLIC_KEY`, `STAGING_SECRETS_DIR`, `ACME_EMAIL`, `ACME_CA_SERVER` (optional),
-  `OPENFGA_STORE_ID` and `OPENFGA_MODEL_ID`. Compose refuses empty required values.
+  `CHAT_DOOR_PUBLIC_KEY`, `STAGING_SECRETS_DIR`, `ACME_EMAIL`, and `ACME_CA_SERVER` (optional). Compose refuses empty required values.
 - **On VM646:** the secret/config files under `STAGING_SECRETS_DIR`, the existing persistent ACME
   directory, the `unset-staging-connector` network and connector, and read-only registry access when needed.
-- **First boot only:** initialize OpenFGA in the order above. Reuse existing store/model IDs and the ACME
+- **First boot only:** reuse the existing ACME
   directory. New chat/PDS named volumes are separate from the existing application database and VM315.
 - **Edge:** retain the old chat/PDS routes until the new services pass readiness and trusted-TLS checks.
   Switch the two resources deliberately; do not move or delete the old storage during cutover.
@@ -538,8 +496,8 @@ account from staging, and find the report in the queue.
 ## Verify and recover
 
 Verify the trusted certificate through Pangolin and from the connector network, including explicit
-rejection of a wrong-name or untrusted upstream certificate. Confirm the connector cannot reach API,
-Postgres or OpenFGA. Check anonymous metadata, sign-in, settings, logout and session restoration after a
+rejection of a wrong-name or untrusted upstream certificate. Confirm the connector cannot reach API
+or Postgres. Check anonymous metadata, sign-in, settings, logout and session restoration after a
 restart. Confirm requests to `/`, `/robots.txt`, `/sitemap.xml` and `/sharing/unset.png` retain staging's
 noindex behaviour. Test API rejection without web's client certificate and rejection of forged forwarded
 client addresses. Restart the VM to confirm restart policies, data and ACME state persist.
@@ -637,14 +595,9 @@ Compose file. Plugins run for events as jobs inside the API now. By hand on the 
    docker ps -a --filter label=com.docker.compose.service=plugin-worker
    ```
 
-3. The permission model has two events fewer. While Postgres decides (`AUTHZ_MODE` left out) the API starts with the
-   earlier model too, which takes every fact it writes. With `compare` or `openfga` it is not ready until
-   `OPENFGA_MODEL_ID` names its own model, so do this step first then, and at the latest before going to either. Write it from the
-   new API image, keep the previous ID, and save the printed one as `OPENFGA_MODEL_ID`:
-   `dc run --rm --no-deps openfga-model`.
-4. Deploy the commit with the new pin. The migration takes the hourly and daily grants out of the installations, then
+3. Deploy the commit with the new pin. The migration takes the hourly and daily grants out of the installations, then
    the new API starts. Its log shows neither `plugin.event_raise_failed` nor a `jobs.exhausted` for `plugin-event`.
-5. When you will not go back, delete what only the worker used:
+4. When you will not go back, delete what only the worker used:
    - `plugin-worker.crt`, `plugin-worker.key`, `plugin-worker-signing-key`, `plugin-worker-public-key` and
      `valkey-queue-worker-password` in `STAGING_SECRETS_DIR`, and `PLUGIN_WORKER_PUBLIC_KEY` in Coolify;
    - the `user plugin-worker` line of `valkey-queue.conf`; then restart `valkey-queue`;
@@ -656,12 +609,9 @@ Compose file. Plugins run for events as jobs inside the API now. By hand on the 
      done
      ```
 
-**Going back to an image that has a plugin worker** works while step 5 has not been done: stop the newer API, set
-`OPENFGA_MODEL_ID` back to the previous ID, then deploy the older commit, which brings back the worker and its own pins.
-Members' hourly and daily grants do not come back; Hello's hourly run waits until a member ticks it again.
-
-`authz:compare` counts `granted_event_hourly` and `granted_event_daily` as extra where OpenFGA still holds them. They
-allow nothing, and go when the member's account is erased.
+**Going back to an image that has a plugin worker** works while step 4 has not been done, and once
+[OpenFGA is back](#take-openfga-away): stop the newer API, then deploy the older commit, which brings back the worker
+and its own pins. Members' hourly and daily grants do not come back; Hello's hourly run waits until a member ticks it again.
 
 **Move the plugin runner's pin when the API needs a newer runner**: the number in `apps/plugin-runner/protocol-version`
 is then above that of the pinned runner's commit. A runner that is too old answers every plugin call as unavailable, and
@@ -673,74 +623,113 @@ its new image can only be built from the staging branch, so the order is merge, 
 3. Deploy the commit with the new pin. It replaces the API and the runner together. A rollback to an older commit brings
    back that commit's own pin.
 
-### Who decides permissions
+### Take OpenFGA away
 
-Postgres does, unless `AUTHZ_MODE` in `staging.env` says `compare` or `openfga`. OpenFGA gets the same facts whichever it is. Postgres
-opens a page to others only once the page's own record confirmed its level, so on the first deployment that lets it
-decide, check that first.
+Postgres decides every permission. This Compose file has no OpenFGA any more, and the API sends it nothing. The
+deployment that first brings it needs a short maintenance window, from step 3 to step 5: an API of the earlier release
+writes every change to both stores, so with OpenFGA gone a member could not take a right back from a plugin.
 
-| `AUTHZ_MODE`            | Who decides                            | `OPENFGA_URL`, `_STORE_ID`, `_MODEL_ID`, `_KEY_FILE` | The API is ready                                |
-| ----------------------- | -------------------------------------- | ---------------------------------------------------- | ----------------------------------------------- |
-| `postgres`, or left out | Postgres                               | Must be set: it still gets every fact                | Without OpenFGA, and with an earlier model      |
-| `compare`               | OpenFGA; Postgres is counted beside it | Must be set                                          | Only with OpenFGA there, on the API's own model |
-| `openfga`               | OpenFGA                                | Must be set                                          | Only with OpenFGA there, on the API's own model |
+Write down what steps 1 and 3 print, with the date and the commit. They are the only proof that nobody gains or loses
+anything.
 
-Ready is not unaffected. With OpenFGA away, sign-ins and plugin installs fail and a change of a page's level does not
-finish, since all three write to it, and pages of people without an account here cannot be shown. A deployment also
-still waits for its container to be healthy before it starts the API (`depends_on`).
-
-To let Postgres decide for the first time:
-
-1. Set `AUTHZ_MODE=compare` before deploying. OpenFGA decides, and the answers Postgres would give are counted. No API or
-   graph worker from before migration `20261222090629_permission_facts` may run any more: it tells OpenFGA alone.
-2. The API looks at every page that is not confirmed as it starts. Count what is left:
+1. While the earlier release runs, let it compare with `AUTHZ_MODE=compare` for at least a day, then add up what it did.
+   This shows only what somebody asked for: at most two comparisons run at once, and the rest are skipped.
 
    ```sh
+   dc logs --no-log-prefix api | jq -Rrn '[inputs | fromjson? | select(.event | strings | startswith("authz."))]
+     | group_by([.event, .kind, .reason])[] | "\(.[0].event) \(.[0].kind // "") \(.[0].reason // "") \(map(.count // 1) | add)"'
+   ```
+
+   Go on when `authz.compared` is far above `authz.compare_skipped` and every `authz.wider` and `authz.differs` is
+   explained. A day without either proves nothing if little was compared.
+
+2. Deploy the same release with `AUTHZ_MODE` left out, so that Postgres decides. Note its commit and the line the
+   Deploy to Staging workflow prints for going back: this is the one release you may go back to.
+3. Close staging for changes and let the API finish what is queued:
+
+   ```sh
+   dc stop web indexer
    dc exec postgres psql -U postgres -d unset -c \
-     "SELECT count(*) FILTER (WHERE l.verified) AS confirmed, count(*) FILTER (WHERE l.verified IS NOT TRUE) AS waiting
-      FROM app.member m LEFT JOIN app.profile_level l ON l.did = m.did
-      WHERE NOT EXISTS (SELECT 1 FROM app.erased_member e WHERE e.did = m.did)"
+     "SELECT (SELECT count(*) FROM appview.page_change) AS pages, (SELECT count(*) FROM app.erasure_pending) AS erasures"
    ```
 
-   Go on when `waiting` is 0, or each one left is an account whose PDS cannot be read. Such a page is open to its owner
-   alone until it can.
-
-3. Read the log for a day. `authz.differs` says the action, the two answers (OpenFGA's first) and how often. An `allow_deny`
-   beside a page or erasure under way is expected, and so is a `deny_allow` for the owner of an account or plugin whose
-   tuple is not written yet. Any other `authz.wider`, where Postgres would allow what OpenFGA denied, needs an explanation
-   before going on.
-4. Take `AUTHZ_MODE` out of `staging.env` and deploy.
-
-To go back, OpenFGA must hold exactly what Postgres does. Only the last of these steps says so; do not skip it:
-
-1. Stop what changes permissions, and leave `api` running so that it finishes what is queued:
-   `dc stop web indexer`.
-2. Count the pages that are still to be tried, until the number no longer falls. What stays is pages whose PDS cannot be
-   read or whose member has to sign in:
-
-   ```sh
-   dc exec postgres psql -U postgres -d unset -c "SELECT count(*) FROM appview.page_change"
-   ```
-
-   Also wait until no account deletion is pending, as OpenFGA may still allow what such a member's plugins were granted.
-   The API tries each again by itself, at `next_at`:
-
-   ```sh
-   dc exec postgres psql -U postgres -d unset -c "SELECT attempts, next_at FROM app.erasure_pending"
-   ```
-
-3. Stop the API too, and compare who owns each profile and account, each page's level and each plugin's grants:
+   Go on when `erasures` is 0 and `pages` no longer falls. A page that stays belongs to a member whose PDS cannot be read
+   or who has to sign in: it may show up below. Every deletion stays in `app.erasure_pending` for at least 15 minutes, also
+   one that went well, and the API looks for those whose `next_at` has come only once an hour and each time it starts. So
+   this can take more than an hour; `dc restart api`, once every `next_at` has passed, shortens it. Then stop the API too, so that nothing changes a permission, and compare:
 
    ```sh
    dc stop api
    dc run --rm --no-deps api src/libs/openfga/compare-cli.ts
    ```
 
-   It prints how many tuples OpenFGA lacks (`missing`) and has too many (`extra`), by relation, and changes nothing.
-   With a deletion pending it compares nothing, prints `erasuresPending` and exits 1.
+   OpenFGA's store belongs to one database. If Postgres was replaced or restored from a backup since, the store still
+   allows what the other database did, and this comparison counts it.
 
-4. Only if it exited 0, set `AUTHZ_MODE=openfga` and deploy. On any other exit start the services again as they were:
-   Postgres goes on deciding, and a difference in a level goes away once its page was tried again.
+4. Explain every row it counts, in both directions. It prints numbers by relation. These two lists say whose they are. They
+   hold members' DIDs, so keep them in a private folder and delete them afterwards:
+
+   ```sh
+   dc exec -T postgres psql -U postgres -d openfga -XAt > openfga.txt <<'SQL'
+   SELECT concat_ws(' ', relation, object_type, replace(replace(object_id, '%3A', ':'), '%25', '%'),
+     replace(replace(_user, '%3A', ':'), '%25', '%')) COLLATE "C" AS line
+   FROM tuple WHERE store = (SELECT id FROM store WHERE deleted_at IS NULL ORDER BY created_at DESC LIMIT 1) ORDER BY line;
+   SQL
+   dc exec -T postgres psql -U postgres -d unset -XAt > postgres.txt <<'SQL'
+   WITH m AS (
+     SELECT m.did, CASE WHEN l.verified THEN l.visibility ELSE 'owner-only' END AS level
+     FROM app.member m LEFT JOIN app.profile_level l ON l.did = m.did
+     WHERE NOT EXISTS (SELECT 1 FROM app.erased_member e WHERE e.did = m.did)
+   )
+   SELECT line COLLATE "C" AS line FROM (
+     SELECT concat_ws(' ', 'owner', kind, did, 'member:' || did) AS line FROM m, unnest(ARRAY['profile', 'account']) AS kind
+     UNION ALL SELECT concat_ws(' ', 'public_viewer profile', did, who) FROM m, unnest(ARRAY['member:*', 'visitor:*']) AS who
+       WHERE level = 'public'
+     UNION ALL SELECT concat_ws(' ', 'signed_in_viewer profile', did, 'member:*') FROM m WHERE level IN ('public', 'signed-in')
+     UNION ALL SELECT concat_ws(' ', 'enabled installation', did || '/' || plugin, 'member:' || did)
+       FROM app.plugin_installation WHERE enabled
+     UNION ALL SELECT concat_ws(' ', 'granted_' || lower(regexp_replace(replace(replace(operation, 'sh.unset.plugin.', ''), '.', '_'),
+           '([a-z])([A-Z])', '\1_\2', 'g')) || ' installation',
+         did || '/' || plugin, 'member:' || did)
+       FROM app.plugin_installation, jsonb_array_elements_text(operations) AS operation
+   ) AS held ORDER BY line;
+   SQL
+   LC_ALL=C diff openfga.txt postgres.txt
+   ```
+
+   | Line                                        | What it means once OpenFGA is gone                                                                                                                                                                                                                                                   |
+   | ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+   | `>`, in the count `missing`                 | Postgres allows it and OpenFGA did not. **A right somebody gains.** Check `granted_*` and `enabled` against what the member chose, and `public_viewer` and `signed_in_viewer` against the `visibility` of the page in their own repository.                                          |
+   | `<`, in the count `extra`                   | OpenFGA allowed it and Postgres does not. A right somebody loses, or one that was taken back and is still in OpenFGA. An `owner` whom Postgres does not know is a person without an account here: their page, if its own record says public, opens to others, so find out who it is. |
+   | `<` with `granted_event_hourly` or `_daily` | Allows nothing: no release has these operations any more. The only row that needs no further explanation.                                                                                                                                                                            |
+
+   With any row left that you cannot explain, start the services again as they were (`dc start api indexer web`), correct
+   it there and repeat from step 3. The same if it printed `erasuresPending`: it then compared nothing.
+
+5. Deploy the release without OpenFGA, with web, indexer and API still stopped since the comparison. That ends the
+   window. Then stop OpenFGA if its container is still there.
+6. Keep the `openfga` database and its secrets until you will not go back. Set the date for that now and write it down with
+   the results: no deletion of an account reaches that database any more, so until it is dropped it keeps the DID of
+   everybody who had an account at the switch, also of those who delete it afterwards. On that date, by hand:
+   - remove `OPENFGA_STORE_ID` and `OPENFGA_MODEL_ID` in Coolify and `staging.env`; and `openfga-db-password`,
+     `openfga-config.yaml`, `openfga-key`, `openfga.crt`, `openfga.key` and `openfga-ca.crt` in `STAGING_SECRETS_DIR`;
+   - take a [backup](backup/README.md) and restore it into an empty Postgres, to know that it is whole without the
+     `openfga` database. Backups made before still hold that database, until they are pruned after about 5 weeks;
+   - drop the `openfga` database, then the role of the same name. There is no going back after this. Deletions made since
+     the switch are complete once the last backup that holds the database is pruned.
+
+**Going back to the release with OpenFGA** means the one noted in step 2, no other. Its Compose file starts OpenFGA again
+on the old database, with the settings and secrets that step 6 keeps.
+
+- **Postgres must go on deciding.** Leave `AUTHZ_MODE` out. OpenFGA has missed every change since step 5, so with
+  `openfga` or `compare` a plugin gets back a right its member took away, and a page opens again that was closed. The Deploy to
+  Staging workflow refuses while Coolify says either.
+- **`compare` and `openfga` stay forbidden** until OpenFGA holds the same as Postgres again and steps 3 and 4 show no
+  row at all, in either direction. Nothing brings OpenFGA up to date by itself, and no tool for it exists.
+- **One question still goes to OpenFGA** in that release, whatever the mode: may a public page be shown whose owner has
+  no account here? It asks whether OpenFGA knows them as an owner. Old facts can only hide such a page, never open one,
+  and with OpenFGA away the answer is 503.
+- An image from before migration `20261222090629_permission_facts` lets OpenFGA alone decide and must not be started again.
 
 ### Going back to an older image
 
@@ -876,7 +865,7 @@ An image rollback cannot reverse PDS or Synapse schema changes; retain VM315 unc
 
 Every long-running app container has a Docker health check: the image's `HEALTHCHECK` asks
 `127.0.0.1:${PROBE_PORT:-8081}/health` inside the container. The API answers 503 when a Postgres pool does not
-answer, when OpenFGA decides permissions and is away or on another model ([who decides](#who-decides-permissions)), or when the queue Valkey is older than 9.2 and cannot count the limits. The indexer
+answer, or when the queue Valkey is older than 9.2 and cannot count the limits. The indexer
 answers 503 when its loop has not turned for 3 minutes; it also needs Postgres and stops beating while Tap's channel is closed. Tap's own check asks its `/health` with the admin password. `docker inspect --format '{{.State.Health.Status}}' <container>` shows the state.
 Compose does not restart an unhealthy container; it only marks it. `/health/live`, beside `/health`, answers 200 for as
 long as the process runs, whatever it waits for: the cluster restarts a process by that one alone.
@@ -924,9 +913,8 @@ dc exec postgres psql -U postgres -d unset -c \
 time, every minute, so a number above 0 means that the job does not run: look at `queueAway` and `jobs.failed` with
 `job: community-grant-ends`. The rows go by themselves in its next run.
 
-OpenFGA serves Prometheus metrics on `openfga:2112/metrics` and Synapse on `synapse:9000/_synapse/metrics`. Neither
-port is published or routed by Traefik, so only containers on the same internal network reach them. Nothing scrapes
-them yet.
+Synapse serves Prometheus metrics on `synapse:9000/_synapse/metrics`. The port is not published or routed by Traefik, so
+only containers on the same internal network reach it. Nothing scrapes it yet.
 
 Alex sets the alert in Coolify's UI (documented events:
 [Coolify notification events](https://coolify.io/docs/core/notifications/events)):
@@ -1048,7 +1036,6 @@ existing upstream sessions. Startup refuses malformed keys, duplicate IDs and a 
 | `api.crt`             | API, as server and as client to the image worker | `server-ca.crt`                  |
 | `web.crt`, `door.crt` | Web, chat door as API clients                    | `client-ca.crt`                  |
 | `image-worker.crt`    | Image worker                                     | `image-worker-ca.crt` (API only) |
-| `openfga.crt`         | OpenFGA                                          | `openfga-ca.crt`                 |
 
 The API and image worker show `certDaysLeft` in their loopback `/health` answer, and they
 and web log `tls.cert_expiring` daily from 21 days before expiry (see "Health, metrics and alerts"). A process reads

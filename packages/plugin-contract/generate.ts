@@ -83,23 +83,6 @@ ${all.map((e) => `  "${e.nsid}": ${types(e)};`).join("\n")}
 `;
 }
 
-function model(all: readonly Entry[]): string {
-  const relations = all
-    .map((e) => `    define granted_${e.grant}: [member]\n    define can_${e.grant}: granted_${e.grant} and enabled`)
-    .join("\n");
-  return `module plugins
-
-# Generated from packages/lexicons/lexicons/sh/unset/plugin by packages/plugin-contract/generate.ts. Do not edit.
-# One member's installation of one plugin, id \`<member DID>/<plugin name>\` (both percent-encoded as DIDs are). Each
-# operation and event lexicon gives one grant, named by its NSID after sh.unset.plugin.: a plugin may use it for the
-# member only while the installation is enabled and the member granted it.
-type installation
-  relations
-    define enabled: [member]
-${relations}
-`;
-}
-
 const formatted = (path: string, text: string): string => {
   const run = Bun.spawnSync([process.execPath, "fmt", "--stdin-filepath", path], {
     stdin: Buffer.from(text),
@@ -111,10 +94,7 @@ const formatted = (path: string, text: string): string => {
 
 const outputs = (all: readonly Entry[]) => {
   const contractPath = join(ROOT, "packages", "plugin-contract", "generated.ts");
-  return [
-    { path: contractPath, text: formatted(contractPath, contract(all)) },
-    { path: join(ROOT, "packages", "authz", "model", "plugins.fga"), text: model(all) },
-  ];
+  return [{ path: contractPath, text: formatted(contractPath, contract(all)) }];
 };
 
 if (import.meta.main) {

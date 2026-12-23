@@ -54,10 +54,6 @@
       "names": ["nodemailer"]
     },
     {
-      "repository": "openfga/js-sdk",
-      "names": ["@openfga/sdk"]
-    },
-    {
       "repository": "drizzle-team/drizzle-orm",
       "names": ["drizzle-orm"]
     },
@@ -157,10 +153,6 @@
     {
       "repository": "element-hq/synapse",
       "image": "unset-local-synapse"
-    },
-    {
-      "repository": "openfga/openfga",
-      "image": "openfga/openfga"
     },
     {
       "repository": "valkey-io/valkey",

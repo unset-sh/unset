@@ -36,7 +36,7 @@ export const outside = {
   communities: new Set<Did>(),
   plugins: new Set<Did>(),
   pds: new Set<Did>(),
-  engine: new Set<Did>(),
+  permissions: new Set<Did>(),
 };
 
 export async function startAccountApi(postgres: TestPostgres, database: string, stopAfter?: ErasureStep) {
@@ -91,9 +91,7 @@ export async function startAccountApi(postgres: TestPostgres, database: string, 
     },
   };
   const facts = {
-    recordProfileOwner: (did: Did) => Promise.resolve(void outside.engine.add(did)),
-    recordAccountOwner: (did: Did) => Promise.resolve(void outside.engine.add(did)),
-    forgetMember: step("facts", (did: Did) => void outside.engine.delete(did)),
+    forgetMember: step("facts", (did: Did) => void outside.permissions.delete(did)),
   };
   const erased = createErasedMembers(backend, { pool: locks, log }, signInLock.exclusive);
   const rows = createMemberRows(backend);
@@ -123,7 +121,6 @@ export async function startAccountApi(postgres: TestPostgres, database: string, 
     secret: new Secret("s".repeat(48)),
     webOrigin: "https://web.test",
     grant,
-    facts,
     erase: (userId) => eraseUser(userId, signInLock.lost()),
     returned: (did, signedUp) => erased.returned(did, signedUp),
     deleting: (did) => erased.deleting(did),

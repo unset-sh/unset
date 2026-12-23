@@ -1,7 +1,7 @@
 // What an installed plugin may do for its member, over HTTP: the member runs it (POST /me/plugins/:name/invoke) or Core
 // does for an event, and the plugin calls Core back through its run. Sessions and installations are
-// in Postgres and OpenFGA decides; the runner stands in, and does what `plugin` tells it with the run's calls
-// (libs/plugin-sandbox tests the socket they arrive on). Fails, never skips, without Postgres and OpenFGA.
+// in Postgres, which decides; the runner stands in, and does what `plugin` tells it with the run's calls
+// (libs/plugin-sandbox tests the socket they arrive on). Fails, never skips, without Postgres.
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import {
   type EventName,
@@ -20,7 +20,6 @@ import { asUser } from "../shared/identity/test-user.ts";
 import { createPlugins, type InstallationStore, type RunCall } from "../modules/plugins/broker.ts";
 import { memoryData } from "../modules/plugins/test-ports.ts";
 import { startTestMembers } from "../libs/auth/test-members.ts";
-import { startTestOpenFga } from "../libs/openfga/test-store.ts";
 import { createNotificationStore } from "../libs/postgres/notification-store.ts";
 import { createPluginInstallations } from "../libs/postgres/plugin-installations.ts";
 import { createPostgresAuthorizer, createProfileLevels, createStandings } from "../libs/postgres/authorizer.ts";
@@ -73,7 +72,6 @@ const log = createLogger({ service: "backend", commit: "0".repeat(40), env: "tes
 let postgres: TestPostgres;
 let database: string;
 let members: Awaited<ReturnType<typeof startTestMembers>>;
-let fga: Awaited<ReturnType<typeof startTestOpenFga>>;
 let store: InstallationStore;
 let levels: ReturnType<typeof createProfileLevels>;
 let publicPages: PublicPages;
@@ -97,7 +95,7 @@ let beforeInsert: () => Promise<void> = async () => {};
 /** What the plugin does with its way to call Core, and the clock its deadline is read from. */
 let plugin: (core: RunCall) => Promise<unknown>;
 let now: () => number;
-let deciders: Record<(typeof DECIDERS)[number], Record<"up" | "down", Pick<Authorizer, "may">>>;
+let authorizer: Record<"up" | "down", Pick<Authorizer, "may">>;
 /** A database nothing answers for. */
 let unreachable: Pool;
 /** Whom the running system asks: Postgres, unless a test says otherwise. */
@@ -132,22 +130,19 @@ async function run(member: Did, name = "one"): Promise<unknown> {
   return status === 200 && body.ok === true ? body.value : status === 200 ? "unavailable" : `${status} ${body.code}`;
 }
 
-/** Records an installation as a finished install leaves it: the row, then OpenFGA's copy. */
+/** Records an installation as a finished install leaves it: the row. */
 async function install(
   member: Did,
   operations: readonly OperationName[],
   { name = "one", enabled = true, author = AUTHOR } = {},
 ): Promise<void> {
-  const state = { enabled, operations, author };
-  await store.save(asUser(member), name, state);
-  await fga.access.plugins.project(member, name, state);
+  await store.save(asUser(member), name, { enabled, operations, author });
 }
 
 beforeAll(async () => {
   postgres = await startTestPostgres();
   database = await postgres.migratedDatabase();
   members = await startTestMembers(postgres, database, WEB_ORIGIN);
-  fga = await startTestOpenFga(fetch);
   const pool = await postgres.connectAs(database, "backend");
   unreachable = createPool({
     connection: { ...(await postgres.connectionAs(database, "backend")), port: 9 },
@@ -155,20 +150,15 @@ beforeAll(async () => {
     max: 1,
     connectTimeoutS: 1,
   });
-  const authorizer = createPostgresAuthorizer({ pool, log, timeoutMs: 2_000 });
-  deciders = {
-    OpenFGA: { up: fga.access.authorizer, down: fga.down.authorizer },
-    Postgres: {
-      up: authorizer,
-      down: createPostgresAuthorizer({ pool: unreachable, log }),
-    },
+  authorizer = {
+    up: createPostgresAuthorizer({ pool, log, timeoutMs: 2_000 }),
+    down: createPostgresAuthorizer({ pool: unreachable, log }),
   };
   store = createPluginInstallations(pool);
   levels = createProfileLevels(pool);
   publicPages = createPublicPages({
-    authorizer,
+    authorizer: authorizer.up,
     standings: createStandings(pool, 2_000),
-    recorded: fga.access.authorizer,
   });
   const notifications = createNotificationStore(pool);
   const userOf = async (did: Did) => {
@@ -203,17 +193,11 @@ beforeAll(async () => {
         await store.remove(...gone);
       },
     },
-    projection: {
-      project: async (...projected) => {
-        stopping("the grants");
-        await fga.access.plugins.project(...projected);
-      },
-    },
     runner: {
       timeoutMs: 1_000,
       run: async (_package, _module, _input, core) => ({ ok: true, value: await plugin(core) }),
     },
-    authorizer: { may: (...asked) => decides.may(...asked), ready: async () => true },
+    authorizer: { may: (...asked) => decides.may(...asked) },
     blockedBy: async () => false,
     mayOpen: (owner) => publicPages.mayOpen(owner),
     core: {
@@ -255,7 +239,7 @@ beforeAll(async () => {
   app = internalApi(
     testDeps({
       sessions: { current: (headers) => members.sessions.current(headers) },
-      authorizer,
+      authorizer: authorizer.up,
       passkeys: { gate: async () => confirmation },
       plugins,
       notifications: createNotifications(
@@ -265,11 +249,7 @@ beforeAll(async () => {
       ),
     }),
   );
-  for (const did of [ME, OTHER]) {
-    tokens.set(did, await members.signIn(did));
-    await fga.access.facts.recordProfileOwner(did);
-    await fga.access.facts.recordAccountOwner(did);
-  }
+  for (const did of [ME, OTHER]) tokens.set(did, await members.signIn(did));
 }, 60_000);
 
 afterAll(async () => {
@@ -286,15 +266,10 @@ beforeEach(async () => {
   beforeInsert = async () => {};
   beforeValues = async () => {};
   offeredBy = AUTHOR;
-  decides = deciders.Postgres.up;
+  decides = authorizer.up;
   plugin = async () => "ran";
   values.clear();
-  for (const did of [ME, OTHER]) {
-    for (const name of ["one", "two"]) {
-      await store.remove(did, name);
-      await fga.access.plugins.project(did, name, null);
-    }
-  }
+  for (const did of [ME, OTHER]) for (const name of ["one", "two"]) await store.remove(did, name);
 });
 
 test("the calls and the events are the nine operations a member can grant", () => {
@@ -302,13 +277,7 @@ test("the calls and the events are the nine operations a member can grant", () =
   expect(GRANTS).toHaveLength(9);
 });
 
-/** Who decides. The installation's row and OpenFGA's copy both have to grant it, whoever does. */
-const DECIDERS = ["OpenFGA", "Postgres"] as const;
-
-describe.each(DECIDERS)("decided by %s", (by) => {
-  beforeEach(() => {
-    decides = deciders[by].up;
-  });
+describe("an installed plugin", () => {
   describe.each(CALLS)("a plugin's call to %s", (operation) => {
     const others = OPERATION_NAMES.filter((name) => name !== operation);
     const call = (core: RunCall) => callCore(core, operation, INPUTS[operation]);
@@ -348,15 +317,12 @@ describe.each(DECIDERS)("decided by %s", (by) => {
       }
     });
 
-    test("needs the record and the authorizer to agree, and is refused when the authorizer cannot answer", async () => {
+    test("needs the authorizer to agree with the record, and is refused when it cannot answer", async () => {
       plugin = call;
-      // OpenFGA's copy is written after the row; Postgres decides from the row itself.
-      await store.save(asUser(ME), "one", { enabled: true, operations: [operation], author: AUTHOR });
-      expect(await run(ME)).toBe(by === "OpenFGA" ? "denied" : "ok");
       await install(ME, [operation]);
       decides = { may: async () => "deny" };
       expect(await run(ME)).toBe("denied");
-      decides = deciders[by].down;
+      decides = authorizer.down;
       expect(await run(ME)).toBe("unavailable");
     });
 
@@ -378,7 +344,6 @@ describe.each(DECIDERS)("decided by %s", (by) => {
     await install(ME, [operation]);
     plugin = (core) => callCore(core, operation, { did: OTHER });
     await levels.record(OTHER, "public", await levels.readingNow());
-    await fga.access.facts.recordProfileVisibility(OTHER, "public");
     expect(await run(ME)).toBe("ok");
     await postgres.sql(database, `UPDATE app.profile_level SET verified = false WHERE did = '${OTHER}'`);
     expect(await run(ME)).toBe("denied");
@@ -393,7 +358,7 @@ describe.each(DECIDERS)("decided by %s", (by) => {
   describe("a removal that stops part-way", () => {
     const step = "sh.unset.plugin.settings.read";
     const event = EVENTS[0] as EventName;
-    test.each(["the grants", "the stored values", "the bookmark places", "the record"] as const)(
+    test.each(["the stored values", "the bookmark places", "the record"] as const)(
       "at %s leaves the plugin able to do nothing, and removing again finishes",
       async (failing) => {
         await install(ME, [step, event]);
@@ -406,9 +371,7 @@ describe.each(DECIDERS)("decided by %s", (by) => {
         };
         await run(ME);
         expect(answers).toEqual(["ok", false, "denied"]);
-        // OpenFGA alone does not know yet that a grant it could not take back is gone; the record, asked first, does.
-        const unrevoked = by === "OpenFGA" && failing === "the grants";
-        expect(await authorizerSays(step)).toBe(unrevoked ? "allow" : "deny");
+        expect(await authorizerSays(step)).toBe("deny");
         expect(await run(ME)).toBe("404 not_found");
         const version = (await store.get(ME, "one"))?.version ?? "";
         expect(await plugins.runEvent({ did: ME, plugin: "one", event, at: AT, version }, {})).toBeNull();
@@ -457,7 +420,7 @@ describe.each(DECIDERS)("decided by %s", (by) => {
       await install(ME, [event]);
       decides = { may: async () => "deny" };
       expect([await raise(), ran]).toEqual([null, 1]);
-      decides = deciders[by].down;
+      decides = authorizer.down;
       expect([await raise(), ran]).toEqual([{ ok: false, error: "unavailable" }, 1]);
     });
 
@@ -589,7 +552,7 @@ describe("a notice on its way when its plugin is taken away", () => {
 
   test("is refused, not delivered, when the permission can no longer be read", async () => {
     await install(ME, [NOTIFY]);
-    const down = async () => void (decides = deciders.Postgres.down);
+    const down = async () => void (decides = authorizer.down);
     expect(await overtakenBy("nobody to ask", down)).toBe("unavailable");
     expect(await listed()).not.toContain("nobody to ask");
   });
@@ -741,7 +704,7 @@ describe("a member's run", () => {
     expect(listed.body.data.map((each) => "installation" in each)).toEqual([false, false]);
     expect((await asOther("GET", "/me/plugins/one/settings")).status).toBe(404);
     expect((await asOther("DELETE", "/me/plugins/one")).status).toBe(204);
-    // The id OpenFGA holds the installation under is not a name the route takes.
+    // An installation's id in the authorizer is not a name the route takes.
     expect((await asOther("DELETE", `/me/plugins/${encodeURIComponent(`${ME}/one`)}`)).status).toBe(422);
     expect([...values]).toEqual([[`${ME}/one`, { kept: { a: 1 } }]]);
     expect(await run(ME)).toBe("ran");

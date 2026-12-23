@@ -5,11 +5,6 @@
       "input": "postgres-image",
       "env": ["PGHOST", "PGPORT", "PGUSER", "PGDATABASE"]
     },
-    "openfga": {
-      "image": "openfga/openfga:v1.23.0@sha256:2a1b4ef95f2f27e6d420f11cf14390b4f537e699de8d18b6a07d8b355e11cf02",
-      "input": "openfga-image",
-      "env": ["FGA_URL", "FGA_KEY"]
-    },
     "valkey": {
       "image": "valkey/valkey:9.2.2@sha256:4f4df4329a2987d49cc51196136f523cbba2f8bd331cca23a7d85ca058e2d28d",
       "input": "valkey-image",
@@ -18,7 +13,7 @@
   },
   "workspaces": {
     "api": {
-      "services": ["openfga", "postgres", "valkey"],
+      "services": ["postgres", "valkey"],
       "command": "bun run --filter @unset-sh/api check",
       "set": {
         "REQUIRE_IPV6": "1"
@@ -27,7 +22,6 @@
       "coverageFloor": 90
     },
     "authz": {
-      "services": ["openfga"],
       "command": "bun run --filter @unset-sh/authz check && bun test --coverage --coverage-dir packages/authz/coverage packages/authz",
       "timeoutMinutes": 10,
       "coverageFloor": 85

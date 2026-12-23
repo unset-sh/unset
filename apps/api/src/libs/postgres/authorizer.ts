@@ -5,7 +5,6 @@
 // too long is `unavailable`. Nothing here opens a page to followers, friends or chosen people: their spaces do.
 // Raw SQL, since one statement answers from several tables, through `compile`, so that a slow one is cancelled.
 import { grantOf, OPERATION_NAMES } from "@unset-sh/plugin-contract";
-import type { SecondAnswer } from "../../shared/authz/comparison.ts";
 import type {
   AuthzFacts,
   Authorizer,
@@ -13,11 +12,12 @@ import type {
   ProfileVisibility,
   ReadAt,
   Resource,
+  Resources,
 } from "../../shared/authz/index.ts";
 import type { Standing } from "../../shared/authz/public-page.ts";
 import { type Did, parseDid } from "../../shared/identity/index.ts";
 import type { Logger } from "../../shared/log/index.ts";
-import { compile, createDb, ping } from "@unset-sh/db";
+import { compile, createDb } from "@unset-sh/db";
 import { sql } from "drizzle-orm";
 import { UNREAD } from "./page-changes.ts";
 import type { Pool } from "./pool.ts";
@@ -46,10 +46,7 @@ export function createPostgresAuthorizer({
   readonly pool: Pool;
   readonly log: Logger;
   readonly timeoutMs?: number;
-}): Authorizer & {
-  /** The decision, and whether it denies only because the level is not verified (shared/authz/comparison.ts). */
-  readonly answer: (principal: Principal, action: string, resource: Resource) => Promise<SecondAnswer>;
-} {
+}): Authorizer {
   const db = createDb(pool);
   /**
    * One statement, so one snapshot: an erasure or a withdrawal is seen whole or not at all. `owned` and `erased` are what
@@ -76,31 +73,22 @@ export function createPostgresAuthorizer({
     return row;
   };
 
-  const answer = async (principal: Principal, action: string, resource: Resource): Promise<SecondAnswer> => {
-    const { owner, plugin } = partsOf(resource);
-    if (owner === null) return { decision: "deny", unverified: false };
-    const operation =
-      resource.kind === "installation" ? (OPERATION_NAMES.find((name) => grantOf(name) === action) ?? null) : null;
-    try {
-      const facts = await read(owner, plugin, operation);
-      const may = (level: string | null) => allowed(principal, action, resource.kind, owner, { ...facts, level });
-      if (may(facts.verified ? facts.level : null)) return { decision: "allow", unverified: false };
-      return { decision: "deny", unverified: may(facts.level) };
-    } catch {
-      // The line says only that it happened; a driver's message can quote the DID.
-      log.logError(new Error("postgres: no decision"));
-      return { decision: "unavailable", unverified: false };
-    }
-  };
-
   return {
-    answer,
-    may: async (principal, action, resource) => (await answer(principal, action, resource)).decision,
-    ready: () =>
-      ping(pool).then(
-        () => true,
-        () => false,
-      ),
+    async may(principal, action, resource) {
+      const { owner, plugin } = partsOf(resource);
+      if (owner === null) return "deny";
+      const operation =
+        resource.kind === "installation" ? (OPERATION_NAMES.find((name) => grantOf(name) === action) ?? null) : null;
+      try {
+        const { verified, level, ...facts } = await read(owner, plugin, operation);
+        const held = { ...facts, level: verified ? level : null };
+        return allowed(principal, action, resource.kind, owner, held) ? "allow" : "deny";
+      } catch {
+        // The line says only that it happened; a driver's message can quote the DID.
+        log.logError(new Error("postgres: no decision"));
+        return "unavailable";
+      }
+    },
   };
 }
 
@@ -110,6 +98,20 @@ function partsOf({ kind, id }: Resource): { owner: string | null; plugin: string
   const slash = id.lastIndexOf("/");
   return { owner: parseDid(id.slice(0, Math.max(slash, 0))), plugin: id.slice(slash + 1) };
 }
+
+/** The actions an owner has on their account and their profile. An action that is not named here is nobody's. */
+const OWNER_ACTIONS: {
+  readonly [K in "account" | "profile"]: Readonly<Record<Resources[K]["actions"], true>>;
+} = {
+  account: {
+    manage_security: true,
+    read_notifications: true,
+    manage_notifications: true,
+    delete: true,
+    export: true,
+  },
+  profile: { read: true, read_signed_in: true, update: true },
+};
 
 /**
  * The rules, in order: what nobody owns is closed to all, and so is everything but the account of someone who has not
@@ -128,11 +130,11 @@ function allowed(
   if (facts.erasing && (!isOwner || kind === "installation")) return false;
   switch (kind) {
     case "account":
-      return isOwner;
+      return isOwner && Object.hasOwn(OWNER_ACTIONS.account, action);
     case "installation":
       return isOwner && facts.granted;
     case "profile": {
-      if (isOwner) return true;
+      if (isOwner) return Object.hasOwn(OWNER_ACTIONS.profile, action);
       const toMembers = principal.kind === "member" && (facts.level === "public" || facts.level === "signed-in");
       if (action === "read") return facts.level === "public" || toMembers;
       return action === "read_signed_in" && toMembers;

@@ -151,7 +151,7 @@ export function plugin({ sessions, authorizer, passkeys, plugins }: PluginDeps) 
         detail: {
           summary: "Remove a plugin",
           description:
-            "Switches the plugin off, revokes every grant it held, deletes what it stored for the caller, then the " +
+            "Switches the plugin off, which revokes every grant it held, deletes what it stored for the caller, then the " +
             "installation. On a 503 the plugin stays installed, switched off; removing again finishes. " +
             "Removing one not installed is harmless.",
           tags: ["plugins"],
@@ -162,7 +162,7 @@ export function plugin({ sessions, authorizer, passkeys, plugins }: PluginDeps) 
         if (who === null) return status(401, problem(401, "no_session"));
         const removed = plugins === undefined ? "removed" : await plugins.remove(who, params.name);
         if (removed === "removed") return status(204, undefined);
-        return status(503, problem(503, removed === "data_unavailable" ? "plugin_data_unavailable" : removed));
+        return status(503, problem(503, "plugin_data_unavailable"));
       },
     )
     .get(
