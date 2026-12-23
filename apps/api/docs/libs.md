@@ -812,8 +812,8 @@ signatures and structure, backfills a repo when it is added and resends each eve
 
 - It writes as role `indexer` over a pool of its own, so the login that answers requests still cannot change the index.
   Each copy of the API uses two of that role's ten connections, and a third to read.
-- Where it reads, the health answer gains `indexReader` (1 for the copy that reads), `indexSilentS`, for how many seconds Tap has not
-  answered it, and `indexFailing`, how many events could not be stored. None makes the API unready: it serves what the
+- Where it reads, the health answer gains what the indexer process has in its own: `indexReader` (1 for the copy that reads), `indexSilentS`, for how many seconds Tap has not
+  answered it, `indexFailing`, how many events could not be stored, and `indexWaiting`, how many Tap still holds. None makes the API unready: it serves what the
   index has.
 - A job, `index-compare`, compares the index with members' PDSes (`wiring/index-comparison.ts`), as Tap never reports
   some deletes and cannot know what it lost while it was away. Everyone is compared at start and daily at

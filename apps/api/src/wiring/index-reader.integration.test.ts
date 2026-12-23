@@ -264,6 +264,28 @@ test("an event that cannot be stored is counted until it is, holds nobody else u
   expect(await stored()).toBe(KEYS.join(","));
 });
 
+test("how much Tap still holds is counted, and left out when Tap does not say", async () => {
+  const { reader } = await start({ waitingWithinMs: 200 });
+  const second = await start();
+  await until(() => tap.open() === 1);
+  expect(await reader.waiting()).toBe(0);
+  await postgres.sql(database, `ALTER TABLE appview.record ADD CONSTRAINT mistake CHECK (rkey <> '${KEYS[0]}')`);
+  try {
+    tap.write(DID, KEYS[0], REV, CARD, CID);
+    tap.holdBack(2);
+    expect(await reader.waiting()).toBe(3);
+    // The one that waits for its turn has nothing to say about it.
+    expect(await second.reader.waiting()).toBeUndefined();
+    tap.holdBack(undefined);
+    const from = performance.now();
+    expect(await reader.waiting()).toBeUndefined();
+    expect(performance.now() - from).toBeLessThan(1_000);
+    expect(reader.reading()).toBe(true);
+  } finally {
+    await postgres.sql(database, "ALTER TABLE appview.record DROP CONSTRAINT mistake");
+  }
+});
+
 test("an account is compared though its event is sent again without a pause and fails each time, and that is one line", async () => {
   const compared: string[] = [];
   const warned: string[] = [];

@@ -27,6 +27,8 @@ const LEFT_EVERY_MS = 30_000;
 const RETURN_WATCHED_MS = 10 * 60_000;
 /** How long one round of asking after them lasts, so that removals and returns get their turn. */
 const RETURN_CHECK_MS = 10_000;
+/** How long Tap has to say how much it holds: less than the second a health answer waits for all its counts. */
+const WAITING_WITHIN_MS = 500;
 /** Repos named to Tap in one request. */
 const LEFT_BATCH = 100;
 
@@ -52,6 +54,7 @@ export type IndexReaderOptions = {
   readonly leftEveryMs?: number;
   readonly returnWatchedMs?: number;
   readonly returnCheckMs?: number;
+  readonly waitingWithinMs?: number;
 };
 
 export function createIndexReader(options: IndexReaderOptions) {
@@ -229,6 +232,14 @@ export function createIndexReader(options: IndexReaderOptions) {
     }
   }
 
+  /** How many events Tap holds that the index has not, or `undefined` while another process reads or Tap does not say. */
+  const waiting = async (): Promise<number | undefined> => {
+    if (!reading) return undefined;
+    return repos.waiting(AbortSignal.timeout(options.waitingWithinMs ?? WAITING_WITHIN_MS)).catch(() => undefined);
+  };
+  /** For how many seconds Tap has not answered this process, or 0 while another reads. */
+  const silentS = () => (reading ? Math.floor((performance.now() - answered) / 1000) : 0);
+
   return {
     /** Reads when it is this process's turn, until `stop` aborts and the event in hand is stored. */
     async run(stop: AbortSignal): Promise<void> {
@@ -243,7 +254,17 @@ export function createIndexReader(options: IndexReaderOptions) {
     reading: () => reading,
     /** How many events could not be stored so far. Tap sends each again, and nothing after it for that account. */
     failing: () => failing.size,
-    /** For how many seconds Tap has not answered this process, or 0 while another reads. */
-    silentS: () => (reading ? Math.floor((performance.now() - answered) / 1000) : 0),
+    silentS,
+    waiting,
+    /** For the health answer: whether this process reads, how long Tap has been silent, what cannot be stored and what waits. */
+    counts: async (): Promise<Record<string, number>> => {
+      const behind = await waiting();
+      return {
+        indexReader: Number(reading),
+        indexSilentS: silentS(),
+        indexFailing: failing.size,
+        ...(behind === undefined ? {} : { indexWaiting: behind }),
+      };
+    },
   };
 }
