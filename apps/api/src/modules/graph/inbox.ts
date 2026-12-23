@@ -241,11 +241,12 @@ export function createInbox(
     const created = field(held.value?.value, "createdAt");
     if (held.value === null || typeof created !== "string" || created > at) return { ok: true, value: false };
     if (kind === "follow-accepted") {
+      // The date stays the member's: an ending knows the follow by it.
       const put = await own.put(me, FOLLOW, from, {
         $type: FOLLOW,
         subject: from,
         state: "accepted",
-        createdAt: now(),
+        createdAt: created,
       });
       return put.ok ? { ok: true, value: true } : fail(put.failure);
     }

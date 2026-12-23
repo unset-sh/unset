@@ -6,6 +6,7 @@ import { type Closing, type Ended, type Seen, TO_TELL } from "./contracts.ts";
 import {
   blockEnded,
   closedAudiences,
+  CONFLICT,
   DONE,
   type Finished,
   followEndedBy,
@@ -270,7 +271,7 @@ export function createFollows({
     const { actor: me, other, askedAt, version, attempt } = ended;
     const conflict = async () => {
       await endings.update(ended, { state: "conflict", attempt: null });
-      return STANDS;
+      return CONFLICT;
     };
     // A follow that is still on its way is refused from here on, so none comes after this found nothing to end.
     const settled = await own.refuseLate(me);

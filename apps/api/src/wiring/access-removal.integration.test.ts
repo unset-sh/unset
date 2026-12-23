@@ -786,6 +786,76 @@ describe("what was asked last holds, however long the other took", () => {
     expect(await api.shown()).toEqual([]);
   });
 
+  const friendAt = `${OWNER} sh.unset.graph.friend ${READER}`;
+  const accepted = (change: object) => ({
+    $type: "sh.unset.graph.friend",
+    subject: READER,
+    state: "accepted",
+    requestId: "k",
+    createdAt: later(),
+    ...change,
+  });
+
+  test.each([
+    ["an id that is long once it is written down", { requestId: "\u0001".repeat(128) }],
+    ["an id of quotes", { requestId: '"'.repeat(128) }],
+    ["an id no text column takes", { requestId: "a\u0000b" }],
+    ["no id and a long date", { requestId: undefined, createdAt: `2099-01-01T00:00:00.${"0".repeat(600)}Z` }],
+  ])("a friendship the member can see ends, whatever its record says: %s", async (_what, change) => {
+    const api = copy();
+    servers.world.own.set(friendAt, accepted(change));
+    servers.world.list(OWNER, "sh.unset.space.friends").add(READER);
+    expect(await api.graph.end(OWNER, READER, "friend")).toEqual({ ok: true, value: { waiting: false } });
+    expect({
+      state: (servers.world.own.get(friendAt) as { state: string }).state,
+      listed: listed("friends"),
+      unfinished: await unfinished(),
+    }).toEqual({ state: "ended", listed: false, unfinished: 0 });
+  });
+
+  test("a friendship whose record could not be read in time, dated ahead, is off the list and not called done", async () => {
+    servers.world.own.set(friendAt, accepted({}));
+    servers.world.list(OWNER, "sh.unset.space.friends").add(READER);
+    const get = servers.ports.own.get.bind(servers.ports.own);
+    let looks = 0;
+    const slow = createGraph({
+      ...servers.ports,
+      own: {
+        ...servers.ports.own,
+        get: (did, collection, rkey) =>
+          did === OWNER && collection === "sh.unset.graph.friend" && looks++ === 0
+            ? Promise.resolve({ ok: false, failure: "pds_unreachable" })
+            : get(did, collection, rkey),
+      },
+    });
+    expect(await slow.end(OWNER, READER, "friend")).toEqual({ ok: true, value: { waiting: true } });
+    expect(listed("friends")).toBe(false);
+    // Another app of the member's, or a write that comes late, may put them there again.
+    servers.world.list(OWNER, "sh.unset.space.friends").add(READER);
+    expect((await slow.reconcile(OWNER)).ok).toBe(true);
+    expect(listed("friends")).toBe(false);
+    // The member's word again settles it.
+    expect(await slow.end(OWNER, READER, "friend")).toEqual({ ok: true, value: { waiting: false } });
+    expect(await unfinished()).toBe(0);
+  });
+
+  test("one ending that cannot be written down holds up no other", async () => {
+    const { graph } = copy();
+    servers.world.own.set(friendAt, accepted({ requestId: "a\u0000b" }));
+    servers.world.own.set(
+      `${READER} sh.unset.graph.friend ${OWNER}`,
+      accepted({ requestId: "a\u0000b", subject: OWNER }),
+    );
+    await graph.end(OWNER, READER, "friend");
+    servers.world.list(OWNER, "sh.unset.space.chosen").add(READER);
+    servers.away.add(OWNER);
+    expect(await graph.choose(OWNER, READER, false)).toEqual({ ok: true, value: { waiting: true } });
+    servers.away.clear();
+    await graph.reconcile(OWNER);
+    expect(servers.world.list(OWNER, "sh.unset.space.chosen").has(READER)).toBe(false);
+    expect(await sql("SELECT count(*) FROM app.access_ended WHERE action = 'remove_chosen'")).toBe("0");
+  });
+
   test("a follow the member can see is ended though the clock that wrote it is ahead", async () => {
     const api = copy();
     await follow(api);

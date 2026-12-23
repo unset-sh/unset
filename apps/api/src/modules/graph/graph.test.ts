@@ -312,6 +312,43 @@ describe("ending something with somebody whose server is slow", () => {
     expect(await graph.end(A, B, "follow")).toMatchObject({ ok: true });
     expect(await ports.own.get(A, "sh.unset.graph.follow", B)).toEqual({ ok: true, value: { value: newer } });
     expect(await ports.ended.between(A, B)).toMatchObject([{ action: "unfollow", state: "conflict" }]);
+    // It is tried again on a visit, and is over once the record in the way is gone.
+    const later = createGraph(ports);
+    await later.reconcile(A);
+    expect(await ports.ended.between(A, B)).toMatchObject([{ action: "unfollow", state: "conflict" }]);
+    await ports.own.remove(A, "sh.unset.graph.follow", B);
+    await later.reconcile(A);
+    expect(await ports.ended.between(A, B)).toEqual([]);
+  });
+
+  test("an ending that throws holds up no other", async () => {
+    const { graph: made, ports, list } = world();
+    await made.ask(B, A, "friend");
+    await made.answer(A, B, true);
+    await made.choose(A, C, true);
+    let remove: typeof ports.members.remove = () => Promise.resolve({ ok: false, failure: "pds_unreachable" });
+    const graph = createGraph({ ...ports, members: { ...ports.members, remove: (...asked) => remove(...asked) } });
+    expect(await graph.end(A, B, "friend")).toEqual({ ok: true, value: { waiting: true } });
+    expect(await graph.choose(A, C, false)).toEqual({ ok: true, value: { waiting: true } });
+    remove = (did, type, dids) =>
+      type === "sh.unset.space.friends"
+        ? Promise.reject(new Error("not written"))
+        : ports.members.remove(did, type, dids);
+    await graph.reconcile(A);
+    expect([...list(A, "sh.unset.space.chosen")]).toEqual([]);
+  });
+
+  test("a friendship from before requests had ids keeps its date when its acceptance is read again", async () => {
+    const { graph, ports, spaces, own } = world();
+    const [type, at] = ["sh.unset.graph.friend", "2026-12-01T00:00:00Z"];
+    own.set(`${A} ${type} ${B}`, { $type: type, subject: B, state: "pending", createdAt: at });
+    const notice = { subject: A, kind: "friend-accepted", createdAt: "2099-01-01T00:00:00Z" };
+    spaces.set(`${inboxOf(A)} ${B} sh.unset.graph.notice n`, notice);
+    await graph.sync(A, B);
+    const first = await ports.own.get(A, type, B);
+    expect(first).toMatchObject({ value: { value: { state: "accepted" } } });
+    await graph.sync(A, B);
+    expect(await ports.own.get(A, type, B)).toEqual(first);
   });
 
   test("one nobody had seen is told of also when it is ended twice, the first cut off once it was gone", async () => {
@@ -340,6 +377,99 @@ describe("ending something with somebody whose server is slow", () => {
     away = false;
     expect(await graph.end(A, B, "follow")).toEqual({ ok: true, value: { waiting: false } });
     expect(made.list(B, "sh.unset.space.followers").has(A)).toBe(false);
+  });
+
+  test("an ending is not mistaken by what the other person says of it meanwhile", async () => {
+    const { graph, ports, spaces, own } = world();
+    await graph.ask(A, B, "follow");
+    const at = String((own.get(`${A} sh.unset.graph.follow ${B}`) as { createdAt: string }).createdAt);
+    const notice = { subject: A, kind: "follow-accepted", createdAt: "2099-01-01T00:00:00Z" };
+    spaces.set(`${inboxOf(A)} ${B} sh.unset.graph.notice n`, notice);
+    await graph.sync(A, B);
+    expect(own.get(`${A} sh.unset.graph.follow ${B}`)).toMatchObject({ createdAt: at });
+    // Read before the ask is on record, and the notice is taken in between.
+    const { ended } = ports;
+    const between = createGraph({
+      ...ports,
+      ended: {
+        ...ended,
+        begin: async (ask) => {
+          await graph.sync(A, B);
+          return ended.begin(ask);
+        },
+      },
+    });
+    expect(await between.end(A, B, "follow")).toEqual({ ok: true, value: { waiting: false } });
+    expect(own.has(`${A} sh.unset.graph.follow ${B}`)).toBe(false);
+  });
+
+  test("a request accepted under another id while it is being withdrawn is withdrawn", async () => {
+    const { graph, ports, spaces, own, list } = world();
+    await graph.ask(A, B, "friend");
+    const { requestId } = own.get(`${A} sh.unset.graph.friend ${B}`) as { requestId: string };
+    const { ended } = ports;
+    const between = createGraph({
+      ...ports,
+      ended: {
+        ...ended,
+        begin: async (ask) => {
+          const says = { kind: "friend-accepted", requestId: "!", peerRequestId: requestId };
+          spaces.set(`${inboxOf(A)} ${B} sh.unset.graph.notice n`, {
+            subject: A,
+            ...says,
+            createdAt: "2099-01-01T00:00:00Z",
+          });
+          await graph.sync(A, B);
+          expect([...list(A, "sh.unset.space.friends")]).toEqual([B]);
+          return ended.begin(ask);
+        },
+      },
+    });
+    expect(await between.end(A, B, "friend")).toEqual({ ok: true, value: { waiting: false } });
+    expect([...list(A, "sh.unset.space.friends")]).toEqual([]);
+    expect(own.get(`${A} sh.unset.graph.friend ${B}`)).toMatchObject({ state: "ended" });
+  });
+
+  test("the date of an acceptance is never later than when it was read", async () => {
+    const { graph, spaces, own } = world();
+    await graph.ask(A, B, "friend");
+    const { requestId } = own.get(`${A} sh.unset.graph.friend ${B}`) as { requestId: string };
+    for (const createdAt of ["2099-01-01T00:00:00Z", "someday"]) {
+      const notice = { subject: A, kind: "friend-accepted", requestId, createdAt };
+      spaces.set(`${inboxOf(A)} ${B} sh.unset.graph.notice n`, notice);
+      await graph.sync(A, B);
+      const held = own.get(`${A} sh.unset.graph.friend ${B}`) as { state: string; createdAt: string };
+      expect(held.state).toBe("accepted");
+      expect(held.createdAt.startsWith("2026-12-02T")).toBe(true);
+    }
+  });
+
+  test("withdrawing ends an approval of a request that crossed and was cut off", async () => {
+    const { graph, ports, spaces, list, own } = world();
+    await graph.ask(A, B, "friend");
+    const crossed = { subject: A, requestId: "!", createdAt: "2026-12-02T00:00:00Z" };
+    spaces.set(`${inboxOf(A)} ${B} sh.unset.graph.friendRequest self`, crossed);
+    const { reader } = ports;
+    let reads = 0;
+    const flaky = createGraph({
+      ...ports,
+      reader: {
+        ...reader,
+        read: (viewer, space, repo, collection, ...rest) =>
+          collection === "sh.unset.graph.friendRequest" && repo === B && ++reads === 2
+            ? Promise.resolve({ ok: false, reason: "unavailable" })
+            : reader.read(viewer, space, repo, collection, ...rest),
+      },
+    });
+    expect((await flaky.answer(A, B, true)).ok).toBe(false);
+    expect(await flaky.end(A, B, "friend")).toMatchObject({ ok: true });
+    await flaky.reconcile(A);
+    expect(await flaky.side(A, B, "friend")).toEqual({ ok: true, value: "none" });
+    expect([...list(A, "sh.unset.space.friends")]).toEqual([]);
+    expect([...own.keys()].filter((key) => key.startsWith(`${A} sh.unset.graph.delivery`))).toEqual([]);
+    // Both requests are over for the other person too.
+    const told = [...spaces].filter(([key]) => key.startsWith(`${inboxOf(B)} ${A} sh.unset.graph.notice`));
+    expect(told.map(([, value]) => (value as { requestId: string }).requestId)).toContain("!");
   });
 
   test("a follow another app makes while the end is being noted is not deleted", async () => {

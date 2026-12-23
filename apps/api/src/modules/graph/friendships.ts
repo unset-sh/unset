@@ -15,7 +15,17 @@ import {
   requestsOf,
   resting,
 } from "./handshake.ts";
-import { DONE, type Finished, friendEndedBy, isAnswered, madeElsewhere, ofAttempt, seenOf, STANDS } from "./ended.ts";
+import {
+  CONFLICT,
+  DONE,
+  type Finished,
+  friendEndedBy,
+  isAnswered,
+  madeElsewhere,
+  ofAttempt,
+  seenOf,
+  STANDS,
+} from "./ended.ts";
 import { askElsewhere, isOwnPart } from "./own-part.ts";
 import {
   ANSWER,
@@ -29,6 +39,7 @@ import {
   UNREACHED,
   UNREAD_NOW,
   acceptanceEvent,
+  datedBy,
   fail,
   field,
   grantGone,
@@ -54,6 +65,8 @@ const FRIENDS = "sh.unset.space.friends";
 /** How many friendships of the earlier records one visit carries over, and how many responses it leaves again. */
 const CARRIED_AT_ONCE = 10;
 const REPEATED_AT_ONCE = 3;
+/** A delivery in the member's journal. */
+type Job = { readonly rkey: string; readonly value: unknown };
 const OK_UNMOVED = { ok: true as const, value: false };
 
 /** `items` from another place on each visit, so those a visit has no room for get their turn. */
@@ -357,8 +370,8 @@ export function createFriendships({
     );
 
   /** Ends the friendship or request `record` is about, and no other made meanwhile (`deliver` compares). */
-  async function endFriend(me: Did, other: Did, record: unknown): Promise<Outcome> {
-    const jobs = await own.list(me, DELIVERY);
+  async function endFriend(me: Did, other: Did, record: unknown, among?: readonly Job[]): Promise<Outcome> {
+    const jobs = among === undefined ? await own.list(me, DELIVERY) : { ok: true as const, value: among };
     if (!jobs.ok) return fail(jobs.failure);
     const accepting = jobs.value.find(
       (record) => field(record.value, "subject") === other && field(record.value, "kind") === "friend-accepted",
@@ -389,6 +402,34 @@ export function createFriendships({
     );
     if (!job.ok) return job;
     return settle(me, job.key, job.value);
+  }
+
+  /**
+   * The same for all there is between the two when the member ends it: `record`, and each approval still in the journal,
+   * which may be of a request that crossed the member's own and so have another id. What tells of an earlier end is sent.
+   */
+  async function endEvery(me: Did, other: Did, record: unknown): Promise<Outcome> {
+    const listed = await own.list(me, DELIVERY);
+    if (!listed.ok) return fail(listed.failure);
+    const jobs = listed.value.filter(({ value }) => field(value, "subject") === other);
+    const of = (kind: string) => jobs.filter(({ value }) => field(value, "kind") === kind);
+    const [approvals, ends] = [of("friend-accepted"), of("friend-ended")];
+    const over = record === undefined || field(record, "state") === "ended";
+    const done = await endFriend(me, other, record, jobs);
+    if (!done.ok) return done;
+    const ended = new Set([idOf(over ? (approvals[0]?.value ?? record) : record)]);
+    for (const approval of approvals) {
+      if (ended.has(idOf(approval.value))) continue;
+      const also = await endFriend(me, other, undefined, [approval, ...ends]);
+      if (!also.ok) return also;
+      ended.add(idOf(approval.value));
+    }
+    for (const { rkey, value } of ends) {
+      if (ended.has(idOf(value))) continue;
+      const sent = await settle(me, rkey, value);
+      if (!sent.ok) return sent;
+    }
+    return OK;
   }
 
   async function settle(me: Did, key: string, value: unknown, asked?: Watch): Promise<Outcome> {
@@ -621,7 +662,7 @@ export function createFriendships({
     if (!held.ok) return fail(held.failure);
     return held.value === null || field(held.value.value, "state") === "ended"
       ? OK
-      : endFriend(me, other, held.value.value);
+      : endEvery(me, other, held.value.value);
   }
 
   /** Asks `other` to be friends; the friendship holds once they approve, and the member's side waits as pending. */
@@ -711,10 +752,14 @@ export function createFriendships({
     const record = held.value?.value;
     const state = field(record, "state");
     if (state !== "ended" && madeElsewhere(record, ended)) {
+      // Its record stays for the member to say, and nobody stays on the list for it: the other person may have written
+      // the date or the id in it.
+      const off = await members.remove(me, FRIENDS, [other]);
+      if (!off.ok) return fail(off.failure);
       await endings.update(ended, { state: "conflict", attempt: null });
-      return STANDS;
+      return CONFLICT;
     }
-    const done = await endFriend(me, other, record);
+    const done = await endEvery(me, other, record);
     if (!done.ok) return done;
     if (state === "pending") await untell(other, me, requestEvent(other, me, idOf(record)), ended.askedAt);
     const attempt = idOf(record);
@@ -894,13 +939,15 @@ export function createFriendships({
     me: Did,
     from: Did,
     kind: string,
-    at: string,
+    sentAt: string,
     requestId?: string,
     peerRequestId?: string,
     refs: readonly Ref[] = [],
     asked?: Watch,
   ): Promise<Outcome<boolean | "waits">> {
     const watching = asked ?? (await watch(me, from));
+    // `from` chose the date.
+    const at = datedBy(sentAt, now());
     const held = await own.get(me, FRIEND, from);
     if (!held.ok) return fail(held.failure);
     if (held.value === null) {
@@ -988,13 +1035,17 @@ export function createFriendships({
     if (theirs === undefined || mine === undefined) return { ok: true, value: "waits" };
     const asRecorded = await restingOn(me, from, current, refs);
     if (!asRecorded.ok) return asRecorded;
+    // Read again it is the same friendship, by the date and the ids it had.
+    const again = field(current, "state") === "accepted" && typeof created === "string";
+    const ownId = idOf(current);
     const accepted = await own.put(me, FRIEND, from, {
       $type: FRIEND,
       subject: from,
       state: "accepted",
-      createdAt: at,
+      createdAt: again ? datedBy(created, now()) : at,
       ...version(requestId),
-      ...peerOf(current),
+      // The member's own request, where the acceptance has another id: ending either ends this.
+      ...(ownId === undefined || ownId === requestId ? peerOf(current) : { peerRequestId: ownId }),
       ...resting(...asRecorded.value),
     });
     if (!accepted.ok) return fail(accepted.failure);
