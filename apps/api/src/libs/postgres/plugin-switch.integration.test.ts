@@ -16,6 +16,7 @@ import {
 } from "../../modules/plugins/broker.ts";
 import { createStoredValues } from "../../modules/plugins/stored.ts";
 import { memoryData } from "../../modules/plugins/test-ports.ts";
+import { signUpAs } from "./test-account.ts";
 import { createPluginInstallations } from "./plugin-installations.ts";
 import { createPluginSwitch } from "./plugin-switch.ts";
 import type { Pool } from "./pool.ts";
@@ -59,6 +60,7 @@ let runs = 0;
 let whileWaiting = async () => {};
 beforeEach(async () => {
   await postgres.empty(database);
+  for (const did of [ALICE, BOB]) await signUpAs((sql) => postgres.sql(database, sql), asUser(did));
   values.clear();
   runs = 0;
   plugin = async () => null;
