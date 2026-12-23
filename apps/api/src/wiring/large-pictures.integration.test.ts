@@ -112,7 +112,7 @@ async function world(bytes: Uint8Array<ArrayBuffer>) {
       sessionStore: { get: () => Promise.resolve(undefined) },
       pdsCall,
       facts: levelFacts(createProfileLevels(pool)),
-    } as never,
+    },
     images,
   );
   const authorizer = createPostgresAuthorizer({ pool, log, timeoutMs: 2_000 });

@@ -53,12 +53,11 @@ export const KEY_COPY_READ = "x-unset-key-copy";
 
 /** Whether the call reads a picture from a member's space: any file there but the key copy (KEY_COPY_READ). */
 export function readsPicture(input: string | URL | Request, init?: RequestInit): boolean {
-  const request = input instanceof Request ? input : undefined;
-  const headers = new Headers(init?.headers ?? request?.headers);
+  const asked = input instanceof Request ? input : { url: String(input), method: "GET", headers: undefined };
   return (
-    (init?.method ?? request?.method ?? "GET") === "GET" &&
-    new URL(request?.url ?? String(input)).pathname === SPACE_BLOB_PATH &&
-    !headers.has(KEY_COPY_READ)
+    (init?.method ?? asked.method) === "GET" &&
+    new URL(asked.url).pathname === SPACE_BLOB_PATH &&
+    !new Headers(init?.headers ?? asked.headers).has(KEY_COPY_READ)
   );
 }
 
