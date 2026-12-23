@@ -1,8 +1,10 @@
 // The hour's limit on what a plugin adds to a member's bookmarks: a save nobody counted is refused, not let through.
 import { expect, test } from "bun:test";
+import { TID as AtprotoTid } from "@atproto/common-web";
 import type { Did } from "../shared/identity/index.ts";
 import type { Logger } from "../shared/log/index.ts";
-import { pluginBookmarkLimit } from "./plugin-bookmarks.ts";
+import { TID } from "../modules/bookmarks/service.ts";
+import { bookmarkKey, pluginBookmarkLimit } from "./plugin-bookmarks.ts";
 
 const ADA = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
 const logged: string[] = [];
@@ -19,4 +21,24 @@ test("without Valkey, or while it is down, a plugin's save is refused as unavail
   const down = pluginBookmarkLimit(log, () => Promise.reject(new Error("connection closed")));
   expect(await down(ADA, "hello")).toBe("unavailable");
   expect(logged).toEqual(["plugin.bookmark_uncounted"]);
+});
+
+test("a plugin's bookmark has one key for one call, a TID of the second it was made, and another for any other", () => {
+  const cause = { id: "event/a", at: Date.UTC(2026, 11, 23, 8, 0, 0, 250) };
+  const key = bookmarkKey(ADA, "hello", "https://example.com/a", cause);
+  expect(bookmarkKey(ADA, "hello", "https://example.com/a", { ...cause })).toBe(key);
+  expect(key).toMatch(TID);
+  const second = Math.floor(cause.at / 1000);
+  for (let n = 0; n < 200; n++) {
+    const other = bookmarkKey(ADA, "hello", `https://example.com/${n}`, cause);
+    expect(other).toMatch(TID);
+    expect(Math.floor(AtprotoTid.fromStr(other).timestamp() / 1_000_000)).toBe(second);
+  }
+  const others = [
+    bookmarkKey("did:plc:bbbbbbbbbbbbbbbbbbbbbbbb" as Did, "hello", "https://example.com/a", cause),
+    bookmarkKey(ADA, "notes", "https://example.com/a", cause),
+    bookmarkKey(ADA, "hello", "https://example.com/b", cause),
+    bookmarkKey(ADA, "hello", "https://example.com/a", { ...cause, id: "event/b" }),
+  ];
+  expect(new Set([key, ...others]).size).toBe(5);
 });

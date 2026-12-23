@@ -13,6 +13,7 @@ import {
   type PluginPorts,
   RUN_GRACE_MS,
   type RunCall,
+  type RunCause,
   type RunOutcome,
 } from "./broker.ts";
 import { createStoredValues } from "./stored.ts";
@@ -797,13 +798,18 @@ describe("bookmarks", () => {
     operations: [ADD],
   } as unknown as Manifest;
   const POST = "at://did:plc:bbbbbbbbbbbbbbbbbbbbbbbb/app.bsky.feed.post/3l";
-  const setup = (over: Partial<CoreOperations> = {}, granted: string[] = [ADD]) => {
+  const setup = (over: Partial<CoreOperations> = {}, granted: string[] = [ADD], asks = [ADD]) => {
     const runs: { call: RunCall; end: () => void }[] = [];
     const asked: unknown[][] = [];
+    const causes: RunCause[] = [];
     const removed: string[] = [];
     let enabled = true;
     const plugins = createPlugins({
-      catalog: { list: async () => [{ package: "p", manifest: notes, backend: "b", ui: "u" }] },
+      catalog: {
+        list: async () => [
+          { package: "p", manifest: { ...notes, operations: asks } as unknown as Manifest, backend: "b", ui: "u" },
+        ],
+      },
       packages: { file: async () => "export default () => null;" },
       store: {
         list: async () => new Map(),
@@ -830,7 +836,11 @@ describe("bookmarks", () => {
         readProfile: async () => null,
         notify: async () => "sent",
         ...noBookmarks,
-        saveBookmark: async (member, plugin, target) => (asked.push([member, plugin, target]), "saved"),
+        saveBookmark: async (member, plugin, target, cause) => (
+          asked.push([member, plugin, target]),
+          causes.push(cause),
+          "saved"
+        ),
         ...over,
       },
     });
@@ -844,13 +854,44 @@ describe("bookmarks", () => {
       await pending;
       return result;
     };
-    return { plugins, call, asked, removed };
+    return { plugins, runs, call, asked, causes, removed };
   };
 
   test("saves an address for the member it runs for, and answers nothing about it", async () => {
     const s = setup();
     expect(await s.call(ADD, { subject: POST })).toEqual({ ok: true, value: {} });
     expect(s.asked).toEqual([[ALICE, "notes", POST]]);
+  });
+
+  test("made again in one run is one cause, and in another run of the member's another", async () => {
+    const s = setup();
+    const pending = s.plugins.invoke(ALICE, "notes", null);
+    await Bun.sleep(0);
+    for (let n = 0; n < 2; n++) await s.runs[0]?.call(ADD, { subject: POST });
+    s.runs[0]?.end();
+    await pending;
+    await s.call(ADD, { subject: POST });
+    const [first, again, other] = s.causes;
+    expect(again).toEqual(first as RunCause);
+    expect(other?.id).not.toBe(first?.id as string);
+  });
+
+  test("made again when Core runs an event again is one cause, and another event's another", async () => {
+    const CHANGED = "sh.unset.plugin.event.profileChanged";
+    const s = setup({}, [ADD, CHANGED], [ADD, CHANGED]);
+    const release = (await s.plugins.release("notes")) ?? "";
+    const event = async (at: string) => {
+      const run = s.plugins.runEvent({ did: ALICE, plugin: "notes", event: CHANGED, at, version: "1", release }, {});
+      await Bun.sleep(0);
+      await s.runs.at(-1)?.call(ADD, { subject: POST });
+      s.runs.at(-1)?.end();
+      expect(await run).toMatchObject({ ok: true });
+    };
+    const [at, later] = ["2026-12-23T08:00:00.000Z", "2026-12-23T08:00:01.000Z"];
+    for (const each of [at, at, later]) await event(each);
+    expect(s.causes.map((cause) => cause.at)).toEqual([at, at, later].map((each) => Date.parse(each)));
+    expect(s.causes[1]).toEqual(s.causes[0] as RunCause);
+    expect(s.causes[2]?.id).not.toBe(s.causes[0]?.id as string);
   });
 
   test("refuses without the grant, and what is no address, before Core is asked", async () => {

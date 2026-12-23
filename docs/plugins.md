@@ -145,7 +145,8 @@ await core.call("sh.unset.plugin.bookmark.add", { subject: "at://did:plc:…/app
 ```
 
 Adding is all it can do: a plugin cannot list or remove bookmarks, and the answer is the same whether or not the address
-was saved before. An address unset cannot save answers `invalid`. The member's 1,000 bookmarks are shared by them and
+was saved before. Making the same call again in one run, after `unavailable`, is safe: it stays one bookmark. An address
+unset cannot save answers `invalid`. The member's 1,000 bookmarks are shared by them and
 every plugin (past it `too_large`), and a plugin may save 30 an hour for each member (`rate_limited`). What you saved is
 the member's, and stays when they remove your plugin.
 

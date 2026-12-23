@@ -153,6 +153,8 @@ type Run = {
   readonly expires: number;
   /** The event it was started for, by name and time; absent for a member's own run. */
   readonly event?: string;
+  /** What it was started for: the event, the same each time Core runs it again, or this run alone. */
+  readonly cause: RunCause;
   /** How many times it asked to send a notice. */
   notices: number;
   calls: number;
@@ -202,6 +204,9 @@ export type RunPermission = { readonly allowed: StillAllowed; readonly version: 
  */
 export type NoticeRun = RunPermission & { readonly once?: string };
 
+/** What a run was started for, and when that was, in epoch milliseconds. */
+export type RunCause = { readonly id: string; readonly at: number };
+
 /** What Core does for each operation once every check allows; the member is the installation's. */
 export type CoreOperations = {
   /** As sh.unset.plugin.profile.read answers it; null when there is no profile Core can read at that DID. */
@@ -225,12 +230,14 @@ export type CoreOperations = {
   ): Promise<"sent" | "rate_limited" | "no_inbox" | "denied">;
   /**
    * As sh.unset.plugin.bookmark.add saves it. `unavailable` when it cannot be counted or the member's space cannot be
-   * reached; whether the member had saved it already is not said, here or in the answer.
+   * reached; whether the member had saved it already is not said, here or in the answer. Asked again for the same
+   * `cause` and address, also after an answer that was lost, it is one bookmark.
    */
   saveBookmark(
     member: Did,
     plugin: string,
     subject: string,
+    cause: RunCause,
     allowed: StillAllowed,
   ): Promise<"saved" | "invalid" | "full" | "rate_limited" | "denied" | "unavailable">;
 };
@@ -497,7 +504,7 @@ export const broker =
         const decision = await granted;
         if (decision !== "allow") return refusal(decision);
         const saved = await core
-          .saveBookmark(member, manifest.name, body.subject, allowed)
+          .saveBookmark(member, manifest.name, body.subject, run.cause, allowed)
           .catch(() => "unavailable" as const);
         if (saved === "full") return { ok: false, error: "too_large" };
         return saved === "saved" ? { ok: true, value: {} } : { ok: false, error: saved };
@@ -646,8 +653,9 @@ export function createPlugins(ports: PluginPorts) {
     found: CatalogEntry & { readonly state: HeldInstallation; readonly change: number },
     input: unknown,
     signal?: AbortSignal,
-    event?: string,
+    raised?: { readonly event: EventName; readonly at: string },
   ): Promise<RunOutcome | null> => {
+    const event = raised === undefined ? undefined : `${raised.event}/${raised.at}`;
     const deadline = ports.runner.timeoutMs + RUN_GRACE_MS;
     const place = await slots.take(did, deadline).catch(() => null);
     if (place === null) return { ok: false, error: "unavailable" };
@@ -666,6 +674,7 @@ export function createPlugins(ports: PluginPorts) {
         stop: () => stopped.abort(),
         expires: now() + deadline,
         ...(event === undefined ? {} : { event }),
+        cause: { id: event ?? crypto.randomUUID(), at: raised === undefined ? now() : Date.parse(raised.at) },
         notices: 0,
         calls: 0,
         ended: false,
@@ -908,7 +917,7 @@ export function createPlugins(ports: PluginPorts) {
       });
       if (decision === "deny") return null;
       if (decision === "unavailable") return { ok: false, error: "unavailable" };
-      return await start(did, found, input, signal, `${event}/${raised.at}`);
+      return await start(did, found, input, signal, raised);
     },
   };
 }

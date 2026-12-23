@@ -64,7 +64,10 @@ The records are in the member's data download, and deleting the account deletes 
 
 A plugin can only add, with `sh.unset.plugin.bookmark.add` ([plugins](../plugins.md)): it cannot list or remove, and the
 answer does not say whether the address was saved before. It may save 30 an hour for each member, counted in Valkey;
-without Valkey it is refused. What it saved is the member's, and stays when the plugin is removed.
+without Valkey it is refused. Core makes the record's key from the member, the plugin, the address and what the run was
+started for, so a call made again in one run, or by an event Core runs again, is the same record even when the first
+write lands late. A member's own next run is a new save. What it saved is the member's, and stays when the plugin is
+removed.
 
 Every write to a member's bookmarks holds one lock per member (a Postgres advisory lock), so two saves of one address at
 the same moment make one bookmark.

@@ -346,12 +346,32 @@ describe("list", () => {
 });
 
 describe("a plugin's save", () => {
+  const OWN = "3mzy2ji4nxx2k";
+
+  test("made again after its answer was lost is one record, however late the first lands", async () => {
+    const { bookmarks, keysOf, loseAnswers, landLate } = world();
+    loseAnswers(true);
+    expect((await bookmarks.addFor(ME, "hello", card("a"), OWN, always)).ok).toBe(false);
+    loseAnswers(false);
+    expect((await bookmarks.addFor(ME, "hello", card("a"), OWN, always)).ok).toBe(true);
+    landLate();
+    expect(keysOf()).toEqual([OWN]);
+  });
+
+  test("never writes over a bookmark of another target under its key", async () => {
+    const { bookmarks, held, keysOf } = world();
+    held(OWN, card("mine").uri, day(1));
+    expect((await bookmarks.addFor(ME, "hello", card("a"), OWN, always)).ok).toBe(true);
+    expect(keysOf()).toHaveLength(2);
+    expect((await bookmarks.matching(ME, ({ uri }) => uri === card("mine").uri)).ok).toBe(true);
+  });
+
   test("answers the same whether or not the member had saved the target", async () => {
     const { bookmarks, held, keysOf } = world();
     held(KEY, card("mine").uri, day(1));
     const [again, fresh] = [
-      await bookmarks.addFor(ME, "hello", card("mine"), always),
-      await bookmarks.addFor(ME, "hello", card("new"), always),
+      await bookmarks.addFor(ME, "hello", card("mine"), OWN, always),
+      await bookmarks.addFor(ME, "hello", card("new"), OWN, always),
     ];
     expect(again).toEqual({ ok: true, value: undefined });
     expect(fresh).toEqual(again);
@@ -365,23 +385,26 @@ describe("a plugin's save", () => {
     ] as const) {
       const { bookmarks, held, keysOf } = world(limited);
       held(KEY, card("mine").uri, day(1));
-      expect(await bookmarks.addFor(ME, "hello", card(rkey), always)).toEqual({ ok: false, failure });
+      expect(await bookmarks.addFor(ME, "hello", card(rkey), OWN, always)).toEqual({ ok: false, failure });
       expect(keysOf()).toEqual([KEY]);
     }
     const { bookmarks, held, keysOf } = world();
     held(KEY, card("mine").uri, day(1));
-    expect(await bookmarks.addFor(ME, "hello", card(rkey), async () => false)).toEqual({
+    expect(await bookmarks.addFor(ME, "hello", card(rkey), OWN, async () => false)).toEqual({
       ok: false,
       failure: "denied",
     });
     expect(keysOf()).toEqual([KEY]);
     for (let n = 1; n < RECORD_LIMIT; n++) held(tid(n), card(`c${n}`).uri, day(1));
-    expect(await bookmarks.addFor(ME, "hello", card(rkey), always)).toEqual({ ok: false, failure: "bookmarks_full" });
+    expect(await bookmarks.addFor(ME, "hello", card(rkey), OWN, always)).toEqual({
+      ok: false,
+      failure: "bookmarks_full",
+    });
   });
 
   test("leaves the record a member's own save would, naming no plugin", async () => {
     const { bookmarks, records } = world();
-    await bookmarks.addFor(ME, "hello", card("a"), always);
+    await bookmarks.addFor(ME, "hello", card("a"), OWN, always);
     expect([...records.values()].map((record) => Object.keys(record as object).toSorted())).toEqual([
       ["$type", "createdAt", "subject"],
     ]);

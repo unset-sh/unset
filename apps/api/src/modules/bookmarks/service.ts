@@ -190,12 +190,14 @@ export function createBookmarks({ own, now, newKey, pluginLimit, serialize }: Bo
   /**
    * Saves `target` for `plugin`, the only thing a plugin may do with bookmarks. The answer carries no key, and each
    * refusal comes before the look for a saved one: a key's TID, or a refusal only new targets get, would tell the
-   * plugin what the member saved. `allowed` is asked last, right before the write.
+   * plugin what the member saved. `key` is the call's own, the same when it is made again, so a write that lands late is
+   * the same record. `allowed` is asked last, right before the write.
    */
   async function addFor(
     me: Did,
     plugin: string,
     target: Target,
+    key: string,
     allowed: () => Promise<boolean>,
   ): Promise<Result<undefined, PluginSaveFailure>> {
     const counted = await pluginLimit(me, plugin);
@@ -206,7 +208,8 @@ export function createBookmarks({ own, now, newKey, pluginLimit, serialize }: Bo
       if (held.value.length >= RECORD_LIMIT) return { ok: false, failure: "bookmarks_full" };
       if (!(await allowed())) return { ok: false, failure: "denied" };
       if (oldestOfEach(held.value).some(({ subject }) => subject === target.uri)) return { ok: true, value: undefined };
-      const put = await write(me, target, newKey());
+      // A key that holds another target stays that target's.
+      const put = await write(me, target, held.value.some(({ rkey }) => rkey === key) ? newKey() : key);
       return put.ok ? { ok: true, value: undefined } : put;
     });
   }
