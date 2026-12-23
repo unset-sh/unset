@@ -293,6 +293,8 @@ export function createGraph(ports: GraphPorts) {
         const over = await removals.settleAll(me, away);
         const lists = await inbox.settleAdmissions(me, away);
         const failed = [visited, over, lists].find(({ ok }) => !ok);
+        // Only now has everyone who may ask a follower's server had their turn; one that failed may not have come to it.
+        if (failed === undefined && next === undefined) away.finished();
         if (lists.ok) againMs = lists.value;
         const settled = failed !== undefined && !failed.ok ? failed : visited;
         const published = await publish(me, true);

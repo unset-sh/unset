@@ -123,10 +123,10 @@ describe("a follower whose server is away", () => {
       server,
       followers: () => [...list(B, "sh.unset.space.followers")].toSorted(),
       /** The graph job's visit `at` seconds after the first; when the next is due, in seconds after the first too. */
-      visit: async (at: number) => {
+      visit: async (at: number, ok = true) => {
         setSystemTime(START + at * S);
         const visit = await graph.reconcile(B, place);
-        expect(visit.ok).toBe(true);
+        expect(visit.ok).toBe(ok);
         ({ place } = visit);
         return visit.againMs === undefined ? undefined : at + visit.againMs / S;
       },
@@ -190,6 +190,28 @@ describe("a follower whose server is away", () => {
     expect(await visit(30)).toBeUndefined();
     expect(await ports.ended.admissions(B)).toEqual([]);
     expect(followers()).toEqual([C]);
+  });
+
+  test.each([
+    ["goes through", true],
+    ["fails before it comes to them", false],
+  ])("is asked after twice as long, when only a list needs them and the visit in between %s", async (_, ok) => {
+    const { visit, ports, server, spaces } = await left();
+    for (const key of [...spaces.keys()]) if (key.includes(A)) spaces.delete(key);
+    const since = await ports.ended.versions(B, A);
+    const made = "2026-12-02T00:00:00Z";
+    await ports.ended.admitting({ owner: B, person: A, list: "sh.unset.space.followers", made, since });
+    await ports.ended.begin({ actor: A, other: B, actions: ["unfollow"], askedAt: "2026-12-03T00:00:00Z" });
+    for (const each of (await ports.ended.between(A, B)).filter(isEnded)) await ports.ended.clear(each);
+    expect(await visit(0)).toBe(30);
+    const members = ports.members as { remove: GraphPorts["members"]["remove"] };
+    const { remove } = members;
+    if (!ok) members.remove = () => Promise.resolve({ ok: false, failure: "pds_unreachable" });
+    await visit(30, ok);
+    members.remove = remove;
+    expect(server.asked).toEqual(ok ? [0, 30] : [0]);
+    // One that never came to them leaves the wait as it was.
+    expect(await visit(90)).toBe(ok ? 210 : 150);
   });
 
   test("is told of once their server answers, when the notice of their follow was cut off", async () => {

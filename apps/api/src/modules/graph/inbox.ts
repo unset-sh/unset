@@ -773,7 +773,6 @@ export function createInbox(
     const later = settled.value.later || from?.later === true;
     const unread = settled.value.unread || from?.unread === true;
     const { cursor } = settled.value;
-    if (cursor === undefined) away.finished();
     const rest = cursor === undefined ? {} : { stopped: { cursor, later, unread } };
     const repaired = await repairLists(me);
     if (!repaired.ok) return { ...repaired, ...rest };
