@@ -22,12 +22,7 @@ const ACTOR = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
  * answer any visitor. Every operation here fails the request, so a route's later questions are not listed.
  */
 const AS_A_VISITOR: Readonly<Record<string, readonly string[]>> = {
-  "GET /health": [
-    "probes.db.ready",
-    "probes.authDatabase.ready",
-    "probes.openfga.authorizer.ready",
-    "probes.valkey.ready",
-  ],
+  "GET /health": ["probes.db.ready", "probes.authDatabase.ready", "probes.authorizer.ready", "probes.valkey.ready"],
   "GET /official-accounts": [],
   "GET /auth/oauth-client-metadata": ["oauthClientMetadata"],
   "GET /auth/service-did-document": ["serviceDidDocument"],
@@ -42,7 +37,11 @@ const AS_A_VISITOR: Readonly<Record<string, readonly string[]>> = {
     "sessions.current",
     `publicProfiles.read ${ACTOR}`,
   ],
-  "GET /users/:actor/avatar": [`members.standing ${ACTOR}`, `libraryImages.readAvatar ${ACTOR} nobody`],
+  "GET /users/:actor/avatar": [
+    `members.standing ${ACTOR}`,
+    `narrowings.of ${ACTOR}`,
+    `libraryImages.readAvatar ${ACTOR} nobody`,
+  ],
   "GET /search/people": ["sessions.current", "searchPeople nobody updated"],
   "POST /visitor-reports": ["serviceReports"],
   "GET /communities/handle-domain": ["found.handleDomain"],
