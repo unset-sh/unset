@@ -137,7 +137,8 @@ the chatbrowser stack (`deploy/environments/chatbrowser`), and the nightly full-
 ([spaces](protocol/spaces.md#running-the-check)).
 `bun run check:plugins` starts two PDS and a plugin runner of its own and takes the Hello plugin through its whole life:
 approved, added, used, told of an event, switched off, exported, removed, and its values deleted. It also shows that a
-job from before a change and a package with other bytes run nothing ([plugins](plugins.md)).
+job from before a change and a package with other bytes run nothing ([plugins](plugins.md)). The nightly full-stack run
+runs both.
 `bun run with:pds <command>` starts a PDS for one command and removes it after, so `bun run with:pds bun run check:fence` and
 `bun run with:pds bun run check:pds-away` need only a Postgres.
 `bun run check:communities` starts a group host of its own and shows where a person's rights in a community end
