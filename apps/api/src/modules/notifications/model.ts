@@ -1,10 +1,10 @@
 // The notification routes' request and response schemas. The reason list is the domain's, so a new reason fails
 // this schema's type until it is named here too.
 import { t } from "elysia";
-import { MAX_ACCOUNT_NAME } from "../../domains/identity/index.ts";
-import { PAGE_LIMIT, REASONS } from "../../domains/notifications/notifications.ts";
-import { Problem } from "../../server/http/problem.ts";
-import { closed } from "../../server/http/schema.ts";
+import { MAX_ACCOUNT_NAME } from "../../shared/identity/index.ts";
+import { PAGE_LIMIT, REASONS } from "../../shared/notifications.ts";
+import { Problem } from "../../shared/http/problem.ts";
+import { closed } from "../../shared/http/schema.ts";
 
 const reasons = [REASONS[0], ...REASONS.slice(1)] as [string, ...string[]];
 

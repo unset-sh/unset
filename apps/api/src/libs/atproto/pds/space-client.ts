@@ -1,5 +1,5 @@
 import type { Agent } from "@atproto/api";
-import type { Did } from "../../../domains/identity/index.ts";
+import type { Did } from "../../../shared/identity/index.ts";
 import { type Allowance, pagesOf } from "../listing.ts";
 import { PRIVATE_SPACE } from "../oauth/scopes.ts";
 import type { PdsContext } from "./pds-call.ts";

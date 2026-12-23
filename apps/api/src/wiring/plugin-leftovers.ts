@@ -1,7 +1,7 @@
 // What a plugin's write leaves behind when it reaches the store after its member was erased: an empty object under the
 // member's DID (libs/plugin-data). Once an hour the stored values of members erased lately are deleted again.
-import type { ErasedMembers } from "../domains/account/erasure.ts";
-import type { Plugins } from "../domains/plugins/index.ts";
+import type { ErasedMembers } from "../modules/account/erasure.ts";
+import type { Plugins } from "../modules/plugins/broker.ts";
 import type { Logger } from "../shared/log/index.ts";
 import type { JobsWiring } from "./jobs.ts";
 

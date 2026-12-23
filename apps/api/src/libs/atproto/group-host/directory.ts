@@ -3,7 +3,7 @@
 // read its meta space gets its about record, with its avatar's CID, which is anyone while meta is publicRead. unset asks as itself, with
 // service auth signed by its #atproto key, so a visitor sees what any signed-in stranger would, and a community whose
 // meta is members-only shows only its handle.
-import type { Did } from "../../../domains/identity/index.ts";
+import type { Did } from "../../../shared/identity/index.ts";
 import type { CommunityRead } from "../../../modules/communities/contracts.ts";
 import type { Fetch } from "../../egress/index.ts";
 import { boundAtprotoFetch } from "../bounded-fetch.ts";

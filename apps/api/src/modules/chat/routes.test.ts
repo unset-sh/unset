@@ -4,9 +4,9 @@ import { describe, expect, test } from "bun:test";
 import { signEnvelope, verifyEnvelope } from "@unset-sh/chat-envelope";
 import type { ChatAccount, ChatAccountStore, Localpart } from "../../domains/chat/account.ts";
 import type { MediaDeletion } from "../../domains/chat/media.ts";
-import { type Did, parseDid } from "../../domains/identity/index.ts";
-import { internalApi } from "../../server/http/internal-api.ts";
-import { testDeps } from "../../server/http/test-deps/index.ts";
+import { type Did, parseDid } from "../../shared/identity/index.ts";
+import { internalApi } from "../../app.ts";
+import { testDeps } from "../../app-tests/test-deps/index.ts";
 import { createChat } from "./service.ts";
 
 const ME = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;

@@ -1,0 +1,75 @@
+// The ports every graph step shares, with the inbox reader that drops records off their lexicon, and `tell`.
+import { fromJson, sh } from "@unset-sh/lexicons";
+import type { Did } from "../../shared/identity/index.ts";
+import { BLOCK, FRIEND_REQUEST, MUTE, NOTICE, type GraphPorts, type TellReason } from "./types.ts";
+
+const lex = sh.unset.graph;
+
+const INBOX_LEXICONS: Readonly<Record<string, { $safeParse(value: unknown): { success: boolean } }>> = {
+  [FRIEND_REQUEST]: lex.friendRequest,
+  [NOTICE]: lex.notice,
+};
+
+/** Whether an inbox record keeps its lexicon. Anyone writes the inbox, so a record that does not is read as absent. */
+function lexical(collection: string, value: unknown): boolean {
+  const lexicon = INBOX_LEXICONS[collection];
+  if (lexicon === undefined || typeof value !== "object" || value === null || Array.isArray(value)) return false;
+  try {
+    return lexicon.$safeParse(fromJson({ ...value, $type: collection })).success;
+  } catch {
+    return false;
+  }
+}
+
+export type Context = {
+  readonly ports: GraphPorts;
+  readonly own: GraphPorts["own"];
+  readonly foreign: GraphPorts["foreign"];
+  readonly members: GraphPorts["members"];
+  readonly now: () => string;
+  readonly reader: GraphPorts["reader"];
+  readonly tell: (to: Did, reason: TellReason, about: Did) => Promise<void>;
+  /** Takes `about`'s friend request out of `to`'s notification list; false when that failed. */
+  readonly untell: (to: Did, about: Did) => Promise<boolean>;
+};
+
+export function createContext(ports: GraphPorts): Context {
+  const { own, foreign, members, now } = ports;
+  const reader: GraphPorts["reader"] = {
+    ...ports.reader,
+    async read(viewer, space, repo, collection, rkey, left) {
+      const read = await ports.reader.read(viewer, space, repo, collection, rkey, left);
+      return !read.ok || lexical(collection, read.value) ? read : { ok: false, reason: "not_found" };
+    },
+    async list(viewer, space, repo, collection, left) {
+      const listed = await ports.reader.list(viewer, space, repo, collection, left);
+      return listed.ok
+        ? { ok: true, records: listed.records.filter((record) => lexical(collection, record.value)) }
+        : listed;
+    },
+  };
+
+  const untell = async (to: Did, about: Did): Promise<boolean> =>
+    // The port logs its own failure.
+    (await ports.untell?.(to, "friend_request", about).catch(() => false)) !== false;
+
+  /** Whether `to` blocked or muted `about`; true when that cannot be read. */
+  const shutOut = async (to: Did, about: Did): Promise<boolean> => {
+    const [blocked, muted] = await Promise.all([own.get(to, BLOCK, about), own.get(to, MUTE, about)]);
+    return !blocked.ok || !muted.ok || blocked.value !== null || muted.value !== null;
+  };
+
+  /**
+   * A pointer in `to`'s notification list, unless `to` blocked or muted `about`: what the inbox hides is never
+   * announced. A block or mute that cannot be read sends nothing either, and never fails the step that sent it.
+   */
+  const tell = async (to: Did, reason: TellReason, about: Did) => {
+    if (await shutOut(to, about)) return;
+    // The port logs its own failure.
+    // ast-grep-ignore: no-silent-catch
+    await ports.tell(to, reason, about).catch(() => undefined);
+    // A block made while a request was announced has already taken back what it found, so it is read again.
+    if (reason === "friend_request" && (await shutOut(to, about))) await untell(to, about);
+  };
+  return { ports, own, foreign, members, now, reader, tell, untell };
+}

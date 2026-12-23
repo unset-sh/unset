@@ -38,8 +38,8 @@ Features don't import each other. What two of them need goes to src/shared/ or a
 
 ## Exceptions
 
-A very small feature can start with index.ts alone. Chat's module and the code it imports move only when chat is
-released for change; until then they stay where they are.
+A very small feature can start with index.ts alone. Chat's own files stay where they are until chat is released
+for change; when code they import moves, only their import paths change.
 
 ## Consequences
 

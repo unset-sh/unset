@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { MIGRATIONS, migrate } from "@unset-sh/db/migrate";
 import { SQL } from "bun";
-import type { Did } from "../../domains/identity/index.ts";
+import type { Did } from "../../shared/identity/index.ts";
 import { createStandings } from "./authorizer.ts";
 import { startTestPostgres, type TestPostgres } from "./test-database.ts";
 import { createLogger } from "../../shared/log/index.ts";

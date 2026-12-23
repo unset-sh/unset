@@ -84,7 +84,7 @@ Lexicon and XRPC (`/xrpc/<nsid>`) rather than these REST conventions.
 
 A refusal answers an RFC 9457 problem document (`content-type: application/problem+json`,
 <https://www.rfc-editor.org/rfc/rfc9457>), the same shape on every route, from one shared schema and one error
-mapper in `src/server/http/`:
+mapper in `src/shared/http/`:
 
 ```json
 {
@@ -250,7 +250,7 @@ bundle, review hosted, CDN and proxy access separately, and do not add a second 
 
 The document's error responses are relabelled after the plugin builds them. `@elysia/openapi` 2.0.0-rc.1 labels
 every object response `application/json`, and its generated responses override `detail.responses`, so a route can't
-say that its error body is `application/problem+json`. `apiDocumentation()` (`src/server/http/openapi.ts`) hooks
+say that its error body is `application/problem+json`. `apiDocumentation()` (`src/openapi.ts`) hooks
 `onAfterHandle` on `/openapi/json` and moves each response whose schema has `type` and `code` to that media type. It
 changes the documentation only; the route schemas and the HTTP responses stay authoritative. Remove it once
 the plugin lets a route set a response's content type
@@ -260,7 +260,7 @@ plugin upgrade.
 Elysia v2 is approved. Use the exact Elysia, Eden and OpenAPI versions in the manifests. Route options precede the
 handler in three-argument calls. Verify hook scope, class-based error mapping and schema composition against the
 installed release. Each route group accepts its ports and returns one specific `new Elysia({ name })` chain, because
-generic factories widen Eden types. `src/server/http/internal-api.ts` mounts the groups.
+generic factories widen Eden types. `src/app.ts` mounts the groups.
 
 Logs never carry a DID, handle, email, address or token, so a route's log line names its outcome only.
 
@@ -287,18 +287,18 @@ profile; the rest need only a session or are public by design.
   assertion does (`POST /me/passkey-assertions`), for every action that asks for one (`passkey_required`): chat
   tickets, passkey and method changes, deleting the account. Each route asks the authorizer first;
   `src/libs/auth/confirmations.ts` does the rest through Better Auth. Codes go only to one plain address
-  (`MAIL_ADDRESS`, `modules/confirmation/contracts.ts`; the mailer checks it again), and one inbox gets five a day for
+  (`MAIL_ADDRESS`, `modules/security/confirmation/contracts.ts`; the mailer checks it again), and one inbox gets five a day for
   each feature, however the address is spelled and whichever account asks (`codeMailKey`, `libs/auth/better-auth.ts`).
 - **Discoverability:** the choices are the caller's own settings, so both routes ask for `update` on the caller's
   profile; reading them is no wider than changing them. The listing names only pages that are public and whose members
   opted in, which robots.txt and the sitemap publish anyway, so it is public to call. A page is listed
-  when the member's own repo says it is public and `domains/authz/public-page.ts` lets a visitor read it.
+  when the member's own repo says it is public and `shared/authz/public-page.ts` lets a visitor read it.
 - **Images:** adding a picture to one's own page is changing one's profile, so the upload asks the authorizer about
   the profile. Both reads fetch only for an account unset.sh knows (`MembersPort.known`), so no one can make the API
   fetch from any DID's PDS.
 - **Plugins:** installing and removing change what a plugin may read, so they need `manage_security`; installing or
   granting more also needs a fresh confirmation (`PasskeysPort.gate`), so a stolen session alone cannot grant a plugin
-  anything. `install` in `domains/plugins` decides what counts as more under the install lock, from the installation as
+  anything. `install` in `modules/plugins` decides what counts as more under the install lock, from the installation as
   it is by then. Using an installed plugin needs a session, and the broker decides again every operation the plugin calls.
 - **Search:** a session is all either search needs. Web search reads nothing of anyone's, and people search shows only
   profile basics, which are public on the network, so there is no resource to ask about. A query is never logged; web

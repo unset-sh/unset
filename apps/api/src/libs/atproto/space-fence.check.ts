@@ -6,20 +6,15 @@
 // ROUNDS repeats each case. It fails, not skips, without the PDS.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { Agent } from "@atproto/api";
-import { spacesOf } from "../../domains/account/export.ts";
-import type { CardRepo } from "../../domains/page/card-repo.ts";
-import { type CardMoves, setCardVisibility } from "../../domains/page/card-visibility.ts";
-import { saveOwnedDocuments } from "../../domains/page/own-documents.ts";
-import { IMAGE_COLLECTION } from "../../domains/page/page-commit.ts";
-import { CARD_COLLECTION } from "../../domains/page/public-page.ts";
-import { PAGE_COLLECTION, type Visibility } from "../../domains/page/visibility.ts";
-import {
-  type Audience,
-  AUDIENCE_SPACES,
-  type AudienceStores,
-  publishPage,
-  withdrawAudience,
-} from "../../domains/profile/audience.ts";
+import { spacesOf } from "../../modules/account/export.ts";
+import type { CardRepo } from "../../shared/documents/card-repo.ts";
+import { type CardMoves, setCardVisibility } from "../../modules/page/card-visibility.ts";
+import { saveOwnedDocuments } from "../../shared/documents/own-documents.ts";
+import { IMAGE_COLLECTION } from "../../shared/documents/page-commit.ts";
+import { CARD_COLLECTION } from "../../shared/documents/public-page.ts";
+import { PAGE_COLLECTION, type Visibility } from "../../shared/documents/visibility.ts";
+import { type Audience, AUDIENCE_SPACES } from "../../shared/records/audience.ts";
+import { type AudienceStores, publishPage, withdrawAudience } from "../../modules/page/audience-copies.ts";
 import { createPageNarrowings } from "../postgres/page-narrowings.ts";
 import { startTestPostgres, type TestPostgres } from "../postgres/test-database.ts";
 import { agentOf, newAccount } from "./accounts.check.ts";

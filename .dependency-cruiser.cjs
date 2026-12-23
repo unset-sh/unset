@@ -2,7 +2,7 @@
 // refuses an import of a package the workspace does not list; these rules say so in the check and cover what stays
 // inside one workspace. Each vendor SDK is imported from one folder only, so replacing it touches that folder.
 // Each app keeps its own rules in apps/<app>/.dependency-cruiser.cjs, run by its own check and
-// proved by its scripts/boundaries.test.ts; this file covers packages/, scripts/ and the Synapse policy tests.
+// proved by its scripts/boundaries.test.ts; this file covers packages/, scripts/, deploy/ and the Synapse policy tests.
 const sharedRules = require("./.dependency-cruiser.shared.cjs");
 
 const PACKAGE_EDGES = [
@@ -58,6 +58,9 @@ const only = (name, pkg, home) => ({
   to: { path: `node_modules/${pkg}/` },
 });
 
+/** The scripts that read each app's config declarations, held to those files by `scripts-read-only-config`. */
+const CONFIG_READERS = "^scripts/(env-tables|staging-connection-budget\\.test)\\.ts$";
+
 module.exports = {
   forbidden: [
     ...sharedRules({
@@ -67,12 +70,16 @@ module.exports = {
       ],
       crossApp: [
         {
-          path: "^scripts/(env-tables|staging-connection-budget\\.test)\\.ts$",
+          path: CONFIG_READERS,
           reason: "Reads each app's config declarations to write and check docs/env and the connection budget.",
         },
         {
           path: "^apps/chat-server-policy/test/server-ops\\.test\\.ts$",
           reason: "Drives a real Synapse through the API's chat adapter; the policy folder has no package.json.",
+        },
+        {
+          path: "^deploy/environments/chatbrowser/space-copy\\.check\\.ts$",
+          reason: "Drives a real space host through the API's own client, run by hand against that environment.",
         },
       ],
       packagePaths: [
@@ -80,9 +87,20 @@ module.exports = {
           path: "^apps/chat-server-policy/test/(ticket|ticket-login\\.test|media-delete\\.test)\\.ts$",
           reason: "Signs tickets as the API does; the policy folder has no package.json to list chat-envelope.",
         },
+        {
+          path: "^deploy/test/image-worker/image-worker\\.test\\.ts$",
+          reason: "Makes throwaway certificates with server-kit's test helper, which the package does not publish.",
+        },
       ],
     }),
     ...packageEdges(),
+    {
+      name: "scripts-read-only-config",
+      severity: "error",
+      comment: "A script allowed to read an app's config declarations reaches nothing else in that app.",
+      from: { path: CONFIG_READERS },
+      to: { path: "^apps/", pathNot: "^apps/[^/]+/src/(config|listen|lib/server/config/web)\\.ts$" },
+    },
     only("openfga-only-in-its-adapter", "@openfga/[^/]+", "^packages/authz/src/openfga/"),
     only("lex-only-in-lexicons", "@atproto/lex-[^/]+", "^packages/lexicons/"),
     {

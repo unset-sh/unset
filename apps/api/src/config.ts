@@ -83,7 +83,7 @@ const tlsFields = {
 };
 
 /**
- * Picture uploads (domains/image/upload.ts): the image worker's origin and the CA that signed its certificate, and
+ * Picture uploads (modules/image/upload.ts): the image worker's origin and the CA that signed its certificate, and
  * the Valkey that keeps drafts. All optional together: with none, uploads answer `uploads_off`. The worker is
  * https with its CA outside dev and test, and the API shows INTERNAL_TLS_CERT and _KEY as its client certificate.
  */
@@ -189,7 +189,7 @@ const classifierHolds = (config: Readonly<Record<string, unknown>>): boolean =>
 const LABEL = str({ pattern: /[A-Za-z0-9_/ -]{1,64}/ });
 const textSafetyFields = {
   /**
-   * The known-abuse address and term list file the operator places (domains/text-safety/lists.ts). Unset, no address
+   * The known-abuse address and term list file the operator places (shared/text-safety/lists.ts). Unset, no address
    * is refused and no term flagged; a file that does not load refuses the start.
    */
   TEXT_SAFETY_LISTS: optionalStr({ pattern: /\/[^\0]{1,4095}/ }),
@@ -208,12 +208,12 @@ const screenHolds = (config: Readonly<Record<string, unknown>>): boolean =>
   (config.PICTURE_HASH_LIST === undefined) === (config.EVIDENCE_PUBLIC_KEY === undefined);
 const screenFields = {
   /**
-   * The PDQ hash list every new picture is matched against (domains/image/safety.ts): one hash per line, optionally
+   * The PDQ hash list every new picture is matched against (modules/image/safety.ts): one hash per line, optionally
    * followed by the list's name. Read at start; a damaged file stops the API. Unset, only test origins take uploads.
    */
   PICTURE_HASH_LIST: withRule(optionalStr({ pattern: /\/[A-Za-z0-9._/-]+/ }), screenHolds),
   /**
-   * The raw X25519 public key, base64url, that evidence packages are sealed to (domains/image/evidence.ts). Its private
+   * The raw X25519 public key, base64url, that evidence packages are sealed to (modules/image/evidence.ts). Its private
    * half is kept offline by Alex and never by any service.
    */
   EVIDENCE_PUBLIC_KEY: withRule(rawPublicKey, screenHolds),
@@ -344,7 +344,7 @@ export const backendConfig = defineEntrypointConfig("backend", {
   SEARXNG_URL: optionalUrl({ protocols: ["http:", "https:"] }),
   /**
    * Unset's own accounts, by DID: they carry the official badge and may use the reserved names
-   * (domains/identity/reserved-names.ts). Empty, no account is official.
+   * (shared/identity/reserved-names.ts). Empty, no account is official.
    */
   OFFICIAL_ACCOUNTS: list(str({ pattern: /^did:(?:plc:[a-z2-7]{24}|web:[a-z0-9.-]+)$/ }), { default: [] }),
   /**

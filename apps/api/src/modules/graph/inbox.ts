@@ -1,0 +1,531 @@
+// The member's inbox space: reading what others left there, and bringing the member's own records up to date from it.
+import { within } from "../../utils/within.ts";
+import type { Did } from "../../shared/identity/index.ts";
+import { PREFERENCES_COLLECTION, PREFERENCES_KEY, readPreferences } from "../../shared/records/preferences.ts";
+import type { Blocks } from "./blocks.ts";
+import type { Context } from "./context.ts";
+import type { Friendships } from "./friendships.ts";
+import {
+  ANSWER,
+  BLOCK,
+  DECLINED,
+  DELIVERY,
+  FOLLOW,
+  FRIEND,
+  FRIEND_REQUEST,
+  INBOX,
+  NOTICE,
+  NOTICE_KINDS,
+  OK,
+  UNREAD,
+  endingsFirst,
+  fail,
+  field,
+  grantGone,
+  idOf,
+  sameAttempt,
+  spaceOf,
+  withdrawn,
+  type Allowance,
+  type Notice,
+  type NoticeKind,
+  type Outcome,
+  type Read,
+  type Request,
+} from "./types.ts";
+
+/** How many inbox writers are named, and read, at once. */
+const READ_BATCH = 8;
+
+/**
+ * How long one inbox read starts new batches of writers, and how long it then applies what they left. With
+ * PAGE_PATIENCE_MS and the askers' names (modules/graph), a page load stays below the web's 30 s for a request.
+ */
+const READ_BUDGET_MS = 8_000;
+
+/** How long a page load waits for one batch of writers; a host slower than that is left to `reconcile`. */
+export const PAGE_PATIENCE_MS = 5_000;
+
+/** How long a view of one relationship waits for the other account's host; a slower one is left to `reconcile`. */
+export const SYNC_PATIENCE_MS = 3_000;
+
+/** The most writers one read takes, so what they left fits in memory (150 MB at `writerShare` each). */
+const MOST_WRITERS = 1_000;
+
+/**
+ * How many of a writer's notices of each kind one read applies, newest first. Each costs calls to the member's PDS, and
+ * the newest ones hold where two people stand: the older ones are history.
+ */
+const NOTICES_OF_A_KIND = 5;
+
+/**
+ * What one writer may leave in one inbox read: far more than two people's requests and notices to each other come to
+ * (a notice is about 300 bytes). Anyone may write there, so each has their own share and none can use up another's; a
+ * writer past it is one whose host does not answer.
+ */
+const writerShare = (): Allowance => ({ memory: 256 * 1024, records: 200 });
+
+type Stored = { readonly value: unknown };
+
+/** What one writer left: their friend request and notices. `unread` when some of it could not be read. */
+type Left = {
+  readonly writer: Did;
+  readonly request: Read;
+  readonly notices: readonly Stored[];
+  readonly unread: boolean;
+};
+/** Writers named together after the cursor `from`, all of them in `names`; the blocked ones were not read. */
+type Batch = { readonly from: string | undefined; readonly names: readonly Did[]; readonly writers: readonly Left[] };
+/** What one read of the inbox in `space` took; `cursor` asks for the rest. */
+type Fetched = {
+  readonly space: string;
+  readonly batches: readonly Batch[];
+  readonly cursor: string | undefined;
+};
+
+/** The fields the inbox uses, so a record's other content is not held while the rest is read. */
+function used(value: unknown): Readonly<Record<string, unknown>> {
+  const fields = ["subject", "kind", "createdAt", "requestId", "peerRequestId"];
+  return Object.fromEntries(fields.map((name) => [name, field(value, name)]));
+}
+const usedOf = (read: Read): Read => (read.ok ? { ok: true, value: used(read.value) } : read);
+
+/**
+ * What a visit to the inbox found. `later`: a notice waits on a host that could not be reached. `unread`: a writer
+ * could not be read. `cursor`: where to go on, when writers are left.
+ */
+type Settled = {
+  readonly requests: Request[];
+  readonly notices: Notice[];
+  readonly later: boolean;
+  readonly unread: boolean;
+  readonly cursor?: string;
+};
+
+/**
+ * Where a member's `reconcile` goes on, and what its runs so far could not finish: text the caller keeps for the next
+ * run (libs/postgres/graph-due.ts). It names no writer.
+ */
+type Place = { readonly cursor?: string; readonly later: boolean; readonly unread: boolean };
+function readPlace(text: string | undefined): Place {
+  const start = { later: false, unread: false };
+  if (text === undefined) return start;
+  try {
+    const place: unknown = JSON.parse(text);
+    const cursor = field(place, "cursor");
+    if (typeof cursor !== "string") return start;
+    return { cursor, later: field(place, "later") === true, unread: field(place, "unread") === true };
+  } catch {
+    return start;
+  }
+}
+
+/** The notices of one writer worth applying, in the order they were left but endings first. */
+function newest<T extends Stored>(records: readonly T[]): T[] {
+  const at = ({ value }: T) => String(field(value, "createdAt"));
+  const latestFirst = [...records].sort((a, b) => (at(a) < at(b) ? 1 : -1));
+  const kept = new Set(
+    NOTICE_KINDS.flatMap((kind) =>
+      latestFirst.filter(({ value }) => field(value, "kind") === kind).slice(0, NOTICES_OF_A_KIND),
+    ),
+  );
+  return endingsFirst(records.filter((record) => kept.has(record)));
+}
+
+/** What `reconcile` answers; `place` is where the next one goes on, when writers are left. */
+export type Visit = Outcome<string | null> & { readonly place?: string };
+
+/** What `reconcile` sent before it reads the inbox. */
+type Sent = {
+  readonly space: string;
+  readonly waiting: readonly string[];
+  readonly delivered: boolean;
+  readonly pending: boolean;
+};
+
+export function createInbox({ own, members, now, reader }: Context, friendships: Friendships, blocks: Blocks) {
+  const { hidden } = blocks;
+  const { applyFriend, deliver, sendRequest } = friendships;
+  /**
+   * Brings the member's records in line with one notice from `from`, sent at `at`. Answers whether the notice is one
+   * this version knows and that matches something the member did; any other is ignored, as the lexicon says. A
+   * notice older than the record it would change is history (a friendship ended, then made again) and changes nothing,
+   * so reading the inbox again is safe.
+   */
+  async function apply(
+    me: Did,
+    from: Did,
+    kind: unknown,
+    at: string,
+    requestId?: string,
+    peerRequestId?: string,
+  ): Promise<Outcome<boolean | "later">> {
+    if (kind === "friend-accepted" || kind === "friend-ended" || kind === DECLINED) {
+      return applyFriend(me, from, kind, at, requestId, peerRequestId);
+    }
+    if (kind === "follow-ended") return followEnded(me, from, at);
+    const held = await own.get(me, FOLLOW, from);
+    if (!held.ok) return fail(held.failure);
+    const created = field(held.value?.value, "createdAt");
+    if (held.value === null || typeof created !== "string" || created > at) return { ok: true, value: false };
+    if (kind === "follow-accepted") {
+      const put = await own.put(me, FOLLOW, from, {
+        $type: FOLLOW,
+        subject: from,
+        state: "accepted",
+        createdAt: now(),
+      });
+      return put.ok ? { ok: true, value: true } : fail(put.failure);
+    }
+    if (kind === "follower-removed") {
+      const removed = await own.remove(me, FOLLOW, from);
+      return removed.ok ? { ok: true, value: true } : fail(removed.failure);
+    }
+    return { ok: true, value: false };
+  }
+
+  /**
+   * Takes `from` off the member's followers once their follow ended at `at`, which `end` does at once unless the
+   * member's grant was gone. Follows need no answer, so the follower's own record says whether the notice is history:
+   * a follow made again since keeps them listed. An unreachable host fails, so the notice is read again; any other
+   * read failure, such as a grant that is gone, changes nothing. "later" leaves the notice for the next visit, without
+   * holding up the rest of it.
+   */
+  async function followEnded(me: Did, from: Did, at: string): Promise<Outcome<boolean | "later">> {
+    const theirs = await own.get(from, FOLLOW, me);
+    if (!theirs.ok) return { ok: true, value: theirs.failure === "pds_unreachable" ? "later" : false };
+    const since = field(theirs.value?.value, "createdAt");
+    if (theirs.value !== null && (typeof since !== "string" || since > at)) return { ok: true, value: false };
+    const listed = await members.list(me, "sh.unset.space.followers");
+    if (!listed.ok) return fail(listed.failure);
+    const wasListed = listed.value.includes(from);
+    const dropped = await members.remove(me, "sh.unset.space.followers", [from]);
+    if (!dropped.ok) return fail(dropped.failure);
+    const again = await own.get(from, FOLLOW, me);
+    if (!again.ok) {
+      if (wasListed) {
+        const back = await members.add(me, "sh.unset.space.followers", [from]);
+        if (!back.ok) return fail(back.failure);
+      }
+      return { ok: true, value: again.failure === "pds_unreachable" ? "later" : false };
+    }
+    const remade = field(again.value?.value, "createdAt");
+    if (typeof remade !== "string" || remade <= at) return { ok: true, value: true };
+    const blocked = await own.get(me, BLOCK, from);
+    if (!blocked.ok) return fail(blocked.failure);
+    if (blocked.value !== null) return { ok: true, value: true };
+    const restored = await members.add(me, "sh.unset.space.followers", [from]);
+    return restored.ok ? { ok: true, value: true } : fail(restored.failure);
+  }
+
+  /** The member's inbox space, made if it is not there yet. */
+  async function ensureInbox(me: Did): Promise<Outcome<string>> {
+    const made = await members.ensure(me, INBOX);
+    return made.ok ? { ok: true, value: spaceOf(me, INBOX) } : fail(made.failure);
+  }
+
+  /** What `writer` left in `space`. A host that fails, or takes longer than `patience`, costs only its own writer. */
+  async function readWriter(me: Did, space: string, writer: Did, patience: number | undefined): Promise<Left> {
+    const share = writerShare();
+    const unreadable = { ok: false as const, reason: "unavailable" as const };
+    const ask = async () => {
+      const request = await reader.read(me, space, writer, FRIEND_REQUEST, "self", share).catch(() => unreadable);
+      const left = await reader.list(me, space, writer, NOTICE, share).catch(() => unreadable);
+      return {
+        writer,
+        // One of the notices may withdraw the request, so it waits until they can be read.
+        request: left.ok || left.reason === "not_found" ? usedOf(request) : unreadable,
+        notices: left.ok ? left.records.map(({ value }) => ({ value: used(value) })) : [],
+        unread: [request, left].some((read) => !read.ok && read.reason !== "not_found"),
+      };
+    };
+    return within(ask(), patience, { writer, request: unreadable, notices: [], unread: true });
+  }
+
+  /**
+   * What the writers after `from` left in the member's inbox space: the remote half of `inbox`. It writes nothing, so
+   * a caller need not hold the member's lock while it waits on other people's hosts. Anyone writes an inbox, from as
+   * many accounts as they like, so it takes the writers it has time and room for and says where to go on.
+   */
+  async function fetchInbox(me: Did, space: string, from?: string, patience?: number): Promise<Outcome<Fetched>> {
+    const shut = await hidden(me);
+    if (!shut.ok) return shut;
+    const until = Date.now() + READ_BUDGET_MS;
+    const batches: Batch[] = [];
+    let cursor = from;
+    let read = 0;
+    do {
+      const page = await reader.writers(me, space, READ_BATCH, cursor);
+      if (!page.ok && batches.length > 0) break;
+      if (!page.ok) return fail(page.reason === "unavailable" ? "pds_unreachable" : "failed");
+      // A blocked account's records stay unread, written before the block or past a host that does not bar them.
+      const open = page.repos.filter((writer) => writer !== me && !shut.value.blocked.has(writer));
+      const writers = await Promise.all(open.map((writer) => readWriter(me, space, writer, patience)));
+      batches.push({ from: cursor, names: page.repos, writers });
+      cursor = page.cursor;
+      read += open.length;
+    } while (cursor !== undefined && read < MOST_WRITERS && Date.now() < until);
+    return { ok: true, value: { space, batches, cursor } };
+  }
+
+  /**
+   * The cursor that asks for `writer` and those after them in `batch`: the host's own after the names before. If one
+   * of those wrote again meanwhile, the order moved and the whole batch is read again.
+   */
+  async function cursorBefore(me: Did, space: string, batch: Batch, writer: Did): Promise<string | undefined> {
+    const done = batch.names.slice(0, batch.names.indexOf(writer));
+    if (done.length === 0) return batch.from;
+    const page = await reader.writers(me, space, done.length, batch.from);
+    return page.ok && page.cursor !== undefined && page.repos.every((name) => done.includes(name))
+      ? page.cursor
+      : batch.from;
+  }
+
+  /**
+   * The member's inbox, from what `fetchInbox` read: friend requests not yet answered, and the notices others left,
+   * which bring the member's own records up to date. Everything here is the member's own records, so it runs under
+   * their lock; past its time it leaves the writers it has not begun for the next visit. A writer whose request or
+   * notices fail to settle is tried again later, and holds up nobody else.
+   */
+  async function settleInbox(me: Did, fetched: Fetched): Promise<Outcome<Settled>> {
+    const shut = await hidden(me);
+    if (!shut.ok) return shut;
+    const { blocked, muted } = shut.value;
+    const prefs = await own.get(me, PREFERENCES_COLLECTION, PREFERENCES_KEY);
+    if (!prefs.ok) return fail(prefs.failure);
+    const { friendRequests } = readPreferences(prefs.value?.value ?? null);
+    const followers = friendRequests === "followers" ? await members.list(me, "sh.unset.space.followers") : undefined;
+    if (followers !== undefined && !followers.ok) return fail(followers.failure);
+    // Requests the member's friendRequests preference shuts out stay unread, wherever they were written from.
+    const admitted = (writer: Did) =>
+      friendRequests === "anyone" || (followers?.ok === true && followers.value.includes(writer));
+    // By writer: one who wrote again during the read is listed twice.
+    const requests = new Map<string, Request>();
+    const notices: Notice[] = [];
+    let later = false;
+    let unread = false;
+    let cursor = fetched.cursor;
+    const until = Date.now() + READ_BUDGET_MS;
+    // What the notices lead to is written one after another, since each write is a commit to the member's own repo.
+    const settle = async ({ writer, request, notices: left }: Left): Promise<Outcome> => {
+      if (blocked.has(writer)) return OK;
+      let asked: { createdAt: string; requestId: string | undefined } | undefined;
+      const sentAt = request.ok ? field(request.value, "createdAt") : undefined;
+      if (request.ok && typeof sentAt === "string" && field(request.value, "subject") === me) {
+        const answered = await own.get(me, ANSWER, `friend:${writer}`);
+        if (!answered.ok) return fail(answered.failure);
+        const at = field(answered.value?.value, "createdAt");
+        const requestId = idOf(request.value);
+        const answeredId = idOf(answered.value?.value);
+        const handled =
+          requestId === undefined
+            ? answeredId === undefined && typeof at === "string" && at >= sentAt
+            : requestId === answeredId;
+        if (!handled) asked = { createdAt: sentAt, requestId };
+      }
+      for (const record of newest(left)) {
+        const kind = field(record.value, "kind");
+        const createdAt = field(record.value, "createdAt");
+        if (field(record.value, "subject") !== me || typeof createdAt !== "string") continue;
+        const applied = await apply(
+          me,
+          writer,
+          kind,
+          createdAt,
+          idOf(record.value),
+          typeof field(record.value, "peerRequestId") === "string"
+            ? String(field(record.value, "peerRequestId"))
+            : undefined,
+        );
+        if (!applied.ok) return applied;
+        if (applied.value === "later") later = true;
+        if (applied.value !== true || muted.has(writer) || kind === DECLINED) continue;
+        notices.push({ did: writer, kind: kind as NoticeKind, createdAt });
+      }
+      if (asked === undefined || withdrawn(left, me, asked.requestId)) return OK;
+      const held = await own.get(me, FRIEND, writer);
+      if (!held.ok) return fail(held.failure);
+      const ended = held.value !== null && field(held.value.value, "state") === "ended";
+      if (ended && sameAttempt(held.value?.value, asked.requestId)) return OK;
+      if (!muted.has(writer) && admitted(writer))
+        requests.set(writer, { did: writer, kind: "friend", createdAt: asked.createdAt });
+      return OK;
+    };
+    let begun = false;
+    settling: for (const batch of fetched.batches) {
+      for (const left of batch.writers) {
+        if (begun && Date.now() >= until) {
+          cursor = await cursorBefore(me, fetched.space, batch, left.writer);
+          // No cursor names the start, so the next visit has to begin again.
+          if (cursor === undefined) later = true;
+          break settling;
+        }
+        begun = true;
+        if (left.unread) unread = true;
+        const settled = await settle(left).catch(() => fail("failed"));
+        if (settled.ok) continue;
+        if (grantGone(settled.failure)) return settled;
+        if (settled.failure === "pds_unreachable") later = true;
+        else unread = true;
+      }
+    }
+    const asked = [...requests.values()].sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
+    notices.sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
+    const rest = cursor === undefined ? {} : { cursor };
+    return { ok: true, value: { requests: asked, notices, later, unread, ...rest } };
+  }
+
+  /**
+   * Takes anyone the member blocked off their followers, friends and people chosen, and bars them from the inbox, where
+   * a block stopped before it got that far. Answers whether anything was repaired.
+   */
+  async function repairLists(me: Did): Promise<Outcome<boolean>> {
+    const shut = await hidden(me);
+    if (!shut.ok) return shut;
+    if (shut.value.blocked.size === 0) return { ok: true, value: false };
+    let moved = false;
+    for (const type of ["sh.unset.space.followers", "sh.unset.space.friends", "sh.unset.space.chosen"] as const) {
+      const listed = await members.list(me, type);
+      if (!listed.ok) return fail(listed.failure);
+      const stray = listed.value.filter((did) => shut.value.blocked.has(did));
+      if (stray.length === 0) continue;
+      const removed = await members.remove(me, type, stray);
+      if (!removed.ok) return fail(removed.failure);
+      moved = true;
+    }
+    const barred = await members.barred(me);
+    if (!barred.ok) return fail(barred.failure);
+    const unbarred = [...shut.value.blocked].filter((did) => !barred.value.includes(did));
+    if (unbarred.length === 0) return { ok: true, value: moved };
+    const bar = await members.bar(me, unbarred);
+    return bar.ok ? { ok: true, value: true } : fail(bar.failure);
+  }
+
+  /** The first part of `reconcile`, under the member's lock: retries what the member's side still has to send. */
+  async function sendPending(me: Did): Promise<Outcome<Sent>> {
+    const deliveries = await own.list(me, DELIVERY);
+    if (!deliveries.ok) return fail(deliveries.failure);
+    let pending = false;
+    for (const record of endingsFirst(deliveries.value)) {
+      const held = await own.get(me, DELIVERY, record.rkey);
+      if (!held.ok) return fail(held.failure);
+      if (held.value === null) continue;
+      const sent = await deliver(me, record.rkey, held.value.value);
+      if (!sent.delivered) pending = true;
+      if (!sent.local.ok) return sent.local;
+    }
+    const friends = await own.list(me, FRIEND);
+    if (!friends.ok) return fail(friends.failure);
+    const waiting: string[] = [];
+    for (const record of friends.value) {
+      if (field(record.value, "state") !== "pending") continue;
+      const id = idOf(record.value);
+      const at = field(record.value, "createdAt");
+      if (id !== undefined && typeof at === "string") {
+        waiting.push(`${record.rkey}:${id}`);
+        const sent = await sendRequest(me, record.rkey as Did, id, at);
+        if (!sent.ok && grantGone(sent.failure)) return sent;
+        if (!sent.ok) pending = true;
+      }
+    }
+    const space = await ensureInbox(me);
+    if (!space.ok) return space;
+    return { ok: true, value: { space: space.value, waiting, delivered: deliveries.value.length > 0, pending } };
+  }
+
+  /** What the next writers left for `reconcile`, from `place`, where its last run stopped. */
+  const fetchNext = (me: Did, space: string, place: string | undefined): Promise<Outcome<Fetched>> =>
+    fetchInbox(me, space, readPlace(place).cursor);
+
+  /**
+   * The last part of `reconcile`, under the member's lock: applies what `fetchNext` read and takes blocked accounts off
+   * the member's lists. Its value says what the visit saw when nothing moved: unanswered requests, notices and requests
+   * still waiting on the other side. Null when a delivery went out, a list was repaired or writers are left, so the
+   * next visit should come soon, and then `place` is where; UNREAD when a writer could not be read or settled.
+   */
+  async function settleNext(me: Did, sent: Sent, fetched: Fetched, from: string | undefined): Promise<Visit> {
+    const settled = await settleInbox(me, fetched);
+    if (!settled.ok) return { ...settled, ...(from === undefined ? {} : { place: from }) };
+    const before = readPlace(from);
+    const later = settled.value.later || before.later;
+    const unread = settled.value.unread || before.unread;
+    const { cursor } = settled.value;
+    const rest = cursor === undefined ? {} : { place: JSON.stringify({ cursor, later, unread } satisfies Place) };
+    const repaired = await repairLists(me);
+    if (!repaired.ok) return { ...repaired, ...rest };
+    if (cursor !== undefined) return { ok: true, value: null, ...rest };
+    if (sent.pending || later) return fail("pds_unreachable");
+    if (sent.delivered || repaired.value) return { ok: true, value: null };
+    if (unread) return { ok: true, value: UNREAD };
+    const seen = [...settled.value.requests, ...settled.value.notices].map(
+      (item) => `${item.did}:${item.kind}:${item.createdAt}`,
+    );
+    return { ok: true, value: JSON.stringify([sent.waiting, seen]) };
+  }
+
+  /**
+   * The notices `other` left in the member's inbox, none when the member blocked them: the remote half of `sync`. It
+   * writes nothing, so the member's lock need not be held while `other`'s host takes up to `patience`.
+   */
+  async function noticesFrom(me: Did, other: Did, patience?: number): Promise<Outcome<readonly Stored[]>> {
+    const blocked = await own.get(me, BLOCK, other);
+    if (!blocked.ok) return fail(blocked.failure);
+    if (blocked.value !== null) return { ok: true, value: [] };
+    const asked = reader.list(me, spaceOf(me, INBOX), other, NOTICE, writerShare());
+    const left = await within(asked, patience, { ok: false, reason: "unavailable" });
+    if (left.ok) return { ok: true, value: left.records };
+    return left.reason === "unavailable" ? fail("pds_unreachable") : { ok: true, value: [] };
+  }
+
+  /**
+   * Brings the member's side with `other` in line with `notices`, under the member's lock. They may be old by now, so
+   * the block is read again here, and `apply` compares each with the member's record as it is.
+   */
+  async function applyNotices(me: Did, other: Did, notices: readonly Stored[]): Promise<Outcome> {
+    const blocked = await own.get(me, BLOCK, other);
+    if (!blocked.ok) return fail(blocked.failure);
+    if (blocked.value !== null) return OK;
+    // An ended follow changes the member's followers, not this side, and takes a read of `other`'s own records to apply.
+    const mine = notices.filter(({ value }) => field(value, "kind") !== "follow-ended");
+    for (const record of newest(mine)) {
+      const createdAt = field(record.value, "createdAt");
+      if (field(record.value, "subject") === me && typeof createdAt === "string") {
+        const applied = await apply(
+          me,
+          other,
+          field(record.value, "kind"),
+          createdAt,
+          idOf(record.value),
+          typeof field(record.value, "peerRequestId") === "string"
+            ? String(field(record.value, "peerRequestId"))
+            : undefined,
+        );
+        if (!applied.ok) return applied;
+      }
+    }
+    return OK;
+  }
+
+  /**
+   * Brings the member's side with `other` up to date from the notices `other` left in the member's inbox, without
+   * reading the rest of it, for a step that holds the lock already. Answers those notices.
+   */
+  async function sync(me: Did, other: Did): Promise<Outcome<readonly Stored[]>> {
+    const left = await noticesFrom(me, other);
+    if (!left.ok) return left;
+    const applied = await applyNotices(me, other, left.value);
+    return applied.ok ? left : applied;
+  }
+
+  return {
+    ensureInbox,
+    fetchInbox,
+    settleInbox,
+    sendPending,
+    fetchNext,
+    settleNext,
+    noticesFrom,
+    applyNotices,
+    sync,
+  };
+}

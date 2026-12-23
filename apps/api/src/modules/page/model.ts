@@ -1,9 +1,9 @@
 // The page routes' request and response schemas.
 import { t } from "elysia";
-import { VISIBILITIES } from "../../domains/page/visibility.ts";
-import { Problem } from "../../server/http/problem.ts";
-import { closed } from "../../server/http/schema.ts";
-import { CardLevel, Cid, Rkey } from "../../server/http/document-schema.ts";
+import { VISIBILITIES } from "../../shared/documents/visibility.ts";
+import { Problem } from "../../shared/http/problem.ts";
+import { closed } from "../../shared/http/schema.ts";
+import { CardLevel, Cid, Rkey } from "../../shared/http/document-schema.ts";
 
 /** The levels sh.unset.actor.page `visibility` knows (packages/lexicons/lexicons/sh/unset/actor/page.json), earlier ones included. */
 const Level = t.UnionEnum(VISIBILITIES);
@@ -61,7 +61,7 @@ export const BadBody = Problem(400, ["invalid_request"]);
 export const WriteConflict = Problem(409, ["conflict"]);
 export const WriteFailed = Problem(502, ["record_invalid", "failed"]);
 
-/** Where a library image lives: the member's repo, or their personal space (domains/profile/pictures.ts). */
+/** Where a library image lives: the member's repo, or their personal space (modules/page/pictures.ts). */
 const Store = t.Union([t.Literal("public"), t.Literal("private")]);
 export const PictureParams = closed({ file: Cid });
 /** The keys of the picture's records, as `GET /me/pictures` gave them, apart by commas. */

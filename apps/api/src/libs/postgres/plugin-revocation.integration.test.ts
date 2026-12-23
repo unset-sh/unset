@@ -3,9 +3,9 @@
 // member's bookmarks stand in, shared by both. Fails, never skips, without Postgres.
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import type { Manifest } from "@unset-sh/plugin-contract";
-import type { Did } from "../../domains/identity/index.ts";
-import { createPlugins, type PluginData, type RunCall } from "../../domains/plugins/index.ts";
-import { memoryData } from "../../domains/plugins/test-ports.ts";
+import type { Did } from "../../shared/identity/index.ts";
+import { createPlugins, type PluginData, type RunCall } from "../../modules/plugins/broker.ts";
+import { memoryData } from "../../modules/plugins/test-ports.ts";
 import { createLogger } from "../../shared/log/index.ts";
 import { createErasedMembers } from "./erased-members.ts";
 import { LockNamespace, withAdvisoryLock } from "./lock.ts";

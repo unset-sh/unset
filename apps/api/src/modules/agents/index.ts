@@ -2,9 +2,9 @@
 // The public paths need no session (the server checks its own tokens); consent and connection routes need
 // `manage_security`.
 import { Elysia, t } from "elysia";
-import type { Authorizer } from "../../domains/authz/index.ts";
-import { authz } from "../../server/http/route-guards.ts";
-import { ALWAYS, problem } from "../../server/http/problem.ts";
+import type { Authorizer } from "../../shared/authz/index.ts";
+import { authz } from "../../shared/http/route-guards.ts";
+import { ALWAYS, problem } from "../../shared/http/problem.ts";
 import type { SessionsPort } from "../session/contracts.ts";
 import type { AgentsPort } from "./contracts.ts";
 import {

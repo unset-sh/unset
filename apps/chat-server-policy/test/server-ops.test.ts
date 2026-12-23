@@ -12,7 +12,7 @@ import {
 } from "../../api/src/domains/chat/account.ts";
 import { createChatAccountLifecycle } from "../../api/src/domains/chat/lifecycle.ts";
 import { createDeleteChatMedia } from "../../api/src/domains/chat/media.ts";
-import type { Did } from "../../api/src/domains/identity/index.ts";
+import type { Did } from "../../api/src/shared/identity/index.ts";
 import { API_KEY, ERASE_KEY, matrix, serverSignIn, signIn } from "./ticket.ts";
 
 const SYNAPSE = process.env.SYNAPSE_URL ?? "";

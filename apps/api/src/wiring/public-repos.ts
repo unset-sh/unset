@@ -5,7 +5,7 @@ import type { Identity } from "../libs/atproto/identity.ts";
 import { readHostStatus } from "../libs/atproto/pds/host-status.ts";
 import type { PublicRepos } from "../libs/atproto/pds/page-store.ts";
 import { libraryFetch, type NetGuard } from "../libs/egress/index.ts";
-import type { Did } from "../domains/identity/index.ts";
+import type { Did } from "../shared/identity/index.ts";
 
 export function wirePublicRepos(guard: NetGuard, identity: Pick<Identity, "pdsOf">) {
   const publicRepos: PublicRepos = {

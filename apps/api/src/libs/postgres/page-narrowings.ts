@@ -1,4 +1,4 @@
-// Changes to fewer people that have not finished (domains/page/narrowing.ts), in app.page_narrowing as `backend`. Every
+// Changes to fewer people that have not finished (shared/documents/narrowing.ts), in app.page_narrowing as `backend`. Every
 // change to a row names the version it read, so an answer that comes late never touches a newer ask. A row still to
 // finish has its own due time: `wake` queues its page for the page job, waiting longer after each try and never
 // giving up.
@@ -8,7 +8,7 @@ import {
   type Narrowings,
   type NarrowingState,
   REOPENED,
-} from "../../domains/page/narrowing.ts";
+} from "../../shared/documents/narrowing.ts";
 import type { Pool } from "./pool.ts";
 
 type Row = {

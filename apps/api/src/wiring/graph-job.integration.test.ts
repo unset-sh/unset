@@ -1,12 +1,12 @@
 // The graph job in processes of its own, over real Postgres and Valkey: what a member ended, or was sent, reaches the
 // other side whatever happens to the process, the queue, the clock or the other member's host. The members' spaces are
-// in memory (domains/graph/test-world.ts), behind HTTP. Fails, never skips, without PGHOST, PGUSER, VALKEY_URL and
+// in memory (modules/graph/test-world.ts), behind HTTP. Fails, never skips, without PGHOST, PGUSER, VALKEY_URL and
 // VALKEY_PASSWORD.
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from "bun:test";
 import type { Connection } from "@unset-sh/server-kit";
-import { createGraph, type Graph } from "../domains/graph/graph.ts";
-import { A, B, C, inboxOf, world } from "../domains/graph/test-world.ts";
-import type { Did } from "../domains/identity/index.ts";
+import { createGraph, type Graph } from "../modules/graph/graph.ts";
+import { A, B, C, inboxOf, world } from "../modules/graph/test-world.ts";
+import type { Did } from "../shared/identity/index.ts";
 import { startTestMembers } from "../libs/auth/test-members.ts";
 import { createPdsCall, underLease } from "../libs/atproto/pds/pds-call.ts";
 import { renewingPds, sessionOver } from "../libs/atproto/pds/test-session.ts";

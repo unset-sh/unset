@@ -18,12 +18,12 @@ import {
   type CommunityNoticeDeps,
   type CommunityNotices,
   createCommunityNotices,
-} from "../domains/communities/notices.ts";
-import { parseDid } from "../domains/identity/index.ts";
-import { MAX_FILE_BYTES } from "../domains/image/image.ts";
-import { checkedRead } from "../domains/image/served.ts";
-import { communitySource } from "../domains/notifications/settings.ts";
-import { IMAGE_COLLECTION } from "../domains/page/page-commit.ts";
+} from "../modules/communities/notices.ts";
+import { parseDid } from "../shared/identity/index.ts";
+import { MAX_FILE_BYTES } from "../shared/records/image.ts";
+import { checkedRead } from "../modules/image/served.ts";
+import { communitySource } from "../modules/preferences/notification-settings/settings.ts";
+import { IMAGE_COLLECTION } from "../shared/documents/page-commit.ts";
 import { warnOnFailure } from "../shared/log/index.ts";
 import type { GraphWiring } from "./graph.ts";
 import type { Images } from "./images.ts";

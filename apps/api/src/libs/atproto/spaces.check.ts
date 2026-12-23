@@ -17,7 +17,7 @@ import {
 import { newAccount as newTestAccount, identity, pdsCall } from "./accounts.check.ts";
 import { createSpaceReader } from "./space-reader.ts";
 import { context, findSpace, type Json, SPACE_POLICIES, type SpaceType, xrpc } from "./pds/space-client.ts";
-import type { Did } from "../../domains/identity/index.ts";
+import type { Did } from "../../shared/identity/index.ts";
 
 const NOTE = "sh.unset.test.note";
 const newAccount = async (): Promise<Did> => (await newTestAccount()).did;

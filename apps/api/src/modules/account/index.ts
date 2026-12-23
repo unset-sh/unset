@@ -1,13 +1,13 @@
-// The caller's unset.sh account: a copy of what unset.sh keeps about them (domains/account/export.ts), and deleting it. The route asks the authorizer, then wraps Better Auth's `deleteUser`
+// The caller's unset.sh account: a copy of what unset.sh keeps about them (modules/account/export.ts), and deleting it. The route asks the authorizer, then wraps Better Auth's `deleteUser`
 // (src/libs/auth/accounts.ts), whose `beforeDelete` erases what unset.sh keeps about the member
-// (domains/account/erasure.ts). Their AT Protocol account and records stay on their sign-in server.
+// (modules/account/erasure.ts). Their AT Protocol account and records stay on their sign-in server.
 import { Elysia, t } from "elysia";
-import type { Authorizer } from "../../domains/authz/index.ts";
-import { authz } from "../../server/http/route-guards.ts";
-import { ALWAYS, problem } from "../../server/http/problem.ts";
-import { unreachable } from "../../shared/unreachable.ts";
-import type { MemberExport } from "../../domains/account/export.ts";
-import type { PasskeysPort } from "../passkey/contracts.ts";
+import type { Authorizer } from "../../shared/authz/index.ts";
+import { authz } from "../../shared/http/route-guards.ts";
+import { ALWAYS, problem } from "../../shared/http/problem.ts";
+import { unreachable } from "../../utils/unreachable.ts";
+import type { MemberExport } from "./export.ts";
+import type { PasskeysPort } from "../security/passkey/contracts.ts";
 import type { SessionsPort } from "../session/contracts.ts";
 import {
   DeleteRefused,

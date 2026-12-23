@@ -2,7 +2,7 @@
 // broker reads on every call. Each statement names one member's DID, the caller's own. `get` and `held` leave out a member whose erasure began
 // (app.erasure_pending), so nothing starts or goes on for them; `list` keeps them, since the erasure deletes by it.
 import { isOperation } from "@unset-sh/plugin-contract";
-import type { HeldInstallations, InstallationState, InstallationStore } from "../../domains/plugins/index.ts";
+import type { HeldInstallations, InstallationState, InstallationStore } from "../../modules/plugins/broker.ts";
 import type { Pool } from "./pool.ts";
 
 type Row = { plugin: string; enabled: boolean; operations: string[]; author: string | null };

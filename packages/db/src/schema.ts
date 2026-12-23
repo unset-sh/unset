@@ -200,7 +200,7 @@ export const chatSessionEnd = app.table("chat_session_end", {
 
 /**
  * An account whose unset.sh account was deleted, so people search stops listing it although its public profile record
- * may stay on its PDS, and in the index, for a while or for good. The one fact kept after an erasure (domains/account
+ * may stay on its PDS, and in the index, for a while or for good. The one fact kept after an erasure (modules/account
  * erasure.ts), and only until the account signs in again.
  */
 export const erasedMember = app.table("erased_member", {
@@ -234,7 +234,7 @@ export const erasurePending = app.table(
 );
 
 /**
- * A change to fewer people that has not finished (apps/api domains/page/narrowing.ts), written before any other effect:
+ * A change to fewer people that has not finished (apps/api shared/documents/narrowing.ts), written before any other effect:
  * outside reads take the stricter of `level` and the record. `card` is a card's record key, or empty for the whole
  * page. `own_level` is what the card's page entry gets, null to follow the page; `with_page` when the card only moved
  * because its page did. `version` changes with each ask. `source_cid` is the public version an unfinished change
@@ -268,7 +268,7 @@ export const pageNarrowing = app.table(
 );
 
 /**
- * A page whose audiences may hold other copies than it says (apps/api domains/profile/copies.ts), written before the
+ * A page whose audiences may hold other copies than it says (apps/api modules/page/copies.ts), written before the
  * copies or their source change. `version` changes with each write, and only the publication that wrote it last ends it.
  */
 export const pageUnpublished = app.table("page_unpublished", {
@@ -282,7 +282,7 @@ export const pageUnpublished = app.table("page_unpublished", {
 });
 
 /**
- * A member's standing as a new account (apps/api domains/trust): limited, held by a report, restricted by a moderator,
+ * A member's standing as a new account (apps/api shared/trust.ts): limited, held by a report, restricted by a moderator,
  * or lifted. Only the resulting state is kept, never the ways that lifted it. `lifts_at` is seven days after they
  * joined; `checked_at` is when the ways were last looked at.
  */
@@ -292,7 +292,7 @@ export const graphDue = app.table("graph_due", {
     .notNull()
     .default(sql`now()`),
   attempts: integer().notNull().default(0),
-  // Where the last visit stopped in the member's inbox (apps/api domains/graph/inbox.ts). It names nobody who wrote there.
+  // Where the last visit stopped in the member's inbox (apps/api modules/graph/inbox.ts). It names nobody who wrote there.
   place: text(),
   /** Since when the member is owed a visit, through every one that failed (apps/api graph-due.ts). */
   owedSince: timestamp("owed_since", { withTimezone: true, mode: "date" })
@@ -355,7 +355,7 @@ export const discoverability = app.table(
 );
 
 /**
- * A member's installation of a plugin (apps/api domains/plugins): enabled or not, the Core operations they granted it,
+ * A member's installation of a plugin (apps/api modules/plugins): enabled or not, the Core operations they granted it,
  * and the author's DID they consented to (null on rows from before it was kept, filled at the next consent).
  * Authoritative: OpenFGA holds a projection, and a plugin's call needs both to allow, so a projection that lags behind a
  * revocation or a failed write never grants more than this row.
@@ -713,7 +713,7 @@ export const appviewPageChange = appview.table("page_change", {
 });
 
 /**
- * Evidence packages for a known-abuse picture match (apps/api domains/image/evidence.ts), apart from member data and
+ * Evidence packages for a known-abuse picture match (apps/api modules/image/evidence.ts), apart from member data and
  * outside account deletion. `backend` may only insert a package; nothing it runs can read one back. The
  * `evidence_reader` group opens one through `evidence.open`, which logs the access first, and packages are destroyed
  * 21 days after the police were notified unless a court order holds them longer.

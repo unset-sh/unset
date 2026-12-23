@@ -1,7 +1,7 @@
 // What the page job makes of a public repo's answer, over the fetch it is wired with and a PDS stand-in on this
 // machine: one nested too deep to walk is no answer, whether it says yes or no.
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import type { Did } from "../domains/identity/index.ts";
+import type { Did } from "../shared/identity/index.ts";
 import { createCardRepo } from "../libs/atproto/pds/card-repo.ts";
 import { readWithoutGrant } from "../libs/atproto/pds/page-store.ts";
 import {

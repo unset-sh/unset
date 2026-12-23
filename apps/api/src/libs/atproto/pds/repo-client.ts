@@ -3,7 +3,7 @@
 // response.js), so every fetch it is given here counts the answer first. It sends each request once: retries are
 // pds-call.ts's.
 import { Client } from "@atproto/lex-client";
-import type { Did } from "../../../domains/identity/index.ts";
+import type { Did } from "../../../shared/identity/index.ts";
 import type { Fetch } from "../../egress/library-fetch.ts";
 
 /** A DID as the generated types write one. */
@@ -11,7 +11,7 @@ export type DidString = NonNullable<Client["did"]>;
 
 /**
  * A record is anybody's data. One broken link, file or date in it must not lose the whole answer: the owning domain
- * reads it field by field (domains/profile/lenient-record.ts).
+ * reads it field by field (shared/records/lenient-record.ts).
  */
 const READING = { strictResponseProcessing: false } as const;
 

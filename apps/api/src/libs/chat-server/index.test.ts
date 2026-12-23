@@ -3,7 +3,7 @@
 // real Synapse: apps/chat-server-policy/test/server-ops.test.ts.
 import { describe, expect, test } from "bun:test";
 import { verifyEnvelope } from "@unset-sh/chat-envelope";
-import type { Did } from "../../domains/identity/index.ts";
+import type { Did } from "../../shared/identity/index.ts";
 import type { Localpart, MediaId } from "../../domains/chat/account.ts";
 import { parseDoorState, ticketBody } from "../../domains/chat/ticket.ts";
 import { createChatServer, createTicketSigner, ERASE_KID, ed25519KeyFile, importSigningKey } from "./index.ts";

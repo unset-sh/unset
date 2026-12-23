@@ -119,7 +119,7 @@ COPY packages/brand/logo /app/packages/brand/logo
 # The base runs as root; no process needs it.
 USER 65532:65532
 EXPOSE 8080
-# GET /health on the loopback probe (src/server/http/serve.ts `serveProbe`, PROBE_PORT, default 8081), which answers in
+# GET /health on the loopback probe (src/serve.ts `serveProbe`, PROBE_PORT, default 8081), which answers in
 # plain HTTP while the API itself needs web's client certificate. Exec form, as there is no shell.
 HEALTHCHECK --interval=5s --timeout=3s --start-period=5s --retries=3 \
   CMD ["bun", "-e", "fetch(`http://127.0.0.1:${process.env.PROBE_PORT ?? 8081}/health`).then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]

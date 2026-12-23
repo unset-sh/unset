@@ -4,7 +4,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Did } from "../../domains/identity/index.ts";
+import type { Did } from "../../shared/identity/index.ts";
 import { startTestMembers } from "../auth/test-members.ts";
 import { startTestPostgres, type TestPostgres } from "../postgres/test-database.ts";
 import { startTestOpenFga } from "./test-store.ts";

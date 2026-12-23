@@ -1,7 +1,7 @@
 // The web-search route's request and response schemas.
 import { t } from "elysia";
-import { Problem } from "../../server/http/problem.ts";
-import { closed, HandleNames } from "../../server/http/schema.ts";
+import { Problem } from "../../shared/http/problem.ts";
+import { closed, HandleNames } from "../../shared/http/schema.ts";
 import {
   MAX_PEOPLE,
   MAX_QUERY,

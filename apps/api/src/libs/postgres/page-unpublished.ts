@@ -1,5 +1,5 @@
-// The pages whose audiences are owed a publication (domains/profile/copies.ts), in app.page_unpublished as `backend`.
-import type { Unpublished } from "../../domains/profile/copies.ts";
+// The pages whose audiences are owed a publication (modules/page/copies.ts), in app.page_unpublished as `backend`.
+import type { Unpublished } from "../../modules/page/copies.ts";
 import type { Pool } from "./pool.ts";
 
 /** Longer than a save takes, so one still under way ends its own row. */

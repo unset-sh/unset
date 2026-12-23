@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { testApp } from "../../server/http/test-deps/app.ts";
+import { testApp } from "../../app-tests/test-deps/app.ts";
 
 test("the test app builds with no fakes given", () => {
   expect(() => testApp()).not.toThrow();

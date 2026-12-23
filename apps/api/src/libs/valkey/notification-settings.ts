@@ -1,15 +1,15 @@
-// Delivery's copy of each member's notification settings (domains/notifications/settings.ts), in the cache Valkey or,
+// Delivery's copy of each member's notification settings (modules/preferences/notification-settings/settings.ts), in the cache Valkey or,
 // without one, this process. A copy lives an hour, or five minutes when the space could not be read, and is replaced
 // by a save; the record in the member's space stays the truth. A dropped copy leaves a fence for a minute, longer than
 // any read of the space may take, so a read that started before the drop cannot fill it with what it read.
-import type { Did } from "../../domains/identity/index.ts";
+import type { Did } from "../../shared/identity/index.ts";
 import {
   type Cached,
   type Choice,
   parseSource,
   type SettingsCache,
   type Source,
-} from "../../domains/notifications/settings.ts";
+} from "../../modules/preferences/notification-settings/settings.ts";
 import type { ValkeyClient } from "./client.ts";
 
 export const READ_TTL_MS = 60 * 60_000;

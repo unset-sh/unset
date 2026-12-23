@@ -1,7 +1,7 @@
-// Each member's running places (domains/plugins `RunSlots`) on Valkey, so every API process that starts runs shares them.
+// Each member's running places (modules/plugins `RunSlots`) on Valkey, so every API process that starts runs shares them.
 // A sorted set per member holds one lease per run, scored by when it expires, so nothing sweeps and a lost release frees
 // itself.
-import { MAX_RUNS_PER_MEMBER, type RunSlots } from "../../domains/plugins/index.ts";
+import { MAX_RUNS_PER_MEMBER, type RunSlots } from "../../modules/plugins/broker.ts";
 import type { ValkeyClient } from "./client.ts";
 
 // Drops what expired, by the server's clock, then adds the lease if a place is left. Only a lease that was added moves

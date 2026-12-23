@@ -1,11 +1,11 @@
 // A community's card tabs: the group's own page and cards (sh.unset.actor.page/self, sh.unset.card) in one of its
-// spaces of type sh.unset.community, keyed by the tab's name (domains/communities/tabs.ts). Read from the host's space
+// spaces of type sh.unset.community, keyed by the tab's name (modules/communities/tabs.ts). Read from the host's space
 // index (org.atgrp.internal.listSpaceRecords), which asks the space's policy on every call: Public is publicRead, so
 // unset reads it as itself; every other tab is read with service auth the member's PDS signs, so the host alone
 // decides who is in. A space nobody has written to yet is not there, and reads as an empty tab.
-import type { Did } from "../../../domains/identity/index.ts";
-import { CARD_COLLECTION, publicPage, type PublicRecordRead } from "../../../domains/page/public-page.ts";
-import { PAGE_COLLECTION } from "../../../domains/page/visibility.ts";
+import type { Did } from "../../../shared/identity/index.ts";
+import { CARD_COLLECTION, publicPage, type PublicRecordRead } from "../../../shared/documents/public-page.ts";
+import { PAGE_COLLECTION } from "../../../shared/documents/visibility.ts";
 import type {
   CommunityTab,
   CommunityTabsPort,

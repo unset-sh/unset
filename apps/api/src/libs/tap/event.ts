@@ -6,7 +6,7 @@
 // nested too deep to handle is treated the same, and of a main page only the plain fields, its visibility among them:
 // the depth is checked before the parse, and what lies below those fields is never parsed.
 import { fromJson, recordSchema } from "@unset-sh/lexicons";
-import { cutBelow, nestedTooDeep } from "../../shared/json-depth.ts";
+import { cutBelow, nestedTooDeep } from "../../utils/json-depth.ts";
 
 export type TapEvent =
   | {

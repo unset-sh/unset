@@ -9,8 +9,8 @@ import { isIP } from "node:net";
 import type { BetterAuthPlugin, StandardSchemaV1 } from "better-auth";
 import { createAuthEndpoint, sessionMiddleware } from "better-auth/api";
 import { makeSignature } from "better-auth/crypto";
-import type { AuthzFacts } from "../../domains/authz/index.ts";
-import { type Did, MAX_ACCOUNT_NAME, parseDid } from "../../domains/identity/index.ts";
+import type { AuthzFacts } from "../../shared/authz/index.ts";
+import { type Did, MAX_ACCOUNT_NAME, parseDid } from "../../shared/identity/index.ts";
 import {
   BROWSER_NONCE,
   type FinishFailure,
@@ -67,7 +67,7 @@ function withNonce<K extends string>(key: K, max: number): StandardSchemaV1<Reco
   };
 }
 
-/** The longest browser name a session keeps (domains/identity/device-label.ts). */
+/** The longest browser name a session keeps (utils/device-label.ts). */
 const DEVICE_MAX = 100;
 
 type CallbackBody = { query: string; nonce: string; device?: string; address?: string };

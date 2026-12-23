@@ -9,14 +9,14 @@ import {
   type DeletionRequest,
   type DeletionRequestsPort,
 } from "../../modules/account/contracts.ts";
-import type { SendMail } from "../../modules/confirmation/contracts.ts";
+import type { SendMail } from "../../modules/security/confirmation/contracts.ts";
 import { type Auth, deletionRequestKey, FIRST_PASSKEY_SIGN_IN_S } from "./better-auth.ts";
 import { changeGate } from "./confirmations.ts";
 
 const MAIL_DEADLINE_MS = 10_000;
 
 export type DeletionRequestOptions = {
-  /** Tells the member's sessions, all but `sessionId`, that a deletion was asked for (domains/notifications). */
+  /** Tells the member's sessions, all but `sessionId`, that a deletion was asked for (shared/notifications.ts). */
   readonly announce: (userId: string, sessionId: string) => Promise<void>;
   readonly sendMail: SendMail | undefined;
   /** Runs `work` while no other deletion or cancel for `userId` runs (a per-member advisory lock). */

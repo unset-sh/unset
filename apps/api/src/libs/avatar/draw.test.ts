@@ -1,7 +1,7 @@
 // The drawing port over the real @unset-sh/avatar and @unset-sh/rendering: four 512 x 512 PNGs for a DID, the same
 // bytes every time, a different picture for each shape and theme.
 import { describe, expect, test } from "bun:test";
-import type { Did } from "../../domains/identity/index.ts";
+import type { Did } from "../../shared/identity/index.ts";
 import { drawAvatar } from "./draw.ts";
 
 const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;

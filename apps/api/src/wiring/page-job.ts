@@ -1,13 +1,13 @@
-// The page job: finishes and repairs members' pages inside the API (server/jobs/page-job.ts), over the same stores, page
+// The page job: finishes and repairs members' pages inside the API (modules/page/page-job.ts), over the same stores, page
 // lock and picture checks as the requests. It is prompted when a request leaves something undone, and looks every few
 // seconds for the pages that are due, which the indexer, an unfinished change or a process that died left in Postgres.
 import { countProfileLevels, createProfileLevels, createStandings, ERASED } from "../libs/postgres/authorizer.ts";
 import { createEligibility } from "../libs/postgres/eligibility.ts";
 import { type PageChanges, STUCK_TRIES } from "../libs/postgres/page-changes.ts";
 import type { Pool } from "../libs/postgres/pool.ts";
-import { type Did, parseDid } from "../domains/identity/index.ts";
-import { checkAccounts } from "../server/jobs/account-checks.ts";
-import { reportPageTry, syncPage, tryPage } from "../server/jobs/page-job.ts";
+import { type Did, parseDid } from "../shared/identity/index.ts";
+import { checkAccounts } from "../modules/account/account-checks.ts";
+import { reportPageTry, syncPage, tryPage } from "../modules/page/page-job.ts";
 import { type Logger, warnOf } from "../shared/log/index.ts";
 import type { AuthzWiring } from "./authz.ts";
 import type { Images } from "./images.ts";

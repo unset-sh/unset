@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { Did } from "../../domains/identity/index.ts";
+import type { Did } from "../../shared/identity/index.ts";
 import { verifyEnvelope } from "@unset-sh/chat-envelope";
 import { createTicketSigner } from "../chat-server/index.ts";
 import type { Localpart } from "../../domains/chat/account.ts";

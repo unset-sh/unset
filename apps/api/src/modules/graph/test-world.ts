@@ -1,0 +1,148 @@
+// Test support: an in-memory stand-in for members' private spaces, inboxes, lists and public repos, as the graph's ports.
+import type { Did } from "../../shared/identity/index.ts";
+import { createGraph, type GraphPorts } from "./graph.ts";
+
+export const A = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
+export const B = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb" as Did;
+export const C = "did:plc:cccccccccccccccccccccccc" as Did;
+
+export function world(chatKeeps = true) {
+  const own = new Map<string, unknown>(); // did collection rkey
+  const repo = new Map<string, unknown>(); // did collection rkey, the public repo
+  const spaces = new Map<string, unknown>(); // space writer collection rkey
+  const lists = new Map<string, Set<string>>(); // did type
+  const told: string[] = [];
+  const pending: Did[] = [];
+  const ahead = new Set<Did>(); // members a change under way asked a visit for
+  const chat: string[] = [];
+  const gone = new Set<string>(); // members whose grant ended
+  const localMembers = new Set<Did>([A, B, C]);
+  const discoveryFailures = new Map<Did, "not_found" | "unavailable" | "unsupported">();
+  const ended = Promise.resolve({ ok: false as const, failure: "session_ended" as const });
+  let clock = 0;
+  let key = 0;
+  const ok = <T>(value: T) => Promise.resolve({ ok: true as const, value });
+  const list = (did: string, type: string) => {
+    const held = lists.get(`${did} ${type}`) ?? new Set<string>();
+    lists.set(`${did} ${type}`, held);
+    return held;
+  };
+  const ports: GraphPorts = {
+    own: {
+      get: (did, c, r) =>
+        gone.has(did) ? ended : ok(own.has(`${did} ${c} ${r}`) ? { value: own.get(`${did} ${c} ${r}`) } : null),
+      list: (did, c) =>
+        ok(
+          [...own]
+            .filter(([k]) => k.startsWith(`${did} ${c} `))
+            .map(([k, value]) => ({ rkey: k.split(" ")[2] as string, value })),
+        ),
+      put: (did, c, r, v) => ok(own.set(`${did} ${c} ${r}`, v)),
+      remove: (did, c, r) => ok(own.delete(`${did} ${c} ${r}`)),
+    },
+    foreign: {
+      put: (did, space, c, r, v) => ok(spaces.set(`${space} ${did} ${c} ${r}`, v)),
+      remove: (did, space, c, r) => ok(spaces.delete(`${space} ${did} ${c} ${r}`)),
+    },
+    members: {
+      ensure: (did, type) => ok(`at:space/${did}/${type}/self`),
+      add: (did, type, dids) => (gone.has(did) ? ended : ok(dids.forEach((d) => list(did, type).add(d)))),
+      remove: (did, type, dids) => (gone.has(did) ? ended : ok(dids.forEach((d) => list(did, type).delete(d)))),
+      list: (did, type) => ok([...list(did, type)]),
+      bar: (did, dids) => ok(dids.forEach((d) => list(did, "barred").add(d))),
+      barred: (did) => ok([...list(did, "barred")]),
+    },
+    reader: {
+      discoverInbox: (did) => {
+        const reason = discoveryFailures.get(did);
+        return Promise.resolve(
+          reason === undefined
+            ? { ok: true, space: `at:space/${did}/sh.unset.space.inbox/self` }
+            : { ok: false, reason },
+        );
+      },
+      read: (_viewer, space, repo, c, r) => {
+        const value = spaces.get(`${space} ${repo} ${c} ${r}`);
+        return Promise.resolve(value === undefined ? { ok: false, reason: "not_found" } : { ok: true, value });
+      },
+      list: (_viewer, space, repo, c) =>
+        Promise.resolve({
+          ok: true,
+          records: [...spaces]
+            .filter(([k]) => k.startsWith(`${space} ${repo} ${c} `))
+            .map(([k, value]) => ({ rkey: k.split(" ")[3] as string, value })),
+        }),
+      writers: (viewer, space, limit, cursor) =>
+        inPages([
+          ...new Set([...spaces.keys()].filter((k) => k.startsWith(`${space} `)).map((k) => k.split(" ")[1] as Did)),
+        ])(viewer, space, limit, cursor),
+    },
+    published: {
+      list: (did, c) =>
+        ok(
+          [...repo.keys()]
+            .filter((k) => k.startsWith(`${did} ${c} `))
+            .map((k) => ({ rkey: k.split(" ")[2] as string })),
+        ),
+      put: (did, c, r, v) => ok(repo.set(`${did} ${c} ${r}`, v)),
+      remove: (did, c, r) => ok(repo.delete(`${did} ${c} ${r}`)),
+    },
+    isMember: (did) => Promise.resolve(localMembers.has(did)),
+    tell: (to, reason, about) => {
+      told.push(`${reason} ${about} -> ${to}`);
+      return Promise.resolve();
+    },
+    untell: (to, reason, about) => {
+      const at = told.indexOf(`${reason} ${about} -> ${to}`);
+      if (at >= 0) told.splice(at, 1);
+      return Promise.resolve();
+    },
+    chat: (me, other, on) => {
+      chat.push(`${me} ${on ? "ignores" : "unignores"} ${other}`);
+      return Promise.resolve(chatKeeps);
+    },
+    pending: (did) => {
+      pending.push(did);
+      return Promise.resolve();
+    },
+    ahead: (did) => {
+      ahead.add(did);
+      return Promise.resolve(() => {
+        ahead.delete(did);
+        return Promise.resolve();
+      });
+    },
+    newKey: () => `k${key++}`,
+    now: () => `2026-12-02T00:00:${String(clock++).padStart(2, "0")}Z`,
+  };
+  return {
+    graph: createGraph(ports),
+    list,
+    own,
+    repo,
+    spaces,
+    ports,
+    told,
+    chat,
+    gone,
+    localMembers,
+    discoveryFailures,
+    pending,
+    ahead,
+  };
+}
+
+/** `writers` and their names a page at a time, as a space host lists them. */
+export const inPages =
+  (writers: readonly Did[]): GraphPorts["reader"]["writers"] =>
+  (_viewer, _space, limit, cursor) => {
+    const from = Number(cursor ?? 0);
+    const repos = writers.slice(from, from + limit);
+    return Promise.resolve({
+      ok: true,
+      repos,
+      ...(repos.length === 0 ? {} : { cursor: String(from + repos.length) }),
+    });
+  };
+
+export const inboxOf = (did: Did) => `at:space/${did}/sh.unset.space.inbox/self`;

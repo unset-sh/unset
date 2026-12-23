@@ -1,7 +1,7 @@
 import { afterAll, beforeEach, expect, test } from "bun:test";
 import { Secret } from "@unset-sh/server-kit";
-import { parseDid, type Did } from "../../domains/identity/index.ts";
-import type { PluginData } from "../../domains/plugins/index.ts";
+import { parseDid, type Did } from "../../shared/identity/index.ts";
+import type { PluginData } from "../../modules/plugins/broker.ts";
 import { guardedFetch } from "../egress/library-fetch.ts";
 import { fakeResolver, loopbackDial } from "../egress/remote.fake.ts";
 import { createNetGuardWith } from "../egress/request.ts";

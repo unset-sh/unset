@@ -1,9 +1,9 @@
 // What the community routes call: founding one on the group host for the caller. No Elysia here.
-import type { Did } from "../../domains/identity/index.ts";
-import type { PublicCard } from "../../domains/page/public-page.ts";
-import type { CardRepo } from "../../domains/page/card-repo.ts";
-import type { JoinForm } from "../../domains/communities/join-form.ts";
-import type { RoleTab, TabName } from "../../domains/communities/tabs.ts";
+import type { Did } from "../../shared/identity/index.ts";
+import type { PublicCard } from "../../shared/documents/public-page.ts";
+import type { CardRepo } from "../../shared/documents/card-repo.ts";
+import type { JoinForm } from "./join-form.ts";
+import type { RoleTab, TabName } from "./tabs.ts";
 
 export type { JoinForm };
 

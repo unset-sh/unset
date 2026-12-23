@@ -1,6 +1,6 @@
 // A picture sent to the group host as the group, for a record of the group's to hold: a tab's picture (tab-store.ts) or
 // the community's avatar (membership.ts).
-import type { StoredFile } from "../../../domains/image/image.ts";
+import type { StoredFile } from "../../../shared/records/image.ts";
 import type { OAuthSession } from "@atproto/oauth-client";
 
 const isStoredFile = (blob: unknown): blob is StoredFile => {

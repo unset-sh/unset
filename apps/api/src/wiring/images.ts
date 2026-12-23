@@ -1,16 +1,16 @@
 // Reading pictures: from members' repos and spaces, each passing the upload's check before it is served
-// (domains/image/served.ts), with the check's verdicts cached in Valkey when there is one.
+// (modules/image/served.ts), with the check's verdicts cached in Valkey when there is one.
 import { createPublicImages } from "../libs/atproto/public-image.ts";
 import { createPrivateImages } from "../libs/atproto/pds/space-repo.ts";
 import { atproto, guardedFetch, libraryFetch } from "../libs/egress/index.ts";
 import { createImageWorker } from "../libs/image-worker/create.ts";
 import { keepConversions } from "../libs/image-worker/kept.ts";
 import { createCheckVerdicts } from "../libs/valkey/image-drafts.ts";
-import { MAX_FILE_BYTES } from "../domains/image/image.ts";
-import { checkedRead } from "../domains/image/served.ts";
-import { IMAGE_COLLECTION } from "../domains/page/page-commit.ts";
-import { PROFILE_COLLECTION } from "../domains/profile/profile.ts";
-import { MAIN_PAGE } from "../domains/page/visibility.ts";
+import { MAX_FILE_BYTES } from "../shared/records/image.ts";
+import { checkedRead } from "../modules/image/served.ts";
+import { IMAGE_COLLECTION } from "../shared/documents/page-commit.ts";
+import { PROFILE_COLLECTION } from "../shared/records/profile.ts";
+import { MAIN_PAGE } from "../shared/documents/visibility.ts";
 import { createPictureCheck } from "./picture-check.ts";
 import type { PrivateImagesPort } from "../modules/image/contracts.ts";
 import { warnOnFailure } from "../shared/log/index.ts";

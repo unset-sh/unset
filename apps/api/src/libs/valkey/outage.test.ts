@@ -1,7 +1,7 @@
 // What the Valkey stores do while Valkey is down, silent or back again: a real Valkey behind a TCP relay that the test
 // cuts, mutes and restores. Fails, never skips, without one (VALKEY_URL, VALKEY_PASSWORD).
 import { afterEach, expect, test } from "bun:test";
-import type { Did } from "../../domains/identity/index.ts";
+import type { Did } from "../../shared/identity/index.ts";
 import { Secret } from "@unset-sh/server-kit";
 import { createAgentBudget } from "./agent-budget.ts";
 import { clientOf } from "./client.ts";

@@ -38,7 +38,7 @@ with the [access instructions](../../packages/authz/AGENTS.md) for resource acce
   records apart from private app data. Projections are not authoritative backups. Lexicons live in `packages/lexicons`.
 - Chat: the API signs tickets and answers chat-door envelopes (domains/chat); keep device keys, origins, sessions apart.
 - The API stores no files ([media bucket](docs/libs.md#chat-media-bucket-libsmedia-bucket)). Its
-  background work is [BullMQ jobs](docs/libs.md#background-jobs-libsvalkeyjobsts) and [housekeeping](docs/libs.md#startup-and-hourly-housekeeping-serverjobscleanupts) on a timer (until N29). Plugin events (until N15) and Tap (until N34) stay in their own processes.
+  background work is [BullMQ jobs](docs/libs.md#background-jobs-libsvalkeyjobsts) and [housekeeping](docs/libs.md#startup-and-hourly-housekeeping-wiringcleanupts) on a timer (until N29). Plugin events (until N15) and Tap (until N34) stay in their own processes.
 
 ## PostgreSQL and Drizzle
 

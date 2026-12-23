@@ -2,7 +2,7 @@
 // of members' public records, never authoritative: a record it lacks may simply not be indexed yet, so `missing` is not
 // a "not found" and the caller asks the member's PDS. `hidden` and `unavailable` are answers: neither is read elsewhere.
 import { SHARED_VISIBILITIES } from "@unset-sh/authz/visibility";
-import type { PersonCandidate } from "../../domains/profile/people.ts";
+import type { PersonCandidate } from "../../modules/search/people.ts";
 import type { Pool } from "./pool.ts";
 
 /** A Lexicon `datetime` (RFC 3339 with a zone); Postgres still checks the date exists before it is read as one. */

@@ -1,6 +1,6 @@
 // The chat side of the unset.sh account's lifecycle (states in account.ts): lock, unlock and erase through the
 // homeserver's client API (libs/chat-server), and for erase the chat door's rows and key copy (libs/chat-door).
-import type { Did } from "../identity/index.ts";
+import type { Did } from "../../shared/identity/index.ts";
 import type { ChatAccountStore, ChatServer, Localpart } from "./account.ts";
 import type { DeleteChatMedia } from "./media.ts";
 import { TICKET_LIFETIME_S } from "./ticket.ts";

@@ -28,7 +28,7 @@ Load the matching guidance before the relevant work.
   cases, to go back to; a rule changed here changes there. It gets the level Postgres holds, never one from a caller.
 - Writing a level: take the page's lock, ask `readingNow` before reading the page, and queue the page before the first
   write. A check afterwards does not help when the process dies first.
-- Who may read a page whose record says public or signed-in is decided in apps/api `domains/authz/public-page.ts` alone, also for
+- Who may read a page whose record says public or signed-in is decided in apps/api `shared/authz/public-page.ts` alone, also for
   someone with no account here and for the listings search engines get. Whatever else shows part of a page to someone
   other than its owner asks its `mayOpen` first, a page for an audience included.
 - The application database remains authoritative. Relationship projections need explicit permitted writers, reconciliation and partial-failure handling; cross-system writes are not atomic.
@@ -38,7 +38,7 @@ Load the matching guidance before the relevant work.
 ## Organisation-scoped grants
 
 The model holds only what the API writes today: profiles, accounts and plugin installations (`plugins.fga`, written
-by apps/api domains/plugins). Organisations, roles, communities, modules
+by apps/api modules/plugins). Organisations, roles, communities, modules
 and entitlements were drafted and removed until a feature writes them; git history has the draft. Alex's rules
 for them (2026-11-30) still hold: a grant on an organisation's object counts only for that organisation's members
 (no outside guests for now), an object's or role's organisation is fixed once created, and the first writer reads

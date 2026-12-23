@@ -1,6 +1,6 @@
 // Test support: a background job's app as a process of its own (test-page-app.ts, test-graph-app.ts), to kill, pause and
 // start beside another, with what it logged. A line on its stdin prompts for the member it names.
-import type { Did } from "../domains/identity/index.ts";
+import type { Did } from "../shared/identity/index.ts";
 
 export function startProcess(file: string, options: object) {
   const child = Bun.spawn([process.execPath, `${import.meta.dir}/${file}`], {

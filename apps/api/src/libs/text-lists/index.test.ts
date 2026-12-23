@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { blockedAddress, termHits } from "../../domains/text-safety/lists.ts";
+import { blockedAddress, termHits } from "../../shared/text-safety/lists.ts";
 import { createLogger } from "../../shared/log/index.ts";
 import { loadListFile, watchListFile } from "./index.ts";
 

@@ -1,9 +1,9 @@
 // The profile routes' request and response schemas.
 import { t } from "elysia";
-import { FieldProblem, Problem } from "../../server/http/problem.ts";
-import { cardSchema } from "../../server/http/card-schema.ts";
-import { CidOrNew } from "../../server/http/document-schema.ts";
-import { closed, HandleNames, Layout, Style } from "../../server/http/schema.ts";
+import { FieldProblem, Problem } from "../../shared/http/problem.ts";
+import { cardSchema } from "../../shared/http/card-schema.ts";
+import { CidOrNew } from "../../shared/http/document-schema.ts";
+import { closed, HandleNames, Layout, Style } from "../../shared/http/schema.ts";
 
 /** The path's actor: a DID (at most 2048 characters) or a handle (at most 253). */
 export const ActorParam = closed({
@@ -57,7 +57,7 @@ export const PublicProfileBody = closed({
   /** The member is new, still under the new-account limits (GET /me/trust); shown beside their name. */
   newMember: t.Optional(t.Literal(true)),
   /**
-   * How the page meets search (domains/profile/discoverability.ts `searchPresence`): `indexable` only for a public page
+   * How the page meets search (modules/profile/discoverability/discoverability.ts `searchPresence`): `indexable` only for a public page
    * whose member let search engines list it, and the member's search title and description once they opted into
    * search engines or AI search. A read of the choices that fails answers not indexable and no override.
    */
