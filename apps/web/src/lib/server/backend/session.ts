@@ -74,10 +74,15 @@ export function createSession(client: BackendClient) {
       }),
 
     /** The DID of a live session, when it ends unless used again, whether the member's email is confirmed, and the
-     * legal versions they last agreed to (null: never), or null for none. Throws an AppError when backend cannot answer. */
-    memberOf: (token: string, deadline: AbortSignal) =>
+     * legal versions they last agreed to (null: never), or null for none. Throws an AppError when backend cannot answer.
+     * With `use` false the question is no use of the session, whose end stays (the API's `SESSION_USE`). */
+    memberOf: (token: string, deadline: AbortSignal, use = true) =>
       call(async () => {
-        const result = await api.me.session.get(as(token, deadline));
+        const { headers, fetch } = as(token, deadline);
+        const result = await api.me.session.get({
+          headers: use ? headers : { ...headers, "session-use": "none" },
+          fetch,
+        });
         if (!result.error) {
           const { did, expiresAt, email, legal } = result.data;
           if (!futureExpiry(expiresAt) || !isEmailStatus(email)) throw new AppError("service.unavailable");

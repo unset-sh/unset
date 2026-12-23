@@ -249,7 +249,7 @@ export function plugin({
           description:
             "Wraps Better Auth's `auth.api.getSession` (no cookie cache) as a cheap signed-in check that answers " +
             "the DID and the session's current end, which moves forward while it is used, so web's cookie can end " +
-            "with it. `email` is their PDS's answer on whether the email is confirmed, cached for 15 minutes and " +
+            "with it. With the header `session-use: none` the question counts as no use. `email` is their PDS's answer on whether the email is confirmed, cached for 15 minutes and " +
             "asked again when older (shared/identity/email.ts). Web never sees Better Auth's session or user objects.",
           tags: ["auth"],
         },

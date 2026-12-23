@@ -1,6 +1,6 @@
 // Who is asking: the gate's session read. The session cookie holds backend's token, and backend says whose it is; a page
 // read may reuse that answer for SESSION_FRESH_MS (session-cache.ts), anything else asks backend. A token backend no
-// longer knows is cleared here.
+// longer knows is cleared here, except by a request that only asks.
 import type { RequestEvent } from "@sveltejs/kit";
 import type { EmailStatus, LegalVersions } from "../accounts/index.ts";
 import { services } from "../compose.ts";
@@ -21,29 +21,32 @@ const reads = (request: Request): boolean => request.method === "GET" || request
 type Asking = Pick<RequestEvent, "request" | "cookies" | "locals">;
 
 /**
- * The member this request's session cookie belongs to, or undefined; throws when backend cannot say. `asksBackend`: no
- * answer kept from an earlier read will do (RoutePolicy `sessionNow`). A cookie it
- * renews or removes is kept on `locals` too, for an answer no route gives (hooks.server.ts).
+ * The member this request's session cookie belongs to, or undefined; throws when backend cannot say. `checks`: the
+ * request only asks whether they are signed in (RoutePolicy `sessionCheck`), so no kept answer will do, and it neither
+ * renews the session nor touches the cookie. A cookie renewed or removed here is kept on `locals` too, for an answer no route
+ * gives (hooks.server.ts).
  */
 export async function memberOf(
   { request, cookies, locals }: Asking,
   deadline: AbortSignal,
-  asksBackend = false,
+  checks = false,
 ): Promise<Member | undefined> {
   const token = cookieValue(request.headers.get("cookie"), "session");
   if (token === null) return undefined;
   const { accounts, sessions } = services();
-  const kept = reads(request) && !asksBackend ? sessions.fresh(token) : undefined;
-  const found = kept ?? (await accounts.memberOf(token, deadline));
+  const kept = reads(request) && !checks ? sessions.fresh(token) : undefined;
+  const found = kept ?? (await accounts.memberOf(token, deadline, !checks));
   if (found === null) {
     sessions.forget(token);
+    // This answer may arrive after another tab has signed in: it would remove that sign-in's cookie, of the same name.
+    if (checks) return undefined;
     dropCookie(cookies, "session");
     locals.sessionCookie = sessionCookieLine(cookies, null);
     return undefined;
   }
   // The cookie ends when the session does. Backend moves its end forward while it is used (at most once a day), so
   // the cookie is sent again whenever that end moves; setting it only at sign-in would sign an active member out.
-  if (kept === undefined) {
+  if (kept === undefined && !checks) {
     if (!reads(request)) sessions.forget(token);
     if (!reads(request) || sessions.keep(token, found)) {
       const expires = new Date(found.expiresAt);

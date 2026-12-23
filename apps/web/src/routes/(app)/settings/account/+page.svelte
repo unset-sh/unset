@@ -1,6 +1,7 @@
 <script lang="ts">
   import SignOutNote from "#lib/shell/sign-out-note.svelte";
   import { asOpened } from "#lib/shell/opened-for.ts";
+  import { SHELL_TEXT } from "#lib/shell/nav.ts";
   import { settingsTitle } from "#lib/shell/settings.ts";
   // Settings › Account: the member's identity, a link to their sign-in server, signing out and deleting the unset.sh
   // account. Both are plain forms; with script, Delete stays off until the typed handle (or DID) matches and asks once
@@ -346,6 +347,7 @@
         {clearRecords
           ? "Your unset account goes, and so do your page, cards, pictures, follows and friends in your account. Nobody can bring them back."
           : "Your unset account goes. Your page, cards and pictures stay with your account provider."}
+        {SHELL_TEXT.signOutNote}
       </AlertDialog.Description>
     </AlertDialog.Header>
     <AlertDialog.Footer>

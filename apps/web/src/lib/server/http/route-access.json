@@ -393,7 +393,7 @@
     "group": "static",
     "limit": "default",
     "session": "optional",
-    "sessionNow": true
+    "sessionCheck": true
   },
   "/report": {
     "group": "public",

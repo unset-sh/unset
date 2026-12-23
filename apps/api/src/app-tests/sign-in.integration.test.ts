@@ -45,7 +45,7 @@ import { exportMember, spacesOf } from "../modules/account/export.ts";
 import type { Localpart } from "../domains/chat/account.ts";
 import type { EmailAnswer } from "../shared/identity/email.ts";
 import { routeAuthz } from "../shared/http/route-guards.ts";
-import { type Did, IdentityError, parseDid } from "../shared/identity/index.ts";
+import { type Did, IdentityError } from "../shared/identity/index.ts";
 import { Secret } from "@unset-sh/server-kit";
 import { createChat } from "../modules/chat/service.ts";
 import { createChatAccountMaker, LOCALPART } from "../domains/chat/account.ts";
@@ -2257,6 +2257,29 @@ describe("sign-in and session", () => {
     // Past its end: refused.
     await admin(`UPDATE auth.session SET "expiresAt" = now() - interval '1 second' WHERE token = '${stored}'`);
     expect(await whoami(token)).toBe(401);
+  });
+
+  test("a check that is no use of the session leaves its end where it is, however often it is asked", async () => {
+    const token = await signIn(DID_B);
+    const stored = String(token.split(".")[0]);
+    const end = () =>
+      admin(`SELECT "expiresAt"::text || ' ' || "updatedAt"::text FROM auth.session WHERE token = '${stored}'`);
+    const check = async (headers: Record<string, string>) => {
+      const response = await call("GET", "/me/session", { headers: { ...bearer(token), ...headers } });
+      return response.status === 200 ? ((await response.json()) as { expiresAt: string }).expiresAt : response.status;
+    };
+    // Two days after its renewal, when any use renews it.
+    await admin(`UPDATE auth.session SET "expiresAt" = now() + interval '5 days' WHERE token = '${stored}'`);
+    const before = await end();
+    const answers = new Set<unknown>();
+    for (let asked = 0; asked < 20; asked += 1) answers.add(await check({ "session-use": "none" }));
+    expect(await end()).toBe(before);
+    expect(answers.size).toBe(1);
+    // The same question as a use renews it.
+    await check({});
+    expect(await end()).not.toBe(before);
+    await admin(`UPDATE auth.session SET "expiresAt" = now() - interval '1 second' WHERE token = '${stored}'`);
+    expect(await check({ "session-use": "none" })).toBe(401);
   });
 
   test("web gets a signed token; the raw token stored in the database is refused on its own", async () => {

@@ -395,8 +395,9 @@ as a visitor's. This guards against a mix-up, not an attack: backend still autho
 
 Signing out in one tab signs out every tab of that browser; other browsers and devices stay signed in. A window shows
 its member's page only while it is certain they are still signed in (`src/lib/shell/every-tab.ts`). It asks
-`GET /session`, which always asks backend: 204 while the member it was opened for is signed in, 401 for nobody, 409 for
-somebody else. A yes counts for five minutes; a window in view asks every two, and any window when it is shown again or
+`GET /session`: 204 while the member it was opened for is signed in, 401 for nobody, 409 for somebody else. That always
+asks backend, and counts as no use of the session (`session-use: none`), so a tab left open keeps nobody signed in; it sets and removes no cookie. A
+yes counts for five minutes; a window in view asks every two, and any window when it is shown again or
 comes back online.
 
 The page a sign-out or an account deletion ends on tells the other tabs over a `BroadcastChannel`, naming no account.
