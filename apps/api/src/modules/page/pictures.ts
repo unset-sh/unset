@@ -98,7 +98,9 @@ export async function listPictures(
       if (file === undefined) continue;
       const picture = pictures.get(file.file) ?? { ...file, records: [], uses: [] };
       picture.records.push({ store, rkey: image.rkey, cid: image.cid });
-      for (const use of uses.get(imageUri(did, image.rkey)) ?? []) picture.uses.push(use);
+      // Its records in the two stores can share a key, and then the same cards name both.
+      for (const use of uses.get(imageUri(did, image.rkey)) ?? [])
+        if (!picture.uses.includes(use)) picture.uses.push(use);
       if (file.createdAt < picture.createdAt) picture.createdAt = file.createdAt;
       pictures.set(file.file, picture);
     }

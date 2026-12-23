@@ -186,8 +186,9 @@ function member(credentials: Credentials = "gone") {
         return row;
       };
       const moveInside = () => Promise.reject(new Error("no card has to move"));
+      const readPicture = () => Promise.reject(new Error("no card shows a picture"));
       return saveOwnedPages(
-        { public: theirs.repo, private: space, narrowings: { ...narrowings, begin }, moveInside },
+        { public: theirs.repo, private: space, narrowings: { ...narrowings, begin }, moveInside, readPicture },
         DID,
         [{ rkey: RKEY, cid: CID, delete: true }],
         NOW,

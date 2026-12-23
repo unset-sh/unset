@@ -121,8 +121,8 @@ app's nested metadata survives an edit; an entry the save removes or re-addresse
 - Kept as stored: the record's other fields (surface, `createdAt`), the content's other keys, and contact buttons of a
   kind this version does not know, after the written buttons in their stored order and counted toward the lexicon's
   limit.
-- No image is added by a content write: an image use must name a library image (uri and CID) already on the card, or a
-  draft the same save publishes. Pictures are reordered, removed or given another alt text or crop.
+- An image use must name a library image (uri and CID) already on the card or [another of the member's
+  own](#pictures-of-a-moved-card), or a draft the same save publishes. Pictures are reordered, removed or given another alt text or crop.
 - A pictures, projects or article card's `labels` (nudity, sexual, porn, graphic-media) are the record's self-labels,
   for the whole card as a Bluesky post's are: the write sets them, and a body without them removes them. Readers get
   only the values they know; web blurs or hides the card's pictures by each viewer's choice (Settings › Privacy).
@@ -375,6 +375,12 @@ A picture whose copy cannot be proven stays public. That is logged as `page.pict
 and stays owed: the page job tries again (`later`), or the next sign-in does when this one may not write to the space
 (`permission`). A try begins with a picture whatever the time, then goes on for five seconds. The space and the repo
 share no commit, so another app can still delete the copy after it was read back.
+
+A picture can come back the same way, as an editor's Undo sends the card as it was. A save that names a picture of the
+member's own its card does not list takes it from the store the card is in, or copies it there from the other one, in
+the card's commit (`own-pictures.ts`). The copy in the space has the key the picture had in the repo, and it gets that
+key again, so the address in a text still means it. Words name no version, so the picture is described by the words and
+shown whole. A picture that is someone else's, gone or being deleted is refused (`image_address`, `image_new`).
 
 A card names each picture by address and version (CID), and another app can replace the record at that address. A private
 picture is copied into the repo only as the version the card names. If it was replaced, nothing is published: a member

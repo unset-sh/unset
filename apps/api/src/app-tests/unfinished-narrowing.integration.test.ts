@@ -4248,6 +4248,107 @@ describe("a picture no public card shows any more", () => {
     await save(left, { rkey: OTHER, cid: await cidOf(left, OTHER), text: "New words", audience: "public" });
     await moved(left);
   });
+
+  describe("and is then put back", () => {
+    type Content = { readonly text: string; readonly images: readonly object[] };
+    const contentOf = (w: World, rkey = SECRET) =>
+      w.open.records.get(`${CARD_COLLECTION}/${rkey}`)?.content as Content | undefined;
+    const write = async (w: World, text: string, rkey = SECRET) =>
+      save(w, { rkey, cid: await cidOf(w, rkey), text, audience: "public" });
+    /** The pictures card's body as the editor read it. */
+    const bodyOf = async (w: World) => {
+      const card = (await w.own()).cards.find(({ rkey }) => rkey === SECRET) as unknown as { images: object[] };
+      return { kind: "pictures", images: card.images };
+    };
+
+    test("a text saved again as it was takes its picture from the library", async () => {
+      const w = await world(CARDS);
+      await asText(w, SECRET);
+      const before = contentOf(w) as Content;
+      const keys = pictureKeys(w.open);
+      await write(w, "Only words");
+      await moved(w);
+      expect((await write(w, before.text)).body).toMatchObject({ saved: [{ rkey: SECRET }], refused: [] });
+      expect(contentOf(w)).toEqual(before);
+      expect(pictureKeys(w.open)).toEqual(keys);
+      const library = await w.ask("/me/pictures");
+      expect(library.body.data).toMatchObject([{ uses: [{ store: "public", card: SECRET }] }]);
+      // Again and again leaves one copy in the space.
+      await write(w, "Only words");
+      await moved(w);
+    });
+
+    test("a picture undone on a pictures card, or on a card deleted meanwhile, comes back", async () => {
+      const w = await world(CARDS);
+      const content = await bodyOf(w);
+      const cid = await cidOf(w, SECRET);
+      await save(w, { rkey: SECRET, cid, content: { kind: "pictures", images: [] }, audience: "public" });
+      await moved(w);
+      const back = await save(w, { rkey: SECRET, cid: await cidOf(w, SECRET), content, audience: "public" });
+      expect(back.body).toMatchObject({ saved: [{ rkey: SECRET }], refused: [] });
+      expect(await bodyOf(w)).toEqual(content);
+      await deleteCard(w);
+      await moved(w);
+      const again = await save(w, { rkey: "", cid: "", content, audience: "public" });
+      expect(again.body).toMatchObject({ saved: [{ index: 0 }], refused: [] });
+      expect(pictureKeys(w.open)).toHaveLength(1);
+    });
+
+    test("one save may put it back on two cards", async () => {
+      const w = await world(CARDS);
+      await asText(w, SECRET);
+      const { text } = contentOf(w) as Content;
+      await write(w, "Only words");
+      const both = await save(
+        w,
+        { rkey: SECRET, cid: await cidOf(w, SECRET), text, audience: "public" },
+        { rkey: OTHER, cid: await cidOf(w, OTHER), text, audience: "public" },
+      );
+      expect(both.body).toMatchObject({ saved: [{ rkey: SECRET }, { rkey: OTHER }], refused: [], conflicts: [] });
+      expect(contentOf(w, OTHER)?.images).toEqual(contentOf(w)?.images);
+      expect(pictureKeys(w.open)).toHaveLength(1);
+    });
+
+    test("is taken from wherever it is when the member's server stopped before it was moved", async () => {
+      let at = 1;
+      for (; at < 30; at += 1) {
+        const w = await world(CARDS);
+        await asText(w, SECRET);
+        const before = contentOf(w) as Content;
+        const stop = w.gate.stopAt("before a write", at);
+        const saving = write(w, "Only words");
+        if ((await Promise.race([stop.reached.then(() => "stopped"), saving.then(() => "over")])) === "over") break;
+        w.gate.setAway(true);
+        stop.resume();
+        await saving;
+        w.gate.setAway(false);
+        expect((await write(w, before.text)).body).toMatchObject({ saved: [{ rkey: SECRET }], refused: [] });
+        await w.look();
+        await settle(w);
+        expect(contentOf(w)).toEqual(before);
+        expect(pictureKeys(w.open)).toHaveLength(1);
+      }
+      expect(at).toBeGreaterThan(1);
+      expect(at).toBeLessThan(30);
+    }, 60_000);
+
+    test("someone else's picture, one that never was and one being deleted stay refused", async () => {
+      const w = await world(CARDS);
+      await asText(w, SECRET);
+      const { text } = contentOf(w) as Content;
+      const [picture] = (await w.ask("/me/pictures")).body.data as { file: string }[];
+      await write(w, "Only words");
+      const refused = { saved: [], refused: [{ rkey: SECRET, code: "image_address" }] };
+      expect((await write(w, text.replace(w.owner, did("somebodyelse")))).body).toMatchObject(refused);
+      expect((await write(w, `![x](at://${w.owner}/${IMAGE_COLLECTION}/3jzfcijpj2zzz)`)).body).toMatchObject(refused);
+      const cid = await cidOf(w, SECRET);
+      w.gate.setAway(true);
+      expect((await w.ask(`/me/pictures/${picture?.file}?records=pic`, "DELETE")).status).toBe(202);
+      w.gate.setAway(false);
+      expect((await save(w, { rkey: SECRET, cid, text, audience: "public" })).body).toMatchObject(refused);
+      expect(pictureKeys(w.open)).toEqual([]);
+    });
+  });
 });
 
 describe("when a process loses the page's lease and another takes it", () => {

@@ -2,23 +2,28 @@
 // compare-and-swap and conflict rules are in docs/domains.md.
 import { cardVisibility, narrows, readVisibility, type Visibility } from "./visibility.ts";
 import { CARD_TYPES, type CardKind, type CardRules, fitsBoard } from "@unset-sh/card-grid";
-import {
-  documentCommit,
-  type CardWrite,
-  type CommitRefusal,
-  type DocumentWrite,
-  IMAGE_COLLECTION,
-  sameLayout,
-} from "./page-commit.ts";
+import { documentCommit, type CardWrite, type CommitRefusal, IMAGE_COLLECTION, sameLayout } from "./page-commit.ts";
 import type { Did } from "../identity/index.ts";
 import type { CardLoad, CardRepo, ListedRecord, SpaceCardRepo } from "./card-repo.ts";
 import { readOwnedStores, type StoreRead } from "./owned-stores.ts";
-import { heldLevels, heldPage, type Hold, letGo, levelHeld, type Narrowings } from "./narrowing.ts";
+import {
+  heldFor,
+  heldLevels,
+  heldPage,
+  type Hold,
+  letGo,
+  levelHeld,
+  type Narrowings,
+  pictureRow,
+} from "./narrowing.ts";
 import { CARD_COLLECTION, type CardLayout, cardRefs, PAGE_CARDS, parsedCard } from "./public-page.ts";
 import { type CardBody, ownerCardBody, type Surface, type UnknownCard } from "../records/card-kinds.ts";
 import { createDocument, saveDocument, type SaveDocumentCode, surfaceOf } from "./save-document.ts";
 import { type CardContent, createContent, imageKey, saveContent, type SaveContentCode } from "./save-content.ts";
-import type { ImageUse } from "../records/document.ts";
+import { type ImageUse, markdownImages } from "../records/document.ts";
+import { withoutInvisible } from "../records/member-text.ts";
+import { imageUris, namedImages } from "./card-pictures.ts";
+import { type NamedPicture, type NewPicture, type OtherPictures, takeOwnPictures } from "./own-pictures.ts";
 import { blobCid } from "@unset-sh/lexicons";
 import { acceptedCrop, type Crop, newImageRecord, parseImageRecord } from "../records/image.ts";
 import type { ConvertedImage } from "../records/image.ts";
@@ -233,7 +238,7 @@ type Step = {
   readonly write?: CardWrite;
   readonly layout?: CardLayout | null;
   /** The library images a content write adds, each with the CID its card's strong ref names. */
-  readonly images?: readonly { readonly write: DocumentWrite; readonly cid: string }[];
+  readonly images?: readonly NewPicture[];
 };
 
 /** The draft's reference in the answer: a create keeps the empty rkey it was sent with. */
@@ -272,7 +277,10 @@ function movedElsewhere(draft: DocumentDraft, stored: CardLayout | undefined): b
   );
 }
 
-/** `known`: the page as the caller read it to decide that these drafts belong in `repo`; absent, it is read here. */
+/**
+ * `known`: the page as the caller read it to decide that these drafts belong in `repo`; absent, it is read here.
+ * `other`: where a picture of theirs that `repo` lacks may be; absent, only `repo`'s own can be put back on a card.
+ */
 export async function saveOwnedDocuments(
   repo: CardRepo,
   did: Did,
@@ -281,6 +289,7 @@ export async function saveOwnedDocuments(
   pictures: DraftPictures = NO_DRAFTS,
   screen: TextScreen = OPEN_SCREEN,
   known?: PageAt,
+  other?: OtherPictures,
 ): Promise<OwnedSave> {
   const saved: { rkey: string; cid: string; index: number }[] = [];
   const deleted: DraftRef[] = [];
@@ -351,7 +360,17 @@ export async function saveOwnedDocuments(
         refused.push({ ...ref, code: "layout_invalid" });
         continue;
       }
-      const created = createDocument(draft.text, now, draft.surface);
+      const words = await wordPictures(repo, did, draft.text, undefined, other);
+      if (!words.ok) {
+        const stop = stoppedOf(words.failure);
+        if (stop === undefined) {
+          unsaved.push(ref);
+          continue;
+        }
+        unsaved.push(...steps.map(refOf), ...all.slice(index));
+        return answer(stop);
+      }
+      const created = createDocument(draft.text, now, draft.surface, words.uses);
       if (!created.ok) {
         refused.push({ ...ref, code: created.code });
         continue;
@@ -363,6 +382,7 @@ export async function saveOwnedDocuments(
         kind: "create",
         cid: "",
         write: { op: "create", rkey, record: created.record },
+        ...(words.images.length === 0 ? {} : { images: words.images }),
         ...placed,
       });
       continue;
@@ -377,7 +397,7 @@ export async function saveOwnedDocuments(
         refused.push({ ...ref, code: "surface_invalid" });
         continue;
       }
-      const published = await publishDrafts(repo, pictures, did, draft.content, now);
+      const published = await publishPictures(repo, pictures, did, draft.content, now, undefined, other);
       if (!published.ok) {
         if ("code" in published) {
           refused.push({ ...ref, code: published.code, field: published.field });
@@ -465,7 +485,7 @@ export async function saveOwnedDocuments(
       continue;
     }
     if ("content" in draft) {
-      const published = await publishDrafts(repo, pictures, did, draft.content, now);
+      const published = await publishPictures(repo, pictures, did, draft.content, now, card.value, other);
       if (!published.ok) {
         if ("code" in published) {
           refused.push({ ...ref, code: published.code, field: published.field });
@@ -524,7 +544,17 @@ export async function saveOwnedDocuments(
       steps.push({ index, rkey: draft.rkey, kind: "edit", cid: draft.cid, ...placed });
       continue;
     }
-    const next = saveDocument(card.value, draft.text, surface);
+    const words = await wordPictures(repo, did, draft.text, card.value, other);
+    if (!words.ok) {
+      const stop = stoppedOf(words.failure);
+      if (stop === undefined) {
+        unsaved.push(ref);
+        continue;
+      }
+      unsaved.push(...steps.map(refOf), ...all.slice(index));
+      return answer(stop);
+    }
+    const next = saveDocument(card.value, draft.text, surface, words.uses);
     if (!next.ok) {
       refused.push({ ...ref, code: next.code });
       continue;
@@ -535,6 +565,7 @@ export async function saveOwnedDocuments(
       kind: "edit",
       cid: draft.cid,
       write: { op: "update", rkey: draft.rkey, record: next.record },
+      ...(words.images.length === 0 ? {} : { images: words.images }),
       ...placed,
     });
   }
@@ -578,7 +609,10 @@ export async function saveOwnedDocuments(
     return answer();
   }
   // New library images go after the cards and the page, so the cards' answers keep their places in `records`.
-  const images = steps.flatMap((step) => step.images ?? []);
+  // Two cards may take up the same one.
+  const images = [
+    ...new Map(steps.flatMap((step) => step.images ?? []).map((image) => [image.write.rkey, image])).values(),
+  ];
   const writes = [...commit.writes, ...images.map((image) => image.write)];
   const written = await repo.applyWrites(did, writes, head);
   if (!written.ok) {
@@ -675,7 +709,7 @@ type Published =
       readonly ok: true;
       readonly content: CardContent;
       readonly added: ReadonlySet<string>;
-      readonly images: readonly { readonly write: DocumentWrite; readonly cid: string }[];
+      readonly images: readonly NewPicture[];
     }
   | {
       readonly ok: false;
@@ -696,7 +730,7 @@ async function publishDrafts(
   now: string,
 ): Promise<Published> {
   const published = new Map<string, ImageUse["image"]>();
-  const images: { write: DocumentWrite; cid: string }[] = [];
+  const images: NewPicture[] = [];
   const files = new Map<string, ConvertedImage>();
   let stored: Awaited<ReturnType<CardRepo["listRecords"]>> | undefined;
   for (const { field, use } of draftUses(content)) {
@@ -739,6 +773,53 @@ async function publishDrafts(
   };
 }
 
+/** `publishDrafts`, and the pictures of the member's own that the content names and the `stored` card does not. */
+async function publishPictures(
+  repo: CardRepo,
+  pictures: DraftPictures,
+  did: Did,
+  content: ContentWrite,
+  now: string,
+  stored: unknown,
+  other: OtherPictures | undefined,
+): Promise<Published> {
+  const published = await publishDrafts(repo, pictures, did, content, now);
+  if (!published.ok) return published;
+  const listed = new Set(namedImages(stored).map((image) => imageKey({ image, alt: "" })));
+  const named = namedImages(content).filter((image) => !listed.has(imageKey({ image, alt: "" })));
+  const own = await takeOwnPictures(repo, did, named, other);
+  if (!own.ok) return own;
+  return {
+    ...published,
+    added: new Set([...published.added, ...own.refs.map((image) => imageKey({ image, alt: "" }))]),
+    images: [...published.images, ...own.images],
+  };
+}
+
+/** The pictures of the member's own that `text` shows and the `stored` card does not list, described as the text does. */
+async function wordPictures(
+  repo: CardRepo,
+  did: Did,
+  text: string,
+  stored: unknown,
+  other: OtherPictures | undefined,
+): Promise<
+  | { readonly ok: true; readonly uses: readonly ImageUse[]; readonly images: readonly NewPicture[] }
+  | { readonly ok: false; readonly failure: StoreFailure }
+> {
+  const listed = imageUris(stored);
+  const shown = markdownImages(withoutInvisible(text)).filter(({ src }) => !listed.has(src));
+  const own = await takeOwnPictures(
+    repo,
+    did,
+    shown.map(({ src }): NamedPicture => ({ uri: src })),
+    other,
+  );
+  if (!own.ok) return own;
+  const uses = own.refs.map((image) => ({ image, alt: shown.find(({ src }) => src === image.uri)?.alt ?? "" }));
+  return { ok: true, uses, images: own.images };
+}
+
 /** The member's two stores, and what keeps a card for fewer people from being written to the public one. */
 export type OwnedStores = {
   readonly public: CardRepo;
@@ -755,6 +836,13 @@ export type OwnedStores = {
     | { readonly ok: false; readonly stopped: Stopped }
     | { readonly ok: false; readonly conflict: true }
   >;
+  /** A picture's file from either store; undefined when it cannot be read. */
+  readonly readPicture: (
+    store: "public" | "private",
+    did: Did,
+    rkey: string,
+    cid: string,
+  ) => Promise<Uint8Array | undefined>;
 };
 
 /** The cards a save deletes, each held to its owner until it is known what became of it. */
@@ -1025,6 +1113,11 @@ export async function saveOwnedPages(
     return { at: mine.map(({ index }) => index), drafts: mine.map(({ draft }) => draft) };
   });
   const [open, closed] = parts as [(typeof parts)[number], (typeof parts)[number]];
+  const picturesIn = (store: "public" | "private"): OtherPictures => ({
+    listRecords: (...asked) => stores[store].listRecords(...asked),
+    read: (...asked) => stores.readPicture(store, ...asked),
+    deleting: async (member, file) => heldFor(await stores.narrowings.of(member), pictureRow(file)) !== undefined,
+  });
   const none: OwnedSave = { saved: [], deleted: [], conflicts: [], refused: [], unsaved: [] };
   const answers = [
     open.drafts.length === 0
@@ -1037,6 +1130,7 @@ export async function saveOwnedPages(
           pictures,
           screens.public,
           repo?.ok === true ? repo.at : undefined,
+          picturesIn("private"),
         ),
     closed.drafts.length === 0
       ? none
@@ -1048,6 +1142,7 @@ export async function saveOwnedPages(
           pictures,
           screens.private,
           space.at,
+          picturesIn("public"),
         ),
   ];
   // Not sent, as the card is not the one the member opened.

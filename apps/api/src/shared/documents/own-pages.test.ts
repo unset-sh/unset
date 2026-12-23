@@ -19,6 +19,7 @@ const settled = {
     clear: () => Promise.reject(new Error("no change is unfinished")),
   },
   moveInside: () => Promise.reject(new Error("no card has to move")),
+  readPicture: () => Promise.reject(new Error("no picture is put back")),
 };
 
 const space = {

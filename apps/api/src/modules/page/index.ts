@@ -355,7 +355,9 @@ export function plugin({
           description:
             "One com.atproto.repo.applyWrites commit of the records that changed, swapped on the repo commit read " +
             "before them, so a write in between refuses it. Each named card's stored CID must still be the one the " +
-            "editor opened. A text or `surface` change updates that markdown card. `delete: true` deletes a " +
+            "editor opened. A text or `surface` change updates that markdown card; a picture its " +
+            "words show is one it lists or another of the caller's own (`image_address` otherwise). A picture of theirs that is in " +
+            "their other store is copied, as one chosen from their pictures is. `delete: true` deletes a " +
             "card of any kind and removes its page entries; nobody else sees it from the request on, and when the " +
             "deletion does not finish it is in `undeleted`: the server tries again (`again`), or, after a refusal, the " +
             "caller deletes it again or chooses who sees it. `place: true`, with a rkey, CID and an optional " +
@@ -371,7 +373,8 @@ export function plugin({
             "The record's other fields, the " +
             "content's other keys and contact buttons of a kind this version does not know are kept, the buttons " +
             "after the written ones. Its kind must be the stored card's (`kind_mismatch`). An image use names a " +
-            "library image already on the card (`image_new` otherwise), or a draft from `POST /me/images` as " +
+            "library image already on the card or another of the caller's own (`image_new` otherwise), or a draft " +
+            "from `POST /me/images` as " +
             "`{draft, alt, crop?}`: the save sends the draft's file to the caller's PDS and creates its library " +
             "image (sh.unset.embed.image) in the same commit as the card, one image per draft however often it is " +
             "used. A draft that expired or is not the caller's is `image_draft_missing`; a draft store that does not " +
@@ -433,6 +436,7 @@ export function plugin({
                 await pageChanges.enqueue(did);
                 return moveInside(moves, did, rkey, cid);
               },
+              readPicture: (...asked) => moves.files.read(...asked),
             },
             session.did,
             body.documents,

@@ -1,7 +1,7 @@
 // The next sh.unset.card record for a markdown document whose text or surface changed. A picture destination that is
 // not a listed image link, a browser blob: URL or an http(s) address included, is refused.
 import { fromJson, sh } from "@unset-sh/lexicons";
-import { markdownImageDestinations, parseDocument } from "../records/document.ts";
+import { type ImageUse, markdownImageDestinations, parseDocument } from "../records/document.ts";
 import { withoutInvisible } from "../records/member-text.ts";
 import { SURFACES, type Surface } from "../records/card-kinds.ts";
 import { CARD_COLLECTION, DOCUMENT_TYPE } from "./public-page.ts";
@@ -16,11 +16,15 @@ export function surfaceOf(value: unknown): Surface | undefined {
   return SURFACES.find((known) => known === surface);
 }
 
-/** `surface` absent keeps the stored one, a value this version may not know included. */
+/**
+ * `surface` absent keeps the stored one, a value this version may not know included. `added`: pictures the words show
+ * that the card does not list yet.
+ */
 export function saveDocument(
   existing: unknown,
   words: string,
   surface?: Surface,
+  added: readonly ImageUse[] = [],
 ):
   | { readonly ok: true; readonly record: Readonly<Record<string, unknown>> }
   | { readonly ok: false; readonly code: SaveDocumentCode } {
@@ -32,7 +36,7 @@ export function saveDocument(
   if (stored === undefined || content === undefined || content.$type !== DOCUMENT_TYPE) {
     return { ok: false, code: "document_invalid" };
   }
-  const next = { ...onlyShown(content, text), text };
+  const next = { ...onlyShown(content, text, added), text };
   let parsed: ReturnType<typeof card.$safeParse>;
   try {
     // Only what the edit writes is judged: the content with its new text and the surface; other stored fields are kept.
@@ -50,11 +54,18 @@ export function saveDocument(
  * `content` listing only the pictures `text` shows, which is what the lexicon says the list is: a picture whose place in
  * the words is gone is not public through a card nobody sees it on.
  */
-function onlyShown(content: Record<string, unknown>, text: string): Record<string, unknown> {
-  const { images, ...rest } = content;
+function onlyShown(
+  content: Record<string, unknown>,
+  text: string,
+  added: readonly ImageUse[],
+): Record<string, unknown> {
+  const { images = [], ...rest } = content;
   if (!Array.isArray(images)) return content;
   const shown = new Set(markdownImageDestinations(text));
-  const kept = images.filter((use) => shown.has(String(objectOf(objectOf(use)?.image)?.uri)));
+  const kept: unknown[] = [
+    ...(images as unknown[]).filter((use) => shown.has(String(objectOf(objectOf(use)?.image)?.uri))),
+    ...added,
+  ];
   return kept.length === 0 ? rest : { ...rest, images: kept };
 }
 
@@ -63,6 +74,7 @@ export function createDocument(
   words: string,
   now: string,
   surface?: Surface,
+  images: readonly ImageUse[] = [],
 ):
   | { readonly ok: true; readonly record: Readonly<Record<string, unknown>> }
   | { readonly ok: false; readonly code: SaveDocumentCode } {
@@ -70,7 +82,7 @@ export function createDocument(
   if (text.trim() === "") return { ok: false, code: "document_empty" };
   const record = {
     $type: CARD_COLLECTION,
-    content: { $type: DOCUMENT_TYPE, text },
+    content: { $type: DOCUMENT_TYPE, text, ...(images.length === 0 ? {} : { images }) },
     ...(surface === undefined ? {} : { surface }),
     createdAt: now,
   };

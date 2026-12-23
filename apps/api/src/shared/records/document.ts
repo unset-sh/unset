@@ -32,30 +32,37 @@ const READINGS: readonly Bun.markdown.Options[] = [
   { tables: false, noHtmlBlocks: true, noHtmlSpans: true },
 ];
 
+/** A picture in a text: its destination and its description, as plain words. */
+export type MarkdownImage = { readonly src: string; readonly alt: string };
+
 /**
- * The picture destinations in the text, in order: those of the first reading, then any another reading finds. Code and
- * links are not pictures.
+ * The pictures in the text, in order: those of the first reading, then any another reading finds. Code and links are
+ * not pictures.
  */
-export function markdownImageDestinations(text: string): readonly string[] {
-  const found: string[] = [];
+export function markdownImages(text: string): readonly MarkdownImage[] {
+  const found: MarkdownImage[] = [];
   const known = new Set<string>();
   for (const [i, options] of READINGS.entries()) {
-    const reading: string[] = [];
+    const reading: MarkdownImage[] = [];
     Bun.markdown.render(
       text,
       {
-        image: (_alt, { src }) => {
-          reading.push(src);
+        image: (alt, { src }) => {
+          reading.push({ src, alt });
           return "";
         },
       },
       options,
     );
-    for (const src of reading) if (i === 0 || !known.has(src)) found.push(src);
-    for (const src of reading) known.add(src);
+    for (const image of reading) if (i === 0 || !known.has(image.src)) found.push(image);
+    for (const { src } of reading) known.add(src);
   }
   return found;
 }
+
+/** The destinations of `markdownImages`. */
+export const markdownImageDestinations = (text: string): readonly string[] =>
+  markdownImages(text).map(({ src }) => src);
 
 function lexValue<T>(
   safeParse: (input: unknown) => { success: true; value: T } | { success: false },
