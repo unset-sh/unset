@@ -11,11 +11,13 @@ const deadline = () => AbortSignal.timeout(5000);
 
 /** Every call the API got, and the connection it came on. */
 const calls: { call: string; socket: Socket }[] = [];
+/** Whether a read's answer is lost too. */
+let lost = false;
 const api = createServer((req, res) => {
   calls.push({ call: `${req.method} ${req.url}`, socket: req.socket });
   req.resume().once("end", () => {
     // The work is done by now; the answer to a write never leaves.
-    if (req.method !== "GET") return res.destroy();
+    if (lost || req.method !== "GET") return res.destroy();
     res.writeHead(200, { "content-type": "application/json" });
     res.end(JSON.stringify({ members: [DID] }));
   });
@@ -31,6 +33,7 @@ afterAll(() => {
 });
 beforeEach(() => {
   calls.length = 0;
+  lost = false;
 });
 
 test.each<[string, string, () => Promise<unknown>]>([
@@ -42,10 +45,17 @@ test.each<[string, string, () => Promise<unknown>]>([
     () => web.cancelDeletion(TOKEN, "r1", deadline()),
   ],
   ["an ended session", "DELETE /me/sessions/s1", () => web.endDevice(TOKEN, "s1", deadline())],
-])("%s whose answer is lost is sent once and is unavailable", async (_what, call, write) => {
+])("%s whose answer is lost is sent once, and nobody can tell whether it was done", async (_what, call, write) => {
   await web.chosen(TOKEN, deadline());
-  await expect(write()).rejects.toThrow("service.unavailable");
+  await expect(write()).rejects.toThrow("http.outcome_unknown");
   expect(calls.map((each) => decodeURIComponent(each.call))).toEqual(["GET /me/chosen", call]);
+});
+
+test("a write that never reached the API is unavailable, and so is a read whose answer is lost", async () => {
+  const nobody = createBackendAccounts({ url: "http://127.0.0.1:1" });
+  await expect(nobody.setSafety(TOKEN, DID, "block", true, deadline())).rejects.toThrow("service.unavailable");
+  lost = true;
+  await expect(web.chosen(TOKEN, deadline())).rejects.toThrow("service.unavailable");
 });
 
 test("reads share one connection", async () => {

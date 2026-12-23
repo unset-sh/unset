@@ -315,6 +315,7 @@ beforeAll(async () => {
         announce: async (userId) => void announced.push(userId),
         sendMail: undefined,
         mailFailed: () => undefined,
+        warningOwed: () => undefined,
         // Its loss is not told, as when the connection went without a word: only the database can say no then.
         alone: (userId, work) =>
           withAdvisoryLock(

@@ -306,6 +306,33 @@ describe("the index compared with a member's PDS", () => {
     expect(await held()).toEqual({ self: { rev: READ, value: page("only-me") } });
   });
 
+  test("a repo put back to an earlier state takes back what the index had of a later one", async () => {
+    await apply(at("sh.unset.card", KEYS.gone, NEWER, text("made later")));
+    await apply(at("sh.unset.card", KEYS.same, NEWER, text("same")));
+    await apply(at("sh.unset.actor.page", "self", NEWER, page("only-me")));
+    // The PDS had these a day ago, so one that is at an earlier revision now has gone back.
+    await db.owner`UPDATE appview.record SET indexed_at = now() - interval '1 day' WHERE did = ${OWNER}`;
+    // Written while the PDS was read.
+    await apply(at("sh.unset.card", KEYS.later, NEWER, text("later")));
+    const done = await compare(
+      OWNER,
+      READ,
+      ["sh.unset.card", "sh.unset.actor.page"],
+      [
+        listed("sh.unset.card", KEYS.same, text("same")),
+        listed("sh.unset.actor.page", "self", page("public"), OTHER_CID),
+      ],
+    );
+    expect(done).toEqual({ removed: 1, corrected: 1 });
+    expect(await held()).toEqual({
+      [KEYS.same]: { rev: READ, value: text("same") },
+      [KEYS.later]: { rev: NEWER, value: text("later") },
+      self: { rev: READ, value: page("public") },
+    });
+    expect(await store().pageAfter(OWNER, READ, inTime())).toBe(false);
+    expect(await pageChanges()).toBe(1);
+  });
+
   test("text Postgres cannot hold drops the record, and leaves a main page its plain fields", async () => {
     await apply(at("sh.unset.card", KEYS.same, OLD, text("old")));
     await apply(at("sh.unset.card", KEYS.gone, OLD, text("deleted")));
