@@ -1,0 +1,189 @@
+// Test support: the API as someone meets it who signs in and sets up their profile (profile-setup.integration.test.ts).
+// Sessions, permissions, locks, erasures and rows are real, in Postgres, joined as the wiring joins them; the member's
+// PDS is libs/atproto/test-pds.ts, and the authorization server vouches for the DID the callback names.
+import { Secret } from "@unset-sh/server-kit";
+import { internalApi } from "../app.ts";
+import { testDeps, WEB_ORIGIN } from "../app-tests/test-deps/index.ts";
+import { didDocument, online, plcAnswering, TEST_PLC } from "../libs/atproto/identity.fake.ts";
+import type { Grant } from "../libs/atproto/oauth/grant.ts";
+import { createProfileStore } from "../libs/atproto/pds/profile-store.ts";
+import { createPrivatePages } from "../libs/atproto/pds/space-repo.ts";
+import { createPublicProfiles } from "../libs/atproto/public-profile.ts";
+import { callsTo, type PdsMember, type TestPds } from "../libs/atproto/test-pds.ts";
+import { createAuth, createAuthDatabase, createSessions } from "../libs/auth/index.ts";
+import { loopbackFetch } from "../libs/egress/test-loopback.ts";
+import { createAccountChecks } from "../libs/postgres/account-checks.ts";
+import { createAppviewIndex } from "../libs/postgres/appview-index.ts";
+import { createPostgresAuthorizer, createProfileLevels, createStandings } from "../libs/postgres/authorizer.ts";
+import { createErasedMembers } from "../libs/postgres/erased-members.ts";
+import { createMembers } from "../libs/postgres/members.ts";
+import { createPageNarrowings } from "../libs/postgres/page-narrowings.ts";
+import type { TestPostgres } from "../libs/postgres/test-database.ts";
+import { createProfiles } from "../modules/profile/operations.ts";
+import { createPublicPages } from "../shared/authz/public-page.ts";
+import { type Did, parseDid } from "../shared/identity/index.ts";
+import { createLogger } from "../shared/log/index.ts";
+import { recordInBoth } from "./authz.ts";
+import { memberSpaces } from "./graph.ts";
+import { wirePageCards } from "./page-cards.ts";
+import { createSignInFollowUps, withFollowUps } from "./sign-in-follow-ups.ts";
+
+const NONCE = `${"A".repeat(42)}Q`;
+const HOME = "https://pds.test";
+
+export async function startSetupApp(
+  postgres: TestPostgres,
+  database: string,
+  pds: TestPds,
+  members: readonly PdsMember[],
+) {
+  const log = createLogger({ service: "backend", commit: "0".repeat(40), env: "test", write: () => undefined });
+  const pool = await postgres.connectAs(database, "backend");
+  const lockPool = await postgres.connectAs(database, "backend");
+  const authDatabase = createAuthDatabase({
+    connection: await postgres.connectionAs(database, "backend_auth"),
+    max: 4,
+    connectTimeoutS: 5,
+  });
+  const facts = recordInBoth(createProfileLevels(pool), {
+    recordProfileOwner: () => Promise.resolve(),
+    recordAccountOwner: () => Promise.resolve(),
+    recordProfileVisibility: () => Promise.resolve(),
+    forgetMember: () => Promise.resolve(),
+  });
+  const pdsCall = callsTo(pds.url, members, log);
+  const erasedMembers = createErasedMembers(pool, { pool: lockPool, log }, (_did, work) =>
+    work(new AbortController().signal),
+  );
+  const grant: Pick<Grant, "signingIn" | "finish"> = {
+    signingIn: (work) => work(),
+    finish: async (query) => {
+      const did = parseDid(query.get("sub") ?? "");
+      if (did === null) return { ok: false, reason: "expired" };
+      await postgres.sql(
+        database,
+        `INSERT INTO app.oauth_session (did, sealed, client_kid, updated_at) VALUES ('${did}', 's1.k1.x', 'k1', now())
+           ON CONFLICT (did) DO NOTHING`,
+      );
+      return { ok: true, did };
+    },
+  };
+  const auth = createAuth({
+    database: authDatabase,
+    secret: new Secret("s".repeat(48)),
+    webOrigin: WEB_ORIGIN,
+    grant: grant as Grant,
+    facts,
+    erase: () => Promise.reject(new Error("no account is deleted here")),
+    returned: (did, signedUp) => erasedMembers.returned(did, signedUp),
+    clientMetadataFetch: () => Promise.resolve(new Response(null, { status: 404 })),
+    log,
+  });
+  const sessions = createSessions(auth, {
+    serializeErasure: (did, work) => erasedMembers.serialize(did, work),
+    askEmail: () => Promise.resolve("unknown_scope"),
+    disconnectAgents: () => Promise.resolve(),
+    log,
+  });
+  const directory = plcAnswering((did) => didDocument(did, HOME));
+  const narrowings = createPageNarrowings(pool);
+  const publicProfiles = createPublicProfiles(
+    online({
+      index: createAppviewIndex(pool),
+      narrowings,
+      fetch: (input, init) => {
+        const url = new URL(input instanceof Request ? input.url : input);
+        if (url.origin === TEST_PLC.origin) return directory(input, init);
+        return loopbackFetch(`${pds.url}${url.pathname}${url.search}`);
+      },
+    }),
+  );
+  const none = () => Promise.resolve({ ok: false, reason: "not_found" } as const);
+  const { pages, copies, pageLease, finishPage } = wirePageCards(
+    { log, pool, pageLockPool: lockPool, pdsCall, facts, publicProfiles },
+    { libraryImages: { read: none, readAvatar: none }, privateImages: { read: none } },
+  );
+  /** What a request started and did not wait for. */
+  const running: Promise<unknown>[] = [];
+  const following = <T>(work: Promise<T>): Promise<T> => {
+    running.push(Promise.allSettled([work]));
+    return work;
+  };
+  const { ensure } = memberSpaces(pdsCall, log).members;
+  const followUps = createSignInFollowUps({
+    log,
+    chatAccount: undefined,
+    memberLists: { ensure: (...args) => following(ensure(...args)) },
+    accountChecks: createAccountChecks(pool),
+    page: {
+      runPageMutation: (...args) => following(pageLease.run(...args)),
+      settlePage: async (did) => void (await finishPage(did)),
+      publishAudiences: copies.publish,
+    },
+    syncPlugins: undefined,
+    recordSignIn: () => Promise.resolve(),
+  });
+  const authorizer = createPostgresAuthorizer({ pool, log, timeoutMs: 2_000 });
+  const app = internalApi(
+    testDeps({
+      sessions: { ...sessions, ...withFollowUps(sessions, followUps, log) },
+      authorizer,
+      publicPages: createPublicPages({ authorizer, standings: createStandings(pool, 2_000), recorded: authorizer }),
+      publicProfiles,
+      members: createMembers(pool),
+      narrowings,
+      discoverability: { get: () => Promise.resolve({ searchEngines: false, aiSearch: false } as never) },
+      privatePages: createPrivatePages(pdsCall),
+      profiles: createProfiles({
+        store: createProfileStore(pdsCall),
+        handleOf: () => Promise.resolve(undefined),
+        now: () => new Date().toISOString(),
+        official: () => false,
+        pictures: { draft: () => Promise.resolve(undefined), upload: () => Promise.reject(new Error("no picture")) },
+      }),
+      pages,
+      audiences: { publish: copies.publish, withdraw: copies.withdraw, expect: copies.expect, run: pageLease.run },
+      trust: { ...testDeps().trust, newcomer: () => Promise.resolve(false) },
+    }),
+  );
+  const tokens = new Map<Did, string>();
+  const send = async (as: Did | null, method: string, path: string, body?: object) => {
+    const response = await app.handle(
+      new Request(`http://backend${path}`, {
+        method,
+        headers: {
+          ...(as === null ? {} : { authorization: `Bearer ${tokens.get(as)}` }),
+          ...(body === undefined ? {} : { "content-type": "application/json" }),
+        },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      }),
+    );
+    const json = response.headers.get("content-type")?.includes("json") === true;
+    return { status: response.status, body: json ? ((await response.json()) as Record<string, unknown>) : {} };
+  };
+  const settled = async () => {
+    while (running.length > 0) await Promise.all(running.splice(0));
+  };
+  return {
+    send,
+    /** Signs in through the callback, and waits for all that sets going. */
+    signIn: async (did: Did) => {
+      const answer = await send(null, "POST", "/auth/sign-in/atproto/callback", { query: `sub=${did}`, nonce: NONCE });
+      if (answer.status !== 200) throw new Error(`sign-in: ${answer.status} ${String(answer.body.code)}`);
+      tokens.set(did, String(answer.body.sessionToken));
+      await settled();
+    },
+    /** Agrees to the terms, and waits for all that sets going. */
+    agree: async (did: Did) => {
+      const answer = await send(did, "PUT", "/me/legal", { terms: "2026-12-01", privacy: "2026-12-01" });
+      if (answer.status !== 204) throw new Error(`terms: ${answer.status}`);
+      await settled();
+    },
+    close: async () => {
+      await authDatabase.close();
+      await pool.close();
+      await lockPool.close();
+    },
+  };
+}
+export type SetupApp = Awaited<ReturnType<typeof startSetupApp>>;
