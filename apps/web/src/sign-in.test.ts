@@ -1479,7 +1479,7 @@ describe("the app shell", () => {
     expect(page.status).toBe(200);
     expect(page.body).toContain("@alice.example.com");
     expect(page.body).toContain(DID);
-    expect(page.body).toContain(`<form method="POST" action="${naming("/logout", DID)}"`);
+    expect(page.body).toContain(`<form method="POST" autocomplete="off" action="${naming("/logout", DID)}"`);
     expect(page.body).toContain("Delete your unset account");
     expect(page.body).not.toContain("everywhere");
   });

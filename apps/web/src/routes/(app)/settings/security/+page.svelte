@@ -236,6 +236,7 @@
               </div>
               <form
                 method="POST"
+                autocomplete="off"
                 action={asOpened("?/rename")}
                 class="flex flex-col gap-2 sm:flex-row sm:items-end"
                 use:enhance={renamed}
@@ -291,7 +292,7 @@
         {@attach (prompt ?? form?.error) ? focus : undefined}><Alert.Description>{error}</Alert.Description></Alert.Root
       >{/if}
     {#if form?.signInAgain}
-      <form method="POST" action={asOpened("/logout")} class="mt-2">
+      <form method="POST" autocomplete="off" action={asOpened("/logout")} class="mt-2">
         <Button type="submit" variant="outline"><Icon name="signout" size={16} />Sign out to sign in again</Button>
       </form>
     {/if}
@@ -307,13 +308,20 @@
     {/if}
   </Card.Content>
   <Card.Footer class="flex flex-col items-start gap-2">
-    <form method="POST" action={asOpened("?/start")} use:enhance={starting} bind:this={startForm}>
+    <form method="POST" autocomplete="off" action={asOpened("?/start")} use:enhance={starting} bind:this={startForm}>
       <Button bind:ref={addButton} type="submit" disabled={busy}
         ><Icon name="add" size={16} />Add a passkey or security key</Button
       >
     </form>
-    <form method="POST" action={asOpened("?/remove")} hidden bind:this={removeForm} use:enhance={removed}></form>
-    <form method="POST" action={asOpened("?/add")} hidden bind:this={addForm} use:enhance={finished}>
+    <form
+      method="POST"
+      autocomplete="off"
+      action={asOpened("?/remove")}
+      hidden
+      bind:this={removeForm}
+      use:enhance={removed}
+    ></form>
+    <form method="POST" autocomplete="off" action={asOpened("?/add")} hidden bind:this={addForm} use:enhance={finished}>
       <input type="hidden" name="response" bind:this={answer} />
     </form>
     <noscript><p class="m-0 text-sm text-muted-foreground">Adding a passkey needs JavaScript.</p></noscript>
@@ -361,7 +369,7 @@
                     </span>
                   {/if}
                 </div>
-                <form method="POST" action={asOpened("?/removeChat")}>
+                <form method="POST" autocomplete="off" action={asOpened("?/removeChat")}>
                   <input type="hidden" name="id" value={passkey.id} />
                   <IconButton
                     type="submit"
@@ -398,6 +406,7 @@
       <p role="status" class="mt-4 empty:mt-0">{form?.chatRemoved ? "Messages passkey removed." : ""}</p>
       <form
         method="POST"
+        autocomplete="off"
         action={asOpened("?/removeChat")}
         hidden
         bind:this={removeChatForm}
@@ -466,11 +475,11 @@
               </div>
             </div>
             {#if device.current}
-              <form method="POST" action={asOpened("/logout")}>
+              <form method="POST" autocomplete="off" action={asOpened("/logout")}>
                 <IconButton type="submit" variant="outline" size="icon" icon="signout" label="Sign out this browser" />
               </form>
             {:else}
-              <form method="POST" action={asOpened("?/end")}>
+              <form method="POST" autocomplete="off" action={asOpened("?/end")}>
                 <input type="hidden" name="id" value={device.id} />
                 <IconButton
                   type="submit"
@@ -495,7 +504,7 @@
         ><Alert.Description>{devicesError}</Alert.Description></Alert.Root
       >{/if}
     {#if deviceSignInAgain}
-      <form method="POST" action={asOpened("/logout")} class="mt-2">
+      <form method="POST" autocomplete="off" action={asOpened("/logout")} class="mt-2">
         <Button type="submit" variant="outline"><Icon name="signout" size={16} />Sign out to sign in again</Button>
       </form>
     {/if}
@@ -509,7 +518,13 @@
   </Card.Content>
   {#if data.devices !== null && data.devices.some((device) => !device.current)}
     <Card.Footer>
-      <form method="POST" action={asOpened("?/endOthers")} bind:this={endOthersForm} use:enhance={endedOthers}>
+      <form
+        method="POST"
+        autocomplete="off"
+        action={asOpened("?/endOthers")}
+        bind:this={endOthersForm}
+        use:enhance={endedOthers}
+      >
         <Button
           type="submit"
           variant="outline"
@@ -582,7 +597,7 @@
                 <span class="text-sm text-muted-foreground">{allowed(agent.scopes)}</span>
               </div>
             </div>
-            <form method="POST" action={asOpened("?/disconnect")}>
+            <form method="POST" autocomplete="off" action={asOpened("?/disconnect")}>
               <input type="hidden" name="clientId" value={agent.clientId} />
               <Button type="submit" variant="outline"><Icon name="remove" size={16} />Disconnect {name}</Button>
             </form>

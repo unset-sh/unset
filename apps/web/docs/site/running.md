@@ -375,10 +375,12 @@ sign-out, so a new form that names no member, or a route the gate cannot check, 
 
 A window keeps the member it was opened for as long as its document lives (`openFor`, called by the root layout): the
 page's data may be read again after the switch, for the new member, while a form still holds the first one's words.
-Every sign-in and sign-out loads a new document. Signing in to the page's own account again lets the same window save. A
-form drawn for a visitor, such as a report, names nobody and is refused once somebody signed in; one drawn for a member
-and sent after they signed out goes to `/login`, never on as a visitor's. This guards against a mix-up, not an attack:
-backend still authorises every operation by the session.
+Every sign-in and sign-out loads a new document. Coming back to a page draws it anew for the member signed in by then,
+so no posting form lets the browser put back what was typed (`autocomplete="off"`, `src/restored-words.test.ts`).
+Signing in to the page's own account again lets the same window save. A form drawn for a visitor, such as a report,
+names nobody and is refused once somebody signed in; one drawn for a member and sent after they signed out goes to
+`/login`, never on as a visitor's. This guards against a mix-up, not an attack: backend still authorises every operation
+by the session.
 
 Opening `/notifications` marks its list seen, unless another site sent the browser there (`Sec-Fetch-Site`): that page
 may never have been shown.

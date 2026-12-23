@@ -10,7 +10,7 @@
   let { label = "Sign in again" }: { label?: string } = $props();
 </script>
 
-<form method="POST" action="/login/again">
+<form method="POST" autocomplete="off" action="/login/again">
   <input type="hidden" name="next" value={page.url.pathname + page.url.search} />
   <Button type="submit" variant="outline"><Icon name="tabler:refresh" size={16} />{label}</Button>
 </form>

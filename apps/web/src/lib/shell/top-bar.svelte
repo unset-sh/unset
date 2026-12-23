@@ -479,6 +479,7 @@
         {#if newest !== undefined}
           <form
             method="POST"
+            autocomplete="off"
             action={asOpened(`${resolve("/(app)/notifications")}?/seen`)}
             hidden
             {@attach holdForm}
@@ -540,6 +541,7 @@
     </ul>
     <form
       method="POST"
+      autocomplete="off"
       action={asOpened("/logout")}
       class="mt-1 border-t pt-1"
       bind:this={signOutForm}

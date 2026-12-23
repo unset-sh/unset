@@ -61,10 +61,10 @@
         onclick={() => (opened = true)}>Open {host}<span class="sr-only"> (opens in a new tab)</span></Button
       >
     {/if}
-    <form method="POST" action={asOpened("")} class="grid {checkFirst ? 'order-1' : ''}">
+    <form method="POST" autocomplete="off" action={asOpened("")} class="grid {checkFirst ? 'order-1' : ''}">
       <Button type="submit" variant={checkFirst ? "default" : "outline"} class="h-12">Check again</Button>
     </form>
-    <form method="POST" action={asOpened("/logout")} class="order-3 grid">
+    <form method="POST" autocomplete="off" action={asOpened("/logout")} class="order-3 grid">
       <Button type="submit" variant="ghost" class="h-12">Sign out</Button>
     </form>
   {/snippet}
