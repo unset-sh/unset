@@ -195,7 +195,7 @@ describe("follows", () => {
 
   test("a block stays when what it ends cannot be ended", async () => {
     const { graph, ports, own, lists } = await blockedElsewhere(true);
-    const put = ports.own.put;
+    const put = ports.own.put.bind(ports.own);
     const failing = createGraph({
       ...ports,
       own: {
