@@ -4,6 +4,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { createNotificationStore } from "../libs/postgres/notification-store.ts";
 import type { Pool } from "../libs/postgres/pool.ts";
+import { signUp } from "../libs/postgres/test-account.ts";
 import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
 import type { NotificationViewer } from "../modules/notifications/store.ts";
 import { createCommunityNotices } from "../modules/communities/notices.ts";
@@ -36,8 +37,11 @@ beforeAll(async () => {
   pool = await postgres.connectAs(database, "backend");
 }, 60_000);
 afterAll(() => postgres?.stop());
-beforeEach(() => {
-  viewer = { userId: crypto.randomUUID(), sessionId: crypto.randomUUID(), sessionCreatedAt: new Date(0) };
+beforeEach(async () => {
+  const sql = (text: string) => postgres.sql(database, text);
+  await sql(`DELETE FROM auth."user"`);
+  const [userId = ""] = await signUp(sql, ME);
+  viewer = { userId, sessionId: crypto.randomUUID(), sessionCreatedAt: new Date(0) };
   shown = true;
   meanwhile = async () => {};
 });
