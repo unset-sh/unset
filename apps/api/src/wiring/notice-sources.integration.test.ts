@@ -181,6 +181,59 @@ describe("hiding a sender", () => {
     meanwhile = () => createNotificationChoices(pool).mute(viewer.userId, ["people"]);
     await tell(ME, "new_follower", OTHER);
     expect(await list()).toEqual({ entries: [], unseen: 0 });
+    // What came after is not kept, so showing the sender again brings back only what was there.
+    await createNotificationChoices(pool).unmute(viewer.userId, ["people"]);
+    expect((await list()).entries.map(({ about }) => about)).toEqual([ASKER]);
+  });
+
+  test("keeps the plugin's earlier notice where a new one under its key would have taken its place", async () => {
+    const { plugin } = senders();
+    await plugin("one", "daily");
+    meanwhile = () => createNotificationChoices(pool).mute(viewer.userId, ["plugin:hello"]);
+    expect(await plugin("two", "daily")).toBe("sent");
+    await createNotificationChoices(pool).unmute(viewer.userId, ["plugin:hello"]);
+    expect((await list()).entries.map(({ text }) => text)).toEqual(["one"]);
+  });
+
+  test.each(["people", "communities", `community:${GROUP}`, "plugin:hello"] as const)(
+    "%s, once saved, keeps what it sends out of the store",
+    async (source) => {
+      const { tell, community, plugin } = senders();
+      await createNotificationChoices(pool).saved(viewer.userId, new Map([[source, { show: false, badge: true }]]), []);
+      await tell(ME, "new_follower", ASKER);
+      await community.requested(GROUP, "riders.example.com", ASKER);
+      await plugin("one");
+      const kept = await postgres.sql(database, "SELECT reason FROM app.notification ORDER BY 1");
+      const [people, group, hello] = ["new_follower", "community_join_request", "plugin"];
+      const left = source === "people" ? [group, hello] : source === "plugin:hello" ? [group, people] : [people, hello];
+      expect(kept.split("\n").sort()).toEqual(left.sort());
+    },
+  );
+
+  test("waits for a notice already past the look at the choices, which so came first", async () => {
+    const { plugin } = senders();
+    await plugin("one", "daily");
+    // Held at the entry the new notice replaces, after it looked and before it is stored.
+    const [held, release] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+    const holding = pool.begin(async (tx) => {
+      await tx`SELECT id FROM app.notification WHERE user_id = ${viewer.userId} FOR UPDATE`;
+      held.resolve();
+      await release.promise;
+    });
+    await held.promise;
+    const waiting = async () => Number(await postgres.sql(database, "SELECT count(*) FROM pg_locks WHERE NOT granted"));
+    const telling = plugin("two", "daily");
+    while ((await waiting()) < 1) await Bun.sleep(5);
+    let hidden = false;
+    const hiding = createNotificationChoices(pool)
+      .mute(viewer.userId, ["plugin:hello"])
+      .then(() => (hidden = true));
+    while (!hidden && (await waiting()) < 2) await Bun.sleep(5);
+    expect(hidden).toBe(false);
+    release.resolve();
+    await Promise.all([holding, telling, hiding]);
+    expect(await postgres.sql(database, "SELECT text FROM app.notification")).toBe("two");
+    expect(await list()).toEqual({ entries: [], unseen: 0 });
   });
 });
 

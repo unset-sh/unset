@@ -44,7 +44,8 @@ export function pluginNotices({ memberUser, store, limit, wants }: PluginNoticeP
             { did: member, plugin: plugin.name, operation: "sh.unset.plugin.notify", version },
             limit === undefined ? { limit: NOTICES_PER_HOUR, hours: 1 } : undefined,
           );
-          outcome = stored === "inserted" ? "sent" : stored === "denied" ? "denied" : "rate_limited";
+          // Hidden meanwhile is answered as sent, like a notice hidden before.
+          outcome = stored === "over_limit" ? "rate_limited" : stored === "denied" ? "denied" : "sent";
         },
       },
       {

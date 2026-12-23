@@ -36,7 +36,9 @@ hiding a sender on one connection pool, none of 1,000 lists on another still sho
 A member who signed in before unset asked for their private space has no choices that can be read, so their notices wait
 until they sign in again. The settings page offers that.
 
-A notice from a sender known to be hidden is not stored. Entries stored before are kept and hidden, and come back when
+A notice from a sender known to be hidden is not stored. The transaction that stores a notice looks at the row and keeps
+a share lock on it until it ends, so hiding a sender waits for a notice being stored, and the next one finds it hidden.
+Entries stored before are kept and hidden, and come back when
 the sender is shown again.
 
 ## Alternatives considered

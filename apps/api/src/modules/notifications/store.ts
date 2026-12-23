@@ -19,6 +19,10 @@ export type NoticePermission = {
   readonly version: string;
 };
 
+/**
+ * Every insert first asks whether the member hides the sender, in the transaction that writes: a hidden notice is not
+ * stored, and takes no earlier one's place. While their choices were never read it is stored, and waits unlisted.
+ */
 export type NotificationStore = {
   /** `sentAt` is the session's start for a sign-in alert, so the two times compare as the same instant. */
   insert(userId: string, notification: Notification, sentAt?: Date): Promise<void>;
@@ -60,7 +64,7 @@ export type NotificationStore = {
     notification: Notification,
     permission: NoticePermission,
     under?: { readonly limit: number; readonly hours: number },
-  ): Promise<"inserted" | "over_limit" | "denied">;
+  ): Promise<"inserted" | "hidden" | "over_limit" | "denied">;
   /**
    * Deletes the member's entries with `reason` that are about `about`. One from before entries named their member is
    * matched by its topic, one of `topics`: a handle can have moved to someone else since, so it decides nothing more.

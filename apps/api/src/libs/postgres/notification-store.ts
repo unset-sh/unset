@@ -63,8 +63,57 @@ const rowsOf = (rows: readonly Row[]): Entry[] =>
     return entry === null ? [] : [entry];
   });
 
+/**
+ * What the member chose for the sender of `n`, an entry or one about to be: `s.name` is the sender's (null for
+ * security), `s.own` a community's when it has a choice of its own (modules/preferences/notification-settings/settings.ts
+ * `sourceOf`, `choiceFor`). `c` is the member's notification_choices.
+ */
+const CHOSEN = sql`
+  CROSS JOIN LATERAL (
+     SELECT k.name, CASE WHEN c.choices ? k.community OR k.community = ANY(c.muted) THEN k.community END AS own
+       FROM (SELECT CASE WHEN n.reason = ANY(${sql.param(SECURITY_REASONS)}::text[]) THEN NULL
+                         WHEN n.reason = ANY(${sql.param(COMMUNITY_REASONS)}::text[]) THEN 'communities'
+                         WHEN n.reason = 'plugin' THEN 'plugin:' || coalesce(n.plugin, '')
+                         ELSE 'people' END AS name,
+                    CASE WHEN n.reason = ANY(${sql.param(COMMUNITY_REASONS)}::text[]) THEN 'community:' || n.about
+                         END AS community) AS k
+   ) AS s`;
+/** Whether that sender is shown; null while the member's choices were never read. */
+const LISTED = sql`
+  CASE WHEN s.name IS NULL THEN true
+       WHEN coalesce(s.own, s.name) = ANY(c.muted) THEN false
+       WHEN c.choices IS NULL THEN NULL
+       ELSE coalesce((c.choices -> coalesce(s.own, s.name) ->> 'show')::boolean, true) END`;
+
+/**
+ * Whether the member hides the sender of `notification`, which stays so until the caller's transaction ends: a save of
+ * their choices waits for it, and one that came first is what is read here. Asked before anything is written, so a
+ * hidden notice neither waits to come back nor takes an earlier one's place. True for a member who is gone or going.
+ */
+async function isHidden(tx: Tx, userId: string, notification: Notification): Promise<boolean> {
+  if (SECURITY_REASONS.includes(notification.reason)) return false;
+  // A row to lock, for a member whose choices were never read. Holding the user comes first, as in every other write.
+  await tx.execute(sql`
+    INSERT INTO app.notification_choices (user_id)
+    SELECT ${userId}::uuid WHERE app.hold_user(${userId}::uuid) = 'here'
+    ON CONFLICT (user_id) DO NOTHING`);
+  const [found] = await tx.execute<{ hidden: boolean }>(sql`
+    SELECT ${LISTED} IS FALSE AS hidden
+      FROM (SELECT ${notification.reason}::text AS reason, ${aboutOf(notification)}::text AS about,
+                   ${notification.plugin ?? null}::text AS plugin) AS n
+     CROSS JOIN (SELECT choices, muted FROM app.notification_choices WHERE user_id = ${userId}::uuid FOR SHARE) AS c
+     ${CHOSEN}`);
+  return found?.hidden !== false;
+}
+
 /** NotificationStore.insert, inside the caller's transaction. */
-async function insertIn(tx: Tx, userId: string, notification: Notification, sentAt?: Date): Promise<void> {
+async function insertIn(
+  tx: Tx,
+  userId: string,
+  notification: Notification,
+  sentAt?: Date,
+): Promise<"inserted" | "hidden"> {
+  if (await isHidden(tx, userId, notification)) return "hidden";
   const at = sentAt?.toISOString() ?? null;
   const replaces = notification.plugin !== undefined && notification.dedupeKey !== undefined;
   // A plugin's notice under a key it sent before takes the earlier one's place, as a new entry.
@@ -93,6 +142,7 @@ async function insertIn(tx: Tx, userId: string, notification: Notification, sent
          WHERE app.hold_user(${userId}::uuid) = 'here'
         ON CONFLICT (user_id, dedupe_key) DO NOTHING
       `);
+  return "inserted";
 }
 
 /**
@@ -118,8 +168,9 @@ async function insertUnderIn(
   limit: number,
   hours: number,
   members: readonly Did[] = [],
-): Promise<boolean> {
-  if (await isLeaving(tx, members)) return false;
+): Promise<"inserted" | "hidden" | "over_limit"> {
+  if (await isLeaving(tx, members)) return "hidden";
+  if (await isHidden(tx, userId, notification)) return "hidden";
   // A plugin's notices are counted by the plugin; one about a member or a community by its reason and them, any
   // other source's by its reason and topic. A transaction-scoped advisory lock on that makes concurrent sends count one after another.
   const source = notification.plugin ?? aboutOf(notification) ?? notification.topic ?? null;
@@ -133,7 +184,7 @@ async function insertUnderIn(
              AND coalesce(plugin, about, topic) IS NOT DISTINCT FROM ${source}
              AND created_at > now() - make_interval(hours => ${hours}::int)
         `);
-  if ((counted?.sent ?? limit) >= limit) return false;
+  if ((counted?.sent ?? limit) >= limit) return "over_limit";
   // A plugin's notice under a key it sent before takes the earlier one's place, as a new entry.
   if (replaces)
     await tx.execute(sql`
@@ -150,7 +201,7 @@ async function insertUnderIn(
           ON CONFLICT (user_id, dedupe_key) DO NOTHING
           RETURNING id
         `);
-  return rows.length > 0;
+  return rows.length > 0 ? "inserted" : "over_limit";
 }
 
 /**
@@ -169,28 +220,16 @@ async function isPermitted(tx: Tx, { did, plugin, operation, version }: NoticePe
 
 /**
  * The member's entries that are not for another browser or past the keep window, each with what the member chose for its
- * sender (modules/preferences/notification-settings/settings.ts `sourceOf`, `choiceFor`), read in the same statement so
- * a sender hidden a moment ago is hidden here. `listed` is null while their choices were never read: the entry waits.
+ * sender, read in the same statement so a sender hidden a moment ago is hidden here. `listed` is null while their
+ * choices were never read: the entry waits.
  */
 const entriesFor = (viewer: NotificationViewer) => sql`
-  SELECT n.*,
-         CASE WHEN s.name IS NULL THEN true
-              WHEN coalesce(s.own, s.name) = ANY(c.muted) THEN false
-              WHEN c.choices IS NULL THEN NULL
-              ELSE coalesce((c.choices -> coalesce(s.own, s.name) ->> 'show')::boolean, true) END AS listed,
+  SELECT n.*, ${LISTED} AS listed,
          n.counted AND (s.name IS NULL
            OR coalesce((c.choices -> coalesce(s.own, s.name) ->> 'badge')::boolean, true)) AS on_badge
     FROM app.notification n
     LEFT JOIN app.notification_choices c ON c.user_id = n.user_id
-   CROSS JOIN LATERAL (
-     SELECT k.name, CASE WHEN c.choices ? k.community OR k.community = ANY(c.muted) THEN k.community END AS own
-       FROM (SELECT CASE WHEN n.reason = ANY(${sql.param(SECURITY_REASONS)}::text[]) THEN NULL
-                         WHEN n.reason = ANY(${sql.param(COMMUNITY_REASONS)}::text[]) THEN 'communities'
-                         WHEN n.reason = 'plugin' THEN 'plugin:' || coalesce(n.plugin, '')
-                         ELSE 'people' END AS name,
-                    CASE WHEN n.reason = ANY(${sql.param(COMMUNITY_REASONS)}::text[]) THEN 'community:' || n.about
-                         END AS community) AS k
-   ) AS s
+   ${CHOSEN}
    WHERE n.user_id = ${viewer.userId}::uuid
      AND n.reason <> ALL(${sql.param(RETIRED_REASONS)}::text[])
      AND (NOT n.older_sessions_only OR n.created_at > ${viewer.sessionCreatedAt.toISOString()}::timestamptz)
@@ -204,17 +243,15 @@ export function createNotificationStore(pool: Pool) {
   return {
     /** `sentAt` is the session's start for a sign-in alert, so the two times compare as the same instant. */
     async insert(userId, notification, sentAt): Promise<void> {
-      await db.transaction((tx) => insertIn(tx, userId, notification, sentAt));
+      await db.transaction(async (tx) => void (await insertIn(tx, userId, notification, sentAt)));
     },
 
     async insertPermitted(userId, notification, permission, under) {
       return await db.transaction(async (tx) => {
         if (await isLeaving(tx, [permission.did])) return "denied";
         if (!(await isPermitted(tx, permission))) return "denied";
-        if (under !== undefined)
-          return (await insertUnderIn(tx, userId, notification, under.limit, under.hours)) ? "inserted" : "over_limit";
-        await insertIn(tx, userId, notification);
-        return "inserted";
+        if (under !== undefined) return await insertUnderIn(tx, userId, notification, under.limit, under.hours);
+        return await insertIn(tx, userId, notification);
       });
     },
 
@@ -313,7 +350,9 @@ export function createNotificationStore(pool: Pool) {
     },
 
     async insertUnder(userId, notification, limit, hours, members = []): Promise<boolean> {
-      return await db.transaction((tx) => insertUnderIn(tx, userId, notification, limit, hours, members));
+      return await db.transaction(
+        async (tx) => (await insertUnderIn(tx, userId, notification, limit, hours, members)) === "inserted",
+      );
     },
 
     async retract(userId, reason, about, topics): Promise<void> {
