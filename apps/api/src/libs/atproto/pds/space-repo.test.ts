@@ -45,8 +45,10 @@ function pds() {
     arrives: undefined as (() => Promise<void>) | undefined,
     /** Whether the sign-in is older than the fence. */
     beforeFence: false,
-    /** Whether the answer to a batch that landed gets back. */
-    answers: true,
+    /** Whether the answer to a batch that landed gets back; a status is what comes in its place. */
+    answers: true as true | number,
+    /** The status a batch is refused with before it is written. */
+    refuses: undefined as number | undefined,
     /** What it says in place of its usual answer to a method, for each page asked of it. */
     says: new Map<string, (cursor: string | null) => unknown>(),
     puts: 0,
@@ -92,6 +94,7 @@ function pds() {
       }
       case "com.atproto.space.applyWrites": {
         await state.arrives?.();
+        if (state.refuses !== undefined) return json({ error: "Refused" }, state.refuses);
         // All or nothing, by what is there on arrival (@atproto/pds 0.6.0, actor-store/space).
         const writes = body.writes as { $type: string; collection: string; rkey: string; value?: unknown }[];
         if (state.beforeFence && writes.some((write) => write.collection === "sh.unset.fence"))
@@ -115,7 +118,7 @@ function pds() {
         }
         state.records = next;
         state.rev += 1;
-        return state.answers ? json({ results }) : json({ error: "InternalServerError" }, 503);
+        return state.answers === true ? json({ results }) : json({ error: "Unanswered" }, state.answers);
       }
       default:
         return json({ error: "MethodNotImplemented" }, 501);
@@ -128,6 +131,7 @@ function pds() {
     } catch (error) {
       const { status, error: xrpcError } = error as { status: number; error: string };
       if (xrpcError === "ScopeMissingError") return { kind: "scope_missing" };
+      if (status === 429) return { kind: "transient", code: "pds_rate_limited" };
       return status === 400 ? { kind: "rejected", xrpcError, status } : { kind: "transient", code: "pds_unavailable" };
     }
   }) as PdsCall;
@@ -390,13 +394,25 @@ describe("a batch to the private space that arrives after another one", () => {
 
 test("a batch whose answer is lost is saved when it landed, and unconfirmed when nothing shows that it did", async () => {
   const { state, repo } = pds();
-  state.answers = false;
+  state.answers = 503;
   expect(await create(repo, await headOf(repo))).toEqual({
     ok: true,
     records: [{ rkey: KEY, cid: await recordCid(card) }],
   });
   state.arrives = () => Promise.reject(Object.assign(new Error("timed out"), { status: 503 }));
   expect(await update(repo, await headOf(repo), "newer")).toEqual({ ok: false, failure: "unconfirmed" });
+  expect(await repo.loadCard(DID, KEY)).toMatchObject({ value: card });
+});
+
+test("a batch answered with a 429 is saved when it landed all the same, and otherwise not", async () => {
+  const { state, repo } = pds();
+  state.answers = 429;
+  expect(await create(repo, await headOf(repo))).toEqual({
+    ok: true,
+    records: [{ rkey: KEY, cid: await recordCid(card) }],
+  });
+  state.refuses = 429;
+  expect(await update(repo, await headOf(repo), "newer")).toEqual({ ok: false, failure: "pds_unreachable" });
   expect(await repo.loadCard(DID, KEY)).toMatchObject({ value: card });
 });
 

@@ -237,8 +237,10 @@ export function createSpaceCardRepo(
       // A refused fence: a later batch landed since the read, so what these writes were built from is gone.
       if (result.kind === "rejected" && REFUSED_FENCE.has(result.xrpcError)) return { ok: false, failure: "conflict" };
       const lost = result.kind === "ok" || (result.kind === "transient" && result.code === "pds_unavailable");
-      if (!lost) return { ok: false, failure: failureOf(result) };
-      if (!(await landed(did, pass.key))) return { ok: false, failure: "unconfirmed" };
+      // Our PDS sends a 429 before it writes; a proxy or another PDS may send one after (pds-errors.ts WROTE_NOTHING).
+      const limited = result.kind === "transient" && result.code === "pds_rate_limited";
+      if (!lost && !limited) return { ok: false, failure: failureOf(result) };
+      if (!(await landed(did, pass.key))) return { ok: false, failure: limited ? failureOf(result) : "unconfirmed" };
       const kept = writes.filter((write) => write.op !== "delete");
       return {
         ok: true,
