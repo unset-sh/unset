@@ -4,6 +4,7 @@ import { describe, expect, test } from "bun:test";
 import type { Did } from "../../../shared/identity/index.ts";
 import type { Logger } from "../../../shared/log/index.ts";
 import { createPdsCall } from "./pds-call.ts";
+import { createPluginSpaces } from "./plugin-spaces.ts";
 import {
   createMemberLists,
   createPrivateRecords,
@@ -44,7 +45,7 @@ function pds(
   const records = new Map<string, unknown>();
   const policies = new Map<string, Policy>(Object.entries(rules));
   const policyOf = (space: string): Policy => {
-    const held = policies.get(space) ?? SPACE_POLICIES[space.split("/")[2] as SpaceType];
+    const held = policies.get(space) ?? SPACE_POLICIES[space.split("/")[2] as SpaceType] ?? { $type: PERSONAL };
     // As space-policy/policy.js fills them in.
     const off = { publicRead: false, publicWrite: false, publishPolicy: false, publishMembers: false };
     return held.$type === MEMBERS ? { ...off, ...held } : held;
@@ -145,6 +146,7 @@ function pds(
     check: createSpaceCheck(pdsCall, (_did, type) => Promise.resolve(void told.push(`${type} limited`))),
     lists: createMemberLists(pdsCall, { warn: () => undefined }),
     find: createSpaceFinder(pdsCall),
+    plugins: createPluginSpaces(pdsCall),
   };
 }
 
@@ -405,5 +407,64 @@ describe("a space with other rules than unset gave it", () => {
     expect(member.asked).not.toContain("updateSpace");
     expect(member.asked).not.toContain("createSpace");
     expect(member.told).toEqual([]);
+  });
+});
+
+describe("a plugin's space", () => {
+  const PLUGIN = "sh.unset.space.plugin";
+  const KEY = "notes:did:web:example.com";
+  const space = spaceAt(PLUGIN, KEY);
+  const fence = { begun: true, newest: "3jzfcijpj2z2a" };
+  const put = { op: "put", rkey: "k.a", value: { n: 1 }, held: false } as const;
+  const gone = { op: "delete", rkey: "k.a" } as const;
+  const refusal = () => Response.json({ error: "ScopeMissingError", message: "no" }, { status: 403 });
+
+  test("under unset's rules takes a value, and nobody is told anything", async () => {
+    const { plugins, asked, told } = pds([space]);
+    expect(await plugins.change(DID, KEY, fence, [put])).toBe("made");
+    expect(asked).toEqual(["getSpace", "applyWrites"]);
+    expect(told).toEqual([]);
+  });
+
+  test("opened by another app takes no value, and the member is told", async () => {
+    const { plugins, asked, told, policyOf } = pds([space], undefined, { rules: { [space]: OPEN }, update: refusal });
+    await expect(plugins.change(DID, KEY, fence, [gone, put])).rejects.toThrow("plugin space: rejected");
+    expect(asked).not.toContain("applyWrites");
+    expect(told).toEqual([`${PLUGIN} open`]);
+    expect(policyOf(space)).toMatchObject(OPEN);
+  });
+
+  test("is closed first where the sign-in may do that", async () => {
+    const { plugins, told, policyOf } = pds([space], undefined, { rules: { [space]: OPEN } });
+    expect(await plugins.change(DID, KEY, fence, [put])).toBe("made");
+    expect(policyOf(space)).toEqual({ $type: PERSONAL });
+    expect(told).toEqual([`${PLUGIN} open`, `${PLUGIN} closed`]);
+  });
+
+  test("opened by another app still lets values be deleted, and late writes be ended", async () => {
+    const { plugins, told } = pds([space], undefined, { rules: { [space]: OPEN }, update: refusal });
+    expect(await plugins.change(DID, KEY, fence, [gone])).toBe("made");
+    expect(await plugins.change(DID, KEY, fence, [])).toBe("made");
+    expect(told).toEqual([]);
+  });
+
+  test("is looked at every day, each one, and only told of", async () => {
+    const other = spaceAt(PLUGIN, "feed:did:web:example.com");
+    const { check, told, policyOf } = pds([other, space], undefined, {
+      rules: { [space]: OPEN },
+      holds: { [space]: "sh.unset.plugin.value", [other]: "sh.unset.plugin.value" },
+    });
+    expect(await check(DID)).toBe(true);
+    expect(told).toEqual([`${PLUGIN} open`]);
+    expect(policyOf(space)).toMatchObject(OPEN);
+  });
+
+  test("with nothing in it is not told of", async () => {
+    const { check, told } = pds([space], undefined, {
+      rules: { [space]: OPEN },
+      holds: { [space]: "sh.unset.fence" },
+    });
+    expect(await check(DID)).toBe(true);
+    expect(told).toEqual([]);
   });
 });

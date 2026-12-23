@@ -32,12 +32,12 @@ The API's [graph job](../../apps/api/docs/libs.md#graph-work) reads a member's i
 
 ## What lives in spaces
 
-| Space                                             | Policy                                                              | Holds                                                                                                                                           |
-| ------------------------------------------------- | ------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| `sh.unset.space.private`                          | `com.atproto.personalspace.policy`, the owner only                  | Private cards and pages, preferences, relationship records, blocks and mutes, bookmarks, the chat key copy, the fence of the page's writes      |
-| `sh.unset.space.followers`, `.friends`, `.chosen` | `com.atproto.memberspace.policy` with a member list the owner keeps | Cards for that audience, the fence of the page's writes                                                                                         |
-| `sh.unset.space.inbox`                            | `memberspace.policy` with `publicWrite: true`                       | Requests and notices others leave, each in the writer's own repository                                                                          |
-| `sh.unset.space.plugin`                           | `com.atproto.personalspace.policy`, the owner only                  | What one plugin stored for the member, one space for each plugin and author ([plugins](../plugins.md)). Not in use: sign-in does not ask for it |
+| Space                                             | Policy                                                              | Holds                                                                                                                                      |
+| ------------------------------------------------- | ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `sh.unset.space.private`                          | `com.atproto.personalspace.policy`, the owner only                  | Private cards and pages, preferences, relationship records, blocks and mutes, bookmarks, the chat key copy, the fence of the page's writes |
+| `sh.unset.space.followers`, `.friends`, `.chosen` | `com.atproto.memberspace.policy` with a member list the owner keeps | Cards for that audience, the fence of the page's writes                                                                                    |
+| `sh.unset.space.inbox`                            | `memberspace.policy` with `publicWrite: true`                       | Requests and notices others leave, each in the writer's own repository                                                                     |
+| `sh.unset.space.plugin`                           | `com.atproto.personalspace.policy`, the owner only                  | What one plugin stored for the member, one space for each plugin and author ([plugins](../plugins.md)).                                    |
 
 A member has one space of each type, with the key `self`; a plugin's space has the key `<name>:<author DID>`. A private space made before it was given that key has a key of its own and stays the one in use: the API finds a space by its type and makes one only when there is none.
 
@@ -78,6 +78,9 @@ For members who write nothing, the graph job looks at their spaces on its first 
 of these five types. One that unset does not use, that others can read, and that holds a record of the member's other than
 a fence is told of, and never changed: nobody can say whose it is.
 
+**A plugin's space** is the owner's alone, like the private one, so the same holds before a value is stored there, and unset
+can't close it today either. The daily look tells of each that others can read and that holds a value, and changes none.
+
 What stays open:
 
 - From another app's change to the next write or the next daily look. A member whose permission for unset has ended is not
@@ -95,8 +98,7 @@ What stays open:
   It never says what changed.
 - The same notice about the same space comes at most once in 24 hours. One that says the opposite of the last always comes.
 
-A community's spaces are not covered: their policy belongs to its admins ([communities](community.md#saving-a-tab)). Nor are plugins' spaces,
-which are not in use.
+A community's spaces are not covered: their policy belongs to its admins ([communities](community.md#saving-a-tab)).
 
 A picture is given to others only through a card they are shown, and read from the store that card is in: the public repo,
 or the owner's private space ([0030](../decisions/0030-a-card-keeps-the-store-it-came-from.md)). A protected card's picture is never looked for in public.
