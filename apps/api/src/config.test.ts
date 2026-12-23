@@ -314,3 +314,37 @@ describe("the indexer's Tap password file", () => {
     expect(refusal(content, mode)).toBe(reason);
   });
 });
+
+describe("plugin settings", () => {
+  const PLUGINS = [
+    "RUNNER_URL",
+    "STORE_URL",
+    "STORE_ACCESS_KEY",
+    "STORE_SECRET_KEY",
+    "DATA_ACCESS_KEY",
+    "DATA_SECRET_KEY",
+  ];
+  /** Whether the API starts with every plugin setting but these. */
+  const startsWithout = (...left: readonly string[]) => {
+    const config = Object.fromEntries(
+      PLUGINS.filter((key) => !left.includes(key)).map((key) => [`PLUGIN_${key}`, "x"]),
+    );
+    const rules = backendConfig.rules.filter((rule) => rule.key.startsWith("PLUGIN_"));
+    return rules.every((rule) => rule.holds(config as never));
+  };
+
+  test("plugins are switched off by the runner alone, and what they stored stays in reach", () => {
+    expect(startsWithout()).toBe(true);
+    expect(startsWithout("RUNNER_URL")).toBe(true);
+    expect(startsWithout(...PLUGINS)).toBe(true);
+  });
+
+  test("the runner without the store or its key, half a key and a key without the store are refused", () => {
+    expect(startsWithout("STORE_URL")).toBe(false);
+    expect(startsWithout("STORE_ACCESS_KEY", "STORE_SECRET_KEY")).toBe(false);
+    expect(startsWithout("STORE_SECRET_KEY")).toBe(false);
+    expect(startsWithout("RUNNER_URL", "STORE_SECRET_KEY")).toBe(false);
+    expect(startsWithout("RUNNER_URL", "DATA_SECRET_KEY")).toBe(false);
+    expect(startsWithout("RUNNER_URL", "STORE_URL")).toBe(false);
+  });
+});

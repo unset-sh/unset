@@ -150,14 +150,14 @@ const chatMediaHolds = (config: Readonly<Record<string, unknown>>): boolean => {
   const set = [config.CHAT_MEDIA_URL, config.CHAT_MEDIA_ACCESS_KEY, config.CHAT_MEDIA_SECRET_KEY];
   return set.every((value) => (value === undefined) === (config.CHAT_SERVER_URL === undefined));
 };
+/**
+ * The runner switches plugins on and needs the package store with its key. Without it the rest may stay: the values
+ * plugins stored are still exported and erased through the same RustFS.
+ */
 const pluginsHold = (config: Readonly<Record<string, unknown>>): boolean => {
-  const set = [
-    config.PLUGIN_RUNNER_URL,
-    config.PLUGIN_STORE_URL,
-    config.PLUGIN_STORE_ACCESS_KEY,
-    config.PLUGIN_STORE_SECRET_KEY,
-  ];
-  return set.every((value) => value === undefined) || set.every((value) => value !== undefined);
+  const keys = [config.PLUGIN_STORE_ACCESS_KEY, config.PLUGIN_STORE_SECRET_KEY];
+  if (keys.every((value) => value === undefined)) return config.PLUGIN_RUNNER_URL === undefined;
+  return config.PLUGIN_STORE_URL !== undefined && keys.every((value) => value !== undefined);
 };
 /** The API's key to plugins' stored values: both or neither, and only with the package store, whose RustFS it uses. */
 const pluginDataHolds = (config: Readonly<Record<string, unknown>>): boolean =>
@@ -326,7 +326,9 @@ export const backendConfig = defineEntrypointConfig("backend", {
   MAIL_FROM: withRule(optionalStr({ pattern: MAIL_FROM }), mailHolds),
   /**
    * The plugin runner (apps/plugin-runner), the package store (RustFS bucket plugin-packages) with the API's read-only
-   * key, and the packages Core offers, each by the SHA-256 of its index. All four or none; unset, no plugin is offered.
+   * key, and the packages Core offers, each by the SHA-256 of its index. The runner needs the other three. To switch
+   * plugins off, unset PLUGIN_RUNNER_URL alone: without the keys, the account of a member with a plugin can be neither
+   * exported nor fully erased.
    */
   PLUGIN_RUNNER_URL: withRule(optionalUrl({ protocols: ["http:"] }), pluginsHold),
   PLUGIN_STORE_URL: withRule(optionalUrl({ protocols: ["http:", "https:"] }), pluginsHold),
@@ -334,7 +336,8 @@ export const backendConfig = defineEntrypointConfig("backend", {
   PLUGIN_STORE_SECRET_KEY: withRule(optionalSecretFile({ minBytes: 8 }), pluginsHold),
   /**
    * The API's key to plugins' stored values (RustFS bucket plugin-data, deploy/services/rustfs/plugin-data), at
-   * PLUGIN_STORE_URL. Both or neither; unset, a plugin's storage calls answer `unavailable`.
+   * PLUGIN_STORE_URL. Both or neither; unset, a plugin's storage calls answer `unavailable`. They stay set while
+   * plugins are switched off.
    */
   PLUGIN_DATA_ACCESS_KEY: withRule(optionalSecretFile({ minBytes: 3 }), pluginDataHolds),
   PLUGIN_DATA_SECRET_KEY: withRule(optionalSecretFile({ minBytes: 8 }), pluginDataHolds),

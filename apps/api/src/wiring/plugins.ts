@@ -13,6 +13,7 @@ import { createRunSlots } from "../libs/valkey/plugin-run-slots.ts";
 import { pluginSource } from "../modules/preferences/notification-settings/settings.ts";
 import type { EventName } from "@unset-sh/plugin-contract";
 import { createPlugins, MAX_DATA_BYTES, NOTICES_PER_HOUR, PLUGIN_RUN_TIMEOUT_MS } from "../modules/plugins/broker.ts";
+import { createStoredValues } from "../modules/plugins/stored.ts";
 import { createNotificationSettingsService } from "../modules/preferences/notification-settings/service.ts";
 import { pluginNotices } from "./plugin-notices.ts";
 import type { Bookmarks } from "../modules/bookmarks/service.ts";
@@ -69,11 +70,15 @@ export function wirePlugins(
       : undefined;
   const noticeLimit = queueValkey === undefined ? undefined : createNoticeLimit(queueValkey, NOTICES_PER_HOUR);
   const pluginInstallations = createPluginInstallations(pool);
+  const catalog = pluginStore && createPluginCatalog(pluginStore, config.PLUGIN_PACKAGES, log);
+  // Read, merge and write of one member's values hold this lock, so API replicas never lose each other's writes.
+  const serialize = <T>(key: string, work: () => Promise<T>): Promise<T> =>
+    withAdvisoryLock({ pool: pluginDataLockPool, log }, LockNamespace.pluginData, key, work);
   const plugins =
-    config.PLUGIN_RUNNER_URL === undefined || pluginStore === undefined
+    config.PLUGIN_RUNNER_URL === undefined || catalog === undefined || pluginStore === undefined
       ? undefined
       : createPlugins({
-          catalog: createPluginCatalog(pluginStore, config.PLUGIN_PACKAGES, log),
+          catalog,
           log,
           packages: pluginStore,
           store: pluginInstallations,
@@ -90,9 +95,7 @@ export function wirePlugins(
           },
           mayOpen: (owner) => publicPages.mayOpen(owner),
           ...(pluginData === undefined ? {} : { data: pluginData }),
-          // Read, merge and write of one member's values hold this lock, so API replicas never lose each other's writes.
-          serialize: (key, work) =>
-            withAdvisoryLock({ pool: pluginDataLockPool, log }, LockNamespace.pluginData, key, work),
+          serialize,
           serializeInstall: (key, work) =>
             withAdvisoryLock({ pool: pluginInstallLockPool, log }, LockNamespace.pluginInstall, key, work, {
               keepAlive: true,
@@ -160,6 +163,8 @@ export function wirePlugins(
   const raisePluginEvent = (did: Did, event: EventName, at: Date): void => raise?.(did, event, at);
   return {
     plugins,
+    /** What plugins stored, whether or not they can run. */
+    storedValues: createStoredValues({ store: pluginInstallations, catalog, data: pluginData, serialize }),
     raisePluginEvent,
     routes: {
       // Removing a plugin also drops its notification settings entry; a failure leaves an entry nothing reads.

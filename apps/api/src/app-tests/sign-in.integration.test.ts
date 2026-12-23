@@ -227,6 +227,7 @@ beforeAll(async () => {
           },
           async () => !chatDown,
         ).erase,
+        forgetPlugins: async () => undefined,
         rows: createMemberRows(backend),
         erased: erasedMembers,
         stillAlone: signInLock.stillHeld,

@@ -26,10 +26,10 @@ export function wireHousekeeping(
   { evidenceStore }: Uploads,
   { sessionEnds, sessionEndStore, chatAccountMaker }: ChatAccounts,
   { grant, eraseUser, erasedMembers }: AuthWiring,
-  { plugins }: PluginWiring,
+  { storedValues }: PluginWiring,
   jobs: JobsWiring,
 ) {
-  if (jobs !== undefined && plugins !== undefined) wirePluginLeftovers({ log, erased: erasedMembers, plugins }, jobs);
+  if (jobs !== undefined) wirePluginLeftovers({ log, erased: erasedMembers, storedValues }, jobs);
   jobs?.start({
     name: "oauth-state",
     sweeps: [{ id: "expired", cron: "0 * * * *" }],
