@@ -276,6 +276,27 @@ describe("a member and their communities", () => {
     expect(joins).toEqual([[ME, GROUP, "Why join?\nFun\n\nWhere do you ride?\nHills"]]);
   });
 
+  test("nobody asks to join while the host does not say how the community lets people in", async () => {
+    let joins = 0;
+    const app = internalApi(
+      testDeps({
+        sessions: signedIn,
+        authorizer: ownWrites,
+        communities: riders,
+        membership: membership({
+          standing: async () => ({ ok: true, value: { status: "none", admits: false, tabs: ["public"] } }),
+          join: async () => {
+            joins += 1;
+            return { ok: true, value: "pending" };
+          },
+        }),
+      }),
+    );
+    const answer = await call(app, "PUT", "/me/communities/riders.c.unset.test");
+    expect([answer.status, ((await answer.json()) as { code: string }).code]).toEqual([503, "host_unreachable"]);
+    expect(joins).toBe(0);
+  });
+
   test("an open community takes no answers, and its join form is never read", async () => {
     const joins: (string | undefined)[] = [];
     const app = internalApi(
@@ -379,7 +400,7 @@ describe("a member and their communities", () => {
           membership: membership({
             standing: async () => ({
               ok: true,
-              value: { status: "none", admits: false, tabs: ["public"] },
+              value: { status: "none", joinPolicy: "open", admits: false, tabs: ["public"] },
             }),
             join: async () => ({ ok: false, failure }),
           }),

@@ -670,7 +670,8 @@ export function plugin({
             "Asks to join the community `actor` names (org.atgrp.requestJoin as the caller). An open community lets " +
             "them in at once; one that approves members leaves their request waiting, with `answers` to its join " +
             "form's questions in order (`answers_needed` until each has one of up to 250 characters). `join_closed` " +
-            "for one that takes members only by invitation. Asking again changes nothing. Answers where they stand afterwards.",
+            "for one that takes members only by invitation, `host_unreachable` also while the host does not say which it is. " +
+            "Asking again changes nothing. Answers where they stand afterwards.",
           tags: ["communities"],
         },
       },
@@ -684,6 +685,8 @@ export function plugin({
         // Unanswered, it does not say whether the community asks its questions first.
         if (!before.ok) return refuseMember(status, before.failure);
         if (before.value.status !== "none") return standingBody(group.did, before.value);
+        // Nor does an answer without the policy, which the host gives those who may read the community's settings.
+        if (before.value.joinPolicy === undefined) return refuseMember(status, "host_unreachable");
         let message: string | undefined;
         let given: readonly string[] = [];
         if (before.value.joinPolicy === "approval" && joinForms !== undefined) {

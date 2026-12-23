@@ -63,7 +63,8 @@ under a policy built from that list that also gives the editing role (`admin`) i
   Public space (anyone reads it): up to 10 rules and 5 questions. Admins save it on the settings page as the group; a
   Public space whose policy does not give that write refuses it ([Saving a tab](#saving-a-tab)). Someone
   who asks to join is told to try again while the host does not say how the community lets people in, so its questions
-  are never skipped. The request form at `/communities/<handle>/join` shows the rules and asks the questions; the
+  are never skipped. The host says it only to those who may read the meta space, so nobody asks through unset to join a
+  community that keeps its meta space to members. The request form at `/communities/<handle>/join` shows the rules and asks the questions; the
   answers go in `requestJoin`'s `message`, each question on its line with the answer below, which the host keeps
   private to the asker and those who admit, and admins see it beside each request. AG's own `org.atgrp.rule` sits in
   the members space, which people asking to join cannot read, so it is not used for this.

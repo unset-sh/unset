@@ -184,7 +184,7 @@ for one another. It needs a Postgres started with `-c shared_preload_libraries=p
 count changes.
 
 No check yet: the group host's `provisionGroup` as unset's own client, whose metadata the host reads only over public
-https (`check:communities` founds with an app of the host's own kind), its picture calls (`libs/atproto/group-host/*.test.ts`), and `app.bsky.actor.getProfile` (`libs/atproto/network-history.test.ts`),
+https (`check:communities` founds with an app of the host's own kind), its avatar calls (`libs/atproto/group-host/*.test.ts`), and `app.bsky.actor.getProfile` (`libs/atproto/network-history.test.ts`),
 since it runs no Bluesky app view.
 
 ## In CI
