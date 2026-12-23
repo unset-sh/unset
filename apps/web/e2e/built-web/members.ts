@@ -15,6 +15,7 @@ export async function startMembers() {
   const members = new Map<string, typeof ADA>();
   const saves: { readonly by: string; readonly body: unknown }[] = [];
   const state = { failSignOut: false };
+  let signIns = 0;
   const later = () => new Date(Date.now() + 86_400_000).toISOString();
   const site = await startSite(
     ({ method, path, token, body }) => {
@@ -24,7 +25,7 @@ export async function startMembers() {
       }
       if (path === "/auth/sign-in/atproto/callback") {
         const member = new URLSearchParams(sent()["query"]).get("code") === BEN.handle ? BEN : ADA;
-        const sessionToken = `${`s${members.size}`.padEnd(32, "x")}.${"s".repeat(43)}=`;
+        const sessionToken = `${`s${(signIns += 1)}`.padEnd(32, "x")}.${"s".repeat(43)}=`;
         members.set(sessionToken, member);
         return json({ sessionToken, expiresAt: later() });
       }
@@ -58,7 +59,7 @@ export async function startMembers() {
     },
     (asked) => `${ORIGIN}/auth/callback?state=x&iss=x&code=${asked.searchParams.get("as")}`,
   );
-  return Object.assign(state, { site, saves });
+  return Object.assign(state, { site, saves, endSessions: () => members.clear() });
 }
 
 export async function signIn(tab: Page, { handle }: typeof ADA) {

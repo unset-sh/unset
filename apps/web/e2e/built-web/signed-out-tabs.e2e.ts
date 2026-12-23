@@ -99,6 +99,22 @@ test("a tab shown again once another account signed in opens that account's own 
   await expect(one.getByText(ADA.handle)).toHaveCount(0);
 });
 
+test("a tab in view leaves when another account signs in after the first one's session ended by itself", async () => {
+  await type(one);
+  members.endSessions();
+  await signIn(two, BEN);
+  await one.waitForURL(`${ORIGIN}/`);
+  await expect(one.getByText(ADA.handle)).toHaveCount(0);
+});
+
+test("a page the same member opens leaves the words typed in another tab", async () => {
+  await type(one);
+  const asked = one.waitForResponse(`${ORIGIN}/session`);
+  await two.goto(`${ORIGIN}/settings/blocked`);
+  expect((await asked).status()).toBe(204);
+  await expect(name(one)).toHaveValue("Ada, typed before");
+});
+
 test("another browser stays signed in", async () => {
   const elsewhere = await browser.newContext({ ignoreHTTPSErrors: true });
   const other = await elsewhere.newPage();

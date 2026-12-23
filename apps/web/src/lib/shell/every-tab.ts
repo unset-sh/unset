@@ -7,6 +7,7 @@ import { pendingSave, signOut } from "./unsaved.ts";
 
 const CHANNEL = "unset-tabs";
 const SIGNED_OUT = "signed-out";
+const OPENED = "opened";
 const ANY_UNSAVED = "unsaved?";
 const UNSAVED = "unsaved";
 /** How long a sign-out waits for a tab with unsaved words; an open tab answers in a few milliseconds. */
@@ -44,6 +45,14 @@ const channel = (): BroadcastChannel => (shared ??= new BroadcastChannel(CHANNEL
 /** Tells the other tabs that this browser was signed out. */
 export const tellSignedOut = (): void => channel().postMessage(SIGNED_OUT);
 
+/**
+ * Tells the other tabs that a page was opened for a member, who may be another than theirs: a session can end by itself
+ * and somebody else sign in, with no sign-out in between. Call once, when this window's first page is there.
+ */
+export function tellOpened(): void {
+  if (isMembers()) channel().postMessage(OPENED);
+}
+
 /** Whether another tab has words that are not saved. A tab the browser put to sleep does not answer. */
 export function unsavedElsewhere(): Promise<boolean> {
   return new Promise((resolve) => {
@@ -77,6 +86,8 @@ export function watchSignOut(): void {
 
   channel().onmessage = ({ data }) => {
     if (data === SIGNED_OUT) void check(() => leaveFor("/signed-out"));
+    // One out of view asks when it is shown.
+    else if (data === OPENED) whenShown();
     else if (data === ANY_UNSAVED && pendingSave() !== null) channel().postMessage(UNSAVED);
   };
   document.addEventListener("visibilitychange", whenShown);

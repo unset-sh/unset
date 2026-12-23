@@ -47,6 +47,7 @@ const stays = async () => {
 
 test.each([
   ["told", told],
+  ["beside a page opened for a member", () => other.postMessage("opened")],
   ["shown again", shown],
   ["gone back to", goneBackTo],
   ["online again", () => window.dispatchEvent(new Event("online"))],
