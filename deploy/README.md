@@ -182,11 +182,11 @@ disposable services in the root `compose.yaml`.
 From the repository root, `bun run check` runs the standard product checks and unit/integration tests using
 the disposable services in the root `compose.yaml`. That stack does not include a PDS. The separate
 [`check:pds` scenario](environments/chatbrowser/space-copy.check.ts) verifies key-copy storage, replacement
-and removal in a member's private space against a real PDS, and [`spaces.check.ts`](../apps/api/src/libs/atproto/spaces.check.ts)
-verifies the space behaviour Unset relies on ([docs/protocol/spaces.md](../docs/protocol/spaces.md)).
+and removal in a member's private space against a real PDS. [`spaces.check.ts`](../apps/api/src/libs/atproto/spaces.check.ts)
+and [`space-reader.check.ts`](../apps/api/src/libs/atproto/space-reader.check.ts) verify the space behaviour Unset relies on ([docs/protocol/spaces.md](../docs/protocol/spaces.md)).
 [`new-card-race.check.ts`](../apps/api/src/libs/atproto/new-card-race.check.ts) sends two creates at one record key
 together, to the repo and to the personal space, and expects one card. A passing root check
-does not verify either.
+verifies none of them.
 
 Run it after owner-authorized setup of the [chat browser environment](environments/chatbrowser/compose.yaml),
 including its PDS/PLC services, TLS proxy, lexicon bootstrap and an API image built from the current checkout.
@@ -199,6 +199,7 @@ UNSET_COMMIT="$(git rev-parse HEAD)" docker compose run --rm -T --entrypoint bun
   -w /app pds-setup test ./deploy/environments/chatbrowser/space-copy.check.ts
 UNSET_COMMIT="$(git rev-parse HEAD)" docker compose run --rm -T --entrypoint bun \
   -w /app pds-setup test ./apps/api/src/libs/atproto/spaces.check.ts \
+    ./apps/api/src/libs/atproto/space-reader.check.ts \
     ./apps/api/src/libs/atproto/pds-contract.check.ts ./apps/api/src/libs/atproto/new-card-race.check.ts
 ```
 
