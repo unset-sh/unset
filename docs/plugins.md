@@ -227,7 +227,7 @@ it, nothing is requested from that site.
 - **Author.** Settings > Plugins shows each plugin's author beside its name: the handle when it resolves back to the
   `author` DID, the DID otherwise. An installation keeps the author the member consented to; a version by another
   author runs nothing, and its page does not open, until the member adds it again with a fresh confirmation. What the
-  earlier author's plugin stored, its options and the places in its page are then deleted first: the new one starts with
+  earlier author's plugin stored and its options are then deleted first: the new one starts with
   nothing, and while that deletion fails it stays off. Core switches the plugin off, deletes, then switches it on. If
   Core stops between deleting and switching on, what the first author's plugin kept is gone and the plugin is off, still
   under the first author; adding it again finishes. Settings sends the author the member was shown, and Core records it

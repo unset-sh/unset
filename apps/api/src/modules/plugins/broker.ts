@@ -948,8 +948,8 @@ export function createPlugins(ports: PluginPorts) {
     },
 
     /**
-     * Switches the plugin off, deletes its stored values and the places in its page among the
-     * member's bookmarks, then the record. Records it bookmarked stay the member's. Off comes first, so whichever step
+     * Switches the plugin off, deletes its stored values, then the record. Bookmarks it saved stay the member's. Off
+     * comes first, so whichever step
      * fails the plugin can do nothing more; it stays installed, and removing again finishes the job.
      * Without a record it is `not_installed`, and anything still kept under the name is deleted all the same. Throws
      * when the record cannot be read or written.
