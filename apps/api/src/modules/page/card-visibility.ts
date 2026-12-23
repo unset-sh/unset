@@ -529,7 +529,12 @@ export async function setCardVisibility(
   // Asking for more people: until that is done the card stays as it was, and a failure leaves it to the member.
   // A card that only follows its page goes on with it, or back, on the next try.
   else if (by === "page" && (row === undefined || row.state === "finished" || row.withPage)) change = row;
-  else if (row !== undefined && row.state !== "conflict") {
+  // So does one the member left as open as the page. `moving`, so that the next try goes on with it: a change that only
+  // waits to be seen (`settling`) would take the card's public copy for somebody else's.
+  else if (by === "page" && row !== undefined && row.state !== "conflict" && asOpenAsPage(row)) {
+    change = row.state === "moving" ? row : await narrowings.update(did, row, { state: "moving" });
+    if (change === null) return { ok: false, reason: "conflict" };
+  } else if (row !== undefined && row.state !== "conflict") {
     change = await narrowings.update(did, row, { state: "conflict" });
     if (change === null) return { ok: false, reason: "conflict" };
   } else change = row;

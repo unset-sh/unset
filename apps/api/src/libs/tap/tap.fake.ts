@@ -1,7 +1,5 @@
 // Tap's channel (Bluesky's indigo cmd/tap) for tests of what reads it: each connection is sent every event that no
-// connection has acknowledged yet, in order, as Tap does after a drop.
-import { NO_BODY_BYTES } from "@unset-sh/server-kit";
-
+// connection has acknowledged yet, in order, as Tap does after a drop. It notes which repos it is told to remove or add, and says which it follows.
 export type FakeTap = ReturnType<typeof fakeTap>;
 
 export function fakeTap() {
@@ -9,11 +7,39 @@ export function fakeTap() {
   const waiting = new Map<number, string>();
   const open = new Set<Bun.ServerWebSocket<undefined>>();
   let connections = 0;
+  const told: string[] = [];
+  let refusing: boolean | string = false;
+  /** The repos it was told to follow, and how many records it has of each. */
+  const follows = new Map<string, number>();
+  const holds = new Map<string, number>();
+  let reading = false;
+  let silent: string | undefined;
   const server = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
-    maxRequestBodySize: NO_BODY_BYTES,
-    fetch: (request, at) => (at.upgrade(request) ? undefined : new Response(null, { status: 400 })),
+    maxRequestBodySize: 16_384,
+    fetch: async (request, at) => {
+      const { pathname } = new URL(request.url);
+      if (request.method === "POST" && (pathname === "/repos/remove" || pathname === "/repos/add")) {
+        const { dids } = (await request.json()) as { dids: string[] };
+        if (refusing === true || dids.some((did) => did === refusing)) return new Response(null, { status: 500 });
+        for (const did of dids) {
+          told.push(`${pathname.slice("/repos/".length)} ${did}`);
+          if (pathname === "/repos/remove") follows.delete(did);
+          else if (!follows.has(did)) follows.set(did, holds.get(did) ?? 0);
+        }
+        return new Response(null, { status: 200 });
+      }
+      if (pathname.startsWith("/info/")) {
+        const did = pathname.slice("/info/".length);
+        if (did === refusing) return new Response(null, { status: 500 });
+        if (did === silent) return await new Promise<Response>(() => undefined);
+        const records = follows.get(did);
+        if (records === undefined) return new Response(null, { status: 404 });
+        return Response.json({ did, state: reading ? "resyncing" : "active", records });
+      }
+      return at.upgrade(request) ? undefined : new Response(null, { status: 400 });
+    },
     websocket: {
       open: (socket) => {
         connections += 1;
@@ -43,6 +69,20 @@ export function fakeTap() {
     resend: () => {
       for (const socket of open) for (const event of waiting.values()) socket.send(event);
     },
+    /** What it was told about repos, in order: "remove <did>" and "add <did>". */
+    told,
+    /** Whether it answers those with an error: all of them, or each that names this account. */
+    refuse: (what: boolean | string) => void (refusing = what),
+    /** Whose repo it never answers for when it is asked about it. */
+    silentAbout: (did: string) => void (silent = did),
+    /** How many records the repo of `did` has, once it follows it. */
+    holds: (did: string, records: number) => void holds.set(did, records),
+    /** Whether it is still reading the repos it follows. */
+    reading: (now: boolean) => void (reading = now),
+    /** It follows this repo already, and has read it. */
+    follow: (did: string) => void follows.set(did, 0),
+    /** A removal it was told of earlier happens only now. */
+    removeLate: (did: string) => void follows.delete(did),
     /** Ends every connection, as a Tap that restarts. */
     drop: () => {
       for (const socket of open) socket.close();

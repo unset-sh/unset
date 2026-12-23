@@ -2533,6 +2533,33 @@ describe("a page opened while one of its cards is still being changed", () => {
     60_000,
   );
 
+  test.each(CASES.flatMap((each) => FAULTS.map((fault) => ({ ...each, fault }))))(
+    "goes on opening the card without the member, own level $level, $seen yet, when a write of it $fault",
+    async ({ level, seen, fault }) => {
+      let stopped = 0;
+      for (let at = 1; at < 60; at += 1) {
+        const w = await changed(level, seen);
+        w.gate.plan(at, fault);
+        const answer = await setPage(w, "public").catch(() => undefined);
+        const hit = w.gate.hit();
+        w.gate.clear();
+        if (!hit) {
+          expect(stopped).toBeGreaterThan(0);
+          return;
+        }
+        for (let pass = 0; pass < 6 && (await w.finish()) !== "done"; pass += 1) await w.index();
+        await w.index();
+        // The page itself did not open: that is asked elsewhere.
+        if (answer?.status !== 200 || answer.body.unmoved === undefined) continue;
+        stopped += 1;
+        expect([at, (await w.own()).cards.find((card) => card.rkey === SECRET)?.unfinished]).toEqual([at, undefined]);
+        expect([at, await w.seen("visitor")]).toEqual([at, BOTH]);
+      }
+      throw new Error("the page never opened undisturbed");
+    },
+    120_000,
+  );
+
   test.each(CASES)(
     "keeps the card in when the page is closed again meanwhile, its own level $level and $seen yet",
     async ({ level, seen }) => {
