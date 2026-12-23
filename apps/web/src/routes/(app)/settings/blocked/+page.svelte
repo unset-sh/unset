@@ -50,7 +50,7 @@
                     <span class="text-muted-foreground truncate text-sm">@{person.handle ?? person.lastHandle}</span>
                   {/if}
                 </a>
-                <form method="POST" action={asOpened("?/lift")} use:enhance={keepFocus}>
+                <form method="POST" autocomplete="off" action={asOpened("?/lift")} use:enhance={keepFocus}>
                   <input type="hidden" name="did" value={person.did} />
                   <input type="hidden" name="which" value={section.which} />
                   <input type="hidden" name="name" value={name} />

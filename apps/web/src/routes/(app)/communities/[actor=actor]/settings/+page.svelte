@@ -36,7 +36,13 @@
       <Card.Description>Only admins see this page.</Card.Description>
     </Card.Header>
     <Card.Content>
-      <form {@attach pending} method="POST" action={asOpened("?/joinPolicy")} class="flex flex-col gap-6">
+      <form
+        {@attach pending}
+        method="POST"
+        autocomplete="off"
+        action={asOpened("?/joinPolicy")}
+        class="flex flex-col gap-6"
+      >
         {#if form && "error" in form}
           <Alert.Root variant="destructive" role="alert">
             <Alert.Description>{form.error}</Alert.Description>
@@ -81,7 +87,13 @@
       </Card.Description>
     </Card.Header>
     <Card.Content>
-      <form {@attach pending} method="POST" action={asOpened("?/joinForm")} class="flex flex-col gap-6">
+      <form
+        {@attach pending}
+        method="POST"
+        autocomplete="off"
+        action={asOpened("?/joinForm")}
+        class="flex flex-col gap-6"
+      >
         {#if form && "formError" in form}
           <Alert.Root variant="destructive" role="alert">
             <Alert.Description>{form.formError}</Alert.Description>

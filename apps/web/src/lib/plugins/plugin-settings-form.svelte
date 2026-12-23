@@ -24,6 +24,7 @@
 
 <form
   method="POST"
+  autocomplete="off"
   action={asOpened("?/settings")}
   use:enhance
   class="flex flex-col gap-3"

@@ -53,7 +53,7 @@
         {/if}
       </Card.Content>
     {:else}
-      <form {@attach pending} method="POST" {action}>
+      <form {@attach pending} method="POST" autocomplete="off" {action}>
         <input type="hidden" name="subject" value={data.subject} />
         <Card.Content class="flex flex-col gap-4">
           <p class="text-muted-foreground m-0 text-xs break-all">{data.subject}</p>

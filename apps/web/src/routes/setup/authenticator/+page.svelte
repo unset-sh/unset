@@ -62,7 +62,7 @@
         {#each shown.backupCodes as code (code)}<li>{code}</li>{/each}
       </ul>
     </div>
-    <form id="verify" method="POST" action={asOpened("?/finish")} use:enhance={verifying}>
+    <form id="verify" method="POST" autocomplete="off" action={asOpened("?/finish")} use:enhance={verifying}>
       <Field.Field>
         <Field.Label for="app-code">Code from your app</Field.Label>
         <Input
@@ -80,7 +80,14 @@
   {#if error !== null}
     <Alert.Root variant="destructive" role="alert"><Alert.Description>{error}</Alert.Description></Alert.Root>
   {/if}
-  <form method="POST" action={asOpened("?/start")} bind:this={startForm} use:enhance={starting} hidden={shown !== null}>
+  <form
+    method="POST"
+    autocomplete="off"
+    action={asOpened("?/start")}
+    bind:this={startForm}
+    use:enhance={starting}
+    hidden={shown !== null}
+  >
     <noscript><Button type="submit" variant="outline" class="h-12 w-full">Show my setup key</Button></noscript>
   </form>
   {#snippet actions()}

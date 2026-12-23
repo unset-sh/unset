@@ -1,6 +1,6 @@
 // A Bun SQL pool for one Postgres login: Bun.sql, every option set, so Bun never falls back to a PG*
-// environment variable. Queries are tagged templates, which bind each value as a parameter; Bun sends parameters as
-// text, so a query casts where the column needs a type.
+// environment variable. Queries go through Drizzle (packages/db `createDb`), which binds each value as a parameter; Bun
+// sends parameters as text, so a raw query casts where the column needs a type.
 import { SQL } from "bun";
 import type { Connection } from "./config.ts";
 
@@ -29,11 +29,5 @@ export function createPool(options: PoolOptions): Pool {
   });
 }
 
-/**
- * The Postgres SQLSTATE of a driver error, never its message (which can quote row values). Bun.sql puts the server's
- * code in `errno` and its own `ERR_POSTGRES_*` name in `code` (docs/runtime/sql.mdx, "Error Handling").
- */
-export function sqlstateOf(error: unknown): string | undefined {
-  const errno = error instanceof SQL.PostgresError ? (error as { errno?: unknown }).errno : undefined;
-  return typeof errno === "string" && /^[0-9A-Z]{5}$/.test(errno) ? errno : undefined;
-}
+/** How a pool is asked, for the adapters that hold no table of the app's own (libs/auth, libs/tap). */
+export { createDb, type Db, ping, sqlstateOf } from "@unset-sh/db";
