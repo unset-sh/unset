@@ -874,12 +874,16 @@ was at one revision from the beginning to the end; anything else is thrown away.
 `appview.settle_unconfirmed` shows the record when that is the one Tap sent, deletes it when the PDS said that there is
 none, and leaves it unseen when there is another version. The revision the repo was at as the PDS was asked goes with it:
 from there on a record that is gone is known to be so, and a PDS that is behind the account's last delete shows nothing.
+Nor does it take away the main page (`sh.unset.actor.page`, `self`), which would read as public then: that stays, unseen,
+until the PDS is not behind. A visit that finds such a page asks the PDS for its repo's revision first, and answers
+`unavailable` while that is before the page's own or the last delete's; its owner is shown what their PDS has.
 It touches no record that is not marked, and none once Tap has sent another since the PDS was asked. The API cannot write the index in any other way, but the database does not check
 what it says: that the PDS was asked, and what it answered, is the API's word.
 
 A PDS that does not answer is asked again after a minute, then after twice as long each time, up to six hours, and the
-card stays unseen until then. One look takes 20 accounts, and none is asked for within nine seconds of another, whichever copy of the API
-starts or looks.
+card stays unseen until then. One look takes 20 accounts: 5 that are due the longest, whatever for, then those with an unseen record first.
+A look is asked for no sooner than nine seconds after another, whichever copy of the API starts or looks. That is between
+the requests: where the queue is behind, two may run close together, on different accounts.
 Two accounts are read at once, of one server only one
 (`wiring/index-reads.ts` `serverTurns`), so a slow server holds up its own members alone. The hosts in `INTERNAL_HOSTS`,
 our own PDS, may have both places. One run settles every record of an account that waits. Of an account whose collections
@@ -887,7 +891,7 @@ are too long to list whole, 25 of them, any, are asked for at each run; the next
 
 Where the PDS has another version and Tap never sends that one, the card stays unseen in the index: a page asks the PDS
 and shows it, search does not know it. The log says so (`index.record_changed`, with how many), at each try, which come
-ever less often, up to six hours apart. The comparison below puts the right version in.
+ever less often, up to six hours apart. The comparison below puts the right version in. Without it that lasts until Tap sends the card's next version.
 
 Two more parts are off by default.
 

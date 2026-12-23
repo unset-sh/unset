@@ -586,6 +586,54 @@ describe("an account with cards Tap sent after a newer delete", () => {
     await people.close();
   });
 
+  test("whose page is for fewer people keeps it when its PDS is at a state from before the last delete and has none", async () => {
+    const people = await postgres.connectAs(database, "backend", 1);
+    await send("self", OLD, { $type: "sh.unset.actor.profile" });
+    await deleted(NEXT);
+    const closed = { ...PAGE, visibility: "owner-only" };
+    await send("self", OLD, closed);
+    const repo = (rev: string): PublicRepos => ({
+      ...pds().publicRepos,
+      fetch: async (input) => {
+        const { pathname, searchParams } = new URL(input instanceof Request ? input.url : input);
+        if (pathname.endsWith("getLatestCommit")) return Response.json({ cid: CID, rev });
+        const collection = searchParams.get("collection");
+        if (collection === PAGE_COLLECTION) return Response.json({ records: [] });
+        return Response.json({
+          records: [{ uri: `at://${ADA}/${collection}/self`, cid: CID, value: { $type: collection } }],
+        });
+      },
+    });
+    await comparing(repo(NOW));
+    expect([await rows(), await isDue()]).toEqual(["self,self unseen", true]);
+    expect(await createAppviewIndex(people).people(null, 10, [])).toEqual([]);
+    await comparing(repo(NEXT));
+    expect(await rows()).toBe("self");
+    await people.close();
+  });
+
+  test("does not keep one that only is to be compared from its turn", async () => {
+    await postgres.sql(
+      database,
+      `WITH a AS (SELECT 'did:plc:' || repeat(chr(97 + i), 24) AS did, i FROM generate_series(1, 20) AS i),
+         r AS (INSERT INTO appview.record (did, collection, rkey, cid, rev, value, unconfirmed)
+           SELECT did, '${CARD.$type}', '${KEPT}', '${CID}', '${OLD}', '{}', true FROM a)
+       INSERT INTO appview.comparison_due (did, due_at) SELECT did, now() - i * interval '1 second' FROM a
+       UNION ALL SELECT '${ADA}', now() - interval '1 minute'`,
+    );
+    const look = await due.claim(20, inTime());
+    expect(look).toHaveLength(20);
+    expect(look).toContain(ADA);
+    // Most of a look is still theirs that nobody is shown yet.
+    await postgres.sql(database, "UPDATE appview.comparison_due SET due_at = now()");
+    await postgres.sql(
+      database,
+      `INSERT INTO appview.comparison_due (did, due_at) SELECT 'did:plc:' || repeat(chr(97 + i), 23) || '2', now() - interval '1 hour' FROM generate_series(1, 20) AS i`,
+    );
+    const unseen = (await due.claim(20, inTime())).filter((did) => !did.endsWith("2") && did !== ADA);
+    expect(unseen).toHaveLength(15);
+  });
+
   test.each([
     { answers: true, tries: "0", soon: "t" },
     { answers: false, tries: "3", soon: "f" },

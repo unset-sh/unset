@@ -58,6 +58,16 @@ export async function readPublicRecord(
   }
 }
 
+/** `com.atproto.sync.getLatestCommit`: the revision the repo of `did` is at; undefined when its PDS does not say. */
+export async function readRevision(fetch: Fetch, service: URL, did: string): Promise<string | undefined> {
+  try {
+    const params = { did: did as DidString };
+    return (await publicClient(fetch, service).xrpc(com.atproto.sync.getLatestCommit, { params })).body.rev;
+  } catch {
+    return undefined;
+  }
+}
+
 /** `com.atproto.sync.getBlob`: the file `cid` of `did`, unchecked, within the cap of `fetch`. */
 export async function readPublicBlob(fetch: Fetch, service: URL, did: string, cid: string): Promise<PublicBlob> {
   try {

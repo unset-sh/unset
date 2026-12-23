@@ -2,9 +2,9 @@
 // Tap notes them (appview-ingest.ts) and the API does them: whole with the login of role `indexer`
 // (wiring/index-comparison.ts), else, as `backend`, the records nobody is shown yet (wiring/index-confirmation.ts).
 // Raw SQL where a row is changed by what it holds, and for Postgres's own clock.
-import { createDb, type Pool } from "@unset-sh/db";
+import { createDb, type Pool, type Tx } from "@unset-sh/db";
 import { appviewComparisonDue, appviewRecord } from "@unset-sh/db/schema";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, type SQL, sql } from "drizzle-orm";
 import {
   type Answer,
   type Limit,
@@ -12,10 +12,24 @@ import {
   settleUnconfirmed,
   transactionWithin,
   type Unconfirmed,
+  within,
 } from "./appview-ingest.ts";
 
 /** How soon an account is due again whose PDS answers and of which something is left to ask. */
 const AGAIN_MS = 5_000;
+
+/** Claims the next `count` accounts in `order`. */
+async function claimNext(tx: Tx, count: number, order: SQL): Promise<readonly string[]> {
+  // Chosen once: as a subquery Postgres may run it again for each account, and each time it finds `count` others.
+  const rows = await tx.execute<{ did: string }>(sql`
+    WITH next AS MATERIALIZED (SELECT did FROM appview.comparison_due c WHERE due_at <= now()
+      ORDER BY ${order} LIMIT ${count} FOR UPDATE SKIP LOCKED)
+    UPDATE appview.comparison_due d SET attempts = attempts + 1,
+      due_at = now() + LEAST(interval '1 minute' * power(2, LEAST(attempts, 10)), interval '6 hours')
+    FROM next
+    WHERE d.did = next.did RETURNING d.did`);
+  return rows.map(({ did }) => did);
+}
 
 export type ComparisonDue = ReturnType<typeof createComparisonDue>;
 
@@ -23,23 +37,17 @@ export function createComparisonDue(pool: Pool) {
   const db = createDb(pool);
   return {
     /**
-     * Up to `count` accounts that are due, those with an unconfirmed record first. Each is due again in a minute, then
-     * after twice as long each time, up to six hours, unless a comparison of it goes through.
+     * Up to `count` accounts that are due: a quarter of them those due the longest, whatever for, so that nobody waits
+     * for ever, then those with an unconfirmed record first. Each is due again in a minute, then after twice as long each
+     * time, up to six hours, unless a comparison of it goes through.
      */
-    async claim(count: number, limit: Limit): Promise<readonly string[]> {
-      // Chosen once: as a subquery Postgres may run it again for each account, and each time it finds `count` others.
-      const rows = await transactionWithin(db, limit, (tx) =>
-        tx.execute<{ did: string }>(sql`
-        WITH next AS MATERIALIZED (SELECT did FROM appview.comparison_due c WHERE due_at <= now()
-          ORDER BY EXISTS (SELECT 1 FROM appview.record r WHERE r.did = c.did AND r.unconfirmed) DESC, due_at
-          LIMIT ${count} FOR UPDATE SKIP LOCKED)
-        UPDATE appview.comparison_due d SET attempts = attempts + 1,
-          due_at = now() + LEAST(interval '1 minute' * power(2, LEAST(attempts, 10)), interval '6 hours')
-        FROM next
-        WHERE d.did = next.did RETURNING d.did`),
-      );
-      return rows.map(({ did }) => did);
-    },
+    claim: (count: number, limit: Limit): Promise<readonly string[]> =>
+      transactionWithin(db, limit, async (tx) => {
+        const longest = await claimNext(tx, Math.floor(count / 4), sql`due_at`);
+        await within(limit, tx);
+        const unseen = sql`EXISTS (SELECT 1 FROM appview.record r WHERE r.did = c.did AND r.unconfirmed)`;
+        return [...longest, ...(await claimNext(tx, count - longest.length, sql`${unseen} DESC, due_at`))];
+      }),
 
     /** What `did` is due for, if anything: ask before its PDS is read, and tell `settle`. */
     async version(did: string, limit: Limit): Promise<string | undefined> {

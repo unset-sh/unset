@@ -103,8 +103,8 @@ describe("the AppView index", () => {
       );
     expect([await members.standing(DID), (await index.people("ada", 10, [])).length]).toEqual(["known", 1]);
     await mark(profile, true);
-    expect(await index.read(DID, profile, "self")).toEqual({ state: "missing" });
-    expect((await index.open(DID, "self", [profile])).records).toEqual([{ state: "missing" }]);
+    expect(await index.read(DID, profile, "self")).toMatchObject({ state: "missing" });
+    expect((await index.open(DID, "self", [profile])).records).toMatchObject([{ state: "missing" }]);
     expect([await members.standing(DID), await index.people("ada", 10, [])]).toEqual(["unknown", []]);
     // Nor by a page that says it is public: without any, theirs would read as public too.
     await mark(profile, false);
@@ -113,6 +113,12 @@ describe("the AppView index", () => {
       `INSERT INTO appview.record (did, collection, rkey, cid, rev, value, unconfirmed)
          VALUES ('${DID}', '${page}', 'self', 'bafy', '3n3pfgfshrz2d', '{"visibility":"public"}', true)`,
     );
+    // Its PDS answers for it only from the later of its own revision and the last delete on.
+    const since = async () => [await index.read(DID, page, "self"), (await index.open(DID, "self", [page])).records[0]];
+    expect(await since()).toEqual(Array.from({ length: 2 }, () => ({ state: "missing", since: "3n3pfgfshrz2d" })));
+    await postgres.sql(database, `INSERT INTO appview.deletion (did, rev) VALUES ('${DID}', '3n3pfgfshrz2f')`);
+    expect(await since()).toEqual(Array.from({ length: 2 }, () => ({ state: "missing", since: "3n3pfgfshrz2f" })));
+    await postgres.sql(database, `DELETE FROM appview.deletion WHERE did = '${DID}'`);
     expect(await index.people("ada", 10, [])).toEqual([]);
     await mark(page, false);
     expect(await index.people("ada", 10, [])).toHaveLength(1);

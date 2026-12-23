@@ -40,7 +40,7 @@ const CLOCKS_APART = "5 seconds";
 const outOfTime = () => new Error("the comparison is out of time");
 
 /** Throws once `limit` is reached, else has the next statement of `tx` end by then, whatever it waits for. */
-async function within({ signal, until }: Limit, tx: Tx): Promise<void> {
+export async function within({ signal, until }: Limit, tx: Tx): Promise<void> {
   signal.throwIfAborted();
   const left = Math.ceil(until - performance.now());
   if (left <= 0) throw outOfTime();

@@ -29,7 +29,8 @@ We will keep one revision for each account in `appview.deletion`: that of the la
 - **An earlier state only takes away.** A PDS can answer with an earlier state of a repo than what is known, by a record's
   revision or that of the last delete, because the repo was put back or because it answers from an old copy. A record it
   lacks goes and a page it has for fewer people is held to that. It confirms nothing and opens nothing, however often or
-  long it is seen.
+  long it is seen. A main page it lacks stays, seen or not, as no page reads as public, and a visit takes no page from it
+  while the index has one that waits.
 - **An answer is of one PDS and one revision.** The repo's revision is read before and after the records, at the same
   address. Where either differs, the answer is thrown away.
 - **It names no record.** No key, content or identifier of what was deleted is kept.
