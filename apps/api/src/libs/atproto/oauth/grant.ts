@@ -101,7 +101,7 @@ export type Grant = {
    */
   endIfLast(did: Did, remaining: () => Promise<number>, deadline: AbortSignal): Promise<void>;
   /**
-   * Revokes the grant and deletes its token set, which ends every session on it (migration 0006). When the revoke
+   * Revokes the grant and deletes its token set, which leaves the member's browsers signed in. When the revoke
    * fails or runs out of time, the token set is deleted here; when that also fails, or a newer one is stored by then,
    * this throws. The grants it once replaced and that are still to end go with it.
    */

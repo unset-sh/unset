@@ -362,8 +362,8 @@ Postgres.
 
 ## Sign-in lock (`libs/atproto/oauth/sign-in-lock.ts`)
 
-Every unset.sh session rides on its DID's token set and is deleted with it (migration 0006). The OAuth library's own
-`callback` ends the account's stored token set and deletes it before anyone could refuse the new one, so a sign-in does
+All browsers of a member use one token set, the one stored for their DID. A browser's session does not end with it: a
+sign-out, an erasure and the session sweep delete sessions themselves. The OAuth library's own `callback` ends the account's stored token set and deletes it before anyone could refuse the new one, so a sign-in does
 not run it over our store. It goes in this order (`oauth/grant.ts` `finish`), and everything that can refuse comes before
 the stored set is touched:
 

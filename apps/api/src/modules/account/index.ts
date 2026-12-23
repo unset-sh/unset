@@ -213,6 +213,7 @@ export function plugin({
             case "unfinished":
               return status(202, { finished: false });
             case "no_session":
+            case "session_ended":
               return status(401, problem(401, outcome));
             case "records_refused":
               return status(403, problem(403, outcome));

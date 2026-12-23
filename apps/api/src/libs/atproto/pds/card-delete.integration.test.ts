@@ -113,7 +113,7 @@ function pds(credentials: Credentials, holding: Readonly<Record<string, unknown>
       },
     },
     attempt: (use) => use(),
-    endSessions: async () => undefined,
+    forgetGrant: async () => undefined,
     tokenSetRemains: credentialsRemain[credentials],
     log: { info: () => undefined, warn: () => undefined, error: () => undefined, logError: () => undefined },
   });

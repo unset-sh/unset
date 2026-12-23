@@ -82,14 +82,15 @@ describe("after asking", () => {
     expect(statusAfter("unknown_scope", confirmed)).toBe("unknown");
     expect(statusAfter("unavailable", confirmed)).toBe("confirmed");
     expect(statusAfter("unavailable", NEVER)).toBe("unknown");
-    expect(statusAfter("ended", confirmed)).toBe("ended");
+    expect(statusAfter("ended", confirmed)).toBe("confirmed");
+    expect(statusAfter("ended", NEVER)).toBe("unknown");
   });
 
   test("holds the next read off after an answer that cannot change soon", () => {
     expect(holdAfter("unknown_scope")).toBe(EMAIL_RECHECK_S);
     expect(holdAfter("unavailable")).toBe(EMAIL_RETRY_S);
     expect(holdAfter("confirmed")).toBeNull();
-    expect(holdAfter("ended")).toBeNull();
+    expect(holdAfter("ended")).toBe(EMAIL_RETRY_S);
   });
 });
 
@@ -186,22 +187,19 @@ describe("createEmailConfirmation", () => {
     expect(await h.confirmation.check(member(NEVER), true)).toEqual({ status: "unknown", asked: "unavailable" });
   });
 
-  test("a dead grant is ended and, with no earlier answer, writes nothing", async () => {
+  test("a member whose grant is gone, with no earlier answer, is unknown, and nothing is written", async () => {
     const h = harness(["ended"]);
-    expect(await h.confirmation.check(member(NEVER), false)).toEqual({ status: "ended", asked: "ended" });
+    expect(await h.confirmation.check(member(NEVER), false)).toEqual({ status: "unknown", asked: "ended" });
     expect(h.saved).toEqual([]);
   });
 
-  test("a dead grant found behind a stale cache empties it, so the next request ends the session", async () => {
+  test("giving the grant up does not make an unconfirmed email pass: the last answer stays", async () => {
     const h = harness(["ended", "ended"]);
-    expect(await h.confirmation.check(member({ confirmed: true, checkedAt: at(2000) }), false)).toEqual({
-      status: "confirmed",
-      asked: null,
-    });
+    const unconfirmed = member({ confirmed: false, checkedAt: at(2000) });
+    expect(await h.confirmation.check(unconfirmed, false)).toEqual({ status: "unconfirmed", asked: null });
     await settle();
-    expect(h.saved).toEqual([null]);
-    // The cache now holds no answer, so the next read waits for the PDS and sees the grant is gone.
-    expect(await h.confirmation.check(member(NEVER), false)).toEqual({ status: "ended", asked: "ended" });
+    expect(await h.confirmation.check(unconfirmed, true)).toEqual({ status: "unconfirmed", asked: "ended" });
+    expect(h.saved).toEqual([]);
   });
 
   test("one read at a time per member: a parallel request serves the cache", async () => {

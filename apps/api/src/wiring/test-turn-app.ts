@@ -84,7 +84,7 @@ if (import.meta.main) {
       },
     },
     attempt: (use) => use(),
-    endSessions: () => Promise.resolve(),
+    forgetGrant: () => Promise.resolve(),
     tokenSetRemains: () => Promise.resolve(true),
     log: silent,
     callTimeoutMs: 60_000,

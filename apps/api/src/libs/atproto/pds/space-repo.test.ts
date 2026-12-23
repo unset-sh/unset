@@ -864,7 +864,7 @@ describe("clearing a member's records once their sign-in lock is lost", () => {
           },
         }),
       },
-      endSessions: async () => undefined,
+      forgetGrant: async () => undefined,
       tokenSetRemains: async () => true,
       attempt: (use) => use(),
       log: { info: () => undefined, warn: () => undefined, error: () => undefined, logError: () => undefined },
@@ -1024,7 +1024,7 @@ test("a list says when someone was put on it by more than one request, as the fi
     const { pdsCall } = createPdsCall({
       client: { restore: async () => ({ did: DID, fetchHandler }) },
       attempt: (use) => use(),
-      endSessions: async () => undefined,
+      forgetGrant: async () => undefined,
       tokenSetRemains: async () => true,
       log: { warn: () => undefined } as never,
     });

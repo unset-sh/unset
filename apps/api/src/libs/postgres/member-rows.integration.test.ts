@@ -203,7 +203,7 @@ describe("member rows", () => {
       "auth.oauthConsent.userId": "Better Auth's, cascaded when the user is deleted",
       "auth.oauthRefreshToken.userId": "Better Auth's, cascaded when the user is deleted",
       "auth.passkey.userId": "Better Auth's, cascaded when the user is deleted",
-      "auth.session.did": "Better Auth's, cascaded when the user is deleted",
+      "auth.session.did": "deleted as the erasure starts (createSessionsEnd)",
       "auth.session.userId": "Better Auth's, cascaded when the user is deleted",
       "auth.twoFactor.userId": "Better Auth's, cascaded when the user is deleted",
       "door.browser.did": "the chat door's, erased by eraseAtDoor",

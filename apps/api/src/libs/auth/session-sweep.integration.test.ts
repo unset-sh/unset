@@ -50,7 +50,7 @@ beforeAll(async () => {
   });
   close = authDatabase.close;
   live = createLiveSessions(authDatabase);
-  // The real endIfLast ends the grant by deleting the token set; the cascade (migration 0006) takes its sessions.
+  // The real endIfLast ends the grant by deleting the token set.
   sweep = createSessionSweep(
     authDatabase,
     {
@@ -275,7 +275,7 @@ describe("a live session's grant is checked with its PDS once a day", () => {
         },
       },
       attempt: (use) => use(),
-      endSessions: async (member) => {
+      forgetGrant: async (member) => {
         await backend`DELETE FROM app.oauth_session WHERE did = ${member}`;
       },
       tokenSetRemains: (member) => oauthSessionExists(backend, member),
@@ -327,7 +327,7 @@ describe("a live session's grant is checked with its PDS once a day", () => {
     await backend?.close();
   });
 
-  test("a session ends at the next sweep when its OAuth refresh is refused", async () => {
+  test("a grant whose refresh is refused goes at the next sweep, and its browsers stay signed in", async () => {
     const refusedDid = did(1);
     await member(refusedDid, "now() - interval '2 days'", 2);
     restored.length = 0;
@@ -338,7 +338,7 @@ describe("a live session's grant is checked with its PDS once a day", () => {
     await grantSweep()();
     expect(restored).toEqual([refusedDid]);
     expect(await count("app.oauth_session", refusedDid)).toBe(0);
-    expect(await count(`auth."session"`, refusedDid)).toBe(0);
+    expect(await count(`auth."session"`, refusedDid)).toBe(2);
     const logged = lines.filter((line) => line.includes("session.grant_check"));
     expect(logged).toHaveLength(1);
     expect(logged[0]).toContain('"reason":"auth_dead"');

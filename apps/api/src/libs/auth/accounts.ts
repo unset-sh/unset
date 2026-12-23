@@ -45,7 +45,7 @@ export function createAccounts(
           claim === undefined || clearRecords === undefined ? claim?.request : ((await claim.commit()) ?? undefined);
         if (claim !== undefined && request === undefined) throw new Error("account: the deletion request is gone");
         const cleared = await clearRecords?.(member.did, stop);
-        if (cleared === "session_ended") return "no_session";
+        if (cleared === "session_ended") return "session_ended";
         if (stop.aborted) throw new Error("account: a lock is lost");
         if (cleared === "refused") return "records_refused";
         if (cleared === "failed") return "records_failed";

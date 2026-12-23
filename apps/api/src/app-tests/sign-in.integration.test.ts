@@ -20,6 +20,7 @@ import {
   createSessions,
   disconnectAllAgents,
 } from "../libs/auth/index.ts";
+import { deletingWith } from "../libs/auth/deletion-claim.ts";
 import { createChatAccountStore } from "../libs/postgres/chat-account-store.ts";
 import { createChatSessionEndStore } from "../libs/postgres/chat-session-end-store.ts";
 import { createMemberExport } from "../libs/postgres/member-export.ts";
@@ -295,7 +296,7 @@ beforeAll(async () => {
     serializeErasure: (did, work) => erasedMembers.serialize(did, work),
     askEmail: async (did) => {
       emailAsks += 1;
-      // A dead grant: pdsCall deletes the token set, which ends every session on it (migration 0006).
+      // A dead grant: pdsCall deletes the token set.
       if (pdsEmail === "ended") await postgres.sql(database, `DELETE FROM app.oauth_session WHERE did = '${did}'`);
       return pdsEmail;
     },
@@ -1339,11 +1340,11 @@ describe("an ended unset.sh session ends its chat devices", () => {
     expect(await queued()).toBe("0");
   });
 
-  test("any delete of a session row queues it, as backend_auth or by cascade, and backend cannot add one", async () => {
+  test("any delete of a session row queues it, and backend cannot add one", async () => {
     const token = await signIn(DID_B);
     const id = await idOf(token);
     doorDown = true;
-    await admin(`DELETE FROM app.oauth_session WHERE did = '${DID_B}'`);
+    await admin(`DELETE FROM auth.session WHERE id = '${id}'`);
     expect(await admin(`SELECT session_id FROM app.chat_session_end`)).toBe(id);
     doorDown = false;
     expect(await sessionEnds.sweep()).toBe(1);
@@ -1695,11 +1696,34 @@ describe("deleting the account", () => {
     expect(await remove(laptop)).toEqual([204]);
   });
 
-  test("a grant the PDS shows revoked signs every browser of the account out, and no other account's", async () => {
-    const [laptop, phone, other] = [await signIn(DID_C), await signIn(DID_C), await signIn(DID_D)];
+  test("a grant the PDS shows revoked asks to reconnect, keeps every browser, and changes no confirmation", async () => {
+    const [laptop, phone] = [await signIn(DID_C), await signIn(DID_C)];
+    const userId = await userIdOf(DID_C);
+    await withMethod(userId);
+    await confirmedAs(laptop, userId);
+    const ages = () => admin(`SELECT id, "createdAt" FROM auth.session WHERE did = '${DID_C}' ORDER BY id`);
+    const before = await ages();
     pdsEmail = "ended";
-    expect((await call("POST", "/me/email/check", { headers: bearer(laptop) })).status).toBe(401);
-    expect([await whoami(laptop), await whoami(phone), await whoami(other)]).toEqual([401, 401, DID_D]);
+    const checked = await call("POST", "/me/email/check", { headers: bearer(laptop) });
+    expect([checked.status, ((await checked.json()) as { code: string }).code]).toEqual([401, "session_ended"]);
+    expect(await oauthSessionExists(backend, DID_C)).toBe(false);
+    expect([await whoami(laptop), await whoami(phone)]).toEqual([DID_C, DID_C]);
+    expect(await ages()).toBe(before);
+    // The one that confirmed may still act, and the one that did not still has to.
+    expect(await remove(phone)).toEqual([403, "passkey_required"]);
+    // Without a grant the account can still be deleted, and both browsers lose access at once.
+    expect(await remove(laptop)).toEqual([204]);
+    expect([await whoami(laptop), await whoami(phone)]).toEqual([401, 401]);
+  });
+
+  test("a deletion ends a grant no browser is signed in on any more, too", async () => {
+    const laptop = await signIn(DID_C);
+    const userId = await userIdOf(DID_C);
+    await admin(`DELETE FROM auth.session WHERE did = '${DID_C}'`);
+    expect([await whoami(laptop), await oauthSessionExists(backend, DID_C)]).toEqual([401, true]);
+    await signInLockOf().exclusive(DID_C, () => deletingWith({ request: undefined }, () => eraseUser(userId)));
+    expect(await oauthSessionExists(backend, DID_C)).toBe(false);
+    await admin(`DELETE FROM auth."user" WHERE id = '${userId}'`);
   });
 
   test("a deletion signs every browser out before its first step", async () => {
@@ -2102,7 +2126,7 @@ describe("deleting the account", () => {
     test.each([
       ["failed", 503, "records_failed"],
       ["refused", 403, "records_refused"],
-      ["session_ended", 401, "no_session"],
+      ["session_ended", 401, "session_ended"],
     ] as const)("a clean-up that ends as %s deletes nothing on unset.sh", async (outcome, status, code) => {
       const token = await signIn(DID_C);
       const userId = await userIdOf(DID_C);
@@ -2691,13 +2715,13 @@ describe("sign-in and session", () => {
     expect(await response.text()).not.toContain(id);
   });
 
-  test("a session ends with its token set", async () => {
-    const token = await signIn(DID_B);
-    expect(await whoami(token)).toBe(DID_B);
-    // A failed refresh or a revoke elsewhere deletes the token set; every session on it goes with it.
+  test("a browser stays signed in without a grant, and can sign out", async () => {
+    const [laptop, phone] = [await signIn(DID_B), await signIn(DID_B)];
     await admin(`DELETE FROM app.oauth_session WHERE did = '${DID_B}'`);
-    expect(await whoami(token)).toBe(401);
-    expect(await admin(`SELECT count(*) FROM auth.session WHERE did = '${DID_B}'`)).toBe("0");
+    expect([await whoami(laptop), await whoami(phone)]).toEqual([DID_B, DID_B]);
+    expect((await call("POST", "/auth/sign-out", { headers: bearer(laptop) })).status).toBe(204);
+    expect([await whoami(laptop), await whoami(phone)]).toEqual([401, DID_B]);
+    await signOutEverywhere(DID_B);
   });
 
   test("a sign-in on another browser leaves the account's other sessions", async () => {
@@ -2920,12 +2944,12 @@ describe("confirmed email", () => {
     expect(await response.json()).toEqual({ email: "unknown" });
   });
 
-  test("a grant the PDS shows revoked ends the session", async () => {
+  test("a grant the PDS shows revoked asks to reconnect, and the browser stays signed in", async () => {
     pdsEmail = "confirmed";
     const token = await signIn(DID_D);
     pdsEmail = "ended";
     expect((await check(token)).status).toBe(401);
-    expect((await call("GET", "/me/session", { headers: bearer(token) })).status).toBe(401);
+    expect(await emailOf(token)).toBe("confirmed");
     pdsEmail = "unknown_scope";
   });
 

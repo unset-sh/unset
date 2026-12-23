@@ -133,7 +133,7 @@ function copy({ answer }: ReturnType<typeof servers>) {
   const { pdsCall } = createPdsCall({
     client: { restore: async (did) => sessionOver((at, init) => answer(did as Did, at, init)) },
     attempt: (use) => use(),
-    endSessions: async () => undefined,
+    forgetGrant: async () => undefined,
     tokenSetRemains: async () => true,
     log: silent,
   });

@@ -220,8 +220,6 @@ describe("someone who deleted their account and signs in again", () => {
     const { api, token } = await returned();
     await monthOld();
     expect(await api.sweepSignUps()).toBe(1);
-    // Without the key that takes a session along with its grant.
-    await admin(`ALTER TABLE auth.session DROP CONSTRAINT session_did_fkey`);
     const cleaning = await start("grant");
     void cleaning.finishDeletions().catch(() => undefined);
     await cleaning.stopped;

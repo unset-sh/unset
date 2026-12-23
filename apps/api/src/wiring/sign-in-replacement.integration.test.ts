@@ -389,7 +389,7 @@ describe("the old grant is ended last", () => {
     expect(await waiting()).toBe(1);
     await api.end();
     expect(await waiting()).toBe(0);
-    expect(await sessions()).toEqual([]);
+    expect(await sql("SELECT count(*) FROM app.oauth_session")).toBe("0");
   });
 });
 
@@ -489,6 +489,5 @@ describe("a grant an earlier release stored", () => {
     await asBefore();
     await api.end();
     expect(await row()).toBe("");
-    expect(await sessions()).toEqual([]);
   });
 });

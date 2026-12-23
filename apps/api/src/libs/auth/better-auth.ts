@@ -196,7 +196,7 @@ export function createAuth(options: AuthOptions) {
       },
     },
     account: { accountLinking: { enabled: false, disableImplicitLinking: true } },
-    // The DID whose token set the session rides on; migration 0006 deletes the session with that token set.
+    // The member's DID. Their grant is another matter: it may end and be renewed while the session goes on.
     session: {
       additionalFields: { did: { type: "string", required: true, input: false } },
       // Sliding expiry written out so an upgrade cannot change it: a session ends after SESSION_EXPIRES_IN_S without

@@ -49,6 +49,8 @@ export const SessionInfo = closed({
 });
 /** The answer of a check the member asked for. */
 export const EmailInfo = closed({ email: EmailStatus });
+/** `session_ended`: the member's AT Protocol grant is gone; this browser stays signed in. */
+export const EmailRefused = Problem(401, ["no_session", "session_ended"]);
 /** The PDS did not answer in time; the cached answer stays. */
 export const EmailUnavailable = Problem(503, ["pds_unreachable"]);
 

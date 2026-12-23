@@ -60,7 +60,7 @@ function memberPds(pages: Pages, { callTimeoutMs, most = 300 }: { callTimeoutMs?
   const { pdsCall } = createPdsCall({
     client: { restore: async () => ({ fetchHandler }) },
     attempt: (use) => use(),
-    endSessions: async () => undefined,
+    forgetGrant: async () => undefined,
     tokenSetRemains: async () => true,
     log: silent,
     ...(callTimeoutMs === undefined ? {} : { callTimeoutMs }),
@@ -583,7 +583,7 @@ describe("erasing what a member wrote", () => {
         }),
       },
       attempt: (use) => use(),
-      endSessions: async () => undefined,
+      forgetGrant: async () => undefined,
       tokenSetRemains: async () => true,
       log: silent,
     });

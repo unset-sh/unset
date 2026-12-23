@@ -44,7 +44,7 @@ function harness(
           : world.restore(),
     },
     attempt: (use) => use(),
-    endSessions: async (did) => {
+    forgetGrant: async (did) => {
       ended.push(did);
     },
     tokenSetRemains: async () => world.token !== false && ended.length === 0,
@@ -169,13 +169,8 @@ describe("pdsCall", () => {
 
   test("pdsCall.401_auth_dead", async () => {
     const { pdsCall, ended, ctx } = harness({ token: false });
-    const cleared = { value: false };
-    const context = ctx(far());
-    context.clearSession = () => {
-      cleared.value = true;
-    };
     const result = await pdsCall(
-      context,
+      ctx(far()),
       DID,
       async () => {
         throw httpError(401, "InvalidToken");
@@ -183,9 +178,8 @@ describe("pdsCall", () => {
       { idempotent: true },
     );
     expect(result).toEqual({ kind: "auth_dead" });
-    // The set is gone already, and the sessions on it with it (migration 0006): nothing is left to end.
+    // The set is gone already: nothing is left to forget.
     expect(ended).toEqual([]);
-    expect(cleared.value).toBe(true);
   });
 
   test("pdsCall.401_refresh_throws_is_transient", async () => {

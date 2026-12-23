@@ -5,7 +5,6 @@
 // constraint and index names, the foreign keys (including `session.did` to `app.oauth_session`) and the checks are
 // declared. apps/api/src/libs/postgres/schema-catalog.integration.test.ts compares this file with the migrated database
 // and fails when they drift, in either direction.
-import { oauthSession } from "./schema.ts";
 import { defineRelationsPart, sql } from "drizzle-orm";
 import {
   boolean,
@@ -77,9 +76,6 @@ export const session = authSchema.table(
   (table) => [
     unique("session_token_key").on(table.token),
     foreignKey({ name: "session_userId_fkey", columns: [table.userId], foreignColumns: [user.id] }).onDelete("cascade"),
-    foreignKey({ name: "session_did_fkey", columns: [table.did], foreignColumns: [oauthSession.did] }).onDelete(
-      "cascade",
-    ),
     index("session_user_id_idx").on(table.userId),
     index("session_did_idx").on(table.did),
     check(

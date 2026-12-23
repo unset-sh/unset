@@ -13,6 +13,7 @@ import {
   CurrentSession,
   DevicesRefused,
   EmailInfo,
+  EmailRefused,
   EmailUnavailable,
   LegalAccepted,
   SignInServer,
@@ -259,10 +260,8 @@ export function plugin({
           sessions.email(request.headers, false),
           sessions.legal(request.headers),
         ]);
-        // The session ended between the two reads, or the PDS showed its grant was revoked (which ended it).
-        if (checked === null || checked.status === "ended" || legal === undefined) {
-          return status(401, problem(401, "no_session"));
-        }
+        // The session ended between the two reads.
+        if (checked === null || legal === undefined) return status(401, problem(401, "no_session"));
         return { did: session.did, expiresAt: session.expiresAt.toISOString(), email: checked.status, legal };
       },
     )
@@ -316,20 +315,22 @@ export function plugin({
         // The caller's own answer, nothing more than GET /me/session already tells them: no resource to authorize, and
         // no dependency on the authorizer, so an authorizer outage cannot hold a member on the verify page.
         caller: true,
-        response: { 200: EmailInfo, 401: NoSession, 403: UNTRUSTED_ORIGIN, 503: EmailUnavailable, ...ALWAYS },
+        response: { 200: EmailInfo, 401: EmailRefused, 403: UNTRUSTED_ORIGIN, 503: EmailUnavailable, ...ALWAYS },
         detail: {
           summary: "Ask the caller's PDS again whether their email is confirmed",
           description:
             "Reads `emailConfirmed` from the member's PDS (com.atproto.server.getSession) now, whatever the cached " +
             "answer's age, and stores the answer on Better Auth's user (`emailVerified`, `emailCheckedAt`); the " +
             "address itself is never read or kept. `unknown`: the grant does not allow `account:email`. " +
-            "`pds_unreachable`: the PDS did not answer in time, and the cached answer stays.",
+            "`pds_unreachable`: the PDS did not answer in time, and the cached answer stays. `session_ended`: unset " +
+            "has no working grant from the member, who reconnects; this browser stays signed in.",
           tags: ["auth"],
         },
       },
       async ({ request, status }) => {
         const checked = await sessions.email(request.headers, true);
-        if (checked === null || checked.status === "ended") return status(401, problem(401, "no_session"));
+        if (checked === null) return status(401, problem(401, "no_session"));
+        if (checked.asked === "ended") return status(401, problem(401, "session_ended"));
         if (checked.asked === "unavailable") return status(503, problem(503, "pds_unreachable"));
         return { email: checked.status };
       },

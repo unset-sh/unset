@@ -254,7 +254,7 @@ test("a page save that finds its lock gone while it looks at the space writes no
         }),
     },
     attempt: (use) => use(),
-    endSessions: async () => undefined,
+    forgetGrant: async () => undefined,
     tokenSetRemains: async () => true,
     log,
   });

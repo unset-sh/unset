@@ -108,7 +108,7 @@ async function signedIn(scope: string) {
   const { pdsCall } = createPdsCall({
     client,
     attempt: (use) => use(),
-    endSessions: () => Promise.resolve(),
+    forgetGrant: () => Promise.resolve(),
     tokenSetRemains: () => Promise.resolve(true),
     log,
   });

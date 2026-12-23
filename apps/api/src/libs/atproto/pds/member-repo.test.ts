@@ -88,7 +88,7 @@ function member(callTimeoutMs = 5_000) {
       }),
     },
     attempt: (use) => use(),
-    endSessions: async () => undefined,
+    forgetGrant: async () => undefined,
     tokenSetRemains: async () => true,
     log: { info: () => undefined, warn: () => undefined, error: () => undefined, logError: () => undefined },
     callTimeoutMs,

@@ -142,10 +142,10 @@ mapper in `src/shared/http/`:
   ([RFC 6265 §6.1](https://www.rfc-editor.org/rfc/rfc6265.html#section-6.1)). Transport validity does not prove
   authenticity: the API still verifies the signature and live session.
 - A session ends seven days after its last renewal; a use at least a day after the last renewal renews it.
-  It also ends when its AT Protocol grant can no longer be refreshed: unset keeps no lifetime of its own beyond the
-  PDS's. The hourly session sweep refreshes, through the member's PDS, up to 50 grants a run whose token set was
-  last stored more than a day ago and that still carry a live session; a refused refresh deletes the grant, and its
-  sessions go with it. Each refresh waits at most five seconds and a run's refreshes stop after 20; a PDS that does not
+  It does not end with its AT Protocol grant: a member whose grant ended stays signed in, and what needs their PDS
+  answers `session_ended` until they reconnect. The hourly session sweep refreshes, through the member's PDS, up to 50 grants a run whose token set was
+  last stored more than a day ago and that still carry a live session; a refused refresh deletes the grant
+  alone. Each refresh waits at most five seconds and a run's refreshes stop after 20; a PDS that does not
   answer is left out of the following runs for a day, so unreachable servers never take the places of reachable ones.
   That wait is kept in each API replica's memory. While a PDS cannot be reached its grant cannot be refreshed or found
   revoked, so a revocation is seen at most about a day after the PDS answers again.

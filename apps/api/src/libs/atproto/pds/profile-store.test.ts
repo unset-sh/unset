@@ -96,7 +96,7 @@ function world(options: { restore?: () => never; answer?: (path: string) => Resp
       },
     },
     attempt: (use) => use(),
-    endSessions: async (did) => {
+    forgetGrant: async (did) => {
       ended.push(did);
     },
     tokenSetRemains: async () => ended.length === 0,
@@ -224,7 +224,7 @@ describe("reading the profile", () => {
     });
   });
 
-  test("a dead grant ends the sessions and answers session_ended", async () => {
+  test("a dead grant is forgotten and answers session_ended", async () => {
     const w = world({
       restore: () => {
         throw new TokenRefreshError(DID, "The session was deleted");

@@ -112,8 +112,8 @@ export type SessionsPort = {
   viewer(headers: Headers): Promise<AccountUser | null>;
   /**
    * Whether the caller's email is confirmed, as their PDS says: the cached answer, or a new one when it is stale or
-   * `fresh` is set (shared/identity/email.ts). Null when there is no session; status `ended` when the PDS showed the
-   * grant was revoked, which has already ended every session on it.
+   * `fresh` is set (shared/identity/email.ts). Null when there is no session; `asked` is `ended`
+   * when their grant is gone, and the status is then the last answer.
    */
   email(headers: Headers, fresh: boolean): Promise<EmailCheck | null>;
   /** The versions (dates) of the terms and privacy notice the caller last agreed to; null when never, undefined when

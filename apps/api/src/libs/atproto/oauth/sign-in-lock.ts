@@ -1,5 +1,5 @@
-// One sign-in at a time per account, against the last browser's sign-out. Every session rides on its DID's token set
-// (migration 0006), so a sign-in replaces the stored set in place, and never deletes it first. A sign-in (`during`)
+// One sign-in at a time per account, against the last browser's sign-out. All browsers of a member use the
+// one token set of their DID, so a sign-in replaces the stored set in place, and never deletes it first. A sign-in (`during`)
 // holds the account's sign-in turn from reading that set until its own set and session row are stored, and a last-browser sign-out (`exclusive`)
 // for its whole scope (docs/libs.md, "Sign-in lock"); inside a scope the library's lock calls reuse it. A lock can go
 // while the work under it runs on, and every other use of a token set (`attempt`) holds none by the time it deletes one
@@ -293,12 +293,12 @@ export function createSignInLock<V>(options: {
     return true;
   }
 
-  /** Inside `during`: deletes what this sign-in stored, and every session on it. */
+  /** Inside `during`: deletes what this sign-in stored. */
   const drop = (did: string): Promise<void> => store.delKnown(did, signIn().known ?? []);
 
   /**
    * Runs `fn` holding `did`'s lock for its whole run; the library's lock calls inside it reuse that lock, and a delete
-   * goes to the store at once, ending the sessions on it while `fn` still runs. `lost` aborts if the lock goes before
+   * goes to the store at once, while `fn` still runs. `lost` aborts if the lock goes before
    * `fn` ends.
    */
   const exclusive = <T>(did: string, fn: (lost: AbortSignal) => Promise<T>): Promise<T> =>
@@ -314,7 +314,7 @@ export function createSignInLock<V>(options: {
   /**
    * One use of an account's token set outside a sign-in or sign-out: a restore, or a call to its PDS. A delete in it,
    * the library's or ours, takes only the set this use read or stored, so what another replica's sign-in stored since
-   * stays, and the sessions on it. Inside a live scope the scope's lock already keeps sign-ins out.
+   * stays. Inside a live scope the scope's lock already keeps sign-ins out.
    *
    * `key` is that of the session a call is made on. Reading a set of another key throws `store.superseded`, which the
    * library takes for a failed read: it sends nothing with that set, and deletes nothing.

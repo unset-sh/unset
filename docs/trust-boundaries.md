@@ -92,8 +92,8 @@ leaves behind is in `apps/api/src/wiring/authz.integration.test.ts`.
 
 **Browser to web.** Sessions ride `__Host-` cookies; forms pass SvelteKit's origin check; the page's CSP limits
 scripts and images to the app's own origin. A hidden button is never permission: every action is checked again by the
-API. Until N31 a browser session ends with the member's AT Protocol grant. After it, browser sessions and PDS
-credentials are separate: losing the grant asks the member to reconnect, and erasure ends both at once.
+API. Browser sessions and PDS credentials are separate: losing the grant leaves the member signed in and refuses
+whatever needs their PDS until they reconnect, and erasure ends both, the sessions first.
 
 **Web to API.** Mutual TLS from one internal CA (`apps/api/src/config.ts`), then the member's session token as a
 bearer credential. Every product route names its resource and action, and `may()` (`apps/api/src/shared/authz`) decides,

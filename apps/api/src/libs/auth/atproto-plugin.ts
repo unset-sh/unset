@@ -156,7 +156,7 @@ export function atproto(
       ),
       /**
        * Completes a sign-in from the callback's query: the account found by its DID, or a new user and account, then a
-       * session on that DID's token set. Matching is on the DID alone (`providerId` atproto, `accountId` the DID).
+       * session. Matching is on the DID alone (`providerId` atproto, `accountId` the DID).
        */
       atprotoCallback: createAuthEndpoint.serverOnly(
         { method: "POST", body: callbackBody },
@@ -232,8 +232,7 @@ export function atproto(
 
       /**
        * Ends the caller's session only. The session goes first, so the browser is out whatever its PDS does. The
-       * grant it rides on ends after it, with the account's last session, since deleting the token set would end every
-       * other session of the account (migration 0006). A grant that could not be ended then is the session sweep's.
+       * grant ends after it, with the account's last session, since the others still use it. A grant that could not be ended then is the session sweep's.
        */
       atprotoSignOut: createAuthEndpoint.serverOnly(
         { method: "POST", use: [sessionMiddleware] },
