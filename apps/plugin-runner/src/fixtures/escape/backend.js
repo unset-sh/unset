@@ -16,7 +16,7 @@ export default async () => ({
   dns: await attempt(() => fetch("https://example.com", { signal: AbortSignal.timeout(1000) })),
   writePackage: await attempt(() => writeFile("/plugin/backend.js", "")),
   writeTmp: await attempt(() => writeFile("/tmp/x", "x")),
-  readHostSecret: await attempt(() => readFile("/run/secrets/openfga_key")),
+  readHostSecret: await attempt(() => readFile("/run/secrets/seal_keyring")),
   dockerSocket: await attempt(() => readFile("/var/run/docker.sock")),
   user: process.getuid(),
 });

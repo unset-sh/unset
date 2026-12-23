@@ -22,6 +22,9 @@ api_call GET "/applications/$APP_UUID/envs"
 [ "${code:0:1}" = 2 ] || fail "Coolify refused to read the env"
 digests="$(jq -r 'if type != "array" then "unreadable" else [.[] | select((.is_preview // false) | not) | select(.key | strings | endswith("_IMAGE_DIGEST"))
   | "\(.key | sub("_IMAGE_DIGEST$"; "") | ascii_downcase)_digest=\((.value | strings | select(test("^(sha256:)?[0-9a-f]{64}$")) | "sha256:" + ltrimstr("sha256:")) // "unknown")"] | sort | join(" ") end' <<<"$out")"
+# Postgres decides permissions. A release that still has OpenFGA must not let that decide: it missed every change since it left.
+mode="$(jq -r '[.[] | select((.is_preview // false) | not) | select(.key == "AUTHZ_MODE") | .value // "unreadable"] | map(select(. != "" and . != "postgres")) | first // empty' <<<"$out")"
+[ -z "$mode" ] || { echo "::error::Coolify sets AUTHZ_MODE to $mode. Remove it: only Postgres may decide permissions (deploy/environments/staging/README.md)."; exit 1; }
 echo "Rollback to what Coolify held before this deploy: run Deploy to Staging with \`ref=${previous:-unknown} ${digests:-}\`." >> "$GITHUB_STEP_SUMMARY"
 
 body="$(jq -n --arg c "$SHA" '{git_commit_sha:$c}')"

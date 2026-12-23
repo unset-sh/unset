@@ -1,6 +1,6 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
-import { filesOf, OPENFGA_DEFAULT_URL, SERVICES, type Service } from "./test-services.ts";
+import { filesOf, SERVICES, type Service } from "./test-services.ts";
 
 const root = join(import.meta.dir, "..");
 const strict = process.argv.includes("--strict");
@@ -8,16 +8,7 @@ const strict = process.argv.includes("--strict");
 type Outcome = { name: string; status: "passed" | "failed" | "not run"; detail: string };
 const outcomes: Outcome[] = [];
 
-const openFgaReachable = async (): Promise<boolean> => {
-  const url = process.env.FGA_URL ?? OPENFGA_DEFAULT_URL;
-  try {
-    return (await fetch(`${url}/healthz`, { signal: AbortSignal.timeout(2_000) })).ok;
-  } catch {
-    return false;
-  }
-};
-
-const availability = async (): Promise<Record<Service, string | null>> => {
+const availability = (): Record<Service, string | null> => {
   const missing = (service: Service): string | null => {
     const unset = SERVICES[service].env.filter((name) => !process.env[name]);
     return unset.length === 0 ? null : `${unset.join(", ")} not set`;
@@ -27,7 +18,6 @@ const availability = async (): Promise<Record<Service, string | null>> => {
     valkey: missing("valkey"),
     synapse: missing("synapse"),
     docker: missing("docker"),
-    openfga: (await openFgaReachable()) ? null : `no OpenFGA answered at ${process.env.FGA_URL ?? OPENFGA_DEFAULT_URL}`,
   };
 };
 
@@ -60,7 +50,7 @@ const bunfigIgnores = (): string[] => {
   return config.test.pathIgnorePatterns;
 };
 
-const unavailable = Object.entries(await availability()).filter(([, reason]) => reason !== null) as [Service, string][];
+const unavailable = Object.entries(availability()).filter(([, reason]) => reason !== null) as [Service, string][];
 const unavailableServices = unavailable.map(([service]) => service);
 
 const ignoreFlags = [...bunfigIgnores(), ...filesOf(unavailableServices)].flatMap((pattern) => [

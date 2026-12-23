@@ -2,8 +2,7 @@ name: weekly
 
 # Once a week, and on demand: the release candidates and other prerelease pins against OSV and npm, the advisories our
 # main packages and images publish in their own repositories, the repository scans on the week's staging, and Stryker's
-# mutation score for the permission code (packages/authz, and the API's OpenFGA adapter and route authorization) against
-# OpenFGA.
+# mutation score for the permission code (packages/authz, and the API's decisions and route authorization).
 
 on:
   schedule:
@@ -68,10 +67,9 @@ jobs:
       - name: Gitleaks, OSV-Scanner, Trivy, Semgrep and ast-grep
         run: SCAN_TOOLS="$RUNNER_TEMP/scan" sh scripts/scan/scan.sh
 
-  # Stryker's command runner (the test command once per mutant, no coverage analysis) on packages/authz, with the
-  # OpenFGA service its tests need. thresholds.break in scripts/scan/stryker.config.json fails the job below 90%; the
-  # HTML and JSON reports are kept as the check-output artifact. scripts/mutation-score.ts writes the score to the
-  # summary and fails a run in which no mutant ran; the command keeps Stryker's exit status. --force runs every mutant
+  # Stryker's command runner (the test command once per mutant, no coverage analysis) on packages/authz.
+  # thresholds.break in scripts/scan/stryker.config.json fails the job below 90%; the HTML and JSON reports are kept as
+  # the check-output artifact. scripts/mutation-score.ts writes the score to the summary and fails a run in which no mutant ran; the command keeps Stryker's exit status. --force runs every mutant
   # even when an incremental file holds earlier results.
   mutation-authz:
     uses: unset-sh/tooling/.github/workflows/ci-check.yml@4b9eef4f030e87d6407a214e165ad6c6bf3fb803
@@ -80,7 +78,6 @@ jobs:
       packages: read # install; bunfig names GITHUB_PACKAGES_TOKEN for the @unset-sh scope
     with:
       install: true
-      openfga-image: openfga/openfga:v1.23.0@sha256:2a1b4ef95f2f27e6d420f11cf14390b4f537e699de8d18b6a07d8b355e11cf02
       timeout-minutes: 60
       keep: reports/mutation
       command: >-
@@ -89,8 +86,8 @@ jobs:
         bun scripts/mutation-score.ts reports/mutation/mutation.json "packages/authz" >> "$GITHUB_STEP_SUMMARY" || exit 1;
         exit "$status"
 
-  # The same for the API's permission code: its OpenFGA adapter and route authorization
-  # (scripts/scan/stryker.api.config.json), through their own tests, which need OpenFGA only. thresholds.break
+  # The same for the API's permission code: its decisions from Postgres and route authorization
+  # (scripts/scan/stryker.api.config.json), through their own tests, which need Postgres only. thresholds.break
   # fails the job below 75%.
   mutation-api:
     uses: unset-sh/tooling/.github/workflows/ci-check.yml@4b9eef4f030e87d6407a214e165ad6c6bf3fb803
@@ -99,7 +96,7 @@ jobs:
       packages: read # install; bunfig names GITHUB_PACKAGES_TOKEN for the @unset-sh scope
     with:
       install: true
-      openfga-image: openfga/openfga:v1.23.0@sha256:2a1b4ef95f2f27e6d420f11cf14390b4f537e699de8d18b6a07d8b355e11cf02
+      postgres-image: postgres:18@sha256:f5cbc081c25690710f3fc6f4c61a7565382bae01ca0d0f2028a53d7926b85a20
       timeout-minutes: 60
       keep: reports/mutation-api
       command: >-
