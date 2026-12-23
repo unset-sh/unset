@@ -67,7 +67,11 @@ test("each login admits every pool that uses it, of three APIs mid-restart", asy
   expect(Object.entries(most).filter(([login, count]) => count > (limits[login] ?? 0))).toEqual([]);
 });
 
+/** With its own TAP_URL each API copy opens three more as `indexer` (wiring/public-index.ts), which nothing here counts. */
+const READS_TAP = "TAP_URL";
+
 test("every service that reaches the app Postgres is counted", () => {
+  expect(compose.services.api?.environment).not.toHaveProperty(READS_TAP);
   const onPostgres = Object.entries(compose.services)
     .filter(([, service]) => service.environment?.PG_HOST === "postgres")
     .map(([name]) => name);
@@ -123,6 +127,8 @@ test("on K3s the pools of two APIs and two still stopping fit what their logins 
   expect(asBackend).toBeLessThanOrEqual(limits.backend ?? 0);
   expect(asAuth).toBeLessThanOrEqual(limits.backend_auth ?? 0);
 
+  const apiEnv = named("api").template?.spec.containers[0]?.env?.map(({ name }) => name) ?? [];
+  expect([...apiEnv, ...shared.split("\n").map((line) => line.split("=")[0])]).not.toContain(READS_TAP);
   // This environment has no chat door.
   expect(workloads.map(({ metadata }) => metadata.name)).not.toContain("chat-door");
   const indexer = set("indexer", "PG_POOL_MAX", "", defaultOf(indexerConfig, "PG_POOL_MAX"));
