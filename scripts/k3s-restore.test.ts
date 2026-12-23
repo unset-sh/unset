@@ -43,16 +43,18 @@ type Faults = {
 };
 
 const KUBECTL = `#!${process.execPath}
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, renameSync, writeFileSync } from "node:fs";
 const file = process.env.FAKE_STATE, faults = JSON.parse(process.env.FAKE_FAULTS);
 const c = JSON.parse(readFileSync(file, "utf8"));
 const args = process.argv.slice(2).filter((each, at, all) => !["--kubeconfig", "--context", "-n"].includes(each) && !["--kubeconfig", "--context", "-n"].includes(all[at - 1]));
 const line = args.join(" ").replace(/\\s+/g, " ");
-const end = (out = "", code = 0) => { writeFileSync(file, JSON.stringify(c)); if (out) process.stdout.write(out + "\\n"); process.exit(code); };
+// Whole or not at all, since the two sides of a pipe run at once.
+const save = () => { writeFileSync(file + process.pid, JSON.stringify(c)); renameSync(file + process.pid, file); };
+const end = (out = "", code = 0) => { save(); if (out) process.stdout.write(out + "\\n"); process.exit(code); };
 const input = () => readFileSync(0, "utf8");
 if (line.includes("get namespace kube-system")) end("uid-ours");
 c.calls.push(line);
-if (faults.cutAt && line.includes(faults.cutAt)) { writeFileSync(file, JSON.stringify(c)); process.kill(process.ppid, "SIGKILL"); process.exit(1); }
+if (faults.cutAt && line.includes(faults.cutAt)) { save(); process.kill(process.ppid, "SIGKILL"); process.exit(1); }
 if (faults.unreadable && line.includes(faults.unreadable)) { process.stderr.write("Unable to connect to the server\\n"); end("", 1); }
 const [verb, kind, name] = args;
 const patch = () => JSON.parse(args[args.indexOf("-p") + 1]);
@@ -338,7 +340,7 @@ describe("a restore", () => {
   test.each(["delete pvc data-rustfs-0 --wait", "RENAME TO plc_r1", "RENAME TO ozone", "patch configmap ids"])(
     "cut off on the way back (%s), goes on where it was",
     async (cutAt) => {
-      await restore(["start", "r1"]);
+      expect((await restore(["start", "r1"])).code).toBe(0);
       expect((await restore(["back"], { cutAt })).code).not.toBe(0);
       expect(state().restore).toMatchObject({ step: "going-back" });
       change((cluster) => (cluster.lock = false));
