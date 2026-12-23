@@ -49,8 +49,12 @@ staging's limits without swap). About 155 MB of the API's share is there without
 
 ## Perceptual hash (`src/pdq.ts`)
 
-Each converted file also gets its PDQ hash (Meta's perceptual hash, the format known-abuse hash lists use), answered in
-the `picture-pdq` header as 64 hex characters with its quality score (0 to 100) in `picture-pdq-quality`. It is taken
+Each converted file also gets its PDQ hashes (Meta's perceptual hash, the format known-abuse hash lists use), answered in
+the `picture-pdq` header as 64 hex characters each, with their quality scores (0 to 100) in `picture-pdq-quality` in the
+same order. The first is of the stored colours, transparency left out, as a list's own hashes are made. A file with
+transparency has two more, as it shows on white and on black. The hash itself does not depend on contrast but the
+quality does, so a hash of quality under 50 is given the quality it has with the contrast stretched to the full range;
+a picture of nearly one shade stays at 0. They are taken
 from the stored WebP itself, shrunk to 512 px as the reference hasher does, so the API matches the very pixels a picture
 shows (modules/image in the API). The port follows the reference Python hasher in `facebook/ThreatExchange`
 (`pdq/python/pdqhashing`) and agrees with it bit for bit; `src/pdq.test.ts` keeps a known answer. The worker only

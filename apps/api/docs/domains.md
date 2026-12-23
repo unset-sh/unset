@@ -443,10 +443,15 @@ asks for the profile, the file and the check, so a removed or blocked avatar is 
 ### The known-abuse screen
 
 The last step before a draft is kept is the screen (`modules/image/safety.ts`), so drafts, private pictures and public
-ones are all covered. The worker answers the PDQ hash of the very WebP it wrote, and the API matches it in memory
-against the held list (`PICTURE_HASH_LIST`, one hash per line with its list's name): at most 31 bits apart is a match,
-and a hash of quality under 50 matches nothing. No picture or hash leaves unset for this check. A picture reused from
-the library is screened the same way; the worker only hashes it, and the stored file is kept as it is.
+ones are all covered. The worker answers the PDQ hashes of the very WebP it wrote, and the API matches them in memory
+against the held list (`PICTURE_HASH_LIST`, one hash per line with its list's name): at most 31 bits apart is a match.
+A picture without transparency has one hash. One with transparency has three, of its stored colours, on white and on
+black, and any of them can match, so it is judged as people see it on a light or a dark page. A faint picture is judged
+by the quality it has with its contrast stretched. A hash of quality under 50 after that matches nothing: the picture is
+close to one plain colour or a plain slope. No picture or hash leaves unset for this check. A picture reused from
+the library is screened the same way; the worker only hashes it, and the stored file is kept as it is. Pictures are
+screened when they are added or reused, not again later: a published one is not looked at when the list or the hashing
+changes.
 
 On a match nothing is kept or published, and the member sees `refused`, the same answer as any other refusal. The API
 seals an evidence package (`modules/image/evidence.ts`): the picture, the DID and the handle, the upload time, the

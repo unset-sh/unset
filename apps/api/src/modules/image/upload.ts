@@ -30,7 +30,7 @@ export type StillSignedIn = () => Promise<boolean>;
 export type ImageConverter = (
   bytes: Uint8Array,
 ) => Promise<
-  | { readonly ok: true; readonly image: ConvertedImage; readonly pdq: Pdq }
+  | { readonly ok: true; readonly image: ConvertedImage; readonly pdqs: readonly Pdq[] }
   | { readonly ok: false; readonly code: PictureCode | "busy" | "unavailable" }
 >;
 
@@ -102,12 +102,12 @@ export function createImageUploads(deps: {
   async function keep(
     did: Did,
     image: ConvertedImage,
-    pdq: Pdq,
+    pdqs: readonly Pdq[],
     context: UploadContext,
     stillSignedIn: StillSignedIn,
   ): Promise<Uploaded> {
     if (screen === undefined || drafts === undefined) return { ok: false, code: "uploads_off" };
-    const screened = await screen({ did, image, pdq, context }).catch(() => "unavailable" as const);
+    const screened = await screen({ did, image, pdqs, context }).catch(() => "unavailable" as const);
     if (screened !== "clear") return { ok: false, code: screened };
     try {
       const kept = await drafts.put(did, image, stillSignedIn);
@@ -131,7 +131,7 @@ export function createImageUploads(deps: {
     if (checked !== "clear") return { ok: false, code: checked };
     const converted = await convert(stripped.bytes).catch(() => ({ ok: false, code: "unavailable" }) as const);
     if (!converted.ok) return converted;
-    return keep(did, converted.image, converted.pdq, context, stillSignedIn);
+    return keep(did, converted.image, converted.pdqs, context, stillSignedIn);
   }
 
   return {
@@ -166,7 +166,7 @@ export function createImageUploads(deps: {
       if (checked !== "clear") return { ok: false, code: checked };
       const converted = await convert(image.webp).catch(() => ({ ok: false, code: "unavailable" }) as const);
       if (!converted.ok) return converted;
-      return keep(did, image, converted.pdq, context, stillSignedIn);
+      return keep(did, image, converted.pdqs, context, stillSignedIn);
     },
     upload,
   };

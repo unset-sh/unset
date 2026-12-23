@@ -1,4 +1,4 @@
-// The worker's one operation, `POST /convert`: the picture's bytes in, the WebP, its pixel size and its PDQ hash out.
+// The worker's one operation, `POST /convert`: the picture's bytes in, the WebP, its pixel size and its PDQ hashes out.
 // Each job runs in two child processes with no environment: job.ts decodes the upload and converts it, then
 // hash-job.ts, which can read only WebP, hashes the result. One job runs at a time and one more may wait for it; a
 // request past that answers busy at once, so memory stays bounded and the caller decides whether to try again. A job is
@@ -34,7 +34,7 @@ const JOB = new URL("./job.ts", import.meta.url).pathname;
 const HASH_JOB = new URL("./hash-job.ts", import.meta.url).pathname;
 
 export type Outcome =
-  | (Extract<Converted, { readonly ok: true }> & { readonly pdq: PdqHash })
+  | (Extract<Converted, { readonly ok: true }> & { readonly pdqs: readonly PdqHash[] })
   | Extract<Converted, { readonly ok: false }>
   | { readonly ok: false; readonly code: "failed" | "busy" };
 export type RunJob = (job: Job, gone?: AbortSignal) => Promise<Outcome>;
@@ -105,7 +105,7 @@ export const createRunJob = ({ turn = createTurn(), jobMs = JOB_MS, path = JOB }
         signal: gone,
       });
       if (hashed === undefined || !hashed.ok) return { ok: false, code: "failed" };
-      return { ...converted, pdq: { hash: hashed.hash, quality: hashed.quality } };
+      return { ...converted, pdqs: hashed.hashes };
     } catch {
       // No process could be started; the answer's status is reported.
       return { ok: false, code: "failed" };
@@ -155,8 +155,8 @@ export function createWorker(run: RunJob = runJob, report: Report = () => undefi
             "content-type": "image/webp",
             "image-width": String(result.width),
             "image-height": String(result.height),
-            "picture-pdq": result.pdq.hash,
-            "picture-pdq-quality": String(result.pdq.quality),
+            "picture-pdq": result.pdqs.map(({ hash }) => hash).join(" "),
+            "picture-pdq-quality": result.pdqs.map(({ quality }) => quality).join(" "),
           },
         });
       }

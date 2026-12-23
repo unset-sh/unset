@@ -338,6 +338,13 @@ describe("worker", () => {
     expect((await second).status).toBe(422);
   });
 
+  test("a_picture_with_transparency_is_answered_with_its_hash_as_stored_on_white_and_on_black", async () => {
+    const see = sharp({ create: { width: 90, height: 60, channels: 4, background: { r: 9, g: 9, b: 9, alpha: 0.5 } } });
+    const { headers } = await post(createWorker(), await bytes(see.png()));
+    expect(headers.get("picture-pdq")).toMatch(/^[0-9a-f]{64}( [0-9a-f]{64}){2}$/);
+    expect(headers.get("picture-pdq-quality")).toMatch(/^[0-9]{1,3}( [0-9]{1,3}){2}$/);
+  });
+
   test("a_picture_being_read_gives_way_to_an_upload_and_takes_none_of_its_places", async () => {
     const dir = mkdtempSync(join(tmpdir(), "unset-image-worker-"));
     try {

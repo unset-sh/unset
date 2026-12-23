@@ -12,7 +12,7 @@ function worker(answer?: Awaited<ReturnType<ImageConverter>>) {
   const convert: ImageConverter = async ([name = 0]) => {
     given.push(name);
     const image = { webp: new Uint8Array(10_000).fill(name), width: 1, height: 1 };
-    return answer ?? { ok: true, image, pdq: { hash: "0".repeat(64), quality: 0 } };
+    return answer ?? { ok: true, image, pdqs: [{ hash: "0".repeat(64), quality: 0 }] };
   };
   return { given, convert };
 }

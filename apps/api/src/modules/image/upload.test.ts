@@ -25,8 +25,8 @@ function webp(...chunks: Uint8Array[]): Uint8Array {
   return new Uint8Array(Buffer.concat([text("RIFF"), le32(body.byteLength), body]));
 }
 const image = { webp: webp(chunk("VP8L", text("pixels"))), width: 10, height: 20 };
-const pdq = { hash: "0".repeat(64), quality: 100 };
-const converts: ImageConverter = () => Promise.resolve({ ok: true, image, pdq });
+const pdqs = [{ hash: "0".repeat(64), quality: 100 }];
+const converts: ImageConverter = () => Promise.resolve({ ok: true, image, pdqs });
 const passes: PictureScreen = () => Promise.resolve("clear");
 const context = { at: new Date("2026-12-10T00:00:00Z") };
 const signedIn = () => Promise.resolve(true);
@@ -158,14 +158,14 @@ describe("createImageUploads", () => {
 
   test("a_library_picture_is_checked_screened_and_kept_as_it_is", async () => {
     const other = { webp: Uint8Array.of(9), width: 1, height: 1 };
-    const hashes: ImageConverter = () => Promise.resolve({ ok: true, image: other, pdq });
+    const hashes: ImageConverter = () => Promise.resolve({ ok: true, image: other, pdqs });
     const put: unknown[] = [];
     const drafts: DraftStore = {
       ...keeps,
       put: (did, kept, stillSignedIn) => (put.push(kept), keeps.put(did, kept, stillSignedIn)),
     };
     const screened: unknown[] = [];
-    const screen: PictureScreen = (upload) => (screened.push(upload.pdq), Promise.resolve("clear"));
+    const screen: PictureScreen = (upload) => (screened.push(upload.pdqs), Promise.resolve("clear"));
     const reuse = (check: PictureCheck) =>
       createImageUploads({ check, convert: hashes, screen, drafts }).reuse(did, image, context, signedIn);
     expect(await reuse(clears)).toEqual({
@@ -173,7 +173,7 @@ describe("createImageUploads", () => {
       draft: { id: "11111111-1111-4111-8111-111111111111", width: 10, height: 20 },
     });
     expect(put).toEqual([image]);
-    expect(screened).toEqual([pdq]);
+    expect(screened).toEqual([pdqs]);
     expect(await reuse(() => Promise.resolve("refused"))).toEqual({ ok: false, code: "refused" });
   });
 
@@ -192,7 +192,7 @@ describe("createImageUploads", () => {
     const refuses: PictureScreen = (upload) => (order.push("screen"), seen.push(upload), Promise.resolve("refused"));
     expect(await run(refuses)).toEqual({ ok: false, code: "refused" });
     expect(order).toEqual(["check", "convert", "screen"]);
-    expect(seen).toEqual([{ did, image, pdq, context }]);
+    expect(seen).toEqual([{ did, image, pdqs, context }]);
     expect(await run(() => Promise.reject(new Error("down")))).toEqual({ ok: false, code: "unavailable" });
     expect(put).toEqual([]);
   });

@@ -1,5 +1,5 @@
 // The known-abuse check every new picture passes last, after the image worker re-encoded it and before it is kept
-// (upload.ts): its PDQ hash is matched against a list unset holds, so no picture, private or public, leaves unset for
+// (upload.ts): its PDQ hashes are matched against a list unset holds, so no picture, private or public, leaves unset for
 // it. A match is never kept or published, the member sees the same refusal as any other, unset's moderators are
 // flagged, and an evidence package is sealed to a key the server cannot open (evidence.ts). See docs/domains.md.
 import type { Did } from "../../shared/identity/index.ts";
@@ -7,7 +7,10 @@ import type { Did } from "../../shared/identity/index.ts";
 /** The converted file the screen is shown: the very bytes a draft would keep. */
 export type ScreenedImage = { readonly webp: Uint8Array; readonly width: number; readonly height: number };
 
-/** A PDQ hash as the image worker answers it: 64 hex characters and its quality, 0 to 100. */
+/**
+ * A PDQ hash as the image worker answers it: 64 hex characters and its quality, 0 to 100. A picture has one of its
+ * stored colours and, with transparency, one as it shows on white and one on black.
+ */
 export type Pdq = { readonly hash: string; readonly quality: number };
 
 /** PDQ's usual match threshold: hashes at most this many bits apart are the same picture. */
@@ -79,6 +82,7 @@ export type UploadContext = {
 export type MatchedUpload = {
   readonly did: Did;
   readonly image: ScreenedImage;
+  /** The hash that matched. */
   readonly pdq: Pdq;
   readonly match: HeldMatch;
   readonly context: UploadContext;
@@ -93,7 +97,7 @@ export type MatchFlag = (did: Did) => Promise<unknown>;
 export type PictureScreen = (upload: {
   readonly did: Did;
   readonly image: ScreenedImage;
-  readonly pdq: Pdq;
+  readonly pdqs: readonly Pdq[];
   readonly context: UploadContext;
 }) => Promise<"clear" | "refused">;
 
@@ -105,11 +109,16 @@ export function createPictureScreen(deps: {
   readonly flag: MatchFlag | undefined;
   readonly events?: ScreenEvents;
 }): PictureScreen {
-  return async (upload) => {
-    const match = deps.list.match(upload.pdq);
-    if (match === undefined) return "clear";
+  return async ({ pdqs, ...upload }) => {
+    const [nearest] = pdqs
+      .flatMap((pdq) => {
+        const match = deps.list.match(pdq);
+        return match === undefined ? [] : [{ pdq, match }];
+      })
+      .sort((a, b) => a.match.distance - b.match.distance);
+    if (nearest === undefined) return "clear";
     const [kept, flagged] = await Promise.all([
-      deps.keep({ ...upload, match }).then(
+      deps.keep({ ...upload, ...nearest }).then(
         () => true,
         () => false,
       ),
