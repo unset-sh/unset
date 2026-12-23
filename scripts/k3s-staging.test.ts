@@ -242,6 +242,17 @@ test("a plugin runner that is finishing its runs gets no new ones and is not res
   });
 });
 
+test("every node keeps the image of each of our services, so a pod can move while the registry is away", () => {
+  const ours = ({ template }: Manifest["spec"]) =>
+    [...(template?.spec.initContainers ?? []), ...(template?.spec.containers ?? [])]
+      .map(({ image }) => image)
+      .filter((image) => image.startsWith("unset/"));
+  const services = workloads.filter(({ kind }) => ["Deployment", "StatefulSet"].includes(kind));
+  const needed = new Set(services.flatMap(({ spec }) => ours(spec)));
+  expect(needed.size).toBeGreaterThan(4);
+  expect(ours(named(workloads, "images")).toSorted()).toEqual([...needed].toSorted());
+});
+
 test("one indexer reads Tap", () => {
   expect(named(workloads, "indexer")).toMatchObject({
     replicas: 1,
