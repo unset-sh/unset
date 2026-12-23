@@ -4,6 +4,7 @@ import { Elysia } from "elysia";
 import { authz } from "../../../shared/http/route-guards.ts";
 import type { Authorizer } from "../../../shared/authz/index.ts";
 import type { Discoverability } from "./discoverability.ts";
+import { OPEN_SCREEN, saveScreened, type TextScreen, type Where } from "../../../shared/text-safety/screen.ts";
 import { ALWAYS, fieldProblem, problem, UNTRUSTED_ORIGIN } from "../../../shared/http/problem.ts";
 import type { SessionsPort } from "../../session/contracts.ts";
 import { DiscoverabilityBody, DiscoverabilityRefused, EditRefused, ListingBody, ListingQuery } from "./model.ts";
@@ -13,6 +14,8 @@ export type DiscoverabilityDeps = {
   readonly sessions: Pick<SessionsPort, "current" | "viewer">;
   readonly discoverability: DiscoverabilityPort;
   readonly authorizer: Authorizer;
+  /** The automatic text checks on the title and description (shared/text-safety). Left out, nothing is checked. */
+  readonly textScreens?: (where: Where) => TextScreen;
 };
 
 /** The choices as the body shows them: a text that is empty is left out. */
@@ -23,7 +26,12 @@ const shown = (value: Discoverability) => ({
   ...(value.description === "" ? {} : { description: value.description }),
 });
 
-export function plugin({ sessions, discoverability, authorizer }: DiscoverabilityDeps) {
+export function plugin({
+  sessions,
+  discoverability,
+  authorizer,
+  textScreens = () => OPEN_SCREEN,
+}: DiscoverabilityDeps) {
   return new Elysia({ name: "discoverability" })
     .use(authz({ sessions, authorizer }))
     .get(
@@ -68,14 +76,21 @@ export function plugin({ sessions, discoverability, authorizer }: Discoverabilit
           description:
             "Texts are trimmed; an absent or blank one is none. The title is at most 70 code points and the " +
             "description 200, one line of printable text each (`text_too_long`, `text_invalid`, with `field`). " +
-            "All off and no texts deletes the stored choices.",
+            "All off and no texts deletes the stored choices. " +
+            "A text with an address on the known-abuse list is `content_refused`, with no field (shared/text-safety).",
           tags: ["discoverability"],
         },
       },
       async ({ request, body, status }) => {
         const who = await sessions.viewer(request.headers);
         if (who === null) return status(401, problem(401, "no_session"));
-        const result = await discoverability.save(who, body);
+        const { title, description } = body;
+        const result = await saveScreened(
+          textScreens({ author: who.did, space: "the search title and description of the author's page" }),
+          { collection: "discoverability", rkey: "self", record: { title, description } },
+          () => discoverability.save(who, body),
+        );
+        if (result === "refused") return status(400, problem(400, "content_refused"));
         if (result.ok) return shown(result.value);
         return status(400, fieldProblem(400, result.code, result.field));
       },

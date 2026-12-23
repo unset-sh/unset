@@ -4,7 +4,7 @@ import { Elysia, t } from "elysia";
 import type { StoreFailure } from "../../shared/store-failure.ts";
 import { type DraftPictures, readOwnedDocuments, saveOwnedDocuments } from "../../shared/documents/own-documents.ts";
 import type { createPageLease } from "../../shared/documents/page-lease.ts";
-import { OPEN_SCREEN, type TextScreen, type Where } from "../../shared/text-safety/screen.ts";
+import { OPEN_SCREEN, saveScreened, type TextScreen, type Where } from "../../shared/text-safety/screen.ts";
 import { presentCards } from "../../shared/documents/public-page.ts";
 import { IMAGE_COLLECTION } from "../../shared/documents/page-commit.ts";
 import { parseImageRecord } from "../../shared/records/image.ts";
@@ -22,12 +22,13 @@ import { ALWAYS, Problem, problem } from "../../shared/http/problem.ts";
 import { NoBody } from "../../shared/http/schema.ts";
 import { activityEntries, activityPage } from "./activity.ts";
 import { checkFounding } from "./founding.ts";
-import { checkAnswers, joinFormRecord, joinMessage } from "./join-form.ts";
+import { checkAnswers, JOIN_FORM_COLLECTION, JOIN_FORM_KEY, joinFormRecord, joinMessage } from "./join-form.ts";
 import type { TrustPort } from "../account/trust/contracts.ts";
 import type { CommunityNotices } from "./notices.ts";
 import type { TabName } from "./tabs.ts";
 
 const BadTabBody = Problem(400, ["invalid_request"]);
+const JoinFormRefused = { 400: Problem(400, ["invalid_request", "content_refused"]) } as const;
 import {
   type CommunityDirectoryPort,
   type CommunityListPort,
@@ -93,7 +94,10 @@ export type CommunityDeps = AuthzDeps & {
   readonly trust: Pick<TrustPort, "allow">;
   /** Unset's own accounts, which may found a community under a reserved name. Left out, none is. */
   readonly official?: (did: Did) => boolean;
-  /** The automatic text checks on what a tab save writes (shared/text-safety). Left out, nothing is checked. */
+  /**
+   * The automatic text checks on what is written here: a new community's names, its tabs, its join form and the answers
+   * to it (shared/text-safety). Left out, nothing is checked.
+   */
   readonly textScreens?: (where: Where) => TextScreen;
   readonly notices?: CommunityNotices;
 };
@@ -306,6 +310,8 @@ export function plugin({
           description:
             "Creates a group on unset's group host with the caller as its founder, and keeps unset's grant on it. " +
             "A handle or name made only of names kept for Unset's own accounts is refused (`handle_taken`, `name_reserved`). " +
+            "The name is one line of plain text. A name or description with an address on the known-abuse list is " +
+            "`content_refused` (shared/text-safety), as a join form or an answer to one is. " +
             "`communities_unavailable` when no group host is configured; `scope_missing` until a member signed in " +
             "before communities existed signs in again; `not_allowed` when the host refuses unset's admission; " +
             "`new_member_limit` while the caller is under the new-account limits (GET /me/trust).",
@@ -324,12 +330,16 @@ export function plugin({
           if (allowed === "limited") return status(403, problem(403, "new_member_limit"));
           if (allowed === "unavailable") return status(503, problem(503, "trust_unavailable"));
         }
-        const made = await found(session.did, {
-          name: body.name,
+        const about = {
           displayName: names.displayName,
           ...(names.description === undefined ? {} : { description: names.description }),
-          joinPolicy: body.joinPolicy ?? "open",
-        });
+        };
+        const made = await saveScreened(
+          textScreens({ author: session.did, space: `the new community ${body.name}` }),
+          { collection: "org.atgrp.about", rkey: "self", record: about },
+          () => found(session.did, { name: body.name, ...about, joinPolicy: body.joinPolicy ?? "open" }),
+        );
+        if (made === "refused") return status(400, problem(400, "content_refused"));
         if (made.ok) return status(201, { did: made.did, handle: made.handle });
         switch (made.failure) {
           case "handle_taken":
@@ -533,7 +543,7 @@ export function plugin({
         params: CommunityParams,
         parse: "json",
         body: JoinFormBody,
-        response: { ...memberRefusals, 204: t.Void(), 400: BadTabBody },
+        response: { ...memberRefusals, 204: t.Void(), 400: JoinFormRefused[400] },
         detail: {
           summary: "Save a community's join form",
           description:
@@ -553,7 +563,12 @@ export function plugin({
           return group.failure === "unavailable"
             ? status(503, problem(503, "communities_unavailable"))
             : refuseMember(status, group.failure);
-        const saved = await joinForms.write(session.did, group.did, record.record);
+        const saved = await saveScreened(
+          textScreens({ author: session.did, space: `the join form of community ${group.did}` }),
+          { collection: JOIN_FORM_COLLECTION, rkey: JOIN_FORM_KEY, record: record.record },
+          () => joinForms.write(session.did, group.did, record.record),
+        );
+        if (saved === "refused") return status(400, problem(400, "content_refused"));
         if (saved.ok) return status(204, undefined);
         return refuseMember(status, saved.failure);
       },
@@ -647,14 +662,21 @@ export function plugin({
         if (!before.ok) return refuseMember(status, before.failure);
         if (before.value.status !== "none") return standingBody(group.did, before.value);
         let message: string | undefined;
+        let given: readonly string[] = [];
         if (before.value.joinPolicy === "approval" && joinForms !== undefined) {
           const form = await joinForms.read(group.did);
           if (!form.ok) return refuseMember(status, form.failure);
           const answers = checkAnswers(form.value.questions, body?.answers);
           if (!answers.ok) return status(400, problem(400, "answers_needed"));
-          message = joinMessage(form.value.questions, answers.answers);
+          given = answers.answers;
+          message = joinMessage(form.value.questions, given);
         }
-        const joined = await group.membership.join(session.did, group.did, message);
+        const joined = await saveScreened(
+          textScreens({ author: session.did, space: `a request to join community ${group.did}` }),
+          { collection: "org.atgrp.joinRequest", rkey: "self", record: { answers: given } },
+          () => group.membership.join(session.did, group.did, message),
+        );
+        if (joined === "refused") return status(400, problem(400, "content_refused"));
         if (!joined.ok) return refuseMember(status, joined.failure);
         if (joined.value === "pending")
           // The join stands whether or not admins hear of it; wiring/communities.ts logs a failed notice.

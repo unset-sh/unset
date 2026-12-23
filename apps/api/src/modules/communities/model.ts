@@ -29,7 +29,7 @@ export const HandleDomainBody = closed({ domain: t.String() });
 export const FoundedBody = closed({ did: t.String(), handle: t.String() });
 
 export const FoundRefused = {
-  400: Problem(400, ["invalid_request", "name_reserved"]),
+  400: Problem(400, ["invalid_request", "name_reserved", "content_refused"]),
   401: Problem(401, ["no_session", "session_ended"]),
   403: Problem(403, ["untrusted_origin", "forbidden", "scope_missing", "not_allowed", "new_member_limit"]),
   409: Problem(409, ["handle_taken"]),
@@ -235,5 +235,5 @@ export const JoinBody = t.Optional(closed({ answers: t.Array(t.String({ maxLengt
 
 export const JoinRefused = {
   ...StandingRefused,
-  400: Problem(400, ["invalid_request", "answers_needed"]),
+  400: Problem(400, ["invalid_request", "answers_needed", "content_refused"]),
 } as const;

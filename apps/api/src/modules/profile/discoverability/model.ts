@@ -25,7 +25,7 @@ export const DiscoverabilityRefused = {
 /** A text the domain refused, and `field` says which; or the body did not parse as JSON. */
 export const EditRefused = t.Union([
   FieldProblem(400, ["text_invalid", "text_too_long"], ["title", "description"]),
-  Problem(400, ["invalid_request"]),
+  Problem(400, ["invalid_request", "content_refused"]),
 ]);
 
 export const ListingQuery = closed({ for: t.UnionEnum(["search-engines", "ai-search"]) });
