@@ -151,19 +151,18 @@ const chatMediaHolds = (config: Readonly<Record<string, unknown>>): boolean => {
   const set = [config.CHAT_MEDIA_URL, config.CHAT_MEDIA_ACCESS_KEY, config.CHAT_MEDIA_SECRET_KEY];
   return set.every((value) => (value === undefined) === (config.CHAT_SERVER_URL === undefined));
 };
+/** Everything plugins need: without the key to their stored values, removing one could not delete what it kept. */
 const pluginsHold = (config: Readonly<Record<string, unknown>>): boolean => {
   const set = [
     config.PLUGIN_RUNNER_URL,
     config.PLUGIN_STORE_URL,
     config.PLUGIN_STORE_ACCESS_KEY,
     config.PLUGIN_STORE_SECRET_KEY,
+    config.PLUGIN_DATA_ACCESS_KEY,
+    config.PLUGIN_DATA_SECRET_KEY,
   ];
   return set.every((value) => value === undefined) || set.every((value) => value !== undefined);
 };
-/** The API's key to plugins' stored values: both or neither, and only with the package store, whose RustFS it uses. */
-const pluginDataHolds = (config: Readonly<Record<string, unknown>>): boolean =>
-  (config.PLUGIN_DATA_ACCESS_KEY === undefined) === (config.PLUGIN_DATA_SECRET_KEY === undefined) &&
-  (config.PLUGIN_DATA_ACCESS_KEY === undefined || config.PLUGIN_STORE_URL !== undefined);
 /** A raw Ed25519 public key, base64url: 32 bytes are 43 characters. */
 const rawPublicKey = optionalStr({ pattern: /[A-Za-z0-9_-]{43}/ });
 /** Our Ozone and its moderation DID, which the picture check trusts labels from: both or neither. */
@@ -355,7 +354,8 @@ export const backendConfig = defineEntrypointConfig("backend", {
   MAIL_FROM: withRule(optionalStr({ pattern: MAIL_FROM }), mailHolds),
   /**
    * The plugin runner (apps/plugin-runner), the package store (RustFS bucket plugin-packages) with the API's read-only
-   * key, and the packages Core offers, each by the SHA-256 of its index. All four or none; unset, no plugin is offered.
+   * key, and the packages Core offers, each by the SHA-256 of its index. All of these and the key below, or none; unset,
+   * no plugin is offered.
    */
   PLUGIN_RUNNER_URL: withRule(optionalUrl({ protocols: ["http:"] }), pluginsHold),
   PLUGIN_STORE_URL: withRule(optionalUrl({ protocols: ["http:", "https:"] }), pluginsHold),
@@ -363,10 +363,10 @@ export const backendConfig = defineEntrypointConfig("backend", {
   PLUGIN_STORE_SECRET_KEY: withRule(optionalSecretFile({ minBytes: 8 }), pluginsHold),
   /**
    * The API's key to plugins' stored values (RustFS bucket plugin-data, deploy/services/rustfs/plugin-data), at
-   * PLUGIN_STORE_URL. Both or neither; unset, a plugin's storage calls answer `unavailable`.
+   * PLUGIN_STORE_URL.
    */
-  PLUGIN_DATA_ACCESS_KEY: withRule(optionalSecretFile({ minBytes: 3 }), pluginDataHolds),
-  PLUGIN_DATA_SECRET_KEY: withRule(optionalSecretFile({ minBytes: 8 }), pluginDataHolds),
+  PLUGIN_DATA_ACCESS_KEY: withRule(optionalSecretFile({ minBytes: 3 }), pluginsHold),
+  PLUGIN_DATA_SECRET_KEY: withRule(optionalSecretFile({ minBytes: 8 }), pluginsHold),
   PLUGIN_PACKAGES: list(str({ pattern: /^[0-9a-f]{64}$/ }), { default: [] }),
   SPACE_NOTIFY_KEY: optionalSecretFile({ minBytes: 32 }),
   /** Our SearXNG (deploy/services/searxng), inside the stack. Unset, web search answers `search_unavailable`. */
