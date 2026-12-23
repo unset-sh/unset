@@ -61,10 +61,13 @@ export function removalApi(options: RemovalApiOptions) {
       members: createMembers(pool),
       // The owner's page lists the card of each audience's space, by the audience's name; none is for signed-in members.
       privatePages: {
-        read: (did, keep) => {
-          for (const level of Object.keys(AUDIENCE_SPACES))
-            keep({ uri: `at://${did}/${CARD_COLLECTION}/${level}`, rkey: level, visibility: level });
-          return Promise.resolve({ ok: true, cards: [] });
+        read: (did) => {
+          const listed = Object.keys(AUDIENCE_SPACES).map((level) => ({
+            uri: `at://${did}/${CARD_COLLECTION}/${level}`,
+            rkey: level,
+            visibility: level,
+          }));
+          return Promise.resolve({ ok: true, cards: [], listed });
         },
       },
       audiencePages,

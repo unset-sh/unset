@@ -251,14 +251,25 @@ export function createPrivatePages(pdsCall: PdsCall) {
       keep: (ref: CardRef) => boolean,
       gone?: GonePictures,
     ): Promise<
-      { readonly ok: true; readonly cards: readonly PublicCard[]; readonly leftOut?: number } | { readonly ok: false }
+      | {
+          readonly ok: true;
+          readonly cards: readonly PublicCard[];
+          readonly listed: readonly CardRef[];
+          readonly leftOut?: number;
+        }
+      | { readonly ok: false; readonly listed: readonly CardRef[] | null }
     > {
+      // Outside the call, which may be made again: what its last read of the page said holds when a later read fails.
+      let listed: CardRef[] | null = null;
       const result = await pdsCall(
         context(),
         did,
         async (_agent, client) => {
           const space = await findSpace(client, did);
-          if (space === undefined) return { cards: [] };
+          if (space === undefined) {
+            listed = [];
+            return { cards: [] };
+          }
           const read = async (collection: string, rkey: string): Promise<PublicRecordRead> => {
             try {
               return { ok: true, value: (await readRecord(client, space, { collection, rkey })).value };
@@ -267,13 +278,19 @@ export function createPrivatePages(pdsCall: PdsCall) {
               throw error;
             }
           };
-          const page = await publicPage(did, withoutPicturesIn(gone, read), keep);
+          const refs: CardRef[] = [];
+          const page = await publicPage(did, withoutPicturesIn(gone, read), (ref) => {
+            refs.push(ref);
+            listed = refs;
+            return keep(ref);
+          });
           if (!page.ok) throw new Error("private page could not be read");
+          listed = refs;
           return { cards: page.cards, ...(page.leftOut === undefined ? {} : { leftOut: page.leftOut }) };
         },
         { idempotent: true },
       );
-      return result.kind === "ok" ? { ok: true, ...result.value } : { ok: false };
+      return result.kind === "ok" ? { ok: true, ...result.value, listed: listed ?? [] } : { ok: false, listed };
     },
   };
 }

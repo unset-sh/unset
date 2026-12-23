@@ -100,7 +100,7 @@ describe("GET /users/:actor/profile", () => {
           publicProfiles: {
             read: async () => ({ ...open, profile: { did: DID, handle: "ada.test" }, style: DEFAULT_STYLE }),
           },
-          privatePages: { read: async () => kept },
+          privatePages: { read: async () => ({ ...kept, listed: [] }) },
           graph: { ...deps.graph, safety: async () => ({ ok: true, value: { blocked: false, muted: false } }) },
           discoverability: noChoices,
           sessions: { current: async () => (viewer === null ? null : { did: viewer, expiresAt: new Date() }) as never },
@@ -150,11 +150,13 @@ describe("GET /users/:actor/profile", () => {
     };
     const open = card("3jzfcijpj2z2a");
     const closed = { ...card("3jzfcijpj2z2b"), visibility: "followers" };
-    const none = await answer([open], { ok: true, cards: [] });
+    const none = await answer([open], { ok: true, cards: [], listed: [] });
     expect(none[0]).toBe(200);
     expect(none[1]).toContain("Open");
-    expect(await answer([open, closed], { ok: true, cards: [{ kind: "text", text: "Closed" }] })).toEqual(none);
-    expect(await answer([open, closed], { ok: false })).toEqual(none);
+    expect(await answer([open, closed], { ok: true, cards: [{ kind: "text", text: "Closed" }], listed: [] })).toEqual(
+      none,
+    );
+    expect(await answer([open, closed], { ok: false, listed: null })).toEqual(none);
   });
 
   test("a public card carries its record key, never its source address", async () => {
@@ -433,6 +435,7 @@ describe("who sees the page and its private cards", () => {
           ...(keep({ uri: "", rkey: "card", visibility: "signed-in" }) ? [MEMBERS] : []),
           ...(keep({ uri: "", rkey: "card", visibility: "owner-only" }) ? [MINE] : []),
         ],
+        listed: [],
       };
     },
   });
@@ -640,6 +643,7 @@ describe("the owner's Preview as", () => {
             })
               ? [FOLLOWERS]
               : [],
+            listed: [],
           }),
         },
         sessions: {

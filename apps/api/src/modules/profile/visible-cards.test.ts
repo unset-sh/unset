@@ -33,12 +33,16 @@ function world(
     page?: Decision;
     /** The owner's private page as it lists its cards now; null when it cannot be read. */
     listed?: readonly (readonly [Visibility, PublicCard])[] | null;
+    /** A card of that page cannot be read, after the page itself was. */
+    cardAway?: boolean;
+    /** What the authorizer answers about reading what is for signed-in members; as `signedIn` unless given. */
+    members?: Decision;
   } = {},
 ) {
   const reads: string[] = [];
   const authorizer: Pick<Authorizer, "may"> = {
     may: async (_principal, action) =>
-      (action === "read" ? options.page : undefined) ?? (options.signedIn ? "allow" : "deny"),
+      (action === "read" ? options.page : options.members) ?? (options.signedIn ? "allow" : "deny"),
   };
   const deps: VisibleCardsDeps = {
     authorizer,
@@ -48,11 +52,16 @@ function world(
     },
     privatePages: {
       read: async (_owner, keep) => {
-        if (options.listed === null) return { ok: false };
-        const cards = (options.listed ?? privateCards)
-          .filter(([visibility, card]) => keep({ uri: card.sourceUri ?? "", rkey: visibility, visibility }))
-          .map(([, card]) => card);
-        return { ok: true, cards };
+        if (options.listed === null) return { ok: false, listed: null };
+        const page = (options.listed ?? privateCards).map(([visibility, card]) => ({
+          card,
+          ref: { uri: card.sourceUri ?? "", rkey: visibility, visibility },
+        }));
+        const kept = page.filter(({ ref }) => keep(ref));
+        const listed = page.map(({ ref }) => ref);
+        return options.cardAway === true
+          ? { ok: false, listed }
+          : { ok: true, cards: kept.map(({ card }) => card), listed };
       },
     },
     graph: {
@@ -120,7 +129,8 @@ describe("cumulative audience reads", () => {
   test("distinct cards with identical contents remain separate while replicated identities deduplicate", async () => {
     const first: PublicCard = { sourceUri: `at://${OWNER}/sh.unset.card/first`, kind: "text", text: "Same words" };
     const second: PublicCard = { ...first, sourceUri: `at://${OWNER}/sh.unset.card/second` };
-    const w = world({ follow: "accepted", friend: "accepted", close: true, page: "allow" });
+    const listed = [first, second].map((card) => ["followers", card] as const);
+    const w = world({ follow: "accepted", friend: "accepted", close: true, page: "allow", listed });
     w.deps.audiencePages.read = async () => ({ ok: true, cards: [first, second] });
     expect(await w.seen()).toMatchObject({ ok: true, cards: [PUBLIC, first, second] });
   });
@@ -163,7 +173,7 @@ describe("cumulative audience reads", () => {
 
   test("the owner is told when their private cards cannot be read, not shown a page without them", async () => {
     const w = world();
-    w.deps.privatePages.read = async () => ({ ok: false });
+    w.deps.privatePages.read = async () => ({ ok: false, listed: null });
     for (const visibility of ["public", "only-me"] as const)
       expect(await w.seen(visibility, OWNER)).toEqual({ ok: false, reason: "pds_unreachable" });
   });
@@ -193,6 +203,39 @@ describe("cumulative audience reads", () => {
       expect(await friend([["friends", FRIEND]])).toEqual({ ok: true, cards: [PUBLIC, FRIEND] });
       expect(await friend([])).toEqual({ ok: true, cards: [PUBLIC] });
     });
+
+    test("is not shown when another card of that page cannot be read", async () => {
+      const left = { friend: "accepted", signedIn: true, cardAway: true } as const;
+      const closed = world({
+        ...left,
+        listed: [
+          ["followers", FOLLOWER],
+          ["only-me", FRIEND],
+        ],
+      });
+      expect(await closed.seen()).toEqual({ ok: true, cards: [PUBLIC, FOLLOWER] });
+      expect(await world({ ...left, listed: [["friends", FRIEND]] }).seen()).toEqual({
+        ok: true,
+        cards: [PUBLIC, FRIEND],
+      });
+    });
+
+    test.each<Decision>(["unavailable", "deny"])(
+      "is not shown to someone whose membership is answered %s, who gets no card for signed-in members either",
+      async (members) => {
+        const w = world({
+          friend: "accepted",
+          page: "allow",
+          members,
+          listed: [
+            ["signed-in", SIGNED],
+            ["followers", FOLLOWER],
+            ["only-me", FRIEND],
+          ],
+        });
+        expect(await w.seen()).toEqual({ ok: true, cards: [PUBLIC, FOLLOWER] });
+      },
+    );
 
     test("is still shown to those its card is for, and while the private page cannot be read", async () => {
       expect(await friend(privateCards)).toMatchObject({ cards: [PUBLIC, FOLLOWER, FRIEND, SIGNED] });

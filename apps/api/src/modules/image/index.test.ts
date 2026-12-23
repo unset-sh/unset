@@ -319,7 +319,7 @@ describe("a library image", () => {
             }),
           },
           privatePages: {
-            read: async () => ({ ok: true, cards: privateCards }),
+            read: async () => ({ ok: true, cards: privateCards, listed: [] }),
           },
           audiencePages: {
             read: async (_viewer, _owner, audience) =>
@@ -383,7 +383,7 @@ describe("a library image", () => {
             read: async () => ({ ...(await shown.publicProfiles.read()), cards: [] }),
           },
           privatePages: {
-            read: async () => ({ ok: true, cards: (await shown.publicProfiles.read()).cards }),
+            read: async () => ({ ok: true, cards: (await shown.publicProfiles.read()).cards, listed: [] }),
           },
           sessions: {
             current: async () => (viewer === null ? null : { did: viewer, expiresAt: new Date() }) as never,
@@ -428,7 +428,7 @@ describe("a library image", () => {
                     changes: new Set(closed ? ["1"] : []),
                   }),
                 },
-                privatePages: { read: async () => ({ ok: true, cards: open("private") }) },
+                privatePages: { read: async () => ({ ok: true, cards: open("private"), listed: [] }) },
                 narrowings: { ...testDeps().narrowings, of: async () => (closed ? [close as never] : []) },
                 sessions: { current: async () => ({ did: OTHER, expiresAt: new Date() }) as never },
                 authorizer: { may: async () => "allow" },
@@ -464,7 +464,7 @@ describe("a library image", () => {
           publicProfiles: {
             read: async () => ({ ...(await shown.publicProfiles.read()), cards: where === "public" ? cards : [] }),
           },
-          privatePages: { read: async () => ({ ok: true, cards: where === "private" ? cards : [] }) },
+          privatePages: { read: async () => ({ ok: true, cards: where === "private" ? cards : [], listed: [] }) },
           sessions: { current: async () => ({ did: viewer, expiresAt: new Date() }) as never },
           authorizer: { may: async () => "allow" },
         }),

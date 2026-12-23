@@ -10,6 +10,7 @@ import {
   createChatKeyCopies,
   createMemberLists,
   createPrivateImages,
+  createPrivatePages,
   createPrivateRecord,
   createPrivateRecords,
   createMemberRecordsCleanup,
@@ -175,6 +176,60 @@ describe("a member's private space", () => {
     expect(await remove(repo, before)).toEqual({ ok: false, failure: "conflict" });
     expect(await repo.loadCard(DID, KEY)).toMatchObject({ ok: true });
     expect(state.created).toBe(1);
+  });
+});
+
+describe("a member's private page", () => {
+  const [OTHER, PAGE] = ["3jzfcijpj2z2b", "sh.unset.actor.page/self"];
+  const pageOf = (...cards: (readonly [rkey: string, visibility: string])[]) => ({
+    $type: "sh.unset.actor.page",
+    cards: cards.map(([rkey, visibility]) => ({ uri: `at://${DID}/${CARD}/${rkey}`, visibility })),
+  });
+  /** Reads the page with what each try of the call finds; a record that is an error cannot be read then. */
+  const read = async (...tries: Record<string, unknown>[]) => {
+    const { state, pdsCall } = pds();
+    state.space = SPACE;
+    const again = (async (...asked: Parameters<PdsCall>) => {
+      let last: PdsResult<unknown> | undefined;
+      for (const records of tries) {
+        state.records = new (class extends Map<string, unknown> {
+          override get(key: string) {
+            const value = super.get(key);
+            if (value instanceof Error) throw value;
+            return value;
+          }
+        })(Object.entries(records));
+        last = await pdsCall(...asked);
+      }
+      return last;
+    }) as PdsCall;
+    const result = await createPrivatePages(again).read(DID, ({ visibility }) => visibility !== "only-me");
+    return { ok: result.ok, listed: result.listed?.map(({ rkey, visibility }) => [rkey, visibility]) ?? null };
+  };
+  const away = new Error("connection closed");
+  const both = pageOf([KEY, "only-me"], [OTHER, "friends"]);
+
+  test("names every card it lists, also those not asked for, and when one of them cannot be read", async () => {
+    const listed = [
+      [KEY, "only-me"],
+      [OTHER, "friends"],
+    ];
+    expect(await read({ [PAGE]: both, [`${CARD}/${OTHER}`]: card })).toEqual({ ok: true, listed });
+    expect(await read({ [PAGE]: both, [`${CARD}/${OTHER}`]: away })).toEqual({ ok: false, listed });
+  });
+
+  test("names what its last read said when the call is made again, and nothing when it was never read", async () => {
+    const first = { [PAGE]: both, [`${CARD}/${OTHER}`]: away };
+    expect(await read(first, { [PAGE]: away })).toMatchObject({
+      ok: false,
+      listed: [[KEY, "only-me"], expect.anything()],
+    });
+    expect(await read(first, { [PAGE]: pageOf([OTHER, "chosen"]), [`${CARD}/${OTHER}`]: away })).toEqual({
+      ok: false,
+      listed: [[OTHER, "chosen"]],
+    });
+    expect(await read(first, { [PAGE]: pageOf() })).toEqual({ ok: true, listed: [] });
+    expect(await read({ [PAGE]: away })).toEqual({ ok: false, listed: null });
   });
 });
 

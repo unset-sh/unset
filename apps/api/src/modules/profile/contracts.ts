@@ -108,7 +108,10 @@ export type MembersPort = {
   standing(did: Did): Promise<"known" | "hidden" | "unknown">;
 };
 
-/** The member's private cards `keep` lets through, read with their own grant; ok: false when it cannot be read. */
+/**
+ * The member's private cards `keep` lets through, read with their own grant; ok: false when one or the page cannot be
+ * read. `listed`: every card the page names, also when one of them then cannot be read; null when the page itself cannot.
+ */
 export type PrivatePagesPort = {
   read(
     did: Did,
@@ -116,8 +119,14 @@ export type PrivatePagesPort = {
     /** As OwnerPage's `gonePictures`. */
     gone?: GonePictures,
   ): Promise<
-    | { readonly ok: true; readonly cards: readonly PublicCard[]; /** As OwnerPage's. */ readonly leftOut?: number }
-    | { readonly ok: false }
+    | {
+        readonly ok: true;
+        readonly cards: readonly PublicCard[];
+        readonly listed: readonly CardRef[];
+        /** As OwnerPage's. */
+        readonly leftOut?: number;
+      }
+    | { readonly ok: false; readonly listed: readonly CardRef[] | null }
   >;
 };
 

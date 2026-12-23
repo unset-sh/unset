@@ -4,7 +4,7 @@ import { type Authorizer, type Decision, ownProfile, principalOf } from "../../s
 import type { PublicPages } from "../../shared/authz/public-page.ts";
 import type { Did } from "../../shared/identity/index.ts";
 import { type Audience, isAudience } from "../../shared/records/audience.ts";
-import { audienceIncludes, type Visibility } from "@unset-sh/authz/visibility";
+import { audienceIncludes } from "@unset-sh/authz/visibility";
 import { type CardRef, uniqueCards, type PublicCard } from "../../shared/documents/public-page.ts";
 import { levelHeld, type Narrowings } from "../../shared/documents/narrowing.ts";
 import type { GraphPort } from "../graph/contracts.ts";
@@ -138,24 +138,22 @@ export function createVisibleCards({
       for (const { audience, read } of pages)
         if (read.ok) copies.push(...read.cards.map((card) => ({ audience, card })));
     }
-    if (!members) return { ok: true, cards: uniqueCards([...page.cards, ...copies.map(({ card }) => card)]) };
-    // The owner sees every private card; a member, those marked for signed-in members within the page's level.
-    const listed = new Map<string, Visibility>();
+    if (!members && copies.length === 0) return { ok: true, cards: page.cards };
+    // The owner sees every private card; a member, those marked for signed-in members within the page's level. Anyone
+    // else gets none of its cards, but the copies they were given are held to it.
     const extra = await privatePages.read(
       owner,
-      (ref) => {
-        const level = levelOf(page, ref);
-        listed.set(ref.uri, level);
-        return isOwner || level === "signed-in";
-      },
+      (ref) => isOwner || (members && levelOf(page, ref) === "signed-in"),
       page.gonePictures,
     );
     if (!extra.ok && isOwner) return { ok: false, reason: "pds_unreachable" };
     // The copies are made from that page, so one it no longer lists for their readers was left behind by another app.
+    // Only a page that could not be read at all says nothing about them.
+    const listed = extra.listed && new Map(extra.listed.map((ref) => [ref.uri, levelOf(page, ref)]));
     const audienceCards = copies
       .filter(({ audience, card }) => {
-        const level = listed.get(card.sourceUri ?? "");
-        return !extra.ok || (level !== undefined && audienceIncludes(audience, level));
+        const level = listed?.get(card.sourceUri ?? "");
+        return listed === null || (level !== undefined && audienceIncludes(audience, level));
       })
       .map(({ card }) => card);
     const cards = uniqueCards([...page.cards, ...audienceCards, ...(extra.ok ? extra.cards : [])]);

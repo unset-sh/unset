@@ -43,8 +43,8 @@ given to anyone who could read its tab, also when no card there showed it to the
   - A page or a public card whose level was changed on the network is held to it once our index has the new record.
     That takes as long as the index is behind, which nothing bounds.
   - On a public or signed-in page, a card another app closed or deleted on the member's private page is gone with the
-    next request of a signed-in member. When that page cannot be read, its copy for followers, friends or chosen people
-    is still shown.
+    next request of a signed-in member. When that page itself cannot be read, its copy for followers, friends or chosen
+    people is still shown; when only another card on it cannot, the copy is held to it all the same.
   - On a page for followers, friends or chosen people, that copy is shown until the member next saves or changes who sees
     something in unset. Reading the private page there too would cost the owner's data server a call for the page and one
     for each card.
