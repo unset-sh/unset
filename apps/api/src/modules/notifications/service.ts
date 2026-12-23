@@ -3,9 +3,11 @@
 import { deviceLabel } from "../../utils/device-label.ts";
 import type { Did, HandleVerdict } from "../../shared/identity/index.ts";
 import {
+  cursorOf,
   type Entry,
   listOf,
   notify,
+  parseCursor,
   parseNotificationId,
   parseNotificationIds,
   readSize,
@@ -39,13 +41,17 @@ export function createNotifications(
       const viewer = await viewerOf(headers);
       if (viewer === null) return { ok: false, reason: "no_session" };
       const known = await within(choicesKnown(viewer), CHOICES_PATIENCE_MS, false);
-      const read = await store.list(viewer, readSize(limit), parseNotificationId(after ?? null) ?? undefined);
-      const list = listOf(read, limit);
+      const from = after === undefined ? undefined : (parseCursor(after) ?? undefined);
+      const list = listOf(await store.list(viewer, readSize(limit), from), limit);
+      const last = list.more ? list.entries.at(-1) : undefined;
       const [entries, waiting] = await Promise.all([
         Promise.all(list.entries.map(named)),
         known ? false : store.hasWaiting(viewer),
       ]);
-      return { ok: true, list: { ...list, entries, waiting } };
+      return {
+        ok: true,
+        list: { entries, count: list.count, next: last === undefined ? null : cursorOf(last.position), waiting },
+      };
     },
     async markSeen(headers, upTo) {
       const viewer = await viewerOf(headers);

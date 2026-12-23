@@ -1165,7 +1165,7 @@ const OPERATIONS: Parameters<typeof testDeps>[0] = {
     takeStepUp: async () => null,
   },
   notifications: {
-    list: forSession({ ok: true, list: { entries: [], count: 0, more: false, waiting: false } }),
+    list: forSession({ ok: true, list: { entries: [], count: 0, next: null, waiting: false } }),
     markSeen: forSession({ ok: true }),
   },
   deletionRequests: { ...testDeps().deletionRequests, current: forSession(null) },
@@ -1223,10 +1223,12 @@ describe("a member's own routes", () => {
     const before = await inbox(mine);
     expect(before.entries.map((entry) => [entry.text, entry.seen])).toEqual([[mine, false]]);
     const id = before.entries[0]?.id;
+    const cursor = `${Date.now() * 1000}_${id}`;
     expect((await as(theirs, "/me/notifications/seen", { upTo: id })).status).toBe(204);
     expect((await as(theirs, "/me/notifications/dismissals", { ids: [id] })).status).toBe(204);
     expect((await as(theirs, "/me/notifications/dismissals", { upTo: id })).status).toBe(204);
-    expect((await as(theirs, `/me/notifications?cursor=${id}`)).body.data).toEqual([]);
+    const page = (await as(theirs, `/me/notifications?cursor=${cursor}`)).body.data as { text: string }[];
+    expect(page.map(({ text }) => text)).toEqual([theirs]);
     expect(await inbox(mine)).toEqual(before);
     expect((await inbox(theirs)).entries.map((entry) => [entry.text, entry.seen])).toEqual([[theirs, false]]);
     // The same calls by the member the entry belongs to do take effect.
