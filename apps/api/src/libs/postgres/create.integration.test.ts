@@ -37,7 +37,7 @@ function api({ hostname, port, username, password }: Awaited<ReturnType<typeof l
 }
 
 test("a new copy is not ready while others leave it too few connections, and is once they are gone", async () => {
-  const limit = 24;
+  const limit = 32;
   const login = await loginOfItsOwn(limit);
   const { ready, ...pools } = api(login);
   const own = Object.values(pools).reduce((sum, pool) => sum + (pool.options.max ?? 0), 0);
