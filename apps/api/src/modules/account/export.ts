@@ -165,7 +165,6 @@ export async function pluginSpacesOf(
 ): Promise<HeldSpace[]> {
   const type = "sh.unset.space.plugin";
   // The export says it is missing, as for any space the data server does not answer for.
-  // ast-grep-ignore: no-silent-catch
   const found = await kept(did).catch(() => null);
   if (found === null) return [{ space: type, available: false }];
   return found.map(({ key, values }) => ({

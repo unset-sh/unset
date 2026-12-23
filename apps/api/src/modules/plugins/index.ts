@@ -342,7 +342,7 @@ export function plugin({
       },
       async ({ session, status }) => {
         if (spaceValues === undefined) return { data: [] };
-        // ast-grep-ignore: no-silent-catch -- answered as unavailable, never as an empty list
+        // Answered as unavailable, never as an empty list.
         const kept = await spaceValues.kept(session.did).catch(() => null);
         if (kept === null) return status(503, problem(503, "plugin_data_unavailable"));
         return { data: kept.map(({ key, plugin, installed, deleting }) => ({ key, ...plugin, installed, deleting })) };
@@ -377,7 +377,7 @@ export function plugin({
         if (spaceValues === undefined) return status(404, problem(404, "not_found"));
         const who = await sessions.viewer(request.headers);
         if (who === null) return status(401, problem(401, "no_session"));
-        // ast-grep-ignore: no-silent-catch -- answered as unavailable; the deletion stays on record
+        // Answered as unavailable; the deletion stays on record.
         const deleted = await spaceValues.delete(who, params.key).catch(() => null);
         if (deleted === null) return status(503, problem(503, "plugin_data_unavailable"));
         return deleted === "deleted" ? status(204, undefined) : status(404, problem(404, "not_found"));
