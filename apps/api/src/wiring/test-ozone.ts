@@ -1,5 +1,5 @@
 // Test support for own-reports.check.ts: the Ozone unset runs, in Docker, on a database of its own in the Postgres
-// PGHOST names. What `https://unset.test/.well-known/did.json` answers it is the check's to say: a small server inside
+// PGHOST names: the plain postgres:18 of the other tests, as PGUSER, its superuser. What `https://unset.test/.well-known/did.json` answers it is the check's to say: a small server inside
 // the container serves that name over TLS and asks this process, as Ozone reads a did:web over https alone.
 import { randomBytes } from "node:crypto";
 import { testCertificate } from "../libs/egress/remote.fake.ts";
@@ -30,6 +30,8 @@ exec node ./service`;
 /** `host` answers for `https://unset.test`. */
 export async function startOzone(postgres: TestPostgres, host: (path: string) => Response) {
   const database = await postgres.createDatabase();
+  // Ozone's own migrations wait for each other with this lock, which our databases take away from every login.
+  await postgres.sql(database, "GRANT EXECUTE ON FUNCTION pg_advisory_lock(bigint) TO migrator");
   const directory = await startDirectory((endpoint) => endpoint);
   const answers = await serveContainers((request) => host(new URL(request.url).pathname));
   const rows = await relayContainers(postgres);
@@ -104,7 +106,10 @@ export async function startOzone(postgres: TestPostgres, host: (path: string) =>
   const end = performance.now() + 120_000;
   while (!(await up())) {
     if (performance.now() > end) {
-      const said = await docker(["logs", "--tail", "20", name]);
+      // Ozone names its failures on stderr.
+      const said = await new Response(
+        Bun.spawn(["/bin/sh", "-c", 'exec docker logs --tail 40 "$0" 2>&1', name]).stdout,
+      ).text();
       await stop();
       throw new Error(`Ozone did not start: ${said}`);
     }

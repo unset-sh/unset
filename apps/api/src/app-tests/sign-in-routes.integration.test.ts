@@ -3,10 +3,6 @@
 // the PDS are stand-ins.
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { createHmac } from "node:crypto";
-import { cpSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { MIGRATIONS } from "@unset-sh/db/migrate";
 import { did as ann, otherDid as bob, PDS, standInServer } from "../libs/atproto/oauth/test-oauth-server.ts";
 import { createPostgresAuthorizer } from "../libs/postgres/authorizer.ts";
 import { signUp } from "../libs/postgres/test-account.ts";
@@ -212,31 +208,9 @@ describe("reconnecting while the account is inactive", () => {
 describe("a database from before sign-ins had names, brought up to date", () => {
   /** The newest migration such a database has. */
   const NEWEST = "20261223175004_notice_arrival";
-  const migrateOn = async (): Promise<unknown> =>
-    postgres.migrate({
-      connection: {
-        hostname: postgres.host,
-        port: postgres.port,
-        database,
-        username: "migrator",
-        password: postgres.migratorPassword,
-        tls: false,
-      },
-      ...MIGRATIONS,
-      log: { info: () => {}, warn: () => {}, error: () => {}, logError: () => {} },
-      retryDelaysMs: [],
-    });
 
   test("keeps members signed in, finishes the deletion that waits, and ends the sign-ins under way", async () => {
-    const older = mkdtempSync(join(tmpdir(), "unset-older-release-"));
-    try {
-      cpSync(MIGRATIONS.dir, older, { recursive: true });
-      for (const name of readdirSync(older))
-        if (/^\d{14}_/.test(name) && name > NEWEST) rmSync(join(older, name), { recursive: true });
-      database = await postgres.migratedDatabase(older);
-    } finally {
-      rmSync(older, { recursive: true, force: true });
-    }
+    database = await postgres.olderDatabase(NEWEST);
     await signUp(sql, ann, bob);
     await sql(`UPDATE auth."user" SET "createdAt" = now() - interval '1 day'`);
     const nonce = createHmac("sha256", "browser").update("laptop").digest("base64url");
@@ -248,7 +222,7 @@ describe("a database from before sign-ins had names, brought up to date", () => 
       INSERT INTO app.oauth_state (key, sealed, expires_at) VALUES ('under-way', 's1.k1.x', now() + interval '9 minutes');
       INSERT INTO app.erasure_pending (did, since, next_at, attempts) VALUES ('${bob}', now() - interval '1 minute', now(), 0)`);
 
-    expect(await migrateOn()).toMatchObject({ ok: true });
+    await postgres.bringUpToDate(database);
     await start();
 
     const stored = `token-of-${ann.slice(0, 9)}${ann.slice(-1)}`;

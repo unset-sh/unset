@@ -18,8 +18,8 @@ export const isWebp = (bytes: Uint8Array) =>
 const GOOD_QUALITY = 50;
 
 /**
- * The hashes of the stored file, that of its stored colours first; with transparency, also as it shows on white and on
- * black. A faint picture's quality is the one it has with its contrast stretched, so it is matched like any other.
+ * The hashes of the stored file, that of its stored colours first; with transparency, also as it shows on white, on black
+ * and on middle grey: another app may show it on any colour. A faint picture's quality is the one it has with its contrast stretched, so it is matched like any other.
  * Undefined for anything that is not a single-frame WebP.
  */
 export async function hashWebp(bytes: Uint8Array): Promise<readonly PdqHash[] | undefined> {
@@ -28,7 +28,7 @@ export async function hashWebp(bytes: Uint8Array): Promise<readonly PdqHash[] | 
   const { format, pages = 1, hasAlpha } = await sharp(bytes, { failOn: "error" }).metadata();
   if (format !== "webp" || pages > 1) return undefined;
   const hashes: PdqHash[] = [];
-  for (const background of hasAlpha ? [undefined, "#fff", "#000"] : [undefined]) {
+  for (const background of hasAlpha ? [undefined, "#fff", "#000", "#808080"] : [undefined]) {
     const stored = sharp(bytes, { failOn: "error" });
     const { data, info } = await (background === undefined ? stored : stored.flatten({ background }))
       .resize(HASH_SIDE, HASH_SIDE, { fit: "inside", withoutEnlargement: true })

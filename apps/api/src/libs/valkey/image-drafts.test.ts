@@ -104,8 +104,11 @@ test("the screen's verdict on an avatar lasts thirty days, and only for the list
   expect(left).toBeLessThanOrEqual(30 * 86_400);
 });
 
-test("a verdict given before hashes were read as strictly as now does not count", async () => {
-  const [file, list] = [crypto.randomUUID(), crypto.randomUUID()];
-  await client.set(`picture-screen:${list}:${file}`, "clear", "EX", 60);
-  expect(await createScreenVerdicts(client, list).get(file)).toBeUndefined();
-});
+test.each(["", "2:"])(
+  "a verdict given when pictures were hashed or read in another way does not count: %j",
+  async (version) => {
+    const [file, list] = [crypto.randomUUID(), crypto.randomUUID()];
+    await client.set(`picture-screen:${version}${list}:${file}`, "clear", "EX", 60);
+    expect(await createScreenVerdicts(client, list).get(file)).toBeUndefined();
+  },
+);
