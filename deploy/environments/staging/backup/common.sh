@@ -30,8 +30,14 @@ flock -n 9 || { echo "unset-backup: another backup or drill is running" >&2; exi
 targets() { grep -Ev '^[[:space:]]*(#|$)' "$BACKUP_TARGETS"; }
 read_key() { local value; IFS= read -r value < "$1" || :; value=${value%$'\r'}; printf '%s' "$value"; }
 
-restic_env=$(mktemp)
-chmod 600 "$restic_env"
+# The store's keys go into a file only root reads, in memory where the machine has that, and the file goes on every exit
+# but a kill. What a killed run left goes here, at the next start: the lock says that no other run uses it.
+private=$state/private
+[[ $(stat -f -c %T /run 2> /dev/null) != tmpfs ]] || private=/run/unset-backup/$COMPOSE_PROJECT
+restic_env=$private/restic.env
+trap 'rm -f "$restic_env"' EXIT
+rm -rf "$private" "$state"/drill.*
+(umask 077 && mkdir -p "$private" && : > "$restic_env")
 {
   printf 'RESTIC_REPOSITORY=s3:%s/%s\n' "$BACKUP_S3_ENDPOINT" "$BACKUP_S3_BUCKET"
   printf 'RESTIC_PASSWORD_FILE=/run/restic/password\n'

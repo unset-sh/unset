@@ -37,6 +37,7 @@ postgres=$(on_volume postgres-data)
 rustfs=$(on_volume rustfs-data)
 this_machine
 [[ ! -e $going_back ]] || fail "going back is not finished (restore.sh)"
+[[ -z $backup || ! -e $reset_done ]] || fail "the reset has ended already: --keep or --run of restore.sh comes next"
 pds=$(containers -aq --filter label=com.docker.compose.service=pds)
 [[ $(wc -w <<< "$pds") -eq 1 ]] || fail "expected one container of pds"
 # The PDS's own user, so the files keep their owner.
@@ -48,8 +49,9 @@ pds_user=$(docker inspect -f '{{.Config.User}}' "$pds")
 stores=(rustfs-data)
 while read -r kind _ volume _; do [[ $kind != pg ]] || stores+=("$volume"); done < <(targets)
 closed() { only_running "${stores[@]}"; }
-check_backup() {
-  local stops=() service id full listed path passed name
+# fresh_backup: the named backup's full id. Only before the first deletion.
+fresh_backup() {
+  local stops=() service id
   for service in api pds; do
     [[ -n $(containers -aq --filter "label=com.docker.compose.service=$service") ]] ||
       fail "cannot tell when the site was closed: the stopped container of $service is gone"
@@ -57,15 +59,25 @@ check_backup() {
   # When each stopped: a backup from before that misses what was written until then.
   for id in $(containers -aq --filter status=exited); do stops+=("$(docker inspect -f '{{.State.FinishedAt}}' "$id")"); done
   [[ ${#stops[@]} -gt 0 ]] || fail "cannot tell when the site was closed: nothing is stopped"
-  full=$(restic_run -- snapshots --json "$backup" |
+  snapshot=$(restic_run -- snapshots --json "$backup" |
     docker run --rm -i --network none -v "$parts/fresh-backup.ts:/fresh-backup.ts:ro" "$BUN_IMAGE" \
       bun /fresh-backup.ts "$target" "${stops[@]}") || fail "name a backup made after everything was stopped"
-  listed=$(restic_run -- ls "$full" /data /data/dumps)
+}
+check_backup() {
+  local listed path passed name
+  if [[ -e $allowed ]]; then
+    # It began with this one, and only this one holds what is gone by now. How old it is no longer matters.
+    snapshot=$(cat "$allowed")
+    [[ $snapshot == "$backup"* ]] || fail "this reset began with the backup $snapshot; it goes on with that one only"
+  else
+    fresh_backup
+  fi
+  listed=$(restic_run -- ls "$snapshot" /data /data/dumps)
   for path in /data/dumps/unset.dump /data/dumps/openfga.dump /data/pds /data/rustfs; do
     grep -qxF "$path" <<< "$listed" || fail "the backup $backup has no $path"
   done
   # restore-drill.sh writes a line only after it restored that very snapshot: its id, when, and what it read back.
-  passed=$({ grep "^$full " "$state/drills" 2> /dev/null || :; } | tail -n 1)
+  passed=$({ grep "^$snapshot " "$state/drills" 2> /dev/null || :; } | tail -n 1)
   [[ -n $passed ]] || fail "$backup has not passed a restore drill: restore-drill.sh $backup"
   while read -r name; do
     [[ " $passed " == *" $name "* ]] || fail "the restore drill of $backup did not read back $name"
@@ -109,7 +121,7 @@ echo "reset: $target"
 counts=$(set -e; count)
 printf '%s\n' "$counts"
 # One number for all of them and the backup, so what runs is what somebody read.
-number=$(printf '%s\n%s\n' "$backup" "$counts" | cksum | cut -d ' ' -f 1)
+number=$(printf '%s\n%s\n' "${snapshot:-}" "$counts" | cksum | cut -d ' ' -f 1)
 if [[ $run == off ]]; then
   [[ -z $backup ]] || echo "reset: ready. After reading the counts, add: --run --counted $number"
   echo "reset: dry run, nothing changed"
@@ -119,6 +131,8 @@ fi
 
 # 4. The members' spaces, what plugins stored, what Tap has read, then the database. No writer gets in meanwhile, and
 # each part looks again first.
+none_restarts
+printf '%s\n' "$snapshot" | keep_file "$allowed"
 hold
 closed
 spaces --run
@@ -131,4 +145,5 @@ closed
 in_unset -P footer=off -v end=COMMIT < "$parts/database.sql"
 closed
 release
+date -u +%Y-%m-%dT%H:%M:%SZ | keep_file "$reset_done"
 echo "reset: done"

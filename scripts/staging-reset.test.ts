@@ -9,6 +9,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   statSync,
@@ -40,6 +41,8 @@ type Stack = {
   readonly stopAt?: string;
   /** A service that starts once this step is done. */
   readonly startsAfter?: string;
+  /** A step in which a service started and stopped again. */
+  readonly passesBy?: string;
 };
 const DATABASES = ["postgres", "synapse-db", "plc-db", "ozone-db"];
 const VOLUMES = [
@@ -87,7 +90,7 @@ for one in $shown; do
 done
 `;
 const REST = `
-import { appendFileSync, readFileSync } from "node:fs";
+import { appendFileSync, readFileSync, statSync, writeFileSync } from "node:fs";
 const args = process.argv.slice(2);
 const stack = JSON.parse(readFileSync(process.env.STUB_STACK, "utf8"));
 const did = (what) => {
@@ -95,7 +98,13 @@ const did = (what) => {
   appendFileSync(process.env.STUB_DONE, what + "\\n");
 };
 const line = args.join(" ");
-if (args[0] === "inspect") {
+// The store's keys, which every restic call gets as a file: where it is, and who may read it.
+const keys = /--env-file (\\S+)/.exec(line)?.[1];
+if (keys) writeFileSync(process.env.STUB_DONE + ".keys", keys + " " + (statSync(keys).mode & 0o777).toString(8));
+if (line.includes("StartedAt")) {
+  const seen = stack.passesBy && readFileSync(process.env.STUB_DONE, "utf8").split("\\n").includes(stack.passesBy);
+  console.log("2026-12-01T00:00:00.5Z\\n" + (seen ? new Date(Date.now() + 5000).toISOString() : "2026-12-01T00:00:00.5Z"));
+} else if (args[0] === "inspect") {
   console.log(line.includes("FinishedAt") ? stack.closed : line.includes("RestartPolicy") ? stack.policy : "pds-image");
 } else if (args[0] === "volume") process.exit(0);
 else if (line.includes("snapshots --json")) console.log(JSON.stringify([stack.backup]));
@@ -263,6 +272,34 @@ describe("the reset", () => {
     expect(error).toContain("more runs than may");
   });
 
+  test("sees also what started and stopped again meanwhile", async () => {
+    const { code, did, error } = await reset(await doIt(), { ...closedSite(), passesBy: "spaces" });
+    expect({ code, last: did.at(-1) }).toEqual({ code: 1, last: "spaces" });
+    expect(error).toContain("started meanwhile");
+    expect((await restore([...NAMED, "--keep"], closedSite())).error).toContain("has not ended");
+    // What it stopped for is after the backup by now, and the backup still is the one that leads back.
+    expect(await reset(await doIt(), { ...closedSite(), closed: minutesAgo(1) })).toMatchObject({ code: 0 });
+  });
+
+  test("goes on only with the backup it began with", async () => {
+    const other = { ...closedSite(), backup: { ...closedSite().backup, id: "f".repeat(64) } };
+    writeFileSync(
+      join(state, "drills"),
+      [FULL, other.backup.id].map((id) => `${id} now ${DRILLED.join(" ")}\n`).join(""),
+    );
+    await reset(await doIt(), { ...closedSite(), stopAt: "spaces" });
+    expect(readFileSync(join(state, "move", "backup"), "utf8")).toBe(`${FULL}\n`);
+    const { code, error, did } = await reset(["--target", "practice", "--backup", "ffffffff"], other);
+    expect({ code, did }).toEqual({ code: 1, did: [] });
+    expect(error).toContain(`began with the backup ${FULL}`);
+  });
+
+  test("does not run a second time once it has ended", async () => {
+    const args = await doIt();
+    await reset(args, closedSite());
+    expect(await reset(args, closedSite())).toMatchObject({ code: 1, did: [] });
+  });
+
   test.each<[string, string[]]>([
     ["no stack", ["--backup", SNAPSHOT, "--run", "--counted", "1"]],
     ["no backup", ["--target", "practice", "--run", "--counted", "1"]],
@@ -315,7 +352,7 @@ describe("the reset", () => {
 
   test("does not begin while going back is not finished", async () => {
     const args = await doIt();
-    mkdirSync(join(state, "going-back"));
+    mkdirSync(join(state, "move", "going-back"), { recursive: true });
     expect(await reset(args, closedSite())).toMatchObject({ code: 1, did: [] });
   });
 });
@@ -364,7 +401,13 @@ test("a backup older than six hours is refused, however long the site has been c
 
 describe("going back", () => {
   const RUN = [...NAMED, "--run"];
-  const list = () => join(state, "going-back", "deleted");
+  const list = () => join(state, "move", "going-back", "deleted");
+  const mark = (name: string, text: string) => writeFileSync(join(state, "move", name), text);
+  beforeEach(() => {
+    mkdirSync(join(state, "move"));
+    mark("backup", `${FULL}\n`);
+    mark("reset-done", "2026-12-24T11:00:00Z\n");
+  });
 
   test("changes nothing unless it is told to run", async () => {
     expect(await restore(NAMED, databasesOnly())).toMatchObject({ code: 0, did: [] });
@@ -412,7 +455,7 @@ describe("going back", () => {
     const { stdout } = Bun.spawnSync(["grep", "-rl", "SCRAM-SHA-256", state]);
     expect(stdout.toString()).toBe("");
     expect(statSync(list()).mode & 0o777).toBe(0o600);
-    expect(statSync(join(state, "going-back")).mode & 0o777).toBe(0o700);
+    expect(statSync(join(state, "move", "going-back")).mode & 0o777).toBe(0o700);
     await restore(RUN, databasesOnly());
     const site = { ...databasesOnly(), running: [...DATABASES, "api"] };
     const waiting = await restore([...NAMED, "--finish"], { ...site, left: 1 });
@@ -420,7 +463,42 @@ describe("going back", () => {
     expect(waiting.error).toContain("1 deletions are not repeated yet");
     expect(existsSync(list())).toBe(true);
     expect((await restore([...NAMED, "--finish"], site)).out).toContain("The site may open");
+    expect(readdirSync(state).filter((name) => name.startsWith("move"))).toEqual([]);
+  });
+
+  test.each(["look", "--run", "--finish", "--keep"])(
+    "knows only the backup the reset was allowed with: %s",
+    async (step) => {
+      const named = ["--target", "practice", "--backup", "ffffffff", ...(step === "look" ? [] : [step])];
+      const other = { ...databasesOnly(), backup: { ...closedSite().backup, id: "f".repeat(64) } };
+      const refused = await restore(named, other);
+      expect(refused).toMatchObject({ code: 1, did: [] });
+      expect(refused.error).toContain(`allowed with the backup ${FULL}`);
+      rmSync(join(state, "move"), { recursive: true });
+      expect((await restore(named, other)).error).toContain("no reset began here");
+    },
+  );
+
+  test("keeps nothing while the reset has not ended", async () => {
+    rmSync(join(state, "move", "reset-done"));
+    const { code, error } = await restore([...NAMED, "--keep"], closedSite());
+    expect({ code, kept: existsSync(join(state, "move", "kept")) }).toEqual({ code: 1, kept: false });
+    expect(error).toContain("has not ended");
+    // Going back from half a reset is what the backup is for.
+    expect(await restore(RUN, databasesOnly())).toMatchObject({ code: 0 });
+  });
+
+  test("leaves no list when who was deleted cannot be read", async () => {
+    expect(await restore(RUN, { ...databasesOnly(), stopAt: "ask who is deleted" })).toMatchObject({
+      code: 1,
+      did: [],
+    });
     expect(existsSync(list())).toBe(false);
+  });
+
+  test("stops when something started and stopped again meanwhile", async () => {
+    const { code, did } = await restore(RUN, { ...databasesOnly(), passesBy: "load synapse-db" });
+    expect({ code, last: did.at(-1) }).toEqual({ code: 1, last: "load synapse-db" });
   });
 
   test("is over once the new release is kept", async () => {
@@ -443,5 +521,32 @@ describe("going back", () => {
     const { code, error, did } = await restore(RUN, { ...databasesOnly(), ...change });
     expect({ code, did }).toEqual({ code: 1, did: [] });
     expect(error).toContain(says);
+  });
+});
+
+describe("the backup store's keys", () => {
+  const folder = () => join(state, "private");
+  test("are in a file only root reads, for as long as the command runs", async () => {
+    await reset(NAMED, closedSite());
+    expect(readFileSync(join(work, "done.keys"), "utf8")).toBe(`${join(folder(), "restic.env")} 600`);
+    expect(statSync(folder()).mode & 0o777).toBe(0o700);
+    expect(readdirSync(folder())).toEqual([]);
+  });
+
+  test("go also when the command fails right after writing them", async () => {
+    const temporary = join(work, "temporary");
+    mkdirSync(temporary);
+    writeFileSync(join(state, "cache"), "in the way of the folder made next");
+    expect((await reset(NAMED, closedSite(), { TMPDIR: temporary })).code).not.toBe(0);
+    expect([...readdirSync(folder()), ...readdirSync(temporary)]).toEqual([]);
+  });
+
+  test("of a killed run go at the next start, and so does what its drill had restored", async () => {
+    mkdirSync(folder());
+    mkdirSync(join(state, "drill.killed"));
+    writeFileSync(join(folder(), "left"), "keys");
+    await reset(["--target", "practice"], closedSite());
+    expect(readdirSync(folder())).toEqual([]);
+    expect(existsSync(join(state, "drill.killed"))).toBe(false);
   });
 });

@@ -45,7 +45,8 @@ As root on the VM, from a checkout of the reviewed commit.
 
 3. Stop everything in the project but the database containers and `rustfs`, and leave the stopped containers: they say
    when that was.
-4. Run `backup.sh`, note the snapshot's id, and run `restore-drill.sh <snapshot id>`.
+4. Stop the nightly backup (`systemctl stop unset-backup.timer`) until the site is open again, so that it removes no
+   snapshot meanwhile. Run `backup.sh`, note the snapshot's id, and run `restore-drill.sh <snapshot id>`.
 5. Count again, now with the backup. It checks all that the reset asks for, and ends with a number that stands for these
    counts and this backup. Read the counts. Then:
 
@@ -54,16 +55,19 @@ As root on the VM, from a checkout of the reviewed commit.
    deploy/environments/staging/reset/reset.sh --target unset-staging --backup <snapshot id> --run --counted <the number>
    ```
 
-It prints numbers, never whose. While it works, no login but the superuser's gets into `unset`, and each part first
-looks again that nothing else runs. If it stops half way, the logins stay out: do step 5 again, with the new number. The
-database goes last, because it says who the members are.
+It prints numbers, never whose. Before the first deletion it writes down the snapshot's full id, in `move/` beside
+`BACKUP_DIR`: from then on this command and `restore.sh` take that snapshot only. While it works, no login but the
+superuser's gets into `unset`. Before and after each part it looks that nothing else runs, and that nothing of the stack
+started since the command did, even if it stopped again. That is a look, not a lock: do not start or deploy anything
+meanwhile. If it stops half way, the logins stay out: do step 5 again, with the new number. The database goes last,
+because it says who the members are. Only `reset: done` means that it has ended.
 
 ## Keep it, or go back
 
 With the new release up and checked, the site still closed, it is one or the other.
 
-**Keep it:** `restore.sh --target unset-staging --backup <snapshot id> --keep`, then open the site. From then on members
-write to the new release, so `restore.sh` refuses to go back.
+**Keep it:** `restore.sh --target unset-staging --backup <snapshot id> --keep`, then open the site. It refuses unless
+the reset has ended. From then on members write to the new release, so `restore.sh` refuses to go back.
 
 **Go back**, to the whole backup, with the old release and its keys. What testers wrote since the backup is lost.
 

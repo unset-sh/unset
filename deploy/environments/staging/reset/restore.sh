@@ -33,10 +33,15 @@ source "$parts/common.sh"
 postgres=$(on_volume postgres-data)
 this_machine
 [[ ! -e $kept ]] || fail "the new release was kept on $(cat "$kept"): going back would lose what members wrote since"
+# The one backup that the reset was allowed with, by its full id from here on. Any other misses or adds something.
+[[ -e $allowed ]] || fail "no reset began here, so there is nothing to go back from"
+snapshot=$(cat "$allowed")
+[[ $snapshot == "$backup"* ]] || fail "the reset was allowed with the backup $snapshot, and only that one leads back"
 
 if [[ $step == keep ]]; then
   [[ ! -e $going_back ]] || fail "going back has begun; finish that first"
-  date -u +%Y-%m-%dT%H:%M:%SZ > "$kept"
+  [[ -e $reset_done ]] || fail "the reset has not ended: run reset.sh again to its end, or go back"
+  date -u +%Y-%m-%dT%H:%M:%SZ | keep_file "$kept"
   echo "restore: the new release stays, and this command no longer goes back. The site may open"
   exit 0
 fi
@@ -60,15 +65,18 @@ if [[ $step == finish ]]; then
       OR NOT EXISTS (SELECT 1 FROM app.erased_member e WHERE e.did = gone.did);")
   [[ $left == 0 ]] ||
     fail "$left deletions are not repeated yet. Keep the site closed, restart the API (it does 20 at each start), ask again"
-  rm -rf "$going_back"
+  # All of this move at once, so that no half of it can speak for the next one.
+  rm -rf "$move.over"
+  mv "$move" "$move.over"
+  rm -rf "$move.over"
   echo "restore: everybody deleted since the backup is deleted again. The site may open"
   exit 0
 fi
 
 # 2. The backup is this stack's and holds everything its list names; nothing but the databases runs.
-found=$(restic_run -- snapshots --json "$backup")
-grep -qF "\"hostname\":\"$target\"" <<< "$found" || fail "$backup is not a backup of $target"
-listed=$(restic_run -- ls "$backup" /data /data/dumps)
+found=$(restic_run -- snapshots --json "$snapshot")
+grep -qF "\"hostname\":\"$target\"" <<< "$found" || fail "$snapshot is not a backup of $target"
+listed=$(restic_run -- ls "$snapshot" /data /data/dumps)
 databases=() volumes=() servers=()
 while read -r kind name volume database user; do
   case $kind in
@@ -86,25 +94,25 @@ done < <(targets)
 closed() { only_running "${servers[@]}"; }
 closed
 
-echo "restore: $target to $backup: ${#databases[@]} databases, ${#volumes[@]} volumes"
+echo "restore: $target to $snapshot: ${#databases[@]} databases, ${#volumes[@]} volumes"
 [[ $step == run ]] || { echo "restore: dry run, nothing changed"; exit 0; }
 
 # 3. Who was deleted by now, or asked for it: the backup brings them back. Written once, before anything changes, and
 # kept until --finish: after a stop half way the database no longer knows them.
 if [[ ! -e $going_back/deleted ]]; then
-  (umask 077 && mkdir -p "$going_back")
-  (umask 077 && in_unset -At -c "SELECT did FROM app.erased_member
-    UNION SELECT did FROM app.erasure_pending WHERE kind = 'deletion'" > "$going_back/deleted.part")
-  sync
-  mv "$going_back/deleted.part" "$going_back/deleted"
+  # The whole answer first: a question that failed half way must leave no list.
+  gone=$(in_unset -At -c "SELECT did FROM app.erased_member
+    UNION SELECT did FROM app.erasure_pending WHERE kind = 'deletion'") || fail "cannot read who was deleted since the backup"
+  printf '%s' "${gone:+$gone$'\n'}" | keep_file "$going_back/deleted"
 fi
 rm -f "$going_back/restored"
+none_restarts
 # After a stop between dropping and making it, there is no `unset` to hold.
 [[ -z $(in_server -c "SELECT 1 FROM pg_database WHERE datname = 'unset'") ]] || hold
 
 # 4. Each server's roles as they were, then each database made anew from its dump. The roles' file holds password
 # hashes, so it goes from the backup to the server and onto no disk.
-roles() { restic_run -- dump "$backup" "/data/dumps/$1.globals.sql"; }
+roles() { restic_run -- dump "$snapshot" "/data/dumps/$1.globals.sql"; }
 roles_done=" "
 for row in "${databases[@]}"; do
   read -r name volume database user <<< "$row"
@@ -125,7 +133,8 @@ SQL
       docker exec -i "$container" psql -X -q -v ON_ERROR_STOP=1 -U "$user" -d postgres > /dev/null
     roles_done+="$volume "
   fi
-  restic_run -- dump "$backup" "/data/dumps/$name.dump" |
+  closed
+  restic_run -- dump "$snapshot" "/data/dumps/$name.dump" |
     docker exec -i "$container" pg_restore --clean --if-exists --create --exit-on-error -U "$user" -d postgres
   if [[ $database == unset ]]; then
     shut
@@ -142,7 +151,7 @@ done
 for row in "${volumes[@]}"; do
   read -r name volume <<< "$row"
   closed
-  restic_run -v "${target}_$volume:/data/$name" -- restore "$backup:/data/$name" --target "/data/$name" --delete --quiet
+  restic_run -v "${target}_$volume:/data/$name" -- restore "$snapshot:/data/$name" --target "/data/$name" --delete --quiet
   echo "restore: volume $volume"
 done
 
@@ -155,6 +164,6 @@ for volume in valkey-queue-data tap-data; do
 done
 closed
 release
-touch "$going_back/restored"
+keep_file "$going_back/restored" < /dev/null
 echo "restore: done. Keep the site closed, start the old release, and when it is healthy run --finish: people deleted
 since the backup are back until it says otherwise"

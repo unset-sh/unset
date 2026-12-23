@@ -120,6 +120,7 @@ reset() {
   number=$(counted "$1")
   stops_at " -s -- --run" "$staging/reset/reset.sh" "${again[@]}" "$number"
   no_logins "$1"
+  ! as_root "$staging/reset/restore.sh" --target "$1" --backup "$(cat "$work/snapshot")" --keep || fail "half a reset was kept"
   number=$(counted "$1")
   as_root "$staging/reset/reset.sh" "${again[@]}" "$number"
 }
