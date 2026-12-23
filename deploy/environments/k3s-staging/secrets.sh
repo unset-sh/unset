@@ -92,12 +92,13 @@ valkey_config() {
   valkey_tls
   echo "requirepass $(cat valkey_password)"
 }
-# One user for each client, holding only its own keys (../staging/README.md).
+# One user for each client, holding only its own keys and, for web, only the commands of its limits
+# (../staging/README.md).
 valkey_queue_config() {
   valkey_tls
   echo "user default off"
   echo "user api on #$(sha valkey_queue_api_password) ~* &* +@all"
-  echo "user web on #$(sha valkey_queue_web_password) ~rl:* +@all -@dangerous"
+  echo "user web on #$(sha valkey_queue_web_password) ~rl:* resetchannels -@all +hello +eval +time +hmget +hset +pexpire"
 }
 create valkey.conf valkey_config
 create valkey-queue.conf valkey_queue_config
