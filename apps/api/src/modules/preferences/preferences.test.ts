@@ -28,13 +28,39 @@ describe("preferences", () => {
       readPreferences({ content: { sensitivePictures: { nudity: "show", porn: "hide", graphicMedia: "melt" } } })
         .sensitivePictures,
     ).toEqual({ nudity: "show", sexual: "blur", porn: "hide", graphicMedia: "blur" });
-    expect(readPreferences({ content: { sensitivePictures: "show" } }).sensitivePictures.nudity).toBe("blur");
   });
 
   test("content from other sites waits for a click unless the member chose otherwise", () => {
     expect(readPreferences({ content: { externalContent: "never" } }).externalContent).toBe("never");
     expect(readPreferences({ content: { externalContent: "always" } }).externalContent).toBe("always");
     expect(readPreferences({ content: { externalContent: "sometimes" } }).externalContent).toBe("click");
+  });
+
+  test("what is not of its kind reads as the strictest choice, never as one that was not made", () => {
+    const strict = {
+      friendRequests: "nobody",
+      followerCount: "only-me",
+      publicFollows: false,
+      publicFriends: false,
+      externalContent: "never",
+      sensitivePictures: { nudity: "hide", sexual: "hide", porn: "hide", graphicMedia: "hide" },
+      searchSafeSearch: 2,
+    } as const;
+    for (const broken of [null, "x", 7, [], true]) {
+      expect(readPreferences({ privacy: broken, content: broken, search: broken })).toMatchObject(strict);
+      expect(
+        readPreferences({
+          privacy: { friendRequests: broken, followerCount: broken, publicFollows: "true", publicFriends: 1 },
+          content: { externalContent: broken === "x" ? null : broken, sensitivePictures: broken },
+          search: { safeSearch: broken },
+        }),
+      ).toMatchObject(strict);
+    }
+    for (const record of ["a record", 7, []]) expect(readPreferences(record)).toMatchObject(strict);
+    expect(readPreferences({ content: { sensitivePictures: { nudity: 1 } } }).sensitivePictures).toMatchObject({
+      nudity: "hide",
+      porn: "blur",
+    });
   });
 
   test("an unknown value reads as the narrowest choice", () => {
@@ -62,7 +88,7 @@ describe("preferences", () => {
 
 describe("search preferences", () => {
   test("older records receive defaults while corrupt SafeSearch fails safely", () => {
-    for (const record of [null, {}, { appearance: { theme: "dark" } }, { search: "bad section" }, [], "bad record"])
+    for (const record of [null, {}, { appearance: { theme: "dark" } }, { search: {} }])
       expect(readPreferences(record)).toMatchObject({
         searchCategory: "web",
         searchLanguage: "default",
@@ -171,6 +197,7 @@ describe("published preferences", () => {
     let published = 0;
     const failing = publishedPreferences(
       preferences,
+      preferences,
       async () => {
         published++;
         return { ok: false, failure: "pds_unreachable" };
@@ -182,7 +209,7 @@ describe("published preferences", () => {
     expect(await failing.edit(did, { publicFriends: false })).toEqual({ ok: false, reason: "pds_unreachable" });
     expect(await failing.edit(did, { reset: ["publicFollows"] })).toEqual({ ok: false, reason: "pds_unreachable" });
     expect(published).toBe(2);
-    const working = publishedPreferences(preferences, async () => ({ ok: true }), ahead);
+    const working = publishedPreferences(preferences, preferences, async () => ({ ok: true }), ahead);
     expect(await working.edit(did, { publicFollows: false })).toMatchObject({ ok: true });
   });
 
@@ -193,7 +220,7 @@ describe("published preferences", () => {
       ["scope_missing", "scope_missing"],
       ["failed", "pds_unreachable"],
     ] as const) {
-      const published = publishedPreferences(preferences, async () => ({ ok: false, failure }), ahead);
+      const published = publishedPreferences(preferences, preferences, async () => ({ ok: false, failure }), ahead);
       expect(await published.edit(did, { publicFriends: true })).toEqual({ ok: false, reason });
     }
   });
@@ -223,8 +250,8 @@ describe("published preferences", () => {
       return async () => void waiting.delete(who);
     };
     const { preferences } = memory();
-    const save = (publish: Parameters<typeof publishedPreferences>[1], edit: Parameters<typeof preferences.edit>[1]) =>
-      publishedPreferences(preferences, publish, asking)
+    const save = (publish: Parameters<typeof publishedPreferences>[2], edit: Parameters<typeof preferences.edit>[1]) =>
+      publishedPreferences(preferences, preferences, publish, asking)
         .edit(did, edit)
         .catch(() => undefined);
     await save(async () => ({ ok: true }), { publicFriends: false });
@@ -265,6 +292,33 @@ describe("published preferences", () => {
       preferences: { searchSafeSearch: 2, friendRequests: "nobody" },
     });
     expect(saved[0]).toMatchObject({ search: { safeSearch: 2 }, privacy: { friendRequests: "nobody" } });
+  });
+
+  test("an unrelated save leaves broken choices as strict as they were read", async () => {
+    for (const broken of [
+      { privacy: "x", content: 7, search: [] },
+      {
+        privacy: { friendRequests: [] },
+        content: { externalContent: 1, sensitivePictures: "x" },
+        search: { safeSearch: {} },
+      },
+      { content: { sensitivePictures: { nudity: 1 } } },
+    ]) {
+      const before = readPreferences(broken);
+      const { preferences, saved } = memory(broken);
+      expect(await preferences.edit(did, { searchCategory: "news" })).toMatchObject({ ok: true });
+      expect(readPreferences(saved[0])).toEqual({ ...before, searchCategory: "news" });
+    }
+  });
+
+  test("a save that sets and resets the same choice is refused, whatever part of it", async () => {
+    const { preferences, saved } = memory({ content: { sensitivePictures: { nudity: "hide" } } });
+    for (const edit of [
+      { sensitivePictures: { porn: "show" }, reset: ["sensitivePictures"] },
+      { searchCategory: "news", reset: ["searchLanguage", "searchCategory"] },
+    ] as const)
+      expect(await preferences.edit(did, edit)).toEqual({ ok: false, reason: "invalid_request" });
+    expect(saved).toHaveLength(0);
   });
 
   test("an engine name over the lexicon's 100 bytes is not kept", async () => {

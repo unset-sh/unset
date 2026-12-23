@@ -51,16 +51,22 @@ export const PLACES = {
   searchDisabledEngines: ["search", "disabledEngines"],
 } as const satisfies Record<keyof Preferences, readonly [section: string, name: string]>;
 
-/** What the record itself says for one preference, undefined when the member never chose. */
+/**
+ * What the record itself says for one preference: undefined when the member never chose, and null, which no preference
+ * is, when the record or the section is not an object, so that what cannot be read is not taken for no choice.
+ */
 export const storedChoice = (stored: unknown, key: keyof Preferences): unknown => {
   const [section, name] = PLACES[key];
-  return field(field(stored, section), name);
+  return field(field(stored ?? undefined, section), name);
 };
 
-const field = (stored: unknown, key: string): unknown =>
-  typeof stored === "object" && stored !== null && !Array.isArray(stored)
+/** `key` of an object; undefined of nothing, and null of anything else. */
+const field = (stored: unknown, key: string): unknown => {
+  if (stored === undefined) return undefined;
+  return typeof stored === "object" && stored !== null && !Array.isArray(stored)
     ? (stored as Record<string, unknown>)[key]
-    : undefined;
+    : null;
+};
 const oneOf = <T extends string>(value: unknown, known: readonly T[], otherwise: T): T =>
   typeof value === "string" && (known as readonly string[]).includes(value) ? (value as T) : otherwise;
 
@@ -81,7 +87,11 @@ const engineNames = (value: unknown): string[] =>
       ].slice(0, 500)
     : [];
 
-/** The preferences a stored record (or null, for none) holds, as the lexicon reads it. */
+/**
+ * The preferences a stored record (or null, for none) holds, as the lexicon reads it. What is not of its kind, a text
+ * where a choice for each label belongs for one, reads as the strictest choice: a default could let in or show what the
+ * member had refused.
+ */
 export function readPreferences(stored: unknown): Preferences {
   const at = (key: keyof Preferences) => storedChoice(stored, key);
   const friendRequests = at("friendRequests");
@@ -114,13 +124,22 @@ export function readPreferences(stored: unknown): Preferences {
     // Old records use Moderate; malformed present values fail toward Strict, never weaker filtering.
     searchSafeSearch:
       safeSearch === undefined ? 1 : safeSearch === 0 || safeSearch === 1 || safeSearch === 2 ? safeSearch : 2,
-    externalContent: oneOf(at("externalContent"), EXTERNAL_CONTENT, "click"),
+    externalContent: oneOf(
+      at("externalContent"),
+      EXTERNAL_CONTENT,
+      isTextOrAbsent(at("externalContent")) ? "click" : "never",
+    ),
     sensitivePictures: readSensitivePictures(at("sensitivePictures")),
   };
 }
 
+const isTextOrAbsent = (value: unknown): boolean => value === undefined || typeof value === "string";
+
 function readSensitivePictures(stored: unknown): SensitivePictures {
-  const choice = (label: (typeof PICTURE_LABELS)[number]) => oneOf(field(stored, label), PICTURE_CHOICES, "blur");
+  const choice = (label: (typeof PICTURE_LABELS)[number]) => {
+    const value = field(stored, label);
+    return oneOf(value, PICTURE_CHOICES, isTextOrAbsent(value) ? "blur" : "hide");
+  };
   return {
     nudity: choice("nudity"),
     sexual: choice("sexual"),

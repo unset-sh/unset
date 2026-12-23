@@ -39,12 +39,13 @@ const keysOf = (some: SomePreferences): Key[] => Object.keys(some).filter(isKey)
 /**
  * The record to write over `existing`: the edit applied and nothing else, so a choice the member never made stays absent
  * and follows the lexicon's default. A kept field that the lexicon refuses (another app's bad `theme`) is
- * dropped or kept as it is read, so it never blocks an edit. The notifications section stays as it was written: dropping it would show who is hidden.
+ * dropped or kept as it is read, so it never blocks an edit; so is a section that is not one. The notifications section
+ * stays as it was written: dropping it would show who is hidden.
  */
 export function withPreferences(edit: PreferencesEdit, existing: unknown, now: string): Record<string, unknown> {
   const record: Record<string, unknown> = { ...fieldsOf(existing), $type: PREFERENCES_COLLECTION, updatedAt: now };
   for (const section of ["appearance", ...new Set(Object.values(PLACES).map(([name]) => name))]) {
-    const kept = Object.entries(fieldsOf(record[section])).flatMap(([name, value]) => {
+    const kept = storedFields(existing, section).flatMap(([name, value]) => {
       if (valid(section, name, value)) return [[name, value] as const];
       const readable = readableOf(section, name, existing);
       return readable === undefined ? [] : [[name, readable] as const];
@@ -65,6 +66,23 @@ export function withPreferences(edit: PreferencesEdit, existing: unknown, now: s
   return record;
 }
 
+/** The fields `existing` holds in `section`. One that is no object holds each choice that is not read as the default. */
+function storedFields(existing: unknown, section: string): [name: string, value: unknown][] {
+  const names = Object.keys(PLACES)
+    .filter(isKey)
+    .filter((key) => PLACES[key][0] === section);
+  if (!names.some((key) => storedChoice(existing, key) === null))
+    return Object.entries(fieldsOf(fieldsOf(existing)[section]));
+  const [read, byDefault] = [readPreferences(existing), readPreferences(null)];
+  const stored = fieldsOf(fieldsOf(existing)[section]);
+  return [
+    ...Object.entries(stored),
+    ...names
+      .filter((key) => !Object.hasOwn(stored, PLACES[key][1]) && !Bun.deepEquals(read[key], byDefault[key]))
+      .map((key): [string, unknown] => [PLACES[key][1], read[key]]),
+  ];
+}
+
 /**
  * What to keep of a stored field the lexicon refuses: what it is read as, so that dropping it never weakens a choice nor
  * switches engines back on. Undefined for a field this version does not read.
@@ -77,15 +95,21 @@ function readableOf(section: string, name: string, existing: unknown): unknown {
   return key === undefined ? undefined : readPreferences(existing)[key];
 }
 
-/** The stored picture choices less those no reader understands, which would make the record invalid. */
-const readablePictures = (stored: unknown) =>
-  Object.fromEntries(
-    Object.entries(fieldsOf(stored)).filter(
-      ([label, choice]) =>
-        !(PICTURE_LABELS as readonly string[]).includes(label) ||
-        (PICTURE_CHOICES as readonly unknown[]).includes(choice),
-    ),
+/**
+ * The stored picture choices as the lexicon takes them: a word no reader knows is left out, which reads the same, and
+ * what is no word is kept as it is read.
+ */
+function readablePictures(stored: unknown): Record<string, unknown> {
+  const read = readPreferences({ content: { sensitivePictures: stored } }).sensitivePictures;
+  if (stored !== undefined && fieldsOf(stored) !== stored) return read;
+  return Object.fromEntries(
+    Object.entries(fieldsOf(stored)).flatMap(([label, choice]) => {
+      const known = PICTURE_LABELS.find((name) => name === label);
+      if (known === undefined || (PICTURE_CHOICES as readonly unknown[]).includes(choice)) return [[label, choice]];
+      return typeof choice === "string" ? [] : [[label, read[known]]];
+    }),
   );
+}
 
 /** The caller's preferences, read and changed in their private space. `serialize`: one change to the record at a time. */
 export function createPreferences(
@@ -152,8 +176,12 @@ const flat = ({ sensitivePictures = {}, ...others }: SomePreferences): Map<strin
     ]),
   );
 
-/** `edit` over `existing`, or why not: "invalid" when the outcome breaks the lexicon in a field the edit sets. */
+/**
+ * `edit` over `existing`, or why not: "invalid" when it both sets and resets a choice, or when the outcome breaks the
+ * lexicon in a field the edit sets.
+ */
 function merged(edit: PreferencesEdit, existing: unknown, now: string) {
+  if (keysOf(edit).some((key) => edit.reset?.includes(key))) return "invalid";
   if (isStale(edit, existing)) return "conflict";
   const record = withPreferences(edit, existing, now);
   const { searchEnabledEngines: enabled, searchDisabledEngines: disabled } = {
@@ -178,13 +206,16 @@ function valid(section: string, name: string, value: unknown): boolean {
 }
 
 /**
- * `preferences`, where a change to publicFollows or publicFriends then publishes or clears the public copies. `publish`
- * takes the member's graph lock and reads the record again, so it is called once the record's own turn is over: the
- * last of two saves decides. Copies it could not clear answer pds_unreachable, or session_ended / scope_missing when the
+ * `preferences`, where a change to publicFollows or publicFriends then publishes or clears the public copies. Such a
+ * change is saved by `inTurn`, which takes the member's graph lock around the record's own: whoever publishes holds that
+ * lock from reading the preference to the last copy, so nothing is made public by a preference this save has replaced.
+ * `publish` takes the lock itself and reads the record again, so it comes after that turn: the last of two saves
+ * decides. Copies it could not clear answer pds_unreachable, or session_ended / scope_missing when the
  * sign-in stopped it.
  */
 export function publishedPreferences(
   preferences: ReturnType<typeof createPreferences>,
+  inTurn: Pick<ReturnType<typeof createPreferences>, "edit">,
   publish: (did: Did) => Promise<{ readonly ok: true } | { readonly ok: false; readonly failure: string }>,
   ahead: (did: Did) => Promise<() => Promise<void>>,
 ): ReturnType<typeof createPreferences> {
@@ -198,7 +229,7 @@ export function publishedPreferences(
       // their own failures.
       // ast-grep-ignore: no-silent-catch
       const finished = publishes ? await ahead(did).catch(() => undefined) : undefined;
-      const edited = await preferences.edit(did, edit);
+      const edited = await (publishes ? inTurn : preferences).edit(did, edit);
       if (!edited.ok || !publishes) return edited;
       const published = await publish(did);
       if (published.ok) {

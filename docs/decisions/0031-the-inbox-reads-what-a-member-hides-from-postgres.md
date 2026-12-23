@@ -20,7 +20,8 @@ will read them in the same statement that lists, counts, marks or dismisses its 
   member is told that it is hidden here and not saved there, and it is saved once the server answers.
 - **Everything else waits for the data server.** Showing a sender again, or counting it again, holds once it is saved.
 - **A failed read changes nothing.** While nothing says that the record changed, the choices last read stand, however
-  old. After a failure the server is left alone for a minute.
+  old. After a failure the server is left alone for a minute. Choices that are there but not of their kind count as a
+  failed read, never as nothing hidden.
 - **Never read, or not since a change, means not known.** Then notices are stored and wait: they are not listed, not
   counted and not marked seen, and the inbox says that some are waiting. That goes for the ones already there too, since
   their sender may be hidden by now, and for one from a sender that the old choices hide, who may be shown by now. All of

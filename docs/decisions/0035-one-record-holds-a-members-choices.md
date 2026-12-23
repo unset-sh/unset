@@ -23,11 +23,19 @@ We will keep all of them in one record, `sh.unset.preferences` with the key `sel
   ([0026](0026-long-work-holds-a-lease.md)).
 - **A save says only what it changes, and what the member was shown for it.** It is refused only when that same choice is
   another one by now, and not yet the one asked for. A picture label and a sender are each a choice of their own.
+- **Absent is the default, broken is not.** A section or choice that is not of its kind reads as the strictest choice,
+  and saving something else keeps it that strict. Broken notification choices count as a read that failed: the ones last
+  read stand, or notices wait, and the member's next save there puts the section right from them.
+- **A save can't both set and reset a choice.** It is refused.
 - **A choice stays the member's when it equals the default,** until a reset takes it out of the record.
 
-The lock may be taken by work that holds the member's graph lock, since a notice reads the settings of whom it is for.
-Work that holds it never asks for a graph lock. Publishing follows and friends takes the graph lock after the save, and
-reads the record again. It has its connections from another pool than the graph lock, so that work holding all of those
+The lock may be taken by work that holds a graph lock, since a notice reads the settings of whom it is for. Work that
+holds it never asks for a graph lock.
+
+A save that changes whether follows or friends are public takes the member's graph lock first and this one inside it, and
+stops when it loses either. Whoever publishes holds the graph lock from reading the choice to the last copy, so no copy is
+sent by a choice that such a save has replaced. Publishing itself comes after the save, under the graph lock again, and
+reads the record again. Every other save takes this lock alone. It has its connections from another pool than the graph lock, so that work holding all of those
 can still have it.
 
 ## Consequences
@@ -40,6 +48,13 @@ Another app that writes back a record it read a while ago can still undo a choic
 prevents that today, as before.
 
 The two old lexicons are removed, with no code that reads them: a member of staging chooses again after the reset.
+Records of the old types that the reset leaves in a private space stay there. A new sign-in may read them but not delete
+them, since the space's permission no longer names them, and it may not delete the space either; so deleting an account
+does not remove them. The reset therefore has to empty the test members' spaces on their data server too.
+
+A public copy already on its way when a process loses its lock can still arrive, as any write can
+([0026](0026-long-work-holds-a-lease.md)). The next visit of the graph job takes it away.
+
 The theme in Settings > Appearance is still kept in the browser alone, and nothing writes `appearance` yet.
 
 ## Alternatives considered

@@ -1,7 +1,7 @@
 // Which notices a member sees by what they chose, over the real store and the real choices as `backend`, with only their
 // own server faked: a sender is hidden the moment they say so, and a server that is away never shows what they hid.
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { createNotificationChoices } from "../libs/postgres/notification-choices.ts";
+import { createNotificationChoices, READ_MINUTES } from "../libs/postgres/notification-choices.ts";
 import { createNotificationStore } from "../libs/postgres/notification-store.ts";
 import type { Pool } from "../libs/postgres/pool.ts";
 import { signUp } from "../libs/postgres/test-account.ts";
@@ -688,5 +688,65 @@ describe("a choice", () => {
     const { at, save } = server();
     expect(await save({ source: "security", show: false })).toEqual({ ok: false, reason: "invalid_request" });
     expect(at.record).toBeNull();
+  });
+});
+
+describe("choices that are not of their kind", () => {
+  const BROKEN = [
+    { notifications: "x" },
+    { notifications: { sources: { people: false } } },
+    { notifications: { sources: [{ source: "people", show: "no" }] } },
+    { notifications: { sources: ["people"] } },
+    { notifications: { sources: [{ source: 7, show: false }] } },
+    "a record",
+  ];
+
+  test.each(BROKEN)("leave who was hidden hidden, as a server that is away does: %j", async (broken) => {
+    const { at, follow, list, settings } = server(hiding("people"));
+    expect(await settings.get(me)).toMatchObject({ ok: true });
+    at.change(broken);
+    await later(READ_MINUTES + 1);
+    await follow(ASKER);
+    expect((await list()).from).toEqual([]);
+    const read = await settings.get(me);
+    expect(read).toMatchObject({ ok: true, old: true });
+    expect(read.ok && read.settings.get("people")).toEqual({ show: false, badge: true });
+    expect(at.record).toEqual(broken);
+  });
+
+  test("were never read before: notices wait, and hiding someone holds here and is not taken back", async () => {
+    const { at, asked, list, save, settings } = server(BROKEN[0]);
+    await asked(GROUP);
+    expect(await list()).toMatchObject({ from: [], waiting: true });
+    expect(await settings.get(me)).toEqual({ ok: false, reason: "pds_unreachable" });
+    expect(await save({ source: "people", show: false })).toMatchObject({ ok: true, saving: ["people"] });
+    expect(at.record).toEqual(BROKEN[0]);
+  });
+
+  test("are put right by the member's next save, from what was last read of them", async () => {
+    const own = communitySource(GROUP);
+    const { at, save, settings } = server(hiding("people", own));
+    await settings.get(me);
+    at.change({
+      search: { category: "news" },
+      notifications: {
+        sources: [
+          { source: "people", show: 0 },
+          { source: "messages", show: false },
+        ],
+        sound: 1,
+      },
+    });
+    expect(await save({ source: "communities", badge: false })).toMatchObject({ ok: true, saving: [] });
+    expect(at.record).toMatchObject({ search: { category: "news" }, notifications: { sound: 1 } });
+    const { sources } = (at.record as { notifications: { sources: unknown[] } }).notifications;
+    expect(sources).toHaveLength(4);
+    for (const kept of [
+      { source: "messages", show: false },
+      { source: "people", show: false, badge: true },
+      { source: own, show: false, badge: true },
+      { source: "communities", show: true, badge: false },
+    ])
+      expect(sources).toContainEqual(kept);
   });
 });

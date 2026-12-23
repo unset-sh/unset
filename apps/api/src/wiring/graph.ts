@@ -139,8 +139,13 @@ export function wireGraph(deps: GraphDeps, chatBlocks: ChatAccounts["chatBlocks"
     jobs,
   );
   ({ prompt } = job);
-  const memberPreferences = createPreferences(preferencesRecord.store, preferencesRecord.serialize, () =>
-    new Date().toISOString(),
+  const { store: preferencesStore, serialize } = preferencesRecord;
+  const memberPreferences = createPreferences(preferencesStore, serialize, ports.now);
+  // Always the graph lock first. The save stops when it loses either: a publisher may have begun by then.
+  const publicPreferences = createPreferences(
+    preferencesStore,
+    (did, work) => lease.run(did, () => serialize(did, work, lease.stillHeld)),
+    ports.now,
   );
   // Only `graph` puts anyone on a list: it records that first, and checks the list after.
   const { add: _admits, ...listsOnly } = spaces.members;
@@ -160,7 +165,7 @@ export function wireGraph(deps: GraphDeps, chatBlocks: ChatAccounts["chatBlocks"
       },
       graph,
       audiencePages: createAudiencePages(() => createSpaceReader(readerOptions)),
-      preferences: publishedPreferences(memberPreferences, graph.publish, ahead),
+      preferences: publishedPreferences(memberPreferences, publicPreferences, graph.publish, ahead),
     },
   };
 }

@@ -10,9 +10,10 @@ import { createPdsCall } from "../libs/atproto/pds/pds-call.ts";
 import { sessionOver } from "../libs/atproto/pds/test-session.ts";
 import { createNetGuard } from "../libs/egress/index.ts";
 import { createDatabase, type Database } from "../libs/postgres/create.ts";
-import { LockNamespace, withAdvisoryLock } from "../libs/postgres/lock.ts";
+import { LockNamespace, lockNumber, withAdvisoryLock } from "../libs/postgres/lock.ts";
 import { createNotificationChoices } from "../libs/postgres/notification-choices.ts";
 import { signUp } from "../libs/postgres/test-account.ts";
+import { readPreferences } from "../shared/records/preferences.ts";
 import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
 import { END_LEASES } from "../libs/postgres/test-locks.ts";
 import { wireGraph } from "./graph.ts";
@@ -45,6 +46,9 @@ type Member = { did: string; read: boolean; write: boolean };
 function servers() {
   const spaces = new Map<string, { records: Map<string, unknown>; members: Map<string, Member> }>();
   let held: { nsid: string; answered: boolean; reached: () => void; arrives: Promise<void> } | undefined;
+  const published = new Map<string, unknown>();
+  /** What each public record that arrived found the member's preference to be. */
+  const arrivedUnder: unknown[] = [];
   const answer = async (caller: Did, url: URL, init: RequestInit): Promise<Response> => {
     const waits = held?.answered === true && url.pathname === `/xrpc/${held.nsid}` ? held : undefined;
     if (waits === undefined) return carryOut(caller, url, init);
@@ -106,6 +110,20 @@ function servers() {
         });
       case "com.atproto.space.deleteRecord":
         return space.records.delete(key) ? Response.json({}) : refused("RecordNotFound");
+      case "com.atproto.repo.listRecords": {
+        const found = [...published].filter(([at]) => at.startsWith(`${caller}/${collection}/`));
+        const records = found.map(async ([at, value]) => ({ uri: `at://${at}`, cid: await recordCid(value), value }));
+        return Response.json({ records: await Promise.all(records) });
+      }
+      case "com.atproto.repo.putRecord": {
+        const own = spaces.get(`at:space/${caller}/sh.unset.space.private/self`)?.records;
+        arrivedUnder.push(readPreferences(own?.get("sh.unset.preferences/self") ?? null).publicFollows);
+        published.set(`${caller}/${key}`, body.record);
+        return Response.json({ uri: `at://${caller}/${key}`, cid: await recordCid(body.record) });
+      }
+      case "com.atproto.repo.deleteRecord":
+        published.delete(`${caller}/${key}`);
+        return Response.json({});
       case "com.atproto.memberspace.listMembers":
         return Response.json({ members: [...space.members.values()] });
       case "com.atproto.memberspace.putMembers":
@@ -120,6 +138,8 @@ function servers() {
   };
   return {
     answer,
+    published,
+    arrivedUnder,
     /** Who the server itself has on `owner`'s list. */
     listOf: (owner: Did, type: string) => [...(spaces.get(`at:space/${owner}/${type}/self`)?.members.keys() ?? [])],
     recordOf: (owner: Did, type: string, path: string) =>
@@ -415,4 +435,48 @@ test("work that holds every graph lock and tells each other's members still save
   );
   expect(wanted).toEqual([false, false, false]);
   for (const { userId } of members) expect((await choices.of(userId)).muted).toEqual([]);
+});
+
+/** A member who publishes whom they follow, with one follow that is not public yet. */
+async function publisher(world: ReturnType<typeof servers>, { routes }: ReturnType<typeof copy>) {
+  const me = newMember();
+  expect(await routes.preferences.edit(me, { publicFollows: true })).toMatchObject(OK);
+  world.write(me, "sh.unset.space.private", `sh.unset.graph.follow/${OTHER}`, {
+    subject: OTHER,
+    state: "accepted",
+    createdAt: "2026-12-01T00:00:00Z",
+  });
+  return me;
+}
+
+test.each(["off", "back to the default"])("no follow is made public once publishing is %s", async (how) => {
+  const world = servers();
+  const [first, second] = [copy(world), copy(world)];
+  const me = await publisher(world, first);
+  const edit = how === "off" ? { publicFollows: false } : { reset: ["publicFollows"] as const };
+  const ended = await overtaken(
+    world,
+    "com.atproto.repo.putRecord",
+    () => first.graph.publish(me),
+    () => second.routes.preferences.edit(me, edit),
+  );
+  expect(ended).toMatchObject([OK, OK]);
+  expect(world.arrivedUnder).toEqual([true]);
+  expect([...world.published.keys()]).toEqual([]);
+});
+
+test("a save that lost its turn with the publisher is not made", async () => {
+  const world = servers();
+  const [first, second] = [copy(world), copy(world)];
+  const me = await publisher(world, first);
+  const look = world.hold("com.atproto.space.getRecord");
+  const saving = second.routes.preferences.edit(me, { publicFollows: false });
+  await look.left;
+  const lock = `SELECT count(pg_terminate_backend(pid)) FROM pg_locks WHERE locktype = 'advisory' AND granted
+    AND (classid::bigint << 32 | objid::bigint) = ${lockNumber(LockNamespace.graph, me)}`;
+  expect(Number(await postgres.sql(name, lock))).toBe(1);
+  await Bun.sleep(300);
+  look.arrive();
+  expect(await saving).toMatchObject({ ok: false });
+  expect(await first.routes.preferences.get(me)).toMatchObject({ preferences: { publicFollows: true } });
 });

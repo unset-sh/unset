@@ -185,6 +185,7 @@ describe("private search defaults", () => {
       { searchSafeSearch: 3 },
       { searchSafeSearch: "0" },
       { reset: ["theme"] },
+      { searchSafeSearch: 0, reset: ["searchSafeSearch"] },
       { was: { searchSafeSearch: 3 } },
     ])
       expect((await api.handle(patch(body))).status).toBe(422);

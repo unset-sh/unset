@@ -86,10 +86,14 @@ Listing, counting, dismissing and marking seen read it in the same statement as 
   plugin is still answered `ok`, after its hourly count, so
   it can't learn the member's settings. Entries that were there before are kept, and are listed again when the sender is.
 - A sender kept off the badge is listed, and the bell doesn't count it.
-- **Choices that can't be read leave the last ones standing**, unless the space host said that they may have changed.
+- **Choices that can't be read, or are not of their kind, leave the last ones standing**, unless the space host said that they may have changed.
   Until they are read after that, or were read once at all, every notice waits, the ones already there included: they
   aren't listed, counted or marked seen, and the inbox says that some are waiting (`waiting`). Nothing is lost: what the
   choices show is listed once they are read. Security is always listed, and a sender hidden here stays hidden.
+
+When the section is broken, the member's next save there keeps the entries that can be read and takes the others from
+what was last read. With nothing read before, only hiding a sender works, and it is held here; everything else is
+answered as if their server were away.
 
 The record is read again when the last read is an hour old, when a sender hidden here is not saved yet, or when the
 space host reports a change; after a read that failed, not for a minute. Notices that come together wait for one read in each API process. Each read also authorizes a sync of the
