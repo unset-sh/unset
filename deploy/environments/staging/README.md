@@ -1,6 +1,7 @@
 # Run staging on the homelab VM
 
-This page describes what runs today; the indexer stays until its row lands
+This page describes what this commit deploys, which can be ahead of what runs on staging: the last run of
+`Deploy to Staging` names the commit that runs. The indexer stays until its row lands
 ([what changes, and when](../../../docs/current-status.md#rules-that-are-changing)).
 
 This environment runs web/API, the chat door and policy Synapse, dedicated chat storage, and a fresh public PDS
@@ -317,13 +318,16 @@ A deployment reuses existing storage and runs the required one-shot migrations/m
 The GitHub `Deploy to Staging` workflow does this: it picks the newest staging commit whose ci and six
 staging image builds passed (`API`, `WEB`, `CHAT_DOOR`, `SYNAPSE`, `IMAGE_WORKER` and `PERSONAS`), verifies each image's
 attestation for that commit and the pinned images' for theirs, writes the commit and the digests into Coolify and
-deploys. An older commit from when the indexer had an image of its own has a seventh. It refuses a commit whose image
+deploys. An older commit from when the indexer had an image of its own has a seventh, which must be typed in
+with the other six when that commit is given with its digests. It refuses a commit whose image
 workflow ran more than once and pushed different digests, since nothing says which one was tested: deploy a newer
 commit, or give that commit as `ref` with every digest typed in. A typed-in digest must be one that a successful run
 of that commit pushed.
 
 Before it changes anything, the job summary records a rollback line: the commit and image digests Coolify held until
-then, as the `ref` and digest inputs of `Deploy to Staging` that put them back. If the previous deploy failed, those may not be what was running. After Coolify finishes, it waits up to three minutes for
+then, as the `ref` and digest inputs of `Deploy to Staging` that put them back. If the previous deploy failed, those may
+not be what was running. The line brings back the app alone, not the database or Tap, so use it only as
+[Going back to an older image](#going-back-to-an-older-image) allows. After Coolify finishes, it waits up to three minutes for
 `/health` to answer `ok`, for the web build just deployed, and for `oauth-client-metadata.json` to name itself as
 `client_id` (web reaching the API), and fails if any does not. Then it checks the edge
 ([staging-edge-check.sh](../../../.github/scripts/staging-edge-check.sh)): staging.unset.sh sends exactly

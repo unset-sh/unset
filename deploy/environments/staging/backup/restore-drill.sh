@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
-# Proves the latest backup reads back (README.md): restores it into a scratch directory, loads every dump into a
-# scratch Postgres with no network and compares each table's rows with its dump, checks every SQLite file, and
-# compares each files target's file count with the snapshot's. Touches nothing in the running stack.
+# restore-drill.sh [snapshot id]
+# Proves a backup reads back, the latest unless one is named (README.md): restores it into a scratch directory, loads
+# every dump into a scratch Postgres with no network and compares each table's rows with its dump, checks every SQLite
+# file, and compares each files target's file count with the snapshot's. Touches nothing in the running stack. When it
+# passes it adds a line to `drills` beside BACKUP_DIR: the snapshot's full id, when, and each target it read back.
 set -euo pipefail
 source "$(dirname "$0")/common.sh"
 
@@ -17,7 +19,18 @@ cleanup() {
 trap cleanup EXIT
 fail() { echo "unset-backup: $*" >&2; exit 1; }
 
-restic_run -v "$scratch:/restore" -- restore latest --host "$COMPOSE_PROJECT" --target /restore
+asked=${1:-latest}
+[[ $# -le 1 && $asked =~ ^(latest|[0-9a-f]{8,64})$ ]] || fail "name one snapshot by its id, or none"
+# One id from here on: a backup made meanwhile would change what `latest` means. restic takes no --host beside an id.
+which=("$asked")
+[[ $asked != latest ]] || which+=(--host "$COMPOSE_PROJECT")
+found=$(restic_run -- snapshots --json "${which[@]}")
+snapshot=$(grep -oE '"id":"[0-9a-f]{64}"' <<< "$found" | cut -d '"' -f 4 || :)
+[[ $snapshot =~ ^[0-9a-f]{64}$ && $found == *"\"hostname\":\"$COMPOSE_PROJECT\""* ]] ||
+  fail "$asked is no single backup of $COMPOSE_PROJECT"
+read_back=()
+
+restic_run -v "$scratch:/restore" -- restore "$snapshot" --target /restore
 data=$scratch/data
 
 docker run -d --name "$database" --network none -e POSTGRES_HOST_AUTH_METHOD=trust \
@@ -49,14 +62,16 @@ while read -r kind name volume _; do
              copying && $0 == "\\." { print table, rows; copying = 0; next }
              copying { rows++ }')
       echo "$name: $tables tables, every row count matches its dump"
+      read_back+=("$name")
       ;;
     files)
       [[ -d $data/$name ]] || fail "$name is missing from the snapshot"
       restored=$(find "$data/$name" -type f | wc -l)
-      listed=$(restic_run -- ls --json --recursive latest --host "$COMPOSE_PROJECT" "/data/$name" |
+      listed=$(restic_run -- ls --json --recursive "$snapshot" "/data/$name" |
         grep -c '"type":"file"' || :)
       [[ $restored -eq $listed ]] || fail "$name restored $restored files, the snapshot lists $listed"
       echo "$name: $restored files, as the snapshot lists"
+      read_back+=("$name")
       ;;
   esac
 done < <(targets)
@@ -73,4 +88,5 @@ if [[ ${#sqlite[@]} -gt 0 ]]; then
     console.log(`${process.argv.length - 1 - bad} SQLite files report ok`);
     process.exit(bad ? 1 : 0);' "${sqlite[@]}"
 fi
+echo "$snapshot $(date -u +%Y-%m-%dT%H:%M:%SZ) ${read_back[*]}" >> "$state/drills"
 echo "drill passed"
