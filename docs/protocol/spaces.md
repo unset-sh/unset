@@ -40,6 +40,8 @@ The API's [graph job](../../apps/api/docs/libs.md#graph-work) reads a member's i
 
 A member has one space of each type, with the key `self`. A private space made before it was given that key has a key of its own and stays the one in use: the API finds a space by its type and makes one only when there is none.
 
+Someone's first profile is published only once their private space is there: a server or a sign-in that cannot make it leaves them without a profile, and saving again goes on from there.
+
 The protocol pages for [friendships](friendship.md), [profiles](profile.md), [bookmarks](bookmark.md) and [communities](community.md) explain how each feature uses these spaces.
 
 ## The behaviour Unset depends on

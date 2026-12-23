@@ -66,6 +66,8 @@ const freshState = () => ({
   avatar: undefined as string | undefined,
   description: undefined as string | undefined,
   visibility: "public" as string,
+  /** Whether the member chose who sees their page; `/me/page` says so only when they have not. */
+  chosen: true,
   preferences: { publicFollows: false, publicFriends: false } as Record<string, unknown>,
   /** The page's look; its `cid` is its version, empty before the first save. */
   style: { accent: "default", typography: "default", cid: "" } as Record<string, string>,
@@ -391,6 +393,7 @@ function answer(
   if (method === "GET" && path === "/me/page")
     return json(200, {
       visibility: state.visibility,
+      ...(state.chosen ? {} : { chosen: false }),
       ...(state.pageUnfinished === undefined ? {} : { unfinished: state.pageUnfinished }),
     });
   const preferences = () => ({
@@ -452,6 +455,7 @@ function answer(
   }
   if (method === "PATCH" && path === "/me/page") {
     state.visibility = body.visibility ?? "";
+    state.chosen = true;
     return json(200, {
       visibility: state.visibility,
       ...(state.saveUnfinished === undefined ? {} : { unfinished: state.saveUnfinished, unmoved: 2 }),
@@ -1353,6 +1357,54 @@ describe("first-run setup", () => {
     state.passkeys = [{ id: "p1", synced: true, createdAt: new Date().toISOString() }];
     expect((await browser.call("/setup/continue")).headers.location).toBe("/home");
     expect((await browser.call("/setup")).body).toContain("Your account is ready");
+  });
+
+  test("setup_left_after_any_step_goes_on_at_the_next_one_after_a_new_sign_in", async () => {
+    Object.assign(state, { displayName: undefined, passkeys: [], legal: null, chosen: false });
+    /** Leaves, signs in anew and opens the roadmap: the step it goes on with. */
+    const back = async () => {
+      const browser = await signedIn();
+      const landed = (await browser.call("/setup/continue")).headers.location;
+      const roadmap = (await browser.call("/setup")).body;
+      const next = roadmap.match(/href="([^"]+)"[^>]*>\s*(?:<!--.*?-->\s*)*Continue setup/)?.[1]?.replace(/^\./, "");
+      return { browser, landed, next };
+    };
+    const { browser } = await back();
+    await browser.call(naming("/setup/terms", DID), { form: {} });
+    const named = await back();
+    expect(named).toMatchObject({ landed: "/setup", next: "/setup/profile" });
+    await named.browser.send("/setup/profile", { form: { displayName: "River", description: "", cidWas: "" } });
+    const levelled = await back();
+    expect(levelled).toMatchObject({ landed: "/setup", next: "/setup/privacy" });
+    // Nobody chose for this page yet, so it starts at the closed end.
+    const privacy = (await levelled.browser.call("/setup/privacy")).body;
+    expect(privacy.match(/<input[^>]*value="only-me"[^>]*>/)?.[0]).toMatch(/checked/);
+    await levelled.browser.send("/setup/privacy?/visibility", { form: { visibility: "friends" } });
+    // What is left can wait: the sign-in goes home, and the roadmap still offers it.
+    expect(await back()).toMatchObject({ landed: "/home", next: "/setup/passkey" });
+  });
+
+  test("a_first_profile_that_is_refused_keeps_the_draft_and_a_retry_goes_on", async () => {
+    Object.assign(state, { displayName: undefined, profileWriteBroken: true, chosen: false });
+    const browser = await signedIn();
+    const form = { displayName: "River", description: "By the water", cidWas: "" };
+    const refused = await browser.send("/setup/profile", { form });
+    expect(refused.status).toBe(503);
+    expect(refused.body).toContain("River");
+    expect(refused.body).toContain("By the water");
+    expect((await browser.call("/setup/continue")).headers.location).toBe("/setup");
+    state.profileWriteBroken = false;
+    expect((await browser.send("/setup/profile", { form })).headers.location).toBe("/setup/privacy");
+  });
+
+  test("a_profile_that_cannot_be_read_is_said_to_be_so_and_never_offered_as_a_new_one", async () => {
+    Object.assign(state, { displayName: "Alice", profileReadBroken: true });
+    const browser = await signedIn();
+    expect((await browser.call("/setup")).body).not.toContain("Continue setup");
+    const page = (await browser.call("/setup/profile")).body;
+    expect(page).toContain("Your profile couldn't be loaded");
+    expect(page).not.toContain('name="displayName"');
+    expect(page).not.toContain("Save and continue");
   });
 
   test("a_member_who_has_not_agreed_to_the_current_terms_agrees_first_and_the_versions_are_recorded", async () => {

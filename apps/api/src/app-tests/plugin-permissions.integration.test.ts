@@ -35,6 +35,7 @@ import { testDeps, WEB_ORIGIN } from "./test-deps/index.ts";
 const ME = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;
 const OTHER = parseDid("did:plc:bbbbbbbbbbbbbbbbbbbbbbbb") as Did;
 const AUTHOR = "did:web:unset.sh";
+const AT = "2026-12-08T01:02:03.000Z";
 
 /** A valid input for each operation a plugin calls. Every operation has one here, or is an event. */
 const INPUTS: Record<Exclude<OperationName, EventName>, unknown> = {
@@ -409,7 +410,7 @@ describe.each(DECIDERS)("decided by %s", (by) => {
         expect(await authorizerSays(step)).toBe(unrevoked ? "allow" : "deny");
         expect(await run(ME)).toBe("404 not_found");
         const version = (await store.get(ME, "one"))?.version ?? "";
-        expect(await plugins.runEvent({ did: ME, plugin: "one", event, version }, {})).toBeNull();
+        expect(await plugins.runEvent({ did: ME, plugin: "one", event, at: AT, version }, {})).toBeNull();
         stopsAt = null;
         expect(await plugins.remove(ME, "one")).toBe("removed");
         expect(await store.get(ME, "one")).toBeNull();
@@ -431,7 +432,10 @@ describe.each(DECIDERS)("decided by %s", (by) => {
 
   describe.each(EVENTS)("a run for %s", (event) => {
     const raise = async () =>
-      plugins.runEvent({ did: ME, plugin: "one", event, version: (await store.get(ME, "one"))?.version ?? "" }, {});
+      plugins.runEvent(
+        { did: ME, plugin: "one", event, at: AT, version: (await store.get(ME, "one"))?.version ?? "" },
+        {},
+      );
     const others = OPERATION_NAMES.filter((name) => name !== event);
     let ran = 0;
     beforeEach(() => {
