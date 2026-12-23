@@ -511,10 +511,12 @@ describe("backup", () => {
       "deletions",
       "load",
       "access",
+      "levels",
       "plugins",
     ]);
-    expect([initContainers.at(-1), containers[0]]).toMatchObject([
+    expect([...initContainers.slice(-2), containers[0]]).toMatchObject([
       { args: ["/app/packages/db/src/access-restore-cli.ts"] },
+      { args: ["/app/packages/db/src/level-restore-cli.ts", "$(LEVELS_FROM)"] },
       { args: ["/app/packages/db/src/plugin-restore-cli.ts"] },
     ]);
     for (const each of ["pds", "group-host"])

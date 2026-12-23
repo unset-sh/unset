@@ -134,6 +134,22 @@ spec:
           volumeMounts:
             - { name: password, mountPath: /run/secrets, readOnly: true }
             - { name: tmp, mountPath: /tmp }
+        # A page or card that its member closed since the backup stays closed until they choose again.
+        - name: levels
+          image: unset/api:release
+          securityContext:
+            { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+          args: [/app/packages/db/src/level-restore-cli.ts, "$(LEVELS_FROM)"]
+          envFrom: [{ configMapRef: { name: release } }, { configMapRef: { name: postgres-client } }]
+          env:
+            - { name: PG_DATABASE, valueFrom: { configMapKeyRef: { name: restore, key: unset } } }
+            - { name: LEVELS_FROM, valueFrom: { configMapKeyRef: { name: restore, key: levels-from } } }
+            - { name: PG_USER, value: migrator }
+            - { name: PG_PASSWORD_FILE, value: /run/secrets/pg_migrator_password }
+          resources: { requests: { cpu: 50m, memory: 64Mi }, limits: { cpu: "1", memory: 512Mi } }
+          volumeMounts:
+            - { name: password, mountPath: /run/secrets, readOnly: true }
+            - { name: tmp, mountPath: /tmp }
       containers:
         # Every plugin is off until an operator approves it again: the backup may hold an approval withdrawn since.
         - name: plugins

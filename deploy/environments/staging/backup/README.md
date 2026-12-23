@@ -120,7 +120,8 @@ A restore puts data back as it was at the snapshot, which drops every write made
 5. After loading the app's database and running its migrations, and before the API starts, run
    `bun packages/db/src/access-restore-cli.ts` and then `bun packages/db/src/plugin-restore-cli.ts` with the
    migrator's credentials, as the migrations are. The first ends every sign-in and agent's access, which may have ended
-   since the backup. Every plugin is then off for everyone: the backup may hold an
+   since the backup. Between them run `bun packages/db/src/level-restore-cli.ts <the database in use before>`, or with `none` if
+   that is lost: a page its member closed since the backup then stays closed until they choose again. Every plugin is then off for everyone: the backup may hold an
    approval withdrawn since, and permissions members have taken back since. Approve each plugin that may still run again
    ([how](../../../../docs/plugins.md#approving-a-plugin-and-switching-it-off-for-everyone)), and only from today's
    knowledge of it, not from the backup's rows. Its members then have to accept it again.

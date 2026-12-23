@@ -1,6 +1,6 @@
 // deploy/environments/k3s-staging/restore.sh against a kubectl that keeps a small cluster in a file: what comes before
 // what, that every doubt stops it with the edge closed, and that a run which broke off can be run again.
-// scripts/k3s-backup.check.ts runs the backup's own scripts for real.
+// apps/api/src/wiring/k3s-backup.check.ts runs the backup's own scripts for real.
 import { afterAll, beforeEach, describe, expect, test } from "bun:test";
 import { chmodSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -179,7 +179,13 @@ describe("a restore", () => {
     expect(order).not.toContain(-1);
     expect(order).toEqual(order.toSorted((a, b) => a - b));
     const { restore: kept, ids, databases, claims, publicRule, lock } = state();
-    expect(kept).toMatchObject({ step: "switched", set: SET, deletions: LIST, "was-database": "unset_7" });
+    expect(kept).toMatchObject({
+      step: "switched",
+      set: SET,
+      deletions: LIST,
+      "was-database": "unset_7",
+      "levels-from": "unset_7",
+    });
     expect(ids["PG_DATABASE"]).toBe("unset_r1");
     // What was there is there still.
     expect(databases).toEqual({
@@ -203,7 +209,7 @@ describe("a restore", () => {
     const asked = await restore(["start", "r2"], { failing: ["last-list"] }, { RESTORE_WITHOUT_LAST_LIST: "yes" });
     expect(asked.code).toBe(0);
     expect(asked.err).toContain("WITHOUT a last list");
-    expect(state().restore).toMatchObject({ "without-last-list": "yes" });
+    expect(state().restore).toMatchObject({ "without-last-list": "yes", "levels-from": "none" });
   });
 
   test.each([

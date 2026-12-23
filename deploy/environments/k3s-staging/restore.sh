@@ -9,7 +9,8 @@
 # the new databases' names. A `start` that broke off is started again with another name, or, once it says that it
 # switches, with the same one. The ConfigMap `restore` keeps how far it is, and deploy.sh reads it.
 # RESTORE_WITHOUT_LAST_LIST=yes goes on when the last list cannot be taken, as from a database that is lost: then who
-# was deleted since the newest list, or without one since the backup, comes back.
+# was deleted since the newest list, or without one since the backup, comes back, and who closed their page since the
+# backup has it open again.
 set -euo pipefail
 . "$(dirname "$0")/cluster.sh"
 cd "$(dirname "$0")"
@@ -152,6 +153,8 @@ last_list() {
     echo "The last list of deleted accounts is saved"
   elif [[ ${RESTORE_WITHOUT_LAST_LIST:-} == yes ]]; then
     keep without-last-list yes
+    # The database in use does not answer, so it cannot say either who closed their page since (level-restore-cli.ts).
+    keep levels-from none
     echo "WITHOUT a last list of deleted accounts, as RESTORE_WITHOUT_LAST_LIST says" >&2
   else
     stop "The last list of deleted accounts could not be saved, so members who left would come back. RESTORE_WITHOUT_LAST_LIST=yes goes on all the same"
@@ -211,7 +214,7 @@ forget_derived() {
 }
 
 start() {
-  local name=${1:-} day=${2:-} ids
+  local name=${1:-} day=${2:-} ids database
   [[ $name =~ ^[a-z0-9]{1,12}$ ]] || stop "Give the restore a short name of small letters and digits, such as r1"
   [[ -z $day || $day =~ ^20[0-9]{2}-[0-9]{2}-[0-9]{2}$ ]] || stop "The day is written as 2026-12-24"
   [[ -f local/app.yaml && -f local/edge.yaml ]] || stop "No local/app.yaml: deploy.sh writes it. On a new cluster deploy first"
@@ -225,12 +228,13 @@ start() {
       *) stop "The restore $(kept name) is at \"$(kept step)\": finish it with deploy.sh and ./restore.sh open, or go ./restore.sh back" ;;
     esac
     ids=$(k get configmap ids -o json) || stop "Could not read ids; stopped"
+    database=$(jq -r '.data.PG_DATABASE // "unset"' <<< "$ids")
     take_lock
     print_jobs
     k delete configmap restore --ignore-not-found >/dev/null
     k create configmap restore --from-literal=step=loading --from-literal=name="$name" --from-literal=day="$day" \
       --from-literal=unset="unset_$name" --from-literal=plc="plc_$name" --from-literal=ozone="ozone_$name" \
-      --from-literal=was-database="$(jq -r '.data.PG_DATABASE // "unset"' <<< "$ids")" >/dev/null
+      --from-literal=was-database="$database" --from-literal=levels-from="$database" >/dev/null
     read_state
     close_edge
     no_jobs
@@ -246,7 +250,7 @@ start() {
     # shellcheck disable=SC2086
     ended 7500 $jobs || stop "Not restored, and nothing was switched. Start again with another name, or go ./restore.sh back"
     # shellcheck disable=SC2086
-    for job in $jobs; do k logs "job/$job" --all-containers --tail=-1 | grep -E '(match its dump|matches its dump|are due|ended|until|WITHOUT|snapshot [0-9a-f]+$)' || true; done
+    for job in $jobs; do k logs "job/$job" --all-containers --tail=-1 | grep -E '(match its dump|matches its dump|are due|ended|stay closed|until|WITHOUT|snapshot [0-9a-f]+$)' || true; done
     no_jobs
     keep step switching
   fi

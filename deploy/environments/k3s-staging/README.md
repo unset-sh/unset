@@ -344,19 +344,29 @@ until deletions, sessions and rights are settled, and whatever fails or cannot b
 - **You want the old state back,** at any time before `open`: `./restore.sh back`, then steps 2 and 3.
 - **It says that a deployment or a restore runs,** after one was cut off: delete the ConfigMap `deploy-lock` as it says.
 - **The last list cannot be taken,** because the database is lost: `RESTORE_WITHOUT_LAST_LIST=yes ./restore.sh start r2`. It uses
-  the newest list that is younger than the backup, or none, and says which. Who left after that comes back.
+  the newest list that is younger than the backup, or none, and says which. Who left after that comes back,
+  and [who closed their page since](#restore-from-the-backup) has it open again.
 - **On a new cluster** deploy first, so that there is something to restore beside.
 
 What it ends, because the backup may hold one that was ended since: every sign-in, open confirmation, stored sign-in at a
 PDS and agent's consent in the app; every session, app's grant and app password on the PDS and the group host; every
 plugin, until it is [approved again](#approve-a-plugin-or-switch-it-off). Members sign in again. Tap reads the PDS afresh.
 
+**Who sees a page.** The PDS comes back with each page at the level it had at the backup. The database that is replaced
+still knows what members chose since, so every page that is not public there stays closed until its member chooses again,
+and a card they closed in the app since stays hidden in its older versions. Every other page is shown only once its record
+has been read again. **If that database is lost, those choices are lost with it:** a page that was public at the backup is
+public again. Tell all members before you open the edge, by e-mail or wherever they can read it: "We had to restore a backup of <time>. What
+you changed since is gone. Please look at who can see your profile and each card, before anything else."
+
 **What it cannot settle.** These are as they were at the backup, and nobody can tell from it what changed since:
 
 - On the PDS: passwords, e-mail addresses and the second factor by e-mail. Somebody who changed a password because it
   was known to another has the old one again. Tell the members to change it.
 - In the app: a passkey or second factor removed since is back.
-- For members on this PDS: a block, an unfollow, a page made narrower, and anything deleted since are undone.
+- For members on this PDS: a block, an unfollow and anything deleted since are undone. So is a level chosen in another app,
+  and the PDS gives a page's old public record to whoever asks it directly, or shows it in another app, until its member
+  chooses again.
 - An account deleted on the PDS alone, and what moderators decided since: takedowns must be made again.
 - Somebody who deleted their account and signed up again under the same DID is deleted again.
 - The group host's record of who was signed out everywhere, and which apps are told of changes in a space.
@@ -374,7 +384,7 @@ plugin, until it is [approved again](#approve-a-plugin-or-switch-it-off). Member
 
 #### What has been tried
 
-- **In Docker, all of it,** restic included: `bun test --timeout 600000 ./scripts/k3s-backup.check.ts`, from the repository
+- **In Docker, all of it,** restic included: `bun run check:k3s-backup`, from the repository
   root, with made-up members and a PDS that goes on writing. Run it after a change to the backup.
 - **On this cluster, all but restic,** whose image no node had: in a namespace of its own on 23 December 2026, with a
   plain copy in restic's place. The databases, the PDS and the group host were deleted with their volumes. Once
