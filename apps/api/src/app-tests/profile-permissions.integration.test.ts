@@ -8,7 +8,7 @@ import { createPublicPages, type PublicPages } from "../shared/authz/public-page
 import { type Did, parseDid } from "../shared/identity/index.ts";
 import type { CardRepo } from "../shared/documents/card-repo.ts";
 import { setCardVisibility } from "../modules/page/card-visibility.ts";
-import { CARD_COLLECTION, publicPage, type PublicRecordRead } from "../shared/documents/public-page.ts";
+import { CARD_COLLECTION, type CardRef, publicPage, type PublicRecordRead } from "../shared/documents/public-page.ts";
 import {
   authzLevel,
   MAIN_PAGE,
@@ -364,8 +364,12 @@ function api(outage: Outage = {}, ports: Parameters<typeof testDeps>[0] = {}) {
       }),
       privatePages: {
         read: async (owner, keep) => {
-          const page = await publicPage(owner, personal.get(owner)?.read ?? memoryRepo(owner).read, keep);
-          return page.ok ? page : { ok: false };
+          const listed: CardRef[] = [];
+          const page = await publicPage(owner, personal.get(owner)?.read ?? memoryRepo(owner).read, (ref) => {
+            listed.push(ref);
+            return keep(ref);
+          });
+          return page.ok ? { ...page, listed } : { ok: false, listed };
         },
       },
       audiencePages: createAudiencePages(() => ({

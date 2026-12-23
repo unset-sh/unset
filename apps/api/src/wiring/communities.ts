@@ -119,13 +119,17 @@ export function wireCommunities(
           asGroup: actAsGroup,
         });
   const communityImages =
-    config.GROUP_HOST_URL === undefined || groupHostDid === undefined || serviceIdentity === undefined
+    config.GROUP_HOST_URL === undefined ||
+    groupHostDid === undefined ||
+    serviceIdentity === undefined ||
+    actAsGroup === undefined
       ? undefined
       : createTabImages({
           url: new URL(config.GROUP_HOST_URL),
           did: groupHostDid,
           identity: serviceIdentity,
           pdsCall,
+          asGroup: actAsGroup,
           fetch: libraryFetch(guard),
           fileFetch: guardedFetch(guard, atproto, { timeoutMs: 10_000, maxBytes: MAX_FILE_BYTES }),
         });

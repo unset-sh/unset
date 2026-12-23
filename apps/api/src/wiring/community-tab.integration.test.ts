@@ -60,6 +60,8 @@ function groupHost(
   host: {
     readonly empty?: true;
     readonly answer?: (nsid: string, token: number) => Promise<Response | undefined>;
+    /** The answer to a commit that landed, in place of the host's own. */
+    readonly answered?: () => Response | undefined;
     readonly renewing?: () => Promise<unknown>;
   } = {},
 ) {
@@ -91,7 +93,7 @@ function groupHost(
         return { uri, cid };
       }),
     );
-    return Response.json({ results });
+    return host.answered?.() ?? Response.json({ results });
   };
   const tabStores = leases.map((lease) =>
     createTabStore({
@@ -116,6 +118,11 @@ function groupHost(
       return (card as { content: { text: string } }).content.text;
     });
   };
+  /** What another app that acts for the group stores at `path` on `tab`. */
+  const elsewhere = async (tab: "public" | "members", path: string, value: Record<string, unknown>) =>
+    void records.set(`${tabSpace(GROUP, tab)}/${GROUP}/${path}`, { value, cid: await recordCid(value) });
+  const stored = (tab: "public" | "members", path: string) =>
+    records.get(`${tabSpace(GROUP, tab)}/${GROUP}/${path}`)?.value;
   /** `admin` saves `document` on `tab` with the locks of pool `at`. */
   const save = async (admin: Did, at: 0 | 1, tab: "public" | "members", document: object) => {
     const api = internalApi(
@@ -141,7 +148,7 @@ function groupHost(
       stopped?: string;
     };
   };
-  return { save, shown, asked };
+  return { save, shown, asked, elsewhere, stored };
 }
 
 const newCard = (key: string, text: string) => ({ rkey: "", cid: "", key, text });
@@ -171,6 +178,63 @@ test("one of two admins who edit the same card at once saves it, and the other i
   expect(lost).toMatchObject({ saved: [], conflicts: [{ rkey: card?.rkey, index: 0 }] });
   expect(shown("public")).toEqual([words]);
 });
+
+test("a card another app changed since the editor opened it is a conflict, and its new words stay", async () => {
+  const { save, shown, elsewhere, stored } = groupHost();
+  const [card] = (await save(ADA, 0, "public", newCard("3jzfcijpj2z2a", "First"))).saved;
+  const path = `sh.unset.card/${card?.rkey}`;
+  const before = stored("public", path) as { content: object };
+  await elsewhere("public", path, { ...before, content: { ...before.content, text: "Another app's" } });
+  const answer = await save(ADA, 0, "public", { rkey: card?.rkey, cid: card?.cid, text: "Over it" });
+  expect(answer).toMatchObject({ saved: [], conflicts: [{ rkey: card?.rkey, index: 0 }] });
+  expect(shown("public")).toEqual(["Another app's"]);
+});
+
+test("a save keeps what another app wrote beside it: fields it does not know, and a broken entry", async () => {
+  const { save, elsewhere, stored } = groupHost();
+  const [card] = (await save(ADA, 0, "public", newCard("3jzfcijpj2z2a", "First"))).saved;
+  const path = `sh.unset.card/${card?.rkey}`;
+  const theirs = { ...(stored("public", path) as object), theirs: { kept: true } };
+  await elsewhere("public", path, theirs);
+  const broken = { uri: 7, theirs: "entry" };
+  const page = stored("public", "sh.unset.actor.page/self") as { cards: object[] };
+  await elsewhere("public", "sh.unset.actor.page/self", { ...page, theirs: "page", cards: [...page.cards, broken] });
+  const edit = { rkey: card?.rkey, cid: await recordCid(theirs), text: "Second" };
+  expect(await save(ADA, 0, "public", edit)).toMatchObject({ saved: [{ rkey: card?.rkey }] });
+  expect(stored("public", path)).toMatchObject({ theirs: { kept: true }, content: { text: "Second" } });
+  await save(BEA, 1, "public", newCard("3jzfcijpj2z2b", "Third"));
+  expect(stored("public", "sh.unset.actor.page/self")).toMatchObject({
+    theirs: "page",
+    cards: [page.cards[0], broken, {}],
+  });
+});
+
+test.each([
+  { lands: true, name: "landed" },
+  { lands: false, name: "did not land" },
+])(
+  "a save whose answer is lost and that $name is not called saved, and sent again makes no second card",
+  async ({ lands }) => {
+    let lost = true;
+    const host = groupHost({
+      answer: async (nsid) => {
+        if (nsid !== "applyWrites" || !lost || lands) return undefined;
+        return new Response("", { status: 503 });
+      },
+      answered: () => (lost && lands ? new Response("", { status: 503 }) : undefined),
+    });
+    const card = newCard("3jzfcijpj2z2a", "Ada's");
+    expect(await host.save(ADA, 0, "public", card)).toMatchObject({
+      saved: [],
+      conflicts: [{ rkey: "", index: 0 }],
+    });
+    expect(host.shown("public")).toEqual(lands ? ["Ada's"] : []);
+    lost = false;
+    const again = await host.save(ADA, 0, "public", card);
+    expect(again.saved).toHaveLength(lands ? 0 : 1);
+    expect(host.shown("public")).toEqual(["Ada's"]);
+  },
+);
 
 const refused = () => Response.json({ error: "InsufficientScope" }, { status: 403 });
 

@@ -56,7 +56,7 @@ export type ProfileDeps = {
    * Whether the owner blocked the viewer (read from the owner's private space with the owner's grant), and the viewer's
    * own side of a follow or friendship, which a follower or friend page also asks for.
    */
-  readonly graph: Pick<GraphPort, "safety" | "side" | "sync" | "closed">;
+  readonly graph: Pick<GraphPort, "safety" | "side" | "sync" | "access">;
   readonly trust: Pick<TrustPort, "newcomer">;
   /** VIEWER_PATIENCE_MS unless a test is in a hurry. */
   readonly viewerPatienceMs?: number;
@@ -297,6 +297,7 @@ export function plugin({
             // A page kept from this reader is never offered to search, whatever its record says.
             ...(seen.restricted ? { search: { ...searchPresence("only-me", DISCOVERABILITY_OFF) } } : {}),
             ...(unpublished ? { unpublished: true as const } : {}),
+            ...(isOwner && seen.leftOut !== undefined ? { leftOut: seen.leftOut } : {}),
           };
           if (isOwner || seen.restricted) return answer;
           const narrowed = await visible.narrowedSince(owner, result);

@@ -54,6 +54,8 @@ export const PublicProfileBody = closed({
    * Others see only the name, avatar and description; the member sees their cards and a way to publish.
    */
   unpublished: t.Optional(t.Literal(true)),
+  /** Only for the member themself: how many cards their page lists that are not there or cannot be made out. */
+  leftOut: t.Optional(t.Integer({ minimum: 1 })),
   /** The member is new, still under the new-account limits (GET /me/trust); shown beside their name. */
   newMember: t.Optional(t.Literal(true)),
   /**

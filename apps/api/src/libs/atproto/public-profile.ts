@@ -20,8 +20,8 @@ import {
   publicPage,
   type PublicRecordRead,
 } from "../../shared/documents/public-page.ts";
-import { chosenAvatar, readField } from "../../shared/records/profile.ts";
-import { type MemberStyle, publicStyle } from "../../shared/documents/style.ts";
+import { chosenAvatar, PROFILE_COLLECTION, readField } from "../../shared/records/profile.ts";
+import { type MemberStyle, publicStyle, STYLE_COLLECTION } from "../../shared/documents/style.ts";
 import { type Did, type HandleNames, identityErrorIn, publicNamesOf } from "../../shared/identity/index.ts";
 import {
   cardVisibility,
@@ -55,6 +55,8 @@ export type PublicProfileResult =
       readonly noPage?: true;
       /** The page names no level (shared/documents/public-page.ts). */
       readonly noLevel?: true;
+      /** As in `publicPage`; only what the member themself reads carries it. */
+      readonly leftOut?: number;
       /** The most open level of each card an unfinished change still holds, by record key; absent when none is. */
       readonly held?: ReadonlyMap<string, Visibility>;
       /** The changes to fewer people that this answer already accounts for, by version. */
@@ -84,16 +86,24 @@ export type PublicProfileOptions = {
 export const identityFailure = (error: unknown): "not_found" | "unavailable" =>
   (identityErrorIn(error)?.kind ?? "unavailable") === "unavailable" ? "unavailable" : "not_found";
 
+/** What a page is made of but for its cards, each under the key MAIN_PAGE. */
+const MAIN_RECORDS = [PROFILE_COLLECTION, PAGE_COLLECTION, STYLE_COLLECTION];
+
 export function createPublicProfiles(options: PublicProfileOptions) {
   // The client parses the response, so it is capped first (bounded-fetch.ts).
   const fetch = boundAtprotoFetch(options.fetch);
 
   /**
    * One visit's reader of `did`'s records at `standing`: the index, then the PDS `service` finds for a record the index
-   * has not got. An account with no recorded status is read there only once the PDS says it is active. `hidden` is true
+   * has not got. `known` is what the index already said of some of them. An account with no recorded status is read there only once the PDS says it is active. `hidden` is true
    * once any answer said the account is hidden, whatever the reads before it gave.
    */
-  function recordReader(did: string, standing: Standing, service: () => Promise<URL>) {
+  function recordReader(
+    did: string,
+    standing: Standing,
+    service: () => Promise<URL>,
+    known: ReadonlyMap<string, IndexRead> = new Map(),
+  ) {
     let hidden = standing === "erased" || standing === "inactive";
     let status: ReturnType<typeof readHostStatus> | undefined;
     const fromPds = async (collection: string, rkey: string): Promise<PublicRecordRead> => {
@@ -123,6 +133,7 @@ export function createPublicProfiles(options: PublicProfileOptions) {
       if (options.index === undefined) return fromPds(collection, rkey);
       const indexed =
         (collection === CARD_COLLECTION ? ahead.get(rkey) : undefined) ??
+        (rkey === MAIN_PAGE ? known.get(collection) : undefined) ??
         (await options.index.read(did, collection, rkey));
       switch (indexed.state) {
         case "found":
@@ -206,18 +217,26 @@ export function createPublicProfiles(options: PublicProfileOptions) {
       } catch (error) {
         return { ok: false, reason: identityFailure(error) };
       }
-      // Neither an erased member nor an inactive account has a page here, although its PDS may still answer for it.
-      const standing = await standingOf(resolved.did);
-      if (standing === "unavailable") return { ok: false, reason: "unavailable" };
-      const own = standing !== "erased" && viewer === resolved.did;
+      const own = viewer === resolved.did;
+      // The changes before the records they hold back: a record read later is never older than what is known of it. The
+      // account's standing comes with the records, since deleting the account removes the changes.
       const narrowings = own ? [] : await narrowingsOf(resolved.did);
       if (narrowings === undefined) return { ok: false, reason: "unavailable" };
+      // Neither an erased member nor an inactive account has a page here, although its PDS may still answer for it.
+      const { standing, records: indexed } = (await options.index?.open(resolved.did, MAIN_PAGE, MAIN_RECORDS)) ?? {
+        standing: "active",
+        records: [],
+      };
+      if (standing === "unavailable") return { ok: false, reason: "unavailable" };
       if (standing === "erased" || (standing === "inactive" && !own)) return { ok: false, reason: "not_found" };
       const service = resolved.pds;
       if (service === null) return { ok: false, reason: "not_found" };
       const names = publicNamesOf(resolved.handle);
-      const records = recordReader(resolved.did, own && standing === "unrecorded" ? "active" : standing, () =>
-        Promise.resolve(service),
+      const records = recordReader(
+        resolved.did,
+        own && standing === "unrecorded" ? "active" : standing,
+        () => Promise.resolve(service),
+        new Map(indexed.map((record, place) => [MAIN_RECORDS[place] as string, record])),
       );
       const [record, ahead] =
         standing === "inactive" ? [records.fromPds, undefined] : [records.read, records.cardsAhead];
@@ -253,6 +272,7 @@ export function createPublicProfiles(options: PublicProfileOptions) {
         visibility: member.visibility,
         ...(member.noPage ? { noPage: true } : {}),
         ...(member.noLevel ? { noLevel: true } : {}),
+        ...(own && member.leftOut !== undefined ? { leftOut: member.leftOut } : {}),
         ...(held.size === 0 ? {} : { held }),
         ...(gone.size === 0 ? {} : { gonePictures: gone }),
         ...(narrowings.length === 0 ? {} : { changes: new Set(narrowings.map((each) => each.version)) }),

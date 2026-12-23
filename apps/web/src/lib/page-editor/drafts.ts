@@ -57,6 +57,7 @@ export type Sent =
       readonly key?: string;
       readonly text: string;
       readonly layout?: CardLayout;
+      readonly from?: readonly (CardLayout | null)[];
       readonly surface?: Surface;
     }
   | {
@@ -66,6 +67,7 @@ export type Sent =
       readonly key?: string;
       readonly content: ItemContent;
       readonly layout?: CardLayout;
+      readonly from?: readonly (CardLayout | null)[];
       readonly surface?: Surface;
     }
   | {
@@ -75,6 +77,7 @@ export type Sent =
       readonly restyle: true;
       readonly surface: Surface;
       readonly layout?: CardLayout;
+      readonly from?: readonly (CardLayout | null)[];
     }
   | {
       readonly id: string;
@@ -82,6 +85,7 @@ export type Sent =
       readonly cid: string;
       readonly place: true;
       readonly layout?: CardLayout;
+      readonly from?: readonly (CardLayout | null)[];
     }
   | { readonly id: string; readonly rkey: string; readonly cid: string; readonly delete: true };
 
@@ -258,6 +262,12 @@ export function putBack(draft: Draft, sent: Sent | undefined): boolean {
 const placesOf = (drafts: readonly Draft[]): ReadonlyMap<string, CardLayout> =>
   new Map(shown(drafts).map(({ item, place }) => [item.id, place]));
 
+/** Where a saved card may be: where it opened, and where a save with no answer yet (`was`) may have put it. */
+function knownPlaces(draft: Draft, was: Sent | undefined): readonly (CardLayout | null)[] {
+  const put = was !== undefined && "layout" in was ? was.layout : undefined;
+  return put === undefined || sameLayout(put, draft.openedLayout) ? [draft.openedLayout] : [draft.openedLayout, put];
+}
+
 /**
  * What a save sends, in reading order, chosen per draft as the "How a save maps to the API" table describes. `out` is
  * what a save with no answer yet sent: it may be written, so each thing it changed goes again as it stands now.
@@ -285,7 +295,7 @@ export function toSend(
     // A new card's layout goes even where it opened.
     const layout =
       place !== null && (rkey === "" || replaced || !sameLayout(draft.layout, draft.openedLayout))
-        ? { layout: place }
+        ? { layout: place, ...(rkey === "" ? {} : { from: knownPlaces(draft, was) }) }
         : {};
     const restyled =
       draft.surface !== draft.openedSurface || (was !== undefined && "surface" in was && was.surface !== undefined);
