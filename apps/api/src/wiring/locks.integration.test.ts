@@ -213,7 +213,7 @@ test.each([
           },
         },
       } as never,
-      {} as never,
+      { notificationSettings: {} } as never,
       {} as never,
       { storedValues: { forget: async () => undefined } } as never,
     );

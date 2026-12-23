@@ -45,7 +45,7 @@ import type { Stores } from "./stores.ts";
 export function wireAuth(
   stores: Stores,
   { chatAccounts, chatAccountMaker, chatLifecycle, chatServer, sessionEnds }: ChatAccounts,
-  { memberLists, spaceReader }: GraphWiring,
+  { memberLists, spaceReader, notificationSettings }: GraphWiring,
   { runPageMutation, settlePage, publishAudiences }: PageWiring,
   { storedValues }: PluginWiring,
 ) {
@@ -129,6 +129,7 @@ export function wireAuth(
     notificationStore,
     (headers) => sessions.viewer(headers),
     identity.handleOf,
+    notificationSettings.known,
   );
   const followUps = createSignInFollowUps({
     log,

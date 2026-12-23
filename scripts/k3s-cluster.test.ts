@@ -292,10 +292,28 @@ const narrowKeys = (manifest: string) => manifest.replace(/member-locks: [a-z-]+
 
 test.each([
   { how: "a release that takes leases, over one from before them", live: "", mark: undefined },
-  { how: "a release that numbers its locks another way", live: "leases-page-look", mark: undefined },
+  {
+    how: "a release that numbers its locks another way",
+    live: "leases-page-look-inbox-choices-notice-events",
+    mark: undefined,
+  },
   { how: "a release that saves a member's look in their page", live: "leases-wide-keys", mark: undefined },
-  { how: "a rollback to one from before them", live: "leases-wide-keys-page-look", mark: unmarked },
-  { how: "a rollback to one with the older numbers", live: "leases-wide-keys-page-look", mark: narrowKeys },
+  {
+    how: "a release that lists the inbox by the choices in Postgres",
+    live: "leases-wide-keys-page-look",
+    mark: undefined,
+  },
+  { how: "a release that tells of an event once", live: "leases-wide-keys-page-look-inbox-choices", mark: undefined },
+  {
+    how: "a rollback to one from before them",
+    live: "leases-wide-keys-page-look-inbox-choices-notice-events",
+    mark: unmarked,
+  },
+  {
+    how: "a rollback to one with the older numbers",
+    live: "leases-wide-keys-page-look-inbox-choices-notice-events",
+    mark: narrowKeys,
+  },
 ])("deploy.sh stops every running API before it starts $how", async ({ live, mark }) => {
   const { code, out, err } = await deployBeside(live, mark);
   expect({ code, err }).toEqual({ code: 0, err: "" });
@@ -311,7 +329,10 @@ test.each([
 });
 
 test("deploy.sh replaces the API's copies one after the other when both take the same locks", async () => {
-  expect(await deployBeside("leases-wide-keys-page-look")).toMatchObject({ code: 0, err: "" });
+  expect(await deployBeside("leases-wide-keys-page-look-inbox-choices-notice-events")).toMatchObject({
+    code: 0,
+    err: "",
+  });
   expect(at("delete deployment/api")).toBe(-1);
   expect(at("-l unset.sh/phase=app ")).toBeGreaterThan(-1);
 });

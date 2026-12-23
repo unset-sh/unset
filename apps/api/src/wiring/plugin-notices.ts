@@ -5,20 +5,19 @@
 // inbox does not reset the count; without it the inbox's own entries are.
 import type { Did } from "../shared/identity/index.ts";
 import { notify } from "../shared/notifications.ts";
-import type { Choice } from "../modules/preferences/notification-settings/settings.ts";
+import type { NotificationSettings } from "../modules/preferences/notification-settings/settings.ts";
 import type { NotificationStore } from "../modules/notifications/store.ts";
 import { type CoreOperations, NOTICES_PER_HOUR } from "../modules/plugins/broker.ts";
-import type { Notification } from "../shared/notifications.ts";
 
 export type PluginNoticePorts = {
   readonly memberUser: (did: Did) => Promise<string | null>;
   readonly store: Pick<NotificationStore, "insertPermitted">;
   /** True while the plugin may send this member another notice this hour; counts the one asked for. */
   readonly limit?: (member: Did, plugin: string) => Promise<boolean>;
-  readonly choose: (did: Did, notification: Pick<Notification, "reason" | "plugin">) => Promise<Choice>;
+  readonly wants: NotificationSettings["wants"];
 };
 
-export function pluginNotices({ memberUser, store, limit, choose }: PluginNoticePorts): CoreOperations["notify"] {
+export function pluginNotices({ memberUser, store, limit, wants }: PluginNoticePorts): CoreOperations["notify"] {
   return async (member, plugin, notice, { allowed, version, once }) => {
     const userId = await memberUser(member);
     if (userId === null) return "no_inbox";
@@ -28,25 +27,26 @@ export function pluginNotices({ memberUser, store, limit, choose }: PluginNotice
     const sent = await notify(
       {
         insert: async (notification) => {
-          const choice = await choose(member, notification);
+          const wanted = await wants({ did: member, userId }, notification);
           if (limit !== undefined && !(await limit(member, plugin.name))) return;
           if (!(await allowed())) {
             outcome = "denied";
             return;
           }
-          const kept = { ...notification, counted: choice.badge };
           // shortcut: without Valkey the inbox's own rows are the count, and a muted notice adds none.
-          if (!choice.show) {
+          // One for an event still goes to the store, which hides it and notes the event as told.
+          if (!wanted && notification.sourceKey === undefined) {
             outcome = "sent";
             return;
           }
           const stored = await store.insertPermitted(
             userId,
-            kept,
+            notification,
             { did: member, plugin: plugin.name, operation: "sh.unset.plugin.notify", version },
             limit === undefined ? { limit: NOTICES_PER_HOUR, hours: 1 } : undefined,
           );
-          outcome = stored === "inserted" ? "sent" : stored === "denied" ? "denied" : "rate_limited";
+          // Hidden meanwhile is answered as sent, like a notice hidden before.
+          outcome = stored === "over_limit" ? "rate_limited" : stored === "denied" ? "denied" : "sent";
         },
       },
       {
@@ -56,12 +56,9 @@ export function pluginNotices({ memberUser, store, limit, choose }: PluginNotice
         plugin: plugin.name,
         ...(notice.href === undefined ? {} : { place: notice.href }),
         // Keys are the plugin's own: another plugin's same key names another entry.
-        // Without one, an event's notice is kept under its place in the event, so running the event again adds none.
-        ...(notice.dedupeKey !== undefined
-          ? { dedupeKey: `plugin/${plugin.name}/${notice.dedupeKey}` }
-          : once !== undefined
-            ? { dedupeKey: `event/${plugin.name}/${once}`, once: true }
-            : {}),
+        ...(notice.dedupeKey === undefined ? {} : { dedupeKey: `plugin/${plugin.name}/${notice.dedupeKey}` }),
+        // Its place in the event, so running the event again tells the member nothing twice.
+        ...(once === undefined ? {} : { sourceKey: `${plugin.name}/${once}` }),
       },
     );
     if (!sent.ok) throw new Error("plugin notice refused");
