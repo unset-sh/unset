@@ -4,6 +4,7 @@
 // as time would; that a held lock outlives a real sleep is lock.integration.test.ts's to show. The member's server
 // stands in; the wiring, the pools and the locks are the real ones. Fails, never skips, without Postgres.
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
+import { recordCid } from "@unset-sh/lexicons";
 import type { Did } from "../shared/identity/index.ts";
 import { createPdsCall } from "../libs/atproto/pds/pds-call.ts";
 import { sessionOver } from "../libs/atproto/pds/test-session.ts";
@@ -15,6 +16,7 @@ import { wireGraph } from "./graph.ts";
 import { silent } from "./test-member-grants.ts";
 
 const OTHER = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb" as Did;
+const THIRD = "did:plc:kkkkkkkkkkkkkkkkkkkkkkkk" as Did;
 let members = 0;
 
 let postgres: TestPostgres;
@@ -67,15 +69,26 @@ function servers() {
       }
       case "com.atproto.space.getRecord": {
         const value = space.records.get(key);
-        return value === undefined ? refused("RecordNotFound") : Response.json({ value, cid: "bafyreicid" });
+        return value === undefined ? refused("RecordNotFound") : Response.json({ value, cid: await recordCid(value) });
       }
       case "com.atproto.space.listRecords": {
         const found = [...space.records].filter(([path]) => path.startsWith(`${collection}/`));
-        return Response.json({ records: found.map(([path, value]) => ({ rkey: path.split("/")[1], value })) });
+        const records = found.map(async ([path, value]) => {
+          return {
+            collection,
+            rkey: path.split("/")[1],
+            cid: await recordCid(value),
+            value,
+          };
+        });
+        return Response.json({ records: await Promise.all(records) });
       }
       case "com.atproto.space.putRecord":
         space.records.set(key, body.record);
-        return Response.json({});
+        return Response.json({
+          uri: `at://${caller}/${key}`,
+          cid: await recordCid(body.record),
+        });
       case "com.atproto.space.deleteRecord":
         return space.records.delete(key) ? Response.json({}) : refused("RecordNotFound");
       case "com.atproto.memberspace.listMembers":
@@ -92,6 +105,8 @@ function servers() {
   };
   return {
     answer,
+    /** Who the server itself has on `owner`'s list. */
+    listOf: (owner: Did, type: string) => [...(spaces.get(`at:space/${owner}/${type}/self`)?.members.keys() ?? [])],
     /** Keeps the next call of `nsid` from arriving until `arrive`; it has left its process by then. */
     hold(nsid: string) {
       const [reached, arrives] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
@@ -192,8 +207,24 @@ test.each([
     () => first.graph.choose(me, OTHER, true),
     () => newer(second.graph, me),
   );
-  expect(ended).toMatchObject([OK, OK]);
+  // The newer change was on record when the late one looked again after its write, so that one took them off itself.
+  expect(ended).toMatchObject([{ ok: false, failure: "failed" }, OK]);
   expect(await second.graph.chosen(me)).toEqual({ ok: true, value: [] });
+  expect(world.listOf(me, "sh.unset.space.chosen")).toEqual([]);
+});
+
+test("someone added to the chosen people late is kept when nobody takes them off", async () => {
+  const world = servers();
+  const [first, second] = [copy(world), copy(world)];
+  const me = newMember();
+  const ended = await overtaken(
+    world,
+    "com.atproto.memberspace.putMembers",
+    () => first.graph.choose(me, OTHER, true),
+    () => second.graph.choose(me, THIRD, true),
+  );
+  expect(ended).toMatchObject([OK, OK]);
+  expect(world.listOf(me, "sh.unset.space.chosen").toSorted()).toEqual([OTHER, THIRD]);
 });
 
 test("preferences that arrive late do not go over newer ones", async () => {
