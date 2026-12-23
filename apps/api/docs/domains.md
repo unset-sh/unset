@@ -474,11 +474,22 @@ as child safety (CSAM), marked automated, with no picture or hash in the report;
 identity nothing is filed. A log line says only whether the package was kept and the report filed.
 
 Packages live in schema `evidence`, apart from member data and outside account erasure. `backend` may only insert
-one and run the retention sweep; no grant or function lets it read a package. The `evidence_reader` group, granted
-by hand to whoever answers a police request, uses four functions, each of which writes `evidence.access` first:
-`evidence.open`, `evidence.mark_notified` (the day the police were told), `evidence.hold` (a court order's date) and
-`evidence.dismiss` (destroys a package never notified). The hourly sweep destroys a package 21 days after the
-notification unless a hold runs longer.
+one and run the retention sweep; no grant or function lets it read a package. The hourly sweep destroys a package 21 days after the notification
+unless a hold runs longer.
+
+Whoever answers a police request gets a database login of their own, with `CONNECT` on the database and membership of
+the `evidence_reader` group, both granted by hand. They read a package in two steps:
+
+1. `SELECT evidence.ask('<package id>', '<reason>');` writes a line in `evidence.access` and answers its number.
+2. `SELECT * FROM evidence.read(<number>);` gives the package, only once that line is committed, only to the login that
+   wrote it, and only within 10 minutes. In one transaction with the first step it is refused, so a rollback leaves
+   nothing read. Each read in those 10 minutes counts under the same line.
+
+`evidence.mark_notified('<package id>', '<reason>')` (the day the police were told), `evidence.hold('<package id>',
+'<until>', '<reason>')` (a court order's date) and `evidence.dismiss('<package id>', '<reason>')` (destroys a package
+never notified) write their line together with the change. The name in every line is the login, never one the reader
+gives. The log does not bind the owner of the schema (`migrator`) or a superuser: they can read the tables without a
+line, and change or remove lines. What they read is still sealed to the key Alex keeps offline.
 
 Without a list and key, only test origins take uploads, screened against an empty list. Staging's list holds only the
 hash of `deploy/environments/staging/screen-test-picture.png`, and its key is a placeholder whose private half no one
