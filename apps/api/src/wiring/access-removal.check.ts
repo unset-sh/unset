@@ -106,7 +106,12 @@ async function pair() {
       return list.value.includes(reader);
     },
     /** What another app that has the reader's grant is given by the space host, which knows nothing of unset. */
-    elsewhere: async () => (await real.newReader().read(reader, space, owner, PAGE_COLLECTION, MAIN_PAGE)).ok,
+    elsewhere: async () => {
+      const read = await real.newReader().read(reader, space, owner, PAGE_COLLECTION, MAIN_PAGE);
+      // Only a refusal counts as kept out: a host that did not answer says nothing.
+      if (!read.ok && read.reason !== "forbidden") throw new Error(`the space host's answer: ${read.reason}`);
+      return read.ok;
+    },
     /** Holds the write that puts the reader on the owner's followers list. */
     holdAdding: () =>
       servers.owner.gate.holdNext(

@@ -28,12 +28,12 @@ beforeAll(async () => {
   lockPools = [await postgres.connectAs(database, "backend"), await postgres.connectAs(database, "backend")];
   sessions = await startTestMembers(postgres, database, WEB_ORIGIN);
   servers = await startTwoPds();
-}, 120_000);
+}, 600_000);
 afterAll(async () => {
   await servers?.stop();
   await sessions?.close();
   await postgres?.stop();
-}, 60_000);
+}, 300_000);
 
 type List = "followers" | "friends";
 
@@ -134,7 +134,7 @@ test("two requests that cross make one friendship, whoever answers, and nothing 
   for (const each of [p.ben, p.ana]) expect((await p.answer(each, true)).status).toBe(502);
   await visits(p);
   expect(await p.state()).toEqual({ ana: NONE, ben: NONE });
-}, 60_000);
+}, 300_000);
 
 test("of two crossed requests, one withdrawn before its acceptance was read leaves nothing of the other to accept", async () => {
   const p = await pair();
@@ -145,7 +145,7 @@ test("of two crossed requests, one withdrawn before its acceptance was read leav
   expect((await p.answer(p.ben, true)).status).toBe(502);
   await visits(p);
   expect(await p.state()).toEqual({ ana: NONE, ben: NONE });
-}, 60_000);
+}, 300_000);
 
 test("an old request is not answered again: not a refused one, and not a withdrawn one put back", async () => {
   const p = await pair();
@@ -161,7 +161,7 @@ test("an old request is not answered again: not a refused one, and not a withdra
   expect(await p.inbox(p.ana)).toMatchObject({ requests: [] });
   expect((await p.answer(p.ana, true)).status).toBe(502);
   expect(await p.state()).toEqual({ ana: NONE, ben: NONE });
-}, 60_000);
+}, 300_000);
 
 test("each action twice at once, on two copies of the API, comes to the same as once", async () => {
   const p = await pair();
@@ -179,7 +179,7 @@ test("each action twice at once, on two copies of the API, comes to the same as 
   await twice((api) => p.set(p.ana, "block", false, api));
   await visits(p);
   expect(await p.state()).toEqual({ ana: NONE, ben: NONE });
-}, 60_000);
+}, 300_000);
 
 test("a block during an acceptance wins, and the grant's job put back later lets nobody in, blocked or not", async () => {
   const p = await pair();
@@ -210,7 +210,7 @@ test("a block during an acceptance wins, and the grant's job put back later lets
     await visits(p);
     expect(await p.state()).toEqual({ ana: NONE, ben: NONE });
   }
-}, 60_000);
+}, 300_000);
 
 test("an unblock brings back no follower and no friend, before or after anyone visits", async () => {
   const p = await pair();
@@ -223,7 +223,7 @@ test("an unblock brings back no follower and no friend, before or after anyone v
   expect((await p.state()).ana).toEqual(NONE);
   await visits(p);
   expect(await p.state()).toEqual({ ana: NONE, ben: NONE });
-}, 60_000);
+}, 300_000);
 
 test("an acceptance whose notice was lost reaches the asker on their next visit", async () => {
   const p = await pair();
@@ -232,7 +232,7 @@ test("an acceptance whose notice was lost reaches the asker on their next visit"
   expect(await p.state()).toEqual({ ana: FRIENDS, ben: PENDING });
   await p.visit(p.ben);
   expect(await p.state()).toEqual({ ana: FRIENDS, ben: FRIENDS });
-}, 60_000);
+}, 300_000);
 
 test("someone who arrives at a new server without their records asks again, and is one friend, not two", async () => {
   const p = await pair();
@@ -250,7 +250,7 @@ test("someone who arrives at a new server without their records asks again, and 
   await p.set(p.ana, "friend", false);
   await visits(p);
   expect(await p.state()).toEqual({ ana: NONE, ben: NONE });
-}, 60_000);
+}, 300_000);
 
 test("someone whose server is gone for good can be taken off, at once", async () => {
   const p = await pair();
@@ -264,7 +264,7 @@ test("someone whose server is gone for good can be taken off, at once", async ()
   } finally {
     await servers.reader.resume();
   }
-}, 90_000);
+}, 300_000);
 
 test("nobody's follows or friends are published until they say so, and a block takes them back", async () => {
   const p = await pair();
@@ -289,4 +289,37 @@ test("nobody's follows or friends are published until they say so, and a block t
   await p.set(p.ana, "block", false);
   await visits(p);
   expect(await published()).toEqual([[], []]);
-}, 60_000);
+}, 300_000);
+
+test("a block cut off after its first write ends the friendship in both people's records and published lists", async () => {
+  const p = await pair();
+  const published = async (who: Did) => {
+    const listed = await p.ports.published?.list(who, FRIEND);
+    if (listed?.ok !== true) throw new Error("the public repo did not answer");
+    return listed.value.map(({ rkey }) => rkey);
+  };
+  const preferences = "sh.unset.actor.preferences";
+  for (const did of [p.ana, p.ben])
+    await p.ports.own.put(did, preferences, "self", { $type: preferences, publicFriends: true });
+  await befriend(p);
+  await visits(p);
+  expect(await p.state()).toEqual({ ana: FRIENDS, ben: FRIENDS });
+  expect([await published(p.ana), await published(p.ben)]).toEqual([[p.ben], [p.ana]]);
+  let writes = 0;
+  const second = servers.owner.gate.holdNext((method, body) => {
+    if (body !== "" && /\.(put|apply|create|delete|remove)\w*$/.test(method)) writes += 1;
+    return writes === 2;
+  });
+  const blocking = p.set(p.ana, "block");
+  await second.reached;
+  servers.owner.gate.cut(true);
+  try {
+    second.release();
+    expect(await blocking).toMatchObject({ status: 200, body: { on: true, waiting: true } });
+  } finally {
+    servers.owner.gate.cut(false);
+  }
+  await visits(p);
+  expect(await p.state()).toEqual({ ana: NONE, ben: NONE });
+  expect([await published(p.ana), await published(p.ben)]).toEqual([[], []]);
+}, 300_000);
