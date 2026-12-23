@@ -840,6 +840,7 @@ describe("a member and their communities", () => {
     const DRAFT_ID = "8f9c2b1e-3d4a-4b5c-9e6f-7a8b9c0d1e2f";
     const WEBP = new Uint8Array([1, 2, 3]);
     const set: [Did, Did, Uint8Array | null, string][] = [];
+    const saved: unknown[] = [];
     let answer:
       | { ok: true; value: null }
       | { ok: false; failure: "forbidden" }
@@ -851,6 +852,7 @@ describe("a member and their communities", () => {
         communities: riders,
         images: {
           draft: async (did, id) => (did === ME && id === DRAFT_ID ? { webp: WEBP, width: 1, height: 1 } : undefined),
+          saved: async (did, ids) => void saved.push([did, ids]),
         },
         membership: membership({
           avatar: async () => ({ ok: true, value: { cid: "about-1", avatar: "file-1" } }),
@@ -887,6 +889,8 @@ describe("a member and their communities", () => {
     // One that names no version changes nothing, whatever the group would answer.
     answer = { ok: true, value: null };
     expect((await remove("")).status).toBe(409);
+    // Only the draft that became the avatar.
+    expect(saved).toEqual([[ME, [DRAFT_ID]]]);
     expect(set).toEqual([
       [ME, GROUP, WEBP, "about-1"],
       [ME, GROUP, WEBP, "about-1"],
@@ -1103,6 +1107,7 @@ describe("a member and their communities", () => {
     const BLOB_CID = "bafkreihdwdcefgh4dqkjv67uzcmw7ojee6xedzdetojuzjevtenxquvyku";
     const FILE = { $type: "blob", ref: { $link: BLOB_CID }, mimeType: "image/webp", size: 3 } as const;
     const draftsAsked: unknown[] = [];
+    const draftsSaved: unknown[] = [];
     const written: { collection: string; record: unknown }[][] = [];
     let upload: CardRepo["uploadPicture"] = async () => ({ ok: true, file: FILE });
     const repo: CardRepo = {
@@ -1133,6 +1138,7 @@ describe("a member and their communities", () => {
               ? { webp: new Uint8Array([82, 73, 70]), width: 640, height: 480 }
               : undefined;
           },
+          saved: async (did: Did, ids: readonly string[]) => void draftsSaved.push([did, ids]),
         },
       }),
     );
@@ -1161,6 +1167,7 @@ describe("a member and their communities", () => {
     upload = async () => ({ ok: false, code: "image_limit" });
     const limited = (await (await save()).json()) as { refused: unknown[] };
     expect(limited.refused).toEqual([{ rkey: "", index: 0, code: "image_limit", field: "images/0" }]);
+    expect(draftsSaved).toEqual([[ME, ["8f9c2b1e-3d4a-4b5c-9e6f-7a8b9c0d1e2f"]]]);
   });
 
   test("a tab's pictures are listed for an admin the host lets write there, and refused to anyone else", async () => {

@@ -402,7 +402,10 @@ export const pictureHash = app.table(
   },
   (table) => [
     check("picture_hash_file", sql`length(${table.file}) = 32`),
-    check("picture_hash_pdqs", sql`jsonb_typeof(${table.pdqs}) = 'array'`),
+    check(
+      "picture_hash_pdqs",
+      sql`CASE WHEN jsonb_typeof(${table.pdqs}) = 'array' THEN jsonb_array_length(${table.pdqs}) BETWEEN 1 AND 3 ELSE false END`,
+    ),
     index("picture_hash_seen").on(table.seenOn),
   ],
 );

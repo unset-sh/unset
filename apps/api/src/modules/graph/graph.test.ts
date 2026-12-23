@@ -1205,6 +1205,29 @@ describe("telling the other member", () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
   });
 
+  test("a follow whose notice was cut off is told of at the next visit to the member followed, and only then", async () => {
+    const { graph, ports, told } = world();
+    const { tell } = ports;
+    Object.assign(ports, { tell: () => new Promise<void>(() => undefined) });
+    await graph.ask(A, B, "follow");
+    await graph.ask(C, B, "follow");
+    await graph.end(C, B, "follow");
+    Object.assign(ports, { tell });
+    await graph.reconcile(B);
+    expect(told).toEqual([`new_follower ${A} -> ${B}`]);
+    await graph.reconcile(B);
+    expect(told).toHaveLength(1);
+  });
+
+  test("a follow that was told of leaves nothing for a visit", async () => {
+    const { graph, ports, told } = world();
+    await graph.ask(A, B, "follow");
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(await ports.ended.admissions(B)).toEqual([]);
+    await graph.reconcile(B);
+    expect(told).toEqual([`new_follower ${A} -> ${B}`]);
+  });
+
   test("a request from someone the member blocked or muted is never announced", async () => {
     const { graph, told } = world();
     await graph.block(B, A);

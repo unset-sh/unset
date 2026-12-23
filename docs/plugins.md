@@ -57,8 +57,11 @@ Each one is a lexicon in `packages/lexicons/lexicons/sh/unset/plugin/` and has a
 The `event.*` entry is not called; Core runs your backend for it, with `{ $type, at }` as input. `at` is when the member
 saved their profile, and nothing else is said: call `profile.read` for the new one. Switch on `input.$type`.
 
+- **It says that something changed, not how often.** Several saves close together may reach you as one event, whose `at` is
+  the time of any one of them. A run for the last save starts after it, so what `profile.read` answers then includes it.
+  Never count events, and never take one for a single save.
 - **An event is best effort.** It usually arrives within seconds. One raised while Core's queue is away is lost, so read
-  the current state when it matters instead of counting events.
+  the current state when it matters.
 - **One that Core queued is tried several times, and may arrive more than once.** Core starts it again after a run that
   was cut off or could not start, up to five starts in all, and then gives it up. The same event, with the same `at`,
   can also run again after a run that finished, when Core stopped before it had noted that. Make what your backend does safe

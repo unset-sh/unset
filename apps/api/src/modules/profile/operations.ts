@@ -170,6 +170,7 @@ export function createProfiles(options: ProfilesOptions) {
         return picture === undefined ? record : withAvatar(record, picture);
       });
       if (!saved.ok) return { ok: false, reason: saved.failure };
+      if (typeof raw.avatar === "string") await options.pictures.saved(did, [raw.avatar]);
       return { ok: true, profile: await profileOf(did, saved) };
     },
   };

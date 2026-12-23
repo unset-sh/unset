@@ -25,6 +25,8 @@ export type DeletionRequestOptions = {
   readonly sendMail: SendMail | undefined;
   /** Hears that a warning was refused or never answered, by which one it was. */
   readonly mailFailed: (warning: Warning, result: "failed" | "unanswered") => void;
+  /** Has `warnAgain` asked for `userId`, whose request was made and whose warning may not have gone out. */
+  readonly warningOwed: (userId: string) => void;
   /**
    * Runs `work` while no other deletion or cancel for `userId` runs (a per-member advisory lock); its `lost` aborts when
    * that no longer holds.
@@ -61,15 +63,21 @@ const when = (at: Date) => `${at.toISOString().slice(0, 16).replace("T", " ")} U
 
 export function createDeletionRequests(
   auth: Auth,
-  { announce, sendMail, mailFailed, alone, leaving, now = () => new Date() }: DeletionRequestOptions,
-): DeletionRequestsPort {
+  { announce, sendMail, mailFailed, warningOwed, alone, leaving, now = () => new Date() }: DeletionRequestOptions,
+): DeletionRequestsPort & {
+  /**
+   * Sends the warning of the request `userId` still has waiting once more; `failed` when nothing was sent, so it can be
+   * tried again. One nobody knows about is not, or a slow mail server would send it each time.
+   */
+  readonly warnAgain: (userId: string, signal: AbortSignal) => Promise<"done" | "failed">;
+} {
   const sessionOf = (headers: Headers) => readSession(auth, headers);
   type Found = NonNullable<Awaited<ReturnType<typeof sessionOf>>>;
 
   const signedInLately = (found: Found) =>
     now().getTime() - new Date(found.session.createdAt).getTime() < FIRST_PASSKEY_SIGN_IN_S * 1000;
 
-  const emailOf = (found: Found): string | null => {
+  const emailOf = (found: { readonly user: object }): string | null => {
     const user = found.user as { securityEmail?: string | null; securityEmailVerifiedAt?: Date | null };
     return user.securityEmailVerifiedAt ? (user.securityEmail ?? null) : null;
   };
@@ -114,11 +122,24 @@ export function createDeletionRequests(
   }
 
   /** Sends once. The notice in unset stands without it, so a mail that fails refuses nothing. */
-  async function mail(warning: Warning, to: string, subject: string, text: string): Promise<void> {
-    if (sendMail === undefined) return;
-    const result = await sendMail({ to, subject, text }, AbortSignal.timeout(MAIL_DEADLINE_MS));
+  async function mail(warning: Warning, to: string, subject: string, text: string, signal?: AbortSignal) {
+    if (sendMail === undefined) return "sent";
+    const late = AbortSignal.timeout(MAIL_DEADLINE_MS);
+    const result = await sendMail({ to, subject, text }, signal === undefined ? late : AbortSignal.any([late, signal]));
     if (result !== "sent") mailFailed(warning, result);
+    return result;
   }
+
+  const warn = (email: string, request: DeletionRequest, signal?: AbortSignal) =>
+    mail(
+      "requested",
+      email,
+      "Someone asked to delete your unset account",
+      `Someone signed in to your unset account asked to delete it without confirming it's you.\n\n` +
+        `It can be deleted from ${when(request.deletableFrom)} until ${when(request.expiresAt)}. ` +
+        "If it wasn't you, sign in to unset, open Settings, then Account, and cancel the request.\n",
+      signal,
+    );
 
   return {
     async current(headers) {
@@ -165,17 +186,16 @@ export function createDeletionRequests(
         throw error;
       }
       const email = emailOf(found);
-      if (email !== null) {
-        await mail(
-          "requested",
-          email,
-          "Someone asked to delete your unset account",
-          `Someone signed in to your unset account asked to delete it without confirming it's you.\n\n` +
-            `It can be deleted from ${when(request.deletableFrom)} until ${when(request.expiresAt)}. ` +
-            "If it wasn't you, sign in to unset, open Settings, then Account, and cancel the request.\n",
-        );
-      }
+      if (email !== null && (await warn(email, request)) !== "sent") warningOwed(found.user.id);
       return { ok: true, created: true, request };
+    },
+
+    async warnAgain(userId, signal) {
+      const row = await pending(userId);
+      if (row === null || requestOf(row).begun) return "done";
+      const user = await (await auth.$context).internalAdapter.findUserById(userId);
+      const email = user === null ? null : emailOf({ user });
+      return email !== null && (await warn(email, requestOf(row), signal)) === "failed" ? "failed" : "done";
     },
 
     async cancel(headers, id) {
