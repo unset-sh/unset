@@ -123,7 +123,7 @@ export const OwnedDocumentsBody = closed({
  * content (any kind but markdown), its other fields kept, and places it as `place` does; an optional `surface` changes
  * its surface in the same write, refused as a restyle's is, and an absent one keeps the stored surface. With an empty
  * rkey and CID it creates a card of the content's kind, its lists possibly empty, answered with its new rkey and CID.
- * A create may name its record `key`; one whose key already holds a card is a conflict and writes nothing. A
+ * A create may name its record `key`; one whose key holds a card, or held one the caller deleted here, is a conflict and writes nothing. A
  * `key` on a stored card is a 400. `audience`, on an entry that writes text or content to the caller's own page, is the level the
  * editor showed the card at (its own, else the page's); one that more people would read now is refused
  * (`audience_widened`), and an absent one counts as only the caller. A community's tab is its audience: it is not read.

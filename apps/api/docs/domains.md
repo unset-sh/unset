@@ -284,6 +284,8 @@ made once the PDS answers, replaces it as any other. A card's own level follows 
   no unfinished change to the page's level. Any other save that finds no page is a conflict and writes nothing but its
   deletes; the member makes a page again by choosing who sees it. A private card asked to follow such a page stays private
   (`card-visibility.ts`).
+- A new card is not made at the key of one the member deleted here, whose row in `app.page_narrowing` stays (`finished`):
+  it is an earlier save sent again, and so a conflict. A card another app deleted leaves no such row.
 - That choice and the write belong to one revision of the repo. The save names the head read before the page it was
   judged by, so when another app closes the page or a card in between, the PDS refuses it and the member is asked to
   reload.

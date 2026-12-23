@@ -4620,6 +4620,23 @@ describe("when the member's page is not there", () => {
     expect(inRepo(w)).not.toContain("new words");
   });
 
+  test("a new card saved again after its deletion was done is not made again, in either store", async () => {
+    for (const level of ["public", "only-me"]) {
+      const w = await world([]);
+      await setPage(w, level);
+      await settle(w);
+      const card = { ...NEW, key: "3jzfcijpj2z2k" };
+      const [made] = (await save(w, [card])).body.saved as { rkey: string; cid: string }[];
+      expect((await save(w, [{ rkey: made?.rkey, cid: made?.cid, delete: true }])).body.deleted).toHaveLength(1);
+      const again = async () => (await save(w, [card])).body;
+      expect(await again()).toMatchObject({ saved: [], conflicts: [{ index: 0 }] });
+      await settle(w);
+      expect(await again()).toMatchObject({ saved: [], conflicts: [{ index: 0 }] });
+      expect(await texts(w)).toEqual([]);
+      expect((await save(w, [{ ...card, key: "3jzfcijpj2z2m" }])).body.saved).toHaveLength(1);
+    }
+  });
+
   test("choosing who sees it makes one, and the editor saves again", async () => {
     const w = await world([]);
     deletePage(w);

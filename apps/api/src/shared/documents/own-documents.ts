@@ -853,6 +853,8 @@ const writesContent = (draft: DocumentDraft): draft is DocumentEdit | DocumentCo
  * A missing page says nothing of who may read a card. Only a save that names itself the member's first page
  * (`firstPage`: their editor found that they have none) makes one around its cards. Any other that finds no page is a
  * conflict but for what it deletes, and so is a new card for a first page that is there by now.
+ *
+ * A new card whose key is that of one deleted here is a conflict too: it is a save sent again, not a new card.
  */
 export async function saveOwnedPages(
   stores: OwnedStores,
@@ -905,6 +907,8 @@ export async function saveOwnedPages(
       level,
       levels,
       closed: new Set(closed.map((ref) => ref.rkey)),
+      /** Keys of cards the member deleted here: their rows stay once the deletion is done. */
+      deleted: new Set(recorded.filter((change) => change.deletes === true).map((change) => change.card)),
       none: space.at !== undefined && hasNoPage(read.at.page, space.at.page, recorded),
     };
   };
@@ -946,7 +950,10 @@ export async function saveOwnedPages(
   let moves = 0;
   for (const [index, draft] of drafts.entries()) {
     const newKey = newKeyOf(draft);
-    if (pageGone(draft) || (newKey !== undefined && (inSpace.has(newKey) || onPage.has(newKey)))) {
+    const taken =
+      newKey !== undefined &&
+      (inSpace.has(newKey) || onPage.has(newKey) || (repo?.ok === true && repo.deleted.has(newKey)));
+    if (pageGone(draft) || taken) {
       conflicts.push({ rkey: draft.rkey, index });
       continue;
     }
