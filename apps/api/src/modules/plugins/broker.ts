@@ -719,9 +719,20 @@ export function createPlugins(ports: PluginPorts) {
       ? { ...found, state, change }
       : undefined;
   };
+  type Startable = CatalogEntry & { readonly state: HeldInstallation; readonly change: number };
+  /** Whether the installation and the approval are still the ones a run was started for, not only ones that allow it. */
+  const stands = async (did: Did, found: Startable): Promise<boolean> => {
+    const { manifest, state } = found;
+    const [held, { off, change }] = await Promise.all([
+      ports.store.get(did, manifest.name),
+      ports.switches.read(manifest.author, manifest.name, found.package),
+    ]);
+    if (off || change !== found.change) return false;
+    return held?.enabled === true && held.version === state.version && consented(held, manifest);
+  };
   const start = async (
     did: Did,
-    found: CatalogEntry & { readonly state: HeldInstallation; readonly change: number },
+    found: Startable,
     input: unknown,
     signal?: AbortSignal,
     event?: string,
@@ -756,15 +767,11 @@ export function createPlugins(ports: PluginPorts) {
         return { ok: false, error: "unavailable" };
       };
       const until = signal === undefined ? stopped.signal : AbortSignal.any([signal, stopped.signal]);
-      const switched = async () => {
-        const { off, change } = await ports.switches.read(found.manifest.author, found.manifest.name, found.package);
-        return off || change !== found.change;
-      };
-      // Read again last: it may have been switched while this run waited for its place or its module.
-      if (await switched()) return null;
+      // Read again last: it may have been taken away or switched while this run waited for its place or its module.
+      if (!(await stands(did, found))) return null;
       const outcome = await ports.runner.run(found.package, module, input, call, until);
-      // Read after the run, so nothing it answered passes a switch made while it went on.
-      return (await switched()) ? null : outcome;
+      // Read after the run, so nothing it answered passes a removal or a switch made while it went on.
+      return (await stands(did, found)) ? outcome : null;
     } catch (error) {
       ports.log?.logError(error);
       return { ok: false, error: "unavailable" };
@@ -968,8 +975,8 @@ export function createPlugins(ports: PluginPorts) {
     },
 
     /**
-     * The plugin's answer, or null when the caller has no enabled installation of it, or it was switched off for
-     * everyone before it answered.
+     * The plugin's answer, or null when the caller has no enabled installation of it, or before it answered they removed
+     * or changed the one it was started for, or it was switched off for everyone.
      */
     async invoke(did: Did, name: string, input: unknown): Promise<RunOutcome | null> {
       const found = await installed(did, name);
