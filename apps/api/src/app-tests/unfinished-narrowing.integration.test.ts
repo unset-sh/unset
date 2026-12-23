@@ -4750,7 +4750,7 @@ describe("when the member's page is not there", () => {
     });
   });
 
-  test("the page job makes no page for a change to one that has gone, and the change ends", async () => {
+  test("the page job makes no page for a change to one that has gone, and leaves it to the member", async () => {
     const w = await world([]);
     w.gate.setAway(true);
     await setPage(w, "friends");
@@ -4763,10 +4763,38 @@ describe("when the member's page is not there", () => {
     expect(await headOf(w)).not.toBe(head);
     expect(w.open.records.get(`${PROFILE_COLLECTION}/self`)).toEqual(profile);
     expect(w.open.records.has(PAGE)).toBe(false);
-    expect((await w.recorded()).filter(([, , state]) => state !== "finished")).toEqual([]);
-    expect((await w.ask("/me/page/documents")).body).toEqual({ cards: [], noPage: true });
+    expect(await w.recorded()).toContainEqual(["", "friends", "conflict"]);
+    // Nothing is left for the job to try.
+    expect(await w.look()).toBe(false);
+    expect((await w.ask("/me/page/documents")).body).toEqual({ cards: [], pageGone: true });
     await lateSaveIsRefused(w);
   });
+  test.each(["the PDS does not answer", "the PDS refuses the page"])(
+    "a newcomer's first choice, when %s, is never followed by a page for everyone",
+    async (how) => {
+      const w = await newcomer();
+      const cut = (now: boolean) => (how === "the PDS does not answer" ? w.gate.setAway(now) : w.open.setDown(now));
+      expect((await w.ask("/me/page/documents")).body).toEqual({ cards: [], noPage: true });
+      cut(true);
+      await setPage(w, "only-me");
+      cut(false);
+      await settle(w);
+      // The editor from before the choice makes the first page, and names no level.
+      const first = await save(w, [NEW], { firstPage: true });
+      await settle(w);
+      expect(inRepo(w)).not.toContain("new words");
+      expect((await w.everyone()).visitor).toEqual([]);
+      expect(first.body).toMatchObject({ saved: [], conflicts: [{ index: 0 }] });
+      expect((await w.own()).page).toMatchObject({ visibility: "only-me", unfinished: "conflict" });
+      // Chosen again, the page is made at that level, and takes the words.
+      expect((await setPage(w, "only-me")).status).toBe(200);
+      await settle(w);
+      expect((await save(w, [NEW])).body.saved).toHaveLength(1);
+      expect(w.open.records.get(PAGE)?.visibility).toBe("only-me");
+      expect((await w.everyone()).visitor).toEqual([]);
+      expect(await texts(w)).toEqual(["new words"]);
+    },
+  );
 
   test.each([
     { left: "a page in their space", level: "only-me" },

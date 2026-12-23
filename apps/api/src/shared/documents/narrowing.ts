@@ -59,7 +59,8 @@ export const withPictureKeys = (keys: PictureKeys, more: readonly string[] = [])
 
 /**
  * `moving`: writes are left. `settling`: every write has landed, and the public repo is still to be seen without it. `conflict`:
- * only the member can end it, since both copies changed or they asked for more people and that did not finish.
+ * only the member can end it, since both copies changed, or they asked for more people and that did not finish, or the
+ * page it is for is not there.
  * `finished`: only the versions up to `rev` stay hidden.
  */
 export type NarrowingState = "moving" | "settling" | "conflict" | "finished";

@@ -284,9 +284,11 @@ made once the PDS answers, replaces it as any other. A card's own level follows 
   no unfinished change to the page's level. Any other save that finds no page is a conflict and writes nothing but its
   deletes; the member makes a page again by choosing who sees it. A private card asked to follow such a page stays private
   (`card-visibility.ts`), and so does the private one of two versions when the member keeps it.
-- The page job never makes a page. A change to who sees one that has gone ends there, also when it was the member's first
-  choice and its page was never made: they choose again. One limit stays: a first save (`firstPage`) says only that its
-  editor found no page, so a tab still open from then makes one even if a page was made and deleted elsewhere since.
+- The page job never makes a page. A change to who sees one that is not there waits for the member (`conflict`): the page
+  was deleted meanwhile, or it was their first choice and its page was never made. The job does not try it again, and it
+  counts as unfinished, so no first page is made until they choose who sees it.
+- One limit stays: a first save (`firstPage`) says only that its editor found no page, so a tab still open from then makes
+  one even if a page was made and deleted elsewhere since.
 - When a page takes its cards along, each card's own level is read again with the card, and the one for fewer people
   counts. A change another app makes after that read and before the write to the other store is not seen: the two stores
   share no commit.
