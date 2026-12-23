@@ -78,7 +78,7 @@ beforeEach(async () => {
   );
   for (const did of [GONE, BACK]) {
     await admin(`INSERT INTO app.oauth_session (did, sealed, client_kid, updated_at)
-      VALUES ('${did}', 's1.k1.x', 'k1', now())`);
+      VALUES ('${did}', 's1.k1.x', 'k1', now() - interval '2 hours')`);
   }
   const row = (token: string, did: string, expires: string) =>
     admin(`INSERT INTO auth."session" ("expiresAt", token, "updatedAt", "userId", did)
@@ -95,15 +95,42 @@ test("a member's live sessions are the ones not yet expired (the chat door's loo
   expect(await live(GONE as Did)).toEqual([]);
 });
 
-test("a run cut short keeps the rows of every grant it did not end, so the next run still finds them", async () => {
-  // Only back-old goes: BACK has a live session. GONE's rows stay, or its grant would never be ended.
-  expect(await sweep({ signal: AbortSignal.abort() })).toBe(1);
+test("a run cut short still deletes expired rows, and the next run ends the grant they leave", async () => {
+  expect(await sweep({ signal: AbortSignal.abort() })).toBe(3);
   expect(ended).toEqual([]);
-  expect(await admin(`SELECT count(*) FROM auth."session" WHERE did = '${GONE}'`)).toBe("2");
+  expect(await admin(`SELECT token FROM auth."session"`)).toBe("back-live");
+  await sweep();
+  expect(ended).toEqual([{ did: GONE as Did, remaining: 0 }]);
+});
+
+test("grants past one run's share are reached by the next, though the first ones keep failing", async () => {
+  const letters = "abcdefghijklmnopqrstuvwxyz";
+  const many = Array.from(
+    { length: 60 },
+    (_, n) => `did:plc:${"m".repeat(22)}${letters[Math.floor(n / 26)]}${letters[n % 26]}`,
+  );
+  await admin(`INSERT INTO app.oauth_session (did, sealed, client_kid, updated_at)
+    SELECT did, 's1.k1.x', 'k1', now() - interval '2 hours' FROM unnest('{${many.join(",")}}'::text[]) AS did`);
+  const reached = new Set<string>();
+  const away = createSessionSweep(
+    authDatabase,
+    {
+      async endIfLast(did) {
+        reached.add(did);
+        throw new Error("server away");
+      },
+    },
+    noGrantsDue,
+    log,
+  );
+  await expect(away()).rejects.toThrow("50 grants not ended");
+  await expect(away()).rejects.toThrow("50 grants not ended");
+  expect([...reached].sort()).toEqual([GONE, ...many].sort());
 });
 
 test("a grant whose sessions all expired is ended, a live one stays, and expired rows go", async () => {
-  expect(await sweep()).toBe(2);
+  // Three expired rows and one grant.
+  expect(await sweep()).toBe(4);
   expect(ended).toEqual([{ did: GONE as Did, remaining: 0 }]);
   expect(await admin(`SELECT did FROM app.oauth_session`)).toBe(BACK);
   expect(await admin(`SELECT token FROM auth."session"`)).toBe("back-live");
@@ -126,7 +153,8 @@ test("a grant that fails to end does not stop the others, and the run reports it
     ["d-1", D],
   ] as const) {
     await admin(
-      `INSERT INTO app.oauth_session (did, sealed, client_kid, updated_at) VALUES ('${did}', 's1.k1.x', 'k1', now())`,
+      `INSERT INTO app.oauth_session (did, sealed, client_kid, updated_at)
+        VALUES ('${did}', 's1.k1.x', 'k1', now() - interval '2 hours')`,
     );
     await admin(`INSERT INTO auth."session" ("expiresAt", token, "updatedAt", "userId", did)
       SELECT now() - interval '1 day', '${token}', now(), id, '${did}' FROM auth."user"`);

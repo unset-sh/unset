@@ -85,18 +85,11 @@ export type Grant = {
    */
   finish<T>(query: URLSearchParams, nonce: string, admit: (did: Did) => Promise<Admitted<T>>): Promise<FinishResult<T>>;
   /**
-   * Under the account's lock, ends the grant only when `remaining` counts no other live session of `did`, then runs
-   * `afterwards` (a sign-out's delete of its own session row) while still holding the lock, so two browsers signing
-   * out at once cannot each count the other and leave the grant behind. When the lock, the count or ending the grant
-   * fails, this throws and `afterwards` does not run: other sessions may still ride on the grant, and the session kept
-   * is what a second try, or the session sweep, ends it by.
+   * Under the account's lock, ends the grant when `remaining` counts no live session of `did` and it is still stored,
+   * so two browsers signing out at once end it once. When the lock, the count or ending the grant fails, this throws and
+   * the grant stays: other sessions may still use it, and the session sweep finds it again when none does.
    */
-  endIfLast(
-    did: Did,
-    remaining: () => Promise<number>,
-    deadline: AbortSignal,
-    afterwards?: () => Promise<void>,
-  ): Promise<void>;
+  endIfLast(did: Did, remaining: () => Promise<number>, deadline: AbortSignal): Promise<void>;
   /**
    * Revokes the grant and deletes its token set, which ends every session on it (migration 0006). When the revoke
    * fails or runs out of time, the token set is deleted here; when that also fails, or a newer one is stored by then,
@@ -126,6 +119,8 @@ export type GrantOptions = {
   /** Ends a replaced token set at its server; throws when the server did not say that it did. */
   readonly endSaved: (did: Did, saved: SavedSession) => Promise<void>;
   readonly replaced: ReplacedGrantStore<SavedSession>;
+  /** Whether a grant of `did` is stored, readable or not. */
+  readonly stillStored: (did: Did) => Promise<boolean>;
   readonly askForSpaces: (grant: NewGrant, did: Did) => Promise<SpacesAnswer>;
   /** Deletes the token set stored for a DID when its ending began (the sign-in lock's `tokenSets.del`). */
   readonly dropTokenSet: (did: Did) => Promise<void>;
@@ -299,11 +294,11 @@ export function createGrant(options: GrantOptions): Grant {
       }
       return { ok: true, result: finished.result };
     },
-    async endIfLast(did, remaining, deadline, afterwards) {
+    async endIfLast(did, remaining, deadline) {
       try {
         await options.scopes.exclusive(did, async () => {
-          if ((await remaining()) === 0) await end(did, deadline);
-          await afterwards?.();
+          if ((await remaining()) > 0 || !(await options.stillStored(did))) return;
+          await end(did, deadline);
         });
       } catch (cause) {
         warn("oauth.revoke_failed")(cause);

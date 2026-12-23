@@ -197,24 +197,22 @@ export function atproto(grant: Grant, returned: (did: Did, signedUp: boolean) =>
           const stored = (session as { did?: unknown }).did;
           const did = typeof stored === "string" ? parseDid(stored) : null;
           const adapter = ctx.context.internalAdapter;
-          if (did !== null) {
-            // The account's other live sessions: Better Auth's `listSessions` returns expired rows unless
-            // `onlyActiveSessions` is set. This session is left out of the count.
-            const others = async () =>
-              (await adapter.listSessions(session.userId, { onlyActiveSessions: true })).filter(
-                (s) => (s as { did?: unknown }).did === did && s.token !== session.token,
-              ).length;
-            try {
-              // The row goes under the account's lock, after the count, so a concurrent sign-out counts it.
-              await grant.endIfLast(did, others, ctx.request?.signal ?? AbortSignal.timeout(15_000), () =>
-                adapter.deleteSession(session.token),
-              );
-            } catch {
-              return { ok: false, reason: "failed" };
-            }
-            return { ok: true };
+          // The browser is out before anything that can wait or fail.
+          try {
+            await adapter.deleteSession(session.token);
+          } catch {
+            return { ok: false, reason: "failed" };
           }
-          await adapter.deleteSession(session.token);
+          if (did === null) return { ok: true };
+          // Better Auth's `listSessions` returns expired rows unless `onlyActiveSessions` is set.
+          const remaining = async () =>
+            (await adapter.listSessions(session.userId, { onlyActiveSessions: true })).filter(
+              (s) => (s as { did?: unknown }).did === did,
+            ).length;
+          // A grant that cannot be ended now is logged there, and the session sweep ends it.
+          await grant
+            .endIfLast(did, remaining, ctx.request?.signal ?? AbortSignal.timeout(15_000))
+            .catch(() => undefined);
           return { ok: true };
         },
       ),

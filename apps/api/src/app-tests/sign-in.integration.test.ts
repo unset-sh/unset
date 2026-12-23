@@ -161,6 +161,7 @@ function standInGrant(lock: ReturnType<typeof createSignInLock<SavedSession>>): 
       return newGrantOf(did);
     },
     endSaved: async () => {},
+    stillStored: (did) => oauthSessionExists(backend, did),
     replaced: createReplacedGrantStore({ pool: backend, sealer, log }),
     askForSpaces: async () => (left === "no" ? "not_allowed" : "allowed"),
     dropTokenSet: async (did) => {
@@ -2316,41 +2317,36 @@ describe("sign-in and session", () => {
     expect(await oauthSessionExists(backend, DID_A)).toBe(false);
   });
 
-  test("a last sign-out whose grant cannot end keeps the session, so the retry ends the grant", async () => {
+  test("a last sign-out whose grant cannot end still signs the browser out, and leaves the grant to the sweep", async () => {
     await signOutEverywhere(DID_B);
     const token = await signIn(DID_B);
     ended.length = 0;
     grantDown = true;
     try {
-      expect((await call("POST", "/auth/sign-out", { headers: bearer(token) })).status).toBe(503);
+      expect((await call("POST", "/auth/sign-out", { headers: bearer(token) })).status).toBe(204);
     } finally {
       grantDown = false;
     }
-    // The session that would carry the retry is still there, and so is the grant.
-    expect(await whoami(token)).toBe(DID_B);
-    expect(await oauthSessionExists(backend, DID_B)).toBe(true);
-    expect((await call("POST", "/auth/sign-out", { headers: bearer(token) })).status).toBe(204);
-    expect(ended).toEqual([DID_B]);
-    expect(await oauthSessionExists(backend, DID_B)).toBe(false);
     expect(await whoami(token)).toBe(401);
+    // What session-sweep.integration.test.ts ends: a stored grant no session names.
+    expect(await oauthSessionExists(backend, DID_B)).toBe(true);
+    expect(ended).toEqual([]);
   });
 
-  test("a sign-out that cannot take the account's lock leaves the other browser signed in, and can be tried again", async () => {
+  test("a sign-out that cannot take the account's lock ends that browser's session, and no other nor the grant", async () => {
     await signOutEverywhere(DID_B);
     const [phone, laptop] = [await signIn(DID_B), await signIn(DID_B)];
     ended.length = 0;
     lockDown = true;
     try {
-      expect((await call("POST", "/auth/sign-out", { headers: bearer(phone) })).status).toBe(503);
+      expect((await call("POST", "/auth/sign-out", { headers: bearer(phone) })).status).toBe(204);
     } finally {
       lockDown = false;
     }
+    expect(await whoami(phone)).toBe(401);
     expect(await whoami(laptop)).toBe(DID_B);
     expect(ended).toEqual([]);
     expect(await oauthSessionExists(backend, DID_B)).toBe(true);
-    expect((await call("POST", "/auth/sign-out", { headers: bearer(phone) })).status).toBe(204);
-    expect(await whoami(phone)).toBe(401);
-    expect(await whoami(laptop)).toBe(DID_B);
   });
 
   test("the last two browsers signing out at once end the grant", async () => {

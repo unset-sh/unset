@@ -392,7 +392,8 @@ So a sign-in fails when the set it found is gone, because the member signed out 
 can sign in again. A set that turns out dead and is deleted in that moment has the same effect.
 
 A sign-out or a deletion never hands the OAuth library another set than the one it began with, or the library would revoke
-it. If a newer set is stored at the end, it fails: a sign-out keeps its session, and a deletion is tried again. For example:
+it. If a newer set is stored at the end, it fails: a sign-out leaves that set alone, and a deletion is tried again. For
+example:
 
 ```mermaid
 sequenceDiagram
@@ -454,8 +455,10 @@ With a server that answers within five seconds, the other replica always gets it
 which costs a retry and never a login. The longest renewal after the token is sent is about 18 seconds, inside the 20 a
 stop allows. If Postgres is away for longer than the table allows, the member signs in again.
 
-A sign-out that cannot take the lock, count the other sessions or end the grant fails and keeps its session, so the member
-can try again. The hourly session sweep ends a grant that no session names once it is an hour old.
+A sign-out ends its browser's session first. It then ends the grant if no other browser of the account is signed in. If
+it cannot take the lock, count the sessions or end the grant, the member is signed out all the same, and the hourly
+session sweep ends the grant. The sweep takes up to 50 grants a run that no live session names and that were stored more
+than an hour ago, and goes on where the last run stopped.
 
 What a sign-in beside the deletion of its account does is under [Account erasure](domains.md#account-erasure).
 

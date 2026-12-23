@@ -48,6 +48,7 @@ const deps = {
   pending: nothing,
   exchange: nothing,
   endSaved: nothing,
+  stillStored: async () => true,
   askForSpaces: nothing,
   scopes,
   resolveHandle,
@@ -268,68 +269,21 @@ describe("grant", () => {
       ...scopes,
       exclusive: async () => Promise.reject(new Error("timeout")),
     };
-    let signedOut = false;
-    const afterwards = async () => void (signedOut = true);
     const lockless = createGrant({ client: fake, ...deps, scopes: broken });
-    const unlocked = lockless.endIfLast(DID, async () => 0, AbortSignal.timeout(1000), afterwards);
+    const unlocked = lockless.endIfLast(DID, async () => 0, AbortSignal.timeout(1000));
     await expect(unlocked).rejects.toThrow("timeout");
     const countless = createGrant({ client: fake, ...deps });
     const failing = async () => Promise.reject(new Error("db down"));
-    const uncounted = countless.endIfLast(DID, failing, AbortSignal.timeout(1000), afterwards);
+    const uncounted = countless.endIfLast(DID, failing, AbortSignal.timeout(1000));
     await expect(uncounted).rejects.toThrow("db down");
     expect(revoked).toEqual([]);
-    expect(signedOut).toBe(false);
   });
 
-  test("end_if_last_runs_afterwards_under_the_lock_only_once_the_grant_is_settled", async () => {
-    const steps: string[] = [];
-    const fake = { revoke: async () => void steps.push("revoke") } as unknown as GrantOptions["client"];
-    const tracing: SignInScopes = {
-      ...scopes,
-      exclusive: async (_did, fn) => {
-        steps.push("lock");
-        const result = await fn(new AbortController().signal);
-        steps.push("unlock");
-        return result;
-      },
-    };
-    const grant = createGrant({ client: fake, ...deps, scopes: tracing });
-    await grant.endIfLast(
-      DID,
-      async () => 0,
-      AbortSignal.timeout(1000),
-      async () => void steps.push("delete row"),
-    );
-    expect(steps).toEqual(["lock", "revoke", "delete row", "unlock"]);
-
-    // Ending the grant failed outright (revoke and drop both failed): the row stays, so a retry can finish.
-    const stuck = createGrant({
-      client: { revoke: async () => Promise.reject(new Error("unreachable")) } as unknown as GrantOptions["client"],
-      ...deps,
-      dropTokenSet: async () => Promise.reject(new Error("db down")),
-    });
-    let deleted = false;
-    const signOut = stuck.endIfLast(
-      DID,
-      async () => 0,
-      AbortSignal.timeout(1000),
-      async () => void (deleted = true),
-    );
-    await expect(signOut).rejects.toThrow("db down");
-    expect(deleted).toBe(false);
-  });
-
-  test("end_if_last_keeps_a_shared_grant_when_only_afterwards_fails", async () => {
+  test("end_if_last_leaves_a_grant_already_gone_alone", async () => {
     const revoked: string[] = [];
     const fake = { revoke: async (did: string) => void revoked.push(did) } as unknown as GrantOptions["client"];
-    const grant = createGrant({ client: fake, ...deps });
-    const signOut = grant.endIfLast(
-      DID,
-      async () => 1,
-      AbortSignal.timeout(1000),
-      async () => Promise.reject(new Error("row delete failed")),
-    );
-    await expect(signOut).rejects.toThrow("row delete failed");
+    const grant = createGrant({ client: fake, ...deps, stillStored: async () => false });
+    await grant.endIfLast(DID, async () => 0, AbortSignal.timeout(1000));
     expect(revoked).toEqual([]);
   });
 
