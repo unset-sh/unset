@@ -165,7 +165,16 @@ describe("a sign-in, with our lexicons published nowhere", () => {
     const m = await signedIn(SCOPE);
     // The PDS writes out who `authority` is when we leave it out; the rest is granted as asked.
     const granted = m.granted.replaceAll(`authority=${m.did}&`, "");
-    expect(granted.split(" ").sort()).toEqual(SCOPE.split(" ").sort());
+    // The PDS may name what a permission holds in another order, which says nothing: its matcher only asks what is there.
+    const held = (scope: string) =>
+      scope
+        .split(" ")
+        .map((each) => {
+          const [name, query = ""] = each.split("?");
+          return `${name}?${query.split("&").sort().join("&")}`;
+        })
+        .sort();
+    expect(held(granted)).toEqual(held(SCOPE));
     for (const type of TYPES) {
       expect(await firstCard(m.space(type), m.did)).toMatchObject({ ok: true });
       expect(await keysOf(m.space(type), m.did, FENCE_COLLECTION)).toHaveLength(2);
