@@ -85,7 +85,6 @@ type Run = {
 function startRunner() {
   type Socket = Bun.ServerWebSocket<{ closed: boolean; answered: PromiseWithResolvers<unknown>; calls: number }>;
   const runs: Run[] = [];
-  const held = new Set<Socket>();
   let answer: object | undefined;
   const server = Bun.serve({
     port: 0,
@@ -104,10 +103,8 @@ function startRunner() {
         };
         if (message.type === "answer") return ws.data.answered.resolve(message.result);
         const end = (outcome: object = { ok: true, value: null }) => {
-          held.delete(ws);
           ws.send(JSON.stringify({ type: "outcome", outcome }));
         };
-        held.add(ws);
         const call = (operation: string, input: object) => {
           ws.data.answered = Promise.withResolvers();
           ws.data.calls += 1;
@@ -126,14 +123,12 @@ function startRunner() {
       },
       close(ws: Socket) {
         ws.data.closed = true;
-        held.delete(ws);
       },
     },
   });
   return {
     url: `http://127.0.0.1:${server.port}`,
     runs,
-    held: () => held.size,
     answerWith: (outcome: object | undefined) => {
       answer = outcome;
     },

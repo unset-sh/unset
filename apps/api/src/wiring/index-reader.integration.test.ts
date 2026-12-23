@@ -6,6 +6,7 @@ import { LockNamespace } from "../libs/postgres/lock.ts";
 import { eraseRows } from "../libs/postgres/test-erasure.ts";
 import type { Pool } from "../libs/postgres/pool.ts";
 import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
+import { endHolders } from "../libs/postgres/test-locks.ts";
 import { type FakeTap, fakeTap } from "../libs/tap/tap.fake.ts";
 import type { Did } from "../shared/identity/index.ts";
 import type { Logger } from "../shared/log/index.ts";
@@ -74,13 +75,7 @@ async function start(options: Partial<IndexReaderOptions> = {}) {
   ends.push(() => stop().then(() => lockPool.close()));
   return { reader, stop };
 }
-const cutLocks = () =>
-  postgres.sql(
-    database,
-    `SELECT pg_terminate_backend(pid) FROM pg_locks WHERE locktype = 'advisory' AND granted AND objsubid = 2
-      AND classid = ${LockNamespace.indexReader}
-      AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`,
-  );
+const cutLocks = () => postgres.sql(database, endHolders(LockNamespace.indexReader, "tap"));
 
 test("one process reads; when it stops, the next takes over and misses nothing", async () => {
   const beats: string[] = [];
