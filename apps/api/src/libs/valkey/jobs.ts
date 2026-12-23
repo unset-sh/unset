@@ -46,7 +46,12 @@ export type Jobs = {
    * not answer. A later success does not lower it, and work that was asked for again after it gave up can count again.
    */
   readonly exhausted: () => Promise<number | undefined>;
-  /** Ends the work: running jobs get their signal and `STOP_WITHIN_MS` to finish. Close the database pools after it. */
+  /**
+   * Ends the work: running jobs get their signal and `STOP_WITHIN_MS` to finish. Close the database pools after it.
+   * `enqueue` still takes requests, for another copy to do.
+   */
+  readonly stopWork: () => Promise<void>;
+  /** `stopWork`, then leaves the queue. Call it once nothing can ask for a run any more. */
   readonly stop: () => Promise<void>;
 };
 
@@ -129,7 +134,9 @@ export function createJobs(options: Options): Jobs {
   const cleans: (() => Promise<void>)[] = [];
   let away = false;
 
-  const restoreAll = () => Promise.all(restores.map((restore) => restore()));
+  const restoreAll = async () => {
+    if (!stopping.signal.aborted) await Promise.all(restores.map((restore) => restore()));
+  };
   // Every failed connection also emits an error; the outage is logged once, at its start.
   producer.on("error", () => undefined);
   consumer.on("error", () => undefined);
@@ -278,8 +285,7 @@ export function createJobs(options: Options): Jobs {
     }
   };
 
-  let stopped: Promise<void> | undefined;
-  const close = async () => {
+  const endWork = async () => {
     clearInterval(timer);
     stopping.abort();
     const late = Promise.withResolvers<boolean>();
@@ -290,8 +296,13 @@ export function createJobs(options: Options): Jobs {
       log.warn("jobs.stop_cut");
       await Promise.race([Promise.allSettled(workers.map((w) => w.disconnect())), Bun.sleep(100)]);
     }
+  };
+  let ended: Promise<void> | undefined;
+  const stopWork = () => (ended ??= endWork());
+  const stop = async () => {
+    await stopWork();
     producer.disconnect();
     consumer.disconnect();
   };
-  return { start, exhausted, stop: () => (stopped ??= close()) };
+  return { start, exhausted, stopWork, stop };
 }
