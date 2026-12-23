@@ -137,7 +137,7 @@ describe("backend accounts", () => {
       await accounts.completeSignIn(
         "code=c&state=s&iss=x",
         NONCE,
-        { userAgent: "Firefox/140.0", address: null },
+        { userAgent: "Firefox/140.0", address: null, held: null },
         deadline(),
       ),
     ).toEqual({
@@ -153,12 +153,15 @@ describe("backend accounts", () => {
       [400, "expired", "login.expired"],
       [400, "state_mismatch", "login.state_mismatch"],
       [400, "account_mismatch", "login.account_mismatch"],
+      [400, "other_account", "login.other_account"],
       [400, "scope_missing", "login.scope_insufficient"],
       [503, "pds_unreachable", "login.pds_unreachable"],
       [502, "failed", "login.failed"],
     ] as const) {
       const refused = over(status, problem(status, code)).accounts;
-      expect(await refused.completeSignIn("code=c", NONCE, { userAgent: null, address: null }, deadline())).toEqual({
+      expect(
+        await refused.completeSignIn("code=c", NONCE, { userAgent: null, address: null, held: null }, deadline()),
+      ).toEqual({
         ok: false,
         code: expected,
       });
@@ -169,12 +172,14 @@ describe("backend accounts", () => {
     for (const token of ["", "é", "a b", "a\r\nb", "a\n", "a\r", "a\u2028", "a;b", "a=b", "=", "a".repeat(1025)]) {
       const { accounts } = over(200, { sessionToken: token, expiresAt: EXPIRES_AT });
       await expect(
-        accounts.completeSignIn("code=c", NONCE, { userAgent: null, address: null }, deadline()),
+        accounts.completeSignIn("code=c", NONCE, { userAgent: null, address: null, held: null }, deadline()),
       ).rejects.toThrow("service.unavailable");
     }
     for (const token of ["opaque-token._~+/==", "/".repeat(1024)]) {
       const { accounts } = over(200, { sessionToken: token, expiresAt: EXPIRES_AT });
-      expect(await accounts.completeSignIn("code=c", NONCE, { userAgent: null, address: null }, deadline())).toEqual({
+      expect(
+        await accounts.completeSignIn("code=c", NONCE, { userAgent: null, address: null, held: null }, deadline()),
+      ).toEqual({
         ok: true,
         token,
         expiresAt: EXPIRES_AT,
@@ -196,7 +201,7 @@ describe("backend accounts", () => {
     ]) {
       const callback = over(200, { sessionToken: TOKEN, expiresAt }).accounts;
       await expect(
-        callback.completeSignIn("code=c", NONCE, { userAgent: null, address: null }, deadline()),
+        callback.completeSignIn("code=c", NONCE, { userAgent: null, address: null, held: null }, deadline()),
       ).rejects.toThrow("service.unavailable");
       const current = over(200, { did: "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa", expiresAt, email: "confirmed" }).accounts;
       await expect(current.memberOf(TOKEN, deadline())).rejects.toThrow("service.unavailable");

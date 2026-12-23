@@ -33,6 +33,8 @@ export const ERROR_MESSAGES: Record<PublicCode, string> = {
   "login.spaces_unsupported":
     "Your account provider doesn't support private spaces yet, and unset needs them. You can still look around without signing in.",
   "login.account_mismatch": "You signed in as a different account than the one you typed. Try again.",
+  "login.other_account":
+    "This browser was signed in to another account. Sign out there first, then sign in here again.",
   "login.deleting":
     "This unset account is still being deleted. You can sign in to start a new one once that has finished.",
   "login.session_ended": "That sign-in ended. Sign in again.",

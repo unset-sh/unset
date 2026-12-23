@@ -53,6 +53,7 @@ export type Sessions = {
     nonce: string,
     userAgent: string | undefined,
     address: string | undefined,
+    held?: string,
   ): Promise<CompleteResult>;
   /** The caller's session, from its `Authorization: Bearer` token; null when there is none or it ended. */
   current(headers: Headers): Promise<{ readonly did: Did; readonly expiresAt: Date } | null>;
@@ -176,10 +177,16 @@ export function createSessions(auth: Auth, options: SessionsOptions): Sessions {
     create: (nonce) => auth.api.atprotoSignUp({ body: { nonce } }),
     // The session keeps the browser's name, never its whole User-Agent, and the address web saw it sign in from. No
     // header goes with the call: it stays a server call with no origin to check.
-    async complete(query, nonce, userAgent, address) {
+    async complete(query, nonce, userAgent, address, held) {
       const device = deviceLabel(userAgent === undefined || userAgent.length > USER_AGENT_MAX ? undefined : userAgent);
       const result = await auth.api.atprotoCallback({
-        body: { query, nonce, device, ...(address === undefined ? {} : { address }) },
+        body: {
+          query,
+          nonce,
+          device,
+          ...(address === undefined ? {} : { address }),
+          ...(held === undefined ? {} : { held }),
+        },
       });
       if (!result.ok) return result;
       // A new grant may hold `account:email` where the last did not, so a sign-in always asks afresh. The sign-in has

@@ -59,6 +59,7 @@ export const COMPLETE_FAILURES = [
   "state_mismatch",
   "account_mismatch",
   "deleting",
+  "other_account",
   "pds_unreachable",
   "failed",
   "scope_missing",
@@ -88,12 +89,15 @@ export type SessionsPort = {
   /**
    * `userAgent`: the member's browser, as web passes it on, named with the session so Security can tell it apart.
    * `address`: the IP address web saw the sign-in come from, when web knows the visitor's own.
+   * `held`: the session token that browser already has. While it is a live session of another account, the sign-in is
+   * refused as `other_account`: one browser is signed in to one account.
    */
   complete(
     query: string,
     nonce: string,
     userAgent: string | undefined,
     address: string | undefined,
+    held?: string,
   ): Promise<{ ok: true; sessionToken: string; expiresAt: Date } | { ok: false; reason: CompleteFailure }>;
   current(headers: Headers): Promise<{ readonly did: Did; readonly expiresAt: Date } | null>;
   /** The caller with their user, for a write that is only theirs to make. Null when there is no session. */

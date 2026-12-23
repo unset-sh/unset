@@ -25,6 +25,7 @@ const COMPLETE = {
   state_mismatch: "login.state_mismatch",
   account_mismatch: "login.account_mismatch",
   deleting: "login.deleting",
+  other_account: "login.other_account",
   pds_unreachable: "login.pds_unreachable",
   failed: "login.failed",
   scope_missing: "login.scope_insufficient",
@@ -113,11 +114,16 @@ export function createSession(client: BackendClient) {
      * The opaque token and expiry for the callback's `query`, when `nonce` is the one the sign-in started with.
      * `browser.userAgent`: the member's browser's, named with the session so Settings › Security can tell it apart.
      * `browser.address`: the address the sign-in came from, where web knows the visitor's own.
+     * `browser.held`: the session token it already has: while that is another account's, the sign-in is refused.
      */
     completeSignIn: (
       query: string,
       nonce: string,
-      { userAgent, address }: { readonly userAgent: string | null; readonly address: string | null },
+      {
+        userAgent,
+        address,
+        held,
+      }: { readonly userAgent: string | null; readonly address: string | null; readonly held: string | null },
       deadline: AbortSignal,
     ) =>
       call(async () => {
@@ -126,7 +132,10 @@ export function createSession(client: BackendClient) {
           { query, nonce, ...(address === null ? {} : { address }) },
           {
             fetch: { signal: deadline },
-            ...(userAgent ? { headers: { "user-agent": userAgent } } : {}),
+            headers: {
+              ...(userAgent ? { "user-agent": userAgent } : {}),
+              ...(held !== null && isSessionToken(held) ? { authorization: `Bearer ${held}` } : {}),
+            },
           },
         );
         if (result.error) return mapped(result.error, COMPLETE);

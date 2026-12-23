@@ -4,7 +4,7 @@
 //
 // TOTP is a step-up method only (confirmations.ts), never a sign-in factor: the two-factor plugin gates only the
 // email, username and phone-number sign-in paths, not a session made here.
-import { createHash } from "node:crypto";
+import { createHash, timingSafeEqual } from "node:crypto";
 import { isIP } from "node:net";
 import type { BetterAuthPlugin, StandardSchemaV1 } from "better-auth";
 import { createAuthEndpoint, sessionMiddleware } from "better-auth/api";
@@ -39,9 +39,17 @@ export const placeholderEmail = (did: Did): string => `${createHash("sha256").up
 const signedToken = async (token: string, secret: string): Promise<string> =>
   `${token}.${await makeSignature(token, secret)}`;
 
+/** The token in a value `signedToken` made with this secret, or null for any other. */
+async function tokenIn(value: string, secret: string): Promise<string | null> {
+  const token = value.slice(0, Math.max(value.lastIndexOf("."), 0));
+  if (token === "") return null;
+  const [given, own] = [Buffer.from(value), Buffer.from(await signedToken(token, secret))];
+  return given.length === own.length && timingSafeEqual(given, own) ? token : null;
+}
+
 export type CompleteResult =
   | { readonly ok: true; readonly sessionToken: string; readonly expiresAt: Date }
-  | { readonly ok: false; readonly reason: FinishFailure | "deleting" };
+  | { readonly ok: false; readonly reason: FinishFailure };
 export type SignOutResult = { readonly ok: true } | { readonly ok: false; readonly reason: "failed" };
 
 /**
@@ -71,11 +79,14 @@ function withNonce<K extends string>(key: K, max: number): StandardSchemaV1<Reco
 /** The longest browser name a session keeps (utils/device-label.ts). */
 const DEVICE_MAX = 100;
 
-type CallbackBody = { query: string; nonce: string; device?: string; address?: string };
+type CallbackBody = { query: string; nonce: string; device?: string; address?: string; held?: string };
+/** The longest session token looked at; a real one is under 100 characters. */
+const HELD_MAX = 512;
 
 /**
- * The callback's body: `withNonce("query")`, the browser's name, and the address web saw it sign in from, a literal IP
- * address with no port. Web sends an address only where it knows the visitor's own.
+ * The callback's body: `withNonce("query")`, the browser's name, the address web saw it sign in from, a literal IP
+ * address with no port, and the session token the browser already holds. Web sends an address only where it knows the
+ * visitor's own.
  */
 const callbackBody: StandardSchemaV1<CallbackBody> = {
   "~standard": {
@@ -85,16 +96,20 @@ const callbackBody: StandardSchemaV1<CallbackBody> = {
       const checked = await withNonce("query", QUERY_MAX)["~standard"].validate(value);
       if (checked.issues) return checked;
       const body = value as Record<string, unknown>;
-      const { device, address } = body;
+      const { device, address, held } = body;
       if (device !== undefined && (typeof device !== "string" || device.length > DEVICE_MAX)) {
         return { issues: [{ message: `device: at most ${DEVICE_MAX} characters` }] };
       }
       if (address !== undefined && (typeof address !== "string" || isIP(address) === 0)) {
         return { issues: [{ message: "address: an IP address" }] };
       }
+      if (held !== undefined && (typeof held !== "string" || held.length > HELD_MAX)) {
+        return { issues: [{ message: `held: at most ${HELD_MAX} characters` }] };
+      }
       return {
         value: {
           ...checked.value,
+          ...(held === undefined ? {} : { held }),
           ...(device === undefined ? {} : { device }),
           ...(address === undefined ? {} : { address }),
         },
@@ -147,8 +162,23 @@ export function atproto(
         { method: "POST", body: callbackBody },
         async (ctx): Promise<CompleteResult> => {
           const adapter = ctx.context.internalAdapter;
-          /** The account of `did`, made on their first sign-in, unless its member's own deletion has not finished. */
+          /** Whether this browser is signed in as someone other than `did`. Throws when that cannot be read. */
+          const heldByOther = async (did: Did): Promise<boolean> => {
+            const token = ctx.body.held === undefined ? null : await tokenIn(ctx.body.held, ctx.context.secret);
+            // Not `getSession`, whose failed read looks like no session (better-auth 1.7.30, api/routes/session).
+            const session = token === null ? undefined : (await adapter.findSession(token))?.session;
+            return (
+              session !== undefined &&
+              new Date(session.expiresAt).getTime() > Date.now() &&
+              (session as { did?: unknown }).did !== did
+            );
+          };
+          /**
+           * The account of `did`, made on their first sign-in, unless its member's own deletion has not finished or the
+           * browser is signed in as someone else, who signs out first.
+           */
           const enter = async (did: Did): Promise<Entry<CompleteResult & { ok: true }>> => {
+            if (await heldByOther(did)) return { ok: false, reason: "other_account" };
             const key = { providerId: PROVIDER_ID, accountId: did };
             let account = await adapter.findAccountByKey(key);
             const signedUp = account === null;

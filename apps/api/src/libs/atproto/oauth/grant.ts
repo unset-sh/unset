@@ -64,13 +64,19 @@ export type StartResult =
 /** What the member's PDS says of private spaces, asked with the new grant (pds/private-space-check.ts). */
 export type SpacesAnswer = "allowed" | "not_allowed" | "unsupported" | "unavailable";
 export type FinishFailure =
-  CallbackFailure | "scope_missing" | "spaces_unsupported" | "state_mismatch" | "account_mismatch" | "deleting";
+  | CallbackFailure
+  | "scope_missing"
+  | "spaces_unsupported"
+  | "state_mismatch"
+  | "account_mismatch"
+  | "deleting"
+  | "other_account";
 /** What a sign-in gave its browser, and how to take that back when the sign-in fails after all. */
 export type Admitted<T> = { readonly result: T; readonly undo: () => Promise<void> };
 /** Whether an account lets its member in: `admit` makes the browser's session. */
 export type Entry<T> =
   | { readonly ok: true; readonly admit: () => Promise<Admitted<T>> }
-  | { readonly ok: false; readonly reason: "failed" | "deleting" };
+  | { readonly ok: false; readonly reason: "failed" | "deleting" | "other_account" };
 export type FinishResult<T> =
   { readonly ok: true; readonly result: T } | { readonly ok: false; readonly reason: FinishFailure };
 
@@ -204,7 +210,7 @@ export function createGrant(options: GrantOptions): Grant {
     did: Did,
     grant: NewGrant,
     enter: (did: Did) => Promise<Entry<T>>,
-  ): Promise<{ ok: true; result: T } | { ok: false; reason: "failed" | "deleting" }> {
+  ): Promise<{ ok: true; result: T } | { ok: false; reason: "failed" | "deleting" | "other_account" }> {
     let known = true;
     const undoing: (() => Promise<void>)[] = [() => endNewGrant(grant, log)];
     const store = async (old: Replaceable<SavedSession> | undefined) => {

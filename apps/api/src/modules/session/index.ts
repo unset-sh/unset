@@ -188,7 +188,9 @@ export function plugin({
             "Wraps Better Auth's `auth.api.atprotoCallback`: it finds or creates the member for the DID the " +
             "authorization server vouched for and starts a Better Auth session tied to that DID's token set. Web " +
             "sends the member's browser's `User-Agent` as this request's own; the session keeps only its browser and " +
-            "system name, and `address`, the IP address web saw the sign-in come from, for about a month.",
+            "system name, and `address`, the IP address web saw the sign-in come from, for about a month. A browser " +
+            "that already has a session sends it as `Authorization: Bearer`: `other_account` while that is a live session " +
+            "of another account, which then stays, and nothing is made for the new one.",
           tags: ["auth"],
         },
       },
@@ -198,6 +200,7 @@ export function plugin({
           body.nonce,
           request.headers.get("user-agent") ?? undefined,
           body.address,
+          /^Bearer (.+)$/i.exec(request.headers.get("authorization") ?? "")?.[1],
         );
         if (result.ok) return { sessionToken: result.sessionToken, expiresAt: result.expiresAt.toISOString() };
         // One branch per status, so each answer is checked against that status's schema; a reason with no status

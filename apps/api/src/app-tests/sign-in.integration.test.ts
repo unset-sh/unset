@@ -2318,6 +2318,76 @@ describe("sign-in and session", () => {
     expect(await oauthSessionExists(backend, DID_A)).toBe(false);
   });
 
+  describe("in a browser that is signed in already", () => {
+    /** The callback's answer for `did` in a browser that holds `held`. */
+    const signInHolding = async (did: Did, held: string) => {
+      const response = await call("POST", "/auth/sign-in/atproto/callback", {
+        body: { query: `code=c&state=s&sub=${did}`, nonce: NONCE },
+        headers: bearer(held),
+      });
+      const { code, sessionToken } = (await response.json()) as { code?: string; sessionToken?: string };
+      return { status: response.status, code, sessionToken };
+    };
+    const sessionsOf = (did: Did) => admin(`SELECT count(*) FROM auth.session WHERE did = '${did}'`);
+
+    test("as someone else: that session stays, and the newcomer gets no session, grant or account", async () => {
+      const held = await signIn(DID_A);
+      await admin(
+        `DELETE FROM auth."user" WHERE id IN (SELECT "userId" FROM auth.account WHERE "accountId" = '${DID_C}')`,
+      );
+      refusedGrants.length = 0;
+      expect(await signInHolding(DID_C, held)).toMatchObject({ status: 400, code: "other_account" });
+      expect(await whoami(held)).toBe(DID_A);
+      expect(await sessionsOf(DID_C)).toBe("0");
+      expect(await oauthSessionExists(backend, DID_C)).toBe(false);
+      expect(await admin(`SELECT count(*) FROM auth.account WHERE "accountId" = '${DID_C}'`)).toBe("0");
+      expect(refusedGrants).toEqual([DID_C]);
+    });
+
+    test("as someone else: the newcomer stays signed in elsewhere, on the grant they had", async () => {
+      const elsewhere = await signIn(DID_B);
+      const before = await admin(`SELECT updated_at FROM app.oauth_session WHERE did = '${DID_B}'`);
+      const held = await signIn(DID_A);
+      ended.length = 0;
+      expect((await signInHolding(DID_B, held)).code).toBe("other_account");
+      expect(await whoami(elsewhere)).toBe(DID_B);
+      expect(await admin(`SELECT updated_at FROM app.oauth_session WHERE did = '${DID_B}'`)).toBe(before);
+      expect(ended).toEqual([]);
+    });
+
+    test("as the same member: they are signed in anew", async () => {
+      const again = await signInHolding(DID_A, await signIn(DID_A));
+      expect(again.status).toBe(200);
+      expect(await whoami(again.sessionToken ?? "")).toBe(DID_A);
+    });
+
+    test("a session that ended, ran out or was never one holds nobody up", async () => {
+      const out = await signIn(DID_A);
+      expect((await call("POST", "/auth/sign-out", { headers: bearer(out) })).status).toBe(204);
+      expect((await signInHolding(DID_B, out)).status).toBe(200);
+      const old = await signIn(DID_A);
+      await admin(`UPDATE auth.session SET "expiresAt" = now() - interval '1 second'
+        WHERE token = '${old.slice(0, old.lastIndexOf("."))}'`);
+      expect((await signInHolding(DID_B, old)).status).toBe(200);
+      const live = await signIn(DID_A);
+      const forged = `${live.slice(0, live.lastIndexOf("."))}.${"A".repeat(43)}=`;
+      for (const token of [forged, "nonsense", "."]) expect((await signInHolding(DID_B, token)).status).toBe(200);
+    });
+
+    test("a session that cannot be read refuses the sign-in", async () => {
+      const held = await signIn(DID_A);
+      await signOutEverywhere(DID_B);
+      await admin('ALTER TABLE auth.session RENAME COLUMN "ipAddress" TO away');
+      try {
+        expect((await signInHolding(DID_B, held)).code).toBe("failed");
+      } finally {
+        await admin('ALTER TABLE auth.session RENAME COLUMN away TO "ipAddress"');
+      }
+      expect(await sessionsOf(DID_B)).toBe("0");
+      expect(await oauthSessionExists(backend, DID_B)).toBe(false);
+    });
+  });
+
   test("a member owns their profile and account before their session exists", async () => {
     // Postgres itself refuses a session for anyone app.member, which every decision asks, does not have yet.
     await admin(`

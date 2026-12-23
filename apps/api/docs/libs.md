@@ -372,7 +372,10 @@ the stored set is touched:
 6. Take the account's turn and read the stored set. If that fails, whatever the reason, the sign-in fails: a set that
    cannot be read now, or not with the keys at hand, may be what other browsers use. So with a key missing or wrong, a
    member who has a grant cannot sign in until the key is back.
-7. Make the browser's session (`admit`).
+7. Refuse while the browser is signed in to another account (`other_account`): one browser, one account, and whoever is
+   in it signs out first. A session that ended counts for nothing, and one that cannot be read fails the sign-in. Then
+   make the browser's session (`admit`). Two callbacks that arrive before either has set its cookie both succeed; the
+   browser keeps the one that lands last, and the other session can be ended under signed-in browsers or runs out.
 8. Store the new set over the old one in one statement, which also puts the old one in `app.replaced_grant`.
 9. Let go of the turn, end the old set at its server and delete its row there.
 

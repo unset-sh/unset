@@ -35,12 +35,14 @@ function browser() {
     return Promise.resolve({ ok: true, url: "https://pds.example/oauth/authorize?request_uri=urn%3Aexample" });
   });
   const spent = new Set<string>();
-  completeSignIn.mockImplementation((query: string, nonce: string) => {
+  completeSignIn.mockImplementation((query: string, nonce: string, { held }: { held: string | null }) => {
     const did = new URLSearchParams(query).get("state") ?? "";
     // As backend: a state that is spent or unknown is gone, so nothing can say whose it was.
     if (spent.has(did) || !started.has(did)) return Promise.resolve({ ok: false, code: "login.expired" });
     if (started.get(did) !== nonce) return Promise.resolve({ ok: false, code: "login.state_mismatch" });
     spent.add(did);
+    if (held !== null && held.startsWith("session-of-") && held !== `session-of-${did}`)
+      return Promise.resolve({ ok: false, code: "login.other_account" });
     return Promise.resolve({ ok: true, token: `session-of-${did}`, expiresAt: "2030-01-01T00:00:00.000Z" });
   });
   const landed = async (run: unknown) => {
@@ -112,26 +114,27 @@ describe("GET /auth/callback", () => {
     await start("waiting");
     expect(await callback(query)).toBe("/login?error=login.expired");
     expect(jar.get(SESSION)).toBe("session-of-used");
+    jar.delete(SESSION);
     expect(await answer("waiting")).toBe("/setup/continue");
     expect(jar.get(SESSION)).toBe("session-of-waiting");
   });
 
-  test("the same answer twice at once signs in once, and the sign-in started since still finishes", async () => {
+  test("the same answer twice at once signs in once, and the sign-in started since is then another account's", async () => {
     const { jar, start, answer } = browser();
     await start("first");
     const both = [answer("first"), answer("first")];
     await start("second");
     expect((await Promise.all(both)).sort()).toEqual(["/login?error=login.expired", "/setup/continue"]);
-    expect(await answer("second")).toBe("/setup/continue");
-    expect(jar.get(SESSION)).toBe("session-of-second");
+    expect(await answer("second")).toBe("/login?error=login.other_account");
+    expect(jar.get(SESSION)).toBe("session-of-first");
   });
 
   test.each([
-    ["signs in", undefined, "session-of-first"],
-    ["is refused", { ok: false, code: "login.consent_denied" }, undefined],
+    ["signs in", undefined, "session-of-first", "/login?error=login.other_account", "session-of-first"],
+    ["is refused", { ok: false, code: "login.consent_denied" }, undefined, "/setup/continue", "session-of-second"],
   ])(
-    "an answer under way that %s after another sign-in started leaves that one waiting",
-    async (_name, held, session) => {
+    "an answer under way that %s after another account's sign-in started: the browser keeps whoever got in first",
+    async (_name, held, session, lands, kept) => {
       const { jar, start, answer } = browser();
       await start("first");
       const go = Promise.withResolvers<void>();
@@ -142,8 +145,9 @@ describe("GET /auth/callback", () => {
       go.resolve();
       await late;
       expect(jar.get(SESSION)).toBe(session);
-      expect(await answer("second")).toBe("/setup/continue");
-      expect(jar.get(SESSION)).toBe("session-of-second");
+      expect(await answer("second")).toBe(lands);
+      expect(jar.get(SESSION)).toBe(kept);
+      expect(signOut).not.toHaveBeenCalled();
     },
   );
 

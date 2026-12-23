@@ -103,6 +103,8 @@ const freshState = () => ({
   }[],
   issued: 0,
   callbackResult: undefined as Record<string, unknown> | undefined,
+  /** The callback vouches for another account than the one this browser is signed in to. */
+  callbackIsOther: false,
   /** When every session ends, as `/me/session` answers it: 3 days from each test. */
   expiresAt: new Date(Date.now() + 3 * 86_400_000).toISOString(),
   /** Set to make every route answer 500, as a backend that has failed. */
@@ -219,12 +221,15 @@ function answer(
   if (method === "POST" && path === "/auth/sign-in/atproto/callback") {
     if (new URLSearchParams(body.query).get("error") === "access_denied") return problem(400, "consent_denied");
     if (!state.started.some((s) => s.nonce === body.nonce)) return problem(400, "state_mismatch");
+    if (state.callbackIsOther) return problem(400, "other_account");
     // Existing issued tokens remain compatible; individual tests also supply other opaque shapes.
     const issued = `${`t${state.issued++}`.padEnd(32, "x")}.${"s".repeat(43)}=`;
     const result = state.callbackResult ?? { sessionToken: issued, expiresAt: state.expiresAt };
     if (typeof result.sessionToken === "string") state.tokens.add(result.sessionToken);
     return json(200, result);
   }
+  if (method === "GET" && decodeURIComponent(path) === `/users/${state.sessionDid}/identity`)
+    return json(200, { did: state.sessionDid, handle: "alice.example.com" });
   if (method === "GET" && decodeURIComponent(path) === `/users/${OTHER}/profile`) {
     return json(200, {
       did: OTHER,
@@ -1139,6 +1144,26 @@ describe("signing in", () => {
     expect(denied.headers.location).toBe("/login?error=login.consent_denied");
     // It may be the one of a sign-in started in another tab since, so it is left to expire.
     expect(cookieLine(denied, "__Host-oauth_nonce")).toBeUndefined();
+  });
+
+  test("another_account_in_a_signed_in_browser_is_told_who_is_signed_in_and_how_to_sign_out", async () => {
+    const browser = await signedIn();
+    const held = browser.jar.get("__Host-sid");
+    browser.jar.set("__Host-oauth_nonce", state.started.at(-1)?.nonce ?? "");
+    state.callbackIsOther = true;
+    const refused = await browser.call("/auth/callback?code=c&state=s");
+    state.callbackIsOther = false;
+    expect(refused.headers.location).toBe("/login?error=login.other_account");
+    expect(browser.jar.get("__Host-sid")).toBe(held);
+    expect(state.calls.some((call) => call.path === "/auth/sign-out")).toBe(false);
+    const page = parsed(await browser.call("/login?error=login.other_account"));
+    const text = page.querySelector("main")?.textContent?.replace(/\s+/g, " ");
+    expect(text).toContain("This browser is signed in as @alice.example.com. Sign out first to use another account.");
+    expect(page.querySelector('form[action="/logout"] button')?.textContent).toContain("Sign out");
+    expect(page.querySelector('input[name="handle"]')).toBeNull();
+    // Once signed out, the form is back.
+    const visitor = parsed(await new Browser().call("/login?error=login.other_account"));
+    expect(visitor.querySelector('input[name="handle"]')).not.toBeNull();
   });
 
   test("a_backend_that_fails_says_so_and_starts_nothing", async () => {

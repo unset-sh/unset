@@ -93,7 +93,7 @@ export function storedTarget(request: Request): string | null {
 /**
  * GET /auth/callback: the query and this browser's nonce go to backend for a session token or a refusal. Without a
  * nonce backend is not asked. `address` is the one a sign-in keeps, null when the edge names none. A refusal returns to
- * the form with its code and touches no session. No answer clears the nonce or the target: by the time it lands, both can
+ * the form with its code and touches no session. A browser signed in as someone else is one: one browser, one account. No answer clears the nonce or the target: by the time it lands, both can
  * be those of a sign-in started since. They expire by themselves, and backend takes each sign-in once.
  * Always throws a 303.
  */
@@ -108,8 +108,9 @@ export async function completeSignIn(
   const nonce = cookieValue(request.headers.get("cookie"), "nonce");
   if (nonce === null || !NONCE.test(nonce)) back("login.state_mismatch");
   if (query === "" || query.length > MAX_QUERY) back("login.expired");
+  const held = cookieValue(request.headers.get("cookie"), "session");
   const completed = await accounts
-    .completeSignIn(query, nonce, { userAgent: request.headers.get("user-agent"), address }, deadline)
+    .completeSignIn(query, nonce, { userAgent: request.headers.get("user-agent"), address, held }, deadline)
     .catch((cause: unknown) => {
       // Kit handles endpoint errors inside resolve; use its HttpError, as logout does, to retain the known status.
       if (cause instanceof AppError) error(cause.status, { message: cause.code });
@@ -119,11 +120,10 @@ export async function completeSignIn(
     log.info("auth.login_denied", { code: completed.code });
     back(completed.code);
   }
-  // A session this browser held before ends now: one browser, one session. Best effort, so a failure here never costs
-  // the member the sign-in; backend's expiry ends it otherwise.
-  const replaced = cookieValue(request.headers.get("cookie"), "session");
-  if (replaced !== null && replaced !== completed.token) {
-    await accounts.signOut(replaced, deadline).catch(() => log.warn("auth.replaced_session_kept", {}));
+  // The same member's session this browser held before ends now: one browser, one session. Best effort, so a failure
+  // here never costs the member the sign-in; backend's expiry ends it otherwise.
+  if (held !== null && held !== completed.token) {
+    await accounts.signOut(held, deadline).catch(() => log.warn("auth.replaced_session_kept", {}));
   }
   putSessionCookie(cookies, completed.token, new Date(completed.expiresAt));
   log.info("auth.login_succeeded", {});
