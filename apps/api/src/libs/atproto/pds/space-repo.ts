@@ -684,7 +684,7 @@ const FENCED_TRIES = 5;
  * (space-fence.ts). The fence is read first and the lease is asked as the batch leaves: whoever holds the lease next
  * writes later than that, and what is still on its way is refused from their first batch on.
  */
-export function createFencedRecords(pdsCall: PdsCall, log: Pick<Logger, "warn">) {
+export function createFencedRecords(pdsCall: PdsCall) {
   /** Ends the fence with `write` in the same batch. Without `write`, and for a delete of what is not there, on its own. */
   const change = async (did: Did, write?: Upsert | Removal) => {
     const result = await pdsCall(
@@ -693,10 +693,6 @@ export function createFencedRecords(pdsCall: PdsCall, log: Pick<Logger, "warn">)
       async (_agent, client) => {
         const space = write?.op === "put" ? await ensureSpace(client, did) : await findSpace(client, did);
         if (space === undefined) return;
-        const plain = async () => {
-          if (write?.op === "put") await putRecord(client, space, write, write.record);
-          else if (write !== undefined) await deleteRecord(client, space, write);
-        };
         for (let tried = 1; ; tried += 1) {
           try {
             const fence = await readFence(client, space);
@@ -705,11 +701,6 @@ export function createFencedRecords(pdsCall: PdsCall, log: Pick<Logger, "warn">)
             return;
           } catch (error) {
             const failure = opFailure(error);
-            // A sign-in from before the fence: as before it, until they sign in again (decision 0024).
-            if (failure.kind === "scope_missing") {
-              log.warn("pds.space_unfenced");
-              return plain();
-            }
             const overtaken = failure.kind === "rejected" && REFUSED_FENCE.has(failure.xrpcError);
             if (!overtaken || tried === FENCED_TRIES) throw error;
           }

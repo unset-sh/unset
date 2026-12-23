@@ -81,6 +81,8 @@ export const ERROR_MESSAGES: Record<PublicCode, string> = {
   "style.sign_in_again": "To save your page's look, unset needs a fresh sign-in. Sign in again, then save.",
   // Nothing was saved (server PUT /me/discoverability records the page's level before it saves).
   "discoverability.unavailable": "Your Search and AI choices could not be read or saved right now. Try again.",
+  "graph.sign_in_again":
+    "Nothing was changed: unset needs a fresh sign-in for this. Sign in again, then try once more.",
   "graph.inbox_missing": "This member can't take requests yet. They will once they next open unset.",
   "graph.blocked": "You can't follow this member or ask to be friends.",
   "graph.requests_closed": "This member isn't taking friend requests from you.",

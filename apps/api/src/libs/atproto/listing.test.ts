@@ -341,7 +341,7 @@ describe("records others wrote in a space", () => {
     const { pdsCall } = memberPds(full(0));
     const { asked, authorized, reader } = await network(pdsCall, (repo) => (repo === STRANGER ? heavy : full(0)));
     const graph = createGraph({
-      own: createFencedRecords(pdsCall, silent),
+      own: createFencedRecords(pdsCall),
       foreign: createForeignSpaceWrites(pdsCall),
       members: createMemberLists(pdsCall, silent),
       reader,

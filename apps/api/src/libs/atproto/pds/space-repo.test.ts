@@ -1039,10 +1039,9 @@ describe("a member's records that a later turn may overtake", () => {
   const [BLOCK, FENCE, OTHER] = ["sh.unset.graph.block", "sh.unset.fence", "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb"];
   const setUp = () => {
     const w = pds();
-    const logged: string[] = [];
-    const own = createFencedRecords(w.pdsCall, { warn: (event) => void logged.push(event) });
+    const own = createFencedRecords(w.pdsCall);
     const fence = () => [...w.state.records.keys()].filter((key) => key.startsWith(FENCE)).toSorted();
-    return { ...w, own, logged, fence, there: () => w.state.records.get(`${BLOCK}/${OTHER}`) };
+    return { ...w, own, fence, there: () => w.state.records.get(`${BLOCK}/${OTHER}`) };
   };
   const block = (n: number) => ({ $type: BLOCK, n });
 
@@ -1109,13 +1108,15 @@ describe("a member's records that a later turn may overtake", () => {
     expect(there()).toEqual(block(2));
   });
 
-  test("go without the fence for a sign-in from before it, and the log says so", async () => {
-    const { own, state, logged } = setUp();
-    state.space = SPACE;
+  test("are neither written nor removed by a sign-in that may not write the fence, which is told so", async () => {
+    const { own, state, there } = setUp();
+    await own.put(DID, BLOCK, OTHER, block(1));
     state.beforeFence = true;
-    expect(await own.put(DID, BLOCK, OTHER, block(1))).toMatchObject({ ok: true });
-    expect(await own.refuseLate(DID)).toMatchObject({ ok: true });
-    expect([state.puts, logged]).toEqual([1, ["pds.space_unfenced", "pds.space_unfenced"]]);
+    const refused = { ok: false, failure: "scope_missing" } as const;
+    expect(await own.put(DID, BLOCK, OTHER, block(2))).toEqual(refused);
+    expect(await own.remove(DID, BLOCK, OTHER)).toEqual(refused);
+    expect(await own.refuseLate(DID)).toEqual(refused);
+    expect([there(), state.puts]).toEqual([block(1), 0]);
   });
 
   test("need no space to have nothing on its way", async () => {

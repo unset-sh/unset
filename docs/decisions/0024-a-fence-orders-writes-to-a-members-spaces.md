@@ -50,11 +50,12 @@ never changes. The other key is a time: when the last batch was made. The space'
 ## Exceptions
 
 - **A sign-in from before the fence.** Its permission names the space's collections one by one, so it may not write this
-  one. The host refuses the batch and writes nothing, and nothing is sent again without the fence: the save answers
-  `scope_missing`, and the member is asked to sign in again.
+  one. The host refuses the batch and writes nothing, and nothing is sent again without the fence, neither a page's
+  batch nor a relationship record: the answer is `scope_missing`, and the member is asked to sign in again.
 
   **This ships only after the staging reset** that ends every sign-in there. Until every sign-in from before the fence
-  has ended, a release with it stops those members from saving to their spaces.
+  has ended, a release with it stops those members from saving to their spaces, and from
+  following, blocking or ending either.
 
 - **The first batch of all, sent just before an account is erased.** The clean-up finds no fence to delete, so nothing
   in the space refuses that batch. The erasure revokes the grant right after the clean-up, and the PDS then answers 401.

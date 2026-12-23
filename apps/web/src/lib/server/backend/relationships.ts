@@ -25,7 +25,7 @@ type VisitorReportCodes = CodesOf<Api["visitor-reports"]["post"]>;
 const GRAPH = {
   no_session: "login.session_ended",
   session_ended: "login.reconnect",
-  scope_missing: "login.scope_insufficient",
+  scope_missing: "graph.sign_in_again",
   forbidden: "profile.forbidden",
   untrusted_origin: "profile.forbidden",
   invalid_request: "graph.unavailable",

@@ -239,6 +239,10 @@ describe("backend relationships characterization", () => {
       ok: false,
       code: "graph.blocked",
     });
+    expect(
+      await over(403, problem(403, "scope_missing")).accounts.setSafety(TOKEN, DID, "block", true, deadline()),
+    ).toEqual({ ok: false, code: "graph.sign_in_again" });
+    expect(messageOf("graph.sign_in_again")).toContain("Sign in again");
     expect(await over(404, problem(404, "not_found")).accounts.identity("fixture.invalid", TOKEN, deadline())).toEqual({
       ok: false,
       code: "http.not_found",

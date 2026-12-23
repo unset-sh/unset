@@ -46,7 +46,8 @@ exclude each other always use the same one.
   sign-out and a deletion with its retries take the lock, and inside it the lease that renewals take. A renewal never waits
   for the lock and holds no connection.
 - **A sign-in from before the fence** saves nothing in a space (decision 0024). Its turn takes the page's lock inside its lease,
-  before anything is read. A turn that can write the fence first waits until nobody holds that lock.
+  before anything is read. A turn that can write the fence first waits until nobody holds that lock. That matters only
+  beside an API copy that still saves without the fence, so the lock can go once none runs.
 - **A page that stays busy** for five seconds answers 503 `busy` with `Retry-After`, and so does any request whose turn
   does not come in time. The member reads that another change is being saved, never that their server is away.
 - **Order:** the page first, then the sign-in, then the erasure. No page work starts inside a sign-in and waits for it.
