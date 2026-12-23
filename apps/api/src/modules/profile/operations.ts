@@ -352,14 +352,20 @@ export function createProfileVisibility(options: VisibilityOptions) {
 
     /**
      * Finishes `held`, a change to the whole page: its level reaches the authorizer, then the page if it is still open
-     * to more. A page that has gone is not made again: only the member's own `set` makes one.
+     * to more. Without a page none is made: one that was deleted stays so, and it cannot be told from a first choice whose
+     * page was never made. The change is then the member's to end (`conflict`), and holds until they choose again, so no
+     * first page is made for more people than they chose.
      */
     async resume(did: Did, held: Narrowing): Promise<boolean> {
       const readAt = await readingNow();
       if (readAt === null || !(await recorded(did, held.level, readAt))) return false;
       const loaded = await load(did);
       if (!loaded.ok) return false;
-      if (loaded.value === null) return (await commitProfileAsIs(store, did, loaded.head))?.ok !== false;
+      if (loaded.value === null) {
+        if ((await commitProfileAsIs(store, did, loaded.head))?.ok === false) return false;
+        await narrowings.update(did, held, { state: "conflict" });
+        return true;
+      }
       // Saved even when the page has the level already: that moves the head, so a wider page still on its way is refused.
       return (await save(did, stricter(readVisibility(loaded.value), held.level), loaded)) === undefined;
     },

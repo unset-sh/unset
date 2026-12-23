@@ -21,7 +21,7 @@ import { narrows, type Visibility } from "../../shared/documents/visibility.ts";
 type PageLevel = {
   /** `stored`: the level the page's record says; null without a page. */
   get(did: Did): Promise<{ readonly ok: true; readonly stored: Visibility | null } | { readonly ok: false }>;
-  /** Finishes `held`, a change to the whole page; false when it could not. */
+  /** Finishes `held`, a change to the whole page, or leaves it to the member without one; false when it could not. */
   resume(did: Did, held: Narrowing): Promise<boolean>;
   /** Records the level the page holds now; false when the page or the authorizer could not answer. */
   sync(did: Did): Promise<boolean>;
