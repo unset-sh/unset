@@ -86,3 +86,25 @@ test("a chat server that does not answer is unavailable; no chat account is null
   expect(typeof down === "object" && down.chatServer).toEqual({ available: false });
   expect(typeof none === "object" && none.chatServer).toBeNull();
 });
+
+test("every record type is in the export, or is left out for a named reason", async () => {
+  const elsewhere: Record<string, string> = {
+    "sh.unset.actor.profile": "public: the PDS's own copy of the repo has it",
+    "sh.unset.actor.style": "public: the PDS's own copy of the repo has it",
+    "sh.unset.community.joinForm": "public, in a community's repo",
+    "sh.unset.gallery": "public: the PDS's own copy of the repo has it",
+    "sh.unset.graph.declaration": "public: the PDS's own copy of the repo has it",
+    "sh.unset.chat.keyBackup": "a key",
+    "sh.unset.graph.followRequest": "written into the other person's inbox",
+    "sh.unset.graph.friendRequest": "written into the other person's inbox",
+    "sh.unset.graph.notice": "written into the other person's inbox",
+  };
+  const lexicons = new URL("../../../../../packages/lexicons/lexicons/", import.meta.url).pathname;
+  const types: string[] = [];
+  for await (const file of new Bun.Glob("sh/unset/**/*.json").scan(lexicons)) {
+    const lexicon = (await Bun.file(lexicons + file).json()) as { id: string; defs: { main?: { type?: string } } };
+    if (lexicon.defs.main?.type === "record") types.push(lexicon.id);
+  }
+  const exported = Object.values(SPACE_COLLECTIONS).flat();
+  expect(types.toSorted()).toEqual([...new Set([...exported, ...Object.keys(elsewhere)])].toSorted());
+});

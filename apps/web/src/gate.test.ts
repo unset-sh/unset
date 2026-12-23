@@ -435,6 +435,49 @@ describe("requests", () => {
     expect((await call("/settings/privacy", { method: "POST", headers })).status).toBe(413);
   });
 
+  // Both pickers send a picture's id and the version of the record they were opened over, as a browser's multipart form.
+  test.each(["/me/avatar", "/communities/riders.example.com/avatar"])(
+    "the_form_the_avatar_picker_sends_to_%s_is_not_too_large",
+    async (path) => {
+      const boundary = `----geckoformboundary${"f".repeat(32)}`;
+      const field = (name: string, value: string) =>
+        `--${boundary}\r\nContent-Disposition: form-data; name="${name}"\r\n\r\n${value}\r\n`;
+      const body = `${field("draft", "6f1c9a2e-0b3d-4c5e-8f7a-1b2c3d4e5f60")}${field("cid", `bafyrei${"a".repeat(52)}`)}--${boundary}--\r\n`;
+      const answer = await call(path, {
+        method: "POST",
+        headers: {
+          origin: ORIGIN,
+          "content-type": `multipart/form-data; boundary=${boundary}`,
+          "content-length": String(Buffer.byteLength(body)),
+        },
+        body,
+      });
+      // Sent to sign in, so the size was accepted.
+      expect([answer.status, answer.headers.location]).toEqual([303, "/login"]);
+    },
+  );
+
+  test.each([
+    // An RSA passkey's answer (2048 bits), with an id of 128 bytes.
+    ["/settings/account?/delete", { answer: "A".repeat(1_400) }],
+    // All the characters the fields let someone type, in a script of three bytes each: the page then says what is too long.
+    ["/settings/profile", { displayName: "界".repeat(640), description: "界".repeat(2_560) }],
+    ["/setup/profile", { displayName: "界".repeat(640), description: "界".repeat(2_560) }],
+  ])("the_longest_form_a_member_can_send_to_%s_is_not_too_large", async (path, fields) => {
+    const body = new URLSearchParams(fields).toString();
+    const answer = await call(path, {
+      method: "POST",
+      headers: {
+        origin: ORIGIN,
+        accept: "text/html",
+        "content-type": "application/x-www-form-urlencoded",
+        "content-length": String(Buffer.byteLength(body)),
+      },
+      body,
+    });
+    expect([answer.status, answer.headers.location]).toEqual([303, "/login"]);
+  });
+
   test("a_form_post_from_another_origin_is_refused_before_the_hook", async () => {
     const answer = await call("/", {
       method: "POST",

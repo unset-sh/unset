@@ -835,6 +835,17 @@ systemctl restart systemd-journald
 caps the disk the journal may take; set it from the VM's free space. `docker logs <container>` still works with this
 driver, and `journalctl CONTAINER_NAME=<container>` reads the same lines.
 
+The notice also says these logs name no member. Our own loggers see to that; for the others it is a setting, which
+`scripts/staging-log-privacy.test.ts` checks. It keeps out what they write for every request; a line from `warn` up can
+still name a member:
+
+- **Postgres** logs a slow statement without its values and a refused row without its key. To find an error, read its code
+  (`23505`), the constraint in its message and the statement below it. A message that quotes a word it could not read still
+  shows that word.
+- **Ozone**, **the group host** and **Tap** log from `warn` up, so a request that was refused leaves no line there. Tap
+  still names the repo it failed to read.
+- **The PDS** logs nothing unless `LOG_ENABLED` is set, and **Traefik** has no access log.
+
 Verify chat sign-in, two-member encrypted messaging, attachments, session restoration, and forbidden Matrix
 routes; verify public PDS discovery, an invited tester OAuth flow, explicit space scopes and record writes.
 Test a failed media-account setup prevents Synapse from starting, then recovery after correcting its inputs.
@@ -846,7 +857,11 @@ Every long-running app container has a Docker health check: the image's `HEALTHC
 `127.0.0.1:${PROBE_PORT:-8081}/health` inside the container. The API answers 503 when a Postgres pool does not
 answer, when OpenFGA decides permissions and is away or on another model ([who decides](#who-decides-permissions)), or when the queue Valkey is older than 9.2 and cannot count the limits. The indexer
 answers 503 when its loop has not turned for 3 minutes; it also needs Postgres and stops beating while Tap's channel is closed. Tap's own check asks its `/health` with the admin password. `docker inspect --format '{{.State.Health.Status}}' <container>` shows the state.
-Compose does not restart an unhealthy container; it only marks it.
+Compose does not restart an unhealthy container; it only marks it. `/health/live`, beside `/health`, answers 200 for as
+long as the process runs, whatever it waits for: the cluster restarts a process by that one alone.
+
+Each process has longer to stop than its slowest work takes, and Compose and the cluster wait for it
+(each app's test of `deployedGraceMs`).
 
 The API and image worker also put `certDaysLeft` in that answer: whole days until their
 internal TLS certificate expires. They and web log `tls.cert_expiring` (warn, `count` = days left) at start and once a

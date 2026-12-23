@@ -33,6 +33,17 @@ describe("probeAnswer", () => {
     expect((await answer(at("/health?x=1"))).status).toBe(503);
   });
 
+  test("a_process_that_cannot_serve_is_still_alive", async () => {
+    let asked = 0;
+    const answer = probeAnswer(() => {
+      asked += 1;
+      return Promise.reject(new Error("store down"));
+    }, "not a certificate");
+    const live = await answer(at("/health/live"));
+    expect([live.status, await live.json(), asked]).toEqual([200, { status: "ok" }, 0]);
+    expect((await answer(at("/health/live", "POST"))).status).toBe(404);
+  });
+
   test("a_ready_that_throws_counts_as_down", async () => {
     const answer = probeAnswer(() => Promise.reject(new Error("store down")));
     expect((await answer(at("/health"))).status).toBe(503);

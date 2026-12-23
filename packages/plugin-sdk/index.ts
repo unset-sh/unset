@@ -3,7 +3,7 @@
 
 import type { EventName, Input, OperationName, Output } from "@unset-sh/plugin-contract";
 
-/** A Core operation's answer: its value, or why it was refused. */
+/** A Core operation's answer: its value, `{}` when it has nothing to say, or why it was refused. */
 export type OperationResult<Value = unknown> =
   | { readonly ok: true; readonly value: Value }
   | {
