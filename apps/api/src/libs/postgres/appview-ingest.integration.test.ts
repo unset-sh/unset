@@ -199,6 +199,13 @@ describe("the index", () => {
     await say(2, true, "active", "n.example");
     expect(await say(3, false, "deactivated")).toBe('{"type":"ack","id":3}');
     expect(await row()).toEqual({ handle: "n.example", active: false, status: "deactivated" });
+    // This one says that the handle no longer holds, and people search must not find them by it.
+    await say(4, false, "deactivated", "handle.invalid");
+    expect(((await row()) as { handle: string | null }).handle).not.toBe("n.example");
+    const event = { id: 5, type: "identity", did: NAMED, handle: "n.example", active: false, status: "" } as const;
+    await store.apply(event);
+    await store.apply({ ...event, handle: null });
+    expect(await row()).toMatchObject({ handle: null });
     expect(refused).toEqual([]);
   });
 

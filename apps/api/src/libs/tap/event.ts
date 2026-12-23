@@ -32,8 +32,9 @@ export type TapEvent =
       readonly id: number;
       readonly type: "identity";
       readonly did: string;
-      /** Null when Tap names none: a status change may come before it has looked up the handle. */
       readonly handle: string | null;
+      /** Tap has not looked up the handle yet, so what is known of it stays. Null alone says that there is none. */
+      readonly handleUnknown?: true;
       readonly active: boolean;
       readonly status: string;
     };
@@ -161,11 +162,22 @@ export function parseEvent(
       !isStorable(i.status)
     )
       return refuse("bad_identity");
-    const named = typeof i.handle === "string" && i.handle !== "" && i.handle.length <= 253 && isStorable(i.handle);
-    const handle = named ? (i.handle as string) : null;
+    const handle =
+      typeof i.handle === "string" && i.handle !== "" && i.handle.length <= 253 && isStorable(i.handle)
+        ? i.handle
+        : null;
+    const unknown = i.handle === "" ? { handleUnknown: true as const } : {};
     return {
       ok: true,
-      event: { id, type: "identity", did: i.did as string, handle, active: i.is_active, status: i.status.slice(0, 64) },
+      event: {
+        id,
+        type: "identity",
+        did: i.did as string,
+        handle,
+        ...unknown,
+        active: i.is_active,
+        status: i.status.slice(0, 64),
+      },
     };
   }
   return refuse("unknown_type");
