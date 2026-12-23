@@ -23,12 +23,14 @@ const cardOf = (value: unknown): Card | undefined =>
  * only the next one can go on. `unproven`: how many pictures stayed that no card is known to show, since the space is not
  * known to have them or a card this version does not know may show them. `stays`: how many no try can move, as unset
  * cannot keep them: another app stored them larger than the largest picture, or in another form. Every later try finds
- * them again, so that the member is told of them for as long as they are there.
+ * them again, so that the member is told of them for as long as they are there. `unfit`: the files of those whose record
+ * did not say so, by blob CID, for `loosePictures` to know them without reading them.
  */
 export type LooseMoved = {
   readonly ended: "done" | "later" | "permission";
   readonly unproven: number;
   readonly stays: number;
+  readonly unfit: readonly string[];
 };
 
 /** How long one try goes on beginning with pictures after its first: the member may be waiting for the save it follows. */
@@ -126,17 +128,21 @@ async function looseIn(narrowings: Narrowed, did: Did, open: Pick<Stored, "image
 
 /**
  * Whether the repo has pictures no public card is known to show: `moves` for those a try takes out of it, `stays` for
- * those none can. Undefined when that cannot be told now.
+ * those none can, `unfit` among them as the last try found them. Undefined when that cannot be told now.
  */
 export async function loosePictures(
   { stores, narrowings }: { readonly stores: Pick<Stores, "public">; readonly narrowings: Narrowed },
   did: Did,
+  unfit: readonly string[] = [],
 ): Promise<{ readonly moves: boolean; readonly stays: boolean } | undefined> {
   const open = await readStore(stores.public, did);
   const loose = open.ok ? await looseIn(narrowings, did, open) : undefined;
-  return loose === undefined
-    ? undefined
-    : { moves: loose.found.length + loose.unsure.length > 0, stays: loose.stays > 0 };
+  if (loose === undefined) return undefined;
+  const moving = loose.found.filter(({ file }) => !unfit.includes(file));
+  return {
+    moves: moving.length + loose.unsure.length > 0,
+    stays: loose.stays + loose.found.length > moving.length,
+  };
 }
 
 /** The space's record of the same file: under the picture's own key, else, when another picture has that key, any. */
@@ -180,7 +186,8 @@ function readdressed(did: Did, loose: readonly Loose[], closed: Stored) {
 
 /**
  * Moves each picture no public card names out of the member's repo, once its copy in the space was read back whole. The
- * space is read again before each commit to it, so no commit carries what another app has changed since.
+ * space is read again before each commit to it, so no commit carries what another app has changed since. `known`: the
+ * `unfit` of the try before; each is read again, and one this try does not come to stays among them.
  */
 export async function moveLoosePictures(
   {
@@ -191,14 +198,24 @@ export async function moveLoosePictures(
     readonly narrowings: Narrowed;
   },
   did: Did,
+  known: readonly string[] = [],
   now: () => number = () => performance.now(),
 ): Promise<LooseMoved> {
   /** The pictures that stay in the repo for now, by address. */
   const unproven = new Set<string>();
+  /** Those whose file was read and cannot be kept, by address. */
+  const unfit = new Map<string, string>();
+  const read = new Set<string>();
   let stays = 0;
-  const end = (ended: LooseMoved["ended"]): LooseMoved => ({ ended, unproven: unproven.size, stays });
+  let unread = known;
+  const end = (ended: LooseMoved["ended"]): LooseMoved => ({
+    ended,
+    unproven: unproven.size,
+    stays: stays + unfit.size,
+    unfit: [...new Set([...unfit.values(), ...unread.filter((file) => !read.has(file))])],
+  });
   /** Whether nothing is left once this try did all it could. */
-  const rest = () => end(unproven.size + stays > 0 ? "later" : "done");
+  const rest = () => end(unproven.size + unfit.size + stays > 0 ? "later" : "done");
   const stopped = (failure: string) => {
     if (failure !== "scope_missing") return end("later");
     for (const { uri } of loose) unproven.add(uri);
@@ -213,6 +230,7 @@ export async function moveLoosePictures(
   const { found } = inRepo;
   for (const uri of inRepo.unsure) unproven.add(uri);
   ({ stays } = inRepo);
+  unread = known.filter((each) => found.some(({ file }) => file === each));
   if (found.length === 0) return rest();
 
   // From here on, as reading long lists must not take the time of every try.
@@ -223,8 +241,13 @@ export async function moveLoosePictures(
   const late = () => now() - began > BEGIN_MS;
   const copied = new Set<string>();
   /** Sends the public file to the space: what the server kept of it, or why it did not. */
-  const send = async ({ record }: Loose) => {
+  const send = async ({ record, file, uri }: Loose) => {
     const bytes = await files.read("public", did, record.rkey, record.cid);
+    if (bytes !== undefined) read.add(file);
+    if (bytes === "unfit") {
+      unfit.set(uri, file);
+      return undefined;
+    }
     return bytes === undefined ? undefined : stores.private.uploadPicture(did, bytes);
   };
   let readdressings = 0;
@@ -232,7 +255,7 @@ export async function moveLoosePictures(
   for (;;) {
     const closed = await readStore(stores.private, did);
     if (!closed.ok) return stopped(closed.failure);
-    const staying = () => loose.filter(({ uri }) => !unproven.has(uri));
+    const staying = () => loose.filter(({ uri }) => !unproven.has(uri) && !unfit.has(uri));
 
     const creates: DocumentWrite[] = [];
     const missing = staying().filter((each) => copyOf(each, closed) === undefined);
@@ -248,6 +271,7 @@ export async function moveLoosePictures(
       }
       copied.add(uri);
       const sent = await send(each);
+      if (unfit.has(uri)) continue;
       if (sent !== undefined && "failure" in sent && sent.failure === "scope_missing") return stopped(sent.failure);
       if (sent?.ok !== true || sent.file.ref.$link !== file) {
         // One that cannot be kept now does not keep the others in the repo.
@@ -287,10 +311,12 @@ export async function moveLoosePictures(
       }
       const copy = copyOf(each, closed) as ListedRecord;
       // Answered only when the space has the very file the record names, and that is the one the repo's names.
-      const isThere = async () => (await files.read("private", did, copy.rkey, copy.cid)) !== undefined;
+      const isThere = async () => typeof (await files.read("private", did, copy.rkey, copy.cid)) === "object";
       // A record without its file, as an account that moved can have, takes the file as soon as it is sent
       // (@atproto/pds 0.6.0 com.atproto.repo.uploadBlob).
-      if (!(await isThere()) && !((await send(each))?.ok === true && (await isThere()))) unproven.add(each.uri);
+      const proven = (await isThere()) || ((await send(each))?.ok === true && (await isThere()));
+      if (unfit.has(each.uri)) continue;
+      if (!proven) unproven.add(each.uri);
       else deletes.push({ op: "delete", collection: IMAGE_COLLECTION, rkey: each.record.rkey });
     }
     if (deletes.length > 0) {

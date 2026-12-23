@@ -18,7 +18,13 @@ import { type PublicReadFailure, readPublicBlob, readPublicRecord } from "./pds/
 
 export type PublicImageResult =
   | { readonly ok: true; readonly bytes: Uint8Array; readonly pixels?: { width: number; height: number } }
-  | PublicReadFailure;
+  | (PublicReadFailure & {
+      /**
+       * The server gave a file, and it is none unset can keep, whatever its record says: too large, no WebP, or not the
+       * one the record names.
+       */
+      readonly unfit?: true;
+    });
 
 export type PublicImageOptions = {
   /** The guarded fetch for the record (bounded to 1 MiB here, as every atproto response). */
@@ -51,7 +57,10 @@ export function createPublicImages(options: PublicImageOptions) {
     did: string,
     rkey: string,
     cid: string,
-  ): Promise<(Extract<PublicImageResult, { ok: true }> & { readonly stored: Uint8Array }) | PublicReadFailure> => {
+  ): Promise<
+    | (Extract<PublicImageResult, { ok: true }> & { readonly stored: Uint8Array })
+    | Extract<PublicImageResult, { ok: false }>
+  > => {
     const service = await serviceOf(did);
     if (!(service instanceof URL)) return service;
     const stored = await readPublicRecord(fetch, service, did, IMAGE_COLLECTION, rkey, cid);
@@ -64,7 +73,7 @@ export function createPublicImages(options: PublicImageOptions) {
     const stripped = (await isRecordFile(parsed.record, file.bytes)) ? stripMetadata(file.bytes) : undefined;
     return stripped?.ok
       ? { ok: true, stored: file.bytes, bytes: stripped.bytes, pixels: parsed.record.aspectRatio }
-      : { ok: false, reason: "failed" };
+      : { ok: false, reason: "failed", unfit: true };
   };
 
   return {

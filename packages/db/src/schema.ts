@@ -458,9 +458,14 @@ export const pictureHash = app.table(
 /**
  * A page whose audiences may hold other copies than it says (apps/api modules/page/copies.ts), written before the
  * copies or their source change. `version` changes with each write, and only the publication that wrote it last ends it.
+ * `unfit`: the pictures still in the repo whose files, by blob CID, the last try read and cannot keep.
  */
 export const pageUnpublished = app.table("page_unpublished", {
   did: did().primaryKey(),
+  unfit: text()
+    .array()
+    .notNull()
+    .default(sql`'{}'::text[]`),
   version: uuid()
     .notNull()
     .default(sql`pg_catalog.gen_random_uuid()`),

@@ -105,7 +105,7 @@ describe("a library image read", () => {
       pixels: { width: 1, height: 1 },
     });
     const other = network({ file: () => new Response(new TextEncoder().encode("RIFF\x08\x00\x00\x00WEBPVP8X")) });
-    expect(await other.images.readStored(DID, RKEY, VERSION)).toEqual({ ok: false, reason: "failed" });
+    expect(await other.images.readStored(DID, RKEY, VERSION)).toEqual({ ok: false, reason: "failed", unfit: true });
   });
 
   test("a_pds_that_answers_another_version_is_not_found", async () => {
@@ -139,7 +139,7 @@ describe("a library image read", () => {
 
   test("other_bytes_than_the_record_names_are_refused", async () => {
     const { images } = network({ file: () => new Response(new TextEncoder().encode("RIFF\x08\x00\x00\x00WEBPVP8X")) });
-    expect(await images.read(DID, RKEY, VERSION)).toEqual({ ok: false, reason: "failed" });
+    expect(await images.read(DID, RKEY, VERSION)).toEqual({ ok: false, reason: "failed", unfit: true });
   });
 
   test("a_directory_that_does_not_answer_is_unavailable", async () => {

@@ -4,7 +4,7 @@ export const PICTURES_PUBLIC =
 
 /** What the member is told of those that unset cannot make private: another app stored them, and no later try changes that. */
 export const PICTURES_STAY =
-  "Some pictures that another app added to your account stay public. They are larger than unset can move, or in a form it can't read, so anyone can still open them outside unset, though unset finds no public card that shows them. To take them away, delete them with that app.";
+  "Some pictures that another app added to your account stay public. They are larger than unset can move, or in a form it can't read, so anyone can still open them outside unset, though unset finds no public card that shows them. To take one away, delete it in Your pictures if it is listed there, or with that app.";
 
 /** Both, as an answer about the member's cards has them; empty when every picture without a public card is private. */
 export const picturesLeft = (answer: { readonly picturesPublic?: boolean; readonly picturesStay?: boolean }): string =>

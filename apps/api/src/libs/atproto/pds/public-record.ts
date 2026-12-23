@@ -12,7 +12,12 @@ import { isRefusal, notFound } from "./pds-errors.ts";
 
 export type PublicReadFailure = { readonly ok: false; readonly reason: "not_found" | "unavailable" | "failed" };
 export type PublicRecord = { readonly ok: true; readonly value: unknown; readonly cid?: string } | PublicReadFailure;
-export type PublicBlob = { readonly ok: true; readonly bytes: Uint8Array } | PublicReadFailure;
+/** `unfit`: the file was longer than the cap of the fetch, so no later read of it ends better. */
+export type PublicBlob =
+  { readonly ok: true; readonly bytes: Uint8Array } | (PublicReadFailure & { readonly unfit?: true });
+
+const tooLong = (error: unknown): boolean =>
+  error instanceof XrpcFetchError && error.cause instanceof NetGuardError && error.cause.code === "egress.too_large";
 
 /** What the guard or bounded-fetch.ts refused, so asking again changes nothing. */
 const refused = (cause: unknown): boolean =>
@@ -74,6 +79,6 @@ export async function readPublicBlob(fetch: Fetch, service: URL, did: string, ci
     const { body } = await publicClient(fetch, service).getBlob(did as DidString, cid);
     return { ok: true, bytes: body };
   } catch (error: unknown) {
-    return publicReadFailure(error, "BlobNotFound");
+    return { ...publicReadFailure(error, "BlobNotFound"), ...(tooLong(error) ? { unfit: true } : {}) };
   }
 }

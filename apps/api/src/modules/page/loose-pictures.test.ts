@@ -71,17 +71,19 @@ function store({ images = [], cards = [] }: Held) {
   return { repo: repo as CardRepo, commits, records, put, meets };
 }
 
-type Bytes = Uint8Array | undefined;
+type Bytes = Uint8Array | "unfit" | undefined;
 const all: Bytes = new Uint8Array(4);
 async function move(
   open: Held,
   closed: Held,
   {
     read = () => all,
+    known = [],
     now = () => 0,
     meet,
   }: {
     readonly read?: (store: "public" | "private", rkey: string) => Bytes;
+    readonly known?: readonly string[];
     /** Left out, no time passes. */
     readonly now?: () => number;
     readonly meet?: (stores: Record<"repo" | "space", ReturnType<typeof store>>) => void;
@@ -93,12 +95,13 @@ async function move(
   const ended = await moveLoosePictures(
     { stores: { public: repo.repo, private: space.repo }, files, narrowings: { of: async () => [] } },
     DID,
+    known,
     now,
   );
   return { ended, repo: repo.commits, space: space.commits, kept: space.records };
 }
 const gone = (rkey: string): DocumentWrite => ({ op: "delete", collection: IMAGE, rkey });
-const DONE = { ended: "done", unproven: 0, stays: 0 } as const;
+const DONE = { ended: "done", unproven: 0, stays: 0, unfit: [] } as const;
 const many = (count: number) => Array.from({ length: count }, (_, at) => `p${String(at).padStart(3, "0")}`);
 
 describe("moveLoosePictures", () => {
@@ -189,7 +192,7 @@ describe("moveLoosePictures", () => {
       return { ended, repo, told: await loosePictures({ stores, narrowings: { of: async () => [] } }, DID) };
     };
     const STAYS = {
-      ended: { ended: "later" as const, unproven: 1, stays: 0 },
+      ended: { ended: "later" as const, unproven: 1, stays: 0, unfit: [] },
       repo: [],
       told: { moves: true, stays: false },
     };
@@ -222,6 +225,28 @@ describe("moveLoosePictures", () => {
           told: { moves: true, stays: false },
         });
     });
+  });
+
+  test("leaves one whose file turns out unfit, in either store's list, moves the others, and knows it from then on", async () => {
+    const images = [picture("a", OTHER_FILE), picture("b")];
+    const told = (unfit: readonly string[]) =>
+      loosePictures({ stores: { public: store({ images }).repo }, narrowings: { of: async () => [] } }, DID, unfit);
+    const read = (at: string, rkey: string) => (rkey !== "a" ? all : at === "public" ? "unfit" : undefined);
+    const ended = { ended: "later", unproven: 0, stays: 1, unfit: [OTHER_FILE] };
+    expect(await move({ images }, {}, { read })).toMatchObject({ ended, repo: [[gone("b")]] });
+    // The space has a record of it, whose file no more is one.
+    expect(await move({ images }, { images }, { read })).toMatchObject({ ended, repo: [[gone("b")]] });
+    expect(await told([])).toEqual({ moves: true, stays: false });
+    expect(await told([OTHER_FILE])).toEqual({ moves: true, stays: true });
+    expect(await told([OTHER_FILE, FILE])).toEqual({ moves: false, stays: true });
+  });
+
+  test("reads one that was unfit again at each try, and keeps it once its server gives the right file", async () => {
+    const images = [picture("a")];
+    expect(await move({ images }, {}, { known: [FILE] })).toMatchObject({ ended: DONE, repo: [[gone("a")]] });
+    // Not read this time, it stays among them; one that is no longer here does not.
+    const away = await move({ images }, {}, { known: [FILE, OTHER_FILE], read: () => undefined });
+    expect(away.ended).toEqual({ ended: "later", unproven: 1, stays: 0, unfit: [FILE] });
   });
 
   test("leaves a picture unset cannot keep, moves the others, and tells the two apart", async () => {

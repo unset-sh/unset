@@ -455,7 +455,10 @@ export function plugin({
                 await pageChanges.enqueue(did);
                 return moveInside(moves, did, rkey, cid);
               },
-              readPicture: (...asked) => moves.files.read(...asked),
+              readPicture: async (...asked) => {
+                const file = await moves.files.read(...asked);
+                return file === "unfit" ? undefined : file;
+              },
             },
             session.did,
             body.documents,

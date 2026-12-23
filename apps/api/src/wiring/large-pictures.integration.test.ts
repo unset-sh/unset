@@ -79,8 +79,11 @@ beforeEach(async () => {
 });
 afterEach(() => pds.stop());
 
-/** A member whose public page has one card with one picture, `bytes`, as an app wrote them, and a friend of theirs. */
-async function world(bytes: Uint8Array<ArrayBuffer>) {
+/**
+ * A member whose public page has one card with one picture, `bytes`, as an app wrote them, and a friend of theirs.
+ * `size`: what the picture's record says of its file.
+ */
+async function world(bytes: Uint8Array<ArrayBuffer>, size = bytes.length) {
   const log = createLogger({ service: "backend", commit: "a".repeat(40), env: "test", write: () => undefined });
   const [owner, friend, stranger] = [await pds.newMember(), await pds.newMember(), await pds.newMember()];
   const { did } = owner;
@@ -193,10 +196,10 @@ async function world(bytes: Uint8Array<ArrayBuffer>) {
     headers: { authorization: owner.bearer, "content-type": "image/webp" },
     body: bytes,
   });
-  const { blob } = (await sent.json()) as { blob: { ref: { $link: string } } };
+  const { blob } = (await sent.json()) as { blob: { ref: { $link: string }; size: number } };
   const picture = {
     $type: IMAGE_COLLECTION,
-    image: blob,
+    image: { ...blob, size },
     aspectRatio: { width: 1, height: 1 },
     createdAt: NOW,
   };
@@ -209,24 +212,25 @@ async function world(bytes: Uint8Array<ArrayBuffer>) {
     rkey,
     record: { $type: collection, ...record },
   });
-  const head = await open.latestCommit(did);
-  if (!head.ok) throw new Error(head.failure);
-  const written = await open.applyWrites(
-    did,
-    [
-      create(IMAGE_COLLECTION, PICTURE, picture),
-      create(CARD_COLLECTION, CARD, {
-        content: { $type: "sh.unset.card.pictures", images: [{ image, alt: "" }] },
-      }),
-      create(PAGE_COLLECTION, MAIN_PAGE, {
-        createdAt: NOW,
-        visibility: "public",
-        cards: [{ uri: `at://${did}/${CARD_COLLECTION}/${CARD}` }],
-      }),
-    ],
-    head.cid,
-  );
-  if (!written.ok) throw new Error(written.failure);
+  const write = async (writes: readonly DocumentWrite[]) => {
+    const head = await open.latestCommit(did);
+    if (!head.ok) throw new Error(head.failure);
+    const written = await open.applyWrites(did, writes, head.cid);
+    if (!written.ok) throw new Error(written.failure);
+  };
+  // A server refuses a wrong size in the first record of a file, and takes it once a true one named the file.
+  await write([create(IMAGE_COLLECTION, PICTURE, { ...picture, image: blob })]);
+  await write([
+    { op: "update", collection: IMAGE_COLLECTION, rkey: PICTURE, record: picture },
+    create(CARD_COLLECTION, CARD, {
+      content: { $type: "sh.unset.card.pictures", images: [{ image, alt: "" }] },
+    }),
+    create(PAGE_COLLECTION, MAIN_PAGE, {
+      createdAt: NOW,
+      visibility: "public",
+      cards: [{ uri: `at://${did}/${CARD_COLLECTION}/${CARD}` }],
+    }),
+  ]);
   /** The page job's try. */
   const work = () => cards.levelTurns.run(did, () => cards.finishPage(did));
   await work();
@@ -294,13 +298,34 @@ test("a large picture on a card for friends is shown to a friend and to nobody e
   expect(await w.picture(null)).toBe(named(bytes));
 }, 60_000);
 
-test("a picture another app stored larger than unset reads stays when its card is closed, and the member is told so", async () => {
-  const w = await world(webp(LARGEST_PICTURE_BYTES + 100_000));
-  expect(await w.told()).toEqual(NOTHING);
-  const told = { picturesPublic: undefined, picturesStay: true };
-  expect(await w.show("only-me")).toMatchObject({ visibility: "only-me", picturesStay: true });
-  expect(await w.told()).toEqual(told);
-  await w.work();
-  expect(await w.told()).toEqual(told);
-  expect(await w.fileIsPublic()).toBe(true);
-}, 60_000);
+/** Bytes that are no picture, which another app stored and called a WebP. */
+const NO_PICTURE = new TextEncoder().encode("GIF89a, or anything else");
+
+test.each([
+  ["larger than unset reads", webp(LARGEST_PICTURE_BYTES + 100_000), undefined],
+  ["larger than unset reads, and called small in its record,", webp(LARGEST_PICTURE_BYTES + 100_000), 1_000],
+  ["that is none, though its record says so,", NO_PICTURE, undefined],
+] as const)(
+  "a picture %s stays when its card is closed or deleted, and the member is told so",
+  async (_what, bytes, size) => {
+    const told = { picturesPublic: undefined, picturesStay: true };
+    const closed = await world(bytes, size);
+    expect(await closed.told()).toEqual(NOTHING);
+    const answer = await closed.show("only-me");
+    expect(answer).toMatchObject({ visibility: "only-me", picturesStay: true });
+    expect(answer).not.toHaveProperty("unfinished");
+    expect(answer).not.toHaveProperty("picturesPublic");
+    expect(await closed.told()).toEqual(told);
+    await closed.work();
+    expect(await closed.told()).toEqual(told);
+    expect(await closed.fileIsPublic()).toBe(true);
+    // Opened again, the card shows as much as before, and nothing is left without one.
+    expect(await closed.show(null)).not.toHaveProperty("unfinished");
+    expect(await closed.told()).toEqual(NOTHING);
+
+    const deleted = await world(bytes, size);
+    await deleted.remove();
+    expect(await deleted.told()).toEqual(told);
+  },
+  60_000,
+);

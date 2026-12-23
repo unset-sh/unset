@@ -45,11 +45,12 @@ export type Stores = { readonly public: CardRepo; readonly private: CardRepo };
 
 /**
  * A picture's file, read from the store holding library image record `rkey` at `cid`: the very file the record names, or
- * undefined. From the public repo it is the file as it is kept there, so that the space stores it under the same CID.
+ * undefined. `unfit`: the repo's server gave a file unset cannot keep, whatever the record says of it: too large, no WebP,
+ * or another one than the record names. From the public repo it is the file as it is kept there, so that the space stores it under the same CID.
  * From the space it comes without its metadata, which may say where a photo was taken: what is made public is that file.
  */
 export type PictureFiles = {
-  read(store: keyof Stores, did: Did, rkey: string, cid: string): Promise<Uint8Array | undefined>;
+  read(store: keyof Stores, did: Did, rkey: string, cid: string): Promise<Uint8Array | "unfit" | undefined>;
 };
 
 type ReadFile = (
@@ -57,13 +58,14 @@ type ReadFile = (
   rkey: string,
   cid: string,
   viewer: Did,
-) => Promise<{ readonly ok: true; readonly bytes: Uint8Array } | { readonly ok: false }>;
+) => Promise<{ readonly ok: true; readonly bytes: Uint8Array } | { readonly ok: false; readonly unfit?: true }>;
 
 /** PictureFiles over a reader for each store: the public library's and the member's personal space's, read as them. */
 export const pictureFiles = (read: { readonly public: ReadFile; readonly private: ReadFile }): PictureFiles => ({
   async read(store, did, rkey, cid) {
     const file = await read[store](did, rkey, cid, did);
-    return file.ok ? file.bytes : undefined;
+    if (file.ok) return file.bytes;
+    return file.unfit === true ? "unfit" : undefined;
   },
 });
 
@@ -204,7 +206,7 @@ async function carriedImages(stores: Stores, from: keyof Stores, did: Did, value
  * Card `value` as written to `to`: each picture it names in `from` is named by a record of the same file in `to`, the
  * one already there or a copy made here, under the key it has if that is free. A private picture is only made public as
  * the version the card names. A public one replaced meanwhile goes along as it is: everyone could see it already, and
- * it must not keep a card from closing. A card
+ * it must not keep a card from closing; nor does one whose file unset cannot keep, which stays where it is. A card
  * the new addresses would break, such as a text too long by them, is refused before anything is written.
  */
 async function carryPictures(
@@ -222,7 +224,8 @@ async function carryPictures(
   const free = (uri: string) => ![...found.moved.values()].some((each) => each.uri === uri);
   for (const { uri, record, file, taken } of found.missing) {
     const bytes = await files.read(from, did, record.rkey, record.cid);
-    if (bytes === undefined) return { ok: false, reason: "failed" };
+    if (bytes === "unfit" && from === "public") continue;
+    if (bytes === undefined || bytes === "unfit") return { ok: false, reason: "failed" };
     const sent = await to.uploadPicture(did, bytes);
     if (!sent.ok) return { ok: false, reason: "failure" in sent ? sent.failure : "failed" };
     const kept = sent.file.ref.$link;
@@ -299,7 +302,7 @@ async function isOpened(stores: Stores, files: PictureFiles, did: Did, open: Ent
     if (original === undefined || file === undefined || made === undefined) return false;
     if (made !== file) {
       const bytes = await files.read("private", did, original.rkey, original.cid);
-      if (bytes === undefined || !(await isSent(made, file, bytes))) return false;
+      if (bytes === undefined || bytes === "unfit" || !(await isSent(made, file, bytes))) return false;
     }
     moved.set(use.uri, to);
   }

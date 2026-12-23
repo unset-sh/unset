@@ -184,7 +184,7 @@ describe("a public file", () => {
 
   test("over the cap of its fetch has failed", async () => {
     send(new Uint8Array(FILE_CAP + 1));
-    expect(await file()).toEqual({ ok: false, reason: "failed" });
+    expect(await file()).toEqual({ ok: false, reason: "failed", unfit: true });
   });
 
   test("the PDS does not hold is not found, and one it cannot send now is not", async () => {

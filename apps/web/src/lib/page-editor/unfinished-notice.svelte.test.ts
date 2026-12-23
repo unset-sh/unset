@@ -195,7 +195,7 @@ test("a card made private while a picture of it is still public never says that 
 });
 
 const PICTURES_STAY =
-  "Some pictures that another app added to your account stay public. They are larger than unset can move, or in a form it can't read, so anyone can still open them outside unset, though unset finds no public card that shows them. To take them away, delete them with that app.";
+  "Some pictures that another app added to your account stay public. They are larger than unset can move, or in a form it can't read, so anyone can still open them outside unset, though unset finds no public card that shows them. To take one away, delete it in Your pictures if it is listed there, or with that app.";
 
 test("pictures of another app that unset cannot make private are said to stay, and why, with no promise", () => {
   show([], [], false, true);
