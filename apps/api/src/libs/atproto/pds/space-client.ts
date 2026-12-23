@@ -234,12 +234,6 @@ export async function createSpace(
   return answer.body.space;
 }
 
-/** Replaces the policy of a space of the account's own. */
-export async function updateSpace(client: Client, space: string, policy: { readonly $type: string }): Promise<void> {
-  const body = { space, policy } as unknown as lexicons.com.atproto.space.updateSpace.$InputBody;
-  await client.xrpc(spaces.updateSpace, { ...UNCHECKED, body });
-}
-
 const isSpaceOf = (did: Did, type: SpaceType, space: unknown): space is SpaceAddress => {
   const at = `at:space/${did}/${type}/`;
   return typeof space === "string" && space.startsWith(at) && space.length > at.length;

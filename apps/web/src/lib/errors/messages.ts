@@ -163,6 +163,8 @@ export const ERROR_MESSAGES: Record<PublicCode, string> = {
   "plugins.sign_in_again":
     "To add a plugin or give it more permissions, sign out and sign in again, then come back within ten minutes.",
   "plugins.setting_invalid": "One of the options is not a value this plugin takes. Check them and save again.",
+  "plugins.settings_changed":
+    "This plugin was added again or changed since you opened this page, so your options were not saved. Reload the page and check them.",
   "plugins.settings_full": "This plugin has stored as much as it may for you, so your options could not be saved.",
   "plugins.settings_unavailable": "This plugin's options can't be read or saved right now. Try again.",
   "account.changed":

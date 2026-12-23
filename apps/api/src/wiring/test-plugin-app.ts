@@ -8,12 +8,14 @@ import { createPlugins } from "../modules/plugins/broker.ts";
 import { memoryData } from "../modules/plugins/test-ports.ts";
 import { createPluginRunner } from "../libs/plugin-sandbox/index.ts";
 import { createPostgresAuthorizer } from "../libs/postgres/authorizer.ts";
+import { createNotificationStore } from "../libs/postgres/notification-store.ts";
 import { createPluginInstallations } from "../libs/postgres/plugin-installations.ts";
 import { createPool } from "../libs/postgres/pool.ts";
 import type { ValkeyOptions } from "../libs/valkey/client.ts";
 import { createJobs } from "../libs/valkey/jobs.ts";
 import { createLogger } from "../shared/log/index.ts";
 import { wirePluginEvents } from "./plugin-events.ts";
+import { pluginNotices } from "./plugin-notices.ts";
 
 export type PluginAppOptions = {
   readonly postgres: Connection;
@@ -21,10 +23,16 @@ export type PluginAppOptions = {
   readonly prefix: string;
   /** Where the test's plugin runner listens. */
   readonly runner: string;
+  /** The inbox of each member who has one here, by DID. */
+  readonly users?: Readonly<Record<string, string>>;
+  /** How long the queue keeps a job that was done. */
+  readonly keepDoneMs?: number;
 };
 
 export const CHANGED = "sh.unset.plugin.event.profileChanged";
 export const READ = "sh.unset.plugin.storage.read";
+export const AUTHOR = "did:web:unset.sh";
+export const NOTIFY = "sh.unset.plugin.notify";
 /** The plugins Core offers here; each run is sent under its plugin's name. */
 export const PLUGINS = ["notes", "feed"] as const;
 
@@ -33,7 +41,14 @@ if (import.meta.main) {
   const write = (line: string) => process.stdout.write(line);
   const log = createLogger({ service: "backend", commit: "a".repeat(40), env: "test", write });
   const pool = createPool({ connection: options.postgres, service: "plugin-app", max: 4, connectTimeoutS: 5 });
-  const jobs = createJobs({ valkey: options.valkey, log, prefix: options.prefix, lockMs: 1_000, restoreEveryMs: 500 });
+  const jobs = createJobs({
+    valkey: options.valkey,
+    log,
+    prefix: options.prefix,
+    lockMs: 1_000,
+    restoreEveryMs: 500,
+    ...(options.keepDoneMs === undefined ? {} : { keepDoneMs: options.keepDoneMs }),
+  });
   const installations = createPluginInstallations(pool);
   const nothing = () => Promise.reject(new Error("not asked for here"));
   const plugins = createPlugins({
@@ -42,7 +57,13 @@ if (import.meta.main) {
         Promise.resolve(
           PLUGINS.map((name) => ({
             package: name,
-            manifest: { name, title: name, operations: [CHANGED, READ], settings: [] } as unknown as Manifest,
+            manifest: {
+              name,
+              author: AUTHOR,
+              title: name,
+              operations: [CHANGED, READ, NOTIFY],
+              settings: [],
+            } as unknown as Manifest,
             backend: "b",
             ui: "u",
           })),
@@ -55,7 +76,12 @@ if (import.meta.main) {
     authorizer: createPostgresAuthorizer({ pool, log, timeoutMs: 2_000 }),
     core: {
       readProfile: nothing,
-      notify: nothing,
+      notify: pluginNotices({
+        memberUser: (did) => Promise.resolve(options.users?.[did] ?? null),
+        store: createNotificationStore(pool),
+        limit: () => Promise.resolve(true),
+        choose: () => Promise.resolve({ show: true, badge: true }),
+      }),
       saveBookmark: nothing,
       listBookmarks: nothing,
       removeBookmark: nothing,
@@ -65,12 +91,21 @@ if (import.meta.main) {
     mayOpen: () => Promise.resolve("allow"),
     data: memoryData(new Map()),
   });
-  const raise = wirePluginEvents({ log, installations, plugins }, jobs);
-  process.on("SIGTERM", () => void jobs.stop().then(() => process.exit(0)));
+  const events = wirePluginEvents({ log, installations, plugins }, jobs);
+  // As main.ts stops.
+  process.on("SIGTERM", () => {
+    const stop = async () => {
+      await jobs.stopWork();
+      await events.raised();
+      await jobs.stop();
+      process.exit(0);
+    };
+    void stop();
+  });
   // An event raised before the queue was first reached is dropped, as in an outage.
   while ((await jobs.exhausted()) === undefined) await Bun.sleep(20);
   for await (const line of console) {
     const [member = "", at = ""] = line.split("/");
-    raise(parseDid(member) as Did, CHANGED, new Date(at));
+    events.raise(parseDid(member) as Did, CHANGED, new Date(at));
   }
 }

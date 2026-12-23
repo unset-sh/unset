@@ -4,8 +4,7 @@
 // libs/plugin-store test the real ones, and apps/plugin-runner tests each isolate's limits. Fails, never skips,
 // without OpenFGA.
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { mkdtemp, readdir, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { type Did, parseDid } from "../../shared/identity/index.ts";
 import { asUser } from "../../shared/identity/test-user.ts";
@@ -23,6 +22,8 @@ import { lexiconCheckedCall } from "../../shared/xrpc-output.ts";
 import { createOpenFgaAuthz } from "../openfga/index.ts";
 import { createPluginCatalog } from "../plugin-store/catalog.ts";
 import { createPluginRunner } from "./index.ts";
+import { memoryData } from "../../modules/plugins/test-ports.ts";
+import { startTestRunner, type TestRunner } from "./test-runner.ts";
 
 /** Core's bookmark operations for a test that calls none of them. */
 const noBookmarks = {
@@ -34,7 +35,6 @@ const noBookmarks = {
 
 const url = process.env.FGA_URL ?? "http://127.0.0.1:8080";
 const key = process.env.FGA_KEY ?? "local-only-openfga-key";
-const RUNNER = join(import.meta.dirname, "../../../../plugin-runner/src/main.ts");
 const WRITE_MODEL = join(import.meta.dirname, "../../../../../packages/authz/src/openfga/write-model.ts");
 const FIXTURES = join(import.meta.dirname, "../../../../plugin-runner/src/fixtures");
 
@@ -47,17 +47,7 @@ let access: ReturnType<typeof createOpenFgaAuthz>;
 const files = new Map<string, string>();
 const packages = { file: async (hash: string) => files.get(hash) ?? null };
 let catalogIds: string[] = [];
-/** A port the system has just handed out and nothing holds, for the runner, which takes its port from LISTEN_PORT. */
-const freePort = () => {
-  const probe = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => new Response() });
-  const free = probe.port;
-  if (free === undefined) throw new Error("no free port");
-  void probe.stop(true);
-  return free;
-};
-let port = 0;
-let runnerProcess: ReturnType<typeof Bun.spawn> | undefined;
-let runnerTmp = "";
+let runnerProcess: TestRunner | undefined;
 const records = new Map<string, InstallationState>();
 const store: InstallationStore = {
   list: async (did) =>
@@ -90,7 +80,7 @@ const storePackage = async (fixture: string): Promise<string> => {
 
 /** The runner's client, with every answer to a plugin's call held to the method's output lexicon. */
 const checkedRunner = (timeoutMs: number): PluginRunner => {
-  const runner = createPluginRunner({ url: `http://127.0.0.1:${port}`, timeoutMs });
+  const runner = createPluginRunner({ url: runnerProcess?.url ?? "", timeoutMs });
   return {
     timeoutMs,
     run: (plugin, module, input, call) => runner.run(plugin, module, input, lexiconCheckedCall(call)),
@@ -108,6 +98,7 @@ const plugins = (timeoutMs = 10_000, authorizer = () => access.authorizer) =>
     blockedBy: async () => false,
     mayOpen: async () => "allow",
     core: { readProfile: (m, p) => core.readProfile(m, p), notify: async () => "sent", ...noBookmarks },
+    data: memoryData(new Map()),
   });
 
 const readProfile = (did?: string) => ({
@@ -142,35 +133,12 @@ beforeAll(async () => {
   await access.facts.recordProfileVisibility(BOB, "public");
   await access.facts.recordProfileVisibility(CAROL, "owner-only");
 
-  port = freePort();
-  runnerTmp = await mkdtemp(join(tmpdir(), "runner-it-"));
-  runnerProcess = Bun.spawn(["bun", RUNNER], {
-    env: {
-      PATH: process.env.PATH ?? "",
-      TMPDIR: runnerTmp,
-      UNSET_ENV: "test",
-      UNSET_SERVICE: "plugin-runner",
-      UNSET_COMMIT: "a".repeat(40),
-      LISTEN_PORT: String(port),
-    },
-    stdout: "ignore",
-  });
-  for (let tries = 0; ; tries += 1) {
-    if ((await fetch(`http://127.0.0.1:${port}/health`).catch(() => null))?.ok === true) break;
-    if (tries > 50) throw new Error("the plugin runner did not start");
-    await Bun.sleep(100);
-  }
+  runnerProcess = await startTestRunner();
   catalogIds = [await storePackage("driver")];
 }, 120_000);
 
 afterAll(async () => {
-  runnerProcess?.kill("SIGTERM");
-  expect(await runnerProcess?.exited).toBe(0);
-  const left = Bun.spawnSync(["pgrep", "-f", `workerd serve ${runnerTmp}/`])
-    .stdout.toString()
-    .trim();
-  await rm(runnerTmp, { recursive: true, force: true });
-  expect(left).toBe("");
+  expect(await runnerProcess?.stop()).toEqual({ exitCode: 0, left: "" });
 });
 
 beforeEach(async () => {
@@ -245,22 +213,22 @@ describe("the plugin boundary", () => {
     });
   });
 
-  test("record and projection must both allow: either one revoked stops the next call of a running plugin", async () => {
+  test("record and projection must both allow: either one revoked stops the call under way and the next", async () => {
     const p = plugins();
-    const calls = [readProfile(BOB), readProfile(BOB)];
+    const calls = [readProfile(BOB), readProfile(BOB), readProfile(BOB)];
     const runWith = async (after: () => Promise<void>) => {
       await p.install(asUser(ALICE), "driver", ["sh.unset.plugin.profile.read"], "did:web:unset.sh", true);
       let reads = 0;
       core = {
         ...core,
         readProfile: async (_member, profile) => {
-          if ((reads += 1) === 1) await after();
+          if ((reads += 1) === 2) await after();
           return { did: profile };
         },
       };
       return p.invoke(ALICE, "driver", { calls });
     };
-    const firstOnly = { ok: true as const, value: [{ ok: true, value: { did: BOB } }, denied] };
+    const firstOnly = { ok: true as const, value: [{ ok: true, value: { did: BOB } }, denied, denied] };
     // The member takes the grant back.
     expect(
       await runWith(async () => void (await p.install(asUser(ALICE), "driver", [], "did:web:unset.sh", true))),

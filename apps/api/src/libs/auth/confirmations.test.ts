@@ -1,6 +1,7 @@
 // The confirmation methods over a stand-in Better Auth: the verification table as a map, the two-factor plugin's row
 // and calls as stubs. What matters: any proven method steps the session up, an unproven one does not, wrong codes
 // lock after ten, and a code sent to prove an address cannot confirm.
+import type { Judged } from "./code-attempts.ts";
 import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { APIError } from "better-auth/api";
@@ -106,6 +107,14 @@ function world(
       if (live !== undefined && Date.now() < live.expiresAt.getTime() - (ttlS - gapS) * 1000) return false;
       kept.set(key, { value, expiresAt: new Date(Date.now() + ttlS * 1000) });
       return true;
+    },
+    judge: async <T>(key: string, by: (value: string | undefined) => Judged<T>) => {
+      const row = kept.get(key);
+      const live = row !== undefined && row.expiresAt.getTime() > Date.now() ? row : undefined;
+      const { result, keep } = by(live?.value);
+      kept.delete(key);
+      if (keep !== undefined && live !== undefined) kept.set(key, { value: keep, expiresAt: live.expiresAt });
+      return result;
     },
   };
   const confirmations = createConfirmations(

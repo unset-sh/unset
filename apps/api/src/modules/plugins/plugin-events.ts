@@ -7,11 +7,7 @@ import type { Logger } from "../../shared/log/index.ts";
 
 export type PluginEventPorts = {
   /** Plugins.runEvent: null when the plugin may not run for this member now. */
-  readonly runEvent: (
-    occurrence: Omit<Occurrence, "at">,
-    input: unknown,
-    signal: AbortSignal,
-  ) => Promise<RunOutcome | null>;
+  readonly runEvent: (occurrence: Occurrence, input: unknown, signal: AbortSignal) => Promise<RunOutcome | null>;
   readonly log: Pick<Logger, "info" | "warn">;
 };
 
