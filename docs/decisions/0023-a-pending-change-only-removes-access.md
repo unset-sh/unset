@@ -25,6 +25,14 @@ unfinished, the CID of the public version it started from. It never holds conten
   page job writes it once the PDS answers. A level for more people records nothing, leaves a row already here as it
   is, and is refused as not saved. When what others are shown cannot be told either, the level is recorded as a limit,
   and the member is still told that it was not saved: the page may already say something stricter, which then stands.
+- **Closing the page does not wait for its turn.** While another change to the page is under way, the new level is on
+  record before the lease is asked for, so it holds at once. The change under way names the version it began with, stops
+  at its next write and does not take effect afterwards. An opening records the level from before it as a row first and
+  takes it away with its last step, so a process that dies halfway leaves the page as it was. Where the order of two
+  choices cannot be told, the one for fewer people stays, and the member can open the page again.
+- **The answer is what holds.** The member is answered after about 22 seconds at the latest, before web gives up. The answer
+  names the change that is in effect and unfinished, or says that it was not made; it never says that a change failed
+  which still goes on. This is for the page's own level. One card's change still waits for the page's turn.
 - **A failure keeps the stricter level.** Only the member asking again, through unset, lifts it.
 - **Nothing is deleted on a guess.** A retry removes the public copy only while it still matches the private one. If
   either changed meanwhile, both stay, nobody else sees them, and the member chooses. A member who deletes the private

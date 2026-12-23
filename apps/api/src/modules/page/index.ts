@@ -54,7 +54,8 @@ import {
   OwnedDocumentsBody,
   SavedDocumentsBody,
 } from "../../shared/http/document-schema.ts";
-import type { PagesPort } from "./contracts.ts";
+import type { PagesPort, Visibility } from "./contracts.ts";
+import type { Chosen } from "./level-turns.ts";
 import { OPEN_SCREEN, type TextScreen, type Where } from "../../shared/text-safety/screen.ts";
 
 export type PageDeps = {
@@ -84,6 +85,11 @@ export type PageDeps = {
      * publication. Throws when the page stays busy (shared/busy.ts), which the server answers with 503 `busy`.
      */
     run<T>(did: Did, operation: () => Promise<T>): Promise<T>;
+    /**
+     * As `run`, for the caller's choice of who sees their page: one for fewer people holds before its turn comes, and a
+     * later choice stops an earlier one (level-turns.ts). Throws as `run` does when nothing of it holds.
+     */
+    choose<T>(did: Did, visibility: Visibility, change: () => Promise<T>): Promise<Chosen<T>>;
     /** Whether the work `run` started still has the page's lease. */
     readonly held: () => boolean;
   };
@@ -514,7 +520,9 @@ export function plugin({
             "compare-and-swap on the CID it read (`conflict` when it changed in between), and records the level " +
             "with the authorizer. A change to fewer people is recorded first and holds everyone else from then on; " +
             "when a later step fails, or the caller's PDS does not answer, the answer is `unfinished` and the server " +
-            "goes on with it. One to more people is refused while the PDS does not answer (503), and " +
+            "goes on with it. It holds without waiting for another change to the page that is under way, which stops. " +
+            "The answer comes within about 22 seconds, however long the change takes. `conflict` also says that a later " +
+            "choice of the caller's is what holds. One to more people is refused while the PDS does not answer (503), and " +
             "reaches the authorizer last; `authorization_unavailable` then means trying again. `late` says that it is " +
             "saved and the copies for the audiences are not published yet; the server does that later. Unset answers the profile's cards only to the callers the level allows " +
             "(`GET /users/:actor/profile`); the page record itself stays public on the network, so the level is a " +
@@ -522,9 +530,9 @@ export function plugin({
           tags: ["page"],
         },
       },
-      async ({ session, body, status }) =>
-        audiences.run(session.did, async () => {
-          const { did } = session;
+      async ({ session, body, status }) => {
+        const { did } = session;
+        const chosen = await audiences.choose(did, body.visibility, async () => {
           const result = await pages.set(did, body.visibility, audiences.withdraw);
           if (result.ok) {
             // The page's level bounds every card's: cards it now makes private, or public again, move to match.
@@ -550,7 +558,7 @@ export function plugin({
           const { reason } = result;
           if (result.narrowing !== undefined && !NEEDS_SIGN_IN.has(reason)) {
             await pageChanges.enqueue(did);
-            return { visibility: body.visibility, unfinished: "moving" as const };
+            return { visibility: result.narrowing.level, unfinished: "moving" as const };
           }
           switch (reason) {
             case "session_ended":
@@ -567,7 +575,23 @@ export function plugin({
             default:
               return unreachable(reason);
           }
-        }),
+        });
+        if (chosen.kind === "done") return chosen.value;
+        // What is left is the page job's: to write the choice, to move the cards, or to write the level from before back.
+        await pageChanges.enqueue(did);
+        switch (chosen.kind) {
+          case "held":
+            return { visibility: body.visibility, unfinished: "moving" as const };
+          case "opened":
+            return { visibility: body.visibility, late: true as const };
+          case "replaced":
+            return status(409, problem(409, "conflict"));
+          case "stopped":
+            return status(503, problem(503, "pds_unreachable"));
+          default:
+            return unreachable(chosen);
+        }
+      },
     )
     .get(
       "/me/pictures",

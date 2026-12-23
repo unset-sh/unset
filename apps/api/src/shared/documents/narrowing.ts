@@ -94,8 +94,11 @@ export type Ask = Pick<Narrowing, "card" | "level" | "ownLevel" | "withPage" | "
 /** Every method throws when the store cannot answer. */
 export type Narrowings = {
   readonly of: (did: Did) => Promise<readonly Narrowing[]>;
-  /** Records what the member asks for now, over any earlier change to the same card, whose `rev` it keeps. */
-  readonly begin: (did: Did, ask: Ask) => Promise<Narrowing>;
+  /**
+   * Records what the member asks for now, over any earlier change to the same card, whose `rev` it keeps. With `over`, only
+   * when that is the version there now, or null for none; else it throws.
+   */
+  readonly begin: (did: Did, ask: Ask, over?: string | null) => Promise<Narrowing>;
   /**
    * Moves `held` along; null when a later ask replaced it. Another `level` makes it a new version. `deletes` stays with
    * the `ownLevel` it came with: another one ends it.

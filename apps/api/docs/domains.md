@@ -154,6 +154,9 @@ sequenceDiagram
     W->>P: Mark it finished, with the repo's revision
 ```
 
+For the whole page the record comes before the lease when another change has it (`level-turns.ts`), so closing a page
+never waits for an opening under way, and that opening stops.
+
 The record hides the card before the first write that can fail, so a failure delays the clean-up and never the privacy.
 It moves through these states:
 

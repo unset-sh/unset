@@ -245,7 +245,7 @@ async function closingThatEnds(queued: boolean) {
         },
       },
       privateCards: api.pageCards.private,
-      audiences: { ...api.copies, run: api.pageLease.run, held: api.pageLease.held },
+      audiences: { ...api.copies, run: api.pageLease.run, choose: api.levelTurns.choose, held: api.pageLease.held },
       pageChanges: { enqueue: queued ? api.pageChanges.enqueue : () => Promise.resolve() },
     }),
   );

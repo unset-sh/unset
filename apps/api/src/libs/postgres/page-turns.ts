@@ -72,6 +72,13 @@ export function createPageTurns(
 
   return {
     hold,
+    /** Whether somebody has the page's turn now, in any process. */
+    taken: async (did: string): Promise<boolean> => {
+      const [row] = await db.execute(sql`
+        SELECT 1 FROM app.work_lease
+         WHERE namespace = ${LockNamespace.pageAudience}::int4 AND key = ${did} AND expires_at > clock_timestamp()`);
+      return row !== undefined;
+    },
     /** Whether this turn holds the page's lock too, so that its saves may go without the fence. */
     locked: (): boolean => turns.getStore()?.locked === true,
     /** `write` in one transaction with the check that this turn is still on. Throws, with nothing written, if it is not. */

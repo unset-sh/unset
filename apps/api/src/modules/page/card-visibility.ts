@@ -480,7 +480,7 @@ export async function setCardVisibility(
     return { ok: false, reason: "two_versions" };
   }
   // A card its page alone keeps from everyone goes where its page is by now.
-  if (held !== undefined && !held.withPage && asOpenAsPage(held) && narrows(asked, held.level)) {
+  if (held !== undefined && (held.withPage ? by === "retry" : asOpenAsPage(held)) && narrows(asked, held.level)) {
     // Unless a page names fewer people for it. That may be from before the member's change, or another app's choice
     // since, so it is not opened without the member.
     const named = [...open.entries, ...closed.entries].filter(
@@ -527,6 +527,8 @@ export async function setCardVisibility(
     if (change === null) return { ok: false, reason: "conflict" };
   } else if (narrowing) change = await record({ level: asked });
   // Asking for more people: until that is done the card stays as it was, and a failure leaves it to the member.
+  // A card that only follows its page goes on with it, or back, on the next try.
+  else if (by === "page" && (row === undefined || row.state === "finished" || row.withPage)) change = row;
   else if (row !== undefined && row.state !== "conflict") {
     change = await narrowings.update(did, row, { state: "conflict" });
     if (change === null) return { ok: false, reason: "conflict" };

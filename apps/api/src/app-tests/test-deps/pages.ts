@@ -53,6 +53,7 @@ export const pageDefaults = {
     expect: () => Promise.resolve(true),
     held: () => true,
     run: async (_did, operation) => operation(),
+    choose: async (_did, _visibility, change) => ({ kind: "done", value: await change() }),
   },
 } satisfies Partial<InternalApiDeps>;
 

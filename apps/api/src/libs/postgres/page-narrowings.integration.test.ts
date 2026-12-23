@@ -4,7 +4,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:tes
 import type { Did } from "../../shared/identity/index.ts";
 import type { Ask } from "../../shared/documents/narrowing.ts";
 import { createPageChanges } from "./page-changes.ts";
-import { createPageNarrowings } from "./page-narrowings.ts";
+import { createPageNarrowings, recordLevel } from "./page-narrowings.ts";
 import type { Pool } from "./pool.ts";
 import { startTestPostgres, type TestPostgres } from "./test-database.ts";
 
@@ -72,6 +72,23 @@ describe("a recorded change", () => {
     await createPageNarrowings(pool).begin(DID, ask("friends"));
     await postgres.sql(database, `UPDATE app.page_narrowing SET level = 'neighbours'`);
     expect(await createPageNarrowings(pool).of(DID)).toMatchObject([{ level: "owner-only" }]);
+  });
+});
+
+describe("a choice for the whole page, recorded outside its turn", () => {
+  test("counts only over the choice it was made over", async () => {
+    const first = await recordLevel(pool, DID, "friends", null);
+    expect(first).toMatchObject({ card: "", level: "friends", state: "moving" });
+    expect(await recordLevel(pool, DID, "followers", null)).toBeNull();
+    const second = await recordLevel(pool, DID, "only-me", first?.version ?? "");
+    expect(await recordLevel(pool, DID, "followers", first?.version ?? "")).toBeNull();
+    expect(await createPageNarrowings(pool).of(DID)).toEqual([second as NonNullable<typeof second>]);
+  });
+
+  test("leaves nothing for an account that is being erased", async () => {
+    await postgres.sql(database, `INSERT INTO app.erased_member (did) VALUES ('${DID}')`);
+    await expect(recordLevel(pool, DID, "only-me", null)).rejects.toThrow("account erased");
+    expect(await createPageNarrowings(pool).of(DID)).toEqual([]);
   });
 });
 

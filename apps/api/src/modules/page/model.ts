@@ -13,7 +13,7 @@ const Unfinished = t.UnionEnum(["moving", "conflict"]);
 /** Who sees the caller's profile, as their main page chooses it. */
 export const PageBody = closed({
   visibility: Level,
-  /** Cards that could not be moved to match the new level yet (the PDS did not answer); choosing again retries. */
+  /** Cards not moved to match the new level yet: the PDS did not answer, or time was over. The server goes on with them. */
   unmoved: t.Optional(t.Integer({ minimum: 1 })),
   /**
    * A change to fewer people that others are already held to: `moving` while the server is still writing it, `conflict`

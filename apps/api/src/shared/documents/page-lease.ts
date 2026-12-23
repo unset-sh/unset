@@ -41,7 +41,11 @@ export function createPageLease(hold: HoldLock) {
       (ask) => {
         const state = {
           active: true,
-          ask: async () => (await ask()) && (await goesOn()),
+          ask: async () => {
+            if (!(await ask())) return false;
+            if (!(await goesOn())) state.active = false;
+            return state.active;
+          },
           spaces: new Map<string, string>(),
         };
         lost = () => {

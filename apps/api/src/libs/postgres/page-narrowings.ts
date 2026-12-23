@@ -3,7 +3,7 @@
 // finish has its own due time: `wake` queues its page for the page job, waiting longer after each try and never
 // giving up.
 // Raw SQL where a write depends on the row it replaces or on the clock, or takes rows with SKIP LOCKED.
-import { createDb } from "@unset-sh/db";
+import { compile, createDb } from "@unset-sh/db";
 import { sql } from "drizzle-orm";
 import {
   levelOf,
@@ -11,7 +11,11 @@ import {
   type Narrowings,
   type NarrowingState,
   REOPENED,
+  WHOLE_PAGE,
 } from "../../shared/documents/narrowing.ts";
+import type { Visibility } from "../../shared/documents/visibility.ts";
+import type { Did } from "../../shared/identity/index.ts";
+import { holdingAccounts, isErased } from "./access-ended.ts";
 import type { Pool } from "./pool.ts";
 
 type Row = {
@@ -24,6 +28,13 @@ type Row = {
   source_cid: string | null;
   rev: string | null;
 };
+
+/** Another change was recorded meanwhile, so this one was not. */
+class NarrowingReplaced extends Error {
+  constructor() {
+    super("page narrowing replaced");
+  }
+}
 
 /** The first wait before the job looks at a row, and each later one: doubled up to about an hour. */
 const FIRST_WAIT = "30 seconds";
@@ -49,6 +60,30 @@ const narrowingOf = (row: Row): Narrowing => ({
   rev: row.rev,
 });
 
+/**
+ * The member's choice of who sees their page, recorded outside the page's turn, over version `over` only; null when
+ * another took its place. Never for an account that is erased or being erased, whose rows go in one transaction.
+ */
+export async function recordLevel(
+  pool: Pool,
+  did: Did,
+  level: Visibility,
+  over: string | null,
+): Promise<Narrowing | null> {
+  const ask = { card: WHOLE_PAGE, level, ownLevel: null, withPage: false, sourceCid: null };
+  try {
+    return await pool.begin(async (tx) => {
+      const db = createDb(tx);
+      await compile(tx, db.execute(holdingAccounts([did])));
+      if (await isErased(db, [did])) throw new Error("page narrowing: account erased");
+      return createPageNarrowings(tx).begin(did, ask, over);
+    });
+  } catch (error) {
+    if (error instanceof NarrowingReplaced) return null;
+    throw error;
+  }
+}
+
 export function createPageNarrowings(pool: Pool): Narrowings & {
   /** Queues the page of each unfinished change whose time has come. */
   wake(limit?: number): Promise<void>;
@@ -61,7 +96,7 @@ export function createPageNarrowings(pool: Pool): Narrowings & {
           FROM app.page_narrowing WHERE did = ${did}`);
       return rows.map(narrowingOf);
     },
-    async begin(did, ask) {
+    async begin(did, ask, over) {
       const [row] = await db.execute<Row>(sql`
         INSERT INTO app.page_narrowing (did, card, level, own_level, with_page, source_cid, state, due_at)
         VALUES (${did}, ${ask.card}, ${ask.level}, ${ownLevelOf(ask)}, ${ask.withPage}, ${ask.sourceCid},
@@ -70,8 +105,9 @@ export function createPageNarrowings(pool: Pool): Narrowings & {
           SET level = EXCLUDED.level, own_level = EXCLUDED.own_level, with_page = EXCLUDED.with_page,
             source_cid = EXCLUDED.source_cid, version = pg_catalog.gen_random_uuid(), state = EXCLUDED.state,
             due_at = EXCLUDED.due_at, attempts = 0
+          WHERE ${over === undefined} OR page_narrowing.version = ${over ?? null}::uuid
         RETURNING card, level, own_level, with_page, version, state, source_cid, rev`);
-      if (row === undefined) throw new Error("page narrowing not recorded");
+      if (row === undefined) throw new NarrowingReplaced();
       return narrowingOf(row);
     },
     async update(did, held, to) {
