@@ -371,7 +371,6 @@ describe("a library image", () => {
           graph: {
             ...graph,
             safety: async () => ({ ok: true, value: { blocked: false, muted: false } }),
-            closed: async () => ({ ok: true, value: new Set() }),
           },
           libraryImages: { read: async () => ({ ok: false, reason: "not_found" }) },
           privateImages: {

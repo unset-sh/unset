@@ -10,6 +10,7 @@ export type { Failure };
 export type GraphPort = Pick<
   Graph,
   | "side"
+  | "access"
   | "sync"
   | "ask"
   | "end"
@@ -18,7 +19,6 @@ export type GraphPort = Pick<
   | "inbox"
   | "chosen"
   | "choose"
-  | "closed"
   | "safety"
   | "block"
   | "unblock"

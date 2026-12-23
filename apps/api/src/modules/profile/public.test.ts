@@ -367,8 +367,10 @@ describe("who sees the page and its private cards", () => {
     const app = internalApi(
       testDeps({
         graph: {
-          side: async () => ({ ok: true, value: "none" }),
-          closed: async () => ({ ok: true, value: new Set() }),
+          access: async () => ({
+            ok: true,
+            value: { closed: new Set(), sides: { ok: true, value: { follow: "none", friend: "none" } } },
+          }),
           safety: async () =>
             blocks === "unreadable"
               ? { ok: false, failure: "pds_unreachable" }

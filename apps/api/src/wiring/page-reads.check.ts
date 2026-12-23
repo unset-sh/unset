@@ -441,13 +441,13 @@ test("what each page reads", async () => {
   // Today's numbers. A change that reads less lowers them here; one that reads more has to say why.
   expect(rows.map(({ what, pds, host, index, postgres: rest }) => [what, pds, host, index, rest])).toEqual([
     ["member page, visitor", 0, 0, 5, 6],
-    ["member page, signed-in stranger", 11, 0, 5, 13],
-    ["member page, follower", 17, 0, 5, 13],
+    ["member page, signed-in stranger", 9, 0, 5, 11],
+    ["member page, follower", 15, 0, 5, 11],
     ["member page, its owner", 4, 0, 5, 3],
     ["public picture, visitor", 2, 0, 6, 5],
     ["public picture, follower", 2, 0, 6, 7],
-    ["followers' picture, follower", 22, 0, 6, 14],
-    ["page for followers, follower", 14, 0, 4, 10],
+    ["followers' picture, follower", 20, 0, 6, 12],
+    ["page for followers, follower", 12, 0, 4, 8],
     ["member page not in the index, visitor", 13, 0, 5, 6],
     ["public picture not in the index, visitor", 15, 0, 6, 5],
     ["community page, visitor", 0, 5, 0, 0],

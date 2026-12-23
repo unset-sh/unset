@@ -301,9 +301,13 @@ export async function getRecord(
   type: SpaceType = PRIVATE_SPACE,
 ) {
   const space = await findSpace(client, did, type);
-  if (space === undefined) return null;
+  return space === undefined ? null : recordIn(client, space, { collection, rkey });
+}
+
+/** One record of the member's own repo in `space`, or null when it is not there. */
+export async function recordIn(client: Client, space: string, at: RecordKey) {
   try {
-    return await readRecord(client, space, { collection, rkey });
+    return await readRecord(client, space, at);
   } catch (error) {
     if (isNotFound(error)) return null;
     throw error;

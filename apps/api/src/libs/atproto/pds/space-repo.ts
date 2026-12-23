@@ -59,6 +59,7 @@ import {
   putRecord,
   readFile,
   readRecord,
+  recordIn,
   removeMembers,
   SPACE_POLICIES,
   spaceMembers,
@@ -566,10 +567,23 @@ export function createPrivateRecords(pdsCall: PdsCall) {
     result.kind === "ok"
       ? { ok: true as const, value: result.value }
       : { ok: false as const, failure: failureOf(result) };
+  /** Each of `keys`, null where there is none, over one session and one look for the space. */
+  const getAll = (did: Did, keys: readonly (readonly [collection: string, rkey: string])[]) =>
+    pdsCall(
+      context(),
+      did,
+      async (_agent, client) => {
+        const space = await findSpace(client, did);
+        if (space === undefined) return keys.map(() => null);
+        return Promise.all(keys.map(([collection, rkey]) => recordIn(client, space, { collection, rkey })));
+      },
+      { idempotent: true },
+    ).then((result) => done(result));
   return {
+    getAll,
     get: (did: Did, collection: string, rkey: string) =>
-      pdsCall(context(), did, (_agent, client) => getRecord(client, did, collection, rkey), { idempotent: true }).then(
-        (result) => done(result),
+      getAll(did, [[collection, rkey]]).then((read) =>
+        read.ok ? { ok: true as const, value: read.value[0] ?? null } : read,
       ),
     list: (did: Did, collection: string) =>
       pdsCall(

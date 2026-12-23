@@ -15,11 +15,11 @@ export type VisibleCardsDeps = {
   readonly authorizer: Pick<Authorizer, "may">;
   readonly publicPages: Pick<PublicPages, "mayOpen" | "mayRead">;
   readonly audiencePages: AudiencePagesPort;
-  readonly graph: Pick<GraphPort, "safety" | "side" | "sync" | "closed">;
+  readonly graph: Pick<GraphPort, "safety" | "side" | "sync" | "access">;
   readonly narrowings: Pick<Narrowings, "of">;
 };
 
-type Closed = Awaited<ReturnType<GraphPort["closed"]>>;
+type Access = Awaited<ReturnType<GraphPort["access"]>>;
 
 const restricted = { ok: true as const, cards: [], restricted: true as const };
 
@@ -40,7 +40,7 @@ export function createVisibleCards({
   /** A card's level on `page`: a copy left from before a change to fewer people is held to that change. */
   const levelOf = (page: OwnerPage, ref: CardRef) => levelHeld(page.visibility, ref, page.held);
   /**
-   * An audience page as `viewer` reads it, unless one of the two ended what let them in (`closed`). The space host
+   * An audience page as `viewer` reads it, unless one of the two ended what let them in (`access`). The space host
    * decides first; for followers and friends the viewer's own record must also say accepted, so a request still
    * waiting, or a friendship the viewer ended, shows nothing even before the owner's side has caught up.
    */
@@ -49,13 +49,15 @@ export function createVisibleCards({
     owner: Did,
     audience: "followers" | "friends" | "chosen",
     page: OwnerPage,
-    closed: Closed,
+    access: Access,
   ) => {
-    if (!closed.ok) return { ok: false as const, reason: "unavailable" as const };
-    if (closed.value.has(audience)) return { ok: false as const, reason: "forbidden" as const };
+    if (!access.ok) return { ok: false as const, reason: "unavailable" as const };
+    if (access.value.closed.has(audience)) return { ok: false as const, reason: "forbidden" as const };
     if (audience !== "chosen") {
       const kind = audience === "followers" ? "follow" : "friend";
-      let side = await graph.side(viewer, owner, kind);
+      const { sides } = access.value;
+      if (!sides.ok) return { ok: false as const, reason: "unavailable" as const };
+      let side: Awaited<ReturnType<GraphPort["side"]>> = { ok: true, value: sides.value[kind] };
       // Still waiting on the viewer's side: the owner's answer may be in the viewer's inbox already.
       if (side.ok && side.value === "pending") {
         await graph.sync(viewer, owner);
@@ -99,11 +101,11 @@ export function createVisibleCards({
       // A space can hold copies and members from before an erasure, so it is not asked while the page is closed.
       const refused = refusal(await publicPages.mayOpen(owner));
       if (refused !== null) return refused;
-      const closed = await graph.closed(viewer, owner);
+      const access = await graph.access(viewer, owner);
       const reads = await Promise.all(
         (["chosen", "friends", "followers"] as const)
           .filter((audience) => audienceIncludes(audience, visibility))
-          .map((audience) => audienceRead(viewer, owner, audience, page, closed)),
+          .map((audience) => audienceRead(viewer, owner, audience, page, access)),
       );
       const admitted = reads.filter((read) => read.ok);
       if (admitted.length > 0) return { ok: true, cards: uniqueCards(admitted.flatMap((read) => read.cards)) };
@@ -126,10 +128,10 @@ export function createVisibleCards({
     // ones the owner holds no cards for once the page record says which audiences it uses.
     const audienceCards: PublicCard[] = [];
     if ((visibility === "public" || visibility === "signed-in") && !isOwner) {
-      const closed = await graph.closed(viewer, owner);
+      const access = await graph.access(viewer, owner);
       const pages = await Promise.all(
         (["chosen", "friends", "followers"] as const).map((audience) =>
-          audienceRead(viewer, owner, audience, page, closed),
+          audienceRead(viewer, owner, audience, page, access),
         ),
       );
       for (const read of pages) if (read.ok) audienceCards.push(...read.cards);

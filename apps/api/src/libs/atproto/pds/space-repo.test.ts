@@ -136,6 +136,7 @@ function pds() {
     repo,
     older,
     unfenced,
+    pdsCall,
     preferences: createPrivateRecord(pdsCall, "sh.unset.actor.preferences", "self"),
   };
 }
@@ -951,4 +952,33 @@ test("a list says when someone was put on it by more than one request, as the fi
   };
   expect(await listed()).toEqual({ ok: true, value: { repeated: false } });
   expect(await listed(504)).toEqual({ ok: true, value: { repeated: true } });
+});
+
+describe("several of a member's private records at once", () => {
+  const BLOCK = "sh.unset.graph.block";
+  test("come from one look for the space, in the order asked, null where there is none", async () => {
+    const w = pds();
+    w.state.space = SPACE;
+    w.state.records.set(`${BLOCK}/a`, { subject: "a" });
+    let looks = 0;
+    w.state.says.set("listSpaces", () => ((looks += 1), { spaces: [{ space: SPACE }] }));
+    const read = await createPrivateRecords(w.pdsCall).getAll(DID, [
+      [BLOCK, "b"],
+      [BLOCK, "a"],
+    ]);
+    expect(read).toEqual({ ok: true, value: [null, { value: { subject: "a" }, cid: CID }] } as never);
+    expect(looks).toBe(1);
+  });
+
+  test("are none for a member with no space, and none at all when one cannot be read", async () => {
+    const w = pds();
+    const own = createPrivateRecords(w.pdsCall);
+    expect(await own.getAll(DID, [[BLOCK, "a"]])).toEqual({ ok: true, value: [null] });
+    w.state.space = SPACE;
+    w.state.records.set(`${BLOCK}/a`, { subject: "a" });
+    w.state.says.set("getRecord", () => {
+      throw new Error("no answer");
+    });
+    expect((await own.getAll(DID, [[BLOCK, "a"]])).ok).toBe(false);
+  });
 });

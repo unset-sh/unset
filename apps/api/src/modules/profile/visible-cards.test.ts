@@ -59,7 +59,15 @@ function world(
           ? { ok: false, failure: "pds_unreachable" }
           : { ok: true, value: (kind === "follow" ? options.follow : options.friend) ?? "none" },
       sync: async () => ({ ok: true, value: undefined }),
-      closed: async () => ({ ok: true, value: new Set() }),
+      access: async () => ({
+        ok: true,
+        value: {
+          closed: new Set(),
+          sides: options.unavailable
+            ? { ok: false, failure: "pds_unreachable" }
+            : { ok: true, value: { follow: options.follow ?? "none", friend: options.friend ?? "none" } },
+        },
+      }),
     },
     narrowings: { of: async () => [] },
     audiencePages: {

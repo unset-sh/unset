@@ -1989,3 +1989,72 @@ describe("reading the inbox from other people's hosts", () => {
     expect((await visit).ok).toBe(true);
   });
 });
+
+describe("what lets a viewer read an owner's audiences", () => {
+  const seen = async (graph: Graph, viewer = A, owner = B) => {
+    const read = await graph.access(viewer, owner);
+    if (!read.ok) return read;
+    const { closed, sides } = read.value;
+    return { closed: [...closed], sides: sides.ok ? sides.value : sides.failure };
+  };
+
+  test("both sides answer as each does alone, before and after each is ended", async () => {
+    const { graph } = world();
+    const alone = async () => {
+      const [follow, friend] = [await graph.side(A, B, "follow"), await graph.side(A, B, "friend")];
+      return { follow: follow.ok && follow.value, friend: friend.ok && friend.value };
+    };
+    const states: unknown[] = [];
+    const look = async () => {
+      const read = await seen(graph);
+      expect(read).toMatchObject({ sides: await alone() });
+      states.push("sides" in read && read.sides);
+    };
+    await look();
+    await graph.ask(A, B, "follow");
+    await graph.ask(A, B, "friend");
+    await look();
+    await graph.answer(B, A, true);
+    await graph.sync(A, B);
+    await look();
+    await graph.end(A, B, "friend");
+    await graph.end(A, B, "follow");
+    await look();
+    expect(states).toEqual([
+      { follow: "none", friend: "none" },
+      { follow: "accepted", friend: "pending" },
+      { follow: "accepted", friend: "accepted" },
+      { follow: "none", friend: "none" },
+    ]);
+  });
+
+  test("what ended is read before the records, so one finished in between is seen in them", async () => {
+    const { ports } = world();
+    const order: string[] = [];
+    const graph = createGraph({
+      ...ports,
+      ended: { ...ports.ended, between: (...who) => (order.push("ended"), ports.ended.between(...who)) },
+      own: { ...ports.own, getAll: (...asked) => (order.push("records"), ports.own.getAll(...asked)) },
+    });
+    await seen(graph);
+    await graph.safety(A, B);
+    expect(order).toEqual(["ended", "records", "ended", "records"]);
+  });
+
+  test("a viewer whose records cannot be read still learns what the owner took back", async () => {
+    const { graph, ports, gone } = world();
+    await ports.ended.begin({ actor: B, other: A, actions: ["remove_chosen"], askedAt: new Date().toISOString() });
+    gone.add(A);
+    expect(await seen(graph)).toEqual({ closed: ["chosen"], sides: "session_ended" });
+  });
+
+  test("a store of endings that does not answer fails it", async () => {
+    const { ports } = world();
+    const graph = createGraph({
+      ...ports,
+      ended: { ...ports.ended, between: () => Promise.reject(new Error("down")) },
+    });
+    expect(await graph.access(A, B)).toEqual({ ok: false, failure: "failed" });
+    expect(await graph.safety(A, B)).toEqual({ ok: false, failure: "failed" });
+  });
+});
