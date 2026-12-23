@@ -150,6 +150,13 @@ describe("cumulative audience reads", () => {
     expect(result).toMatchObject({ ok: true, cards: [SIGNED, FOLLOWER, FRIEND, CLOSE, OWN] });
   });
 
+  test("the owner is told when their private cards cannot be read, not shown a page without them", async () => {
+    const w = world();
+    w.deps.privatePages.read = async () => ({ ok: false });
+    for (const visibility of ["public", "only-me"] as const)
+      expect(await w.seen(visibility, OWNER)).toEqual({ ok: false, reason: "pds_unreachable" });
+  });
+
   test("legacy signed-in cards remain visible alongside cumulative relationship cards", async () => {
     expect(await world({ friend: "accepted", signedIn: true }).seen()).toMatchObject({
       ok: true,

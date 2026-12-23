@@ -95,6 +95,18 @@ describe("a community's tabs", () => {
     expect(asked[0]?.query.get("space")).toBe(`at:space/${GROUP}/sh.unset.community/members`);
   });
 
+  test.each([
+    ["taken off the community", { error: "NotAuthorized" }, 401, "forbidden"],
+    ["left without an answer", {}, 502, "host_unreachable"],
+  ] as const)("a member %s between the page and its cards gets neither", async (_how, body, status, failure) => {
+    const { read } = tabs((query) =>
+      query.get("collection") === PAGE_COLLECTION
+        ? Response.json({ records: [inSpace("members", GROUP, PAGE_COLLECTION, "self", page)] })
+        : Response.json(body, { status }),
+    );
+    expect(await read(GROUP, { tab: "members", member: ME })).toEqual({ ok: false, failure });
+  });
+
   test("a tab whose space was never made is empty, and a host that is down is unreachable", async () => {
     expect(
       await tabs(() => Response.json({ error: "NotFound" }, { status: 400 })).read(GROUP, { tab: "public" }),

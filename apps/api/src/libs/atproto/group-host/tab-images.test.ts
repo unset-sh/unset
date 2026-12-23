@@ -126,6 +126,24 @@ describe("a community tab's picture", () => {
     expect(await read(GROUP, RKEY, VERSION, ME)).toEqual({ ok: false, reason: "not_found" });
   });
 
+  test("a member taken off the community gets no Members picture, from the next ask or from the file itself", async () => {
+    let member = true;
+    const refused = () => Response.json({ error: "NotAuthorized" }, { status: 401 });
+    const { read, asked } = images({
+      records: (tab) => (tab === "members" && member ? Response.json({ records: [record(tab)] }) : notHere()),
+      file: () => (member ? new Response(WEBP) : refused()),
+    });
+    expect((await read(GROUP, RKEY, VERSION, ME)).ok).toBe(true);
+    member = false;
+    expect(await read(GROUP, RKEY, VERSION, ME)).toEqual({ ok: false, reason: "not_found" });
+    expect(asked.filter(({ lxm }) => lxm === GET_SPACE_BLOB)).toHaveLength(1);
+    const between = images({
+      records: (tab) => (tab === "members" ? Response.json({ records: [record(tab)] }) : notHere()),
+      file: refused,
+    });
+    expect(await between.read(GROUP, RKEY, VERSION, ME)).toEqual({ ok: false, reason: "not_found" });
+  });
+
   test("another version, another writer's record or a file the record does not name is refused", async () => {
     expect(await images().read(GROUP, RKEY, WEBP_CID, undefined)).toEqual({ ok: false, reason: "not_found" });
     const theirs = images({ records: (tab) => Response.json({ records: [record(tab, ME)] }) });
