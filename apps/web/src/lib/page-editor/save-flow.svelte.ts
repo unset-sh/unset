@@ -11,6 +11,7 @@ import type { SubmitFunction } from "$app/forms";
 import type { Address } from "./target.ts";
 import type { EditorView } from "./view.ts";
 import type { BoardState } from "./board-state.svelte.ts";
+import type { Press } from "./press.ts";
 import {
   type Draft,
   draftsAfterReload,
@@ -41,11 +42,12 @@ export class SaveFlow {
   justSaved = $state(false);
   /** The save bar's own form, which Ctrl+S (Command+S on a Mac) submits from anywhere on the page. */
   saveForm = $state<HTMLFormElement>();
-  /** The floating save bar's height, while it shows. */
+  /** The floating save bar's height with the space below it, while it shows. */
   barHeight = $state(0);
 
   #view: () => EditorView;
   #board: BoardState;
+  #press: Press;
   /** Whether a dialog is open: its question owns the keyboard, so Ctrl+S saves nothing. */
   #dialogOpen: () => boolean;
   /** Called once the save out answers, for Sign out's save. */
@@ -109,6 +111,8 @@ export class SaveFlow {
   showNotice = $derived.by(
     () => !this.#view().data.asPublic && (this.alerting || this.dirty || this.saved || this.#board.canUndo),
   );
+  /** The save bar is on the page: as `showNotice`, but it neither comes nor goes under a press. */
+  barShown = $state(false);
   /** What the notice says now. The region below is always on the page, so a change of its text is read out. */
   noticeText = $derived.by(() =>
     this.alerting
@@ -132,11 +136,18 @@ export class SaveFlow {
     board: BoardState,
     dialogOpen: () => boolean,
     keepsEditor: (from: Address, to: Address) => boolean,
+    press: Press,
   ) {
+    this.#press = press;
     this.#view = view;
     this.#board = board;
     this.#dialogOpen = dialogOpen;
     this.retryPending = untrack(() => view().form?.save?.stopped === "pds_unreachable");
+    this.barShown = untrack(() => this.showNotice);
+    $effect.pre(() => {
+      const show = this.showNotice;
+      press.after(() => (this.barShown = show));
+    });
 
     // A reload that is not a save's merges in the reloaded cards for unedited drafts; a save's own is reconciled below.
     $effect.pre(() => {
@@ -170,12 +181,12 @@ export class SaveFlow {
 
     $effect(() => (this.unsaved && !view().data.asPublic ? offerSave(this.saveNow) : undefined));
 
-    // The save bar's room (its height plus the 1.25rem it floats above the edge) keeps scrolled-to content clear of it
-    // (WCAG 2.2 SC 2.4.11). The CSP refuses style attributes, so it is set through the CSSOM.
+    // The save bar's room keeps scrolled-to content clear of it (WCAG 2.2 SC 2.4.11). The CSP refuses style attributes,
+    // so it is set through the CSSOM.
     $effect(() => {
-      if (!this.showNotice || this.barHeight === 0) return;
+      if (!this.barShown || this.barHeight === 0) return;
       const root = document.documentElement.style;
-      root.setProperty("--save-bar-space", `calc(${this.barHeight}px + 1.25rem)`);
+      root.setProperty("--save-bar-space", `${this.barHeight}px`);
       root.setProperty("scroll-padding-bottom", "var(--save-bar-space)");
       return () => {
         root.removeProperty("scroll-padding-bottom");
@@ -274,11 +285,12 @@ export class SaveFlow {
 
   /**
    * Chromium applies scroll padding only to elements outside the window, so focus on a cell under the bar is scrolled
-   * to.
+   * to. What a press focuses was in view where it was pressed, and must stay there for the click.
    */
   revealFocus = (event: FocusEvent) => {
     // The words' editor scrolls its own caret into view.
-    if (!this.showNotice || !(event.target instanceof HTMLElement) || event.target.isContentEditable) return;
+    if (!this.barShown || this.#press.down || !(event.target instanceof HTMLElement) || event.target.isContentEditable)
+      return;
     event.target
       .closest("[data-card-board] :is([data-board-cell], [data-board-add])")
       ?.scrollIntoView({ block: "nearest" });
