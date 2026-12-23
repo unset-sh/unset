@@ -34,7 +34,8 @@ export type SignInAttempts = {
    * The first use of the session `id`, by a browser that sends `nonce` with it. Two first visits at once give a browser two
    * nonces, one after the other, and a sign-in started with each. What the present one has open ends here: its sign-in,
    * and a session of it not used yet. When the browser has used one already, also one that is signing in again, the later
-   * answer took its place unasked. Another account's: both sessions end. The same member's: the earlier one does. False
+   * answer took its place unasked. Another account's: both sessions end. The same member's: the earlier one does, also
+   * the one a member signed in again from. False
    * when `id` is over; one that was over before ends nothing.
    */
   arrive(id: string, nonce: string | undefined): Promise<boolean>;
@@ -114,8 +115,8 @@ export function createSignInAttempts({ db }: AuthDatabase): SignInAttempts {
       let taken = false;
       for (const other of others(before, id)) {
         const whose = await inUse(tx, other);
-        // The answer of a sign-in the member started from this very session: whoever completes it ends that one.
-        if (whose === undefined || (answered && whose === did)) continue;
+        // Also the one this sign-in was started from: web ends that as the answer leaves, unless its try failed.
+        if (whose === undefined) continue;
         await tx.delete(session).where(eq(session.id, other));
         taken ||= whose !== did;
       }

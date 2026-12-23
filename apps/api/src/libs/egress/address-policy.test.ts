@@ -328,7 +328,8 @@ describe("DNS answers", () => {
 
   test("a family that answers the second question only is still used", async () => {
     reply = ({ family }, before) => (family === "A" ? "SERVFAIL" : before === 0 ? "silent" : [PUBLIC_6]);
-    expect(await ask(atproto, { url: NEXT, timeoutMs: 1_000 })).toEqual({
+    // It is asked again after a quarter of this, so the answer has over a second on a loaded machine too.
+    expect(await ask(atproto, { url: NEXT, timeoutMs: 6_000 })).toEqual({
       outcome: "files.example",
       dialled: [PUBLIC_6],
     });

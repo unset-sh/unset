@@ -338,6 +338,20 @@ describe("two first visits, the second page's answer late, so the browser has ha
     expect(await signedIn()).toEqual([bob]);
   });
 
+  // Web ends the one before as the answer leaves; here that failed.
+  test("a member who signed in again and signs out has no session left, also when the one before was not ended", async () => {
+    const api = await replica();
+    const before = await signInAs(api, ann, LAST);
+    expect(await api.whoIs(before, LAST)).toBe(ann);
+    const now = token(await api.finish(await api.start(ann, before, LAST), ann, before, LAST));
+    expect(await signedIn()).toEqual([ann, ann]);
+    expect(await api.whoIs(now, LAST)).toBe(ann);
+    expect(await signedIn()).toEqual([ann]);
+    expect(await api.endAs(now)).toBe("ok");
+    expect(await signedIn()).toEqual([]);
+    expect(await api.works(ann)).toBe("auth_dead");
+  });
+
   test("a session that ended as it was used for the first time ends no other", async () => {
     const api = await replica();
     const bobs = await signInAs(api, bob, LAST);
