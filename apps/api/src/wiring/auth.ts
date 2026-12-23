@@ -170,6 +170,7 @@ export function wireAuth(
           if (!sent.ok) throw new Error("notification.account_deletion_requested_refused");
         },
         sendMail,
+        mailFailed: (warning, result) => log.warn("account.deletion_mail_failed", { kind: warning, reason: result }),
         alone: (userId, work) =>
           withAdvisoryLock({ pool: deletionLockPool, log }, LockNamespace.deletionRequest, userId, work, {
             waitMs: 30_000,
