@@ -33,7 +33,10 @@ export const ENDED = [
 export const endAccess = (client: SQL): Promise<{ readonly sessions: number; readonly consents: number }> =>
   client.begin(async (tx) => {
     const ended = new Map<string, number>();
-    for (const table of ENDED) ended.set(table, (await tx.unsafe(`DELETE FROM ${table}`)).count as number);
+    for (const table of ENDED) {
+      const { count } = (await tx.unsafe(`DELETE FROM ${table}`)) as { count: number };
+      ended.set(table, count);
+    }
     return { sessions: ended.get("auth.session") ?? 0, consents: ended.get('auth."oauthConsent"') ?? 0 };
   });
 
