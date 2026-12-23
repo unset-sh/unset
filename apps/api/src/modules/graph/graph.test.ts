@@ -74,7 +74,10 @@ describe("follows", () => {
     expect(left.length).toBeGreaterThan(0);
     // What deleting everything unset saved finds the inbox by (libs/atproto/pds/space-repo.ts `clearInboxes`).
     const naming = () =>
-      [...own].filter(([at, value]) => at.startsWith(`${A} `) && (value as { subject?: string }).subject === B);
+      [...own].filter(
+        ([at, value]) =>
+          at.startsWith(`${A} sh.unset.graph.delivery `) && (value as { subject?: string }).subject === B,
+      );
     expect(naming()).toHaveLength(left.length);
     // Nothing is left to send for it, so the graph job drops none and asks for no visit soon.
     expect(await graph.reconcile(A)).not.toMatchObject({ value: null });
