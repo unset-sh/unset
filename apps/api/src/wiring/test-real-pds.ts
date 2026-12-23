@@ -22,8 +22,16 @@ import { LockNamespace, withAdvisoryLock } from "../libs/postgres/lock.ts";
 import { createPool, type Pool } from "../libs/postgres/pool.ts";
 import { createLogger } from "../shared/log/index.ts";
 
-/** As deploy/services/atproto/compose.yaml pins it: @atproto/pds 0.6.0. */
-const IMAGE = "ghcr.io/bluesky-social/pds@sha256:56a265473c54e76aa69902f73a6ec6eb44d90b49a40526a725bcf69ec3e22f93";
+const COMPOSE = new URL("../../../../deploy/services/atproto/compose.yaml", import.meta.url);
+/** The image, by digest, that every environment runs `service` from. */
+export async function imageOf(service: string): Promise<string> {
+  const { services } = Bun.YAML.parse(await Bun.file(COMPOSE).text()) as {
+    services: Record<string, { image?: string }>;
+  };
+  const image = services[service]?.image;
+  if (image === undefined) throw new Error(`${COMPOSE.pathname} names no image for ${service}`);
+  return image;
+}
 const log = createLogger({ service: "backend", commit: "0".repeat(40), env: "test", write: () => undefined });
 
 /** A member and the gate in front of their PDS. */
@@ -71,77 +79,86 @@ type Operation = {
   readonly services: Record<string, { readonly type: string; readonly endpoint: string }>;
 };
 
+/**
+ * Listens for this machine and for a container that asks `host.docker.internal:host-gateway`. Docker Desktop leads that
+ * to the loopback. On Linux it is the default bridge's own address (docs.docker.com/reference/cli/dockerd,
+ * host-gateway-ip), where nothing on the loopback answers, so there it listens on both, at one port.
+ */
+export async function serveContainers(fetch: (request: Request) => Response | Promise<Response>) {
+  // A call held back by a check outlives the default idle time.
+  const listen = (hostname: string, port: number) => Bun.serve({ hostname, port, idleTimeout: 0, fetch });
+  const here = listen("127.0.0.1", 0);
+  const port = Number(here.port);
+  const servers = [here];
+  if (process.platform === "linux") {
+    const bridge = await docker(["network", "inspect", "bridge", "--format", "{{(index .IPAM.Config 0).Gateway}}"]);
+    servers.push(listen(bridge, port));
+  }
+  return { port, stop: () => Promise.all(servers.map((server) => server.stop(true))) };
+}
+
 /** Keeps the last operation of each account, unchecked, and names the gate of its PDS as the containers reach it. */
-export function startDirectory(gateOf: (endpoint: string) => string) {
+export async function startDirectory(gateOf: (endpoint: string) => string) {
   const operations = new Map<string, Operation>();
-  const server = Bun.serve({
-    port: 0,
-    hostname: "127.0.0.1",
-    fetch: async (request) => {
-      const [did = "", ...more] = decodeURIComponent(new URL(request.url).pathname.slice(1)).split("/");
-      if (request.method === "POST") {
-        operations.set(did, (await request.json()) as Operation);
-        return new Response();
-      }
-      const operation = operations.get(did);
-      if (operation === undefined) return new Response(null, { status: 404 });
-      if (more.length > 0) return Response.json(more[0] === "data" ? { did, ...operation } : operation);
-      return Response.json({
-        "@context": ["https://www.w3.org/ns/did/v1", "https://w3id.org/security/multikey/v1"],
-        id: did,
-        alsoKnownAs: operation.alsoKnownAs,
-        verificationMethod: Object.entries(operation.verificationMethods).map(([id, key]) => ({
-          id: `${did}#${id}`,
-          type: "Multikey",
-          controller: did,
-          publicKeyMultibase: key.replace("did:key:", ""),
-        })),
-        service: Object.entries(operation.services).map(([id, { type, endpoint }]) => ({
-          id: `#${id}`,
-          type,
-          serviceEndpoint: gateOf(endpoint),
-        })),
-      });
-    },
+  const { port, stop } = await serveContainers(async (request) => {
+    const [did = "", ...more] = decodeURIComponent(new URL(request.url).pathname.slice(1)).split("/");
+    if (request.method === "POST") {
+      operations.set(did, (await request.json()) as Operation);
+      return new Response();
+    }
+    const operation = operations.get(did);
+    if (operation === undefined) return new Response(null, { status: 404 });
+    if (more.length > 0) return Response.json(more[0] === "data" ? { did, ...operation } : operation);
+    return Response.json({
+      "@context": ["https://www.w3.org/ns/did/v1", "https://w3id.org/security/multikey/v1"],
+      id: did,
+      alsoKnownAs: operation.alsoKnownAs,
+      verificationMethod: Object.entries(operation.verificationMethods).map(([id, key]) => ({
+        id: `${did}#${id}`,
+        type: "Multikey",
+        controller: did,
+        publicKeyMultibase: key.replace("did:key:", ""),
+      })),
+      service: Object.entries(operation.services).map(([id, { type, endpoint }]) => ({
+        id: `#${id}`,
+        type,
+        serviceEndpoint: gateOf(endpoint),
+      })),
+    });
   });
-  return { port: Number(server.port), stop: () => server.stop(true) };
+  return { port, stop, add: (did: string, operation: Operation) => void operations.set(did, operation) };
 }
 
 type Hold = { readonly picks: (method: string, body: string) => boolean; reached: () => void; go: Promise<void> };
 
 /** Every call to a PDS from the API, and from the other PDS. */
-function startGate(pds: string) {
+async function startGate(pds: string, send: typeof loopbackFetch) {
   const calls: string[] = [];
   let hold: Hold | undefined;
   let cut = false;
-  const server = Bun.serve({
-    port: 0,
-    hostname: "127.0.0.1",
-    // A held call outlives the default idle time.
-    idleTimeout: 0,
-    fetch: async (request) => {
-      const url = new URL(request.url);
-      const method = url.pathname.slice("/xrpc/".length);
-      const body = request.method === "POST" ? await request.text() : undefined;
-      calls.push(method);
-      const here = hold?.picks(method, body ?? "") === true ? hold : undefined;
-      if (here !== undefined) {
-        hold = undefined;
-        here.reached();
-        await here.go;
-      }
-      if (cut) return Response.json({ error: "UpstreamFailure" }, { status: 502 });
-      const headers = new Headers(request.headers);
-      for (const name of ["host", "connection", "content-length", "accept-encoding"]) headers.delete(name);
-      return loopbackFetch(`${pds}${url.pathname}${url.search}`, {
-        method: request.method,
-        headers,
-        ...(body === undefined ? {} : { body }),
-      }).catch(() => Response.json({ error: "UpstreamFailure" }, { status: 502 }));
-    },
+  const { port, stop } = await serveContainers(async (request) => {
+    const url = new URL(request.url);
+    const method = url.pathname.slice("/xrpc/".length);
+    const body = request.method === "POST" ? await request.text() : undefined;
+    calls.push(method);
+    const here = hold?.picks(method, body ?? "") === true ? hold : undefined;
+    if (here !== undefined) {
+      hold = undefined;
+      here.reached();
+      await here.go;
+    }
+    if (cut) return Response.json({ error: "UpstreamFailure" }, { status: 502 });
+    const headers = new Headers(request.headers);
+    for (const name of ["host", "connection", "content-length", "accept-encoding"]) headers.delete(name);
+    return send(`${pds}${url.pathname}${url.search}`, {
+      method: request.method,
+      headers,
+      ...(body === undefined ? {} : { body }),
+    }).catch(() => Response.json({ error: "UpstreamFailure" }, { status: 502 }));
   });
   return {
-    port: Number(server.port),
+    port,
+    stop,
     calls,
     /** Holds the next call `picks` names before it reaches the PDS. It goes on even when whoever sent it is gone. */
     holdNext: (picks: Hold["picks"]) => {
@@ -153,18 +170,22 @@ function startGate(pds: string) {
     cut: (off: boolean) => {
       cut = off;
     },
-    stop: () => server.stop(true),
   };
 }
 
-export async function startTwoPds() {
+/**
+ * One PDS for each name, all in one directory. `send` is for a check with so many calls that a connection for each, as
+ * the guard makes them, uses up the ports.
+ */
+export async function startServers<Name extends string>(names: readonly Name[], send = loopbackFetch) {
   const run = randomBytes(4).toString("hex");
   const gates = new Map<string, number>();
-  const directory = startDirectory((endpoint) => {
+  const directory = await startDirectory((endpoint) => {
     const port = gates.get(new URL(endpoint).hostname);
     return port === undefined ? endpoint : `http://host.docker.internal:${port}`;
   });
-  const start = async (who: "owner" | "reader") => {
+  const image = await imageOf("pds");
+  const start = async (who: Name) => {
     const [name, port, host] = [`unset-check-pds-${who}-${run}`, freePort(), `${who}-${run}.test`];
     const secrets = {
       PDS_JWT_SECRET: randomBytes(16).toString("hex"),
@@ -199,14 +220,14 @@ export async function startTwoPds() {
         "--env-file",
         "/dev/stdin",
         ...Object.entries(settings).flatMap(([key, value]) => ["--env", `${key}=${value}`]),
-        IMAGE,
+        image,
       ],
       Object.entries(secrets)
         .map(([key, value]) => `${key}=${value}\n`)
         .join(""),
     );
     const pds = `http://127.0.0.1:${port}`;
-    const gate = startGate(pds);
+    const gate = await startGate(pds, send);
     gates.set(host, gate.port);
     const stop = async () => {
       await gate.stop();
@@ -220,6 +241,9 @@ export async function startTwoPds() {
     }
     return {
       gate,
+      container: name,
+      url: pds,
+      handleDomain: settings.PDS_SERVICE_HANDLE_DOMAINS,
       newMember: async (): Promise<Placed> => {
         const member = `m-${randomBytes(4).toString("hex")}`;
         const handle = `${member}.${host}`;
@@ -248,28 +272,34 @@ export async function startTwoPds() {
       stop,
     };
   };
-  const [owner, reader] = await Promise.all([start("owner"), start("reader")]);
+  const servers = await Promise.all(names.map(start));
   return {
-    owner,
-    reader,
+    servers,
     directory: directory.port,
     stop: async () => {
-      await Promise.all([owner.stop(), reader.stop()]);
+      await Promise.all(servers.map((server) => server.stop()));
       await directory.stop();
     },
   };
 }
 
+export async function startTwoPds(send = loopbackFetch) {
+  const { servers, ...rest } = await startServers(["owner", "reader"], send);
+  const [owner, reader] = servers;
+  if (owner === undefined || reader === undefined) throw new Error("a PDS is missing");
+  return { ...rest, owner, reader };
+}
+
 /** The API's own adapters on the members' servers, as wiring/graph.ts joins them, with tokens in place of grants. */
-export function realPorts(members: readonly Placed[], directory: number, pool: Pool) {
-  const calls = new Map(members.map((member) => [member.did, callsTo(member.gate, [member], log)]));
+export function realPorts(members: readonly Placed[], directory: number, pool: Pool, send = loopbackFetch) {
+  const calls = new Map(members.map((member) => [member.did, callsTo(member.gate, [member], log, send)]));
   const pdsCall: PdsCall = (context, did, op, options) => {
     const call = calls.get(did);
     if (call === undefined) throw new Error("not a member of this check");
     return call(context, did, op, options);
   };
   const { documentOf } = createIdentity({
-    network: { fetch: loopbackFetch, txt: () => Promise.resolve(null) },
+    network: { fetch: send, txt: () => Promise.resolve(null) },
     plcUrl: new URL(`http://127.0.0.1:${directory}`),
     internalHosts: ["host.docker.internal"],
     ttlMs: 300_000,
@@ -281,7 +311,7 @@ export function realPorts(members: readonly Placed[], directory: number, pool: P
     const gate = members.find((member) => member.did === did)?.gate;
     return gate === undefined ? Promise.reject(new Error("unknown account")) : Promise.resolve(new URL(gate));
   };
-  const reading = { pdsCall, fetch: loopbackFetch, identity: { documentOf, pdsOf } };
+  const reading = { pdsCall, fetch: send, identity: { documentOf, pdsOf } };
   const newReader = () => createSpaceReader(reading);
   const ports: GraphPorts = {
     own: createPrivateRecords(pdsCall),

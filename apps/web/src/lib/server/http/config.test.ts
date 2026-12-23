@@ -31,7 +31,7 @@ describe("httpKitConfig", () => {
     expect(load(ENV)).toEqual({
       ORIGIN: "https://unset.sh",
       HTTP_ALLOWED_HOSTS: ["unset.sh", ".0x40.me"],
-      SHUTDOWN_GRACE_MS: 10000,
+      SHUTDOWN_GRACE_MS: 20000,
       REQUEST_DEADLINE_MS: 30000,
       TRUSTED_PROXY_MODE: "header",
       TRUSTED_PROXY_HEADER: "x-forwarded-for",

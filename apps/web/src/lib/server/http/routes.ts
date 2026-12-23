@@ -47,13 +47,14 @@ export const ROUTES: Readonly<Record<PageRouteId | EndpointRouteId, RoutePolicy>
     writeLimit: "profile",
     maxBody: 64 * 1024,
   },
-  // Choosing a community's avatar: a small form POST (a picture draft's id, or none to take it away) from its settings
-  // page. It writes the community's about record as the group, so it counts against the profile limit, as a save does.
+  // Choosing a community's avatar: a small form POST (a picture draft's id, or none to take it away, and the version it
+  // was chosen over) from its settings page. It writes the community's about record as the group, so it counts against
+  // the profile limit, as a save does.
   "/(app)/communities/[actor=actor]/avatar": {
     group: "static",
     limit: "default",
     writeLimit: "profile",
-    maxBody: 256,
+    maxBody: 1024,
     session: "required",
   },
   // A community's request form: up to five answers of up to 250 characters, URL-encoded.
@@ -115,13 +116,14 @@ export const ROUTES: Readonly<Record<PageRouteId | EndpointRouteId, RoutePolicy>
     maxBody: MAX_SAVE_BYTES,
     session: "required",
   },
-  // Choosing the avatar: a small form POST (a picture draft's id, or none to go back to the generated avatar) from the
-  // member's own pages. It writes their profile record, so it counts against the profile limit, as a save does.
+  // Choosing the avatar: a small form POST (a picture draft's id, or none to go back to the generated avatar, and the
+  // version it was chosen over) from the member's own pages. It writes their profile record, so it counts against the
+  // profile limit, as a save does.
   "/(app)/me/avatar": {
     group: "static",
     limit: "default",
     writeLimit: "profile",
-    maxBody: 256,
+    maxBody: 1024,
     session: "required",
   },
   // The member's bookmarks. Removing one writes to their PDS; its form is one record key.
@@ -217,14 +219,14 @@ export const ROUTES: Readonly<Record<PageRouteId | EndpointRouteId, RoutePolicy>
     session: "required",
     takesAnyMember: { default: "kept in this browser alone" },
   },
-  // The member's account. The only post is the typed confirmation, well under 1 kB. `onboarding`: a member whose email
-  // is unconfirmed can still delete their account. The deadline outlasts backend's PDS cleanup (60 s) and the erasure
+  // The member's account. The biggest post is a passkey's answer, as on /settings/security. `onboarding`: a member whose
+  // email is unconfirmed can still delete their account. The deadline outlasts backend's PDS cleanup (60 s) and the erasure
   // after it, so the page never reports a failure for a deletion backend then finishes.
   "/(app)/settings/account": {
     group: "app",
     limit: "default",
     writeLimit: "codes",
-    maxBody: 1024,
+    maxBody: 8192,
     deadlineMs: 90_000,
     session: "onboarding",
   },
@@ -272,12 +274,13 @@ export const ROUTES: Readonly<Record<PageRouteId | EndpointRouteId, RoutePolicy>
     session: "required",
   },
   // The member's own profile. A save writes to their PDS, so it counts against the profile limit, per member too.
-  // The largest form the lexicon allows: 640 + 2560 UTF-8 bytes, each sent as up to %XX, so 9,600 bytes plus field names.
+  // The fields take more than the lexicon does (lib/profile-limits.ts), so the page can say what is too long: 640 + 2560
+  // UTF-16 units, each sent as up to nine characters (three %XX), so 28,800 bytes plus field names.
   "/(app)/settings/profile": {
     group: "app",
     limit: "default",
     writeLimit: "profile",
-    maxBody: 12_288,
+    maxBody: 32_768,
     session: "required",
   },
   // Up to 500 source choices and 1,000 unavailable override removals, each at most 100 characters.
@@ -476,13 +479,12 @@ export const ROUTES: Readonly<Record<PageRouteId | EndpointRouteId, RoutePolicy>
     session: "required",
   },
   // The member's own profile. A save writes to their PDS, so it counts against the profile limit, per member too.
-  // The largest form the lexicon allows: a name of 640 UTF-8 bytes and a description of 2560, each byte sent as up to
-  // three characters (%XX) in application/x-www-form-urlencoded, so 9,600 bytes plus the field names.
+  // The same form as /settings/profile, so the same size.
   "/setup/profile": {
     group: "app",
     limit: "default",
     writeLimit: "profile",
-    maxBody: 12_288,
+    maxBody: 32_768,
     session: "required",
   },
   // A way to confirm besides a passkey (Setup › Confirmations); the biggest post is an email address or a code.
