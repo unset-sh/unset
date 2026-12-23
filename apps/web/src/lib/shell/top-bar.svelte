@@ -19,6 +19,7 @@
   import { NativePopover } from "@unset-sh/ui/components/native-popover/index.js";
   import BottomBar from "./bottom-bar.svelte";
   import ChatDock from "./chat-dock.svelte";
+  import SignOutNote from "./sign-out-note.svelte";
   import { menuKeys } from "./menu-keys.ts";
   import SearchPalette from "./search-palette.svelte";
   import ShortcutsDialog from "./shortcuts-dialog.svelte";
@@ -519,6 +520,7 @@
       >
         <Icon name="signout" size={20} /><span>{T.signOut}</span>
       </Button>
+      <div class="px-3 pb-2"><SignOutNote /></div>
     </form>
   </NativePopover>
 {/if}

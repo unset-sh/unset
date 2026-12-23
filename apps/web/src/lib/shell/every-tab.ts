@@ -1,7 +1,11 @@
 // One browser is signed in to one account, so signing out in one tab signs out every tab. The page a sign-out ends on
-// tells the other tabs, once the server has ended the session. A tab that was asleep then, or is gone back to, finds
-// out when it is shown again. What a tab hears is only a reason to ask the server: the page a sign-out ends on can be
-// opened by anyone, and that alone moves no tab. Messages name no account.
+// tells the other tabs, once the server has ended the session. What a tab hears is only a reason to ask the server: the
+// page a sign-out ends on can be opened by anyone, and that alone moves no tab. Messages name no account.
+//
+// A window shows its member's page only while it is certain they are still signed in. The server's yes counts for
+// CERTAIN_FOR_MS, and until a tab is told, put to sleep or gone back to. Without one the page is covered, typed words
+// and all, and comes back with the next yes. Only a sign-out the server confirms, or another account, empties it.
+import { coverPage } from "./cover.ts";
 import { openedForValue, VISITOR } from "./opened-for.ts";
 import { pendingSave, signOut } from "./unsaved.ts";
 
@@ -12,6 +16,11 @@ const UNSAVED = "unsaved";
 /** How long a sign-out waits for a tab with unsaved words; an open tab answers in a few milliseconds. */
 const ANSWER_WAIT_MS = 200;
 const CHECK_TIMEOUT_MS = 5_000;
+const CERTAIN_FOR_MS = 5 * 60_000;
+/** How often a window in view asks, in case it missed the message. */
+const ASK_EVERY_MS = 2 * 60_000;
+/** How often a covered window in view asks again. */
+const RETRY_MS = 5_000;
 
 type Standing = "own" | "signed_out" | "another" | "unknown";
 
@@ -61,31 +70,70 @@ export function unsavedElsewhere(): Promise<boolean> {
 
 /** Watches for as long as the window lives. Call once, when SvelteKit's client starts. */
 export function watchSignOut(): void {
-  /** Leaves unless this window's member is signed in; `unsure` is what to do when the server cannot say. */
-  const check = async (unsure: () => void): Promise<void> => {
-    if (!isMembers()) return;
-    const now = await standing();
-    if (now === "own") document.body.hidden = false;
-    else if (now === "signed_out") leaveFor("/signed-out");
-    else if (now === "another") leaveFor("/");
-    else unsure();
+  // The server has just drawn this page for its member.
+  let certainAt = Date.now();
+  let doubts = 0;
+  let uncover: (() => void) | undefined;
+  let retry: ReturnType<typeof setTimeout> | undefined;
+
+  const inView = () => document.visibilityState === "visible";
+  const cover = () => {
+    if (isMembers()) uncover ??= coverPage();
   };
-  const whenShown = () => {
-    // Nothing says a sign-out happened, so a server that is away takes no one's words.
-    if (document.visibilityState === "visible") void check(() => {});
+  /** Nothing the server said before counts any longer, an answer on its way included. */
+  const doubt = () => {
+    doubts += 1;
+    certainAt = -Infinity;
+  };
+  const coverUnlessCertain = () => {
+    if (Date.now() - certainAt >= CERTAIN_FOR_MS) cover();
+  };
+
+  const ask = async (): Promise<void> => {
+    if (!isMembers()) return;
+    const before = doubts;
+    const now = await standing();
+    clearTimeout(retry);
+    if (now === "signed_out") leaveFor("/signed-out");
+    else if (now === "another") leaveFor("/");
+    else if (now === "own" && before === doubts) {
+      certainAt = Date.now();
+      uncover?.();
+      uncover = undefined;
+    } else {
+      coverUnlessCertain();
+      if (uncover !== undefined && inView()) retry = setTimeout(back, RETRY_MS);
+    }
+  };
+  /** Before the browser draws the page again: what is no longer certain is covered first, then asked about. */
+  const back = () => {
+    coverUnlessCertain();
+    if (inView()) void ask();
+  };
+  const coverNow = () => {
+    doubt();
+    cover();
   };
 
   channel().onmessage = ({ data }) => {
-    if (data === SIGNED_OUT) void check(() => leaveFor("/signed-out"));
-    else if (data === ANY_UNSAVED && pendingSave() !== null) channel().postMessage(UNSAVED);
+    if (data === ANY_UNSAVED && pendingSave() !== null) channel().postMessage(UNSAVED);
+    if (data !== SIGNED_OUT) return;
+    coverNow();
+    void ask();
   };
-  document.addEventListener("visibilitychange", whenShown);
-  // A computer that wakes shows its tabs before its network is back.
-  window.addEventListener("online", whenShown);
-  // Gone back to: the browser shows the page as it was left, so nothing of it is seen until the server has answered.
+  document.addEventListener("visibilitychange", back);
+  window.addEventListener("online", back);
+  // Out of view this only covers. A computer that slept runs it late, and finds its last yes too old.
+  setInterval(back, ASK_EVERY_MS);
+  // Where the browser says so (Page Lifecycle), and for the back/forward cache, the page is covered as it is put away:
+  // no message reaches it there, and its first picture afterwards must not be the member's.
+  document.addEventListener("freeze", coverNow);
+  document.addEventListener("resume", back);
+  window.addEventListener("pagehide", ({ persisted }) => persisted && coverNow());
   window.addEventListener("pageshow", ({ persisted }) => {
-    if (!persisted || !isMembers()) return;
-    document.body.hidden = true;
-    void check(() => location.reload());
+    if (!persisted) return;
+    // Where a sign-out was sent from, and refused.
+    signOut.leaving = false;
+    back();
   });
 }

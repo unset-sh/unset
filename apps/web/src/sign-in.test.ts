@@ -2309,6 +2309,13 @@ describe("a window opened for one member, after another signed in", () => {
     };
     expect(await ask(browser, DID)).toEqual([204, true, false]);
     expect((await ask(browser, SECOND))[0]).toBe(409);
+    // Every time of backend, though a page read within the last seconds knows the answer.
+    const asked = () => state.calls.filter((call) => call.path === "/me/session").length;
+    await browser.call("/home");
+    state.calls = [];
+    await ask(browser, DID);
+    await ask(browser, DID);
+    expect(asked()).toBe(2);
     await browser.call("/logout", { form: {} });
     expect(await ask(browser, DID)).toEqual([401, true, false]);
   });

@@ -112,7 +112,14 @@ export function commandsFor(signedIn: boolean): readonly Command[] {
       action: "/settings/appearance",
       theme: theme.value,
     })),
-    { id: "sign-out", group: "do", label: "Sign out", icon: "signout", keywords: ["log out"], action: "/logout" },
+    {
+      id: "sign-out",
+      group: "do",
+      label: "Sign out of every tab",
+      icon: "signout",
+      keywords: ["log out"],
+      action: "/logout",
+    },
   ];
 }
 

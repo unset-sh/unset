@@ -1,4 +1,5 @@
 <script lang="ts">
+  import SignOutNote from "#lib/shell/sign-out-note.svelte";
   import { asOpened } from "#lib/shell/opened-for.ts";
   import { settingsTitle } from "#lib/shell/settings.ts";
   // Settings › Account: the member's identity, a link to their sign-in server, signing out and deleting the unset.sh
@@ -227,7 +228,7 @@
   <Card.Header><Card.Title><h2>Sign out</h2></Card.Title></Card.Header>
   <Card.Content>
     <form method="POST" autocomplete="off" action={asOpened("/logout")} class={action}>
-      <p class="m-0 text-sm text-muted-foreground">Signs this browser out of unset.</p>
+      <SignOutNote />
       <Button type="submit" variant="outline" class="shrink-0"><Icon name="signout" size={16} />Sign out</Button>
     </form>
   </Card.Content>
@@ -330,6 +331,7 @@
       {#if form?.signInAgain}
         <form method="POST" autocomplete="off" action={asOpened("/logout")}>
           <Button type="submit" variant="outline"><Icon name="signout" size={16} />Sign out to sign in again</Button>
+          <SignOutNote />
         </form>
       {/if}
     {/if}
