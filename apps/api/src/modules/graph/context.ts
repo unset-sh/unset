@@ -89,9 +89,19 @@ export type Context = {
    * Puts `person` on `list` of `owner`, the only way there is. What either ended since `watch` was taken wins: they are
    * not put there, or taken off again, and it fails. A process that dies in between leaves the graph job to do that
    * (`settleAdmissions`), and until then the list counts for nothing here. Nor is anyone let in to someone whose account
-   * is inactive, which fails too. `made`: when the follow it is for was made.
+   * is inactive, which fails too.
    */
-  readonly admit: (owner: Did, person: Did, list: AdmittingList, watch: Watch, made?: string) => Promise<Outcome>;
+  readonly admit: (owner: Did, person: Did, list: AdmittingList, watch: Watch) => Promise<Outcome>;
+  /**
+   * `admit` to the followers of `owner`. For a follow just `made` the graph job still looks at the list until what this
+   * answers is called, which is once `owner` was told: a process that dies before that leaves it to tell them.
+   */
+  readonly admitFollower: (
+    owner: Did,
+    person: Did,
+    watch: Watch,
+    made: string | undefined,
+  ) => Promise<Outcome<() => Promise<unknown>>>;
   /** Who follows `me`, without those whose follow has ended although they are still listed. */
   readonly followers: (me: Did) => Promise<Outcome<readonly string[]>>;
 };
@@ -153,8 +163,14 @@ export function createContext(ports: GraphPorts): Context {
   });
   const watch = async (one: Did, other: Did) => watchFrom(one, other, await ended.versions(one, other));
 
-  const admit: Context["admit"] = async (owner, person, list, { since }, made) => {
-    const admission = await ended.admitting({ owner, person, list, since, made: made ?? null });
+  const letIn = async (
+    owner: Did,
+    person: Did,
+    list: AdmittingList,
+    { since }: Watch,
+    made: string | null,
+  ): Promise<Outcome<() => Promise<unknown>>> => {
+    const admission = await ended.admitting({ owner, person, list, since, made });
     if (admission === null) return fail("failed");
     // Last before the write.
     if (!(await ports.active(owner))) {
@@ -165,12 +181,20 @@ export function createContext(ports: GraphPorts): Context {
     // It may have landed all the same, so the graph job looks at the list.
     if (!added.ok) return fail(added.failure);
     const settled = !added.value.repeated;
-    if (await admission.stands(settled)) return OK;
+    if (await admission.stands(settled && made === null))
+      // The write has landed, so whoever ends this from here on takes them off the list too.
+      return { ok: true, value: () => (settled ? admission.takenOff() : Promise.resolve()) };
     const off = await members.remove(owner, list, [person]);
     if (!off.ok) return fail(off.failure);
     if (settled) await admission.takenOff();
     return fail("failed");
   };
+  const admit: Context["admit"] = async (owner, person, list, watching) => {
+    const admitted = await letIn(owner, person, list, watching, null);
+    return admitted.ok ? OK : admitted;
+  };
+  const admitFollower: Context["admitFollower"] = (owner, person, watching, made) =>
+    letIn(owner, person, "sh.unset.space.followers", watching, made ?? null);
 
   /** Whether `to` blocked or muted `about`, or `about` blocked `to`; true when that cannot be read. */
   const shutOut = async (to: Did, about: Did): Promise<boolean> => {
@@ -214,6 +238,7 @@ export function createContext(ports: GraphPorts): Context {
     watch,
     watchFrom,
     admit,
+    admitFollower,
     followers,
   };
 }

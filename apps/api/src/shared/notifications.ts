@@ -135,6 +135,21 @@ export type Entry = {
   readonly seen: boolean;
 };
 
+/**
+ * Where an entry stands in the list: its moment in microseconds and its id. It says so by itself, so it goes on naming
+ * the place once the entry is dismissed.
+ */
+export type ListPosition = { readonly at: string; readonly id: NotificationId };
+export type ListedEntry = Entry & { readonly position: ListPosition };
+
+/** A position as `?cursor=` carries it. */
+export const CURSOR = /^\d{1,17}_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+export const cursorOf = ({ at, id }: ListPosition): string => `${at}_${id}`;
+export function parseCursor(raw: string): ListPosition | null {
+  const [at = "", id = ""] = raw.split("_");
+  return CURSOR.test(raw) ? { at, id: id as NotificationId } : null;
+}
+
 /** The page shows this many. Dismiss all covers older ones too: it names a time, not a list. */
 export const PAGE_LIMIT = 50;
 /** One "Dismiss selected" names at most this many: everything the page lists. */
@@ -185,9 +200,9 @@ export async function notify(outbox: Outbox, notification: Notification): Promis
   return { ok: true };
 }
 
-export type NotificationList = {
+export type NotificationList<E extends Entry = Entry> = {
   /** Newest first. */
-  readonly entries: readonly Entry[];
+  readonly entries: readonly E[];
   /** How many counted entries this browser has not seen, up to COUNT_CAP. */
   readonly count: number;
   /** More exist than `entries` holds. */
@@ -198,10 +213,10 @@ export type NotificationList = {
 export const readSize = (limit: number): number => limit + 1;
 
 /** Up to `limit` entries from a newest-first read of `readSize(limit)`, and the store's unseen count, capped. */
-export function listOf(
-  read: { readonly entries: readonly Entry[]; readonly unseen: number },
+export function listOf<E extends Entry>(
+  read: { readonly entries: readonly E[]; readonly unseen: number },
   limit: number,
-): NotificationList {
+): NotificationList<E> {
   const { entries, unseen } = read;
   return { entries: entries.slice(0, limit), count: Math.min(unseen, COUNT_CAP), more: entries.length > limit };
 }

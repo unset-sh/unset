@@ -2,7 +2,7 @@
 // this schema's type until it is named here too.
 import { t } from "elysia";
 import { MAX_ACCOUNT_NAME } from "../../shared/identity/index.ts";
-import { PAGE_LIMIT, REASONS } from "../../shared/notifications.ts";
+import { CURSOR, PAGE_LIMIT, REASONS } from "../../shared/notifications.ts";
 import { Problem } from "../../shared/http/problem.ts";
 import { closed } from "../../shared/http/schema.ts";
 
@@ -32,14 +32,14 @@ export const NotificationEntry = closed({
 export const NotificationList = closed({
   data: t.Array(NotificationEntry),
   count: t.Integer({ minimum: 0, maximum: 10 }),
-  cursor: t.Optional(t.String({ format: "uuid" })),
+  cursor: t.Optional(t.String({ pattern: CURSOR.source })),
   /** Present when entries wait unlisted because the caller's notification settings could not be read yet. */
   waiting: t.Optional(t.Literal(true)),
 });
 
 export const NotificationQuery = t.Object({
   limit: t.Optional(t.Numeric({ minimum: 1, maximum: PAGE_LIMIT })),
-  cursor: t.Optional(t.String({ format: "uuid" })),
+  cursor: t.Optional(t.String({ pattern: CURSOR.source })),
 });
 
 const uuid = t.String({ format: "uuid" });

@@ -36,10 +36,22 @@ test("a file larger than the memory is answered and not kept", async () => {
   expect(given).toEqual([1, 1]);
 });
 
-test("a file the worker cannot read is given to it once", async () => {
+test("a file the worker cannot read is given to it once an hour, however often it is read", async () => {
   const { given, convert } = worker({ ok: false, code: "unreadable" });
-  const converted = keepConversions(convert);
-  for (let at = 0; at < 2; at += 1) expect(await converted(file(1), SOURCE)).toEqual({ ok: false, code: "unreadable" });
+  let minutes = 0;
+  const converted = keepConversions(convert, { now: () => minutes * 60_000 });
+  for (; minutes < 60; minutes += 10)
+    expect(await converted(file(1), SOURCE)).toEqual({ ok: false, code: "unreadable" });
+  expect(given).toEqual([1]);
+  await converted(file(1), SOURCE);
+  expect(given).toEqual([1, 1]);
+});
+
+test("a file it converted is not given to it again a day later", async () => {
+  const { given, convert } = worker();
+  let hours = 0;
+  const converted = keepConversions(convert, { now: () => hours * 3_600_000 });
+  for (; hours <= 24; hours += 12) await converted(file(1), SOURCE);
   expect(given).toEqual([1]);
 });
 

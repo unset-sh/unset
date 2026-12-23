@@ -677,7 +677,7 @@ test("a picture that no card on a tab shows is given to the tab's editors, not t
       fileFetch: fetch,
       asGroup: host.asGroup(fetch),
     });
-    const shown = await read(group, rkey, cid ?? "", who);
+    const shown = await read(group, rkey, cid ?? "", who, (file) => Promise.resolve(file));
     return shown.ok ? "shown" : shown.reason;
   };
   expect([await picture(admin), await picture(second), await picture(member)]).toEqual(["shown", "shown", "not_found"]);
