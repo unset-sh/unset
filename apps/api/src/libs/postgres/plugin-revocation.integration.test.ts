@@ -16,8 +16,15 @@ import { startTestPostgres, type TestPostgres } from "./test-database.ts";
 const ALICE = `did:plc:${"a".repeat(24)}` as Did;
 const WRITE = "sh.unset.plugin.storage.write";
 const NOTE = { key: "note", value: { text: "kept" } };
+const AUTHOR = "did:web:unset.sh";
 const QUIET = { key: "quiet", label: "Quiet", kind: "toggle" };
-const manifest = { name: "notes", title: "Notes", operations: [WRITE], settings: [QUIET] } as unknown as Manifest;
+const manifest = {
+  name: "notes",
+  author: AUTHOR,
+  title: "Notes",
+  operations: [WRITE],
+  settings: [QUIET],
+} as unknown as Manifest;
 const log = createLogger({ service: "test", commit: "a".repeat(40), env: "test", write: () => {} });
 
 let postgres: TestPostgres;
@@ -128,7 +135,7 @@ const gate = () => {
 };
 
 const install = (store: ReturnType<typeof createPluginInstallations>) =>
-  store.save(ALICE, "notes", { enabled: true, operations: [WRITE] });
+  store.save(ALICE, "notes", { enabled: true, operations: [WRITE], author: AUTHOR });
 
 /** Waits until a session of this database waits for an advisory lock. */
 const someoneWaits = async () => {
@@ -162,7 +169,7 @@ test("a removal waits for a write already being made, then deletes it", async ()
   const removal = replica(1).plugins.remove(ALICE, "notes");
   await someoneWaits();
   written.open();
-  expect(await run).toEqual({ ok: true, value: { ok: true, value: undefined } });
+  expect(await run).toEqual({ ok: true, value: { ok: true, value: {} } });
   expect(await removal).toBe("removed");
   expect(await stored()).toEqual({});
 });
@@ -171,8 +178,9 @@ test.each([
   ["a plugin's", (app: Replica) => app.plugins.invoke(ALICE, "notes", null), { ok: false, error: "denied" }],
   [
     "the member's options as a",
-    (app: Replica) => app.plugins.saveSettings(ALICE, "notes", { quiet: true }),
-    "not_found",
+    async (app: Replica) =>
+      app.plugins.saveSettings(ALICE, "notes", (await app.store.get(ALICE, "notes"))?.version ?? "", { quiet: true }),
+    "changed",
   ],
 ] as const)(
   "%s first write whose lock was lost leaves no values, though it arrives after a removal and another install",

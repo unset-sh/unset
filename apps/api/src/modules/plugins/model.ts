@@ -43,8 +43,16 @@ const Setting = t.Union([
 const SettingValues = t.Record(t.String({ pattern: "^[a-z][a-zA-Z0-9]{0,39}$" }), t.Union([t.Boolean(), t.String()]), {
   maxProperties: 16,
 });
-export const SettingsBody = closed({ settings: t.Array(Setting, { maxItems: 16 }), values: SettingValues });
-export const SaveSettingsBody = closed({ values: SettingValues });
+/** Names one installation as it is: a removal, a new install and any change of what it may do give it another. */
+const InstallationVersion = t.String({ minLength: 1, maxLength: 64 });
+export const SettingsBody = closed({
+  settings: t.Array(Setting, { maxItems: 16 }),
+  values: SettingValues,
+  version: InstallationVersion,
+});
+/** `version`: the one SettingsBody gave with the options the member was shown. */
+export const SaveSettingsBody = closed({ version: InstallationVersion, values: SettingValues });
+export const InstallationChanged = Problem(409, ["installation_changed"]);
 export const SettingsRefused = Problem(400, ["invalid_request", "setting_invalid", "settings_too_large"]);
 export const SettingsUnavailable = Problem(503, ["plugin_data_unavailable"]);
 

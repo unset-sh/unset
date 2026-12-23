@@ -23,7 +23,7 @@ call has 5 seconds in Core (6 in the runner) and 32 KiB, a run has `MAX_CALLS` c
 once.
 
 A write that has to wait its turn (stored values, bookmarks) is checked again when its turn comes, right before it is
-made. A removal deletes in the same turn, so a write is either refused or deleted with the rest. A member whose erasure
+made. A read is checked again once it has its value, right before that is handed over. A removal deletes in the same turn, so a write is either refused or deleted with the rest. A member whose erasure
 has begun has no installation to read, so no run starts for them and a running one is refused every call.
 
 A call past its 5 seconds is answered `unavailable`, and its work is told to stop: it begins no further step. A request
@@ -41,6 +41,11 @@ A run ends when the plugin answers, throws, passes its deadline, crashes, or the
 runner kills the process, waits for it to exit, and removes the folder, before it answers and frees the slot. It takes
 `MAX_RUNS` (4) runs at once and `MAX_PER_PLUGIN` (2) of one package. One more is not queued: it answers `unavailable`, which
 the plugin's own page receives and has to show the member.
+
+On SIGTERM the runner takes no more runs, which answer `unavailable`, and lets those under way finish: 11 seconds, one
+more than a run may take. Then it ends what is left. The whole stop takes 15 seconds at most. Meanwhile `/health` answers
+503, so Kubernetes sends it nothing new, and `/health/live`, the only check that may restart it, still answers 200. The
+image's own check asks `/health` too: Docker marks a container that fails it as unhealthy and does not stop it.
 
 ## Threats
 

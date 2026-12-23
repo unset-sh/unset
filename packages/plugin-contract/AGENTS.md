@@ -18,6 +18,8 @@ MIT, like the SDK that plugin authors build on it.
   After adding or changing a lexicon, run `bun packages/plugin-contract/generate.ts`; the root check runs it with
   `--check`. A new operation also needs its consent sentence in `operations.ts`, which the type check demands. A changed
   model needs a new OpenFGA model id on staging (`packages/authz/AGENTS.md`). The generated model stays until N13.
+- Every call has a JSON output, an empty object when it has nothing to say; `generate.ts` refuses one without. Core gives
+  a plugin only an answer that fits it (`isOutput`).
 - `LIMITS` is what Core allows every plugin; the API reads its limits from it.
 
 ## Completion checks
