@@ -34,8 +34,10 @@ test("a stop waits for the conversion under way", async () => {
     ))
   )
     await Bun.sleep(50);
-  const picture = await sharp({ create: { width: 64, height: 64, channels: 3, background: "#808080" } })
-    .png()
+  // Large and a little noisy, so that it is still being converted when it is frozen: a small one was sometimes done by then.
+  const noise = { type: "gaussian", mean: 128, sigma: 4 } as const;
+  const picture = await sharp({ create: { width: 2400, height: 2400, channels: 3, background: "#808080", noise } })
+    .jpeg()
     .toBuffer();
   const answer = fetch(`http://127.0.0.1:${port}/convert`, { method: "POST", body: new Uint8Array(picture) }).then(
     ({ status }) => status,
