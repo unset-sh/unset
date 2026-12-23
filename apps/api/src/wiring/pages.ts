@@ -3,7 +3,7 @@
 import { createProfileStore } from "../libs/atproto/pds/profile-store.ts";
 import { createWebpUpload } from "../libs/atproto/pds/blob-upload.ts";
 import { createRecordStore } from "../libs/atproto/pds/record-store.ts";
-import { createPrivatePages } from "../libs/atproto/pds/space-repo.ts";
+import { createPrivatePages, createPrivateSpace } from "../libs/atproto/pds/space-repo.ts";
 import { createDiscoverabilityStore } from "../libs/postgres/discoverability-store.ts";
 import type { Did } from "../shared/identity/index.ts";
 import { createDiscoverability } from "../modules/profile/discoverability/discoverability.ts";
@@ -42,6 +42,7 @@ export function wirePages(
       return verdict.status === "verified" ? verdict.handle : undefined;
     },
     now: () => new Date().toISOString(),
+    privateSpace: createPrivateSpace(pdsCall),
     official: (did) => config.OFFICIAL_ACCOUNTS.includes(did),
     // A chosen avatar is a picture draft, sent to the member's PDS as a card's picture is.
     pictures: {

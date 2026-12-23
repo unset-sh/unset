@@ -17,8 +17,12 @@ export const MAIL_ADDRESS = (() => {
 
 /** One plain-text message to one address, sent only when it is a `MAIL_ADDRESS`; no line breaks in any header value. */
 export type Mail = { readonly to: string; readonly subject: string; readonly text: string };
-/** `sent` once the server accepted it; `failed` on any refusal, error or the deadline. Never throws. */
-export type SendMail = (mail: Mail, deadline: AbortSignal) => Promise<"sent" | "failed">;
+/**
+ * `sent` once the server accepted it. `failed`: it refused the message or was never reached, so nothing went out.
+ * `unanswered`: the connection ended or the deadline passed before it said, so the message may have gone out and is
+ * never sent again by itself. Never throws.
+ */
+export type SendMail = (mail: Mail, deadline: AbortSignal) => Promise<"sent" | "failed" | "unanswered">;
 
 /** The member's confirmation methods, as their settings show them. Secrets never leave backend. */
 export type Methods = {

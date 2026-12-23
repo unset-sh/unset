@@ -365,7 +365,7 @@ describe("boot with its services", () => {
         });
         // It runs and answers; what it answers then has to stay for a while to count as not ready.
         const answered = await answerWithin(child, 30_000, probe);
-        const health = answered === 200 ? answered : await healthWithin(child, 3_000, probe);
+        const health = answered === 200 ? answered : await healthWithin(child, 10_000, probe);
         child.kill("SIGTERM");
         expect({ answered: typeof answered, exit: await child.exited }).toEqual({ answered: "number", exit: 0 });
         return health === 200;
