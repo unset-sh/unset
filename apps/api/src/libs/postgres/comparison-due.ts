@@ -27,13 +27,15 @@ export function createComparisonDue(pool: Pool) {
      * after twice as long each time, up to six hours, unless a comparison of it goes through.
      */
     async claim(count: number, limit: Limit): Promise<readonly string[]> {
+      // Chosen once: as a subquery Postgres may run it again for each account, and each time it finds `count` others.
       const rows = await transactionWithin(db, limit, (tx) =>
         tx.execute<{ did: string }>(sql`
+        WITH next AS MATERIALIZED (SELECT did FROM appview.comparison_due c WHERE due_at <= now()
+          ORDER BY EXISTS (SELECT 1 FROM appview.record r WHERE r.did = c.did AND r.unconfirmed) DESC, due_at
+          LIMIT ${count} FOR UPDATE SKIP LOCKED)
         UPDATE appview.comparison_due d SET attempts = attempts + 1,
           due_at = now() + LEAST(interval '1 minute' * power(2, LEAST(attempts, 10)), interval '6 hours')
-        FROM (SELECT did FROM appview.comparison_due c WHERE due_at <= now()
-          ORDER BY EXISTS (SELECT 1 FROM appview.record r WHERE r.did = c.did AND r.unconfirmed) DESC, due_at
-          LIMIT ${count} FOR UPDATE SKIP LOCKED) AS next
+        FROM next
         WHERE d.did = next.did RETURNING d.did`),
       );
       return rows.map(({ did }) => did);

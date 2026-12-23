@@ -14,9 +14,9 @@ import {
   AT_ONCE,
   confirmWaiting,
   DUE,
-  EVERY_LOOK,
   type InTurn,
   LOOK,
+  LOOKS,
   readFrom,
   RUN_MS,
   serverTurns,
@@ -64,13 +64,15 @@ export function createIndexComparison(deps: ComparisonDeps) {
     signal.throwIfAborted();
     if (!repo.ok) {
       log.info("index.compare_failed", { reason: repo.reason });
-      // A repo too large to list whole can still say whether it has a few records. The account stays due.
-      if (version !== undefined) await confirmWaiting(deps, did, version, limit);
+      // A repo too large to list whole can still say whether it has a few records. The account stays due, and soon where
+      // that got on.
+      if (version !== undefined && (await confirmWaiting(deps, did, version, limit)) === "some")
+        await due.settle(did, version, limit, true);
       return false;
     }
     // Tap sends what is missing once it reads the repo from the start. Asked for before anything goes: were this cut off
     // after the account's last row went, nothing would lead back to it.
-    const missing = await writer.missing(did, collections, repo.records, limit);
+    const missing = await writer.missing(did, repo.records, limit);
     signal.throwIfAborted();
     if (missing > 0) {
       await left.readAgain(did);
@@ -132,10 +134,7 @@ export function wireIndexComparison(deps: ComparisonDeps & { readonly ownHosts: 
     name: "index-compare",
     timeoutMs: RUN_MS,
     concurrency: AT_ONCE,
-    sweeps: [
-      { id: EVERYONE, cron: "0 5 * * *" },
-      { id: DUE, cron: EVERY_LOOK },
-    ],
+    sweeps: [{ id: EVERYONE, cron: "0 5 * * *" }, LOOKS],
     run: async (id, signal) => {
       signal.throwIfAborted();
       if (id === DUE) return askForDue(signal);

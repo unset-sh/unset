@@ -457,7 +457,7 @@ describe("an account with cards Tap sent after a newer delete", () => {
   const rows = () =>
     postgres.sql(
       database,
-      "SELECT coalesce(string_agg(rkey || CASE WHEN unconfirmed THEN ' unseen' ELSE '' END, ',' ORDER BY rkey), '') FROM appview.record",
+      "SELECT coalesce(string_agg(rkey || CASE WHEN unconfirmed THEN ' unseen' ELSE '' END, ',' ORDER BY rkey, unconfirmed), '') FROM appview.record",
     );
   const isDue = async () => (await postgres.sql(database, "SELECT count(*) FROM appview.comparison_due")) === "1";
   const send = async (rkey: string, rev: string, value: { readonly $type: string } | null = CARD) => {
@@ -584,6 +584,51 @@ describe("an account with cards Tap sent after a newer delete", () => {
     const page = `SELECT value->>'visibility', unconfirmed FROM appview.record WHERE collection = '${PAGE_COLLECTION}'`;
     expect(await postgres.sql(database, page)).toBe("owner-only|f");
     await people.close();
+  });
+
+  test.each([
+    { answers: true, tries: "0", soon: "t" },
+    { answers: false, tries: "3", soon: "f" },
+  ])(
+    "too many to list are asked for again soon while some are settled, and less often when none is: $answers",
+    async ({ answers, tries, soon }) => {
+      await deleted();
+      for (let at = 0; at < 30; at++) await send(`card-${at}`, OLD);
+      await postgres.sql(database, "UPDATE appview.comparison_due SET due_at = now(), attempts = 2");
+      expect(await due.claim(10, inTime())).toEqual([ADA]);
+      const { publicRepos } = pds();
+      await comparing({
+        ...publicRepos,
+        fetch: async (input) => {
+          const { pathname, searchParams } = new URL(input instanceof Request ? input.url : input);
+          if (pathname.endsWith("getLatestCommit")) return publicRepos.fetch(input);
+          if (pathname.endsWith("listRecords")) return Response.json({ records: [], cursor: "" });
+          if (!answers) return new Response(null, { status: 502 });
+          const uri = `at://${ADA}/${searchParams.get("collection")}/${searchParams.get("rkey")}`;
+          return Response.json({ uri, cid: CID, value: CARD });
+        },
+      });
+      const shown = "SELECT count(*) FROM appview.record WHERE NOT unconfirmed";
+      expect(await postgres.sql(database, shown)).toBe(answers ? "25" : "0");
+      const next = "SELECT attempts, due_at < now() + interval '10 seconds' FROM appview.comparison_due";
+      expect(await postgres.sql(database, next)).toBe(`${tries}|${soon}`);
+    },
+  );
+
+  test("is one of no more than a look takes, also when Postgres still takes the table for almost empty", async () => {
+    // Its statistics from when one account was due have it go over the accounts first, and choose anew for each.
+    await deleted();
+    await send(KEPT, OLD);
+    await postgres.sql(database, "ANALYZE appview.comparison_due; ANALYZE appview.record");
+    await postgres.sql(
+      database,
+      `INSERT INTO appview.comparison_due (did, due_at) SELECT 'did:plc:' || repeat(chr(97 + i), 24), now() FROM generate_series(1, 20) AS i`,
+    );
+    await postgres.sql(database, "UPDATE appview.comparison_due SET due_at = now()");
+    const looks = [await due.claim(8, inTime()), await due.claim(8, inTime()), await due.claim(8, inTime())];
+    expect(looks.map((dids) => dids.length)).toEqual([8, 8, 5]);
+    expect(looks[0]).toContain(ADA);
+    expect(new Set(looks.flat()).size).toBe(21);
   });
 
   test("stays due when another comes while its PDS is read", async () => {

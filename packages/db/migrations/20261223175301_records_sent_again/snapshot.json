@@ -64,24 +64,6 @@
       ]
     },
     {
-      "statementType": "add_column",
-      "statementTarget": [
-        "column",
-        "appview",
-        "record",
-        "behind_since"
-      ],
-      "writes": [
-        "s|col|appview.record.behind_since",
-        "n|col|appview.record.behind_since",
-        "e|col|appview.record.behind_since"
-      ],
-      "reads": [
-        "n|tbl|appview.record",
-        "n|sch|appview"
-      ]
-    },
-    {
       "statementType": "create_index",
       "statementTarget": [
         "index",
@@ -248,22 +230,6 @@
         "notNull": true,
         "dimensions": 0,
         "default": "false",
-        "generated": null,
-        "identity": null,
-        "entityType": "columns"
-      }
-    },
-    {
-      "op": "create",
-      "row": {
-        "schema": "appview",
-        "table": "record",
-        "name": "behind_since",
-        "type": "timestamp with time zone",
-        "typeSchema": null,
-        "notNull": false,
-        "dimensions": 0,
-        "default": null,
         "generated": null,
         "identity": null,
         "entityType": "columns"

@@ -6,7 +6,7 @@ import type { ComparisonDue } from "../libs/postgres/comparison-due.ts";
 import type { PublicRepos } from "../libs/atproto/pds/page-store.ts";
 import { type Did, parseDid } from "../shared/identity/index.ts";
 import type { Logger } from "../shared/log/index.ts";
-import { AT_ONCE, confirmWaiting, DUE, EVERY_LOOK, LOOK, RUN_MS, serverTurns } from "./index-reads.ts";
+import { AT_ONCE, confirmWaiting, DUE, LOOK, LOOKS, RUN_MS, serverTurns } from "./index-reads.ts";
 import type { JobsWiring } from "./jobs.ts";
 
 type ConfirmationDeps = {
@@ -34,7 +34,7 @@ export function wireIndexConfirmation(deps: ConfirmationDeps, jobs: JobsWiring):
     name: "index-confirm",
     timeoutMs: RUN_MS,
     concurrency: AT_ONCE,
-    sweeps: [{ id: DUE, cron: EVERY_LOOK }],
+    sweeps: [LOOKS],
     run: async (id, signal) => {
       signal.throwIfAborted();
       if (id !== DUE) {

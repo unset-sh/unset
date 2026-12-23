@@ -16,8 +16,6 @@ CREATE TABLE "appview"."deletion" (
 --> statement-breakpoint
 ALTER TABLE "appview"."record" ADD COLUMN "unconfirmed" boolean DEFAULT false NOT NULL;
 --> statement-breakpoint
-ALTER TABLE "appview"."record" ADD COLUMN "behind_since" timestamp with time zone;
---> statement-breakpoint
 -- query: src/libs/postgres/comparison-due.ts:claim
 -- why: speed
 CREATE INDEX "comparison_due_at" ON "appview"."comparison_due" ("due_at");
