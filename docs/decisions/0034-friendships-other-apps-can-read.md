@@ -82,7 +82,8 @@ ends a friendship leaves a declined response; taking someone off a member list a
   the member's own records may be lost, or changed by another app. Finding it takes the permission to see which spaces the
   member wrote in (`read_self` on other people's inboxes), which a sign-in does not ask for today.
 - **The permission to delete them has to stay in the sign-in for as long as members have such records**, also if the switch
-  is turned off again. Without it their data server refuses the whole deletion.
+  is turned off again. Without it these records stay where they are. The rest of the deletion goes on, and the member is told that some
+  records had to stay.
 - **When a person's own inbox space is deleted**, what others wrote for it stays in those writers' repositories until
   the writers delete it.
 

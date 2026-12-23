@@ -457,6 +457,8 @@ describe("erasing what a member wrote", () => {
     readonly second?: string;
     /** Runs once, after the first page of the public cards was answered. */
     readonly meanwhile?: (kept: Map<string, string[]>) => void;
+    /** Runs once, as it is first asked what is still there. */
+    readonly late?: (kept: Map<string, string[]>) => void;
   };
   const DEEP: unknown = JSON.parse("[".repeat(5_000) + "]".repeat(5_000));
   const DELIVERY = "sh.unset.graph.delivery";
@@ -474,7 +476,8 @@ describe("erasing what a member wrote", () => {
     for (const did of PEOPLE) kept.set(noticesTo(did), ["n1"]);
     for (const [at, rkeys] of Object.entries(more)) kept.set(at, [...rkeys]);
     const world = { calls: Number.POSITIVE_INFINITY, asked: 0, inboxes: [] as string[], listed: [] as string[] };
-    let { meanwhile } = behaviour;
+    let { meanwhile, late } = behaviour;
+    const lists = new Set([`${FOLLOWERS} members`]);
     const page = (at: string, query: URLSearchParams) => {
       const all = (kept.get(at) ?? []).toSorted();
       const after = query.get("cursor");
@@ -527,6 +530,15 @@ describe("erasing what a member wrote", () => {
           return Response.json({ members: rkeys.map((did) => ({ did, read: true, write: false, ...more })), ...rest });
         }
         case "space.listRecords": {
+          if (query.get("collection") === null) {
+            late?.(kept);
+            late = undefined;
+            const there = [...kept].filter(([at]) => at.startsWith(`${query.get("space")} `) && !lists.has(at));
+            const records = there.flatMap(([at, rkeys]) =>
+              rkeys.map((rkey) => ({ collection: at.slice(at.indexOf(" ") + 1), rkey, cid: CID })),
+            );
+            return Response.json({ records });
+          }
           const at = `${query.get("space")} ${query.get("collection")}`;
           world.listed.push(at);
           const { rkeys, ...rest } = page(at, query);
@@ -552,6 +564,8 @@ describe("erasing what a member wrote", () => {
         case "space.clearRecords": {
           world.inboxes.push(String(body.space));
           const there = [...kept.keys()].filter((at) => at.startsWith(`${String(body.space)} `));
+          if (there.some((at) => at.endsWith(" com.example.note")))
+            return Response.json({ error: "ScopeMissingError", message: "Missing required scope" }, { status: 403 });
           for (const at of there) kept.delete(at);
           // The PDS answers once it has told the owner's server, which may keep it waiting; it tells nobody of nothing.
           if (behaviour.silent === true && there.length > 0) throw new TypeError("connection reset");
@@ -576,7 +590,7 @@ describe("erasing what a member wrote", () => {
             handle: "me.test",
             did: ME,
             didDoc: {},
-            collections: kept.has(CARDS) ? ["sh.unset.card"] : [],
+            collections: (kept.get(CARDS) ?? []).length > 0 ? ["sh.unset.card"] : [],
             handleIsCorrect: true,
           });
       }
@@ -593,8 +607,12 @@ describe("erasing what a member wrote", () => {
       tokenSetRemains: async () => true,
       log: silent,
     });
-    const lists = new Set([`${FOLLOWERS} members`]);
-    return { world, pdsCall, left: () => [...kept].flatMap(([at, rkeys]) => (lists.has(at) ? [] : rkeys)).length };
+    return {
+      world,
+      kept,
+      pdsCall,
+      left: () => [...kept].flatMap(([at, rkeys]) => (lists.has(at) ? [] : rkeys)).length,
+    };
   }
   const keys = (count: number) => Array.from({ length: count }, (_, at) => `k${String(at).padStart(4, "0")}`);
   const full250 = { [CARDS]: keys(250), [`${OWN} community.lexicon.bookmarks.bookmark`]: keys(250) };
@@ -649,10 +667,10 @@ describe("erasing what a member wrote", () => {
 
   // docs/decisions/0034: their place is another person's inbox, which is emptied whole.
   test.each(["sh.unset.friendship.request", "sh.unset.friendship.response"])(
-    "deletes %s from the inboxes of others, and never asks the member's own spaces for it",
+    "deletes %s from the inboxes of others",
     async (collection) => {
       const [other = ""] = PEOPLE;
-      const { world, pdsCall, left } = store(
+      const { pdsCall, left } = store(
         {},
         {
           ...full250,
@@ -661,8 +679,6 @@ describe("erasing what a member wrote", () => {
       );
       expect(await createMemberRecordsCleanup(pdsCall)(ME)).toBe("ok");
       expect(left()).toBe(0);
-      expect(world.listed).toContain(`${OWN} sh.unset.graph.notice`);
-      expect(world.listed.filter((at) => at.endsWith(collection))).toEqual([]);
     },
   );
 
@@ -687,7 +703,7 @@ describe("erasing what a member wrote", () => {
   test("tries that run out of time get through a long list of followers, none of whose inboxes is cleared twice", async () => {
     const { world, pdsCall, left } = store({}, { [`${FOLLOWERS} members`]: PEOPLE }, []);
     const erase = createMemberRecordsCleanup(pdsCall);
-    const tries: string[] = [];
+    const tries: unknown[] = [];
     while (tries.at(-1) !== "ok" && tries.length < 8) {
       // Clearing 250 inboxes takes 250 calls, and a few to read the list.
       world.calls = world.asked + 125;
@@ -703,14 +719,59 @@ describe("erasing what a member wrote", () => {
     expect(world.inboxes.length).toBeGreaterThan(again);
   });
 
+  const noteTo = (did: string) => noticesTo(did).replace("sh.unset.graph.notice", "com.example.note");
+
+  test("says that an inbox keeps something before the record that names whose it is goes", async () => {
+    const [other] = PEOPLE as [string];
+    const { world, kept, pdsCall } = store({}, { [noteTo(other)]: ["theirs"] });
+    const named: boolean[] = [];
+    const leaving = async () => void named.push((kept.get(`${OWN} sh.unset.graph.follow`) ?? []).includes(other));
+    world.calls = 270;
+    expect(await createMemberRecordsCleanup(pdsCall)(ME, undefined, leaving)).toBe("failed");
+    expect(named).toEqual([true]);
+    // Another copy of the API finds nothing that names them any more.
+    world.calls = Number.POSITIVE_INFINITY;
+    expect(await createMemberRecordsCleanup(pdsCall)(ME)).toBe("ok");
+    expect(kept.get(noteTo(other))).toEqual(["theirs"]);
+  });
+
+  test("deletes nothing that names an inbox when that could not be put on record", async () => {
+    const [other] = PEOPLE as [string];
+    const { kept, pdsCall } = store({}, { [noteTo(other)]: ["theirs"] }, [other]);
+    const leaving = () => Promise.reject(new Error("the database is away"));
+    expect(await createMemberRecordsCleanup(pdsCall)(ME, undefined, leaving)).toBe("failed");
+    expect(kept.get(`${OWN} sh.unset.graph.follow`)).toEqual([other]);
+  });
+
+  test("reads the deliveries once, however many inboxes keep something", async () => {
+    const reads: number[] = [];
+    for (const many of [1, 40]) {
+      const notes = Object.fromEntries(PEOPLE.slice(0, many).map((did) => [noteTo(did), ["theirs"]]));
+      const { world, pdsCall } = store({}, notes);
+      expect(await createMemberRecordsCleanup(pdsCall)(ME)).toEqual({ left: many });
+      reads.push(world.listed.filter((at) => at.endsWith(` ${DELIVERY}`)).length);
+    }
+    expect(reads[1]).toBe(reads[0] as number);
+  });
+
+  test("is not done while a record that turned up late is there, and the next try deletes it", async () => {
+    for (const at of [`${OWN} sh.unset.graph.mute`, `${OWN} community.lexicon.bookmarks.bookmark`, CARDS]) {
+      const { pdsCall, left } = store({ late: (kept) => void kept.set(at, ["late"]) }, { [CARDS]: ["one"] });
+      const erase = createMemberRecordsCleanup(pdsCall);
+      expect(await erase(ME)).toBe("failed");
+      expect(await erase(ME)).toBe("ok");
+      expect(left()).toBe(0);
+    }
+  });
+
   test("goes on where it stopped, and is done only when nothing is left", async () => {
     const { world, pdsCall, left } = store();
     const erase = createMemberRecordsCleanup(pdsCall);
     expect(left()).toBe(500);
-    // Each try gets 120 calls; clearing 250 inboxes takes 250.
-    const tries: string[] = [];
+    // Each try gets 130 calls; clearing 250 inboxes takes 250, and a try with nothing left to delete about 70.
+    const tries: unknown[] = [];
     while (tries.at(-1) !== "ok" && tries.length < 5) {
-      world.calls = world.asked + 120;
+      world.calls = world.asked + 130;
       const before = left();
       tries.push(await erase(ME));
       expect(left()).toBeLessThan(before);

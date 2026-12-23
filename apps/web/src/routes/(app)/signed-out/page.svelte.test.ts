@@ -30,3 +30,17 @@ test("while the account is still being deleted the page says so and offers no si
   expect(screen.getByRole("heading", { level: 1, name: "Your unset account is being deleted" })).toHaveFocus();
   expect(screen.queryByRole("link")).toBeNull();
 });
+
+test("records unset may not delete are named as staying, after a deletion only", () => {
+  for (const [query, shown] of [
+    ["?deleted=1&records=left", 1],
+    ["?deleted=soon&records=left", 1],
+    ["?deleted=1", 0],
+    ["?records=left", 0],
+  ] as const) {
+    page.url = new URL(`https://unset.test/signed-out${query}`);
+    const { unmount } = render(Page);
+    expect(screen.queryAllByText(/Some records had to stay with your account provider/), query).toHaveLength(shown);
+    unmount();
+  }
+});

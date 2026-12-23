@@ -11,7 +11,7 @@ const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
 const TOKEN = "s".repeat(32);
 
 let profile: Awaited<ReturnType<Accounts["profile"]>>;
-let deleted: { ok: true; finished: boolean } | Refusal;
+let deleted: { ok: true; finished: boolean; recordsLeft: boolean } | Refusal;
 let cancelled: { ok: true } | Refusal;
 const calls: string[] = [];
 
@@ -59,7 +59,7 @@ async function run(confirm: string, records?: "delete") {
 beforeEach(() => {
   calls.length = 0;
   profile = { ok: true, profile: { did: DID, cid: "cid", handle: "alice.example.com" } };
-  deleted = { ok: true, finished: true };
+  deleted = { ok: true, finished: true, recordsLeft: false };
 });
 
 describe("deleting the account", () => {
@@ -71,8 +71,19 @@ describe("deleting the account", () => {
     expect(headers).toEqual({ "clear-site-data": '"cache", "storage"' });
   });
 
+  test("when unset may not delete all it saved, the next page is told so", async () => {
+    for (const [finished, location] of [
+      [true, "/signed-out?deleted=1&records=left"],
+      [false, "/signed-out?deleted=soon&records=left"],
+    ] as const) {
+      deleted = { ok: true, finished, recordsLeft: true };
+      const { outcome } = await run("alice.example.com", "delete");
+      expect(isRedirect(outcome) && outcome.location).toBe(location);
+    }
+  });
+
   test("one that goes on without the member signs this browser out too, and says so", async () => {
-    deleted = { ok: true, finished: false };
+    deleted = { ok: true, finished: false, recordsLeft: false };
     const { outcome, dropped } = await run("alice.example.com");
     expect(isRedirect(outcome) && outcome.location).toBe("/signed-out?deleted=soon");
     expect(dropped).toEqual(["__Host-sid", "__Host-oauth_nonce", "__Host-login_target"]);

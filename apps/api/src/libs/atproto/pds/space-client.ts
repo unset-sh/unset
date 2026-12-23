@@ -163,20 +163,24 @@ function pages(
   );
 }
 
-/** Every page of the account's records of `collection` in `space`; with `excludeValues`, of their keys and versions. */
+/**
+ * Every page of the account's records in `space`, of `collection` or of every one there; with `excludeValues`, of their
+ * keys and versions.
+ */
 export const spaceRecords = (
   client: Client,
   space: string,
-  collection: string,
+  collection: string | undefined,
   left?: Allowance,
   excludeValues = false,
 ) =>
   pages(
     client,
     "records",
-    (entry) => isRecordVersion(collection, entry),
+    (entry) => isRecordVersion(collection ?? String(entry.collection), entry),
     (reading, page) => {
-      const query = { space, repo: client.assertDid, collection, excludeValues, ...page };
+      const of = collection === undefined ? {} : { collection };
+      const query = { space, repo: client.assertDid, ...of, excludeValues, ...page };
       const params = query as lexicons.com.atproto.space.listRecords.$Params;
       return reading.xrpc(spaces.listRecords, { ...UNCHECKED, params });
     },
