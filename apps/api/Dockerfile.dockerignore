@@ -47,27 +47,14 @@
 !packages/plugin-contract/manifest.ts
 !packages/plugin-contract/operations.ts
 !packages/plugin-contract/settings.ts
-apps/api/src/**/*.test.ts
-apps/api/src/**/*.fake.ts
-apps/api/src/**/test-*.ts
-apps/api/src/**/test-deps/**
-# Run by hand: it starts a test database (docs/testing.md).
-apps/api/src/wiring/access-removal.check.ts
-apps/api/src/wiring/relationships.check.ts
-apps/api/src/wiring/audience-table.check.ts
-apps/api/src/wiring/community-rights.check.ts
-apps/api/src/wiring/pds-away.check.ts
-apps/api/src/libs/atproto/space-fence.check.ts
-apps/api/src/libs/atproto/space-grant.check.ts
-apps/api/src/libs/atproto/browser-sign-in.check.ts
-apps/api/src/wiring/second-sign-in.check.ts
-packages/authz/src/**/*.test.ts
-packages/card-grid/src/**/*.test.ts
-packages/db/src/**/*.test.ts
-packages/db/src/**/test-*.ts
-packages/chat-envelope/src/**/*.test.ts
-packages/seal/src/**/*.test.ts
-packages/server-kit/src/**/*.test.ts
-packages/lexicons/src/**/*.test.ts
+# Tests, checks run by hand (docs/testing.md), fakes and their helpers, in every folder above.
+**/*.test.ts
+**/*.check.ts
+**/*.fake.ts
+**/test-*.ts
+**/fake-*.ts
+**/test-deps/**
+**/testing/**
+**/fixtures/**
+# Written in the image.
 packages/lexicons/src/gen/**
-packages/picture-metadata/src/**/*.test.ts

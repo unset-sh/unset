@@ -20,7 +20,7 @@ export const publicClient = (fetch: Fetch, service: URL): Client =>
   new Client({ service, fetch: Object.assign(fetch, { preconnect: () => undefined }) }, READING);
 
 /** What sends a request as the member: an OAuth session, or an Agent over one. */
-type MemberSession = { fetchHandler(path: `/${string}`, init: RequestInit): Promise<Response> };
+export type MemberSession = { fetchHandler(path: `/${string}`, init: RequestInit): Promise<Response> };
 
 /**
  * As the member, on the session `pdsCall` gives an operation: its requests, signals and deadline stay that session's

@@ -79,7 +79,8 @@ export const FieldProblem = <
 
 /**
  * Every route shares these refusals (internal-api.ts `onError`). Elysia validates params as well as bodies (`422`).
- * A body that does not parse is `400` where the route parses one. An error no handler caught is `500`.
+ * A body that does not parse is `400` where the route parses one. An error no handler caught is `500`, except that any
+ * route answers `503` `failed` while the database cannot say whose session or grant it is.
  */
 export const ALWAYS = {
   400: Problem(400, ["invalid_request"]),
