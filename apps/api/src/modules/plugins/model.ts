@@ -123,6 +123,8 @@ export const StoredList = closed({
       deleting: t.Boolean(),
     }),
   ),
+  /** There is more than is listed. */
+  more: t.Boolean(),
 });
 export const StoredParams = closed({ key: t.String({ minLength: 1, maxLength: 512 }) });
 export const StoredUnavailable = Problem(503, ["authorization_unavailable", "plugin_data_unavailable"]);

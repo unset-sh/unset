@@ -340,6 +340,17 @@ export function localQueue(): Serialize {
   };
 }
 
+/**
+ * Keeps changes of one installation to one at a time. The work may wait for the member's data server, so its turn can be
+ * lost or run out: `stillHeld` is asked before each step that others should not see come late.
+ */
+export type OneChange = <T>(key: string, work: (stillHeld: () => Promise<boolean>) => Promise<T>) => Promise<T>;
+
+const inThisProcess = (): OneChange => {
+  const queue = localQueue();
+  return (key, work) => queue(key, () => work(() => Promise.resolve(true)));
+};
+
 /** A plugin as it is known everywhere: its author's DID and its name. */
 export type PluginId = { readonly author: string; readonly name: string };
 
@@ -596,7 +607,7 @@ export type PluginPorts = {
   /** Keeps one member's values of one plugin to one writer at a time; this process's own queue when absent. */
   readonly serialize?: Serialize;
   /** Keeps one member's installs and removals of one plugin to one at a time; a removal takes `serialize` inside it. */
-  readonly serializeInstall?: Serialize;
+  readonly serializeInstall?: OneChange;
   /** Shared by every API process when Valkey is configured; this process's own otherwise. */
   readonly slots?: RunSlots;
   readonly now?: () => number;
@@ -667,13 +678,14 @@ async function settleKept(
   who: AccountUser,
   plugin: PluginId,
   kept: "use" | "delete" | undefined,
+  stillHeld: () => Promise<boolean>,
 ): Promise<"settled" | "values_kept" | "unavailable"> {
   const state = await inSpaces.state(who.did, plugin);
   // The member asked for the deletion and it goes on where Settings lists it; nothing is written there until it is done.
   if (state === "deleting") return "unavailable";
   if (state === "none" || kept === "use") return "settled";
   if (kept === undefined) return "values_kept";
-  await inSpaces.delete(who, `${plugin.name}:${plugin.author}`);
+  await inSpaces.delete(who, `${plugin.name}:${plugin.author}`, stillHeld);
   return "settled";
 }
 
@@ -703,8 +715,7 @@ function notOffered(mine: ReadonlyMap<string, InstallationState>, offered: Reado
 }
 
 /** What an API without a plugin runner still answers about a member's own installations. */
-export function createPluginsWhenOff(ports: Pick<PluginPorts, "store" | "serializeInstall">) {
-  const serializeInstall = ports.serializeInstall ?? localQueue();
+export function createPluginsWhenOff(ports: Pick<PluginPorts, "store">) {
   return {
     /** Nothing is offered, so every installation is withdrawn. */
     list: async (did: Did): Promise<MemberPlugins> => ({
@@ -716,8 +727,8 @@ export function createPluginsWhenOff(ports: Pick<PluginPorts, "store" | "seriali
      * What the plugin stored is out of its reach, so the installation stays for the removal that finishes. False when
      * there is none.
      */
-    switchOff: (who: AccountUser, name: string): Promise<boolean> =>
-      serializeInstall(`${who.did}/${name}`, async () => (await switchOff(ports.store, who, name)) !== null),
+    switchOff: async (who: AccountUser, name: string): Promise<boolean> =>
+      (await switchOff(ports.store, who, name)) !== null,
   };
 }
 export type PluginsWhenOff = ReturnType<typeof createPluginsWhenOff>;
@@ -730,8 +741,9 @@ export function createPlugins(ports: PluginPorts) {
   const data = serialized(ports.data, serialize);
   const { inSpaces } = ports;
   const values = inSpaces?.store ?? keptByName(data);
-  const serializeInstall = ports.serializeInstall ?? localQueue();
-  const oneChange = <T>(did: Did, name: string, work: () => Promise<T>) => serializeInstall(`${did}/${name}`, work);
+  const serializeInstall = ports.serializeInstall ?? inThisProcess();
+  const oneChange = <T>(did: Did, name: string, work: (stillHeld: () => Promise<boolean>) => Promise<T>) =>
+    serializeInstall(`${did}/${name}`, work);
   const answer = broker(
     ports.authorizer,
     ports.store,
@@ -901,7 +913,8 @@ export function createPlugins(ports: PluginPorts) {
      * it is compared with the catalogue inside the lock, so a package swapped since is `author_changed`. Whether this
      * gives the plugin more than it holds is decided there too, from the record as it is by then, and refused as
      * `unconfirmed` when the member did not just confirm, so a removal or revoke that came first stands. Installs
-     * and removals of one plugin for one member run one at a time. A plugin is its author's: when the member accepts
+     * and removals of one plugin for one member run one at a time, each for a limited time: past it, what was not done is
+     * `unavailable`. A plugin is its author's: when the member accepts
      * another author, or the record names none, what was kept for them is deleted first, as a removal does, and while
      * that fails the plugin stays off. One whose removal did not finish is off under the same author: it is
      * `removal_unfinished` unless the member chose to add it `again`, and then the deletion is finished first. One
@@ -923,7 +936,7 @@ export function createPlugins(ports: PluginPorts) {
     ): Promise<InstallResult> {
       const { did } = who;
       /** Decides and writes on one read of the record; null when it changed before it was written. */
-      const attempt = async (): Promise<InstallResult | null> => {
+      const attempt = async (stillHeld: () => Promise<boolean>): Promise<InstallResult | null> => {
         const found = await entry(name);
         if (found === undefined) return { ok: false, reason: "unknown" };
         if (found.manifest.author !== author) return { ok: false, reason: "author_changed" };
@@ -944,7 +957,9 @@ export function createPlugins(ports: PluginPorts) {
           if (previous?.enabled === false && previous.author === author) {
             if (!(await endWrites(did, { author, name }))) return { ok: false, reason: "unavailable" };
           }
-          const held = await settleKept(inSpaces, who, { author, name }, kept).catch(() => "unavailable" as const);
+          const held = await settleKept(inSpaces, who, { author, name }, kept, stillHeld).catch(
+            () => "unavailable" as const,
+          );
           if (held !== "settled") return { ok: false, reason: held };
         }
         if (anew) {
@@ -964,10 +979,11 @@ export function createPlugins(ports: PluginPorts) {
           return { ok: false, reason: "unavailable" };
         return { ok: true };
       };
-      return oneChange(did, name, async () => {
+      return oneChange(did, name, async (stillHeld) => {
         for (let tries = 0; tries < CHANGE_TRIES; tries += 1) {
-          const result = await attempt();
+          const result = await attempt(stillHeld);
           if (result !== null) return result;
+          if (!(await stillHeld())) break;
         }
         return { ok: false, reason: "unavailable" };
       });
@@ -975,13 +991,15 @@ export function createPlugins(ports: PluginPorts) {
 
     /**
      * Switches the plugin off, deletes its stored values, then the record. Bookmarks it saved stay the member's. Off
-     * comes first, so whichever step
-     * fails the plugin can do nothing more; it stays installed, and removing again finishes the job.
+     * comes first, before its turn among the installation's other changes, so whichever step fails or waits the plugin can
+     * do nothing more; it stays installed, and removing again finishes the job.
      * Without a record it is `not_installed`, and anything still kept under the name is deleted all the same. Throws
      * when the record cannot be read or written.
      */
     async remove(who: AccountUser, name: string): Promise<"removed" | "not_installed" | "data_unavailable"> {
       const { did } = who;
+      // One that is off already is left as it is, or a removal under way would take it for changed.
+      if ((await ports.store.get(did, name))?.enabled === true) await switchOff(ports.store, who, name);
       return oneChange(did, name, async () => {
         const off = await switchOff(ports.store, who, name);
         if (!(await clearKept(did, name, off))) return "data_unavailable";

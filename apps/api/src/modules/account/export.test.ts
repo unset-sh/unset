@@ -51,7 +51,7 @@ test("a space whose PDS cannot say where it is, is unavailable", async () => {
 
 test("each plugin's space is a space of the export, and when one cannot be read the export says so", async () => {
   const kept = [{ key: "notes:did:web:example.com", values: { "k.a": { n: 1 }, settings: { quiet: true } } }];
-  expect(await pluginSpacesOf(async () => kept, DID)).toEqual([
+  expect(await pluginSpacesOf(async () => ({ kept, more: false }), DID)).toEqual([
     {
       space: "sh.unset.space.plugin/notes:did:web:example.com",
       available: true,
@@ -61,6 +61,9 @@ test("each plugin's space is a space of the export, and when one cannot be read 
       ],
     },
   ]);
+  const more = await pluginSpacesOf(async () => ({ kept, more: true }), DID);
+  expect(more).toHaveLength(2);
+  expect(more[1]).toEqual({ space: "sh.unset.space.plugin", available: false });
   const away = () => Promise.reject(new Error("away"));
   expect(await pluginSpacesOf(away, DID)).toEqual([{ space: "sh.unset.space.plugin", available: false }]);
 });
