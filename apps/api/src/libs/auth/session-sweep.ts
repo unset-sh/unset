@@ -30,17 +30,13 @@ export function createSessionSweep(
   const { db } = database;
   const live = sql`now()`;
   const checkGrants = createGrantChecks(grants, log);
-  /** The last DID a run tried, so grants that keep failing do not keep the ones after them from their turn. */
-  let last = "";
-  /** Grants no live session names. shortcut: reads every DID once a run; page it past ~100,000. */
+  /** Grants no live session names, the longest untried first. shortcut: reads every DID once a run; page it past ~100,000. */
   const unused = async (): Promise<string[]> => {
     const held = await grants.olderThan(NO_SESSION_AFTER_S);
     if (held.length === 0) return [];
     const rows = await db.selectDistinct({ did: session.did }).from(session).where(gt(session.expiresAt, live));
     const inUse = new Set(rows.map((row) => row.did));
-    const due = held.filter((did) => !inUse.has(did)).sort();
-    const next = due.findIndex((did) => did > last);
-    return next < 0 ? due : [...due.slice(next), ...due.slice(0, next)];
+    return held.filter((did) => !inUse.has(did));
   };
   return async (options: { readonly signal?: AbortSignal } = {}): Promise<number> => {
     const signal = options.signal ?? AbortSignal.timeout(60_000);
@@ -54,11 +50,12 @@ export function createSessionSweep(
     const failed: unknown[] = [];
     for (const stored of (await unused()).slice(0, GRANTS_PER_RUN)) {
       if (signal.aborted) break;
-      last = stored;
       const did = parseDid(stored);
       if (did === null) continue;
       const remaining = () => db.$count(session, and(eq(session.did, did), gt(session.expiresAt, live)));
       try {
+        // Before the try, so one that keeps failing does not keep the ones after it from their turn.
+        await grants.tried(did);
         await grant.endIfLast(did, remaining, signal);
         ended += 1;
       } catch (error) {

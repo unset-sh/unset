@@ -50,6 +50,8 @@ export const oauthSession = app.table("oauth_session", {
     withTimezone: true,
     mode: "date",
   }).notNull(),
+  /** When the hourly cleanup last tried to end the grant or asked about it: the ones longest without a try go first. */
+  triedAt: timestamp("tried_at", { withTimezone: true, mode: "date" }),
 });
 
 /**

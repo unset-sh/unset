@@ -21,6 +21,7 @@ import {
   createOAuthStateStore,
   grantsNotRefreshedSince,
   grantsOlderThan,
+  grantTried,
   oauthSessionExists,
 } from "../libs/postgres/oauth-stores.ts";
 import { createReplacedGrantStore } from "../libs/postgres/replaced-grants.ts";
@@ -160,6 +161,7 @@ export async function createMemberGrants(options: MemberGrantsOptions) {
       notRefreshedSince: (dids: readonly string[], olderThanS: number, limit: number) =>
         grantsNotRefreshedSince(pool, dids, olderThanS, limit),
       olderThan: (ageS: number) => grantsOlderThan(pool, ageS),
+      tried: (did: string) => grantTried(pool, did),
       check: checkGrant,
     },
   };

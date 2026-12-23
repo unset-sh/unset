@@ -5,7 +5,7 @@ import type { Did } from "../../shared/identity/index.ts";
 import { createLogger } from "../../shared/log/index.ts";
 import { createPdsCall } from "../atproto/pds/pds-call.ts";
 import { NetGuardError } from "../egress/index.ts";
-import { grantsNotRefreshedSince, grantsOlderThan, oauthSessionExists } from "../postgres/oauth-stores.ts";
+import { grantsNotRefreshedSince, grantsOlderThan, grantTried, oauthSessionExists } from "../postgres/oauth-stores.ts";
 import type { Pool } from "../postgres/pool.ts";
 import { startTestPostgres, type TestPostgres } from "../postgres/test-database.ts";
 import { createAuthDatabase } from "./database.ts";
@@ -23,6 +23,7 @@ const log = createLogger({
 const noGrantsDue: LiveGrants = {
   notRefreshedSince: async () => [],
   olderThan: (ageS) => grantsOlderThan(backend, ageS),
+  tried: (did) => grantTried(backend, did),
   check: async () => "live",
 };
 const GONE = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
@@ -103,29 +104,61 @@ test("a run cut short still deletes expired rows, and the next run ends the gran
   expect(ended).toEqual([{ did: GONE as Did, remaining: 0 }]);
 });
 
-test("grants past one run's share are reached by the next, though the first ones keep failing", async () => {
+/** `count` more accounts whose grant nobody is signed in on, last stored two hours ago. */
+async function unusedGrants(count: number, prefix: string): Promise<string[]> {
   const letters = "abcdefghijklmnopqrstuvwxyz";
-  const many = Array.from(
-    { length: 60 },
-    (_, n) => `did:plc:${"m".repeat(22)}${letters[Math.floor(n / 26)]}${letters[n % 26]}`,
+  const dids = Array.from(
+    { length: count },
+    (_, n) => `did:plc:${prefix.repeat(22)}${letters[Math.floor(n / 26)]}${letters[n % 26]}`,
   );
   await admin(`INSERT INTO app.oauth_session (did, sealed, client_kid, updated_at)
-    SELECT did, 's1.k1.x', 'k1', now() - interval '2 hours' FROM unnest('{${many.join(",")}}'::text[]) AS did`);
-  const reached = new Set<string>();
-  const away = createSessionSweep(
+    SELECT did, 's1.k1.x', 'k1', now() - interval '2 hours' FROM unnest('{${dids.join(",")}}'::text[]) AS did`);
+  return dids;
+}
+/** A process just started, for which every server is away: its sweep, and whom it tried to end. */
+function startedWhileAway() {
+  const reached: string[] = [];
+  const run = createSessionSweep(
     authDatabase,
     {
       async endIfLast(did) {
-        reached.add(did);
+        reached.push(did);
         throw new Error("server away");
       },
     },
     noGrantsDue,
     log,
   );
-  await expect(away()).rejects.toThrow("50 grants not ended");
-  await expect(away()).rejects.toThrow("50 grants not ended");
+  return { run, reached };
+}
+
+test("grants past one run's share are reached by the next, though the first ones keep failing", async () => {
+  const many = await unusedGrants(60, "m");
+  const { run, reached } = startedWhileAway();
+  await expect(run()).rejects.toThrow("50 grants not ended");
+  await expect(run()).rejects.toThrow("50 grants not ended");
+  expect([...new Set(reached)].sort()).toEqual([GONE, ...many].sort());
+});
+
+test("a process that restarts before each run goes on where the one before stopped", async () => {
+  const many = await unusedGrants(60, "m");
+  const reached = new Set<string>();
+  for (let restart = 0; restart < 2; restart++) {
+    const started = startedWhileAway();
+    await expect(started.run()).rejects.toThrow("50 grants not ended");
+    for (const did of started.reached) reached.add(did);
+  }
   expect([...reached].sort()).toEqual([GONE, ...many].sort());
+});
+
+test("grants that keep failing get their turn again, though new ones keep coming", async () => {
+  const old = await unusedGrants(10, "z");
+  await expect(startedWhileAway().run()).rejects.toThrow("11 grants not ended");
+  await admin(`UPDATE app.oauth_session SET tried_at = now() - interval '3 hours' WHERE tried_at IS NOT NULL`);
+  await unusedGrants(60, "m");
+  const { run, reached } = startedWhileAway();
+  await expect(run()).rejects.toThrow("50 grants not ended");
+  expect(reached.slice(0, 11).sort()).toEqual([GONE, ...old].sort());
 });
 
 test("a grant whose sessions all expired is ended, a live one stays, and expired rows go", async () => {
@@ -226,6 +259,7 @@ describe("a live session's grant is checked with its PDS once a day", () => {
       {
         notRefreshedSince: (dids, olderThanS, limit) => grantsNotRefreshedSince(backend, dids, olderThanS, limit),
         olderThan: async () => [],
+        tried: (did) => grantTried(backend, did),
         check: checkGrant,
       },
       log,

@@ -323,6 +323,21 @@ export async function oauthSessionDids(pool: Pool): Promise<readonly Did[]> {
   return rows.map((row) => row.did);
 }
 
+/** A grant's place in the hourly cleanup: by its last try there or, stored since, by that. */
+const longestUntried = sql`greatest(${oauthSession.triedAt}, ${oauthSession.updatedAt}), ${oauthSession.did}`;
+
+/** Puts `did`'s grant behind the others for the cleanup's next runs, in any process. */
+export async function grantTried(pool: Pool, did: string): Promise<void> {
+  await compile(
+    pool,
+    createDb(pool)
+      .update(oauthSession)
+      .set({ triedAt: sql`now()` })
+      .where(eq(oauthSession.did, did)),
+  );
+}
+
+/** Those of `dids` whose token set was last stored more than `olderThanS` seconds ago, the longest untried first. */
 export async function grantsNotRefreshedSince(
   pool: Pool,
   dids: readonly string[],
@@ -341,20 +356,21 @@ export async function grantsNotRefreshedSince(
           sql`${oauthSession.updatedAt} < now() - make_interval(secs => ${olderThanS}::int)`,
         ),
       )
-      .orderBy(asc(oauthSession.updatedAt))
+      .orderBy(longestUntried)
       .limit(limit),
   );
   return rows.map((row) => row.did);
 }
 
-/** The accounts whose token set was last stored more than `ageS` seconds ago. */
+/** The accounts whose token set was last stored more than `ageS` seconds ago, the longest untried first. */
 export async function grantsOlderThan(pool: Pool, ageS: number): Promise<string[]> {
   const rows = await compile<{ did: string }[]>(
     pool,
     createDb(pool)
       .select({ did: oauthSession.did })
       .from(oauthSession)
-      .where(sql`${oauthSession.updatedAt} < now() - make_interval(secs => ${ageS}::int)`),
+      .where(sql`${oauthSession.updatedAt} < now() - make_interval(secs => ${ageS}::int)`)
+      .orderBy(longestUntried),
   );
   return rows.map((row) => row.did);
 }
