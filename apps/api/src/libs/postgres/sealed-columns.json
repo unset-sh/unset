@@ -6,6 +6,13 @@
     "rowKey": "key",
     "retired": true
   },
+  "app.group_grant_end.jwe": {
+    "rowKey": "id"
+  },
+  "app.group_grant_end.sealed": {
+    "rowKey": "id",
+    "retired": true
+  },
   "app.oauth_session.jwe": {
     "rowKey": "did"
   },

@@ -96,7 +96,7 @@ export const DELETION_LIST = {
     newMemberLimits: "Your new-member limits",
     chat: "Your Messages account, which is closed for good",
     chatServer: "Your devices and encrypted history on the chat server",
-    communities: "unset's access to the communities you joined through it",
+    communities: "unset's access to the communities you joined through it, given up within 24 hours",
     removals: "Removals and blocks your account provider hasn't taken yet",
     plugins: "What your plugins stored with unset",
     grant: "unset's permission to use your account",

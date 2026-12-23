@@ -1,7 +1,8 @@
 // The narrow housekeeping the API runs at startup and hourly (apps/api/AGENTS.md): old notifications, expired sessions
 // with their grants and chat devices, evidence past retention, erasures that stopped part-way, sign-ups abandoned before
-// the terms, grants a newer sign-in replaced, and agents' expired tokens, each on a timer here; and expired OAuth state, old leases and what plugins left
-// of erased members, each a BullMQ job. Reads enforce each expiry without them.
+// the terms, grants a newer sign-in replaced, and agents' expired tokens, each on a timer here; and expired OAuth state,
+// old leases, what plugins left of erased members and, every minute, community grants still to revoke, each a BullMQ
+// job. Reads enforce each expiry without them.
 import {
   createAgentTokenSweep,
   createErasureRetry,
@@ -11,6 +12,8 @@ import {
 import { sweepLeases } from "../libs/postgres/work-lease.ts";
 import { startCleanup } from "./cleanup.ts";
 import type { AuthWiring } from "./auth.ts";
+import { createGrantRevocation } from "../libs/atproto/group-host/revoke.ts";
+import { wireGrantEnds } from "./group-grant-ends.ts";
 import type { ChatAccounts } from "./chat-accounts.ts";
 import type { JobsWiring } from "./jobs.ts";
 import { wirePluginLeftovers } from "./plugin-leftovers.ts";
@@ -22,7 +25,7 @@ import type { Uploads } from "./uploads.ts";
 const SESSION_END_KEEP_MS = 30 * 24 * 60 * 60 * 1000;
 
 export function wireHousekeeping(
-  { log, pool, authDatabase, stateStore, notificationStore, liveGrants }: Stores,
+  { log, pool, authDatabase, stateStore, notificationStore, liveGrants, client, groupGrantEnds }: Stores,
   { evidenceStore }: Uploads,
   { sessionEnds, sessionEndStore, chatAccountMaker }: ChatAccounts,
   { grant, eraseUser, erasedMembers }: AuthWiring,
@@ -30,6 +33,7 @@ export function wireHousekeeping(
   jobs: JobsWiring,
 ) {
   if (jobs !== undefined && plugins !== undefined) wirePluginLeftovers({ log, erased: erasedMembers, plugins }, jobs);
+  if (jobs !== undefined) wireGrantEnds({ log, ends: groupGrantEnds, revoke: createGrantRevocation(client) }, jobs);
   jobs?.start({
     name: "oauth-state",
     sweeps: [{ id: "expired", cron: "0 * * * *" }],

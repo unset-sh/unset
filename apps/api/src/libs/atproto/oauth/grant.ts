@@ -70,7 +70,7 @@ export type Admitted<T> = { readonly result: T; readonly undo: () => Promise<voi
 /** Whether an account lets its member in: `admit` makes the browser's session. */
 export type Entry<T> =
   | { readonly ok: true; readonly admit: () => Promise<Admitted<T>> }
-  | { readonly ok: false; readonly reason: "deleting" };
+  | { readonly ok: false; readonly reason: "failed" | "deleting" };
 export type FinishResult<T> =
   { readonly ok: true; readonly result: T } | { readonly ok: false; readonly reason: FinishFailure };
 

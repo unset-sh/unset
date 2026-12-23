@@ -12,6 +12,8 @@ import { createValkeys } from "../libs/valkey/create.ts";
 import { createAccountChecks } from "../libs/postgres/account-checks.ts";
 import { createAppviewIndex } from "../libs/postgres/appview-index.ts";
 import { createPageNarrowings } from "../libs/postgres/page-narrowings.ts";
+import { createGroupGrantEnds } from "../libs/postgres/group-grant-ends.ts";
+import { endedGrantOf } from "../libs/atproto/group-host/revoke.ts";
 import { createGroupGrantStores } from "../libs/postgres/group-grants.ts";
 import { createMembers } from "../libs/postgres/members.ts";
 import { createNotificationStore } from "../libs/postgres/notification-store.ts";
@@ -58,6 +60,7 @@ export async function wireStores({ config, log }: Base) {
     serviceIdentity,
     publicGuard: createNetGuard({ internalHosts: [], allowLoopback: false, commit: config.UNSET_COMMIT }),
     groupGrants: createGroupGrantStores<SavedSession>({ pool, sealer: runtime.sealer, log }),
+    groupGrantEnds: createGroupGrantEnds({ pool, sealer: runtime.sealer, log, keep: endedGrantOf }),
     authorizer,
     publicPages,
     facts,

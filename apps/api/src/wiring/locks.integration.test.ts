@@ -201,7 +201,7 @@ test.each([
           log,
         },
         signInLock,
-        groupGrants: { toEnd: async () => ({ groups: [], store: {} }) },
+        groupGrantEnds: { retire: async () => undefined },
         identity: { forget: () => undefined },
         facts: { forgetMember: async () => undefined },
       } as never,

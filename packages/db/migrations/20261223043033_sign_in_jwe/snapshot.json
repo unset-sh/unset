@@ -2,9 +2,9 @@
   "type": "diff",
   "version": "10",
   "dialect": "postgres",
-  "id": "e3e8fba7-028e-4a07-a6ae-4aa662454c15",
+  "id": "6395f559-4ae5-42c1-b89b-08ceb46fcca8",
   "prevIds": [
-    "cfa2fed5-bde7-48d4-979a-d22635c3a7db"
+    "d7e8c983-663a-40d5-8829-b8ee9b99d0b5"
   ],
   "footprints": [
     {
@@ -49,6 +49,24 @@
       "statementTarget": [
         "column",
         "app",
+        "group_grant_end",
+        "jwe"
+      ],
+      "writes": [
+        "s|col|app.group_grant_end.jwe",
+        "n|col|app.group_grant_end.jwe",
+        "e|col|app.group_grant_end.jwe"
+      ],
+      "reads": [
+        "n|tbl|app.group_grant_end",
+        "n|sch|app"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "app",
         "oauth_session",
         "jwe"
       ],
@@ -79,6 +97,24 @@
         "n|tbl|app.oauth_state",
         "n|sch|app"
       ]
+    },
+    {
+      "statementType": "alter_column",
+      "statementTarget": [
+        "column",
+        "app",
+        "group_grant_end",
+        "sealed"
+      ],
+      "writes": [
+        "s|colprop|app.group_grant_end.sealed.notNull"
+      ],
+      "reads": [
+        "n|tbl|app.group_grant_end",
+        "n|sch|app",
+        "n|col|app.group_grant_end.sealed"
+      ],
+      "sqlHash": "01fe370b969fc667"
     }
   ],
   "deltas": [
@@ -96,6 +132,22 @@
       "row": {
         "schema": "app",
         "table": "group_grant",
+        "name": "jwe",
+        "type": "types.jwe",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "group_grant_end",
         "name": "jwe",
         "type": "types.jwe",
         "typeSchema": null,
@@ -214,6 +266,13 @@
         ],
         "nameExplicit": false,
         "entityType": "pks"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "columns\u0000[\"app\",\"group_grant_end\",\"sealed\"]",
+      "set": {
+        "notNull": false
       }
     }
   ]

@@ -246,7 +246,7 @@ export function createAuth(options: AuthOptions) {
         allowDynamicClientRegistration: false,
       }),
       cimd({ fetchClientMetadataResource: options.clientMetadataFetch, metadataProfile: "mcp-2026-07-28" }),
-      atproto(options.grant, options.returned, options.deleting),
+      atproto(options.grant, options.returned, options.deleting, options.log),
       // Passkeys and security keys (WebAuthn) with web's host as relying party. Every use asks for user verification,
       // so a passkey alone is two factors; a key that cannot verify its user is refused. Discoverable.
       // An authenticator app (TOTP) and backup codes as further ways to confirm, reached only through `auth.api`

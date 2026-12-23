@@ -597,6 +597,14 @@ also give `hold_account` the user who saves them, so a request of the old accoun
 are still written, since the member may come back. `late-writes.integration.test.ts` tries each write beside an erasure
 and names the tables kept clean another way.
 
+A community's server may be slow or gone, and that must neither hold up a deletion nor keep someone from coming back. So
+the deletion's first step after its start only moves the member's community grants to `app.group_grant_end`, in one
+transaction: what revoking one needs (its server, token and key), sealed, with nothing that names the member or the community.
+From then on nothing finds one to use. A job revokes each (`community-grant-ends`, every minute): at once, then
+after 15 minutes, 1, 2, 4, 8 and 8 hours, or later when the server asks for that. A row goes when its server took the
+grant back or refused for good, and by 24 hours in any case; the log says how many went without an answer. Such a grant is
+then forgotten here, though its server may still count it as valid. Without a queue (development, tests) no job runs.
+
 Once every step is done, this process drops its cached DID document and handle (others
 stop using theirs within `IDENTITY_CACHE_TTL_S`, and drop them within the hour). Chat deletes every key backup version before the
 Matrix user is deactivated, since the deactivation ends the sign-in that needs.
@@ -683,7 +691,8 @@ long we keep it" (`apps/web/src/lib/legal/privacy.md`). The backup column is set
 | `app.discoverability`                                                       | Search and AI choices                                                                | Deleted                                                                | Until turned off                                                                                                  | Set by P05    |
 | `app.member_trust`                                                          | New member limits                                                                    | Deleted                                                                | Until deletion                                                                                                    | Set by P05    |
 | `app.chat_account`                                                          | Chat                                                                                 | Deleted after the chat server is erased                                | Until deletion                                                                                                    | Set by P05    |
-| `app.group_grant`                                                           | Communities                                                                          | Revoked at each host, then deleted                                     | Until deletion                                                                                                    | Set by P05    |
+| `app.group_grant`                                                           | Communities                                                                          | Moved to `app.group_grant_end`                                         | Until deletion                                                                                                    | Set by P05    |
+| `app.group_grant_end`                                                       | Not exported: names nobody, and is only there once the account goes                  | Revoked at each community's server, then deleted                       | 24 hours, revoked or not                                                                                          | Set by P05    |
 | `app.plugin_installation` and plugin data                                   | Plugins                                                                              | Deleted (`forgetPlugins`)                                              | Until the plugin is removed                                                                                       | Set by P05    |
 | `app.profile_level`                                                         | Not exported (follows the page record)                                               | Deleted with the rows; closed again at the next sign-in                | Until deletion                                                                                                    | Set by P05    |
 | `app.page_narrowing`                                                        | Not exported (work queue; the PDS holds the level and the card)                      | Deleted                                                                | Unfinished: until done. Finished: the repo revision, until opened again                                           |

@@ -15,6 +15,12 @@ GRANT SELECT (jwe), INSERT (jwe), UPDATE (jwe) ON app.oauth_session TO backend;
 --> statement-breakpoint
 GRANT SELECT (jwe), INSERT (jwe), UPDATE (jwe) ON app.group_grant TO backend;
 --> statement-breakpoint
+-- What a deletion leaves to revoke, kept for a day: a row has one of the two, and only `jwe` is written from here on.
+ALTER TABLE "app"."group_grant_end" ALTER COLUMN "sealed" DROP NOT NULL;--> statement-breakpoint
+ALTER TABLE "app"."group_grant_end" ADD COLUMN "jwe" types.jwe;
+--> statement-breakpoint
+GRANT UPDATE (jwe) ON app.group_grant_end TO backend;
+--> statement-breakpoint
 -- Grants a new sign-in took the place of, each until the member's server has ended it (apps/api replaced-grants.ts).
 -- Personal data: the member's DID and their old token set, sealed to its own row (sealed-columns.json). It goes once the
 -- server ended the grant, with the member's grant at sign-out or erasure, and after seven days whatever the server says.

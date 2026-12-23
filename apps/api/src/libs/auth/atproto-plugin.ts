@@ -10,6 +10,7 @@ import type { BetterAuthPlugin, StandardSchemaV1 } from "better-auth";
 import { createAuthEndpoint, sessionMiddleware } from "better-auth/api";
 import { makeSignature } from "better-auth/crypto";
 import { type Did, MAX_ACCOUNT_NAME, parseDid } from "../../shared/identity/index.ts";
+import { type Logger, warnOf } from "../../shared/log/index.ts";
 import {
   type Admitted,
   BROWSER_NONCE,
@@ -121,6 +122,7 @@ export function atproto(
   grant: Grant,
   returned: (did: Did, signedUp: boolean) => Promise<void>,
   deleting: (did: Did) => Promise<boolean>,
+  log: Logger,
 ) {
   return {
     id: "atproto",
@@ -151,7 +153,10 @@ export function atproto(
             let account = await adapter.findAccountByKey(key);
             const signedUp = account === null;
             // Until the old account is gone, whoever deleted it cannot come back to it.
-            if (account !== null && (await deleting(did))) return { ok: false, reason: "deleting" };
+            if (account !== null) {
+              const unfinished = await deleting(did).catch(warnOf(log, "auth.deletion_unread"));
+              if (unfinished !== false) return { ok: false, reason: unfinished === undefined ? "failed" : "deleting" };
+            }
             if (account === null) {
               try {
                 const created = await adapter.createOAuthUser(

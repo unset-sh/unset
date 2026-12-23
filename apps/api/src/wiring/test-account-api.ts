@@ -23,7 +23,14 @@ import { createLogger } from "../shared/log/index.ts";
 const keyring = parseKeyring(JSON.stringify({ active: "k1", keys: { k1: Buffer.alloc(32, 7).toString("base64") } }));
 if (keyring === undefined) throw new Error("test keyring did not parse");
 const sealer = createJweSealer(keyring);
-const log = createLogger({ service: "backend", commit: "0".repeat(40), env: "test", write: () => undefined });
+/** What every copy logged, a line each. */
+export const logged: string[] = [];
+const log = createLogger({
+  service: "backend",
+  commit: "0".repeat(40),
+  env: "test",
+  write: (line) => void logged.push(line),
+});
 
 /** The browser's nonce. */
 const NONCE = `${"A".repeat(42)}Q`;
