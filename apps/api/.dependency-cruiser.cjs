@@ -197,9 +197,10 @@ module.exports = {
     {
       name: "domain-inward-only",
       severity: "error",
-      comment: "A domain never reaches an adapter, the HTTP layer or the composition root; they depend on it.",
+      comment:
+        "Chat's rules, the one folder left in src/domains/, never reach an adapter, a feature or the composition root.",
       from: { path: "^src/domains/" },
-      to: { path: "^src/(libs|modules|server|wiring)/|^src/main\\.ts$" },
+      to: { path: "^src/(libs|modules|wiring|app-tests)/|^src/(main|app|serve|openapi)\\.ts$" },
     },
     {
       name: "shared-inward-only",
@@ -207,7 +208,7 @@ module.exports = {
       comment:
         "Shared code underlies every feature, so it never reaches one, an adapter, the app or the composition root.",
       from: { path: "^src/shared/" },
-      to: { path: "^src/(domains|libs|modules|server|wiring|app-tests)/|^src/(main|app|serve|openapi)\\.ts$" },
+      to: { path: "^src/(domains|libs|modules|wiring|app-tests)/|^src/(main|app|serve|openapi)\\.ts$" },
     },
     {
       name: "utils-import-nothing",
@@ -244,12 +245,12 @@ module.exports = {
       to: { path: "^src/wiring/" },
     },
     {
-      name: "server-imports",
+      name: "app-imports",
       severity: "error",
       comment:
-        "The app, its listener and the jobs under src/server/ get their adapters from the wiring, never by import; " +
+        "The app and its listener get their adapters from the wiring, never by import; " +
         "the test app takes fakes from src/libs/testing/.",
-      from: { path: "^src/(server/|app-tests/|(app|serve|openapi)\\.ts$)", pathNot: "\\.test\\.ts$" },
+      from: { path: "^src/(app-tests/|(app|serve|openapi)\\.ts$)", pathNot: "\\.test\\.ts$" },
       to: { path: "^src/libs/", pathNot: "^src/libs/testing/index\\.ts$" },
     },
     ...[null, ...new Set(LIB_FEATURE_IMPORTS.map(([adapter]) => adapter))].map((adapter) => ({

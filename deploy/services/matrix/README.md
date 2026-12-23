@@ -153,7 +153,7 @@ plaintext `m.image` with a `url` is refused like any plaintext message. The page
 
 ### Blocks
 
-A block is one record across unset: `sh.unset.graph.block` in the member's private space (apps/api domains/graph).
+A block is one record across unset: `sh.unset.graph.block` in the member's private space (apps/api modules/graph).
 Its chat side is the blocker's `m.ignored_user_list`. That account data is seen only by its owner and the server,
 never room state, so the blocked person cannot read it. Only the API writes it (the edge refuses the page's write, so
 a chat token cannot undo a block), signing in as the blocker with its server ticket (libs/chat-server `ignore`):

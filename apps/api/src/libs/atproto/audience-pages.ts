@@ -2,7 +2,7 @@
 // (modules/page/audience-copies.ts publishes it there). The owner's space host admits the viewer or refuses them by its
 // member list; unset only carries the viewer's own grant (space-reader.ts).
 import { type Audience, AUDIENCE_SPACES } from "../../shared/records/audience.ts";
-import { spaceOf } from "../../domains/graph/graph.ts";
+import { spaceOf } from "../../modules/graph/graph.ts";
 import { type GonePictures, withoutPicturesIn } from "../../shared/documents/card-pictures.ts";
 import type { Did } from "../../shared/identity/index.ts";
 import { PAGE_COLLECTION, MAIN_PAGE } from "../../shared/documents/visibility.ts";

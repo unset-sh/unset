@@ -30,7 +30,7 @@ import { createAgentBudget, createLocalAgentBudget } from "../libs/valkey/agent-
 import { eraseMember } from "../modules/account/erasure.ts";
 import { exportMember, spacesOf } from "../modules/account/export.ts";
 import { endingChatDevices } from "../domains/chat/session-end.ts";
-import { INBOX } from "../domains/graph/graph.ts";
+import { INBOX } from "../modules/graph/graph.ts";
 import type { Did } from "../shared/identity/index.ts";
 import { notify } from "../shared/notifications.ts";
 import { AGENT_CALLS_PER_HOUR } from "../modules/agents/contracts.ts";

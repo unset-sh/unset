@@ -147,17 +147,17 @@ const EVENTS = [
   // One call a running plugin made to Core (libs/plugin-sandbox): how it was answered as reason, and ms. No operation
   // or DID.
   "plugin.call",
-  // A plugin package's manifest that Core refused (domains/plugins parseManifest): which field, as reason. No name.
+  // A plugin package's manifest that Core refused (modules/plugins parseManifest): which field, as reason. No name.
   "plugin.package_refused",
-  // A member's event for one of their plugins (server/jobs/plugin-events.ts): the plugin's run failed (its error as
+  // A member's event for one of their plugins (modules/plugins/plugin-events.ts): the plugin's run failed (its error as
   // reason), and a job whose id names no event this build knows. No member or plugin.
   "plugin.event_failed",
   "plugin.event_unreadable",
   // The stored values of lately erased members deleted again (wiring/plugin-leftovers.ts); `count` is how many members.
   "plugin.leftovers_done",
-  // The API could not queue an event about a member for their plugins (domains/plugins/events.ts raiseFor). No member.
+  // The API could not queue an event about a member for their plugins (modules/plugins/events.ts raiseFor). No member.
   "plugin.event_raise_failed",
-  // A failed install whose earlier record or its tuples could not be put back (domains/plugins install). No member or
+  // A failed install whose earlier record or its tuples could not be put back (modules/plugins install). No member or
   // plugin.
   "plugin.install_rollback_failed",
   // Deleting an account stopped part-way (modules/account/erasure.ts): the step that did not finish as reason (chat,

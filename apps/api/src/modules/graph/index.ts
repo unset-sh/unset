@@ -1,8 +1,8 @@
 // Follows, friendships and the requests between members, and who the caller picked for their "People I choose"
-// pages. Each route acts as the caller, on their own records and the other account's inbox (src/domains/graph).
+// pages. Each route acts as the caller, on their own records and the other account's inbox (src/modules/graph).
 import { Elysia } from "elysia";
 import type { Authorizer } from "../../shared/authz/index.ts";
-import { CHOSEN_LIMIT, type Failure } from "../../domains/graph/graph.ts";
+import { CHOSEN_LIMIT, type Failure } from "./graph.ts";
 import type { Did, HandleNames } from "../../shared/identity/index.ts";
 import { authz } from "../../shared/http/route-guards.ts";
 import { ALWAYS, Problem, problem } from "../../shared/http/problem.ts";

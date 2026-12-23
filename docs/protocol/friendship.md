@@ -92,12 +92,12 @@ Remote convergence is eventual, not instantaneous. If Bob's PDS/app is offline o
 
 ## Compatibility checks
 
-The reusable [JSON fixtures](../../apps/api/src/domains/graph/fixtures/friendship-v1.json) cover matching acceptance, unrelated and unversioned notices, matching withdrawal, and delayed acceptance after ending. The [domain tests](../../apps/api/src/domains/graph/graph.test.ts) additionally cover discovery outside Unset, duplicate retries, failed local writes, restarts, crossed requests, re-friending, blocking, and stale queued deliveries.
+The reusable [JSON fixtures](../../apps/api/src/modules/graph/fixtures/friendship-v1.json) cover matching acceptance, unrelated and unversioned notices, matching withdrawal, and delayed acceptance after ending. The [domain tests](../../apps/api/src/modules/graph/graph.test.ts) additionally cover discovery outside Unset, duplicate retries, failed local writes, restarts, crossed requests, re-friending, blocking, and stale queued deliveries.
 
 Run the focused tests with the repository's pinned Bun:
 
 ```sh
-bun test apps/api/src/domains/graph/graph.test.ts apps/api/src/server/jobs/graph-visit.test.ts
+bun test apps/api/src/modules/graph/graph.test.ts apps/api/src/modules/graph/graph-visit.test.ts
 bun test apps/api/src/libs/atproto/space-reader.test.ts apps/api/src/libs/atproto/pds/space-repo.test.ts apps/api/src/libs/atproto/oauth/scopes.test.ts
 bun run --cwd packages/lexicons check
 ```

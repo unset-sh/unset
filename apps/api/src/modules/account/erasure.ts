@@ -87,7 +87,7 @@ export type ErasurePorts = {
   /** Told when a chat row that is not pending goes without the lifecycle, chat not being configured. */
   readonly chatUnconfigured?: () => void;
   /**
-   * Deletes what every plugin stored for the member (domains/plugins `forget`). Undefined where plugins are not
+   * Deletes what every plugin stored for the member (modules/plugins `forget`). Undefined where plugins are not
    * configured.
    */
   readonly forgetPlugins?: (did: Did) => Promise<void>;

@@ -4,7 +4,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { Did } from "../../shared/identity/index.ts";
 import { type NotificationId, RETIRED_REASONS } from "../../shared/notifications.ts";
-import type { NotificationViewer } from "../../domains/notifications/store.ts";
+import type { NotificationViewer } from "../../modules/notifications/store.ts";
 import { createNotificationStore } from "./notification-store.ts";
 import { createMemberRows } from "./member-rows.ts";
 import { createPluginInstallations } from "./plugin-installations.ts";

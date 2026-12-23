@@ -16,8 +16,8 @@ import {
 import type { Authorizer } from "../shared/authz/index.ts";
 import { createPublicPages, type PublicPages } from "../shared/authz/public-page.ts";
 import { type Did, parseDid } from "../shared/identity/index.ts";
-import { createPlugins, type InstallationStore, type RunCall } from "../domains/plugins/index.ts";
-import { memoryData } from "../domains/plugins/test-ports.ts";
+import { createPlugins, type InstallationStore, type RunCall } from "../modules/plugins/broker.ts";
+import { memoryData } from "../modules/plugins/test-ports.ts";
 import { startTestMembers } from "../libs/auth/test-members.ts";
 import { startTestOpenFga } from "../libs/openfga/test-store.ts";
 import { createNotificationStore } from "../libs/postgres/notification-store.ts";
@@ -28,7 +28,7 @@ import { createPool, type Pool } from "../libs/postgres/pool.ts";
 import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
 import { createNotifications } from "../modules/notifications/service.ts";
 import { createLogger } from "../shared/log/index.ts";
-import { pluginNotices } from "../server/jobs/plugin-notices.ts";
+import { pluginNotices } from "../wiring/plugin-notices.ts";
 import { internalApi } from "../app.ts";
 import { testDeps, WEB_ORIGIN } from "./test-deps/index.ts";
 

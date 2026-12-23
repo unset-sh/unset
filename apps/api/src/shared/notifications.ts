@@ -5,7 +5,7 @@ import type { Did } from "./identity/index.ts";
 /** Every reason a notification may have. Closed: the table's CHECK holds the same list. */
 export const REASONS = [
   "sign_in",
-  // Follows and friendships (domains/graph): a pointer to the inbox, which holds the request itself.
+  // Follows and friendships (modules/graph): a pointer to the inbox, which holds the request itself.
   "follow_request",
   "friend_request",
   "follow_accepted",
