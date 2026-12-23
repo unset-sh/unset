@@ -87,7 +87,7 @@ export function createGraph(ports: GraphPorts) {
      */
     ask: async (me: Did, other: Did, watching: Watch, kind: Kind): Promise<Outcome<State>> => {
       if (me === other) return fail("self");
-      return kind === "follow" ? follows.follow(me, other, inbox.sync, watching) : friendships.ask(me, other);
+      return kind === "follow" ? follows.follow(me, other, inbox.sync, watching) : friendships.ask(me, other, watching);
     },
 
     /** Answers a friend request the member received: approving makes them friends and tells the asker. */
@@ -158,7 +158,9 @@ export function createGraph(ports: GraphPorts) {
           // Whoever asked was active then, and may no longer be after the wait for the lock.
           if (!(await ports.active(me))) return fail("failed");
           // Asked after that: one that began just before it was finished and forgotten there with the earlier one.
-          return (await watching.unchanged()) ? operation(me, other, watching, ...args) : fail("failed");
+          if (!(await watching.unchanged())) return fail("failed");
+          const settles = first.value;
+          return operation(me, other, settles === undefined ? watching : { ...watching, settles }, ...args);
         },
         { other },
       )(me);
@@ -172,13 +174,27 @@ export function createGraph(ports: GraphPorts) {
       return watching === null ? fail("failed") : letIn(me, other, watching, ...args);
     };
   };
+  /** `operation`, and once it has let `other` in, what it settles is over (`Watch`). */
+  const settling =
+    <Args extends readonly unknown[], T>(
+      operation: (me: Did, other: Did, watching: Watch, ...args: Args) => Promise<Outcome<T>>,
+    ) =>
+    async (me: Did, other: Did, watching: Watch, ...args: Args): Promise<Outcome<T>> => {
+      const done = await operation(me, other, watching, ...args);
+      if (!done.ok || watching.settles === undefined) return done;
+      const over = await removals.settled(watching.settles);
+      return over.ok ? done : over;
+    };
+  /** A no lets nobody in, so it settles nothing. */
+  const answer = (me: Did, other: Did, watching: Watch, approved: boolean): Promise<Outcome> =>
+    (approved ? settling(graph.answer) : graph.answer)(me, other, watching, approved);
   // A block ends the member's own follow and friendship too, each finished as when they end only that.
   const SHUT_OUT = ["block", "unfollow", "end_friendship"] as const;
-  const lift = lettingInSince("block", graph.unblock);
-  const pick = lettingIn("remove_chosen", graph.choose);
+  const lift = lettingInSince("block", settling(graph.unblock));
+  const pick = lettingIn("remove_chosen", settling(graph.choose));
   const asks = {
-    follow: lettingIn("unfollow", publishing(graph.ask)),
-    friend: lettingIn("end_friendship", publishing(graph.ask)),
+    follow: lettingIn("unfollow", publishing(settling(graph.ask))),
+    friend: lettingIn("end_friendship", publishing(settling(graph.ask))),
   } as const;
   const sync = reading(async (me: Did, other: Did): Promise<Outcome> => {
     const left = await inbox.noticesFrom(me, other, SYNC_PATIENCE_MS);
@@ -192,7 +208,7 @@ export function createGraph(ports: GraphPorts) {
     ask: (me: Did, other: Did, kind: Kind): Promise<Outcome<State>> => asks[kind](me, other, kind),
     /** Withdraws a request, or ends a follow or a friendship, telling the other account when it had accepted. */
     end: (me: Did, other: Did, kind: Kind): Promise<Outcome<Removed>> => ends[kind](me, other),
-    answer: lettingIn("end_friendship", publishing(graph.answer)),
+    answer: lettingIn("end_friendship", publishing(answer)),
     /** Stops `other` following the member, and tells them. */
     removeFollower: removing("remove_follower"),
     /**

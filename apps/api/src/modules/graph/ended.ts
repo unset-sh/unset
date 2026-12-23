@@ -28,6 +28,9 @@ export const madeElsewhere = (record: unknown, { askedAt, record: meant }: Ended
 
 const GRANTED = { admit_followers: "followers", admit_friends: "friends", admit_chosen: "chosen" } as const;
 export const isEnded = (each: Closing): each is Ended => !(each.action in GRANTED);
+/** `ended` without what the decision under way settles (`Watch`). */
+export const besides = (ended: readonly Closing[], settles: Ended | undefined): readonly Closing[] =>
+  settles === undefined ? ended : ended.filter((each) => !isEnded(each) || each.version !== settles.version);
 
 /**
  * What finishing one came to: its records say it too, or the row stands without anything left to try, or it stands

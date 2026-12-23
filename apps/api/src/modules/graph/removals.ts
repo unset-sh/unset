@@ -3,7 +3,7 @@
 import { within } from "../../utils/within.ts";
 import type { Did } from "../../shared/identity/index.ts";
 import type { Context } from "./context.ts";
-import type { Ended, EndedAction, Seen } from "./contracts.ts";
+import { type Ended, type EndedAction, RECORDS_DONE, type Seen } from "./contracts.ts";
 import { DONE, type Finished, isEnded } from "./ended.ts";
 import type { Away } from "./place.ts";
 import { isLeftForLater, ownPart } from "./own-part.ts";
@@ -34,9 +34,6 @@ type Finisher = {
   readonly overtaken?: (ended: Ended) => Promise<Outcome>;
 };
 
-/** The `attempt` of one whose records are done, and whose `last` is not. */
-const LAST = "last";
-
 export function createRemovals({ ended, now }: Context, finishers: Readonly<Record<EndedAction, Finisher>>) {
   const standing = async ({ actor, other, action }: Pick<Ended, "actor" | "other" | "action">) =>
     (await ended.between(actor, other)).filter(isEnded).find((each) => each.actor === actor && each.action === action);
@@ -47,11 +44,11 @@ export function createRemovals({ ended, now }: Context, finishers: Readonly<Reco
    */
   async function finish(each: Ended): Promise<Outcome<Finished>> {
     const { finish: bring, last, overtaken } = finishers[each.action];
-    if (last !== undefined && each.attempt === LAST) return DONE;
+    if (last !== undefined && each.attempt === RECORDS_DONE) return DONE;
     const done = await bring(each);
     if (!done.ok || done.value === "conflict" || isLeftForLater()) return done;
     if (last !== undefined)
-      return (await ended.update(each, { state: "pending", attempt: LAST })) ? DONE : fail("failed");
+      return (await ended.update(each, { state: "pending", attempt: RECORDS_DONE })) ? DONE : fail("failed");
     if (done.value === "stands" || (await ended.clear(each))) return done;
     if ((await standing(each)) !== undefined) return fail("failed");
     const over = overtaken === undefined ? OK : await overtaken(each);
@@ -64,7 +61,7 @@ export function createRemovals({ ended, now }: Context, finishers: Readonly<Reco
     const done = said ?? (await lastOf(each));
     if (!done.ok) return done;
     const held = await standing(each);
-    if (held?.version !== each.version || held.attempt !== LAST) return OK;
+    if (held?.version !== each.version || held.attempt !== RECORDS_DONE) return OK;
     return (await ended.clear(held)) ? OK : fail("failed");
   }
 
@@ -101,21 +98,24 @@ export function createRemovals({ ended, now }: Context, finishers: Readonly<Reco
   }
 
   /**
-   * Before `me` lets `other` in again: finishes what they ended before. One that only waits for the member to say what
-   * they want is answered by this.
+   * Before `me` lets `other` in again: finishes what they ended before. Answers the one that only waits for that, which
+   * stands until they are let in (`settled`): a decision that is refused, or fails, changes nothing about it.
    */
-  async function finishFirst(me: Did, other: Did, action: EndedAction): Promise<Outcome> {
+  async function finishFirst(me: Did, other: Did, action: EndedAction): Promise<Outcome<Ended | undefined>> {
+    const nothing = { ok: true as const, value: undefined };
     const held = await standing({ actor: me, other, action });
-    if (held === undefined) return OK;
-    if (held.state === "settling") return OK;
+    if (held === undefined || held.state === "settling") return nothing;
     if (held.state === "pending") {
       const done = await finish(held);
       if (!done.ok) return done;
     }
     const left = await standing(held);
-    if (left === undefined || (left.state !== "conflict" && left.attempt !== LAST)) return OK;
-    return (await ended.clear(left)) ? OK : fail("failed");
+    return left?.state === "conflict" || left?.attempt === RECORDS_DONE ? { ok: true, value: left } : nothing;
   }
+
+  /** Forgets `each`, now that `other` is let in again. It fails when they ended the same once more meanwhile. */
+  const settled = async (each: Ended): Promise<Outcome> =>
+    (await ended.clear(each)) || (await standing(each)) === undefined ? OK : fail("failed");
 
   type Begun = NonNullable<Awaited<ReturnType<typeof ended.begin>>>;
   type Locked = (work: (me: Did) => Promise<Outcome>) => (me: Did) => Promise<Outcome>;
@@ -210,5 +210,5 @@ export function createRemovals({ ended, now }: Context, finishers: Readonly<Reco
       return begun === null ? fail("failed") : complete(begun, me, turns(other));
     };
 
-  return { finishAll, settleAll, finishFirst, begin, complete, remove };
+  return { finishAll, settleAll, finishFirst, settled, begin, complete, remove };
 }

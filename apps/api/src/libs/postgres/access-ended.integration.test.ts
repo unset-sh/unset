@@ -241,7 +241,7 @@ test.each([
 test.each([
   ["end_friendship", "pending", "followed"],
   ["unfollow", "settling", "some version"],
-  ["block", "pending", "last"],
+  ["block", "pending", "§last"],
 ] as const)("asked for again, what else a %s knew is over (%s, %s)", async (action, state, attempt) => {
   const ended = createAccessEnded(pool);
   const [first] = (await ended.begin({ ...ask(), actions: [action] }))?.ended ?? [];
