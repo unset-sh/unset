@@ -119,7 +119,7 @@ describe("an avatar from the member's own server", () => {
       const headers = {
         "image-width": "1",
         "image-height": "1",
-        "picture-pdq": [...Array(3).fill("0".repeat(64)), now.hash].join(" "),
+        "picture-pdq": `${`${"0".repeat(64)} `.repeat(3)}${now.hash}`,
         "picture-pdq-quality": "0 0 0 90",
       };
       return new Response(MADE, { headers });
