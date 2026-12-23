@@ -693,6 +693,28 @@ describe("agents' protocol calls", () => {
     }
   });
 
+  test("the mcp endpoint refuses a page of another origin before its body, and serves unset's own and clients without one", async () => {
+    // A body is announced and none is sent: only a refusal that does not wait for it answers here.
+    const announced = (origin: string) =>
+      new Promise<string>((done) => {
+        const socket = connect(port, "127.0.0.1");
+        socket.once("data", (chunk: Buffer) => (socket.destroy(), done(chunk.toString("utf8"))));
+        socket.write(
+          `POST /mcp HTTP/1.1\r\nhost: ${HOST}\r\nx-forwarded-for: ${clientAddress()}\r\n${origin}content-length: 1000\r\n\r\n`,
+        );
+      });
+    for (const origin of ["https://evil.example", `${ORIGIN}.evil.example`, `http://${HOST}`, "null", ""])
+      expect([origin, await announced(`origin: ${origin}\r\n`)]).toEqual([
+        origin,
+        expect.stringMatching(/^HTTP\/1\.1 403 [^]*http\.forbidden_origin\n/),
+      ]);
+    expect(await announced(`origin: ${ORIGIN}\r\norigin: https://evil.example\r\n`)).toMatch(/^HTTP\/1\.1 40[03] /);
+    const answered = (headers: Record<string, string>) => call("/mcp", { method: "POST", headers, body: "{}" });
+    // Passed on: nothing listens at BACKEND_URL.
+    expect((await answered({ origin: ORIGIN })).status).toBe(503);
+    expect((await answered({})).status).toBe(503);
+  });
+
   test("a form post elsewhere with no origin is still refused", async () => {
     const answer = await call("/api/auth/oauth2/consent", {
       method: "POST",

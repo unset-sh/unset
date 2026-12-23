@@ -32,6 +32,10 @@ protocol calls (`/mcp`, token, revoke and the metadata) carry no cookie, and a t
 rate limit (`agentClients` for token and revoke) apply, cookies are dropped, and the rest goes to the API. Every page
 keeps SvelteKit's Origin check.
 
+A call to `/mcp` that names an `Origin` other than unset's own gets 403 before its body is read, as the MCP
+specification asks (2025-11-25, basic/transports, Security Warning). Agents that are not a web page send none and are
+served. An agent that runs in a page of another site is refused until its origin is approved here.
+
 Whether the edge should send these paths to the API directly is still open. This boundary stays until Alex decides.
 
 ## Tools and permissions

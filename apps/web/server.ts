@@ -5,7 +5,7 @@
 import { randomUUID } from "node:crypto";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { once } from "node:events";
-import { AGENT_BODY_MS, AGENT_PATHS, type AgentLane } from "./src/lib/server/agents/paths.ts";
+import { AGENT_BODY_MS, AGENT_PATHS, type AgentLane, MCP_PATH } from "./src/lib/server/agents/paths.ts";
 import { BODY_CAP } from "./src/lib/server/http/body-cap.ts";
 import {
   bootOrExit,
@@ -132,6 +132,9 @@ async function refuseBody(req: IncomingMessage, res: ServerResponse, status: 403
  * and for AGENT_BODY_MS, and the answer streams back, as an MCP answer may be an event stream.
  */
 async function agentCall(req: IncomingMessage, res: ServerResponse, lane: AgentLane, reqId: string): Promise<void> {
+  // A page of another site, or one that rebinds its name to ours: MCP 2025-11-25, basic/transports, Security Warning.
+  if (pathOf(req) === MCP_PATH && req.headers.origin !== undefined && req.headers.origin !== config.ORIGIN)
+    return refuseBody(req, res, 403, "http.forbidden_origin");
   const chunks: Buffer[] = [];
   let size = 0;
   const late = Promise.withResolvers<"late">();

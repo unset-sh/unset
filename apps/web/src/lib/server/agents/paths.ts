@@ -1,9 +1,12 @@
 // The paths of an agent's protocol calls and the methods each answers. server.ts reads this at run time, so it imports
 // nothing.
 
+/** The path a page in a browser could reach a member's data through, so one that names its origin has to be unset's own. */
+export const MCP_PATH = "/mcp";
+
 /** The MCP endpoint, the OAuth token and revoke endpoints, and the metadata agents read first. */
 export const AGENT_PATHS: ReadonlyMap<string, readonly string[]> = new Map([
-  ["/mcp", ["POST"]],
+  [MCP_PATH, ["POST"]],
   ["/api/auth/oauth2/token", ["POST"]],
   ["/api/auth/oauth2/revoke", ["POST"]],
   ["/.well-known/oauth-authorization-server/api/auth", ["GET"]],
