@@ -317,7 +317,9 @@ returns after the commit.
   or after the restart.
 
 BullMQ needs [ioredis](https://github.com/redis/ioredis), because Bun's client gives up after about 30 seconds without a
-server. Nothing else uses it. A finished job is kept for 15 minutes, at most 120,000 of them, and the last 100 failed ones.
+server. Nothing else uses it. A finished job is kept for 15 minutes, at most 120,000 of them, and a failed one for a
+day, at most 100 of each kind. Every minute the API removes what is older, the queue's own events too: a job names a
+member, and BullMQ removes an old one only when another ends.
 [`jobs.integration.test.ts`](../src/libs/valkey/jobs.integration.test.ts) holds these rules against a real Valkey and
 Postgres.
 

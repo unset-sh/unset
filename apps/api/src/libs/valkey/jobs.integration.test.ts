@@ -302,6 +302,27 @@ test("a job that gave up stays reported after a later success, until its time is
   await until(async () => (await app.exhausted()) === 0);
 }, 60_000);
 
+test("a job that gave up leaves the queue once its time is over, with no other job to push it out", async () => {
+  await setUp();
+  const app = here("a", { attempts: 1, reportMs: 2_000, keepDoneMs: 1_000 });
+  await want("alice", "fail");
+  await ask(app, "alice");
+  await until(() => app.logged("jobs.exhausted").length > 0);
+  expect(await stored()).toContain("alice");
+  await query("DELETE FROM work");
+  await until(async () => !(await stored()).includes("alice"));
+}, 60_000);
+
+test("a job that was done leaves the queue once its time is over, with no other job to push it out", async () => {
+  await setUp();
+  const app = here("a", { keepDoneMs: 2_000 });
+  await want("alice");
+  await ask(app, "alice");
+  await until(() => isDone("alice"));
+  expect(await stored()).toContain("alice");
+  await until(async () => !(await stored()).includes("alice"));
+}, 60_000);
+
 test("a silent queue holds the health answer up for a second at most, and is left out of it", async () => {
   await setUp();
   const relay = await relayed();

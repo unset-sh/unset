@@ -27,6 +27,7 @@ export type AppOptions = {
   readonly restoreEveryMs?: number;
   readonly attempts?: number;
   readonly reportMs?: number;
+  readonly keepDoneMs?: number;
   readonly once?: boolean;
 };
 
