@@ -17,8 +17,9 @@ postgres=$(address postgres-rw)
 api=$(address api)
 dns=$(address kube-dns kube-system)
 kubernetes=$(address kubernetes default)
-# The two that open no connection at all, and the PDS and Ozone, whose own guards against private addresses are off.
-for app in plugin-runner image-worker pds ozone; do
+# The two that open no connection at all, the PDS and Ozone, whose own guards against private addresses are off, and
+# SearXNG, whose picture proxy has no such guard.
+for app in plugin-runner image-worker pds ozone searxng; do
   closed "$app" api web tcp "$api" 8080
   closed "$app" postgres api tcp "$postgres" 5432
   closed "$app" "Kubernetes API" control tcp "$kubernetes" 443
@@ -56,6 +57,13 @@ closed api "pds, past the edge" handle-dns tcp "$(address pds)" 2583
 no_internet api
 opens api "plugin runner" tcp "$(address plugin-runner)" 8080
 opens api "image worker" tcp "$(address image-worker)" 8090
+opens api searxng tcp "$(address searxng)" 8080
+closed web searxng api tcp "$(address searxng)" 8080
+closed api smokescreen searxng tcp "$(address smokescreen)" 4750
+opens searxng "internet, through Smokescreen" proxy "$internet" 443
+closed searxng "api, through Smokescreen" web proxy "$api" 8080
+closed searxng "Kubernetes API, through Smokescreen" control proxy "$kubernetes" 443
+closed searxng "its node's kubelet, through Smokescreen" control proxy node 10250
 # K3s lets echo requests through whatever the rules say, so the pods themselves must not be able to send any.
 for app in api web indexer handle-dns plugin-runner image-worker; do
   closed "$app" "internet by ping" control ping "$internet" 0

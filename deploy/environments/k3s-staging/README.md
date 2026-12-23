@@ -9,7 +9,7 @@ private infrastructure repositories.
 
 ## What does not work yet
 
-- **Left out:** chat, Synapse, search, the simulated testers, and mail to the outside.
+- **Left out:** chat, Synapse, the simulated testers, and mail to the outside.
 - **No public address.** The names are in no public DNS, and the certificates come from the environment's own authority.
 - **No communities.** The group host runs, but it reads members' PDSs and the site at public addresses only. The API is not
   told of it until [the names have some](#before-the-names-are-public).
@@ -44,6 +44,9 @@ flowchart LR
   edge -->|protocol paths, community handles| groups[Group host]
   edge -->|other paths| console[Group host console]
   console --> groups
+  api -->|web searches| searxng[SearXNG]
+  searxng -->|engines, pictures of results| smokescreen[Smokescreen]
+  smokescreen -->|public addresses only| internet[Internet]
 ```
 
 The second shows what runs without a request, and how identity is resolved.
@@ -75,7 +78,8 @@ The diagrams leave out DNS lookups, the set-up Jobs, and Tap's and the API's cal
 What holds the arrows in place is `app/network.yaml` and `edge/network.yaml`: every pod starts with no connections
 allowed, in or out, and each rule opens one path. The plugin runner and the image worker can open none: a plugin asks for
 data on the connection the API already opened. `network-test.sh` tries what each may not reach, DNS and its own node
-included. No pod of the app can open a connection to the internet. The rules leave these openings:
+included. Smokescreen alone can open a connection to the internet, for SearXNG: to ports 80 and 443 of public addresses.
+It checks each address itself, and the rule refuses private ones once more. The rules leave these openings:
 
 - **DNS.** The pods that look up names ask the cluster's DNS, which passes unknown names on to the network's resolver. A
   pod could send data out inside such questions. The plugin runner and the image worker cannot ask.
@@ -89,10 +93,10 @@ K3s also lets pings (ICMP echo requests) through before it looks at any rule. No
 Kubernetes starts a new pod about 0.2 s before K3s applies its rules, and a connection opened in that gap stays open.
 Four pods therefore start with an init container (`await-policy.ts`) that tries the node's kubelet and the Kubernetes API
 until both refuse, which takes about two seconds: the plugin runner and the image worker, which handle what strangers
-wrote, and the PDS and Ozone, whose own guards are off (below). If the rules never arrive, the pod stays at `Init:0/1`. The other pods
+wrote, SearXNG, which fetches pictures from any site, and the PDS and Ozone, whose own guards are off (below). If the rules never arrive, the pod stays at `Init:0/1`. The other pods
 have the gap.
 
-The plugin runner and the image worker also run as users that are nobody on the node. Like every container of the app and
+The plugin runner, the image worker, SearXNG and Smokescreen also run as users that are nobody on the node. Like every container of the app and
 the edge, theirs have a user above 10000, a read-only root, no capabilities, the runtime's seccomp profile and no
 Kubernetes token. Only the pods of the three databases have a token, because CloudNativePG needs one: it reads the
 database's own Secrets, its certificate authority's key and its owner's password included, and no others. Each manifest says so itself; `scripts/k3s-staging.test.ts` and the repository scan check it. [The runner's isolation page](../../../apps/plugin-runner/docs/isolation.md)
@@ -247,10 +251,11 @@ starts a new file for every running container and deletes those closed 29 days a
 at most; older files are in `/var/log/pods` on the node. A backup of a node's system disk keeps its logs for longer.
 
 `smoke.ts` signs up a new member on the PDS, confirms the mailed
-code, makes a profile with a picture, opens it signed out, signs in again, uses a plugin, and writes a record straight to
-the PDS until it shows on the page. It also sends the one picture on staging's list of known abuse, which is synthetic, and
-a report as a member and as a visitor, and asks Ozone whether each arrived. Of the group host it checks only that it answers. It leaves the member, a second account and
-three reports behind. Set `BROWSER` to a Chromium when Playwright has none.
+code, makes a profile with a picture, opens it signed out, signs in again, uses a plugin, searches the web, and writes a
+record straight to the PDS until it shows on the page. The search asks real engines, so it needs the internet, and an
+engine may refuse this address. It also sends the one picture on staging's list of known abuse, which is synthetic, and
+a report as a member and as a visitor, and asks Ozone whether each arrived. Of the group host it checks only that it answers.
+It leaves the member, a second account and three reports behind. Set `BROWSER` to a Chromium when Playwright has none.
 Many runs close together meet the app's own sign-in limit, and more than two pictures at once are told to try again.
 
 ## Open it
@@ -268,7 +273,7 @@ The PDS wants an invite code, which `smoke.ts` shows how to make. Its mail stops
 
 ## Before the names are public
 
-Today no pod can open a connection to the internet, and communities do not work: the group host accepts public addresses and
+Today only Smokescreen can open a connection to the internet, and communities do not work: the group host accepts public addresses and
 publicly trusted certificates only, for the site's documents and members' PDSs alike, and has no setting for others. On
 the day this environment gets public names and certificates, and only if the owner has agreed to the first step:
 
@@ -311,7 +316,8 @@ the day this environment gets public names and certificates, and only if the own
   that there are seldom more than three. It takes about 100 seconds longer than the copies need to start; so does
   going back to an earlier commit.
 - **Between nodes** the pod network is not encrypted. Postgres, Valkey, the API and the image worker use TLS
-  themselves; the edge to web and the PDS, the API to the plugin runner and RustFS, and Tap's connections do not.
+  themselves; the edge to web and the PDS, the API to the plugin runner, RustFS and SearXNG, SearXNG to Smokescreen, and Tap's
+  connections do not.
 
 ## Moderate
 
@@ -382,7 +388,7 @@ images of all our services on every node. `deploy.sh` does not wait for it: afte
 - **No address moves.** A client whose node is gone must use another one.
 - **With copies elsewhere:** web, the API, `handle-dns`, Traefik and Postgres. Web needs a ready API, and the API
   needs Postgres. When either is away, pages, sign-in and saves may fail although web answers.
-- **One copy and no data:** the indexer, the plugin runner, the image worker, the cache
+- **One copy and no data:** the indexer, the plugin runner, the image worker, SearXNG, Smokescreen, the cache
   Valkey, the PLC server and Mailpit. Kubernetes starts them elsewhere about five minutes after the node is lost.
 - **One copy with a volume:** the PDS, Tap, RustFS, the queue Valkey, the PLC directory's database and the image registry.
   Longhorn has the data on the other nodes, but these **do not move by themselves**: Kubernetes cannot know that the lost
@@ -398,20 +404,21 @@ copies. Copies are no backup, and [there is none](#what-does-not-work-yet).
 
 ## Recover
 
-| What you see                                                   | What to do                                                                                                                                                                                                                                                 |
-| -------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `deploy.sh` stops at `Job migrate failed`                      | The API and web still run the earlier version, unless the script said that it stopped the API. `deploy.sh` prints the Job's last lines. Correct the migration, and build and deploy again.                                                                 |
-| The migration reports `checksum_mismatch`                      | A migration this cluster has applied was edited afterwards. Put its text back and make the change in a new migration. If the order of the branch's own migrations changed, [start a new database](#start-a-new-database).                                  |
-| The API's health answer shows `queueAway: 1`                   | The queue Valkey does not answer. The API stays ready and serves pages. Picture uploads are refused, and so are new members' follows and friend requests; background jobs wait. Bring the queue back: the API connects again by itself, without a restart. |
-| The API is not ready, and the queue Valkey was just changed    | That Valkey is older than 9.2 and cannot count the limits. Deploy the version in `../../services/valkey/`.                                                                                                                                                 |
-| Uploads are refused while the cache Valkey is away             | Bring it back. Uploads work again within seconds, without a restart.                                                                                                                                                                                       |
-| Pages do not follow what members change                        | Check `tap-0` and the indexer. After Tap returns, the indexer may take a minute to connect again.                                                                                                                                                          |
-| A pod stays at `ImagePullBackOff`                              | Check `./cluster.sh kubectl -n unset-build get pods`. The pull is tried again once the registry runs. If the registry lost its images, run `./images.sh <commit> --again` and `./deploy.sh <commit>`, with the commit that is deployed.                    |
-| Saving fails with `too many connections`                       | The pools ask for more than the 112 connections the `backend` role may hold. `bun test scripts/staging-connection-budget.test.ts`, from the repository root, adds them up.                                                                                 |
-| Saving a page answers `busy`                                   | Another change to that page was still running after five seconds, or an API copy was killed in the middle of one: its turn ends within 15 seconds. Nothing was saved; try again.                                                                           |
-| `plugin-runner`, `image-worker` or `pds-0` stays at `Init:0/1` | Its network rules are not in force. `./cluster.sh kubectl -n unset logs <pod> -c await-policy` says so. Check `./cluster.sh kubectl -n unset get networkpolicy` and K3s on that node; the pod starts by itself once the rules hold.                        |
-| `deploy.sh` or `images.sh` says another one runs               | Wait for it. If it was cut off, remove what it left, with the command it prints.                                                                                                                                                                           |
-| A secret is missing                                            | Run `deploy.sh`. `secrets.sh` makes what is missing and never replaces what exists, so it does not rotate a secret.                                                                                                                                        |
+| What you see                                                              | What to do                                                                                                                                                                                                                                                                                         |
+| ------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `deploy.sh` stops at `Job migrate failed`                                 | The API and web still run the earlier version, unless the script said that it stopped the API. `deploy.sh` prints the Job's last lines. Correct the migration, and build and deploy again.                                                                                                         |
+| The migration reports `checksum_mismatch`                                 | A migration this cluster has applied was edited afterwards. Put its text back and make the change in a new migration. If the order of the branch's own migrations changed, [start a new database](#start-a-new-database).                                                                          |
+| The API's health answer shows `queueAway: 1`                              | The queue Valkey does not answer. The API stays ready and serves pages. Picture uploads are refused, and so are new members' follows and friend requests; background jobs wait. Bring the queue back: the API connects again by itself, without a restart.                                         |
+| The API is not ready, and the queue Valkey was just changed               | That Valkey is older than 9.2 and cannot count the limits. Deploy the version in `../../services/valkey/`.                                                                                                                                                                                         |
+| Uploads are refused while the cache Valkey is away                        | Bring it back. Uploads work again within seconds, without a restart.                                                                                                                                                                                                                               |
+| Pages do not follow what members change                                   | Check `tap-0` and the indexer. After Tap returns, the indexer may take a minute to connect again.                                                                                                                                                                                                  |
+| A pod stays at `ImagePullBackOff`                                         | Check `./cluster.sh kubectl -n unset-build get pods`. The pull is tried again once the registry runs. If the registry lost its images, run `./images.sh <commit> --again` and `./deploy.sh <commit>`, with the commit that is deployed.                                                            |
+| Saving fails with `too many connections`                                  | The pools ask for more than the 112 connections the `backend` role may hold. `bun test scripts/staging-connection-budget.test.ts`, from the repository root, adds them up.                                                                                                                         |
+| Saving a page answers `busy`                                              | Another change to that page was still running after five seconds, or an API copy was killed in the middle of one: its turn ends within 15 seconds. Nothing was saved; try again.                                                                                                                   |
+| `plugin-runner`, `image-worker`, `searxng` or `pds-0` stays at `Init:0/1` | Its network rules are not in force. `./cluster.sh kubectl -n unset logs <pod> -c await-policy` says so. Check `./cluster.sh kubectl -n unset get networkpolicy` and K3s on that node; the pod starts by itself once the rules hold.                                                                |
+| `deploy.sh` or `images.sh` says another one runs                          | Wait for it. If it was cut off, remove what it left, with the command it prints.                                                                                                                                                                                                                   |
+| Search finds nothing, or says it is unavailable                           | Ask what the engines answered: `./cluster.sh kubectl -n unset logs deploy/searxng`. Engines refuse an address that asks often; that passes. If all fail with `proxy error`, check `deploy/smokescreen`. After a restart of SearXNG, links to pictures from before it no longer work; search again. |
+| A secret is missing                                                       | Run `deploy.sh`. `secrets.sh` makes what is missing and never replaces what exists, so it does not rotate a secret.                                                                                                                                                                                |
 
 ### Narrow web's rights on an existing queue
 

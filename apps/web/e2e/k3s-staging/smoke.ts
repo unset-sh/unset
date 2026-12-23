@@ -1,7 +1,7 @@
 // The K3s staging cluster, proved from outside it (deploy/environments/k3s-staging/README.md): a new member signs up on
 // the cluster's own PDS, confirms their email, makes a profile, is shown to a signed-out visitor, signs in again from
-// another browser, uses a plugin, and a record written straight to the PDS reaches the page through Tap and the indexer.
-// On the way a listed picture is refused, and it and two reports reach the moderators' queue in Ozone.
+// another browser, uses a plugin, searches the web, and a record written straight to the PDS reaches the page through Tap
+// and the indexer. On the way a listed picture is refused, and it and two reports reach the moderators' queue in Ozone.
 // NODE_IP names the node to use, BROWSER an installed Chromium when Playwright's own is not there.
 import { execFileSync, spawn } from "node:child_process";
 import { createHash, X509Certificate } from "node:crypto";
@@ -252,6 +252,16 @@ try {
   await plugin.locator("#hello").click();
   await expect(plugin.getByText(`Probe ${name}`).first()).toBeVisible({ timeout: 20_000 });
   done("the Hello plugin greets the member by name");
+
+  // From the engines and the sites that hold the pictures, through SearXNG and Smokescreen: this one needs the internet.
+  await again.goto(`${WEB}/search?q=red+squirrel&category=web`);
+  await expect(again.getByRole("list", { name: "Web results" }).getByRole("link").first()).toBeVisible();
+  await again.goto(`${WEB}/search?q=red+squirrel&category=images`);
+  const picture = again.locator('img[src*="/search/media"]').first();
+  await expect(async () => {
+    expect(await picture.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0);
+  }).toPass({ timeout: 20_000 });
+  done("a search shows results and their pictures");
 
   // Past the app: only Tap and the indexer can bring this to the page.
   const profile = `com.atproto.repo.getRecord?repo=${session["did"]}&collection=sh.unset.actor.profile&rkey=self`;

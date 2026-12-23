@@ -79,9 +79,9 @@ export function createGroupGrantStores<V extends BoundToKey>(options: {
         const sealed = rows[0]?.sealed;
         if (sealed === undefined) return undefined;
         const value = open(sealed, key);
-        if (value === undefined)
-          await compile(pool, db.delete(groupGrant).where(and(eq(groupGrant.key, key), eq(groupGrant.sealed, sealed))));
-        else known.set(group, [sealed]);
+        // Kept: a wrong key and a damaged value look alike, and a corrected key ring would open the first.
+        if (value === undefined) throw new StoreError("store.unavailable");
+        known.set(group, [sealed]);
         return value;
       },
       async set(group, value, until = performance.now() + SAVE_MS) {

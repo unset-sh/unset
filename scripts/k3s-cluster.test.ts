@@ -482,6 +482,26 @@ test("deploy.sh changes nothing for a commit that still runs a plugin worker, wh
   expect(changes()).toEqual([]);
 });
 
+describe("search", () => {
+  const PARTS = "deployment/searxng deployment/smokescreen";
+
+  test("is waited for in a release that has it", async () => {
+    alsoRuns("searxng");
+    expect((await deployBeside(LOCKS)).code).toBe(0);
+    for (const each of PARTS.split(" ")) expect(at(`rollout status ${each} `), each).toBeGreaterThan(at("phase=app "));
+    expect(at("delete deployment/searxng")).toBe(-1);
+  });
+
+  test("and its way to the internet are gone before a release without it starts", async () => {
+    expect((await deployBeside(LOCKS)).code).toBe(0);
+    for (const gone of [`delete ${PARTS} `, "networkpolicy/searxng networkpolicy/smokescreen "]) {
+      expect(at(gone), gone).toBeGreaterThan(-1);
+      expect(at(gone), gone).toBeLessThan(at("phase=config "));
+    }
+    expect(at("rollout status deployment/searxng")).toBe(-1);
+  });
+});
+
 describe("going back to a release with OpenFGA", () => {
   /** Takes the lock and gives it back as the one release with OpenFGA does, and says what it ran as in between. */
   const OWN_DEPLOY = `#!/usr/bin/env bash

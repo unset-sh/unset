@@ -56,15 +56,23 @@ describe("valkey buckets", () => {
   test("takes_until_empty_then_says_how_long_to_wait", async () => {
     const store = await connected();
     const one = bucket(2, 0.5);
-    expect(await store.take(one)).toEqual({ ok: true });
-    expect(await store.take(one)).toEqual({ ok: true });
-    expect(await store.take(one)).toEqual({ ok: false, retryAfterS: 2 });
+    expect(await store.take(one, 1)).toEqual({ ok: true });
+    expect(await store.take(one, 1)).toEqual({ ok: true });
+    expect(await store.take(one, 1)).toEqual({ ok: false, retryAfterS: 2 });
+  });
+
+  test("a_costly_request_takes_its_cost_or_nothing", async () => {
+    const store = await connected();
+    const one = bucket(10, 0.5);
+    expect(await store.take(one, 7)).toEqual({ ok: true });
+    expect(await store.take(one, 4)).toEqual({ ok: false, retryAfterS: 2 });
+    expect(await store.take(one, 3)).toEqual({ ok: true });
   });
 
   test("many_at_once_take_exactly_what_is_left", async () => {
     const [a, b] = [await connected(), await connected()];
     const one = bucket(10);
-    const verdicts = await Promise.all(Array.from({ length: 40 }, (_, i) => (i % 2 ? a : b).take(one)));
+    const verdicts = await Promise.all(Array.from({ length: 40 }, (_, i) => (i % 2 ? a : b).take(one, 1)));
     expect(verdicts.filter((verdict) => verdict.ok)).toHaveLength(10);
   });
 
@@ -73,7 +81,7 @@ describe("valkey buckets", () => {
     const slow = bucket(4, 10);
     const taken = async () => {
       let count = 0;
-      while ((await store.take(slow)).ok) count += 1;
+      while ((await store.take(slow, 1)).ok) count += 1;
       return count;
     };
     expect(await taken()).toBeWithin(4, 6);
@@ -85,7 +93,7 @@ describe("valkey buckets", () => {
   test("a_bucket_leaves_a_minute_after_it_is_full_again", async () => {
     const store = await connected();
     const one = bucket(2, 0.5);
-    await store.take(one);
+    await store.take(one, 1);
     const client = new RedisClient(adminUrl());
     try {
       expect(await client.pttl(one.key)).toBeWithin(63_000, 64_001);
@@ -97,9 +105,9 @@ describe("valkey buckets", () => {
   test("two_clients_share_one_count", async () => {
     const [a, b] = [await connected(), await connected()];
     const one = bucket(2);
-    expect(await a.take(one)).toEqual({ ok: true });
-    expect(await b.take(one)).toEqual({ ok: true });
-    expect((await a.take(one)).ok).toBe(false);
+    expect(await a.take(one, 1)).toEqual({ ok: true });
+    expect(await b.take(one, 1)).toEqual({ ok: true });
+    expect((await a.take(one, 1)).ok).toBe(false);
   });
 
   test("the_acl_user_of_the_environments_takes_and_can_do_nothing_else", async () => {
@@ -109,7 +117,7 @@ describe("valkey buckets", () => {
     await client.send("ACL", ["SETUSER", username, "on", `>${secret}`, ...(await webRights())]);
     try {
       const web = await connected({ username, password: secret });
-      expect(await web.take(bucket(1))).toEqual({ ok: true });
+      expect(await web.take(bucket(1), 1)).toEqual({ ok: true });
       const asWeb = new URL(url);
       asWeb.username = username;
       asWeb.password = secret;
@@ -131,7 +139,7 @@ describe("valkey buckets", () => {
         direct.close();
       }
       const stranger = await connected({ username: `other-${username}`, password: secret });
-      await expect(stranger.take(bucket(1))).rejects.toThrow();
+      await expect(stranger.take(bucket(1), 1)).rejects.toThrow();
     } finally {
       await client.send("ACL", ["DELUSER", username]);
       client.close();
@@ -140,9 +148,9 @@ describe("valkey buckets", () => {
 
   test("a_wrong_password_or_a_missing_server_rejects", async () => {
     const wrong = await connected({ password: "not-the-password-not-the-password" });
-    await expect(wrong.take(bucket(1))).rejects.toThrow();
+    await expect(wrong.take(bucket(1), 1)).rejects.toThrow();
     const missing = await connected({ url: "redis://127.0.0.1:1/", timeoutMs: 200 });
-    await expect(missing.take(bucket(1))).rejects.toThrow();
+    await expect(missing.take(bucket(1), 1)).rejects.toThrow();
   });
 });
 
@@ -204,20 +212,20 @@ describe("valkey buckets in an outage", () => {
     try {
       const store = await connected({ url: between.url, timeoutMs: 250 });
       const one = bucket(3);
-      expect(await store.take(one)).toEqual({ ok: true });
+      expect(await store.take(one, 1)).toEqual({ ok: true });
       await between.down();
       const until = performance.now() + 40_000;
       while (performance.now() < until) {
         const from = performance.now();
-        await expect(store.take(one)).rejects.toThrow();
+        await expect(store.take(one, 1)).rejects.toThrow();
         expect(performance.now() - from).toBeLessThan(1_000);
         await Bun.sleep(500);
       }
       await between.up();
-      await answersAgain(() => store.take(one), 10_000);
+      await answersAgain(() => store.take(one, 1), 10_000);
       // Nothing asked for during the outage was counted later: one of the three is left.
-      expect(await store.take(one)).toEqual({ ok: true });
-      expect((await store.take(one)).ok).toBe(false);
+      expect(await store.take(one, 1)).toEqual({ ok: true });
+      expect((await store.take(one, 1)).ok).toBe(false);
     } finally {
       await between.down();
     }
@@ -227,10 +235,10 @@ describe("valkey buckets in an outage", () => {
     const between = await relay();
     try {
       const store = await connected({ url: between.url, timeoutMs: 250 });
-      expect(await store.take(bucket(1))).toEqual({ ok: true });
+      expect(await store.take(bucket(1), 1)).toEqual({ ok: true });
       between.silence();
-      await expect(store.take(bucket(1))).rejects.toThrow();
-      await answersAgain(() => store.take(bucket(1)), 10_000);
+      await expect(store.take(bucket(1), 1)).rejects.toThrow();
+      await answersAgain(() => store.take(bucket(1), 1), 10_000);
     } finally {
       await between.down();
     }

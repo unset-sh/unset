@@ -2,7 +2,7 @@
 // read as files, because CI has no kubectl to render them; the app namespace's `restricted` policy and network-test.sh
 // check the running pods.
 import { BlockList } from "node:net";
-import { expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { Glob, YAML } from "bun";
 
 const root = new URL("..", import.meta.url).pathname;
@@ -215,12 +215,12 @@ test("the plugin runner and the image worker open no connection", () => {
   }
 });
 
-test("they, the PDS and Ozone start only once their network rules hold", () => {
-  for (const name of ["plugin-runner", "image-worker", "pds", "ozone"]) {
+test("they, the PDS, Ozone and SearXNG start only once their network rules hold", () => {
+  for (const name of ["plugin-runner", "image-worker", "pds", "ozone", "searxng"]) {
     expect(named(workloads, name).template?.spec.initContainers, name).toMatchObject([
       {
         name: "await-policy",
-        image: ["pds", "ozone"].includes(name)
+        image: ["pds", "ozone", "searxng"].includes(name)
           ? (expect.stringMatching(/^oven\/bun:.*@sha256:/) as string)
           : `unset/${name}:release`,
         securityContext: locked,
@@ -229,8 +229,8 @@ test("they, the PDS and Ozone start only once their network rules hold", () => {
   }
 });
 
-test("the two that handle what strangers wrote are nobody on the node", () => {
-  for (const name of ["plugin-runner", "image-worker"]) {
+test("those that handle what strangers wrote are nobody on the node", () => {
+  for (const name of ["plugin-runner", "image-worker", "searxng", "smokescreen"]) {
     expect(named(workloads, name).template?.spec.hostUsers, name).toBe(false);
   }
 });
@@ -256,7 +256,7 @@ test("no database logs a statement's text, its values or a refusal that quotes t
 });
 
 test("what this cluster runs beside our images is what Compose runs", async () => {
-  for (const service of ["valkey", "mailpit", "traefik", "rustfs", "ozone"]) {
+  for (const service of ["valkey", "mailpit", "traefik", "rustfs", "ozone", "searxng", "smokescreen"]) {
     const compose = YAML.parse(await Bun.file(`${root}deploy/services/${service}/compose.yaml`).text()) as {
       services: Record<string, { image?: string }>;
     };
@@ -328,4 +328,93 @@ test("one indexer reads Tap", () => {
       from: [{ podSelector: { matchLabels: { app: "indexer" } } }],
     },
   ]);
+});
+
+describe("search", () => {
+  const dns = {
+    ports: [{ port: 53, protocol: "UDP" }, { port: 53 }],
+    to: [
+      {
+        namespaceSelector: { matchLabels: { "kubernetes.io/metadata.name": "kube-system" } },
+        podSelector: { matchLabels: { "k8s-app": "kube-dns" } },
+      },
+    ],
+  };
+
+  test("only the API reaches SearXNG, which opens nothing but Smokescreen and DNS", () => {
+    expect(named(policies, "searxng") as object).toEqual({
+      podSelector: { matchLabels: { app: "searxng" } },
+      policyTypes: ["Ingress", "Egress"],
+      ingress: [{ ports: [{ port: 8080 }], from: [{ podSelector: { matchLabels: { app: "api" } } }] }],
+      egress: [{ ports: [{ port: 4750 }], to: [{ podSelector: { matchLabels: { app: "smokescreen" } } }] }, dns],
+    });
+  });
+
+  test("only SearXNG reaches Smokescreen, which opens the web's ports at public addresses only", () => {
+    expect(named(policies, "smokescreen") as object).toEqual({
+      podSelector: { matchLabels: { app: "smokescreen" } },
+      policyTypes: ["Ingress", "Egress"],
+      ingress: [{ ports: [{ port: 4750 }], from: [{ podSelector: { matchLabels: { app: "searxng" } } }] }],
+      egress: [
+        {
+          ports: [{ port: 80 }, { port: 443 }],
+          to: [
+            {
+              ipBlock: {
+                cidr: "0.0.0.0/0",
+                // Private, shared, local, multicast and reserved (https://www.iana.org/assignments/iana-ipv4-special-registry/).
+                except: [
+                  "0.0.0.0/8",
+                  "10.0.0.0/8",
+                  "100.64.0.0/10",
+                  "127.0.0.0/8",
+                  "169.254.0.0/16",
+                  "172.16.0.0/12",
+                  "192.0.0.0/24",
+                  "192.168.0.0/16",
+                  "198.18.0.0/15",
+                  "224.0.0.0/3",
+                ],
+              },
+            },
+          ],
+        },
+        dns,
+      ],
+    });
+  });
+
+  test("no other pod is let out to addresses instead of pods", () => {
+    const out = policies.filter(({ spec }) => JSON.stringify(spec.egress ?? []).includes("ipBlock"));
+    expect(out.map(({ metadata }) => metadata.name)).toEqual(["smokescreen"]);
+  });
+
+  test("both run as Compose runs them: the same limits on the way out, the same settings and plugins", async () => {
+    type Service = { command?: string[]; entrypoint?: string[]; volumes?: string[] };
+    const compose = async (name: string) => {
+      const file = YAML.parse(await Bun.file(`${root}deploy/services/${name}/compose.yaml`).text()) as {
+        services: Record<string, Service>;
+      };
+      return file.services[name];
+    };
+    type Running = { command?: string[]; args?: string[]; volumeMounts?: { mountPath: string; subPath?: string }[] };
+    const running = (name: string) => named(workloads, name).template?.spec.containers[0] as Running | undefined;
+
+    expect(running("smokescreen")?.args).toEqual((await compose("smokescreen"))?.command ?? []);
+    const searxng = await compose("searxng");
+    // Compose reads `$` as its own, so its file doubles it.
+    expect(running("searxng")?.command).toEqual((searxng?.entrypoint ?? []).map((each) => each.replaceAll("$$", "$")));
+    const mounted = (running("searxng")?.volumeMounts ?? []).flatMap(({ mountPath, subPath }) =>
+      subPath === undefined ? [] : [mountPath],
+    );
+    expect(mounted.toSorted()).toEqual((searxng?.volumes ?? []).map((each) => each.split(":")[1] ?? "").toSorted());
+    const app = await Bun.file(`${root}deploy/environments/k3s-staging/app/kustomization.yaml`).text();
+    for (const each of searxng?.volumes ?? [])
+      expect(app).toContain(`../../../services/searxng/${each.split(":")[0]?.slice(2)}\n`);
+  });
+
+  test("the API is told where it is", async () => {
+    const settings = await Bun.file(`${root}deploy/environments/k3s-staging/app/api.env`).text();
+    expect(settings.split("\n")).toContain("SEARXNG_URL=http://searxng:8080");
+  });
 });

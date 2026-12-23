@@ -1,5 +1,5 @@
-# Who may talk to whom, both ends of every connection. Nothing else passes, and no pod reaches the internet: the PLC
-# directory, the PDS and the mail catcher are all in the cluster. Compose's networks, and what each became:
+# Who may talk to whom, both ends of every connection. Nothing else passes, and Smokescreen alone reaches the internet,
+# for search: the PLC directory, the PDS and the mail catcher are all in the cluster. Compose's networks, and what each became:
 #   data         one rule per client of postgres, valkey and valkey-queue
 #   app          web to api:8080
 #   plugins      api to plugin-runner:8080, which itself can open no connection
@@ -10,6 +10,8 @@
 #   pds-api      api, pds, tap and ozone to the edge's internal listener
 #   moderation   api, pds and the edge to ozone, and ozone to pds and plc
 #   groups       the edge to group-host and its console, the console to group-host, and that to plc
+#   search       api to searxng:8080
+#   searxng-proxy, smokescreen-egress  searxng to smokescreen:4750, which opens ports 80 and 443 of public addresses
 #   egress       none
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -49,6 +51,8 @@ spec:
       to: [{ podSelector: { matchLabels: { app: image-worker } } }]
     - ports: [{ port: 3000 }]
       to: [{ podSelector: { matchLabels: { app: ozone } } }]
+    - ports: [{ port: 8080 }]
+      to: [{ podSelector: { matchLabels: { app: searxng } } }]
     - ports: [{ port: 8444 }]
       to:
         [
@@ -529,6 +533,69 @@ spec:
         - podSelector: { matchLabels: { app: api } }
         - podSelector: { matchLabels: { app: plugin-store-account } }
         - podSelector: { matchLabels: { app: plugin-hello } }
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: searxng
+  labels: { unset.sh/phase: config }
+spec:
+  podSelector: { matchLabels: { app: searxng } }
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - ports: [{ port: 8080 }]
+      from:
+        - podSelector: { matchLabels: { app: api } }
+  egress:
+    - ports: [{ port: 4750 }]
+      to: [{ podSelector: { matchLabels: { app: smokescreen } } }]
+    - ports: [{ port: 53, protocol: UDP }, { port: 53 }]
+      to:
+        [
+          {
+            namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: kube-system } },
+            podSelector: { matchLabels: { k8s-app: kube-dns } },
+          },
+        ]
+---
+# Search engines and the pictures of results. The blocks left out are private, shared, local, multicast or reserved, so
+# no pod, node or neighbour is reached through it even if Smokescreen's own check failed. The pod network is IPv4 only.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: smokescreen
+  labels: { unset.sh/phase: config }
+spec:
+  podSelector: { matchLabels: { app: smokescreen } }
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - ports: [{ port: 4750 }]
+      from:
+        - podSelector: { matchLabels: { app: searxng } }
+  egress:
+    - ports: [{ port: 80 }, { port: 443 }]
+      to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              - 0.0.0.0/8
+              - 10.0.0.0/8
+              - 100.64.0.0/10
+              - 127.0.0.0/8
+              - 169.254.0.0/16
+              - 172.16.0.0/12
+              - 192.0.0.0/24
+              - 192.168.0.0/16
+              - 198.18.0.0/15
+              - 224.0.0.0/3
+    - ports: [{ port: 53, protocol: UDP }, { port: 53 }]
+      to:
+        [
+          {
+            namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: kube-system } },
+            podSelector: { matchLabels: { k8s-app: kube-dns } },
+          },
+        ]
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy

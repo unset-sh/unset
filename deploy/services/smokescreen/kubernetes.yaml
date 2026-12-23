@@ -1,0 +1,58 @@
+# Smokescreen on K3s, SearXNG's only way out (compose.yaml). It resolves each destination itself and refuses private and
+# reserved addresses; the environment's network rules refuse them once more, and every port but 80 and 443.
+apiVersion: v1
+kind: Service
+metadata:
+  name: smokescreen
+  namespace: unset
+  labels: { unset.sh/phase: app }
+spec:
+  selector: { app: smokescreen }
+  ports: [{ port: 4750 }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: smokescreen
+  namespace: unset
+  labels: { unset.sh/phase: app }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: smokescreen } }
+  template:
+    metadata:
+      labels: { app: smokescreen }
+    spec:
+      # It is the one pod of the app with a way to the internet: whoever broke out of it is nobody on the node.
+      hostUsers: false
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        {
+          runAsNonRoot: true,
+          runAsUser: 65532,
+          runAsGroup: 65532,
+          seccompProfile: { type: RuntimeDefault },
+          sysctls: [{ name: net.ipv4.ping_group_range, value: "1 0" }],
+        }
+      containers:
+        - name: smokescreen
+          image: ghcr.io/stripe/smokescreen:v1.0.1@sha256:e62052a184ce5ef97c32b00a32583fc5376d4ca5d9ec941cf9a4566eef0556e8
+          securityContext:
+            { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+          args:
+            - --listen-ip=0.0.0.0
+            - --listen-port=4750
+            - --deny-range=0.0.0.0/8
+            - --deny-range=192.0.0.0/24
+            - --deny-range=198.18.0.0/15
+            - --deny-range=240.0.0.0/4
+            - --max-concurrent-requests=64
+            - --max-request-rate=50
+            - --max-concurrent-connect-tunnels=64
+          ports: [{ containerPort: 4750 }]
+          # The image has no shell and answers no health path, so an open port is all there is to ask.
+          readinessProbe: { tcpSocket: { port: 4750 } }
+          livenessProbe: { tcpSocket: { port: 4750 }, periodSeconds: 20, failureThreshold: 6 }
+          # 2 MiB at rest and 10 with 480 pictures through it (measured on the K3s staging, 2026-12-23).
+          resources: { requests: { cpu: 10m, memory: 16Mi }, limits: { cpu: 250m, memory: 128Mi } }

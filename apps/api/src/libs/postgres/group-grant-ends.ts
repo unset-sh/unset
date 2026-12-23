@@ -18,8 +18,8 @@ export const KEPT_MS = 24 * 60 * MINUTE_MS;
 export const GAPS_MS = [15, 60, 120, 240, 480, 480].map((minutes) => minutes * MINUTE_MS);
 
 /**
- * One to revoke now, or why it can't be: `unreadable`, its seal does not open and never will; `key_missing`, it is under
- * a key this process does not have, which another copy may.
+ * One to revoke now, or why it can't be yet: `key_missing`, it is under a key this process does not have; `unreadable`,
+ * it does not open, damaged or under another key of the same id. Another copy, or a corrected key ring, may open either.
  */
 export type GrantEnd<E> = { readonly id: string } & (
   { readonly value: E } | { readonly closed: "unreadable" | "key_missing" }
@@ -66,7 +66,9 @@ export function createGroupGrantEnds<V, E>({
       return { id, value: sealer.unsealJson(sealed, context(id)) as E };
     } catch (error) {
       if (!(error instanceof SealError)) throw error;
-      return { id, closed: error.code === "seal.unknown_kid" ? "key_missing" : "unreadable" };
+      const missing = error.code === "seal.unknown_kid";
+      log.warn(missing ? "oauth.unseal_key_missing" : "oauth.unseal_failed", { kind: "group_grant_end" });
+      return { id, closed: missing ? "key_missing" : "unreadable" };
     }
   };
   return {
