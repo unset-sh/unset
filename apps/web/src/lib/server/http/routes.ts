@@ -47,13 +47,14 @@ export const ROUTES: Readonly<Record<PageRouteId | EndpointRouteId, RoutePolicy>
     writeLimit: "profile",
     maxBody: 64 * 1024,
   },
-  // Choosing a community's avatar: a small form POST (a picture draft's id, or none to take it away) from its settings
-  // page. It writes the community's about record as the group, so it counts against the profile limit, as a save does.
+  // Choosing a community's avatar: a small form POST (a picture draft's id, or none to take it away, and the version it
+  // was chosen over) from its settings page. It writes the community's about record as the group, so it counts against
+  // the profile limit, as a save does.
   "/(app)/communities/[actor=actor]/avatar": {
     group: "static",
     limit: "default",
     writeLimit: "profile",
-    maxBody: 256,
+    maxBody: 1024,
     session: "required",
   },
   // A community's request form: up to five answers of up to 250 characters, URL-encoded.
@@ -115,13 +116,14 @@ export const ROUTES: Readonly<Record<PageRouteId | EndpointRouteId, RoutePolicy>
     maxBody: MAX_SAVE_BYTES,
     session: "required",
   },
-  // Choosing the avatar: a small form POST (a picture draft's id, or none to go back to the generated avatar) from the
-  // member's own pages. It writes their profile record, so it counts against the profile limit, as a save does.
+  // Choosing the avatar: a small form POST (a picture draft's id, or none to go back to the generated avatar, and the
+  // version it was chosen over) from the member's own pages. It writes their profile record, so it counts against the
+  // profile limit, as a save does.
   "/(app)/me/avatar": {
     group: "static",
     limit: "default",
     writeLimit: "profile",
-    maxBody: 256,
+    maxBody: 1024,
     session: "required",
   },
   // The member's bookmarks. Removing one writes to their PDS; its form is one record key.
