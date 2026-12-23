@@ -202,6 +202,8 @@ export type GrantOptions = {
 
 /** How long one server gets to end a grant. */
 const END_OLD_MS = 5_000;
+/** Grants an account's deletion asks for at once: as many as one account has waiting (oauth-stores.ts). */
+const ENDED_AT_ONCE = 5;
 /** Grants one cleanup asks for. */
 const REPLACED_PER_RUN = 50;
 
@@ -233,8 +235,8 @@ export function createGrant(options: GrantOptions): Grant {
     await options.replaced.giveUp();
     const olds = await options.replaced.of(did);
     await Promise.all(
-      olds.map(async (old) => {
-        if (!(await endOne(old, deadline))) await options.replaced.ended(old.id);
+      olds.map(async (old, at) => {
+        if (at >= ENDED_AT_ONCE || !(await endOne(old, deadline))) await options.replaced.ended(old.id);
       }),
     );
   }
@@ -368,7 +370,8 @@ export function createGrant(options: GrantOptions): Grant {
       const finished = await options.scopes.during(() => complete(query, nonce, enter));
       if (!finished.ok) return finished;
       try {
-        const olds = await options.replaced.of(finished.did);
+        // The one it replaced. Any other that waits is the hourly cleanup's, which shares its tries out.
+        const olds = await options.replaced.of(finished.did, 1);
         await Promise.all(olds.map((old) => endOne(old, AbortSignal.timeout(END_OLD_MS))));
       } catch (cause) {
         // The hourly cleanup ends them.

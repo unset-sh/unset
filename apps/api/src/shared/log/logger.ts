@@ -87,6 +87,9 @@ const EVENTS = [
   "oauth.grant_set_aside",
   // How many of those still wait, at each hourly pass that finds any.
   "oauth.grants_unopened",
+  // How many of a member's grants were forgotten here with their server still to end them, as more waited than one
+  // account may have (replaced-grants.ts). No DID.
+  "oauth.grants_given_up",
   // Community grants of deleted accounts, of members who left and of foundings that could not save theirs
   // (wiring/group-grant-ends.ts): how many their communities' servers took back, and how many were dropped without that,
   // by reason: refused, expired, never_tried or never_kept. Never whose or where.

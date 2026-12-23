@@ -393,7 +393,8 @@ the stored set is touched:
    transaction asks again whether this sign-in is still the browser's open one and its session is still there
    (`app.admits_grant`), so one that was overtaken since step 7 stores nothing. It locks the browser, then the member,
    then the session, the order a deletion takes them in.
-9. Let go of the turn, end the old set at its server and delete its row there.
+9. Let go of the turn, end the old set at its server and delete its row there. Others that still wait are the hourly
+   cleanup's: a sign-in asks for one.
 
 **A browser has one sign-in open** (`auth/sign-in-attempts.ts`), so two answers under way cannot give it two accounts,
 whichever lands last. Web keeps one nonce for the browser (an hour after its last visit to the form), and
@@ -445,10 +446,16 @@ yet. A last sign-out meanwhile therefore leaves the member's grant in place; the
 session and ends the grant.
 
 A failure whose outcome nobody knows, such as a lost answer to the write of step 8, ends neither set: the row in
-`app.replaced_grant` exists exactly when the new one is stored. The cleanup asks a server that is away again every hour, those longest without a try first and at most 50 in one run; it
-notes the try before it makes it, so servers that never answer do not keep the others from their turn. A last sign-out
+`app.replaced_grant` exists exactly when the new one is stored. The cleanup asks a server that is away again every hour,
+at most 50 in one run. It shares them out: one for each server (`server`, the issuer), then a second for each, and at one
+server likewise for each account; the server and the grant longest without a try come first. It
+notes the try before it makes it, so servers that never answer do not keep the others from their turn. Somebody with
+many host names can still take many turns, as each is a server of its own here.
+
+At most five grants of one account wait. When another comes, the oldest is forgotten in the same statement and stays valid
+at its server until that server ends it; `oauth.grants_given_up` counts them. A last sign-out
 puts its set there too (`retire`) before it asks the server, outside the account's turn: a set whose server is away can
-only be ended from then on, never used. An account's deletion asks for each once and keeps none.
+only be ended from then on, never used. An account's deletion asks for each once and keeps none, so nothing of a deleted member waits here.
 
 **A set is selected for at most seven days, and removed at the next hourly pass**, before that pass asks any server. So
 the row is gone within about an hour of its time, or once the passes are back.

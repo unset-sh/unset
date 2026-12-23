@@ -136,7 +136,18 @@ export async function keepTrying<T>(until: number, work: (signal: AbortSignal) =
 }
 
 /** What the session store reads of a token set: the client key id the library bound it to (`authMethod.kid`). */
-type BoundToKey = { readonly authMethod: { readonly method: string; readonly kid?: string } };
+type BoundToKey = {
+  readonly authMethod: { readonly method: string; readonly kid?: string };
+  /** Its `iss` is the server that gave it. */
+  readonly tokenSet?: object;
+};
+const issuerOf = ({ tokenSet = {} }: BoundToKey): string | null =>
+  "iss" in tokenSet && typeof tokenSet.iss === "string" ? tokenSet.iss : null;
+/**
+ * How many replaced grants of one account wait at most: the oldest beyond them are forgotten when another comes. A member
+ * signs in again now and then, and one whose server ends nothing can do so without end.
+ */
+const WAITING_PER_ACCOUNT = 5;
 
 /**
  * A stored token set as a sign-in finds it: its version, and its value, unless an earlier release wrote it or it is
@@ -233,14 +244,27 @@ export function createOAuthSessionStore<V extends BoundToKey & object>(options: 
         .where(and(eq(oauthSession.did, did), eq(oauthSession.sealed, version)))
         .returning({ did: oauthSession.did }),
     );
-  /** `changed` and, if it changed a row, what `old` holds with those that wait for their end, under a new id. */
+  /**
+   * `changed` and, if it changed a row, what `old` holds with those that wait for their end, under a new id. The oldest of
+   * the account's go when they are more than one account may have, so no member fills the hourly cleanup.
+   */
   const keepingForItsEnd = async (did: string, old: Replaceable<V>, changed: ReturnType<typeof replacing>) => {
     const id = crypto.randomUUID();
     const jwe = old.value === undefined ? null : await replacedRows.sealJwe(ownedKey(did, id), old.value);
-    const { count } = await compile<{ count: number }>(
-      pool,
+    const dropped = db.$with("dropped").as(
       db
-        .with(changed)
+        .delete(replacedGrant)
+        .where(
+          and(
+            sql`${replacedGrant.id} IN (SELECT id FROM app.replaced_grant WHERE did = ${did}
+              ORDER BY replaced_at DESC, id OFFSET ${WAITING_PER_ACCOUNT - 1}::int)`,
+            sql`EXISTS (SELECT FROM ${changed})`,
+          ),
+        )
+        .returning({ id: replacedGrant.id }),
+    );
+    const kept = db.$with("kept").as(
+      db
         .insert(replacedGrant)
         .select(
           db
@@ -251,10 +275,24 @@ export function createOAuthSessionStore<V extends BoundToKey & object>(options: 
               replacedAt: sql<Date>`now()`.as("replaced_at"),
               storedJwe: sql<string>`${old.unopened?.jwe ?? null}::types.jwe`.as("stored_jwe"),
               triedAt: sql<Date>`NULL::timestamptz`.as("tried_at"),
+              server: sql<string>`${old.value === undefined ? null : issuerOf(old.value)}::text`.as("server"),
             })
             .from(changed),
-        ),
+        )
+        .returning({ id: replacedGrant.id }),
     );
+    const [done] = await compile<{ count: number; dropped: number }[]>(
+      pool,
+      db
+        .with(changed, dropped, kept)
+        .select({
+          count: sql<number>`(SELECT count(*)::int FROM ${kept})`.as("count"),
+          dropped: sql<number>`(SELECT count(*)::int FROM ${dropped})`.as("dropped"),
+        })
+        .from(sql`(SELECT) AS one_row`),
+    );
+    const { count, dropped: forgotten } = done ?? { count: 0, dropped: 0 };
+    if (forgotten > 0) options.log.warn("oauth.grants_given_up", { count: forgotten });
     if (count > 0 && old.unopened !== undefined)
       options.log.error("oauth.grant_set_aside", { reason: old.unopened.reason });
     return { id, count };
