@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import {
   ago,
+  attachedFiles,
   availableOf,
   composerOf,
   dayLabel,
@@ -99,6 +100,26 @@ test("an intro shows without format or control characters, its runs collapsed, a
   expect(shownIntro("Hi\u202e there\u200b,\r\n\n\n\nabout   the\tflat\u0007 ")).toBe("Hi there,\nabout the flat");
   expect(shownIntro("one\ntwo")).toBe("one\ntwo");
   expect(shownIntro("x".repeat(INTRO_MAX + 50)).length).toBe(INTRO_MAX);
+});
+
+test("every attached file is kept after the picker clears its live list", () => {
+  const photo = new File(["p"], "beach.png");
+  const pdf = new File(["d"], "plan.pdf");
+  const chosen = [photo, pdf];
+  const live = {
+    get length() {
+      return chosen.length;
+    },
+    item(index: number) {
+      return chosen[index] ?? null;
+    },
+    *[Symbol.iterator]() {
+      yield* chosen;
+    },
+  };
+  const kept = attachedFiles(live);
+  chosen.length = 0;
+  expect(kept.map((file) => file.name)).toEqual(["beach.png", "plan.pdf"]);
 });
 
 test("the downloaded history holds sent text, its replies and reactions, and nothing still on its way", () => {
