@@ -179,6 +179,20 @@ const nonceOnly: StandardSchemaV1<{ nonce: string }> = {
   },
 };
 
+/** A session's id, and the nonce of the browser that sent it, if it sent one. */
+const arrivedBody: StandardSchemaV1<{ session: string; nonce?: string }> = {
+  "~standard": {
+    version: 1,
+    vendor: "unset",
+    validate(value) {
+      const { session, nonce } = value as { session?: unknown; nonce?: unknown };
+      if (typeof session !== "string") return { issues: [{ message: "session: an id" }] };
+      // Any other text names no browser that started anything.
+      return { value: typeof nonce === "string" && BROWSER_NONCE.test(nonce) ? { session, nonce } : { session } };
+    },
+  },
+};
+
 /** The browser has been signed in since this start left it (sign-in-attempts.ts `begin`). */
 const SIGNED_IN = { ok: false, reason: "already_signed_in" } as const;
 
@@ -221,6 +235,11 @@ export function atproto(
           const begun = await attempts.begin(ctx.body.nonce, undefined);
           return begun === undefined ? SIGNED_IN : grant.create(ctx.body.nonce, deadline, begun);
         },
+      ),
+      /** A session's first use (sign-in-attempts.ts `arrive`). False when that finds it over. */
+      atprotoArrived: createAuthEndpoint.serverOnly(
+        { method: "POST", body: arrivedBody },
+        async (ctx): Promise<boolean> => attempts.arrive(ctx.body.session, ctx.body.nonce),
       ),
       /**
        * Ends the sign-ins the browser with this nonce has open, for one that signs out: none of them signs it in again.

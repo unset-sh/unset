@@ -100,6 +100,7 @@ const freshState = () => ({
     authorization: string | undefined;
     cookie: string | undefined;
     use: string | string[] | undefined;
+    nonce: string | string[] | undefined;
     body: unknown;
   }[],
   issued: 0,
@@ -618,6 +619,7 @@ beforeAll(async () => {
         authorization,
         cookie: req.headers.cookie,
         use: req.headers["session-use"],
+        nonce: req.headers["browser-nonce"],
         body,
       });
       if (
@@ -1281,6 +1283,21 @@ describe("signing in", () => {
     expect(state.started.slice(-2).map((each) => each.nonce)).toEqual([kept, kept]);
     // An answer that lands late puts back no nonce of its own.
     for (const answer of answers) expect(cookieLine(answer, "__Host-oauth_nonce")).toBeUndefined();
+  });
+
+  test("the_first_page_after_signing_in_says_which_nonce_the_browser_has_by_then_so_a_late_form_counts", async () => {
+    const [browser, second] = [await atTheForm(), new Browser()];
+    const first = browser.jar.get("__Host-oauth_nonce");
+    await browser.call("/login", { form: { handle: "alice.example.com" } });
+    // The other tab's page was asked for before the browser had a nonce. Its answer lands once the callback has left.
+    await second.call("/login");
+    const late = second.jar.get("__Host-oauth_nonce") ?? "";
+    await browser.call("/auth/callback?code=c&state=s&iss=https%3A%2F%2Fpds.example");
+    browser.jar.set("__Host-oauth_nonce", late);
+    await browser.call("/setup/continue");
+    expect(state.started.at(-1)?.nonce).toBe(first);
+    expect(late).not.toBe(first);
+    expect(state.calls.findLast((call) => call.path === "/me/session")?.nonce).toBe(late);
   });
 
   test("the_form_gives_the_browser_its_nonce_uncached_and_each_start_keeps_it", async () => {

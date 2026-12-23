@@ -10,7 +10,7 @@ import {
 } from "../../shared/identity/email.ts";
 import { deviceLabel, storedDevice } from "../../utils/device-label.ts";
 import { askedBy, type Did, parseDid } from "../../shared/identity/index.ts";
-import type { SessionSummary } from "../../modules/session/contracts.ts";
+import { BROWSER_NONCE_HEADER, type SessionSummary } from "../../modules/session/contracts.ts";
 import type { Logger } from "../../shared/log/index.ts";
 import { StoreError } from "../../shared/store-error.ts";
 import type { StartResult } from "../atproto/oauth/grant.ts";
@@ -123,16 +123,18 @@ export function createSessions(auth: Auth, options: SessionsOptions): Sessions {
   // One session read per request: the authz macro's `current` and a route's own `email` share it, keyed by the
   // request's Headers object. Each asks the database, so a session ended elsewhere is seen on the next request.
   const reads = new WeakMap<Headers, ReturnType<typeof readSession>>();
-  /** The session a browser's request brings. Its first use marks it as arrived, or finds that a later start ended it. */
+  /**
+   * The session a browser's request brings. Its first use marks it as arrived and ends what else this browser has open,
+   * or finds that it is over itself (sign-in-attempts.ts `arrive`).
+   */
   const used = async (headers: Headers) => {
     const found = await readSession(auth, headers);
     if (found === null || found.session.arrived) return found;
-    const { internalAdapter } = await auth.$context;
-    // Its time stays: that it arrived is no renewal, and a question that counts as no use can be the first.
-    const marked = await internalAdapter
-      .updateSession(found.session.token, { arrived: true, updatedAt: found.session.updatedAt })
+    const nonce = headers.get(BROWSER_NONCE_HEADER) ?? undefined;
+    const lives = await auth.api
+      .atprotoArrived({ body: { session: found.session.id, ...(nonce === undefined ? {} : { nonce }) } })
       .catch((cause: unknown) => Promise.reject(new StoreError("store.unavailable", { cause })));
-    return marked === null ? null : found;
+    return lives ? found : null;
   };
   const get = async (headers: Headers) => {
     const read = reads.get(headers) ?? used(headers);

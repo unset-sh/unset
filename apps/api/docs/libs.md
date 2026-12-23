@@ -403,8 +403,20 @@ ends there: its answer was still on the way. One in use stays, and a start witho
 one redirect (`/auth/callback` to `/setup/continue`), and a start that lands just then still wins, before anyone was
 shown as signed in. A browser that lost its session but kept the nonce looks the same, so web answers that refusal with a
 new nonce, and the next try goes through. A callback makes a session only while its sign-in is the open one, which is asked and written under one lock.
-Signing out ends the open one first (`endSignIns`), so an answer still on its way signs nobody in. Web takes a sign-in
-form only with the nonce the browser kept, so two first visits at once end up as one browser.
+Signing out ends the open one first (`endSignIns`), so an answer still on its way signs nobody in.
+
+Two first visits at once are given two nonces, and the browser keeps the one that lands last. Web takes a form only with
+that one. When it lands after the first tab's sign-in has started, there are two sign-ins under two nonces, which know
+nothing of each other. The first use of a session settles it (`arrive`), as web sends the nonce the browser has by then:
+
+- The sign-in open under that nonce ends, and so does a session it made that has not been used. The browser has the account
+  it was shown first, and a start that comes late is refused as `already_signed_in`.
+- When a session of that nonce is in use already, this one's answer has just taken its place in the browser. For another
+  account both end, and the browser is signed out; for the same member the earlier one ends.
+
+What remains: an answer that lands before the other session's first use replaces it unseen, and one whose session
+ended leaves the browser signed out. The session whose cookie was replaced then has no browser. It is listed
+with the member's devices, and they can end it there; else it ends by itself seven days later.
 When the ended one's answer still reaches the browser after the newer one's, it carries a session that is over: the
 browser is then signed out, not signed in as someone else, and its next start ends the session it lost.
 A sign-in that began on a release without this has no name; it is taken while the browser has started none here.
@@ -421,8 +433,9 @@ end. What a process that dies leaves behind:
 | between steps 7 and 8      | work on the old set         | the same, and a session whose token no browser got: seven days, see below               |
 | between step 8 and the end | work on the new set         | the old set, alive at the server until the hourly cleanup ends it (`grant.endReplaced`) |
 
-A session left over so lists as a sign-in and counts as a browser still signed in, until it ends seven days later. A
-last sign-out meanwhile therefore leaves the member's grant in place; the first hourly pass after the session's end deletes the
+A session left over so lists as a sign-in and counts as a browser still signed in, until it ends seven days later. Its
+`arrived` stays false, so a shorter time for sessions no browser has used could tell it from the others; no pass does that
+yet. A last sign-out meanwhile therefore leaves the member's grant in place; the first hourly pass after the session's end deletes the
 session and ends the grant.
 
 A failure whose outcome nobody knows, such as a lost answer to the write of step 8, ends neither set: the row in

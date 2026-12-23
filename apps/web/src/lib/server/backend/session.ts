@@ -83,12 +83,17 @@ export function createSession(client: BackendClient) {
 
     /** The DID of a live session, when it ends unless used again, whether the member's email is confirmed, and the
      * legal versions they last agreed to (null: never), or null for none. Throws an AppError when backend cannot answer.
-     * With `use` false the question is no use of the session, whose end stays (the API's `SESSION_USE`). */
-    memberOf: (token: string, deadline: AbortSignal, use = true) =>
+     * With `use` false the question is no use of the session, whose end stays (the API's `SESSION_USE`). `nonce`: the
+     * one this browser sent with it, for the session's first use (the API's `BROWSER_NONCE_HEADER`). */
+    memberOf: (token: string, deadline: AbortSignal, use = true, nonce: string | null = null) =>
       call(async () => {
         const { headers, fetch } = as(token, deadline);
         const result = await api.me.session.get({
-          headers: use ? headers : { ...headers, "session-use": "none" },
+          headers: {
+            ...headers,
+            ...(use ? {} : { "session-use": "none" }),
+            ...(nonce === null ? {} : { "browser-nonce": nonce }),
+          },
           fetch,
         });
         if (!result.error) {
