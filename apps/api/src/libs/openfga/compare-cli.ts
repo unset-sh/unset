@@ -9,6 +9,7 @@ import { grantOf, isOperation } from "@unset-sh/plugin-contract";
 import { bootOrExit, defineConfig, oneOf } from "@unset-sh/server-kit";
 import { connectionOf, postgresFields } from "../postgres/config.ts";
 import { createPool, type Pool } from "../postgres/pool.ts";
+import { erasuresPending, installationsHeld, membersHeld } from "../postgres/relationship-facts.ts";
 import { openFgaFields } from "./index.ts";
 
 const compareConfig = defineConfig({
@@ -17,21 +18,10 @@ const compareConfig = defineConfig({
   ...openFgaFields,
 });
 
-/** What Postgres holds, by the rules it decides with (../postgres/authorizer.ts). */
+/** What Postgres holds, as the facts OpenFGA is told. */
 async function factsInPostgres(pool: Pool): Promise<readonly Fact[]> {
-  const members = (await pool`
-    SELECT m.did, CASE WHEN l.verified THEN l.visibility ELSE 'owner-only' END AS visibility
-      FROM app.member m LEFT JOIN app.profile_level l ON l.did = m.did
-     WHERE NOT EXISTS (SELECT 1 FROM app.erased_member e WHERE e.did = m.did)`) as {
-    did: string;
-    visibility: Extract<Fact, { kind: "profile-visibility" }>["visibility"];
-  }[];
-  const installations = (await pool`SELECT did, plugin, enabled, operations FROM app.plugin_installation`) as {
-    did: string;
-    plugin: string;
-    enabled: boolean;
-    operations: string[];
-  }[];
+  const members = await membersHeld(pool);
+  const installations = await installationsHeld(pool);
   return [
     ...members.flatMap(({ did, visibility }): Fact[] => [
       { kind: "profile-owner", did },
@@ -52,9 +42,9 @@ if (import.meta.main) {
   const client = openFgaClient({ url, storeId, modelId, key: config.OPENFGA_KEY.reveal(), timeoutMs: 10_000 });
   const pool = createPool({ connection: connectionOf(config), service: "authz-compare", max: 1, connectTimeoutS: 5 });
   try {
-    const [pending] = (await pool`SELECT count(*)::int AS count FROM app.erasure_pending`) as { count: number }[];
-    if (pending?.count !== 0) {
-      process.stdout.write(`${JSON.stringify({ erasuresPending: pending?.count })}\n`);
+    const pending = await erasuresPending(pool);
+    if (pending !== 0) {
+      process.stdout.write(`${JSON.stringify({ erasuresPending: pending })}\n`);
       process.exitCode = 1;
     } else {
       const { missing, extra } = await openFgaDifferences(client, await factsInPostgres(pool));
