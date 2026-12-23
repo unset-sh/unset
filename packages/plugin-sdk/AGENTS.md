@@ -12,6 +12,7 @@ MIT, like the contract, so plugin authors may license their plugins as they choo
 - A change to `Backend`, `Core`, `OperationResult` or `RunOutcome` changes what released plugins rely on: keep it
   compatible, or raise the major `CORE_VERSION` (packages/plugin-contract).
 - When the API's plugins broker changes how it answers an operation, change `fakeCore` to match.
+  `apps/api/src/app-tests/plugin-sdk.integration.test.ts` runs one list of calls through both and compares the answers.
 
 ## Completion checks
 

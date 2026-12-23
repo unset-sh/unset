@@ -162,7 +162,7 @@ test("a removal waits for a write already being made, then deletes it", async ()
   const removal = replica(1).plugins.remove(ALICE, "notes");
   await someoneWaits();
   written.open();
-  expect(await run).toEqual({ ok: true, value: { ok: true, value: undefined } });
+  expect(await run).toEqual({ ok: true, value: { ok: true, value: {} } });
   expect(await removal).toBe("removed");
   expect(await stored()).toEqual({});
 });

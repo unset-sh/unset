@@ -385,7 +385,7 @@ describe("storage", () => {
     const { plugins, start } = setup({ data });
     const alice = await start(ALICE);
     expect(await alice.call(READ, { key: "cursor" })).toEqual({ ok: true, value: { key: "cursor" } });
-    expect(await alice.call(WRITE, { key: "cursor", value: { at: 1 } })).toEqual({ ok: true, value: undefined });
+    expect(await alice.call(WRITE, { key: "cursor", value: { at: 1 } })).toEqual({ ok: true, value: {} });
     expect(await alice.call(READ, { key: "cursor" })).toEqual({ ok: true, value: { key: "cursor", value: { at: 1 } } });
     const bob = await start(BOB);
     expect(await bob.call(READ, { key: "cursor" })).toEqual({ ok: true, value: { key: "cursor" } });
@@ -505,7 +505,7 @@ describe("storage", () => {
     const { start } = setup({ data });
     const run = await start(ALICE);
     const half = { text: "x".repeat(MAX_DATA_BYTES / 2) };
-    expect(await run.call(WRITE, { key: "a", value: half })).toEqual({ ok: true, value: undefined });
+    expect(await run.call(WRITE, { key: "a", value: half })).toEqual({ ok: true, value: {} });
     expect(await run.call(WRITE, { key: "b", value: half })).toEqual({ ok: false, error: "too_large" });
     expect(Object.keys(objects.get(`${ALICE}/notes`) ?? {})).toEqual(["a"]);
     await run.end();
@@ -601,9 +601,9 @@ describe("notify", () => {
 
   test("sends the notice to the member it runs for, from the plugin", async () => {
     const s = setup(async () => "sent");
-    expect(await call(s, { text: "3 new posts" })).toEqual({ ok: true, value: undefined });
+    expect(await call(s, { text: "3 new posts" })).toEqual({ ok: true, value: {} });
     const notice = { text: "Due today", topic: "Reminders", href: "list/7?tab=due", dedupeKey: "due:7" };
-    expect(await call(s, notice)).toEqual({ ok: true, value: undefined });
+    expect(await call(s, notice)).toEqual({ ok: true, value: {} });
     expect(s.sent).toEqual([
       [ALICE, "notes", { text: "3 new posts" }],
       [ALICE, "notes", notice],

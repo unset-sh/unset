@@ -4,6 +4,7 @@ import {
   type EventName,
   grantOf,
   isOperation,
+  isOutput,
   LIMITS,
   type Manifest,
   type OperationName,
@@ -442,7 +443,7 @@ export const broker =
           .write(member, manifest.name, body.key, body.value as object, allowed)
           .catch(() => null);
         if (written === null) return { ok: false, error: "unavailable" };
-        return written === "ok" ? { ok: true, value: undefined } : { ok: false, error: written };
+        return written === "ok" ? { ok: true, value: {} } : { ok: false, error: written };
       }
       case "sh.unset.plugin.notify": {
         const body = parseInput(operation, input);
@@ -453,7 +454,7 @@ export const broker =
         const sent = await core.notify(member, from, body, { allowed, version: run.version }).catch(() => null);
         if (sent === null) return { ok: false, error: "unavailable" };
         if (sent === "no_inbox") return { ok: false, error: "not_found" };
-        return sent === "sent" ? { ok: true, value: undefined } : { ok: false, error: sent };
+        return sent === "sent" ? { ok: true, value: {} } : { ok: false, error: sent };
       }
       case "sh.unset.plugin.bookmark.add": {
         const body = parseInput(operation, input);
@@ -489,10 +490,15 @@ export const broker =
         if (decision !== "allow") return refusal(decision);
         const removed = await core.removeBookmark(member, manifest.name, body.key, allowed).catch(() => null);
         if (removed === null) return { ok: false, error: "unavailable" };
-        return removed === "removed" ? { ok: true, value: undefined } : { ok: false, error: removed };
+        return removed === "removed" ? { ok: true, value: {} } : { ok: false, error: removed };
       }
     }
   };
+
+/** Core made an answer its operation's lexicon does not allow, so the plugin is not given it. */
+class AnswerOutsideLexicon extends Error {
+  override readonly name = "AnswerOutsideLexicon";
+}
 
 export type PluginPorts = {
   readonly catalog: PluginCatalog;
@@ -575,7 +581,12 @@ export function createPlugins(ports: PluginPorts) {
         ended: false,
       };
       run = mine;
-      const call: RunCall = (operation, sent, late) => answer(mine, operation, sent, late);
+      const call: RunCall = async (operation, sent, late) => {
+        const result = await answer(mine, operation, sent, late);
+        if (!result.ok || (isOperation(operation) && isOutput(operation, result.value))) return result;
+        ports.log?.logError(new AnswerOutsideLexicon());
+        return { ok: false, error: "unavailable" };
+      };
       return await ports.runner.run(found.package, module, input, call, signal);
     } catch (error) {
       ports.log?.logError(error);

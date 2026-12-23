@@ -35,7 +35,7 @@ Read the limits at the end first: plugins are early, and only the operator of an
 `packages/plugin-contract/manifest.ts` (`parseManifest`) is the rule. `name` is `[a-z][a-z0-9-]{1,39}`; `version` is
 exactly `MAJOR.MINOR.PATCH`; `author` is a DID; `core` is a semver range that must take in `CORE_VERSION` (2.4.0);
 `title` and `description` are plain text with no control characters; `backend` ends in `.js` and `ui` in `.html`, each a
-lowercase path of `[a-z0-9-]` segments (no underscores). A field Core does not know is refused, so a manifest written for a
+lowercase path of `[a-z0-9-]` segments (no underscores). `operations` names each operation once. A field Core does not know is refused, so a manifest written for a
 newer Core fails loudly instead of losing options. A refusal names only the first bad field.
 
 ## Operations
@@ -90,7 +90,8 @@ plugin's storage and count toward its size limit. `packages/plugin-contract/sett
 
 One bundled ES module whose default export is `(input, core) => result` (`packages/plugin-sdk`). Input and result are
 JSON. `core.call(operation, input)` is typed: a wrong operation name or input is a compile error. It answers
-`{ ok: true, value }` or `{ ok: false, error }` with `error` one of `undeclared` (not in your manifest), `invalid`,
+`{ ok: true, value }`, where `value` is what the operation's lexicon says and `{}` when it has nothing to say (`notify`,
+`storage.write`, `bookmark.remove`), or `{ ok: false, error }` with `error` one of `undeclared` (not in your manifest), `invalid`,
 `denied` (the member did not grant it, or changed or removed your plugin since the run began), `not_found`, `too_large`, `rate_limited`, `unavailable`.
 Handle `denied` on every call: a run goes on only under the choices it began with, so any change the member saves, even
 one that grants more, ends what that run may still do. The next run has the new choices.
@@ -193,9 +194,10 @@ it, nothing is requested from that site.
 
 - **Check.** `unset-plugin validate <folder>` (from `@unset-sh/plugin-sdk`) reads the folder as Core will and says why it would
   refuse it.
-- **Test.** `fakeCore({ manifest })` from `@unset-sh/plugin-sdk/testing` answers every operation as Core does for one
+- **Test.** `fakeCore({ manifest, granted })` from `@unset-sh/plugin-sdk/testing` answers every operation as Core does for one
   member, from memory: it checks inputs against their lexicons, refuses undeclared and ungranted operations, keeps
-  storage and options, and records `calls` and `notices`. Pass `granted`, `profile`, `stored` or `settings` to set the
+  storage and options, and records `calls` and `notices`. It grants nothing you do not list in
+  `granted`: pass `manifest.operations` for a member who agreed to everything. Pass `profile`, `stored` or `settings` to set the
   scene. `packages/plugins/hello/backend.test.ts` is an example.
 - **Run in the real isolate.** `unset-plugin-dev <folder> '{"action":"get"}'` (from `@unset-sh/plugin-runner`) runs the backend once in
   workerd against the fake Core and prints each call and its answer, your `console.log` output, the error and stack of
