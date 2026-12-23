@@ -46,6 +46,8 @@ function world({
         withdraw: async () => true,
         expect: async () => true,
         run: async (_did, operation) => operation(),
+        choose: async (_did, _visibility, change) => ({ kind: "done", value: await change() }),
+        held: () => true,
       },
       communities: async () => ({ ok: true, community: { did: GROUP, handle: RIDERS } }),
       tabStore: async (member, group, name) => {
