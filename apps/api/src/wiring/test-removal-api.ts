@@ -64,6 +64,7 @@ export function removalApi(options: RemovalApiOptions) {
           await pictureRead();
           return { ok: true, bytes: new Uint8Array([1]) };
         },
+        readAvatar: () => Promise.resolve({ ok: true, bytes: new Uint8Array([1]) }),
       } as never,
       graph,
       trust: {
