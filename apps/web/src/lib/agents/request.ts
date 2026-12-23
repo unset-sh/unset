@@ -34,6 +34,9 @@ const BROWSER_SCHEMES = new Set([
   "wss:",
 ]);
 
+/** Schemes an operating system opens in its own parts or in Office, with what the address says. Not every one there is. */
+const SYSTEM_SCHEME = /^(?:ms-.*|search|search-ms|ldap|smb):$/;
+
 /** `address` when the browser may be sent there to return to the agent (https, http on this device only, or an app's own scheme), else null. */
 export function returnAddress(address: string): string | null {
   if (!URL.canParse(address)) return null;
@@ -42,7 +45,10 @@ export function returnAddress(address: string): string | null {
   const allowed =
     url.protocol === "https:" ||
     (url.protocol === "http:" && LOOPBACK.has(url.hostname)) ||
-    (url.protocol !== "http:" && APP_SCHEME.test(url.protocol) && !BROWSER_SCHEMES.has(url.protocol));
+    (url.protocol !== "http:" &&
+      APP_SCHEME.test(url.protocol) &&
+      !BROWSER_SCHEMES.has(url.protocol) &&
+      !SYSTEM_SCHEME.test(url.protocol));
   return allowed ? url.href : null;
 }
 

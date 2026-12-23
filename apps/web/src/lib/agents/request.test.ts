@@ -16,6 +16,9 @@ describe("the consent page's wording", () => {
     expect(returnAddress("http://agent.example/callback")).toBeNull();
     expect(returnAddress("https://claude.ai/api/mcp/auth_callback")).not.toBeNull();
     expect(returnAddress("data:text/html,x")).toBeNull();
+    for (const own of ["search-ms:query=x", "search://x", "ms-settings:", "ms-word:ofe|u|x", "smb://x/y", "ldap://x"])
+      expect(returnAddress(own), own).toBeNull();
+    expect(returnAddress("com.example.ms-app:/callback")).not.toBeNull();
     expect(returnAddress("https://user:pass@agent.example/cb")).toBeNull();
     expect(returnPlace("cursor://anysphere.cursor-mcp/oauth/callback")).toBe("cursor");
     expect(returnPlace("http://127.0.0.1:3334/callback")).toBe("127.0.0.1:3334");
