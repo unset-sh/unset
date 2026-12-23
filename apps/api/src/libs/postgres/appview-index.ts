@@ -99,7 +99,10 @@ export function createAppviewIndex(pool: Pool) {
       const contains = escaped === null ? null : `%${escaped}%`;
       const prefix = escaped === null ? null : `${escaped}%`;
       return await db.execute<PersonCandidate>(sql`
-        SELECT p.did, p.value FROM appview.record p
+        SELECT p.did, p.value,
+          (${contains}::text IS NOT NULL AND (p.value->>'displayName' ILIKE ${contains}) IS NOT TRUE
+            AND (p.value->>'description' ILIKE ${contains}) IS NOT TRUE) AS "byHandle"
+        FROM appview.record p
         LEFT JOIN appview.account a ON a.did = p.did
         LEFT JOIN appview.record g ON g.did = p.did AND g.collection = 'sh.unset.actor.page' AND g.rkey = 'self'
         WHERE p.collection = 'sh.unset.actor.profile' AND p.rkey = 'self' AND a.active IS NOT FALSE
