@@ -139,6 +139,25 @@ test("while OpenFGA leaves, only the API reaches it and only it is let into Post
   expect(leaving.some(({ metadata }) => "labels" in metadata)).toBe(false);
 });
 
+test("the PDS can confirm and tell of changes in a member's inbox at the site's own name", async () => {
+  type Routes = {
+    http: {
+      routers: Record<string, { entryPoints: string[]; rule: string; service: string }>;
+    };
+  };
+  const routes = YAML.parse(await Bun.file(`${root}deploy/environments/k3s-staging/edge/routes.yaml`).text()) as Routes;
+  const inner = Object.values(routes.http.routers).filter(
+    ({ entryPoints, service }) => entryPoints.includes("internal") && service === "web",
+  );
+  const rules = inner.map(({ rule }) => rule).join("\n");
+  // The paths the web serves without a session (apps/web/src/lib/server/agents/paths.ts).
+  for (const name of ["confirmRegistration", "notifySpaceUpdate"])
+    expect(rules).toContain(`Path(\`/xrpc/com.atproto.space.${name}\`)`);
+  // Nothing else of the site is open to the pods.
+  expect(rules).not.toContain("PathPrefix");
+  expect(inner.every(({ rule }) => rule.includes("Path(") && rule.includes("Method("))).toBe(true);
+});
+
 test("the plugin runner and the image worker open no connection", () => {
   for (const name of ["plugin-runner", "image-worker"]) {
     expect(named(policies, name).egress).toBeUndefined();
