@@ -91,6 +91,8 @@ test("move: C deletes their account after the backup", async () => {
   const handle = c.page.getByLabel(/^To confirm, type/);
   await handle.fill(c.handle);
   await c.page.getByRole("button", { name: "Delete my unset account" }).click();
+  // The page asks once more. C has no passkey or code to confirm with, so nothing else comes in between.
+  await c.page.getByRole("button", { name: "Delete for good" }).click();
   await c.page.waitForURL(/\/signed-out\?deleted=/);
 });
 
