@@ -12,7 +12,16 @@ const ERASED_BY = {
   chat: ["chat", "chatServer"],
   groups: ["communities"],
   plugins: ["plugins"],
-  rows: ["account", "signIns", "passkeys", "agentConsents", "notifications", "searchAndAi", "newMemberLimits"],
+  rows: [
+    "account",
+    "signIns",
+    "passkeys",
+    "agentConsents",
+    "notifications",
+    "searchAndAi",
+    "newMemberLimits",
+    "removals",
+  ],
   grant: ["grant"],
   facts: [],
 } as const satisfies Record<ErasureStep, readonly Listed[]>;

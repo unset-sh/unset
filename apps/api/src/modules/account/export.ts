@@ -62,6 +62,8 @@ export type AppHeld = {
     readonly keyResetAt: Date | null;
   } | null;
   readonly communities: readonly { readonly group: Did; readonly since: Date }[];
+  /** People the member removed or blocked whose removal their data server has not taken yet (modules/graph/ended.ts). */
+  readonly removals: readonly { readonly ended: string; readonly with: Did; readonly askedAt: Date }[];
 };
 
 /** The member's own records in one of their spaces, or `available: false` when the space could not be read. */

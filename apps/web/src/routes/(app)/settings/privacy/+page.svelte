@@ -198,7 +198,7 @@
         >
       {/if}
       {#if form && "chosenSaved" in form && form.chosenSaved}<p id="result" role="status" tabindex="-1" {@attach focus}>
-          Saved.
+          {form.chosenWaiting ? "They can't see it any more. We're still telling your data server." : "Saved."}
         </p>{/if}
     </Card.Content>
   </Card.Root>

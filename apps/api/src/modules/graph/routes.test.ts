@@ -254,7 +254,10 @@ describe("graph routes", () => {
         sessions: signedIn,
         authorizer: allowed,
         graph: {
-          block: async (_me: Did, other: Did) => (asked.push(`block ${other}`), { ok: true, value: undefined }),
+          block: async (_me: Did, other: Did) => (
+            asked.push(`block ${other}`),
+            { ok: true, value: { waiting: false } }
+          ),
           unblock: async (_me: Did, other: Did) => (asked.push(`unblock ${other}`), { ok: true, value: undefined }),
           mute: async (_me: Did, other: Did, on: boolean) => (
             asked.push(`mute ${on} ${other}`),
@@ -278,9 +281,9 @@ describe("graph routes", () => {
   test("People I choose lists, adds and drops for the caller, and refuses a blocked account or a full list", async () => {
     const calls: unknown[] = [];
     const answer: {
-      current: { ok: true; value: undefined } | { ok: false; failure: string };
+      current: { ok: true; value: { waiting: boolean } } | { ok: false; failure: string };
     } = {
-      current: { ok: true, value: undefined },
+      current: { ok: true, value: { waiting: false } },
     };
     const graph = {
       chosen: async () => ({ ok: true, value: [OTHER] }),
