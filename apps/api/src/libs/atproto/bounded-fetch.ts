@@ -3,7 +3,7 @@
 // too deep to walk, is refused before any parse. Everything else about the request is the egress guard's, whose fetch
 // this wraps: the deadline, the abort, the addresses.
 import { BodyTooLargeError, readCapped } from "@unset-sh/server-kit";
-import { nestedTooDeep } from "../../shared/json-depth.ts";
+import { nestedTooDeep } from "../../utils/json-depth.ts";
 import { type Fetch, NetGuardError } from "../egress/index.ts";
 
 /** An answer whose JSON is nested too deep to walk. */

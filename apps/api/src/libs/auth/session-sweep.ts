@@ -9,7 +9,7 @@
 // A live session's sign-in address is cleared 30 days after the sign-in.
 import { and, eq, exists, gt, lte, ne, notExists, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
-import { type Did, parseDid } from "../../domains/identity/index.ts";
+import { type Did, parseDid } from "../../shared/identity/index.ts";
 import type { Logger } from "../../shared/log/index.ts";
 import type { Grant } from "../atproto/oauth/grant.ts";
 import type { AuthDatabase } from "./database.ts";

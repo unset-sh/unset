@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import type { Did } from "../../domains/identity/index.ts";
+import type { Did } from "../../shared/identity/index.ts";
 import { createGraphDue, type GraphDue, type GraphVisit } from "./graph-due.ts";
 import type { Pool } from "./pool.ts";
 import { startTestPostgres, type TestPostgres } from "./test-database.ts";

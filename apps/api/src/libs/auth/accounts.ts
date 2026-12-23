@@ -6,7 +6,7 @@
 import { randomBytes } from "node:crypto";
 import { APIError } from "better-auth/api";
 import { ErasureIncomplete } from "../../domains/account/erasure.ts";
-import { type Did, parseDid } from "../../domains/identity/index.ts";
+import { type Did, parseDid } from "../../shared/identity/index.ts";
 import type { AccountsPort, DeleteOutcome } from "../../modules/account/contracts.ts";
 import type { Logger } from "../../shared/log/index.ts";
 import { type Auth, keepVerification } from "./better-auth.ts";

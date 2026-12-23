@@ -1,8 +1,8 @@
 // The confirmation routes through the internal API: each outcome's status and code, and the label the app gets.
 import { describe, expect, test } from "bun:test";
-import { type Did, parseDid } from "../../domains/identity/index.ts";
-import { internalApi } from "../../server/http/internal-api.ts";
-import { testDeps } from "../../server/http/test-deps/index.ts";
+import { type Did, parseDid } from "../../shared/identity/index.ts";
+import { internalApi } from "../../app.ts";
+import { testDeps } from "../../app-tests/test-deps/index.ts";
 import type { ConfirmationsPort } from "./contracts.ts";
 
 const ME = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;

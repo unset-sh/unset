@@ -8,7 +8,7 @@
 // fetchHandler.
 import { Agent } from "@atproto/api";
 import { untilAbort } from "@unset-sh/server-kit";
-import type { Did } from "../../../domains/identity/index.ts";
+import type { Did } from "../../../shared/identity/index.ts";
 import type { Logger } from "../../../shared/log/index.ts";
 import { StoreError } from "../../../shared/store-error.ts";
 import { askingToWrite } from "../write-check.ts";

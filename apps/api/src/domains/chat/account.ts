@@ -1,5 +1,5 @@
 // A member's chat account: an opaque Matrix localpart kept in a DID-to-localpart row (lifecycle in docs/domains.md).
-import type { Did } from "../identity/index.ts";
+import type { Did } from "../../shared/identity/index.ts";
 
 export { LOCALPART } from "@unset-sh/chat-envelope";
 

@@ -1,9 +1,9 @@
 // The caller's main page: who sees their profile. Each route asks the authorizer before it acts; choosing who sees the profile is changing it, so the routes ask about the profile.
 import { Elysia, status as answer, t } from "elysia";
-import { authz } from "../../server/http/route-guards.ts";
-import type { Authorizer } from "../../domains/authz/index.ts";
-import type { Did } from "../../domains/identity/index.ts";
-import type { CardRepo } from "../../domains/page/card-repo.ts";
+import { authz } from "../../shared/http/route-guards.ts";
+import type { Authorizer } from "../../shared/authz/index.ts";
+import type { Did } from "../../shared/identity/index.ts";
+import type { CardRepo } from "../../shared/documents/card-repo.ts";
 import {
   type CardMoves,
   dropLeftCopy,
@@ -13,7 +13,7 @@ import {
   rehomeCards,
   chooseCardVisibility,
 } from "../../domains/page/card-visibility.ts";
-import { heldFor, type Narrowings, pictureRow, type ShownLevel, stricter } from "../../domains/page/narrowing.ts";
+import { heldFor, type Narrowings, pictureRow, type ShownLevel, stricter } from "../../shared/documents/narrowing.ts";
 import type { LibraryImagesPort, PrivateImagesPort } from "../image/contracts.ts";
 import { addPicture, listPictures } from "../../domains/page/pictures.ts";
 import { holdPicture, keepPicture, type PictureDeletion, tryPicture } from "../../domains/page/picture-deletion.ts";
@@ -23,10 +23,10 @@ import {
   inReadingOrder,
   readOwnedDocuments,
   saveOwnedPages,
-} from "../../domains/page/own-documents.ts";
+} from "../../shared/documents/own-documents.ts";
 import type { StoreFailure } from "../../shared/store-failure.ts";
-import { ALWAYS, problem } from "../../server/http/problem.ts";
-import { unreachable } from "../../shared/unreachable.ts";
+import { ALWAYS, problem } from "../../shared/http/problem.ts";
+import { unreachable } from "../../utils/unreachable.ts";
 import type { SessionsPort } from "../session/contracts.ts";
 import {
   BadBody,
@@ -53,9 +53,9 @@ import {
   namesEachCardOnce,
   OwnedDocumentsBody,
   SavedDocumentsBody,
-} from "../../server/http/document-schema.ts";
+} from "../../shared/http/document-schema.ts";
 import type { PagesPort } from "./contracts.ts";
-import { OPEN_SCREEN, type TextScreen, type Where } from "../../domains/text-safety/screen.ts";
+import { OPEN_SCREEN, type TextScreen, type Where } from "../../shared/text-safety/screen.ts";
 
 export type PageDeps = {
   readonly sessions: Pick<SessionsPort, "current">;
@@ -92,7 +92,7 @@ export type PageDeps = {
   readonly dropAvatar: PictureDeletion["dropAvatar"];
   /** Queues the page for the page job, which moves again the cards a level change left in the wrong place. */
   readonly pageChanges: { enqueue(did: Did): Promise<void> };
-  /** The automatic text checks on what a save writes (domains/text-safety). Left out, nothing is checked. */
+  /** The automatic text checks on what a save writes (shared/text-safety). Left out, nothing is checked. */
   readonly textScreens?: (where: Where) => TextScreen;
 };
 
@@ -361,7 +361,7 @@ export function plugin({
             "link that is not http or https (`uri_scheme`), an email that is not one plain address " +
             "(`email_invalid`), a lexicon length (`text_too_long`, `list_too_long`) or another lexicon rule, such " +
             "as a `publishedAt` that is not a datetime (`content_invalid`). A card holding a web address on the " +
-            "known-abuse list is `content_refused`, with no field (domains/text-safety). Content sent back as it was read " +
+            "known-abuse list is `content_refused`, with no field (shared/text-safety). Content sent back as it was read " +
             "writes nothing. A layout the save " +
             "changes must fit the board at that card's kind's sizes " +
             "(`layout_invalid`). An empty rkey, with an empty CID, creates a card and adds it to the page in that same " +

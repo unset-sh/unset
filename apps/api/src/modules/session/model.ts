@@ -1,8 +1,8 @@
 // The session routes' request and response schemas.
 import { t } from "elysia";
-import { MAX_ACCOUNT_NAME } from "../../domains/identity/index.ts";
-import { Problem } from "../../server/http/problem.ts";
-import { closed } from "../../server/http/schema.ts";
+import { MAX_ACCOUNT_NAME } from "../../shared/identity/index.ts";
+import { Problem } from "../../shared/http/problem.ts";
+import { closed } from "../../shared/http/schema.ts";
 import type { CompleteFailure, StartFailure } from "./contracts.ts";
 
 /**
@@ -30,7 +30,7 @@ export const SessionToken = closed({
 /** Whose session it is, and when it ends unless used again (Better Auth slides it forward on use), so web's cookie
  * can end with it. */
 /**
- * Whether the member's email is confirmed, as their PDS last said (domains/identity/email.ts). `unknown`: it has not
+ * Whether the member's email is confirmed, as their PDS last said (shared/identity/email.ts). `unknown`: it has not
  * said, because the grant does not allow reading it or the PDS has not answered yet.
  */
 const EmailStatus = t.Union([t.Literal("confirmed"), t.Literal("unconfirmed"), t.Literal("unknown")]);

@@ -3,7 +3,7 @@
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { createSealer, parseKeyring } from "@unset-sh/seal";
 import { Secret } from "@unset-sh/server-kit";
-import { type Did, parseDid } from "../domains/identity/index.ts";
+import { type Did, parseDid } from "../shared/identity/index.ts";
 import { keyOfSet, type SavedSession } from "../libs/atproto/oauth/oauth-client.ts";
 import { createSignInLock } from "../libs/atproto/oauth/sign-in-lock.ts";
 import { createPdsCall } from "../libs/atproto/pds/pds-call.ts";

@@ -2,8 +2,8 @@
 // connected as `backend`. Every read, mark and delete is one member's, and a sign-in alert stays out of reach of the
 // browser that signed in.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import type { Did } from "../../domains/identity/index.ts";
-import { type NotificationId, RETIRED_REASONS } from "../../domains/notifications/notifications.ts";
+import type { Did } from "../../shared/identity/index.ts";
+import { type NotificationId, RETIRED_REASONS } from "../../shared/notifications.ts";
 import type { NotificationViewer } from "../../domains/notifications/store.ts";
 import { createNotificationStore } from "./notification-store.ts";
 import { createMemberRows } from "./member-rows.ts";

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { type Did, parseDid } from "../../../domains/identity/index.ts";
+import { type Did, parseDid } from "../../../shared/identity/index.ts";
 import type { PdsCall } from "../pds/repo-record.ts";
 import { createGroupMembership } from "./membership.ts";
 

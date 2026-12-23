@@ -3,7 +3,7 @@
 // while it is announced. Fails, never skips, without Postgres.
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { createGraph, type GraphPorts } from "../domains/graph/graph.ts";
-import type { Did, Handle } from "../domains/identity/index.ts";
+import type { Did, Handle } from "../shared/identity/index.ts";
 import { startTestMembers } from "../libs/auth/test-members.ts";
 import { LockNamespace, lockOn } from "../libs/postgres/lock.ts";
 import { createNotificationStore } from "../libs/postgres/notification-store.ts";
@@ -11,8 +11,8 @@ import type { Pool } from "../libs/postgres/pool.ts";
 import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
 import { createNotifications } from "../modules/notifications/service.ts";
 import { createLogger } from "../shared/log/index.ts";
-import { internalApi } from "../server/http/internal-api.ts";
-import { testDeps, WEB_ORIGIN } from "../server/http/test-deps/index.ts";
+import { internalApi } from "../app.ts";
+import { testDeps, WEB_ORIGIN } from "../app-tests/test-deps/index.ts";
 import { graphNotices } from "./graph.ts";
 
 const ME = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;

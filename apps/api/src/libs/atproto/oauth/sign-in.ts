@@ -4,7 +4,7 @@
 // spends its stored state (single use), checks `iss` against that state's issuer, exchanges the code, checks that the
 // token's `sub` is a DID whose PDS this issuer serves, and stores the token set; this returns what the callback route checks.
 import { OAuthCallbackError, OAuthResponseError } from "@atproto/oauth-client";
-import { type Did, type IdentityError, identityErrorIn, parseDid } from "../../../domains/identity/index.ts";
+import { type Did, type IdentityError, identityErrorIn, parseDid } from "../../../shared/identity/index.ts";
 import type { Logger } from "../../../shared/log/index.ts";
 import { isUnreachable, NetGuardError } from "../../egress/index.ts";
 import type { createOAuthClient } from "./oauth-client.ts";

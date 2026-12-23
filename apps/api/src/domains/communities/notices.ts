@@ -1,4 +1,4 @@
-import type { Did } from "../identity/index.ts";
+import type { Did } from "../../shared/identity/index.ts";
 
 export const ADMINS_ASKED = 10;
 export const HOLDERS_PAGE = 25;

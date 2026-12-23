@@ -2,7 +2,7 @@
 // Postgres before it starts, and the member leaves the queue only when the visit found nothing left to do. When the
 // next one is stays in Postgres (libs/postgres/graph-due.ts), so losing the job queue or the process costs time only.
 import { UNREAD } from "../../domains/graph/graph.ts";
-import type { Did } from "../../domains/identity/index.ts";
+import type { Did } from "../../shared/identity/index.ts";
 
 /** `place` is where a visit stopped in the member's inbox, for the next one to go on from. */
 type Found = { readonly ok: boolean; readonly value?: string | null; readonly place?: string };

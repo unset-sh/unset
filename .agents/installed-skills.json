@@ -1090,9 +1090,9 @@
       "upstream_body_sha256": "1f8aa992ca84637d546ceea28ed1e382a7b0b315ad3b2802db547455debe9f99",
       "skills": ["api-security-review"],
       "claude_path": ".claude/agents/api-security-reviewer.md",
-      "claude_sha256": "4affce17180c4fb6b6bf8ab2b6da4e63057fb210e4e469d2b40ec923f25e290b",
+      "claude_sha256": "d3a0f75ee70cbb0ad0c5ecdf2832d0ced941060c1e3233a268e97340fa608204",
       "codex_path": ".codex/agents/api-security-reviewer.toml",
-      "codex_sha256": "8b2ee92d8e9292fda13552c4b288cfbc526bf21a5755e39abe11c3023453c26b",
+      "codex_sha256": "8e7a51bf0ad37e366bd3dae90c48cd516770cf71b1d02ded1e9ec76c7b942943",
       "adaptation": "Native metadata format, repository resource paths, and a narrowed Claude tool allowlist; upstream body kept, with the repository additions below. Central specialist definitions have byte-identical real-file client exports. Codex shell execution is disabled; model and MCPs are inherited. Repository additions to the body: a fit check with its handback line and, for the security roles, a repository-context paragraph.",
       "claude_source_path": ".agents/specialists/claude/api-security-reviewer.md",
       "codex_source_path": ".agents/specialists/codex/api-security-reviewer.toml"

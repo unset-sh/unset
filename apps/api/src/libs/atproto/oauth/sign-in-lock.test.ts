@@ -1,6 +1,6 @@
 // A sign-in or a last-browser sign-out holds its account's OAuth lock from first use to its
 // end, the library's lock calls inside reuse it, and the library's delete of the old set never leaves a gap.
-// The lock and the store are doubles of Postgres here; src/server/http/sign-in.integration.test.ts covers the real ones.
+// The lock and the store are doubles of Postgres here; src/app-tests/sign-in.integration.test.ts covers the real ones.
 import { describe, expect, test } from "bun:test";
 import { createSignInLock, type NamedLock } from "./sign-in-lock.ts";
 

@@ -1,18 +1,18 @@
 import { audienceIncludes } from "@unset-sh/authz/visibility";
-import { presentCards, uniqueCards } from "../../domains/page/public-page.ts";
+import { presentCards, uniqueCards } from "../../shared/documents/public-page.ts";
 // The caller's own profile: read it, and edit its display name and description. Each route asks the authorizer before it acts.
 // Anyone's public profile record, which needs no session and no decision.
 import { Elysia } from "elysia";
-import { authz } from "../../server/http/route-guards.ts";
-import type { Authorizer } from "../../domains/authz/index.ts";
-import type { Did } from "../../domains/identity/index.ts";
-import { levelHeld, type Narrowings } from "../../domains/page/narrowing.ts";
+import { authz } from "../../shared/http/route-guards.ts";
+import type { Authorizer } from "../../shared/authz/index.ts";
+import type { Did } from "../../shared/identity/index.ts";
+import { levelHeld, type Narrowings } from "../../shared/documents/narrowing.ts";
 import { DISCOVERABILITY_OFF, searchPresence } from "../../domains/profile/discoverability.ts";
 import type { DiscoverabilityPort } from "../discoverability/contracts.ts";
-import type { PublicPages } from "../../domains/authz/public-page.ts";
+import type { PublicPages } from "../../shared/authz/public-page.ts";
 import { createVisibleCards } from "./visible-cards.ts";
-import { ALWAYS, fieldProblem, problem, UNTRUSTED_ORIGIN } from "../../server/http/problem.ts";
-import { unreachable } from "../../shared/unreachable.ts";
+import { ALWAYS, fieldProblem, problem, UNTRUSTED_ORIGIN } from "../../shared/http/problem.ts";
+import { unreachable } from "../../utils/unreachable.ts";
 import type { SessionsPort } from "../session/contracts.ts";
 import {
   ActorParam,

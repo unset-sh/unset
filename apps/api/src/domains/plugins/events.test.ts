@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { type Did, parseDid } from "../identity/index.ts";
+import { type Did, parseDid } from "../../shared/identity/index.ts";
 import { parseOccurrence, raiseFor } from "./events.ts";
 import type { HeldInstallation } from "./index.ts";
 

@@ -1,7 +1,7 @@
 // The AppView index as `backend` reads it (appview-index.ts, migration appview), against real Postgres: an indexed
 // record answers, a missing one is a miss for the PDS to fill, and an account its host no longer serves answers none.
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import type { Did } from "../../domains/identity/index.ts";
+import type { Did } from "../../shared/identity/index.ts";
 import { createAppviewIndex } from "./appview-index.ts";
 import { createMembers } from "./members.ts";
 import { startTestPostgres, type TestPostgres } from "./test-database.ts";

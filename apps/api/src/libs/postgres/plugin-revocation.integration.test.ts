@@ -3,7 +3,7 @@
 // member's bookmarks stand in, shared by both. Fails, never skips, without Postgres.
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import type { Manifest } from "@unset-sh/plugin-contract";
-import type { Did } from "../../domains/identity/index.ts";
+import type { Did } from "../../shared/identity/index.ts";
 import { createPlugins, type PluginData, type RunCall } from "../../domains/plugins/index.ts";
 import { memoryData } from "../../domains/plugins/test-ports.ts";
 import { createLogger } from "../../shared/log/index.ts";

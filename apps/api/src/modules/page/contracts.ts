@@ -1,11 +1,11 @@
 // What the page routes call: who sees the caller's profile (src/domains/profile/operations.ts
 // `createProfileVisibility`), for the caller's own DID only. No Elysia here: the controller (./index.ts) turns each
 // outcome into an HTTP answer.
-import type { Did } from "../../domains/identity/index.ts";
-import type { Narrowing } from "../../domains/page/narrowing.ts";
+import type { Did } from "../../shared/identity/index.ts";
+import type { Narrowing } from "../../shared/documents/narrowing.ts";
 
-export type { Visibility } from "../../domains/page/visibility.ts";
-import type { Visibility } from "../../domains/page/visibility.ts";
+export type { Visibility } from "../../shared/documents/visibility.ts";
+import type { Visibility } from "../../shared/documents/visibility.ts";
 type ReadFailure = "session_ended" | "scope_missing" | "pds_unreachable" | "failed";
 type WriteFailure = ReadFailure | "conflict" | "authorization_unavailable";
 

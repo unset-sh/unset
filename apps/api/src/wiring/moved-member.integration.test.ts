@@ -3,9 +3,9 @@
 // can find out. The two PDSs, their authorization servers and the PLC directory are stand-ins, and so is the queue,
 // which runs what it is asked to at once.
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from "bun:test";
-import { PAGE_COLLECTION } from "../domains/page/visibility.ts";
+import { PAGE_COLLECTION } from "../shared/documents/visibility.ts";
 import { world } from "../domains/graph/test-world.ts";
-import { WHOLE_PAGE } from "../domains/page/narrowing.ts";
+import { WHOLE_PAGE } from "../shared/documents/narrowing.ts";
 import { didDocument, identityOver, plcAnswering, TEST_PLC } from "../libs/atproto/identity.fake.ts";
 import { SCOPE } from "../libs/atproto/oauth/scopes.ts";
 import { did, PDS, standInServer } from "../libs/atproto/oauth/test-oauth-server.ts";

@@ -5,17 +5,16 @@
 
 /** Each vendor SDK and the one folder (or file) allowed to import it. A new SDK is a new row, in the same PR. */
 const SDK_HOMES = [
-  // The HTTP framework: each feature module's controller (index.ts) and schemas (model.ts) but never its service; the
-  // HTTP shell in src/server/http/, named file by file (the composition root internal-api.ts, the listener serve.ts, and the
-  // problem and schema pieces every model shares, the route guards and their test, and live documentation); and the test
-  // that calls the published routes type. A new file in src/server/http/ that needs Elysia is a new name here, reviewed
-  // with it.
+  // The HTTP framework: each feature's controllers (index.ts) and schemas (model.ts) but never its service; the app
+  // (app.ts), its listener (serve.ts) and live documentation (openapi.ts); the problem and schema pieces every model shares
+  // and the route guards with their test, named file by file; the health and space-sync routes; and the test that calls the
+  // published routes type. A new file in src/shared/ that needs Elysia is a new name here, reviewed with it.
   {
     sdk: "elysia",
-    home: "^(src/server/http/(internal-api|serve|problem|schema|card-schema|document-schema|openapi|route-guards(\\.test)?)\\.ts$|src/modules/[^/]+/(index|model)\\.ts$|scripts/app-type\\.test\\.ts$)",
+    home: "^(src/(app|serve|openapi)\\.ts$|src/shared/http/(problem|schema|card-schema|document-schema|route-guards(\\.test)?)\\.ts$|src/shared/(http/health|ingestion/space-sync)/(index|model)\\.ts$|src/modules/[^/]+/(index|model)\\.ts$|src/modules/[^/]+/[^/]+/(index|model)\\.ts$|scripts/app-type\\.test\\.ts$)",
   },
   // Elysia's OpenAPI plugin serves documentation; Eden calls the published type in its test.
-  { sdk: "@elysia/[^/]+", home: "^(src/server/http/openapi\\.ts$|scripts/app-type\\.test\\.ts$)" },
+  { sdk: "@elysia/[^/]+", home: "^(src/openapi\\.ts$|scripts/app-type\\.test\\.ts$)" },
   // The authorization engine's SDK belongs to packages/authz/src/openfga/ (root .dependency-cruiser.cjs);
   // the server reaches it only through @unset-sh/authz, so no file here may import it.
   { sdk: "@openfga/[^/]+", home: "^$" },
@@ -37,6 +36,59 @@ const SDK_HOMES = [
 
 /** Built-ins a domain may not import: I/O arrives as a passed-in dependency. */
 const IO_BUILTINS = "fs|net|http|https|http2|dgram|dns|tls|child_process|worker_threads";
+
+/** The one product file that may import node:net. */
+const IP_READER = "^src/modules/image/index\\.ts$";
+
+/**
+ * Each import by an adapter of a feature's file other than its contracts.ts: adapter, then feature file, below src/. A
+ * new one is a new row, reviewed with it; better is to move what the adapter needs into the feature's contracts.ts.
+ */
+const LIB_FEATURE_IMPORTS = [
+  ["libs/atproto/audience-pages.ts", "modules/graph/graph.ts"],
+  ["libs/atproto/group-host/group-avatar.ts", "modules/image/upload.ts"],
+  ["libs/atproto/group-host/join-form.ts", "modules/communities/join-form.ts"],
+  ["libs/atproto/group-host/membership.ts", "modules/communities/tabs.ts"],
+  ["libs/atproto/group-host/tab-images.ts", "modules/communities/tabs.ts"],
+  ["libs/atproto/group-host/tab-store.ts", "modules/communities/join-form.ts"],
+  ["libs/atproto/group-host/tab-store.ts", "modules/communities/tabs.ts"],
+  ["libs/atproto/pds/blob-upload.ts", "modules/profile/generated-avatar.ts"],
+  ["libs/atproto/pds/page-store.ts", "modules/profile/operations.ts"],
+  ["libs/atproto/pds/profile-store.ts", "modules/profile/operations.ts"],
+  ["libs/atproto/pds/space-repo.ts", "modules/graph/graph.ts"],
+  ["libs/atproto/public-image.ts", "modules/image/upload.ts"],
+  ["libs/atproto/space-fence.check.ts", "modules/account/export.ts"],
+  ["libs/atproto/space-fence.check.ts", "modules/page/audience-copies.ts"],
+  ["libs/atproto/space-fence.check.ts", "modules/page/card-visibility.ts"],
+  ["libs/auth/accounts.ts", "modules/account/erasure.ts"],
+  ["libs/auth/member-user.ts", "modules/account/export.ts"],
+  ["libs/auth/user-erasure.ts", "modules/account/erasure.ts"],
+  ["libs/avatar/draw.ts", "modules/profile/generated-avatar.ts"],
+  ["libs/image-worker/index.ts", "modules/image/upload.ts"],
+  ["libs/image-worker/kept.ts", "modules/image/upload.ts"],
+  ["libs/openfga/index.ts", "modules/plugins/broker.ts"],
+  ["libs/ozone/index.ts", "modules/image/upload.ts"],
+  ["libs/plugin-data/index.ts", "modules/plugins/broker.ts"],
+  ["libs/plugin-sandbox/index.ts", "modules/plugins/broker.ts"],
+  ["libs/plugin-store/catalog.ts", "modules/plugins/broker.ts"],
+  ["libs/plugin-store/index.ts", "modules/plugins/broker.ts"],
+  ["libs/postgres/appview-index.ts", "modules/search/people.ts"],
+  ["libs/postgres/discoverability-store.ts", "modules/profile/discoverability/discoverability.ts"],
+  ["libs/postgres/erased-members.ts", "modules/account/erasure.ts"],
+  ["libs/postgres/evidence-store.ts", "modules/image/evidence.ts"],
+  ["libs/postgres/member-export.ts", "modules/account/export.ts"],
+  ["libs/postgres/member-rows.ts", "modules/account/erasure.ts"],
+  ["libs/postgres/notification-store.ts", "modules/notifications/store.ts"],
+  ["libs/postgres/page-unpublished.ts", "modules/page/copies.ts"],
+  ["libs/postgres/plugin-installations.ts", "modules/plugins/broker.ts"],
+  ["libs/valkey/image-drafts.ts", "modules/image/served.ts"],
+  ["libs/valkey/image-drafts.ts", "modules/image/upload.ts"],
+  ["libs/valkey/notification-settings.ts", "modules/preferences/notification-settings/settings.ts"],
+  ["libs/valkey/plugin-run-slots.ts", "modules/plugins/broker.ts"],
+  ["libs/atproto/group-host/revoke.ts", "modules/account/erasure.ts"],
+  ["libs/postgres/test-erasure.ts", "modules/account/erasure.ts"],
+];
+const exactly = (path) => `^src/${path.replaceAll(".", "\\.")}$`;
 
 const sharedRules = require("../../.dependency-cruiser.shared.cjs");
 
@@ -110,9 +162,18 @@ module.exports = {
     {
       name: "domain-no-io",
       severity: "error",
-      comment: "A domain gets I/O through a port, never from a built-in.",
-      from: { path: "^src/domains/" },
+      comment: "Product rules get I/O through a port, never from a built-in; tests may read a file.",
+      from: { path: "^src/(domains|modules|shared|utils)/", pathNot: ["\\.test\\.ts$", IP_READER] },
       to: { dependencyTypes: ["core"], path: `^(node:)?(${IO_BUILTINS})(/|$)` },
+    },
+    {
+      name: "domain-no-io",
+      severity: "error",
+      comment:
+        "The picture routes check an address with node:net's isIP, which opens nothing; the scan rule api-net-is-ip-only " +
+        "refuses its other names.",
+      from: { path: IP_READER },
+      to: { dependencyTypes: ["core"], path: `^(node:)?(${IO_BUILTINS})(/|$)`, pathNot: "^(node:)?net$" },
     },
     {
       name: "outside-libraries-in-libs",
@@ -144,9 +205,16 @@ module.exports = {
       name: "shared-inward-only",
       severity: "error",
       comment:
-        "Shared code underlies every layer, so it never reaches a domain, an adapter, the HTTP layer or the composition root.",
+        "Shared code underlies every feature, so it never reaches one, an adapter, the app or the composition root.",
       from: { path: "^src/shared/" },
-      to: { path: "^src/(domains|libs|modules|server|wiring)/|^src/main\\.ts$" },
+      to: { path: "^src/(domains|libs|modules|server|wiring|app-tests)/|^src/(main|app|serve|openapi)\\.ts$" },
+    },
+    {
+      name: "utils-import-nothing",
+      severity: "error",
+      comment: "A helper in src/utils/ is pure: it knows nothing else of this app.",
+      from: { path: "^src/utils/" },
+      to: { path: "^src/", pathNot: "^src/utils/" },
     },
     {
       name: "page-below-profile",
@@ -180,40 +248,64 @@ module.exports = {
       name: "fakes-in-tests",
       severity: "error",
       comment: "The fake clients (src/libs/testing/) serve tests and the HTTP shell's test helpers only.",
-      from: { path: "^src/", pathNot: "\\.test\\.ts$|^src/server/http/test-deps/|^src/libs/testing/" },
+      from: { path: "^src/", pathNot: "\\.test\\.ts$|^src/app-tests/test-deps/|^src/libs/testing/" },
       to: { path: "^src/libs/testing/" },
     },
     {
       name: "wiring-from-entrypoints",
       severity: "error",
-      comment: "The wiring (src/wiring/) builds each process's dependencies; only the processes' entry points call it.",
-      from: { path: "^src/", pathNot: "^src/(wiring/|(main|count-duplicates)\\.ts$)" },
+      comment:
+        "The wiring (src/wiring/) builds each process's dependencies; only the processes' entry points, and tests of the whole app, call it.",
+      from: { path: "^src/", pathNot: "^src/(wiring/|(main|count-duplicates)\\.ts$|app-tests/.+\\.test\\.ts$)" },
       to: { path: "^src/wiring/" },
     },
     {
       name: "server-imports",
       severity: "error",
       comment:
-        "The HTTP shell and the background jobs under src/server/ get their adapters from the wiring, never by import; " +
-        "the shell's test app takes fakes from src/libs/testing/.",
-      from: { path: "^src/server/", pathNot: "\\.test\\.ts$" },
+        "The app, its listener and the jobs under src/server/ get their adapters from the wiring, never by import; " +
+        "the test app takes fakes from src/libs/testing/.",
+      from: { path: "^src/(server/|app-tests/|(app|serve|openapi)\\.ts$)", pathNot: "\\.test\\.ts$" },
       to: { path: "^src/libs/", pathNot: "^src/libs/testing/index\\.ts$" },
     },
-    {
+    ...[null, ...new Set(LIB_FEATURE_IMPORTS.map(([adapter]) => adapter))].map((adapter) => ({
       name: "libs-through-contracts",
       severity: "error",
       comment:
-        "An adapter implements a port a module's contracts.ts names, and imports nothing else of the module " +
-        "(dependency inversion: the module owns the contract, the adapter depends on it).",
-      from: { path: "^src/libs/", pathNot: "\\.test\\.ts$" },
-      to: { path: "^src/modules/", pathNot: "^src/modules/[^/]+/contracts\\.ts$" },
+        "An adapter implements a port a feature's contracts.ts names, and imports nothing else of the feature but what " +
+        "LIB_FEATURE_IMPORTS names (dependency inversion: the feature owns the contract, the adapter depends on it).",
+      from:
+        adapter === null
+          ? { path: "^src/libs/", pathNot: ["\\.test\\.ts$", ...LIB_FEATURE_IMPORTS.map(([named]) => exactly(named))] }
+          : { path: exactly(adapter) },
+      to: {
+        path: "^src/modules/",
+        pathNot: [
+          "^src/modules/.+/contracts\\.ts$",
+          ...LIB_FEATURE_IMPORTS.filter(([named]) => named === adapter).map(([, file]) => exactly(file)),
+        ],
+      },
+    })),
+    {
+      name: "features-below-app",
+      severity: "error",
+      comment: "The app is built from the features, so none of them imports it; their route tests call the test app.",
+      from: { path: "^src/modules/", pathNot: "\\.test\\.ts$" },
+      to: { path: "^src/(app|serve|openapi)\\.ts$|^src/app-tests/" },
+    },
+    {
+      name: "contracts-are-types",
+      severity: "error",
+      comment: "Features share types through contracts.ts, never running code; an exception is named here.",
+      from: { path: "^src/modules/([^/]+)/" },
+      to: { path: "^src/modules/.+/contracts\\.ts$", pathNot: "^src/modules/$1/", dependencyTypesNot: ["type-only"] },
     },
     {
       name: "modules-meet-through-contracts",
       severity: "error",
       comment: "A feature module reaches another module only through that module's contracts.ts.",
       from: { path: "^src/modules/([^/]+)/" },
-      to: { path: "^src/modules/", pathNot: ["^src/modules/$1/", "^src/modules/[^/]+/contracts\\.ts$"] },
+      to: { path: "^src/modules/", pathNot: ["^src/modules/$1/", "^src/modules/.+/contracts\\.ts$"] },
     },
   ],
   options: {

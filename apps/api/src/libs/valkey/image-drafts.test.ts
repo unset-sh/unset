@@ -1,7 +1,7 @@
 // The draft store against a real Valkey (`docker compose up -d` locally; tooling's check starts one in CI from
 // valkey-image). Like the Postgres tests, it fails, never skips, without one: VALKEY_URL and VALKEY_PASSWORD name it.
 import { afterAll, describe, expect, test } from "bun:test";
-import { type Did, parseDid } from "../../domains/identity/index.ts";
+import { type Did, parseDid } from "../../shared/identity/index.ts";
 import { clientOf, type ValkeyClient } from "./client.ts";
 import { createDraftStore } from "./image-drafts.ts";
 

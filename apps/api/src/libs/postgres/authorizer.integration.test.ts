@@ -1,9 +1,9 @@
 // What the Postgres decision does beside a change, during an erasure and when the database is slow, as the API's own
-// role. The rules themselves are in domains/authz/test-permission-cases.ts, which
+// role. The rules themselves are in shared/authz/test-permission-cases.ts, which
 // libs/openfga/permissions.integration.test.ts runs on it.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { ownProfile, principalOf, type ProfileVisibility } from "../../domains/authz/index.ts";
-import { type Did, parseDid } from "../../domains/identity/index.ts";
+import { ownProfile, principalOf, type ProfileVisibility } from "../../shared/authz/index.ts";
+import { type Did, parseDid } from "../../shared/identity/index.ts";
 import { createProfileVisibility } from "../../domains/profile/operations.ts";
 import { createLogger } from "../../shared/log/index.ts";
 import { startTestMembers } from "../auth/test-members.ts";

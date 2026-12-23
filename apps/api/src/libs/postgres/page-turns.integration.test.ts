@@ -1,7 +1,7 @@
 // Turns on a member's page against real Postgres, as two copies of the API take them: with and without the page's lock,
 // by whether the member's spaces refuse a late save. Fails, never skips, without Postgres.
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import type { Did } from "../../domains/identity/index.ts";
+import type { Did } from "../../shared/identity/index.ts";
 import type { Logger } from "../../shared/log/index.ts";
 import { createPageNarrowings } from "./page-narrowings.ts";
 import { createPageTurns } from "./page-turns.ts";

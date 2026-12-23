@@ -9,7 +9,7 @@ import {
   TokenRevokedError,
 } from "@atproto/oauth-client";
 import { isXrpcErrorPayload, XrpcFetchError, XrpcResponseError } from "@atproto/lex-client";
-import { identityErrorIn } from "../../../domains/identity/index.ts";
+import { identityErrorIn } from "../../../shared/identity/index.ts";
 import { isUnreachable, NetGuardError } from "../../egress/index.ts";
 import { isBusy } from "../../../shared/busy.ts";
 

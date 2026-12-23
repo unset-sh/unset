@@ -4,7 +4,7 @@
 // as time would; that a held lock outlives a real sleep is lock.integration.test.ts's to show. The member's server
 // stands in; the wiring, the pools and the locks are the real ones. Fails, never skips, without Postgres.
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
-import type { Did } from "../domains/identity/index.ts";
+import type { Did } from "../shared/identity/index.ts";
 import { createPdsCall } from "../libs/atproto/pds/pds-call.ts";
 import { sessionOver } from "../libs/atproto/pds/test-session.ts";
 import { createNetGuard } from "../libs/egress/index.ts";

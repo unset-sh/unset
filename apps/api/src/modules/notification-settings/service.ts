@@ -1,7 +1,7 @@
 // The senders listed on Settings > Notifications, built from what can send: the account's security, people, and each
 // plugin the member installed that holds the notify grant. A plugin without the grant leaves the list; its stored
 // entry stays until the plugin is removed.
-import type { Did } from "../../domains/identity/index.ts";
+import type { Did } from "../../shared/identity/index.ts";
 import {
   type Change,
   choiceFor,

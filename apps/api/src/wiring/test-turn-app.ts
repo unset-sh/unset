@@ -1,8 +1,8 @@
 // Test support: one turn on a member's page as a process of its own (page-turns.check.ts): it takes the page's lease, saves
 // the card's words with the shipped adapters, and says when its turn began and ended by Postgres's clock. `sleeps` stops
 // the whole process right after the lease was asked for and before the batch leaves.
-import type { CardRepo } from "../domains/page/card-repo.ts";
-import { CARD_COLLECTION } from "../domains/page/public-page.ts";
+import type { CardRepo } from "../shared/documents/card-repo.ts";
+import { CARD_COLLECTION } from "../shared/documents/public-page.ts";
 import { loopbackFetch } from "../libs/egress/test-loopback.ts";
 import { createCardRepo } from "../libs/atproto/pds/card-repo.ts";
 import { writeCheckedFetch } from "../libs/atproto/write-check.ts";

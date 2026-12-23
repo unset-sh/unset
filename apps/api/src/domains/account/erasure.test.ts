@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { ChatAccount, Localpart } from "../chat/account.ts";
-import type { Did } from "../identity/index.ts";
+import type { Did } from "../../shared/identity/index.ts";
 import { type ErasedMember, ErasureIncomplete, type ErasurePorts, eraseMember } from "./erasure.ts";
 
 const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;

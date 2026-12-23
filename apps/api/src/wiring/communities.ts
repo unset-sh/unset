@@ -19,12 +19,12 @@ import {
   type CommunityNotices,
   createCommunityNotices,
 } from "../domains/communities/notices.ts";
-import { parseDid } from "../domains/identity/index.ts";
+import { parseDid } from "../shared/identity/index.ts";
 import { MAX_FILE_BYTES } from "../shared/records/image.ts";
 import { checkedRead } from "../domains/image/served.ts";
 import { communitySource } from "../domains/notifications/settings.ts";
-import { IMAGE_COLLECTION } from "../domains/page/page-commit.ts";
-import { createPageLease } from "../domains/page/page-lease.ts";
+import { IMAGE_COLLECTION } from "../shared/documents/page-commit.ts";
+import { createPageLease } from "../shared/documents/page-lease.ts";
 import { LockNamespace, lockOn } from "../libs/postgres/lock.ts";
 import { warnOnFailure } from "../shared/log/index.ts";
 import type { GraphWiring } from "./graph.ts";

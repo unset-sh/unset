@@ -90,7 +90,7 @@ const EVENTS = [
   // A sign-in alert that could not be stored. The sign-in itself already succeeded. No identifier.
   "notification.sign_in_failed",
   "notification.settings_forget_failed",
-  // The confirmed-email cache (domains/identity/email.ts): its write failed, or the check at sign-in threw. The answer
+  // The confirmed-email cache (shared/identity/email.ts): its write failed, or the check at sign-in threw. The answer
   // is asked for again later; no identifier, and never the address.
   "email.save_failed",
   "email.check_failed",
@@ -190,7 +190,7 @@ const EVENTS = [
   "auth.library",
   // The MCP server (src/libs/auth/agents.ts) failed a request out of band: its error class as kind.
   "agents.mcp_failed",
-  // The automatic text checks (domains/text-safety): a flag raised (kind address, term or classifier), a classifier
+  // The automatic text checks (shared/text-safety): a flag raised (kind address, term or classifier), a classifier
   // that did not answer, and a flag not filed with the moderators (the answer as reason). No DID, words or address.
   "text_check.flagged",
   "text_check.unavailable",

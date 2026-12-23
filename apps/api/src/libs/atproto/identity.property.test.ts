@@ -6,7 +6,7 @@ import { expect, test } from "bun:test";
 import { asNormalizedHandle } from "@atproto-labs/identity-resolver";
 import { isAtprotoDid } from "@atproto/did";
 import fc from "fast-check";
-import { type Did, parseDid, parseHandle } from "../../domains/identity/index.ts";
+import { type Did, parseDid, parseHandle } from "../../shared/identity/index.ts";
 import { isPublicHost } from "../egress/index.ts";
 import { didDocument, identityOver, plcAnswering } from "./identity.fake.ts";
 
@@ -78,7 +78,7 @@ test("a public https origin is a PDS address, and nothing may follow it", async 
   );
 });
 
-// domains/identity/syntax.ts keeps its own parsers, since a domain imports no package; these hold them to the official ones.
+// shared/identity/syntax.ts keeps its own parsers, since a domain imports no package; these hold them to the official ones.
 const name = fc.oneof(
   fc.domain(),
   fc

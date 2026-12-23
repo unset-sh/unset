@@ -2,7 +2,7 @@
 // member's PDS with its authorization server, the lookup of the member's identity, and a client key for unset.
 import { JoseKey } from "@atproto/jwk-jose";
 import { Secret } from "@unset-sh/server-kit";
-import type { Did } from "../../../domains/identity/index.ts";
+import type { Did } from "../../../shared/identity/index.ts";
 import { didDocument, identityOver, plcAnswering } from "../identity.fake.ts";
 import { SCOPE } from "./scopes.ts";
 

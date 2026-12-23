@@ -5,7 +5,7 @@
 //     bun run check:fence
 // ROUNDS repeats each case. It fails, not skips, without the PDS and the Postgres that PGHOST names.
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
-import { CARD_COLLECTION } from "../domains/page/public-page.ts";
+import { CARD_COLLECTION } from "../shared/documents/public-page.ts";
 import { newAccount, PDS } from "../libs/atproto/accounts.check.ts";
 import { createCardRepo } from "../libs/atproto/pds/card-repo.ts";
 import { createSpaceCardRepo } from "../libs/atproto/pds/space-repo.ts";

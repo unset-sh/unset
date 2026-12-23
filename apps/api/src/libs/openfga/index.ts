@@ -1,4 +1,4 @@
-// The Authorizer port (domains/authz) and the facts it decides from, on OpenFGA through packages/authz.
+// The Authorizer port (shared/authz) and the facts it decides from, on OpenFGA through packages/authz.
 // The only folder here that imports @unset-sh/authz/openfga; @openfga/sdk itself stays inside that package.
 // Every failure is `unavailable` there; this adds the log line, readiness, the owner facts recorded at sign-in, the
 // visibility the member chooses, and their retraction when the member deletes their account.
@@ -10,16 +10,16 @@ import {
   openFgaForgetInstallations,
   openFgaReady,
 } from "@unset-sh/authz/openfga";
-import type * as Domain from "../../domains/authz/index.ts";
-import type { AuthzFacts, Authorizer } from "../../domains/authz/index.ts";
-import type { Did } from "../../domains/identity/index.ts";
+import type * as Domain from "../../shared/authz/index.ts";
+import type { AuthzFacts, Authorizer } from "../../shared/authz/index.ts";
+import type { Did } from "../../shared/identity/index.ts";
 import type { Secret } from "@unset-sh/server-kit";
 import { int, isDevOrTest, secretFile, str, url, withRule } from "@unset-sh/server-kit";
 import type { Logger } from "../../shared/log/index.ts";
 import { grantOf, type Grant } from "@unset-sh/plugin-contract";
 import type { InstallationProjection } from "../../domains/plugins/index.ts";
 
-// The domain's port (domains/authz) and packages/authz each spell out the resources, actions and decisions, since the
+// The domain's port (shared/authz) and packages/authz each spell out the resources, actions and decisions, since the
 // domain imports no package. These lines fail the type check when the two differ.
 type Same<A, B> = (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false;
 type Holds<T extends true> = T;

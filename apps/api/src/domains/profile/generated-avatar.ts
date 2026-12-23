@@ -2,7 +2,7 @@
 // four PNGs in `generatedAvatar`, and the dark circle in `avatar` when they have no picture. Drawing and uploading are
 // ports; the upload happens before the profile's compare-and-swap save, and a failure saves without it.
 import { fromJson, sh } from "@unset-sh/lexicons";
-import type { Did } from "../identity/index.ts";
+import type { Did } from "../../shared/identity/index.ts";
 import { AVATAR_SCHEME, type GeneratedAvatar, type Pictures, type StoredBlob } from "../../shared/records/profile.ts";
 import type { StoreFailure } from "../../shared/store-failure.ts";
 

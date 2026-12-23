@@ -3,7 +3,7 @@
 // a member (a DID, a user id or a session id) that erasure neither covers nor names as an exception. Evidence packages
 // name no member by column and stay outside deletion by decision.
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import type { Did } from "../../domains/identity/index.ts";
+import type { Did } from "../../shared/identity/index.ts";
 import { createMemberRows } from "./member-rows.ts";
 import { eraseRows } from "./test-erasure.ts";
 import { createNotificationStore } from "./notification-store.ts";

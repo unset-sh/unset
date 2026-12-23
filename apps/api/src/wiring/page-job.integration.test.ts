@@ -4,9 +4,9 @@
 // PGUSER, VALKEY_URL and VALKEY_PASSWORD.
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from "bun:test";
 import type { Connection } from "@unset-sh/server-kit";
-import type { CardRepo } from "../domains/page/card-repo.ts";
-import { CARD_COLLECTION } from "../domains/page/public-page.ts";
-import { PAGE_COLLECTION } from "../domains/page/visibility.ts";
+import type { CardRepo } from "../shared/documents/card-repo.ts";
+import { CARD_COLLECTION } from "../shared/documents/public-page.ts";
+import { PAGE_COLLECTION } from "../shared/documents/visibility.ts";
 import { AUDIENCE_SPACES } from "../shared/records/audience.ts";
 import { createCardRepo } from "../libs/atproto/pds/card-repo.ts";
 import { createSpaceCardRepo } from "../libs/atproto/pds/space-repo.ts";

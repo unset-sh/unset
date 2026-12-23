@@ -283,7 +283,7 @@ describe("this repository", () => {
       "apps/api/src/libs/chat-server/index.ts",
       "apps/api/src/libs/media-bucket/index.ts",
       "apps/api/src/domains/chat/lifecycle.ts",
-      "apps/api/src/domains/identity/syntax.ts",
+      "apps/api/src/shared/identity/syntax.ts",
     ]) {
       expect(sorted(affectedIds([file], workspaces))).toEqual(["api", "chat", "web"]);
     }

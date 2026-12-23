@@ -1,7 +1,7 @@
 // Members' pages over the real per-member lock and its two connections, while one member's server does not answer.
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { createGraph, type GraphPorts } from "../domains/graph/graph.ts";
-import type { Did } from "../domains/identity/index.ts";
+import type { Did } from "../shared/identity/index.ts";
 import type { Logger } from "../shared/log/index.ts";
 import { LockNamespace, lockOn } from "../libs/postgres/lock.ts";
 import type { Pool } from "../libs/postgres/pool.ts";

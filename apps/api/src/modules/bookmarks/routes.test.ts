@@ -2,9 +2,9 @@
 // and the refusals.
 import { describe, expect, test } from "bun:test";
 import { createBookmarks } from "./service.ts";
-import type { Did } from "../../domains/identity/index.ts";
-import { internalApi } from "../../server/http/internal-api.ts";
-import { testDeps, WEB_ORIGIN } from "../../server/http/test-deps/index.ts";
+import type { Did } from "../../shared/identity/index.ts";
+import { internalApi } from "../../app.ts";
+import { testDeps, WEB_ORIGIN } from "../../app-tests/test-deps/index.ts";
 
 /** A plugin whose permission stands when its write is made. */
 const always = async () => true;

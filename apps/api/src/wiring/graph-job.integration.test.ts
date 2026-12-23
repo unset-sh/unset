@@ -6,7 +6,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from "bun:te
 import type { Connection } from "@unset-sh/server-kit";
 import { createGraph, type Graph } from "../domains/graph/graph.ts";
 import { A, B, C, inboxOf, world } from "../domains/graph/test-world.ts";
-import type { Did } from "../domains/identity/index.ts";
+import type { Did } from "../shared/identity/index.ts";
 import { startTestMembers } from "../libs/auth/test-members.ts";
 import { createPdsCall, underLease } from "../libs/atproto/pds/pds-call.ts";
 import { renewingPds, sessionOver } from "../libs/atproto/pds/test-session.ts";
