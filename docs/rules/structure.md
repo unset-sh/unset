@@ -14,7 +14,7 @@ S1. Deployables live in `apps/`. Everything else that is code lives in `packages
 `packages/`. `deploy/`, `docs/` and `scripts/` hold no app code.
 
 S2. Code starts inside the app that uses it. It moves to `packages/` only when a second real consumer imports it
-today, when it is a contract between parts (lexicon code, shared schemas, the OpenFGA model until N13), or when it is shared tool
+today, when it is a contract between parts (lexicon code, shared schemas), or when it is shared tool
 config.
 
 S3. A feature lives in one folder. In the API that is `src/modules/<feature>/` with `index.ts` (routes and

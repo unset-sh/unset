@@ -1,5 +1,5 @@
 // The shared buckets against a real Valkey (`docker compose up -d` locally; tooling's check starts one in CI from
-// valkey-image). Like the Postgres and OpenFGA tests, it fails, never skips, without one: VALKEY_URL and
+// valkey-image). Like the Postgres tests, it fails, never skips, without one: VALKEY_URL and
 // VALKEY_PASSWORD name it.
 import { RedisClient } from "bun";
 import { randomUUID } from "node:crypto";

@@ -1,5 +1,5 @@
 # The health-check stack for health.test.ts: the indexer, from the API image with the image's own HEALTHCHECK, beside the
-# migrated Postgres and the Tap it depends on (a small stand-in), and OpenFGA with staging's metrics flags. The test owns
+# migrated Postgres and the Tap it depends on (a small stand-in). The test owns
 # its lifecycle (`up --wait`, then `down`) and builds the image when it is missing; it needs only Docker. Local-only
 # values, no secrets. After changing the API, rebuild first:
 #   docker compose -f deploy/test/health/compose.yaml build indexer
@@ -72,11 +72,6 @@ services:
     depends_on:
       migrate: { condition: service_completed_successfully }
       tap: { condition: service_started }
-
-  openfga:
-    image: openfga/openfga:v1.23.0@sha256:2a1b4ef95f2f27e6d420f11cf14390b4f537e699de8d18b6a07d8b355e11cf02
-    command: ["run", "--metrics-enabled=true", "--metrics-addr=0.0.0.0:2112"]
-    networks: [data]
 
 networks:
   data:

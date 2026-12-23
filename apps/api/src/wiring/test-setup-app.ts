@@ -23,7 +23,7 @@ import { createProfiles } from "../modules/profile/operations.ts";
 import { createPublicPages } from "../shared/authz/public-page.ts";
 import { type Did, parseDid } from "../shared/identity/index.ts";
 import { createLogger } from "../shared/log/index.ts";
-import { recordInBoth } from "./authz.ts";
+import { levelFacts } from "./authz.ts";
 import { memberSpaces } from "./graph.ts";
 import { wirePageCards } from "./page-cards.ts";
 import { createSignInFollowUps, withFollowUps } from "./sign-in-follow-ups.ts";
@@ -45,12 +45,7 @@ export async function startSetupApp(
     max: 4,
     connectTimeoutS: 5,
   });
-  const facts = recordInBoth(createProfileLevels(pool), {
-    recordProfileOwner: () => Promise.resolve(),
-    recordAccountOwner: () => Promise.resolve(),
-    recordProfileVisibility: () => Promise.resolve(),
-    forgetMember: () => Promise.resolve(),
-  });
+  const facts = levelFacts(createProfileLevels(pool));
   const pdsCall = callsTo(pds.url, members, log);
   const erasedMembers = createErasedMembers(pool, { pool: lockPool, log }, (_did, work) =>
     work(new AbortController().signal),
@@ -73,7 +68,6 @@ export async function startSetupApp(
     secret: new Secret("s".repeat(48)),
     webOrigin: WEB_ORIGIN,
     grant: grant as Grant,
-    facts,
     erase: () => Promise.reject(new Error("no account is deleted here")),
     returned: (did, signedUp) => erasedMembers.returned(did, signedUp),
     clientMetadataFetch: () => Promise.resolve(new Response(null, { status: 404 })),
@@ -120,7 +114,6 @@ export async function startSetupApp(
       settlePage: async (did) => void (await finishPage(did)),
       publishAudiences: copies.publish,
     },
-    syncPlugins: undefined,
     recordSignIn: () => Promise.resolve(),
   });
   const authorizer = createPostgresAuthorizer({ pool, log, timeoutMs: 2_000 });
@@ -128,7 +121,7 @@ export async function startSetupApp(
     testDeps({
       sessions: { ...sessions, ...withFollowUps(sessions, followUps, log) },
       authorizer,
-      publicPages: createPublicPages({ authorizer, standings: createStandings(pool, 2_000), recorded: authorizer }),
+      publicPages: createPublicPages({ authorizer, standings: createStandings(pool, 2_000) }),
       publicProfiles,
       members: createMembers(pool),
       narrowings,

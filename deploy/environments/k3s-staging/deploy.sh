@@ -2,7 +2,7 @@
 # Deploys one commit to the cluster: the images of its release (images.sh), and the manifests, settings and set-up
 # scripts of that same commit, never those of the working tree.
 #   ./deploy.sh [commit]   (default HEAD)
-# In dependency order: data services, OpenFGA's schema, store and model, the identity services and the edge, the
+# In dependency order: data services, the identity services and the edge, the
 # lexicons, the database migration, and only then the API and what calls it. Safe to run again: the store and the
 # lexicon account are made once, and nothing restarts whose manifest did not change. Ids made on the way are kept in the
 # cluster's `ids` ConfigMap, and one deployment runs at a time, by its `deploy-lock`.
@@ -11,9 +11,12 @@ set -euo pipefail
 cd "$(dirname "$0")"
 # shellcheck source=release.sh
 . ./release.sh
+# The one release with OpenFGA that this cluster may go back to: the full hash of the last commit before OpenFGA left
+# (README, Take OpenFGA away). Set here and nowhere else.
+openfga_release=80b6cd7474a7736689294ec94c43225246389993
 k() { kubectl -n unset "$@"; }
 # Reads what earlier runs kept. Empty only when the cluster says it has none: a failed read stops the run, because
-# without the names kept there this would deploy on the first database, or make a second OpenFGA store.
+# without the names kept there this would deploy on the first database.
 ids=""
 read_kept() {
   ids=$(k get configmap ids --ignore-not-found -o json) || { echo "Could not read ids; stopped" >&2; exit 1; }
@@ -52,8 +55,6 @@ render() {
     echo "    behavior: merge"
     echo "    literals:"
     echo "      - UNSET_COMMIT=$commit"
-    echo "      - OPENFGA_STORE_ID=$(id OPENFGA_STORE_ID)"
-    echo "      - OPENFGA_MODEL_ID=$(id OPENFGA_MODEL_ID)"
     echo "      - PLUGIN_PACKAGES=$(id PLUGIN_PACKAGES)"
     # A cluster whose first database no longer fits the migrations names its next one here (README, Start a new database).
     if [[ -n $(id PG_DATABASE) ]]; then
@@ -96,17 +97,46 @@ rolled_out() {
 
 # Once before anything is applied: a release that does not render, or names another image, changes nothing.
 render
+if grep -q "name: openfga$" "$tree/app.yaml"; then
+  [[ $commit == "$openfga_release" ]] || { echo "Nothing was changed: $commit runs openfga, and the only such release to go back to is ${openfga_release:-not named yet (openfga_release)}" >&2; exit 1; }
+  # OpenFGA has not heard of any change since it left, so it must not decide. Postgres has them all.
+  [[ $(grep '^AUTHZ_MODE=' "$source/app/api.env") == AUTHZ_MODE=postgres ]] || { echo "Nothing was changed: $commit does not let Postgres decide permissions (AUTHZ_MODE)" >&2; exit 1; }
+  # Its own scripts know how to set OpenFGA up. They read Git, so they run from a checkout, with this folder's local/.
+  git -C "$root" -c core.hooksPath=/dev/null worktree add --quiet --detach "$tree/back" "$commit"
+  trap 'git -C "$root" worktree remove --force "$tree/back"; rm -rf "$tree"' EXIT
+  ln -s "$PWD/local" "$tree/back/deploy/environments/k3s-staging/local"
+  "$tree/back/deploy/environments/k3s-staging/deploy.sh" "$commit"
+  exit
+fi
 if grep -q "name: plugin-worker$" "$tree/app.yaml"; then
-  echo "Nothing was changed: $commit runs a plugin worker, which only its own scripts set up. Check it out and run its deploy.sh" >&2
+  echo "Nothing was changed: $commit runs plugin-worker, which only its own scripts set up. Check it out and run its deploy.sh" >&2
   exit 1
 fi
-kubectl apply --server-side --field-manager=deploy.sh -f "$source/app/namespace.yaml"
+# The lock lives in the namespace, so only a new cluster gets that first.
+namespace=$(kubectl get namespace unset --ignore-not-found -o name)
+[[ -n $namespace ]] || kubectl apply --server-side --field-manager=deploy.sh -f "$source/app/namespace.yaml"
 k create configmap deploy-lock --from-literal=deploying="$commit" --from-literal=since="$(date -u +%FT%TZ)" >/dev/null || {
   echo "Another deployment runs, or one was cut off: ./cluster.sh kubectl -n unset get configmap deploy-lock -o yaml. If none runs: ./cluster.sh kubectl -n unset delete configmap deploy-lock" >&2
   exit 1
 }
 locked=yes
+# Under the lock, because another deployment could change what this looks at. A refusal gives the lock back.
+# While OpenFGA is still here, so may be API copies that write to it. They must decide from Postgres already: what the
+# new copies change beside them reaches Postgres alone.
+leaving=$(k get deployment/openfga --ignore-not-found -o name)
+if [[ -n $leaving ]]; then
+  [[ $openfga_release =~ ^[0-9a-f]{40}$ ]] || { echo "Nothing was changed: OpenFGA still runs, and openfga_release in deploy.sh does not name the release to go back to" >&2; exit 1; }
+  pods=$(k get pods -l app=api -o json)
+  names=$(jq -r '[.items[].spec.containers[0].envFrom[]?.configMapRef.name // empty] | unique[]' <<< "$pods")
+  for name in $names; do
+    settings=$(k get configmap "$name" -o json)
+    jq -e '.data | (has("OPENFGA_URL") | not) or .AUTHZ_MODE == "postgres"' <<< "$settings" >/dev/null ||
+      { echo "Nothing was changed: an API copy that runs does not let Postgres decide permissions (README, Take OpenFGA away)" >&2; exit 1; }
+  done
+fi
+kubectl apply --server-side --field-manager=deploy.sh -f "$source/app/namespace.yaml"
 kubectl create namespace unset-edge --dry-run=client -o yaml | kubectl apply --server-side --field-manager=deploy.sh -f -
+if [[ -n $leaving ]]; then kubectl apply --server-side --field-manager=deploy.sh -f "$source/openfga-leaving.yaml"; fi
 ./secrets.sh
 render
 # Applying a release removes nothing. A release without the graph worker, whose work its API does, must not run beside one.
@@ -121,16 +151,6 @@ phase config
 phase data
 k wait --for=condition=Ready cluster.postgresql.cnpg.io/postgres cluster.postgresql.cnpg.io/plc-db --timeout=900s
 rolled_out deployment/valkey statefulset/valkey-queue statefulset/rustfs deployment/mailpit
-
-job openfga-migrate
-phase openfga
-rolled_out deployment/openfga
-if [[ -z $(id OPENFGA_STORE_ID) ]]; then keep OPENFGA_STORE_ID "$(job openfga-store | tail -1)"; fi
-# A model is immutable, so one is written only for a commit that has none.
-if [[ $(id OPENFGA_MODEL_COMMIT) != "$commit" ]]; then
-  keep OPENFGA_MODEL_ID "$(job openfga-model | tail -1)"
-  keep OPENFGA_MODEL_COMMIT "$commit"
-fi
 
 phase identity
 rolled_out deployment/plc statefulset/pds deployment/handle-dns
@@ -161,5 +181,24 @@ phase config
 phase app
 rolled_out deployment/api deployment/web deployment/image-worker deployment/plugin-runner \
   statefulset/tap deployment/indexer
+# A copy that is replaced still finishes its requests, which a rollout does not wait for. OpenFGA goes after the last one.
+# Its database, its role and its values in `material` stay (README, Take OpenFGA away).
+if [[ -n $leaving ]]; then
+  for ((tries = 60; ; tries--)); do
+    pods=$(k get pods -l app=api -o json)
+    others=$(jq --arg image "@$(release_digest "$commit" api)" '[.items[] | select(.status.phase | . != "Succeeded" and . != "Failed")
+      | select(.spec.containers[0].image | endswith($image) | not)] | length' <<< "$pods")
+    [[ $others != 0 ]] || break
+    ((tries > 1)) || { echo "API copies of another release still run, so OpenFGA stays. Run this again once they have ended" >&2; exit 1; }
+    sleep "${POLL_S:-5}"
+  done
+fi
+k delete deployment/openfga --ignore-not-found --cascade=foreground --wait
+k delete service/openfga poddisruptionbudget/openfga job/openfga-migrate job/openfga-store job/openfga-model \
+  networkpolicy/openfga networkpolicy/openfga-migrate networkpolicy/openfga-setup \
+  networkpolicy/openfga-leaving-api networkpolicy/openfga-leaving-postgres \
+  secret/openfga secret/openfga-client secret/pg-openfga --ignore-not-found
+# Again, now without what only an earlier API copy reads.
+if [[ -n $leaving ]]; then ./secrets.sh; fi
 cp "$tree/app.yaml" "$tree/edge.yaml" local/ # to read afterwards
 echo "Deployed $commit"

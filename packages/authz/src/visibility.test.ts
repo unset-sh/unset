@@ -1,5 +1,12 @@
 import { expect, test } from "bun:test";
-import { allowedOn, audienceIncludes, cardVisibility, narrows, type Visibility } from "./visibility.ts";
+import {
+  allowedOn,
+  audienceIncludes,
+  cardVisibility,
+  narrows,
+  SHARED_VISIBILITIES,
+  type Visibility,
+} from "./visibility.ts";
 
 const levels = ["public", "signed-in", "followers", "friends", "chosen", "only-me"] as const;
 // Each row lists the complete content entitlement, independently of relationship membership.
@@ -56,4 +63,8 @@ test("unknown levels never confer audience access or permit a wider card", () =>
     expect(cardVisibility(invalid as Visibility, "public")).toBe("owner-only");
   }
   for (const invalid of [null, false, 0, {}]) expect(cardVisibility("public", invalid)).toBe("owner-only");
+});
+
+test("a page is shared with someone at every level but the two that are its owner's alone", () => {
+  expect([...SHARED_VISIBILITIES].sort()).toEqual(["chosen", "followers", "friends", "public", "signed-in"]);
 });

@@ -1,13 +1,12 @@
 # The chat browser test's stack (apps/web/e2e): unset.sh and unset.cc on two sites over HTTPS, so the box's
 # Partitioned and __Host- cookies, the frame and WebAuthn behave as deployed. Local only, never shared.
 #   web on https://local.unset.sh, the chat door and the chat page on https://local.unset.cc with /_matrix/client/*
-#   (no /login) sent to Synapse, a PDS and PLC directory for sign-in, Ozone taking members' reports, the API, Postgres,
-#   OpenFGA and Valkey, the image worker that converts uploaded pictures, and RustFS holding Synapse's media.
+#   (no /login) sent to Synapse, a PDS and PLC directory for sign-in, Ozone taking members' reports, the API, Postgres
+#   and Valkey, the image worker that converts uploaded pictures, and RustFS holding Synapse's media.
 # The edge publishes one port, 127.0.0.1:8446; the names resolve only inside the stack and in the test's browser
 # (Chromium --host-resolver-rules). Its certificate comes from the CA that new-secrets.sh makes, which only the test's browser trusts.
-# Bring it up with ./up.sh (secrets, the five images from this checkout, the OpenFGA store and model, the PDS's lexicon
-# account), then run the tests from apps/web: `bun run e2e` (the chat test and the no-JavaScript test). They make their
-# own members on the PDS each run.
+# Bring it up with ./up.sh (secrets, the five images from this checkout, the PDS's lexicon account), then run the tests
+# from apps/web: `bun run e2e` (the chat test and the no-JavaScript test). They make their own members on the PDS each run.
 name: chatbrowser
 
 include:
@@ -15,7 +14,6 @@ include:
   - path: [../../services/matrix/compose.yaml, ./matrix.override.yaml]
   - path: [../../services/postgres/compose.yaml, ./postgres.override.yaml]
   - path: [../../services/valkey/compose.yaml, ./valkey.override.yaml]
-  - path: [../../services/openfga/compose.yaml, ./openfga.override.yaml]
   - path: [../../services/rustfs/compose.yaml, ./rustfs.override.yaml]
   - path: [../../services/ozone/compose.yaml, ./ozone.override.yaml]
   - path: [../../services/unset/compose.yaml, ./unset.override.yaml]
@@ -113,9 +111,6 @@ configs:
 
 secrets:
   postgres_password: { file: ./secrets/postgres-password }
-  openfga_db_password: { file: ./secrets/openfga-db-password }
-  openfga_config: { file: ./secrets/openfga-config.yaml }
-  openfga_key: { file: ./secrets/openfga-key }
   valkey_config: { file: ./secrets/valkey.conf }
   valkey_password: { file: ./secrets/valkey-password }
   rate_limit_key: { file: ./secrets/rate-limit-key }

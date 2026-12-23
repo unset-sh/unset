@@ -1,5 +1,5 @@
 // The API's page job (page-job.ts) as a process of its own, for page-job.integration.test.ts to stop, kill and start
-// beside another: its wiring, stores, queue and locks are the real ones. OpenFGA takes every level. The members' PDS is
+// beside another: its wiring, stores, queue and locks are the real ones. The members' PDS is
 // reached with the tokens in APP. A line on stdin prompts for the member it names, as a request does.
 import type { Connection } from "@unset-sh/server-kit";
 import type { Did } from "../shared/identity/index.ts";
@@ -11,7 +11,7 @@ import { createPool } from "../libs/postgres/pool.ts";
 import type { ValkeyOptions } from "../libs/valkey/client.ts";
 import { createJobs } from "../libs/valkey/jobs.ts";
 import { createLogger } from "../shared/log/index.ts";
-import { recordInBoth, repairLevel } from "./authz.ts";
+import { levelFacts } from "./authz.ts";
 import { wirePageJob } from "./page-job.ts";
 import { shiftClock } from "./test-process.ts";
 
@@ -44,12 +44,6 @@ if (import.meta.main) {
     connectTimeoutS: 5,
   });
   const levels = createProfileLevels(pool);
-  const taken = {
-    recordProfileOwner: () => Promise.resolve(),
-    recordAccountOwner: () => Promise.resolve(),
-    recordProfileVisibility: () => Promise.resolve(),
-    forgetMember: () => Promise.resolve(),
-  };
   const jobs = createJobs({
     valkey: options.valkey,
     log,
@@ -67,13 +61,7 @@ if (import.meta.main) {
       pdsCall: callsTo(options.pds, options.members, log),
       guard: createNetGuard({ internalHosts: [], allowLoopback: true, commit: "a".repeat(40) }),
       identity: { pdsOf: () => Promise.resolve(new URL(options.pds)) },
-      queued: {
-        facts: recordInBoth(levels, taken),
-        repair: repairLevel(levels, taken, {
-          may: () => Promise.resolve("allow"),
-          ready: () => Promise.resolve(true),
-        }),
-      },
+      facts: levelFacts(levels),
       accountChecks: createAccountChecks(pool),
     },
     { libraryImages: notFound, privateImages: notFound },
