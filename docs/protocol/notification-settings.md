@@ -96,7 +96,8 @@ the hour.
 ## One event, one notice
 
 An event can be delivered more than once: a job runs again, or a record is read again. A sender that can name the event
-gives its notice a `sourceKey`, the same each time and no other event's, such as `<record address>#<CID>`. The member is
+gives its notice a `sourceKey`, the same each time and no other event's: a record's address and what the record calls
+this attempt, such as `<record address>#<requestId>` for a friend request. The member is
 then told of it once, whatever they did with the entry. `app.notification_event` keeps a digest of the key for 30 days.
 
 | The event                                        | What the member sees                                                       |
@@ -111,8 +112,12 @@ then told of it once, whatever they did with the entry. `app.notification_event`
 A plugin's notice for an event is known by its place among that run's notices, so running the event again repeats none.
 Its own `dedupeKey` still replaces an earlier entry when a new event says something new.
 
+Follows, friend requests and their acceptance are named that way (`modules/graph/types.ts`). Withdrawing or answering a
+request takes back that one; a block takes back all of theirs.
+
 A notice without a `sourceKey` keeps only the limits: one entry a day for each person or community, and taking it back
-takes every entry of that kind by that person. Follows, friend requests and community notices are sent that way today.
+takes every entry of that kind by that person. Community notices are sent that way, each once, straight from the request
+it tells of.
 
 ## Routes
 

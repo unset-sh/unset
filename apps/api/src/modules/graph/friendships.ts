@@ -13,11 +13,13 @@ import {
   INBOX,
   NOTICE,
   OK,
+  acceptanceEvent,
   fail,
   field,
   grantGone,
   idOf,
   isUnfinished,
+  requestEvent,
   sameAttempt,
   spaceOf,
   version,
@@ -224,7 +226,7 @@ export function createFriendships({
     }
     const removed = await own.remove(me, DELIVERY, key);
     if (!removed.ok) return { local: fail(removed.failure), delivered: false };
-    if (kind === "friend-accepted") await tell(did, "friend_accepted", me);
+    if (kind === "friend-accepted") await tell(did, "friend_accepted", me, acceptanceEvent(me, did, requestId));
     return { local: OK, delivered: true };
   }
 
@@ -434,7 +436,7 @@ export function createFriendships({
     // One from before a block they lifted stays hidden, so it is not announced either.
     const answer = pending ? await own.get(other, ANSWER, `friend:${me}`) : null;
     if (answer?.ok !== true || !isAnswered(answer.value?.value, { requestId, createdAt }, now()))
-      await tell(other, "friend_request", me);
+      await tell(other, "friend_request", me, requestEvent(other, me, requestId));
     return { ok: true, value: "pending" };
   }
 
@@ -455,7 +457,7 @@ export function createFriendships({
     }
     const done = await endFriend(me, other, record);
     if (!done.ok) return done;
-    if (state === "pending") await untell(other, me);
+    if (state === "pending") await untell(other, me, requestEvent(other, me, idOf(record)));
     const attempt = idOf(record);
     if (attempt === undefined || !(await ports.isMember(other))) return DONE;
     const theirs = await own.get(other, FRIEND, me);
@@ -498,7 +500,10 @@ export function createFriendships({
     return applied.ok ? OK : applied;
   }
 
-  /** Answers a friend request the member received. `sync` first brings their records up to date from the inbox. */
+  /**
+   * Answers a friend request the member received. `sync` first brings their records up to date from the inbox. Answered,
+   * the request is no longer waiting, so its pointer goes too; a new request from them is announced again.
+   */
   async function answer(
     me: Did,
     other: Did,
@@ -542,8 +547,12 @@ export function createFriendships({
         field(record.value, "kind") === kind &&
         sameAttempt(record.value, approved ? requestId : incomingId),
     );
-    if (existing) return settle(me, existing.rkey, existing.value, watching);
-    if (already) return OK;
+    const answeredWith = async (outcome: Outcome): Promise<Outcome> => {
+      if (outcome.ok) await untell(me, other, requestEvent(me, other, incomingId));
+      return outcome;
+    };
+    if (existing) return answeredWith(await settle(me, existing.rkey, existing.value, watching));
+    if (already) return answeredWith(OK);
     // Journal the user's decision before any access or notification writes; the worker can finish it after a crash.
     const createdAt = now();
     const job = await queue(me, other, kind, createdAt, approved ? requestId : incomingId, incomingId, incomingId);
@@ -557,7 +566,7 @@ export function createFriendships({
       ...version(incomingId),
     });
     if (!answered.ok) return fail(answered.failure);
-    return settle(me, job.key, job.value, watching);
+    return answeredWith(await settle(me, job.key, job.value, watching));
   }
 
   async function applyFriend(

@@ -67,9 +67,9 @@ export type Context = {
   readonly reader: SpaceReading;
   /** A reader for one run that reads many records in one space. */
   readonly visit: () => SpaceReading;
-  readonly tell: (to: Did, reason: TellReason, about: Did) => Promise<void>;
-  /** Takes `about`'s friend request out of `to`'s notification list; false when that failed. */
-  readonly untell: (to: Did, about: Did) => Promise<boolean>;
+  readonly tell: (to: Did, reason: TellReason, about: Did, event: string | undefined) => Promise<void>;
+  /** Takes `about`'s friend request `event`, or each of theirs, out of `to`'s notification list; false when that failed. */
+  readonly untell: (to: Did, about: Did, event?: string) => Promise<boolean>;
   /** Whether `me` blocked `other`, from the moment they asked for it. */
   readonly blocked: (me: Did, other: Did) => Promise<Outcome<boolean>>;
   readonly watch: (one: Did, other: Did) => Promise<Watch>;
@@ -88,9 +88,9 @@ export function createContext(ports: GraphPorts): Context {
   const { visit } = ports.reader;
   const reader = lexicalReader(ports.reader);
 
-  const untell = async (to: Did, about: Did): Promise<boolean> =>
+  const untell = async (to: Did, about: Did, event?: string): Promise<boolean> =>
     // The port logs its own failure.
-    (await ports.untell?.(to, "friend_request", about).catch(() => false)) !== false;
+    (await ports.untell?.(to, "friend_request", about, event).catch(() => false)) !== false;
 
   /** What is unfinished is read first: once it is gone, the record it was about is there. */
   const blocked = async (me: Did, other: Did): Promise<Outcome<boolean>> => {
@@ -128,13 +128,13 @@ export function createContext(ports: GraphPorts): Context {
    * A pointer in `to`'s notification list, unless `to` blocked or muted `about`: what the inbox hides is never
    * announced. A block or mute that cannot be read sends nothing either, and never fails the step that sent it.
    */
-  const tell = async (to: Did, reason: TellReason, about: Did) => {
+  const tell = async (to: Did, reason: TellReason, about: Did, event: string | undefined) => {
     if (await shutOut(to, about)) return;
     // The port logs its own failure.
     // ast-grep-ignore: no-silent-catch
-    await ports.tell(to, reason, about).catch(() => undefined);
+    await ports.tell(to, reason, about, event).catch(() => undefined);
     // A block made while a request was announced has already taken back what it found, so it is read again.
-    if (reason === "friend_request" && (await shutOut(to, about))) await untell(to, about);
+    if (reason === "friend_request" && (await shutOut(to, about))) await untell(to, about, event);
   };
   const followers = async (me: Did): Promise<Outcome<readonly string[]>> => {
     const lost = lostFollowers(await ended.of(me), me);

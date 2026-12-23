@@ -27,6 +27,23 @@ export type ListSpace =
 /** A member's list space, which anyone can address: every one is made under the key `self`. */
 export const spaceOf = (did: string, type: ListSpace) => `at:space/${did}/${type}/self`;
 
+/**
+ * What a notice about a record tells of (`tell`): the record's address and what it calls this attempt, which stays the
+ * same when it is written again and differs for the next one. Undefined for a record that names none.
+ */
+const eventOf = (space: string, writer: Did, record: string, attempt: string | undefined): string | undefined =>
+  attempt !== undefined && /^[\x21-\x7e]+$/.test(attempt) ? `${space}/${writer}/${record}#${attempt}` : undefined;
+const ownSpace = (did: Did) => `at:space/${did}/${sh.unset.space.private.$nsid}/self`;
+/** `from`'s friend request in `to`'s inbox. */
+export const requestEvent = (to: Did, from: Did, requestId: string | undefined) =>
+  eventOf(spaceOf(to, INBOX), from, `${FRIEND_REQUEST}/self`, requestId);
+/** `me`'s acceptance of the friendship `requestId` with `other`. */
+export const acceptanceEvent = (me: Did, other: Did, requestId: string | undefined) =>
+  eventOf(ownSpace(me), me, `${FRIEND}/${other}`, requestId);
+/** `me`'s follow of `other`, made at `createdAt`. */
+export const followEvent = (me: Did, other: Did, createdAt: string) =>
+  eventOf(ownSpace(me), me, `${FOLLOW}/${other}`, createdAt);
+
 export type Kind = "follow" | "friend";
 export type State = "none" | "pending" | "accepted";
 /** What lets a viewer read an owner's audience spaces, before those spaces are asked. */
@@ -155,11 +172,15 @@ export type GraphPorts = {
   readonly isMember: (did: Did) => Promise<boolean>;
   /**
    * Tells `to` in unset's own notification list that `about` did something they should see (a request, an answer, an
-   * ending). Only a pointer: the inbox stays the record. Never fails the step that sent it.
+   * ending). Only a pointer: the inbox stays the record. Never fails the step that sent it. `event` names what happened,
+   * so `to` is told of it once.
    */
-  readonly tell: (to: Did, reason: TellReason, about: Did) => Promise<void>;
-  /** Takes back the pointer `tell` left `to` for `about`'s friend request, once withdrawn, answered or blocked. */
-  readonly untell?: (to: Did, reason: "friend_request", about: Did) => Promise<void>;
+  readonly tell: (to: Did, reason: TellReason, about: Did, event?: string) => Promise<void>;
+  /**
+   * Takes back the pointer `tell` left `to` for `about`'s friend request `event`, once withdrawn or answered; without
+   * `event`, for every request of theirs, once blocked.
+   */
+  readonly untell?: (to: Did, reason: "friend_request", about: Did, event?: string) => Promise<void>;
   /** Keeps a block (`on`) or its end on the chat side (domains/chat createChatBlocks); absent, chat has none. */
   readonly chat?: (me: Did, other: Did, on: boolean) => Promise<boolean>;
   /** Has `did` visited by the graph job now, so a delivery left in its journal is retried soon. */

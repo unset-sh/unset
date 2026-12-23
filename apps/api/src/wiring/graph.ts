@@ -169,8 +169,8 @@ export function graphNotices({ log, memberUser, identity, settings, store }: Gra
   const tellMember = memberNotices({ memberUser, settings, store });
   return {
     // A pointer in the other member's notification list to the actor's DID; the list names them (modules/notifications).
-    // `sourceKey` is the event itself, such as `<record address>#<CID>`: told of once, and taken back alone.
-    tell: async (to, reason, about, sourceKey?: string) => {
+    // The event, when it is named, is told of once and taken back alone.
+    tell: async (to, reason, about, sourceKey) => {
       try {
         // A did:web longer than a topic may be is in `about` alone.
         await tellMember(to, {
@@ -183,7 +183,7 @@ export function graphNotices({ log, memberUser, identity, settings, store }: Gra
         log.warn("graph.tell_failed", { reason });
       }
     },
-    untell: warnOnFailure(log, "graph.untell_failed", async (to, reason, about, sourceKey?: string) => {
+    untell: warnOnFailure(log, "graph.untell_failed", async (to, reason, about, sourceKey) => {
       const userId = await memberUser(to);
       if (userId === null) return;
       const verdict = await identity.handleOf(about);
@@ -198,12 +198,7 @@ type GraphNoticeDeps = MemberNoticeDeps & {
   readonly identity: Pick<Stores["identity"], "handleOf">;
   readonly store: Pick<Stores["notificationStore"], "insertUnder" | "retract">;
 };
-type GraphPorts = Required<Pick<Parameters<typeof createGraph>[0], "tell" | "untell">>;
-type GraphNotices = {
-  readonly [Port in keyof GraphPorts]: (
-    ...given: [...Parameters<GraphPorts[Port]>, sourceKey?: string]
-  ) => Promise<void>;
-};
+type GraphNotices = Required<Pick<Parameters<typeof createGraph>[0], "tell" | "untell">>;
 
 type GraphDeps = Pick<
   Stores,

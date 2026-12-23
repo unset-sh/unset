@@ -78,8 +78,8 @@ export type Notification = {
   /** Sending the same key again for the same member keeps one entry. 1 to 128 printable ASCII. */
   readonly dedupeKey?: string;
   /**
-   * The event itself: the same each time it is delivered, and no other event's, such as a record's address and CID or a
-   * host's request id. The member is told of it once in KEEP_DAYS, whatever they did with the entry. Only a digest of
+   * The event itself: the same each time it is delivered, and no other event's, such as a record's address with the
+   * attempt it names. The member is told of it once in KEEP_DAYS, whatever they did with the entry. Only a digest of
    * it is kept. 1 to 1024 printable ASCII, no spaces.
    */
   readonly sourceKey?: string;
