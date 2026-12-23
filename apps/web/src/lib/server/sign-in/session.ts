@@ -1,10 +1,11 @@
 // Who is asking: the gate's session read. The session cookie holds backend's token, and backend says whose it is; a page
 // read may reuse that answer for SESSION_FRESH_MS (session-cache.ts), anything else asks backend. A token backend no
-// longer knows is cleared here, except by a request that only asks.
+// longer knows signs nobody in, and its cookie stays: the answer may come after another tab has signed in, and removing
+// the cookie would remove that sign-in's, of the same name. The next sign-in replaces it, or it ends by itself.
 import type { RequestEvent } from "@sveltejs/kit";
 import type { EmailStatus, LegalVersions } from "../accounts/index.ts";
 import { services } from "../compose.ts";
-import { cookieValue, dropCookie, putSessionCookie, sessionCookieLine } from "./cookies.ts";
+import { cookieValue, putSessionCookie, sessionCookieLine } from "./cookies.ts";
 
 /** A signed-in member: their DID, the token every call for them carries, whether their email is confirmed, and the
  * legal versions they last agreed to. */
@@ -23,7 +24,7 @@ type Asking = Pick<RequestEvent, "request" | "cookies" | "locals">;
 /**
  * The member this request's session cookie belongs to, or undefined; throws when backend cannot say. `checks`: the
  * request only asks whether they are signed in (RoutePolicy `sessionCheck`), so no kept answer will do, and it neither
- * renews the session nor touches the cookie. A cookie renewed or removed here is kept on `locals` too, for an answer no route
+ * renews the session nor touches the cookie. A cookie renewed here is kept on `locals` too, for an answer no route
  * gives (hooks.server.ts).
  */
 export async function memberOf(
@@ -39,10 +40,6 @@ export async function memberOf(
   const found = kept ?? (await accounts.memberOf(token, deadline, !checks, nonce));
   if (found === null) {
     sessions.forget(token);
-    // This answer may arrive after another tab has signed in: it would remove that sign-in's cookie, of the same name.
-    if (checks) return undefined;
-    dropCookie(cookies, "session");
-    locals.sessionCookie = sessionCookieLine(cookies, null);
     return undefined;
   }
   // The cookie ends when the session does. Backend moves its end forward while it is used (at most once a day), so

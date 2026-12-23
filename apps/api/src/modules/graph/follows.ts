@@ -6,6 +6,7 @@ import { type Closing, type Ended, type Seen, TO_TELL } from "./contracts.ts";
 import {
   blockEnded,
   closedAudiences,
+  CONFLICT,
   DONE,
   type Finished,
   followEndedBy,
@@ -17,6 +18,7 @@ import {
   isSeen,
   seenOf,
   STANDS,
+  besides,
 } from "./ended.ts";
 import { askElsewhere } from "./own-part.ts";
 import {
@@ -93,7 +95,7 @@ export function createFollows({
       ended.filter(isEnded).find((each) => each.actor === other && each.action === "remove_follower");
     const before = await endings.between(me, other);
     const [lost, removed] = [lastLoss(before, me, other), removalIn(before)];
-    const [blocked, held] = await Promise.all([hasBlocked(other, me), side(me, other, "follow")]);
+    const [blocked, held] = await Promise.all([hasBlocked(other, me), side(me, other, "follow", watching.settles)]);
     if (!blocked.ok) return fail(theirs(blocked.failure));
     if (!held.ok) return held;
     let current = held;
@@ -101,7 +103,7 @@ export function createFollows({
       // `other` may have ended this one in a notice not read yet, which would then end the new one with it.
       const synced = await sync(me, other);
       if (!synced.ok) return synced;
-      const left = await side(me, other, "follow");
+      const left = await side(me, other, "follow", watching.settles);
       if (!left.ok) return left;
       current = left;
     }
@@ -121,7 +123,13 @@ export function createFollows({
     const refused = (failure: Failure) =>
       made === undefined ? fail(theirs(failure)) : undo(me, other, made, theirs(failure));
     // Following already, there is nothing to add that something ended meanwhile would have to take back.
-    const there = made !== undefined || blocked.value ? undefined : await members.list(other, FOLLOWERS);
+    const there = made === undefined ? await members.list(other, FOLLOWERS) : undefined;
+    // Anyone else is answered by whether that list could be read or changed, and so is someone it stays closed to: taking
+    // them off it asks the same of its server as putting them on.
+    if (blocked.value && there?.ok !== true) {
+      const reached = await members.remove(other, FOLLOWERS, [me]);
+      if (!reached.ok) return refused(reached.failure);
+    }
     let told: (() => Promise<unknown>) | undefined;
     if (!blocked.value && !(there?.ok === true && there.value.includes(me))) {
       const admitted = await admitFollower(other, me, watching, made);
@@ -181,10 +189,13 @@ export function createFollows({
     return kept.ok ? leave(from, to, kind, createdAt, key) : kept;
   };
 
-  /** The member's side of a relationship with `other`: none once either ended it, before the record is gone. */
-  async function side(me: Did, other: Did, kind: Kind): Promise<Outcome<State>> {
+  /**
+   * The member's side of a relationship with `other`: none once either ended it, before the record is gone; besides what
+   * the decision under way `settles`.
+   */
+  async function side(me: Did, other: Did, kind: Kind, settles?: Ended): Promise<Outcome<State>> {
     // Before the record, which says so itself once this is gone.
-    const ended = await endings.between(me, other);
+    const ended = besides(await endings.between(me, other), settles);
     const held = await own.get(me, SIDE[kind], other);
     return held.ok ? { ok: true, value: sideIn(ended, me, other, kind, held.value) } : fail(held.failure);
   }
@@ -270,7 +281,7 @@ export function createFollows({
     const { actor: me, other, askedAt, version, attempt } = ended;
     const conflict = async () => {
       await endings.update(ended, { state: "conflict", attempt: null });
-      return STANDS;
+      return CONFLICT;
     };
     // A follow that is still on its way is refused from here on, so none comes after this found nothing to end.
     const settled = await own.refuseLate(me);

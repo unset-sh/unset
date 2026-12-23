@@ -226,7 +226,7 @@ export class SaveFlow {
     });
     // Its readers are no fault of the card's: their warning is kept apart (card-readers.svelte.ts).
     const refused = save.refused.filter(({ code }) => code !== "audience_widened");
-    return problemsOf({ ...save, conflicts, refused }, sent);
+    return problemsOf({ ...save, conflicts, refused }, sent, this.#view().data.pageGone === true);
   }
 
   /** Takes who reads each card from a new read of the page. */

@@ -159,6 +159,45 @@ test("of two crossed requests, one withdrawn before its acceptance was read leav
   expect(await p.state()).toEqual({ ana: NONE, ben: NONE });
 }, 300_000);
 
+// A data server keeps any text and any date in a space, so neither may decide who stays on a member's list.
+test.each([
+  ["\u0001".repeat(128), "2099-01-01T00:00:00.000Z"],
+  ["a\u0000b", "2099-01-01T00:00:00.000Z"],
+  ["another", "2099-01-01T00:00:00.000Z"],
+])(
+  "a friendship ends for whoever ends it, whatever the other person wrote in their acceptance (%j, %s)",
+  async (id, at) => {
+    const { ana, ben, ports, set, visit, state } = await pair();
+    expect((await set(ana, "friend")).status).toBe(200);
+    const asked = await ports.own.get(ana, FRIEND, ben);
+    const mine = asked.ok ? (asked.value?.value as { requestId: string }).requestId : "";
+    const says = {
+      $type: NOTICE,
+      subject: ana,
+      kind: "friend-accepted",
+      requestId: id,
+      peerRequestId: mine,
+      createdAt: at,
+    };
+    expect((await ports.foreign.put(ben, spaceOf(ana, INBOX), NOTICE, "3n3pfgfshrz2e", says)).ok).toBe(true);
+    // Kept as it was written.
+    expect(await ports.reader.read(ana, spaceOf(ana, INBOX), ben, NOTICE, "3n3pfgfshrz2e")).toMatchObject({
+      ok: true,
+      value: { requestId: id, createdAt: at },
+    });
+    await visit(ana);
+    // The record as it was once made from such an acceptance, and as another app may write it.
+    const kept = { $type: FRIEND, subject: ben, state: "accepted", requestId: id, createdAt: at };
+    expect((await ports.own.put(ana, FRIEND, ben, kept)).ok).toBe(true);
+    expect((await ports.members.add(ana, "sh.unset.space.friends", [ben])).ok).toBe(true);
+    expect((await state()).ana).toMatchObject({ friend: "accepted", friends: true });
+    expect(await set(ana, "friend", false)).toEqual({ status: 200, body: { state: "none" } });
+    expect((await state()).ana).toMatchObject({ friend: "none", friends: false });
+    expect(await ports.own.get(ana, FRIEND, ben)).toMatchObject({ value: { value: { state: "ended" } } });
+  },
+  60_000,
+);
+
 test("an old request is not answered again: not a refused one, and not a withdrawn one put back", async () => {
   const p = await pair();
   await p.set(p.ben, "friend");

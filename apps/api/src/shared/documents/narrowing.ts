@@ -59,7 +59,8 @@ export const withPictureKeys = (keys: PictureKeys, more: readonly string[] = [])
 
 /**
  * `moving`: writes are left. `settling`: every write has landed, and the public repo is still to be seen without it. `conflict`:
- * only the member can end it, since both copies changed or they asked for more people and that did not finish.
+ * only the member can end it, since both copies changed, or they asked for more people and that did not finish, or the
+ * page it is for is not there.
  * `finished`: only the versions up to `rev` stay hidden.
  */
 export type NarrowingState = "moving" | "settling" | "conflict" | "finished";
@@ -87,16 +88,22 @@ export type Narrowing = {
    * own try was the last. `conflict`: it could not be deleted, and the member says what now.
    */
   readonly deletes?: true;
+  /**
+   * With `deletes`: nothing was on record for the card before, and no server was asked to delete it. It stays so once it
+   * is finished because no store has the card: the index can still hear of an older version, which the row then hides.
+   */
+  readonly unsent?: true;
 };
 
-export type Ask = Pick<Narrowing, "card" | "level" | "ownLevel" | "withPage" | "sourceCid" | "deletes">;
+export type Ask = Pick<Narrowing, "card" | "level" | "ownLevel" | "withPage" | "sourceCid" | "deletes" | "unsent">;
 
 /** Every method throws when the store cannot answer. */
 export type Narrowings = {
   readonly of: (did: Did) => Promise<readonly Narrowing[]>;
   /**
    * Records what the member asks for now, over any earlier change to the same card, whose `rev` it keeps. With `over`, only
-   * when that is the version there now, or null for none; else it throws.
+   * when that is the version there now, or null for none; else it throws. So it does over a finished deletion, unless
+   * `over` names it or this is a deletion too: the row is what tells a card's first save, sent again, from a new card.
    */
   readonly begin: (did: Did, ask: Ask, over?: string | null) => Promise<Narrowing>;
   /**
@@ -108,6 +115,7 @@ export type Narrowings = {
     held: Narrowing,
     to: Partial<Pick<Narrowing, "level" | "ownLevel" | "withPage" | "state" | "sourceCid" | "rev">> & {
       readonly deletes?: true | undefined;
+      readonly unsent?: undefined;
     },
   ) => Promise<Narrowing | null>;
   /** Forgets `held`, unless a later ask replaced it, and leaves the member's REOPENED row with a new version. */
@@ -116,6 +124,9 @@ export type Narrowings = {
 
 /** Whether the change still holds outsiders to its level, whatever version they would read. */
 export const holds = (narrowing: Narrowing): boolean => narrowing.state !== "finished";
+
+/** The card's deletion is done. The row stays, and only a card seen there since takes its place. */
+export const isDeletedForGood = (narrowing: Narrowing): boolean => narrowing.deletes === true && !holds(narrowing);
 
 export const heldFor = (narrowings: readonly Narrowing[], card: string): Narrowing | undefined =>
   narrowings.find((each) => each.card === card && holds(each));
@@ -151,10 +162,14 @@ export type Hold = { readonly row: Narrowing; readonly before: Narrowing | undef
 /**
  * Holds a card to `ask.level` before anything is asked of the member's PDS, which may take long to answer or not
  * answer. A change the card is held to already stays, at the stricter of the two levels. `known`: the changes on record.
+ * Others are shown the card now, so one that was deleted is there again.
  */
 export async function holdTo(narrowings: Narrowings, did: Did, known: readonly Narrowing[], ask: Ask): Promise<Hold> {
   const before = known.find((each) => each.card === ask.card);
-  if (before === undefined || !holds(before)) return { row: await narrowings.begin(did, ask), before };
+  if (before === undefined || !holds(before)) {
+    const over = before !== undefined && isDeletedForGood(before) ? before.version : undefined;
+    return { row: await narrowings.begin(did, ask, over), before };
+  }
   if (!narrows(before.level, ask.level)) return { row: before, before };
   const row = await narrowings.update(did, before, { level: ask.level });
   if (row === null) throw new Error("page narrowing replaced");
@@ -165,7 +180,9 @@ export async function holdTo(narrowings: Narrowings, did: Did, known: readonly N
 export async function letGo(narrowings: Narrowings, did: Did, { row, before }: Hold): Promise<void> {
   if (before === undefined) return narrowings.clear(did, row);
   const { level, ownLevel, withPage, state, sourceCid, rev, deletes } = before;
-  await narrowings.update(did, row, { level, ownLevel, withPage, state, sourceCid, rev, deletes });
+  // Kept by the row when it was so before.
+  const unsent = before.unsent === true ? {} : { unsent: undefined };
+  await narrowings.update(did, row, { level, ownLevel, withPage, state, sourceCid, rev, deletes, ...unsent });
 }
 
 /** The level each card is still held to, by record key. */

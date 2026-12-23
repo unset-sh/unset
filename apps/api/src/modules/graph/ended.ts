@@ -7,17 +7,17 @@ import type { Audience } from "../../shared/records/audience.ts";
 import type { Closing, Ended, Seen, StaleGrant } from "./contracts.ts";
 import { field, idOf, stateOf } from "./types.ts";
 
+/** A date is 32 characters at most, with microseconds and an offset; what is longer is no date, and has to fit in a row. */
+const dateOf = (record: unknown): string => String(field(record, "createdAt")).slice(0, 32);
 export function seenOf(record: unknown): Seen {
   if (record === undefined) return null;
   const id = idOf(record);
-  return { at: String(field(record, "createdAt")), ...(id === undefined ? {} : { id }) };
+  return { at: dateOf(record), ...(id === undefined ? {} : { id }) };
 }
 /** Whether `record` is the one `seen` names: a friendship by its request, which stays while the rest is brought up to date. */
 export const isSeen = (record: unknown, seen: Seen): boolean =>
   seen !== null &&
-  (seen.id === undefined
-    ? idOf(record) === undefined && String(field(record, "createdAt")) === seen.at
-    : ofAttempt(record, seen.id));
+  (seen.id === undefined ? idOf(record) === undefined && dateOf(record) === seen.at : ofAttempt(record, seen.id));
 /**
  * Whether `record` is another than the one the member meant, so another app made it. Where there was none, or it could
  * not be read, only one made since they asked is.
@@ -28,11 +28,18 @@ export const madeElsewhere = (record: unknown, { askedAt, record: meant }: Ended
 
 const GRANTED = { admit_followers: "followers", admit_friends: "friends", admit_chosen: "chosen" } as const;
 export const isEnded = (each: Closing): each is Ended => !(each.action in GRANTED);
+/** `ended` without what the decision under way settles (`Watch`). */
+export const besides = (ended: readonly Closing[], settles: Ended | undefined): readonly Closing[] =>
+  settles === undefined ? ended : ended.filter((each) => !isEnded(each) || each.version !== settles.version);
 
-/** What finishing one came to: its records say it too, or the row stands without anything left to try. */
-export type Finished = "done" | "stands";
+/**
+ * What finishing one came to: its records say it too, or the row stands without anything left to try, or it stands
+ * because the member has another record by now (`madeElsewhere`): that is not over until they say so.
+ */
+export type Finished = "done" | "stands" | "conflict";
 export const DONE = { ok: true as const, value: "done" as const };
 export const STANDS = { ok: true as const, value: "stands" as const };
+export const CONFLICT = { ok: true as const, value: "conflict" as const };
 
 /** Whether `at`, a record's `createdAt`, is after `askedAt`. A record that does not say is taken for an older one. */
 export const madeSince = (at: unknown, askedAt: string): boolean =>

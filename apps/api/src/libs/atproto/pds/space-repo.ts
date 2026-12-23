@@ -185,14 +185,14 @@ export function createSpaceCardRepo(
       if (result.value === null) return { ok: false, failure: "not_found" };
       return { ok: true, value: result.value.value, cid: result.value.cid };
     },
-    async listRecords(did, collection, until) {
+    async listRecords(did, collection, until, clearEnd) {
       const result = await call(
         did,
         async (client) => {
           const space = await spaceOfMember(client, did);
           const records: ListedRecord[] = [];
           if (space === undefined) return records;
-          const pages = spaceRecords(client, space, collection);
+          const pages = spaceRecords(client, space, collection, undefined, false, clearEnd);
           for await (const page of pages) {
             for (const { rkey, cid, value } of page) {
               records.push({ rkey: rkey as string, cid: cid as string, value });

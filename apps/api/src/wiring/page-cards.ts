@@ -20,6 +20,7 @@ import { AUDIENCE_SPACES } from "../shared/records/audience.ts";
 import { createLevelTurns, type LevelTimes } from "../modules/page/level-turns.ts";
 import { publishPage, withdrawAudience } from "../modules/page/audience-copies.ts";
 import { recordedCopies } from "../modules/page/copies.ts";
+import { hasLoosePictures, moveLoosePictures } from "../modules/page/loose-pictures.ts";
 import { createProfileVisibility } from "../modules/profile/operations.ts";
 import { createPageLease } from "../shared/documents/page-lease.ts";
 import type { PictureDeletion } from "../modules/page/picture-deletion.ts";
@@ -83,7 +84,7 @@ export function wirePageCards(
   // The guard stops a store before it starts; this, each request that writes, after what the store reads first.
   const pdsCall = underLease(unleased, pageLease);
   const guardedSpace = (type: SpaceType) => pageLease.guard(createSpaceCardRepo(pdsCall, type, pageLease.spaces));
-  const files = pictureFiles({ public: libraryImages.read, private: privateImages.read });
+  const files = pictureFiles({ public: libraryImages.readStored, private: privateImages.read });
   const recorded = createPageNarrowings(pool);
   const levels = createLevelTurns({
     lease: { run },
@@ -139,12 +140,19 @@ export function wirePageCards(
       if (!published) log.warn("page.audience_unpublished");
       return published && pageLease.held();
     },
+    moveLoose: async (did) => {
+      const { ended, unproven } = await moveLoosePictures({ stores: pageCards, files, narrowings }, did);
+      if (unproven > 0) log.warn("page.pictures_public", { reason: ended, count: unproven });
+      return pageLease.held() ? ended : "later";
+    },
+    hasLoose: (did) => hasLoosePictures({ stores: pageCards, narrowings }, did),
   });
   const moves: CardMoves = {
     stores: pageCards,
     files,
     narrowings,
     withdraw: copies.withdraw,
+    expect: copies.expect,
     now,
     held: pageLease.held,
   };

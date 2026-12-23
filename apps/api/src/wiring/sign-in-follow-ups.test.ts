@@ -28,8 +28,8 @@ test.each([
   const sessions = withFollowUps(
     {
       complete: async () => ({ ok: true, sessionToken: "t.s", expiresAt: new Date(), reconnected }),
+      made: async () => ({ viewer, legal: versions }),
       viewer: async () => viewer,
-      legal: async () => versions,
       acceptLegal: async () => true,
     },
     followUps,

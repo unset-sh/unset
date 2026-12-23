@@ -119,8 +119,9 @@ describe("an avatar from the member's own server", () => {
       const headers = {
         "image-width": "1",
         "image-height": "1",
-        "picture-pdq": `${"0".repeat(64)} ${now.hash}`,
-        "picture-pdq-quality": "0 90",
+        // A picture with transparency: only its last hash, on grey, is the one asked for.
+        "picture-pdq": [...Array.from({ length: 3 }, () => "0".repeat(64)), now.hash].join(" "),
+        "picture-pdq-quality": "0 0 0 90",
       };
       return new Response(MADE, { headers });
     },

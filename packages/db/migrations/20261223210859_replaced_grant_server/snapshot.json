@@ -1,0 +1,48 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "9d47c79c-59e9-4b1d-86fc-346e4ea7e79f",
+  "prevIds": [
+    "57d46177-7f61-4644-ba9d-b7796019f4b1",
+    "e4ba76a2-9f1b-4c60-9491-14a5507000ae"
+  ],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "app",
+        "replaced_grant",
+        "server"
+      ],
+      "writes": [
+        "s|col|app.replaced_grant.server",
+        "n|col|app.replaced_grant.server",
+        "e|col|app.replaced_grant.server"
+      ],
+      "reads": [
+        "n|tbl|app.replaced_grant",
+        "n|sch|app"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "replaced_grant",
+        "name": "server",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    }
+  ]
+}

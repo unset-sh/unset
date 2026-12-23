@@ -1209,11 +1209,20 @@ describe("signing in", () => {
     }
   });
 
-  test("a_callback_in_a_browser_that_started_no_sign_in_never_reaches_backend", async () => {
-    const answer = await new Browser().call("/auth/callback?code=c&state=s");
-    expect(answer.headers.location).toBe("/login?error=login.state_mismatch");
-    expect(state.calls).toEqual([]);
-  });
+  // Backend ends the sign-in it answers, so the address of this page finishes nothing in the browser that started it.
+  test.each([null, "not a nonce"])(
+    "a_callback_in_a_browser_without_a_nonce_reaches_backend_as_one: %s",
+    async (held) => {
+      const browser = new Browser();
+      if (held !== null) browser.jar.set("__Host-oauth_nonce", held);
+      const answer = await browser.call("/auth/callback?code=c&state=s");
+      expect(answer.headers.location).toBe("/login?error=login.state_mismatch");
+      expect(browser.jar.has("__Host-sid")).toBe(false);
+      const asked = state.calls.find((call) => call.path === "/auth/sign-in/atproto/callback");
+      expect(asked?.body).toMatchObject({ query: "code=c&state=s" });
+      expect(asked?.body).not.toHaveProperty("nonce");
+    },
+  );
 
   test("a_callback_with_another_browser's_nonce_is_refused_and_this_browser's_nonce_stays", async () => {
     const browser = new Browser();
@@ -1406,13 +1415,13 @@ describe("the profile", () => {
     state.sessionDid = "did:plc:iiiiiiiiiiiiiiiiiiiiiiii";
   });
 
-  test("a_visitor_goes_to_sign_in_and_a_stale_cookie_is_cleared", async () => {
+  test("a_visitor_goes_to_sign_in_and_so_does_a_stale_cookie_which_stays", async () => {
     expect((await new Browser().call("/settings/profile")).headers.location).toBe("/login");
     const stale = new Browser();
     stale.jar.set("__Host-sid", `${"g".repeat(32)}.${"s".repeat(43)}=`);
     const answer = await stale.call("/settings/profile");
     expect(answer.headers.location).toBe("/login?error=login.session_ended");
-    expect(cookieLine(answer, "__Host-sid")).toContain("max-age=0");
+    expect(cookieLine(answer, "__Host-sid")).toBeUndefined();
   });
 
   test("the_session_cookie_ends_when_backend_says_the_session_does", async () => {
@@ -1469,7 +1478,63 @@ describe("the profile", () => {
     state.tokens.clear();
     const answer = await browser.call("/settings/profile");
     expect(answer.headers.location).toBe("/login?error=login.session_ended");
-    expect(browser.jar.has("__Host-sid")).toBe(false);
+  });
+
+  describe("the cookie of a session that is over stays, and blocks nothing", () => {
+    /** A browser whose session ended elsewhere, after a page read that said so. */
+    async function leftOver() {
+      const browser = await signedIn();
+      state.tokens.clear();
+      await browser.call("/home");
+      expect(browser.jar.has("__Host-sid")).toBe(true);
+      return browser;
+    }
+
+    test("every page reads as signed out, and no page sends the browser round in circles", async () => {
+      const browser = await leftOver();
+      const visitor = new Browser();
+      for (const start of ["/", "/login", "/home", "/settings/profile", "/setup/continue", "/no-such-page"]) {
+        const ends: string[] = [];
+        const visits: string[] = [];
+        for (const [who, seen] of [
+          [browser, ends],
+          [visitor, visits],
+        ] as const) {
+          let path = start;
+          let answer = await who.call(path);
+          for (; answer.status === 303 && seen.length < 5; answer = await who.call(path)) {
+            path = String(answer.headers.location ?? "");
+            seen.push(path.split("?")[0] ?? "");
+          }
+          seen.push(String(answer.status));
+          expect(answer.body).not.toContain('action="/logout');
+        }
+        expect([start, ...ends]).toEqual([start, ...visits]);
+      }
+    });
+
+    test.each([
+      ["the same account", DID],
+      ["another account", OTHER],
+    ])("%s signs in at the first try", async (_whose, did) => {
+      const browser = await leftOver();
+      const old = browser.jar.get("__Host-sid");
+      expect((await browser.call("/login")).body).toContain('name="handle"');
+      state.sessionDid = did;
+      const started = await browser.call("/login", { form: { handle: "alice.example.com" } });
+      expect(started.headers.location).toBe("/login/continue");
+      const back = await browser.call("/auth/callback?code=c&state=s");
+      expect(back.headers.location).toBe("/setup/continue");
+      expect(browser.jar.get("__Host-sid")).not.toBe(old);
+      expect((await browser.call("/settings/profile")).status).toBe(200);
+    });
+
+    test("signing out removes it", async () => {
+      const browser = await leftOver();
+      const answer = await browser.call("/logout", { form: {} });
+      expect([answer.status, answer.headers.location]).toEqual([303, "/signed-out"]);
+      expect(browser.jar.has("__Host-sid")).toBe(false);
+    });
   });
 
   test.each([500, 503] as const)(
@@ -1561,10 +1626,11 @@ describe("a change to fewer people that is not over", () => {
     state.sessionDid = "did:plc:dddddddddddddddddddddddd";
   });
 
-  test("saving says it is in effect, asks for no other save, and says the member may have to choose", async () => {
+  test("saving says it is not over, asks for no other save, and says the member may have to choose", async () => {
     state.saveUnfinished = "moving";
     const saved = await (await signedIn()).send("/settings/privacy?/visibility", { form: { visibility: "only-me" } });
-    expect(saved.body).toContain("It is in effect now.");
+    expect(saved.body).toContain("Your page: not only me yet.");
+    expect(saved.body).not.toContain("It is in effect now.");
     expect(saved.body).not.toContain("Save again");
     expect(saved.body.replace(/\s+/g, " ")).toContain("If a card needs a choice from you, the editor asks you.");
   });
@@ -2148,8 +2214,14 @@ describe("the app shell", () => {
 describe("signing out", () => {
   test("ends_this_browser's_session_only", async () => {
     const [here, there] = [await signedIn(), await signedIn()];
+    // The page, the agent and the chat hop a sign-in was on its way to: not the next member's.
+    const waiting = ["__Host-login_next", "__Host-agent_request", "__Host-chat_return"];
+    here.jar.set("__Host-login_next", "/me/bookmarks");
+    here.jar.set("__Host-agent_request", "agent");
+    here.jar.set("__Host-chat_return", "c".repeat(43));
     const answer = await here.call("/logout", { form: {} });
     expect(answer.status).toBe(303);
+    expect(waiting.filter((name) => here.jar.has(name))).toEqual([]);
     expect(answer.headers.location).toBe("/signed-out");
     expect(answer.headers["clear-site-data"]).toBe('"cache", "storage"');
     expect(here.jar.has("__Host-sid")).toBe(false);
@@ -2454,7 +2526,7 @@ describe("appearance POST responses", () => {
     const page = readPage(answer.body, `${ORIGIN}/`);
     expect(page.leadsTo("Sign in")).toBe(`${ORIGIN}/login`);
     expect(page.leadsTo("Go to your home")).toBeUndefined();
-    expect(browser.jar.has("__Host-sid")).toBe(false);
+    expect(cookieLine(answer, "__Host-sid")).toBeUndefined();
   });
 
   test("a_signed_in_member's_404_offers_no_sign_in", async () => {
@@ -2693,13 +2765,13 @@ describe("a window opened for one member, after another signed in", () => {
     ]);
   });
 
-  test("a tab that asks and hears that nobody is signed in leaves the cookie to the next page read", async () => {
+  test("a tab that asks and hears that nobody is signed in leaves the cookie, and so does the next page read", async () => {
     const browser = await signedIn();
     // Its answer can arrive after another tab has signed in, whose cookie has the same name.
     state.tokens.clear();
     const answer = await browser.call("/session", { headers: { [OPENED_FOR_HEADER]: DID } });
     expect([answer.status, setCookies(answer)]).toEqual([401, []]);
-    expect(setCookies(await browser.call("/home")).join()).toMatch(/__Host-sid=;.*max-age=0/i);
+    expect(setCookies(await browser.call("/home")).join()).not.toContain("__Host-sid");
   });
 
   test("asks whether its member is still signed in: yes, somebody else is, or nobody", async () => {
@@ -2877,6 +2949,7 @@ describe("the owner's page", () => {
         ["layout", ""],
         ["surface", ""],
         ["content", ""],
+        ["key", ""],
       ]),
     });
     expect(saved.status).toBe(200);
@@ -2897,6 +2970,7 @@ describe("the owner's page", () => {
         ["layout", "1,0,4,1"],
         ["surface", "plain"],
         ["content", ""],
+        ["key", ""],
         ["op", "place"],
         ["rkey", "3jzfcijpj2z2c"],
         ["cid", CID],
@@ -2904,6 +2978,7 @@ describe("the owner's page", () => {
         ["layout", "0,1,5,1"],
         ["surface", ""],
         ["content", ""],
+        ["key", ""],
         ["op", "delete"],
         ["rkey", "3jzfcijpj2z2b"],
         ["cid", CID],
@@ -2911,6 +2986,7 @@ describe("the owner's page", () => {
         ["layout", ""],
         ["surface", ""],
         ["content", ""],
+        ["key", ""],
       ]),
     });
     expect(saved.status).toBe(200);
@@ -2942,10 +3018,11 @@ describe("the owner's page", () => {
         ["layout", ""],
         ["surface", ""],
         ["content", ""],
+        ["key", "3jzfcijpj2z2k"],
       ]),
     });
     expect(saved.status).toBe(200);
-    expect(state.documentWrites).toEqual([[{ rkey: "", cid: "", text: "A new shore" }]]);
+    expect(state.documentWrites).toEqual([[{ rkey: "", cid: "", key: "3jzfcijpj2z2k", text: "A new shore" }]]);
   });
 
   test("save posts a links card's content with its layout, and refuses content the API would not take", async () => {
@@ -2964,6 +3041,7 @@ describe("the owner's page", () => {
       ["layout", "0,2,2,2"],
       ["surface", ""],
       ["content", json],
+      ["key", ""],
     ];
     const saved = await browser.send(`/me/@alice.example.com?/save`, {
       form: new URLSearchParams(entry(JSON.stringify(content))),
@@ -2996,6 +3074,7 @@ describe("the owner's page", () => {
           ["layout", ""],
           ["surface", ""],
           ["content", ""],
+          ["key", ""],
         ]),
       });
       expect(refused.status).toBe(400);

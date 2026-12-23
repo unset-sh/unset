@@ -139,11 +139,17 @@ describe("the renewed session cookie", () => {
     expect(sessionCookies(await web.call("/home", { headers }))).toEqual([]);
   });
 
-  test("is removed when the API no longer knows the session", async () => {
+  // The answer may come after another tab has signed in: no answer can remove only the cookie the request was sent with.
+  test("stays when the API no longer knows the session, which signs nobody in", async () => {
     special = ({ path }) => (path === "/me/session" ? problem(401, "no_session") : undefined);
-    const answer = await web.call("/settings/privacy", { headers: cookieOf(tokenOf("anna")) });
-    expect(answer.status).toBe(303);
-    expect(sessionCookies(answer)).toEqual([expect.stringMatching(/^__Host-sid=; Max-Age=0;/)]);
+    const token = tokenOf("anna");
+    for (const answer of [
+      await web.call("/settings/privacy", { headers: cookieOf(token) }),
+      await web.call(`/settings/appearance?member=${didOf("anna")}`, form(token, "theme=dark")),
+    ]) {
+      expect([answer.status, sessionCookies(answer)]).toEqual([303, []]);
+      expect(answer.headers.location).toBe("/login?error=login.session_ended");
+    }
   });
 });
 

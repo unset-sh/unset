@@ -196,7 +196,7 @@ async function runPageJob({ identity, ...stores }: SignedIn) {
       accountChecks: createAccountChecks(pool),
       memberUser: () => Promise.resolve(null),
     },
-    { libraryImages: { read: none, readAvatar: none }, privateImages: { read: none } },
+    { libraryImages: { read: none, readStored: none, readAvatar: none }, privateImages: { read: none } },
     atOnce,
   );
   await job.prompt(did);

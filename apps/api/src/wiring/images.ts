@@ -73,6 +73,8 @@ export function wireImages({ config, log, guard, identity, pdsCall, valkey }: Im
   const libraryImages = {
     // Ozone labels the record that holds a picture: the library image, or the profile that holds the avatar.
     read: checkedRead(publicImages.read, pictureCheck, verdicts, imageRecord),
+    // Checked as the other is, before a copy of it is made.
+    readStored: checkedRead(publicImages.readStored, pictureCheck, verdicts, imageRecord),
     readAvatar: checkedRead(
       publicImages.readAvatar,
       pictureCheck,

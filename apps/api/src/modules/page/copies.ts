@@ -1,13 +1,17 @@
-// The audiences' copies of a page change after the page, in other places than Postgres, so a save can end between the
-// two. A publication is therefore recorded as owed before the copies or the page change, and only one that finished ends
-// it. While it is owed the page's job publishes the page again (modules/page/finish-narrowings.ts), without the member.
+// The audiences' copies of a page change after the page, in other places than Postgres, and so do the pictures a save
+// takes off the last public card: a save can end between the two. A publication, which brings both in line, is therefore
+// recorded as owed before the copies or the page change, and only one that finished ends it. While it is owed the page's
+// job publishes the page again (modules/page/finish-narrowings.ts), without the member.
 import type { Did } from "../../shared/identity/index.ts";
+import type { LooseMoved } from "./loose-pictures.ts";
 
 export type Unpublished = {
   /** Records that `did`'s copies may differ from their page from now on. Answers the record's version. */
   expect(did: Did): Promise<string>;
-  /** The version of the record that stands, null when nothing is owed. */
-  owed(did: Did): Promise<string | null>;
+  /** The record that stands, null when nothing is owed; `waits`: it needs the member's next sign-in first. */
+  owed(did: Did): Promise<{ readonly version: string; readonly waits: boolean } | null>;
+  /** Leaves the record to the member's next sign-in, unless a later change wrote it again. */
+  wait(did: Did, version: string): Promise<void>;
   /** Ends the record, unless a later change wrote it again. */
   clear(did: Did, version: string): Promise<void>;
   /** Ends the record of someone who has no page here any more. */
@@ -20,12 +24,18 @@ export function recordedCopies({
   active,
   withdraw,
   publish,
+  moveLoose,
+  hasLoose,
 }: {
   readonly unpublished: Unpublished;
   /** Whether the member's account is active. While it is not, a publication stays owed. */
   readonly active: (did: Did) => Promise<boolean>;
   readonly withdraw: (did: Did) => Promise<boolean>;
   readonly publish: (did: Did) => Promise<boolean>;
+  /** Takes the pictures the change left on no public card out of the repo (loose-pictures.ts). */
+  readonly moveLoose: (did: Did) => Promise<LooseMoved["ended"]>;
+  /** Whether the repo has such a picture; undefined when that cannot be told now (loose-pictures.ts). */
+  readonly hasLoose: (did: Did) => Promise<boolean | undefined>;
 }) {
   /** Undefined when it could not be recorded, and then nothing may change: the caller refuses, and says so. */
   // ast-grep-ignore: no-silent-catch
@@ -34,15 +44,31 @@ export function recordedCopies({
     /** For a change that needs no withdrawal; false when it must not be made. */
     expect: async (did: Did): Promise<boolean> => (await expected(did)) !== undefined,
     withdraw: async (did: Did): Promise<boolean> => (await expected(did)) !== undefined && withdraw(did),
+    /** False when a copy is not right. A picture still in the repo is no reason: it stays on record as `owed`. */
     publish: async (did: Did): Promise<boolean> => {
-      // What an earlier step or save recorded is what this carries out. A later change writes a version of its own.
-      const version = (await unpublished.owed(did).catch(() => null)) ?? (await expected(did));
-      if (version === undefined || !(await active(did)) || !(await publish(did))) return false;
-      // Left behind, it costs one more publication.
+      // What an earlier step or save recorded is what this carries out. A later change writes a version of its own, and so
+      // does this when the record was waiting for a sign-in: what fails now is the page job's again.
+      const standing = await unpublished.owed(did).catch(() => null);
+      const version = standing === null || standing.waits ? await expected(did) : standing.version;
+      if (version === undefined || !(await active(did))) return false;
+      // Before the copies, as it can change a private card; what stays keeps nobody from their copy.
+      const moved = await moveLoose(did);
+      const published = await publish(did);
+      // The copies are made from the space too, so neither can be finished before the next sign-in. A record left as it was
+      // costs one more try.
       // ast-grep-ignore: no-silent-catch
-      await unpublished.clear(did, version).catch(() => undefined);
-      return true;
+      if (moved === "permission") await unpublished.wait(did, version).catch(() => undefined);
+      // ast-grep-ignore: no-silent-catch
+      if (published && moved === "done") await unpublished.clear(did, version).catch(() => undefined);
+      return published;
     },
-    owed: async (did: Did): Promise<boolean> => (await unpublished.owed(did)) !== null,
+    /**
+     * Whether pictures a change took off the last public card can still be public, for the member to be told. It asks the
+     * repo only while something is owed, and says so when nobody can tell.
+     */
+    picturesPublic: async (did: Did): Promise<boolean> =>
+      (await unpublished.owed(did)) !== null && (await hasLoose(did)) !== false,
+    /** Whether something is owed that can be tried now. */
+    owed: async (did: Did): Promise<boolean> => (await unpublished.owed(did))?.waits === false,
   };
 }

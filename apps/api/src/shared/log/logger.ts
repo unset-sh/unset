@@ -32,7 +32,7 @@ const EVENTS = [
   "account.checked",
   "account.check_failed",
   // One try of the page job (modules/page/page-job.ts), by its number as attempt and how it ended as reason: cards, unread,
-  // closed or unsettled. `stuck` from the eighth on: the page stays queued, and someone has to look. `look_failed`: the
+  // closed, unsettled or pictures, with how long it has been owed its work as ms. `stuck` from the eighth on: the page stays queued, and someone has to look. `look_failed`: the
   // pages that are due could not be read; the next look is seconds away. No DID.
   "page.look_failed",
   "page.sync_done",
@@ -89,6 +89,9 @@ const EVENTS = [
   "oauth.grant_set_aside",
   // How many of those still wait, at each hourly pass that finds any.
   "oauth.grants_unopened",
+  // How many of a member's grants were forgotten here with their server still to end them, as more waited than one
+  // account may have (replaced-grants.ts). No DID.
+  "oauth.grants_given_up",
   // Community grants of deleted accounts, of members who left and of foundings that could not save theirs
   // (wiring/group-grant-ends.ts): how many their communities' servers took back, and how many were dropped without that,
   // by reason: refused, expired, never_tried or never_kept. Never whose or where.
@@ -171,6 +174,9 @@ const EVENTS = [
   // Founders a founding left on the group host, ended by the job (wiring/founder-ends.ts): how many. No DID.
   "community.founder_ended",
   "page.audience_unpublished",
+  // Pictures no public card shows that stay in a member's repo for now (modules/page/loose-pictures.ts): how many as
+  // count, and as reason whether the page job tries again (later) or the member's next sign-in does (permission). No DID.
+  "page.pictures_public",
   // A revocation that failed when a grant ended (libs/atproto/oauth/grant.ts: the last browser's sign-out, a
   // refused callback's stray grant, or a lock or count that failed). `kind` is the class name. No DID.
   "oauth.revoke_failed",

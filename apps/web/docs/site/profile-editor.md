@@ -197,6 +197,10 @@ Removing an item or a card can be undone from the save bar until your next chang
 Changes appear in a bar at the bottom of the window. It always stays in view, and the page leaves room under it.
 
 - **Save** (or Ctrl+S) writes every changed card in one request. Only one save runs at a time.
+- Words you put back after a save bring their picture back too, as the one you had. If it was deleted, or another
+  app has put a different picture in its place, the card is refused, and the message says to remove it.
+- A picture no public card shows any more is made private. While that has not worked yet, a notice above the board says
+  that it can still be opened outside unset.
 - **Discard** asks first, then puts the page back as it was when you opened it: cards you added go too.
 - **Undo** brings back the last deleted card or item. It has no time limit, and stops when you make another change or
   a save goes through.
@@ -245,7 +249,7 @@ The shared `@unset-sh/authz/visibility` policy defines the audience order used b
 
 In `apps/api/src/modules/page/audience-copies.ts`, withdrawal removes existing audience copies before a change can narrow access or remove content. If withdrawal fails, content is not changed. Publication then reads the current canonical records and page visibility, removing forbidden copies before adding permitted ones. A later failure can leave an audience without its cards, or with older words, until the page job publishes the page again, usually within a minute or two ([copies the audiences are owed](../../../api/docs/domains.md#copies-the-audiences-are-owed)). After a change to more people the API answers `late: true` then, and the privacy form and the editor say that the choice is saved and that some people get the cards a little later. A document-save response retains saved keys and CIDs with `stopped: pds_unreachable`, which the editor presents as **Save incomplete**.
 
-A change to fewer people that fails part way, or is made while the member's PDS is away, is in effect all the same, and the API's page job finishes it ([how a card moves](../../../api/docs/domains.md#changes-to-fewer-people)). The editor marks such a card (`src/lib/page-editor/unfinished-notice.svelte`) and asks the member to choose only when the two copies differ, the card was opened again from outside unset, or its deletion was refused. Nobody else sees a card once its deletion was asked for. While a deletion is still tried the notice says so and offers **Show it again**; after a refusal it also offers **Delete it again**. The save bar says the same right after the save (`undeleted` in the answer). The pictures page (`/me/pictures`) does the same for a picture deleted there, and sends the keys of its records with the request, since the PDS that knows them may be away.
+A change to fewer people that fails part way, or is made while the member's PDS is away, is in effect all the same, and the API's page job finishes it ([how a card moves](../../../api/docs/domains.md#changes-to-fewer-people)). The editor marks such a card (`src/lib/page-editor/unfinished-notice.svelte`) and asks the member to choose only when the two copies differ, the card was opened again from outside unset, or its deletion was refused. A card that is still being moved is said to be, above the board and to a screen reader: its public copy may still be in the member's account, so nothing says that only its new readers see it (`src/lib/page-editor/still-moving.ts`). The notice goes with the next read of the page after the move, and Settings › Privacy says the same of the page. It also counts the cards that wait for the member's choice while the public repo still has a copy of them (`undecided` in the API's answer), and the notice of two versions says that others may still see the other one outside unset. unset shows a card to nobody else once its deletion was asked for. While a deletion is still tried the notice says so and offers **Show it again**; after a refusal it also offers **Delete it again**. The save bar says the same right after the save (`undeleted` in the answer). The pictures page (`/me/pictures`) does the same for a picture deleted there, and sends the keys of its records with the request, since the PDS that knows them may be away.
 
 App saves, the page job and sign-in republication take turns on a member's page under one lease in PostgreSQL, wired in `apps/api/src/wiring/page-cards.ts` ([0026](../../../../docs/decisions/0026-long-work-holds-a-lease.md)). Each write asks first whether the lease is still held, which cannot cancel a PDS request already in flight. A late one is refused by the public repository's head, or by the fence in a space ([0024](../../../../docs/decisions/0024-a-fence-orders-writes-to-a-members-spaces.md)); a sign-in from before the fence also keeps the page's lock. Writes from other apps remain outside this lease, and these operations are not atomic across stores.
 
@@ -322,8 +326,11 @@ a request to brand (see the web instructions in `apps/web/AGENTS.md`).
 ### How a save maps to the API
 
 The page's `save` action reads one entry per card from parallel form fields (`op`, `rkey`, `cid`, `text`, `layout`,
-`surface`, `content`; `save-form.ts`) and sends them to `PATCH /me/page/documents` in reading order. `toSend` chooses
-the entry for each card:
+`surface`, `content`; `save-form.ts`) and sends them to `PATCH /me/page/documents` in reading order. When the page's load
+said that the member has no page yet (`noPage`), the form also holds `firstPage`, without which the API makes none. When
+it said that the page is missing though they had one or chose who sees it (`pageGone`), each conflict says that the page
+isn't there and to choose who sees it, which makes it; the drafts stay, so the choice is made in another tab.
+`toSend` chooses the entry for each card:
 
 | `op`      | When                                                         | Carries                                                    |
 | --------- | ------------------------------------------------------------ | ---------------------------------------------------------- |
@@ -335,7 +342,8 @@ the entry for each card:
 
 A new card has an empty `rkey` and `cid`, which tells the API to create it: an `edit` for a text card, a `content`
 entry with the card's layout and surface for any other kind. Its `key` is the record key it is made with, a TID the
-editor chose when the card was added (`#lib/record-key.ts`); the field is empty on every other entry. An `edit` or `content`
+editor chose when the card was added (`#lib/record-key.ts`); the field is empty on every other entry. A form without the field is from a page opened before an update: it is refused
+as a whole (`http.page_outdated`), and the words stay in the editor. An `edit` or `content`
 entry of the member's own page also names its `audience`: whom the editor showed as reading the card, by the card's own
 level and the page's, the stricter of the two. An entry that moves a saved card says in `from` where the card may be:
 where it opened, and where a save with no answer yet put it. A new article goes only once its form has an address and a

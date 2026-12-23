@@ -3,26 +3,32 @@
 // newest words are kept, a card on its way to fewer people ends in the space alone, and a member who is asked can end it.
 // Runs as libs/atproto/space-fence.check.ts does (`bun run check:fence`), and fails, not skips, without the PDS and Postgres.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { type CardMoves, setCardVisibility } from "../modules/page/card-visibility.ts";
+import { bytesMatchCid } from "@unset-sh/lexicons";
+import { type CardMoves, pictureFiles, setCardVisibility } from "../modules/page/card-visibility.ts";
 import { finishPage } from "../modules/page/finish-narrowings.ts";
+import { moveLoosePictures } from "../modules/page/loose-pictures.ts";
 import type { CardRepo } from "../shared/documents/card-repo.ts";
 import type { Narrowings } from "../shared/documents/narrowing.ts";
 import { IMAGE_COLLECTION } from "../shared/documents/page-commit.ts";
 import { CARD_COLLECTION } from "../shared/documents/public-page.ts";
+import { PROFILE_COLLECTION } from "../shared/records/profile.ts";
 import { createStyles, STYLE_COLLECTION, STYLE_KEY } from "../shared/documents/style.ts";
 import { PAGE_COLLECTION, type Visibility } from "../shared/documents/visibility.ts";
 import { createPageNarrowings } from "../libs/postgres/page-narrowings.ts";
 import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
-import { agentOf, callsThrough, newAccount } from "../libs/atproto/accounts.check.ts";
+import { agentOf, callsThrough, identity, newAccount, PDS } from "../libs/atproto/accounts.check.ts";
 import { createRecordStore } from "../libs/atproto/pds/record-store.ts";
 import { createCardRepo } from "../libs/atproto/pds/card-repo.ts";
 import { memberClient } from "../libs/atproto/pds/repo-client.ts";
-import { findSpace, putRecord, readRecord } from "../libs/atproto/pds/space-client.ts";
-import { createSpaceCardRepo } from "../libs/atproto/pds/space-repo.ts";
+import { findSpace, putRecord, readFile, readRecord } from "../libs/atproto/pds/space-client.ts";
+import { createPrivateImages, createSpaceCardRepo } from "../libs/atproto/pds/space-repo.ts";
+import { createPublicImages } from "../libs/atproto/public-image.ts";
 
 const KEY = "3jzfcijpj2z2a";
 const PICTURE = "3jzfcijpj2z2p";
 const NOW = "2026-12-22T12:00:00.000Z";
+/** A record type of another app. */
+const ALBUM_COLLECTION = "com.example.album";
 const FIRST = "first words";
 const NEWER = "newer words";
 /** One black pixel. */
@@ -44,8 +50,24 @@ class Died extends Error {}
 /** What meets the next requests: called with each one's method before it is sent; `after` once it was answered. */
 type Meets = { before?(method: string): Promise<void>; after?(method: string): Promise<void> };
 
-/** A member with one card, a picture whose alternative text is its words, in the store `start`. */
-async function member(start: Place) {
+/** `WEBP` with an XMP chunk, as another app may have written it. */
+const WITH_XMP = (() => {
+  const chunk = (type: string, data: Uint8Array) => {
+    const head = Buffer.alloc(8);
+    head.write(type, "latin1");
+    head.writeUInt32LE(data.length, 4);
+    return Buffer.concat([head, data, Buffer.alloc(data.length % 2)]);
+  };
+  const flags = Buffer.alloc(10);
+  flags[0] = 0x04;
+  const body = [chunk("VP8X", flags), Buffer.from(WEBP).subarray(12), chunk("XMP ", Buffer.from("<x>made here</x>"))];
+  const all = Buffer.concat([Buffer.from(WEBP).subarray(0, 12), ...body]);
+  all.writeUInt32LE(all.length - 8, 4);
+  return new Uint8Array(all);
+})();
+
+/** A member with one card, a picture whose alternative text is its words, in the store `start`. `readers`: the real ones. */
+async function member(start: Place, bytes: Uint8Array = WEBP, readers = false) {
   const { did } = await newAccount();
   const direct = agentOf(did);
   const client = memberClient(direct, did);
@@ -74,16 +96,24 @@ async function member(start: Place) {
     update: async (...args) => (alive(), recorded.update(...args)),
     clear: async (...args) => (alive(), recorded.clear(...args)),
   };
+  const noAvatar = () => Promise.reject(new Error("no avatar here"));
+  const files = readers
+    ? pictureFiles({
+        public: createPublicImages({ fetch, fileFetch: fetch, identity, avatar: noAvatar }).readStored,
+        private: createPrivateImages(pdsCall).read,
+      })
+    : { read: () => Promise.resolve(bytes) };
   const moves: CardMoves = {
     stores,
-    files: { read: () => Promise.resolve(WEBP) },
+    files,
     narrowings,
     withdraw: () => Promise.resolve(true),
+    expect: () => Promise.resolve(true),
     held: () => true,
     now: () => NOW,
   };
 
-  const uploaded = await stores[start].uploadPicture(did, WEBP);
+  const uploaded = await stores[start].uploadPicture(did, bytes);
   if (!uploaded.ok) throw new Error("picture not uploaded");
   const picture = {
     $type: IMAGE_COLLECTION,
@@ -128,6 +158,15 @@ async function member(start: Place) {
     did,
     move: (level: Visibility | null, keep?: string) =>
       setCardVisibility(moves, did, KEY, keep ?? null, level, keep === undefined ? "member" : "choice"),
+    /** The CID the public record of the picture names for its file, and the file in the space as it is kept there. */
+    files: async () => {
+      const listed = await stores.public.listRecords(did, IMAGE_COLLECTION);
+      if (!listed.ok) throw new Error(listed.failure);
+      const space = await findSpace(client, did);
+      const named = uploaded.file.ref.$link;
+      const kept = space === undefined ? null : await readFile(client, space, named);
+      return { inRepo: listed.records.length, named, kept };
+    },
     /** The page job's try, until it has nothing left to do. */
     work: async () => {
       const pages = {
@@ -135,13 +174,16 @@ async function member(start: Place) {
         resume: () => Promise.resolve(true),
         sync: () => Promise.resolve(true),
       };
+      let owes = true;
       const rest = {
-        publish: () => Promise.resolve(true),
-        owed: () => Promise.resolve(false),
+        publish: async () => {
+          owes = (await moveLoosePictures({ stores, files, narrowings }, did)).ended !== "done";
+          return true;
+        },
+        owed: () => Promise.resolve(owes),
         active: () => Promise.resolve(true),
       };
-      const dropAvatar = () => Promise.reject(new Error("no avatar here"));
-      return finishPage({ moves, pages, ...rest, dropAvatar }, did);
+      return finishPage({ moves, pages, ...rest, dropAvatar: noAvatar }, did);
     },
     meet: (next: Meets) => {
       meets = next;
@@ -183,6 +225,25 @@ async function member(start: Place) {
         record: { $type: "com.example.note", text: "aside" },
         validate: false,
       }),
+    /** Another app keeps the picture in a record of its own: by its `file`, or by the `address` of Unset's record. */
+    pinElsewhere: async (by: "file" | "address") => {
+      const picture = by === "file" ? { file: uploaded.file } : { subject: image };
+      const record = { $type: ALBUM_COLLECTION, picture };
+      await direct.com.atproto.repo.createRecord({ repo: did, collection: ALBUM_COLLECTION, record, validate: false });
+    },
+    albums: async () => {
+      const { data } = await direct.com.atproto.repo.listRecords({ repo: did, collection: ALBUM_COLLECTION });
+      return data.records.map(({ uri, cid, value }) => ({ uri, cid, value }));
+    },
+    /** What the PDS answers anyone, signed in to nothing, who asks for the picture's file: null when it has none. */
+    fileForAnyone: async () => {
+      const query = new URLSearchParams({ did, cid: uploaded.file.ref.$link });
+      const answer = await fetch(`${PDS}/xrpc/com.atproto.sync.getBlob?${query.toString()}`);
+      if (answer.ok) return new Uint8Array(await answer.arrayBuffer());
+      const { error } = (await answer.json()) as { error?: string };
+      if (error !== "BlobNotFound") throw new Error(`getBlob answered ${answer.status} ${error}`);
+      return null;
+    },
     /** Another app puts other words in the copy in `place`, by the PDS's own call; false when there is none. */
     changeElsewhere: async (place: Place): Promise<boolean> => {
       const space = place === "private" ? await findSpace(client, did) : undefined;
@@ -205,6 +266,31 @@ async function member(start: Place) {
       else await putRecord(client, space, at, record);
       return true;
     },
+    /** Another app deletes the repo's page, and the member has the profile `record`, if any. */
+    losePage: async (record?: { $type: string; displayName: string }) => {
+      if (record !== undefined)
+        await direct.com.atproto.repo.putRecord({
+          repo: did,
+          collection: PROFILE_COLLECTION,
+          rkey: "self",
+          record,
+          validate: false,
+        });
+      await direct.com.atproto.repo.deleteRecord({ repo: did, collection: PAGE_COLLECTION, rkey: "self" });
+    },
+    repoRecords: async (collection: string) => {
+      const read = await stores.public.listRecords(did, collection);
+      if (!read.ok) throw new Error("not read back");
+      return read.records;
+    },
+    head: async () => {
+      const read = await stores.public.latestCommit(did);
+      if (!read.ok) throw new Error("not read back");
+      return read.cid;
+    },
+    /** The card, sent to the repo by a change that read it at `head`. */
+    publishLate: (head: string) =>
+      stores.public.applyWrites(did, [{ op: "create", collection: CARD_COLLECTION, rkey: KEY, record: card }], head),
     copyIn,
     /** The words of each copy there is, how often each page names the card, and the pictures left in the repo. */
     now: async () => {
@@ -247,6 +333,9 @@ async function requestsOf(move: Move): Promise<readonly string[]> {
   m.meet({ before: (method) => Promise.resolve(void sent.push(method)) });
   expect(await m.move(move.level)).toMatchObject({ ok: true });
   m.restart();
+  // The page job takes the picture out of the repo afterwards.
+  expect(await m.now()).toEqual({ ...moved(move, FIRST), publicPictures: 1 });
+  expect(await m.work()).toBe("done");
   expect(await m.now()).toEqual(moved(move, FIRST));
   return sent;
 }
@@ -333,6 +422,49 @@ describe.each(MOVES)("a card on its way $name", (move) => {
   }, 300_000);
 });
 
+describe("the picture of a card that left the repo", () => {
+  test.each([
+    ["as Unset writes one", WEBP],
+    ["with metadata of another app", WITH_XMP],
+  ])(
+    "%s is the same file in the space once the repo has none",
+    async (_name, bytes) => {
+      const m = await member("public", bytes, true);
+      expect(await m.move("only-me")).toMatchObject({ ok: true });
+      expect(await m.files()).toMatchObject({ inRepo: 1 });
+      expect(await m.work()).toBe("done");
+      const { inRepo, named, kept } = await m.files();
+      expect(inRepo).toBe(0);
+      if (kept === null) throw new Error("no file in the space");
+      expect(await bytesMatchCid(named, kept)).toBe(true);
+      expect(Buffer.from(kept).equals(bytes)).toBe(true);
+    },
+    60_000,
+  );
+});
+
+describe("a record of another app that uses the picture of a card that left the repo", () => {
+  test.each([
+    ["names its file, which anyone can still read", "file", true],
+    ["names the address of Unset's record, and the file goes with that", "address", false],
+  ] as const)(
+    "is left as it is when it %s",
+    async (_name, by, readable) => {
+      const m = await member("public", WITH_XMP, true);
+      await m.pinElsewhere(by);
+      const before = await m.albums();
+      expect(before).toHaveLength(1);
+      expect(await m.fileForAnyone()).toEqual(WITH_XMP);
+      expect(await m.move("only-me")).toMatchObject({ ok: true });
+      expect(await m.work()).toBe("done");
+      expect(await m.files()).toMatchObject({ inRepo: 0 });
+      expect(await m.albums()).toEqual(before);
+      expect(await m.fileForAnyone()).toEqual(readable ? WITH_XMP : null);
+    },
+    60_000,
+  );
+});
+
 describe("a look saved on a page", () => {
   test("goes from its earlier record into the page, and stays there while the page's card moves away and back", async () => {
     const m = await member("public");
@@ -369,5 +501,31 @@ describe("a look saved on a page", () => {
     expect(aside).toBe(2);
     expect(await m.page()).toMatchObject({ style: { typography: "mono" } });
     expect(await m.now()).toMatchObject({ public: FIRST, listed: [1, 0] });
+  });
+});
+
+describe("a private card closed again while the repo has no page", () => {
+  const PROFILE = { $type: PROFILE_COLLECTION, displayName: "Owner" };
+
+  test("moves the head with the profile as it is, so a card still on its way there is refused", async () => {
+    const m = await member("private");
+    await m.losePage(PROFILE);
+    const [head, profile] = [await m.head(), await m.repoRecords(PROFILE_COLLECTION)];
+    expect(await m.move("only-me")).toMatchObject({ ok: true });
+    // The PDS makes a commit of a write that changes nothing: were it to skip one, nothing would refuse the card.
+    expect(await m.head()).not.toBe(head);
+    expect(await m.publishLate(head)).toEqual({ ok: false, failure: "conflict" });
+    expect(await m.repoRecords(PROFILE_COLLECTION)).toEqual(profile);
+    expect(await m.repoRecords(PAGE_COLLECTION)).toEqual([]);
+    expect(await m.now()).toMatchObject({ public: undefined, private: FIRST, listed: [0, 1] });
+  });
+
+  test("without a profile, a change that read the page is refused since the page went", async () => {
+    const m = await member("private");
+    const head = await m.head();
+    await m.losePage();
+    expect(await m.move("only-me")).toMatchObject({ ok: true });
+    expect(await m.publishLate(head)).toEqual({ ok: false, failure: "conflict" });
+    expect(await m.repoRecords(PAGE_COLLECTION)).toEqual([]);
   });
 });

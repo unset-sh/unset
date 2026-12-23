@@ -241,6 +241,7 @@ describe("a member being erased", () => {
           await resume.promise;
           return { ok: true, value: { visibility: "public" } };
         },
+        listRecords: async () => ({ ok: true, records: [] }),
         applyWrites: async () => ({ ok: false, failure: "pds_unreachable" }),
       },
       narrowings: createPageNarrowings(pool),

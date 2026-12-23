@@ -227,7 +227,7 @@ test("what chat did not take of a block is on record, and the graph job's visit 
   expect(await on.graph.block(FRIEND, ELSE)).toEqual({ ok: true, value: { waiting: true } });
   const left = () =>
     postgres.sql(name, `SELECT concat(action, ' ', attempt) FROM app.access_ended WHERE actor = '${FRIEND}'`);
-  expect(await left()).toBe("block last");
+  expect(await left()).toBe("block §last");
   takes = true;
   await postgres.sql(name, `UPDATE app.graph_due SET due_at = now() WHERE did = '${FRIEND}'`);
   await on.visit(FRIEND, new AbortController().signal);

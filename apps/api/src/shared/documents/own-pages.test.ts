@@ -19,6 +19,7 @@ const settled = {
     clear: () => Promise.reject(new Error("no change is unfinished")),
   },
   moveInside: () => Promise.reject(new Error("no card has to move")),
+  readPicture: () => Promise.reject(new Error("no picture is put back")),
 };
 
 const space = {
@@ -82,6 +83,8 @@ describe("a new card whose key is taken in the member's other store", () => {
     cards: [{ uri: `at://${DID}/sh.unset.card/${KEY}` }],
     createdAt: "2026-10-01T00:00:00.000Z",
   });
+  /** A public page with nothing on it. */
+  const OPEN = { $type: "sh.unset.actor.page", visibility: "public", createdAt: "2026-10-01T00:00:00.000Z" };
   const store = (page: unknown) =>
     ({
       latestCommit: async () => ({ ok: true, cid: CID }),
@@ -93,7 +96,7 @@ describe("a new card whose key is taken in the member's other store", () => {
     }) as unknown as CardRepo;
 
   test.each([
-    ["the personal space", { public: store(null), private: store(listing("owner-only")) }],
+    ["the personal space", { public: store(OPEN), private: store(listing("owner-only")) }],
     ["the repo", { public: store(listing("owner-only")), private: store(null) }],
   ])("%s, is a conflict and is not made again", async (_where, stores) => {
     const result = await saveOwnedPages(
@@ -106,7 +109,7 @@ describe("a new card whose key is taken in the member's other store", () => {
   });
 
   /** A store whose page lists nothing, which answers `card` when asked for the key itself, and takes a save. */
-  const answering = (card: CardLoad, page: unknown = null) => {
+  const answering = (card: CardLoad, page: unknown = OPEN) => {
     const written: string[] = [];
     const repo = {
       ...store(page),
@@ -122,11 +125,13 @@ describe("a new card whose key is taken in the member's other store", () => {
   const NONE: CardLoad = { ok: false, failure: "not_found" };
   const closed = { $type: "sh.unset.actor.page", visibility: "only-me", createdAt: "2026-10-01T00:00:00.000Z" };
   const create = { rkey: "", cid: "", key: KEY, audience: "public", text: "Mine" } as const;
-  const save = (open: CardRepo, own: CardRepo, draft: DocumentDraft = create) =>
-    saveOwnedPages({ public: open, private: own, ...settled }, DID, [draft], "2026-12-22T00:00:00.000Z");
+  const save = (open: CardRepo, own: CardRepo, draft: DocumentDraft = create, firstPage = false) => {
+    const stores = { public: open, private: own, ...settled };
+    return saveOwnedPages(stores, DID, [draft], "2026-12-22T00:00:00.000Z", undefined, undefined, undefined, firstPage);
+  };
 
   test.each([
-    ["the personal space", null],
+    ["the personal space", OPEN],
     ["the repo", closed],
   ])("%s, on no page, is a conflict all the same", async (where, page) => {
     const [empty, holding] = [answering(NONE, page), answering({ ok: true, value: card, cid: CID })];
@@ -151,6 +156,13 @@ describe("a new card whose key is taken in the member's other store", () => {
       loadPage: async () => ({ ok: false, failure: "scope_missing" }),
     };
     expect(await save(open.repo, unpermitted)).toMatchObject({ saved: [{ rkey: KEY, index: 0 }] });
+    // But not a first page: a page the member closed may be there.
+    const pageless = answering(NONE, null);
+    expect(await save(pageless.repo, unpermitted, create, true)).toMatchObject({
+      saved: [],
+      conflicts: [{ index: 0 }],
+    });
+    expect(pageless.written).toEqual([]);
   });
 
   test("an edit of a card that is there needs no answer from the other store about it", async () => {
@@ -162,4 +174,39 @@ describe("a new card whose key is taken in the member's other store", () => {
     const edit = { rkey: KEY, cid: CID, audience: "public", text: "Mine, again" } as const;
     expect(await save(open.repo, own.repo, edit)).toMatchObject({ saved: [{ rkey: KEY, index: 0 }] });
   });
+});
+
+test("a deletion that another change replaced before it was sent is not sent", async () => {
+  const KEY = "3jzfcijpj2z2a";
+  const page = { $type: "sh.unset.actor.page", cards: [{ uri: `at://${DID}/sh.unset.card/${KEY}` }] };
+  let sent = 0;
+  const store = (value: unknown) =>
+    ({
+      latestCommit: async () => ({ ok: true, cid: CID }),
+      loadPage: async () => ({ ok: true, value }),
+      loadCard: async () => ({ ok: true, value: { content: {} }, cid: CID }),
+      applyWrites: async () => {
+        sent += 1;
+        return { ok: true, records: [] };
+      },
+    }) as unknown as CardRepo;
+  const row = { version: "1", state: "moving", rev: null } as const;
+  const result = await saveOwnedPages(
+    {
+      public: store(page),
+      private: store(space),
+      ...settled,
+      narrowings: {
+        ...settled.narrowings,
+        begin: async (_did, ask) => ({ ...ask, ...row }),
+        update: async () => null,
+        clear: async () => {},
+      },
+    },
+    DID,
+    [{ rkey: KEY, cid: CID, delete: true }],
+    "2026-12-02T00:00:00.000Z",
+  );
+  expect(sent).toBe(0);
+  expect(result).toMatchObject({ deleted: [], conflicts: [{ rkey: KEY, index: 0 }] });
 });

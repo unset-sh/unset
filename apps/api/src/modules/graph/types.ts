@@ -254,10 +254,18 @@ export type Hidden = { readonly blocked: ReadonlySet<string>; readonly muted: Re
 
 export const SIDE = { follow: FOLLOW, friend: FRIEND } as const;
 
+/**
+ * The id of a friendship in `value`, which the other person may have written: a data server keeps any text. One of
+ * other characters than these is none, so what is noted of it always fits (libs/postgres/access-ended.ts).
+ */
 export const idOf = (value: unknown): string | undefined => {
   const id = field(value, "requestId");
-  return typeof id === "string" && id.length > 0 && id.length <= 128 ? id : undefined;
+  return typeof id === "string" && /^[\x20-\x7e]{1,128}$/.test(id) ? id : undefined;
 };
+const DATE = /^\d{4}-\d\d-\d\dT[\d:.]{5,24}(?:Z|[+-]\d\d:\d\d)$/;
+/** `at`, a date somebody else wrote, as the member's own record takes it: `now` when it is later, or is none. */
+export const datedBy = (at: string, now: string): string =>
+  DATE.test(at) && Date.parse(at) <= Date.parse(now) ? at : now;
 export const endingsFirst = <T extends { readonly value: unknown }>(records: readonly T[]): T[] =>
   [...records].sort(
     (a, b) => Number(field(b.value, "kind") === "friend-ended") - Number(field(a.value, "kind") === "friend-ended"),

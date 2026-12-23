@@ -374,7 +374,9 @@ only store is its own memory, holding the one set to end (`oauth-client.ts` `end
 the stored set is touched:
 
 1. Read the sign-in's state without spending it. None: `expired`.
-2. Compare the browser's nonce. Another browser: `state_mismatch`, and the one that started it can still finish.
+2. Compare the browser's nonce. Another browser, or one without a nonce: `state_mismatch`, and the state is deleted, so
+   that sign-in is over everywhere. The server sent the answer to one browser; whoever is handed its address must not
+   finish it in the browser that started it. Only who knows the state, 128 random bits, can end a sign-in so.
 3. Take the state in one statement, so of two equal answers one goes on, and exchange the code. The new set is in memory.
 4. The account is the one the handle named, else `account_mismatch`.
 5. Ask the member's PDS, with the new set, to list their private space, which membership needs. Left out by the member:
@@ -393,13 +395,16 @@ the stored set is touched:
    transaction asks again whether this sign-in is still the browser's open one and its session is still there
    (`app.admits_grant`), so one that was overtaken since step 7 stores nothing. It locks the browser, then the member,
    then the session, the order a deletion takes them in.
-9. Let go of the turn, end the old set at its server and delete its row there.
+9. Let go of the turn, end the old set at its server and delete its row there. Others that still wait are the hourly
+   cleanup's: a sign-in asks for one.
 
 **A browser has one sign-in open** (`auth/sign-in-attempts.ts`), so two answers under way cannot give it two accounts,
 whichever lands last. Web keeps one nonce for the browser (an hour after its last visit to the form), and
 every start names itself under the nonce's hash in `auth.verification`. A start ends the sign-in open before it. When
 that one has made a session the start does not bring, its form was sent before the browser had the session, and nothing
-in it says whether the browser has it by now. The session's first use does (`auth.session` `arrived`). One not used yet
+in it says whether the browser has it by now. The session's first use that names the browser does (`auth.session`
+`arrived`): the header `browser-nonce`, which web sends when it asks who is there. A read of the API itself and a request
+without the header change nothing here (`made` and `used` in `auth/index.ts`). One not used yet
 ends there: its answer was still on the way. One in use stays, and a start without any session is refused as
 `already_signed_in`: it was late, and whoever is signed in signs out first. Between the answer and its first use lies
 one redirect (`/auth/callback` to `/setup/continue`), and a start that lands just then still wins, before anyone was
@@ -415,7 +420,8 @@ nothing of each other. The first use of a session settles it (`arrive`), as web 
   it was shown first, and a start that comes late is refused as `already_signed_in`.
 - When a session of that nonce is in use already, this one's answer has just taken its place in the browser. For another
   account both end, and the browser is signed out; for the same member the earlier one ends. A start keeps the session it
-  comes from beside its name (`using`), so this holds while the member reconnects or signs in again for a permission.
+  comes from beside its name (`using`), so this holds while the member reconnects or signs in again for a permission. The
+  session a member signed in again from ends so too: web signs it out at the callback, and this does when that failed.
 
 What remains: an answer that lands before the other session's first use replaces it unseen, and one whose session
 ended leaves the browser signed out. The session whose cookie was replaced then has no browser. It is listed
@@ -442,10 +448,16 @@ yet. A last sign-out meanwhile therefore leaves the member's grant in place; the
 session and ends the grant.
 
 A failure whose outcome nobody knows, such as a lost answer to the write of step 8, ends neither set: the row in
-`app.replaced_grant` exists exactly when the new one is stored. The cleanup asks a server that is away again every hour, those longest without a try first and at most 50 in one run; it
-notes the try before it makes it, so servers that never answer do not keep the others from their turn. A last sign-out
+`app.replaced_grant` exists exactly when the new one is stored. The cleanup asks a server that is away again every hour,
+at most 50 in one run. It shares them out: one for each server (`server`, the issuer), then a second for each, and at one
+server likewise for each account; the server and the grant longest without a try come first. It
+notes the try before it makes it, so servers that never answer do not keep the others from their turn. Somebody with
+many host names can still take many turns, as each is a server of its own here.
+
+At most five grants of one account wait. When another comes, the oldest is forgotten in the same statement and stays valid
+at its server until that server ends it; `oauth.grants_given_up` counts them. A last sign-out
 puts its set there too (`retire`) before it asks the server, outside the account's turn: a set whose server is away can
-only be ended from then on, never used. An account's deletion asks for each once and keeps none.
+only be ended from then on, never used. An account's deletion asks for each once and keeps none, so nothing of a deleted member waits here.
 
 **A set is selected for at most seven days, and removed at the next hourly pass**, before that pass asks any server. So
 the row is gone within about an hour of its time, or once the passes are back.
@@ -669,7 +681,7 @@ Four tables remember what is left; the queue holds DIDs and nothing else.
 | ---------------------- | ---------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
 | `appview.page_change`  | Look at this page                                                                              | A try that began after the last ask found it right                 |
 | `app.page_narrowing`   | A change to fewer people is unfinished, or was finished                                        | [Its own states](domains.md#changes-to-fewer-people)               |
-| `app.page_unpublished` | The audiences' copies may differ from the page                                                 | [A publication finished](domains.md#copies-the-audiences-are-owed) |
+| `app.page_unpublished` | The audiences' copies may differ from the page, or a picture is still to leave the repo        | [A publication finished](domains.md#copies-the-audiences-are-owed) |
 | `app.access_ended`     | What a member ended is not in the records yet, or a list someone was put on is not checked yet | [The records say the same](#what-a-member-ended)                   |
 
 ```mermaid
@@ -693,6 +705,12 @@ flowchart TD
 - **Nothing is let go.** From the eighth try `page.stuck` is logged as an error at each one, and `pagesStuck` in `/health`
   counts the pages that have come that far. The page is done as soon as what stood in its way is gone. `owed_since` says
   since when it is owed something, and `pagesOldestS` is the age of the oldest, so looks that fail show too.
+- **A page with only pictures left** to take out of the public repo ([Pictures of a moved
+  card](domains.md#pictures-of-a-moved-card)) is tried like any other for a day, as the cause may pass. From the 30th try
+  it is tried a day later, then twice as long each time up to 32 days, and is no longer in `pagesStuck` and
+  `pagesOldestS`. It never logs `page.stuck`; `page.pictures_public` says how many pictures stay and why, and
+  `page.sync_failed` for how long. A save or anything
+  else that asks for the page has it tried at once. The member's pictures page says which picture is still public.
 - **A member with no session** has nothing done with their grant. Their page's level is read in public, and when nothing
   private is left to do the row goes. A change to fewer people or a publication that is owed waits for their next sign-in,
   logged as `page.sync_waits`. The try notes that in `sign_in_awaited`, and only then are `pagesStuck` and `pagesOldestS`
@@ -820,6 +838,12 @@ is kept out by a row, `modules/graph/removals.ts` finishes it, and `libs/postgre
 - Which record the member meant is read before the ask is recorded and kept in the row's `record`. Every try leaves any
   other record alone, whatever its date. The read waits two seconds at most; without it a record made after the ask is
   another.
+- What the other person writes never decides who stays on the member's list. A data server keeps any id and any date, so an
+  id is taken only when it is 1 to 128 printable ASCII characters (`idOf` in `modules/graph/types.ts`), and a date later
+  than now, or none, becomes now in the member's own record (`datedBy`).
+- Ending a friendship or a request also ends every approval of the two that is still in the member's journal, under
+  whichever id (`endEvery` in `modules/graph/friendships.ts`).
+- One ending that throws holds up no other of the same visit.
 - Asking again for an unfollow whose own record is gone keeps the record named before, so the other member's list is still
   seen to. A block or unfollow asked for again also keeps that the other person is still to be told (`TO_TELL` in
   `contracts.ts`), unless it is about another record. When the two run at the same moment, the earlier one notes it with
@@ -845,13 +869,15 @@ is kept out by a row, `modules/graph/removals.ts` finishes it, and `libs/postgre
 - Whoever is put back on a followers list for a newer follow found in their records is so only when that follow is accepted
   and has a date that can be read (`followsSince` in `modules/graph/ended.ts`).
 - A follow made in another app after an unfollow, before that is finished, is a `conflict`: the record stays, and through
-  unset it counts for nothing until the member follows, or unfollows, again.
+  unset it counts for nothing until the member follows, or unfollows, again. A friendship is the same, and the other person
+  is off the friends list. The answer is `waiting`, not done, and each visit tries again.
 - A friendship that ended is `settling` once the member's own records say so, by the id of its request, until the other
   member's records do. A new request is a new friendship and is not held up. The other member's visit ends their side
   from the row when the notice did not.
 - A block is three rows in one transaction: the block, the member's unfollow and the end of the friendship. Each is
   finished by itself. While the block's row stands every read of who is blocked counts it, so it hides what a recorded
-  block hides and in the same direction. The blocked person's new follow or request looks sent, as after the block.
+  block hides and in the same direction. The blocked person's new follow or request is answered as anyone else's, as after the block: by the member's
+  setting for requests, and by whether their server can be reached.
 - An unblock finishes the block first, and then brings back what it always did.
 - The chat side of a block follows once the person is off every list, in the same turn. Until chat has it the block's row
   stands with nothing else left to do, and the member's visits ask chat again. The member hears that the block holds and

@@ -72,6 +72,8 @@ export const replacedGrant = app.table(
     storedJwe: jwe("stored_jwe"),
     /** When the hourly cleanup last asked the server to end it: the ones longest without a try go first. */
     triedAt: timestamp("tried_at", { withTimezone: true, mode: "date" }),
+    /** The issuer that gave it, so a server with many here gets no more tries than another. Null where it did not open. */
+    server: text(),
   },
   (table) => [check("replaced_grant_one_value", sql`num_nonnulls(${table.jwe}, ${table.storedJwe}) = 1`)],
 );

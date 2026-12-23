@@ -4,7 +4,7 @@
 // its own row here, not to the row it came from. One that did not open is kept as it was, sealed to that row, and may
 // open later: with the key ring corrected, or in a copy that has the key.
 // A grant is asked for until KEPT_DAYS are over and never after. It is deleted by the first hourly pass from then on.
-import { and, asc, count, eq, isNotNull, lte, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, isNotNull, lte, sql } from "drizzle-orm";
 import { compile, createDb, replacedGrant } from "@unset-sh/db";
 import type { JweSealer } from "@unset-sh/seal";
 import type { Did } from "../../shared/identity/index.ts";
@@ -20,12 +20,13 @@ const KEPT_DAYS = 7;
 export type ReplacedGrant<V> = { readonly id: string; readonly did: Did; readonly open: () => Promise<V> };
 
 export type ReplacedGrantStore<V> = {
-  /** Every grant of `did` that is still to end and within its time. */
-  of(did: Did): Promise<readonly ReplacedGrant<V>[]>;
+  /** The grants of `did` that are still to end and within their time, the newest first: all, or at most `limit`. */
+  of(did: Did, limit?: number): Promise<readonly ReplacedGrant<V>[]>;
   /**
    * At most `limit` grants to end now, within their time and out of use for over a minute: younger ones are their own
-   * sign-in's or sign-out's to end. The longest without a try come first, and each counts as tried from here on, so one
-   * whose server is away does not keep the others from their turn.
+   * sign-in's or sign-out's to end. They are shared out: one for each server, then a second for each, and at one server
+   * likewise for each account, so none with many here keeps the others from their turn. The server and the grant longest
+   * without a try come first, and each counts as tried from here on.
    */
   due(limit: number): Promise<readonly ReplacedGrant<V>[]>;
   ended(id: string): Promise<void>;
@@ -63,24 +64,58 @@ export function createReplacedGrantStore<V>(options: {
     return { id, did, open };
   };
   return failingAsStore({
-    async of(did) {
-      const mine = and(eq(replacedGrant.did, did), inTime);
-      return (await compile<Row[]>(pool, db.select(columns).from(replacedGrant).where(mine))).map(grantOf);
+    async of(did, limit) {
+      const mine = db
+        .select(columns)
+        .from(replacedGrant)
+        .where(and(eq(replacedGrant.did, did), inTime))
+        .orderBy(desc(replacedGrant.replacedAt), asc(replacedGrant.id));
+      return (await compile<Row[]>(pool, limit === undefined ? mine : mine.limit(limit))).map(grantOf);
     },
     async due(limit) {
+      const waiting = and(sql`${replacedGrant.replacedAt} < now() - interval '1 minute'`, inTime);
+      const since = sql`greatest(${replacedGrant.triedAt}, ${replacedGrant.replacedAt})`;
+      // One that did not open names no server, and counts for its account alone.
+      const server = sql<string>`coalesce(${replacedGrant.server}, ${replacedGrant.did})`;
+      const byAccount = db.$with("by_account").as(
+        db
+          .select({
+            id: replacedGrant.id,
+            server: server.as("server"),
+            since: sql`${since}`.as("since"),
+            serverTried: sql`max(${replacedGrant.triedAt}) OVER (PARTITION BY ${server})`.as("server_tried"),
+            turn: sql`row_number() OVER (PARTITION BY ${server}, ${replacedGrant.did} ORDER BY ${since}, ${replacedGrant.id})`.as(
+              "turn",
+            ),
+          })
+          .from(replacedGrant)
+          .where(waiting),
+      );
+      const { turn, since: waits, id, serverTried } = byAccount;
+      const shares = db.$with("shares").as(
+        db
+          .select({ id })
+          .from(byAccount)
+          .orderBy(
+            sql`row_number() OVER (PARTITION BY ${byAccount.server} ORDER BY ${turn}, ${waits}, ${id})`,
+            sql`${serverTried} NULLS FIRST`,
+            waits,
+            id,
+          )
+          .limit(limit),
+      );
+      // Locked apart from the choice, which window functions rule out. A row another pass is trying is left to it.
       const next = db.$with("next").as(
         db
           .select({ id: replacedGrant.id })
           .from(replacedGrant)
-          .where(and(sql`${replacedGrant.replacedAt} < now() - interval '1 minute'`, inTime))
-          .orderBy(sql`greatest(${replacedGrant.triedAt}, ${replacedGrant.replacedAt})`, asc(replacedGrant.id))
-          .limit(limit)
+          .where(and(sql`${replacedGrant.id} IN (SELECT id FROM ${shares})`, waiting))
           .for("update", { skipLocked: true }),
       );
       const rows = await compile<Row[]>(
         pool,
         db
-          .with(next)
+          .with(byAccount, shares, next)
           .update(replacedGrant)
           .set({ triedAt: sql`now()` })
           .where(sql`${replacedGrant.id} IN (SELECT id FROM ${next})`)

@@ -55,6 +55,7 @@ const admit = async (did: Did) => ({
 const deps = {
   replaced,
   pending: nothing,
+  abandon: async () => undefined,
   exchange: nothing,
   endSaved: nothing,
   askForSpaces: nothing,
@@ -86,6 +87,56 @@ function callback(appState: string | undefined, spaces: SpacesAnswer = "allowed"
 }
 
 describe("grant", () => {
+  test("a deletion asks for the end of five at once and forgets all, those too that wait from an earlier release", async () => {
+    const olds = Array.from({ length: 12 }, (_, n) => ({
+      id: String(n),
+      did: DID,
+      open: async () => ({}) as SavedSession,
+    }));
+    const [asked, forgotten]: [string[], string[]] = [[], []];
+    const grant = createGrant({
+      ...deps,
+      client: {} as GrantOptions["client"],
+      replaced: { ...replaced, of: async () => olds, ended: async (id: string) => void forgotten.push(id) },
+      endSaved: async (did) => {
+        asked.push(did);
+        throw new Error("the server did not end the grant");
+      },
+    });
+    await grant.end(DID, AbortSignal.timeout(5_000));
+    expect(asked).toHaveLength(5);
+    expect(forgotten.toSorted()).toEqual(olds.map(({ id }) => id).toSorted());
+  });
+
+  // Its server may be slow, and an account can have several waiting: those are the hourly cleanup's.
+  test("a sign-in asks for the end of the one grant it replaced", async () => {
+    const olds = Array.from({ length: 200 }, (_, n) => ({
+      id: String(n),
+      did: DID,
+      open: async () => ({}) as SavedSession,
+    }));
+    const asked: string[] = [];
+    const grant = createGrant({
+      ...deps,
+      client: {} as GrantOptions["client"],
+      pending: async () => sealed(NONCE),
+      exchange: async () => ({
+        did: DID,
+        saved: () => ({}) as SavedSession,
+        fetchHandler: nothing,
+        end: async () => undefined,
+      }),
+      askForSpaces: async () => "allowed",
+      replaced: { ...replaced, of: async (_did: Did, limit?: number) => olds.slice(0, limit) },
+      endSaved: async (did) => {
+        asked.push(did);
+        throw new Error("the server did not end the grant");
+      },
+    });
+    expect((await grant.finish(new URLSearchParams("code=c"), NONCE, admit)).ok).toBe(true);
+    expect(asked).toEqual([DID]);
+  });
+
   test("start_waits_for_a_handle_no_longer_than_its_deadline_and_leaves_the_lookup_to_others", async () => {
     let answer: (texts: readonly string[]) => void = () => undefined;
     const texts = new Promise<readonly string[]>((resolve) => (answer = resolve));
