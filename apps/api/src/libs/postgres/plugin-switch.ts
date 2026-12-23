@@ -1,4 +1,4 @@
-// Whether one package of a plugin may run (migration 20261223033652_plugin_switch), as `backend`, which only reads it: the
+// Whether one package of a plugin may run (migration 20261223042300_plugin_switch), as `backend`, which only reads it: the
 // one approved last, while the plugin is not switched off for everyone. An operator writes the rows (packages/db/src/plugin-switch-cli.ts). Read at every check and never kept, so a switch
 // holds in every API process from its next check on.
 import { createDb } from "@unset-sh/db";
