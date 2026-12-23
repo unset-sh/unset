@@ -263,7 +263,9 @@ the trusted edge, which replaces incoming forwarded headers.
 
 ## Adopting Podman, Quadlet, Ansible or OpenTofu
 
-None of these is implemented here yet. Before adopting one:
+None of these is implemented in this repository. The machines of the
+[K3s staging](environments/k3s-staging/README.md) are made with OpenTofu and set up with Ansible, in the private
+infrastructure repositories. Before adopting one here:
 
 - Podman adoption needs verification of rootless users/UIDs, volume permissions, networks, secrets and `include`. Quadlet/systemd additionally needs target-host startup/restart/reboot behavior; Compose validation proves none of these.
 - Ansible changes require scoped inventory, pinned collections, idempotent tasks and recovery; check/diff can reveal secrets and cannot prove safe execution. OpenTofu work uses `tofu`, reviewed providers and a plan; state/saved plans may contain secrets and do not authorize apply.
