@@ -3,7 +3,7 @@
 // asked of the same row. No account is stored with it.
 import { compile, createDb } from "@unset-sh/db";
 import { sql } from "drizzle-orm";
-import type { PictureHashes } from "../../modules/image/contracts.ts";
+import { pictureHashes, type PictureHashes } from "../../modules/image/contracts.ts";
 import type { Pool } from "./pool.ts";
 import { untilAbort } from "./until-abort.ts";
 
@@ -20,12 +20,16 @@ export function createPictureHashes(
   const db = createDb(pool);
   return {
     async get(file) {
-      const [row] = await db.execute<{ pdqs: Parameters<PictureHashes["keep"]>[1] }>(sql`
+      const [row] = await db.execute<{ pdqs: unknown }>(sql`
         WITH seen AS (
           UPDATE app.picture_hash SET seen_on = CURRENT_DATE
            WHERE file = decode(${file}, 'hex') AND seen_on < CURRENT_DATE - ${SEEN_EVERY_DAYS}::int)
         SELECT pdqs FROM app.picture_hash WHERE file = decode(${file}, 'hex')`);
-      return row?.pdqs;
+      const pdqs = pictureHashes(row?.pdqs);
+      // One that is no answer of the worker goes, so that the file is hashed again and its hashes take the place.
+      if (row !== undefined && pdqs === undefined)
+        await db.execute(sql`DELETE FROM app.picture_hash WHERE file = decode(${file}, 'hex')`);
+      return pdqs;
     },
     async keep(file, pdqs) {
       await db.execute(sql`

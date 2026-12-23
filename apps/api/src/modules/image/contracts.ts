@@ -2,6 +2,23 @@ import type { Did } from "../../shared/identity/index.ts";
 import type { Pixels } from "../../shared/records/image.ts";
 import type { Pdq } from "./safety.ts";
 
+/** A PDQ hash as the image worker writes one. */
+const PDQ = /^[0-9a-f]{64}$/;
+
+/**
+ * `value` when it is what the image worker answers for a picture, and undefined for anything else: one to three hashes,
+ * each with a whole quality from 0 to 100. Fewer would match no list, and so clear a picture nobody hashed.
+ */
+export function pictureHashes(value: unknown): readonly Pdq[] | undefined {
+  if (!Array.isArray(value) || value.length < 1 || value.length > 3) return undefined;
+  const pdqs = value.flatMap((entry: unknown) => {
+    const { hash, quality } = (entry ?? {}) as { readonly hash?: unknown; readonly quality?: unknown };
+    const usable = typeof hash === "string" && PDQ.test(hash) && Number.isInteger(quality);
+    return usable && Number(quality) >= 0 && Number(quality) <= 100 ? [{ hash, quality: Number(quality) }] : [];
+  });
+  return pdqs.length === value.length ? pdqs : undefined;
+}
+
 /** A library image's file, read from its owner's PDS (libs/atproto/public-image.ts). */
 export type LibraryImagesPort = {
   read(
