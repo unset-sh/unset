@@ -39,7 +39,6 @@ const PUBLIC_ROUTES = [
   "POST /chat-door/space-copies",
   "POST /chat-door/space-copies/read",
   "POST /chat-door/space-copies/status",
-  "POST /internal/plugin-worker/session",
   "POST /mcp",
   "POST /visitor-reports",
   "POST /xrpc/com.atproto.space.confirmRegistration",

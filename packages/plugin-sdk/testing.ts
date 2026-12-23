@@ -59,8 +59,6 @@ export function fakeCore(options: FakeCoreOptions) {
     if (!isOperation(operation) || !manifest.operations.includes(operation)) return refuse("undeclared");
     if (!granted.has(operation)) return refuse("denied");
     switch (operation) {
-      case "sh.unset.plugin.event.hourly":
-      case "sh.unset.plugin.event.daily":
       case "sh.unset.plugin.event.profileChanged":
         return refuse("undeclared");
       case "sh.unset.plugin.profile.read": {

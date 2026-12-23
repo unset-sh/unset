@@ -223,8 +223,6 @@ secrets:
     file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/valkey-queue.conf
   valkey_queue_api_password:
     file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/valkey-queue-api-password
-  valkey_queue_worker_password:
-    file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/valkey-queue-worker-password
   image_worker_tls_cert:
     file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/image-worker.crt
   image_worker_tls_key:
@@ -245,12 +243,6 @@ secrets:
     file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/chat-erase-signing-key
   chat_door_signing_key:
     file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/chat-door-signing-key
-  plugin_worker_signing_key:
-    file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/plugin-worker-signing-key
-  plugin_worker_tls_cert:
-    file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/plugin-worker.crt
-  plugin_worker_tls_key:
-    file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/plugin-worker.key
   synapse_signing_key:
     file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/synapse-signing-key
   synapse_macaroon_secret_key:
