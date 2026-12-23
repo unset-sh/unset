@@ -145,6 +145,7 @@ export const REASON_SCREENS = {
       passkey_removed: "A passkey was removed from your account",
       authenticator_added: "An authenticator app was connected to your account",
       authenticator_removed: "The authenticator app was removed from your account",
+      backup_codes_replaced: "Your backup codes were replaced",
       email_added: "An email for codes was added to your account",
       email_changed: "Your email for codes was changed",
       email_removed: "Your email for codes was removed",

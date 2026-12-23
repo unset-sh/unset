@@ -876,20 +876,40 @@ A member confirms with a passkey, an authenticator code, a backup code or a code
 A change is judged when it starts and again when it ends, under one advisory lock for each member
 (`LockNamespace.confirmationMethods`), so two changes at once cannot both count as the first. A code sent to a new
 address while the member had no stronger way stops working once they have one. Once a method is removed or replaced,
-what it confirmed ends in all the member's sessions. A member who lost their passkey and has only the security email left
-cannot change their ways to confirm until recovery ([decision 0004](../../../docs/decisions/0004-recovery-proves-identity-inside-unset.md)) is built; they can
-sign in, use their page and ask for deletion.
+what it confirmed ends in all the member's sessions, and so does every code still out to prove a new address, which such
+a confirmation may have opened. A passkey is checked under the same lock, so one removed meanwhile confirms nothing. A
+member who lost their passkey and has only the security email left cannot change their ways to confirm until recovery
+([decision 0004](../../../docs/decisions/0004-recovery-proves-identity-inside-unset.md)) is built; they can sign in, use
+their page and ask for deletion.
 
 After a change, `libs/auth/factor-notices.ts` sends a `security_changed` notice and, where a security email was proven
 before the change, a mail to that address: the old one when it was replaced or removed. The notice goes to every session
 but the acting one, later ones included: an owner whose browsers were ended first, and who signs in again afterwards,
 would never see a notice kept to older sessions. Neither names the address or the browser. A notice or mail that fails is
-logged (`account.security_notice_failed`, `account.security_mail_failed`) and does not undo the change; nothing sends it
-again.
+logged (`account.security_notice_failed`, `account.security_mail_failed`) and does not undo the change. A notice is tried
+up to three times before the change is answered. **A limit:** the change and its notice are two steps, so a process that
+dies between them leaves a change nobody hears of. New backup codes count as a change, since they open what a passkey
+opens.
 
-Wrong codes are counted for each session, ten in a row or 30 a day, inside 100 a day for the member, so a session that
-guesses uses up its own tries first. Codes by email are counted the same way: five a day for a session, inside fifteen for
-the address.
+These are all the counts (`CODE_LIMITS` in `libs/auth/confirmations.ts`; `confirmations.limits.test.ts` compares them and
+the words). A session that guesses uses up its own tries first, not those of the member's other browsers.
+
+| Count                   | What is counted                                                   | For whom                                   | Most | Counted for | What the member sees then                                                                 |
+| ----------------------- | ----------------------------------------------------------------- | ------------------------------------------ | ---- | ----------- | ----------------------------------------------------------------------------------------- |
+| `wrongInARow`           | wrong codes with no right one between, whichever way they confirm | a session                                  | 10   | 15 minutes  | "Too many codes didn't work. Try again in 15 minutes, or tomorrow if it says this again." |
+| `wrongInSession`        | wrong codes                                                       | a session                                  | 30   | 1 day       | "Too many codes didn't work. Try again in 15 minutes, or tomorrow if it says this again." |
+| `wrongOfMember`         | wrong codes                                                       | the member, all their sessions             | 100  | 1 day       | "Too many codes didn't work. Try again in 15 minutes, or tomorrow if it says this again." |
+| `mailedCodeTries`       | wrong tries of one code sent by email                             | the code                                   | 5    | 10 minutes  | "That code has run out. Send another code, or use the newest one."                        |
+| `mailed`                | codes sent by email, for anything                                 | a session                                  | 1    | 1 minute    | "A code was just sent. Check your email, or ask for a new one in a minute."               |
+| `confirmCodesOfSession` | codes sent by email to confirm with                               | a session                                  | 5    | 1 day       | "No more codes are sent until tomorrow. Use the newest one, or another way to confirm."   |
+| `confirmCodesToAddress` | codes sent by email to confirm with                               | that address, whichever sessions ask       | 15   | 1 day       | "No more codes are sent until tomorrow. Use the newest one, or another way to confirm."   |
+| `setupCodesToAddress`   | codes sent by email to prove a new address                        | that address, whichever members ask for it | 5    | 1 day       | "No more codes are sent until tomorrow. Use the newest one, or another way to confirm."   |
+| `authenticatorCode`     | uses of one code of the authenticator app                         | the member                                 | 1    | 90 seconds  | "That code didn't work. Check it and try again."                                          |
+
+A passkey is not counted: it cannot be guessed. A day begins with the first one counted. Web also
+limits how fast one member asks (`codes` and `security` in `apps/web/src/lib/server/http/limits/policies.ts`).
+
+### Erasing an account
 
 No step spans the systems, so each step is safe to repeat and an erasure that fails part-way is run again from the
 start. Chat, what plugins stored and the application rows go first, then the AT Protocol grant, and the authorization

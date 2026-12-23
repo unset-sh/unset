@@ -33,28 +33,35 @@ import {
 } from "./better-auth.ts";
 import type { FactorChange, TellOfChange } from "./factor-notices.ts";
 
-/** Ten wrong codes in a row in one session, of any method, lock codes there for fifteen minutes. */
-const LOCK_AFTER = 10;
-const LOCK_S = 15 * 60;
+const MINUTE_S = 60;
+const DAY_S = 24 * 60 * MINUTE_S;
 /**
- * The lockout lifts by itself, so a stolen session would keep guessing: thirty wrong codes a day, then only a passkey.
- * They are the session's own, so it cannot use up what the member's other browsers have; all of a member's sessions
- * together get a hundred.
+ * How many times each may happen, and for how long that is counted; docs/domains.md "Ways to confirm" says what the
+ * member sees then. The lockout lifts by itself, so a stolen session would keep guessing: hence the counts for a day.
+ * A session's own count comes first, so it cannot use up what the member's other browsers have.
  */
-const WRONG_CODES_A_DAY = 30;
-const MEMBER_WRONG_CODES_A_DAY = 100;
-/** An email code counts for ten minutes and five tries, and the next one can be sent a minute after it. */
-const EMAIL_CODE_S = 10 * 60;
-const EMAIL_RESEND_S = 60;
-const EMAIL_CODE_TRIES = 5;
-/** One address gets at most five codes a day for each feature that sends them, whichever accounts ask; one that may have gone out counts. */
-const EMAIL_CODES_A_DAY = 5;
-/** Codes to confirm with go only to the member's own address: five a day for each session, and fifteen for the address. */
-const CONFIRM_CODES_A_DAY = 15;
-const DAY_S = 24 * 60 * 60;
+export const CODE_LIMITS = {
+  /** Wrong codes in a row in one session, of any method. */
+  wrongInARow: { most: 10, forS: 15 * MINUTE_S },
+  /** Wrong codes of one session, and of all the member's together. */
+  wrongInSession: { most: 30, forS: DAY_S },
+  wrongOfMember: { most: 100, forS: DAY_S },
+  /** Wrong tries of one mailed code, which counts that long. */
+  mailedCodeTries: { most: 5, forS: 10 * MINUTE_S },
+  /** Codes mailed for one session, one after another. */
+  mailed: { most: 1, forS: MINUTE_S },
+  /** Codes to confirm with, which go only to the member's own address: for one session, and for the address. */
+  confirmCodesOfSession: { most: 5, forS: DAY_S },
+  confirmCodesToAddress: { most: 15, forS: DAY_S },
+  /** Codes that prove a new address, to that address, whichever accounts ask; one that may have gone out counts. */
+  setupCodesToAddress: { most: 5, forS: DAY_S },
+  /** Uses of one authenticator code: the plugin takes a 30 s step either side of now, so a code lives that long. */
+  authenticatorCode: { most: 1, forS: 90 },
+} as const;
+type Limit = (typeof CODE_LIMITS)[keyof typeof CODE_LIMITS];
+/** Better Auth's `findMany` stops at a hundred rows unless told otherwise. */
+const MOST_ROWS = 100_000;
 const MAIL_DEADLINE_MS = 10_000;
-/** The plugin accepts a code one 30 s step either side of now, so a code lives 90 s and at most three live at once. */
-const TOTP_LIVE_S = 90;
 
 type Context = Awaited<Auth["$context"]>;
 type TwoFactorRow = { readonly id: string; readonly verified: boolean | null };
@@ -187,7 +194,7 @@ type Made = (change: FactorChange) => void;
  * Runs `work` alone for the caller, then tells them of the change it made, if any, at the address they had before. The
  * session is read again inside: a method may have been added, removed or replaced while this waited.
  */
-async function aloneFor<T>(
+export async function aloneFor<T>(
   auth: Auth,
   { alone, tell }: FactorChanges,
   headers: Headers,
@@ -226,6 +233,8 @@ export function gatedChange<T>(
 /**
  * Ends what `methods` confirmed for the member, in every session: a method that is removed or replaced must not go on
  * opening things for the rest of its five minutes. Which passkey confirmed is not kept, so removing one ends them all.
+ * A code mailed to prove a new address was opened by some confirmation, and which one is not kept either, so all of
+ * those end too. Only inside a change (`alone`), where such a code is also written.
  */
 export async function endConfirmations(context: Context, userId: string, methods: readonly ConfirmedWith[]) {
   await context.adapter.deleteMany({
@@ -235,6 +244,22 @@ export async function endConfirmations(context: Context, userId: string, methods
       { field: "value", operator: "in", value: methods.map((method) => confirmedBy(userId, method)) },
     ],
   });
+  const sessions = await context.adapter.findMany<{ id: string }>({
+    model: "session",
+    where: [{ field: "userId", value: userId }],
+    limit: MOST_ROWS,
+  });
+  const codes = await context.adapter.findMany<{ id: string; value: string }>({
+    model: "verification",
+    where: [{ field: "identifier", operator: "in", value: sessions.map(({ id }) => emailCodeKey(id)) }],
+    limit: MOST_ROWS,
+  });
+  const setups = codes.filter(({ value }) => (JSON.parse(value) as EmailCode).purpose === "setup").map(({ id }) => id);
+  if (setups.length > 0)
+    await context.adapter.deleteMany({
+      model: "verification",
+      where: [{ field: "id", operator: "in", value: setups }],
+    });
 }
 
 export async function takeConfirmation(
@@ -325,11 +350,11 @@ export function createConfirmations(
     await (await context).internalAdapter.updateUser(found.user.id, { twoFactorEnabled: true });
   }
 
-  type Caps = readonly (readonly [key: string, limit: number])[];
-  /** Counts one use of each key for the day and answers true, or counts none and answers false when one is used up. */
+  type Caps = readonly (readonly [key: string, limit: Limit])[];
+  /** Counts one use of each key and answers true, or counts none and answers false when one is used up. */
   async function spendAll(caps: Caps): Promise<boolean> {
     for (const [at, [key, limit]] of caps.entries()) {
-      if (await attempts.spend(key, limit, DAY_S)) continue;
+      if (await attempts.spend(key, limit.most, limit.forS)) continue;
       await refundAll(caps.slice(0, at));
       return false;
     }
@@ -343,11 +368,12 @@ export function createConfirmations(
   async function counted({ session, user }: Found, check: () => Promise<boolean | CodeRefusal>) {
     const failures = codeFailuresKey(session.id);
     const day: Caps = [
-      [codeSessionDayKey(session.id), WRONG_CODES_A_DAY],
-      [codeDayKey(user.id), MEMBER_WRONG_CODES_A_DAY],
+      [codeSessionDayKey(session.id), CODE_LIMITS.wrongInSession],
+      [codeDayKey(user.id), CODE_LIMITS.wrongOfMember],
     ];
     if (!(await spendAll(day))) return "locked" as const;
-    if (!(await attempts.reserve(failures, LOCK_AFTER, LOCK_S))) {
+    const { most, forS } = CODE_LIMITS.wrongInARow;
+    if (!(await attempts.reserve(failures, most, forS))) {
       await refundAll(day);
       return "locked" as const;
     }
@@ -378,16 +404,17 @@ export function createConfirmations(
   }
 
   /**
-   * Sends a new code for `purpose`, replacing any code this session had, unless that one went out under a minute ago
-   * or the address, or for `confirm` this session, already had its codes today. `by`: what let a new address be asked for.
+   * Keeps a new code for `purpose`, replacing any code this session had, unless that one went out under a minute ago
+   * or the address, or for `confirm` this session, already had its codes today. `by`: what let a new address be asked
+   * for. Gives what mails it, so that a change can keep the code alone for the member and mail it afterwards.
    */
-  async function sendEmailCode(found: Found, email: string, purpose: EmailCode["purpose"], by?: By) {
+  async function newEmailCode(found: Found, email: string, purpose: EmailCode["purpose"], by?: By) {
     const sends: Caps =
       purpose === "setup"
-        ? [[codeMailKey(purpose, email), EMAIL_CODES_A_DAY]]
+        ? [[codeMailKey(purpose, email), CODE_LIMITS.setupCodesToAddress]]
         : [
-            [codeMailSessionKey(found.session.id), EMAIL_CODES_A_DAY],
-            [codeMailKey(purpose, email), CONFIRM_CODES_A_DAY],
+            [codeMailSessionKey(found.session.id), CODE_LIMITS.confirmCodesOfSession],
+            [codeMailKey(purpose, email), CODE_LIMITS.confirmCodesToAddress],
           ];
     if (!(await spendAll(sends))) return "daily_limit" as const;
     const code = String(randomInt(0, 1_000_000)).padStart(6, "0");
@@ -400,15 +427,18 @@ export function createConfirmations(
       ...(by === "strong" ? { strong: true } : {}),
     };
     const key = emailCodeKey(found.session.id);
-    if (!(await attempts.replace(key, JSON.stringify(value), EMAIL_CODE_S, EMAIL_RESEND_S))) {
+    const livesS = CODE_LIMITS.mailedCodeTries.forS;
+    if (!(await attempts.replace(key, JSON.stringify(value), livesS, CODE_LIMITS.mailed.forS))) {
       await refundAll(sends);
       return "too_soon" as const;
     }
-    const result = await mail(email, code);
-    // The day's slot goes back when nothing went out; the stored code and its minute's wait stay, so a failing mailer is
-    // not retried in a loop, and a code that arrived after all still works.
-    if (result === "failed" || result === "mail_unavailable") await refundAll(sends);
-    return result === "failed" || result === "unanswered" ? ("mail_failed" as const) : result;
+    return async () => {
+      const result = await mail(email, code);
+      // The day's slot goes back when nothing went out; the stored code and its minute's wait stay, so a failing mailer
+      // is not retried in a loop, and a code that arrived after all still works.
+      if (result === "failed" || result === "mail_unavailable") await refundAll(sends);
+      return result === "failed" || result === "unanswered" ? ("mail_failed" as const) : result;
+    };
   }
 
   /** Checks this session's email code for `purpose`; a wrong one is kept with one more try, up to five. */
@@ -417,7 +447,8 @@ export function createConfirmations(
     return attempts.judge<"code_expired" | "code_refused" | EmailCode>(emailCodeKey(found.session.id), (kept) => {
       if (kept === undefined) return { result: "code_expired" };
       const value = JSON.parse(kept) as EmailCode;
-      if (value.purpose !== purpose || value.tries >= EMAIL_CODE_TRIES) return { result: "code_expired" };
+      if (value.purpose !== purpose || value.tries >= CODE_LIMITS.mailedCodeTries.most)
+        return { result: "code_expired" };
       if (same(value.hash, { sessionId: found.session.id, purpose }, code)) return { result: value };
       return { result: "code_refused", keep: JSON.stringify({ ...value, tries: value.tries + 1 }) };
     });
@@ -442,7 +473,7 @@ export function createConfirmations(
     return ctx.internalAdapter.reserveVerificationValue({
       identifier,
       value: "used",
-      expiresAt: new Date(Date.now() + TOTP_LIVE_S * 1000),
+      expiresAt: new Date(Date.now() + CODE_LIMITS.authenticatorCode.forS * 1000),
     });
   }
 
@@ -523,21 +554,23 @@ export function createConfirmations(
     },
 
     async newBackupCodes(headers) {
-      const result = await gated(headers, async (found) => {
+      const result = await gated(headers, async (found, made) => {
         if ((await twoFactorOf(await context, found.user.id))?.verified !== true) return "not_found" as const;
         const { backupCodes } = await asCaller(auth, headers, () =>
           auth.api.generateBackupCodes({ headers, body: {} }),
         );
+        made("backup_codes_replaced");
         await endConfirmations(await context, found.user.id, ["backup"]);
         return backupCodes;
       });
       return Array.isArray(result) ? { ok: true, backupCodes: result } : { ok: false, reason: result };
     },
 
-    // Only the gate is checked alone: the code adds no method until verifyEmail, which checks again.
+    // The code is kept alone for the member, so that a method removed at the same moment ends it too. It adds no
+    // method until verifyEmail, which checks again.
     async startEmail(headers, email) {
-      const allowed = await gated(headers, (found, _made, by) => Promise.resolve({ found, by }));
-      return typeof allowed === "string" ? allowed : sendEmailCode(allowed.found, email, "setup", allowed.by);
+      const kept = await gated(headers, (found, _made, by) => newEmailCode(found, email, "setup", by));
+      return typeof kept === "string" ? kept : kept();
     },
 
     // Proving the address confirms nothing: the change that started it was already gated. A code sent as the member's
@@ -583,7 +616,8 @@ export function createConfirmations(
       if (found === null) return "no_session";
       const email = verifiedEmailOf(found);
       if (email === null) return "method_missing";
-      return sendEmailCode(found, email, "confirm");
+      const kept = await newEmailCode(found, email, "confirm");
+      return typeof kept === "string" ? kept : kept();
     },
 
     async confirm(headers, { method, code, chatReset }) {

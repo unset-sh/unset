@@ -16,6 +16,7 @@ import { bearsNoCertificate } from "./attestation.ts";
 import { asCaller, chatResetKey, readSession, SESSION_FRESH_AGE_S, type Auth } from "./better-auth.ts";
 import {
   actionGate,
+  aloneFor,
   confirmationState,
   endConfirmations,
   type FactorChanges,
@@ -137,35 +138,34 @@ export function createPasskeys(auth: Auth, changes: FactorChanges): PasskeysPort
     // The plugin consumes the challenge once, checks origin, host, user verification and counter, then calls
     // better-auth.ts's `afterVerification`, which checks the owner and keeps the assertion. Its sign-in is stopped
     // there, so UNABLE_TO_CREATE_SESSION is the success; an answer with a session means a sign-in happened and is thrown on.
+    // Alone for the member, so that a passkey removed at the same moment leaves no confirmation behind.
     async finishAssertion(headers, { ceremony, response, chatReset }) {
       if (!COOKIE_OCTET.test(ceremony)) return "refused";
-      try {
-        await asCaller(auth, headers, async () =>
-          auth.api.verifyPasskeyAuthentication({
-            headers: await withCeremony(headers, ceremony),
-            // The plugin checks the shape (@simplewebauthn/server `verifyAuthenticationResponse`); a bad one is refused.
-            body: { response: response as unknown as AssertionResponse },
-          }),
-        );
-      } catch (error) {
-        const code = refusal(error);
-        // better-auth.ts's `afterVerification` already kept the confirmation; the chat reset is kept here.
-        if (code === "UNABLE_TO_CREATE_SESSION") {
-          if (chatReset !== undefined) {
-            const found = await readSession(auth, headers);
-            if (found === null) return "no_session";
-            await keepConfirmation(await auth.$context, found, "passkey", chatReset);
+      return aloneFor(auth, changes, headers, async (found) => {
+        try {
+          await asCaller(auth, headers, async () =>
+            auth.api.verifyPasskeyAuthentication({
+              headers: await withCeremony(headers, ceremony),
+              // The plugin checks the shape (@simplewebauthn/server `verifyAuthenticationResponse`); a bad one is refused.
+              body: { response: response as unknown as AssertionResponse },
+            }),
+          );
+        } catch (error) {
+          const code = refusal(error);
+          // better-auth.ts's `afterVerification` already kept the confirmation; the chat reset is kept here.
+          if (code === "UNABLE_TO_CREATE_SESSION") {
+            if (chatReset !== undefined) await keepConfirmation(await auth.$context, found, "passkey", chatReset);
+            return "ok";
           }
-          return "ok";
+          if (code === "SESSION_REQUIRED") return "no_session";
+          if (code === "CHALLENGE_NOT_FOUND") return "ceremony_expired";
+          if (code === "PASSKEY_NOT_FOUND" || code === "PASSKEY_NOT_OWNED" || code === "AUTHENTICATION_FAILED") {
+            return "refused";
+          }
+          throw error;
         }
-        if (code === "SESSION_REQUIRED") return "no_session";
-        if (code === "CHALLENGE_NOT_FOUND") return "ceremony_expired";
-        if (code === "PASSKEY_NOT_FOUND" || code === "PASSKEY_NOT_OWNED" || code === "AUTHENTICATION_FAILED") {
-          return "refused";
-        }
-        throw error;
-      }
-      throw new Error("passkey: an assertion made a session");
+        throw new Error("passkey: an assertion made a session");
+      });
     },
 
     // Consumed whatever it holds, so a wrong state also spends it; Better Auth drops an expired one as none.

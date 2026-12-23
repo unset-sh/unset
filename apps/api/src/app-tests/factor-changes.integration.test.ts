@@ -2,215 +2,79 @@
 // mail server that keeps what it is given: which confirmation opens a change, that none opens it by a detour, and who
 // hears of it.
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { createHash, createHmac, randomUUID } from "node:crypto";
-import { Secret } from "@unset-sh/server-kit";
-import { internalApi } from "../app.ts";
-import type { Grant } from "../libs/atproto/oauth/grant.ts";
-import { createCodeAttempts } from "../libs/auth/code-attempts.ts";
-import { createConfirmations } from "../libs/auth/confirmations.ts";
-import { createFactorNotices } from "../libs/auth/factor-notices.ts";
-import { createAuth, createAuthDatabase, createSessions } from "../libs/auth/index.ts";
-import { createPasskeys } from "../libs/auth/passkeys.ts";
+import { randomUUID } from "node:crypto";
 import { startFakeSmtp } from "../libs/mail/fake-smtp.ts";
-import { createSmtpMailer } from "../libs/mail/index.ts";
-import { LockNamespace, withAdvisoryLock } from "../libs/postgres/lock.ts";
-import { createNotificationStore } from "../libs/postgres/notification-store.ts";
 import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
-import { silent } from "../libs/postgres/test-log.ts";
-import { createNotifications } from "../modules/notifications/service.ts";
-import type { Did } from "../shared/identity/index.ts";
-import { createLogger } from "../shared/log/index.ts";
-import { testDeps, WEB_ORIGIN } from "./test-deps/index.ts";
-import { assertionAnswer, authenticatorAnswer } from "./test-deps/software-authenticator.ts";
+import { createFactorApi, newMember } from "../wiring/test-factor-api.ts";
+import { browsersOf, forgetFactors, totp } from "../wiring/test-factor-browsers.ts";
+import { WEB_ORIGIN } from "./test-deps/index.ts";
+import { authenticatorAnswer } from "./test-deps/software-authenticator.ts";
 
-const SECRET = "s".repeat(48);
-const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
 const ADDRESS = "member@x.example";
 
 let postgres: TestPostgres;
 let database: string;
-let api: ReturnType<typeof internalApi>;
+let made: ReturnType<typeof createFactorApi>;
 let userId: string;
-/** Refuses the inbox's next entries, as a database that is down. */
-let inboxDown = false;
-const closers: (() => Promise<void>)[] = [];
+/** How many of the inbox's next writes fail, as on a database that is away, and how many were tried. */
+let inboxFails = 0;
+/** Whether such a write was made all the same, and only its answer was lost. */
+let inboxLosesAnswer = false;
+let inboxTries = 0;
 const smtp = startFakeSmtp();
 const logged: string[] = [];
 const admin = (sql: string) => postgres.sql(database, sql);
+const {
+  signIn,
+  ask,
+  outcome,
+  mailedCode,
+  proven,
+  confirmByEmail,
+  startPasskey,
+  addPasskey,
+  confirmByPasskey,
+  addAuthenticator,
+} = browsersOf(admin, async (request) => made.api.handle(request), smtp);
 
 beforeAll(async () => {
   postgres = await startTestPostgres();
   database = await postgres.migratedDatabase();
-  const authDatabase = createAuthDatabase({
-    connection: await postgres.connectionAs(database, "backend_auth"),
-    max: 4,
-    connectTimeoutS: 5,
-    log: silent,
-  });
-  const pool = await postgres.connectAs(database, "backend");
-  closers.push(authDatabase.close, () => pool.close());
-  const log = createLogger({
-    service: "backend",
-    commit: "0".repeat(40),
-    env: "test",
-    write: (line) => void logged.push(line),
-  });
-  const auth = createAuth({
-    database: authDatabase,
-    secret: new Secret(SECRET),
-    webOrigin: WEB_ORIGIN,
-    grant: {} as Grant,
-    erase: async () => undefined,
-    returned: async () => undefined,
-    deleting: async () => false,
-    clientMetadataFetch: async () => new Response(null, { status: 404 }),
-    log,
-  });
-  const sendMail = createSmtpMailer({
-    server: { host: "127.0.0.1", port: smtp.port, tls: "none" },
-    from: "Unset <noreply@unset.example>",
-    timeoutMs: 5_000,
-  });
-  const store = createNotificationStore(pool);
-  const changes = {
-    alone: <T>(member: string, work: () => Promise<T>) =>
-      withAdvisoryLock({ pool, log }, LockNamespace.confirmationMethods, member, work),
-    tell: createFactorNotices({
-      insert: async (member, notification) => {
-        if (inboxDown) throw new Error("postgres down");
-        await store.insert(member, notification, undefined);
-      },
-      sendMail,
+  made = createFactorApi(
+    {
+      auth: await postgres.connectionAs(database, "backend_auth"),
+      backend: await postgres.connectionAs(database, "backend"),
+      smtpPort: smtp.port,
       webOrigin: WEB_ORIGIN,
-      log,
-    }),
-  };
-  const sessions = createSessions(auth, {
-    askEmail: async () => "confirmed",
-    disconnectAgents: async () => undefined,
-    serializeErasure: (_did, work) => work(),
-    log,
-  });
-  api = internalApi(
-    testDeps({
-      sessions: { current: async () => ({ did: DID, expiresAt: new Date() }) },
-      authorizer: { may: async () => "allow" as const },
-      profiles: { get: async () => ({ ok: false, reason: "pds_unreachable" }) },
-      passkeys: createPasskeys(auth, changes),
-      confirmations: createConfirmations(auth, sendMail, createCodeAttempts(authDatabase), changes),
-      notifications: createNotifications(
-        store,
-        (headers) => sessions.viewer(headers),
-        async () => ({ status: "unavailable" }),
-        async () => true,
-      ),
-    }),
+    },
+    {
+      aroundNotice: async (insert) => {
+        inboxTries += 1;
+        const fails = inboxTries <= inboxFails;
+        if (!fails || inboxLosesAnswer) await insert();
+        if (fails) throw new Error("postgres down");
+      },
+      write: (line) => void logged.push(line),
+    },
   );
-  await admin(
-    `INSERT INTO app.oauth_session (did, sealed, client_kid, updated_at) VALUES ('${DID}', 's1.k1.x', 'k1', now())`,
-  );
-  userId = await admin(
-    `INSERT INTO auth."user" (name, email, "emailVerified") VALUES ('m', '${createHash("sha256").update(DID).digest("hex")}@did.invalid', false) RETURNING id`,
-  );
-  await admin(`INSERT INTO auth.account ("accountId", "providerId", "userId", "updatedAt")
-    VALUES ('${DID}', 'atproto', '${userId}', now())`);
+  userId = await newMember(admin);
 });
 
 beforeEach(async () => {
   smtp.deliveries.length = 0;
   smtp.does("take");
   logged.length = 0;
-  inboxDown = false;
-  for (const table of ["auth.verification", 'auth."twoFactor"', "auth.passkey", "auth.session", "app.notification"])
-    await admin(`DELETE FROM ${table}`);
-  await admin(
-    `UPDATE auth."user" SET "securityEmail" = NULL, "securityEmailVerifiedAt" = NULL, "twoFactorEnabled" = false`,
-  );
+  inboxFails = 0;
+  inboxLosesAnswer = false;
+  inboxTries = 0;
+  await forgetFactors(admin);
 });
 
 afterAll(async () => {
-  for (const close of closers) await close();
+  await made?.close();
   await postgres?.stop();
   smtp.stop();
 });
-
-/** A browser of the member's that signed in `agoS` seconds ago: its session's token. */
-async function signIn(agoS = 0): Promise<string> {
-  const token = randomUUID();
-  await admin(`INSERT INTO auth."session" ("createdAt", "expiresAt", token, "updatedAt", "userId", did)
-    VALUES (now() - interval '${agoS} seconds', now() + interval '1 day', '${token}', now(), '${userId}', '${DID}')`);
-  return token;
-}
-async function ask<Body = { code?: string }>(browser: string, method: string, path: string, body?: unknown) {
-  const response = await api.handle(
-    new Request(`http://backend${path}`, {
-      method,
-      headers: {
-        authorization: `Bearer ${browser}.${createHmac("sha256", SECRET).update(browser).digest("base64")}`,
-        ...(body === undefined ? {} : { "content-type": "application/json" }),
-      },
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-    }),
-  );
-  const text = await response.text();
-  return { status: response.status, body: (text === "" ? {} : JSON.parse(text)) as Body };
-}
-/** What a request answers: its status, and the reason when it is refused. */
-const outcome = async (...request: Parameters<typeof ask>) => {
-  const { status, body } = await ask(...request);
-  return body.code === undefined ? status : [status, body.code];
-};
-
-const mailedCode = () => /security code is ([0-9]{6})/.exec(smtp.deliveries.at(-1)?.message ?? "")?.[1] ?? "none";
-const proven = (email: string) =>
-  admin(`UPDATE auth."user" SET "securityEmail" = '${email}', "securityEmailVerifiedAt" = now()`);
-async function confirmByEmail(browser: string) {
-  expect(await outcome(browser, "POST", "/me/confirmation-codes")).toBe(204);
-  expect(await outcome(browser, "POST", "/me/confirmations", { method: "email", code: mailedCode() })).toBe(204);
-  smtp.deliveries.length = 0;
-}
-
-type Ceremony<Options> = { options: Options; ceremony: string; code?: string };
-const startPasskey = (browser: string) =>
-  ask<Ceremony<{ challenge: string; rp: { id: string } }>>(browser, "POST", "/me/passkey-registrations");
-async function addPasskey(browser: string): Promise<string> {
-  const { status, body } = await startPasskey(browser);
-  expect(status).toBe(201);
-  const response = await authenticatorAnswer(body.options);
-  const added = await ask<{ id: string }>(browser, "POST", "/me/passkeys", { ceremony: body.ceremony, response });
-  expect(added.status).toBe(201);
-  return added.body.id;
-}
-async function confirmByPasskey(browser: string) {
-  const { body } = await ask<Ceremony<{ challenge: string; rpId: string; allowCredentials: { id: string }[] }>>(
-    browser,
-    "POST",
-    "/me/passkey-assertions/options",
-  );
-  const response = await assertionAnswer(body.options, String(body.options.allowCredentials[0]?.id));
-  expect(await outcome(browser, "POST", "/me/passkey-assertions", { ceremony: body.ceremony, response })).toBe(204);
-}
-
-/** The code an authenticator app shows for `uri` (RFC 6238: HMAC-SHA-1, 30 s steps, six digits), `steps` from now. */
-function totp(uri: string, steps = 0): string {
-  const secret = new URL(uri).searchParams.get("secret") ?? "";
-  const bits = [...secret.replace(/=+$/, "")]
-    .map((sign) => "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567".indexOf(sign).toString(2).padStart(5, "0"))
-    .join("");
-  const key = Buffer.from((bits.match(/.{8}/g) ?? []).map((byte) => Number.parseInt(byte, 2)));
-  const counter = Buffer.alloc(8);
-  counter.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30_000) + steps));
-  const mac = createHmac("sha1", key).update(counter).digest();
-  const at = (mac.at(-1) ?? 0) & 15;
-  return String((mac.readUInt32BE(at) & 0x7fffffff) % 1_000_000).padStart(6, "0");
-}
-type AppStarted = { uri: string; backupCodes: string[] };
-async function addAuthenticator(browser: string): Promise<AppStarted> {
-  const { status, body } = await ask<AppStarted>(browser, "POST", "/me/authenticator-registrations");
-  expect(status).toBe(201);
-  expect(await outcome(browser, "PUT", "/me/authenticator", { code: totp(body.uri) })).toBe(204);
-  return body;
-}
 
 const STRONG = [403, "strong_confirmation_required"];
 /** Every request that adds or removes a way to confirm, or replaces the backup codes, which are one. */
@@ -309,6 +173,25 @@ describe("which confirmation opens a change", () => {
     await confirmByPasskey(browser);
     expect(await outcome(browser, "POST", "/me/security-email-registrations", { email: ADDRESS })).toBe(204);
     expect(await outcome(browser, "PUT", "/me/security-email", { code: mailedCode() })).toBe(204);
+  });
+});
+
+describe("a code that proves a new address", () => {
+  test("ends when a way to confirm is removed, and a code to confirm with does not", async () => {
+    const [own, asking, confirming] = [await signIn(), await signIn(), await signIn()];
+    const { backupCodes } = await addAuthenticator(own);
+    const byBackupCode = async (browser: string, code: string | undefined) =>
+      expect(await outcome(browser, "POST", "/me/confirmations", { method: "backup", code })).toBe(204);
+    await proven(ADDRESS);
+    await byBackupCode(asking, backupCodes[0]);
+    expect(await outcome(asking, "POST", "/me/security-email-registrations", { email: "new@x.example" })).toBe(204);
+    const setup = mailedCode();
+    expect(await outcome(confirming, "POST", "/me/confirmation-codes")).toBe(204);
+    const confirm = mailedCode();
+    await byBackupCode(own, backupCodes[1]);
+    expect(await outcome(own, "DELETE", "/me/authenticator")).toBe(204);
+    expect(await outcome(asking, "PUT", "/me/security-email", { code: setup })).toEqual([400, "code_expired"]);
+    expect(await outcome(confirming, "POST", "/me/confirmations", { method: "email", code: confirm })).toBe(204);
   });
 });
 
@@ -411,6 +294,15 @@ const told: readonly (readonly [string, (browser: string) => Promise<() => Promi
     "The authenticator app was removed from your unset account.",
   ],
   [
+    "backup_codes_replaced",
+    async (browser) => {
+      const { backupCodes } = await addAuthenticator(browser);
+      await ask(browser, "POST", "/me/confirmations", { method: "backup", code: backupCodes[0] });
+      return () => outcome(browser, "POST", "/me/backup-codes");
+    },
+    "The backup codes of your unset account were replaced.",
+  ],
+  [
     "email_changed",
     async (browser) => {
       await ask(browser, "POST", "/me/security-email-registrations", { email: "new@x.example" });
@@ -466,6 +358,22 @@ describe("who hears of a change", () => {
     expect(await inbox(other)).toHaveLength(1);
   });
 
+  test.each([
+    [1, false],
+    [2, false],
+    [1, true],
+  ])(
+    "a notice whose write fails %d times, made all the same: %p, is there once when the change is answered",
+    async (fails, made) => {
+      const [browser, other] = [await signIn(), await signIn()];
+      [inboxFails, inboxLosesAnswer] = [fails, made];
+      await addPasskey(browser);
+      expect(await inbox(other)).toEqual([["security_changed", "passkey_added"]]);
+      expect(inboxTries).toBe(fails + 1);
+      expect(logged).toEqual([]);
+    },
+  );
+
   test("a change that is refused, fails or changes nothing tells nobody", async () => {
     const [browser, other] = [await signIn(), await signIn()];
     const passkey = await addPasskey(browser);
@@ -487,7 +395,7 @@ describe("who hears of a change", () => {
   });
 
   test.each([
-    ["the inbox refuses it", () => void (inboxDown = true), ["account.security_notice_failed"]],
+    ["the inbox refuses it", () => void (inboxFails = Infinity), ["account.security_notice_failed"]],
     ["the mail server refuses it", () => smtp.does("refuse_message"), ["account.security_mail_failed"]],
   ])("a change stays made when %s, and the log says so without the address", async (_what, breaks, events) => {
     await proven(ADDRESS);
