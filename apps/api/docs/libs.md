@@ -808,13 +808,16 @@ signatures and structure, backfills a repo when it is added and resends each eve
   before.
 - An event is acknowledged only once stored. One the index can never hold (over 1.5 MiB, failing its `sh.unset.*`
   lexicon, a collection that is not public, or text Postgres cannot hold) is refused before it is stored, acknowledged,
-  and logged by reason, never by content. A record refused by its
-  lexicon still deletes its earlier copy; a refused main page is stored as written, since a missing page reads as
-  public and its `visibility` must apply.
+  and logged by reason, never by content. A refused
+  record still deletes its earlier copy, one too large to parse too: Tap writes which record it is before the record
+  itself. A refused main page is stored as written, since a missing page reads as public and its `visibility` must
+  apply. One that cannot be read, being too large or without a record or CID, is stored without a CID and with a
+  level nobody knows, so only its owner sees it until its next write or the next comparison.
 - An event the database refuses, for any reason, is never acknowledged. Tap sends it again and holds back what comes
   after it for that account alone; everyone else's events go on. The first failed try is logged (`index.store_failed`, with the
   SQLSTATE), and the later ones as a `count` each minute. Where the API reads, the account is compared with its PDS 30 seconds after the first failure,
-  and again for as long as the event fails, however often Tap sends it.
+  and again for as long as the event fails, however often Tap sends it. Whichever process reads, the page job looks at
+  the account's main page then (`appview.page_change`).
 - Tap forgets a member who deleted their account. The deletion writes the DID to `appview.left_repo` in its own
   transaction and never waits for Tap; twice a minute the reader has Tap remove the repos named there
   (`libs/postgres/left-repos.ts`). Tap has no list of repos to leave out, and takes a repo again at that account's next

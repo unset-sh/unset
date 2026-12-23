@@ -177,6 +177,8 @@ export function createIndexReader(options: IndexReaderOptions) {
           if (performance.now() - at < rereadQuietMs) continue;
           since.delete(did);
           options.onReread?.(did);
+          // The page is looked at even where nothing compares the account: in the process of its own, or with no answer.
+          if (since === stuck) writer.doubt(did).catch((error: unknown) => failed(signal, error));
         }
     }, rereadQuietMs / 4);
     const reads = new AbortController();

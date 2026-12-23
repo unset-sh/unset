@@ -42,6 +42,7 @@ import {
   DoorSpaceCopy,
   SpaceCopyFileBody,
   SpaceCopySaved,
+  SpaceCopyUnavailable,
   SpaceCopyStatus,
   Ticket,
   TicketForbidden,
@@ -518,7 +519,7 @@ export function plugin({ sessions, chat, authorizer, graph, report, trust }: Cha
         response: {
           200: SpaceCopySaved,
           401: DoorRefused,
-          503: ChatServerUnavailable,
+          503: SpaceCopyUnavailable,
           ...ALWAYS,
         },
         detail: {
@@ -529,7 +530,7 @@ export function plugin({ sessions, chat, authorizer, graph, report, trust }: Cha
             "it holds. It is uploaded to their PDS as a blob and named by their `sh.unset.chat.keyBackup` record, " +
             "replacing the last one, with their own grant. A session that began before the member last deleted their " +
             "chat history, or an erased account, is `door_refused`. Their PDS refusing or not answering is " +
-            "`chat_unavailable`.",
+            "`chat_unavailable`, and too many copies on their way at once is `busy`.",
           tags: ["chat"],
         },
       },

@@ -153,6 +153,8 @@ Look again when adapter-bun exports a handler or a hook that runs for every resp
   gets 503; for a `POST` it says that nobody knows yet whether it went through, since the API may still finish it. The
   calls to the API made for the request stop then, and also when the browser goes away first, which is
   logged with the status 499. A session read cut short this way never signs anyone out.
+- A connection ends 5 seconds after the answer when the rest of the request's body has not arrived by then, and 10 to 12
+  seconds after it began when its headers have not (`server.ts`).
 - What a page can be drawn without, such as the bell or the viewer's follow, gets 8 seconds of that (`src/lib/server/extras.ts`).
   The API stops waiting for a signed-in reader's extra cards on a public page 15 seconds after the request began, also
   when the page changed and is read again, and answers with what a visitor sees. The 15 seconds do not limit the reads a

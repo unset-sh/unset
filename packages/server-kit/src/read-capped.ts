@@ -37,18 +37,26 @@ export function untilAbort<T>(work: Promise<T>, signal: AbortSignal): Promise<T>
   });
 }
 
-/** `bytes` with room for `needed`, and for as much again up to `most`, so a body in small parts is not copied for each. */
-function withRoom(bytes: Uint8Array<ArrayBuffer>, needed: number, most: number): Uint8Array<ArrayBuffer> {
+/** The room a body gets before any of it arrived, at most: a length is only a claim until the bytes are here. */
+const FIRST_ROOM = 64 * 1024;
+
+/** `bytes` with room for `needed`, and for `times` as much up to `most`, so a body in small parts is not copied for each. */
+function withRoom(
+  bytes: Uint8Array<ArrayBuffer>,
+  needed: number,
+  times: number,
+  most: number,
+): Uint8Array<ArrayBuffer> {
   if (needed <= bytes.byteLength) return bytes;
-  const larger = new Uint8Array(Math.min(most, needed * 2));
+  const larger = new Uint8Array(Math.max(needed, Math.min(most, needed * times)));
   larger.set(bytes);
   return larger;
 }
 
 /**
  * The whole body, at most `maxBytes` long. A declared length over the cap is refused before any byte is read;
- * otherwise bytes are counted as they stream and the read ends at the first byte past the cap. A body as long as it
- * declares is written once, where it stays. Throws
+ * otherwise bytes are counted as they stream and the read ends at the first byte past the cap. Room is made as they
+ * arrive: a declared length sets where it ends and lets it grow in few steps, so such a body is held about once. Throws
  * `BodyTooLargeError` over the cap and the signal's reason when it aborts, and cancels the body either way. A missing
  * body reads as empty.
  */
@@ -65,7 +73,8 @@ export async function readCapped(
     signal?.throwIfAborted();
     const declared = declaredLength(message.headers);
     if (declared > maxBytes) throw new BodyTooLargeError(maxBytes);
-    let bytes = new Uint8Array(declared);
+    let bytes = new Uint8Array(Math.min(declared, FIRST_ROOM));
+    const [times, most] = declared === 0 ? [2, maxBytes] : [8, declared];
     while (true) {
       const { done, value } = await (signal === undefined ? reader.read() : untilAbort(reader.read(), signal));
       signal?.throwIfAborted();
@@ -73,7 +82,7 @@ export async function readCapped(
       const start = total;
       total += value.byteLength;
       if (total > maxBytes) throw new BodyTooLargeError(maxBytes);
-      bytes = withRoom(bytes, total, maxBytes);
+      bytes = withRoom(bytes, total, times, most);
       bytes.set(value, start);
     }
   } catch (error) {
