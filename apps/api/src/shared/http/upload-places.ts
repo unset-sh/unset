@@ -115,7 +115,8 @@ export function createUploadPlaces({
   return {
     /**
      * Runs `work` on the picture `request` carries once it is whole and has a place, or says why it did not.
-     * `refusal` is asked before any of it is read; what it answers is the answer.
+     * `refusal` is asked before any of it is read; what it answers is the answer. The picture is empty once `work` is
+     * done, so `work` keeps a copy of what it still needs.
      */
     take: <R extends string, T>(
       member: string,
@@ -130,7 +131,12 @@ export function createUploadPlaces({
           if (refused !== undefined) return { ok: true, value: refused };
           const picture = await received(request, maxBytes);
           if (typeof picture === "string") return { ok: false, reason: picture };
-          return converting(request.signal, () => work(picture));
+          try {
+            return await converting(request.signal, () => work(picture));
+          } finally {
+            // Detached, which frees it now: collected later, the pictures already answered would outweigh those held.
+            picture.buffer.transfer(0);
+          }
         }),
       ),
 

@@ -186,7 +186,7 @@ export function wireAuth(
             auth: createAuthExport(authDatabase),
             app: createMemberExport(pool),
             plugins: async (member) => (plugins === undefined ? [] : plugins.held(member)),
-            spaces: (member) => spacesOf(createSpaceFinder(pdsCall), spaceReader.list, member),
+            spaces: (member) => spacesOf(createSpaceFinder(pdsCall), spaceReader.visit().list, member),
             chatServer: warnOnFailure(log, "export.chat_server_failed", async (member: Did) => {
               const account = await chatAccounts.find(member);
               if (chatServer === undefined || account === null || account.state !== "ready") return null;

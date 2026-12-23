@@ -3,10 +3,14 @@ import { blobCid, bytesMatchCid, fromJson, sh } from "@unset-sh/lexicons";
 import type { Did } from "../../../shared/identity/index.ts";
 import { KEY_COPY_READ } from "../../egress/library-fetch.ts";
 import { allowsKeyCopy } from "../oauth/scopes.ts";
-import { isXrpcError, type PdsCall } from "./repo-record.ts";
-import { context, ensureSpace, findSpace, getRecord, isNotFound, type Json, xrpc } from "./space-client.ts";
+import { isRefusal } from "./pds-errors.ts";
+import type { PdsCall } from "./repo-record.ts";
+import { context, deleteRecord, ensureSpace, findSpace, getRecord, type Json, putRecord } from "./space-client.ts";
 
 const KEY_COPY = { collection: sh.unset.chat.keyBackup.$nsid, rkey: "self" } as const;
+
+/** What a PDS without spaces answers their methods with. */
+const NO_SPACES = { names: ["MethodNotImplemented"], statuses: [400, 404, 501] };
 
 /** The stored copy as its lexicon reads it, or null; a malformed blob link makes `fromJson` throw. */
 function parsedCopy(value: unknown) {
@@ -46,8 +50,8 @@ export function createChatKeyCopies(pdsCall: PdsCall) {
       const result = await pdsCall(
         context(),
         did,
-        async (agent) => ({
-          record: await getRecord(agent, did, KEY_COPY.collection, KEY_COPY.rkey),
+        async (agent, client) => ({
+          record: await getRecord(client, did, KEY_COPY.collection, KEY_COPY.rkey),
           writable: await grantWritesKeyCopy(agent),
         }),
         { idempotent: true },
@@ -68,8 +72,8 @@ export function createChatKeyCopies(pdsCall: PdsCall) {
       const result = await pdsCall(
         context(),
         did,
-        async (agent) => {
-          const space = await ensureSpace(agent, did);
+        async (agent, client) => {
+          const space = await ensureSpace(client, did);
           const uploaded = await agent.fetchHandler("/xrpc/com.atproto.repo.uploadBlob", {
             method: "POST",
             headers: { "content-type": "application/json" },
@@ -86,7 +90,7 @@ export function createChatKeyCopies(pdsCall: PdsCall) {
             createdAt: now.toISOString(),
           };
           if (!sh.unset.chat.keyBackup.$safeParse(fromJson(record)).success) throw new Error("key copy record");
-          await xrpc(agent, "com.atproto.space.putRecord", { body: { space, repo: did, ...KEY_COPY, record } });
+          await putRecord(client, space, KEY_COPY, record);
         },
         { idempotent: false },
       );
@@ -97,10 +101,10 @@ export function createChatKeyCopies(pdsCall: PdsCall) {
       const result = await pdsCall(
         context(),
         did,
-        async (agent) => {
-          const space = await findSpace(agent, did);
+        async (agent, client) => {
+          const space = await findSpace(client, did);
           if (space === undefined) return null;
-          const record = await getRecord(agent, did, KEY_COPY.collection, KEY_COPY.rkey);
+          const record = await getRecord(client, did, KEY_COPY.collection, KEY_COPY.rkey);
           if (record === null) return null;
           const parsed = parsedCopy(record.value);
           if (parsed === null) return null;
@@ -124,17 +128,13 @@ export function createChatKeyCopies(pdsCall: PdsCall) {
       const result = await pdsCall(
         context(),
         did,
-        async (agent) => {
-          const space = await findSpace(agent, did).catch((error: unknown) => {
-            if (isXrpcError(error, "MethodNotImplemented")) return undefined;
+        async (_agent, client) => {
+          const space = await findSpace(client, did).catch((error: unknown) => {
+            if (isRefusal(error, NO_SPACES)) return undefined;
             throw error;
           });
           if (space === undefined) return;
-          try {
-            await xrpc(agent, "com.atproto.space.deleteRecord", { body: { space, repo: did, ...KEY_COPY } });
-          } catch (error) {
-            if (!isNotFound(error)) throw error;
-          }
+          await deleteRecord(client, space, KEY_COPY);
         },
         { idempotent: true },
       );
