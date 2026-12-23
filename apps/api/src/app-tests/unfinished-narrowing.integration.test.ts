@@ -829,7 +829,7 @@ async function world(cards: readonly Card[], levels: Levels = memoryLevels()) {
       pages,
       cards: cardStores.public,
       privateCards: cardStores.private,
-      audiences: { ...copies, run: lease.run },
+      audiences: { ...copies, run: lease.run, held: lease.held },
       pageChanges: { enqueue: async () => undefined },
       libraryImages: {
         read: meanwhile.at("the picture's file", open.image),
@@ -901,6 +901,7 @@ async function world(cards: readonly Card[], levels: Levels = memoryLevels()) {
             narrowings,
             withdraw,
             now: () => NOW,
+            held: lease.held,
           },
           pages,
           ...copies,
@@ -1574,6 +1575,28 @@ describe("while a change to fewer people is unfinished", () => {
     await w.index();
     expect((await w.everyone()).visitor).toEqual([OTHER, SECRET]);
   });
+
+  test.each([2, 3, 4])(
+    "a page whose turn ends at write %i is closed all the same, and its member is told it goes on",
+    async (at) => {
+      const more = ["third", "fourth"].map((text) => ({ rkey: text, text }));
+      const w = await world([{ rkey: SECRET, text: SECRET }, { rkey: OTHER, text: OTHER }, ...more]);
+      const stop = w.gate.stopAt("before a write", at);
+      const closing = setPage(w, "only-me");
+      await stop.reached;
+      await w.cutLock();
+      stop.resume();
+      const answer = await closing;
+      expect(answer).toMatchObject({ status: 200, body: { visibility: "only-me", unfinished: "moving" } });
+      expect(answer.body.unmoved).toBeGreaterThan(0);
+      expect(await w.everyone()).toEqual({ visitor: [], stranger: [], follower: [], friend: [] });
+      await settle(w);
+      expect(await unfinished(w)).toEqual([]);
+      expect([...w.open.records.keys()].filter((path) => path.startsWith(CARD_COLLECTION))).toEqual([]);
+      expect((await texts(w)).toSorted()).toEqual(["fourth", OTHER, SECRET, "third"]);
+    },
+    20_000,
+  );
 
   test("what another app writes to the page while it is being closed is kept, and the page still closes", async () => {
     const w = await world(CARDS);

@@ -25,6 +25,7 @@ function world() {
           }
         },
         expect: async () => true,
+        held: () => true,
         withdraw: async () => {
           events.push("withdraw");
           return controls.withdrawal;

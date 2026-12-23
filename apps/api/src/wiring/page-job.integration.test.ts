@@ -4,6 +4,8 @@
 // PGUSER, VALKEY_URL and VALKEY_PASSWORD.
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from "bun:test";
 import type { Connection } from "@unset-sh/server-kit";
+import { internalApi } from "../app.ts";
+import { testDeps } from "../app-tests/test-deps/index.ts";
 import type { CardRepo } from "../shared/documents/card-repo.ts";
 import { CARD_COLLECTION } from "../shared/documents/public-page.ts";
 import { PAGE_COLLECTION } from "../shared/documents/visibility.ts";
@@ -23,6 +25,7 @@ import type { Pool } from "../libs/postgres/pool.ts";
 import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
 import { clientOf } from "../libs/valkey/client.ts";
 import { createLogger } from "../shared/log/index.ts";
+import { wirePageCards } from "./page-cards.ts";
 import type { PageAppOptions } from "./test-page-app.ts";
 import { startProcess, until } from "./test-process.ts";
 import { wipeQueue } from "../libs/valkey/test-wipe.ts";
@@ -183,6 +186,103 @@ test("a change whose process died before it told the queue is finished by the ne
   await alice.owe();
   start("next");
   await settles(alice, "first");
+}, 60_000);
+
+/** A member's request, in this process, to close a public page of three cards; its turn ends when the first has moved. */
+async function closingThatEnds(queued: boolean) {
+  const alice = await member();
+  const { did } = alice;
+  const call = callsTo(pds.url, members, log);
+  const repo = createCardRepo(call);
+  const head = await repo.latestCommit(did);
+  if (!head.ok) throw new Error(head.failure);
+  const keys = ["3jzfcijpj2z2c", "3jzfcijpj2z2d", "3jzfcijpj2z2e"];
+  const cards = keys.map((rkey) => ({ uri: `at://${did}/${CARD_COLLECTION}/${rkey}` }));
+  const made = await repo.applyWrites(
+    did,
+    [
+      ...keys.map((rkey) => ({ op: "create", collection: CARD_COLLECTION, rkey, record: card(rkey) }) as const),
+      {
+        op: "update",
+        collection: PAGE_COLLECTION,
+        rkey: "self",
+        record: { $type: PAGE_COLLECTION, createdAt: NOW, visibility: "public", cards },
+      },
+    ],
+    head.cid,
+  );
+  if (!made.ok) throw new Error(made.failure);
+  const none = () => Promise.resolve({ ok: false, reason: "not_found" } as const);
+  const api = wirePageCards(
+    {
+      log,
+      pool,
+      lockPool: pool,
+      pageLockPool: pool,
+      sessionStore: { get: () => Promise.resolve(undefined) },
+      pdsCall: call,
+      facts: {
+        readingNow: () => createProfileLevels(pool).readingNow(),
+        recordProfileVisibility: () => Promise.resolve(),
+      },
+    } as unknown as Parameters<typeof wirePageCards>[0],
+    { libraryImages: { read: none }, privateImages: { read: none } } as unknown as Parameters<typeof wirePageCards>[1],
+  );
+  let moves = 0;
+  const app = internalApi(
+    testDeps({
+      sessions: { current: async () => ({ did, expiresAt: new Date() }) },
+      authorizer: { may: async () => "allow" },
+      narrowings: api.narrowings,
+      shownLevel: async () => "public",
+      pages: api.pages,
+      cards: {
+        ...api.pageCards.public,
+        applyWrites: async (...asked) => {
+          if (asked[1].some((write) => write.op === "delete") && (moves += 1) === 1)
+            await sql(`UPDATE app.work_lease SET expires_at = now() WHERE key = '${did}'`);
+          return api.pageCards.public.applyWrites(...asked);
+        },
+      },
+      privateCards: api.pageCards.private,
+      audiences: { ...api.copies, run: api.pageLease.run, held: api.pageLease.held },
+      pageChanges: { enqueue: queued ? api.pageChanges.enqueue : () => Promise.resolve() },
+    }),
+  );
+  const answer = await app.handle(
+    new Request("http://backend/me/page", {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ visibility: "only-me" }),
+    }),
+  );
+  return {
+    alice,
+    answer: { status: answer.status, body: await answer.json() },
+    inPublic: async () => {
+      const listed = await repo.listRecords(did, CARD_COLLECTION);
+      if (!listed.ok) throw new Error(listed.failure);
+      return listed.records.length;
+    },
+  };
+}
+
+test("a closing whose turn ended says it goes on, is queued by then, and the job finishes it by itself", async () => {
+  const { alice, answer, inPublic } = await closingThatEnds(true);
+  expect(answer).toEqual({ status: 200, body: { visibility: "only-me", unfinished: "moving", unmoved: 3 } });
+  expect(await queued(alice)).toBe(true);
+  expect(await inPublic()).toBe(3);
+  start("job");
+  await until(async () => (await inPublic()) === 0 && !(await queued(alice)));
+}, 60_000);
+
+test("the job finds such a closing by its own time too, when nothing queued it", async () => {
+  const { alice, answer, inPublic } = await closingThatEnds(false);
+  expect(answer.body).toMatchObject({ unfinished: "moving" });
+  expect(await queued(alice)).toBe(false);
+  await sql("UPDATE app.page_narrowing SET due_at = due_at - interval '30 seconds'");
+  start("job");
+  await until(async () => (await inPublic()) === 0 && !(await queued(alice)));
 }, 60_000);
 
 test("a publication that nothing queued is found and finished", async () => {

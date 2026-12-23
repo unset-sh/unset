@@ -70,6 +70,8 @@ export type CardMoves = {
   readonly withdraw: (did: Did) => Promise<boolean>;
   /** An ISO 8601 time, for a first page's createdAt. */
   readonly now: () => string;
+  /** Whether the caller still has the page's turn; without it nothing may be written any more. */
+  readonly held: () => boolean;
 };
 
 export type VisibilityChange =
@@ -770,8 +772,17 @@ export async function rehomeCards(
   // already withdrawn, or hold no more than the page let them.
   const withdrawn: CardMoves = { ...moves, withdraw: () => Promise.resolve(true) };
   for (const card of misplaced.values()) {
-    const result = await setCardVisibility(withdrawn, did, card.rkey, card.cid, card.visibility ?? null, "page");
-    if (!result.ok) unmoved += result.reason === "two_versions" ? 0 : 1;
+    // Once the turn is over the cards left are the page job's, which takes a turn of its own.
+    const result = !moves.held()
+      ? undefined
+      : await setCardVisibility(withdrawn, did, card.rkey, card.cid, card.visibility ?? null, "page").catch(
+          (error: unknown) => {
+            if (moves.held()) throw error;
+            return undefined;
+          },
+        );
+    if (result === undefined) unmoved += 1;
+    else if (!result.ok) unmoved += result.reason === "two_versions" ? 0 : 1;
     else if (result.narrowing !== undefined) moved.push(result.narrowing);
   }
   return { unmoved, moved };

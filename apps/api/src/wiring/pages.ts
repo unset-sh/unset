@@ -88,6 +88,7 @@ export function wirePages(
         withdraw: copies.withdraw,
         expect: copies.expect,
         run: pageLease.run,
+        held: pageLease.held,
       },
       styles: createStyles(
         createRecordStore(pdsCall, {

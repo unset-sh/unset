@@ -75,6 +75,10 @@ A process that is killed keeps its members' leases for up to 15 seconds; its loc
 and a request that needs the sign-in waits up to 10 seconds and then hears "try again". Jobs wait 20 seconds, so they
 outlast it.
 
+A page's turn lasts at most five minutes, for a request and for the page job. A change to fewer people that is not through
+by then is on record, holds, and goes on in the job's next turn. Until the job has moved the last card, other apps can
+still read it in the member's repo.
+
 Each read of a stored sign-in costs two small writes in Postgres, and each write to a member's server one more question.
 Postgres keeps a member's identifier in a lease row for one to two hours after the work. The privacy notice says so.
 

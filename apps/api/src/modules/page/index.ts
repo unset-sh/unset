@@ -84,6 +84,8 @@ export type PageDeps = {
      * publication. Throws when the page stays busy (shared/busy.ts), which the server answers with 503 `busy`.
      */
     run<T>(did: Did, operation: () => Promise<T>): Promise<T>;
+    /** Whether the work `run` started still has the page's lease. */
+    readonly held: () => boolean;
   };
   /** A card's pictures move with it between the repo and the space, read from wherever they are now. */
   readonly libraryImages: Pick<LibraryImagesPort, "read">;
@@ -138,6 +140,7 @@ export function plugin({
     shownLevel,
     withdraw: audiences.withdraw,
     now: () => new Date().toISOString(),
+    held: audiences.held,
   };
   return new Elysia({ name: "page" })
     .use(authz({ sessions, authorizer }))

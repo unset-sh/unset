@@ -41,7 +41,7 @@ describe("every refusal is an RFC 9457 problem document", () => {
             current: async () => ({ did: parseDid(`did:plc:${"a".repeat(24)}`) as Did, expiresAt: new Date() }),
           },
           authorizer: { may: async () => "allow" },
-          audiences: { publish: yes, withdraw: yes, expect: yes, run: () => Promise.reject(error) },
+          audiences: { publish: yes, withdraw: yes, expect: yes, run: () => Promise.reject(error), held: () => true },
         }),
         log,
       ).handle(

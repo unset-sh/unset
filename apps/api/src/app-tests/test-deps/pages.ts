@@ -51,6 +51,7 @@ export const pageDefaults = {
     publish: () => Promise.resolve(true),
     withdraw: () => Promise.resolve(true),
     expect: () => Promise.resolve(true),
+    held: () => true,
     run: async (_did, operation) => operation(),
   },
 } satisfies Partial<InternalApiDeps>;

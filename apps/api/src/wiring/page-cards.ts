@@ -41,8 +41,11 @@ export const leasedFacts = <F extends Pick<AuthzFacts, "readingNow" | "recordPro
   ),
 });
 
-/** A save may move pictures between a member's places, each in calls to their PDS. */
-const SAVE_MS = 2 * 60_000;
+/**
+ * A change to a whole page moves its cards between the member's places, in calls to a PDS that may be slow. What is left
+ * after this is the page job's, whose own try is as long (page-job.ts).
+ */
+const SAVE_MS = 5 * 60_000;
 
 /** One writer at a time for a member's page, in every process (libs/postgres/page-turns.ts). */
 export function wirePageLease(
@@ -114,6 +117,7 @@ export function wirePageCards(
     withdraw: async (did) => (await withdrawAudience(did, audienceStores)) && pageLease.held(),
     // As the private page has them, each held to the member's unfinished changes.
     publish: async (did) => {
+      if (!pageLease.held()) return false;
       const published = await publishPage(did, {
         pages,
         narrowings,
@@ -124,7 +128,14 @@ export function wirePageCards(
       return published && pageLease.held();
     },
   });
-  const moves: CardMoves = { stores: pageCards, files, narrowings, withdraw: copies.withdraw, now };
+  const moves: CardMoves = {
+    stores: pageCards,
+    files,
+    narrowings,
+    withdraw: copies.withdraw,
+    now,
+    held: pageLease.held,
+  };
   return {
     pages,
     narrowings,
