@@ -3,9 +3,11 @@
 // record against its lexicon before anything reaches the index, so a message the index cannot hold is refused, never
 // half written. A write refused by its lexicon still drops the record's earlier copy, so nothing stale stays; the main
 // page is stored as the repo holds it instead, since a missing page reads as public and its visibility must apply. One
-// nested too deep to handle is treated the same, and of a main page only the plain fields, its visibility among them:
+// nested too deep to handle, or with text Postgres cannot hold, is treated the same, and of a main page only the plain
+// fields that can be stored, its visibility among them:
 // the depth is checked before the parse, and what lies below those fields is never parsed.
 import { fromJson } from "@unset-sh/lexicons";
+import { parseDid } from "../../shared/identity/index.ts";
 import { cutBelow, nestedTooDeep } from "../../utils/json-depth.ts";
 import { PUBLIC_RECORDS } from "./public-records.ts";
 
@@ -34,7 +36,6 @@ export type TapEvent =
       readonly status: string;
     };
 
-const DID = /^did:(plc:[a-z2-7]{24}|web:[a-z0-9.-]{1,253})$/;
 /** Only unset's own collections are indexed; Tap is filtered to them too (TAP_COLLECTION_FILTERS). */
 const COLLECTION = /^sh\.unset(\.[a-zA-Z][a-zA-Z0-9]{0,62}){1,8}$/;
 const RKEY = /^[A-Za-z0-9._:~-]{1,512}$/;
@@ -51,6 +52,17 @@ const RECORD_LEVELS = 3;
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 const str = (value: unknown, pattern: RegExp) => typeof value === "string" && pattern.test(value);
+const isDid = (value: unknown) => typeof value === "string" && parseDid(value) !== null;
+
+/**
+ * Whether Postgres takes all text in `value`: it refuses NUL and, in jsonb, half of a surrogate pair
+ * (postgresql.org/docs/18/datatype-json.html), and JSON can say both.
+ */
+function isStorable(value: unknown): boolean {
+  if (typeof value === "string") return value.isWellFormed() && !value.includes("\0");
+  if (typeof value !== "object" || value === null) return true;
+  return Object.entries(value).every(([name, field]) => isStorable(name) && isStorable(field));
+}
 
 /** Whether `value` is a valid record of `collection`; one that is not public, or a value it cannot read, is not. */
 function matchesLexicon(collection: string, value: object): boolean {
@@ -91,7 +103,7 @@ export function parseEvent(
   const refuse = (reason: string) => ({ ok: false as const, id, reason });
   if (message.type === "record") {
     const r = message.record;
-    if (!isObject(r) || !str(r.did, DID) || !str(r.collection, COLLECTION) || !str(r.rkey, RKEY) || !str(r.rev, TID))
+    if (!isObject(r) || !isDid(r.did) || !str(r.collection, COLLECTION) || !str(r.rkey, RKEY) || !str(r.rev, TID))
       return refuse("bad_record");
     const at = { id, type: "record" as const, did: r.did as string, collection: r.collection as string };
     const key = {
@@ -108,10 +120,12 @@ export function parseEvent(
       cid: r.cid as string,
       value: r.record,
     };
-    if (tooDeep) {
-      const plain = Object.fromEntries(Object.entries(r.record).filter(([, field]) => typeof field !== "object"));
+    if (tooDeep || !isStorable(r.record)) {
+      const plain = Object.fromEntries(
+        Object.entries(r.record).filter((field) => typeof field[1] !== "object" && isStorable(field)),
+      );
       const kept = isMainPage(at.collection, key.rkey) ? { ...write, value: plain } : { action: "delete" as const };
-      return { ...refuse("too_deep"), instead: { ...at, ...key, write: kept } };
+      return { ...refuse(tooDeep ? "too_deep" : "bad_text"), instead: { ...at, ...key, write: kept } };
     }
     if (!matchesLexicon(r.collection as string, r.record)) {
       return { ...refuse("lexicon"), instead: { ...at, ...key, write: asIndexed(at.collection, key.rkey, write) } };
@@ -120,9 +134,15 @@ export function parseEvent(
   }
   if (message.type === "identity") {
     const i = message.identity;
-    if (!isObject(i) || !str(i.did, DID) || typeof i.is_active !== "boolean" || typeof i.status !== "string")
+    if (
+      !isObject(i) ||
+      !isDid(i.did) ||
+      typeof i.is_active !== "boolean" ||
+      typeof i.status !== "string" ||
+      !isStorable(i.status)
+    )
       return refuse("bad_identity");
-    const handle = typeof i.handle === "string" && i.handle.length <= 253 ? i.handle : null;
+    const handle = typeof i.handle === "string" && i.handle.length <= 253 && isStorable(i.handle) ? i.handle : null;
     return {
       ok: true,
       event: { id, type: "identity", did: i.did as string, handle, active: i.is_active, status: i.status.slice(0, 64) },

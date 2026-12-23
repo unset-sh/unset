@@ -1,5 +1,7 @@
 // Reads Tap's channel and writes each event to the index, acknowledging it only once stored, so Tap resends one the
-// index could not take. A message that can never be stored is acknowledged and logged, or it would come back forever.
+// index could not take. A message that can never be stored is refused by name before that (event.ts) and acknowledged,
+// or it would come back forever. What the database refuses is taken for a fault of ours and stays with Tap, which then
+// holds back the later events of that account alone.
 // The channel is reopened after a drop, waiting longer each time up to a minute, and given up when Tap no longer answers
 // a ping: a frozen Tap keeps its connection open. It beats while Tap answers and no event is stuck in the store, so a
 // lost or frozen Tap or a hung write lets the heartbeat age.
@@ -39,10 +41,7 @@ export async function handle(raw: string, store: Store, log: ConsumeLog): Promis
   } catch (error) {
     const sqlstate = sqlstateOf(error);
     log("store_failed", sqlstate === undefined ? {} : { sqlstate });
-    // Classes 22 (data) and 23 (constraint) are about this event's content, so a retry fails the same way.
-    return sqlstate?.startsWith("22") || sqlstate?.startsWith("23")
-      ? JSON.stringify({ type: "ack", id: event.id })
-      : null;
+    return null;
   }
   return JSON.stringify({ type: "ack", id: event.id });
 }

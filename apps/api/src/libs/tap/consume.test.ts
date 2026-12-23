@@ -12,23 +12,14 @@ const failing = (errno: string): Store => ({
 /** What Bun.sql rejects with when the server refuses a statement. */
 const refusal = (errno: string) => new Bun.SQL.PostgresError("db", { errno, code: "ERR_POSTGRES_SERVER_ERROR" });
 
-test("an event the database rejects for its content is acked, so its repo does not stall", async () => {
-  const logs: string[] = [];
-  expect(await handle(raw, failing("22P05"), (event) => logs.push(event))).toBe('{"type":"ack","id":4}');
-  expect(await handle(raw, failing("23505"), () => {})).toBe('{"type":"ack","id":4}');
-  expect(logs).toEqual(["store_failed"]);
-});
-
-test("a refusal Drizzle wrapped is told apart the same way, so a bad event does not come back forever", async () => {
-  const wrapped = (errno: string): Store => ({
-    apply: () => Promise.reject(new Error("Failed query", { cause: refusal(errno) })),
-  });
+test("whatever the database refuses stays with Tap, a broken constraint too, and is logged by its code", async () => {
   const logs: unknown[] = [];
-  expect(await handle(raw, wrapped("22P05"), (event, fields) => logs.push([event, fields]))).toBe(
-    '{"type":"ack","id":4}',
-  );
-  expect(await handle(raw, wrapped("57P01"), () => {})).toBeNull();
-  expect(logs).toEqual([["store_failed", { sqlstate: "22P05" }]]);
+  for (const errno of ["23505", "22P02", "42501", "57P01"])
+    expect(await handle(raw, failing(errno), (event, fields) => logs.push([event, fields]))).toBeNull();
+  // As Drizzle hands it on.
+  const wrapped: Store = { apply: () => Promise.reject(new Error("Failed query", { cause: refusal("23514") })) };
+  expect(await handle(raw, wrapped, (event, fields) => logs.push([event, fields]))).toBeNull();
+  expect(logs).toEqual(["23505", "22P02", "42501", "57P01", "23514"].map((sqlstate) => ["store_failed", { sqlstate }]));
 });
 
 test("a record refused by its lexicon is logged, its old copy dropped, and acked", async () => {
@@ -52,11 +43,6 @@ test("a record refused by its lexicon is logged, its old copy dropped, and acked
   expect(applied).toMatchObject([{ id: 5, write: { action: "delete" } }]);
   expect(logs).toEqual([["event_refused", { reason: "lexicon" }]]);
   expect(await handle(refused, failing("57P01"), () => {})).toBeNull();
-});
-
-test("a transient or permission failure is not acked", async () => {
-  expect(await handle(raw, failing("42501"), () => {})).toBeNull();
-  expect(await handle(raw, failing("57P01"), () => {})).toBeNull();
 });
 
 test("consume beats on open, after each event and while the channel is idle, and not while Tap is gone", async () => {
