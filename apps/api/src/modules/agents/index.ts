@@ -25,8 +25,17 @@ export type AgentDeps = {
   readonly agents: AgentsPort;
 };
 
-/** Elysia decodes a path parameter but keeps `%2F` and `%5C` encoded; a client id is often a URL with slashes. */
-const clientIdOf = (param: string) => param.replace(/%2F/gi, "/").replace(/%5C/gi, "\\");
+/**
+ * The client id a path ends with, as it is stored. Read from the address itself: Elysia's own parameter keeps `%2F` and
+ * `%5C` encoded, so a slash and an id that holds a literal `%2F` look alike in it. Null when it is not encoded right.
+ */
+function clientIdOf(request: Request): string | null {
+  try {
+    return decodeURIComponent(new URL(request.url).pathname.split("/").at(-1) ?? "");
+  } catch {
+    return null;
+  }
+}
 
 const manage = { resource: "account", action: "manage_security", whileInactive: "own account" } as const;
 const passThrough = (summary: string, description: string) => ({
@@ -175,8 +184,9 @@ export function plugin({ sessions, authorizer, agents }: AgentDeps) {
           tags: ["agents"],
         },
       },
-      async ({ request, params, status }) => {
-        const outcome = await agents.disconnect(request.headers, clientIdOf(params.clientId));
+      async ({ request, status }) => {
+        const clientId = clientIdOf(request);
+        const outcome = clientId === null ? "not_found" : await agents.disconnect(request.headers, clientId);
         if (outcome === "ok") return status(204, undefined);
         if (outcome === "not_found") return status(404, problem(404, outcome));
         return status(401, problem(401, outcome));

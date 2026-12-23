@@ -135,10 +135,19 @@ describe("the caller's agents", () => {
     expect((await send(app("ok"), routes[1])).status).toBe(204);
     expect((await send(app("not_found"), routes[1])).status).toBe(404);
     expect((await send(app("no_session"), routes[1])).status).toBe(401);
-    const encoded = await app("ok").handle(
-      new Request("http://backend/me/agents/https%3A%2F%2Fagent.example%2Fc.json", { method: "DELETE" }),
-    );
-    expect(encoded.status).toBe(204);
-    expect(seen).toEqual(["client-1", "client-1", "client-1", "https://agent.example/c.json"]);
+    expect(seen).toEqual(["client-1", "client-1", "client-1"]);
+    // Every id a client can have, as web encodes it, reaches the store as it is stored.
+    const ids = [
+      "https://agent.example/c.json",
+      "https://agent.example/a%2Fb.json",
+      "https://agent.example/a%5Cb?c=%252F+d",
+    ];
+    for (const id of ids) {
+      const path = `http://backend/me/agents/${encodeURIComponent(id)}`;
+      expect((await app("ok").handle(new Request(path, { method: "DELETE" }))).status).toBe(204);
+    }
+    expect(seen.slice(3)).toEqual(ids);
+    const malformed = await app("ok").handle(new Request("http://backend/me/agents/%zz", { method: "DELETE" }));
+    expect(malformed.status).toBe(404);
   });
 });

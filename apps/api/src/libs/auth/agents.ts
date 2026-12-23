@@ -1,7 +1,8 @@
 // Agents over Better Auth's MCP plugin and the MCP server SDK. The authorization server's public paths reach
 // `auth.handler` only through modules/agents, which names each one; an MCP request runs once `requireMcpAuth` has
 // checked its token's signature, issuer, audience and expiry, and the member's consent still covers its scopes, so a
-// disconnect stops tokens already issued at once. Each agent connection then spends one call of its hourly budget.
+// disconnect stops tokens already issued at once. Each message it holds then spends one call of the connection's
+// hourly budget.
 import { requireMcpAuth } from "@better-auth/mcp";
 import { createMcpHandler, McpServer } from "@modelcontextprotocol/server";
 import { APIError } from "better-auth/api";
@@ -31,6 +32,8 @@ export type AgentsOptions = {
   /** Web's origin: where agents reach these paths, so the plugin sees the URL they signed (DPoP `htu`). */
   readonly webOrigin: string;
   readonly tools: readonly AgentTool[];
+  /** Whether the member's account is active: while it is not, no agent acts for them. */
+  readonly active: (did: Did) => Promise<boolean>;
   /** Each agent connection's hourly MCP calls; a store that cannot answer refuses the call. */
   readonly budget: AgentBudget;
   readonly log: Logger;
@@ -62,6 +65,19 @@ async function removeAccess(tx: Transaction, userId: string, clientId?: string):
 const refusal = (status: number, message: string, headers: Record<string, string> = {}): Response =>
   Response.json({ jsonrpc: "2.0", error: { code: -32001, message }, id: null }, { status, headers });
 
+/**
+ * How many JSON-RPC messages `request` holds. Protocol revision 2025-03-26, which the library still serves
+ * (`SUPPORTED_PROTOCOL_VERSIONS`, @modelcontextprotocol/core 2.4.0), has a server take a batch, and the library runs each
+ * message of one. https://modelcontextprotocol.io/specification/2025-03-26/basic#batching
+ */
+async function messagesIn(request: Request): Promise<number> {
+  const body: unknown = await request
+    .clone()
+    .json()
+    .catch(() => null);
+  return Array.isArray(body) ? body.length : 1;
+}
+
 /** The same request as web received it, at web's origin. */
 const atWebOrigin = (request: Request, webOrigin: string): Request => {
   const url = new URL(request.url);
@@ -72,7 +88,7 @@ export async function disconnectAllAgents(database: AuthDatabase, userId: string
   await database.db.transaction((tx) => removeAccess(tx, userId));
 }
 
-export function createAgents({ auth, database, webOrigin, tools, budget, log }: AgentsOptions): AgentsPort {
+export function createAgents({ auth, database, webOrigin, tools, active, budget, log }: AgentsOptions): AgentsPort {
   const { db } = database;
 
   /** The member behind a token's subject, or null once their account is gone. */
@@ -109,6 +125,7 @@ export function createAgents({ auth, database, webOrigin, tools, budget, log }: 
     const member = typeof sub === "string" ? await memberOf(sub) : null;
     if (typeof sub !== "string" || member === null) return refusal(401, "The member is gone.");
     if (!(await consented(sub, clientId, scopes, issuedAt))) return refusal(401, "The member disconnected this agent.");
+    if (!(await active(member))) return refusal(403, "The member's account is not active.");
     return { member, userId: sub };
   }
 
@@ -174,6 +191,13 @@ export function createAgents({ auth, database, webOrigin, tools, budget, log }: 
     return newest;
   }
 
+  /** Spends a call for each of `messages`; past the budget none of them runs. */
+  async function spend(userId: string, clientId: string, messages: number) {
+    let spent = await budget(userId, clientId);
+    for (let next = 1; next < messages && spent.ok; next++) spent = await budget(userId, clientId);
+    return spent;
+  }
+
   const resource = agentResource(webOrigin);
   const verified = requireMcpAuth(
     auth,
@@ -187,7 +211,7 @@ export function createAgents({ auth, database, webOrigin, tools, budget, log }: 
       });
       if (found instanceof Response) return found;
       const { member, userId } = found;
-      const spent = await budget(userId, clientId).catch((error: unknown) => {
+      const spent = await spend(userId, clientId, await messagesIn(request)).catch((error: unknown) => {
         log.logError(error);
         return null;
       });
