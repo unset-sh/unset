@@ -742,7 +742,7 @@ describe("backend accounts", () => {
     await expect(refused).rejects.toThrow(AppError);
     await expect(refused).rejects.toThrow("service.unavailable");
     await expect(down.memberOf(TOKEN, deadline())).rejects.toThrow("service.unavailable");
-    expect(await down.signOut(TOKEN, deadline())).toEqual({ ok: false, code: "logout.failed" });
+    await expect(down.signOut(TOKEN, deadline())).rejects.toThrow("service.unavailable");
   });
 
   test("malformed_json_is_unavailable_without_exposing_the_parser_error", async () => {

@@ -1,7 +1,7 @@
 import { AppError, type ErrorCode } from "../../errors/index.ts";
 import { isSessionToken, type EmailStatus, type LegalVersions } from "../accounts/index.ts";
 import type { Api, BackendClient } from "./client.ts";
-import { answer, call, type CodesOf, mapped, refusal } from "./responses.ts";
+import { answer, call, codeOf, type CodesOf, mapped, refusal } from "./responses.ts";
 
 type StartCodes = CodesOf<Api["auth"]["sign-in"]["atproto"]["post"]>;
 type SignUpCodes = CodesOf<Api["auth"]["sign-up"]["atproto"]["post"]>;
@@ -139,8 +139,8 @@ export function createSession(client: BackendClient) {
         const result = await api.auth["sign-out"].post(undefined, as(token, deadline));
         if (!result.error) return "ok";
         if (result.error.status === 401) return "ended";
-        // Backend's own 503 (the grant could not be ended) and a backend that did not answer: both may be tried again.
-        if (result.error.status === 503) return refusal("logout.failed");
+        // Only the API's own 503 says the session is still there; Eden's 503 for a lost answer has no code, and nobody knows.
+        if (result.error.status === 503 && codeOf(result.error) === "failed") return refusal("logout.failed");
         throw new AppError("service.unavailable");
       }),
 
