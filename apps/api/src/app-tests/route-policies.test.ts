@@ -125,6 +125,7 @@ const POLICIES: Readonly<Record<string, readonly string[]>> = {
     "POST /me/email/check",
     "POST /me/link-previews",
     "POST /me/plugins/:name/invoke",
+    "POST /me/reconnect",
     "PUT /communities/:actor/avatar",
     "PUT /communities/:actor/join-form",
     "PUT /communities/:actor/members/:did",

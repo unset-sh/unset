@@ -282,7 +282,7 @@ describe("an upload still running when its session ends", () => {
 
 describe("an upload that is turned away", () => {
   test("without a session, or once the session ends, nothing is looked at", async () => {
-    await postgres.sql(database, `DELETE FROM app.oauth_session WHERE did = '${ME}'`);
+    await postgres.sql(database, `DELETE FROM auth.session WHERE did = '${ME}'`);
     expect(await upload()).toBe("401 no_session");
     expect(await upload("nobody")).toBe("401 no_session");
     expect([used, await drafts()]).toEqual([0, 0]);
