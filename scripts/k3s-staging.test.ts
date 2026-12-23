@@ -132,7 +132,7 @@ test("no database logs a statement's text or its values", async () => {
 });
 
 test("what this cluster runs beside our images is what Compose runs", async () => {
-  for (const service of ["valkey", "mailpit", "traefik", "openfga", "rustfs"]) {
+  for (const service of ["valkey", "mailpit", "traefik", "rustfs"]) {
     const compose = YAML.parse(await Bun.file(`${root}deploy/services/${service}/compose.yaml`).text()) as {
       services: Record<string, { image?: string }>;
     };

@@ -66,14 +66,13 @@ service() { printf 'DNS:%s,DNS:%s.unset,DNS:%s.unset.svc' "$1" "$1" "$1"; }
 # The API shows this certificate to the image worker too, so it is also a client's.
 pair api server-ca serverAuth,clientAuth "$(service api)"
 pair web client-ca clientAuth
-for name in image-worker openfga valkey valkey-queue; do pair "$name" data-ca serverAuth "$(service "$name")"; done
+for name in image-worker valkey valkey-queue; do pair "$name" data-ca serverAuth "$(service "$name")"; done
 pair postgres data-ca serverAuth "$(service postgres-rw),$(service postgres-ro),$(service postgres-r)"
 pair plc-db data-ca serverAuth "$(service plc-db-rw),$(service plc-db-ro),$(service plc-db-r)"
 pair edge edge-ca serverAuth "DNS:k3s.unset.sh,DNS:k3s.unset.ac,DNS:plc.k3s.unset.ac,DNS:*.k3s.unset.name"
-create outbound-cas.crt cat data-ca.crt edge-ca.crt
 
-for role in migrator backend backend_auth door indexer openfga plc; do create "pg_${role}_password" random; done
-for name in openfga_key better_auth_secret space_notify_key rate_limit_key tap_admin_password pds_jwt_secret \
+for role in migrator backend backend_auth door indexer plc; do create "pg_${role}_password" random; done
+for name in better_auth_secret space_notify_key rate_limit_key tap_admin_password pds_jwt_secret \
   pds_admin_password valkey_password valkey_queue_api_password valkey_queue_web_password; do
   create "$name" random
 done
@@ -85,16 +84,6 @@ for name in rustfs plugin_packages_reader plugin_packages_publisher plugin_data_
   create "${name}_secret_key" random
 done
 
-openfga_config() {
-  cat <<YAML
-datastore:
-  uri: postgres://openfga:$(cat pg_openfga_password)@postgres-rw:5432/openfga?sslmode=verify-full&sslrootcert=/run/secrets/data-ca.crt
-authn:
-  preshared:
-    keys: [$(cat openfga_key)]
-YAML
-}
-create openfga-config.yaml openfga_config
 valkey_tls() {
   printf '%s\n' "bind * -::*" "port 0" "tls-port 6379" "tls-cert-file /run/secrets/tls.crt" "tls-key-file /run/secrets/tls.key" \
     "tls-ca-cert-file /run/secrets/data-ca.crt" "tls-auth-clients no" "maxmemory 192mb"
@@ -140,14 +129,11 @@ basic() {
 }
 for namespace in unset unset-edge; do kubectl get namespace "$namespace" >/dev/null; done
 basic pg_migrator_password migrator
-basic pg_openfga_password openfga
 basic pg_plc_password plc
 give unset postgres-server-ca ca.crt=data-ca.crt
 for db in postgres plc-db; do give unset "$db-server-tls" type=kubernetes.io/tls "tls.crt=$db.crt" "tls.key=$db.key"; done
 kubectl -n unset label --overwrite secret postgres-server-ca postgres-server-tls plc-db-server-tls cnpg.io/reload=true >/dev/null
 give unset migrate data-ca.crt pg_migrator_password pg_backend_password pg_backend_auth_password pg_door_password pg_indexer_password
-give unset openfga config.yaml=openfga-config.yaml data-ca.crt tls.crt=openfga.crt tls.key=openfga.key
-give unset openfga-client openfga_key data-ca.crt
 give unset valkey valkey.conf data-ca.crt tls.crt=valkey.crt tls.key=valkey.key
 give unset valkey-queue valkey.conf=valkey-queue.conf data-ca.crt tls.crt=valkey-queue.crt tls.key=valkey-queue.key
 give unset rustfs rustfs_access_key rustfs_secret_key
@@ -155,8 +141,8 @@ give unset plugin-store-account rustfs_access_key rustfs_secret_key plugin_packa
   plugin_packages_reader_secret_key plugin_packages_publisher_access_key plugin_packages_publisher_secret_key \
   plugin_data_api_access_key plugin_data_api_secret_key
 give unset plugin-hello plugin_packages_publisher_access_key plugin_packages_publisher_secret_key
-give unset api data-ca.crt client-ca.crt outbound-cas.crt api.crt api.key pg_backend_password pg_backend_auth_password \
-  better_auth_secret seal_keyring atproto_oauth_keyset openfga_key space_notify_key valkey_password \
+give unset api data-ca.crt client-ca.crt edge-ca.crt api.crt api.key pg_backend_password pg_backend_auth_password \
+  better_auth_secret seal_keyring atproto_oauth_keyset space_notify_key valkey_password \
   valkey_queue_api_password plugin_packages_reader_access_key plugin_packages_reader_secret_key \
   plugin_data_api_access_key plugin_data_api_secret_key
 give unset web web.crt web.key server-ca.crt data-ca.crt valkey_queue_web_password rate_limit_key

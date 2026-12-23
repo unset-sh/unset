@@ -30,8 +30,6 @@ flowchart LR
   web -->|product requests| api[API x2]
   web -->|rate limits| queue[(Valkey: queue)]
   api -->|application data| pg[(Postgres x3)]
-  api -->|permissions| fga[OpenFGA x2]
-  fga -->|its own database| pg
   api -->|cache| cache[(Valkey: cache)]
   api -->|events| queue
   api -->|pictures| image[Image worker]
@@ -141,7 +139,7 @@ same commit, and checks every image reference before it applies anything. Only t
 secrets come from your checkout. One build and one deployment run at a time.
 
 `deploy.sh` waits for each step: data services,
-OpenFGA, the identity services and Traefik, the database migration, then the API and the rest. It ends with
+the identity services and Traefik, the database migration, then the API and the rest. It ends with
 `Deployed <commit>`. When a commit changes the lexicons, it also publishes them to this environment's PDS and restarts the
 PDS, because sign-in reads the permissions there.
 
@@ -195,7 +193,7 @@ The PDS wants an invite code, which `smoke.ts` shows how to make. Its mail stops
   at the PDS counts by it, as on staging.
 - **Two copies of web and of the API.** Each edge pod keeps to one copy of web, whose session answers live ten seconds in
   its own memory. The API's copies can open 72 of the 84 connections the `backend` role may hold.
-- **Between nodes** the pod network is not encrypted. Postgres, Valkey, OpenFGA, the API and the image worker use TLS
+- **Between nodes** the pod network is not encrypted. Postgres, Valkey, the API and the image worker use TLS
   themselves; the edge to web and the PDS, the API to the plugin runner and RustFS, and Tap's connections do not.
 
 ## When a node stops
@@ -203,8 +201,8 @@ The PDS wants an invite code, which `smoke.ts` shows how to make. Its mail stops
 This is what the parts promise by their documentation. No node has been stopped here to see it.
 
 - **No address moves.** A client whose node is gone must use another one.
-- **With copies elsewhere:** web, the API, OpenFGA, `handle-dns`, Traefik and Postgres. Web needs a ready API, and the API
-  needs Postgres and OpenFGA. When one of them is away, pages, sign-in and saves may fail although web answers.
+- **With copies elsewhere:** web, the API, `handle-dns`, Traefik and Postgres. Web needs a ready API, and the API
+  needs Postgres. When either is away, pages, sign-in and saves may fail although web answers.
 - **One copy and no data:** the indexer, the plugin runner, the image worker, the cache
   Valkey, the PLC server and Mailpit. Kubernetes starts them elsewhere about five minutes after the node is lost.
 - **One copy with a volume:** the PDS, Tap, RustFS, the queue Valkey, the PLC directory's database and the image registry.
@@ -259,7 +257,6 @@ These keep what they had, and nothing brings them in line with the empty databas
 - **The PDS and the PLC directory:** accounts and records stay. Their owners sign in as new members.
 - **Tap:** it does not send again what the old database confirmed. The new one learns an earlier record only when it changes.
 - **The queue Valkey:** jobs that wait there run against the new database.
-- **OpenFGA:** the permissions of earlier members stay.
 - **RustFS:** plugin data stays.
 
 So test with members made afterwards. Where earlier members matter, or people could be shown the wrong thing, use a new
@@ -274,9 +271,40 @@ version can use the newer database. The queue Valkey does not go back below 9.2.
 the API is not ready beside one that answers. Going back and forth between two commits with the same migrations has been tried here; a
 restore has not.
 
-`deploy.sh` refuses a commit that still runs a plugin worker, before it changes anything. To go back to one, check it out
+`deploy.sh` refuses a commit that still runs OpenFGA, before it changes anything: see
+[Take OpenFGA away](#take-openfga-away). It also refuses one that still runs a plugin worker, before it changes anything. To go back to one, check it out
 and run its own `deploy.sh`, which brings back the worker's keys. The first deployment without the worker removes it and
 its Secret, and drops the events that still waited in its stream. A cluster that had one keeps the worker's user in
 `valkey-queue.conf` and its keys in `material`. When you will not go back, delete `valkey-queue.conf`,
 `plugin-worker.crt`, `plugin-worker.key`, `plugin_worker_signing_key`, `plugin_worker_public_key` and
 `valkey_queue_worker_password` from `material`, run `deploy.sh`, and restart `valkey-queue`.
+
+## Take OpenFGA away
+
+Postgres decides every permission, and no release this folder deploys has OpenFGA. The first deployment on a cluster that
+still runs it goes in this order:
+
+1. The release that runs compares both stores with `AUTHZ_MODE=compare` until each `authz.wider` in its log is explained. Then, at a quiet moment,
+   `./cluster.sh kubectl -n unset exec deploy/api -- bun --no-env-file src/libs/openfga/compare-cli.ts` prints what only one store holds.
+   [The staging page](../staging/README.md#take-openfga-away) says which of it may stay.
+2. Deploy that release with `AUTHZ_MODE=postgres`, with its own scripts. With `compare` its copies would count as not
+   ready in the next step, since they lose OpenFGA before they are replaced.
+3. Run `./deploy.sh`. From the moment it applies the network rules until the new API runs, sign-ins and plugin installs
+   fail and a change of a page's level is finished later. If it stops in between, that lasts until you correct the cause or go back.
+4. Once every new API copy is ready, the script removes OpenFGA's pods, service, network rules and Secrets. It keeps the
+   `openfga` database and its role, the values in `material` and the ids in `ids`: going back needs all of them.
+
+**To go back,** check out the release of step 2 and run its own `deploy.sh`. It makes the Secrets again from `material`,
+starts OpenFGA on its old database and brings back that release's API. Leave `AUTHZ_MODE=postgres`: Postgres holds every
+change made meanwhile and OpenFGA none, so `compare` and `openfga` would decide by old facts. A cluster first made without
+OpenFGA has no such database, so it cannot go back this way.
+
+**When you will not go back,** drop the database and the role, then delete what only OpenFGA used:
+
+```sh
+./cluster.sh kubectl -n unset exec <the primary> -c postgres -- psql -c "DROP DATABASE openfga" -c "DROP ROLE openfga"
+```
+
+- from `material` in `unset-keys`: `openfga.crt`, `openfga.key`, `openfga-config.yaml`, `openfga_key`,
+  `pg_openfga_password` and `outbound-cas.crt`;
+- from `ids` in `unset`: `OPENFGA_STORE_ID`, `OPENFGA_MODEL_ID` and `OPENFGA_MODEL_COMMIT`.

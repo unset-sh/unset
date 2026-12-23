@@ -2,7 +2,7 @@
 # Deploys one commit to the cluster: the images of its release (images.sh), and the manifests, settings and set-up
 # scripts of that same commit, never those of the working tree.
 #   ./deploy.sh [commit]   (default HEAD)
-# In dependency order: data services, OpenFGA's schema, store and model, the identity services and the edge, the
+# In dependency order: data services, the identity services and the edge, the
 # lexicons, the database migration, and only then the API and what calls it. Safe to run again: the store and the
 # lexicon account are made once, and nothing restarts whose manifest did not change. Ids made on the way are kept in the
 # cluster's `ids` ConfigMap, and one deployment runs at a time, by its `deploy-lock`.
@@ -13,7 +13,7 @@ cd "$(dirname "$0")"
 . ./release.sh
 k() { kubectl -n unset "$@"; }
 # Reads what earlier runs kept. Empty only when the cluster says it has none: a failed read stops the run, because
-# without the names kept there this would deploy on the first database, or make a second OpenFGA store.
+# without the names kept there this would deploy on the first database.
 ids=""
 read_kept() {
   ids=$(k get configmap ids --ignore-not-found -o json) || { echo "Could not read ids; stopped" >&2; exit 1; }
@@ -52,8 +52,6 @@ render() {
     echo "    behavior: merge"
     echo "    literals:"
     echo "      - UNSET_COMMIT=$commit"
-    echo "      - OPENFGA_STORE_ID=$(id OPENFGA_STORE_ID)"
-    echo "      - OPENFGA_MODEL_ID=$(id OPENFGA_MODEL_ID)"
     echo "      - PLUGIN_PACKAGES=$(id PLUGIN_PACKAGES)"
     # A cluster whose first database no longer fits the migrations names its next one here (README, Start a new database).
     if [[ -n $(id PG_DATABASE) ]]; then
@@ -96,10 +94,12 @@ rolled_out() {
 
 # Once before anything is applied: a release that does not render, or names another image, changes nothing.
 render
-if grep -q "name: plugin-worker$" "$tree/app.yaml"; then
-  echo "Nothing was changed: $commit runs a plugin worker, which only its own scripts set up. Check it out and run its deploy.sh" >&2
-  exit 1
-fi
+for gone in plugin-worker openfga; do
+  if grep -q "name: $gone$" "$tree/app.yaml"; then
+    echo "Nothing was changed: $commit runs $gone, which only its own scripts set up. Check it out and run its deploy.sh" >&2
+    exit 1
+  fi
+done
 kubectl apply --server-side --field-manager=deploy.sh -f "$source/app/namespace.yaml"
 k create configmap deploy-lock --from-literal=deploying="$commit" --from-literal=since="$(date -u +%FT%TZ)" >/dev/null || {
   echo "Another deployment runs, or one was cut off: ./cluster.sh kubectl -n unset get configmap deploy-lock -o yaml. If none runs: ./cluster.sh kubectl -n unset delete configmap deploy-lock" >&2
@@ -121,16 +121,6 @@ phase config
 phase data
 k wait --for=condition=Ready cluster.postgresql.cnpg.io/postgres cluster.postgresql.cnpg.io/plc-db --timeout=900s
 rolled_out deployment/valkey statefulset/valkey-queue statefulset/rustfs deployment/mailpit
-
-job openfga-migrate
-phase openfga
-rolled_out deployment/openfga
-if [[ -z $(id OPENFGA_STORE_ID) ]]; then keep OPENFGA_STORE_ID "$(job openfga-store | tail -1)"; fi
-# A model is immutable, so one is written only for a commit that has none.
-if [[ $(id OPENFGA_MODEL_COMMIT) != "$commit" ]]; then
-  keep OPENFGA_MODEL_ID "$(job openfga-model | tail -1)"
-  keep OPENFGA_MODEL_COMMIT "$commit"
-fi
 
 phase identity
 rolled_out deployment/plc statefulset/pds deployment/handle-dns
@@ -161,5 +151,9 @@ phase config
 phase app
 rolled_out deployment/api deployment/web deployment/image-worker deployment/plugin-runner \
   statefulset/tap deployment/indexer
+# Only now is no API copy left that asks OpenFGA. Its database, its role and its values in `material` stay (README, Roll back).
+k delete deployment/openfga service/openfga poddisruptionbudget/openfga job/openfga-migrate job/openfga-store job/openfga-model \
+  networkpolicy/openfga networkpolicy/openfga-migrate networkpolicy/openfga-setup \
+  secret/openfga secret/openfga-client secret/pg-openfga --ignore-not-found
 cp "$tree/app.yaml" "$tree/edge.yaml" local/ # to read afterwards
 echo "Deployed $commit"

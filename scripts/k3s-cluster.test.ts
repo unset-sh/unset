@@ -27,7 +27,7 @@ const KUBECTL = `#!/usr/bin/env bash
 echo "$*" | tr '\\n' ' ' >> "$FAKE_LOG"; echo >> "$FAKE_LOG"
 case "$*" in
   *"get namespace kube-system"*) printf %s "$FAKE_UID" ;;
-  *"kustomize "*) for last; do :; done; [[ $last == */edge ]] || sed -nE 's/.*newName: ([^,]*), digest: "(.*)" .*/image: \\1@\\2/p' "$last/kustomization.yaml" | tee -a "$FAKE_LOG"; [[ $last == */edge ]] || grep -E "PG_DATABASE|OPENFGA_STORE_ID" "$last/kustomization.yaml" >> "$FAKE_LOG" ;;
+  *"kustomize "*) for last; do :; done; [[ $last == */edge ]] || sed -nE 's/.*newName: ([^,]*), digest: "(.*)" .*/image: \\1@\\2/p' "$last/kustomization.yaml" | tee -a "$FAKE_LOG"; [[ $last == */edge ]] || grep -E "PG_DATABASE|PLUGIN_PACKAGES" "$last/kustomization.yaml" >> "$FAKE_LOG" ;;
   # As kubectl: an absent object is an error, unless --ignore-not-found makes it an empty answer.
   *"get configmap $FAKE_UNREAD"*) echo "Unable to connect to the server" >&2; exit 1 ;;
   *"get configmap ids"*) if [[ -n \${FAKE_IDS:-} ]]; then echo "$FAKE_IDS"; elif [[ $* != *--ignore-not-found* ]]; then exit 1; fi ;;
@@ -230,11 +230,11 @@ test("a deployment that meets another's lock leaves what that one applies, and i
   expect(calls().some((call) => call.includes("delete configmap deploy-lock"))).toBe(false);
 });
 
-test("deploy.sh takes the database and the OpenFGA store the cluster names, and the first ones only when it names none", async () => {
+test("deploy.sh takes the database and the plugin package the cluster names, and the first ones only when it names none", async () => {
   release(git("rev-parse", "HEAD"), digests());
-  const ids = JSON.stringify({ data: { PG_DATABASE: "unset_2", OPENFGA_STORE_ID: "store" } });
+  const ids = JSON.stringify({ data: { PG_DATABASE: "unset_2", PLUGIN_PACKAGES: "package" } });
   await run(script("deploy.sh"), { FAKE_IDS: ids });
-  expect(calls().join("\n")).toMatch(/OPENFGA_STORE_ID=store\n[^]*PG_DATABASE=unset_2/);
+  expect(calls().join("\n")).toMatch(/PLUGIN_PACKAGES=package\n[^]*PG_DATABASE=unset_2/);
   rmSync(log);
   await run(script("deploy.sh"));
   expect(calls().join("\n")).not.toContain("PG_DATABASE=");
@@ -265,16 +265,19 @@ test("deploy.sh applies nothing when the manifests name an image the release doe
   expect(calls().some((call) => call.includes("apply"))).toBe(false);
 });
 
-test("deploy.sh changes nothing for a commit that still runs a plugin worker, whose keys it no longer makes", async () => {
-  const kubectl = join(repo, "bin/kubectl");
-  const rendered = '*"kustomize "*) echo "  name: plugin-worker";';
-  writeFileSync(
-    kubectl,
-    readFileSync(kubectl, "utf8").replace('*"kustomize "*)', () => rendered),
-  );
-  release(git("rev-parse", "HEAD"), digests());
-  const { code, err } = await run(script("deploy.sh"));
-  expect(code).not.toBe(0);
-  expect(err).toContain("runs a plugin worker");
-  expect(calls().filter((call) => / (apply|create|patch|delete) /.test(call))).toEqual([]);
-});
+test.each(["plugin-worker", "openfga"])(
+  "deploy.sh changes nothing for a commit that still runs %s, whose secrets it no longer makes",
+  async (gone) => {
+    const kubectl = join(repo, "bin/kubectl");
+    const rendered = `*"kustomize "*) echo "  name: ${gone}";`;
+    writeFileSync(
+      kubectl,
+      readFileSync(kubectl, "utf8").replace('*"kustomize "*)', () => rendered),
+    );
+    release(git("rev-parse", "HEAD"), digests());
+    const { code, err } = await run(script("deploy.sh"));
+    expect(code).not.toBe(0);
+    expect(err).toContain(`runs ${gone}`);
+    expect(calls().filter((call) => / (apply|create|patch|delete) /.test(call))).toEqual([]);
+  },
+);
