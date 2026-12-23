@@ -1,8 +1,9 @@
 // The narrow housekeeping the API runs, each a BullMQ job (libs/valkey/jobs.ts). At startup too, with or without the queue
 // (cleanup.ts), and then hourly: old notifications, expired sessions with their grants and chat devices, evidence past
-// retention, sign-ups abandoned before the terms and agents' expired tokens; every five minutes, erasures that stopped
-// part-way. Only by the queue: expired OAuth state, old leases and what plugins left of erased members, hourly, and
-// community grants still to revoke, every minute. Reads enforce each expiry without them.
+// retention, sign-ups abandoned before the terms, agents' expired tokens and plugin consents to settle with what is
+// offered; every five minutes, erasures that stopped part-way. Only by the queue: expired OAuth state, old leases and
+// what plugins left of erased members, hourly, and community grants still to revoke, every minute. Reads enforce each
+// expiry without them.
 import {
   createAgentTokenSweep,
   createErasureRetry,
@@ -33,7 +34,7 @@ export function wireHousekeeping(
   { evidenceStore }: Uploads,
   { sessionEnds, sessionEndStore, chatAccountMaker }: ChatAccounts,
   { grant, eraseUser, erasedMembers }: AuthWiring,
-  { storedValues }: PluginWiring,
+  { storedValues, settleConsents }: PluginWiring,
   jobs: JobsWiring,
 ) {
   if (jobs !== undefined) wirePluginLeftovers({ log, erased: erasedMembers, storedValues }, jobs);
@@ -99,6 +100,16 @@ export function wireHousekeeping(
       job: { jobs, name: "agent-tokens", cron: HOURLY },
     }),
   ];
+  // At startup too: the plugins Core offers change with a deployment.
+  if (settleConsents !== undefined)
+    cleanups.push(
+      startCleanup({
+        sweep: settleConsents,
+        log,
+        events: { done: "plugin.consents_settled", failed: "plugin.consents_not_settled" },
+        job: { jobs, name: "plugin-consents", cron: HOURLY },
+      }),
+    );
   // Each grant it ends is a revoke call to the member's PDS, so a run may take longer than a single statement.
   const sessionSweep = createSessionSweep(authDatabase, grant, liveGrants, log);
   cleanups.push(

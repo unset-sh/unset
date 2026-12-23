@@ -71,7 +71,10 @@ metadata:
   # when a copy would save something where the others no longer read it: `page-look` is a look saved in the page (0032), and
   # `inbox-choices` a sender hidden in Postgres, which an older copy still lists (0031), and `notice-events` what a member
   # was told of, which an older copy tells of again (docs/protocol/notification-settings.md).
-  annotations: { unset.sh/member-locks: leases-wide-keys-page-look-inbox-choices-notice-events }
+  # The other is where its plugins come from and whether an operator approves them; one from before approvals has none.
+  annotations:
+    unset.sh/member-locks: leases-wide-keys-page-look-inbox-choices-notice-events
+    unset.sh/plugin-source: approved-with-store
 spec:
   replicas: 2
   # The `backend` role may hold 112 connections, enough for four copies: two new ones and two that are still stopping,

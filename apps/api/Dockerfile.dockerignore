@@ -51,10 +51,12 @@
 !packages/plugins/hello/manifest.json
 !packages/plugins/hello/backend.js
 !packages/plugins/hello/ui.html
-# Tests, checks run by hand (docs/testing.md), fakes and their helpers, in every folder above.
+# Tests, checks run by hand (docs/testing.md), fakes, fixtures and their helpers, in every folder above.
 **/*.test.ts
 **/*.check.ts
 **/*.fake.ts
+**/*.fixture.ts
+**/*-fixtures.ts
 **/test-*.ts
 **/fake-*.ts
 **/test-deps/**

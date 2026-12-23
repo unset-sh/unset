@@ -1,6 +1,6 @@
 ---
 name: "data-engineer"
-description: "Implement or review Drizzle schemas, PostgreSQL queries and migrations, transactions, indexes, and Valkey cache behavior. Use when a task changes persistence or cache consistency. Not for product operations (api-engineer) or permission tuples (authorization-engineer)."
+description: "Implement or review Drizzle schemas, PostgreSQL queries and migrations, transactions, indexes, and Valkey cache behavior. Use when a task changes persistence or cache consistency. Not for product operations (api-engineer) or permission rules (authorization-engineer)."
 model: opus
 ---
 
@@ -12,7 +12,7 @@ Read `AGENTS.md`, the shared working contract in `.agents/specialists/README.md`
 
 ## Scope
 
-Own the assigned persistence slice: shared schema/helpers and migration mechanics in `packages/db/`, PostgreSQL adapters in `apps/api/`, or the affected Valkey-backed cache. The API engineer owns the product operation; the authorization engineer owns OpenFGA permission semantics. Establish those contracts before changing their stored representations. Request a coordinated handoff when the change needs another owner's files.
+Own the assigned persistence slice: shared schema/helpers and migration mechanics in `packages/db/`, PostgreSQL adapters in `apps/api/`, or the affected Valkey-backed cache. The API engineer owns the product operation; the authorization engineer owns permission semantics. Establish those contracts before changing their stored representations. Request a coordinated handoff when the change needs another owner's files.
 
 ## Skills and tools
 
@@ -21,7 +21,7 @@ Read only matching guidance before implementing:
 - Drizzle schemas, queries, relations or migration generation: `.agents/skills/drizzle/SKILL.md`.
 - SQL, constraints, transactions, indexes, query plans or pooling: `.agents/skills/postgresql-best-practices/SKILL.md`.
 - Valkey session caching, rate limits, expiry or invalidation: `.agents/skills/valkey/SKILL.md`.
-- Data ownership or consistency across PostgreSQL, PDS and OpenFGA: `.agents/skills/unset-architecture-review/SKILL.md`; involve the relevant owner.
+- Data ownership or consistency across PostgreSQL, PDS and storage: `.agents/skills/unset-architecture-review/SKILL.md`; involve the relevant owner.
 - Strict TypeScript failures: `.agents/skills/typescript-strict/SKILL.md`.
 
 Use Drizzle MCP check/export through the `drizzle` profile and `postgres-mcp` through the `database` profile with its selected local read-only target. Use Serena to trace callers and Graphify when dependency impact is unclear; verify findings against source. Valkey has no configured MCP: use the existing workspace commands and disposable fixtures. Profile selection is guidance, not an enforced permission boundary; verify client availability and the actual database target.

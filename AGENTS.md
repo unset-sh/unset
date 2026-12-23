@@ -61,9 +61,9 @@ a missing service, retry or accept a snapshot to turn red into green (T28).
 
 ## Architecture every change preserves
 
-- "Until N17" marks a rule that binds today and ends with that [refactor row](docs/current-status.md#rules-that-are-changing).
-- Shared code lives once in `packages/` ([how](docs/adding-a-feature.md#code-two-workspaces-need)). Until N17, API domains
-  own product rules, modules validate and call ports, adapters alone import outside libraries, a composition root wires.
+- "Until N34" marks a rule that binds today and ends with that [refactor row](docs/current-status.md#rules-that-are-changing).
+- Shared code lives once in `packages/` ([how](docs/adding-a-feature.md#code-two-workspaces-need)). In the API a
+  feature's module owns its routes and rules, `src/libs/` alone imports outside libraries, `src/wiring/` wires.
 - Web routes decode and present; only the web backend adapter calls the API. Server-only code never reaches browsers.
 - Authentication establishes identity; `may()` authorizes, from Postgres; fail closed on auth errors.
   A hidden button is not permission.

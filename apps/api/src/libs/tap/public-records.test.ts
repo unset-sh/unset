@@ -18,6 +18,7 @@ const IN_A_SPACE = [
   "sh.unset.graph.mute",
   "sh.unset.graph.notice",
   "sh.unset.notification.settings",
+  "sh.unset.plugin.value",
 ];
 
 test("every sh.unset record type is either public or named here as one of a space", async () => {

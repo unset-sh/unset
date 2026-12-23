@@ -140,7 +140,7 @@ export async function startSetupApp(
     {
       start: (job) => {
         ({ run } = job);
-        return { enqueue: (id) => job.run(id, signal) };
+        return { enqueue: async (id) => void (await job.run(id, signal)) };
       },
       exhausted: () => Promise.resolve(0),
       stopWork: () => Promise.resolve(),

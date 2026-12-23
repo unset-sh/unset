@@ -22,12 +22,14 @@ import { createNotificationChoices } from "./notification-choices.ts";
 import { createNotificationStore } from "./notification-store.ts";
 import { createPageNarrowings } from "./page-narrowings.ts";
 import { createPageUnpublished } from "./page-unpublished.ts";
+import { createPluginDeletions } from "./plugin-deletions.ts";
 import { createPluginInstallations } from "./plugin-installations.ts";
 import type { Pool } from "./pool.ts";
 import { signUp } from "./test-account.ts";
 import { eraseRows } from "./test-erasure.ts";
 import { startTestPostgres, type TestPostgres } from "./test-database.ts";
 import { createTrustStore } from "./trust-store.ts";
+import { putInstallation } from "../../modules/plugins/test-ports.ts";
 
 let postgres: TestPostgres;
 let database: string;
@@ -93,7 +95,12 @@ const WRITES: readonly Write[] = [
   {
     name: "a plugin's installation",
     into: "app.plugin_installation.did",
-    write: (pool, userId) => createPluginInstallations(pool).save({ did: DID, userId }, "hello", INSTALLED),
+    write: (pool, userId) => putInstallation(createPluginInstallations(pool), { did: DID, userId }, "hello", INSTALLED),
+  },
+  {
+    name: "a deletion of what a plugin stored",
+    into: "app.plugin_deletion.did",
+    write: (pool, userId) => createPluginDeletions(pool).begin({ did: DID, userId }, "hello:did:web:unset.sh"),
   },
   {
     name: "a new member's limits",
@@ -349,12 +356,16 @@ describe("someone who deleted their account and signed up again", () => {
   test("keeps the plugin permissions they chose since, whatever their old session still saves", async () => {
     const [old, now] = [await joinedThenLeft(), await joined()];
     const store = createPluginInstallations(backend);
-    await expect(store.save({ did: DID, userId: old }, "hello", INSTALLED)).rejects.toThrow("store.superseded");
+    await expect(putInstallation(store, { did: DID, userId: old }, "hello", INSTALLED)).rejects.toThrow(
+      "store.superseded",
+    );
     expect(await store.list(DID)).toEqual(new Map());
     const chosen = { ...INSTALLED, operations: [] };
-    await store.save({ did: DID, userId: now }, "hello", chosen);
-    await expect(store.save({ did: DID, userId: old }, "hello", INSTALLED)).rejects.toThrow("store.superseded");
-    expect(await store.list(DID)).toEqual(new Map([["hello", chosen]]));
+    await putInstallation(store, { did: DID, userId: now }, "hello", chosen);
+    await expect(putInstallation(store, { did: DID, userId: old }, "hello", INSTALLED)).rejects.toThrow(
+      "store.superseded",
+    );
+    expect([...(await store.list(DID))]).toMatchObject([["hello", chosen]]);
   });
 
   test("keeps the Search and AI choices they made since, whatever their old session still saves", async () => {

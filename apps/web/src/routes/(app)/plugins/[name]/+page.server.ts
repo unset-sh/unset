@@ -1,5 +1,6 @@
 // GET /plugins/<name>: the plugin's page, for the member who has it enabled. Its `invoke` action runs the plugin's
-// backend with the input its frame sent, and answers the outcome for the page to pass back to the frame. `?at=` is a
+// backend with the input its frame sent, and answers the outcome for the page to pass back to the frame. It names what
+// the page was opened with (`opened`): a plugin added, changed or updated since runs nothing for it. `?at=` is a
 // place in the plugin's page, as its notices name one; the frame opens with it as its location hash. The page also
 // draws the plugin's options (its manifest's `settings`), which the `settings` action saves.
 import { single } from "#lib/server/sign-in/sign-in.ts";
@@ -27,6 +28,7 @@ export const load: PageServerLoad = async ({ params, url, locals, cookies }) => 
     name: plugin.name,
     title: plugin.title,
     ui: plugin.ui,
+    opened: plugin.installation?.opened ?? "",
     at: at !== null && PLACE.test(at) ? at : null,
     settings: options.ok ? options.settings : null,
     values: options.ok ? options.values : {},
@@ -66,16 +68,19 @@ export const actions = {
   },
   invoke: async ({ params, request, locals, cookies }) => {
     const member = memberOf(locals);
+    const form = await request.formData();
+    const opened = single(form, "opened") ?? "";
+    if (opened === "") return fail(409, { error: messageOf("plugins.changed"), changed: true });
     let input: unknown;
     try {
-      input = JSON.parse(single(await request.formData(), "input") ?? "null");
+      input = JSON.parse(single(form, "input") ?? "null");
     } catch {
       return fail(400, { error: messageOf("http.bad_request") });
     }
-    const ran = await services().accounts.invokePlugin(member.token, params.name, input, locals.deadline);
+    const ran = await services().accounts.invokePlugin(member.token, params.name, input, opened, locals.deadline);
     if (!ran.ok) {
       const code = refusalCode(ran, cookies);
-      return fail(ERROR_CODES[code].status, { error: messageOf(code) });
+      return fail(ERROR_CODES[code].status, { error: messageOf(code), changed: code === "plugins.changed" });
     }
     return { outcome: ran.outcome };
   },
