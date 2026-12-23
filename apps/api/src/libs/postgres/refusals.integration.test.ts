@@ -68,11 +68,11 @@ test.each(WAYS)("%s that is refused leaves one line, without the value", async (
 });
 
 test("a statement that works leaves none, and answers as before", async () => {
-  const rows: unknown = await pool`SELECT 1 AS one`;
-  expect(rows).toMatchObject([{ one: 1 }]);
-  const values: unknown = await pool`SELECT 1 AS one`.values();
-  expect(values).toMatchObject([[1]]);
-  const inside: unknown = await pool.begin((tx) => tx`SELECT 2 AS two`);
-  expect(inside).toMatchObject([{ two: 2 }]);
+  const rows: Iterable<unknown> = await pool`SELECT 1 AS one`;
+  expect([...rows]).toEqual([{ one: 1 }]);
+  const values = (await pool`SELECT 1 AS one`.values()) as Iterable<unknown>;
+  expect([...values]).toEqual([[1]]);
+  const inside: Iterable<unknown> = await pool.begin((tx) => tx`SELECT 2 AS two`);
+  expect([...inside]).toEqual([{ two: 2 }]);
   expect(lines).toEqual([]);
 });
