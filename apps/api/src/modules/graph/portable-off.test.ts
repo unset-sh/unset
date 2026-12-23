@@ -87,7 +87,10 @@ async function story() {
 
 test("a story of asking, answering, ending and blocking makes the calls and leaves the records it did before", async () => {
   const told = await story();
-  if (Bun.env.RECORD_BEFORE_PORTABLE !== undefined) await Bun.write(FIXTURE, `${JSON.stringify(told, null, 2)}\n`);
+  if (Bun.env.RECORD_BEFORE_PORTABLE !== undefined) {
+    await Bun.write(FIXTURE, `${JSON.stringify(told, null, 2)}\n`);
+    throw new Error("recorded anew: read the difference, then run without RECORD_BEFORE_PORTABLE");
+  }
   const before = (await Bun.file(FIXTURE).json()) as typeof told;
   expect(told.map(({ step }) => step)).toEqual(before.map(({ step }) => step));
   for (const [at, each] of told.entries()) expect(each).toEqual(before[at] as typeof each);
