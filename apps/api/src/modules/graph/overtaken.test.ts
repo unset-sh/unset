@@ -3,7 +3,7 @@
 // to shut them out: once this one has lost its lock, so the other does all of it at once, and once it has not, so the other
 // waits. The third time this one's write has left already and lands after all of that. What was asked for last holds,
 // wherever that falls; a list, whose server takes a late write, may need the visit that is due by then.
-import { expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import type { Did } from "../../shared/identity/index.ts";
 import { createGraph, type GraphPorts } from "./graph.ts";
 import { A, B, world } from "./test-world.ts";
@@ -14,7 +14,7 @@ type Graph = World["graph"];
 const FOLLOW = "sh.unset.graph.follow";
 const FRIEND = "sh.unset.graph.friend";
 const BLOCK = "sh.unset.graph.block";
-const WRITES = ["put", "remove", "refuseLate", "add", "bar", "ensure"];
+const WRITES = ["create", "put", "remove", "refuseLate", "add", "bar", "ensure"];
 
 type Hold = <T>(work: () => Promise<T>) => Promise<T>;
 /** One at a time, in the order asked. */
@@ -235,41 +235,46 @@ for (const [when, how] of [
   ["waiting", "waiting for the lock"],
   ["late", "while a write is on its way"],
 ] as const)
-  test.each(Object.entries(cases))(`%s: ${how}`, async (_name, { before, letIn, shutOut, holds, expected }) => {
-    const wrong: number[] = [];
-    // Before its first call nothing of the change has begun, so it would be what was asked for last.
-    for (let at = 2; ; at += 1) {
-      const w = world();
-      await before(w);
-      const [hold, ends] = [mutex(), new Map<Did, number>()];
-      const other = createGraph({
-        ...w.ports,
-        own: fenced(w.ports.own, ends, () => Promise.resolve()),
-        ...(when === "waiting" ? { serialize: (_did, work) => hold(work) } : {}),
-      });
-      let shut: Promise<unknown> | undefined;
-      const late = overtaken(w.ports, { hold, ends }, at, when, async () => {
-        shut = shutOut(other);
-        await (when === "waiting" ? Bun.sleep(0) : shut);
-      });
-      await letIn(late.graph);
-      // A follow is answered before its notice is sent, which reads on; what comes in then must end before it is judged.
-      await Bun.sleep(0);
-      await shut;
-      if (!late.reached()) {
-        // Undisturbed it lets them in.
-        expect(holds(w)).not.toEqual(expected);
-        expect(at).toBeGreaterThan(5);
-        break;
+  describe.each([
+    ["", false],
+    [", with the records other apps read", true],
+  ] as const)(`${how}%s`, (_which, portable) => {
+    test.each(Object.entries(cases))("%s", async (_name, { before, letIn, shutOut, holds, expected }) => {
+      const wrong: number[] = [];
+      // Before its first call nothing of the change has begun, so it would be what was asked for last.
+      for (let at = 2; ; at += 1) {
+        const w = world(true, portable);
+        await before(w);
+        const [hold, ends] = [mutex(), new Map<Did, number>()];
+        const other = createGraph({
+          ...w.ports,
+          own: fenced(w.ports.own, ends, () => Promise.resolve()),
+          ...(when === "waiting" ? { serialize: (_did, work) => hold(work) } : {}),
+        });
+        let shut: Promise<unknown> | undefined;
+        const late = overtaken(w.ports, { hold, ends }, at, when, async () => {
+          shut = shutOut(other);
+          await (when === "waiting" ? Bun.sleep(0) : shut);
+        });
+        await letIn(late.graph);
+        // A follow is answered before its notice is sent, which reads on; what comes in then must end before it is judged.
+        await Bun.sleep(0);
+        await shut;
+        if (!late.reached()) {
+          // Undisturbed it lets them in.
+          expect(holds(w)).not.toEqual(expected);
+          expect(at).toBeGreaterThan(5);
+          break;
+        }
+        const visits = async () => {
+          for (const did of [A, B]) await other.reconcile(did);
+        };
+        if (when === "late" && (await lookedAfter(w, late.isDue))) await visits();
+        const held = Bun.deepEquals(holds(w), expected);
+        // Nor does a later visit find anything left to go on with.
+        await visits();
+        if (!held || !Bun.deepEquals(holds(w), expected)) wrong.push(at);
       }
-      const visits = async () => {
-        for (const did of [A, B]) await other.reconcile(did);
-      };
-      if (when === "late" && (await lookedAfter(w, late.isDue))) await visits();
-      const held = Bun.deepEquals(holds(w), expected);
-      // Nor does a later visit find anything left to go on with.
-      await visits();
-      if (!held || !Bun.deepEquals(holds(w), expected)) wrong.push(at);
-    }
-    expect(wrong).toEqual([]);
+      expect(wrong).toEqual([]);
+    });
   });
