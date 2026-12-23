@@ -13,6 +13,7 @@ import type { PublicPages } from "../../shared/authz/public-page.ts";
 import { createVisibleCards } from "./visible-cards.ts";
 import { ALWAYS, fieldProblem, problem, UNTRUSTED_ORIGIN } from "../../shared/http/problem.ts";
 import { unreachable } from "../../utils/unreachable.ts";
+import { within } from "../../utils/within.ts";
 import type { SessionsPort } from "../session/contracts.ts";
 import {
   ActorParam,
@@ -57,7 +58,15 @@ export type ProfileDeps = {
    */
   readonly graph: Pick<GraphPort, "safety" | "side" | "sync" | "closed">;
   readonly trust: Pick<TrustPort, "newcomer">;
+  /** VIEWER_PATIENCE_MS unless a test is in a hurry. */
+  readonly viewerPatienceMs?: number;
 };
+
+/**
+ * How long a public page waits for what a signed-in reader may see beyond a visitor: as long as one call to a data
+ * server may take, and well inside the web's 30 s for a page.
+ */
+const VIEWER_PATIENCE_MS = 15_000;
 
 export function plugin({
   sessions,
@@ -72,6 +81,7 @@ export function plugin({
   audiencePages,
   graph,
   trust,
+  viewerPatienceMs = VIEWER_PATIENCE_MS,
 }: ProfileDeps) {
   const visible = createVisibleCards({
     privatePages,
@@ -269,7 +279,12 @@ export function plugin({
               ),
             };
           }
-          const seen = await visible.seen(viewer === null ? null : viewer.did, owner, result);
+          const seeing = visible.seen(viewer === null ? null : viewer.did, owner, result);
+          // A server that does not answer leaves a reader with what a visitor sees, never with less.
+          const seen =
+            visibility === "public" && viewer !== null && !isOwner
+              ? ((await within(seeing, viewerPatienceMs, null)) ?? (await visible.seen(null, owner, result)))
+              : await seeing;
           if (!seen.ok) return status(503, problem(503, seen.reason));
           const unpublished = result.noPage === true || visibility === "only-me" || visibility === "owner-only";
           const answer = {

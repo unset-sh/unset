@@ -445,6 +445,52 @@ describe("who sees the page and its private cards", () => {
   });
 });
 
+describe("a signed-in reader while a data server does not answer", () => {
+  const READER = "did:plc:bobbobbobbobbobbobbobbob";
+  const silent = () => new Promise<never>(() => undefined);
+  const NOTE = { kind: "text", text: "For everyone" } as const;
+  const as = (viewer: string, visibility: "public" | "signed-in", graph: object, privatePages = silent) =>
+    internalApi(
+      testDeps({
+        graph: { closed: async () => ({ ok: true, value: new Set() }), ...graph } as never,
+        publicProfiles: {
+          read: async () => ({
+            ok: true,
+            profile: { did: DID, handle: "ada.example.com" },
+            cards: visibility === "public" ? [NOTE] : [],
+            visibility,
+            style: DEFAULT_STYLE,
+          }),
+        },
+        discoverability: noChoices,
+        privatePages: { read: privatePages },
+        audiencePages: { read: silent },
+        sessions: { current: async () => ({ did: viewer, expiresAt: new Date() }) as never },
+        authorizer: { may: async () => "allow" },
+        viewerPatienceMs: 50,
+      }),
+    ).handle(new Request(`http://backend/users/${DID}/profile`));
+  const open = async () => ({ ok: true, value: { blocked: false, muted: false } });
+  const none = async () => ({ ok: true, value: "none" });
+
+  test.each([
+    ["the owner's, asked about blocks", { safety: silent, side: none }],
+    ["the reader's, asked about follows", { safety: open, side: silent }],
+    ["the owner's, asked for the cards for members", { safety: open, side: none }],
+  ])("a public page still shows what a visitor sees: %s", async (_name, graph) => {
+    const response = await as(READER, "public", graph);
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as { cards: unknown[]; restricted?: true };
+    expect(body.cards).toEqual([NOTE]);
+    expect(body.restricted).toBeUndefined();
+  });
+
+  test("a page for signed-in members opens to nobody without an answer about blocks", async () => {
+    const waiting = as(READER, "signed-in", { safety: silent, side: none });
+    expect(await Promise.race([waiting.then(() => "answered"), Bun.sleep(300).then(() => "waiting")])).toBe("waiting");
+  });
+});
+
 describe("how the public page meets search", () => {
   const CHOSEN: Discoverability = {
     searchEngines: true,
