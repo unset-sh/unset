@@ -955,14 +955,29 @@ export const appviewRecord = appview.table(
     indexedAt: timestamp("indexed_at", { withTimezone: true, mode: "date" })
       .notNull()
       .default(sql`now()`),
+    /** It may be deleted: Tap sent it after a newer delete (`deletion`), so nobody is shown it before its PDS was asked. */
+    unconfirmed: boolean().notNull().default(false),
   },
   (table) => [
     primaryKey({
       name: "record_key",
       columns: [table.did, table.collection, table.rkey],
     }),
+    index("record_unconfirmed")
+      .on(table.did)
+      .where(sql`${table.unconfirmed}`),
   ],
 );
+
+/**
+ * The revision of the last delete seen in each account's repo, by which an older write that comes late is known (apps/api
+ * appview-ingest.ts). It only rises. It says nothing of what was deleted, only roughly when something was, and goes with
+ * the account's erasure.
+ */
+export const appviewDeletion = appview.table("deletion", {
+  did: did().primaryKey(),
+  rev: text().notNull(),
+});
 
 /**
  * An account Tap reported: its handle and whether its host still serves it (deactivated, taken down, deleted).
@@ -988,7 +1003,10 @@ export const appviewAccount = appview.table(
   ],
 );
 
-/** Whose turn it is to write what a channel sends: the newest. A write of an earlier turn is refused (apps/api appview-ingest.ts). */
+/**
+ * Whose turn it is to write what a channel sends: the newest. A write of an earlier turn is refused (apps/api
+ * appview-ingest.ts).
+ */
 export const appviewReaderTurn = appview.table("reader_turn", {
   channel: text().primaryKey(),
   turn: bigint({ mode: "bigint" }).notNull(),
@@ -1002,6 +1020,24 @@ export const appviewComparison = appview.table("comparison", {
   pass: text().primaryKey(),
   did: did().notNull(),
 });
+
+/**
+ * Accounts to be compared with their PDS out of turn (apps/api index-comparison.ts), as the index may hold something
+ * they deleted: Tap sent an older write late, or read their repo afresh. `version` changes with each ask, so a comparison
+ * ends only what it began after. The row goes with a comparison that went through.
+ */
+export const appviewComparisonDue = appview.table(
+  "comparison_due",
+  {
+    did: did().primaryKey(),
+    dueAt: timestamp("due_at", { withTimezone: true, mode: "date" }).notNull(),
+    attempts: integer().notNull().default(0),
+    version: uuid()
+      .notNull()
+      .default(sql`pg_catalog.gen_random_uuid()`),
+  },
+  (table) => [index("comparison_due_at").on(table.dueAt)],
+);
 
 /**
  * Members who deleted their account, for what Tap keeps of their repo (apps/api left-repos.ts). `backend` writes the row

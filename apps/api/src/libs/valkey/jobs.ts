@@ -20,9 +20,11 @@ export type Job = {
   readonly run: (id: string, signal: AbortSignal) => Promise<void | "elsewhere" | "busy">;
   /**
    * Runs that find what Postgres still holds: each at start, soon after a request was refused or the queue lost its
-   * data, and on its `cron` in UTC, whose first field may be seconds.
+   * data, and on its `cron` in UTC, whose first field may be seconds. `apartMs`: one asked for sooner than
+   * that after the last is dropped, whichever copy of the API asks, as where each run has others' servers asked. Two
+   * such runs may overlap when one takes longer.
    */
-  readonly sweeps?: readonly { readonly id: string; readonly cron: string }[];
+  readonly sweeps?: readonly { readonly id: string; readonly cron: string; readonly apartMs?: number }[];
   readonly timeoutMs: number;
   /** How many runs, each for another id, one copy of the API has under way at once: one unless given. */
   readonly concurrency?: number;
@@ -222,6 +224,8 @@ export function createJobs(options: Options): Jobs {
     const enqueue = async (id: string) => {
       try {
         if (producer.status !== "ready") throw new Error("jobs: the queue is away");
+        // BullMQ takes no notice of a `ttl` beside `keepLastIfActive` (6.9.0, interfaces/deduplication-options).
+        const apartMs = sweeps.find((sweep) => sweep.id === id)?.apartMs;
         // BullMQ adds no second job under an id it still has, and takes no `:` in one (docs.bullmq.io/guide/jobs/job-ids).
         await queue.add(
           name,
@@ -230,7 +234,12 @@ export function createJobs(options: Options): Jobs {
             ...(once ? { jobId: encodeURIComponent(id) } : {}),
             ...(once && alike === undefined
               ? {}
-              : { deduplication: { id: alike?.(id) ?? id, keepLastIfActive: true } }),
+              : {
+                  deduplication: {
+                    id: alike?.(id) ?? id,
+                    ...(apartMs === undefined ? { keepLastIfActive: true } : { ttl: apartMs }),
+                  },
+                }),
           },
         );
       } catch (error) {

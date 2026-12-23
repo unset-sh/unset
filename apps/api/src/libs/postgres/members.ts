@@ -27,7 +27,7 @@ export function createMembers(pool: Pool): MembersPort {
           EXISTS (SELECT 1 FROM appview.account WHERE did = ${did} AND NOT active) AS inactive,
           EXISTS (SELECT 1 FROM app.oauth_session WHERE did = ${did})
             OR EXISTS (SELECT 1 FROM app.chat_account WHERE did = ${did})
-            OR EXISTS (SELECT 1 FROM appview.record WHERE did = ${did}) AS known`);
+            OR EXISTS (SELECT 1 FROM appview.record WHERE did = ${did} AND NOT unconfirmed) AS known`);
       if (row === undefined || row.erased) return "unknown";
       if (row.inactive) return "hidden";
       return row.known ? "known" : "unknown";

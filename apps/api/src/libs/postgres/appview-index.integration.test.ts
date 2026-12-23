@@ -92,6 +92,38 @@ describe("the AppView index", () => {
     expect(await open()).toEqual({ standing: "erased", records: hidden } as never);
   });
 
+  test("misses a record nobody has confirmed, so that its PDS is asked, and does not find its owner by it", async () => {
+    const [profile, page] = ["sh.unset.actor.profile", "sh.unset.actor.page"];
+    const members = createMembers(await postgres.connectAs(database, "backend", 1));
+    await indexAda();
+    const mark = (collection: string, unconfirmed: boolean) =>
+      postgres.sql(
+        database,
+        `UPDATE appview.record SET unconfirmed = ${unconfirmed} WHERE did = '${DID}' AND collection = '${collection}'`,
+      );
+    expect([await members.standing(DID), (await index.people("ada", 10, [])).length]).toEqual(["known", 1]);
+    await mark(profile, true);
+    expect(await index.read(DID, profile, "self")).toMatchObject({ state: "missing" });
+    expect((await index.open(DID, "self", [profile])).records).toMatchObject([{ state: "missing" }]);
+    expect([await members.standing(DID), await index.people("ada", 10, [])]).toEqual(["unknown", []]);
+    // Nor by a page that says it is public: without any, theirs would read as public too.
+    await mark(profile, false);
+    await postgres.sql(
+      database,
+      `INSERT INTO appview.record (did, collection, rkey, cid, rev, value, unconfirmed)
+         VALUES ('${DID}', '${page}', 'self', 'bafy', '3n3pfgfshrz2d', '{"visibility":"public"}', true)`,
+    );
+    // Its PDS answers for it only from the later of its own revision and the last delete on.
+    const since = async () => [await index.read(DID, page, "self"), (await index.open(DID, "self", [page])).records[0]];
+    expect(await since()).toEqual(Array.from({ length: 2 }, () => ({ state: "missing", since: "3n3pfgfshrz2d" })));
+    await postgres.sql(database, `INSERT INTO appview.deletion (did, rev) VALUES ('${DID}', '3n3pfgfshrz2f')`);
+    expect(await since()).toEqual(Array.from({ length: 2 }, () => ({ state: "missing", since: "3n3pfgfshrz2f" })));
+    await postgres.sql(database, `DELETE FROM appview.deletion WHERE did = '${DID}'`);
+    expect(await index.people("ada", 10, [])).toEqual([]);
+    await mark(page, false);
+    expect(await index.people("ada", 10, [])).toHaveLength(1);
+  });
+
   test("hides an account its host stopped serving, whether or not it holds the record asked for", async () => {
     await indexAda();
     await postgres.sql(

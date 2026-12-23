@@ -1,6 +1,7 @@
 // The AppView's index (schema appview, written by the indexer process from Tap), as `backend`, which may only read it. A copy
 // of members' public records, never authoritative: a record it lacks may simply not be indexed yet, so `missing` is not
-// a "not found" and the caller asks the member's PDS. `hidden` and `unavailable` are answers: neither is read elsewhere.
+// a "not found" and the caller asks the member's PDS. So is one that Tap sent again and that may be deleted since
+// (`unconfirmed`, appview-ingest.ts). `hidden` and `unavailable` are answers: neither is read elsewhere.
 // Raw SQL: each read answers from several tables at once, which the builder has no FROM for.
 import { createDb } from "@unset-sh/db";
 import { sql } from "drizzle-orm";
@@ -13,8 +14,11 @@ const DATETIME = String.raw`^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\
 
 export type IndexRead =
   | { readonly state: "found"; readonly value: unknown; readonly cid: string; readonly rev: string }
-  /** Not indexed, for an account nothing hides. */
-  | { readonly state: "missing" }
+  /**
+   * Not indexed, for an account nothing hides. With `since` it is, and nobody has confirmed it: a PDS whose repo is at an
+   * earlier revision than that does not know what became of it.
+   */
+  | { readonly state: "missing"; readonly since?: string }
   /** The account was erased from unset.sh or is being erased, or its host does not serve it. */
   | { readonly state: "hidden" }
   | { readonly state: "unavailable" };
@@ -32,15 +36,28 @@ const standingIn = ({ erased, active }: { readonly erased: boolean; readonly act
   return active ? "active" : "inactive";
 };
 
+type Row = {
+  readonly found: boolean;
+  readonly value: unknown;
+  readonly cid: string;
+  readonly rev: string;
+  readonly since: string | null;
+};
+/** What a read gives of `r`, the row at the asked place if there is one. */
+const COLUMNS = sql`r.did IS NOT NULL AND NOT r.unconfirmed AS found, r.value, r.cid, r.rev,
+  CASE WHEN r.unconfirmed THEN greatest(r.rev, (SELECT d.rev FROM appview.deletion d WHERE d.did = r.did)) END AS since`;
+const readOf = ({ found, value, cid, rev, since }: Row): IndexRead =>
+  found ? { state: "found", value, cid, rev } : { state: "missing", ...(since === null ? {} : { since }) };
+
 export function createAppviewIndex(pool: Pool) {
   const db = createDb(pool);
   /** What the index says of each of the DID's records `rkeys` in `collection`, in that order, from one query. */
   async function readAll(did: string, collection: string, rkeys: readonly string[]): Promise<readonly IndexRead[]> {
     try {
-      const rows = await db.execute<{ hidden: boolean; found: boolean; value: unknown; cid: string; rev: string }>(sql`
+      const rows = await db.execute<Row & { hidden: boolean }>(sql`
         SELECT EXISTS (SELECT 1 FROM app.account_leaving WHERE did = ${did})
             OR EXISTS (SELECT 1 FROM appview.account WHERE did = ${did} AND NOT active) AS hidden,
-          r.did IS NOT NULL AS found, r.value, r.cid, r.rev
+          ${COLUMNS}
         FROM unnest(${sql.param(rkeys)}::text[]) WITH ORDINALITY AS asked (rkey, place) LEFT JOIN appview.record r
           ON r.did = ${did} AND r.collection = ${collection} AND r.rkey = asked.rkey
         ORDER BY asked.place`);
@@ -48,7 +65,7 @@ export function createAppviewIndex(pool: Pool) {
         const row = rows[place];
         if (row === undefined) return { state: "unavailable" };
         if (row.hidden) return { state: "hidden" };
-        return row.found ? { state: "found", value: row.value, cid: row.cid, rev: row.rev } : { state: "missing" };
+        return readOf(row);
       });
     } catch {
       return rkeys.map(() => ({ state: "unavailable" }));
@@ -68,20 +85,14 @@ export function createAppviewIndex(pool: Pool) {
       collections: readonly string[],
     ): Promise<{ readonly standing: Standing; readonly records: readonly IndexRead[] }> {
       try {
-        const rows = await db.execute<{
-          erased: boolean;
-          active: boolean | null;
-          found: boolean;
-          value: unknown;
-          cid: string;
-          rev: string;
-        }>(sql`
+        const rows = await db.execute<Row & { erased: boolean; active: boolean | null }>(sql`
           SELECT EXISTS (SELECT 1 FROM app.erased_member WHERE did = ${did})
               OR EXISTS (SELECT 1 FROM app.erasure_pending WHERE did = ${did}) AS erased,
             (SELECT active FROM appview.account WHERE did = ${did}) AS active,
-            r.did IS NOT NULL AS found, r.value, r.cid, r.rev
+            ${COLUMNS}
           FROM unnest(${sql.param(collections)}::text[]) WITH ORDINALITY AS asked (collection, place)
-            LEFT JOIN appview.record r ON r.did = ${did} AND r.collection = asked.collection AND r.rkey = ${rkey}
+            LEFT JOIN appview.record r
+              ON r.did = ${did} AND r.collection = asked.collection AND r.rkey = ${rkey}
           ORDER BY asked.place`);
         const [first] = rows;
         if (first === undefined || rows.length !== collections.length) throw new Error("the index answered too little");
@@ -89,10 +100,7 @@ export function createAppviewIndex(pool: Pool) {
         const hidden = standing === "erased" || standing === "inactive";
         return {
           standing,
-          records: rows.map((row): IndexRead => {
-            if (hidden) return { state: "hidden" };
-            return row.found ? { state: "found", value: row.value, cid: row.cid, rev: row.rev } : { state: "missing" };
-          }),
+          records: rows.map((row): IndexRead => (hidden ? { state: "hidden" } : readOf(row))),
         };
       } catch {
         return { standing: "unavailable", records: collections.map(() => ({ state: "unavailable" })) };
@@ -126,7 +134,8 @@ export function createAppviewIndex(pool: Pool) {
      * never signed in, their record decides, and a level without its account keeps them out. Of these, those whose
      * handle, display name or description holds `words` (every one, when null), handle prefixes first, then the latest
      * profile edits or, for "joined", the newest `createdAt` the profile records (one in the future or not an ISO 8601
-     * UTC time goes last), from `offset` on. DIDs in `excluded` are left out first. Throws when the database cannot
+     * UTC time goes last), from `offset` on. Nobody is listed whose profile or page
+     * is unconfirmed. DIDs in `excluded` are left out first. Throws when the database cannot
      * answer.
      * shortcut: ILIKE scans every profile row; add a pg_trgm index on handle, displayName and description once a search is slow.
      */
@@ -150,6 +159,7 @@ export function createAppviewIndex(pool: Pool) {
         LEFT JOIN appview.account a ON a.did = p.did
         LEFT JOIN appview.record g ON g.did = p.did AND g.collection = 'sh.unset.actor.page' AND g.rkey = 'self'
         WHERE p.collection = 'sh.unset.actor.profile' AND p.rkey = 'self' AND a.active IS NOT FALSE
+          AND NOT p.unconfirmed AND g.unconfirmed IS NOT TRUE
           AND (g.value->'visibility' IS NULL OR g.value->>'visibility' = ANY(${sql.param(SHARED_VISIBILITIES)}::text[]))
           AND NOT EXISTS (SELECT 1 FROM app.account_leaving e WHERE e.did = p.did)
           AND NOT EXISTS (SELECT 1 FROM app.page_narrowing n

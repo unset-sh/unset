@@ -19,6 +19,8 @@ const EVENTS = [
   "index.corrected",
   "index.compare_failed",
   "index.records_missing",
+  // The PDS has another version of records Tap sent, which stay unseen until Tap sends that or the index is compared.
+  "index.record_changed",
   "index.repos_added",
   "index.repos_failed",
   "index.repos_removed",

@@ -1,6 +1,7 @@
 // Who reads Tap's channel when several processes could: one at a time, over the real lock in Postgres, with the next
 // one taking over. Tap stands in. Fails, never skips, without Postgres.
-import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { newRecordKey } from "../libs/atproto/pds/space-repo.ts";
 import { createNetGuard } from "../libs/egress/index.ts";
 import { LockNamespace } from "../libs/postgres/lock.ts";
 import { createPageChanges } from "../libs/postgres/page-changes.ts";
@@ -34,7 +35,8 @@ afterAll(() => postgres?.stop());
 beforeEach(async () => {
   await postgres.sql(
     database,
-    "DELETE FROM appview.record; DELETE FROM appview.left_repo; DELETE FROM appview.page_change; DELETE FROM app.erased_member",
+    `DELETE FROM appview.record; DELETE FROM appview.left_repo; DELETE FROM appview.comparison_due;
+      DELETE FROM appview.page_change; DELETE FROM app.erased_member; DELETE FROM appview.deletion`,
   );
   tap = fakeTap();
 });
@@ -50,6 +52,12 @@ const until = async (done: () => boolean | Promise<boolean>) => {
     await Bun.sleep(10);
   }
 };
+/** Who is due to be compared with their PDS by now, or with `ever` at any time. */
+const due = (ever = false) =>
+  postgres.sql(
+    database,
+    `SELECT coalesce(string_agg(did, ','), '') FROM appview.comparison_due WHERE ${ever} OR due_at <= now()`,
+  );
 const stored = () => postgres.sql(database, "SELECT string_agg(rkey, ',' ORDER BY rkey) FROM appview.record");
 
 /** A process that could read, with a lock connection of its own. */
@@ -147,19 +155,24 @@ test("everyone is to be compared when it begins to read, not after a short drop;
   const asked: string[] = [];
   await start({
     onReturn: () => void asked.push("everyone"),
-    onReread: (did) => void asked.push(did),
-    rereadQuietMs: 1_000,
+    quietMs: 1_000,
   });
   await until(() => tap.open() === 1);
   tap.write(DID, KEYS[0], REV, CARD, CID);
   await until(() => tap.waiting() === 0);
   tap.drop();
   await until(() => tap.connections() === 2);
+  expect(await due(true)).toBe("");
+  const dueAt = () => postgres.sql(database, "SELECT extract(epoch FROM due_at) FROM appview.comparison_due");
   tap.write(DID, KEYS[0], REV, CARD, CID, false);
+  await until(() => tap.waiting() === 0);
+  const first = Number(await dueAt());
   tap.write(DID, KEYS[1], REV, CARD, CID, false);
-  await until(() => asked.length === 2);
-  await Bun.sleep(1_300);
-  expect(asked).toEqual(["everyone", DID]);
+  await until(() => tap.waiting() === 0);
+  // However much of the repo is still coming in, the time stays.
+  expect(Number(await dueAt())).toBe(first);
+  await until(async () => (await due()) === DID);
+  expect(asked).toEqual(["everyone"]);
 });
 
 /** Keeps the one connection of `of`, or the card `rkey`, busy until `release`. */
@@ -246,16 +259,15 @@ test("another process begins to read only once the write in hand of the one befo
 });
 
 test("an event that cannot be stored is counted until it is, holds nobody else up, and has its account compared", async () => {
-  const compared: string[] = [];
-  const { reader } = await start({ rereadQuietMs: 100, onReread: (did) => void compared.push(did) });
+  const { reader } = await start({ quietMs: 100 });
   await until(() => tap.open() === 1);
   await postgres.sql(database, `ALTER TABLE appview.record ADD CONSTRAINT mistake CHECK (rkey <> '${KEYS[0]}')`);
   try {
     tap.write(DID, KEYS[0], REV, CARD, CID);
     tap.write("did:plc:bbbbbbbbbbbbbbbbbbbbbbbb", KEYS[1], REV, CARD, CID);
     await until(async () => (await stored()) === KEYS[1]);
-    await until(() => compared.length > 0);
-    expect([reader.failing(), tap.waiting(), compared]).toEqual([1, 1, [DID]]);
+    await until(async () => (await due()) !== "");
+    expect([reader.failing(), tap.waiting(), await due(true)]).toEqual([1, 1, DID]);
   } finally {
     await postgres.sql(database, "ALTER TABLE appview.record DROP CONSTRAINT mistake");
   }
@@ -266,7 +278,7 @@ test("an event that cannot be stored is counted until it is, holds nobody else u
 });
 
 test("the main page of an account is looked at while an event of it cannot be stored, whichever process reads", async () => {
-  await start({ rereadQuietMs: 100 });
+  await start({ quietMs: 100 });
   await until(() => tap.open() === 1);
   await postgres.sql(database, `ALTER TABLE appview.record ADD CONSTRAINT mistake CHECK (rkey <> '${KEYS[0]}')`);
   const queued = () => postgres.sql(database, "SELECT string_agg(did, ',') FROM appview.page_change");
@@ -289,8 +301,7 @@ test.each([
   async (found, account) => {
     const compared: number[] = [];
     const { reader } = await start({
-      rereadQuietMs: 100,
-      onReread: () => void compared.push(performance.now()),
+      quietMs: 100,
     });
     await until(() => tap.open() === 1);
     const backend = await postgres.connectAs(database, "backend", 1);
@@ -298,6 +309,13 @@ test.each([
     const pages = createPageChanges(backend);
     const looks: number[] = [];
     let sent = 0;
+    let version = "";
+    /** Notes when the account was last asked to be compared. */
+    const noteAsk = async () => {
+      const now = await postgres.sql(database, `SELECT version FROM appview.comparison_due WHERE did = '${account}'`);
+      if (now !== version) compared.push(performance.now());
+      version = now;
+    };
     /** Tap sends the event again and the page job runs, until the page was looked at `count` times. One look can answer two asks. */
     const lookedAt = (count: number) =>
       until(async () => {
@@ -309,6 +327,7 @@ test.each([
           looks.push(performance.now());
           if (found === "found right") await pages.done(change);
         }
+        await noteAsk();
         return looks.length >= count;
       });
     await postgres.sql(database, "ALTER TABLE appview.record ADD CONSTRAINT mistake CHECK (rev <> '3n3pfgfshrz2d')");
@@ -373,11 +392,9 @@ test("how much Tap still holds is counted, and left out when Tap does not say", 
 });
 
 test("an account is compared though its event is sent again without a pause and fails each time, and that is one line", async () => {
-  const compared: string[] = [];
   const warned: string[] = [];
   await start({
-    rereadQuietMs: 500,
-    onReread: (did) => void compared.push(did),
+    quietMs: 500,
     log: { ...silent, warn: (event) => void warned.push(event) },
   });
   await until(() => tap.open() === 1);
@@ -386,8 +403,9 @@ test("an account is compared though its event is sent again without a pause and 
   try {
     tap.write(DID, KEYS[0], REV, CARD, CID);
     // And again while it goes on: a page may have been made private behind it since.
-    await until(() => compared.length > 1);
-    expect(new Set(compared)).toEqual(new Set([DID]));
+    await until(async () => (await due()) === DID);
+    await postgres.sql(database, "DELETE FROM appview.comparison_due");
+    await until(async () => (await due()) === DID);
     expect(warned).toEqual(["index.store_failed"]);
   } finally {
     clearInterval(again);
@@ -540,4 +558,134 @@ test.each([
   expect(await postgres.sql(database, "SELECT did FROM appview.left_repo")).toBe(DID);
   await erase(GONE);
   await until(() => tap.told.includes(`remove ${GONE}`));
+});
+
+describe("a card deleted since, whose older version Tap sends late", () => {
+  const [DELETED, NEXT] = ["3n3pfgfshrz2e", "3n3pfgfshrz2f"] as const;
+  /** What the index holds, and which of it nobody is shown. */
+  const shown = () =>
+    postgres.sql(
+      database,
+      "SELECT coalesce(string_agg(rkey || CASE WHEN unconfirmed THEN ' unseen' ELSE '' END, ',' ORDER BY rkey), '') FROM appview.record",
+    );
+  const settled = () => until(() => tap.waiting() === 0);
+  async function writtenAndDeleted() {
+    await until(() => tap.open() === 1);
+    tap.write(DID, KEYS[0], REV, CARD, CID);
+    tap.delete(DID, KEYS[0], DELETED, CARD.$type);
+    await settled();
+    expect(await shown()).toBe("");
+  }
+  /** Fails the write that would show the card, were it for a moment. */
+  const neverShown = () =>
+    postgres.sql(
+      database,
+      `ALTER TABLE appview.record ADD CONSTRAINT never_shown CHECK (unconfirmed OR rkey <> '${KEYS[0]}') NOT VALID`,
+    );
+  afterEach(() => postgres.sql(database, "ALTER TABLE appview.record DROP CONSTRAINT IF EXISTS never_shown"));
+
+  test.each(["live", "read with the whole repo"])(
+    "is shown to nobody under a new number, %s, and its account is due; others and newer cards are shown",
+    async (how) => {
+      const { reader } = await start();
+      await writtenAndDeleted();
+      await neverShown();
+      tap.write(DID, KEYS[0], REV, CARD, CID, how === "live");
+      tap.write(OTHER, KEYS[1], REV, CARD, CID);
+      await settled();
+      expect([await shown(), reader.failing()]).toEqual([`${KEYS[0]} unseen,${KEYS[1]}`, 0]);
+      expect(await due(true)).toBe(DID);
+      await postgres.sql(database, "DELETE FROM appview.record");
+      tap.write(DID, KEYS[1], NEXT, CARD, CID);
+      await settled();
+      expect(await shown()).toBe(KEYS[1]);
+    },
+  );
+
+  test("is not shown even for a moment as Tap restarts and sends both again, to the next reader either", async () => {
+    const first = await start();
+    await writtenAndDeleted();
+    await neverShown();
+    tap.restart();
+    await until(() => tap.connections() === 2);
+    await settled();
+    expect([await shown(), first.reader.failing()]).toEqual(["", 0]);
+    await first.stop();
+    tap.restart();
+    const next = await start();
+    await until(() => tap.connections() === 3);
+    await settled();
+    expect([await shown(), next.reader.failing()]).toEqual(["", 0]);
+  });
+
+  test("is known by a delete of a card the index never had", async () => {
+    await start();
+    await until(() => tap.open() === 1);
+    tap.delete(DID, KEYS[0], DELETED, CARD.$type);
+    tap.write(DID, KEYS[0], REV, CARD, CID);
+    await settled();
+    expect(await shown()).toBe(`${KEYS[0]} unseen`);
+  });
+
+  test("waits also once a member who came back is followed again, with the repo as Tap has read it", async () => {
+    await start({ leftEveryMs: 50 });
+    await erase(DID);
+    await until(() => tap.told.length === 1);
+    await comeBack(DID);
+    tap.at(DID, DELETED);
+    await until(async () => (await kept()) === "0");
+    await neverShown();
+    tap.write(DID, KEYS[0], REV, CARD, CID);
+    tap.write(DID, KEYS[1], NEXT, CARD, CID);
+    await settled();
+    expect(await shown()).toBe(`${KEYS[0]} unseen,${KEYS[1]}`);
+  });
+
+  test("keeps a member who came back until Tap says how far it has read their repo", async () => {
+    await start({ leftEveryMs: 50 });
+    await erase(DID);
+    await until(() => tap.told.length === 1);
+    await comeBack(DID);
+    tap.at(DID, "");
+    await until(() => tap.told.includes(`add ${DID}`));
+    await Bun.sleep(300);
+    expect(await kept()).toBe("1");
+    tap.at(DID, DELETED);
+    await until(async () => (await kept()) === "0");
+  });
+
+  test("waits in place of a card of a member who came back, when it has other content", async () => {
+    await start({ leftEveryMs: 60_000 });
+    await until(() => tap.open() === 1);
+    tap.write(DID, KEYS[0], REV, CARD, CID);
+    await settled();
+    await postgres.sql(database, `INSERT INTO appview.left_repo (did, added_at) VALUES ('${DID}', now())`);
+    tap.write(DID, KEYS[0], REV, CARD, CID);
+    await settled();
+    expect(await shown()).toBe(KEYS[0]);
+    tap.write(DID, KEYS[0], DELETED, CARD, "bafyreihdwdcefgh4dqkjv67uzcmw7ojee6xedzdetojuzjevtenxquvyku");
+    await settled();
+    expect(await shown()).toBe(`${KEYS[0]} unseen`);
+  });
+
+  test("waits also for a member who came back, of whom the index forgot all, and once their repo is read again", async () => {
+    await start({ leftEveryMs: 60_000 });
+    await writtenAndDeleted();
+    const backend = await postgres.connectAs(database, "backend", 1);
+    await eraseRows(backend, { did: DID as Did });
+    await backend.close();
+    expect(await postgres.sql(database, "SELECT count(*) FROM appview.deletion")).toBe("0");
+    await comeBack(DID);
+    tap.write(DID, KEYS[0], REV, CARD, CID, false);
+    await settled();
+    expect(await shown()).toBe(`${KEYS[0]} unseen`);
+    // Not only once the repo is likely to have come in whole: until then nobody finds them.
+    const soon = "SELECT due_at < now() + interval '6 seconds' FROM appview.comparison_due";
+    expect(await postgres.sql(database, soon)).toBe("t");
+    // Once Tap was told to read the repo anew, what is newer than that is no older write.
+    await postgres.sql(database, "UPDATE appview.left_repo SET added_at = now() - interval '1 minute'");
+    tap.write(DID, KEYS[1], newRecordKey(), CARD, CID);
+    await settled();
+    expect(await shown()).toBe(`${KEYS[0]} unseen,${KEYS[1]}`);
+  });
 });
