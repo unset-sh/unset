@@ -71,6 +71,12 @@ export type PdsCallDeps<S extends SessionFetch> = {
   readonly endSessions: (did: Did) => Promise<void>;
   /** One SELECT: a token set is stored. A 401 with the set gone is `auth_dead`. */
   readonly tokenSetRemains: (did: Did) => Promise<boolean>;
+  /**
+   * Whether `did`'s account is still the one that asked for the work running now (shared/identity/asker.ts). Asked before
+   * their session is restored and as each write leaves: a member who deleted their account and signed up again has a
+   * session here that an old request must not use. Without it, nobody asks.
+   */
+  readonly sameAccount?: (did: Did) => Promise<boolean>;
   readonly log: Logger;
   readonly callTimeoutMs?: number;
 };
@@ -152,6 +158,7 @@ function delay(ms: number, deadline: AbortSignal): Promise<void> {
 
 export function createPdsCall<S extends SessionFetch>(deps: PdsCallDeps<S>) {
   const timeoutDefault = deps.callTimeoutMs ?? PDS_CALL_TIMEOUT_MS;
+  const sameAccount = deps.sameAccount ?? (() => Promise.resolve(true));
 
   /**
    * The XRPC client over one restored session. Only this file constructs it (pds-call.guard). Each request is its own
@@ -163,13 +170,13 @@ export function createPdsCall<S extends SessionFetch>(deps: PdsCallDeps<S>) {
    * The request that finds out was not sent, so it goes out once on a session restored from the new set, and so do those
    * after it. `mayWrite` is asked again for each.
    */
-  function xrpcFromSession(did: Did, session: S, stop?: AbortSignal, mayWrite?: () => Promise<void>): Agent {
+  function xrpcFromSession(did: Did, session: S, mayWrite: () => Promise<void>, stop?: AbortSignal): Agent {
     const requestsOn = (own: S): SessionFetch["fetchHandler"] => {
       const send = own.fetchHandler.bind(own);
       return (url, init) =>
         deps.attempt(async () => {
           stop?.throwIfAborted();
-          return mayWrite === undefined ? send(url, init) : askingToWrite(mayWrite, () => send(url, init));
+          return askingToWrite(mayWrite, () => send(url, init));
         }, own);
     };
     let send = requestsOn(session);
@@ -178,6 +185,7 @@ export function createPdsCall<S extends SessionFetch>(deps: PdsCallDeps<S>) {
         return await send(url, init);
       } catch (error: unknown) {
         if (!(error instanceof StoreError) || error.code !== "store.superseded") throw error;
+        if (!(await sameAccount(did))) throw new Error("another account's sign-in", { cause: error });
         send = requestsOn(await deps.attempt(() => deps.client.restore(did)));
         return send(url, init);
       }
@@ -232,6 +240,7 @@ export function createPdsCall<S extends SessionFetch>(deps: PdsCallDeps<S>) {
     const mayWrite = async () => {
       leaseLost = !((await lease?.stillHeld(did).catch(() => false)) ?? true);
       if (leaseLost) throw new Error("write lease lost");
+      if (!(await sameAccount(did))) throw new Error("asked for by another account");
       stop?.throwIfAborted();
       wrote = true;
     };
@@ -239,9 +248,12 @@ export function createPdsCall<S extends SessionFetch>(deps: PdsCallDeps<S>) {
     const shared = stop === undefined && lease === undefined;
     let xrpc = shared ? (ctx?.memo.get(key) as Agent | undefined) : undefined;
     if (xrpc === undefined) {
+      const same = await sameAccount(did).catch(() => undefined);
+      if (same === undefined) return notSent;
+      if (!same) return dead(ctx);
       const session = await restore(ctx, did);
       if ("kind" in session) return session;
-      xrpc = xrpcFromSession(did, session, stop, lease === undefined ? undefined : mayWrite);
+      xrpc = xrpcFromSession(did, session, mayWrite, stop);
       if (shared) ctx?.memo.set(key, xrpc);
     }
     const timeoutMs = opts.timeoutMs ?? timeoutDefault;
@@ -259,6 +271,7 @@ export function createPdsCall<S extends SessionFetch>(deps: PdsCallDeps<S>) {
         // An earlier write of `op`, such as the space it made first, may have landed.
         if (leaseLost && !wrote) return notSent;
         if (spent(ctx) || leaseLost) return unavailable;
+        if (!(await sameAccount(did).catch(() => true))) return dead(ctx);
         const failure = opFailure(error);
         if (failure.kind === "unauthorized") {
           const live = await deps.tokenSetRemains(did).catch(() => true);

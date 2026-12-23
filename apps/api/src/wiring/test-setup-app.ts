@@ -133,6 +133,7 @@ export async function startSetupApp(
         repair: repairLevel(levels, taken, { may: () => Promise.resolve("allow"), ready: () => Promise.resolve(true) }),
       },
       accountChecks: createAccountChecks(pool),
+      memberUser: () => Promise.resolve(null),
     },
     { libraryImages: { read: none, readAvatar: none }, privateImages: { read: none } },
     {

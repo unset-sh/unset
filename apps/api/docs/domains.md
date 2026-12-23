@@ -537,7 +537,7 @@ Erasure deletes the row. A member who signs in again after erasing is a new Bett
 Deleting a member's unset.sh account removes everything unset.sh keeps about them, but for their DID in a list people
 search leaves out until they sign in again, and its access to their AT Protocol account ends. Their AT Protocol account
 stays on their sign-in server. Its records, the private space on their PDS included, stay there too unless the member
-asks for `DELETE /me/account?records=delete`: then every record unset.sh wrote on their PDS is deleted first, while the
+asks for `DELETE /me/account?records=delete`: then what unset.sh wrote on their PDS is deleted first, while the
 grant still allows it, and if that does not finish nothing on unset.sh is deleted. The answer says whether trying again
 can help: `records_failed`, or `records_refused` when the PDS does not let this sign-in delete something there. The
 account can always be deleted without its records.
@@ -576,8 +576,13 @@ deletes other members' follow and friend notifications about the member, whateve
 names a member asks `app.hold_account` in its own statement, or `app.hold_user` when it knows the Better Auth user. Both
 take the member's `LockNamespace.memberRows`, shared, until the transaction ends, and the rows step takes it alone. So a
 write lands before the deletion and goes with it, or is refused. A user who deleted their account and signed up again is
-another user, and `hold_user` answers `gone` for the old one. Plugin permissions and the Search and AI choices
-also give `hold_account` the user who saves them, so a request of the old account cannot change those of the new one. While an erasure is `going` only the index and the page's level
+another user, and `hold_user` answers `gone` for the old one. Plugin permissions, the Search and AI choices, community
+grants, pages being closed and publications owed also give `hold_account` the user who asked, so a request of the old
+account cannot change those of the new one. Nor can it use the new sign-in: each request and each page or graph job
+carries the user it began for (`shared/identity/asker.ts`), and a call to the member's server asks whether the account is
+still theirs before it restores the session and as each write leaves (`libs/atproto/pds/pds-call.ts` `sameAccount`). It
+ends as signed out, with nothing sent. Work that nobody of theirs asked for, such as a change another member's action
+makes in their space, names no user. While an erasure is `going` only the index and the page's level
 are still written, since the member may come back. `late-writes.integration.test.ts` tries each write beside an erasure
 and names the tables kept clean another way.
 

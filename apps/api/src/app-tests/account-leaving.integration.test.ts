@@ -5,7 +5,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } fr
 import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
 import { END_LEASES } from "../libs/postgres/test-locks.ts";
 import type { ErasureStep } from "../modules/account/erasure.ts";
-import type { Did } from "../shared/identity/index.ts";
+import { askerOf, type Did, withAsker } from "../shared/identity/index.ts";
 import { logged, outside, startAccountApi } from "../wiring/test-account-api.ts";
 
 const MEMBER = `did:plc:${"a".repeat(24)}` as Did;
@@ -262,6 +262,18 @@ describe("someone who deleted their account and signs in again", () => {
     expect(await api.agree(token)).toBe(true);
     expect(await admin(`SELECT visibility, verified FROM app.profile_level WHERE did = '${MEMBER}'`)).toBe("public|t");
   });
+});
+
+test("a request asks for the account its session is of, and for nobody without one", async () => {
+  const api = await start();
+  const token = await signedIn(api, MEMBER);
+  const askerWith = (given: string) =>
+    withAsker(async () => {
+      await api.signedInAs(given);
+      return askerOf(MEMBER)?.userId;
+    });
+  expect(await askerWith(token)).toBe(await userOf(MEMBER));
+  expect(await askerWith("no-session")).toBeUndefined();
 });
 
 test("a sign-in is refused while nobody can say whether the account is being deleted, and the log says so", async () => {

@@ -29,7 +29,8 @@ export async function wireStores({ config, log }: Base) {
   const { ready: _databaseReady, ...pools } = database;
   const { pool } = pools;
   const authDatabase = createAuthConnection(config);
-  const runtime = await createAtprotoRuntime(config, pools, log).catch(exitOnConfigError);
+  const memberUser = createMemberUser(authDatabase);
+  const runtime = await createAtprotoRuntime(config, pools, memberUser, log).catch(exitOnConfigError);
   const serviceIdentity = await loadServiceIdentity(config.WEB_ORIGIN, config.SERVICE_SIGNING_KEY).catch(
     exitOnConfigError,
   );
@@ -81,7 +82,7 @@ export async function wireStores({ config, log }: Base) {
     accountChecks: createAccountChecks(pool),
     publicProfiles,
     members: createMembers(pool),
-    memberUser: createMemberUser(authDatabase),
+    memberUser,
     memberEmail: createMemberEmail(authDatabase),
     notificationStore: createNotificationStore(pool),
   };

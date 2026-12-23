@@ -77,6 +77,7 @@ if (import.meta.main) {
         }),
       },
       accountChecks: createAccountChecks(pool),
+      memberUser: () => Promise.resolve(null),
     },
     { libraryImages: notFound, privateImages: notFound },
     jobs,
