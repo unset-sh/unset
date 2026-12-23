@@ -398,6 +398,44 @@ describe("a library image", () => {
     expect(asked).toEqual([DID, OTHER]);
   });
 
+  test("a_picture_is_read_from_the_store_of_the_card_that_shows_it_and_from_no_other", async () => {
+    const OTHER = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb";
+    const stores = async (viewer: string, where: "public" | "private", holds: "public" | "private") => {
+      const asked: string[] = [];
+      const answer = (store: "public" | "private") => async () => {
+        asked.push(store);
+        return store === holds
+          ? { ok: true as const, bytes: FILE }
+          : { ok: false as const, reason: "not_found" as const };
+      };
+      const cards = (await shown.publicProfiles.read()).cards;
+      const app = internalApi(
+        testDeps({
+          graph: {
+            ...testDeps().graph,
+            safety: async () => ({ ok: true, value: { blocked: false, muted: false } }),
+          },
+          libraryImages: { read: answer("public") },
+          privateImages: { read: answer("private") },
+          publicProfiles: {
+            read: async () => ({ ...(await shown.publicProfiles.read()), cards: where === "public" ? cards : [] }),
+          },
+          privatePages: { read: async () => ({ ok: true, cards: where === "private" ? cards : [] }) },
+          sessions: { current: async () => ({ did: viewer, expiresAt: new Date() }) as never },
+          authorizer: { may: async () => "allow" },
+        }),
+      );
+      return [(await read(app)).status, ...asked];
+    };
+    expect(await stores(OTHER, "public", "public")).toEqual([200, "public"]);
+    expect(await stores(OTHER, "private", "private")).toEqual([200, "private"]);
+    // The same address in the other store is another record, whoever may read that one.
+    expect(await stores(OTHER, "private", "public")).toEqual([404, "private"]);
+    expect(await stores(OTHER, "public", "private")).toEqual([404, "public"]);
+    // The owner's library shows pictures no card does, from both.
+    expect(await stores(DID, "private", "private")).toEqual([200, "public", "private"]);
+  });
+
   test("an_avatar_is_read_by_owner_did_and_blob_cid", async () => {
     const asked: (string | undefined)[][] = [];
     const app = internalApi(

@@ -299,7 +299,7 @@ export function createPrivateImages(pdsCall: PdsCall) {
         async (_agent, client) => {
           const space = await findSpace(client, did);
           if (space === undefined) return null;
-          const record = await getRecord(client, did, IMAGE_COLLECTION, rkey);
+          const record = await recordIn(client, space, { collection: IMAGE_COLLECTION, rkey });
           if (record === null || record.cid !== cid) return null;
           const parsed = parseImageRecord(record.value);
           if (!parsed.ok) return null;

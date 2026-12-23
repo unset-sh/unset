@@ -446,7 +446,7 @@ test("what each page reads", async () => {
     ["member page, its owner", 4, 0, 2, 3],
     ["public picture, visitor", 2, 0, 3, 5],
     ["public picture, follower", 2, 0, 3, 7],
-    ["followers' picture, follower", 20, 0, 3, 12],
+    ["followers' picture, follower", 18, 0, 3, 12],
     ["page for followers, follower", 12, 0, 1, 8],
     ["member page not in the index, visitor", 13, 0, 2, 6],
     ["public picture not in the index, visitor", 15, 0, 3, 5],

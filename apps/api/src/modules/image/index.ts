@@ -92,23 +92,25 @@ export function plugin({
   };
   /**
    * Whether `viewer` may have this version of `owner`'s picture: the owner always, anyone else only with a card they
-   * are shown that names it, on the `page` answered. The repo can hold a picture no card shows any more, and is no
-   * reason to serve it.
+   * are shown that names it, on the `page` answered, and from the `store` that card is in: the public repo, or the
+   * owner's personal space. The repo can hold a picture no card shows any more, and is no reason to serve it.
    */
   const pictureShown = async (
     viewer: Did | null,
     owner: Did,
     rkey: string,
     cid: string,
-  ): Promise<{ readonly page: OwnerPage } | "no" | "unavailable"> => {
+  ): Promise<{ readonly page: OwnerPage; readonly store: "public" | "private" } | "no" | "unavailable"> => {
     const page = await publicProfiles.read(owner);
     if (!page.ok) return page.reason === "not_found" || page.reason === "no_records" ? "no" : "unavailable";
     // What a visitor is shown everyone is, so most pictures need no question about the viewer.
     const open = await visibleCards.seen(null, owner, page);
-    if (open.ok && showsImage(open.cards, owner, rkey, cid)) return { page };
+    if (open.ok && showsImage(open.cards, owner, rkey, cid)) return { page, store: "public" };
     const seen = viewer === null ? open : await visibleCards.seen(viewer, owner, page);
     if (!seen.ok) return "unavailable";
-    return showsImage(seen.cards, owner, rkey, cid) ? { page } : "no";
+    if (!showsImage(seen.cards, owner, rkey, cid)) return "no";
+    const inRepo = seen.cards.filter((card) => page.cards.includes(card));
+    return { page, store: showsImage(inRepo, owner, rkey, cid) ? "public" : "private" };
   };
   /** The file as `viewer` may have it once it is read; asked `again` when fewer people may see the page by then. */
   const memberPicture = async (
@@ -122,11 +124,18 @@ export function plugin({
       viewer === owner ? "own" : await pictureShown(viewer, owner, rkey, cid).catch(() => "unavailable" as const);
     if (shown === "unavailable") return { ok: false, reason: "unavailable" };
     if (shown === "no") return { ok: false, reason: "not_found" };
-    let file = await libraryImages.read(owner, rkey, cid);
-    // Not in the repo: a picture in the owner's personal space, which only a signed-in caller is given.
-    if (viewer !== null && !file.ok && file.reason === "not_found")
-      file = await privateImages.read(owner, rkey, cid, viewer);
-    if (shown === "own" || !file.ok) return file;
+    if (shown === "own") {
+      // Their library, where a picture may be on no card: the repo, then their personal space.
+      const open = await libraryImages.read(owner, rkey, cid);
+      return open.ok || open.reason !== "not_found" ? open : privateImages.read(owner, rkey, cid, owner);
+    }
+    // Never the other store: what a card for fewer people names is not looked up in the repo everyone reads.
+    if (shown.store === "private" && viewer === null) return { ok: false, reason: "not_found" };
+    const file =
+      shown.store === "private" && viewer !== null
+        ? await privateImages.read(owner, rkey, cid, viewer)
+        : await libraryImages.read(owner, rkey, cid);
+    if (!file.ok) return file;
     const narrowed = await visibleCards.narrowedSince(owner, shown.page);
     if (narrowed === "no") return file;
     return narrowed === "yes" && again
