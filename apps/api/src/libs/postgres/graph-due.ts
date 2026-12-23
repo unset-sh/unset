@@ -8,8 +8,8 @@
 // its claim there and moves only `due_at`, so that is compared too. Times are Postgres's.
 //
 // Someone who asks for a member who waits out a failure changes nothing: the visit that comes then finds the new records
-// with the old ones. That is on purpose. The wait is for a host that does not answer, and asking it at once for each
-// change would undo it.
+// with the old ones. That is on purpose. The wait is for the member's own host, and asking it at once for each change
+// would undo it. A follower's host that does not answer waits in the place (modules/graph/place.ts), and no visit for it.
 //
 // A member whose erasure began gets no new row, and one they have waits: they may still sign in and stay.
 // Raw SQL: a write works out times, or depends on the row it replaces or on another table.

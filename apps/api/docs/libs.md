@@ -643,6 +643,13 @@ flowchart TD
   the member back sooner, on purpose: a member whose space host is away would otherwise be visited at every notice. One
   cut short because the process stops did not fail, and is due at once. Nothing is given up, and `graphOldestS` in
   `/health` is how long the member owed a visit the longest has been.
+- **A follower whose server is away fails no visit.** Somebody ended their follow, or was being let in, and only their
+  own record says whether that holds. Their server alone is asked again after 30 seconds, then twice as long each time up
+  to an hour (`modules/graph/place.ts`), and the member stays open to what everyone else does. A visit that comes sooner,
+  whoever caused it, does not ask that server about the follow and leaves its time as it was. It still reads what the
+  follower left in the inbox, as it does for every writer. The times lie in the row's `place`, for at most 100 followers
+  of a member, each under a digest of the two DIDs. A friend's notice that needs a read of their server still fails the
+  visit.
 - **A visit ends only what it began with.** Each ask and each visit gives the row a new `version`, and the visit under way
   keeps its version in front of the place (`version|place`). An ask meanwhile leaves the member due; a visit that was
   overtaken changes nothing.
@@ -693,6 +700,10 @@ is kept out by a row, `modules/graph/removals.ts` finishes it, and `libs/postgre
   seen to.
 - PDS 0.6.0 takes no condition on a write to a space (`swapRecord` is not read by its `space.deleteRecord`, `putRecord` or
   `applyWrites`). A record that another app writes between the last read and the delete goes with it.
+- An unfollow deletes the member's own follow first, having kept in their records whom it tells. Whatever a removal asks
+  of the other person's server comes after the member's own part and gets three seconds a call while the member waits
+  (`briefly` in `shared/change-time.ts`); the visit gives it longer. Until that visit a new follow of the same person
+  can fail as if their server were away.
 - An unfollow is finished once the other member's list no longer names the member. When their grant cannot see to that,
   the row is `settling` until their own visit has.
 - A notice that an inbox refuses for good, or whose server has not answered for a week, keeps nothing going: the list
@@ -709,8 +720,14 @@ is kept out by a row, `modules/graph/removals.ts` finishes it, and `libs/postgre
   finished by itself. While the block's row stands every read of who is blocked counts it, so it hides what a recorded
   block hides and in the same direction. The blocked person's new follow or request looks sent, as after the block.
 - An unblock finishes the block first, and then brings back what it always did.
-- The chat side of a block is written by the request alone. When that fails the member is told, and their next chat ticket
-  adds it.
+- The chat side of a block follows once the person is off every list, in the same turn. Until chat has it the block's row
+  stands with nothing else left to do, and the member's visits ask chat again. The member hears that the block holds and
+  something still waits, never that it failed. An unblock does not wait for it.
+- A block asks only the member's own server until the person is off every list. Telling them that they follow no more
+  comes after, and the row notes that it is owed.
+- Whoever is taken off the followers for a follow they ended may have followed again meanwhile. When their server cannot
+  say so, they stay off, and their ending stands as `settling` until it does. A newer follow lists them again then,
+  unless either of the two ended anything since.
 - A visit finishes what its member ended before it does anything else.
 - Each look at who is due adds members whom something unfinished waits for, who have a grant but no visit. That is how one
   who signs in again after losing the grant is found.

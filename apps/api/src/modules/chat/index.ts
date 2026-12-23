@@ -72,6 +72,7 @@ const FAILURE_STATUS = {
   inbox_missing: 409,
   chosen_full: 409,
   failed: 502,
+  busy: 503,
   pds_unreachable: 503,
 } as const satisfies Record<Failure, number>;
 

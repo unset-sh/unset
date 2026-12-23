@@ -27,11 +27,12 @@ export function createDatabase(config: PoolConfig, log: Pick<Logger, "warn">) {
     signInLockPool: pool("sign-in-lock", 3),
     // Taken inside a sign-in's lock.
     erasureLockPool: pool("erasure-lock", 2),
-    // Whom a member follows, admits or blocks. A block takes the chat lock inside it, and a notice the preferences one.
+    // Whom a member follows, admits or blocks. Who may have how many places of this pool and the next one, so that slow
+    // servers leave some: wiring/member-turns.ts. A block takes the chat lock inside it, and a notice the preferences one.
     graphLockPool: pool("graph-lock", 3),
     // Other work on a member's server, which takes no lock inside its own: bookmarks, community tabs, preferences, pages
-    // whose writes carry no fence. And the graph job, which visits two members at once: the other two places are always
-    // left for the preferences its notices read.
+    // whose writes carry no fence. And the graph job, which visits two members at once and leaves
+    // the last place: its notices read preferences there.
     memberServerLockPool: pool("member-server-lock", 4),
     // In our own stores only, so soon over: what plugins keep, and a member's ways to confirm.
     ownStoreLockPool: pool("own-store-lock", 2),

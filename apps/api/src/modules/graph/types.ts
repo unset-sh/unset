@@ -1,4 +1,5 @@
 // What the graph steps share: the lexicon names, the ports a caller supplies, and the outcome and record shapes.
+import type { TurnFor } from "../../shared/documents/page-lease.ts";
 import { sh } from "@unset-sh/lexicons";
 import type { Did } from "../../shared/identity/index.ts";
 import type { TakenBack } from "../../shared/notifications.ts";
@@ -172,7 +173,7 @@ export type GraphPorts = {
     /** Who `bar` listed in the member's inbox. */
     barred(did: Did): Done<readonly string[]>;
   };
-  readonly serialize?: <T>(did: Did, work: () => Promise<T>) => Promise<T>;
+  readonly serialize?: <T>(did: Did, work: () => Promise<T>, about?: TurnFor) => Promise<T>;
   /**
    * Reading a space as the member, through its host. Each call asks the host for access anew. `visit` gives a reader that
    * asks once, for one run that reads many records; without it the run asks for each.
@@ -218,7 +219,8 @@ export type GraphPorts = {
 
 export type Ahead = (did: Did) => Promise<() => Promise<void>>;
 
-export type Failure = StoreFailure | "inbox_missing" | "self" | "blocked" | "requests_closed" | "chosen_full";
+/** `busy`: a turn did not come in time, so nothing was changed; for a block, that chat has yet to follow. */
+export type Failure = StoreFailure | "busy" | "inbox_missing" | "self" | "blocked" | "requests_closed" | "chosen_full";
 export type Outcome<T = undefined> =
   { readonly ok: true; readonly value: T } | { readonly ok: false; readonly failure: Failure };
 

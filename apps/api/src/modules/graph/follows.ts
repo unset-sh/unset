@@ -1,4 +1,5 @@
 // A member's follows: the follow itself, their side of it, ending it and the notices to the other account.
+import { briefly, inOwnTime } from "../../shared/change-time.ts";
 import type { Did } from "../../shared/identity/index.ts";
 import type { Context, Watch } from "./context.ts";
 import type { Ended, Closing, Seen } from "./contracts.ts";
@@ -12,7 +13,6 @@ import {
   madeElsewhere,
   madeSince,
   isEnded,
-  isSeen,
   seenOf,
   STANDS,
 } from "./ended.ts";
@@ -41,6 +41,8 @@ import {
 } from "./types.ts";
 
 const FOLLOWERS = "sh.unset.space.followers";
+/** Noted with an unfollow whose follow was only found while finishing it: it is gone, and `other` still to be told. */
+const UNTOLD = "untold";
 /** How long a removal goes on telling someone whose server does not answer. Who is let in never rests on it. */
 const NOTICE_MS = 7 * 24 * 60 * 60 * 1_000;
 
@@ -143,29 +145,27 @@ export function createFollows({
       .find((each) => each.actor === me && each.action === "unfollow" && each.state === "settling");
     if (left !== undefined && !blocked.value) await endings.clear(left);
     if (made === undefined) return current;
-    // The follow is made; the notification must not delay the answer. One cut off here is sent by the visit that `told`
-    // takes back.
+    const event = followEvent(me, other, made);
+    // The follow is made; the notification must not delay the answer, nor end with the request. One cut off here is sent
+    // by the visit that `told` takes back.
     // ast-grep-ignore: no-silent-catch
-    void tell(other, "new_follower", me, followEvent(me, other, made))
-      .then(told)
-      .catch(() => undefined);
+    void inOwnTime(() => tell(other, "new_follower", me, event).then(told)).catch(() => undefined);
     return { ok: true, value: "accepted" };
   }
 
+  type NoticeKind = "follow-ended" | "follower-removed";
   /**
-   * `key` names the notice, so sending it again changes nothing. The delivery kept first outlives it: once the follow
-   * is gone, nothing else says whose inbox to clear when the member deletes what unset saved (../account/erasure.ts).
+   * Keeps with the member's own records whom a notice goes to. It outlives the notice: once the follow is gone, nothing
+   * else says whose inbox to clear when the member deletes what unset saved (../account/erasure.ts).
    */
-  const notify = async (
-    from: Did,
-    to: Did,
-    kind: "follow-ended" | "follower-removed",
-    createdAt = now(),
-    key = ports.newKey(),
-  ) => {
-    const kept = await own.put(from, DELIVERY, key, { $type: DELIVERY, subject: to, kind, createdAt });
-    if (!kept.ok) return kept;
-    return foreign.put(from, spaceOf(to, INBOX), NOTICE, key, { $type: NOTICE, subject: to, kind, createdAt });
+  const keepDelivery = (from: Did, to: Did, kind: NoticeKind, createdAt: string, key: string) =>
+    own.put(from, DELIVERY, key, { $type: DELIVERY, subject: to, kind, createdAt });
+  const leave = (from: Did, to: Did, kind: NoticeKind, createdAt: string, key: string) =>
+    briefly(() => foreign.put(from, spaceOf(to, INBOX), NOTICE, key, { $type: NOTICE, subject: to, kind, createdAt }));
+  /** `key` names the notice, so sending it again changes nothing. */
+  const notify = async (from: Did, to: Did, kind: NoticeKind, createdAt: string, key: string) => {
+    const kept = await keepDelivery(from, to, kind, createdAt, key);
+    return kept.ok ? leave(from, to, kind, createdAt, key) : kept;
   };
 
   /** The member's side of a relationship with `other`: none once either ended it, before the record is gone. */
@@ -248,13 +248,13 @@ export function createFollows({
     failure === "failed" || (failure === "pds_unreachable" && Date.parse(now()) - Date.parse(askedAt) > NOTICE_MS);
 
   /**
-   * Brings the records in line with a follow the member ended: off the followers list with `other`'s grant, `other`
-   * told, and then the follow itself goes. Where that grant did not take the member off the list, it stands until
+   * Brings the records in line with a follow the member ended: the follow itself goes, the member goes off the followers
+   * list with `other`'s grant, and `other` is told. Where that grant did not take the member off the list, it stands until
    * `other`'s own visit has. A follow another app made since is not ended: the member is not followed through unset
    * until they say which they want.
    */
   async function finishUnfollow(ended: Ended): Promise<Outcome<Finished>> {
-    const { actor: me, other, askedAt, version } = ended;
+    const { actor: me, other, askedAt, version, attempt } = ended;
     const conflict = async () => {
       await endings.update(ended, { state: "conflict", attempt: null });
       return STANDS;
@@ -264,23 +264,30 @@ export function createFollows({
     if (!settled.ok) return fail(settled.failure);
     const held = await own.get(me, FOLLOW, other);
     if (!held.ok) return fail(held.failure);
-    const record = held.value?.value;
-    if (madeElsewhere(record, ended)) return conflict();
-    const withdrawn = await foreign.remove(me, spaceOf(other, INBOX), FOLLOW_REQUEST, "self");
-    if (!withdrawn.ok && !undeliverable(withdrawn.failure, askedAt)) return fail(withdrawn.failure);
+    if (madeElsewhere(held.value?.value, ended)) return conflict();
     // Nothing to end when it was asked. Unread, or asked for before, an earlier try may have got this far and no further.
-    if (held.value === null && ended.record === null) return DONE;
-    const dropped = await members.remove(other, FOLLOWERS, [me]);
-    // Where it cannot be delivered, the list is left to say whether it is over.
-    const told = await notify(me, other, "follow-ended", askedAt, version);
-    if (!told.ok && !undeliverable(told.failure, askedAt)) return fail(told.failure);
+    const nothing = held.value === null && ended.record === null && attempt !== UNTOLD;
+    const kept = nothing ? OK : await keepDelivery(me, other, "follow-ended", askedAt, version);
+    if (!kept.ok) return fail(kept.failure);
     if (held.value !== null) {
-      const still = await own.get(me, FOLLOW, other);
-      if (!still.ok) return fail(still.failure);
-      // A space's delete takes no condition on PDS 0.6.0, so one made between this read and the delete goes with it.
-      if (still.value !== null && !isSeen(still.value.value, seenOf(record))) return conflict();
+      // Not noted, a try cut off after the delete would find nothing to end, and the next one would tell nobody.
+      if (ended.record === null) await endings.update(ended, { state: "pending", attempt: UNTOLD });
+      // A space's delete takes no condition on PDS 0.6.0, so one made between the read and the delete goes with it.
       const removed = await own.remove(me, FOLLOW, other);
       if (!removed.ok) return fail(removed.failure);
+    }
+    const withdrawn = await briefly(() => foreign.remove(me, spaceOf(other, INBOX), FOLLOW_REQUEST, "self"));
+    if (!withdrawn.ok && !undeliverable(withdrawn.failure, askedAt)) return fail(withdrawn.failure);
+    if (nothing) return DONE;
+    const dropped = await briefly(() => members.remove(other, FOLLOWERS, [me]));
+    // Where it cannot be delivered, the list is left to say whether it is over.
+    const told = await leave(me, other, "follow-ended", askedAt, version);
+    if (!told.ok && !undeliverable(told.failure, askedAt)) return fail(told.failure);
+    if (held.value !== null) {
+      // `other` was just told it is over, so one that another app made meanwhile waits for the member's word.
+      const made = await own.get(me, FOLLOW, other);
+      if (!made.ok) return fail(made.failure);
+      if (made.value !== null) return conflict();
     }
     // An account that does not use unset has no list here, and no visit.
     if (dropped.ok || !(await ports.isMember(other))) return DONE;

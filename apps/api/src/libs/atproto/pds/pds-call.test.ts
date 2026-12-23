@@ -3,6 +3,7 @@
 
 import { describe, expect, test } from "bun:test";
 import { AuthMethodUnsatisfiableError, TokenInvalidError, TokenRefreshError } from "@atproto/oauth-client";
+import { changeTime, eachInChangeTime, inChangeTime } from "../../../shared/change-time.ts";
 import type { Did } from "../../../shared/identity/index.ts";
 import type { LogEvent, Logger } from "../../../shared/log/index.ts";
 import { createPdsCall, type PdsContext } from "./pds-call.ts";
@@ -79,6 +80,37 @@ describe("pdsCall", () => {
     );
     expect(result).toEqual({ kind: "transient", code: "pds_unavailable" });
     expect(calls).toBe(1);
+  });
+
+  test("a change ends with its time: its calls are neither waited for nor tried again after it", async () => {
+    let calls = 0;
+    const { pdsCall } = harness();
+    const never = async () => {
+      calls += 1;
+      return new Promise<never>(() => undefined);
+    };
+    const start = performance.now();
+    const results = await inChangeTime(
+      async () => [await pdsCall(null, DID, never, IDEMPOTENT), await pdsCall(null, DID, never, IDEMPOTENT)],
+      100,
+    );
+    expect(results).toMatchObject([{ kind: "transient" }, { kind: "transient" }]);
+    expect(calls).toBe(1);
+    expect(performance.now() - start).toBeLessThan(1_000);
+  });
+
+  test("a change does not wait past its time for a grant to be renewed", async () => {
+    const { pdsCall } = harness({ restore: () => new Promise(() => undefined) });
+    const start = performance.now();
+    const result = await inChangeTime(() => pdsCall(null, DID, async () => "sent", IDEMPOTENT), 100);
+    expect(result).toMatchObject({ kind: "transient" });
+    expect(performance.now() - start).toBeLessThan(1_000);
+  });
+
+  test("a change made of several turns has one time for all of them", async () => {
+    const group = eachInChangeTime({ whole: async () => inChangeTime(async () => changeTime()?.deadlineAt, 1) });
+    const start = performance.now();
+    expect(await group.whole()).toBeGreaterThan(start + 1_000);
   });
 
   test("pdsCall.retries_inside_the_request_deadline", async () => {

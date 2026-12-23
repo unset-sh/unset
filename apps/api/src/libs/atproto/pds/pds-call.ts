@@ -6,6 +6,7 @@
 // `DPoP-Nonce`) and an `invalid_token` once each (@atproto/oauth-client 0.11.1 fetch-dpop.js, oauth-session.js). An
 // operation gets two clients over the one session (PdsOperation in repo-record.ts); both take what OAuthSession is, a
 // fetchHandler.
+import { changeTime } from "../../../shared/change-time.ts";
 import { Agent } from "@atproto/api";
 import { untilAbort } from "@unset-sh/server-kit";
 import type { Did } from "../../../shared/identity/index.ts";
@@ -133,9 +134,29 @@ function stoppable(agent: Agent, signal: AbortSignal): Agent {
   return new Agent(Object.create(session, { fetchHandler: { value: fetchHandler } }) as SessionFetch);
 }
 
+/** `given`, ending no later than the change this call is part of. */
+function inTime(given: PdsContext | null): PdsContext | null {
+  const time = changeTime();
+  if (time === undefined) return given;
+  if (given === null) return { memo: new Map(), ...time };
+  return {
+    ...given,
+    deadline: AbortSignal.any([given.deadline, time.deadline]),
+    deadlineAt: Math.min(given.deadlineAt, time.deadlineAt),
+  };
+}
+
 /** The request's deadline has fired. A function, so TypeScript keeps no narrowing of `aborted` across an await. */
 function spent(ctx: PdsContext | null): boolean {
   return ctx?.deadline.aborted === true;
+}
+
+/** `restored`, or that nothing was sent once `deadline` fires; a renewal it waits for goes on. */
+function beforeDeadline<T>(restored: Promise<T>, deadline: AbortSignal): Promise<T | typeof notSent> {
+  return untilAbort(restored, deadline).catch((error: unknown) => {
+    if (deadline.aborted) return notSent;
+    throw error;
+  });
 }
 
 function delay(ms: number, deadline: AbortSignal): Promise<void> {
@@ -225,11 +246,12 @@ export function createPdsCall<S extends SessionFetch>(deps: PdsCallDeps<S>) {
   }
 
   async function pdsCall<T>(
-    ctx: PdsContext | null,
+    given: PdsContext | null,
     did: Did,
     op: PdsOperation<T>,
     opts: CallOpts,
   ): Promise<PdsResult<T>> {
+    const ctx = inTime(given);
     // A request past its deadline has already answered 503, so nothing may start for it (before restore, which can
     // refresh tokens and wait on the lock, and again before each attempt).
     if (spent(ctx)) return notSent;
@@ -251,7 +273,8 @@ export function createPdsCall<S extends SessionFetch>(deps: PdsCallDeps<S>) {
       const same = await sameAccount(did).catch(warnOf(deps.log, "pds.account_unread"));
       if (same === undefined) return notSent;
       if (!same) return dead(ctx);
-      const session = await restore(ctx, did);
+      const restored = restore(ctx, did);
+      const session = await (ctx === null ? restored : beforeDeadline(restored, ctx.deadline));
       if ("kind" in session) return session;
       xrpc = xrpcFromSession(did, session, mayWrite, stop);
       if (shared) ctx?.memo.set(key, xrpc);
