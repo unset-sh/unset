@@ -1,7 +1,7 @@
 // The fetch shape for libraries that take a custom fetch, such as @atproto/oauth-client. Built
 // on the guarded request, so policy, pinning, the no-redirect rule and the decompression cap all apply; a plain fetch
 // would follow redirects and decompress by itself.
-import { atproto, atprotoBlobUpload, PICTURE_HOP_BYTES, type Policy } from "./policies.ts";
+import { atproto, atprotoBlobUpload, PICTURE_HOP_BYTES, PICTURE_READ_BYTES, type Policy } from "./policies.ts";
 import { type GuardedRequest, type GuardedResponse, type NetGuard, NULL_BODY_STATUSES } from "./request.ts";
 
 export type FetchDefaults = { timeoutMs?: number; maxBytes?: number; accept?: readonly string[] };
@@ -51,11 +51,22 @@ const SPACE_BLOB_PATH = "/xrpc/com.atproto.space.getBlob";
 /** Marks the key copy's read, the one space blob read allowed 5 MiB; stripped here, so it never leaves. */
 export const KEY_COPY_READ = "x-unset-key-copy";
 
+/** Whether the call reads a picture from a member's space: any file there but the key copy (KEY_COPY_READ). */
+export function readsPicture(input: string | URL | Request, init?: RequestInit): boolean {
+  const request = input instanceof Request ? input : undefined;
+  const headers = new Headers(init?.headers ?? request?.headers);
+  return (
+    (init?.method ?? request?.method ?? "GET") === "GET" &&
+    new URL(request?.url ?? String(input)).pathname === SPACE_BLOB_PATH &&
+    !headers.has(KEY_COPY_READ)
+  );
+}
+
 /**
  * The one fetch handed to atproto libraries; our own PDS is reached through the guard's internal hosts. A POST
  * to uploadBlob goes under atprotoBlobUpload, whose body may reach 5 MiB, and the key copy's getBlob (KEY_COPY_READ)
- * may answer as much; every other request, a private picture's read included, keeps atproto's 1 MiB. DID documents are
- * not asked for here (../atproto/identity-network.ts).
+ * may answer as much; any other getBlob from a space is a picture's and may answer PICTURE_READ_BYTES. Every other
+ * request keeps atproto's 1 MiB. DID documents are not asked for here (../atproto/identity-network.ts).
  */
 export function libraryFetch(guard: NetGuard): Fetch {
   const defaults = { timeoutMs: 10_000, maxBytes: 1024 * 1024 };
@@ -63,8 +74,10 @@ export function libraryFetch(guard: NetGuard): Fetch {
     const req = toRequest(input, init);
     const { pathname } = new URL(req.url);
     if (req.method === "POST" && pathname === BLOB_UPLOAD_PATH) return send(guard, atprotoBlobUpload, defaults, req);
+    const picture = readsPicture(req);
     const keyCopy = req.headers.has(KEY_COPY_READ) && req.method === "GET" && pathname === SPACE_BLOB_PATH;
     req.headers.delete(KEY_COPY_READ);
-    return send(guard, atproto, keyCopy ? { ...defaults, maxBytes: PICTURE_HOP_BYTES } : defaults, req);
+    const maxBytes = keyCopy ? PICTURE_HOP_BYTES : picture ? PICTURE_READ_BYTES : defaults.maxBytes;
+    return send(guard, atproto, { ...defaults, maxBytes }, req);
   };
 }

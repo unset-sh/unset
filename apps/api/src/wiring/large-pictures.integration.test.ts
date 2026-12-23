@@ -1,0 +1,294 @@
+// A picture near the largest size unset makes (LARGEST_PICTURE_BYTES), through the routes and the page job: its card is
+// closed or deleted, a friend is shown it, and nobody else gets its file. The member's server is reached through the
+// fetches the API reaches it with, so each of their limits is met. The PDS is in memory, or a real one with SPACES_PDS
+// set (`bun run with:pds bun run check:fence`). Fails, never skips, without PGHOST and PGUSER.
+import { afterAll, beforeAll, beforeEach, afterEach, expect, test } from "bun:test";
+import { recordCid } from "@unset-sh/lexicons";
+import { internalApi } from "../app.ts";
+import { testDeps, WEB_ORIGIN } from "../app-tests/test-deps/index.ts";
+import { createAudiencePages } from "../libs/atproto/audience-pages.ts";
+import { boundMemberFetch } from "../libs/atproto/bounded-fetch.ts";
+import { createCardRepo } from "../libs/atproto/pds/card-repo.ts";
+import { createPrivatePages, createSpaceCardRepo } from "../libs/atproto/pds/space-repo.ts";
+import { createPublicProfiles } from "../libs/atproto/public-profile.ts";
+import { callsTo, startTestPds, type TestPds } from "../libs/atproto/test-pds.ts";
+import { startTestMembers } from "../libs/auth/test-members.ts";
+import { createNetGuard, libraryFetch } from "../libs/egress/index.ts";
+import { createAppviewIndex } from "../libs/postgres/appview-index.ts";
+import { createPostgresAuthorizer, createProfileLevels, createStandings } from "../libs/postgres/authorizer.ts";
+import { createMembers } from "../libs/postgres/members.ts";
+import type { Pool } from "../libs/postgres/pool.ts";
+import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
+import { DISCOVERABILITY_OFF } from "../modules/profile/discoverability/discoverability.ts";
+import { createPublicPages } from "../shared/authz/public-page.ts";
+import { type DocumentWrite, IMAGE_COLLECTION } from "../shared/documents/page-commit.ts";
+import { CARD_COLLECTION } from "../shared/documents/public-page.ts";
+import { MAIN_PAGE, PAGE_COLLECTION } from "../shared/documents/visibility.ts";
+import type { Did } from "../shared/identity/index.ts";
+import { createLogger } from "../shared/log/index.ts";
+import { AUDIENCE_SPACES } from "../shared/records/audience.ts";
+import { levelFacts } from "./authz.ts";
+import { wireImages } from "./images.ts";
+import { wirePageCards } from "./page-cards.ts";
+
+const NOW = "2026-12-22T12:00:00.000Z";
+const CARD = "3jzfcijpj2z2a";
+const PICTURE = "3jzfcijpj2z2p";
+const LARGE = 1_400_000;
+
+/** A still WebP of `size` bytes: what unset reads of one is its chunks, never its pixels. */
+function webp(size: number): Uint8Array<ArrayBuffer> {
+  const file = new Uint8Array(size);
+  crypto.getRandomValues(file.subarray(38, 38 + 65_536));
+  const view = new DataView(file.buffer);
+  const name = (at: number, text: string) => file.set(new TextEncoder().encode(text), at);
+  name(0, "RIFF");
+  view.setUint32(4, size - 8, true);
+  name(8, "WEBPVP8X");
+  view.setUint32(16, 10, true);
+  name(30, "VP8L");
+  view.setUint32(34, size - 38, true);
+  return file;
+}
+
+/** Names a file, so that a failing test prints no megabyte. */
+const named = (bytes: Uint8Array) => new Bun.CryptoHasher("sha256").update(bytes).digest("hex");
+
+let postgres: TestPostgres;
+let database: string;
+let pool: Pool;
+let locks: Pool;
+let pageLocks: Pool;
+let signedIn: Awaited<ReturnType<typeof startTestMembers>>;
+let pds: TestPds;
+beforeAll(async () => {
+  postgres = await startTestPostgres();
+  database = await postgres.migratedDatabase();
+  pool = await postgres.connectAs(database, "backend");
+  locks = await postgres.connectAs(database, "backend");
+  pageLocks = await postgres.connectAs(database, "backend");
+  signedIn = await startTestMembers(postgres, database, WEB_ORIGIN);
+}, 60_000);
+afterAll(async () => {
+  await signedIn?.close();
+  await postgres?.stop();
+});
+beforeEach(async () => {
+  pds = await startTestPds();
+});
+afterEach(() => pds.stop());
+
+/** A member whose public page has one card with one picture, `bytes`, as an app wrote them, and a friend of theirs. */
+async function world(bytes: Uint8Array<ArrayBuffer>) {
+  const log = createLogger({ service: "backend", commit: "a".repeat(40), env: "test", write: () => undefined });
+  const [owner, friend, stranger] = [await pds.newMember(), await pds.newMember(), await pds.newMember()];
+  const { did } = owner;
+  const tokens = new Map<Did, string>();
+  for (const each of [owner, friend, stranger]) tokens.set(each.did, await signedIn.signIn(each.did));
+
+  const guard = createNetGuard({ internalHosts: [], allowLoopback: true, commit: "a".repeat(40) });
+  // As the OAuth client sends a member's calls (libs/atproto/oauth/oauth-client.ts).
+  const pdsCall = callsTo(pds.url, [owner], log, boundMemberFetch(libraryFetch(guard)));
+  const pdsOf = () => Promise.resolve(new URL(pds.url));
+  const identity = {
+    resolve: (whose: string) =>
+      Promise.resolve({ did: whose, handle: { status: "unknown" }, pds: new URL(pds.url) } as const),
+    pdsOf,
+  };
+  const images = wireImages({ config: { WEB_ORIGIN }, log, guard, identity, pdsCall, valkey: undefined } as never, {
+    list: undefined,
+    reports: undefined,
+    verdicts: undefined,
+    hashes: undefined,
+  });
+  const cards = wirePageCards(
+    {
+      log,
+      pool,
+      lockPool: locks,
+      memberServerLockPool: pageLocks,
+      // Every grant here can write the fence.
+      sessionStore: { get: () => Promise.resolve(undefined) },
+      pdsCall,
+      facts: levelFacts(createProfileLevels(pool)),
+    } as never,
+    images,
+  );
+  const authorizer = createPostgresAuthorizer({ pool, log, timeoutMs: 2_000 });
+  const publicProfiles = createPublicProfiles({
+    fetch: libraryFetch(guard),
+    identity,
+    index: createAppviewIndex(pool),
+    narrowings: cards.narrowings,
+  } as never);
+  const friends = createSpaceCardRepo(pdsCall, AUDIENCE_SPACES.friends);
+  const app = internalApi(
+    testDeps({
+      sessions: { current: (headers) => signedIn.sessions.current(headers) },
+      authorizer,
+      publicPages: createPublicPages({ authorizer, standings: createStandings(pool, 2_000) }),
+      publicProfiles,
+      narrowings: cards.narrowings,
+      shownLevel: (...asked) => publicProfiles.shownLevel(...asked),
+      pages: cards.pages,
+      dropAvatar: cards.dropAvatar,
+      cards: cards.pageCards.public,
+      privateCards: cards.pageCards.private,
+      audiences: { ...cards.copies, ...cards.levelTurns },
+      pageChanges: { enqueue: cards.pageChanges.enqueue },
+      members: createMembers(pool),
+      discoverability: { get: () => Promise.resolve(DISCOVERABILITY_OFF) },
+      privatePages: createPrivatePages(pdsCall),
+      libraryImages: images.libraryImages,
+      privateImages: images.privateImages,
+      // The space's host lets the friend in, and they read what it holds.
+      audiencePages: createAudiencePages(() => ({
+        read: async (viewer, space, _owner, collection, rkey) => {
+          if (viewer !== friend.did || !space.includes(AUDIENCE_SPACES.friends))
+            return { ok: false, reason: "forbidden" };
+          const listed = collection === PAGE_COLLECTION ? await friends.loadPage(did) : undefined;
+          if (listed?.ok === true && listed.value !== null) return { ok: true, value: listed.value, cid: null };
+          const card = collection === CARD_COLLECTION ? await friends.loadCard(did, rkey) : undefined;
+          return card?.ok === true ? { ok: true, value: card.value, cid: null } : { ok: false, reason: "not_found" };
+        },
+      })),
+      graph: {
+        ...testDeps().graph,
+        safety: async () => ({ ok: true, value: { blocked: false, muted: false } }),
+        side: async (viewer, _owner, kind) => ({
+          ok: true,
+          value: viewer === friend.did && kind === "friend" ? "accepted" : "none",
+        }),
+      },
+      trust: {
+        ...testDeps().trust,
+        allow: () => Promise.resolve("unlimited"),
+        newcomer: () => Promise.resolve(false),
+      } as never,
+    }),
+  );
+  const ask = (as: Did | null, method: string, path: string, body?: object) =>
+    app.handle(
+      new Request(`http://backend${path}`, {
+        method,
+        headers: {
+          ...(as === null ? {} : { authorization: `Bearer ${tokens.get(as)}` }),
+          ...(body === undefined ? {} : { "content-type": "application/json" }),
+        },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      }),
+    );
+  /** What the member is answered. */
+  const own = async (method: string, path: string, body?: object) => {
+    const answer = await ask(did, method, path, body);
+    const read = (await answer.json()) as Record<string, unknown>;
+    if (answer.status !== 200) throw new Error(`${method} ${path}: ${answer.status} ${JSON.stringify(read)}`);
+    return read;
+  };
+
+  const open = createCardRepo(pdsCall);
+  const sent = await fetch(`${pds.url}/xrpc/com.atproto.repo.uploadBlob`, {
+    method: "POST",
+    headers: { authorization: owner.bearer, "content-type": "image/webp" },
+    body: bytes,
+  });
+  const { blob } = (await sent.json()) as { blob: { ref: { $link: string } } };
+  const picture = {
+    $type: IMAGE_COLLECTION,
+    image: blob,
+    aspectRatio: { width: 1, height: 1 },
+    createdAt: NOW,
+  };
+  const version = await recordCid(picture);
+  const image = { uri: `at://${did}/${IMAGE_COLLECTION}/${PICTURE}`, cid: version };
+  type Kept = typeof IMAGE_COLLECTION | typeof CARD_COLLECTION | typeof PAGE_COLLECTION;
+  const create = (collection: Kept, rkey: string, record: object): DocumentWrite => ({
+    op: "create",
+    collection,
+    rkey,
+    record: { $type: collection, ...record },
+  });
+  const head = await open.latestCommit(did);
+  if (!head.ok) throw new Error(head.failure);
+  const written = await open.applyWrites(
+    did,
+    [
+      create(IMAGE_COLLECTION, PICTURE, picture),
+      create(CARD_COLLECTION, CARD, {
+        content: { $type: "sh.unset.card.pictures", images: [{ image, alt: "" }] },
+      }),
+      create(PAGE_COLLECTION, MAIN_PAGE, {
+        createdAt: NOW,
+        visibility: "public",
+        cards: [{ uri: `at://${did}/${CARD_COLLECTION}/${CARD}` }],
+      }),
+    ],
+    head.cid,
+  );
+  if (!written.ok) throw new Error(written.failure);
+  /** The page job's try. */
+  const work = () => cards.levelTurns.run(did, () => cards.finishPage(did));
+  await work();
+
+  const cid = async () => {
+    const { cards: listed } = (await own("GET", "/me/page/documents")) as { cards: { rkey: string; cid: string }[] };
+    return listed.find(({ rkey }) => rkey === CARD)?.cid;
+  };
+  return {
+    friend: friend.did,
+    stranger: stranger.did,
+    owner: did,
+    work,
+    show: async (visibility: string | null) =>
+      own("PUT", `/me/page/cards/${CARD}/visibility`, { cid: await cid(), visibility }),
+    remove: async () =>
+      own("PATCH", "/me/page/documents", { documents: [{ rkey: CARD, cid: await cid(), delete: true }] }),
+    /** What the member is told of pictures that are public without a card. */
+    told: async () => {
+      const { picturesPublic, picturesStay } = await own("GET", "/me/page/documents");
+      return { picturesPublic, picturesStay };
+    },
+    /** What `viewer` gets for the picture on the member's page: its file, named, or the status. */
+    picture: async (viewer: Did | null) => {
+      const answer = await ask(viewer, "GET", `/users/${did}/images/${PICTURE}/${version}`);
+      return answer.ok ? named(await answer.bytes()) : answer.status;
+    },
+    /** Whether the member's server gives the file to anyone who asks it. */
+    fileIsPublic: async () => {
+      const query = new URLSearchParams({ did, cid: blob.ref.$link });
+      return (await fetch(`${pds.url}/xrpc/com.atproto.sync.getBlob?${query.toString()}`)).ok;
+    },
+  };
+}
+
+const NOTHING = { picturesPublic: undefined, picturesStay: undefined };
+
+test.each([
+  ["closed", "show"],
+  ["deleted", "remove"],
+] as const)(
+  "a large picture leaves the public repo once its card is %s",
+  async (_what, change) => {
+    const bytes = webp(LARGE);
+    const w = await world(bytes);
+    expect(await w.picture(null)).toBe(named(bytes));
+    await (change === "show" ? w.show("only-me") : w.remove());
+    await w.work();
+    expect(await w.fileIsPublic()).toBe(false);
+    expect(await w.told()).toEqual(NOTHING);
+    if (change === "show") expect(await w.picture(w.owner)).toBe(named(bytes));
+  },
+  60_000,
+);
+
+test("a large picture on a card for friends is shown to a friend and to nobody else, and can be public again", async () => {
+  const bytes = webp(LARGE);
+  const w = await world(bytes);
+  await w.show("friends");
+  await w.work();
+  expect(await w.picture(w.friend)).toBe(named(bytes));
+  expect(await w.picture(w.stranger)).toBe(404);
+  expect(await w.picture(null)).toBe(404);
+  await w.show(null);
+  expect(await w.picture(null)).toBe(named(bytes));
+}, 60_000);

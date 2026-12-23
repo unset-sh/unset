@@ -24,7 +24,7 @@ import { StoreError } from "../../../shared/store-error.ts";
 import { ConfigError, type Secret } from "@unset-sh/server-kit";
 import type { OAuthClientMetadata } from "../../../modules/session/contracts.ts";
 import type { Fetch } from "../../egress/index.ts";
-import { boundAtprotoFetch } from "../bounded-fetch.ts";
+import { boundMemberFetch } from "../bounded-fetch.ts";
 import type { Identity } from "../identity.ts";
 import { writeCheckedFetch } from "../write-check.ts";
 import { SCOPE } from "./scopes.ts";
@@ -314,8 +314,8 @@ export async function createOAuthClient(options: OAuthClientOptions) {
       }),
       runtimeImplementation: runtimeImplementation(requestLock),
       // The library's Fetch type is Bun's `typeof fetch`, which adds `preconnect`; it does nothing here, since it would
-      // open a socket outside the guard. boundAtprotoFetch counts the response before the library parses it.
-      fetch: Object.assign(writeCheckedFetch(boundAtprotoFetch(fetch)), {
+      // open a socket outside the guard. boundMemberFetch counts the response before the library parses it.
+      fetch: Object.assign(writeCheckedFetch(boundMemberFetch(fetch)), {
         preconnect: () => undefined,
       }),
       identityResolver: options.identityResolver,

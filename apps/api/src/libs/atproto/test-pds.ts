@@ -2,10 +2,11 @@
 // and takes or refuses a batch as a whole, as the PDS does; with SPACES_PDS set, the same tests run against a real one
 // (accounts.check.ts). A gate in front of either cuts, delays or loses answers.
 import { TokenRefreshError } from "@atproto/oauth-client";
+import { createHash } from "node:crypto";
 import { recordCid } from "@unset-sh/lexicons";
 import type { Did } from "../../shared/identity/index.ts";
 import type { Logger } from "../../shared/log/index.ts";
-import { loopbackFetch } from "../egress/test-loopback.ts";
+import { keptLoopbackFetch, loopbackFetch } from "../egress/test-loopback.ts";
 import { createPdsCall } from "./pds/pds-call.ts";
 import type { PdsCall } from "./pds/repo-record.ts";
 
@@ -24,6 +25,17 @@ class Shelf {
   }
 }
 
+/** The calls that carry a file, which can be larger than any other. */
+const isFile = (method: string) => method.endsWith(".getBlob") || method === "com.atproto.repo.uploadBlob";
+
+/** The CID a PDS gives a file: CIDv1, raw, SHA-256, in base32 (https://atproto.com/specs/data-model). */
+function fileCid(bytes: Uint8Array): string {
+  const all = [1, 0x55, 0x12, 32, ...createHash("sha256").update(bytes).digest()];
+  const bits = all.map((byte) => byte.toString(2).padStart(8, "0")).join("");
+  const letters = bits.match(/.{1,5}/g) ?? [];
+  return `b${letters.map((five) => "abcdefghijklmnopqrstuvwxyz234567"[Number.parseInt(five.padEnd(5, "0"), 2)]).join("")}`;
+}
+
 const refused = (error: string, status = 400) => Response.json({ error, message: error }, { status });
 
 /** Members made so far, in any PDS: each is another person. */
@@ -31,6 +43,13 @@ let made = 0;
 
 function memoryPds() {
   const shelves = new Map<string, Shelf>();
+  /** Every file sent here. A shelf has those its records name, as the PDS has it. */
+  const files = new Map<string, Uint8Array<ArrayBuffer>>();
+  const fileOn = (on: Shelf | undefined, cid: string) => {
+    const file = files.get(cid);
+    const named = [...(on?.records.values() ?? [])].some((record) => JSON.stringify(record).includes(`"${cid}"`));
+    return file === undefined || !named ? refused("BlobNotFound") : new Response(file);
+  };
   const shelf = (at: string) => {
     const found = shelves.get(at) ?? new Shelf();
     shelves.set(at, found);
@@ -84,7 +103,14 @@ function memoryPds() {
       const query = url.searchParams;
       const did =
         request.headers.get("authorization")?.slice("Bearer ".length) || (query.get("repo") ?? query.get("did") ?? "");
-      const body = request.method === "POST" ? ((await request.json()) as Json) : {};
+      const sent = request.method === "POST" ? new Uint8Array(await request.arrayBuffer()) : undefined;
+      if (url.pathname === "/xrpc/com.atproto.repo.uploadBlob" && sent !== undefined) {
+        const cid = fileCid(sent);
+        files.set(cid, sent);
+        const mimeType = request.headers.get("content-type");
+        return Response.json({ blob: { $type: "blob", ref: { $link: cid }, mimeType, size: sent.length } });
+      }
+      const body = sent === undefined ? {} : (JSON.parse(new TextDecoder().decode(sent)) as Json);
       const space = query.get("space") ?? (body.space as string | undefined) ?? "";
       const repo = `at://${did}`;
       switch (url.pathname.slice("/xrpc/".length)) {
@@ -92,6 +118,10 @@ function memoryPds() {
           const { head, rev } = shelf(repo);
           return Response.json({ cid: await recordCid({ head }), rev });
         }
+        case "com.atproto.sync.getBlob":
+          return fileOn(shelves.get(repo), query.get("cid") ?? "");
+        case "com.atproto.space.getBlob":
+          return fileOn(shelves.get(space), query.get("cid") ?? "");
         case "com.atproto.sync.getRepoStatus":
           return Response.json({ did: query.get("did"), active: true });
         case "com.atproto.repo.getRecord":
@@ -175,15 +205,19 @@ export async function startTestPds() {
     fetch: async (request) => {
       if (down) return refused("InternalServerError", 503);
       const url = new URL(request.url);
-      const body = request.method === "POST" ? await request.text() : undefined;
-      const headers = { "content-type": "application/json", authorization: request.headers.get("authorization") ?? "" };
+      const method = url.pathname.slice("/xrpc/".length);
+      const sent = request.method === "POST" ? await request.bytes() : undefined;
+      const body = sent === undefined || isFile(method) ? undefined : new TextDecoder().decode(sent);
+      const headers = {
+        "content-type": (isFile(method) ? request.headers.get("content-type") : null) ?? "application/json",
+        authorization: request.headers.get("authorization") ?? "",
+      };
       const forward = () =>
-        loopbackFetch(`${pds.url}${url.pathname}${url.search}`, {
+        (isFile(method) ? keptLoopbackFetch : loopbackFetch)(`${pds.url}${url.pathname}${url.search}`, {
           method: request.method,
           headers,
-          ...(body === undefined ? {} : { body }),
+          ...(sent === undefined ? {} : { body: sent }),
         });
-      const method = url.pathname.slice("/xrpc/".length);
       calls.push(method);
       const refusal = refusals.get(method);
       if (refusal !== undefined) return refusal();
