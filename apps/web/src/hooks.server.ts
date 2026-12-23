@@ -31,13 +31,10 @@ import { AGREED_VERSIONS } from "#lib/legal/documents.ts";
 import { emailGate, TERMS_PATH, termsGate, VERIFY_EMAIL_PATH } from "#lib/server/sign-in/email-gate.ts";
 import { FRAME_SOURCES } from "#lib/embeds/providers.ts";
 import { serverTiming, stepsField, timed } from "#lib/server/timing.ts";
-import { methodField } from "#lib/server/log/index.ts";
+import { CALLER_GONE, methodField } from "#lib/server/log/index.ts";
 
 /** SvelteKit's Origin check covers exactly these types, so refusing other POST bodies keeps every POST under it. */
 const FORM_TYPES = new Set(["application/x-www-form-urlencoded", "multipart/form-data"]);
-
-/** Logged for a request whose caller left before its answer; no one receives it. */
-const CALLER_GONE = 499;
 
 const ZERO_SCRIPT = zeroScriptCsp(config.ORIGIN);
 const edgeRequestId = createEdgeRequestId(config);

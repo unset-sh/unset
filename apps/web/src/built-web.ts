@@ -6,7 +6,7 @@ import { createServer, type IncomingHttpHeaders, request as httpRequest } from "
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 
-const WEB = join(import.meta.dirname, "..");
+export const WEB = join(import.meta.dirname, "..");
 export const HOST = "unset.test";
 export const ORIGIN = `https://${HOST}`;
 
@@ -72,6 +72,8 @@ export type CallOptions = {
   body?: string | Buffer;
   /** Hangs up when it aborts; the call then rejects. */
   signal?: AbortSignal;
+  /** Called as each part of the answer arrives. */
+  onChunk?: () => void;
 };
 
 let address = 0;
@@ -86,7 +88,10 @@ export function callWeb(port: number, path: string, options: CallOptions = {}): 
       { host: "127.0.0.1", port, path, method, headers, setHost: false, agent: false, ...(signal ? { signal } : {}) },
       (res) => {
         const chunks: Buffer[] = [];
-        res.on("data", (chunk: Buffer) => chunks.push(chunk));
+        res.on("data", (chunk: Buffer) => {
+          chunks.push(chunk);
+          options.onChunk?.();
+        });
         res.once("error", fail);
         res.once("end", () => {
           const bytes = Buffer.concat(chunks);

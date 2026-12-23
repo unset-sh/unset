@@ -99,7 +99,8 @@ adapter-node documents a [custom server](https://svelte.dev/docs/kit/adapter-nod
 - Set the security headers every response carries and check the host, before the handler, so static files (which
   adapter-node serves before any hook) and SvelteKit's own refusals get them too.
 - Pass agents' protocol calls past SvelteKit (`src/lib/server/agents/lane.ts`): SvelteKit's Origin check runs before
-  `handle`, and a token request is a form post without an Origin.
+  `handle`, and a token request is a form post without an Origin. These paths never reach SvelteKit: without the
+  handler for them they answer 503. An agent that leaves stops its call to the API.
 - Log what it answers itself and the refusals SvelteKit sends before the hook.
 - Find the build's stylesheet for the gate's refusal page, which only the build's manifest names.
 - Listen, and on SIGTERM drain: `/health` answers 503, in-flight requests finish within `SHUTDOWN_GRACE_MS`, then the

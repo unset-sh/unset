@@ -19,7 +19,7 @@ import {
   loopbackAlias,
   SECURITY_HEADERS,
 } from "./src/lib/server/http/index.ts";
-import { createLogger, methodField } from "./src/lib/server/log/index.ts";
+import { CALLER_GONE, createLogger, methodField } from "./src/lib/server/log/index.ts";
 import { NOTE_KEY, type ProcessNote } from "./src/lib/server/note.ts";
 import { DEFAULT_SHARE_IMAGE_PATH } from "./src/lib/server/seo.ts";
 
@@ -150,14 +150,22 @@ async function agentCall(req: IncomingMessage, res: ServerResponse, lane: AgentL
   }
   const method = req.method ?? "GET";
   const body = method === "GET" || method === "HEAD" ? undefined : Buffer.concat(chunks);
+  // An agent that leaves stops its call to the API.
+  const left = new AbortController();
+  res.once("close", () => left.abort());
   const answer = await lane(
-    new Request(new URL(req.url ?? "/", config.ORIGIN), { method, headers, ...(body ? { body } : {}) }),
+    new Request(new URL(req.url ?? "/", config.ORIGIN), {
+      method,
+      headers,
+      signal: left.signal,
+      ...(body ? { body } : {}),
+    }),
     req.socket.remoteAddress,
     reqId,
   );
+  if (res.destroyed) return;
   res.writeHead(answer.status, Object.fromEntries(answer.headers));
   const reader = answer.body?.getReader();
-  res.once("close", () => void reader?.cancel().catch(() => undefined));
   for (let part = await reader?.read(); part !== undefined && !part.done; part = await reader?.read()) {
     if (!res.write(part.value)) await Promise.race([once(res, "drain"), once(res, "close")]);
     if (res.destroyed) return;
@@ -178,7 +186,7 @@ function logLine(req: IncomingMessage, res: ServerResponse, route: string, start
   log.info("http.request", {
     route,
     ...methodField(req.method),
-    status: res.statusCode,
+    status: res.headersSent ? res.statusCode : CALLER_GONE,
     ms: Math.round(performance.now() - started),
     reqId,
   });
@@ -231,10 +239,15 @@ function serve(req: IncomingMessage, res: ServerResponse): void {
   ) {
     res.setHeader("x-robots-tag", "index, follow, max-image-preview:large");
   }
-  const lane = note.agentLane;
-  if (lane !== undefined && AGENT_PATHS.has(pathOf(req))) {
+  if (AGENT_PATHS.has(pathOf(req))) {
     const reqId = answered(req, res, pathOf(req));
-    void agentCall(req, res, lane, reqId).catch((error: unknown) => {
+    // Never on to SvelteKit: its answer there would be a page, or its Origin check's refusal.
+    if (note.agentLane === undefined) {
+      res.writeHead(503, { "content-type": "text/plain; charset=utf-8" }).end("service.unavailable\n");
+      return;
+    }
+    void agentCall(req, res, note.agentLane, reqId).catch((error: unknown) => {
+      if (res.destroyed) return; // the agent left, which ends its call
       log.logError(error);
       if (!res.headersSent) res.writeHead(500, { "content-type": "text/plain; charset=utf-8" });
       res.end();

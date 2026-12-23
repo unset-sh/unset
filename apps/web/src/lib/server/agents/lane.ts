@@ -26,7 +26,11 @@ export function createAgentLane(options: {
     const verdict = await options.limiter.consume(policy, { ip: options.clientIp(request.headers, peer) });
     if (!verdict.ok) return plain(429, "http.rate_limited", { "retry-after": String(verdict.retryAfterS) });
     try {
-      return await options.forward(request, AbortSignal.timeout(options.deadlineMs), reqId);
+      return await options.forward(
+        request,
+        AbortSignal.any([request.signal, AbortSignal.timeout(options.deadlineMs)]),
+        reqId,
+      );
     } catch {
       return plain(503, "service.unavailable");
     }

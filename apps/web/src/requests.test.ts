@@ -329,6 +329,40 @@ describe("other protocols' documents and calls", () => {
     });
     expect(answer.headers["set-cookie"]).toBeUndefined();
   });
+
+  test.each(["before the answer", "while the answer streams"])(
+    "an agent who leaves %s stops the call to the API",
+    async (when) => {
+      const streams = when.startsWith("while");
+      let stopped = false;
+      special = ({ path, hungUp }) => {
+        if (path !== "/mcp") return undefined;
+        const over = hungUp.then(() => {
+          stopped = true;
+          return problem(503, "failed");
+        });
+        async function* events() {
+          yield Buffer.from("data: 1\n\n");
+          await over;
+        }
+        return streams ? { headers: { "content-type": "text/event-stream" }, body: events() } : over;
+      };
+      const leaving = new AbortController();
+      const left = web.call("/mcp", {
+        method: "POST",
+        headers: { "content-length": "2" },
+        body: "{}",
+        signal: leaving.signal,
+        ...(streams ? { onChunk: () => leaving.abort() } : {}),
+      });
+      if (!streams) {
+        await until(() => asked("/mcp").length === 1, "web passed the call on");
+        leaving.abort();
+      }
+      await expect(left).rejects.toThrow();
+      await until(() => stopped, "the API call was stopped");
+    },
+  );
 });
 
 describe("what a browser never receives", () => {
