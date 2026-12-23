@@ -11,8 +11,9 @@ set -euo pipefail
 cd "$(dirname "$0")"
 # shellcheck source=release.sh
 . ./release.sh
-# The one release with OpenFGA that this cluster may go back to (README, Take OpenFGA away).
-openfga_release=7329f275bc21e58332fb0b47d715cadf85348cbc
+# The one release with OpenFGA that this cluster may go back to: the full hash of the last commit before OpenFGA left
+# (README, Take OpenFGA away). Set here and nowhere else, at that merge. Until then OpenFGA cannot be taken away.
+openfga_release=
 k() { kubectl -n unset "$@"; }
 # Reads what earlier runs kept. Empty only when the cluster says it has none: a failed read stops the run, because
 # without the names kept there this would deploy on the first database.
@@ -97,7 +98,7 @@ rolled_out() {
 # Once before anything is applied: a release that does not render, or names another image, changes nothing.
 render
 if grep -q "name: openfga$" "$tree/app.yaml"; then
-  [[ $commit == "$openfga_release" ]] || { echo "Nothing was changed: $commit runs openfga, and the only such release to go back to is $openfga_release" >&2; exit 1; }
+  [[ $commit == "$openfga_release" ]] || { echo "Nothing was changed: $commit runs openfga, and the only such release to go back to is ${openfga_release:-not named yet (openfga_release)}" >&2; exit 1; }
   # OpenFGA has not heard of any change since it left, so it must not decide. Postgres has them all.
   [[ $(grep '^AUTHZ_MODE=' "$source/app/api.env") == AUTHZ_MODE=postgres ]] || { echo "Nothing was changed: $commit does not let Postgres decide permissions (AUTHZ_MODE)" >&2; exit 1; }
   # Its own scripts know how to set OpenFGA up. They read Git, so they run from a checkout, with this folder's local/.
@@ -115,6 +116,7 @@ fi
 # new copies change beside them reaches Postgres alone.
 leaving=$(k get deployment/openfga --ignore-not-found -o name)
 if [[ -n $leaving ]]; then
+  [[ $openfga_release =~ ^[0-9a-f]{40}$ ]] || { echo "Nothing was changed: OpenFGA still runs, and openfga_release in deploy.sh does not name the release to go back to" >&2; exit 1; }
   pods=$(k get pods -l app=api -o json)
   names=$(jq -r '[.items[].spec.containers[0].envFrom[]?.configMapRef.name // empty] | unique[]' <<< "$pods")
   for name in $names; do

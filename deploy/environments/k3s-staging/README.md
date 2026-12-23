@@ -307,7 +307,8 @@ still runs it goes in this order. Write down what the comparisons print, with th
    Explain every row in both directions with step 4 of that page. Its two queries run in the primary's `postgres` container.
    Then start everything again: `scale deployment/api deployment/web --replicas=2` and `scale deployment/indexer --replicas=1`.
 
-3. Run `./deploy.sh`. It changes nothing while an API copy runs that does not let Postgres decide. The earlier copies keep
+3. Run `./deploy.sh`. It changes nothing while `openfga_release` at its top is empty, or while an API copy runs that does
+   not let Postgres decide. The earlier copies keep
    their way to OpenFGA, and what they read as they start, until the last one has ended, so sign-ins and changes of a
    plugin's rights go on working. Only then does the script remove OpenFGA's pods, service, network rules and
    Secrets. If it is cut off, OpenFGA stays; run it again. It keeps the `openfga` database and its role, the

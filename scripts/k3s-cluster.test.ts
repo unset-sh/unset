@@ -342,6 +342,13 @@ describe("going back to a release with OpenFGA", () => {
     },
   );
 
+  test("is refused while no release is named", async () => {
+    const { code, err, out } = await run(script("deploy.sh", earlier("AUTHZ_MODE=postgres", "")));
+    expect(code).not.toBe(0);
+    expect(err).toContain("not named yet");
+    expect([out, ...changes()].join("")).toBe("");
+  });
+
   test("is refused for any other commit", async () => {
     const { code, err, out } = await run(script("deploy.sh", earlier("AUTHZ_MODE=postgres", "0".repeat(40))));
     expect(code).not.toBe(0);
@@ -364,6 +371,11 @@ describe("while OpenFGA is still on the cluster", () => {
     });
     writeFileSync(join(repo, "packages/lexicons/lexicons/sh/unset/x.json"), "{}");
     git("add", "-A", "packages");
+    const { named = "a".repeat(40), ...rest } = env;
+    writeFileSync(
+      deploySh(),
+      readFileSync(deploySh(), "utf8").replace(/^openfga_release=.*$/m, `openfga_release=${named}`),
+    );
     writeFileSync(join(repo, K3S, "secrets.sh"), '#!/usr/bin/env bash\necho "secrets.sh" >> "$FAKE_LOG"\n');
     release(commit(), digests());
     return run(script("deploy.sh"), {
@@ -372,7 +384,7 @@ describe("while OpenFGA is still on the cluster", () => {
       FAKE_APPLY: "0",
       FAKE_LOCK: "0",
       POLL_S: "0",
-      ...env,
+      ...rest,
     });
   };
   const at = (what: RegExp, from = 0) => calls().findIndex((call, index) => index >= from && what.test(call));
@@ -408,6 +420,13 @@ describe("while OpenFGA is still on the cluster", () => {
     const { code, err } = await deploy({ FAKE_SETTINGS: old(mode) });
     expect(code).not.toBe(0);
     expect(err).toContain("does not let Postgres decide");
+    expect(changes()).toEqual([]);
+  });
+
+  test.each(["", "7329f275", "main"])("nothing changes while the release to go back to is %j", async (named) => {
+    const { code, err } = await deploy({ named });
+    expect(code).not.toBe(0);
+    expect(err).toContain("does not name the release to go back to");
     expect(changes()).toEqual([]);
   });
 
