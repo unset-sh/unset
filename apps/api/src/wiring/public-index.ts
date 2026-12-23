@@ -1,12 +1,16 @@
-// The index of public records as the API keeps it. With PG_INDEXER_PASSWORD it compares the index with members' PDSes;
+// The index of public records as the API keeps it. By itself it only has records confirmed that may be deleted since
+// (index-confirmation.ts). With PG_INDEXER_PASSWORD it compares the whole index with members' PDSes instead;
 // with TAP_URL as well it also reads Tap's channel when it is this copy's turn, and without it the process
 // src/indexer.ts does. It has the login of role `indexer` for this alone, so what answers requests cannot write the index.
+import { createStandings } from "../libs/postgres/authorizer.ts";
 import { createIndexWriter } from "../libs/postgres/appview-ingest.ts";
+import { createComparisonDue } from "../libs/postgres/comparison-due.ts";
 import { connectionOf } from "../libs/postgres/config.ts";
 import { createLeftRepos } from "../libs/postgres/left-repos.ts";
 import { createPageChanges } from "../libs/postgres/page-changes.ts";
 import { createPool } from "../libs/postgres/pool.ts";
 import { wireIndexComparison } from "./index-comparison.ts";
+import { wireIndexConfirmation } from "./index-confirmation.ts";
 import { createIndexReader } from "./index-reader.ts";
 import type { JobsWiring } from "./jobs.ts";
 import { wirePublicRepos } from "./public-repos.ts";
@@ -16,8 +20,15 @@ export function wirePublicIndex(
   { config, log, pool: requests, guard, identity }: Pick<Stores, "config" | "log" | "pool" | "guard" | "identity">,
   jobs: JobsWiring,
 ) {
-  const { TAP_URL, TAP_ADMIN_PASSWORD, PG_INDEXER_PASSWORD } = config;
-  if (PG_INDEXER_PASSWORD === undefined) return undefined;
+  const { TAP_URL, TAP_ADMIN_PASSWORD, PG_INDEXER_PASSWORD, INTERNAL_HOSTS: ownHosts } = config;
+  const { publicRepos } = wirePublicRepos(guard, identity);
+  const { doubt } = createPageChanges(requests);
+  // Who is a member is not the indexer's to read.
+  const standings = createStandings(requests);
+  if (PG_INDEXER_PASSWORD === undefined) {
+    wireIndexConfirmation({ log, due: createComparisonDue(requests), publicRepos, ownHosts, doubt }, jobs);
+    return undefined;
+  }
   const connection = {
     ...connectionOf(config),
     username: config.PG_INDEXER_USER,
@@ -31,10 +42,13 @@ export function wirePublicIndex(
     {
       log,
       writer: createIndexWriter(pool),
+      due: createComparisonDue(pool),
       left: createLeftRepos(pool),
-      publicRepos: wirePublicRepos(guard, identity).publicRepos,
+      isOurs: async (did) => (await standings([did])).get(did) !== "outsider",
+      publicRepos,
+      ownHosts,
       // Whether a member is signed in is not the indexer's to read.
-      doubt: createPageChanges(requests).doubt,
+      doubt,
     },
     jobs,
   );
@@ -50,7 +64,6 @@ export function wirePublicIndex(
     url: new URL(TAP_URL),
     password: TAP_ADMIN_PASSWORD.reveal(),
     onReturn: comparison.everyone,
-    onReread: comparison.one,
   });
   const stopping = new AbortController();
   const running = reader.run(stopping.signal);

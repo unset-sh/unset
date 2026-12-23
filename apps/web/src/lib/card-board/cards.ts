@@ -52,7 +52,13 @@ export type ProjectItem = {
 
 /** A card's body by kind. `show` is absent for the kind's default. */
 export type CardBody =
-  | { readonly kind: "text"; readonly surface?: Surface; readonly text: string }
+  | {
+      readonly kind: "text";
+      readonly surface?: Surface;
+      readonly text: string;
+      /** The pictures the text shows, each with the version its address means. */
+      readonly images?: readonly ImageUse[];
+    }
   | {
       readonly kind: "pictures";
       readonly surface: FramedSurface;

@@ -650,12 +650,14 @@ describe("blocks", () => {
   test("what the blocked person asks before the block is finished looks sent, and lets them in nowhere, after the unblock either", async () => {
     const api = copy();
     await api.send(READER, "PUT", `/users/${OWNER}/follow`);
-    servers.away.add(OWNER);
-    await block(api);
-    // The records of the owner's block and of the lists are out of reach, so what is asked meanwhile rests on the row.
+    const put = servers.ports.own.put.bind(servers.ports.own);
+    servers.ports.own.put = (did, ...rest) =>
+      did === OWNER ? Promise.resolve({ ok: false, failure: "pds_unreachable" }) : put(did, ...rest);
+    expect((await block(copy())).body).toEqual({ on: true, waiting: true });
+    servers.ports.own.put = put;
+    // The owner's block is not among their records yet, so what is asked meanwhile rests on the row.
     expect((await api.send(READER, "PUT", `/users/${OWNER}/follow`)).body).toEqual({ state: "accepted" });
     expect((await api.send(READER, "PUT", `/users/${OWNER}/friend`)).body).toEqual({ state: "pending" });
-    servers.away.clear();
     expect(await api.shown()).toEqual([]);
     expect((await api.send(READER, "GET", `/users/${OWNER}/relationship`)).body).toMatchObject({
       follow: "accepted",
@@ -674,6 +676,19 @@ describe("blocks", () => {
     });
     expect(await api.shown()).toEqual([]);
   });
+
+  test.each(["follow", "friend"] as const)(
+    "while the owner's server is away, whom they blocked is answered as anyone else: %s",
+    async (kind) => {
+      const api = copy();
+      servers.away.add(OWNER);
+      const before = await api.send(READER, "PUT", `/users/${OWNER}/${kind}`);
+      expect(before.status).not.toBe(200);
+      await block(api);
+      expect(await api.send(READER, "PUT", `/users/${OWNER}/${kind}`)).toEqual(before);
+      servers.away.clear();
+    },
+  );
 
   test("the member sees who they are blocking at once, and only they have it in their data", async () => {
     const api = copy();
@@ -784,6 +799,76 @@ describe("what was asked last holds, however long the other took", () => {
     await waitingFor(() => servers.world.own.set(friend, made)).end(OWNER, READER, "friend");
     expect(servers.world.own.get(friend)).toEqual(made);
     expect(await api.shown()).toEqual([]);
+  });
+
+  const friendAt = `${OWNER} sh.unset.graph.friend ${READER}`;
+  const accepted = (change: object) => ({
+    $type: "sh.unset.graph.friend",
+    subject: READER,
+    state: "accepted",
+    requestId: "k",
+    createdAt: later(),
+    ...change,
+  });
+
+  test.each([
+    ["an id that is long once it is written down", { requestId: "\u0001".repeat(128) }],
+    ["an id of quotes", { requestId: '"'.repeat(128) }],
+    ["an id no text column takes", { requestId: "a\u0000b" }],
+    ["no id and a long date", { requestId: undefined, createdAt: `2099-01-01T00:00:00.${"0".repeat(600)}Z` }],
+  ])("a friendship the member can see ends, whatever its record says: %s", async (_what, change) => {
+    const api = copy();
+    servers.world.own.set(friendAt, accepted(change));
+    servers.world.list(OWNER, "sh.unset.space.friends").add(READER);
+    expect(await api.graph.end(OWNER, READER, "friend")).toEqual({ ok: true, value: { waiting: false } });
+    expect({
+      state: (servers.world.own.get(friendAt) as { state: string }).state,
+      listed: listed("friends"),
+      unfinished: await unfinished(),
+    }).toEqual({ state: "ended", listed: false, unfinished: 0 });
+  });
+
+  test("a friendship whose record could not be read in time, dated ahead, is off the list and not called done", async () => {
+    servers.world.own.set(friendAt, accepted({}));
+    servers.world.list(OWNER, "sh.unset.space.friends").add(READER);
+    const get = servers.ports.own.get.bind(servers.ports.own);
+    let looks = 0;
+    const slow = createGraph({
+      ...servers.ports,
+      own: {
+        ...servers.ports.own,
+        get: (did, collection, rkey) =>
+          did === OWNER && collection === "sh.unset.graph.friend" && looks++ === 0
+            ? Promise.resolve({ ok: false, failure: "pds_unreachable" })
+            : get(did, collection, rkey),
+      },
+    });
+    expect(await slow.end(OWNER, READER, "friend")).toEqual({ ok: true, value: { waiting: true } });
+    expect(listed("friends")).toBe(false);
+    // Another app of the member's, or a write that comes late, may put them there again.
+    servers.world.list(OWNER, "sh.unset.space.friends").add(READER);
+    expect((await slow.reconcile(OWNER)).ok).toBe(true);
+    expect(listed("friends")).toBe(false);
+    // The member's word again settles it.
+    expect(await slow.end(OWNER, READER, "friend")).toEqual({ ok: true, value: { waiting: false } });
+    expect(await unfinished()).toBe(0);
+  });
+
+  test("one ending that cannot be written down holds up no other", async () => {
+    const { graph } = copy();
+    servers.world.own.set(friendAt, accepted({ requestId: "a\u0000b" }));
+    servers.world.own.set(
+      `${READER} sh.unset.graph.friend ${OWNER}`,
+      accepted({ requestId: "a\u0000b", subject: OWNER }),
+    );
+    await graph.end(OWNER, READER, "friend");
+    servers.world.list(OWNER, "sh.unset.space.chosen").add(READER);
+    servers.away.add(OWNER);
+    expect(await graph.choose(OWNER, READER, false)).toEqual({ ok: true, value: { waiting: true } });
+    servers.away.clear();
+    await graph.reconcile(OWNER);
+    expect(servers.world.list(OWNER, "sh.unset.space.chosen").has(READER)).toBe(false);
+    expect(await sql("SELECT count(*) FROM app.access_ended WHERE action = 'remove_chosen'")).toBe("0");
   });
 
   test("a follow the member can see is ended though the clock that wrote it is ahead", async () => {

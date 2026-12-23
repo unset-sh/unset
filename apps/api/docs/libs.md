@@ -338,7 +338,9 @@ returns after the commit.
 - **`enqueue(id)`** rejects when the queue did not take the request; it never reports work as asked for that was not.
   Asking again before the run starts changes nothing. Asking while it runs gives one more run afterwards.
 - **`sweeps`** name the ids whose runs find what Postgres still holds, each on its own schedule. A feature with many rows
-  lists the due ones there, by Postgres's clock, and enqueues each.
+  lists the due ones there, by Postgres's clock, and enqueues each. `apartMs` drops a run asked for sooner than that after the
+  last, a copy's start included; use it where each run has others' servers asked. Choose the rows in a `WITH`: Postgres may run a
+  subquery with `LIMIT … FOR UPDATE SKIP LOCKED` again for each row, and so take more than the limit.
 - **`concurrency`** is how many runs, each for another id, one API copy has under way: one unless given.
 - **`once`** makes the id one delivery: while its job waits, runs or is kept as finished, asking again changes nothing.
   No time is guaranteed. A job that was done is kept for 15 minutes or until 120,000 others are done, one that gave up for
@@ -679,7 +681,7 @@ Four tables remember what is left; the queue holds DIDs and nothing else.
 | ---------------------- | ---------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
 | `appview.page_change`  | Look at this page                                                                              | A try that began after the last ask found it right                 |
 | `app.page_narrowing`   | A change to fewer people is unfinished, or was finished                                        | [Its own states](domains.md#changes-to-fewer-people)               |
-| `app.page_unpublished` | The audiences' copies may differ from the page                                                 | [A publication finished](domains.md#copies-the-audiences-are-owed) |
+| `app.page_unpublished` | The audiences' copies may differ from the page, or a picture is still to leave the repo        | [A publication finished](domains.md#copies-the-audiences-are-owed) |
 | `app.access_ended`     | What a member ended is not in the records yet, or a list someone was put on is not checked yet | [The records say the same](#what-a-member-ended)                   |
 
 ```mermaid
@@ -703,6 +705,12 @@ flowchart TD
 - **Nothing is let go.** From the eighth try `page.stuck` is logged as an error at each one, and `pagesStuck` in `/health`
   counts the pages that have come that far. The page is done as soon as what stood in its way is gone. `owed_since` says
   since when it is owed something, and `pagesOldestS` is the age of the oldest, so looks that fail show too.
+- **A page with only pictures left** to take out of the public repo ([Pictures of a moved
+  card](domains.md#pictures-of-a-moved-card)) is tried like any other for a day, as the cause may pass. From the 30th try
+  it is tried a day later, then twice as long each time up to 32 days, and is no longer in `pagesStuck` and
+  `pagesOldestS`. It never logs `page.stuck`; `page.pictures_public` says how many pictures stay and why, and
+  `page.sync_failed` for how long. A save or anything
+  else that asks for the page has it tried at once. The member's pictures page says which picture is still public.
 - **A member with no session** has nothing done with their grant. Their page's level is read in public, and when nothing
   private is left to do the row goes. A change to fewer people or a publication that is owed waits for their next sign-in,
   logged as `page.sync_waits`. The try notes that in `sign_in_awaited`, and only then are `pagesStuck` and `pagesOldestS`
@@ -830,6 +838,12 @@ is kept out by a row, `modules/graph/removals.ts` finishes it, and `libs/postgre
 - Which record the member meant is read before the ask is recorded and kept in the row's `record`. Every try leaves any
   other record alone, whatever its date. The read waits two seconds at most; without it a record made after the ask is
   another.
+- What the other person writes never decides who stays on the member's list. A data server keeps any id and any date, so an
+  id is taken only when it is 1 to 128 printable ASCII characters (`idOf` in `modules/graph/types.ts`), and a date later
+  than now, or none, becomes now in the member's own record (`datedBy`).
+- Ending a friendship or a request also ends every approval of the two that is still in the member's journal, under
+  whichever id (`endEvery` in `modules/graph/friendships.ts`).
+- One ending that throws holds up no other of the same visit.
 - Asking again for an unfollow whose own record is gone keeps the record named before, so the other member's list is still
   seen to. A block or unfollow asked for again also keeps that the other person is still to be told (`TO_TELL` in
   `contracts.ts`), unless it is about another record. When the two run at the same moment, the earlier one notes it with
@@ -855,13 +869,15 @@ is kept out by a row, `modules/graph/removals.ts` finishes it, and `libs/postgre
 - Whoever is put back on a followers list for a newer follow found in their records is so only when that follow is accepted
   and has a date that can be read (`followsSince` in `modules/graph/ended.ts`).
 - A follow made in another app after an unfollow, before that is finished, is a `conflict`: the record stays, and through
-  unset it counts for nothing until the member follows, or unfollows, again.
+  unset it counts for nothing until the member follows, or unfollows, again. A friendship is the same, and the other person
+  is off the friends list. The answer is `waiting`, not done, and each visit tries again.
 - A friendship that ended is `settling` once the member's own records say so, by the id of its request, until the other
   member's records do. A new request is a new friendship and is not held up. The other member's visit ends their side
   from the row when the notice did not.
 - A block is three rows in one transaction: the block, the member's unfollow and the end of the friendship. Each is
   finished by itself. While the block's row stands every read of who is blocked counts it, so it hides what a recorded
-  block hides and in the same direction. The blocked person's new follow or request looks sent, as after the block.
+  block hides and in the same direction. The blocked person's new follow or request is answered as anyone else's, as after the block: by the member's
+  setting for requests, and by whether their server can be reached.
 - An unblock finishes the block first, and then brings back what it always did.
 - The chat side of a block follows once the person is off every list, in the same turn. Until chat has it the block's row
   stands with nothing else left to do, and the member's visits ask chat again. The member hears that the block holds and
@@ -940,11 +956,12 @@ process, takes the queue away and changes permissions during runs.
 
 ## Work queues and events between services
 
-Work passes between processes through one queue: `appview.page_change` (indexer and API to the API's page job, [page
-work](#page-work)). There is no outbox or event bus. A new queue follows the same rule:
+Work passes between processes through two queues: `appview.page_change` (indexer and API to the API's page job, [page
+work](#page-work)) and `appview.comparison_due` (whoever reads Tap to the API's comparison, [the index in the
+API](#the-index-in-the-api)). There is no outbox or event bus. A new queue follows the same rule:
 
 - Delivery is at least once. A consumer can see the same work twice, after a crash, a deploy or a slow run.
-- Each consumer is idempotent by its key: the DID for `page_change`, and the record's `rev` for the indexer
+- Each consumer is idempotent by its key: the DID for both, and the record's `rev` for the indexer
   (`src/libs/postgres/appview-ingest.ts`).
 - A consumer claims work and deletes it only once the work is done, and only if nobody asked for it again meanwhile.
 - Every drop is logged with an event code and counts, never a member id.
@@ -977,11 +994,12 @@ signatures and structure, backfills a repo when it is added and resends each eve
   is updated: in another order such an event is acknowledged and its earlier copy stays until the next comparison.
 - An event the database refuses, for any reason, is never acknowledged. Tap sends it again and holds back what comes
   after it for that account alone; everyone else's events go on. The first failed try is logged (`index.store_failed`, with the
-  SQLSTATE), and the later ones as a `count` each minute. Where the API reads, the account is compared with its PDS 30 seconds after the first failure,
+  SQLSTATE), and the later ones as a `count` each minute. The account is due to be compared with its PDS 30 seconds after the first failure,
   and again for as long as the event fails, however often Tap sends it. The wait doubles from one look to the next, up
-  to 8 minutes, and starts over once the event is stored or another process reads. Whichever process reads, the page
-  job looks at the account's main page then (`appview.page_change`), also when a try at it is running. Limit: while an
-  event keeps failing, a main page made private in another app can be shown for up to about eight minutes longer.
+  to 8 minutes, and starts over once the event is stored or another process reads. The page job looks at the account's
+  main page then too (`appview.page_change`), also when a try at it is running, and where nothing compares the index.
+  Limit: while an event keeps failing, a main page made private in another app can be shown for up to about eight minutes
+  longer.
 - Tap forgets a member who deleted their account. The deletion writes the DID to `appview.left_repo` in its own
   transaction and never waits for Tap; twice a minute the reader has Tap remove the repos named there
   (`libs/postgres/left-repos.ts`). Tap has no list of repos to leave out, and takes a repo again at that account's next
@@ -993,6 +1011,21 @@ signatures and structure, backfills a repo when it is added and resends each eve
   Tap then follows the repo again only at the member's next write. One account Tap refuses or does not answer for holds up
   nobody else, and a round of asking ends after ten seconds; the next goes on from there.
 - Writes are idempotent and an older revision never replaces a newer one: Tap delivers at least once.
+- A record deleted since does not come back when Tap sends an older write of it, again after a restart or under a new
+  number as it reads the repo afresh. `appview.deletion` keeps the revision of each account's last delete, and a write at
+  or below it that adds a record is stored `unconfirmed`: every read of the index takes it for missing, so a page asks
+  the member's PDS, and search leaves its owner out. So is one added for a member who came back, or whose repo Tap
+  is told to read anew (`appview.left_repo`), when it is older than the moment Tap was told, by the clock of their PDS.
+  Once Tap follows such a repo again, the revision it has read it up to takes the place of that of the last delete. A card
+  the index shows is never hidden by the same version of it; another version of that age takes its place unseen. Why it is so is in
+  [0029](../../../docs/decisions/0029-the-index-remembers-up-to-where-it-knows-what-is-deleted.md).
+- A new card is seen at once, but for one written in the same commit as a delete that came in before it. That one is seen
+  once its PDS confirmed it: 5 seconds after it came in, at the API's next look, which is every 10. Where the card came in
+  first it is seen at once.
+- An account with an unconfirmed record, and one whose repo Tap read afresh, is noted in `appview.comparison_due`, in
+  the transaction of the write: due 5 seconds after the first such event, or 30 for a repo read afresh. More events do
+  not put it off, and do not shorten the wait for a PDS that did not answer. Whoever reads Tap writes it, and the API
+  does it.
 - One process reads the channel at a time (`wiring/index-reader.ts`). It holds a lock in Postgres for as long as it
   reads. Any other one waits for the lock and takes over when the reader stops or its connection ends; what was not
   acknowledged comes again. Each reader begins a new turn (`appview.reader_turn`), and each write locks and checks that
@@ -1022,13 +1055,39 @@ signatures and structure, backfills a repo when it is added and resends each eve
 
 ### The index in the API
 
-`wiring/public-index.ts` has two parts, both off by default.
+`wiring/public-index.ts` always has what waits to be confirmed looked at, by the job `index-confirm`
+(`wiring/index-confirmation.ts`), which needs no further login. It asks the member's PDS for up to 25 records one by one,
+for more by listing their collections, and passes on the CID that is there. All of an answer is from one PDS, whose repo
+was at one revision from the beginning to the end; anything else is thrown away. The database function
+`appview.settle_unconfirmed` shows the record when that is the one Tap sent, deletes it when the PDS said that there is
+none, and leaves it unseen when there is another version. The revision the repo was at as the PDS was asked goes with it:
+from there on a record that is gone is known to be so, and a PDS that is behind the account's last delete shows nothing.
+Nor does it take away the main page (`sh.unset.actor.page`, `self`), which would read as public then: that stays, unseen,
+until the PDS is not behind. A visit that finds such a page asks the PDS for its repo's revision first, and answers
+`unavailable` while that is before the page's own or the last delete's; its owner is shown what their PDS has.
+It touches no record that is not marked, and none once Tap has sent another since the PDS was asked. The API cannot write the index in any other way, but the database does not check
+what it says: that the PDS was asked, and what it answered, is the API's word.
 
-- **Comparing** needs `PG_INDEXER_PASSWORD` alone and works beside the indexer process. Without it nothing makes good what
-  Tap never reported, and such a record or deletion waits for the account's next write or for ever.
+A PDS that does not answer is asked again after a minute, then after twice as long each time, up to six hours, and the
+card stays unseen until then. One look takes 20 accounts: 5 that are due the longest, whatever for, then those with an unseen record first.
+A look is asked for no sooner than nine seconds after another, whichever copy of the API starts or looks. That is between
+the requests: where the queue is behind, two may run close together, on different accounts.
+Two accounts are read at once, of one server only one
+(`wiring/index-reads.ts` `serverTurns`), so a slow server holds up its own members alone. The hosts in `INTERNAL_HOSTS`,
+our own PDS, may have both places. One run settles every record of an account that waits. Of an account whose collections
+are too long to list whole, 25 of them, any, are asked for at each run; the next comes soon when one was settled.
+
+Where the PDS has another version and Tap never sends that one, the card stays unseen in the index: a page asks the PDS
+and shows it, search does not know it. The log says so (`index.record_changed`, with how many), at each try, which come
+ever less often, up to six hours apart. The comparison below puts the right version in. Without it that lasts until Tap sends the card's next version.
+
+Two more parts are off by default.
+
+- **Comparing** needs `PG_INDEXER_PASSWORD` alone and works beside the indexer process. It does what
+  `index-confirm` does as well, and takes its place. Without it nothing makes good what Tap never reported, and such a
+  record or deletion waits for the account's next write or for ever.
 - **Reading** the channel in the indexer's place needs `TAP_URL` and `TAP_ADMIN_PASSWORD` too. **The API refuses to start
-  with `TAP_URL` now:** the index cannot yet tell that a record was deleted when an older version of it is sent again
-  (`libs/postgres/deleted-records.ts`). Both take the same lock, so one of them waits if both run.
+  with `TAP_URL` now**, until that move is decided (`libs/tap/api-reads.ts`). Both take the same lock, so one of them waits if both run.
 
 - It writes as role `indexer` over a pool of its own, so the login that answers requests still cannot change the index.
   Each copy of the API uses two of that role's ten connections, and a third to read.
@@ -1037,21 +1096,64 @@ signatures and structure, backfills a repo when it is added and resends each eve
   index has.
 - A job, `index-compare`, compares the index with members' PDSes (`wiring/index-comparison.ts`), as Tap never reports
   some deletes and cannot know what it lost while it was away. Everyone is compared at start and daily at
-  05:00 UTC. Where the API reads, also when it begins to and once Tap was silent for a minute, and one account after Tap
-  read its whole repo again. It removes and corrects rows no
+  05:00 UTC, and where the API reads, also when it begins to and once Tap was silent for a minute. Every ten seconds it
+  takes 20 of the accounts due in `appview.comparison_due`, whichever process reads. One whose PDS does not answer is due again
+  after a minute, then after twice as long each time, up to six hours. It removes and corrects rows no
   newer than what it read, and adds none. When the PDS has a record the index should have, Tap is told to read that repo
-  from the start (`index.records_missing`), by way of `appview.left_repo`. Types of which the index has nothing of an
-  account, and accounts it has nothing of, are not looked at. A PDS that does not answer, or a repo written to three times while it is read,
-  leaves the rows until the next time (`index.compare_failed`). So does an account whose PDS cannot be found, or is
+  from the start (`index.records_missing`), by way of `appview.left_repo`. Of a member of ours every public type is looked
+  for, of anyone else those the index has something of. Accounts it has nothing of are not looked at. A PDS that does not answer, or a repo written to three times while it is read,
+  leaves the rows until the next time (`index.compare_failed`), but for records that wait to be confirmed, which are then
+  asked for as `index-confirm` does. So does an account whose PDS cannot be found, or is
   another one when that is asked again after the reading. A list counts only when it ended without a cursor and named no
   record twice. A PDS whose lists end in another way, with an empty cursor say, is never compared, and each try logs the
   reason `unclear_end`. The job's time limit ends the requests, the search for the PDS and the correction, which takes
   100 rows in each transaction and waits for no connection or lock past it. An entry without its record makes the whole
   answer no answer (`unavailable`). A row that is right moves to the revision it was read at, so a late older write does
-  not replace it. A row of a later revision than the PDS has now, stored over an hour ago, is left from before the repo
-  was put back to an earlier state: it is taken for one of the revision read, and removed or corrected like any other.
-  Tap is asked for what is missing before anything is removed, as an account without a row is not looked
+  not replace it. A repo can be at an earlier state than what is known of it, by
+  the row's revision or the account's last delete: it was put back, or the PDS answers from an old copy. Such a state only takes
+  away, however often it is seen. A record it does not have goes, unless it was stored within the hour, and a page that it
+  has for fewer people is held to that. Everything else stays as it is, a page that is missing there included, as that would
+  read as public.
+  One that waits to be confirmed is settled by the same function as in `index-confirm`; with another version there, the
+  index takes that one, as its level is known then. Tap is asked for what is missing before anything is removed, as an account without a row is not looked
   at again. A run over everyone that is cut off notes how far it came (`appview.comparison`), and the next goes on there.
+
+### Limits of what is confirmed, and what to watch
+
+- **An account that never rests.** Each record that has to wait makes answers from before it void, so one whose old writes
+  keep coming without a pause of a few seconds may never have one confirmed. They stay unseen. Watch the oldest
+  `due_at` and the highest `attempts` in `appview.comparison_due`, and how many accounts have unconfirmed records.
+- **No expiry.** `appview.deletion` keeps one row for each account that ever deleted something, until the account is
+  erased here, also when its host deleted it: without the revision an old write would be shown again. A row in
+  `appview.comparison_due` stays for as long as the PDS does not answer. Watch the number of rows in both.
+- **The length of a step.** A comparison holds an account for up to 100 rows in one transaction, and its events wait for that
+  long. Each statement has a limit, the transaction as a whole has none of its own. Watch `index.store_failed` with
+  SQLSTATE 55P03 or 57014, and how long transactions of the role `indexer` last.
+- **A repo put back for real.** Its PDS then shows and opens nothing here: what waits stays unseen, and a page stays as closed as
+  it was. The member's next write ends that. Its revision comes from the clock, so it is later than all that is known, and
+  the comparison after it takes the repo as it is. An operator can end it sooner for one account, as `migrator`, once
+  whoever runs that PDS has said that the repo was put back. `<rev>` is what `com.atproto.sync.getLatestCommit` answers:
+
+  ```sql
+  BEGIN;
+  SELECT appview.hold_records('<did>');
+  UPDATE appview.deletion SET rev = '<rev>' WHERE did = '<did>' AND rev > '<rev>';
+  UPDATE appview.record SET rev = '<rev>' WHERE did = '<did>' AND rev > '<rev>';
+  INSERT INTO appview.comparison_due (did, due_at) VALUES ('<did>', now())
+    ON CONFLICT (did) DO UPDATE SET due_at = now(), attempts = 0, version = pg_catalog.gen_random_uuid();
+  COMMIT;
+  ```
+
+  Without `PG_INDEXER_PASSWORD` that shows what waits and corrects nothing else. An old write Tap still holds from after `<rev>` is no longer
+  known to be old.
+
+- **Work that grows with an account or a backlog.** Choosing 25 of the records that wait goes over all of the account's, and
+  choosing who is due over everyone who is. The accounts that wait for their server's turn are kept in memory without a
+  limit. An account too large to list costs up to 200 requests for lists at each try, before the 25.
+- **The pass over everyone** has no pace but one account of a server at a time, so a server where many members are may refuse
+  some of it for asking too often. Those are compared the next day.
+- **A page read from the PDS** says no revision. Whoever opens a page whose PDS answers from an old copy, and the page job,
+  take the level that copy has. What is above holds for the index alone.
 
 ## Chat media bucket (`libs/media-bucket`)
 

@@ -37,11 +37,15 @@ export type CardRepo = {
     until?: ReadUntil,
   ): Promise<{ readonly ok: true; readonly value: unknown } | { readonly ok: false; readonly failure: StoreFailure }>;
   loadCard(did: Did, rkey: string): Promise<CardLoad>;
-  /** Every record of `collection`, or a failure when that is too much to read; none when the store does not exist yet. */
+  /**
+   * Every record of `collection`, or a failure when that is too much to read; none when the store does not exist yet.
+   * `clearEnd`: also a failure when the list does not say that it ended, for a caller that deletes by what is not listed.
+   */
   listRecords(
     did: Did,
     collection: string,
     until?: ReadUntil,
+    clearEnd?: boolean,
   ): Promise<
     | { readonly ok: true; readonly records: readonly ListedRecord[] }
     | { readonly ok: false; readonly failure: StoreFailure }

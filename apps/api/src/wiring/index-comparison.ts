@@ -1,29 +1,34 @@
 // Compares the index with members' own PDSes: Tap never reports some deletes (indigo #1561), and what it lost while it
-// was away it does not know. Everyone is compared once a day, at start and after Tap was away; one account after Tap
-// read its repo again. A PDS that does not answer leaves the rows as they are until the next time, and the
-// page job asks about the member's page.
+// was away it does not know. Everyone is compared once a day, at start and after Tap was away; one account once whoever
+// reads Tap, this process or another, has noted it in Postgres: Tap read its repo again, sent a record of it that may be
+// deleted since, or sent an event that could not be stored. A PDS that does not answer leaves the rows as they are
+// until the next time, and the page job asks about the member's page.
 import type { IndexWriter } from "../libs/postgres/appview-ingest.ts";
+import type { ComparisonDue } from "../libs/postgres/comparison-due.ts";
 import type { LeftRepos } from "../libs/postgres/left-repos.ts";
 import type { PublicRepos } from "../libs/atproto/pds/page-store.ts";
-import { type PublicRepo, readPublicRepo } from "../libs/atproto/pds/public-repo.ts";
+import { PUBLIC_RECORDS } from "../libs/tap/public-records.ts";
 import { type Did, parseDid } from "../shared/identity/index.ts";
 import type { Logger } from "../shared/log/index.ts";
+import {
+  AT_ONCE,
+  confirmWaiting,
+  DUE,
+  type InTurn,
+  LOOK,
+  LOOKS,
+  readFrom,
+  RUN_MS,
+  serverTurns,
+} from "./index-reads.ts";
 import type { JobsWiring } from "./jobs.ts";
 
 /** The run that has everyone compared. */
 const EVERYONE = "everyone";
 /** Accounts of a run over everyone read at once. */
 const PAGE = 100;
-/** A repo that is written to while it is read is read again at once, this often. */
-const READS = 3;
-/** How long one run may take, comparing an account included. */
-const RUN_MS = 5 * 60_000;
-
 /** How long noting the last account asked for may take. */
 const NOTE_MS = 3_000;
-
-/** `moved`: the account went to another PDS while it was read. */
-type Read = PublicRepo | { readonly ok: false; readonly reason: "moved" };
 
 type Limit = Parameters<IndexWriter["compare"]>[4];
 
@@ -33,53 +38,49 @@ type ComparisonDeps = {
     IndexWriter,
     "accounts" | "reached" | "reach" | "collectionsOf" | "missing" | "compare" | "pageAfter"
   >;
+  readonly due: ComparisonDue;
   readonly left: Pick<LeftRepos, "readAgain">;
   readonly publicRepos: PublicRepos;
+  /** Whether the account is of a member of ours, all of whose public records the index should have. */
+  readonly isOurs: (did: Did) => Promise<boolean>;
   /** Has a member's page looked at, which no comparison could vouch for. */
   readonly doubt: (did: Did) => Promise<void>;
 };
 
-export function createIndexComparison({ log, writer, left, publicRepos, doubt }: ComparisonDeps) {
-  async function read(did: Did, collections: readonly string[], signal: AbortSignal): Promise<Read> {
-    let repo: PublicRepo = { ok: false, reason: "unavailable" };
-    try {
-      const pds = await publicRepos.pdsOf(did, { signal });
-      for (let times = 0; times < READS; times++) {
-        signal.throwIfAborted();
-        repo = await readPublicRepo(publicRepos.fetch, pds, did, collections, signal);
-        if (repo.ok || repo.reason !== "changed") break;
-      }
-      // Asked last, right before anything is removed: a PDS the account has left is no witness of what is deleted.
-      if (repo.ok && (await publicRepos.pdsOf(did, { signal })).href !== pds.href)
-        return { ok: false, reason: "moved" };
-    } catch {
-      signal.throwIfAborted();
-      return { ok: false, reason: "unavailable" };
-    }
-    return repo;
-  }
-
+export function createIndexComparison(deps: ComparisonDeps) {
+  const { log, writer, due, left, publicRepos, isOurs, doubt } = deps;
   /** Whether the index has the account's page as its PDS does now, or has nothing of it at all. */
   async function compared(did: Did, signal: AbortSignal): Promise<boolean> {
     const limit = { signal, until: performance.now() + RUN_MS };
-    const collections = await writer.collectionsOf(did, limit);
-    if (collections.length === 0) return true;
-    const repo = await read(did, collections, signal);
+    const version = await due.version(did, limit);
+    const here = await writer.collectionsOf(did, limit);
+    // Also those of which the index has nothing: a first record Tap lost leaves no other trace.
+    const collections = (await isOurs(did)) ? [...new Set([...here, ...PUBLIC_RECORDS.keys()])] : here;
+    if (collections.length === 0) {
+      await due.settle(did, version, limit);
+      return true;
+    }
+    const repo = await readFrom(publicRepos, did, collections, signal);
     signal.throwIfAborted();
     if (!repo.ok) {
       log.info("index.compare_failed", { reason: repo.reason });
+      // A repo too large to list whole can still say whether it has a few records. The account stays due, and soon where
+      // that got on.
+      if (version !== undefined && (await confirmWaiting(deps, did, version, limit)) === "some")
+        await due.settle(did, version, limit, true);
       return false;
     }
     // Tap sends what is missing once it reads the repo from the start. Asked for before anything goes: were this cut off
     // after the account's last row went, nothing would lead back to it.
-    const missing = await writer.missing(did, collections, repo.records, limit);
+    const missing = await writer.missing(did, repo.records, limit);
     signal.throwIfAborted();
     if (missing > 0) {
       await left.readAgain(did);
       log.info("index.records_missing", { count: missing });
     }
-    const { removed, corrected } = await writer.compare(did, repo.rev, collections, repo.records, limit);
+    const { removed, corrected } = await writer.compare(did, repo.rev, collections, repo.records, limit, version);
     if (removed + corrected > 0) log.info("index.corrected", { count: removed + corrected });
+    await due.settle(did, version, limit);
     return !(await writer.pageAfter(did, repo.rev, limit));
   }
 
@@ -93,8 +94,10 @@ export function createIndexComparison({ log, writer, left, publicRepos, doubt }:
   };
 }
 
-export function wireIndexComparison(deps: ComparisonDeps, jobs: JobsWiring) {
+/** `ownHosts`: the hosts of our own PDS (`serverTurns`). */
+export function wireIndexComparison(deps: ComparisonDeps & { readonly ownHosts: readonly string[] }, jobs: JobsWiring) {
   const compare = createIndexComparison(deps);
+  const inTurn: InTurn = serverTurns(deps.publicRepos, deps.ownHosts, async (did) => started?.enqueue(did));
   /** Asks for the accounts after `after`, up to `upTo`. Each the queue took is noted, so the next run begins behind it. */
   async function askFor(after: string, upTo: string | undefined, limit: Limit): Promise<void> {
     for (let from = after; ;) {
@@ -121,23 +124,30 @@ export function wireIndexComparison(deps: ComparisonDeps, jobs: JobsWiring) {
     if (reached !== undefined) await askFor("", reached, limit);
     await deps.writer.reach(undefined, limit);
   }
+  async function askForDue(signal: AbortSignal): Promise<void> {
+    for (const did of await deps.due.claim(LOOK, { signal, until: performance.now() + RUN_MS })) {
+      signal.throwIfAborted();
+      await started?.enqueue(did);
+    }
+  }
   const started = jobs?.start({
     name: "index-compare",
     timeoutMs: RUN_MS,
-    // One PDS that does not answer holds one of them up.
-    concurrency: 2,
-    sweeps: [{ id: EVERYONE, cron: "0 5 * * *" }],
+    concurrency: AT_ONCE,
+    sweeps: [{ id: EVERYONE, cron: "0 5 * * *" }, LOOKS],
     run: async (id, signal) => {
       signal.throwIfAborted();
+      if (id === DUE) return askForDue(signal);
       if (id !== EVERYONE) {
         const did = parseDid(id);
-        return did === null ? undefined : compare(did, signal);
+        if (did !== null) await inTurn(did, signal, () => compare(did, signal));
+        return;
       }
       await passOver(signal);
     },
   });
   // The next daily run finds what the queue did not take.
   // ast-grep-ignore: no-silent-catch
-  const ask = (id: string) => void started?.enqueue(id).catch(() => undefined);
-  return { everyone: () => ask(EVERYONE), one: ask };
+  const everyone = () => void started?.enqueue(EVERYONE).catch(() => undefined);
+  return { everyone };
 }

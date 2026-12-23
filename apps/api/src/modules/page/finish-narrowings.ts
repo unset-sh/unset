@@ -19,9 +19,9 @@ import { narrows, type Visibility } from "../../shared/documents/visibility.ts";
 
 /** The page's own level, kept in line with the authorizer (modules/profile/operations.ts `createProfileVisibility`). */
 type PageLevel = {
-  /** `stored`: the level the page's record says. */
-  get(did: Did): Promise<{ readonly ok: true; readonly stored: Visibility } | { readonly ok: false }>;
-  /** Finishes `held`, a change to the whole page; false when it could not. */
+  /** `stored`: the level the page's record says; null without a page. */
+  get(did: Did): Promise<{ readonly ok: true; readonly stored: Visibility | null } | { readonly ok: false }>;
+  /** Finishes `held`, a change to the whole page, or leaves it to the member without one; false when it could not. */
   resume(did: Did, held: Narrowing): Promise<boolean>;
   /** Records the level the page holds now; false when the page or the authorizer could not answer. */
   sync(did: Did): Promise<boolean>;
@@ -32,7 +32,7 @@ export type PageFinish = {
   readonly pages: PageLevel;
   /** Brings the audiences' spaces in line with the member's private page; false when some are not. */
   readonly publish: (did: Did) => Promise<boolean>;
-  /** Whether an earlier save or try still owes the audiences that (modules/page/copies.ts). */
+  /** Whether an earlier save or try still owes the audiences that, or a picture is to leave the repo (copies.ts). */
   readonly owed: (did: Did) => Promise<boolean>;
   /** Whether the member's account is active, asked right before anything is opened or published. */
   readonly active: (did: Did) => Promise<boolean>;
@@ -41,10 +41,11 @@ export type PageFinish = {
 
 /**
  * What a pass leaves for another try. `cards`: the page was read and its level recorded, and a card, a copy or a change
- * is still to be finished. `unread`: the page could not be read, or its level not recorded. `waits`: the rest needs the
- * member's account to be active again.
+ * is still to be finished. `pictures`: only pictures no public card shows are, which could not leave the public repo.
+ * `unread`: the page could not be read, or its level not recorded. `waits`: the rest needs the member's account to be
+ * active again.
  */
-export type PageFinished = "done" | "cards" | "unread" | "waits";
+export type PageFinished = "done" | "cards" | "pictures" | "unread" | "waits";
 
 /** Caller holds the page's lock. */
 export async function finishPage(
@@ -71,6 +72,8 @@ export async function finishPage(
     if (typeof tried === "object" && tried.again) left += 1;
   }
   const cards = moving.filter((each) => each.card !== WHOLE_PAGE && !pictures.includes(each));
+  // Asked again right before a card is public: copying its pictures can take long.
+  const opening: CardMoves = { ...withdrawn, mayOpen: () => active(did) };
   const tried = new Set<string>();
   for (const card of cards) {
     // `rehomeCards` closes it when its page is for fewer people, and opens nothing.
@@ -80,7 +83,7 @@ export async function finishPage(
       if (!(await finishDelete(withdrawn, did, card))) left += 1;
       continue;
     }
-    const result = await setCardVisibility(withdrawn, did, card.card, null, card.ownLevel, "retry");
+    const result = await setCardVisibility(opening, did, card.card, null, card.ownLevel, "retry");
     if (result.ok) done.push(result.narrowing ?? card);
     // The member deleted it meanwhile.
     else if (result.reason === "not_found") done.push(card);
@@ -100,6 +103,8 @@ export async function finishPage(
   await settle({ moves, pages }, did);
   if (!level) return "unread";
   if (left + unmoved > 0) return "cards";
+  // Asked after the publication: what it could not take out of the repo is still on record.
+  if (owes && (await owed(did))) return "pictures";
   return unopened > 0 ? "waits" : "done";
 }
 
@@ -136,7 +141,7 @@ async function settle({ moves, pages }: Pick<PageFinish, "moves" | "pages">, did
     if (whole) {
       const page = await pages.get(did);
       if (!page.ok) continue;
-      again = narrows(page.stored, each.level);
+      again = page.stored !== null && narrows(page.stored, each.level);
     } else {
       const card = await stores.public.loadCard(did, each.card);
       if (!card.ok && card.failure !== "not_found") continue;

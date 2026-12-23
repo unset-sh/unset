@@ -35,6 +35,8 @@ export type DocumentDraft =
       /** Whom the editor showed as reading the card: the API writes nothing that more people would read. */
       readonly audience?: Visibility;
       readonly text: string;
+      /** The versions the editor had of the pictures the text shows. */
+      readonly pictures?: { readonly uri: string; readonly cid: string }[];
       readonly layout?: CardLayout;
       readonly from?: PlacedFrom;
       readonly surface?: Surface;

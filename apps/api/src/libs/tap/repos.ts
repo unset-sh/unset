@@ -1,6 +1,7 @@
 // Which repos Tap follows, and how much it has yet to pass on, over its admin routes (indigo 4f47add4 cmd/tap/server.go). Tap has no list of repos to leave
 // out: with TAP_FULL_NETWORK it takes one it was told to remove again at that account's next commit (firehose.go).
 import { guardedFetch, internalPolicy, type NetGuard } from "../egress/index.ts";
+import { isRevision } from "./event.ts";
 
 type TapReposOptions = { readonly guard: NetGuard; readonly url: URL; readonly authorization: string };
 
@@ -16,13 +17,25 @@ export function createTapRepos({ guard, url, authorization }: TapReposOptions) {
     });
     if (!answer.ok) throw new Error(`Tap answered ${answer.status}`);
   };
-  /** Whether Tap follows `did`, has read the whole repo and passed on what it holds, and how many records that was. */
+  /**
+   * Whether Tap follows `did`, has read the whole repo and passed on what it holds, how many records that was, and up to
+   * which revision it has read it, if it says a valid one.
+   */
   const state = async (did: string, signal: AbortSignal) => {
     const answer = await send(new URL(`/info/${did}`, url), { headers: { authorization }, signal });
-    if (answer.status === 404) return { follows: false, whole: false, records: 0 };
+    if (answer.status === 404) return { follows: false, whole: false, records: 0, rev: undefined };
     if (!answer.ok) throw new Error(`Tap answered ${answer.status}`);
-    const { state, records } = (await answer.json()) as { readonly state?: unknown; readonly records?: unknown };
-    return { follows: true, whole: state === "active", records: typeof records === "number" ? records : 0 };
+    const { state, records, rev } = (await answer.json()) as {
+      readonly state?: unknown;
+      readonly records?: unknown;
+      readonly rev?: unknown;
+    };
+    return {
+      follows: true,
+      whole: state === "active",
+      records: typeof records === "number" ? records : 0,
+      rev: isRevision(rev) ? rev : undefined,
+    };
   };
   const count = async (name: "outbox_buffer" | "resync_buffer", signal: AbortSignal): Promise<number> => {
     const answer = await send(new URL(`/stats/${name.replace("_", "-")}`, url), { headers: { authorization }, signal });

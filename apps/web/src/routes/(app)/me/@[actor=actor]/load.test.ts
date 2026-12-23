@@ -61,3 +61,12 @@ test("a failed read of the editing view stays the editing view", async () => {
   const data = await load(event("http://web/me/@ada.example"));
   expect(data).toMatchObject({ profile: null, asPublic: false });
 });
+
+test("the editor is told that the member has no page yet only when the API says so", async () => {
+  answers.profile = { ok: true, profile: { did: "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa", handle: "ada.example" } };
+  expect(await load(event("http://web/me/@ada.example"))).toMatchObject({ noPage: false });
+  answers.ownCards = { ok: true, cards: [] };
+  expect(await load(event("http://web/me/@ada.example"))).toMatchObject({ noPage: false });
+  answers.ownCards = { ok: true, cards: [], noPage: true };
+  expect(await load(event("http://web/me/@ada.example"))).toMatchObject({ noPage: true });
+});

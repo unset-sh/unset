@@ -337,6 +337,41 @@ test("an event whose turn never comes is given up after its tries, and reported"
   expect(runsAt(at)).toHaveLength(1);
 }, 60_000);
 
+/** Bob's two events, `forMs` in the queue behind runs of Alice and Carol before the second first finds the other going. */
+async function busyAfter(forMs: number, elsewhereMs: number) {
+  for (const plugin of PLUGINS) await putInstallation(store, asUser(BOB), plugin, HELD);
+  await putInstallation(store, asUser(ALICE), "notes", HELD);
+  await putInstallation(store, asUser(CAROL), "feed", HELD);
+  const app = start({ elsewhereMs });
+  const [before, at] = [moment(), moment()];
+  for (const did of [ALICE, CAROL]) await app.raise(did, before);
+  await until(() => runsAt(before).length === 2);
+  await app.raise(BOB, at);
+  await Bun.sleep(forMs);
+  for (const run of runsAt(before)) run.end();
+  await until(() => runsAt(at).length === 1);
+  return { app, at };
+}
+
+test("the time an event was in the queue before its member was found busy is not time it waited for its turn", async () => {
+  // It may wait 6 s for its turn here.
+  const { app, at } = await busyAfter(7_000, 400);
+  await Bun.sleep(3_000);
+  expect(app.logged("jobs.failed")).toEqual([]);
+  runner.answerWith(DONE);
+  runsAt(at)[0]?.end();
+  await until(() => runsAt(at).length === 2);
+  expect(app.logged("jobs.failed")).toEqual([]);
+}, 60_000);
+
+test("an event asked for too long ago waits for no turn: its tries begin at once", async () => {
+  // It may be 6 s old here, whatever it waited for.
+  const { app } = await busyAfter(7_000, 50);
+  await until(() => app.logged("jobs.failed").length > 0);
+  expect(app.logged("jobs.failed")[0]).toMatchObject({ job: "plugin-event", attempt: 1, kind: "NoTurnCame" });
+  expect(await queued()).not.toContain("busySince");
+}, 60_000);
+
 test("a plugin that fails is not run again, and one the runner could not run is", async () => {
   await putInstallation(store, asUser(ALICE), "notes", HELD);
   const app = start();

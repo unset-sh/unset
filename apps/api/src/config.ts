@@ -6,7 +6,7 @@ import { authSecretsFile } from "./libs/auth/secrets.ts";
 import { ed25519KeyFile } from "./libs/chat-server/index.ts";
 import { LOCAL_PLC_ORIGIN } from "./libs/egress/index.ts";
 import { indexerPoolFields, poolFields, postgresFields, postgresFieldsAs } from "./libs/postgres/config.ts";
-import { KNOWS_DELETED_RECORDS } from "./libs/postgres/deleted-records.ts";
+import { API_MAY_READ_TAP } from "./libs/tap/api-reads.ts";
 import { uploadsAllowed } from "./modules/image/upload.ts";
 import { sealFields } from "@unset-sh/seal";
 import {
@@ -272,12 +272,12 @@ const tapHolds = (config: Readonly<Record<string, unknown>>): boolean =>
 /**
  * The index of public records in the API (wiring/public-index.ts). With PG_INDEXER_PASSWORD alone it compares the index
  * with members' PDSes, whoever reads Tap's channel. With all three it reads the channel too, in place of the process
- * src/indexer.ts. That is refused as long as the index does not know what was deleted (libs/postgres/deleted-records.ts).
+ * src/indexer.ts. That is refused until the move is decided (libs/tap/api-reads.ts).
  */
 const publicIndexFields = {
   TAP_URL: withRule(
     optionalUrl({ protocols: ["http:", "https:"] }),
-    (config) => tapHolds(config) && (config.TAP_URL === undefined || KNOWS_DELETED_RECORDS),
+    (config) => tapHolds(config) && (config.TAP_URL === undefined || API_MAY_READ_TAP),
   ),
   TAP_ADMIN_PASSWORD: withRule(
     { ...optionalSecretFile({ minBytes: 64 }), allowed: "64 hexadecimal characters" },

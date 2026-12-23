@@ -108,14 +108,14 @@ side can tell who asked, so that friendship stays on the earlier records.
 
 ## Identity and lifecycle rules
 
-1. A new request gets a nonempty `requestId`, at most 128 characters. Repeated sends of the same pending request preserve its ID and creation time. Saving pending state precedes remote delivery, so the worker can recover a failed send.
+1. A new request gets a nonempty `requestId`, at most 128 characters. Unset takes only printable ASCII characters in one; a record with another is treated as having none. Repeated sends of the same pending request preserve its ID and creation time. Saving pending state precedes remote delivery, so the worker can recover a failed send.
 2. Accept only a real request authored by that peer and addressed to the owner. Refuse self-requests and blocked peers. Synchronize existing notices before accepting a new request.
 3. Ordinary acceptance echoes the request identity. If both people have pending requests, explicit acceptance chooses the lexicographically smaller ID as the canonical friendship ID. Crossing requests alone do not grant access.
 4. `peerRequestId` on a notice targets the recipient's exact original pending request when it differs from the canonical ID. Store that peer identity on the accepting person's friend record and durable delivery. An unrelated ID cannot accept or end a newer attempt. An answer retains the original incoming ID; `delivery.responseTo` preserves it across recovery.
 5. Save the delivery intent before applying acceptance or withdrawal. Retry the same notice key and payload. Recovery repairs the private answer, friend state, and native membership before completing delivery. Repeating an already completed answer does not create another notice. A notice can still be lost, with a data server that was moved for example: while a request waits, the asker's visit, and asking again, also read the other person's own friend record where unset holds their grant, and an acceptance there completes the friendship. Each visit also compares the member's friends list with their friend records. A friend who is missing is put back, unless either person ended the friendship, blocked the other or is erased; someone on the list without an accepted record is taken off. So the friend record decides, not the list: an app that ends a friendship has to end that record, as taking the person off the list alone does not last.
 6. Ending writes an `ended` tombstone and removes local friends-content membership before attempting remote delivery. Cancel queued acceptance for that attempt. An unreachable recipient does not prevent local withdrawal. In unset an ending holds for both people, and in the lists both publish, before any of these writes: it is recorded in `app.access_ended` first and finished by the graph job ([0025](../decisions/0025-ended-access-holds-before-the-records-say-so.md)). A new friendship requires a new request identity. When the other person had accepted, a request of theirs that crossed this one is marked as answered with a no, so that nobody can accept it later.
 7. Apply ending notices before acceptances in a synchronization batch. A tombstoned attempt cannot be restored by delayed acceptance. The API displays `ended` as no friendship. An ending the owner holds no friend record for writes none, unless it ends an acceptance still in their deliveries: the notice may have been read before the owner's records went, by an erasure for example. The request it ends is neither shown nor accepted while the notice lies beside it, and no request is shown while its sender's notices cannot be read. An `ended` record keeps `peerRequestId`, so a notice that ended a crossed request is recognised again when removing the membership failed.
-8. Legacy records without IDs use timestamp ordering only against other unversioned records. Unversioned notices cannot mutate identified attempts. New writers always issue IDs; legacy peers do not provide the same stale-message guarantees.
+8. Whoever writes a notice chooses its date and IDs, so they do not decide who stays on the owner's list. In the owner's own friend record a date later than now becomes the time it was read. Legacy records without IDs use timestamp ordering only against other unversioned records. Unversioned notices cannot mutate identified attempts. New writers always issue IDs; legacy peers do not provide the same stale-message guarantees.
 
 The delivery record is a write journal as well as an outbox. A failed response after persisting intent can still finish during recovery. Unknown delivery kinds are retained and ignored for forward compatibility. So are `follow-ended` and `follower-removed`: such a record is kept with the notice, because once a follow is gone nothing else tells its sender whose inbox still holds one. It goes when the sender deletes what unset saved, after that inbox is cleared. Completed deliveries are removed; ended records remain as tombstones. When withdrawal delivery completes, the sender removes its old request if it still belongs to the current attempt. Old queued endings do not remove a newer request or revoke newer local membership.
 
@@ -126,7 +126,11 @@ or request from before the block comes back, and neither does a follow or reques
 follow or ask anew. Nobody follows, or asks to be friends with, someone they blocked.
 
 The person is not told of the block, so their own side keeps looking as it did: a request looks like one nobody has
-answered yet, and a follow looks made. They ask anew by withdrawing the request first, or by unfollowing.
+answered yet, and a follow looks made. They get the answers of someone who was only taken off the followers, also when the
+owner takes no requests, or when their server is away or refuses one step: unset makes the same reads and writes for them,
+and where anyone else is put on the followers list, they are taken off it. **Known limit:** a server that takes one of
+those two changes and not the other still answers them differently, and so may the time it takes. They ask anew by
+withdrawing the request first, or by unfollowing.
 
 The block is finished before it is lifted, whoever made it. If another app wrote it, or finishing it stopped half-way, the
 friendship, the member's own follow and the places on their lists end first. The block stays when that fails. It also
@@ -149,7 +153,8 @@ A request that has already left cannot be called back. What each kind does when 
     database is tried for five seconds. So **access given late ends at the 10 minute look**, or later when the server does not
     answer that visit or the owner is signed out.
   - **Known limit:** a server that stood still between checking the proof and writing can be later than that. The 24 hour look
-    covers a day of it. After that the ordinary visits, one a day at least, still take off anyone blocked, and anyone on the
+    covers a day of it. So what unset promises is this: **who was taken off a list stays off it, unless a server finishes
+    a write more than 24 hours after it was sent.** After that the ordinary visits, one a day at least, still take off anyone blocked, and anyone on the
     friends list who is no friend. A follower or someone chosen who was only taken off stays listed until taken off again.
   - A late lifting of the bar lets the person write to the inbox, where unset shows nothing of theirs. The next ordinary
     visit bars them again, within a day.
@@ -157,9 +162,10 @@ A request that has already left cannot be called back. What each kind does when 
   drops that turn's lock too, chat can stay open until the blocker next opens chat, which closes it for everyone they blocked.
 
 In the records, unset leaves a `graph.answer` for them that is `denied` and says `until` when everything they asked is
-answered, also what arrives later, because the asker's app sends a waiting request again on each visit. It names the
-waiting request in `requestId` too, as a clock that is ahead dates it later than that; one without an identity is named by
-its version (CID). If their server was away at the
+answered, also what arrives later, because the asker's app sends a waiting request again on each visit. `until` is the time
+of the unblock by unset's own clock, never a date the other person wrote. As a clock that is ahead dates a request later
+than that, the answer names one in `requestId` too: the newest of those dated ahead, or else the waiting one. One without
+an identity is named by its version (CID). If their server was away at the
 unblock, the first request read with a date still ahead is taken for the old one, and named then. **Known limit:** when
 that date has passed before anyone reads the request, it is shown as a new one. It lets nobody in by itself.
 

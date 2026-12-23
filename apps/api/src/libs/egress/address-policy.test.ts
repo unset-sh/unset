@@ -268,18 +268,18 @@ describe("DNS answers", () => {
     test("silence costs half the time for DNS, and the request still ends well", async () => {
       reply = replies("silent", [PUBLIC, PUBLIC_6]);
       const started = performance.now();
-      expect(await ask(atproto, { url: NEXT, timeoutMs: 1_000 })).toEqual({
+      expect(await ask(atproto, { url: NEXT, timeoutMs: 4_000 })).toEqual({
         outcome: "files.example",
         dialled: [address],
       });
-      expect(performance.now() - started).toBeLessThan(900);
+      expect(performance.now() - started).toBeLessThan(3_000);
     });
 
     test.each(["SERVFAIL", "silent"] as const)(
       "%s: an internal address of the other refuses the lot",
       async (failure) => {
         reply = replies(failure, [PUBLIC, PUBLIC_6, internal]);
-        expect(await ask(atproto, { url: NEXT, timeoutMs: 1_000 })).toEqual({
+        expect(await ask(atproto, { url: NEXT, timeoutMs: 4_000 })).toEqual({
           outcome: "egress.private_address",
           dialled: [],
         });
@@ -310,7 +310,7 @@ describe("DNS answers", () => {
       const left = new AbortController();
       reply = replies("silent", [PUBLIC, PUBLIC_6]);
       setTimeout(() => left.abort(), 100);
-      expect(await ask(atproto, { url: NEXT, timeoutMs: 1_000, signal: left.signal })).toEqual({
+      expect(await ask(atproto, { url: NEXT, timeoutMs: 4_000, signal: left.signal })).toEqual({
         outcome: "egress.timeout",
         dialled: [],
       });
@@ -328,8 +328,7 @@ describe("DNS answers", () => {
 
   test("a family that answers the second question only is still used", async () => {
     reply = ({ family }, before) => (family === "A" ? "SERVFAIL" : before === 0 ? "silent" : [PUBLIC_6]);
-    // It is asked again after a quarter of this, so the answer has over a second on a loaded machine too.
-    expect(await ask(atproto, { url: NEXT, timeoutMs: 6_000 })).toEqual({
+    expect(await ask(atproto, { url: NEXT, timeoutMs: 4_000 })).toEqual({
       outcome: "files.example",
       dialled: [PUBLIC_6],
     });

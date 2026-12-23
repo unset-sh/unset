@@ -64,6 +64,13 @@ export const resting = (...refs: readonly (Ref | undefined)[]): { requests?: rea
   return each.size === 0 ? {} : { requests: [...each.values()] };
 };
 
+/** The one of `records` with the latest `createdAt`; undefined when there are none. */
+export function newestOf(records: readonly unknown[]): unknown {
+  const at = (value: unknown) => Date.parse(String(field(value, "createdAt")));
+  const [first, ...rest] = records;
+  return rest.reduce((newest, each) => (at(each) > at(newest) ? each : newest), first);
+}
+
 /**
  * The one request of `from` to `me` that counts: the newest they left, in either form. Both forms of one attempt have the
  * same id, and then the one other apps read is taken, with `ref`.
@@ -82,11 +89,8 @@ function newestRequest(me: Did, from: Did, old: Read, listed: readonly Listed[])
   const earlier = old.ok
     ? [{ subject, createdAt, requestId, ...(typeof old.cid !== "string" ? {} : { cid: old.cid }) }]
     : [];
-  const all: unknown[] = [...asked, ...earlier];
-  const at = (value: unknown) => Date.parse(String(field(value, "createdAt")));
-  const [first, ...rest] = all;
-  if (first === undefined) return { ok: false, reason: "not_found" };
-  return { ok: true, value: rest.reduce((newest, each) => (at(each) > at(newest) ? each : newest), first) };
+  const newest = newestOf([...asked, ...earlier]);
+  return newest === undefined ? { ok: false, reason: "not_found" } : { ok: true, value: newest };
 }
 
 /** What `from`'s responses tell `me`, as notices: only those that name a request between the two, under its own key. */

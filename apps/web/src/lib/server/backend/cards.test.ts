@@ -143,6 +143,15 @@ describe("backend cards", () => {
     expect(await over(status, problem(status, code)).accounts.saveDocuments(TOKEN, [], deadline())).toEqual(expected);
   });
 
+  test("a_first_page_is_told_apart_by_the_read_and_named_by_the_save", async () => {
+    const read = { cards: [], noPage: true };
+    expect(await over(200, read).accounts.ownCards(TOKEN, deadline())).toEqual({ ok: true, ...read });
+    const save = { saved: [], deleted: [], conflicts: [], refused: [], unsaved: [] };
+    const { accounts, seen } = over(200, save);
+    await accounts.saveDocuments(TOKEN, [], deadline(), true);
+    expect(seen[0]?.body).toStrictEqual({ documents: [], firstPage: true });
+  });
+
   test("own_cards_keeps_its_bodyless_authenticated_request_and_ordinary_refusal", async () => {
     const cards = [{ kind: "text", text: "", rkey: RKEY, cid: "bafyold" }];
     const { accounts, seen } = over(200, { cards });

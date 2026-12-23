@@ -348,6 +348,20 @@ test("two copies share one schedule", async () => {
   expect(await schedules()).toEqual([{ key: "alice", pattern: "* * * * * *" }]);
 }, 60_000);
 
+test("a sweep that is held apart runs no sooner after the last, whether a copy starts or its time comes", async () => {
+  await setUp();
+  await want("alice");
+  const spaced = { cron: "* * * * * *", sweepId: "alice", apartMs: 2_500 };
+  here("one", spaced);
+  await until(async () => (await runsOf("alice")) >= 1);
+  // The start of another copy is no reason either.
+  here("two", spaced);
+  await until(async () => (await runsOf("alice")) >= 4);
+  const least = `SELECT min(gap) > interval '2.3 seconds'
+    FROM (SELECT started - lag(started) OVER (ORDER BY started) AS gap FROM run WHERE id = 'alice') AS gaps`;
+  expect(await query(least)).toBe("t");
+}, 60_000);
+
 test("two copies run one job at a time, and a change made during a run gets one more run", async () => {
   await setUp();
   const [one, two] = [here("one"), here("two")];

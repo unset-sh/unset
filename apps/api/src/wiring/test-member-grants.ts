@@ -68,15 +68,15 @@ export const idleFollowUps = () =>
   createSignInFollowUps({
     log: silent,
     chatAccount: undefined,
-    memberLists: { ensure: async () => undefined as never },
+    memberLists: { ensure: () => Promise.resolve(undefined as never) },
     active: () => Promise.resolve(true),
-    accountChecks: { request: async () => undefined as never },
+    accountChecks: { request: () => Promise.resolve() },
     page: {
-      runPageMutation: async () => undefined as never,
-      settlePage: async () => undefined,
-      publishAudiences: async () => undefined as never,
+      runPageMutation: () => Promise.resolve(undefined as never),
+      settlePage: () => Promise.resolve(),
+      publishAudiences: () => Promise.resolve(undefined as never),
     },
-    recordSignIn: async () => undefined,
+    recordSignIn: () => Promise.resolve(),
   });
 
 /** The sessions the API's routes get over these grants, follow-ups included, with nobody's account being deleted. */

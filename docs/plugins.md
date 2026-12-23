@@ -68,7 +68,8 @@ saved their profile, and nothing else is said: call `profile.read` for the new o
   to repeat: keep the last `at` you handled in storage, for example. Core does not repeat a run because your code threw.
 - **It waits for the member's other run.** A member has one run at a time, so when their change reaches two plugins, or their
   page has a run going, the event is asked for again every second. That costs none of the five starts for about seven and
-  a half minutes, and other members' events run meanwhile.
+  a half minutes, counted from the first time it had to wait, or until the event is an hour old. Other members' events run
+  meanwhile.
 - **It waits for a copy of Core that has your package.** While a new image is rolled out, a copy without the approved
   package leaves the event for another, for seven and a half minutes at most, and then gives it up.
 - **A notice without a `dedupeKey` is kept once for an event.** When the event runs again, its first notice, its second and

@@ -15,7 +15,7 @@ type Plan = {
   readonly waitMs: number;
   /** How many pieces of work, one after the other. */
   readonly turns?: number;
-  /** A second lease to take while holding the first. */
+  /** A second lease to take while holding the first, once another process holds it. */
   readonly inner?: string;
   /** Holds the advisory lock with its connection in place of a lease. */
   readonly held?: true;
@@ -73,6 +73,13 @@ if (import.meta.main) {
     if (!(error instanceof LeaseError)) throw error;
     say(error.code);
   };
+  /** Returns when some process holds the lease `other`, or after five seconds: that one may have given up by then. */
+  const heldByAnother = async (other: string) => {
+    for (const end = Date.now() + 5_000; Date.now() < end; await Bun.sleep(5)) {
+      const rows = await pool`SELECT 1 FROM app.work_lease WHERE key = ${other} AND expires_at > clock_timestamp()`;
+      if (rows.length > 0) return;
+    }
+  };
   await pool`SELECT 1`;
   if (held)
     await lockOn(lock, LockNamespace.pageAudience, { waitMs: options.waitMs })(key, async (stillHeld) => {
@@ -91,6 +98,7 @@ if (import.meta.main) {
         const [row] = await pool<{ generation: string }[]>`SELECT generation FROM app.work_lease WHERE key = ${key}`;
         say("start", { at, generation: Number(row?.generation) });
         await Bun.sleep(workMs);
+        if (inner !== undefined) await heldByAnother(inner);
         if (inner === undefined) say((await stillHeld()) ? "write" : "no write");
         else
           await withLease(

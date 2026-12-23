@@ -59,6 +59,8 @@ async function seed(letter: string) {
       ('did:plc:${"g".repeat(24)}', '${member.did}', 'unfollow', now(), 'settling');
     INSERT INTO app.page_unpublished (did) VALUES ('${member.did}');
     INSERT INTO appview.page_change (did, due_at) VALUES ('${member.did}', now() + interval '1 hour');
+    INSERT INTO appview.comparison_due (did, due_at) VALUES ('${member.did}', now() + interval '1 hour');
+    INSERT INTO appview.deletion (did, rev) VALUES ('${member.did}', '3n3pfgfshrz2d');
     INSERT INTO appview.account (did, handle, active, status) VALUES ('${member.did}', '${letter}.test', true, 'active');
     INSERT INTO appview.record (did, collection, rkey, cid, rev, value)
       VALUES ('${member.did}', 'sh.unset.actor.profile', 'self', 'bafy', '3n3pfgfshrz2d', '{}');
@@ -85,6 +87,8 @@ const countsOf = async (member: Awaited<ReturnType<typeof seed>>) =>
     (SELECT count(*) FROM app.access_ended WHERE '${member.did}' IN (actor, other)),
     (SELECT count(*) FROM app.page_unpublished WHERE did = '${member.did}'),
     (SELECT count(*) FROM appview.page_change WHERE did = '${member.did}'),
+    (SELECT count(*) FROM appview.comparison_due WHERE did = '${member.did}'),
+    (SELECT count(*) FROM appview.deletion WHERE did = '${member.did}'),
     (SELECT count(*) FROM appview.account WHERE did = '${member.did}'),
     (SELECT count(*) FROM appview.record WHERE did = '${member.did}')`);
 
@@ -93,8 +97,8 @@ describe("member rows", () => {
     const [gone, kept] = [await seed("a"), await seed("b")];
     await eraseRows(backend, gone);
     await eraseRows(backend, gone);
-    expect(await countsOf(gone)).toBe("0|0|0|0|0|0|0|0|0|0|0|0|0|0|0|0|0|0");
-    expect(await countsOf(kept)).toBe("1|1|1|1|2|1|1|1|1|1|1|1|2|2|1|1|1|1");
+    expect(await countsOf(gone)).toBe("0|0|0|0|0|0|0|0|0|0|0|0|0|0|0|0|0|0|0|0");
+    expect(await countsOf(kept)).toBe("1|1|1|1|2|1|1|1|1|1|1|1|2|2|1|1|1|1|1|1");
     expect(await admin(`SELECT did FROM app.erased_member`)).toBe(gone.did);
   });
 
@@ -105,7 +109,7 @@ describe("member rows", () => {
     // Nor for an erasure they asked for since: it is another one.
     await admin(`INSERT INTO app.erasure_pending (did, next_at) VALUES ('${back.did}', now())`);
     await expect(createMemberRows(backend).forget({ ...back, erasure })).rejects.toThrow("not on record");
-    expect(await countsOf(back)).toBe("1|1|1|1|2|1|1|1|1|1|1|1|2|2|1|1|1|1");
+    expect(await countsOf(back)).toBe("1|1|1|1|2|1|1|1|1|1|1|1|2|2|1|1|1|1|1|1");
   });
 
   test("what someone else took from them stays until that person's own lists say it, and what only waits for them goes", async () => {
@@ -127,7 +131,7 @@ describe("member rows", () => {
       `INSERT INTO app.erasure_pending (did, next_at) VALUES ('${gone.did}', now()) RETURNING since::text`,
     );
     await expect(createMemberRows(backend).forget({ ...gone, erasure })).rejects.toThrow("community grant");
-    expect(await countsOf(gone)).toBe("1|1|1|1|2|1|1|1|1|1|1|1|2|2|1|1|1|1");
+    expect(await countsOf(gone)).toBe("1|1|1|1|2|1|1|1|1|1|1|1|2|2|1|1|1|1|1|1");
   });
 
   test("other members' notifications naming the member by DID or handle go; others' and their own stay", async () => {
@@ -165,7 +169,7 @@ describe("member rows", () => {
   test("a member with no session left still loses the rest", async () => {
     const member = await seed("c");
     await eraseRows(backend, { ...member, sessionIds: [] });
-    expect(await countsOf(member)).toBe("0|0|0|0|2|0|0|0|0|0|0|0|0|0|0|0|0|0");
+    expect(await countsOf(member)).toBe("0|0|0|0|2|0|0|0|0|0|0|0|0|0|0|0|0|0|0|0");
   });
 
   test("every row Better Auth keeps under a user goes with the user, whatever table it is in", async () => {
@@ -207,6 +211,8 @@ describe("member rows", () => {
       "app.plugin_installation.did",
       "app.profile_level.did",
       "appview.account.did",
+      "appview.comparison_due.did",
+      "appview.deletion.did",
       "appview.page_change.did",
       "appview.record.did",
     ];

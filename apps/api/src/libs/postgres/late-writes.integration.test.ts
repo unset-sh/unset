@@ -246,6 +246,29 @@ const WRITES: readonly Write[] = [
         status: "active",
       }),
   },
+  {
+    name: "an account to be compared with its PDS",
+    into: "appview.comparison_due.did",
+    by: "indexer",
+    whileGoing: true,
+    write: (pool) => createIndexWriter(pool).askNow(DID),
+  },
+  {
+    name: "the revision of an account's last delete",
+    into: "appview.deletion.did",
+    by: "indexer",
+    whileGoing: true,
+    write: (pool) =>
+      indexed(pool, {
+        id: 1,
+        type: "record",
+        did: DID,
+        collection: "sh.unset.card",
+        rkey: "gone",
+        rev: "3n3pfgfshrz2d",
+        write: { action: "delete" },
+      }),
+  },
 ];
 
 const joined = async () => (await signUp(admin, DID))[0] ?? "";

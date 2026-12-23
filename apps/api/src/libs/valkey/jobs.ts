@@ -14,14 +14,17 @@ export type Job = {
    * worker took the job over). Runs for one id never overlap while Valkey can be reached. `elsewhere`: this copy of the
    * API cannot do it and another may, as while a new image is rolled out. It then waits, longer each time, for any copy
    * to take it again, and each start counts as one of its `attempts`. `busy`: its turn has not come. It is asked again
-   * every BUSY_MS and holds no worker meanwhile, which uses up no attempt until it has waited as long as `elsewhere` may.
+   * every BUSY_MS and holds no worker meanwhile, which uses up no attempt until it has waited as long as `elsewhere` may,
+   * or was asked for BUSY_AGE times that long ago.
    */
   readonly run: (id: string, signal: AbortSignal) => Promise<void | "elsewhere" | "busy">;
   /**
    * Runs that find what Postgres still holds: each at start, soon after a request was refused or the queue lost its
-   * data, and on its `cron` in UTC, whose first field may be seconds.
+   * data, and on its `cron` in UTC, whose first field may be seconds. `apartMs`: one asked for sooner than
+   * that after the last is dropped, whichever copy of the API asks, as where each run has others' servers asked. Two
+   * such runs may overlap when one takes longer.
    */
-  readonly sweeps?: readonly { readonly id: string; readonly cron: string }[];
+  readonly sweeps?: readonly { readonly id: string; readonly cron: string; readonly apartMs?: number }[];
   readonly timeoutMs: number;
   /** How many runs, each for another id, one copy of the API has under way at once: one unless given. */
   readonly concurrency?: number;
@@ -85,6 +88,8 @@ const ATTEMPTS = 5;
 const FIRST_RETRY_MS = 1_000;
 /** How soon a job whose turn had not come asks again. */
 const BUSY_MS = 1_000;
+/** How old a job may be and still wait for its turn, in times it may wait: an hour, as it may wait seven and a half minutes. */
+const BUSY_AGE = 8;
 const KEEP_COMPLETED = 120_000;
 const KEEP_FAILED = 100;
 const STOP_WITHIN_MS = 5_000;
@@ -93,8 +98,8 @@ const SILENT_MS = 15_000;
 /** The name of the jobs a scheduler makes. */
 const TICK = "tick";
 
-/** `waited`: how many of the job's starts found that its turn had not come. */
-type Data = { readonly id: string; readonly waited?: number };
+/** `waited`: how many of the job's starts found that its turn had not come; `busySince`: when the first of them did. */
+type Data = { readonly id: string; readonly waited?: number; readonly busySince?: number };
 
 /** Every start of a job was by a copy of the API that could not do it. */
 class NoCopyCould extends Error {
@@ -219,6 +224,8 @@ export function createJobs(options: Options): Jobs {
     const enqueue = async (id: string) => {
       try {
         if (producer.status !== "ready") throw new Error("jobs: the queue is away");
+        // BullMQ takes no notice of a `ttl` beside `keepLastIfActive` (6.9.0, interfaces/deduplication-options).
+        const apartMs = sweeps.find((sweep) => sweep.id === id)?.apartMs;
         // BullMQ adds no second job under an id it still has, and takes no `:` in one (docs.bullmq.io/guide/jobs/job-ids).
         await queue.add(
           name,
@@ -227,7 +234,12 @@ export function createJobs(options: Options): Jobs {
             ...(once ? { jobId: encodeURIComponent(id) } : {}),
             ...(once && alike === undefined
               ? {}
-              : { deduplication: { id: alike?.(id) ?? id, keepLastIfActive: true } }),
+              : {
+                  deduplication: {
+                    id: alike?.(id) ?? id,
+                    ...(apartMs === undefined ? { keepLastIfActive: true } : { ttl: apartMs }),
+                  },
+                }),
           },
         );
       } catch (error) {
@@ -301,9 +313,12 @@ export function createJobs(options: Options): Jobs {
           throw new JobFailure(scheduled ? "schedule" : "run", error, reason, last);
         }
         if (done === "busy") {
-          if (Date.now() - job.timestamp >= busyForMs) throw new JobFailure("run", new NoTurnCame(), "error", last);
+          const now = Date.now();
+          const { waited = 0, busySince = now } = job.data;
+          if (now - busySince >= busyForMs || now - job.timestamp >= busyForMs * BUSY_AGE)
+            throw new JobFailure("run", new NoTurnCame(), "error", last);
           // Counted before it is put back: a process that dies in between leaves the job one attempt more, not less.
-          await job.updateData({ ...job.data, waited: (job.data.waited ?? 0) + 1 });
+          await job.updateData({ ...job.data, waited: waited + 1, busySince });
           await job.moveToDelayed(Date.now() + BUSY_MS, token);
           throw new DelayedError();
         }

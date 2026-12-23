@@ -44,6 +44,12 @@ const byOlderRelease = {
 };
 
 describe("a try at a queued page", () => {
+  test("says how long the page has been owed its work", async () => {
+    await queue.enqueue(DID);
+    await sql("UPDATE appview.page_change SET owed_since = now() - interval '40 days'");
+    expect((await begin()).owedSeconds).toBe(40 * 86_400);
+  });
+
   test("counts before it starts, keeps others away, and takes the page off once it is done", async () => {
     await queue.enqueue(DID);
     expect(await queue.due(10)).toEqual([DID]);
@@ -120,6 +126,33 @@ test("a page counts as stuck after so many tries, and stays queued", async () =>
   }
   expect((await queue.waiting()).stuck).toBe(1);
   expect(await queued()).toBe(`${DID}:${STUCK_TRIES}`);
+});
+
+test("a page with only pictures left is tried less and less often after a day of tries, and then calls for nobody", async () => {
+  await signIn(DID);
+  await queue.enqueue(DID);
+  const days = async () => Math.round((await wait()) / 86_400);
+  const tryAt = async (attempts: number) => {
+    await sql(`UPDATE appview.page_change SET attempts = ${attempts - 1}`);
+    await makeDue();
+    await queue.rarely(await begin());
+  };
+  await tryAt(29);
+  expect([await days(), (await queue.waiting()).stuck]).toEqual([0, 1]);
+  const waits: unknown[] = [];
+  for (const at of [30, 31, 32, 35, 36, 90]) {
+    await tryAt(at);
+    waits.push(await days());
+  }
+  expect(waits).toEqual([1, 2, 4, 32, 32, 32]);
+  expect(await queue.waiting()).toEqual({ stuck: 0, oldestS: 0 });
+  // Whoever changes something has it looked at now, also while a try is under way.
+  await queue.enqueue(DID);
+  expect(await queue.due(10)).toEqual([DID]);
+  const change = await begin();
+  await queue.enqueue(DID);
+  await queue.rarely(change);
+  expect(await queue.due(10)).toEqual([DID]);
 });
 
 describe("how long the oldest page has waited", () => {
@@ -229,29 +262,32 @@ test("sweep also queues members who are signed in nowhere, until their page's ow
 
 test("with one, sweep leaves out only the members whose page the index has and whose level is confirmed", async () => {
   const { didOf, make } = accounts;
-  const [indexed, unindexed, unconfirmed, hidden, gone] = ["g", "h", "i", "j", "k"].map(didOf) as [
+  const [indexed, unindexed, unconfirmed, hidden, gone, again] = ["g", "h", "i", "j", "k", "l"].map(didOf) as [
+    string,
     string,
     string,
     string,
     string,
     string,
   ];
-  for (const letter of ["g", "h", "i", "j", "k"]) await make(letter);
+  for (const letter of ["g", "h", "i", "j", "k", "l"]) await make(letter);
   const page = (did: string, rkey = "self") =>
     sql(`INSERT INTO appview.record (did, collection, rkey, cid, rev, value)
       VALUES ('${did}', 'sh.unset.actor.page', '${rkey}', 'c', '3n3nteahpxc2o', '{}')`);
-  for (const did of [indexed, unconfirmed, hidden]) await page(did);
+  for (const did of [indexed, unconfirmed, hidden, again]) await page(did);
+  // Tap sent it again, and it may be deleted.
+  await sql(`UPDATE appview.record SET unconfirmed = true WHERE did = '${again}'`);
   await page(unindexed, "other");
   await sql(`INSERT INTO app.erased_member (did) VALUES ('${gone}');
     INSERT INTO appview.account (did, active, status) VALUES ('${hidden}', false, 'deactivated'), ('${indexed}', true, 'active');
     INSERT INTO app.profile_level (did, visibility, verified) VALUES ('${indexed}', 'public', true),
-      ('${unindexed}', 'public', true), ('${unconfirmed}', 'public', false), ('${hidden}', 'public', true)`);
+      ('${unindexed}', 'public', true), ('${unconfirmed}', 'public', false), ('${hidden}', 'public', true), ('${again}', 'public', true)`);
   for (const did of [indexed, hidden])
     await sql(
       `INSERT INTO app.oauth_session (did, sealed, client_kid, updated_at) VALUES ('${did}', 's1.k1.x', 'k1', now())`,
     );
   await queue.sweep(true);
-  expect(await queued()).toBe([unindexed, unconfirmed, hidden].map((did) => `${did}:0`).join("\n"));
+  expect(await queued()).toBe([unindexed, unconfirmed, hidden, again].map((did) => `${did}:0`).join("\n"));
 });
 
 test("a page in doubt is queued once, its member signed in or not, and nobody else's is", async () => {

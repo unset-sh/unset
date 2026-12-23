@@ -36,6 +36,12 @@
   const isAvatar = (picture: Picture) => data.avatar !== null && picture.file === data.avatar;
   const unused = (picture: Picture) => picture.uses.length === 0 && !isAvatar(picture);
   const isPrivate = (picture: Picture) => picture.records.every((record) => record.store === "private");
+  /** Nothing public shows it, and it could not be moved out of the public repo yet, which the page job tries again. */
+  const leftPublic = (picture: Picture) =>
+    picture.deleting === undefined &&
+    !isAvatar(picture) &&
+    !isPrivate(picture) &&
+    picture.uses.every((use) => use.store === "private");
   const day = (iso: string) => new Date(iso).toLocaleDateString("en", { dateStyle: "medium", timeZone: "UTC" });
   const KINDS: Record<string, string> = {
     pictures: "Pictures card",
@@ -52,9 +58,9 @@
   type Held = { readonly again: boolean; readonly reason: string };
   /** What became of a deletion that is not done: hidden already, and what happens next. */
   function heldText({ again, reason }: Held): string {
-    const hidden = "Nobody else sees this picture any more.";
+    const hidden = "unset shows this picture to nobody else.";
     if (reason === "card_kept")
-      return `${hidden} A card's text points at it in a way unset can't remove, so nobody else sees that card either. Edit the card's text, then delete the picture again.`;
+      return `${hidden} A card's text points at it in a way unset can't remove, so it shows that card to nobody else either. Edit the card's text, then delete the picture again.`;
     if (reason === "scope_missing")
       return `${hidden} To delete it, unset needs a fresh sign-in. Sign in again, then delete it again.`;
     if (reason === "session_ended")
@@ -300,12 +306,21 @@
               <Alert.Title>Not deleted yet</Alert.Title>
               <Alert.Description>
                 <p>
-                  Nobody else sees this picture.
+                  unset shows this picture to nobody else.
                   {selected.deleting === "again"
                     ? "Your account provider hasn't deleted it yet, so unset keeps trying."
                     : "It could not be deleted, and unset stopped trying. Delete it again, or show it again."}
                 </p>
                 {@render keep(selected.file)}
+              </Alert.Description>
+            </Alert.Root>
+          {/if}
+          {#if leftPublic(selected)}
+            <Alert.Root>
+              <Alert.Title>Not private yet</Alert.Title>
+              <Alert.Description>
+                unset finds no public card that shows this picture, but its file is still public in your account. unset
+                makes it private as soon as it can. If you don't need the picture any more, you can delete it.
               </Alert.Description>
             </Alert.Root>
           {/if}

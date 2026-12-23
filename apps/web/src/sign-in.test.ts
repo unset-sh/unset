@@ -1478,13 +1478,63 @@ describe("the profile", () => {
     state.tokens.clear();
     const answer = await browser.call("/settings/profile");
     expect(answer.headers.location).toBe("/login?error=login.session_ended");
-    // The cookie it leaves is no way in and in nobody's way: the next sign-in takes its place.
-    const old = browser.jar.get("__Host-sid");
-    expect((await browser.call("/login")).body).toContain('name="handle"');
-    await browser.call("/login", { form: { handle: "alice.example.com" } });
-    await browser.call("/auth/callback?code=c&state=s");
-    expect(browser.jar.get("__Host-sid")).not.toBe(old);
-    expect((await browser.call("/settings/profile")).status).toBe(200);
+  });
+
+  describe("the cookie of a session that is over stays, and blocks nothing", () => {
+    /** A browser whose session ended elsewhere, after a page read that said so. */
+    async function leftOver() {
+      const browser = await signedIn();
+      state.tokens.clear();
+      await browser.call("/home");
+      expect(browser.jar.has("__Host-sid")).toBe(true);
+      return browser;
+    }
+
+    test("every page reads as signed out, and no page sends the browser round in circles", async () => {
+      const browser = await leftOver();
+      const visitor = new Browser();
+      for (const start of ["/", "/login", "/home", "/settings/profile", "/setup/continue", "/no-such-page"]) {
+        const ends: string[] = [];
+        const visits: string[] = [];
+        for (const [who, seen] of [
+          [browser, ends],
+          [visitor, visits],
+        ] as const) {
+          let path = start;
+          let answer = await who.call(path);
+          for (; answer.status === 303 && seen.length < 5; answer = await who.call(path)) {
+            path = String(answer.headers.location ?? "");
+            seen.push(path.split("?")[0] ?? "");
+          }
+          seen.push(String(answer.status));
+          expect(answer.body).not.toContain('action="/logout');
+        }
+        expect([start, ...ends]).toEqual([start, ...visits]);
+      }
+    });
+
+    test.each([
+      ["the same account", DID],
+      ["another account", OTHER],
+    ])("%s signs in at the first try", async (_whose, did) => {
+      const browser = await leftOver();
+      const old = browser.jar.get("__Host-sid");
+      expect((await browser.call("/login")).body).toContain('name="handle"');
+      state.sessionDid = did;
+      const started = await browser.call("/login", { form: { handle: "alice.example.com" } });
+      expect(started.headers.location).toBe("/login/continue");
+      const back = await browser.call("/auth/callback?code=c&state=s");
+      expect(back.headers.location).toBe("/setup/continue");
+      expect(browser.jar.get("__Host-sid")).not.toBe(old);
+      expect((await browser.call("/settings/profile")).status).toBe(200);
+    });
+
+    test("signing out removes it", async () => {
+      const browser = await leftOver();
+      const answer = await browser.call("/logout", { form: {} });
+      expect([answer.status, answer.headers.location]).toEqual([303, "/signed-out"]);
+      expect(browser.jar.has("__Host-sid")).toBe(false);
+    });
   });
 
   test.each([500, 503] as const)(
@@ -1576,10 +1626,11 @@ describe("a change to fewer people that is not over", () => {
     state.sessionDid = "did:plc:dddddddddddddddddddddddd";
   });
 
-  test("saving says it is in effect, asks for no other save, and says the member may have to choose", async () => {
+  test("saving says it is not over, asks for no other save, and says the member may have to choose", async () => {
     state.saveUnfinished = "moving";
     const saved = await (await signedIn()).send("/settings/privacy?/visibility", { form: { visibility: "only-me" } });
-    expect(saved.body).toContain("It is in effect now.");
+    expect(saved.body).toContain("Your page: not only me yet.");
+    expect(saved.body).not.toContain("It is in effect now.");
     expect(saved.body).not.toContain("Save again");
     expect(saved.body.replace(/\s+/g, " ")).toContain("If a card needs a choice from you, the editor asks you.");
   });
@@ -2898,6 +2949,7 @@ describe("the owner's page", () => {
         ["layout", ""],
         ["surface", ""],
         ["content", ""],
+        ["key", ""],
       ]),
     });
     expect(saved.status).toBe(200);
@@ -2918,6 +2970,7 @@ describe("the owner's page", () => {
         ["layout", "1,0,4,1"],
         ["surface", "plain"],
         ["content", ""],
+        ["key", ""],
         ["op", "place"],
         ["rkey", "3jzfcijpj2z2c"],
         ["cid", CID],
@@ -2925,6 +2978,7 @@ describe("the owner's page", () => {
         ["layout", "0,1,5,1"],
         ["surface", ""],
         ["content", ""],
+        ["key", ""],
         ["op", "delete"],
         ["rkey", "3jzfcijpj2z2b"],
         ["cid", CID],
@@ -2932,6 +2986,7 @@ describe("the owner's page", () => {
         ["layout", ""],
         ["surface", ""],
         ["content", ""],
+        ["key", ""],
       ]),
     });
     expect(saved.status).toBe(200);
@@ -2963,10 +3018,11 @@ describe("the owner's page", () => {
         ["layout", ""],
         ["surface", ""],
         ["content", ""],
+        ["key", "3jzfcijpj2z2k"],
       ]),
     });
     expect(saved.status).toBe(200);
-    expect(state.documentWrites).toEqual([[{ rkey: "", cid: "", text: "A new shore" }]]);
+    expect(state.documentWrites).toEqual([[{ rkey: "", cid: "", key: "3jzfcijpj2z2k", text: "A new shore" }]]);
   });
 
   test("save posts a links card's content with its layout, and refuses content the API would not take", async () => {
@@ -2985,6 +3041,7 @@ describe("the owner's page", () => {
       ["layout", "0,2,2,2"],
       ["surface", ""],
       ["content", json],
+      ["key", ""],
     ];
     const saved = await browser.send(`/me/@alice.example.com?/save`, {
       form: new URLSearchParams(entry(JSON.stringify(content))),
@@ -3017,6 +3074,7 @@ describe("the owner's page", () => {
           ["layout", ""],
           ["surface", ""],
           ["content", ""],
+          ["key", ""],
         ]),
       });
       expect(refused.status).toBe(400);

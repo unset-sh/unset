@@ -104,7 +104,7 @@ export function createReplacedGrantStore<V>(options: {
           )
           .limit(limit),
       );
-      // Locked apart from the choice, which window functions rule out. A row another pass has just tried is left to it.
+      // Locked apart from the choice, which window functions rule out. A row another pass is trying is left to it.
       const next = db.$with("next").as(
         db
           .select({ id: replacedGrant.id })

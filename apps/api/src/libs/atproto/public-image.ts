@@ -42,23 +42,43 @@ export function createPublicImages(options: PublicImageOptions) {
     }
   };
 
+  /**
+   * The file of `did`'s image record `rkey` at version `cid`, as it is kept and as readers are given it. A newer version of
+   * the record is not_found.
+   */
+  const readBoth = async (
+    did: string,
+    rkey: string,
+    cid: string,
+  ): Promise<(Extract<PublicImageResult, { ok: true }> & { readonly stored: Uint8Array }) | PublicReadFailure> => {
+    const service = await serviceOf(did);
+    if (!(service instanceof URL)) return service;
+    const stored = await readPublicRecord(fetch, service, did, IMAGE_COLLECTION, rkey, cid);
+    if (!stored.ok) return stored;
+    if (stored.cid !== cid) return { ok: false, reason: "not_found" };
+    const parsed = parseImageRecord(stored.value);
+    if (!parsed.ok) return { ok: false, reason: "not_found" };
+    const file = await readPublicBlob(fileFetch, service, did, blobCid(parsed.record.image));
+    if (!file.ok) return file;
+    const stripped = (await isRecordFile(parsed.record, file.bytes)) ? stripMetadata(file.bytes) : undefined;
+    return stripped?.ok
+      ? { ok: true, stored: file.bytes, bytes: stripped.bytes, pixels: parsed.record.aspectRatio }
+      : { ok: false, reason: "failed" };
+  };
+
   return {
-    /** The file of `did`'s image record `rkey` at version `cid`. A newer version of the record is not_found. */
     read: async (did: string, rkey: string, cid: string): Promise<PublicImageResult> => {
-      const service = await serviceOf(did);
-      if (!(service instanceof URL)) return service;
-      const stored = await readPublicRecord(fetch, service, did, IMAGE_COLLECTION, rkey, cid);
-      if (!stored.ok) return stored;
-      if (stored.cid !== cid) return { ok: false, reason: "not_found" };
-      const parsed = parseImageRecord(stored.value);
-      if (!parsed.ok) return { ok: false, reason: "not_found" };
-      const file = await readPublicBlob(fileFetch, service, did, blobCid(parsed.record.image));
+      const file = await readBoth(did, rkey, cid);
       if (!file.ok) return file;
-      const { bytes } = file;
-      const stripped = (await isRecordFile(parsed.record, bytes)) ? stripMetadata(bytes) : undefined;
-      return stripped?.ok
-        ? { ok: true, bytes: stripped.bytes, pixels: parsed.record.aspectRatio }
-        : { ok: false, reason: "failed" };
+      const { stored: _stored, ...served } = file;
+      return served;
+    },
+    /** The file with its Exif and XMP, for the member's own space, where it is to have the same CID. */
+    readStored: async (did: string, rkey: string, cid: string): Promise<PublicImageResult> => {
+      const file = await readBoth(did, rkey, cid);
+      if (!file.ok) return file;
+      const { stored, ...served } = file;
+      return { ...served, bytes: stored };
     },
 
     /**

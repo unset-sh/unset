@@ -73,7 +73,8 @@ export function wirePages(
   /** What fails here stays owed to the audiences, and the page job publishes it. */
   const publishAudiences = async (did: Did): Promise<boolean> => {
     const published = await copies.publish(did);
-    if (!published) await queuePageChange(did);
+    // ast-grep-ignore: no-silent-catch
+    if (!published || (await copies.owed(did).catch(() => true))) await queuePageChange(did);
     return published;
   };
   /** Caller holds the page's lease: brings the authorizer, each card's place and the unfinished changes up to date. */
@@ -104,6 +105,7 @@ export function wirePages(
         publish: publishAudiences,
         withdraw: copies.withdraw,
         expect: copies.expect,
+        picturesPublic: copies.picturesPublic,
         ...levelTurns,
       },
       // Choosing a look writes to the page, so it waits its turn as every other change to it does. The look and the

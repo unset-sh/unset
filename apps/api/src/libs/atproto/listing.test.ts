@@ -221,6 +221,17 @@ const pageOf =
     return Response.json({ [listOf(query)]: entries, ...rest });
   };
 
+test.each([
+  ["the private cards", createSpaceCardRepo],
+  ["the public cards", createCardRepo],
+])("%s that end with an empty cursor are listed, but not for a caller that needs a clear end", async (_name, repo) => {
+  const cards = repo(memberPds(pageOf(() => ({ entries: [entry("a")], cursor: "" }))).pdsCall);
+  expect(sized(await cards.listRecords(ME, "sh.unset.card"))).toEqual({ ok: true, size: 1 });
+  expect(await cards.listRecords(ME, "sh.unset.card", undefined, true)).toMatchObject({ ok: false });
+  const whole = repo(memberPds(pageOf(() => ({ entries: [entry("a")] }))).pdsCall);
+  expect(sized(await whole.listRecords(ME, "sh.unset.card", undefined, true))).toEqual({ ok: true, size: 1 });
+});
+
 describe.each(listings)("%s", (_name, list) => {
   test("that never end are unavailable after 16 MB", async () => {
     const { asked, pdsCall } = memberPds(heavy);

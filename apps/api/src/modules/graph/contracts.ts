@@ -67,6 +67,12 @@ export const TO_TELL = {
   end_friendship: null,
 } as const satisfies Readonly<Record<EndedAction, string | null>>;
 
+/**
+ * The `attempt` of a removal whose records are done, and what it changes besides them is not (./removals.ts). Someone else
+ * may choose the id of a friendship, which is kept in the same place, so this is what no id can be (`idOf`).
+ */
+export const RECORDS_DONE = "\u00a7last";
+
 /** The record a relationship is in, by when it was made and its request id; null for none. */
 export type Seen = { readonly at: string; readonly id?: string } | null;
 

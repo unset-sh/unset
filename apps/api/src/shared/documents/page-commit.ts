@@ -3,6 +3,7 @@
 import { sh } from "@unset-sh/lexicons";
 import { CARD_COLLECTION, type CardLayout, cardRef, entriesFit, PAGE_CARDS, parsedPage } from "./public-page.ts";
 import { MAIN_PAGE, PAGE_COLLECTION } from "./visibility.ts";
+import type { PROFILE_COLLECTION } from "../records/profile.ts";
 
 export type CardWrite =
   | {
@@ -20,6 +21,13 @@ export type DocumentWrite =
   | (CardWrite & {
       readonly collection: typeof CARD_COLLECTION | typeof PAGE_COLLECTION | typeof IMAGE_COLLECTION;
     })
+  /** The member's profile as it is, to move the head of a repo without a page (modules/page/card-visibility.ts). */
+  | {
+      readonly op: "update";
+      readonly collection: typeof PROFILE_COLLECTION;
+      readonly rkey: string;
+      readonly record: Readonly<Record<string, unknown>>;
+    }
   | (Extract<CardWrite, { op: "delete" }> & { readonly collection: typeof EARLIER_LOOK });
 
 /**

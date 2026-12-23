@@ -62,7 +62,7 @@ if (import.meta.main) {
     restoreEveryMs: 500,
   });
   const none = () => Promise.resolve({ ok: false, reason: "not_found" } as const);
-  const notFound = { read: none, readAvatar: none };
+  const notFound = { read: none, readStored: none, readAvatar: none };
   const { prompt } = wirePageJob(
     {
       log,

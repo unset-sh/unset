@@ -16,14 +16,26 @@ const card = (text: string) => ({
 });
 
 describe("saveDocument", () => {
-  test("replaces the text and keeps the listed image", () => {
-    const existing = card("Shore");
-    const saved = saveDocument(existing, "A day on the coast.");
-    expect(saved).toEqual({
+  test("replaces the text and keeps the listed image the text shows", () => {
+    const existing = card(`![](${SHORE})`);
+    const text = `A day on the coast. ![](${SHORE})`;
+    expect(saveDocument(existing, text)).toEqual({
       ok: true,
-      record: { ...existing, content: { ...existing.content, text: "A day on the coast." } },
+      record: { ...existing, content: { ...existing.content, text } },
     });
   });
+
+  test.each(["A day on the coast.", `Not a picture: \`![](${SHORE})\``])(
+    "no longer lists an image the text does not show: %s",
+    (text) => {
+      const existing = card(`![](${SHORE})`);
+      const { images: _gone, ...content } = existing.content;
+      expect(saveDocument(existing, text)).toEqual({
+        ok: true,
+        record: { ...existing, content: { ...content, text } },
+      });
+    },
+  );
 
   test("strips bidirectional controls and zero width characters from the saved text", () => {
     const existing = card("Shore");

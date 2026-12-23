@@ -38,5 +38,7 @@ export const POST: RequestHandler = async ({ params, request, locals }) => {
       if (cause instanceof AppError) return { ok: false as const, code: cause.code };
       throw cause;
     });
-  return result.ok ? Response.json(only(result.card, "cid", "visibility", "unfinished", "late")) : refused(result.code);
+  return result.ok
+    ? Response.json(only(result.card, "cid", "visibility", "unfinished", "late", "picturesPublic"))
+    : refused(result.code);
 };
