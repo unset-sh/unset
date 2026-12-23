@@ -1,5 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
+import { randomBytes } from "node:crypto";
 import { createDatabase } from "./create.ts";
+import { createPool } from "./pool.ts";
 import { startTestPostgres, type TestPostgres } from "./test-database.ts";
 
 let postgres: TestPostgres;
@@ -10,8 +12,17 @@ beforeAll(async () => {
 }, 60_000);
 afterAll(() => postgres?.stop());
 
-async function api() {
-  const { hostname, port, username, password } = await postgres.connectionAs(database, "backend");
+/** A login with a connection limit of its own: filling `backend`'s would keep the test files beside this one out. */
+async function loginOfItsOwn(limit: number) {
+  const [username, password] = [`t_${randomBytes(8).toString("hex")}`, randomBytes(16).toString("hex")];
+  await postgres.sql(
+    database,
+    `CREATE ROLE ${username} LOGIN PASSWORD '${password}' CONNECTION LIMIT ${limit} IN ROLE backend`,
+  );
+  return { hostname: postgres.host, port: postgres.port, database, username, password, tls: false as const };
+}
+
+function api({ hostname, port, username, password }: Awaited<ReturnType<typeof loginOfItsOwn>>) {
   return createDatabase({
     PG_HOST: hostname,
     PG_PORT: port,
@@ -26,10 +37,11 @@ async function api() {
 }
 
 test("a new copy is not ready while others leave it too few connections, and is once they are gone", async () => {
-  const { ready, ...pools } = await api();
+  const limit = 24;
+  const login = await loginOfItsOwn(limit);
+  const { ready, ...pools } = api(login);
   const own = Object.values(pools).reduce((sum, pool) => sum + (pool.options.max ?? 0), 0);
-  const limit = Number(await postgres.sql(database, "SELECT rolconnlimit FROM pg_roles WHERE rolname = 'backend'"));
-  const others = await postgres.connectAs(database, "backend", limit - own + 1);
+  const others = createPool({ connection: login, service: "test", max: limit - own + 1, connectTimeoutS: 5 });
   const held = await Promise.all(Array.from({ length: limit - own + 1 }, () => others.reserve()));
   // One query would be answered: all but one of its connections are there.
   await pools.pool`SELECT 1`;
@@ -45,4 +57,5 @@ test("a new copy is not ready while others leave it too few connections, and is 
   }
   expect(isReady).toBe(true);
   for (const pool of Object.values(pools)) await pool.close();
+  await postgres.sql(database, `DROP ROLE ${login.username}`);
 }, 30_000);
