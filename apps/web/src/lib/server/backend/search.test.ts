@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import type { Accounts } from "../accounts/index.ts";
+import type { Accounts } from "./accounts.ts";
 import { deadline, over, problem, respondWith, TOKEN } from "./accounts-test-fixtures.ts";
 
 const searches = [

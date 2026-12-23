@@ -4,7 +4,9 @@ import { isSearchFreshness, type SearchCategory, type SearchFilters, type Search
 import type { Cookies } from "@sveltejs/kit";
 import { AppError, type ErrorCode, messageOf } from "#lib/errors/index.ts";
 import type { PeopleOrder, Refusal } from "#lib/server/accounts/index.ts";
+import type { Accounts } from "#lib/server/backend/accounts.ts";
 import { services } from "#lib/server/compose.ts";
+import { only } from "#lib/server/only.ts";
 import { refusalCode } from "#lib/server/route.ts";
 import type { Member } from "#lib/server/sign-in/session.ts";
 
@@ -46,6 +48,11 @@ export const searchPreferences = (member: Member, deadline: AbortSignal, cookies
 
 export const searchCapabilities = (member: Member, deadline: AbortSignal, cookies: Cookies) =>
   searched(cookies, "search.unavailable", () => services().accounts.searchCapabilities(member.token, deadline));
+
+type Found = Extract<Awaited<ReturnType<Accounts["searchPeople"]>>, { ok: true }>["results"][number];
+/** A person found, as the browser gets them. */
+export const personOf = (person: Found) =>
+  only(person, "did", "handle", "lastHandle", "displayName", "description", "avatar");
 
 /** The people `query` finds, or the latest profile edits for null; a session that is gone signs the member out. */
 /** A visitor (no member) browses as anyone may; a member's blocks and mutes are left out. */

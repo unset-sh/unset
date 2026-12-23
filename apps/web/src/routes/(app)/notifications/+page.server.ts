@@ -5,6 +5,7 @@ import { fail, redirect } from "@sveltejs/kit";
 import { ERROR_CODES, messageOf } from "#lib/errors/index.ts";
 import { bellOf, notificationsOf } from "#lib/server/bell.ts";
 import { services } from "#lib/server/compose.ts";
+import { only } from "#lib/server/only.ts";
 import { single } from "#lib/server/sign-in/sign-in.ts";
 import type { Actions, PageServerLoad } from "./$types";
 import { memberOf, refusalCode, shown } from "#lib/server/route.ts";
@@ -34,7 +35,11 @@ export const load: PageServerLoad = async ({ url, locals, cookies }) => {
   return {
     inbox: list === null ? null : { entries: list.entries, more: list.more, error: null },
     ...(bell === undefined ? {} : { bell }),
-    requests: requests?.ok ? requests.inbox.requests : null,
+    requests: requests?.ok
+      ? requests.inbox.requests.map((each) =>
+          only(each, "did", "handle", "lastHandle", "displayName", "kind", "createdAt", "newMember"),
+        )
+      : null,
     part,
     nextPart: requests?.ok ? (requests.inbox.cursor ?? null) : null,
     chosen: chosen !== null && /^[0-9a-f-]{36}$/.test(chosen) ? chosen : null,

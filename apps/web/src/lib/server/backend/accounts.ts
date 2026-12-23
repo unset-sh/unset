@@ -1,7 +1,6 @@
-// The accounts contract (../accounts) over the server's internal API, through Eden Treaty on `@unset-sh/api/app`.
+// Every call web makes for a member over the server's internal API, through Eden Treaty on `@unset-sh/api/app`.
 // Server-side only: the session token travels as a bearer header, never a cookie. Backend's problem codes become catalog
 // codes here, and an unreachable or out-of-contract backend is `service.unavailable`.
-import type { Accounts } from "../accounts/index.ts";
 import { createBookmarks } from "./bookmarks.ts";
 import { createAgents } from "./agents.ts";
 import { createCards } from "./cards.ts";
@@ -26,12 +25,15 @@ export {
   mutualTlsFetch,
 } from "./client.ts";
 
+/** Every call by name, each typed by the route it asks. */
+export type Accounts = ReturnType<typeof createBackendAccounts>;
+
 export function createBackendAccounts(options: {
   readonly url: string;
   readonly tls?: BackendTls;
   readonly fetcher?: typeof fetch;
   readonly requestId?: () => string | undefined;
-}): Accounts {
+}) {
   const client: BackendClient = createBackendClient(options);
 
   return {

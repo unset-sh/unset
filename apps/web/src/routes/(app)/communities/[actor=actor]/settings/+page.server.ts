@@ -4,6 +4,7 @@
 import { error, fail, redirect } from "@sveltejs/kit";
 import { ERROR_CODES, messageOf, withErrorParam } from "#lib/errors/index.ts";
 import { services } from "#lib/server/compose.ts";
+import { only } from "#lib/server/only.ts";
 import { refusalCode } from "#lib/server/route.ts";
 import type { JoinForm } from "#lib/server/accounts/index.ts";
 import { joinPolicyOf } from "../../join-policy.ts";
@@ -30,9 +31,9 @@ export const load: PageServerLoad = async ({ params, locals, cookies }) => {
   const avatar = await accounts.communityAvatar(member.token, did, locals.deadline);
   if (!avatar.ok) error(ERROR_CODES[refusalCode(avatar, cookies)].status, messageOf(avatar.code));
   return {
-    community: read.community,
+    community: only(read.community, "did", "handle", "about"),
     joinPolicy: standing.standing.joinPolicy ?? "open",
-    form: form.form,
+    form: only(form.form, "rules", "questions"),
     // One read gives the picture shown and its version, so a change is never made over a picture the page did not show.
     avatar: { file: avatar.avatar, cid: avatar.cid },
   };

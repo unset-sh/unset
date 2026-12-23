@@ -5,6 +5,7 @@ import { error, fail, redirect } from "@sveltejs/kit";
 import { resolve } from "$app/paths";
 import { ERROR_CODES, messageOf, withErrorParam } from "#lib/errors/index.ts";
 import { services } from "#lib/server/compose.ts";
+import { only } from "#lib/server/only.ts";
 import { refusalCode } from "#lib/server/route.ts";
 import type { Actions, PageServerLoad } from "./$types";
 
@@ -24,7 +25,7 @@ export const load: PageServerLoad = async ({ params, locals, cookies }) => {
   if (standing.standing.status !== "none" || standing.standing.joinPolicy !== "approval")
     redirect(303, back(read.community.handle));
   if (!form.ok) error(ERROR_CODES[refusalCode(form, cookies)].status, messageOf(form.code));
-  return { community: read.community, form: form.form };
+  return { community: only(read.community, "did", "handle", "about"), form: only(form.form, "rules", "questions") };
 };
 
 export const actions = {

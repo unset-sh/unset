@@ -96,7 +96,7 @@ describe("backend session", () => {
     }
   });
 
-  test("sign_out_sends_a_bodyless_post_and_keeps_its_transport_failure_refusal", async () => {
+  test("sign_out_sends_a_bodyless_post_and_a_lost_answer_is_not_called_failed", async () => {
     const { accounts, seen } = over(204);
     const signal = deadline();
     expect(await accounts.signOut(TOKEN, signal)).toBe("ok");
@@ -115,7 +115,8 @@ describe("backend session", () => {
     const down = respondWith(() => {
       throw new TypeError("synthetic backend unavailable");
     });
-    expect(await down.accounts.signOut(TOKEN, deadline())).toEqual({ ok: false, code: "logout.failed" });
+    await expect(down.accounts.signOut(TOKEN, deadline())).rejects.toThrow("service.unavailable");
+    await expect(over(503).accounts.signOut(TOKEN, deadline())).rejects.toThrow("service.unavailable");
   });
 
   test("start_sign_in_forwards_the_deadline_without_browser_credentials", async () => {
