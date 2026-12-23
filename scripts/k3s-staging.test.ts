@@ -582,6 +582,11 @@ test("only the pod that looks for signs reaches the health answers, at every cop
       value: "0.0.0.0",
     });
   }
+  // As many copies are missed as should be there.
+  const hosts = ["api", "indexer"].map((name) => `${name}-probe:${name}:${String(named(workloads, name).replicas)}`);
+  expect(named(workloads, "attention").template?.spec.containers[0]?.env).toEqual([
+    { name: "ATTENTION_HOSTS", value: hosts.join(",") },
+  ]);
   // One failed look is a failed Job, which stays to be seen.
   expect(named(workloads, "attention")).toMatchObject({ backoffLimit: 0, failedJobsHistoryLimit: 3 });
 });

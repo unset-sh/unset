@@ -64,7 +64,7 @@ spec:
               securityContext:
                 { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
               args: [src/attention.ts]
-              env: [{ name: ATTENTION_HOSTS, value: "api-probe,indexer-probe" }]
+              env: [{ name: ATTENTION_HOSTS, value: "api-probe:api:2,indexer-probe:indexer:1" }]
               resources: { requests: { cpu: 20m, memory: 64Mi }, limits: { cpu: 250m, memory: 128Mi } }
               volumeMounts: [{ name: tmp, mountPath: /tmp }]
           volumes: [{ name: tmp, emptyDir: { sizeLimit: 16Mi } }]
