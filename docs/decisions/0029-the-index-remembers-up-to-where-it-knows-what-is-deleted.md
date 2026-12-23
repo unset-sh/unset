@@ -26,9 +26,12 @@ We will keep one revision for each account in `appview.deletion`: that of the la
   too, until Tap was told to read their repo anew (`appview.left_repo`), and after that when it is older than that moment.
   A revision holds its time, by the clock of the member's PDS, which may be 5 seconds ahead of ours. Once Tap follows the
   repo again, the revision it has read it up to is kept as if it were that of a delete.
-- **An earlier state only takes away.** A PDS can answer with an earlier state of a repo than the index has, because the
-  repo was put back or because it answers from an old copy. Until a reading six hours later says the same, a record it
-  lacks goes and a page it has for fewer people is held to that, and nothing else changes.
+- **An earlier state only takes away.** A PDS can answer with an earlier state of a repo than what is known, by a record's
+  revision or that of the last delete, because the repo was put back or because it answers from an old copy. A record it
+  lacks goes and a page it has for fewer people is held to that. It confirms nothing and opens nothing, however often or
+  long it is seen.
+- **An answer is of one PDS and one revision.** The repo's revision is read before and after the records, at the same
+  address. Where either differs, the answer is thrown away.
 - **It names no record.** No key, content or identifier of what was deleted is kept.
 - **It goes with the member's erasure.**
 - **One at a time.** Writes, each step of a comparison, each answer of a PDS and the erasure of an account take the same
@@ -43,6 +46,8 @@ We will keep one revision for each account in `appview.deletion`: that of the la
   it meanwhile asks the PDS, and search does not find it. A first read of a repo asks for nothing.
 - A PDS whose clock is further ahead can have an old write of a member who came back taken for a new one.
 - While a PDS is away, such a record stays unseen in the index.
+- A repo that really was put back stays unseen or closed here as far as its state is older, until the member writes
+  again, or an operator says so for that account (apps/api/docs/libs.md).
 - An unseen page can close the member's page, never open it: when their PDS does not answer, the page job holds the page to
   the narrower of the recorded level and the index's.
 - The API's login may show a marked record through one database function. The database takes the API's word for what the
@@ -62,6 +67,8 @@ We will keep one revision for each account in `appview.deletion`: that of the la
   revision: 132 of 155 records would have been asked for.
 - **A row for each deleted record.** Exact, but it keeps a list of what members deleted.
 - **Only the daily comparison.** A deleted record could be public for up to a day.
+- **Taking an earlier state for true once it was seen for some hours.** An old copy can last as long, two readings may
+  be of different states, and a repo put back does not say that the member wants to publish again what they deleted.
 - **Asking only below the revision, not at it.** Asks less, but relies on Tap never sending a create and a delete of one
   record at one revision.
 

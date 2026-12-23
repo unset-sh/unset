@@ -917,8 +917,6 @@ export const appviewRecord = appview.table(
       .default(sql`now()`),
     /** It may be deleted: Tap sent it after a newer delete (`deletion`), so nobody is shown it before its PDS was asked. */
     unconfirmed: boolean().notNull().default(false),
-    /** Since when its PDS has been at an earlier state of the repo than this record is of (apps/api appview-ingest.ts). */
-    behindSince: timestamp("behind_since", { withTimezone: true, mode: "date" }),
   },
   (table) => [
     primaryKey({

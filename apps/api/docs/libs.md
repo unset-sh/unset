@@ -338,7 +338,9 @@ returns after the commit.
 - **`enqueue(id)`** rejects when the queue did not take the request; it never reports work as asked for that was not.
   Asking again before the run starts changes nothing. Asking while it runs gives one more run afterwards.
 - **`sweeps`** name the ids whose runs find what Postgres still holds, each on its own schedule. A feature with many rows
-  lists the due ones there, by Postgres's clock, and enqueues each.
+  lists the due ones there, by Postgres's clock, and enqueues each. `apartMs` drops a run asked for sooner than that after the
+  last, a copy's start included; use it where each run has others' servers asked. Choose the rows in a `WITH`: Postgres may run a
+  subquery with `LIMIT … FOR UPDATE SKIP LOCKED` again for each row, and so take more than the limit.
 - **`concurrency`** is how many runs, each for another id, one API copy has under way: one unless given.
 - **`once`** makes the id one delivery: while its job waits, runs or is kept as finished, asking again changes nothing.
   No time is guaranteed. A job that was done is kept for 15 minutes or until 120,000 others are done, one that gave up for
@@ -867,7 +869,8 @@ signatures and structure, backfills a repo when it is added and resends each eve
 
 `wiring/public-index.ts` always has what waits to be confirmed looked at, by the job `index-confirm`
 (`wiring/index-confirmation.ts`), which needs no further login. It asks the member's PDS for up to 25 records one by one,
-for more by listing their collections, and passes on the CID that is there. The database function
+for more by listing their collections, and passes on the CID that is there. All of an answer is from one PDS, whose repo
+was at one revision from the beginning to the end; anything else is thrown away. The database function
 `appview.settle_unconfirmed` shows the record when that is the one Tap sent, deletes it when the PDS said that there is
 none, and leaves it unseen when there is another version. The revision the repo was at as the PDS was asked goes with it:
 from there on a record that is gone is known to be so, and a PDS that is behind the account's last delete shows nothing.
@@ -875,7 +878,9 @@ It touches no record that is not marked, and none once Tap has sent another sinc
 what it says: that the PDS was asked, and what it answered, is the API's word.
 
 A PDS that does not answer is asked again after a minute, then after twice as long each time, up to six hours, and the
-card stays unseen until then. One look takes 20 accounts, and two are read at once, of one server only one
+card stays unseen until then. One look takes 20 accounts, and none is asked for within nine seconds of another, whichever copy of the API
+starts or looks.
+Two accounts are read at once, of one server only one
 (`wiring/index-reads.ts` `serverTurns`), so a slow server holds up its own members alone. The hosts in `INTERNAL_HOSTS`,
 our own PDS, may have both places. One run settles every record of an account that waits. Of an account whose collections
 are too long to list whole, 25 of them, any, are asked for at each run; the next comes soon when one was settled.
@@ -912,12 +917,11 @@ Two more parts are off by default.
   reason `unclear_end`. The job's time limit ends the requests, the search for the PDS and the correction, which takes
   100 rows in each transaction and waits for no connection or lock past it. An entry without its record makes the whole
   answer no answer (`unavailable`). A row that is right moves to the revision it was read at, so a late older write does
-  not replace it. A row of a later revision than the PDS has now, stored over an hour ago, is from before the repo was put back to an
-  earlier state, or the PDS answers from an old copy. So at first that state only takes away: a record it does not have
-  goes, and a page that it has for fewer people is held to that. Everything else stays as it is, a page that is missing
-  there included, as that would read as public. Once a reading at least six hours after the first finds it so still
-  (`behind_since`), with none at the later state in between, the row is taken for one of the revision read, and removed or
-  corrected like any other.
+  not replace it. A repo can be at an earlier state than what is known of it, by
+  the row's revision or the account's last delete: it was put back, or the PDS answers from an old copy. Such a state only takes
+  away, however often it is seen. A record it does not have goes, unless it was stored within the hour, and a page that it
+  has for fewer people is held to that. Everything else stays as it is, a page that is missing there included, as that would
+  read as public.
   One that waits to be confirmed is settled by the same function as in `index-confirm`; with another version there, the
   index takes that one, as its level is known then. Tap is asked for what is missing before anything is removed, as an account without a row is not looked
   at again. A run over everyone that is cut off notes how far it came (`appview.comparison`), and the next goes on there.
@@ -933,8 +937,29 @@ Two more parts are off by default.
 - **The length of a step.** A comparison holds an account for up to 100 rows in one transaction, and its events wait for that
   long. Each statement has a limit, the transaction as a whole has none of its own. Watch `index.store_failed` with
   SQLSTATE 55P03 or 57014, and how long transactions of the role `indexer` last.
-- **A repo put back for real.** Until its member writes again its revision is behind the last delete, so what waits is
-  not confirmed by it, but for rows the comparison finds at a later revision.
+- **A repo put back for real.** Its PDS then shows and opens nothing here: what waits stays unseen, and a page stays as closed as
+  it was. The member's next write ends that. Its revision comes from the clock, so it is later than all that is known, and
+  the comparison after it takes the repo as it is. An operator can end it sooner for one account, as `migrator`, once
+  whoever runs that PDS has said that the repo was put back. `<rev>` is what `com.atproto.sync.getLatestCommit` answers:
+
+  ```sql
+  BEGIN;
+  SELECT appview.hold_records('<did>');
+  UPDATE appview.deletion SET rev = '<rev>' WHERE did = '<did>' AND rev > '<rev>';
+  UPDATE appview.record SET rev = '<rev>' WHERE did = '<did>' AND rev > '<rev>';
+  INSERT INTO appview.comparison_due (did, due_at) VALUES ('<did>', now())
+    ON CONFLICT (did) DO UPDATE SET due_at = now(), attempts = 0, version = pg_catalog.gen_random_uuid();
+  COMMIT;
+  ```
+
+  Without `PG_INDEXER_PASSWORD` that shows what waits and corrects nothing else. An old write Tap still holds from after `<rev>` is no longer
+  known to be old.
+
+- **Work that grows with an account or a backlog.** Choosing 25 of the records that wait goes over all of the account's, and
+  choosing who is due over everyone who is. The accounts that wait for their server's turn are kept in memory without a
+  limit. An account too large to list costs up to 200 requests for lists at each try, before the 25.
+- **The pass over everyone** has no pace but one account of a server at a time, so a server where many members are may refuse
+  some of it for asking too often. Those are compared the next day.
 - **A page read from the PDS** says no revision. Whoever opens a page whose PDS answers from an old copy, and the page job,
   take the level that copy has. What is above holds for the index alone.
 

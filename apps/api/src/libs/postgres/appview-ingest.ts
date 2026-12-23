@@ -10,7 +10,7 @@
 // Raw SQL where a write depends on another table or on the row it replaces, and for the row lock.
 import { createDb, type Db, type Pool, type Tx } from "@unset-sh/db";
 import { appviewComparison, appviewPageChange, appviewReaderTurn, appviewRecord } from "@unset-sh/db/schema";
-import { and, eq, gt, inArray, isNull, lt, lte, or, sql } from "drizzle-orm";
+import { and, eq, gt, inArray, lt, lte, or, sql } from "drizzle-orm";
 import { MAIN_PAGE, narrows, PAGE_COLLECTION, readVisibility } from "../../shared/documents/visibility.ts";
 import { revisionTime } from "../atproto/revision.ts";
 import { asIndexed, isMainPage, type TapEvent } from "../tap/event.ts";
@@ -114,7 +114,7 @@ async function writeRecord(db: Tx, event: RecordEvent, limit?: Limit, known = fa
           WHERE app.hold_account(${did}) <> 'gone'
           ON CONFLICT (did, collection, rkey) DO UPDATE
             SET cid = EXCLUDED.cid, rev = EXCLUDED.rev, value = EXCLUDED.value, indexed_at = now(),
-              unconfirmed = EXCLUDED.unconfirmed AND (r.unconfirmed OR r.cid <> EXCLUDED.cid), behind_since = NULL
+              unconfirmed = EXCLUDED.unconfirmed AND (r.unconfirmed OR r.cid <> EXCLUDED.cid)
             WHERE r.rev <= EXCLUDED.rev
           RETURNING r.unconfirmed`);
   if (row === undefined) return "nothing";
@@ -180,35 +180,19 @@ async function askComparison(db: Db | Tx, did: string, afterMs: number): Promise
       due_at = CASE WHEN d.attempts = 0 THEN LEAST(d.due_at, EXCLUDED.due_at) ELSE d.due_at END`);
 }
 
+/** The collections and keys of `keys`, as two columns. */
+function unnested(keys: readonly RecordKey[]) {
+  const list = (values: readonly string[]) => sql`${sql.param([...values])}::text[]`;
+  return sql`unnest(${list(keys.map(({ collection }) => collection))}, ${list(keys.map(({ rkey }) => rkey))})`;
+}
+
 /** Puts the rows at `keys`, which the caller holds, at the revision `rev`, which their PDS is at. */
 async function restamp(tx: Tx, did: string, keys: readonly RecordKey[], rev: string, limit: Limit) {
   await within(limit, tx);
-  const list = (values: readonly string[]) => sql`${sql.param([...values])}::text[]`;
   await tx.execute(sql`
-    UPDATE appview.record r SET rev = ${rev}, behind_since = NULL
-    FROM unnest(${list(keys.map(({ collection }) => collection))}, ${list(keys.map(({ rkey }) => rkey))})
-      AS k (collection, rkey)
-    WHERE r.did = ${did} AND r.collection = k.collection AND r.rkey = k.rkey 
-      AND (r.rev <> ${rev} OR r.behind_since IS NOT NULL)`);
-}
-
-/** Notes for `rows` of `did`, which the caller holds, that their PDS is at an earlier state now. */
-async function noteBehind(tx: Tx, did: string, rows: readonly RecordKey[], limit: Limit): Promise<void> {
-  await within(limit, tx);
-  await tx
-    .update(appviewRecord)
-    .set({ behindSince: sql`now()` })
-    .where(
-      and(
-        eq(appviewRecord.did, did),
-        isNull(appviewRecord.behindSince),
-        or(
-          ...rows.map(({ collection, rkey }) =>
-            and(eq(appviewRecord.collection, collection), eq(appviewRecord.rkey, rkey)),
-          ),
-        ),
-      ),
-    );
+    UPDATE appview.record r SET rev = ${rev}
+    FROM ${unnested(keys)} AS k (collection, rkey)
+    WHERE r.did = ${did} AND r.collection = k.collection AND r.rkey = k.rkey AND r.rev <> ${rev}`);
 }
 
 /** A record that may be deleted, as the index has it. */
@@ -247,16 +231,11 @@ const PASS = "everyone";
 /** Rows a comparison reads and changes in one transaction. */
 const COMPARED = 100;
 /**
- * A row stored this long ago at a later revision than the PDS has now is of a repo that was put back to an earlier state:
- * a repo's revision only grows otherwise (atproto.com/specs/repository). Longer than reading and comparing one takes, so
- * a write made meanwhile is never taken for one, nor is a PDS that answers a little behind.
+ * A row stored this long ago at a later revision than the PDS has now was not written since it was read: the repo was put
+ * back to an earlier state, or the PDS answers from an old copy (a repo's revision only grows otherwise,
+ * atproto.com/specs/repository). Longer than reading and comparing one takes, so a write made meanwhile is never taken for one.
  */
 const PUT_BACK_AFTER = sql`now() - interval '1 hour'`;
-/**
- * It may also be a PDS that answers from an old copy. So until a reading this much later finds it at an earlier state
- * still, that state only takes away: what it has not got, and a page that is for more people than it says.
- */
-const ESTABLISHED_AFTER = sql`now() - interval '6 hours'`;
 
 /** This process has lost the channel to another one, or its lock with nobody there yet: it stores nothing any more. */
 export class ReaderReplacedError extends Error {
@@ -300,12 +279,10 @@ export function createIndexWriter(pool: Pool, { quietMs = QUIET_MS }: { readonly
             status = CASE WHEN EXCLUDED.active AND NOT a.active THEN a.status ELSE EXCLUDED.status END,
             check_due_at = CASE WHEN EXCLUDED.active AND NOT a.active THEN now() END`);
       if (event.status !== "deleted") return;
-      const gone = await tx
-        .delete(appviewRecord)
-        .where(eq(appviewRecord.did, event.did))
-        .returning({ rev: appviewRecord.rev });
-      const last = gone.map(({ rev }) => rev).reduce((a, b) => (a > b ? a : b), "");
-      if (last !== "") await noteDeletion(tx, event.did, last);
+      const [gone] = await tx.execute<{ last: string | null }>(sql`
+        WITH gone AS (DELETE FROM appview.record WHERE did = ${event.did} RETURNING rev)
+        SELECT max(rev) AS last FROM gone`);
+      if (gone?.last) await noteDeletion(tx, event.did, gone.last);
     });
   return {
     /**
@@ -382,28 +359,24 @@ export function createIndexWriter(pool: Pool, { quietMs = QUIET_MS }: { readonly
     },
 
     /**
-     * How many of `listed`, as for `compare`, the index has not got. One it would refuse is not missing. Ask before
+     * How many of `listed`, records the PDS has, the index has not got. One it would refuse is not missing. Ask before
      * `compare`, which may take an account's last row: an account without any is not looked at again.
      */
-    async missing(
-      did: string,
-      collections: readonly string[],
-      listed: readonly ListedRecord[],
-      limit: Limit,
-    ): Promise<number> {
-      const here = await transactionWithin(db, limit, (tx) =>
-        tx
-          .select({ collection: appviewRecord.collection, rkey: appviewRecord.rkey })
-          .from(appviewRecord)
-          .where(and(eq(appviewRecord.did, did), inArray(appviewRecord.collection, [...collections]))),
+    async missing(did: string, listed: readonly ListedRecord[], limit: Limit): Promise<number> {
+      const asked = listed.filter(({ collection }) => PUBLIC_RECORDS.has(collection));
+      // No more than was listed, however much the index has of them.
+      const absent = await transactionWithin(db, limit, (tx) =>
+        tx.execute<{ at: number }>(sql`
+        SELECT k.at::int AS at FROM ${unnested(asked)} WITH ORDINALITY AS k (collection, rkey, at)
+        WHERE NOT EXISTS (SELECT 1 FROM appview.record r
+          WHERE r.did = ${did} AND r.collection = k.collection AND r.rkey = k.rkey)`),
       );
-      const known = new Set(here.map(({ collection, rkey }) => `${collection}/${rkey}`));
-      return listed.filter(
-        ({ collection, rkey, cid, value }) =>
-          !known.has(`${collection}/${rkey}`) &&
-          PUBLIC_RECORDS.has(collection) &&
-          asIndexed(collection, rkey, { action: "update", cid, value: value as object }).action !== "delete",
-      ).length;
+      return absent.filter(({ at }) => {
+        const record = asked[at - 1];
+        if (record === undefined) return false;
+        const { collection, rkey, cid, value } = record;
+        return asIndexed(collection, rkey, { action: "update", cid, value: value as object }).action !== "delete";
+      }).length;
     },
 
     /**
@@ -429,9 +402,11 @@ export function createIndexWriter(pool: Pool, { quietMs = QUIET_MS }: { readonly
 
     /**
      * Makes the index's records of `did` in `collections` what the PDS had at `rev`: `listed`, every record it holds in
-     * them. Tap never reports some deletes (indigo #1561) nor what it could not check. A write newer than `rev` is
-     * left alone unless it is from before the repo was put back (`PUT_BACK_AFTER`, `ESTABLISHED_AFTER`), and one of a type
-     * that is not public goes. A row that is right is now known to be so at `rev`, so a late write from in between does
+     * them. Tap never reports some deletes (indigo #1561) nor what it could not check. A row of a type that is not public
+     * goes. A state from before what is known, be it the row or the account's last delete, only takes away: what it has
+     * not got, and a page that is for more people than it says. It shows nothing and opens nothing, however often it is
+     * seen; the member's next write has a later revision and ends that. A row newer than `rev` that was stored lately is
+     * left alone (`PUT_BACK_AFTER`). A row that is right is now known to be so at `rev`, so a late write from in between does
      * not replace it. A record missing here is not added: a delete Tap reported since
      * `rev` may be its own.
      * One that waits to be confirmed is settled as anywhere else, by `asked`: what was due for the account before its PDS
@@ -463,7 +438,7 @@ export function createIndexWriter(pool: Pool, { quietMs = QUIET_MS }: { readonly
               cid: appviewRecord.cid,
               unconfirmed: appviewRecord.unconfirmed,
               later: sql<boolean>`${appviewRecord.rev} > ${rev}`,
-              established: sql<boolean>`${appviewRecord.behindSince} IS NOT NULL AND ${appviewRecord.behindSince} <= ${ESTABLISHED_AFTER}`,
+              deletedLater: sql<boolean>`EXISTS (SELECT 1 FROM appview.deletion x WHERE x.did = ${did} AND x.rev > ${rev})`,
             })
             .from(appviewRecord)
             .where(
@@ -478,23 +453,12 @@ export function createIndexWriter(pool: Pool, { quietMs = QUIET_MS }: { readonly
             .orderBy(appviewRecord.collection, appviewRecord.rkey)
             .limit(COMPARED)
             .for("update");
-          const earlier = rows.filter(({ later, established }) => later && !established);
-          if (earlier.length > 0) await noteBehind(tx, did, earlier, limit);
-          const putBack = rows.filter(({ later, established }) => later && established);
-          // First, as nothing is written over a later revision.
-          if (putBack.length > 0) await restamp(tx, did, putBack, rev, limit);
           const right: RecordKey[] = [];
           for (const row of rows) {
             const { collection, rkey, cid } = row;
             const now = there.get(`${collection}/${rkey}`);
             const main = isMainPage(collection, rkey);
-            const doubted = row.later && !row.established;
-            if (doubted) {
-              const takesAway = main
-                ? now !== undefined && !row.unconfirmed && (await narrowsPage(tx, did, now.value, limit))
-                : now === undefined || !PUBLIC_RECORDS.has(collection);
-              if (!takesAway) continue;
-            } else if (row.unconfirmed && !row.later) {
+            if (row.unconfirmed && !row.later) {
               await within(limit, tx);
               const settled = await settleUnconfirmed(tx, did, asked, row, { cid: now?.cid, rev });
               if (settled === "stale") continue;
@@ -503,10 +467,14 @@ export function createIndexWriter(pool: Pool, { quietMs = QUIET_MS }: { readonly
                 if (main) await pageChanged(tx, did, limit);
                 continue;
               }
+            } else if (row.later || row.deletedLater) {
+              // A page that is not there would read as public, so that takes nothing away.
+              const takesAway = main
+                ? now !== undefined && !row.unconfirmed && (await narrowsPage(tx, did, now.value, limit))
+                : now === undefined || !PUBLIC_RECORDS.has(collection);
+              if (!takesAway) continue;
             }
-            // An established state shows what waits as well: `settleUnconfirmed` cannot know that it is one.
-            const waits = row.unconfirmed && row.later;
-            if (now?.cid === cid && !waits && PUBLIC_RECORDS.has(collection)) {
+            if (now?.cid === cid && PUBLIC_RECORDS.has(collection)) {
               right.push({ collection, rkey });
               continue;
             }
@@ -514,11 +482,11 @@ export function createIndexWriter(pool: Pool, { quietMs = QUIET_MS }: { readonly
               now === undefined
                 ? ({ action: "delete" } as const)
                 : asIndexed(collection, rkey, { action: "update", cid: now.cid, value: now.value as object });
-            // In doubt it keeps its revision, so that what comes late from in between stays older.
-            const event = { did, collection, rkey, rev: doubted ? row.rev : rev, write };
+            // The later of the two, so that what comes late from in between stays older.
+            const known = row.later ? row.rev : rev;
+            const event = { did, collection, rkey, rev: known, write };
             await (main ? writeMainPage : writeRecord)(tx, event, limit, true);
-            // What is gone is known to be so from the later of the two revisions on.
-            if (write.action === "delete") await noteDeletion(tx, did, row.later ? row.rev : rev);
+            if (write.action === "delete") await noteDeletion(tx, did, known);
             changed[write.action === "delete" ? "removed" : "corrected"] += 1;
           }
           if (right.length > 0) await restamp(tx, did, right, rev, limit);

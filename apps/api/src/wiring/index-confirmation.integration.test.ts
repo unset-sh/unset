@@ -50,6 +50,9 @@ let page: string | undefined;
 let endless: boolean;
 let host: (did: string) => string;
 let meanwhile: (() => Promise<void>) | undefined;
+/** What happens before it answers for a single record, and what a PDS at `localhost` has instead, at the revision NOW. */
+let beforeRecord: (() => void) | undefined;
+let elsewhere: Readonly<Record<string, string>> | undefined;
 /** Whose repo was asked for and when, and the most requests there were at once. */
 let asked: { did: string; at: number }[];
 let most: number;
@@ -66,7 +69,8 @@ beforeAll(async () => {
     hostname: "127.0.0.1",
     port: 0,
     fetch: async (request) => {
-      const { pathname, searchParams } = new URL(request.url);
+      const { pathname, searchParams, hostname } = new URL(request.url);
+      const other = hostname === "localhost" ? elsewhere : undefined;
       const did = searchParams.get("did") ?? searchParams.get("repo") ?? "";
       asked.push({ did, at: performance.now() });
       most = Math.max(most, ++now);
@@ -76,11 +80,12 @@ beforeAll(async () => {
       await Bun.sleep(5);
       now--;
       if (away) return new Response(null, { status: 502 });
-      if (pathname.endsWith("getLatestCommit")) return Response.json({ cid: CID, rev: revision });
+      if (pathname.endsWith("getLatestCommit")) return Response.json({ cid: CID, rev: other ? NOW : revision });
       if (pathname.endsWith("getRecord") && unclear) return unclear();
       if (pathname.endsWith("getRecord")) {
+        beforeRecord?.();
         const [collection, rkey = ""] = [searchParams.get("collection"), searchParams.get("rkey") ?? ""];
-        const cid = collection === PAGE_COLLECTION ? page : has[rkey];
+        const cid = collection === PAGE_COLLECTION ? page : (other ?? has)[rkey];
         if (cid === undefined) return Response.json({ error: "RecordNotFound" }, { status: 400 });
         const value = collection === PAGE_COLLECTION ? PAGE : CARD;
         return Response.json({ uri: `at://${did}/${collection}/${rkey}`, cid, value });
@@ -109,7 +114,7 @@ beforeEach(async () => {
   has = { [KEPT]: CID, [CHANGED]: OTHER, [LATER]: CID };
   [away, meanwhile, asked, most, page, endless] = [false, undefined, [], 0, undefined, false];
   host = () => "127.0.0.1";
-  unclear = undefined;
+  [unclear, beforeRecord, elsewhere] = [undefined, undefined, undefined];
   revision = AFTER;
   logged = [];
 });
@@ -140,10 +145,11 @@ async function send(rkey: string, sent: Sent = {}): Promise<void> {
 const rows = () =>
   postgres.sql(
     database,
-    "SELECT coalesce(string_agg(rkey || CASE WHEN unconfirmed THEN ' unseen' ELSE '' END, ',' ORDER BY rkey), '') FROM appview.record",
+    "SELECT coalesce(string_agg(rkey || CASE WHEN unconfirmed THEN ' unseen' ELSE '' END, ',' ORDER BY rkey, unconfirmed), '') FROM appview.record",
   );
 const dueCount = async () => Number(await postgres.sql(database, "SELECT count(*) FROM appview.comparison_due"));
-const until = async (done: () => boolean | Promise<boolean>, ms = 20_000) => {
+/** Two looks may be nearly twenty seconds apart. */
+const until = async (done: () => boolean | Promise<boolean>, ms = 30_000) => {
   const deadline = performance.now() + ms;
   while (!(await done())) {
     if (performance.now() > deadline) throw new Error(`it did not happen within ${ms} ms`);
@@ -192,19 +198,26 @@ test("a PDS that is at an earlier state than the last delete confirms nothing", 
   expect([await rows(), await dueCount()]).toEqual([`${KEPT} unseen,newer unseen`, 1]);
 }, 30_000);
 
-test("a card with another version for good is told in the log, and asked for less often each time", async () => {
-  await send(CHANGED);
-  startApi();
-  const tries = () =>
-    postgres.sql(database, "SELECT attempts, due_at > now() + interval '50 seconds' FROM appview.comparison_due");
-  for (const attempt of [1, 2]) {
-    await until(() => logged.filter(([event]) => event === "index.record_changed").length === attempt);
-    await Bun.sleep(200);
-    expect(await tries()).toBe(`${attempt}|t`);
-    await postgres.sql(database, "UPDATE appview.comparison_due SET due_at = now()");
-  }
-  expect(logged.find(([event]) => event === "index.record_changed")).toEqual(["index.record_changed", { count: 1 }]);
-}, 40_000);
+test.each([
+  { what: "is put back to an earlier state", shows: `${GONE} unseen` },
+  { what: "moves to a PDS that is at an earlier state", shows: "" },
+])(
+  "a card is not shown by the revision of one state and the record of another, when the repo $what",
+  async (each) => {
+    await send(GONE);
+    let found = 0;
+    if (each.shows === "") {
+      // Found there for the turn, and before and after its revision was read; from then on elsewhere.
+      host = () => (++found > 3 ? "localhost" : "127.0.0.1");
+      elsewhere = { [GONE]: CID };
+    } else beforeRecord = () => void ([has, revision] = [{ [GONE]: CID }, NOW]);
+    startApi();
+    await until(() => asked.length >= 3);
+    await Bun.sleep(300);
+    expect(await rows()).toBe(each.shows);
+  },
+  40_000,
+);
 
 test.each([{ endlessly: false }, { endlessly: true }])(
   "hundreds of cards with another version hold up none behind them (its lists never end: $endlessly)",
@@ -286,6 +299,8 @@ test("many events sent again are one reading of each repo, two requests at once,
   await send(GONE, { deleted: true, rev: NOW });
   await send(GONE);
   await send(GONE, { deleted: true, rev: NOW });
+  // Right before the time of the next look, which would come on top of the one at the start.
+  await Bun.sleep(10_000 - ((Date.now() + 1_000) % 10_000));
   startApi();
   await until(async () => (await dueCount()) === 0, 50_000);
   expect(await postgres.sql(database, "SELECT count(*) FROM appview.record WHERE NOT unconfirmed")).toBe("45");
@@ -294,9 +309,11 @@ test("many events sent again are one reading of each repo, two requests at once,
   // The revision before and after, and each card.
   expect(new Set([...perAccount.values()].map((requests) => requests.length))).toEqual(new Set([4]));
   expect(most).toBeLessThanOrEqual(2);
-  // Twenty accounts at each look, so the last five come over ten seconds after the first at the soonest.
-  expect((asked.at(-1)?.at ?? 0) - (asked[0]?.at ?? 0)).toBeGreaterThan(9_000);
-}, 70_000);
+  // Twenty accounts at each look, and nine seconds between two at the least.
+  const began = [...perAccount.values()].map(([first]) => first?.at ?? 0);
+  for (const from of began)
+    expect(began.filter((at) => at >= from && at < from + 8_000).length).toBeLessThanOrEqual(20);
+}, 90_000);
 
 test("the API's login can show no record but a marked one, with the very CID, and changes none itself", async () => {
   await send(KEPT, { again: false });
