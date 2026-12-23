@@ -1,6 +1,6 @@
 # deploy
 
-This page describes what runs today. OpenFGA, the indexer and the plugin store go away step by step, and
+This page describes what runs today. The indexer and the plugin store go away step by step, and
 each stays until its row lands ([what changes, and when](../docs/current-status.md#rules-that-are-changing)).
 
 How the Unset stack is put up (agent-kit org-0023). This folder started clean on 2026-11-25. Nothing in it comes
@@ -65,16 +65,15 @@ Staging adds `plc`, the fall-through, from [environments/staging/plc](environmen
 
 `client-allowlist.json` and `client-routes.ts` generate the Traefik routes for the Matrix client API.
 
-### postgres, valkey, openfga, rustfs
+### postgres, valkey, rustfs
 
-| Software                                                        | Container(s)                     | Why we use it                                                                                                                                                                            | Talks to it                                                                                                      | Data it holds                                                                                                                                                                  |
-| --------------------------------------------------------------- | -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| [Postgres](https://www.postgresql.org/docs/18/) 18 (`postgres`) | `postgres`                       | The one server every Unset service with a database uses, each with its own database and role. `init/` creates them on first start of an empty volume.                                    | The API and its processes, the indexer, the chat door and OpenFGA (`data`).                                      | `postgres-data`.                                                                                                                                                               |
-| [Valkey](https://valkey.io/docs/) 9.2.2 (`valkey`)              | `valkey`, `valkey-queue`         | `valkey` is the cache (picture drafts, check verdicts), nothing on disk. `valkey-queue` keeps the background jobs and limits in an append-only file, written to disk before each answer. | The API, web (cache); the API (queue), on `data`.                                                                | `valkey-queue-data`: the append-only file.                                                                                                                                     |
-| [OpenFGA](https://openfga.dev/docs) v1.23.0 (`openfga`)         | `openfga-migrate`, `openfga`     | A second copy of Unset's permission facts, kept to go back to; Postgres decides. In a database of its own.                                                                               | The API and its processes (`data`, TLS).                                                                         | Authorization tuples, in Postgres. The store and model jobs (`openfga-store`, `openfga-model`) are in `environments/staging/unset.override.yaml`: they run in the API's image. |
-| [RustFS](https://docs.rustfs.com/) 1.0.7 (`rustfs`)             | `rustfs`, `plugin-store-account` | The S3-compatible object store (`apps/api/src/libs/s3/`): Synapse's media, the plugin packages and plugins' stored values.                                                               | Synapse (`synapse-media`), the API's delete-only media key (`media-delete`), the package store (`plugin-store`). | `rustfs-data`. Buckets: `unset`, `synapse-media`, `plugin-packages`, `picture-cache`, `plugin-data` (`bootstrap/buckets.json`).                                                |
+| Software                                                        | Container(s)                     | Why we use it                                                                                                                                                                            | Talks to it                                                                                                      | Data it holds                                                                                                                   |
+| --------------------------------------------------------------- | -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| [Postgres](https://www.postgresql.org/docs/18/) 18 (`postgres`) | `postgres`                       | The one server every Unset service with a database uses, each with its own database and role. The environment's init script creates them on first start of an empty volume.              | The API and its processes, the indexer and the chat door (`data`).                                               | `postgres-data`.                                                                                                                |
+| [Valkey](https://valkey.io/docs/) 9.2.2 (`valkey`)              | `valkey`, `valkey-queue`         | `valkey` is the cache (picture drafts, check verdicts), nothing on disk. `valkey-queue` keeps the background jobs and limits in an append-only file, written to disk before each answer. | The API, web (cache); the API (queue), on `data`.                                                                | `valkey-queue-data`: the append-only file.                                                                                      |
+| [RustFS](https://docs.rustfs.com/) 1.0.7 (`rustfs`)             | `rustfs`, `plugin-store-account` | The S3-compatible object store (`apps/api/src/libs/s3/`): Synapse's media, the plugin packages and plugins' stored values.                                                               | Synapse (`synapse-media`), the API's delete-only media key (`media-delete`), the package store (`plugin-store`). | `rustfs-data`. Buckets: `unset`, `synapse-media`, `plugin-packages`, `picture-cache`, `plugin-data` (`bootstrap/buckets.json`). |
 
-`openfga/create-store.ts` creates the OpenFGA store. `rustfs/plugin-store/` and `rustfs/plugin-data/` hold the account
+`rustfs/plugin-store/` and `rustfs/plugin-data/` hold the account
 script and policies that give the API and the publisher their own keys ([RustFS instructions](services/rustfs/AGENTS.md)).
 
 ### ozone, searxng, smokescreen, mailpit
@@ -90,13 +89,13 @@ script and policies that give the API and the publisher their own keys ([RustFS 
 
 Our own deployables. The API's image also runs the other processes; each is one service with its own command.
 
-| Container          | What it is                                                                           | Talks to it / data                                                                                           |
-| ------------------ | ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------ |
-| `api`, `migrate`   | `apps/api`; `migrate` runs `packages/db`'s migration command once and ends.          | Web and the processes below (`app`, mutual TLS); Postgres, Valkey, OpenFGA, RustFS, SearXNG, PDS and others. |
-| `indexer`          | The API's image with `src/indexer.ts`: writes Tap's records into the AppView tables. | Tap and Postgres (`index`, `data`), as role `indexer`.                                                       |
-| `plugin-runner`    | `apps/plugin-runner`: each plugin run in its own workerd process, no network.        | Only the API (`plugins`).                                                                                    |
-| `image-worker`     | `apps/image-worker` decodes pictures.                                                | The API alone (`images`, mutual TLS).                                                                        |
-| `web`, `chat-door` | `apps/web`; `apps/chat-door`, unset.cc's door.                                       | Traefik (`web-edge`, `edge`), the API and Postgres.                                                          |
+| Container          | What it is                                                                           | Talks to it / data                                                                                  |
+| ------------------ | ------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------- |
+| `api`, `migrate`   | `apps/api`; `migrate` runs `packages/db`'s migration command once and ends.          | Web and the processes below (`app`, mutual TLS); Postgres, Valkey, RustFS, SearXNG, PDS and others. |
+| `indexer`          | The API's image with `src/indexer.ts`: writes Tap's records into the AppView tables. | Tap and Postgres (`index`, `data`), as role `indexer`.                                              |
+| `plugin-runner`    | `apps/plugin-runner`: each plugin run in its own workerd process, no network.        | Only the API (`plugins`).                                                                           |
+| `image-worker`     | `apps/image-worker` decodes pictures.                                                | The API alone (`images`, mutual TLS).                                                               |
+| `web`, `chat-door` | `apps/web`; `apps/chat-door`, unset.cc's door.                                       | Traefik (`web-edge`, `edge`), the API and Postgres.                                                 |
 
 `unset/plugin-store/publish.ts` is described in [Plugin store](#plugin-store). The simulated testers (`personas-*`, from
 `apps/personas`) are staging only and defined in `environments/staging/unset.override.yaml`.
@@ -144,8 +143,8 @@ Staging's PLC fall-through: `overlay.ts` (run by the Bun image) answers reads fr
 
 ## test/
 
-`test/health` holds a small compose stack and the tests for the indexer's health check and
-OpenFGA's metrics flags (`health.test.ts`), and `staging-ports.test.ts`, which checks staging's flattened file: no service
+`test/health` holds a small compose stack and the tests for the indexer's health check
+(`health.test.ts`), and `staging-ports.test.ts`, which checks staging's flattened file: no service
 publishes a host port and the indexer keeps its health check.
 
 `test/atproto` runs staging's own PDS, Tap, migrations and indexer from that flattened file, closed off from the
@@ -174,7 +173,7 @@ file and guide that staging reuses.
 
 The browser end-to-end tests run against [environments/chatbrowser](environments/chatbrowser/up.sh), a separate stack
 that makes its own secrets in `environments/chatbrowser/secrets` (ignored by git). Its `new-secrets.sh` creates only the
-files that are missing and prints no value. The tests that need only Postgres, OpenFGA, Valkey and RustFS use the
+files that are missing and prints no value. The tests that need only Postgres, Valkey and RustFS use the
 disposable services in the root `compose.yaml`.
 
 ## Run the real-PDS check

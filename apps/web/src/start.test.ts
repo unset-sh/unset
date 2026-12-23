@@ -4,6 +4,7 @@ import { cpSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } fr
 import { connect } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { afterEach, describe, expect, test } from "vitest";
 import { type ApiAnswer, problem, spawnWeb, startApi, startWeb, WEB } from "./test/built-web.ts";
 import { AGENT_PATHS } from "#lib/server/agents/paths.ts";
@@ -124,6 +125,16 @@ describe("stopping", () => {
     expect((await inFlight)?.status).toBe(404);
     expect(await web.exited).toBe(0);
   });
+
+  // The API finishes what it has begun for 20 seconds, so web waits as long for its answer.
+  test("a slow request is still answered after ten seconds", async () => {
+    const { web, inFlight, answer } = await busy();
+    web.terminate();
+    await sleep(11_000);
+    answer(problem(404, "not_found"));
+    expect((await inFlight)?.status).toBe(404);
+    expect(await web.exited).toBe(0);
+  }, 30_000);
 
   test("a request that never ends is cut after the grace period, and the process exits 1", async () => {
     const { web, inFlight } = await busy({ SHUTDOWN_GRACE_MS: "1000" });

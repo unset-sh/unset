@@ -124,7 +124,7 @@ describe("this repository", () => {
           "@unset-sh/server-kit",
         ],
       ],
-      ["authz", ["@unset-sh/plugin-contract"]],
+      ["authz", []],
       ["avatar", []],
       ["brand", []],
       ["card-grid", []],
@@ -193,7 +193,7 @@ describe("this repository", () => {
     expect(sorted(affectedIds(["packages/ui/src/lib/utils.ts"], workspaces))).toEqual(["chat", "ui", "web"]);
     expect(sorted(affectedIds(["apps/api/src/main.ts"], workspaces))).toEqual(["api", "web"]);
     expect(sorted(affectedIds(["apps/api/package.json"], workspaces))).toEqual(["api", "web"]);
-    expect(sorted(affectedIds(["packages/authz/model/auth.fga"], workspaces))).toEqual(["api", "authz", "web"]);
+    expect(sorted(affectedIds(["packages/authz/src/visibility.ts"], workspaces))).toEqual(["api", "authz", "web"]);
     expect(sorted(affectedIds(["packages/db/src/index.ts"], workspaces))).toEqual([
       "api",
       "chat",
@@ -208,7 +208,6 @@ describe("this repository", () => {
     ]);
     expect(sorted(affectedIds(["packages/lexicons/src/index.ts"], workspaces))).toEqual([
       "api",
-      "authz",
       "hello",
       "lexicons",
       "plugin-contract",
@@ -218,7 +217,6 @@ describe("this repository", () => {
     ]);
     expect(sorted(affectedIds(["packages/lexicons/lexicons/sh/unset/card.json"], workspaces))).toEqual([
       "api",
-      "authz",
       "hello",
       "lexicons",
       "plugin-contract",
@@ -239,17 +237,7 @@ describe("this repository", () => {
     expect(sorted(affectedIds(["README.md", "scripts/affected-workspaces.ts"], workspaces))).toEqual([]);
     expect(
       sorted(affectedIds(["packages/rendering/src/render.ts", "packages/lexicons/src/index.ts"], workspaces)),
-    ).toEqual([
-      "api",
-      "authz",
-      "hello",
-      "lexicons",
-      "plugin-contract",
-      "plugin-runner",
-      "plugin-sdk",
-      "rendering",
-      "web",
-    ]);
+    ).toEqual(["api", "hello", "lexicons", "plugin-contract", "plugin-runner", "plugin-sdk", "rendering", "web"]);
   });
 
   test("a path another workspace reads by file path rechecks that workspace too", () => {
@@ -371,7 +359,6 @@ describe("script output", () => {
         "bun run --if-present --filter '@unset-sh/seal^...' generate && bun run --filter @unset-sh/seal check && bun test --coverage --coverage-dir packages/seal/coverage packages/seal && bun scripts/coverage-floor.ts seal",
       "timeout-minutes": 10,
       "postgres-image": "",
-      "openfga-image": "",
       "valkey-image": "",
     });
   });
@@ -479,7 +466,7 @@ describe("ci.yml", () => {
     expect(workspaces).toContain("if: needs.changes.outputs.any == 'true'");
     expect(workspaces).toContain("include: ${{ fromJSON(needs.changes.outputs.matrix) }}");
     expect(workspaces).toContain("fail-fast: false");
-    for (const input of ["command", "timeout-minutes", "postgres-image", "openfga-image", "valkey-image"]) {
+    for (const input of ["command", "timeout-minutes", "postgres-image", "valkey-image"]) {
       expect(workspaces).toContain(`${input}: \${{ matrix['${input}'] }}`);
     }
     for (const key of ["CHANGES", "ROOT", "SCAN", "TRAEFIK", "WORKSPACES", "WORKSPACES_AFFECTED"]) {

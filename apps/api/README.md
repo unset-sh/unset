@@ -9,7 +9,7 @@ Web is the only caller, on the private network. What each operation does is in
 
 ## Responsibility
 
-This is today's layout. Folders, workers and OpenFGA are replaced step by step, and each stays the rule until its row
+This is today's layout. Folders and workers are replaced step by step, and each stays the rule until its row
 lands ([what changes, and when](../../docs/current-status.md#rules-that-are-changing)).
 
 The server is the product's operations, shared by web and future clients. Private implementations stay behind
@@ -33,11 +33,11 @@ index and builds nothing else.
 | --------------------------------------------------------------- | -------------------------------------------------------- |
 | Product domains and operations, including identity and profiles | Product concepts, authorization and observable results   |
 | The internal service contract and its drift checks              | Operations web can call; web does not import this folder |
-| AT Protocol, Postgres, OpenFGA and other server adapters        | Technology details behind domain-owned ports             |
+| AT Protocol, Postgres and other server adapters                 | Technology details behind domain-owned ports             |
 | Process entry and the server image                              | Explicit composition, separate roles and credentials     |
 
 Product queries use Bun's `SQL` client. Better Auth's tables use their own Bun `SQL` pool through Drizzle, as the role
-`backend_auth`. Who may do what goes through `@unset-sh/authz` (`may()`). Protocol records are validated with
+`backend_auth`. Who may do what goes through `may()` (`src/shared/authz`). Protocol records are validated with
 `@unset-sh/lexicons`.
 
 HTTP routes live in `src/modules/<feature>/`: `index.ts` is the Elysia controller, `model.ts` its schemas,

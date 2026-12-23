@@ -106,6 +106,8 @@ function world(options: { restore?: () => never; answer?: (path: string) => Resp
     store: createProfileStore(pdsCall),
     handleOf: async () => options.handle,
     now: () => NOW,
+    // The gate in front of a first profile is wiring/profile-setup.integration.test.ts's.
+    privateSpace: () => Promise.resolve({ ok: true }),
     official: () => false,
     // The one draft there is: a WebP whose only byte uploads as BLOB_CIDS[4].
     pictures: {

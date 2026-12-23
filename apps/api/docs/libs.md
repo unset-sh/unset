@@ -6,7 +6,7 @@ params:
   doc_kind: explanation
 ---
 
-`src/libs/` holds our adapters to outside systems: Postgres, OpenFGA, Valkey, mail, the PDS, the chat homeserver and
+`src/libs/` holds our adapters to outside systems: Postgres, Valkey, mail, the PDS, the chat homeserver and
 the rest. Ports and adapters calls them adapters; Elysia's project layout calls the folder `libs`. Each folder keeps a
 short header saying what it is for. This page holds the longer explanations behind some of them, how shared clients are
 registered, and the rule every queue between services follows.
@@ -337,6 +337,9 @@ returns after the commit.
   lists the due ones there, by Postgres's clock, and enqueues each.
 - **`concurrency`** is how many runs, each for another id, one API copy has under way: one unless given.
 - **`once`** makes the id one delivery: while its job waits, runs or is kept as finished, asking again changes nothing.
+  No time is guaranteed. A job that was done is kept for 15 minutes or until 120,000 others are done, one that gave up for
+  a day or until 100 others gave up, and a queue that lost its data has forgotten both. After that the same id runs again,
+  so an effect that must not repeat is held off in Postgres.
 - **One run per id at a time,** across API copies. The exception is a worker that lost Valkey for over 30 seconds: another
   takes its job over while the first may still be busy, which is why a run is safe to repeat.
 - **Attempts** count starts, so a job that kills its process stops too. A new request starts a new count: a feature that
@@ -345,11 +348,14 @@ returns after the commit.
   and cause stay out, because a database error can hold a member's data.
 - **`jobsExhausted`** counts the jobs that gave up in the last 24 hours, at most 100 of each kind. A later success does not
   lower it. The health answer waits a second for it at most, then leaves it out.
-- **Shutdown** aborts the runs and waits up to five seconds, before the process ends. The job is done by the other copy
-  or after the restart.
+- **Shutdown** comes in two parts. `stopWork` aborts the runs and waits up to five seconds; the job is done by the other
+  copy or after the restart. `stop` leaves the queue once the last request has ended, so one that finishes meanwhile can
+  still ask for a job. A plugin event under way to the queue is waited for, as no row holds it.
 
 BullMQ needs [ioredis](https://github.com/redis/ioredis), because Bun's client gives up after about 30 seconds without a
-server. Nothing else uses it. A finished job is kept for 15 minutes, at most 120,000 of them, and the last 100 failed ones.
+server. Nothing else uses it. A finished job is kept for 15 minutes, at most 120,000 of them, and a failed one for a
+day, at most 100 of each kind. Every minute the API removes what is older, the queue's own events too: a job names a
+member, and BullMQ removes an old one only when another ends.
 [`jobs.integration.test.ts`](../src/libs/valkey/jobs.integration.test.ts) holds these rules against a real Valkey and
 Postgres.
 
@@ -498,8 +504,8 @@ for each device. Each token lives only for the call that uses it.
 
 ## Page work
 
-Some of what a page needs happens in other places than Postgres: at the member's PDS, in their audiences' spaces, and in
-OpenFGA. A request does it at once when it can. What is left goes to the job `page` (`wiring/page-job.ts`), which works
+Some of what a page needs happens in other places than Postgres: at the member's PDS and in
+their audiences' spaces. A request does it at once when it can. What is left goes to the job `page` (`wiring/page-job.ts`), which works
 inside the API.
 
 Three tables remember what is left; the queue holds DIDs and nothing else.
@@ -542,15 +548,15 @@ flowchart TD
 - **The page's lock is held throughout** (`shared/documents/page-lease.ts`), with two connections of its own per API copy,
   so page jobs never take a request's. A process that lost the lock is refused by the
   [spaces' fence](../../../docs/decisions/0024-a-fence-orders-writes-to-a-members-spaces.md).
-- **What one try does** (`modules/page/page-job.ts` `syncPage`): it copies the level Postgres holds to OpenFGA when that
-  narrows the page, finishes unfinished changes, brings both stores to the level the page record holds, moves the cards
+- **What one try does** (`modules/page/page-job.ts` `syncPage`): it finishes unfinished changes, records the level
+  the page record holds, moves the cards
   that level puts elsewhere, reading public pictures through the same Ozone check as the API, and publishes the audiences'
   copies when a card moved or a publication is owed.
 - **The page record is read from the public repo** when the member's grant does not read it. A page nobody can read keeps
   its level for a day from the first try that failed (`unread_since`). Then it is closed to everyone but its owner
   (`page.closed_unread`) until it can be read.
-- **Recording a level queues the page beforehand,** due a minute later, and takes that back once both stores have the
-  level (`wiring/authz.ts`, `page-changes.ts` `ahead` and `finished`), unless anything else queued the page.
+- **A level is recorded in one statement** (`libs/postgres/authorizer.ts`), and the later read of the page record wins. A
+  level whose own record has not confirmed it opens the page to nobody else.
 - **A look that fails** is logged as `page.look_failed` and is not counted in `jobsExhausted`: the next one is five
   seconds away.
 - **Everyone is looked at once a day** (03:30 UTC) and at each start: every signed-in member's page is queued, so
@@ -672,10 +678,15 @@ flowchart LR
 
 - **The job's id is the event:** its name, its time, the plugin, the installation's version and the member. No permission,
   value or profile text travels in it. `once: true` makes the id one delivery: asking for it again while it waits, runs
-  or is kept as finished adds none.
+  or is kept as finished adds none. That memory is the queue's and [ends](#background-jobs-libsvalkeyjobsts).
 - **A queued event is tried several times and may arrive more than once.** After the fifth start that could not finish it
   is given up, which `jobs.exhausted` logs. A process that stops after the plugin finished, but before the queue noted it,
   leaves the job to run again, so a plugin can see a finished event twice. `docs/plugins.md` tells authors.
+- **A notice is not sent twice for one event,** which is what a member would see of a repeated run. A notice without a
+  `dedupeKey` is stored under the event, its time and its place among the run's notices, and Postgres keeps the first. One
+  with a `dedupeKey` replaces the earlier one, so it stays one entry but is unseen again. A notice the member dismissed
+  before the repeat comes back, as its row is gone. A repeated bookmark is the same record; stored values are the plugin's
+  own to keep right.
 - **An event is for one installation.** The job runs only while the installation still has the version the event was
   raised for. A plugin removed and installed again, or saved with other permissions, never gets an older event.
 - **Permission is read when the job runs,** and every call the plugin makes is checked against the installation the run
