@@ -175,7 +175,16 @@ export function createAuth(options: AuthOptions) {
     baseURL: options.webOrigin,
     secret: options.secret?.reveal(),
     secrets: options.secrets?.reveal(),
-    database: drizzleAdapter(options.database.db, { provider: "pg", schema, schemaName: "auth", camelCase: true }),
+    // `transaction`: Better Auth writes the user and their atproto account together, and deletes them together. Without
+    // it each statement stands alone, and a stop between two leaves a user that no sign-in reaches and that keeps its
+    // address from the next one. Its `after` hooks run once the transaction is over, so one may use another connection.
+    database: drizzleAdapter(options.database.db, {
+      provider: "pg",
+      schema,
+      schemaName: "auth",
+      camelCase: true,
+      transaction: true,
+    }),
     trustedOrigins: [options.webOrigin],
     emailAndPassword: { enabled: false },
     // Account deletion is Better Auth's `deleteUser`, with a delete token accounts.ts mints after the route's fresh

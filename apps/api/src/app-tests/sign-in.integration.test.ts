@@ -27,6 +27,7 @@ import { createMemberExport } from "../libs/postgres/member-export.ts";
 import { createMemberRows } from "../libs/postgres/member-rows.ts";
 import { createErasedMembers } from "../libs/postgres/erased-members.ts";
 import {
+  createAccountlessSweep,
   createErasureRetry,
   createSessionsEnd,
   createSignUpSweep,
@@ -1892,6 +1893,76 @@ describe("deleting the account", () => {
     expect(await erasedRow()).toBe("1");
     expect(await pendingRow(DID_C)).toBe("0");
     expect(await retryIn(3 * 60)()).toBe(0);
+  });
+
+  describe("stopped between the account row and the user row", () => {
+    /** Runs `work` while the database refuses `event` on `table`, as when the process stops right before it. */
+    async function refusing(event: "INSERT" | "DELETE", table: string, work: () => Promise<unknown>) {
+      await admin(`
+        CREATE FUNCTION public.stopped() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'stopped'; END $$;
+        CREATE TRIGGER stopped BEFORE ${event} ON ${table} FOR EACH ROW EXECUTE FUNCTION public.stopped()`);
+      try {
+        await work();
+      } finally {
+        await admin(`DROP TRIGGER stopped ON ${table}; DROP FUNCTION public.stopped()`);
+      }
+    }
+    const usersOf = (did: Did) => admin(`SELECT count(*) FROM auth."user" WHERE email = '${placeholderEmail(did)}'`);
+    /** What a copy of the API that wrote the two one by one left behind. */
+    const loseAccount = (userId: string) => admin(`DELETE FROM auth.account WHERE "userId" = '${userId}'`);
+    afterEach(() => signOutEverywhere(DID_C));
+
+    test("a deletion keeps both, and the retry deletes them; then the member can sign up again", async () => {
+      const token = await signIn(DID_C);
+      const userId = await userIdOf(DID_C);
+      await refusing("DELETE", 'auth."user"', () => remove(token));
+      expect(await userIdOf(DID_C)).toBe(userId);
+      expect(await retryErasures()).toBe(1);
+      expect(await usersOf(DID_C)).toBe("0");
+      expect(await pendingRow(DID_C)).toBe("0");
+      await signIn(DID_C);
+      expect(await userIdOf(DID_C)).not.toBe(userId);
+    });
+
+    test("a sign-up keeps neither, and the next sign-in makes the account", async () => {
+      expect(await usersOf(DID_C)).toBe("0");
+      await refusing("INSERT", "auth.account", () => refusedSignIn(DID_C));
+      expect(await usersOf(DID_C)).toBe("0");
+      expect(await whoami(await signIn(DID_C))).toBe(DID_C);
+    });
+
+    test("the retry deletes the user its erasure names, also when the account row is gone, and is done only then", async () => {
+      const token = await signIn(DID_C);
+      const userId = await userIdOf(DID_C);
+      await refusing("DELETE", 'auth."user"', () => remove(token));
+      await loseAccount(userId);
+      await refusing("DELETE", 'auth."user"', async () => expect(await retryErasures()).toBe(0));
+      expect([await usersOf(DID_C), await pendingRow(DID_C)]).toEqual(["1", "1"]);
+      expect(await retryIn(3 * 60)()).toBe(1);
+      expect([await usersOf(DID_C), await pendingRow(DID_C)]).toEqual(["0", "0"]);
+    });
+
+    test("a user nothing else names is found and deleted with all that hangs on it; one with an account, a new one and one an erasure names stay", async () => {
+      await signIn(DID_C);
+      const userId = await userIdOf(DID_C);
+      await admin(`INSERT INTO auth."twoFactor" ("userId", secret, "backupCodes") VALUES ('${userId}', 's', 'b')`);
+      const sweep = createAccountlessSweep({ database: authDatabaseOf(), erased: erasedMembers });
+      const aged = () =>
+        admin(`UPDATE auth."user" SET "createdAt" = now() - interval '2 hours' WHERE id = '${userId}'`);
+      await aged();
+      expect(await sweep()).toBe(0);
+      await loseAccount(userId);
+      await admin(`UPDATE auth."user" SET "createdAt" = now() WHERE id = '${userId}'`);
+      expect(await sweep()).toBe(0);
+      await aged();
+      await admin(`INSERT INTO app.erasure_pending (did, next_at) VALUES ('${DID_C}', now())`);
+      expect(await sweep()).toBe(0);
+      await admin(`DELETE FROM app.erasure_pending WHERE did = '${DID_C}'`);
+      expect(await usersOf(DID_C)).toBe("1");
+      expect(await sweep()).toBe(1);
+      expect(await admin(`SELECT count(*) FROM auth."twoFactor" WHERE "userId" = '${userId}'`)).toBe("0");
+      expect(await whoami(await signIn(DID_C))).toBe(DID_C);
+    });
   });
 
   test("the retry never erases a member who signed up again after a finished erasure", async () => {

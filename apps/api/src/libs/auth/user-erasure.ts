@@ -2,7 +2,7 @@
 // (modules/account/erasure.ts), then their verification rows. Account deletion runs it in `deleteUser`'s
 // `beforeDelete` (better-auth.ts); the hourly retry runs it for an erasure that stopped part-way, then deletes the user,
 // whose foreign keys take its sessions, accounts, passkeys, two-factor rows and agent tokens and consents.
-import { and, asc, eq, gte, isNull, lt, sql } from "drizzle-orm";
+import { and, asc, eq, gte, isNull, lt, notExists, notInArray, sql } from "drizzle-orm";
 import type { ErasedMember, ErasureId } from "../../modules/account/contracts.ts";
 import type { ErasedMembers, ErasureKind } from "../../modules/account/erasure.ts";
 import { ABANDONED_AFTER, ErasureIncomplete } from "../../modules/account/erasure.ts";
@@ -18,7 +18,7 @@ import {
   forgetVerifications,
   stepUpKey,
 } from "./better-auth.ts";
-import { PROVIDER_ID } from "./atproto-plugin.ts";
+import { placeholderEmail, PROVIDER_ID } from "./atproto-plugin.ts";
 import type { AuthDatabase } from "./database.ts";
 import { claimOfDeletion } from "./deletion-claim.ts";
 import * as schema from "@unset-sh/db/auth-schema";
@@ -30,10 +30,12 @@ const RETRIES_PER_RUN = 20;
 
 export type EraseRest = (member: ErasedMember, deadline: AbortSignal) => Promise<void>;
 
+/** An erasure on record, whose user may have lost the atproto account that says who they are. */
+type OnRecord = { readonly id: ErasureId; readonly did: Did };
+
 export function createUserErasure(database: AuthDatabase, eraseRest: EraseRest) {
   const { db } = database;
-  /** The member behind a Better Auth user: their DID from the atproto account, and every session id they have. */
-  async function memberOf(userId: string, erasure?: ErasureId): Promise<ErasedMember> {
+  async function didOf(userId: string): Promise<Did> {
     const [linked] = await db
       .select({ did: schema.account.accountId })
       .from(schema.account)
@@ -41,19 +43,24 @@ export function createUserErasure(database: AuthDatabase, eraseRest: EraseRest) 
     const did = parseDid(linked?.did ?? "");
     // Every user is created with its atproto account (atproto-plugin.ts `atprotoCallback`); one without is refused.
     if (did === null) throw new Error("erase: the user has no atproto account");
+    return did;
+  }
+  /** The member behind a Better Auth user, with every session id they have. */
+  async function memberOf(userId: string, begun?: OnRecord): Promise<ErasedMember> {
+    const did = begun?.did ?? (await didOf(userId));
     const sessions = await db
       .select({ id: schema.session.id })
       .from(schema.session)
       .where(eq(schema.session.userId, userId));
-    return { userId, did, sessionIds: sessions.map((row) => row.id), ...(erasure && { erasure }) };
+    return { userId, did, sessionIds: sessions.map((row) => row.id), ...(begun && { erasure: begun.id }) };
   }
   /**
    * Erases everything about the user but the user row, within ERASE_DEADLINE_MS and `signal`; throws ErasureIncomplete
-   * naming the step that did not finish. `erasure` is the one on record when the retry runs it.
+   * naming the step that did not finish. `begun` is the erasure on record when the retry runs it.
    */
-  return async function eraseUser(userId: string, signal?: AbortSignal, erasure?: ErasureId): Promise<void> {
-    const { request } = erasure === undefined ? claimOfDeletion() : {};
-    const member = { ...(await memberOf(userId, erasure)), ...(request !== undefined && { request }) };
+  return async function eraseUser(userId: string, signal?: AbortSignal, begun?: OnRecord): Promise<void> {
+    const { request } = begun === undefined ? claimOfDeletion() : {};
+    const member = { ...(await memberOf(userId, begun)), ...(request !== undefined && { request }) };
     const deadline = AbortSignal.timeout(ERASE_DEADLINE_MS);
     await eraseRest(member, signal === undefined ? deadline : AbortSignal.any([signal, deadline]));
     // Registration challenges last five minutes and are not looked for here.
@@ -102,6 +109,7 @@ export function createErasureRetry({ database, eraseUser, erased, log, now = () 
    * The DID's user, with whether it is another than the erasure is about or (for an abandoned sign-up) came back since.
    * An erasure that names no user is told by the time, which the API's clock wrote on one side and Postgres's on the
    * other. shortcut: that goes once no such row is left (none is older than a day or two, unless its tries keep failing).
+   * A deletion's user is found by the erasure as well when their account row is gone, so it is done only without them.
    */
   const userOf = async (
     did: Did,
@@ -112,7 +120,11 @@ export function createErasureRetry({ database, eraseUser, erased, log, now = () 
       .from(schema.user)
       .innerJoin(schema.account, eq(schema.account.userId, schema.user.id))
       .where(and(eq(schema.account.providerId, PROVIDER_ID), eq(schema.account.accountId, did)));
-    if (user === undefined) return null;
+    if (user === undefined) {
+      if (kind !== "deletion" || userId === null) return null;
+      const [left] = await db.select({ id: schema.user.id }).from(schema.user).where(eq(schema.user.id, userId));
+      return left === undefined ? null : { id: left.id, back: false };
+    }
     if (userId === null ? user.createdAt >= since : user.id !== userId) return { id: user.id, back: true };
     if (kind === "deletion") return { id: user.id, back: false };
     return { id: user.id, back: !user.abandoned };
@@ -148,7 +160,7 @@ export function createErasureRetry({ database, eraseUser, erased, log, now = () 
           if (user === null) return "done";
           if (user.back) return "returned";
           try {
-            await eraseUser(user.id, AbortSignal.any([signal, held]), id);
+            await eraseUser(user.id, AbortSignal.any([signal, held]), { id, did });
             held.throwIfAborted();
             if (!(await deleteUser(user.id, erasure.kind))) return "returned";
             finished += 1;
@@ -164,6 +176,43 @@ export function createErasureRetry({ database, eraseUser, erased, log, now = () 
         .catch(() => log.warn("account.erasure_retry_failed", { reason: "queue" }));
     }
     return finished;
+  };
+}
+
+/** How old a user is before a missing account is no sign-up under way: a copy from before may write the two one by one. */
+const ACCOUNTLESS_AFTER = "1 hour";
+
+/**
+ * Deletes the users without an atproto account, and through its foreign keys all that hangs on them. Nobody can sign in
+ * to one, and its address keeps that member from signing up. None is made any more (better-auth.ts `transaction`); what
+ * a copy from before left is found here. Such a user stores nothing under a DID: a sign-up stopped before its account
+ * has done nothing yet, and a deletion erased the rest before it took the account. One whose erasure is on record is
+ * left to its retry, which also says when that is done. Answers how many it deleted.
+ */
+export function createAccountlessSweep({
+  database: { db },
+  erased,
+}: {
+  readonly database: AuthDatabase;
+  readonly erased: Pick<ErasedMembers, "queued">;
+}) {
+  return async (): Promise<number> => {
+    const pending = (await erased.queued()).flatMap((did) => parseDid(did) ?? []).map(placeholderEmail);
+    const account = db
+      .select({ one: sql`1` })
+      .from(schema.account)
+      .where(and(eq(schema.account.userId, schema.user.id), eq(schema.account.providerId, PROVIDER_ID)));
+    const gone = await db
+      .delete(schema.user)
+      .where(
+        and(
+          lt(schema.user.createdAt, sql`now() - ${ACCOUNTLESS_AFTER}::interval`),
+          notExists(account),
+          notInArray(schema.user.email, pending),
+        ),
+      )
+      .returning({ id: schema.user.id });
+    return gone.length;
   };
 }
 
