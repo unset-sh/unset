@@ -1,14 +1,14 @@
 // Plugins' stored values in RustFS (bucket plugin-data, deploy/services/rustfs/plugin-data), one object per plugin and member
 // under the plugin's own prefix, `<plugin>/<member DID>.json`, read and written with the API's own key,
 // `plugin-data-api`, whose policy is get, put and delete on that bucket and nothing else. Plugins never hold a key or
-// a URL to it: Core reads and writes for them (domains/plugins). Bun's S3Client only signs (presign); each request
+// a URL to it: Core reads and writes for them (modules/plugins). Bun's S3Client only signs (presign); each request
 // goes through the egress guard's fetch, held to the store's one origin.
 //
 // A write sent and then given up on may still reach the store after the values were removed. So each write replaces the
 // one copy it read (`If-Match` with its ETag), and the first replaces an empty object made for it; the store refuses a
 // write whose copy is gone. Every object holds a random mark, so no two copies ever have the same ETag.
 import { S3Client } from "bun";
-import type { PluginData } from "../../domains/plugins/index.ts";
+import type { PluginData } from "../../modules/plugins/broker.ts";
 import { internalPolicy, type Fetch, type Policy } from "../egress/index.ts";
 import type { Secret } from "@unset-sh/server-kit";
 

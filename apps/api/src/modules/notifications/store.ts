@@ -15,7 +15,7 @@ export type NoticePermission = {
   readonly did: Did;
   readonly plugin: string;
   readonly operation: string;
-  /** The installation's version (domains/plugins HeldInstallation). */
+  /** The installation's version (modules/plugins HeldInstallation). */
   readonly version: string;
 };
 

@@ -3,7 +3,7 @@
 import { describe, expect, test } from "bun:test";
 import { P256Keypair } from "@atproto/crypto";
 import { spacesOf } from "../../modules/account/export.ts";
-import { createGraph, type GraphPorts } from "../../domains/graph/graph.ts";
+import { createGraph, type GraphPorts } from "../../modules/graph/graph.ts";
 import type { Did } from "../../shared/identity/index.ts";
 import type { Logger } from "../../shared/log/index.ts";
 import { boundAtprotoFetch } from "./bounded-fetch.ts";

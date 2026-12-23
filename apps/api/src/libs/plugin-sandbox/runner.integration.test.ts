@@ -14,9 +14,9 @@ import {
   type InstallationState,
   type InstallationStore,
   type PluginRunner,
-} from "../../domains/plugins/index.ts";
+} from "../../modules/plugins/broker.ts";
 import { Secret } from "@unset-sh/server-kit";
-import { heldAs } from "../../domains/plugins/test-ports.ts";
+import { heldAs } from "../../modules/plugins/test-ports.ts";
 import { createLogger } from "../../shared/log/index.ts";
 import { lexiconCheckedCall } from "../../shared/xrpc-output.ts";
 import { createOpenFgaAuthz } from "../openfga/index.ts";

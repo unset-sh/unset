@@ -6,7 +6,7 @@ import { createPreferences } from "./modules/preferences/preferences.ts";
 import { MAX_PREFERENCES_BODY_BYTES } from "./modules/preferences/model.ts";
 import { MAX_UPLOAD_BYTES } from "./modules/image/model.ts";
 import { API_IDLE_TIMEOUT_S, MAX_REQUEST_BODY_BYTES, apiListen, createServer } from "./serve.ts";
-import { PLUGIN_RUN_TIMEOUT_MS, RUN_GRACE_MS } from "./domains/plugins/index.ts";
+import { PLUGIN_RUN_TIMEOUT_MS, RUN_GRACE_MS } from "./modules/plugins/broker.ts";
 import { readiness, testClients } from "./libs/testing/index.ts";
 import { testDeps, WEB_ORIGIN } from "./app-tests/test-deps/index.ts";
 

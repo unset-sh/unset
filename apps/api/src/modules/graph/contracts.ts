@@ -1,5 +1,5 @@
-// What the graph routes call (src/domains/graph/graph.ts `createGraph`). No Elysia here.
-import type { Failure, Graph } from "../../domains/graph/graph.ts";
+// What the graph routes call (src/modules/graph/graph.ts `createGraph`). No Elysia here.
+import type { Failure, Graph } from "./graph.ts";
 
 /** Why a graph call did not work; chat answers its lookups with the same words. */
 export type { Failure };
