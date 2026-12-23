@@ -23,6 +23,26 @@ spec:
       # As the official image's initdb, which every environment's data was made with.
       localeCollate: en_US.utf8
       localeCType: en_US.utf8
+      # Every login may take any advisory lock until the superuser takes that back, which counts for one database and
+      # those made from it. The operator makes `migrator`, runs this in template1, then makes `unset` from it
+      # (packages/db/src/advisory-locks.ts, which has a test on this text). It runs for a new cluster only:
+      # close-advisory-locks.sql is for a database that exists.
+      postInitTemplateSQL:
+        - >-
+          REVOKE EXECUTE ON FUNCTION pg_advisory_lock(bigint), pg_advisory_lock(integer, integer),
+          pg_advisory_lock_shared(bigint), pg_advisory_lock_shared(integer, integer),
+          pg_advisory_xact_lock(bigint), pg_advisory_xact_lock(integer, integer),
+          pg_advisory_xact_lock_shared(bigint), pg_advisory_xact_lock_shared(integer, integer),
+          pg_try_advisory_lock(bigint), pg_try_advisory_lock(integer, integer),
+          pg_try_advisory_lock_shared(bigint), pg_try_advisory_lock_shared(integer, integer),
+          pg_try_advisory_xact_lock(bigint), pg_try_advisory_xact_lock(integer, integer),
+          pg_try_advisory_xact_lock_shared(bigint), pg_try_advisory_xact_lock_shared(integer, integer)
+          FROM PUBLIC
+        - >-
+          GRANT EXECUTE ON FUNCTION pg_try_advisory_lock(bigint), pg_advisory_xact_lock(bigint),
+          pg_advisory_xact_lock(integer, integer), pg_advisory_xact_lock_shared(integer, integer),
+          pg_try_advisory_xact_lock(bigint) TO migrator WITH GRANT OPTION
+        - REVOKE CONNECT ON DATABASE postgres, template1 FROM PUBLIC
       postInitApplicationSQL:
         - ALTER ROLE migrator NOSUPERUSER NOCREATEDB CREATEROLE NOREPLICATION NOBYPASSRLS
         - REVOKE ALL ON DATABASE unset FROM PUBLIC

@@ -3,7 +3,8 @@
 // And what no process may take back: that a member deleted their account.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { SQL } from "bun";
-import { MIGRATIONS, migrate } from "./migrate.ts";
+import { LOCK_FUNCTIONS, LOCK_RIGHTS, SPARE_DATABASES } from "./advisory-locks.ts";
+import { MIGRATIONS, MIGRATE_LOCK_ID, migrate } from "./migrate.ts";
 import { createMigrateLogger } from "./migrate-log.ts";
 import { startTestPostgres, type TestPostgres } from "./test-database.ts";
 
@@ -29,8 +30,8 @@ const CHANGES = [
 ] as const;
 
 /** What Postgres says to `statement` as `role`: `allowed`, or the SQLSTATE it refused with. */
-async function answerTo(role: (typeof ROLES)[number], statement: string): Promise<unknown> {
-  const client = new SQL({ adapter: "postgres", ...(await postgres.connectionAs(database, role)), max: 1 });
+async function answerTo(role: (typeof ROLES)[number], statement: string, where = database): Promise<unknown> {
+  const client = new SQL({ adapter: "postgres", ...(await postgres.connectionAs(where, role)), max: 1 });
   try {
     return await client.unsafe(statement).then(
       () => "allowed",
@@ -59,6 +60,44 @@ describe.each(ROLES)("%s", (role) => {
 
   test.each(CHANGES)("is refused by Postgres when it %s", async (_what, statement) => {
     expect(await answerTo(role, statement)).toBe("42501");
+  });
+});
+
+describe("advisory locks", () => {
+  /** `SELECT <function>(…)` with a key no other test takes. */
+  const taking = (lock: string) => `SELECT ${lock.replace("integer, integer", "1, 1").replace("bigint", "1")}`;
+
+  test("are taken with sixteen functions, as Postgres lists them", async () => {
+    const listed = await postgres.sql(
+      database,
+      `SELECT proname || '(' || pg_get_function_identity_arguments(oid) || ')' FROM pg_proc
+        WHERE proname ~ 'advisory.*lock' AND proname !~ 'unlock' ORDER BY 1`,
+    );
+    expect(listed.split("\n").toSorted()).toEqual([...LOCK_FUNCTIONS].toSorted());
+  });
+
+  test.each(ROLES)("%s takes them only with the functions its work uses", async (role) => {
+    const allowed: string[] = [];
+    for (const lock of LOCK_FUNCTIONS) {
+      const answer = await answerTo(role, taking(lock));
+      if (answer === "allowed") allowed.push(lock);
+      else expect([lock, answer]).toEqual([lock, "42501"]);
+    }
+    expect(allowed.toSorted()).toEqual([...(LOCK_RIGHTS[role] ?? [])].toSorted());
+  });
+
+  test.each(ROLES)("%s holds none past its transaction, so it cannot stop the migrations", async (role) => {
+    expect(await answerTo(role, `SELECT pg_advisory_lock(${MIGRATE_LOCK_ID})`)).toBe("42501");
+    expect(await answerTo(role, `SELECT pg_try_advisory_lock(${MIGRATE_LOCK_ID})`)).toBe("42501");
+  });
+
+  test.each(ROLES)("%s cannot sign in to a database of the server's own and take them there", async (role) => {
+    for (const spare of SPARE_DATABASES) expect(await answerTo(role, "SELECT 1", spare)).toBe("42501");
+  });
+
+  test.each(["migrator", ...ROLES])("an idle session of %s ends by itself", async (role) => {
+    const settings = await postgres.sql(database, `SELECT unnest(rolconfig) FROM pg_roles WHERE rolname = '${role}'`);
+    expect(settings.split("\n")).toContain("idle_session_timeout=10min");
   });
 });
 

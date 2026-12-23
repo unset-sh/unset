@@ -97,6 +97,18 @@ about 31 seconds first. A database ahead of the release is accepted, so an older
 A database from before `ledger_read` (2026-12-22) reports `ledger_unreadable`, since that migration grants the reading.
 The chat door makes no such check.
 
+The same check reads who may take an advisory lock. Postgres gives that to every login, and only the superuser can take
+it back, so the step that makes the database does (`packages/db/src/advisory-locks.ts` lists the rights), and a migration
+gives each process its own:
+
+- **A login lacks a right its work needs:** `database.schema_refused` with `locks_refused`, exit 1.
+- **A login has more than it needs,** as in a database where the step did not run: the process logs the error
+  `database.locks_open` with the number of rights and starts. Run
+  [`close-advisory-locks.sql`](../../../deploy/services/postgres/close-advisory-locks.sql) there once, as the superuser.
+
+A migration that needs a lock function `migrator` does not hold fails with 42501: add it to the list, to the places its
+test names, and run the file on every database that exists.
+
 The runner lints local SQL before connecting, checks `current_user`, takes a session advisory lock, then
 compares applied hashes. It rejects an edited applied migration and a missing folder that sorts before
 an already-applied folder. If the database has every migration of this checkout and more, it reports

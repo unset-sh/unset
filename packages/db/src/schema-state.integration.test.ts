@@ -28,6 +28,28 @@ describe("schema state", () => {
     expect(await state(await postgres.migratedDatabase(), role)).toEqual({ ok: true, ahead: 0 });
   });
 
+  test.each([
+    ["everyone", "GRANT EXECUTE ON FUNCTION pg_advisory_lock(bigint) TO PUBLIC", 6],
+    ["a login that needs none", "GRANT EXECUTE ON FUNCTION pg_advisory_xact_lock(bigint) TO door", 1],
+  ])("a database where %s may take a lock is current, and says so", async (_who, grant, openLocks) => {
+    const database = await postgres.migratedDatabase();
+    await postgres.sql(database, grant);
+    expect(await state(database)).toEqual({ ok: true, ahead: 0, openLocks });
+  });
+
+  test("a database where a login may not take a lock it needs is refused", async () => {
+    const database = await postgres.migratedDatabase();
+    await postgres.sql(
+      database,
+      "REVOKE EXECUTE ON FUNCTION pg_advisory_xact_lock(integer, integer) FROM backend, backend_auth CASCADE",
+    );
+    await postgres.sql(
+      database,
+      "SET ROLE migrator; REVOKE EXECUTE ON FUNCTION pg_advisory_xact_lock(integer, integer) FROM backend, backend_auth",
+    );
+    expect(await state(database)).toEqual({ ok: false, reason: "locks_refused", count: 2 });
+  });
+
   test("a database missing the newest migration is behind", async () => {
     const database = await postgres.migratedDatabase();
     await postgres.sql(database, `DELETE FROM ${LEDGER} WHERE name = (SELECT max(name) FROM ${LEDGER})`);

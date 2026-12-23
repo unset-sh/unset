@@ -54,6 +54,8 @@ const EVENTS = [
   // reason and count, or holds migrations this release does not have.
   "database.schema_refused",
   "database.schema_ahead",
+  // Logins may take advisory locks they do not need: deploy/services/postgres/close-advisory-locks.sql was not run.
+  "database.locks_open",
   // A statement Postgres refused (libs/postgres/refusals.ts), by its SQLSTATE and the constraint it broke, also when the
   // caller expected it or passed over it. Never the key or row.
   "database.refused",

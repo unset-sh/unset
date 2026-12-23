@@ -99,6 +99,23 @@ main() {
   }
   psql -X -v ON_ERROR_STOP=1 --username postgres --dbname postgres <<SQL
 CREATE ROLE migrator LOGIN NOSUPERUSER NOCREATEDB CREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD '${verifier}';
+-- Every login may take any advisory lock until the superuser takes that back, which counts for one database and those
+-- made from it. So it is done in the template first, and no other login enters the server's own databases
+-- (packages/db/src/advisory-locks.ts, which has a test on this text).
+\connect template1
+REVOKE EXECUTE ON FUNCTION pg_advisory_lock(bigint), pg_advisory_lock(integer, integer),
+  pg_advisory_lock_shared(bigint), pg_advisory_lock_shared(integer, integer), pg_advisory_xact_lock(bigint),
+  pg_advisory_xact_lock(integer, integer), pg_advisory_xact_lock_shared(bigint),
+  pg_advisory_xact_lock_shared(integer, integer), pg_try_advisory_lock(bigint),
+  pg_try_advisory_lock(integer, integer), pg_try_advisory_lock_shared(bigint),
+  pg_try_advisory_lock_shared(integer, integer), pg_try_advisory_xact_lock(bigint),
+  pg_try_advisory_xact_lock(integer, integer), pg_try_advisory_xact_lock_shared(bigint),
+  pg_try_advisory_xact_lock_shared(integer, integer) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION pg_try_advisory_lock(bigint), pg_advisory_xact_lock(bigint),
+  pg_advisory_xact_lock(integer, integer), pg_advisory_xact_lock_shared(integer, integer),
+  pg_try_advisory_xact_lock(bigint) TO migrator WITH GRANT OPTION;
+REVOKE CONNECT ON DATABASE postgres, template1 FROM PUBLIC;
+\connect postgres
 CREATE DATABASE unset OWNER migrator;
 REVOKE ALL ON DATABASE unset FROM PUBLIC;
 SQL
