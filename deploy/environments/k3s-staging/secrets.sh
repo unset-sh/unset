@@ -6,6 +6,7 @@
 # To replace a certificate: delete its two files from `material` and run this again.
 set -euo pipefail
 . "$(dirname "$0")/cluster.sh"
+here=$(cd "$(dirname "$0")" && pwd)
 umask 077
 dir=$(mktemp -d)
 trap 'rm -rf "$dir"' EXIT
@@ -57,7 +58,8 @@ sha() { shasum -a 256 "$1" | cut -d ' ' -f 1; }
 access_key() { printf 'k3s%s' "$(openssl rand -hex 8)"; }
 
 # Four authorities, so a certificate means one thing: `client-ca` signs the API's callers, `server-ca` only the API,
-# `data-ca` the stores and the image worker, `edge-ca` the names a browser or a pod opens at the edge.
+# `data-ca` the stores and the image worker, `edge-ca` the names a browser or a pod opens at the edge, and the mail
+# catcher, because it is the one that the API and the PDS trust beside the public ones.
 for name in client-ca server-ca data-ca edge-ca; do
   create "$name.key" p256
   create "$name.crt" ca "$name"
@@ -69,6 +71,7 @@ pair web client-ca clientAuth
 for name in image-worker valkey valkey-queue; do pair "$name" data-ca serverAuth "$(service "$name")"; done
 pair postgres data-ca serverAuth "$(service postgres-rw),$(service postgres-ro),$(service postgres-r)"
 pair plc-db data-ca serverAuth "$(service plc-db-rw),$(service plc-db-ro),$(service plc-db-r)"
+pair mailpit edge-ca serverAuth "$(service mailpit)"
 pair edge edge-ca serverAuth "DNS:k3s.unset.sh,DNS:k3s.unset.ac,DNS:plc.k3s.unset.ac,DNS:*.k3s.unset.name"
 
 for role in migrator backend backend_auth door indexer plc; do create "pg_${role}_password" random; done
@@ -78,6 +81,8 @@ for name in better_auth_secret space_notify_key rate_limit_key tap_admin_passwor
 done
 create pds_plc_rotation_key k256
 create seal_keyring keyring
+mail_url() { printf 'smtp://api:%s@mailpit:1025' "$(random)"; }
+create mail_smtp_url mail_url
 create atproto_oauth_keyset oauth_keyset
 for name in rustfs plugin_packages_reader plugin_packages_publisher plugin_data_api; do
   create "${name}_access_key" access_key
@@ -149,7 +154,8 @@ if [[ -n $(kubectl -n unset get deployment/openfga --ignore-not-found -o name) ]
 give unset api $earlier data-ca.crt client-ca.crt edge-ca.crt api.crt api.key pg_backend_password pg_backend_auth_password \
   better_auth_secret seal_keyring atproto_oauth_keyset space_notify_key valkey_password \
   valkey_queue_api_password plugin_packages_reader_access_key plugin_packages_reader_secret_key \
-  plugin_data_api_access_key plugin_data_api_secret_key
+  plugin_data_api_access_key plugin_data_api_secret_key mail_smtp_url
+give unset mailpit tls.crt=mailpit.crt tls.key=mailpit.key
 give unset web web.crt web.key server-ca.crt data-ca.crt valkey_queue_web_password rate_limit_key
 give unset image-worker image-worker.crt image-worker.key server-ca.crt
 give unset indexer data-ca.crt pg_indexer_password tap_admin_password
@@ -158,5 +164,15 @@ give unset pds pds_jwt_secret pds_admin_password pds_plc_rotation_key edge-ca.cr
 give unset pds-setup pds_admin_password
 give unset plc data-ca.crt plc_db_password=pg_plc_password
 give unset-edge edge-tls edge.crt edge.key
+# Mail to the outside is on while an operator's Secret `mail` is there (README, Send mail to the outside).
+outside=$(kubectl -n unset-keys get secret mail --ignore-not-found -o json)
+if [[ -n $outside ]]; then
+  mkdir ../mail
+  for name in url from recipients; do jq -r --arg name "$name" '.data[$name] // "" | @base64d' <<< "$outside" > "../mail/$name"; done
+  bun --no-env-file "$here/mail-relay.ts" ../mail
+  give unset mail-relay relay.json=../mail/relay.json matching=../mail/matching
+else
+  kubectl -n unset delete secret mail-relay --ignore-not-found >/dev/null
+fi
 kubectl create configmap public-keys -n unset --from-file=edge-ca.crt --dry-run=client -o yaml | kubectl apply -f - >/dev/null
 echo "Secrets are in place"

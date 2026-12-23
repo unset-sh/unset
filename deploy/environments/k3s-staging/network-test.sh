@@ -84,6 +84,7 @@ closed api "pds, past the edge" handle-dns tcp "$(address pds)" 2583
 closed api internet control tcp "$internet" 443
 opens api "plugin runner" tcp "$(address plugin-runner)" 8080
 opens api "image worker" tcp "$(address image-worker)" 8090
+opens api mailpit tcp "$(address mailpit)" 1025
 opens api searxng tcp "$(address searxng)" 8080
 closed web searxng api tcp "$(address searxng)" 8080
 closed api smokescreen searxng tcp "$(address smokescreen)" 4750
@@ -122,6 +123,7 @@ known() {
 }
 app_rules=(app/network.yaml)
 if [[ -n $(kubectl -n unset get deployment/openfga --ignore-not-found -o name) ]]; then app_rules+=(openfga-leaving.yaml); fi
+if [[ -n $(kubectl -n unset get secret mail-relay --ignore-not-found -o name) ]]; then app_rules+=(mail/network.yaml); fi
 known unset "${app_rules[@]}"
 known unset-edge edge/network.yaml
 exit "$failed"

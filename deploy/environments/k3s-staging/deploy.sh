@@ -43,13 +43,17 @@ source=$tree/deploy/environments/k3s-staging
 # The rendered environment: the commit's app/ with this deployment's image digests and ids, and its edge/.
 # It stays in this run's own folder, so another run cannot change what this one applies.
 render() {
+  local outside
   read_kept
+  # Whether mail goes to the outside too (secrets.sh, mail/).
+  outside=$(k get secret mail-relay --ignore-not-found -o name) || { echo "Could not read whether mail goes out; stopped" >&2; exit 1; }
   mkdir -p "$source/local/app"
   {
     echo "apiVersion: kustomize.config.k8s.io/v1beta1"
     echo "kind: Kustomization"
     echo "namespace: unset"
     echo "resources: [../../app]"
+    if [[ -d $source/mail && -n $outside ]]; then echo "components: [../../mail]"; fi
     echo "configMapGenerator:"
     echo "  - name: release"
     echo "    behavior: merge"
@@ -196,6 +200,7 @@ else
   k delete deployment/searxng deployment/smokescreen --ignore-not-found --cascade=foreground --wait
   k delete service/searxng service/smokescreen networkpolicy/searxng networkpolicy/smokescreen --ignore-not-found
 fi
+if ! grep -q "name: mailpit-outside$" "$tree/app.yaml"; then k delete networkpolicy/mailpit-outside --ignore-not-found; fi
 phase config
 phase data
 k wait --for=condition=Ready cluster.postgresql.cnpg.io/postgres cluster.postgresql.cnpg.io/plc-db --timeout=900s
