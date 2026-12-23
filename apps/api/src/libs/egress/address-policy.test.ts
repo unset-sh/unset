@@ -1,6 +1,6 @@
 // The address policy as a caller meets it: a guarded request, real DNS answers from a server of ours, a real TLS
 // server where the accepted ones land. `dialled` holds each address the guard was about to connect to.
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { isPublicHost } from "./address-policy.ts";
 import { dnsServer, type Query, type Reply } from "./dns.fake.ts";
 import { atproto, internalPolicy, linkPage, plc, type Policy } from "./policies.ts";
@@ -23,17 +23,17 @@ beforeAll(async () => {
     if (location !== undefined && req.headers.host === "bsky.social") res.writeHead(302, { location });
     res.end(req.headers.host);
   });
-  dns = await dnsServer((query, before) => reply(query, before));
 });
 afterAll(async () => {
   await server.close();
-  await dns.close();
 });
-beforeEach(() => {
+// Its own server for each test: a question the one before gave up on is asked again late, and would count here.
+beforeEach(async () => {
   reply = () => "NXDOMAIN";
   location = undefined;
-  dns.queries.length = 0;
+  dns = await dnsServer((query, before) => reply(query, before));
 });
+afterEach(() => dns.close());
 
 /** One guarded request: how it ended, and every address it dialled. */
 async function ask(policy: Policy, request: GuardedRequest, hooks: NetGuardHooks = dns.seam) {
