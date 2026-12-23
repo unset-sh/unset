@@ -11,7 +11,7 @@ import { messageOf } from "#lib/errors/index.ts";
 import { manifest } from "#kit/manifest";
 import { needsItsMember, openedForOf } from "#lib/server/http/policy.ts";
 import { policyOf, ROUTES } from "#lib/server/http/routes.ts";
-import { naming } from "#lib/shell/opened-for.ts";
+import { naming, OPENED_FOR_HEADER, VISITOR } from "#lib/shell/opened-for.ts";
 import { readPage } from "./read-page.ts";
 
 const WEB = join(import.meta.dirname, "..");
@@ -2189,6 +2189,36 @@ describe("rejected profile drafts", () => {
 describe("a window opened for one member, after another signed in", () => {
   const SECOND = "did:plc:cccccccccccccccccccccccc";
   const writes = () => state.calls.filter((call) => call.method !== "GET");
+
+  test("a page read by script is refused before any of it is read for the member signed in now", async () => {
+    // Members of their own, for the per-member limits; signing in again gives the browser a new session, as a tab does.
+    const [ADA, BEN] = ["did:plc:gggggggggggggggggggggggg", "did:plc:hhhhhhhhhhhhhhhhhhhhhhhh"];
+    const PAGES = ["/settings/profile/__data.json", "/home/__data.json", "/setup/__data.json", "/search/people?q=ali"];
+    const read = async (openedFor: string) => {
+      const browser = await signedIn();
+      return async (path: string) => {
+        state.calls = [];
+        const answer = await browser.call(path, { headers: { accept: "*/*", [OPENED_FOR_HEADER]: openedFor } });
+        const asked = state.calls.filter((call) => call.path !== "/me/session").length;
+        return [path, answer.status, answer.status === 409 ? answer.body.trim() : "", asked > 0];
+      };
+    };
+    // Ada's window: hers, then Ben's session, then hers again. Then a visitor's window, with Ben signed in.
+    for (const [did, openedFor] of [
+      [ADA, ADA],
+      [BEN, ADA],
+      [ADA, ADA],
+      [BEN, VISITOR],
+    ] as const) {
+      state.sessionDid = did;
+      const answer = await read(openedFor);
+      for (const path of PAGES) {
+        expect(await answer(path)).toEqual(
+          did === openedFor ? [path, 200, "", true] : [path, 409, "account.changed", false],
+        );
+      }
+    }
+  });
 
   test("the editor's save is told so as a form answer, and goes through once its member is signed in again", async () => {
     const browser = await signedIn();

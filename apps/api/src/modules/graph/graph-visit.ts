@@ -4,8 +4,16 @@
 import { UNREAD } from "./graph.ts";
 import type { Did } from "../../shared/identity/index.ts";
 
-/** `place` is where a visit stopped in the member's inbox, for the next one to go on from. */
-type Found = { readonly ok: boolean; readonly value?: string | null; readonly place?: string };
+/**
+ * `place` is where a visit stopped in the member's inbox, for the next one to go on from. `againMs`: when there is
+ * something to look at once more though nothing is left to do now.
+ */
+type Found = {
+  readonly ok: boolean;
+  readonly value?: string | null;
+  readonly place?: string;
+  readonly againMs?: number;
+};
 
 export type GraphVisitPorts<Visit> = {
   /** Counts the visit; null when the member is not due. */
@@ -42,7 +50,7 @@ export const visitMember =
     const kept = visit.place === undefined ? {} : { place: visit.place };
     const look = async (): Promise<Found> =>
       (await ports.authorized(did)) ? ports.reconcile(did, visit.place, signal) : { ok: true, value: "" };
-    const { ok, value, place } = await look().catch((): Found => ({ ok: false, ...kept }));
+    const { ok, value, place, againMs } = await look().catch((): Found => ({ ok: false, ...kept }));
     // The process stops, or another worker has the job: nothing failed, so the member waits nothing out. A visit whose
     // time was up did fail, as it would again.
     const cut = !ok && signal.aborted && !(signal.reason instanceof Error && signal.reason.name === "TimeoutError");
@@ -57,7 +65,9 @@ export const visitMember =
           ...(place === undefined ? {} : { place }),
         });
       // Not a failure: anyone can leave something unreadable in an inbox, and backing off would delay everyone else's.
-      if (value === UNREAD) return ports.again(visit, { tries: 0, delayMs: Math.min(sweepMs, UNREAD_MAX_MS) });
+      if (value === UNREAD)
+        return ports.again(visit, { tries: 0, delayMs: Math.min(sweepMs, UNREAD_MAX_MS, againMs ?? Infinity) });
+      if (againMs !== undefined) return ports.again(visit, { tries: 0, delayMs: againMs });
       return ports.done(visit);
     };
     // The port logs its own failure, and the member comes back as if the process had died.

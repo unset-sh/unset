@@ -17,6 +17,7 @@ export const HELD = {
   chat: { source: "unset", kept: UNTIL_DELETED },
   chatServer: { source: "chat server", kept: "Devices 24 hours from sign-in; encrypted history until you delete it" },
   communities: { source: "unset", kept: UNTIL_DELETED },
+  removals: { source: "unset", kept: "Until your sign-in server has them, or you delete your unset.sh account" },
   plugins: { source: "unset", kept: "Until you remove the plugin or delete your unset.sh account" },
   spaces: { source: "your PDS", kept: "On your sign-in server until you delete them there" },
 } as const satisfies Record<string, HeldLabel>;

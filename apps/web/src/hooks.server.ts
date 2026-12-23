@@ -19,6 +19,7 @@ import {
 import { type ClientIp, createEdgeRequestId } from "#lib/server/http/index.ts";
 import { type PolicyName, refusalOf } from "#lib/server/http/limits/policies.ts";
 import { limitFor, needsItsMember, openedForOf, type RoutePolicy } from "#lib/server/http/policy.ts";
+import { OPENED_FOR_HEADER } from "#lib/shell/opened-for.ts";
 import { refusalAction, refusalPage, wantsPage } from "#lib/server/http/refusal-page.ts";
 import { policyOf } from "#lib/server/http/routes.ts";
 import { config, markLogged, stylesheet } from "#lib/server/runtime.ts";
@@ -187,6 +188,9 @@ async function sessionProblem(
   }
   // First, so another member's window changes nothing: it is not counted, sent on to a setup page, or read any further.
   if (membersOwn && openedForOf(event.url) !== member.did) return refuse(409, "account.changed");
+  // A script's read for a window another member, or a visitor, opened: nothing of this member's is shown there.
+  const readFor = event.request.headers.get(OPENED_FOR_HEADER);
+  if (readFor !== null && readFor !== member.did) return refuse(409, "account.changed");
   if (termsGate(policy, member.legal, AGREED_VERSIONS) === "terms") redirect(303, TERMS_PATH);
   if (emailGate(policy.session, member.email) === "verify") redirect(303, VERIFY_EMAIL_PATH);
   event.locals.member = member;

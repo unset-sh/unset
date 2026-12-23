@@ -20,4 +20,9 @@ describe("route policy table", () => {
   test("has no rule for a route id the table does not list", () => {
     expect(policyOf("/(app)/nowhere")).toBeUndefined();
   });
+
+  test("a page that runs SvelteKit's client reads the session, so its data is refused to another member's window", () => {
+    const open = Object.entries(ROUTES).filter(([, policy]) => policy.group === "app" && !("session" in policy));
+    expect(open).toEqual([]);
+  });
 });

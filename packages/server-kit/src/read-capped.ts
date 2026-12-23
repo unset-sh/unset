@@ -1,5 +1,11 @@
 // Reading a request or response body from an untrusted source, up to a byte cap, so oversized input stops at the edge.
 
+/**
+ * The cap on a request body that no route raised: every ordinary call to the API, and an agent's call where web takes it
+ * in. Both processes hold it for themselves, so web passes on nothing the API would refuse for its size.
+ */
+export const MAX_REQUEST_BODY_BYTES = 32 * 1024;
+
 /** The body was larger than its cap. The message names the cap and carries none of the body's bytes. */
 export class BodyTooLargeError extends Error {
   readonly maxBytes: number;

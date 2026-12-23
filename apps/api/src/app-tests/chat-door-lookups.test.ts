@@ -723,7 +723,7 @@ describe("block and report from chat, POST /chat-door/blocks and /chat-door/repo
         chat,
         graph: {
           ...testDeps().graph,
-          block: async (me, other) => (blocked.push(`${me} ${other}`), { ok: true, value: undefined }),
+          block: async (me, other) => (blocked.push(`${me} ${other}`), { ok: true, value: { waiting: false } }),
         },
         report: async (reporter, subject, reason, comment) => {
           reports.push({ reporter, subject, reason, comment });
