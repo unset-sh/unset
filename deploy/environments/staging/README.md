@@ -862,7 +862,11 @@ Every long-running app container has a Docker health check: the image's `HEALTHC
 `127.0.0.1:${PROBE_PORT:-8081}/health` inside the container. The API answers 503 when a Postgres pool does not
 answer, or when the queue Valkey is older than 9.2 and cannot count the limits. The indexer
 answers 503 when its loop has not turned for 3 minutes; it also needs Postgres and stops beating while Tap's channel is closed. Tap's own check asks its `/health` with the admin password. `docker inspect --format '{{.State.Health.Status}}' <container>` shows the state.
-Compose does not restart an unhealthy container; it only marks it.
+Compose does not restart an unhealthy container; it only marks it. `/health/live`, beside `/health`, answers 200 for as
+long as the process runs, whatever it waits for: the cluster restarts a process by that one alone.
+
+Each process has longer to stop than its slowest work takes, and Compose and the cluster wait for it
+(each app's test of `deployedGraceMs`).
 
 The API and image worker also put `certDaysLeft` in that answer: whole days until their
 internal TLS certificate expires. They and web log `tls.cert_expiring` (warn, `count` = days left) at start and once a
