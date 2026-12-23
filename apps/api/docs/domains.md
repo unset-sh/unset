@@ -487,7 +487,7 @@ the `evidence_reader` group, both granted by hand. They read a package in two st
 
 `evidence.mark_notified('<package id>', '<reason>')` (the day the police were told), `evidence.hold('<package id>',
 '<until>', '<reason>')` (a court order's date) and `evidence.dismiss('<package id>', '<reason>')` (destroys a package
-never notified) write their line together with the change. The name in every line is the login, never one the reader
+never notified, and answers false for one an order still holds) write their line together with the change. The name in every line is the login, never one the reader
 gives. The log does not bind the owner of the schema (`migrator`) or a superuser: they can read the tables without a
 line, and change or remove lines. What they read is still sealed to the key Alex keeps offline.
 

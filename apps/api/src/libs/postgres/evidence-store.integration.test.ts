@@ -233,6 +233,29 @@ describe("evidence store", () => {
     ).toBe("1");
   });
 
+  test("a_package_a_court_order_holds_is_not_dismissed_before_the_orders_date", async () => {
+    const [held, past, overtaken] = [await keep(), await keep(), await keep()];
+    await change(`hold('${held}', now() + interval '1 day', 'court order')`);
+    expect(await change(`dismiss('${held}', 'not a match on review')`)).toBe(false);
+    expect(await linesOf(held)).toBe(`${READER}|court order|held\n${READER}|not a match on review|dismissed`);
+    await change(`hold('${past}', now() - interval '1 second', 'court order')`);
+    expect(await change(`dismiss('${past}', 'not a match on review')`)).toBe(true);
+    // An order recorded while the dismissal waits for the same package counts.
+    const dismissal = await reader.begin(async (tx) => {
+      await tx`SELECT evidence.hold(${overtaken}::uuid, now() + interval '1 day', 'court order')`;
+      const later = other<
+        { done: boolean }[]
+      >`SELECT evidence.dismiss(${overtaken}::uuid, 'not a match on review') AS done`.execute();
+      const waiting = `SELECT count(*) FROM pg_stat_activity WHERE datname = '${database}' AND wait_event_type = 'Lock'`;
+      while ((await postgres.sql(database, waiting)) === "0");
+      return { later };
+    });
+    expect((await dismissal.later)[0]).toEqual({ done: false });
+    expect(
+      await postgres.sql(database, `SELECT count(*) FROM evidence.package WHERE id IN ('${held}', '${overtaken}')`),
+    ).toBe("2");
+  });
+
   test("a_package_waiting_over_7_days_for_review_is_counted_and_kept", async () => {
     const store = createEvidenceStore(backend);
     const before = await store.stale();
