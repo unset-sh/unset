@@ -138,21 +138,24 @@ serve(
   STOP_WITHIN_MS,
   async () => {
     const away = await stores.valkeys.queueAway();
-    const [jobsExhausted, pages, graphOldestS, grantsOverdue, leftoversOverdue, index] = await Promise.all([
-      // Not asked during an outage: a silent queue would make every number late.
-      away === false ? jobs?.exhausted() : undefined,
-      // Postgres knows these, and they are what shows that an outage leaves work undone.
-      pageJob.waiting(),
-      graph.graphOldestS(),
-      housekeeping.grantsOverdue(),
-      housekeeping.leftoversOverdue(),
-      publicIndex?.counts(),
-    ]);
+    const [jobsExhausted, pages, graphOldestS, evidenceUnreportedS, grantsOverdue, leftoversOverdue, index] =
+      await Promise.all([
+        // Not asked during an outage: a silent queue would make every number late.
+        away === false ? jobs?.exhausted() : undefined,
+        // Postgres knows these, and they are what shows that an outage leaves work undone.
+        pageJob.waiting(),
+        graph.graphOldestS(),
+        housekeeping.evidenceUnreportedS(),
+        housekeeping.grantsOverdue(),
+        housekeeping.leftoversOverdue(),
+        publicIndex?.counts(),
+      ]);
     return {
       ...(away === undefined ? {} : { queueAway: Number(away) }),
       ...(jobsExhausted === undefined ? {} : { jobsExhausted }),
       ...(pages === undefined ? {} : { pagesStuck: pages.stuck, pagesOldestS: pages.oldestS }),
       ...(graphOldestS === undefined ? {} : { graphOldestS }),
+      ...(evidenceUnreportedS === undefined ? {} : { evidenceUnreportedS }),
       ...(grantsOverdue === undefined ? {} : { grantsOverdue }),
       ...(leftoversOverdue === undefined ? {} : { leftoversOverdue }),
       ...index,

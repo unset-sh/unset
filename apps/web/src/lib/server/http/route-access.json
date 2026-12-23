@@ -283,6 +283,10 @@
     "limit": "default",
     "session": "optional"
   },
+  "/.well-known/atproto-did": {
+    "group": "static",
+    "limit": "default"
+  },
   "/.well-known/did.json": {
     "group": "static",
     "limit": "default"

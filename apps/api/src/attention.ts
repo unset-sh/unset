@@ -10,6 +10,11 @@ const SIGNS: readonly { readonly name: string; readonly from: number; readonly m
   { name: "graphOldestS", from: 3_601, means: "a member's follows and friendships have waited for over an hour" },
   { name: "jobsExhausted", from: 1, means: "background jobs gave up in the last 24 hours" },
   { name: "queueAway", from: 1, means: "the queue does not answer: no uploads and no background jobs" },
+  {
+    name: "evidenceUnreportedS",
+    from: 3_601,
+    means: "a picture on the known-abuse list has not reached the moderators for over an hour",
+  },
   { name: "grantsOverdue", from: 1, means: "access to deleted members' communities is still to be given up" },
   { name: "leftoversOverdue", from: 1, means: "what plugins stored for deleted members is still to be removed" },
   { name: "indexSilentS", from: 900, means: "the reader of public records has not answered for 15 minutes" },

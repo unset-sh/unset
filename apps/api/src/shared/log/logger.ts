@@ -234,6 +234,12 @@ const EVENTS = [
   // share of the hour, or everyone's, was used up (kind).
   "picture.screen_limited",
   // Evidence retention (libs/postgres/evidence-store.ts): packages destroyed, aggregate count only.
+  // A match whose report Ozone had not taken (wiring/evidence-reports.ts): taken now, or why it was not (the answer as
+  // reason; `overdue`: for over an hour). A taken report whose package could not be marked is sent once more. Counts only.
+  "evidence.reported_again",
+  "evidence.unreported",
+  "evidence.report_unmarked",
+  "evidence.unreported_unread",
   "evidence.sweep_done",
   "evidence.sweep_failed",
   // Best-effort work that failed (shared/log/warn.ts), by the error's class name only: a sign-in's side effects, a

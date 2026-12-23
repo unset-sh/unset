@@ -378,6 +378,21 @@ describe("other protocols' documents and calls", () => {
     expect(answer.headers["content-type"]).toBe("application/json");
   });
 
+  test("the site's own name leads to the DID its document has, as a handle does", async () => {
+    let answer = problem(404, "not_found");
+    special = ({ path }) => (path === "/auth/service-did-document" ? answer : undefined);
+    expect((await web.call("/.well-known/atproto-did")).status).toBe(404);
+    answer = {
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ id: "did:web:unset.test", alsoKnownAs: ["at://unset.test"] }),
+    };
+    const named = await web.call("/.well-known/atproto-did");
+    expect({ status: named.status, body: named.body }).toEqual({ status: 200, body: "did:web:unset.test" });
+    expect(named.headers["content-type"]).toMatch(/^text\/plain/);
+    answer = problem(503, "failed");
+    expect((await web.call("/.well-known/atproto-did")).status).toBe(503);
+  });
+
   test("browsers read which origins may use a passkey of this site", async () => {
     const answer = await web.call("/.well-known/webauthn");
     expect(answer.body).toBe('{"origins":["https://chat.unset.test"]}');
