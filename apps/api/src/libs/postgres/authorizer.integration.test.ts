@@ -258,6 +258,13 @@ describe("a member being erased", () => {
     expect(await read(did)).toBe("allow");
   });
 
+  test("a level still held for an erased member is deleted", async () => {
+    const did = await member("public");
+    await admin(`INSERT INTO app.erased_member (did) VALUES ('${did}')`);
+    await levels.forgetMember(did);
+    expect(await admin(`SELECT count(*) FROM app.profile_level WHERE did = '${did}'`)).toBe("0");
+  });
+
   test("an account that is gone closes the page, with or without a record of the erasure", async () => {
     const did = await member("public");
     await admin(`DELETE FROM auth."user" WHERE id IN (SELECT "userId" FROM auth.account WHERE "accountId" = '${did}')`);

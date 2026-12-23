@@ -145,6 +145,19 @@ describe("permissions decided by Postgres", () => {
     expect(await may("profile", "export")).toBe("deny");
   });
 
+  test("a kind of resource nobody named is denied to everyone, the owner included", async () => {
+    const owner = newMember();
+    await on.record(owner, "signed in");
+    await on.record(owner, { page: "public" });
+    for (const asker of ["owner", "member", "visitor"] as const)
+      for (const kind of ["", "group", "Profile", "toString"])
+        for (const action of ["read", "update", "delete"])
+          expect(
+            await on.authorizer.may(principal(asker, owner), action as never, { kind, id: owner } as never),
+            `${asker} ${action} ${kind}`,
+          ).toBe("deny");
+  });
+
   test("another way to write a member's DID is not that member", async () => {
     const owner = parseDid("did:web:alice.example.com") as Did;
     await on.record(owner, "signed in");
