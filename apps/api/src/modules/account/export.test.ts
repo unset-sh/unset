@@ -136,6 +136,8 @@ test("every record type is in the export, or is left out for a named reason", as
     "sh.unset.graph.followRequest": "written into the other person's inbox",
     "sh.unset.graph.friendRequest": "written into the other person's inbox",
     "sh.unset.graph.notice": "written into the other person's inbox",
+    "sh.unset.friendship.request": "written into the other person's inbox",
+    "sh.unset.friendship.response": "written into the other person's inbox",
   };
   const lexicons = new URL("../../../../../packages/lexicons/lexicons/", import.meta.url).pathname;
   const types: string[] = [];
