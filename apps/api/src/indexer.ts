@@ -4,7 +4,7 @@
 import { bootOrExit, heartbeat, NO_BODY_BYTES, onProcessEvents, probeAnswer } from "@unset-sh/server-kit";
 import { indexerConfig } from "./config.ts";
 import { connectionOf } from "./libs/postgres/config.ts";
-import { createPool } from "./libs/postgres/pool.ts";
+import { createPool, ping } from "./libs/postgres/pool.ts";
 import { requireSchema } from "./libs/postgres/require-schema.ts";
 import { createLogger } from "./shared/log/index.ts";
 import { createIndexReader } from "./wiring/index-reader.ts";
@@ -26,7 +26,7 @@ const probe = Bun.serve({
   fetch: probeAnswer(
     async () =>
       pulse.fresh() &&
-      (await pool`SELECT 1`.then(
+      (await ping(pool).then(
         () => true,
         () => false,
       )),

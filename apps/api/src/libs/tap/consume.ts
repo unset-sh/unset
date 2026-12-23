@@ -3,6 +3,7 @@
 // The channel is reopened after a drop, waiting longer each time up to a minute, and given up when Tap no longer answers
 // a ping: a frozen Tap keeps its connection open. It beats while Tap answers and no event is stuck in the store, so a
 // lost or frozen Tap or a hung write lets the heartbeat age.
+import { sqlstateOf } from "../postgres/pool.ts";
 import { parseEvent, type TapEvent } from "./event.ts";
 
 /** Where each event is written (libs/postgres/appview-ingest.ts). */
@@ -36,8 +37,7 @@ export async function handle(raw: string, store: Store, log: ConsumeLog): Promis
   try {
     await store.apply(event);
   } catch (error) {
-    const code = (error as { errno?: unknown } | null)?.errno;
-    const sqlstate = typeof code === "string" && /^[0-9A-Z]{5}$/.test(code) ? code : undefined;
+    const sqlstate = sqlstateOf(error);
     log("store_failed", sqlstate === undefined ? {} : { sqlstate });
     // Classes 22 (data) and 23 (constraint) are about this event's content, so a retry fails the same way.
     return sqlstate?.startsWith("22") || sqlstate?.startsWith("23")

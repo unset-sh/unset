@@ -63,6 +63,7 @@
         <form
           class="theme-controls bg-accent dark:bg-card"
           method="POST"
+          autocomplete="off"
           action="?/theme"
           aria-label="Appearance"
           aria-busy={savingTheme}

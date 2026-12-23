@@ -50,7 +50,7 @@
 {#if inline}
   <div class="order-last flex basis-full justify-end" data-confirm-inline>
     <Card.Root class="w-full max-w-md" role="region" aria-labelledby="confirm-{key}-title">
-      <form method="POST" {action} class="contents">
+      <form method="POST" autocomplete="off" {action} class="contents">
         {@render fields?.()}
         <Card.Header>
           <Card.Title id="confirm-{key}-title">{title}</Card.Title>
@@ -69,6 +69,7 @@
   <AlertDialog.Content onCloseAutoFocus={focus.restore}>
     <form
       method="POST"
+      autocomplete="off"
       {action}
       use:enhance={() => {
         working = true;

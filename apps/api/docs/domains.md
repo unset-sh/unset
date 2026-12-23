@@ -354,6 +354,8 @@ file that cannot be stripped is refused with the code the device would have give
 
 A picture is up to 30 MB and stays in memory until it is converted, so one API process limits them twice
 (`shared/http/upload-places.ts`). It holds six at most, still arriving or whole, and checks and converts two at a time.
+Each is received into one piece of memory of the length it declares, and that memory is freed as soon as the picture is
+answered, not at the next garbage collection.
 A member has one picture under way at a time. That, their session and a new member's allowance for the day are asked
 before any of the picture is read; an upload that never became a picture gives its allowance back. A slow picture
 therefore holds memory and keeps nobody from being converted. A picture taken from the member's own library is small, so
