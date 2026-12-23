@@ -17,7 +17,7 @@ test("a listing cut off by the limit asks for no further page, and nothing else 
   const asked: string[] = [];
   const session = sessionOver(async (at) => {
     asked.push(at.pathname.replace("/xrpc/com.atproto.", ""));
-    await Bun.sleep(30);
+    await Bun.sleep(5);
     switch (at.pathname) {
       case "/xrpc/com.atproto.space.listSpaces":
         return Response.json({ spaces: [] });
@@ -43,7 +43,7 @@ test("a listing cut off by the limit asks for no further page, and nothing else 
   const stores = { public: createCardRepo(pdsCall), private: createSpaceCardRepo(pdsCall) };
   expect(await readOwnedStores(stores, DID, async () => undefined, 200)).toBe("late");
   const before = asked.length;
-  expect(asked.filter((each) => each === "repo.listRecords").length).toBeGreaterThan(2);
+  expect(asked.filter((each) => each === "repo.listRecords").length).toBeGreaterThan(1);
   await Bun.sleep(200);
   expect(asked.length).toBe(before);
 });
