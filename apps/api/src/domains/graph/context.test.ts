@@ -21,3 +21,19 @@ test("nobody is put on a list for a step that began before one of the two ended 
   expect(await context.admit(B, A, FOLLOWERS, watching)).toEqual({ ok: false, failure: "failed" });
   expect([...list(B, FOLLOWERS)]).toEqual([]);
 });
+
+test("an addition that was sent twice stays noted, whether it stands or was taken off", async () => {
+  for (const ended of [false, true]) {
+    const { ports, list } = world();
+    const add: typeof ports.members.add = async (owner, type, dids) => {
+      for (const did of dids) list(owner, type).add(did);
+      if (ended)
+        await ports.ended.begin({ actor: A, other: B, actions: ["unfollow"], askedAt: new Date().toISOString() });
+      return { ok: true, value: { repeated: true } };
+    };
+    const context = createContext({ ...ports, members: { ...ports.members, add } });
+    expect((await context.admit(B, A, FOLLOWERS, await context.watch(B, A))).ok).toBe(!ended);
+    expect([...list(B, FOLLOWERS)]).toEqual(ended ? [] : [A]);
+    expect(await ports.ended.admissions(B)).toMatchObject([{ person: A, stale: ended }]);
+  }
+});
