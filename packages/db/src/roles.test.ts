@@ -305,6 +305,22 @@ describe("role passwords against Postgres", () => {
     expect(await sync()).toMatchObject({ ok: false, reason: "secret_unreadable", role: named("indexer") });
   });
 
+  test("an_operator_password_from_before_the_note_is_kept_by_a_run_that_has_it_in_the_file", async () => {
+    const passwords = newPasswords(secrets, roster);
+    const operator = named("plugin_operator");
+    const earlier = passwords[operator] as string;
+    // As the release before left it: a password, and nothing that says a run set it.
+    await pg.sql("postgres", `ALTER ROLE ${operator} PASSWORD '${earlier}'`);
+    await pg.sql("postgres", `COMMENT ON ROLE ${operator} IS NULL`);
+    const sync = () => syncRolePasswords({ connection: asMigrator(), secretsDir: secrets, roster });
+    expect((await sync()).ok).toBe(true);
+    expect(await holds(operator, earlier)).toBe(true);
+    // From then on a file that goes missing stops the run.
+    rmSync(join(secrets, "pg_plugin_operator_password"));
+    expect(await sync()).toEqual({ ok: false, reason: "password_file_missing", role: operator });
+    expect(await holds(operator, earlier)).toBe(true);
+  });
+
   test("the_server_stores_a_scram_verifier_never_the_password", async () => {
     const passwords = newPasswords(secrets, roster);
     expect((await syncRolePasswords({ connection: asMigrator(), secretsDir: secrets, roster })).ok).toBe(true);

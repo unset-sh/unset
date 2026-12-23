@@ -8,13 +8,18 @@ import { sqlstateOf } from "./db.ts";
 import { migrationsDir } from "./migrations-dir.ts";
 import { ROSTER } from "./roles.ts";
 
+/** A login and what it may do, or may not: a function as Postgres names it, or `connect(<database>)`. */
+type LoginRight = { readonly role: string; readonly right: string };
+/** How many there are, and the first of them, so that a person knows where to look. */
+type CountedRights = LoginRight & { readonly count: number };
+
 export type SchemaState =
   /** `ahead` counts applied migrations this code does not have: an older release after a rollback. */
   | {
       readonly ok: true;
       readonly ahead: number;
       /** Rights to take an advisory lock, use a large object or enter a spare database that a login has and does not need: the superuser's step did not run here. */
-      readonly openRights?: number;
+      readonly openRights?: CountedRights;
     }
   | {
       readonly ok: false;
@@ -28,37 +33,53 @@ export type SchemaState =
         | "mixed_history"
         /** A migration from before the newest applied one never ran; the command refuses it as well. */
         | "out_of_order"
-        /** The server lacks a login that is not optional (roles.ts). */
+        /** A login that is not optional (roles.ts) is not there, or may not log in or connect to this database. */
         | "login_missing"
         /** A login may not take an advisory lock its work needs. */
         | "locks_refused"
         | "behind";
       /** The migrations not applied, without a file, or applied from other SQL; the logins that are not there; the rights a login lacks. */
       readonly count?: number;
+      /** The first login at fault, and the right it lacks. */
+      readonly role?: string;
+      readonly right?: string;
       readonly sqlstate?: string;
     };
 
-/** Which logins are not there, and how many rights the others lack, or have beyond public-rights.ts, a way into a spare database included. */
-async function loginRights(client: SQL): Promise<{ absent: number; missing: number; open: number }> {
+/**
+ * Which logins cannot come in, being gone, without LOGIN or kept out of this database, and which rights the others lack,
+ * or have beyond public-rights.ts, a way into a spare database included.
+ */
+async function loginRights(client: SQL): Promise<{ absent: string[]; missing: LoginRight[]; open: LoginRight[] }> {
   const logins = Object.keys(LOCK_RIGHTS);
-  const present = await client<{ name: string }[]>`
-    SELECT rolname AS name FROM pg_catalog.pg_roles WHERE rolname IN ${client(logins)}`;
+  const usable = await client<{ name: string }[]>`
+    SELECT rolname AS name FROM pg_catalog.pg_roles
+     WHERE rolname IN ${client(logins)} AND rolcanlogin
+       AND pg_catalog.has_database_privilege(oid, current_database(), 'CONNECT')`;
   const expected = logins.filter((login) => ROSTER.find(({ name }) => name === login)?.optional !== true);
-  const rows = await client<{ login: string; call: string; may: boolean }[]>`
-    SELECT r.rolname AS login, f.call, pg_catalog.has_function_privilege(r.oid, f.call, 'EXECUTE') AS may
+  const rows = await client<(LoginRight & { may: boolean })[]>`
+    SELECT r.rolname AS role, f.call AS right, pg_catalog.has_function_privilege(r.oid, f.call, 'EXECUTE') AS may
       FROM pg_catalog.pg_roles r, unnest(${client.array([...LOCK_FUNCTIONS, ...LARGE_OBJECT_FUNCTIONS], "text")}) AS f (call)
-     WHERE r.rolname IN ${client(logins)}`;
-  const spare = await client<{ role: string }[]>`
-    SELECT r.rolname AS role FROM pg_catalog.pg_roles r, pg_catalog.pg_database d
+     WHERE r.rolname IN ${client(logins)}
+     ORDER BY r.rolname, f.call`;
+  const spare = await client<LoginRight[]>`
+    SELECT r.rolname AS role, 'connect(' || d.datname || ')' AS right
+      FROM pg_catalog.pg_roles r, pg_catalog.pg_database d
      WHERE r.rolname IN ${client(logins)} AND d.datname IN ${client([...SPARE_DATABASES])}
-       AND d.datname <> current_database() AND pg_catalog.has_database_privilege(r.oid, d.oid, 'CONNECT')`;
-  const needs = (row: { login: string; call: string }) => LOCK_RIGHTS[row.login]?.includes(row.call) === true;
+       AND d.datname <> current_database() AND pg_catalog.has_database_privilege(r.oid, d.oid, 'CONNECT')
+     ORDER BY r.rolname, d.datname`;
+  const needs = ({ role, right }: LoginRight) => LOCK_RIGHTS[role]?.includes(right) === true;
   return {
-    absent: expected.filter((login) => !present.some(({ name }) => name === login)).length,
-    missing: rows.filter((row) => needs(row) && !row.may).length,
-    open: rows.filter((row) => !needs(row) && row.may).length + spare.length,
+    absent: expected.filter((login) => !usable.some(({ name }) => name === login)),
+    missing: rows.filter((row) => needs(row) && !row.may),
+    open: [...rows.filter((row) => !needs(row) && row.may), ...spare],
   };
 }
+const counted = (rights: readonly LoginRight[], { role, right }: LoginRight): CountedRights => ({
+  count: rights.length,
+  role,
+  right,
+});
 
 const REASONS = {
   edited: "checksum_mismatch",
@@ -91,9 +112,13 @@ export async function schemaState(options: {
         count: (verdict.kind === "gone" ? verdict.names : verdict.migrations).length,
       };
     const { absent, missing, open } = await loginRights(client);
-    if (absent > 0) return { ok: false, reason: "login_missing", count: absent };
-    if (missing > 0) return { ok: false, reason: "locks_refused", count: missing };
-    return { ok: true, ahead: verdict.ahead, ...(open === 0 ? {} : { openRights: open }) };
+    if (absent[0] !== undefined) return { ok: false, reason: "login_missing", count: absent.length, role: absent[0] };
+    if (missing[0] !== undefined) return { ok: false, reason: "locks_refused", ...counted(missing, missing[0]) };
+    return {
+      ok: true,
+      ahead: verdict.ahead,
+      ...(open[0] === undefined ? {} : { openRights: counted(open, open[0]) }),
+    };
   } catch (error) {
     const sqlstate = sqlstateOf(error);
     return { ok: false, reason: "ledger_unreadable", ...(sqlstate === undefined ? {} : { sqlstate }) };

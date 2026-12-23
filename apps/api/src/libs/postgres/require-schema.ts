@@ -3,8 +3,10 @@
 // Where logins have rights they do not need, which only the superuser can take, it is reported; where members are real the
 // process ends too.
 import type { Connection } from "@unset-sh/server-kit";
-import { schemaState } from "@unset-sh/db/schema-state";
+import { schemaState, type SchemaState } from "@unset-sh/db/schema-state";
 import type { Logger } from "../../shared/log/index.ts";
+
+const refusal = ({ ok: _, ...rest }: Extract<SchemaState, { ok: false }>) => rest;
 
 export async function requireSchema(
   connection: Connection,
@@ -14,16 +16,10 @@ export async function requireSchema(
   const state = await schemaState({ connection });
   if (state.ok && state.ahead > 0) log.warn("database.schema_ahead", { count: state.ahead });
   if (state.ok && (state.openRights === undefined || !membersAreReal)) {
-    if (state.openRights !== undefined) log.error("database.rights_open", { count: state.openRights });
+    if (state.openRights !== undefined) log.error("database.rights_open", state.openRights);
     return;
   }
-  const { reason, count, sqlstate } = state.ok
-    ? { reason: "rights_open", count: state.openRights, sqlstate: undefined }
-    : state;
-  log.error("database.schema_refused", {
-    reason,
-    ...(count === undefined ? {} : { count }),
-    ...(sqlstate === undefined ? {} : { sqlstate }),
-  });
+  const { reason, ...details } = state.ok ? { reason: "rights_open", ...state.openRights } : refusal(state);
+  log.error("database.schema_refused", { reason, ...details });
   process.exit(1);
 }

@@ -129,6 +129,7 @@ beforeAll(async () => {
     PG_USER: indexer.username,
     PG_PASSWORD_FILE: await secretFile("pg-indexer-password", indexer.password),
     PG_SSLMODE: "disable",
+    WEB_ORIGIN: "http://localhost:3000",
     TAP_URL: "http://127.0.0.1:9",
     TAP_ADMIN_PASSWORD_FILE: await secretFile("tap-admin-password", "0".repeat(64)),
   };
@@ -580,12 +581,18 @@ describe("boot with its services", () => {
   test("a database where logins may do more than they need is reported among test accounts, and stops the API where members are real", async () => {
     const database = await postgres.migratedDatabase();
     await postgres.sql(database, "GRANT EXECUTE ON FUNCTION pg_advisory_lock(bigint) TO door");
-    const started = async (more: Record<string, string>) => {
+    const started = async (more: Record<string, string>, entry = "main.ts", settings = env) => {
       const probe = freePort();
       const child = stoppedAfter(
-        Bun.spawn(["bun", "src/main.ts"], {
+        Bun.spawn(["bun", `src/${entry}`], {
           cwd: apiDir,
-          env: { ...env, PG_DATABASE: database, LISTEN_PORT: String(freePort()), PROBE_PORT: String(probe), ...more },
+          env: {
+            ...settings,
+            PG_DATABASE: database,
+            LISTEN_PORT: String(freePort()),
+            PROBE_PORT: String(probe),
+            ...more,
+          },
           stdout: "pipe",
           stderr: "pipe",
         }),
@@ -597,7 +604,8 @@ describe("boot with its services", () => {
     };
     const amongTests = await started({});
     expect(amongTests).toMatchObject({ health: 200, code: 0 });
-    expect(amongTests.output).toContain(`"event":"database.rights_open","count":1`);
+    const right = `"count":1,"role":"door","right":"pg_advisory_lock(bigint)"`;
+    expect(amongTests.output).toContain(`"event":"database.rights_open",${right}`);
     // What a deployment for real members cannot start without; the check comes before any of it is read.
     const amongMembers = await started({
       WEB_ORIGIN: "https://unset.example",
@@ -605,8 +613,13 @@ describe("boot with its services", () => {
       PICTURE_HASH_LIST: join(secrets, "picture-hash-list"),
       EVIDENCE_PUBLIC_KEY: Buffer.alloc(32, 9).toString("base64url"),
     });
-    expect(amongMembers.output).toContain(`"event":"database.schema_refused","reason":"rights_open","count":1`);
+    const refused = `"event":"database.schema_refused","reason":"rights_open",${right}`;
+    expect(amongMembers.output).toContain(refused);
     expect(amongMembers).toMatchObject({ health: undefined, code: 1 });
+    // The indexer goes by the same two settings.
+    const indexer = await started({ WEB_ORIGIN: "https://unset.example" }, "indexer.ts", indexerEnv);
+    expect(indexer.output).toContain(refused);
+    expect(indexer).toMatchObject({ health: undefined, code: 1 });
   }, 90_000);
 
   test.each([

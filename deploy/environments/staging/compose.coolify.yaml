@@ -670,6 +670,7 @@ services:
       UNSET_COMMIT: ${UNSET_COMMIT:?Set UNSET_COMMIT}
       UNSET_ENV: prod
       UNSET_SERVICE: indexer
+      WEB_ORIGIN: https://staging.unset.sh
     image: ghcr.io/unset-sh/staging/api@sha256:${API_IMAGE_DIGEST:?Set the reviewed
       API image digest (64 hex characters)}
     logging:

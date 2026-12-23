@@ -349,6 +349,8 @@ services:
       PG_USER: indexer
       PG_PASSWORD_FILE: /run/secrets/pg_indexer_password
       TAP_URL: http://tap:2480
+      # As the API's: whether members are real, for the check of the database's rights.
+      WEB_ORIGIN: https://staging.unset.sh
       TAP_ADMIN_PASSWORD_FILE: /run/secrets/tap_admin_password
     secrets: [pg_indexer_password, tap_admin_password]
     networks: [index, data]
