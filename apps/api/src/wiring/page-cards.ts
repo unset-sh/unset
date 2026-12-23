@@ -94,10 +94,13 @@ export function wirePageCards(
     lease: pageLease,
     narrowings: {
       ...recorded,
-      // A write to a narrowing that may name no version, so it is one with the look at the turn.
+      // Each write is one with the look at the turn: a process that slept past its lease changes nothing that whoever had
+      // the turn since has read or written.
       begin: pageLease.only((...ask: Parameters<typeof recorded.begin>) =>
         written((tx) => createPageNarrowings(tx).begin(...ask)),
       ),
+      update: (...step) => written((tx) => createPageNarrowings(tx).update(...step)),
+      clear: (...gone) => written((tx) => createPageNarrowings(tx).clear(...gone)),
     },
     record: (...asked) => recordLevel(pool, ...asked),
     taken,

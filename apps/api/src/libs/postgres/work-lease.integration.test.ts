@@ -451,8 +451,10 @@ describe("a write in one transaction with the look at its lease", () => {
         lease.within(own.pool, async (tx) => {
           // As in a stopped process, nothing renews the lease: the one connection for that is taken.
           const taken = await asking.pool.reserve();
+          await Bun.sleep(2_600);
+          // Only once the lease has ended: a question that waits for the row for two seconds is given up.
           next = withLease(other, PAGE, key, async () => void found.push((await notesOf(key)).join()));
-          await Bun.sleep(3_600);
+          await Bun.sleep(500);
           expect(await admin(`SELECT expires_at < clock_timestamp() FROM app.work_lease WHERE key = '${key}'`)).toBe(
             "t",
           );

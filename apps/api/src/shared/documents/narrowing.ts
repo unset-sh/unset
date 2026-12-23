@@ -100,7 +100,7 @@ export type Narrowings = {
    */
   readonly begin: (did: Did, ask: Ask, over?: string | null) => Promise<Narrowing>;
   /**
-   * Moves `held` along; null when a later ask replaced it. Another `level` makes it a new version. `deletes` stays with
+   * Moves `held` along; null when a later ask replaced it, or it is in another state by now. Another `level` makes it a new version. `deletes` stays with
    * the `ownLevel` it came with: another one ends it.
    */
   readonly update: (

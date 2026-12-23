@@ -71,9 +71,9 @@ metadata:
   annotations: { unset.sh/member-locks: leases }
 spec:
   replicas: 2
-  # The `backend` role may hold 84 connections, enough for three copies. Kubernetes does not count a copy that is
-  # stopping, so there is no surge, and a new one counts as available only once the one it replaced is gone for certain:
-  # longer than terminationGracePeriodSeconds, which the preStop hook is part of. Else the next would stop beside it.
+  # The `backend` role may hold 112 connections, enough for four copies: two new ones and two that are still stopping,
+  # which Kubernetes does not count. So there is no surge. A new one counts as available only after longer than
+  # terminationGracePeriodSeconds, which the preStop hook is part of, so that seldom more than three are there at once.
   minReadySeconds: 50
   strategy: { rollingUpdate: { maxSurge: 0, maxUnavailable: 1 } }
   selector: { matchLabels: { app: api } }

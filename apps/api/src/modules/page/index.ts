@@ -13,16 +13,7 @@ import {
   rehomeCards,
   chooseCardVisibility,
 } from "./card-visibility.ts";
-import {
-  heldFor,
-  holds,
-  type Narrowings,
-  pictureFile,
-  pictureRow,
-  type ShownLevel,
-  stricter,
-  WHOLE_PAGE,
-} from "../../shared/documents/narrowing.ts";
+import { heldFor, type Narrowings, pictureRow, type ShownLevel, stricter } from "../../shared/documents/narrowing.ts";
 import type { LibraryImagesPort, PrivateImagesPort } from "../image/contracts.ts";
 import { addPicture, listPictures } from "./pictures.ts";
 import { holdPicture, keepPicture, type PictureDeletion, tryPicture } from "./picture-deletion.ts";
@@ -45,6 +36,7 @@ import {
   CardVisibilityParams,
   PageBody,
   PageEditBody,
+  LevelRefused,
   PageRefused,
   NewPictureAnswer,
   NewPictureBody,
@@ -96,9 +88,15 @@ export type PageDeps = {
     run<T>(did: Did, operation: () => Promise<T>): Promise<T>;
     /**
      * As `run`, for the caller's choice of who sees their page: one for fewer people holds before its turn comes, and a
-     * later choice stops an earlier one (level-turns.ts). Throws as `run` does when nothing of it holds.
+     * later choice stops an earlier one (level-turns.ts). `leave` is called when the page job has something left to do.
+     * Throws as `run` does when nothing of it holds.
      */
-    choose<T>(did: Did, visibility: Visibility, change: () => Promise<T>): Promise<Chosen<T>>;
+    choose<T>(
+      did: Did,
+      visibility: Visibility,
+      change: () => Promise<T>,
+      leave: () => Promise<void>,
+    ): Promise<Chosen<T>>;
     /** Whether the work `run` started still has the page's lease. */
     readonly held: () => boolean;
   };
@@ -517,7 +515,7 @@ export function plugin({
           403: PageRefused[403],
           409: WriteConflict,
           502: WriteFailed,
-          503: PageRefused[503],
+          503: LevelRefused,
           ...ALWAYS,
           // After ALWAYS: the same `invalid_request` problem, kept with this route's name.
           400: BadBody,
@@ -530,7 +528,8 @@ export function plugin({
             "with the authorizer. A change to fewer people is recorded first and holds everyone else from then on; " +
             "when a later step fails, or the caller's PDS does not answer, the answer is `unfinished` and the server " +
             "goes on with it. It holds without waiting for another change to the page that is under way, which stops. " +
-            "The answer comes within about 22 seconds, however long the change takes. `conflict` also says that a later " +
+            "The answer comes within about 22 seconds, however long the change takes; `outcome_unknown` when it could not be " +
+            "told by then what holds. `conflict` also says that a later " +
             "choice of the caller's is what holds. One to more people is refused while the PDS does not answer (503), and " +
             "reaches the authorizer last; `authorization_unavailable` then means trying again. `late` says that it is " +
             "saved and the copies for the audiences are not published yet; the server does that later. Unset answers the profile's cards only to the callers the level allows " +
@@ -541,7 +540,7 @@ export function plugin({
       },
       async ({ session, body, status }) => {
         const { did } = session;
-        const chosen = await audiences.choose(did, body.visibility, async () => {
+        const change = async () => {
           const result = await pages.set(did, body.visibility, audiences.withdraw);
           if (result.ok) {
             // The page's level bounds every card's: cards it now makes private, or public again, move to match.
@@ -584,24 +583,26 @@ export function plugin({
             default:
               return unreachable(reason);
           }
-        });
-        if (chosen.kind === "done") return chosen.value;
+        };
         // What is left is the page job's: to write the choice, to move the cards, or to write the level from before back.
-        await pageChanges.enqueue(did);
+        const chosen = await audiences.choose(did, body.visibility, change, () => pageChanges.enqueue(did));
         switch (chosen.kind) {
+          case "done":
+            return chosen.value;
           case "held":
             return { visibility: body.visibility, unfinished: "moving" as const };
-          case "opened": {
+          case "opened":
             // A card with a change of its own can need the member's choice, so it is never only late.
-            const waiting = (await narrowings.of(did)).filter(
-              (row) => holds(row) && row.card !== WHOLE_PAGE && pictureFile(row) === undefined && row.deletes !== true,
-            ).length;
-            return { visibility: body.visibility, ...(waiting > 0 ? { unmoved: waiting } : { late: true as const }) };
-          }
+            return {
+              visibility: body.visibility,
+              ...(chosen.waiting > 0 ? { unmoved: chosen.waiting } : { late: true as const }),
+            };
           case "replaced":
             return status(409, problem(409, "conflict"));
           case "stopped":
             return status(503, problem(503, "pds_unreachable"));
+          case "unknown":
+            return status(503, problem(503, "outcome_unknown"));
           default:
             return unreachable(chosen);
         }

@@ -56,6 +56,8 @@ export const PageRefused = {
   403: Problem(403, ["untrusted_origin", "forbidden", "scope_missing"]),
   503: Problem(503, ["authorization_unavailable", "busy", "pds_unreachable"]),
 } as const;
+/** For the page's level: an answer in time whatever happens, also when nobody can tell yet what holds. */
+export const LevelRefused = Problem(503, ["authorization_unavailable", "busy", "outcome_unknown", "pds_unreachable"]);
 export const ReadFailed = Problem(502, ["failed"]);
 export const BadBody = Problem(400, ["invalid_request"]);
 export const WriteConflict = Problem(409, ["conflict"]);

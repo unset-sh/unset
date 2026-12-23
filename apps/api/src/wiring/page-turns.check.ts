@@ -67,10 +67,8 @@ async function member(place: Place) {
 
 function turn(options: Omit<TurnOptions, "postgres" | "pds" | "rkey">) {
   const child = Bun.spawn([process.execPath, `${import.meta.dir}/test-turn-app.ts`], {
-    env: {
-      PATH: process.env.PATH ?? "",
-      APP: JSON.stringify({ postgres: connection, pds: PDS, rkey: KEY, ...options } satisfies TurnOptions),
-    },
+    env: { PATH: process.env.PATH ?? "" },
+    stdin: new Blob([JSON.stringify({ postgres: connection, pds: PDS, rkey: KEY, ...options } satisfies TurnOptions)]),
     stdout: "pipe",
     stderr: "inherit",
   });

@@ -56,6 +56,18 @@ describe("a recorded change", () => {
     expect(await narrowings.of(DID)).toMatchObject([{ card: "/", level: "public", state: "finished" }]);
   });
 
+  test("in another state than was read is left as it is, though its version is the same", async () => {
+    const narrowings = createPageNarrowings(pool);
+    const begun = await narrowings.begin(DID, ask("only-me"));
+    const read = await narrowings.update(DID, begun, { state: "settling" });
+    if (read === null) throw new Error("not recorded");
+    const now = await narrowings.update(DID, read, { state: "conflict" });
+    expect(now?.version).toBe(read.version);
+    expect(await narrowings.update(DID, read, { state: "finished" })).toBeNull();
+    await narrowings.clear(DID, read);
+    expect(await narrowings.of(DID)).toEqual([now as NonNullable<typeof now>]);
+  });
+
   test("to delete a card stays one through each step, and ends with the member's next choice", async () => {
     const narrowings = createPageNarrowings(pool);
     const row = await narrowings.begin(DID, { ...ask("only-me"), ownLevel: null, deletes: true });
@@ -83,6 +95,11 @@ describe("a choice for the whole page, recorded outside its turn", () => {
     const second = await recordLevel(pool, DID, "only-me", first?.version ?? "");
     expect(await recordLevel(pool, DID, "followers", first?.version ?? "")).toBeNull();
     expect(await createPageNarrowings(pool).of(DID)).toEqual([second as NonNullable<typeof second>]);
+  });
+
+  test("is not recorded once its time is over", async () => {
+    expect(await recordLevel(pool, DID, "only-me", null, () => false)).toBeNull();
+    expect(await createPageNarrowings(pool).of(DID)).toEqual([]);
   });
 
   test("leaves nothing for an account that is being erased", async () => {

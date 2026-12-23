@@ -67,14 +67,15 @@ reads as "another change is being saved" on one's own page. A page saved with a 
 fence keeps a connection for all of its change, so on a slow server a few of them at once still make the next ones wait
 in vain, until those members have signed in again.
 
-One API copy may open 27 connections as `backend`. During a rollout a copy that is stopping may live on beside two others,
-and those three may open 81 of the 84 that role may hold. Kubernetes does not count a copy that is stopping, so
-`minReadySeconds`, longer than the grace period, keeps the next one from being stopped before the last has gone. A new
-copy is not ready until it could open all its connections once. On Coolify one copy runs, and Compose stops it before it
-starts the next. Another pool needs a higher limit first. Leases share one pool
-of three, and nothing may keep one of those. Twenty members who each closed a page of thirty cards at once, on a server
-that took 300 ms for each call, all succeeded in about twenty seconds, with four connections for queries as with ten. [0017](0017-packages-db-is-the-database-home.md) names four pools for each API process;
-these come on top, within the budgets of both environments that `scripts/staging-connection-budget.test.ts` checks.
+One API copy may open 27 connections as `backend`, and that role may hold 112. During a rollout two copies that are
+stopping may live on beside two new ones, and those four may open 108. Kubernetes does not count a copy that is
+stopping and promises no time by which it has gone, so `minReadySeconds`, longer than the grace period, only makes four
+at once rare. A new copy is not ready until it could open all its connections once. On Coolify one copy runs, and
+Compose stops it before it starts the next. Another pool needs a higher limit first. Leases share one pool of three,
+and nothing may keep one of those. Twenty members who each closed a page of thirty cards at once, on a server that took
+300 ms for each call, all succeeded in about twenty seconds, with four connections for queries as with ten.
+[0017](0017-packages-db-is-the-database-home.md) names four pools for each API process; these come on top, within the
+budgets of both environments that `scripts/staging-connection-budget.test.ts` checks.
 
 A held lock ends when its connection does, for example at a failover. A process that sleeps through that and wakes
 between its question and its write can still land it late. The graph job reads and repairs follows, friends and blocks at

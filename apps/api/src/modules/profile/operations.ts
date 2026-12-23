@@ -332,10 +332,11 @@ export function createProfileVisibility(options: VisibilityOptions) {
 
       // Asking for more people: until that is done the page stays as it was. A failure leaves it to the member when they
       // had closed the page and that was not finished yet.
-      if (held !== undefined) await narrowings.update(did, held, { state: "conflict" });
+      const asked = held === undefined ? undefined : await narrowings.update(did, held, { state: "conflict" });
+      if (asked === null) return { ok: false, reason: "conflict" };
       if (!(await withdraw(did))) return { ok: false, reason: "pds_unreachable" };
       // Else everyone is held to the level from before, and the page job writes that one back if this never ends.
-      const kept = held ?? (before === "public" ? row : await narrowings.begin(did, { ...ask, level: before }));
+      const kept = asked ?? (before === "public" ? row : await narrowings.begin(did, { ...ask, level: before }));
       const failure = await save(did, visibility, loaded);
       if (failure !== undefined) return { ok: false, reason: failure };
       if (!(await recorded(did, visibility, readAt))) return { ok: false, reason: "authorization_unavailable" };

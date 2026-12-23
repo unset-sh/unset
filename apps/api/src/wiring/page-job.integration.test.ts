@@ -188,6 +188,53 @@ test("a change whose process died before it told the queue is finished by the ne
   await settles(alice, "first");
 }, 60_000);
 
+/** What a process with the connections `on` changes pages with. */
+function pageCardsOn(on: Pool, call: ReturnType<typeof callsTo>) {
+  const none = () => Promise.resolve({ ok: false, reason: "not_found" } as const);
+  return wirePageCards(
+    {
+      log,
+      pool: on,
+      lockPool: on,
+      memberServerLockPool: on,
+      sessionStore: { get: () => Promise.resolve(undefined) },
+      pdsCall: call,
+      facts: {
+        readingNow: () => createProfileLevels(pool).readingNow(),
+        recordProfileVisibility: () => Promise.resolve(),
+      },
+    } as unknown as Parameters<typeof wirePageCards>[0],
+    { libraryImages: { read: none }, privateImages: { read: none } } as unknown as Parameters<typeof wirePageCards>[1],
+  );
+}
+
+test.each([
+  ["made it the member's to answer", true],
+  ["left it as it was", false],
+])(
+  "a process that slept past its turn does not end a change, when the next one %s",
+  async (_what, changes) => {
+    const { did } = await member();
+    const call = callsTo(pds.url, members, log);
+    const slow = pageCardsOn(pool, call);
+    const next = pageCardsOn(await postgres.connectAs(database, "backend"), call);
+    const ask = { card: "card", level: "only-me", ownLevel: "only-me", withPage: false, sourceCid: null } as const;
+    await slow.pageLease.run(did, async () => {
+      const begun = await slow.narrowings.begin(did, ask);
+      const read = await slow.narrowings.update(did, begun, { state: "settling" });
+      if (read === null) throw new Error("not recorded");
+      await sql(`UPDATE app.work_lease SET expires_at = now() WHERE key = '${did}'`);
+      const left = await next.pageLease.run(did, async () =>
+        changes ? next.narrowings.update(did, read, { state: "conflict" }) : read,
+      );
+      await expect(slow.narrowings.update(did, read, { state: "finished" })).rejects.toThrow("lease.lost");
+      await expect(slow.narrowings.clear(did, read)).rejects.toThrow("lease.lost");
+      expect(await next.narrowings.of(did)).toEqual([left as NonNullable<typeof left>]);
+    });
+  },
+  30_000,
+);
+
 /** A member's request, in this process, to close a public page of three cards; its turn ends when the first has moved. */
 async function closingThatEnds(queued: boolean) {
   const alice = await member();
@@ -212,22 +259,7 @@ async function closingThatEnds(queued: boolean) {
     head.cid,
   );
   if (!made.ok) throw new Error(made.failure);
-  const none = () => Promise.resolve({ ok: false, reason: "not_found" } as const);
-  const api = wirePageCards(
-    {
-      log,
-      pool,
-      lockPool: pool,
-      memberServerLockPool: pool,
-      sessionStore: { get: () => Promise.resolve(undefined) },
-      pdsCall: call,
-      facts: {
-        readingNow: () => createProfileLevels(pool).readingNow(),
-        recordProfileVisibility: () => Promise.resolve(),
-      },
-    } as unknown as Parameters<typeof wirePageCards>[0],
-    { libraryImages: { read: none }, privateImages: { read: none } } as unknown as Parameters<typeof wirePageCards>[1],
-  );
+  const api = pageCardsOn(pool, call);
   let moves = 0;
   const app = internalApi(
     testDeps({
