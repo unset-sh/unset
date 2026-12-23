@@ -15,6 +15,7 @@ import type { MemberFailure, MemberResult } from "../../../modules/communities/c
 import type { Fetch } from "../../egress/index.ts";
 import type { PdsCall } from "../pds/repo-record.ts";
 import { boundAtprotoFetch } from "../bounded-fetch.ts";
+import { writeCheckedFetch } from "../write-check.ts";
 import { hostAgent } from "./host-agent.ts";
 import { memberServiceAuth } from "./membership.ts";
 import { retryingNonce } from "./provision.ts";
@@ -84,7 +85,7 @@ export function createActAsGroup(options: ActAsGroupOptions): ActAsGroup {
         getSession: () => Promise.resolve(session),
         delStored: () => Promise.resolve(),
       } as unknown as SessionGetter;
-      return { ok: true, value: new OAuthSession(server, group as AtprotoDid, getter, hostFetch) };
+      return { ok: true, value: new OAuthSession(server, group as AtprotoDid, getter, writeCheckedFetch(hostFetch)) };
     } catch {
       return { ok: false, failure: "host_unreachable" };
     }

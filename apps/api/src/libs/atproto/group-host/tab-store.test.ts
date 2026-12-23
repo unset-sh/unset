@@ -3,6 +3,7 @@ import { type Did, parseDid } from "../../../shared/identity/index.ts";
 import { IMAGE_COLLECTION } from "../../../shared/documents/page-commit.ts";
 import { CARD_COLLECTION } from "../../../shared/documents/public-page.ts";
 import type { PdsCall } from "../pds/repo-record.ts";
+import { sessionOver } from "../pds/test-session.ts";
 import type { ActAsGroup } from "./as-group.ts";
 import { createTabStore, tabPolicy } from "./tab-store.ts";
 import { GET_SPACE_BLOB, tabSpace } from "./tabs.ts";
@@ -41,13 +42,13 @@ function host(answer: (token: number, nsid: string, body: unknown) => Response =
   const asGroup: ActAsGroup = async (member, group, space) => {
     expect([member, group, space]).toEqual([ME, GROUP, SPACE]);
     const token = ++tokens;
-    const fetchHandler = async (path: string, init: RequestInit) => {
-      const nsid = path.replace("/xrpc/", "");
+    const session = sessionOver(async ({ pathname }, init) => {
+      const nsid = pathname.replace("/xrpc/", "");
       const body = init.body instanceof Uint8Array ? init.body : (JSON.parse(init.body as string) as unknown);
       calls.push([token, nsid, body]);
       return answer(token, nsid, body);
-    };
-    return { ok: true, value: { fetchHandler } };
+    });
+    return { ok: true, value: session };
   };
   return { asGroup, calls };
 }
