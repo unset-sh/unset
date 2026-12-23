@@ -47,6 +47,11 @@ export function wirePages(
     openToVisitors: (dids) => publicPages.openToVisitors(dids),
     handleOf: identity.handleOf,
   });
+  const styles = createStyles(
+    pageCards.public,
+    createRecordStore(pdsCall, { collection: STYLE_COLLECTION, rkey: STYLE_KEY }),
+    () => new Date().toISOString(),
+  );
   const profileChanged = (did: Did): void => raisePluginEvent(did, "sh.unset.plugin.event.profileChanged", new Date());
   /** Leaves what a request could not finish to the page job: the row first, then the prompt. */
   const queuePageChange = (did: Did): Promise<void> =>
@@ -91,13 +96,11 @@ export function wirePages(
         expect: copies.expect,
         run: pageLease.run,
       },
-      styles: createStyles(
-        createRecordStore(pdsCall, {
-          collection: STYLE_COLLECTION,
-          rkey: STYLE_KEY,
-        }),
-        () => new Date().toISOString(),
-      ),
+      // Choosing a look writes to the page, so it waits its turn as every other change to it does.
+      styles: {
+        ...styles,
+        edit: (...args: Parameters<typeof styles.edit>) => pageLease.run(args[0], () => styles.edit(...args)),
+      },
       privatePages: createPrivatePages(pdsCall),
       privateImages,
       pageChanges: { enqueue: queuePageChange },

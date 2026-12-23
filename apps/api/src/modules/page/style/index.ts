@@ -34,8 +34,9 @@ export function plugin({ sessions, styles, authorizer }: StyleDeps) {
         detail: {
           summary: "The caller's look",
           description:
-            "Read from the caller's `sh.unset.actor.style/self`. No record, no field, or a value this version does " +
-            "not know reads as `default`. `cid` is the record's version, empty while there is none; an edit sends it.",
+            "Read from the `style` of the caller's main page, else from their earlier `sh.unset.actor.style/self`. No " +
+            "look, no field, or a value this version does not know reads as `default`. `cid` is the look's version, " +
+            "empty while there is none; an edit sends it.",
           tags: ["style"],
         },
       },
@@ -67,7 +68,7 @@ export function plugin({ sessions, styles, authorizer }: StyleDeps) {
         detail: {
           summary: "Change the caller's look",
           description:
-            "Reads the caller's `sh.unset.actor.style/self`, sets the fields given, keeps every other field and " +
+            "Sets the fields given in the look where it is now, keeps every other field of it and of the page, and " +
             "writes it back with a compare-and-swap. `cid` is the version the edit was chosen over: a look changed " +
             "since answers `conflict` and writes nothing, unless it already holds the choice. A grant from before the " +
             "style scope answers `scope_missing`.",
