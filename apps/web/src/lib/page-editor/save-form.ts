@@ -4,6 +4,7 @@ import { isSurface } from "@unset-sh/card-grid";
 import { parseContent } from "#lib/card-board/content.ts";
 import { parseLayoutField, parsePlacesField } from "#lib/card-board/layout.ts";
 import type { DocumentDraft } from "#lib/server/accounts/index.ts";
+import { newRecordKey } from "../record-key.ts";
 
 /**
  * What an entry does: edit (or create) a text card, write (or create) a card's content, only restyle or place a saved
@@ -22,11 +23,12 @@ const TID = /^[234567abcdefghij][234567abcdefghijklmnopqrstuvwxyz]{12}$/;
  * entry writes, "" when it says nothing). Null when the fields do not make an entry of its `op`.
  */
 function draftOf(fields: readonly (FormDataEntryValue | undefined)[]): DocumentDraft | null {
-  const [op, rkey, cid, text, layout, surface, content, key = "", audience = "", from = ""] = fields;
+  const [op, rkey, cid, text, layout, surface, content, sentKey, audience = "", from = ""] = fields;
+  // The API takes no new card without its key. Only a form from before cards had one names none at all.
+  const key = sentKey ?? (rkey === "" && (op === "edit" || op === "content") ? newRecordKey() : "");
   if (typeof op !== "string" || typeof rkey !== "string" || typeof cid !== "string") return null;
   if (typeof text !== "string" || typeof layout !== "string" || typeof surface !== "string") return null;
   if (typeof key !== "string" || (key !== "" && (rkey !== "" || !TID.test(key)))) return null;
-  // The API takes no new card without its key.
   if (rkey === "" && key === "") return null;
   if (audience !== "" && !(isVisibility(audience) && (op === "edit" || op === "content"))) return null;
   if (typeof from !== "string" || (from !== "" && (layout === "" || rkey === ""))) return null;
@@ -96,7 +98,7 @@ export function draftsOfForm(data: FormData): DocumentDraft[] | null {
   const columns = FIELDS.map((field) => data.getAll(field));
   const count = columns[0]?.length ?? 0;
   if (!columns.every((values) => values.length === count)) return null;
-  // A page opened before new cards had keys sends none, and can save only the cards it has. One opened before entries named an audience
+  // A page opened before new cards had keys sends none: they get one here. One opened before entries named an audience
   // names none: the API then takes the words for the member's own eyes. One opened before entries said where a moved card
   // was says nothing: the API then places it wherever it is.
   const added = ["key", "audience", "from"].map((field) => data.getAll(field));

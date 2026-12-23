@@ -2911,7 +2911,8 @@ describe("what a save sends to the public repo", () => {
     { rkey: OTHER, text: OTHER },
   ];
   const page = `${PAGE_COLLECTION}/self`;
-  const NEW = { rkey: "", cid: "", key: "3jzfcijpj2z2k", audience: "public", text: "my secret note" };
+  const WORDS = { audience: "public", text: "my secret note" };
+  const NEW = { ...WORDS, rkey: "", cid: "", key: "3jzfcijpj2z2k" };
   const save = (w: World, draft: object) => w.ask("/me/page/documents", "PATCH", { documents: [draft] });
   const inRepo = (w: World) => JSON.stringify([...w.open.records]).includes("my secret note");
   /** Another app gives the page, or the card on it, to the member only. */
@@ -2929,12 +2930,12 @@ describe("what a save sends to the public repo", () => {
     {
       name: "new words, when the page",
       close: closePage,
-      draft: async (w: World) => ({ ...NEW, rkey: SECRET, cid: (await secretOf(w))?.cid }),
+      draft: async (w: World) => ({ ...WORDS, rkey: SECRET, cid: (await secretOf(w))?.cid }),
     },
     {
       name: "new words, when the card",
       close: closeCard,
-      draft: async (w: World) => ({ ...NEW, rkey: SECRET, cid: (await secretOf(w))?.cid }),
+      draft: async (w: World) => ({ ...WORDS, rkey: SECRET, cid: (await secretOf(w))?.cid }),
     },
   ])("is not $name is closed by another app while it saves", async ({ close, draft }) => {
     const w = await world(CARDS);
@@ -2950,7 +2951,7 @@ describe("what a save sends to the public repo", () => {
     closeCard(w);
     const [secret, other] = [await secretOf(w), (await w.own()).cards.find((card) => card.rkey === OTHER)];
     const documents = [
-      { ...NEW, rkey: SECRET, cid: secret?.cid },
+      { ...WORDS, rkey: SECRET, cid: secret?.cid },
       { rkey: OTHER, cid: other?.cid, audience: "public", text: "for everyone" },
     ];
     const { body } = await w.ask("/me/page/documents", "PATCH", { documents });
@@ -2967,7 +2968,7 @@ describe("what a save sends to the public repo", () => {
       const cid = (await secretOf(w))?.cid;
       close(w);
       w.closed.withoutPermission();
-      const drafts = [{ ...NEW, rkey: SECRET, cid }, ...(close === closePage ? [NEW] : [])];
+      const drafts = [{ ...WORDS, rkey: SECRET, cid }, ...(close === closePage ? [NEW] : [])];
       for (const draft of drafts) {
         const { body } = await save(w, draft);
         expect(body).toMatchObject({ saved: [], unsaved: [{ index: 0 }], stopped: "scope_missing" });
