@@ -21,7 +21,12 @@ type Pod = {
 type Manifest = {
   kind: string;
   metadata: { name: string };
-  spec: { replicas?: number; ingress?: Rule[]; egress?: Rule[]; template?: { spec: Pod } };
+  spec: {
+    replicas?: number;
+    ingress?: Rule[];
+    egress?: Rule[];
+    template?: { spec: Pod };
+  };
 };
 const read = async (path: string) =>
   [YAML.parse(await Bun.file(root + path).text()) as Manifest | Manifest[]].flat().filter((each) => each !== null);
@@ -40,7 +45,11 @@ const workloads = (await Promise.all(files.map(read)))
   .filter(({ kind }) => ["Deployment", "StatefulSet", "DaemonSet", "Job"].includes(kind));
 const policies = await read("deploy/environments/k3s-staging/app/network.yaml");
 
-const locked = { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: ["ALL"] } };
+const locked = {
+  allowPrivilegeEscalation: false,
+  readOnlyRootFilesystem: true,
+  capabilities: { drop: ["ALL"] },
+};
 
 test("every workload is hardened and limited, and outside images are pinned by digest", () => {
   expect(workloads.length).toBeGreaterThan(15);
@@ -49,7 +58,10 @@ test("every workload is hardened and limited, and outside images are pinned by d
     expect(pod, metadata.name).toMatchObject({
       automountServiceAccountToken: false,
       enableServiceLinks: false,
-      securityContext: { runAsNonRoot: true, seccompProfile: { type: "RuntimeDefault" } },
+      securityContext: {
+        runAsNonRoot: true,
+        seccompProfile: { type: "RuntimeDefault" },
+      },
     });
     // Below that an id can belong to an account of the node.
     expect(pod?.securityContext?.runAsUser, metadata.name).toBeGreaterThan(10_000);
@@ -71,13 +83,19 @@ test("the image builder is root only in its own user namespace, and not privileg
   });
   expect(builder?.spec.containers).toHaveLength(1);
   const settings = builder?.spec.containers[0]?.securityContext;
-  expect(settings).toMatchObject({ readOnlyRootFilesystem: true, capabilities: { drop: ["ALL"] } });
+  expect(settings).toMatchObject({
+    readOnlyRootFilesystem: true,
+    capabilities: { drop: ["ALL"] },
+  });
   expect(settings).not.toHaveProperty("privileged");
   expect(settings).not.toHaveProperty("seccompProfile");
 });
 
 test("the network is closed unless a rule opens it, and no rule opens it to every address", () => {
-  expect(named(policies, "default-deny") as object).toEqual({ podSelector: {}, policyTypes: ["Ingress", "Egress"] });
+  expect(named(policies, "default-deny") as object).toEqual({
+    podSelector: {},
+    policyTypes: ["Ingress", "Egress"],
+  });
   for (const { metadata, spec } of policies) {
     // The databases' instance managers call the Kubernetes API, whose address is each node's own.
     const open = (spec.egress ?? []).filter(({ to }) => to === undefined).flatMap(({ ports }) => ports ?? []);
@@ -90,10 +108,42 @@ test("the network is closed unless a rule opens it, and no rule opens it to ever
   }
 });
 
+test("while OpenFGA leaves, only the API reaches it and only it is let into Postgres beside the rest", async () => {
+  const leaving = await read("deploy/environments/k3s-staging/openfga-leaving.yaml");
+  expect<unknown>(leaving.map(({ kind, spec }) => ({ kind, ...spec }))).toEqual([
+    {
+      kind: "NetworkPolicy",
+      podSelector: { matchLabels: { app: "api" } },
+      policyTypes: ["Egress"],
+      egress: [
+        {
+          ports: [{ port: 8080 }],
+          to: [{ podSelector: { matchLabels: { app: "openfga" } } }],
+        },
+      ],
+    },
+    {
+      kind: "NetworkPolicy",
+      podSelector: { matchLabels: { "cnpg.io/cluster": "postgres" } },
+      policyTypes: ["Ingress"],
+      ingress: [
+        {
+          ports: [{ port: 5432 }],
+          from: [{ podSelector: { matchLabels: { app: "openfga" } } }],
+        },
+      ],
+    },
+  ]);
+  // Applied by name, not by phase, so no later deployment brings them back.
+  expect(leaving.some(({ metadata }) => "labels" in metadata)).toBe(false);
+});
+
 test("the plugin runner and the image worker open no connection", () => {
   for (const name of ["plugin-runner", "image-worker"]) {
     expect(named(policies, name).egress).toBeUndefined();
-    expect(named(policies, name)).toMatchObject({ policyTypes: ["Ingress", "Egress"] });
+    expect(named(policies, name)).toMatchObject({
+      policyTypes: ["Ingress", "Egress"],
+    });
   }
 });
 
@@ -116,7 +166,10 @@ test("the two that handle what strangers wrote are nobody on the node", () => {
 });
 
 test("no database logs a statement's text or its values", async () => {
-  type Database = { kind: string; spec: { postgresql?: { parameters?: object } } };
+  type Database = {
+    kind: string;
+    spec: { postgresql?: { parameters?: object } };
+  };
   const databases = ((await Promise.all(files.map(read))).flat() as Database[]).filter(
     ({ kind }) => kind === "Cluster",
   );
@@ -149,9 +202,15 @@ test("what this cluster runs beside our images is what Compose runs", async () =
 });
 
 test("one indexer reads Tap", () => {
-  expect(named(workloads, "indexer")).toMatchObject({ replicas: 1, strategy: { type: "Recreate" } });
+  expect(named(workloads, "indexer")).toMatchObject({
+    replicas: 1,
+    strategy: { type: "Recreate" },
+  });
   expect(named(policies, "tap").ingress).toEqual([
-    { ports: [{ port: 2480 }], from: [{ podSelector: { matchLabels: { app: "indexer" } } }] },
+    {
+      ports: [{ port: 2480 }],
+      from: [{ podSelector: { matchLabels: { app: "indexer" } } }],
+    },
   ]);
 });
 

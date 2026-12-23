@@ -271,9 +271,8 @@ version can use the newer database. The queue Valkey does not go back below 9.2.
 the API is not ready beside one that answers. Going back and forth between two commits with the same migrations has been tried here; a
 restore has not.
 
-`deploy.sh` refuses a commit that still runs OpenFGA, before it changes anything: see
-[Take OpenFGA away](#take-openfga-away). It also refuses one that still runs a plugin worker, before it changes anything. To go back to one, check it out
-and run its own `deploy.sh`, which brings back the worker's keys. The first deployment without the worker removes it and
+Of the commits that still run OpenFGA, `deploy.sh` takes one alone: see [Take OpenFGA away](#take-openfga-away). It
+refuses one that runs a plugin worker, before it changes anything. To go back to one, check it out and run its own `deploy.sh`, which brings back the worker's keys. The first deployment without the worker removes it and
 its Secret, and drops the events that still waited in its stream. A cluster that had one keeps the worker's user in
 `valkey-queue.conf` and its keys in `material`. When you will not go back, delete `valkey-queue.conf`,
 `plugin-worker.crt`, `plugin-worker.key`, `plugin_worker_signing_key`, `plugin_worker_public_key` and
@@ -282,22 +281,43 @@ its Secret, and drops the events that still waited in its stream. A cluster that
 ## Take OpenFGA away
 
 Postgres decides every permission, and no release this folder deploys has OpenFGA. The first deployment on a cluster that
-still runs it goes in this order:
+still runs it goes in this order. Write down what the comparisons print, with the date and the commit.
 
-1. The release that runs compares both stores with `AUTHZ_MODE=compare` until each `authz.wider` in its log is explained. Then, at a quiet moment,
-   `./cluster.sh kubectl -n unset exec deploy/api -- bun --no-env-file src/libs/openfga/compare-cli.ts` prints what only one store holds.
-   [The staging page](../staging/README.md#take-openfga-away) says which of it may stay.
-2. Deploy that release with `AUTHZ_MODE=postgres`, with its own scripts. With `compare` its copies would count as not
-   ready in the next step, since they lose OpenFGA before they are replaced.
-3. Run `./deploy.sh`. From the moment it applies the network rules until the new API runs, sign-ins and plugin installs
-   fail and a change of a page's level is finished later. If it stops in between, that lasts until you correct the cause or go back.
-4. Once every new API copy is ready, the script removes OpenFGA's pods, service, network rules and Secrets. It keeps the
-   `openfga` database and its role, the values in `material` and the ids in `ids`: going back needs all of them.
+1. Compare for a day with `AUTHZ_MODE=compare`, then deploy that release with `AUTHZ_MODE=postgres`, both with its own scripts.
+   [Steps 1 and 2 of the staging page](../staging/README.md#take-openfga-away) say when to go on. The log is
+   `./cluster.sh kubectl -n unset logs -l app=api --prefix=false --tail=-1`. It goes with the pods, so read it first.
+2. Compare once more with nothing changing. Stop web and the indexer, wait as step 3 of that page says, then stop the API
+   and let one pod with its settings compare:
 
-**To go back,** check out the release of step 2 and run its own `deploy.sh`. It makes the Secrets again from `material`,
-starts OpenFGA on its old database and brings back that release's API. Leave `AUTHZ_MODE=postgres`: Postgres holds every
-change made meanwhile and OpenFGA none, so `compare` and `openfga` would decide by old facts. A cluster first made without
-OpenFGA has no such database, so it cannot go back this way.
+   ```sh
+   ./cluster.sh kubectl -n unset scale deployment/web deployment/indexer --replicas=0
+   ./cluster.sh kubectl -n unset exec <the primary> -c postgres -- psql -d unset -c \
+     "SELECT (SELECT count(*) FROM appview.page_change) AS pages, (SELECT count(*) FROM app.erasure_pending) AS erasures"
+   ./cluster.sh kubectl -n unset get deployment/api -o json | jq '{apiVersion: "v1", kind: "Pod",
+     metadata: {name: "authz-compare", namespace: "unset", labels: {app: "api"}},
+     spec: (.spec.template.spec | .restartPolicy = "Never" | del(.topologySpreadConstraints)
+       | .containers[0] |= (del(.readinessProbe, .livenessProbe, .startupProbe, .lifecycle) | .args = ["src/libs/openfga/compare-cli.ts"]))}' > compare.json
+   ./cluster.sh kubectl -n unset scale deployment/api --replicas=0
+   ./cluster.sh kubectl -n unset wait --for=delete pod -l app=api --timeout=120s
+   ./cluster.sh kubectl create -f compare.json
+   ./cluster.sh kubectl -n unset logs -f authz-compare
+   ./cluster.sh kubectl -n unset delete pod authz-compare
+   ```
+
+   Explain every row in both directions with step 4 of that page. Its two queries run in the primary's `postgres` container.
+   Then start everything again: `scale deployment/api deployment/web --replicas=2` and `scale deployment/indexer --replicas=1`.
+
+3. Run `./deploy.sh`. It changes nothing while an API copy runs that does not let Postgres decide. The earlier copies keep
+   their way to OpenFGA, and what they read as they start, until the last one has ended, so sign-ins and changes of a
+   plugin's rights go on working. Only then does the script remove OpenFGA's pods, service, network rules and
+   Secrets. If it is cut off, OpenFGA stays; run it again. It keeps the `openfga` database and its role, the
+   values in `material` and the ids in `ids`: going back needs all of them.
+
+**To go back,** run `./deploy.sh <commit>` with the one commit that `openfga_release` in the script names. It refuses every
+other release with OpenFGA, and this one too if its settings do not say `AUTHZ_MODE=postgres`. That release's own scripts then
+make the Secrets again from `material`, start OpenFGA on its old database and bring back its API.
+[The staging page](../staging/README.md#take-openfga-away) says why `compare` and `openfga` stay forbidden, and which one
+question that release still puts to OpenFGA. A cluster first made without OpenFGA has no such database, so it cannot go back.
 
 **When you will not go back,** drop the database and the role, then delete what only OpenFGA used:
 

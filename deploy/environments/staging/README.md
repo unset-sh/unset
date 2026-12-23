@@ -604,38 +604,103 @@ its new image can only be built from the staging branch, so the order is merge, 
 
 ### Take OpenFGA away
 
-Postgres decides every permission. This Compose file has no OpenFGA any more, and the API sends it nothing. On the
-deployment that first brings it:
+Postgres decides every permission. This Compose file has no OpenFGA any more, and the API sends it nothing. The
+deployment that first brings it needs a short maintenance window, from step 3 to step 5: an API of the earlier release
+writes every change to both stores, so with OpenFGA gone a member could not take a right back from a plugin.
 
-1. While the earlier release still runs, have it decide from Postgres for a while (`AUTHZ_MODE` left out) after a time
-   with `AUTHZ_MODE=compare` in which every `authz.wider` in the log was explained.
-2. Let that release's image compare the two stores with nothing changing meanwhile. While an account deletion is pending
-   it compares nothing and prints `erasuresPending`: wait until that is done. It prints counts by relation:
+Write down what steps 1 and 3 print, with the date and the commit. They are the only proof that nobody gains or loses
+anything.
+
+1. While the earlier release runs, let it compare with `AUTHZ_MODE=compare` for at least a day, then add up what it did.
+   This shows only what somebody asked for: at most two comparisons run at once, and the rest are skipped.
 
    ```sh
-   dc stop web indexer api
+   dc logs --no-log-prefix api | jq -Rrn '[inputs | fromjson? | select(.event | strings | startswith("authz."))]
+     | group_by([.event, .kind, .reason])[] | "\(.[0].event) \(.[0].kind // "") \(.[0].reason // "") \(map(.count // 1) | add)"'
+   ```
+
+   Go on when `authz.compared` is far above `authz.compare_skipped` and every `authz.wider` and `authz.differs` is
+   explained. A day without either proves nothing if little was compared.
+
+2. Deploy the same release with `AUTHZ_MODE` left out, so that Postgres decides. Note its commit and the line the
+   Deploy to Staging workflow prints for going back: this is the one release you may go back to.
+3. Close staging for changes and let the API finish what is queued:
+
+   ```sh
+   dc stop web indexer
+   dc exec postgres psql -U postgres -d unset -c \
+     "SELECT (SELECT count(*) FROM appview.page_change) AS pages, (SELECT count(*) FROM app.erasure_pending) AS erasures"
+   ```
+
+   Go on when `erasures` is 0 and `pages` no longer falls. A page that stays belongs to a member whose PDS cannot be read
+   or who has to sign in: it may show up below. Then stop the API too, so that nothing changes a permission, and compare:
+
+   ```sh
+   dc stop api
    dc run --rm --no-deps api src/libs/openfga/compare-cli.ts
    ```
 
-   Go on when `extra` is empty, or holds only `granted_event_hourly` and `granted_event_daily`, which allow nothing. Any
-   other `extra` is something OpenFGA still holds that Postgres knows nothing about. Someone's public page opens to others
-   when Postgres holds nothing about them, so find out whose it is first. Otherwise start the services again as they were.
+4. Explain every row it counts, in both directions. It prints numbers by relation. These two lists say whose they are. They
+   hold members' DIDs, so keep them in a private folder and delete them afterwards:
 
-3. Deploy. An API copy of the earlier release still needs OpenFGA to sign members in, so stop OpenFGA only once none is
-   left.
-4. Keep the `openfga` database and its secrets until you will not go back. Then:
-   - remove the container if it is still there; `OPENFGA_STORE_ID`, `OPENFGA_MODEL_ID` and `AUTHZ_MODE` in Coolify and
-     `staging.env`; and `openfga-db-password`, `openfga-config.yaml`, `openfga-key`, `openfga.crt`, `openfga.key` and `openfga-ca.crt` in
-     `STAGING_SECRETS_DIR`;
+   ```sh
+   dc exec -T postgres psql -U postgres -d openfga -XAt > openfga.txt <<'SQL'
+   SELECT concat_ws(' ', relation, object_type, replace(replace(object_id, '%3A', ':'), '%25', '%'),
+     replace(replace(_user, '%3A', ':'), '%25', '%')) COLLATE "C" AS line
+   FROM tuple WHERE store = (SELECT id FROM store WHERE deleted_at IS NULL ORDER BY created_at DESC LIMIT 1) ORDER BY line;
+   SQL
+   dc exec -T postgres psql -U postgres -d unset -XAt > postgres.txt <<'SQL'
+   WITH m AS (
+     SELECT m.did, CASE WHEN l.verified THEN l.visibility ELSE 'owner-only' END AS level
+     FROM app.member m LEFT JOIN app.profile_level l ON l.did = m.did
+     WHERE NOT EXISTS (SELECT 1 FROM app.erased_member e WHERE e.did = m.did)
+   )
+   SELECT line COLLATE "C" AS line FROM (
+     SELECT concat_ws(' ', 'owner', kind, did, 'member:' || did) AS line FROM m, unnest(ARRAY['profile', 'account']) AS kind
+     UNION ALL SELECT concat_ws(' ', 'public_viewer profile', did, who) FROM m, unnest(ARRAY['member:*', 'visitor:*']) AS who
+       WHERE level = 'public'
+     UNION ALL SELECT concat_ws(' ', 'signed_in_viewer profile', did, 'member:*') FROM m WHERE level IN ('public', 'signed-in')
+     UNION ALL SELECT concat_ws(' ', 'enabled installation', did || '/' || plugin, 'member:' || did)
+       FROM app.plugin_installation WHERE enabled
+     UNION ALL SELECT concat_ws(' ', 'granted_' || lower(regexp_replace(replace(replace(operation, 'sh.unset.plugin.', ''), '.', '_'),
+           '([a-z])([A-Z])', '\1_\2', 'g')) || ' installation',
+         did || '/' || plugin, 'member:' || did)
+       FROM app.plugin_installation, jsonb_array_elements_text(operations) AS operation
+   ) AS held ORDER BY line;
+   SQL
+   LC_ALL=C diff openfga.txt postgres.txt
+   ```
+
+   | Line                                        | What it means once OpenFGA is gone                                                                                                                                                                                                                                                   |
+   | ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+   | `>`, in the count `missing`                 | Postgres allows it and OpenFGA did not. **A right somebody gains.** Check `granted_*` and `enabled` against what the member chose, and `public_viewer` and `signed_in_viewer` against the `visibility` of the page in their own repository.                                          |
+   | `<`, in the count `extra`                   | OpenFGA allowed it and Postgres does not. A right somebody loses, or one that was taken back and is still in OpenFGA. An `owner` whom Postgres does not know is a person without an account here: their page, if its own record says public, opens to others, so find out who it is. |
+   | `<` with `granted_event_hourly` or `_daily` | Allows nothing: no release has these operations any more. The only row that needs no further explanation.                                                                                                                                                                            |
+
+   With any row left that you cannot explain, start the services again as they were (`dc start api indexer web`), correct
+   it there and repeat from step 3. The same if it printed `erasuresPending`: it then compared nothing.
+
+5. Deploy the release without OpenFGA, with web, indexer and API still stopped since the comparison. That ends the
+   window. Then stop OpenFGA if its container is still there.
+6. Keep the `openfga` database and its secrets until you will not go back. Then:
+   - remove `OPENFGA_STORE_ID` and `OPENFGA_MODEL_ID` in Coolify and `staging.env`; and `openfga-db-password`,
+     `openfga-config.yaml`, `openfga-key`, `openfga.crt`, `openfga.key` and `openfga-ca.crt` in `STAGING_SECRETS_DIR`;
    - take a [backup](backup/README.md) and restore it into an empty Postgres, to know that it is whole without the
      `openfga` database. Backups made before still hold that database, until they are pruned after about 5 weeks;
    - drop the `openfga` database, then the role of the same name.
 
-**Going back to an image that knows OpenFGA** needs OpenFGA again: its container (that commit's Compose file
-starts it), database, settings and secrets. Leave
-`AUTHZ_MODE` out: Postgres goes on deciding, and holds everything decided meanwhile. OpenFGA does not, so never set
-`compare` or `openfga` there until that image's comparison above prints nothing at all. An image from before migration
-`20261222090629_permission_facts` lets OpenFGA alone decide and must not be started again.
+**Going back to the release with OpenFGA** means the one noted in step 2, no other. Its Compose file starts OpenFGA again
+on the old database, with the settings and secrets that step 6 keeps.
+
+- **Postgres must go on deciding.** Leave `AUTHZ_MODE` out. OpenFGA has missed every change since step 5, so with
+  `openfga` or `compare` a plugin gets back a right its member took away, and a page opens again that was closed. The Deploy to
+  Staging workflow refuses while Coolify says either.
+- **`compare` and `openfga` stay forbidden** until OpenFGA holds the same as Postgres again and steps 3 and 4 show no
+  row at all, in either direction. Nothing brings OpenFGA up to date by itself, and no tool for it exists.
+- **One question still goes to OpenFGA** in that release, whatever the mode: may a public page be shown whose owner has
+  no account here? It asks whether OpenFGA knows them as an owner. Old facts can only hide such a page, never open one,
+  and with OpenFGA away the answer is 503.
+- An image from before migration `20261222090629_permission_facts` lets OpenFGA alone decide and must not be started again.
 
 ### Going back to an older image
 

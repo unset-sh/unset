@@ -141,7 +141,11 @@ give unset plugin-store-account rustfs_access_key rustfs_secret_key plugin_packa
   plugin_packages_reader_secret_key plugin_packages_publisher_access_key plugin_packages_publisher_secret_key \
   plugin_data_api_access_key plugin_data_api_secret_key
 give unset plugin-hello plugin_packages_publisher_access_key plugin_packages_publisher_secret_key
-give unset api data-ca.crt client-ca.crt edge-ca.crt api.crt api.key pg_backend_password pg_backend_auth_password \
+# While OpenFGA is still here, so may be API copies that read these two as they start.
+earlier=""
+if [[ -n $(kubectl -n unset get deployment/openfga --ignore-not-found -o name) ]]; then earlier="openfga_key outbound-cas.crt"; fi
+# shellcheck disable=SC2086
+give unset api $earlier data-ca.crt client-ca.crt edge-ca.crt api.crt api.key pg_backend_password pg_backend_auth_password \
   better_auth_secret seal_keyring atproto_oauth_keyset space_notify_key valkey_password \
   valkey_queue_api_password plugin_packages_reader_access_key plugin_packages_reader_secret_key \
   plugin_data_api_access_key plugin_data_api_secret_key
