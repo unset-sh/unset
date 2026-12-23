@@ -10,6 +10,7 @@ import type { PdsOperation } from "../libs/atproto/pds/repo-record.ts";
 import { createGroupGrantStores } from "../libs/postgres/group-grants.ts";
 import { LockNamespace } from "../libs/postgres/lock.ts";
 import type { Pool } from "../libs/postgres/pool.ts";
+import { signUp } from "../libs/postgres/test-account.ts";
 import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
 import { END_LEASES, endHolders } from "../libs/postgres/test-locks.ts";
 import { grantOver, memberGrants, sealer, signInOver, silent } from "./test-member-grants.ts";
@@ -30,9 +31,7 @@ beforeAll(async () => {
 afterAll(() => postgres.stop());
 beforeEach(async () => {
   await postgres.empty(database);
-  await sql(
-    `INSERT INTO auth."user" (name, email, "emailVerified") VALUES ('', '${"0".repeat(64)}@did.invalid', false)`,
-  );
+  await signUp(sql, did);
   server = standInServer();
 });
 afterEach(async () => {
@@ -691,6 +690,78 @@ for (const failing of ["first", "second"] as const) {
     });
   });
 }
+
+// The other replica has read the old credentials and is about to store its own when the sign-out that lost its lock goes
+// on: the old ones are the new sign-in's to replace and to end by then.
+describe("a sign-out that lost the account's lock, while another replica is about to store a sign-in", () => {
+  let resume = () => {};
+  // A test that failed leaves nobody waiting.
+  afterEach(() => resume());
+  async function pair() {
+    const pause = pauseAt(1, STORES_A_SIGN_IN);
+    resume = pause.resume;
+    const [a, b] = [await replica(), await replica(pause)];
+    await a.signIn("old");
+    let signingIn: Promise<string> | undefined;
+    /** `a` loses its lock, and `b` begins to sign in and stops before it stores anything. */
+    const overtake = async () => {
+      await loseLocks();
+      signingIn = b.signIn("new").then(
+        () => "done",
+        () => "failed",
+      );
+      await pause.reached;
+    };
+    const signedIn = async () => {
+      pause.resume();
+      const outcome = await signingIn;
+      return { outcome, access: (await b.sessionStore.get(did))?.tokenSet.access_token, browsers: await browsers() };
+    };
+    return { a, overtake, signedIn };
+  }
+  const NEW = { outcome: "done", access: "at-2-0", browsers: ["old", "new"] };
+
+  test("after it counted no session, asks the server for nothing and deletes nothing", async () => {
+    const { a, overtake, signedIn } = await pair();
+    const ending = grantOf(a).endIfLast(did, () => overtake().then(() => 0), AbortSignal.timeout(20_000));
+    await expect(ending).rejects.toThrow("lost");
+    expect(server.revoked).toEqual([]);
+    expect(await signedIn()).toEqual(NEW);
+  });
+
+  test("while the server revokes the old credentials, deletes nothing", async () => {
+    const { a, overtake, signedIn } = await pair();
+    const revoked = Promise.withResolvers<void>();
+    server.revoking = revoked.promise;
+    const ending = grantOf(a)
+      .endIfLast(did, async () => 0, AbortSignal.timeout(60_000))
+      .catch(() => "failed");
+    await until(() => server.revoked.length > 0);
+    server.revoking = Promise.resolve();
+    await overtake();
+    revoked.resolve();
+    expect(await ending).toBe("failed");
+    expect(await signedIn()).toEqual(NEW);
+  });
+
+  test("when it stops waiting for the server, deletes nothing, then or once the server answers", async () => {
+    const { a, overtake, signedIn } = await pair();
+    const revoked = Promise.withResolvers<void>();
+    server.revoking = revoked.promise;
+    const patience = new AbortController();
+    const ending = grantOf(a)
+      .endIfLast(did, async () => 0, patience.signal)
+      .catch(() => "failed");
+    await until(() => server.revoked.length > 0);
+    server.revoking = Promise.resolve();
+    await overtake();
+    patience.abort();
+    expect(await ending).toBe("failed");
+    revoked.resolve();
+    await Bun.sleep(100);
+    expect(await signedIn()).toEqual(NEW);
+  });
+});
 
 test("a deleted account's revoke, which holds no sign-in lock, leaves a newer sign-in alone when it answers late", async () => {
   const [a, b] = [await replica(), await replica()];

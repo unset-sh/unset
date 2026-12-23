@@ -90,8 +90,8 @@ export type Grant = {
   finish<T>(query: URLSearchParams, nonce: string, enter: (did: Did) => Promise<Entry<T>>): Promise<FinishResult<T>>;
   /**
    * Under the account's lock, ends the grant when `remaining` counts no live session of `did` and it is still stored,
-   * so two browsers signing out at once end it once. When the lock, the count or ending the grant fails, this throws and
-   * the grant stays: other sessions may still use it, and the session sweep finds it again when none does.
+   * so two browsers signing out at once end it once. When the lock is lost or the lock, the count or ending the grant
+   * fails, this throws and the grant stays: other sessions may still use it, and the session sweep finds it again when none does.
    */
   endIfLast(did: Did, remaining: () => Promise<number>, deadline: AbortSignal): Promise<void>;
   /**
@@ -112,6 +112,7 @@ export type SignInScopes = {
   readonly drop: (did: string) => Promise<void>;
   readonly exclusive: <T>(did: string, fn: (lost: AbortSignal) => Promise<T>) => Promise<T>;
   readonly ending: (did: string, fn: () => Promise<void>) => Promise<void>;
+  readonly stillHeld: () => Promise<boolean>;
 };
 
 export type GrantOptions = {
@@ -310,6 +311,8 @@ export function createGrant(options: GrantOptions): Grant {
       try {
         await options.scopes.exclusive(did, async () => {
           if ((await remaining()) > 0 || !(await options.stillStored(did))) return;
+          // Without the lock the count says nothing: another copy may be signing the member in.
+          if (!(await options.scopes.stillHeld())) throw new Error("sign-in lock: lost");
           await end(did, deadline);
         });
       } catch (cause) {

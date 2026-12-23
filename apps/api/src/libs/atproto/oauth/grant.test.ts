@@ -26,6 +26,7 @@ const scopes: SignInScopes = {
     return true;
   },
   drop: async () => undefined,
+  stillHeld: async () => true,
   exclusive: (did, fn) => {
     held.push(did);
     return fn(new AbortController().signal);
@@ -279,6 +280,14 @@ describe("grant", () => {
     const failing = async () => Promise.reject(new Error("db down"));
     const uncounted = countless.endIfLast(DID, failing, AbortSignal.timeout(1000));
     await expect(uncounted).rejects.toThrow("db down");
+    expect(revoked).toEqual([]);
+  });
+
+  test("end_if_last_asks_for_nothing_once_the_lock_is_lost", async () => {
+    const revoked: string[] = [];
+    const fake = { revoke: async (did: string) => void revoked.push(did) } as unknown as GrantOptions["client"];
+    const grant = createGrant({ client: fake, ...deps, scopes: { ...scopes, stillHeld: async () => false } });
+    await expect(grant.endIfLast(DID, async () => 0, AbortSignal.timeout(1000))).rejects.toThrow("lost");
     expect(revoked).toEqual([]);
   });
 

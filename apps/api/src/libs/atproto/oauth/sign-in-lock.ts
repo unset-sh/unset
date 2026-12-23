@@ -141,6 +141,16 @@ export function createSignInLock<V>(options: {
     return held;
   }
 
+  /**
+   * For an ending about to delete: once its lock is gone, a sign-in elsewhere may be about to replace the very set it
+   * knows, and has made a session on it. A scope that closed holding its lock has deleted that set by then.
+   */
+  async function notLost(scope: Scope): Promise<void> {
+    const held = scope.open ? await scope.held : null;
+    if (held !== null && !(await held.stillHeld())) scope.lost.abort();
+    if (scope.lost.signal.aborted) throw new Error("sign-in lock: lost");
+  }
+
   /** What a scope that has read nothing yet may replace or delete: what is stored now. */
   async function knownBy(scope: Scope, did: string): Promise<readonly string[]> {
     if (scope.known === undefined) {
@@ -186,6 +196,7 @@ export function createSignInLock<V>(options: {
     async del(did) {
       const scope = scopes.getStore();
       if (scope === undefined) return store.del(did);
+      if (scope.ends) await notLost(scope);
       if (!scope.open) return store.delKnown(did, scope.known ?? []);
       await hold(scope, lockName(did));
       await store.delKnown(did, await knownBy(scope, did));

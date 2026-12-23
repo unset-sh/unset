@@ -7,6 +7,7 @@ import { SCOPE } from "../libs/atproto/oauth/scopes.ts";
 import { did, identity, otherDid, PDS, standInServer } from "../libs/atproto/oauth/test-oauth-server.ts";
 import type { Pool } from "../libs/postgres/pool.ts";
 import { END_LEASES } from "../libs/postgres/test-locks.ts";
+import { signUp } from "../libs/postgres/test-account.ts";
 import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
 import type { Did } from "../shared/identity/index.ts";
 import { memberGrants, sealer, sealerWith, silent } from "./test-member-grants.ts";
@@ -30,9 +31,7 @@ beforeAll(async () => {
 afterAll(() => postgres.stop());
 beforeEach(async () => {
   await postgres.empty(database);
-  await sql(
-    `INSERT INTO auth."user" (name, email, "emailVerified") VALUES ('', '${"0".repeat(64)}@did.invalid', false)`,
-  );
+  await signUp(sql, did, otherDid);
   server = standInServer();
 });
 afterEach(async () => {
@@ -82,7 +81,7 @@ async function replica(write: Write = (send) => send(), read: Write = (send) => 
           admit: async () => {
             await addSession(() =>
               sql(`INSERT INTO auth."session" ("expiresAt", token, "updatedAt", "userId", did)
-                SELECT now() + interval '7 days', '${browser}', now(), id, '${of}' FROM auth."user"`),
+                SELECT now() + interval '7 days', '${browser}', now(), "userId", '${of}' FROM auth.account WHERE "accountId" = '${of}'`),
             );
             const undo = () => sql(`DELETE FROM auth."session" WHERE token = '${browser}'`);
             return { result: "signed in" as const, undo: async () => void (await undo()) };
