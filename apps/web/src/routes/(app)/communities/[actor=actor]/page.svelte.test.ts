@@ -30,6 +30,8 @@ const page = (community: object, more: object = {}) =>
         editProblem: null,
         standing: null,
         members: null,
+        membersNext: null,
+        membersEarlier: false,
         problem: null,
         shell: { signedIn: false },
         ...more,
@@ -140,8 +142,25 @@ test("people are linked by DID; the last known name serves in a list, never for 
   expect(screen.getByRole("button", { name: `Let ${BEN} in` })).toBeInTheDocument();
   asking.unmount();
   const entries = people.map((each) => ({ ...each, kind: "joined", at }));
-  page(community, { shell: { signedIn: true }, standing, tab: "activity", activity: { entries, cursor: null } });
+  page(community, {
+    shell: { signedIn: true },
+    standing,
+    tab: "activity",
+    activity: { entries, cursor: null, limited: false },
+  });
   linked();
+});
+
+test("the Activity tab says when older entries are not shown", () => {
+  const standing = { status: "member", tabs: ["public", "members"], admits: false };
+  const entries = [{ kind: "joined", did: "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa", at: "2026-12-09T01:00:00.000Z" }];
+  const activity = (limited: boolean) =>
+    page(GROUP, { shell: { signedIn: true }, standing, tab: "activity", activity: { entries, cursor: null, limited } });
+  const whole = activity(false);
+  expect(screen.queryByText("Some older activity may not be shown.")).toBeNull();
+  whole.unmount();
+  activity(true);
+  expect(screen.getByText("Some older activity may not be shown.")).toBeInTheDocument();
 });
 
 test("the Public tab shows its cards, and the Members tab tells a stranger it is for members", () => {
@@ -222,7 +241,7 @@ test("an admin is offered editing, and editing opens the shared editor, saving t
     {
       shell: { signedIn: true },
       self: ME,
-      standing: { status: "member", tabs: ["public", "members"], admits: true },
+      standing: { status: "member", tabs: ["public", "members", "admins"], admits: true },
       members: [{ did: ME, roles: ["admin"] }],
     },
   );
@@ -341,7 +360,7 @@ test("asking to join one that approves opens its request form, and an admin sees
       self: ME,
       standing: {
         status: "member",
-        tabs: ["public", "members"],
+        tabs: ["public", "members", "admins"],
         admits: true,
         requests: [
           {
@@ -373,4 +392,36 @@ test("a tab that failed to load says so with Try again, never 'Nothing here yet'
 test("a member list that failed to load says so, rather than leaving the section out", () => {
   member({ status: "member", tabs: ["public", "members"] }, null);
   expect(screen.getByText("Who is in Riders couldn't be loaded")).toBeInTheDocument();
+});
+
+test("an admin past the hundred members shown keeps an admin's page, and nobody is called the only admin there", () => {
+  const standing = { status: "member", tabs: ["public", "members", "admins"], admits: true };
+  const members = [{ did: "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb", roles: ["admin", "member"] }];
+  const about = { ...GROUP, about: { displayName: "Riders" } };
+  const shown = page(about, { shell: { signedIn: true }, standing, members, membersNext: "did:plc:b c" });
+  expect(screen.getByRole("link", { name: "Edit page" })).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "Community settings" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Leave Riders" })).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "More members" }).getAttribute("href")).toMatch(
+    /\?members=did%3Aplc%3Ab%20c$/,
+  );
+  expect(screen.queryByRole("link", { name: "First members" })).toBeNull();
+  shown.unmount();
+  const last = page(about, { shell: { signedIn: true }, standing, members, membersEarlier: true });
+  expect(screen.getByRole("link", { name: "First members" })).toBeInTheDocument();
+  expect(screen.queryByRole("link", { name: "More members" })).toBeNull();
+  expect(screen.getByRole("button", { name: "Leave Riders" })).toBeInTheDocument();
+  last.unmount();
+  page(about, { shell: { signedIn: true }, standing, members });
+  expect(screen.getByText(/You're its only admin/)).toBeInTheDocument();
+});
+
+test("a full list of requests says older ones may come up as these are answered", () => {
+  const waits = { status: "member", tabs: ["public", "members", "admins"], admits: true };
+  const requests = [{ did: "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb" }];
+  const some = member({ ...waits, requests }, []);
+  expect(screen.queryByText(/Older ones, if there are any/)).toBeNull();
+  some.unmount();
+  member({ ...waits, requests, moreRequests: true }, []);
+  expect(screen.getByText(/Older ones, if there are any/)).toBeInTheDocument();
 });

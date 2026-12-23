@@ -15,9 +15,6 @@ const SDK_HOMES = [
   },
   // Elysia's OpenAPI plugin serves documentation; Eden calls the published type in its test.
   { sdk: "@elysia/[^/]+", home: "^(src/openapi\\.ts$|scripts/app-type\\.test\\.ts$)" },
-  // The authorization engine's SDK belongs to packages/authz/src/openfga/ (root .dependency-cruiser.cjs);
-  // the server reaches it only through @unset-sh/authz, so no file here may import it.
-  { sdk: "@openfga/[^/]+", home: "^$" },
   // The atproto OAuth client and its key, scope and metadata packages: the atproto adapter.
   { sdk: "@atproto(-labs)?/[^/]+", home: "^src/libs/atproto/" },
   // Better Auth: the auth adapter.
@@ -50,8 +47,8 @@ const LIB_FEATURE_IMPORTS = [
   ["libs/atproto/group-host/join-form.ts", "modules/communities/join-form.ts"],
   ["libs/atproto/group-host/membership.ts", "modules/communities/tabs.ts"],
   ["libs/atproto/group-host/tab-images.ts", "modules/communities/tabs.ts"],
-  ["libs/atproto/group-host/tab-store.ts", "modules/communities/join-form.ts"],
-  ["libs/atproto/group-host/tab-store.ts", "modules/communities/tabs.ts"],
+  ["libs/atproto/group-host/tab-policy.ts", "modules/communities/join-form.ts"],
+  ["libs/atproto/group-host/tab-policy.ts", "modules/communities/tabs.ts"],
   ["libs/atproto/pds/page-store.ts", "modules/profile/operations.ts"],
   ["libs/atproto/pds/profile-store.ts", "modules/profile/operations.ts"],
   ["libs/atproto/pds/space-repo.ts", "modules/graph/graph.ts"],
@@ -64,7 +61,6 @@ const LIB_FEATURE_IMPORTS = [
   ["libs/auth/user-erasure.ts", "modules/account/erasure.ts"],
   ["libs/image-worker/index.ts", "modules/image/upload.ts"],
   ["libs/image-worker/kept.ts", "modules/image/upload.ts"],
-  ["libs/openfga/index.ts", "modules/plugins/broker.ts"],
   ["libs/ozone/index.ts", "modules/image/upload.ts"],
   ["libs/plugin-data/index.ts", "modules/plugins/broker.ts"],
   ["libs/plugin-sandbox/index.ts", "modules/plugins/broker.ts"],
@@ -105,9 +101,8 @@ module.exports = {
     {
       name: "access-home",
       severity: "error",
-      comment:
-        "The authz engine is reached only through the OpenFGA adapter; its pure visibility policy is shared with web.",
-      from: { path: "^(src|scripts)/", pathNot: "^src/libs/openfga/" },
+      comment: "packages/authz is the visibility policy shared with web, and nothing else of it is imported.",
+      from: { path: "^(src|scripts)/" },
       to: { path: "^\\.\\./\\.\\./packages/authz/", pathNot: "^\\.\\./\\.\\./packages/authz/src/visibility\\.ts$" },
     },
     {

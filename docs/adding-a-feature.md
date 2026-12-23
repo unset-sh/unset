@@ -17,7 +17,8 @@ how it is done today; [what changes, and when](current-status.md#rules-that-are-
 4. **Route** (this layout until N17). `apps/api/src/modules/<area>/`: `contracts.ts` (the port the routes call), `index.ts` (the routes) and a
    `routes.test.ts` (or `index.test.ts`). Every route declares exactly one of `public: true`, `caller: true` or
    `authz: { resource, action }` (`apps/api/src/shared/http/route-guards.ts`); `apps/api/src/app.test.ts` fails a route that declares
-   none. Until N13, a new relation or permission also changes the OpenFGA model and `packages/authz/tests.fga.yaml`.
+   none. A new permission also gets its rows in
+   `apps/api/src/shared/authz/test-permission-cases.ts`.
 
    A feature converted to the module layout has three files: `model.ts` (the schemas), `service.ts` (the rules, with
    no HTTP, SQL or outside libraries) and `index.ts` (the routes, a function of the

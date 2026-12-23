@@ -1,32 +1,30 @@
 # Trust boundaries
 
 Who talks to whom in Unset, what crosses each boundary and what checks it today. Deployment wiring is in
-`deploy/environments/staging/compose.yaml`; the [docs index](README.md) has the app map. This is today's picture: OpenFGA,
+`deploy/environments/staging/compose.yaml`; the [docs index](README.md) has the app map. This is today's picture:
 the workers, the indexer and the plugin callbacks are [changing](current-status.md#rules-that-are-changing), and each
 boundary holds until its row lands.
 
 ## Actors
 
-| Actor                             | Runs                                                                                     | Holds                                                                        |
-| --------------------------------- | ---------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
-| Browser                           | Web pages on unset.sh, the chat page on unset.cc, plugin frames                          | Session cookies, chat device keys                                            |
-| Web (`apps/web`)                  | SvelteKit server rendering and the only caller of the API for pages                      | A client certificate for the API                                             |
-| API (`apps/api`)                  | Product operations, sessions, `may()`, AT Protocol access, page and graph jobs           | The `backend` and `backend_auth` Postgres roles, the OpenFGA key, OAuth keys |
-| Plugin runner                     | Each plugin run in a workerd process of its own                                          | Nothing secret: Core's public CA only                                        |
-| Chat door (`apps/chat-door`)      | Chat sign-in on unset.cc, browser devices, lock keys                                     | The `door` Postgres role, its envelope key, a client cert                    |
-| Synapse + `chat-server-policy`    | Matrix for direct messages                                                               | Encrypted messages; attachments in RustFS                                    |
-| Image worker                      | Decodes uploads into metadata-free WebP                                                  | No API credentials or database access                                        |
-| Indexer                           | Writes the AppView projection of public records from Tap events; serves no requests      | The `indexer` Postgres role                                                  |
-| PDS and PLC                       | Members' records and identities (outside Unset, except staging's test PDS and group PLC) | The authoritative records                                                    |
-| OpenFGA                           | Authorization facts                                                                      | Tuples projected from records and app data                                   |
-| Postgres                          | Application data, Better Auth, the AppView, the door's schema                            | One role per process, two for the API                                        |
-| Valkey (cache) and Valkey (queue) | Forgetful cache; persistent jobs, queue and tokens                                       | ACL users per process on the queue                                           |
-| RustFS                            | S3-compatible object storage                                                             | Chat attachments, plugin packages                                            |
+| Actor                             | Runs                                                                                     | Holds                                                       |
+| --------------------------------- | ---------------------------------------------------------------------------------------- | ----------------------------------------------------------- |
+| Browser                           | Web pages on unset.sh, the chat page on unset.cc, plugin frames                          | Session cookies, chat device keys                           |
+| Web (`apps/web`)                  | SvelteKit server rendering and the only caller of the API for pages                      | A client certificate for the API                            |
+| API (`apps/api`)                  | Product operations, sessions, `may()`, AT Protocol access, page and graph jobs           | The `backend` and `backend_auth` Postgres roles, OAuth keys |
+| Plugin runner                     | Each plugin run in a workerd process of its own                                          | Nothing secret: Core's public CA only                       |
+| Chat door (`apps/chat-door`)      | Chat sign-in on unset.cc, browser devices, lock keys                                     | The `door` Postgres role, its envelope key, a client cert   |
+| Synapse + `chat-server-policy`    | Matrix for direct messages                                                               | Encrypted messages; attachments in RustFS                   |
+| Image worker                      | Decodes uploads into metadata-free WebP                                                  | No API credentials or database access                       |
+| Indexer                           | Writes the AppView projection of public records from Tap events; serves no requests      | The `indexer` Postgres role                                 |
+| PDS and PLC                       | Members' records and identities (outside Unset, except staging's test PDS and group PLC) | The authoritative records                                   |
+| Postgres                          | Application data, Better Auth, the AppView, the door's schema                            | One role per process, two for the API                       |
+| Valkey (cache) and Valkey (queue) | Forgetful cache; persistent jobs, queue and tokens                                       | ACL users per process on the queue                          |
+| RustFS                            | S3-compatible object storage                                                             | Chat attachments, plugin packages                           |
 
 ## Who decides who may read a page
 
-A member chooses who sees their page in the page record on their own PDS. unset.sh keeps that choice in two stores of
-its own, so it can decide without asking the PDS each time. The diagram shows where each fact lives and what reads it
+A member chooses who sees their page in the page record on their own PDS. unset.sh keeps that choice in Postgres, so it can decide without asking the PDS each time. The diagram shows where each fact lives and what reads it
 today. Arrows are reads and writes.
 
 ```mermaid
@@ -37,64 +35,53 @@ flowchart TB
     standing["app.member and app.erased_member<br/>who has an account, whose is erased"]
     queue["appview.page_change<br/>pages the page job must look at"]
   end
-  fga["OpenFGA tuples<br/>owner, public, signed-in"]
   writer["API: requests and page job<br/>wiring/authz.ts"]
   reader["Reading a page<br/>modules/profile/visible-cards.ts"]
 
   record -->|"1. read under the page's lock"| writer
-  writer -->|"2. queue the page"| queue
-  writer -->|"3. later read wins"| level
-  level -->|"4. level held now"| writer
-  writer -->|"5. copy that level"| fga
+  writer -->|"2. later read wins"| level
+  writer -->|"what is left undone"| queue
   record -->|"must allow"| reader
   standing -->|"must not be closed"| reader
   level -->|"decides"| reader
-  fga -.->|"decides only when AUTHZ_MODE=openfga"| reader
 ```
 
-_The cards of a public or signed-in page show only when its record, the account's standing and the deciding store all
+_The cards of a public or signed-in page show only when its record, the account's standing and the recorded level all
 allow it. A page for followers, friends or chosen people needs the standing too; its space on the owner's PDS decides
-the rest. The dotted path is off by default. With `AUTHZ_MODE=compare` OpenFGA decides, and Postgres is asked too to report differences._
+the rest._
 
 **Writing a level.** Postgres keeps the time each level was read from the page record and refuses one read earlier, so
-the order in which two writers finish does not matter there. OpenFGA has no such order, so a writer sends it whatever
-Postgres holds, reads Postgres again, and repeats when that changed meanwhile. The page is queued before the first of
-these writes and taken off the queue after the last check.
+the order in which two writers finish does not matter. Fewer people is recorded before the page record is written, more
+people after it, so a process that dies in between leaves the page closed to those the change is about.
 
-**Example: a member makes a public page theirs alone.** The API queues the page, records `owner-only` in
-`app.profile_level`, removes the public and signed-in tuples from OpenFGA, and checks Postgres again. It then writes the
-page record. Once the tuples are gone, a visitor is told that the page is restricted, whatever the page record or a copy
-of it still says.
+**Example: a member makes a public page theirs alone.** The API records the change in
+`app.page_narrowing`, then `owner-only` in `app.profile_level`. From then on a visitor is told that the page is restricted, whatever the page record or a copy of
+it still says. It then writes the page record.
 
 **A change made in another app.** The indexer queues the page when it sees its visibility change on the network, each
-sign-in reads the page again, and once a day every signed-in member's page is queued.
+sign-in of someone who has agreed to the terms reads the page again, as does agreeing, and once a day every signed-in member's page is queued.
 
-**When something fails.** The member is told to try again, and the queued page stays. The API's page job takes it a minute
-later and, holding the page's lock, copies the level Postgres holds to OpenFGA if it is the narrower one, then reads the
-page record once more. Only that read can open a page. A level nobody has confirmed from the record is copied as
-owner-only. A member's page leaves the queue only once its record
-was read and both stores hold its level; after eight tries each further one logs `page.stuck`, and `pagesStuck` in `/health` counts such pages, but for one that was read and waits for its member to sign in. While a
+**When something fails.** The member is told to try again, and the page is queued. The API's page job takes it within
+seconds and, holding the page's lock, reads the
+page record once more. Only that read can open a page. A level nobody has confirmed from the record opens the page to its
+owner alone. A member's page leaves the queue only once its record was read and its level is recorded; after eight tries each further one logs `page.stuck`, and `pagesStuck` in `/health` counts such pages, but for one that was read and waits for its member to sign in. While a
 decision cannot be had, a reader gets an error, never the page.
 
-**When the page cannot be read**, because the member's PDS is down, both stores may agree on a level the member has
+**When the page cannot be read**, because the member's PDS is down, the recorded level may be one the member has
 since changed in another app. The page keeps that level for a day from the first try that failed, so an outage of some hours
-closes nothing. After a day it is closed to everyone but its owner (`page.closed_unread`), in Postgres even while
-OpenFGA does not answer, and the job goes on looking. Only a read of the page starts a new day; a change that arrives
+closes nothing. After a day it is closed to everyone but its owner (`page.closed_unread`), and the job goes on looking. Only a read of the page starts a new day; a change that arrives
 meanwhile does not. The copy in the AppView index does not keep the page open: it can be as old as the level.
 
-**Two standings are decided before either store or a space is asked**
+**Two standings are decided before the level or a space is asked**
 (`apps/api/src/shared/authz/public-page.ts`). A page is closed when its member was erased or their erasure has begun, when they came back and it
 has not been read since, or when nobody could read it for a day: no one else sees a card of it, a private picture on one,
 or the member in people search. Unless they are erased or being erased, their name, picture and description stay readable, as they are on
 every restricted page. Someone who never signed in to unset.sh has nothing to decide from: once a read shows that nothing is held about them, their
-public page's own record decides. OpenFGA is asked about them too, whoever decides, and has to hold nothing either.
+public page's own record decides.
 
-**What this does not cover.** A write to OpenFGA already on its way cannot be called back, so a process that stalls and
-then ends in the middle of one can leave an older level there until the page is next synced: at the member's next
-sign-in, or within a day while they are signed in anywhere. The page's own record still limits it meanwhile. unset.sh
-cannot take back what others have copied from a public repo.
+**What this does not cover.** unset.sh cannot take back what others have copied from a public repo.
 
-The cases both stores must answer alike are in `apps/api/src/shared/authz/test-permission-cases.ts`; what each failure
+Who may do what, case by case, is in `apps/api/src/shared/authz/test-permission-cases.ts`; what each failure
 leaves behind is in `apps/api/src/wiring/authz.integration.test.ts`.
 
 ## Boundaries and their checks
@@ -105,9 +92,8 @@ API. Until N31 a browser session ends with the member's AT Protocol grant. After
 credentials are separate: losing the grant asks the member to reconnect, and erasure ends both at once.
 
 **Web to API.** Mutual TLS from one internal CA (`apps/api/src/config.ts`), then the member's session token as a
-bearer credential. Every product route names its resource and action, and `may()` in `packages/authz` decides,
-from the `backend` role's own reads in Postgres, refusing when Postgres cannot answer. OpenFGA holds the same facts and can
-decide again (`AUTHZ_MODE` in [the API's settings](env/api.md)), until N13 ends. The cards
+bearer credential. Every product route names its resource and action, and `may()` (`apps/api/src/shared/authz`) decides,
+from the `backend` role's own reads in Postgres, refusing when Postgres cannot answer. The cards
 of a public or signed-in page show to someone other than its owner only when its record and the decision both allow it, so
 while the decision cannot be had a visitor gets an error instead of the page. A page for followers, friends or chosen
 people is decided by its space on the owner's PDS, once Postgres says the page is not closed. [Who decides who may read a
@@ -170,7 +156,7 @@ Smokescreen, which refuses private addresses.
 
 **Services to data stores.** Postgres gives each process its own role: `migrator`, `backend`, `door` and `indexer`. The
 API has a second one, `backend_auth`, for Better Auth's tables, and `backend` has no access to those. Only `migrator` can change the schema;
-the queue Valkey gives each its own ACL user; the API reaches OpenFGA with a key file.
+the queue Valkey gives each its own ACL user.
 
 ## Known gaps
 

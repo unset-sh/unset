@@ -27,6 +27,9 @@ services:
       OZONE_APPVIEW_URL: http://pds:2583
       OZONE_APPVIEW_DID: did:web:staging.unset.ac
       LOG_ENABLED: "true"
+      # At `info` it logs each request's URL and headers, which name members and their addresses (@atproto/ozone 0.10.9
+      # dist/logger.js).
+      LOG_LEVEL: warn
     depends_on: !override
       ozone-db: { condition: service_healthy }
       pds: { condition: service_healthy }
@@ -39,6 +42,8 @@ services:
   ozone-db:
     profiles: !reset []
     restart: unless-stopped
+    # No row's key in the log, as ./postgres.override.yaml.
+    command: [postgres, -c, log_error_verbosity=terse, -c, "log_line_prefix=%m [%p] %e "]
     mem_limit: 512m
     cpus: 0.5
     pids_limit: 256

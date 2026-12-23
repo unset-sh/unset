@@ -68,6 +68,11 @@ reaches and end the other processes. What it cannot do is open the server's or a
 each marks itself non-dumpable when it starts (`src/seal.ts`, `prctl`). That holds from the call on, so a process is
 open for the moment between its start and its sealing.
 
+## Stopping (`src/worker.ts`)
+
+On SIGTERM the worker takes no more pictures and finishes the ones it has, waiting ones included. It has 26 seconds, one
+more than a conversion and its hash may take together.
+
 ## Listening (`src/listen.ts`)
 
 Every service hop is mutual TLS, so the worker answers only a caller whose certificate verifies against

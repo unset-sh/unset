@@ -48,7 +48,6 @@ export function wirePlugins(
     queueValkey,
     authorizer,
     publicPages,
-    pluginProjection,
     publicProfiles,
     identity,
   } = stores;
@@ -92,7 +91,6 @@ export function wirePlugins(
           log,
           store: pluginInstallations,
           switches: createPluginSwitch(pool),
-          projection: pluginProjection,
           runner: createPluginRunner({
             url: config.PLUGIN_RUNNER_URL,
             timeoutMs: PLUGIN_RUN_TIMEOUT_MS,
@@ -111,7 +109,6 @@ export function wirePlugins(
           serializeInstall,
           // With Valkey, a member's places are counted across every API process.
           ...(queueValkey === undefined ? {} : { slots: createRunSlots(queueValkey) }),
-          onRollbackFailed: () => log.error("plugin.install_rollback_failed"),
           handleOf: async (author) => {
             const did = parseDid(author);
             if (did === null) return null;
@@ -165,14 +162,16 @@ export function wirePlugins(
             },
           },
         });
-  const raise =
+  const events =
     plugins === undefined || jobs === undefined
       ? undefined
       : wirePluginEvents({ log, installations: pluginInstallations, plugins }, jobs);
-  const raisePluginEvent = (did: Did, event: EventName, at: Date): void => raise?.(did, event, at);
+  const raisePluginEvent = (did: Did, event: EventName, at: Date): void => events?.raise(did, event, at);
   return {
     plugins,
     raisePluginEvent,
+    /** Resolves once the events raised so far are in the queue or given up. */
+    pluginEventsRaised: async () => events?.raised(),
     routes: {
       pluginsWhenOff: createPluginsWhenOff({ store: pluginInstallations, serializeInstall }),
       // Removing a plugin also drops its notification settings entry; a failure leaves an entry nothing reads.
@@ -206,7 +205,7 @@ export function wirePlugins(
         async (did) => {
           if (communityMembership === undefined) return [];
           const listed = await communityMembership.communitiesOf(did);
-          return listed.ok ? listed.value : null;
+          return listed.ok ? listed.value.communities : null;
         },
       ),
     },

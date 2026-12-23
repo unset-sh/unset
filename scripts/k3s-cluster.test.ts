@@ -1,6 +1,6 @@
 // The K3s environment's scripts, run against a kubectl that only writes down what it was asked: they touch no cluster
 // but the recorded one, and deploy only a complete release, with the manifests of its own commit.
-import { afterAll, beforeEach, expect, test } from "bun:test";
+import { afterAll, beforeEach, describe, expect, test } from "bun:test";
 import {
   chmodSync,
   cpSync,
@@ -27,7 +27,7 @@ const KUBECTL = `#!/usr/bin/env bash
 echo "$*" | tr '\\n' ' ' >> "$FAKE_LOG"; echo >> "$FAKE_LOG"
 case "$*" in
   *"get namespace kube-system"*) printf %s "$FAKE_UID" ;;
-  *"kustomize "*) for last; do :; done; [[ $last == */edge ]] || sed -nE 's/.*newName: ([^,]*), digest: "(.*)" .*/image: \\1@\\2/p' "$last/kustomization.yaml" | tee -a "$FAKE_LOG"; [[ $last == */edge ]] || grep -E "PG_DATABASE|OPENFGA_STORE_ID" "$last/kustomization.yaml" >> "$FAKE_LOG" ;;
+  *"kustomize "*) for last; do :; done; [[ $last == */edge ]] || sed -nE 's/.*newName: ([^,]*), digest: "(.*)" .*/image: \\1@\\2/p' "$last/kustomization.yaml" | tee -a "$FAKE_LOG"; [[ $last == */edge ]] || grep -E "PG_DATABASE|PLUGIN_PACKAGES" "$last/kustomization.yaml" >> "$FAKE_LOG" ;;
   # As kubectl: an absent object is an error, unless --ignore-not-found makes it an empty answer.
   *"get configmap $FAKE_UNREAD"*) echo "Unable to connect to the server" >&2; exit 1 ;;
   *"get configmap ids"*) if [[ -n \${FAKE_IDS:-} ]]; then echo "$FAKE_IDS"; elif [[ $* != *--ignore-not-found* ]]; then exit 1; fi ;;
@@ -38,7 +38,18 @@ case "$*" in
   *"exec -i builder"*) cat > /dev/null; sleep "\${FAKE_BUILD_S:-0}" ;;
   *"exec builder -- cat"*) printf '{"containerimage.digest":"sha256:%064d"}' "$(($(wc -l < "$FAKE_LOG")))" ;;
   *"apply --server-side"*) for last; do :; done; echo "applied: $(cat "$last")" >> "$FAKE_LOG"; exit "\${FAKE_APPLY:-1}" ;;
-  *"create configmap deploy-lock"*) exit 1 ;;
+  *"create configmap deploy-lock"*) exit "\${FAKE_LOCK:-1}" ;;
+  # OpenFGA on the cluster until it is deleted, and an earlier API copy until it was seen FAKE_DRAIN times.
+  *"get deployment/openfga"*) if [[ -n \${FAKE_OPENFGA:-} ]] && ! grep -q "delete deployment/openfga" "$FAKE_LOG"; then echo deployment.apps/openfga; fi ;;
+  *"get pods -l app=api"*)
+    image=$(sed -n 's/^image: \\(.*unset.api@.*\\)/\\1/p' "$FAKE_LOG" | tail -1)
+    if (($(grep -c "get pods -l app=api" "$FAKE_LOG") <= \${FAKE_DRAIN:-1})); then image=localhost:30500/unset/api@sha256:old; fi
+    printf '{"items":[{"status":{"phase":"Running"},"spec":{"containers":[{"image":"%s","envFrom":[{"configMapRef":{"name":"api-old"}}]}]}},
+      {"status":{"phase":"Failed"},"spec":{"containers":[{"image":"evicted"}]}}]}' "$image" ;;
+  *"get configmap api-old"*) echo "$FAKE_SETTINGS" ;;
+  *"get job "*) printf 1 ;;
+  *"logs job/"*) echo "PDS_LEXICON_AUTHORITY_DID=did:plc:x"; printf '%064d\\n' 1 ;;
+  *"get secret material -o json"*) echo "\${FAKE_MATERIAL:-}" ;;
 esac
 `;
 
@@ -71,7 +82,10 @@ beforeEach(() => {
   repo = mkdtempSync(join(tmpdir(), "k3s-"));
   made.push(repo);
   log = join(repo, "calls");
-  cpSync(join(root, K3S), join(repo, K3S), { recursive: true, filter: (path) => !path.includes("/local") });
+  cpSync(join(root, K3S), join(repo, K3S), {
+    recursive: true,
+    filter: (path) => !path.includes("/local"),
+  });
   mkdirSync(join(repo, "packages/lexicons/lexicons"), { recursive: true });
   writeFileSync(join(repo, "packages/lexicons/lexicons/x.json"), "{}");
   mkdirSync(join(repo, "bin"));
@@ -118,7 +132,9 @@ const SCRIPTS = ["images.sh", "deploy.sh", "secrets.sh", "network-test.sh", "exp
 const smoke = () => {
   mkdirSync(join(repo, "apps/web/e2e"), { recursive: true });
   for (const each of ["k3s-staging", "no-js"])
-    cpSync(join(root, "apps/web/e2e", each), join(repo, "apps/web/e2e", each), { recursive: true });
+    cpSync(join(root, "apps/web/e2e", each), join(repo, "apps/web/e2e", each), {
+      recursive: true,
+    });
   symlinkSync(join(root, "apps/web/node_modules"), join(repo, "apps/web/node_modules"));
   return [process.execPath, "--no-env-file", join(repo, "apps/web/e2e/k3s-staging/smoke.ts")];
 };
@@ -230,11 +246,13 @@ test("a deployment that meets another's lock leaves what that one applies, and i
   expect(calls().some((call) => call.includes("delete configmap deploy-lock"))).toBe(false);
 });
 
-test("deploy.sh takes the database and the OpenFGA store the cluster names, and the first ones only when it names none", async () => {
+test("deploy.sh takes the database and the plugin package the cluster names, and the first ones only when it names none", async () => {
   release(git("rev-parse", "HEAD"), digests());
-  const ids = JSON.stringify({ data: { PG_DATABASE: "unset_2", OPENFGA_STORE_ID: "store" } });
+  const ids = JSON.stringify({
+    data: { PG_DATABASE: "unset_2", PLUGIN_PACKAGES: "package" },
+  });
   await run(script("deploy.sh"), { FAKE_IDS: ids });
-  expect(calls().join("\n")).toMatch(/OPENFGA_STORE_ID=store\n[^]*PG_DATABASE=unset_2/);
+  expect(calls().join("\n")).toMatch(/PLUGIN_PACKAGES=package\n[^]*PG_DATABASE=unset_2/);
   rmSync(log);
   await run(script("deploy.sh"));
   expect(calls().join("\n")).not.toContain("PG_DATABASE=");
@@ -265,16 +283,182 @@ test("deploy.sh applies nothing when the manifests name an image the release doe
   expect(calls().some((call) => call.includes("apply"))).toBe(false);
 });
 
-test("deploy.sh changes nothing for a commit that still runs a plugin worker, whose keys it no longer makes", async () => {
+/** Makes every manifest rendered from now on name `gone` too. */
+function alsoRuns(gone: string) {
   const kubectl = join(repo, "bin/kubectl");
-  const rendered = '*"kustomize "*) echo "  name: plugin-worker";';
   writeFileSync(
     kubectl,
-    readFileSync(kubectl, "utf8").replace('*"kustomize "*)', () => rendered),
+    readFileSync(kubectl, "utf8").replace('*"kustomize "*)', () => `*"kustomize "*) echo "  name: ${gone}";`),
   );
+}
+const changes = () => calls().filter((call) => / (apply|create|patch|delete|label) /.test(call));
+const deploySh = () => join(repo, K3S, "deploy.sh");
+
+test("deploy.sh changes nothing for a commit that still runs a plugin worker, whose secrets it no longer makes", async () => {
+  alsoRuns("plugin-worker");
   release(git("rev-parse", "HEAD"), digests());
   const { code, err } = await run(script("deploy.sh"));
   expect(code).not.toBe(0);
-  expect(err).toContain("runs a plugin worker");
-  expect(calls().filter((call) => / (apply|create|patch|delete) /.test(call))).toEqual([]);
+  expect(err).toContain("runs plugin-worker");
+  expect(changes()).toEqual([]);
+});
+
+describe("going back to a release with OpenFGA", () => {
+  /** Commits a release that sets `mode`, whose own deploy.sh says it ran, and has today's name `named` as the one to go back to. */
+  const earlier = (mode: string, named?: string) => {
+    const today = readFileSync(deploySh(), "utf8");
+    const settings = join(repo, K3S, "app/api.env");
+    const kept = readFileSync(settings, "utf8");
+    writeFileSync(settings, `${kept}${mode}\n`);
+    writeFileSync(
+      deploySh(),
+      '#!/usr/bin/env bash\necho "its own deploy.sh: $1, $(cat "$(dirname "$0")/local/cluster" | head -1)"\n',
+    );
+    const commit_ = commit();
+    writeFileSync(settings, kept);
+    writeFileSync(deploySh(), today.replace(/^openfga_release=.*$/m, `openfga_release=${named ?? commit_}`));
+    commit();
+    release(commit_, digests());
+    alsoRuns("openfga");
+    return commit_;
+  };
+
+  test("is done by that release's own scripts, and leaves no checkout behind", async () => {
+    const back = earlier("AUTHZ_MODE=postgres");
+    const { code, out } = await run(script("deploy.sh", back));
+    expect(out).toContain(`its own deploy.sh: ${back}, CONTEXT=ours`);
+    expect(code).toBe(0);
+    expect(git("worktree", "list").split("\n")).toHaveLength(1);
+    expect(existsSync(join(repo, K3S, "local/cluster"))).toBe(true);
+  });
+
+  test.each(["AUTHZ_MODE=openfga", "AUTHZ_MODE=compare", "", "AUTHZ_MODE=postgres\nAUTHZ_MODE=openfga"])(
+    "is refused when it says %j",
+    async (mode) => {
+      const { code, err, out } = await run(script("deploy.sh", earlier(mode)));
+      expect(code).not.toBe(0);
+      expect(err).toContain("does not let Postgres decide");
+      expect([out, ...changes()].join("")).toBe("");
+    },
+  );
+
+  test("is refused while no release is named", async () => {
+    const { code, err, out } = await run(script("deploy.sh", earlier("AUTHZ_MODE=postgres", "")));
+    expect(code).not.toBe(0);
+    expect(err).toContain("not named yet");
+    expect([out, ...changes()].join("")).toBe("");
+  });
+
+  test("is refused for any other commit", async () => {
+    const { code, err, out } = await run(script("deploy.sh", earlier("AUTHZ_MODE=postgres", "0".repeat(40))));
+    expect(code).not.toBe(0);
+    expect(err).toContain("the only such release to go back to is 0000");
+    expect([out, ...changes()].join("")).toBe("");
+  });
+});
+
+describe("while OpenFGA is still on the cluster", () => {
+  const old = (mode?: string) =>
+    JSON.stringify({
+      data: {
+        OPENFGA_URL: "https://openfga:8080",
+        ...(mode === undefined ? {} : { AUTHZ_MODE: mode }),
+      },
+    });
+  const deploy = (env: Record<string, string>) => {
+    mkdirSync(join(repo, "packages/lexicons/lexicons/sh/unset"), {
+      recursive: true,
+    });
+    writeFileSync(join(repo, "packages/lexicons/lexicons/sh/unset/x.json"), "{}");
+    git("add", "-A", "packages");
+    const { named = "a".repeat(40), ...rest } = env;
+    writeFileSync(
+      deploySh(),
+      readFileSync(deploySh(), "utf8").replace(/^openfga_release=.*$/m, `openfga_release=${named}`),
+    );
+    writeFileSync(join(repo, K3S, "secrets.sh"), '#!/usr/bin/env bash\necho "secrets.sh" >> "$FAKE_LOG"\n');
+    release(commit(), digests());
+    return run(script("deploy.sh"), {
+      FAKE_OPENFGA: "yes",
+      FAKE_SETTINGS: old("postgres"),
+      FAKE_APPLY: "0",
+      FAKE_LOCK: "0",
+      POLL_S: "0",
+      ...rest,
+    });
+  };
+  const at = (what: RegExp, from = 0) => calls().findIndex((call, index) => index >= from && what.test(call));
+
+  test("its way to and from the API opens before the other rules close it, and closes after the last earlier copy", async () => {
+    const { code, err } = await deploy({ FAKE_DRAIN: "4" });
+    expect(err).toBe("");
+    expect(code).toBe(0);
+    const opened = at(/apply .*openfga-leaving\.yaml/);
+    expect(opened).toBeGreaterThan(-1);
+    expect(at(/secrets\.sh/)).toBeGreaterThan(opened);
+    expect(at(/apply .*phase=config/)).toBeGreaterThan(opened);
+    const rolled = at(/rollout status deployment\/api/);
+    // Seen once before anything changed, three more times with an earlier copy, and once without.
+    expect(calls().filter((call) => call.includes("get pods -l app=api"))).toHaveLength(5);
+    const gone = at(/delete deployment\/openfga/);
+    expect(gone).toBeGreaterThan(rolled);
+    expect(calls().findLastIndex((call) => call.includes("get pods -l app=api"))).toBeLessThan(gone);
+    expect(at(/delete .*networkpolicy\/openfga-leaving-api networkpolicy\/openfga-leaving-postgres/)).toBeGreaterThan(
+      gone,
+    );
+    expect(at(/secrets\.sh/, gone)).toBeGreaterThan(gone);
+  });
+
+  test("it stays, with its way open, when an earlier copy does not end", async () => {
+    const { code, err } = await deploy({ FAKE_DRAIN: "1000" });
+    expect(code).not.toBe(0);
+    expect(err).toContain("OpenFGA stays");
+    expect(changes().filter((call) => /delete .*openfga/.test(call))).toEqual([]);
+  });
+
+  test.each([undefined, "compare", "openfga"])("nothing changes while a copy runs with AUTHZ_MODE %s", async (mode) => {
+    const { code, err } = await deploy({ FAKE_SETTINGS: old(mode) });
+    expect(code).not.toBe(0);
+    expect(err).toContain("does not let Postgres decide");
+    expect(changes()).toEqual([]);
+  });
+
+  test.each(["", "7329f275", "main"])("nothing changes while the release to go back to is %j", async (named) => {
+    const { code, err } = await deploy({ named });
+    expect(code).not.toBe(0);
+    expect(err).toContain("does not name the release to go back to");
+    expect(changes()).toEqual([]);
+  });
+
+  test("a run after one that was cut off goes on, though the copies it finds know no OpenFGA", async () => {
+    expect((await deploy({ FAKE_SETTINGS: '{"data":{"WEB_ORIGIN":"x"}}' })).code).toBe(0);
+  });
+
+  test("a cluster without it gets none of this", async () => {
+    expect((await deploy({ FAKE_OPENFGA: "" })).code).toBe(0);
+    expect(calls().some((call) => call.includes("openfga-leaving.yaml"))).toBe(false);
+    expect(calls().some((call) => call.includes("get pods -l app=api"))).toBe(false);
+  });
+
+  test.each([
+    ["yes", true],
+    ["", false],
+  ])(
+    "the API's Secret has what an earlier copy reads as it starts only while it is there (%j)",
+    async (there, kept) => {
+      const value = btoa("made-up");
+      const { code, err } = await run(script("secrets.sh"), {
+        FAKE_OPENFGA: there,
+        FAKE_APPLY: "0",
+        FAKE_MATERIAL: JSON.stringify({
+          data: { openfga_key: value, "outbound-cas.crt": value },
+        }),
+      });
+      expect(err).toBe("");
+      expect(code).toBe(0);
+      const [api] = calls().filter((call) => call.includes("create secret generic api "));
+      expect(api).toContain("edge-ca.crt");
+      expect(api?.includes("openfga_key") && api.includes("outbound-cas.crt")).toBe(kept);
+    },
+  );
 });

@@ -6,10 +6,10 @@ import { countOne } from "./counter.ts";
 
 const HOUR_MS = 3_600_000;
 
-export type NoticeLimit = (member: string, title: string) => Promise<boolean>;
+export type NoticeLimit = (member: string, plugin: string) => Promise<boolean>;
 
 /**
- * Counts one notice (or, with `counter` "plugin-bookmarks", one bookmark) from `title` to `member` and answers whether it
+ * Counts one notice (or, with `counter` "plugin-bookmarks", one bookmark) from `plugin` to `member` and answers whether it
  * is within `limit` for the hour.
  */
 export function createNoticeLimit(
@@ -17,8 +17,10 @@ export function createNoticeLimit(
   limit: number,
   counter: "plugin-notices" | "plugin-bookmarks" = "plugin-notices",
 ): NoticeLimit {
-  return async (member, title) => {
-    const key = `${counter}:${member}:${new Bun.CryptoHasher("sha256").update(title).digest("hex")}`;
+  return async (member, plugin) => {
+    const of = `${member}:${new Bun.CryptoHasher("sha256").update(plugin).digest("hex")}`;
+    // Each written out, as data-list.integration.test.ts finds the keys by reading the code.
+    const key = counter === "plugin-notices" ? `plugin-notices:${of}` : `plugin-bookmarks:${of}`;
     return (await countOne(client, key, limit, HOUR_MS)).ok;
   };
 }

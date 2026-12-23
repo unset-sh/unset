@@ -64,6 +64,8 @@ saved their profile, and nothing else is said: call `profile.read` for the new o
   was cut off or could not start, up to five starts in all, and then gives it up. The same event, with the same `at`,
   can also run again after a run that finished, when Core stopped before it had noted that. Make what your backend does safe
   to repeat: keep the last `at` you handled in storage, for example. Core does not repeat a run because your code threw.
+- **A notice without a `dedupeKey` is kept once for an event.** When the event runs again, its first notice, its second and
+  so on are answered as sent and not shown again, whatever their text.
 - **It is for the installation it was raised for.** When the member removed or switched off the plugin, or saved its
   permissions again, before the run started, the event runs nothing. The next event does.
 
@@ -217,8 +219,8 @@ it, nothing is requested from that site.
   under the first author; adding it again finishes. Settings sends the author the member was shown, and Core records it
   only if the plugin offered is still by that author, checked under the install lock. An installation that names no
   author, from before Core kept one, counts as another author's: it is off, and adding it deletes what it kept.
-- **Taking back and removing.** A permission the member takes back is gone once Postgres has it, whatever else fails: a
-  change that also gives one and cannot be finished is refused, and still leaves out what was taken back. Removing
+- **Taking back and removing.** A permission the member takes back is gone once Postgres has the change, which is
+  one write and is all or nothing. Removing
   answers 204 only once the plugin and what it stored are gone, and 404 when it was not installed. An API running
   without plugins cannot reach the stored values: it switches the plugin off and answers 503, and removing it again
   with plugins on finishes. Settings also lists an installed plugin Core no longer offers, with only its Remove button.
@@ -257,7 +259,6 @@ agree, and when a new plugin's files are missing from the image.
 | `packages/plugin-contract`                                                                                        | Manifest rules, operations, limits and consent lines                                 |
 | `packages/plugin-sdk`                                                                                             | The types a plugin backend is written against                                        |
 | `packages/lexicons/lexicons/sh/unset/plugin`                                                                      | The `sh.unset.plugin.*` operation and event lexicons                                 |
-| `packages/authz/model/plugins.fga`                                                                                | Generated OpenFGA grants, one per operation                                          |
 | `apps/plugin-runner`                                                                                              | Runs each backend call in a workerd process of its own                               |
 | `packages/plugins/hello`                                                                                          | The sample plugin                                                                    |
 | `apps/api/src/modules/plugins`                                                                                    | Runs, call checks, install and remove ordering, events                               |

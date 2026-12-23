@@ -2,7 +2,6 @@
 # pg: pg_dump of one database over the container's own socket. files: the volume, copied while its containers pause.
 # skip: a volume left out on purpose, and why.
 pg unset postgres-data unset postgres
-pg openfga postgres-data openfga postgres
 pg synapse synapse-data synapse synapse
 pg plc plc-data plc plc
 pg ozone ozone-data ozone ozone

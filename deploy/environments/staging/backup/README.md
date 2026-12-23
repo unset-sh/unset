@@ -20,7 +20,7 @@ plain S3 settings, so moving the backups somewhere else changes configuration on
 
 | Volume             | Kind  | Holds                                                        |
 | ------------------ | ----- | ------------------------------------------------------------ |
-| `postgres-data`    | pg    | databases `unset` and `openfga`                              |
+| `postgres-data`    | pg    | database `unset`                                             |
 | `synapse-data`     | pg    | Synapse's database                                           |
 | `plc-data`         | pg    | the test PLC directory (groups' DID histories)               |
 | `ozone-data`       | pg    | Ozone's database                                             |

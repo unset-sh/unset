@@ -13,7 +13,10 @@ export type PluginEventsDeps = {
   readonly plugins: Pick<Plugins, "runEvent" | "release">;
 };
 
-/** Starts the job, and answers how to raise an event that happened at `at`. */
+/**
+ * Starts the job, and answers how to raise an event that happened at `at`. `raised` resolves once those raised so far
+ * are in the queue or given up: no row holds them, so a process that stops waits for it.
+ */
 export function wirePluginEvents({ log, installations, plugins }: PluginEventsDeps, jobs: NonNullable<JobsWiring>) {
   const { enqueue } = jobs.start({
     name: "plugin-event",
@@ -25,9 +28,14 @@ export function wirePluginEvents({ log, installations, plugins }: PluginEventsDe
   });
   // One that could not be queued is logged and dropped: the member's own action has already succeeded, and no row says
   // the event is owed.
-  return (did: Did, event: EventName, at: Date): void => {
-    raiseFor({ installations, release: plugins.release, enqueue }, did, event, at.toISOString()).catch(() =>
-      log.warn("plugin.event_raise_failed"),
-    );
+  const raising = new Set<Promise<void>>();
+  return {
+    raise: (did: Did, event: EventName, at: Date): void => {
+      const one = raiseFor({ installations, release: plugins.release, enqueue }, did, event, at.toISOString())
+        .catch(() => log.warn("plugin.event_raise_failed"))
+        .finally(() => raising.delete(one));
+      raising.add(one);
+    },
+    raised: async (): Promise<void> => void (await Promise.all(raising)),
   };
 }

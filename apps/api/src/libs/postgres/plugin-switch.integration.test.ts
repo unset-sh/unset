@@ -1,5 +1,5 @@
 // A plugin switched off for everyone while members use it: two API processes, each with its own pool, that only the
-// database tells of the switch. The runner, OpenFGA and the stored values stand in; the broker, the installations, the
+// database tells of the switch. The runner, the authorizer and the stored values stand in; the broker, the installations, the
 // switch and the command that writes it are the real ones.
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { adminConnection } from "@unset-sh/db/test-database";
@@ -59,7 +59,6 @@ const process = (which: 0 | 1) => {
     packages: { file: async () => "module" },
     store,
     switches: createPluginSwitch(pools[which]),
-    projection: { project: async () => {} },
     runner: {
       timeoutMs: 5_000,
       run: async (_plugin, _module, _input, call, signal): Promise<RunOutcome> => {
@@ -67,7 +66,7 @@ const process = (which: 0 | 1) => {
         return { ok: true, value: await plugin(call, signal) };
       },
     },
-    authorizer: { may: async () => "allow", ready: async () => true },
+    authorizer: { may: async () => "allow" },
     core: {
       readProfile: async () => null,
       notify: async () => "sent",
@@ -126,7 +125,14 @@ test("no process starts a run, shows the page or saves options once it is off, a
   const [one, other] = [process(0).plugins, process(1).plugins];
   const version = (await process(0).store.get(ALICE, "notes"))?.version ?? "";
   const release = (await one.release("notes")) ?? "";
-  const event = { did: ALICE, plugin: "notes", event: CHANGED, version, release } as const;
+  const event = {
+    did: ALICE,
+    plugin: "notes",
+    event: CHANGED,
+    at: "2026-12-08T01:02:03.000Z",
+    version,
+    release,
+  } as const;
   await turn(true);
   for (const plugins of [one, other]) {
     for (const member of [ALICE, BOB]) expect(await plugins.invoke(member, "notes", null)).toBeNull();

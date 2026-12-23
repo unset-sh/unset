@@ -3,7 +3,6 @@
 import { Elysia, t } from "elysia";
 import type { Authorizer } from "../../shared/authz/index.ts";
 import { consentOf, isOperation } from "@unset-sh/plugin-contract";
-import type { Did } from "../../shared/identity/index.ts";
 import type { Plugins, PluginsWhenOff } from "./broker.ts";
 import { authz } from "../../shared/http/route-guards.ts";
 import { ALWAYS, problem } from "../../shared/http/problem.ts";
@@ -158,7 +157,7 @@ export function plugin({ sessions, authorizer, passkeys, plugins, pluginsWhenOff
         detail: {
           summary: "Remove a plugin",
           description:
-            "Switches the plugin off, revokes every grant it held, deletes what it stored for the caller, then the " +
+            "Switches the plugin off, which revokes every grant it held, deletes what it stored for the caller, then the " +
             "installation. On a 503 the plugin stays installed, switched off; removing again finishes. " +
             "One not installed is `not_found`.",
           tags: ["plugins"],
@@ -174,7 +173,7 @@ export function plugin({ sessions, authorizer, passkeys, plugins, pluginsWhenOff
               : "not_installed";
         if (removed === "removed") return status(204, undefined);
         if (removed === "not_installed") return status(404, problem(404, "not_found"));
-        return status(503, problem(503, removed === "data_unavailable" ? "plugin_data_unavailable" : removed));
+        return status(503, problem(503, "plugin_data_unavailable"));
       },
     )
     .get(

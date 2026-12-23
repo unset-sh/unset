@@ -3,7 +3,7 @@
 // secret, database role or session, and needs none.
 import { bootOrExit, defineLogger, NO_BODY_BYTES, onProcessEvents } from "@unset-sh/server-kit";
 import { configSchema } from "./config.ts";
-import { runnerServer } from "./server.ts";
+import { FINISH_MS, runnerServer, STOP_WITHIN_MS } from "./server.ts";
 import { createWorkerdRunner } from "./workerd.ts";
 
 const config = bootOrExit(configSchema);
@@ -22,8 +22,15 @@ const server = Bun.serve({
   maxRequestBodySize: NO_BODY_BYTES,
   ...runnerServer(runner, report),
 });
-// Its workerd children outlive it unless closed here.
-onProcessEvents(log, async () => {
-  await server.stop(true);
-  await runner.close();
-});
+// A run cut off half-way fails for its member, or runs a second time for an event. A new one is refused meanwhile.
+onProcessEvents(
+  log,
+  async () => {
+    await Promise.race([runner.finish(), Bun.sleep(FINISH_MS)]);
+    // Its workerd children outlive it unless closed here.
+    await runner.close();
+    // Not at once: an outcome may still be on its way.
+    await server.stop();
+  },
+  { graceMs: STOP_WITHIN_MS },
+);

@@ -1,6 +1,5 @@
 # What backup.sh saves from the chat browser practice stack (chatbrowser_<volume>), in the format of targets.
 pg unset postgres-data unset postgres
-pg openfga postgres-data openfga postgres
 pg synapse synapse-data synapse synapse
 pg plc plc-data plc plc
 pg ozone ozone-data ozone ozone
