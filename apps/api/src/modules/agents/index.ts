@@ -28,7 +28,7 @@ export type AgentDeps = {
 /** Elysia decodes a path parameter but keeps `%2F` and `%5C` encoded; a client id is often a URL with slashes. */
 const clientIdOf = (param: string) => param.replace(/%2F/gi, "/").replace(/%5C/gi, "\\");
 
-const manage = { resource: "account", action: "manage_security" } as const;
+const manage = { resource: "account", action: "manage_security", whileInactive: "own account" } as const;
 const passThrough = (summary: string, description: string) => ({
   public: true as const,
   parse: "none" as const,

@@ -316,6 +316,16 @@ describe("reading a page whose own record says public", () => {
     expect(should.length).toBeGreaterThan(1);
   });
 
+  test("an inactive member reads as a visitor, whatever else closes their own page", async () => {
+    const wrong: object[] = [];
+    for (const [reader, held] of owners) {
+      if (!held.account) continue;
+      const answer = await pages.readsAs(reader);
+      if (answer !== (held.inactive ? "visitor" : "member")) wrong.push({ answer, ...held });
+    }
+    expect(wrong).toEqual([]);
+  });
+
   const find = (held: Held) => owners.find(([, each]) => Bun.deepEquals(each, held))?.[0] as Did;
   const nothing: Held = { account: false, erased: false, erasing: false, inactive: false, level: "none" };
   const visitor = principalOf(null);

@@ -1,11 +1,12 @@
 // Who may call each route, declared on the route itself. Every route names one of three macros:
 // `public: true` (no session), `caller: true` (a session and nothing more) or `authz: { resource, action }` (a session
-// the authorizer allows to act on the caller's own resource). Each one also names itself in the route's OpenAPI
+// the authorizer allows to act on the caller's own resource). The last two also ask for an active member, unless the
+// route says why not with `whileInactive`. Each one also names itself in the route's OpenAPI
 // `detail` as `x-authz`, which internal-api.test.ts reads to check that no route skips the question. Reading another
 // member's data is decided in the operation: audiences and blocks by their spaces and the graph, levels by `may()`.
-import { Elysia } from "elysia";
+import { type Context, Elysia } from "elysia";
 import type { Did } from "../identity/index.ts";
-import { type Authorizer, principalOf, type ResourceKind, type Resources } from "../authz/index.ts";
+import { type Authorizer, type Decision, principalOf, type ResourceKind, type Resources } from "../authz/index.ts";
 import { problem } from "./problem.ts";
 
 export type AuthzDeps = {
@@ -20,39 +21,75 @@ export type Need = {
 
 export type RouteAuthz = "public" | "caller" | Need;
 
-/** The fail-closed order: no session (401), then no decision (503), then a denial (403). */
-export const authz = ({ sessions, authorizer }: AuthzDeps) =>
-  new Elysia({ name: "authz" }).macro({
-    public: { detail: { "x-authz": "public" satisfies RouteAuthz } },
-    caller: {
-      detail: { "x-authz": "caller" satisfies RouteAuthz },
-      async derive({ request, status }) {
-        const session = await sessions.current(request.headers);
-        if (session === null) return status(401, problem(401, "no_session"));
-        return { session };
-      },
-    },
-    authz: (need: Need) => ({
-      detail: { "x-authz": need satisfies RouteAuthz },
-      async derive({ request, status }) {
-        const session = await sessions.current(request.headers);
-        if (session === null) return status(401, problem(401, "no_session"));
-        const decision = await authorizer.may(principalOf(session), need.action, {
-          kind: need.resource,
-          id: session.did,
-        });
-        if (decision === "unavailable") return status(503, problem(503, "authorization_unavailable"));
-        if (decision === "deny") return status(403, problem(403, "forbidden"));
-        return { session };
-      },
-    }),
-  });
+/**
+ * Why a route stays open to a member while the host of their account reports it inactive (deactivated, suspended or
+ * taken down). The Chat routes ask the member's Chat account themselves.
+ */
+export type WhileInactive = "own account" | "own page" | "signing in" | "leaving a community" | "chat";
+type Exception = { readonly whileInactive: WhileInactive };
 
-/** Each route of `app` and what it declared, by "METHOD /path"; a route that declared nothing maps to undefined. */
-export const routeAuthz = (app: { routes: readonly { method: string; path: string; hooks: unknown }[] }) =>
+/** What only an active member may do: save something of their own. */
+const ACTIVE: Need = { resource: "profile", action: "update" };
+
+/** What a route asks for: its own need, and an active member unless it says why not. */
+const asked = (need: Need | null, exception: Partial<Exception>): readonly Need[] => [
+  ...(need === null ? [] : [need]),
+  ...(exception.whileInactive === undefined && need?.action !== ACTIVE.action ? [ACTIVE] : []),
+];
+
+/** Every need decided for the member's own resources: one denial denies, and one without a decision is no allow. */
+async function decide(authorizer: Authorizer, session: { readonly did: Did }, needs: readonly Need[]) {
+  const decisions = await Promise.all(
+    needs.map(({ resource, action }) =>
+      authorizer.may(principalOf(session), action, { kind: resource, id: session.did }),
+    ),
+  );
+  if (decisions.includes("unavailable")) return "unavailable";
+  return decisions.every((decision) => decision === "allow") ? "allow" : "deny";
+}
+
+/** Whether a public route may answer a signed-in caller as a member; one who is inactive is a visitor there. */
+export const readsAsMember = (authorizer: Authorizer, session: { readonly did: Did }): Promise<Decision> =>
+  decide(authorizer, session, [ACTIVE]);
+
+/** The fail-closed order: no session (401), then no decision (503), then a denial (403). */
+export const authz = ({ sessions, authorizer }: AuthzDeps) => {
+  const guard = (policy: RouteAuthz, needs: readonly Need[], { whileInactive }: Partial<Exception>) => ({
+    detail: { "x-authz": policy, ...(whileInactive === undefined ? {} : { "x-while-inactive": whileInactive }) },
+    async derive({ request, status }: Pick<Context, "request" | "status">) {
+      const session = await sessions.current(request.headers);
+      if (session === null) return status(401, problem(401, "no_session"));
+      const decision = await decide(authorizer, session, needs);
+      if (decision === "unavailable") return status(503, problem(503, "authorization_unavailable"));
+      if (decision === "deny") return status(403, problem(403, "forbidden"));
+      return { session };
+    },
+  });
+  return new Elysia({ name: "authz" }).macro({
+    public: { detail: { "x-authz": "public" satisfies RouteAuthz } },
+    caller: (allowed: true | Exception) => {
+      const exception = allowed === true ? {} : allowed;
+      return guard("caller", asked(null, exception), exception);
+    },
+    authz: ({ whileInactive, ...need }: Need & Partial<Exception>) => {
+      const exception = whileInactive === undefined ? {} : { whileInactive };
+      return guard(need, asked(need, exception), exception);
+    },
+  });
+};
+
+type Routes = { readonly routes: readonly { method: string; path: string; hooks: unknown }[] };
+
+const declared = <T>(app: Routes, key: string) =>
   Object.fromEntries(
     app.routes.map((route) => {
-      const detail = (route.hooks as { detail?: { "x-authz"?: RouteAuthz } }).detail;
-      return [`${route.method} ${route.path}`, detail?.["x-authz"]];
+      const { detail } = route.hooks as { detail?: Readonly<Record<string, T>> };
+      return [`${route.method} ${route.path}`, detail?.[key]];
     }),
   );
+
+/** Each route of `app` and what it declared, by "METHOD /path"; a route that declared nothing maps to undefined. */
+export const routeAuthz = (app: Routes) => declared<RouteAuthz>(app, "x-authz");
+
+/** Each route of `app` and why it is open to an inactive member, by "METHOD /path"; undefined when it is not. */
+export const routeWhileInactive = (app: Routes) => declared<WhileInactive>(app, "x-while-inactive");

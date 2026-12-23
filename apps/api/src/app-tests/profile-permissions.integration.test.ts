@@ -44,6 +44,7 @@ import { createNotifications } from "../modules/notifications/service.ts";
 import { createLogger } from "../shared/log/index.ts";
 import { internalApi } from "../app.ts";
 import { testDeps, WEB_ORIGIN } from "./test-deps/index.ts";
+import { OPEN_WHILE_INACTIVE } from "./test-deps/inactive-routes.ts";
 import { sampleOf } from "./test-deps/route-samples.ts";
 import { silent } from "../libs/postgres/test-log.ts";
 
@@ -847,9 +848,6 @@ describe("cards the public repo holds for fewer people", () => {
   });
 });
 
-/** Chat's own routes, which ask the member's account themselves. */
-const CHAT = /\/chat\b/;
-
 describe("an account its host does not serve", () => {
   beforeAll(async () => {
     for (const [status, owner] of Object.entries(INACTIVE)) {
@@ -880,30 +878,21 @@ describe("an account its host does not serve", () => {
     }
   });
 
-  test("signed in, they change nothing but their account, and leave a community", async () => {
+  test("signed in, they reach only the routes named as open to them", async () => {
     const app = api();
     for (const owner of Object.values(INACTIVE)) {
-      tokens.set(owner, await members.signIn(owner));
-      const authorization = `Bearer ${tokens.get(owner)}`;
       const open: string[] = [];
       for (const [route, policy] of Object.entries(routeAuthz(app))) {
-        const [method = "", path = ""] = route.split(" ");
-        if (policy === "public" || method === "GET" || CHAT.test(path)) continue;
-        const { path: sample, init } = sampleOf(route);
-        const headers = { ...init.headers, authorization };
-        const response = await app.handle(new Request(`http://backend${sample}`, { ...init, headers }));
-        if (response.status !== 403) open.push(typeof policy === "object" ? policy.resource : route);
+        if (policy === "public" || route.startsWith("GET /openapi")) continue;
+        // Each route anew: some of them end the session.
+        tokens.set(owner, await members.signIn(owner));
+        const { path, init } = sampleOf(route);
+        const headers = { ...init.headers, authorization: `Bearer ${tokens.get(owner)}` };
+        const response = await app.handle(new Request(`http://backend${path}`, { ...init, headers }));
+        const body = await response.text();
+        if (response.status !== 403 || !body.includes('"forbidden"')) open.push(route);
       }
-      expect([...new Set(open)].toSorted()).toEqual([
-        "DELETE /me/communities/:actor",
-        "POST /auth/sign-out",
-        "POST /me/email/check",
-        "POST /me/link-previews",
-        "POST /me/plugins/:name/invoke",
-        "POST /me/reconnect",
-        "PUT /me/legal",
-        "account",
-      ]);
+      expect(open.toSorted()).toEqual(Object.values(OPEN_WHILE_INACTIVE).flat().toSorted());
     }
   });
 
