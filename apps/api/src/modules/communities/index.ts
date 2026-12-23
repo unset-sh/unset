@@ -472,7 +472,7 @@ export function plugin({
           group.membership.setAvatar(session.did, group.did, draft.webp, body.cid),
         );
         if (set.ok) {
-          await images.saved(session.did, [body.draft]);
+          await draft.saved();
           return status(204, undefined);
         }
         if ("failure" in set) return refuseMember(status, set.failure);
@@ -1036,12 +1036,7 @@ export function plugin({
             body.documents,
             new Date().toISOString(),
             // A draft is the admin's own upload, kept under their DID; it is published as the group's.
-            images === undefined
-              ? undefined
-              : {
-                  draft: (_group, id) => images.draft(session.did, id),
-                  saved: (_group, ids) => images.saved(session.did, ids),
-                },
+            images === undefined ? undefined : { draft: (_group, id) => images.draft(session.did, id) },
             textScreens({ author: session.did, space: `community ${tab.group}, tab ${params.tab}` }),
           );
           return savedBody(result);

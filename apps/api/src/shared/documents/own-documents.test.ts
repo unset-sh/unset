@@ -1543,12 +1543,14 @@ describe("saveOwnedDocuments with draft pictures", () => {
   };
   const kept = { image: { uri: `at://${DID}/sh.unset.embed.image/3jzfcijpj2z2h`, cid: CID }, alt: "A shoreline" };
   const file = { webp: new Uint8Array([82, 73, 70]), width: 640, height: 480 };
-  const drafts = (answer: Awaited<ReturnType<DraftPictures["draft"]>>) => {
+  const drafts = (answer: typeof file | undefined | "unavailable") => {
     const asked: string[] = [];
-    const saved: (readonly string[])[] = [];
+    const saved: string[] = [];
     const pictures: DraftPictures = {
-      draft: async (_did, id) => (asked.push(id), answer),
-      saved: async (_did, ids) => void saved.push(ids),
+      draft: async (_did, id) => {
+        asked.push(id);
+        return typeof answer === "object" ? { ...answer, saved: async () => void saved.push(id) } : answer;
+      },
     };
     return { asked, saved, pictures };
   };
@@ -1584,7 +1586,7 @@ describe("saveOwnedDocuments with draft pictures", () => {
       NOW,
       pictures,
     );
-    expect([asked, saved]).toEqual([[DRAFT], [[DRAFT]]]);
+    expect([asked, saved]).toEqual([[DRAFT], [DRAFT]]);
     expect(uploaded).toEqual([file.webp]);
     expect(writes).toHaveLength(1);
     expect(writes[0]?.map((write) => [write.op, write.collection, write.rkey])).toEqual([
@@ -1631,7 +1633,7 @@ describe("saveOwnedDocuments with draft pictures", () => {
       kept,
       { image: { uri: `at://${DID}/sh.unset.embed.image/3jzfcijpj2z2w`, cid: IMAGE_CID }, alt: "Harbour" },
     ]);
-    expect(saved).toEqual([[DRAFT]]);
+    expect(saved).toEqual([DRAFT]);
     expect(result.saved).toEqual([{ rkey: RKEY, cid: NEXT, index: 0 }]);
   });
 

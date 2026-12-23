@@ -112,8 +112,10 @@ function world(options: { restore?: () => never; answer?: (path: string) => Resp
     official: () => false,
     // The one draft there is: a WebP whose only byte uploads as BLOB_CIDS[4].
     pictures: {
-      draft: async (_did, id) => (id === DRAFT ? { webp: new Uint8Array([5]), width: 1, height: 1 } : undefined),
-      saved: async (_did, ids) => void savedDrafts.push(...ids),
+      draft: async (_did, id) =>
+        id === DRAFT
+          ? { webp: new Uint8Array([5]), width: 1, height: 1, saved: async () => void savedDrafts.push(id) }
+          : undefined,
       upload: createWebpUpload(pdsCall),
     },
   });
