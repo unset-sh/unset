@@ -95,6 +95,8 @@ export type CallOpts = {
    * that goes on. A request already sent cannot be called back, so the PDS may still carry that one out.
    */
   readonly stop?: AbortSignal;
+  /** Refuses whatever `op` sends that is not a GET: a call for reads whose requests go out over what the reads share. */
+  readonly readsOnly?: true;
   /** What the call's writes are made under; a call without it asks nobody. */
   readonly lease?: WriteLease;
 };
@@ -127,12 +129,14 @@ function fits(deadlineAt: number, timeoutMs: number, waitMs: number): boolean {
 
 /**
  * `agent` with every request it makes ended by `signal`, so work the caller stopped waiting for makes no further one.
- * The rest of the session stays the library's: callers read its token's facts through `sessionManager`.
+ * With `readsOnly` it makes none that could write. The rest of the session stays the library's, its renewals included:
+ * callers read its token's facts through `sessionManager`.
  */
-function stoppable(agent: Agent, signal: AbortSignal): Agent {
+function stoppable(agent: Agent, signal: AbortSignal, readsOnly: boolean): Agent {
   const session = agent.sessionManager;
   const fetchHandler: Agent["fetchHandler"] = (url, init) => {
     signal.throwIfAborted();
+    if (readsOnly && !onlyReads(init)) throw new Error("a call that only reads was about to write");
     const until = init.signal ? AbortSignal.any([init.signal, signal]) : signal;
     return session.fetchHandler(url, { ...init, signal: until });
   };
@@ -320,7 +324,7 @@ export function createPdsCall<S extends SessionFetch>(deps: PdsCallDeps<S>) {
       const timer = AbortSignal.timeout(timeoutMs);
       const signal = ctx === null ? timer : AbortSignal.any([timer, ctx.deadline]);
       try {
-        const agent = stoppable(xrpc, signal);
+        const agent = stoppable(xrpc, signal, opts.readsOnly === true);
         const client = memberClient(agent.sessionManager, did);
         return { kind: "ok", value: await untilAbort(op(agent, client), signal) };
       } catch (error: unknown) {

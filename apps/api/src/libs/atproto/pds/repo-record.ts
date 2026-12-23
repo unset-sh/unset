@@ -28,7 +28,7 @@ export type PdsCall = <T>(
   opts: CallOpts,
 ) => Promise<PdsResult<T>>;
 
-/** A `PdsCall` for reads that takes no limit, stop or lease of its own. */
+/** A `PdsCall` for reads that takes no limit, stop or lease of its own. view-reads.ts `forReads` refuses any other request. */
 export type PdsRead = <T>(
   ctx: PdsContext | null,
   did: Did,

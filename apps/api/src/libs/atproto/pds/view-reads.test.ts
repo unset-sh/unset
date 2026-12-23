@@ -6,6 +6,7 @@ import { asOneView } from "../../../shared/one-view.ts";
 import { createPdsCall } from "./pds-call.ts";
 import { readOwnedStores } from "../../../shared/documents/owned-stores.ts";
 import { createCardRepo } from "./card-repo.ts";
+import type { PdsOperation } from "./repo-record.ts";
 import { forReads } from "./view-reads.ts";
 import { createPrivatePages, createPrivateRecords, createSpaceCardRepo } from "./space-repo.ts";
 
@@ -68,6 +69,7 @@ function servers({
   const own = createPrivateRecords(pdsCall);
   return {
     asked,
+    pdsCall,
     open: createCardRepo(pdsCall),
     closed: createSpaceCardRepo(pdsCall),
     listed: async (did: Did) =>
@@ -153,6 +155,15 @@ test("a read of a view takes no limit, stop or lease, which it would not keep to
   await read(null, ONE, op, { idempotent: true, timeoutMs: 1 });
   // @ts-expect-error a signal that stops it
   await read(null, ONE, op, { idempotent: true, stop: new AbortController().signal });
+});
+
+test("a call that only reads sends nothing that writes, in a view and outside one", async () => {
+  const pds = servers();
+  const write: PdsOperation<unknown> = (xrpc) => xrpc.com.atproto.server.requestEmailUpdate();
+  const wrong = async () => (await forReads(pds.pdsCall)(null, ONE, write, { idempotent: true })).kind;
+  expect(await wrong()).toBe("transient");
+  expect(await asOneView(wrong)).toBe("transient");
+  expect(pds.asked).toEqual([`${ONE} session`, `${ONE} session`]);
 });
 
 test("a read whose server refuses it leaves the others of its view as they are", async () => {

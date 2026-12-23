@@ -483,7 +483,7 @@ their version is still the one stored. A sign-out, an erasure, a renewal or a si
 removes it, and the read goes the library's way, under the lock: it takes the new ones or sends nothing. So does a read
 when they end within 40 seconds, when the server refuses them, or when the member is known to have moved, and so does
 every request that writes. The end and the move are looked at after Postgres answered, as either can come meanwhile.
-Without the lock a read stores, renews and deletes nothing. A session that cannot be restored is tried once in a view,
+Without the lock a read stores, renews and deletes nothing. A call made as such a read sends nothing but GETs (`readsOnly`). A session that cannot be restored is tried once in a view,
 and every read of that view over it fails alike; the next view tries again.
 
 Once a call's time is over, `pdsCall` begins no restore: it looks at the time again after Postgres said whose account it
