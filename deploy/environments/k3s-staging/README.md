@@ -370,8 +370,9 @@ still tells each server that the sign-ins it gave are over, for a day.
 **Search is thin at first.** The public index is emptied of what the network can say again, so that nobody is shown who was
 suspended or closed since; who was closed at the backup stays so. Tap then reads every account afresh. Until it has, people
 search finds only whom it has read, and counts and lists are short. A member's page opens as soon as its own record was read.
-How long that takes depends on the number of accounts and was not measured on a real site. Tap is through when the
-indexer's health answer says `"indexWaiting":0` and keeps saying it (only the copy that reads says it):
+How long that takes depends on the number of accounts and was not measured on a real site. In the first two minutes the
+indexer's health answer says `"indexWaiting":0` although nothing was read yet. After that, Tap is through when it keeps
+saying so (only the copy that reads says it) and people search finds members again:
 
 ```sh
 ./cluster.sh kubectl -n unset exec deployment/indexer -- bun -e 'console.log(await (await fetch("http://127.0.0.1:8081/health")).text())'
@@ -421,17 +422,19 @@ replaced. If that is lost, it is off for everybody.
 
 - **In Docker, all of it,** restic included: `bun run check:k3s-backup`, from the repository
   root, with made-up members and a PDS that goes on writing. Run it after a change to the backup.
-- **On this cluster, `restore.sh` whole, but without restic,** whose image no node had: on 23 December 2026 in namespaces of its
-  own, with a plain copy in restic's place, made-up members, and stand-ins for the API, web, the indexer, Tap and Traefik.
-  - The last list could not be taken: it stopped, closed. With the named choice it went on.
-  - An account deleted while the last backup ran was due for deletion, and the edge stayed closed until it was gone.
-  - It was killed while loading and while switching. The first needed a new name, the same `start` finished the second.
+- **On this cluster, `restore.sh` and `deploy.sh` whole, but without restic,** whose image no node had: on 23 December 2026 in
+  namespaces of its own, with a plain copy in restic's place, six made-up members, and the real API, web, indexer, Tap and PDS.
+  - It was killed while loading, while switching, on the way back, and at `opening`, both after a restore and after a way
+    back. Each time `deploy.sh` and every other step were refused and the edge stayed closed. The first needs a new name;
+    the others went on with the same command.
+  - The API deleted by itself the account that had left after the backup.
   - Nobody was signed in afterwards, in the app or on the PDS, whose sessions of before were refused.
-  - A page made private after the backup was public on the restored PDS and stayed its member's alone in the app.
+  - A page closed after the backup was public on the restored PDS and stayed closed to visitors. The other pages opened once
+    Tap had read them, about a minute and a half after the indexer started.
   - `back` brought the state of before, and `open` opened it.
-- **Not tried:** restic's own steps and the store on this cluster, a community on the restored group host, the API itself
-  deleting those accounts, `deploy.sh` between the two steps (its services were applied by hand), a database that is really
-  lost, and any amount of data like a real site's.
+  - `start-lost` restored and switched with the old database still there, and turned search engines off for everybody.
+- **Not tried:** restic's own steps and the store on this cluster, a community on the restored group host, a grant ended at a
+  real server, `start-lost` through to `open` or with a database that is really gone, and any amount of data like a real site's.
 
 ## Open it
 
