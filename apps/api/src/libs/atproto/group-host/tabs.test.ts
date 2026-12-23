@@ -114,4 +114,34 @@ describe("a community's tabs", () => {
     expect(await tabs(empty).read(GROUP, { tab: "members", member: ME })).toEqual({ ok: true, value: [] });
     expect(await tabs(empty, [GET_SPACE_BLOB]).read(GROUP, { tab: "public" })).toEqual({ ok: true, value: [] });
   });
+
+  /** A tab's page as another app wrote it, with one card named `level`, beside one that names none. */
+  const written = (more: object, entry: object) => (query: URLSearchParams) => {
+    const other = `at://${GROUP}/${CARD_COLLECTION}/3jzfcijpj2z2b`;
+    const stored = { ...page, ...more, cards: [{ uri: NOTE, ...entry }, { uri: other }] };
+    const records =
+      query.get("collection") === PAGE_COLLECTION
+        ? [inSpace("public", GROUP, PAGE_COLLECTION, "self", stored)]
+        : [
+            inSpace("public", GROUP, CARD_COLLECTION, "3jzfcijpj2z2a", note("Marked.")),
+            inSpace("public", GROUP, CARD_COLLECTION, "3jzfcijpj2z2b", note("Plain.")),
+          ];
+    return Response.json({ records });
+  };
+  const shown = async (host: Parameters<typeof tabs>[0]) => {
+    const read = await tabs(host).read(GROUP, { tab: "public" });
+    return read.ok ? read.value.map((card) => card.kind === "text" && card.text) : read.failure;
+  };
+
+  test.each(["only-me", "followers", "a-level-of-tomorrow", 7])(
+    "a card another app marked %p is not shown, and a page marked so shows none",
+    async (visibility) => {
+      expect(await shown(written({}, { visibility }))).toEqual(["Plain."]);
+      expect(await shown(written({ visibility }, {}))).toEqual([]);
+    },
+  );
+
+  test("a card and a page marked public are shown", async () => {
+    expect(await shown(written({ visibility: "public" }, { visibility: "public" }))).toEqual(["Marked.", "Plain."]);
+  });
 });
