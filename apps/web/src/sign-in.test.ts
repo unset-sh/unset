@@ -68,7 +68,7 @@ const freshState = () => ({
   /** The page's look; its `cid` is its version, empty before the first save. */
   style: { accent: "default", typography: "default", cid: "" } as Record<string, string>,
   /** Why the next style save is refused, as the API answers it; null to take it. */
-  styleRefusal: null as { status: number; code: string; reads: boolean } | null,
+  styleRefusal: null as { status: number; code: string; reads: boolean | "dropped" } | null,
   passkeys: [] as { id: string; synced: boolean; createdAt: string }[],
   /** The legal versions the member agreed to; the current ones by default, so other tests pass the terms gate. */
   legal: CURRENT_LEGAL as { terms: string; privacy: string } | null,
@@ -567,6 +567,10 @@ beforeAll(async () => {
         path === "/me/profile" &&
         ((req.method === "PATCH" && state.profileWriteDropped) || (req.method === "GET" && state.profileReadDropped))
       ) {
+        req.socket.destroy();
+        return;
+      }
+      if (path === "/me/style" && req.method === "GET" && state.styleRefusal?.reads === "dropped") {
         req.socket.destroy();
         return;
       }
@@ -1141,7 +1145,7 @@ describe("the profile", () => {
 
   test("the_display_name_is_saved_and_a_refusal_is_shown", async () => {
     const browser = await signedIn();
-    const saved = await browser.send("/settings/profile", { form: { displayName: "  Alice  " } });
+    const saved = await browser.send("/settings/profile", { form: { displayName: "  Alice  ", cidWas: "" } });
     expect(saved.status).toBe(200);
     expect(saved.body).toContain("Saved.");
     expect(state.displayName).toBe("Alice");
@@ -1153,7 +1157,7 @@ describe("the profile", () => {
 
   test("the_description_keeps_its_line_breaks_and_a_refusal_shows_under_it", async () => {
     const browser = await signedIn();
-    const form = { displayName: "Alice", description: " Designer\r\nand writer " };
+    const form = { displayName: "Alice", description: " Designer\r\nand writer ", cidWas: "" };
     expect((await browser.send("/settings/profile", { form })).status).toBe(200);
     expect(state.description).toBe("Designer\nand writer");
     const long = await browser.send("/settings/profile", {
@@ -1169,7 +1173,8 @@ describe("the profile", () => {
     // 256 graphemes of three UTF-8 bytes each, each byte sent as %XX: past the old 4 KiB limit, within the lexicon.
     const browser = await signedIn();
     const description = "日".repeat(256);
-    const saved = await browser.send("/settings/profile", { form: { displayName: "Alice", description } });
+    const form = { displayName: "Alice", description, cidWas: "" };
+    const saved = await browser.send("/settings/profile", { form });
     expect(saved.status).toBe(200);
     expect(state.description).toBe(description);
   });
@@ -1309,7 +1314,7 @@ describe("first-run setup", () => {
     expect(roadmap.status).toBe(200);
     expect(roadmap.body).toContain("Pick up where you left off");
     // Saving the profile goes on to the privacy page, the rest of the profile step.
-    const saved = await browser.send("/setup/profile", { form: { displayName: "River", description: "" } });
+    const saved = await browser.send("/setup/profile", { form: { displayName: "River", description: "", cidWas: "" } });
     expect(saved.headers.location).toBe("/setup/privacy");
     // Saving privacy goes to the first required step left: the passkey.
     const privacy = await browser.send("/setup/privacy?/visibility", { form: { visibility: "friends" } });
@@ -1565,7 +1570,10 @@ describe("the app shell", () => {
     expect((await browser.call("/settings/appearance")).body).toMatch(/id="accent-default"[^>]*\schecked(?![\w:-])/);
     state.calls.length = 0;
     const saved = await browser.send("/settings/appearance", {
-      form: { accent: "violet", typography: "default", "was-accent": "default", "was-typography": "default" },
+      form: {
+        ...{ accent: "violet", typography: "default" },
+        ...{ "was-accent": "default", "was-typography": "default", "was-cid": "" },
+      },
     });
     expect(saved.status).toBe(200);
     expect(state.calls.filter((call) => call.path === "/me/style").map((call) => call.body)).toContainEqual({
@@ -1588,7 +1596,10 @@ describe("the app shell", () => {
 
   test("a_refused_page_look_comes_back_as_it_was_chosen_with_no_script", async () => {
     const browser = await signedIn();
-    const chosen = { accent: "orange", typography: "default", "was-accent": "default", "was-typography": "default" };
+    const chosen = {
+      ...{ accent: "orange", typography: "default" },
+      ...{ "was-accent": "default", "was-typography": "default", "was-cid": "opened" },
+    };
     const checked = (id: string) => new RegExp(`id="${id}"[^>]*\\schecked(?![\\w:-])`);
     try {
       // The store is away for the save and for the read after it: the form is still there, as it was filled in.
@@ -1597,6 +1608,13 @@ describe("the app shell", () => {
       expect(away.body).toContain("could not be read or saved right now");
       expect(away.body).toMatch(checked("accent-orange"));
       expect(away.body).toMatch(/name="was-accent" value="default"/);
+      // It changed elsewhere, and the store goes away before the page can read what it has now.
+      state.styleRefusal = { status: 409, code: "conflict", reads: "dropped" };
+      const unread = await browser.send("/settings/appearance", { form: chosen });
+      expect(unread.status).toBe(409);
+      expect(unread.body).toMatch(checked("accent-orange"));
+      expect(unread.body).toMatch(/name="was-accent" value="default"/);
+      expect(unread.body).toMatch(/name="was-cid" value="opened"/);
       // It changed elsewhere: the choice stays beside what the page has now, which only the next save replaces.
       state.style = { accent: "green", typography: "classic", cid: "newer" };
       state.styleRefusal = { status: 409, code: "conflict", reads: true };
@@ -1632,6 +1650,35 @@ describe("the app shell", () => {
       expect((await save(late, { accent: "rose" })).status).toBe(200);
       expect(state.style["accent"]).toBe("rose");
     } finally {
+      state.style = { accent: "default", typography: "default", cid: "" };
+    }
+  });
+
+  test.each([
+    ["no", []],
+    ["two", ["", ""]],
+  ])("a page look sent with %s versions is refused, with the look there is now", async (_, versions) => {
+    const browser = await signedIn();
+    try {
+      state.style = { accent: "green", typography: "classic", cid: "newer" };
+      state.calls.length = 0;
+      const form = new URLSearchParams({ accent: "orange", typography: "default" });
+      form.append("was-accent", "default");
+      form.append("was-typography", "default");
+      for (const version of versions) form.append("was-cid", version);
+      const refused = await browser.send("/settings/appearance", { form });
+      expect(refused.status).toBe(409);
+      expect(refused.body).toContain("Your page now has the colour Green and the typeface Classic.");
+      expect(refused.body).toMatch(/id="accent-orange"[^>]*\schecked(?![\w:-])/);
+      expect(refused.body).toMatch(/name="was-cid" value="newer"/);
+      // While the look cannot be read either, the form names no version, so sending it again is refused again.
+      state.styleRefusal = { status: 409, code: "conflict", reads: "dropped" };
+      const unread = await browser.send("/settings/appearance", { form });
+      expect(unread.body).toMatch(/id="accent-orange"[^>]*\schecked(?![\w:-])/);
+      expect(unread.body).not.toContain('name="was-cid"');
+      expect(state.calls.filter((call) => call.path === "/me/style" && call.method !== "GET")).toEqual([]);
+    } finally {
+      state.styleRefusal = null;
       state.style = { accent: "default", typography: "default", cid: "" };
     }
   });
@@ -2012,6 +2059,39 @@ describe("a profile changed since the form was opened", () => {
     expect([state.displayName, state.description]).toEqual(["Theirs", "Mine"]);
   });
 
+  test.each([
+    ["/settings/profile", "no", []],
+    ["/settings/profile", "two", ["", ""]],
+    ["/setup/profile", "no", []],
+  ])("a form sent to %s with %s versions is refused, with the profile there is now", async (path, _, versions) => {
+    Object.assign(state, { displayName: "Theirs", profileCid: "theirs" });
+    const browser = await signedIn();
+    const form = new URLSearchParams({ displayName: "Mine", displayNameWas: "Alice" });
+    for (const version of versions) form.append("cidWas", version);
+    state.calls.length = 0;
+    const refused = await browser.send(path, { form });
+    expect(refused.status).toBe(409);
+    expect(refused.body).toContain("It now has the name Theirs");
+    expect(refused.body.match(/<input[^>]*name="displayName"[^>]*>/)?.[0]).toContain('value="Mine"');
+    expect(refused.body).toMatch(/name="cidWas" value="theirs"/);
+    // While the profile cannot be read either, the form names no version, so sending it again is refused again.
+    state.profileReadDropped = true;
+    const unread = await browser.send(path, { form });
+    expect(unread.status).toBe(409);
+    expect(unread.body.match(/<input[^>]*name="displayName"[^>]*>/)?.[0]).toContain('value="Mine"');
+    expect(unread.body).not.toContain('name="cidWas"');
+    expect(state.calls.filter((call) => call.method === "PATCH")).toEqual([]);
+  });
+
+  test("an avatar sent with no version, or two, is a conflict, and nothing is saved", async () => {
+    const browser = await signedIn();
+    for (const versions of ["", "cid=&cid="]) {
+      const unnamed = await browser.send("/me/avatar", { form: new URLSearchParams(versions) });
+      expect([unnamed.status, unnamed.body.trim()]).toEqual([409, "profile.conflict"]);
+    }
+    expect(state.calls.filter((call) => call.method === "PATCH")).toEqual([]);
+  });
+
   test("a_save_that_failed_keeps_the_version_it_was_opened_on, so a change made meanwhile is still shown", async () => {
     Object.assign(state, { displayName: "Alice", profileCid: "first", profileWriteBroken: true });
     const browser = await signedIn();
@@ -2035,7 +2115,9 @@ describe("rejected profile drafts", () => {
   test("backend_validation_keeps_both_submitted_fields", async () => {
     const browser = await signedIn();
     const description = "x".repeat(257);
-    const refused = await browser.send("/settings/profile", { form: { displayName: "Edited name", description } });
+    const refused = await browser.send("/settings/profile", {
+      form: { displayName: "Edited name", description, cidWas: "" },
+    });
     expect(refused.status).toBe(400);
     expect(refused.body.match(/<input[^>]*name="displayName"[^>]*>/)?.[0]).toContain('value="Edited name"');
     expect(refused.body).toMatch(new RegExp(`<textarea[^>]*name="description"[^>]*>${description}</textarea>`));
@@ -2058,7 +2140,7 @@ describe("rejected profile drafts", () => {
     state.profileWriteBroken = true;
     state.profileReadBroken = readFails;
     const refused = await browser.send("/settings/profile", {
-      form: { displayName: "", description: "Draft <text> & more\r\nsecond line" },
+      form: { displayName: "", description: "Draft <text> & more\r\nsecond line", cidWas: "" },
     });
     expect(refused.status).toBe(503);
     expect(refused.body.match(/<input[^>]*name="displayName"[^>]*>/)?.[0]).toContain('value=""');
@@ -2074,7 +2156,7 @@ describe("rejected profile drafts", () => {
     state.profileWriteDropped = true;
     state.profileReadDropped = readDrops;
     const refused = await browser.send("/settings/profile", {
-      form: { displayName: "Edited name", description: "Draft description" },
+      form: { displayName: "Edited name", description: "Draft description", cidWas: "" },
     });
     expect(refused.status).toBe(503);
     expect(refused.body.match(/<input[^>]*name="displayName"[^>]*>/)?.[0]).toContain('value="Edited name"');
@@ -2221,7 +2303,7 @@ describe("the owner's page", () => {
   test("a picture draft becomes the avatar, shown by its CID, and no draft goes back to the generated one", async () => {
     const browser = await signedIn();
     const DRAFT = "6f1c9a2e-0b3d-4c5e-8f7a-1b2c3d4e5f60";
-    expect((await browser.send("/me/avatar", { form: { draft: DRAFT } })).status).toBe(204);
+    expect((await browser.send("/me/avatar", { form: { draft: DRAFT, cid: "" } })).status).toBe(204);
     expect(state.calls.at(-1)?.body).toEqual({ avatar: DRAFT, cid: "" });
     const settings = await browser.call("/settings/profile");
     expect(settings.body).toContain(`avatars/${DID}?v=${CHOSEN}"`);

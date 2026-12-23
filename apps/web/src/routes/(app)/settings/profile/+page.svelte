@@ -19,7 +19,7 @@
   import type { Attachment } from "svelte/attachments";
   import { openedVersion } from "#lib/opened-version.svelte.ts";
   import NewerProfile from "#lib/profile/newer-profile.svelte";
-  import type { OwnProfile } from "#lib/server/accounts/index.ts";
+  import type { OpenedProfile } from "#lib/server/opened-profile.ts";
   import { untrack } from "svelte";
   import { resolve } from "$app/paths";
   import type { PageProps } from "./$types";
@@ -41,7 +41,7 @@
   const unsaved = () => edited && !saving && !signOut.leaving;
 
   /** The profile the form was opened on, whose version its save names. */
-  const opened = openedVersion<Pick<OwnProfile, "cid" | "displayName" | "description">>({
+  const opened = openedVersion<OpenedProfile>({
     read: () => data.profile,
     first: untrack(() => form?.current ?? form?.opened ?? null),
     unsaved: () => edited || form?.values !== undefined,
@@ -102,7 +102,9 @@
       >
         <input type="hidden" name="displayNameWas" value={opened.current?.displayName ?? ""} />
         <input type="hidden" name="descriptionWas" value={opened.current?.description ?? ""} />
-        <input type="hidden" name="cidWas" value={opened.current?.cid ?? ""} />
+        {#if opened.current !== null && opened.current.cid !== null}
+          <input type="hidden" name="cidWas" value={opened.current.cid} />
+        {/if}
         <Field.Group>
           <Field.Field data-invalid={nameError !== null ? true : undefined}>
             <Field.Label for="displayName">Display name</Field.Label>

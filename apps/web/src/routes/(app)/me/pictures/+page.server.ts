@@ -22,8 +22,8 @@ export const load: PageServerLoad = async ({ locals, cookies }) => {
     pictures: pictures.ok ? pictures.pictures : null,
     // The avatar is the profile record's own file, not a library picture; its tile opens the avatar editor.
     avatar: profile?.ok === true ? (profile.profile.avatar ?? null) : null,
-    /** The version of the profile the avatar is read from; empty lets the first save read it again. */
-    profileCid: profile?.ok === true ? profile.profile.cid : "",
+    /** The version of the profile the avatar is read from; absent when it could not be read, so a save shows it first. */
+    profileCid: profile?.ok === true ? profile.profile.cid : undefined,
   };
 };
 
