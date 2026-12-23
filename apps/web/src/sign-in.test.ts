@@ -2322,6 +2322,15 @@ describe("a window opened for one member, after another signed in", () => {
     ]);
   });
 
+  test("a tab that asks and hears that nobody is signed in leaves the cookie to the next page read", async () => {
+    const browser = await signedIn();
+    // Its answer can arrive after another tab has signed in, whose cookie has the same name.
+    state.tokens.clear();
+    const answer = await browser.call("/session", { headers: { [OPENED_FOR_HEADER]: DID } });
+    expect([answer.status, setCookies(answer)]).toEqual([401, []]);
+    expect(setCookies(await browser.call("/home")).join()).toMatch(/__Host-sid=;.*max-age=0/i);
+  });
+
   test("asks whether its member is still signed in: yes, somebody else is, or nobody", async () => {
     const browser = await signedIn();
     const ask = async (as: typeof browser, openedFor: string) => {
