@@ -58,11 +58,16 @@ export async function readPublicRecord(
   }
 }
 
-/** `com.atproto.sync.getLatestCommit`: the revision the repo of `did` is at; undefined when its PDS does not say. */
-export async function readRevision(fetch: Fetch, service: URL, did: string): Promise<string | undefined> {
+/** `com.atproto.sync.getLatestCommit`: what the repo of `did` is at; undefined when its PDS does not say. */
+export async function readLatestCommit(
+  fetch: Fetch,
+  service: URL,
+  did: string,
+): Promise<{ readonly cid: string; readonly rev: string } | undefined> {
   try {
     const params = { did: did as DidString };
-    return (await publicClient(fetch, service).xrpc(com.atproto.sync.getLatestCommit, { params })).body.rev;
+    const { cid, rev } = (await publicClient(fetch, service).xrpc(com.atproto.sync.getLatestCommit, { params })).body;
+    return { cid, rev };
   } catch {
     return undefined;
   }

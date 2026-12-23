@@ -196,13 +196,15 @@ export const createStandings =
     return new Map(rows.map(({ did, standing }) => [did, standing]));
   };
 
+const LEVELS = ["public", "signed-in", "owner-only"] as const satisfies readonly ProfileVisibility[];
+
 /** What an erased member's level says in place of when it was read. */
 export const ERASED = "erased";
 /** A level as it is held, with what tells it from any other: when it was read, or ERASED. */
 export type HeldLevel = { readonly visibility: ProfileVisibility; readonly from: string };
 
 /** The level each page is held to, and its removal as the member is erased. */
-export function createProfileLevels(pool: Pool): Pick<AuthzFacts, "readingNow" | "forgetMember"> & {
+export function createProfileLevels(pool: Pool): Pick<AuthzFacts, "readingNow" | "newestRevision" | "forgetMember"> & {
   /** Holds the page to `visibility` unless a level read later is held already, or the member is erased. */
   record(did: Did, visibility: ProfileVisibility, readAt: ReadAt): Promise<void>;
   /**
@@ -210,6 +212,8 @@ export function createProfileLevels(pool: Pool): Pick<AuthzFacts, "readingNow" |
    * no level was ever read.
    */
   held(did: Did): Promise<HeldLevel | null>;
+  /** See `narrowProfileVisibility` in shared/authz. */
+  narrow(did: Did, visibility: ProfileVisibility): Promise<boolean>;
   /**
    * Holds the page to the level the index has of it, when that is for fewer people than the recorded one. For a page its
    * PDS does not give. What the index has can be of another time, or of another history of the repo, so it opens
@@ -224,6 +228,14 @@ export function createProfileLevels(pool: Pool): Pick<AuthzFacts, "readingNow" |
   closeUnread(did: Did): Promise<boolean>;
 } {
   const db = createDb(pool);
+  const narrow = async (did: Did, visibility: ProfileVisibility): Promise<boolean> => {
+    const noNarrower = LEVELS.filter((level) => !narrows(visibility, level));
+    const rows = await db.execute(sql`
+      UPDATE app.profile_level SET visibility = ${visibility}
+       WHERE did = ${did} AND verified AND visibility = ANY(${sql.param(noNarrower)}::text[])
+      RETURNING did`);
+    return rows.length > 0;
+  };
   return {
     async readingNow() {
       const [row] = await db.execute<{ now: ReadAt }>(sql`SELECT clock_timestamp()::text AS now`);
@@ -253,16 +265,18 @@ export function createProfileLevels(pool: Pool): Pick<AuthzFacts, "readingNow" |
       return row ?? null;
     },
     async closeAsIndexed(did) {
-      const [row] = await db.execute<{ page: unknown; recorded: ProfileVisibility }>(sql`
-        SELECT r.value AS page, l.visibility AS recorded
-          FROM appview.record r JOIN app.profile_level l ON l.did = r.did
-         WHERE r.did = ${did} AND r.collection = ${PAGE_COLLECTION} AND r.rkey = ${MAIN_PAGE} AND l.verified`);
-      if (row === undefined || row.recorded === "owner-only") return;
-      const indexed = readVisibility(row.page);
-      if (!narrows(row.recorded, indexed)) return;
-      await db.execute(sql`
-        UPDATE app.profile_level SET visibility = ${authzLevel(indexed)}
-         WHERE did = ${did} AND verified AND visibility = ${row.recorded}`);
+      const [row] = await db.execute<{ page: unknown }>(sql`
+        SELECT value AS page FROM appview.record
+         WHERE did = ${did} AND collection = ${PAGE_COLLECTION} AND rkey = ${MAIN_PAGE}`);
+      if (row !== undefined) await narrow(did, authzLevel(readVisibility(row.page)));
+    },
+    narrow,
+    async newestRevision(did) {
+      const [row] = await db.execute<{ rev: string | null }>(sql`
+        SELECT greatest((SELECT max(rev) FROM appview.record WHERE did = ${did}),
+                        (SELECT rev FROM appview.deletion WHERE did = ${did})) AS rev`);
+      if (row === undefined) throw new Error("postgres: no revision");
+      return row.rev;
     },
     async closeUnread(did) {
       const rows = await db.execute(sql`

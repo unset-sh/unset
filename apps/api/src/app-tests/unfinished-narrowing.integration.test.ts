@@ -779,6 +779,8 @@ async function world(cards: readonly Card[], levels: Levels = memoryLevels()) {
     store: cardStores.public,
     facts: {
       readingNow: async () => NOW as ReadAt,
+      newestRevision: async () => null,
+      narrowProfileVisibility: async () => true,
       recordProfileVisibility: lease.only((member: Did, level: ProfileVisibility, _readAt: ReadAt) =>
         ours(() => levels.facts.recordProfileVisibility(member, level)),
       ),

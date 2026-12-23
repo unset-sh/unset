@@ -29,11 +29,13 @@ import { createProfileStore } from "../libs/atproto/pds/profile-store.ts";
 import type { Images } from "./images.ts";
 import type { Stores } from "./stores.ts";
 
+type LevelFacts = Pick<AuthzFacts, "readingNow" | "recordProfileVisibility" | "narrowProfileVisibility">;
+
 /**
  * `facts` as a page change may use them: a page is read as of now, and its level recorded, only while its lease is held.
  * Whoever has the lease next may be narrowing the page, and a level read after theirs would win over it.
  */
-export const leasedFacts = <F extends Pick<AuthzFacts, "readingNow" | "recordProfileVisibility">>(
+export const leasedFacts = <F extends LevelFacts>(
   lease: Pick<ReturnType<typeof createPageLease>, "only">,
   facts: F,
 ): F => ({
@@ -41,6 +43,9 @@ export const leasedFacts = <F extends Pick<AuthzFacts, "readingNow" | "recordPro
   readingNow: lease.only(() => facts.readingNow()),
   recordProfileVisibility: lease.only((...level: Parameters<AuthzFacts["recordProfileVisibility"]>) =>
     facts.recordProfileVisibility(...level),
+  ),
+  narrowProfileVisibility: lease.only((...level: Parameters<AuthzFacts["narrowProfileVisibility"]>) =>
+    facts.narrowProfileVisibility(...level),
   ),
 });
 

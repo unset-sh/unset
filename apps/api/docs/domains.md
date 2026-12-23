@@ -26,6 +26,10 @@ read of Postgres (`libs/postgres/authorizer.ts`):
   `app.page_narrowing` only removes access ([how a level is written and closed](../../../docs/trust-boundaries.md#who-decides-who-may-read-a-page)).
 - **Writing a level:** take the page's lease and ask `readingNow` before reading the page. Fewer people is recorded before
   the page record is written, more people after it.
+- **A PDS in an older state than one known here** (`newestRevision`: the index's latest revision, or that of the account's
+  last delete), as after a restore, only takes away. The page job then lowers the recorded level or keeps it, shows no
+  card or copy to more people and ends no unfinished change. If that state had the page for more people, the job tries
+  again until the PDS has caught up, which the member's next write does. A plugin that asks for another member's profile goes by the recorded level alone.
 - **Whatever shows part of a page to someone other than its owner** asks `mayOpen` in `shared/authz/public-page.ts` first,
   a page for followers, friends or chosen people included. It also decides for people without an account here.
 - **Every permission is written out** in `shared/authz/test-permission-cases.ts`, allowed and denied.

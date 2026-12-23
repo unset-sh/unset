@@ -15,6 +15,7 @@ import {
 } from "./card-visibility.ts";
 import { heldFor, LATE_COPIES, type Narrowing, pictureFile, WHOLE_PAGE } from "../../shared/documents/narrowing.ts";
 import { type PictureDeletion, tryPicture } from "./picture-deletion.ts";
+import type { PageReconciled } from "../profile/contracts.ts";
 import { narrows, type Visibility } from "../../shared/documents/visibility.ts";
 
 /** The page's own level, kept in line with the authorizer (modules/profile/operations.ts `createProfileVisibility`). */
@@ -23,8 +24,8 @@ type PageLevel = {
   get(did: Did): Promise<{ readonly ok: true; readonly stored: Visibility | null } | { readonly ok: false }>;
   /** Finishes `held`, a change to the whole page, or leaves it to the member without one; false when it could not. */
   resume(did: Did, held: Narrowing): Promise<boolean>;
-  /** Records the level the page holds now; false when the page or the authorizer could not answer. */
-  sync(did: Did): Promise<boolean>;
+  /** Holds the recorded level to the page, and says what came of it. */
+  reconcile(did: Did): Promise<PageReconciled>;
 };
 
 export type PageFinish = {
@@ -41,7 +42,7 @@ export type PageFinish = {
 
 /**
  * What a pass leaves for another try. `cards`: the page was read and its level recorded, and a card, a copy or a change
- * is still to be finished. `pictures`: only pictures no public card shows are, which could not leave the public repo.
+ * is still to be finished, or its PDS had it in an older state than one known here. `pictures`: only pictures no public card shows are, which could not leave the public repo.
  * `unread`: the page could not be read, or its level not recorded. `waits`: the rest needs the member's account to be
  * active again.
  */
@@ -56,13 +57,16 @@ export async function finishPage(
   const waiting = (await narrowings.of(did)).filter((each) => each.state === "moving");
   const late = heldFor(waiting, LATE_COPIES);
   const moving = waiting.filter((each) => each !== late);
-  if (moving.length > 0 && !(await moves.withdraw(did))) return (await pages.sync(did)) ? "cards" : "unread";
+  if (moving.length > 0 && !(await moves.withdraw(did)))
+    return (await pages.reconcile(did)) === "unread" ? "unread" : "cards";
   const withdrawn: CardMoves = { ...moves, withdraw: () => Promise.resolve(true) };
 
   const whole = heldFor(moving, WHOLE_PAGE);
   const closed = whole !== undefined && (await pages.resume(did, whole));
   // A change that cannot be written still has its level recorded, held to it, from a page anyone can read.
-  const level = closed || (await pages.sync(did));
+  const level = closed ? "now" : await pages.reconcile(did);
+  // Only the page as it is now lets more people in: an older state may be from before the member closed it, or a card.
+  const mayOpen = async () => level === "now" && (await active(did));
   let left = whole === undefined || closed ? 0 : 1;
   const done: Narrowing[] = [];
   // Before a card is moved, which would copy a picture that is to go.
@@ -73,11 +77,11 @@ export async function finishPage(
   }
   const cards = moving.filter((each) => each.card !== WHOLE_PAGE && !pictures.includes(each));
   // Asked again right before a card is public: copying its pictures can take long.
-  const opening: CardMoves = { ...withdrawn, mayOpen: () => active(did) };
+  const opening: CardMoves = { ...withdrawn, mayOpen };
   const tried = new Set<string>();
   for (const card of cards) {
     // `rehomeCards` closes it when its page is for fewer people, and opens nothing.
-    if (card.deletes !== true && followsPage(card) && !(await active(did))) continue;
+    if (card.deletes !== true && followsPage(card) && !(await mayOpen())) continue;
     tried.add(card.card);
     if (card.deletes === true) {
       if (!(await finishDelete(withdrawn, did, card))) left += 1;
@@ -89,11 +93,13 @@ export async function finishPage(
     else if (result.reason === "not_found") done.push(card);
     else if (result.reason !== "two_versions" && result.reason !== "page_invalid") left += 1;
   }
-  const { unmoved, moved, waiting: unopened } = await rehomeCards(withdrawn, did, tried, () => active(did));
+  const { unmoved, moved, waiting: unopened } = await rehomeCards(withdrawn, did, tried, mayOpen);
   const owes = late !== undefined || moving.length + moved.length > 0 || (await owed(did));
-  // The changes stay recorded meanwhile: they are over only once the audiences have the page as it is.
-  if (owes && !(await active(did))) return !level ? "unread" : left + unmoved > 0 ? "cards" : "waits";
-  if (owes && !(await publish(did))) return level ? "cards" : "unread";
+  // The changes stay recorded until the page is read as it is now, and the audiences have it so.
+  if (level === "unread") return "unread";
+  if (level !== "now") return level === "kept" || owes || left + unmoved + unopened > 0 ? "cards" : "done";
+  if (owes && !(await active(did))) return left + unmoved > 0 ? "cards" : "waits";
+  if (owes && !(await publish(did))) return "cards";
   if (late !== undefined) await narrowings.clear(did, late);
   await landed(narrowings, did, [
     ...done,
@@ -101,7 +107,6 @@ export async function finishPage(
     ...(whole !== undefined && closed && unmoved === 0 ? [whole] : []),
   ]);
   await settle({ moves, pages }, did);
-  if (!level) return "unread";
   if (left + unmoved > 0) return "cards";
   // Asked after the publication: what it could not take out of the repo is still on record.
   if (owes && (await owed(did))) return "pictures";
@@ -116,8 +121,10 @@ export async function finishPage(
 export async function confirmPage(
   { moves, pages, owed }: Pick<PageFinish, "moves" | "pages" | "owed">,
   did: Did,
-): Promise<"done" | "waits" | "unread"> {
-  if (!(await pages.sync(did))) return "unread";
+): Promise<"done" | "cards" | "waits" | "unread"> {
+  const level = await pages.reconcile(did);
+  if (level === "unread") return "unread";
+  if (level === "kept") return "cards";
   const open = (await moves.narrowings.of(did)).some(({ state }) => state === "moving" || state === "settling");
   return open || (await owed(did)) ? "waits" : "done";
 }
