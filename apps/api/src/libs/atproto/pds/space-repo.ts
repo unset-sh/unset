@@ -278,7 +278,8 @@ export function createPrivatePages(pdsCall: PdsCall) {
 /**
  * A library image in a member's personal space (a private card's picture), read with their own grant: the record at
  * version `cid`, then its file (com.atproto.space.getBlob), answered only when it is the WebP the record names, with
- * Exif and XMP stripped as public-image.ts does. The caller decides first whether the viewer may see it, and checks it
+ * Exif and XMP stripped as public-image.ts does. `not_found` only when the PDS says so: one it, or the member's ended
+ * sign-in, keeps from being read now is `unavailable`. The caller decides first whether the viewer may see it, and checks it
  * for anyone but the owner (wiring/images.ts).
  */
 export function createPrivateImages(pdsCall: PdsCall) {
@@ -289,7 +290,7 @@ export function createPrivateImages(pdsCall: PdsCall) {
       cid: string,
     ): Promise<
       | { readonly ok: true; readonly bytes: Uint8Array; readonly pixels: { width: number; height: number } }
-      | { readonly ok: false; readonly reason: "not_found" }
+      | { readonly ok: false; readonly reason: "not_found" | "unavailable" }
     > => {
       const result = await pdsCall(
         context(),
@@ -308,9 +309,8 @@ export function createPrivateImages(pdsCall: PdsCall) {
         },
         { idempotent: true },
       );
-      return result.kind === "ok" && result.value !== null
-        ? { ok: true, ...result.value }
-        : { ok: false, reason: "not_found" };
+      if (result.kind !== "ok") return { ok: false, reason: "unavailable" };
+      return result.value === null ? { ok: false, reason: "not_found" } : { ok: true, ...result.value };
     },
   };
 }

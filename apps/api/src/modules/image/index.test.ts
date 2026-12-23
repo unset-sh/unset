@@ -361,6 +361,44 @@ describe("a library image", () => {
     expect(asked).toEqual([DID, DID, DID]);
   });
 
+  test("a_private_picture_that_cannot_be_read_now_is_said_only_to_those_who_may_have_it", async () => {
+    const OTHER = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb";
+    const asked: string[] = [];
+    const { graph } = testDeps();
+    const app = (viewer: string | null, decision: "allow" | "deny" = "allow") =>
+      internalApi(
+        testDeps({
+          graph: {
+            ...graph,
+            safety: async () => ({ ok: true, value: { blocked: false, muted: false } }),
+            closed: async () => ({ ok: true, value: new Set() }),
+          },
+          libraryImages: { read: async () => ({ ok: false, reason: "not_found" }) },
+          privateImages: {
+            read: async (_owner, _rkey, _cid, viewer) => {
+              asked.push(viewer);
+              return { ok: false, reason: "unavailable" };
+            },
+          },
+          publicProfiles: {
+            read: async () => ({ ...(await shown.publicProfiles.read()), cards: [] }),
+          },
+          privatePages: {
+            read: async () => ({ ok: true, cards: (await shown.publicProfiles.read()).cards }),
+          },
+          sessions: {
+            current: async () => (viewer === null ? null : { did: viewer, expiresAt: new Date() }) as never,
+          },
+          authorizer: { may: async (_who, action) => (action === "read" ? "allow" : decision) },
+        }),
+      );
+    expect((await read(app(DID))).status).toBe(503);
+    expect((await read(app(OTHER))).status).toBe(503);
+    expect((await read(app(OTHER, "deny"))).status).toBe(404);
+    expect((await read(app(null))).status).toBe(404);
+    expect(asked).toEqual([DID, OTHER]);
+  });
+
   test("an_avatar_is_read_by_owner_did_and_blob_cid", async () => {
     const asked: (string | undefined)[][] = [];
     const app = internalApi(

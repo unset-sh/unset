@@ -370,6 +370,63 @@ describe("a library image in a member's private space", () => {
     expect(served).toContain("pixels");
     expect(served).not.toContain("Jane");
   });
+
+  describe("one that is not there is told from one that cannot be read", () => {
+    type Answers = Partial<Record<"listSpaces" | "getRecord" | "getBlob", () => Response>>;
+    const error = (name: string, status: number) => () => Response.json({ error: name, message: name }, { status });
+    const read = async (answers: Answers, ended?: Exclude<PdsResult<never>, { kind: "ok" }>) => {
+      const image = {
+        $type: "sh.unset.embed.image",
+        image: { $type: "blob", ref: { $link: await cidOf(WEBP) }, mimeType: "image/webp", size: WEBP.length },
+        aspectRatio: { width: 1, height: 1 },
+        createdAt: "2026-12-01T12:00:00.000Z",
+      };
+      const usual = {
+        listSpaces: () => Response.json({ spaces: [{ space: SPACE }] }),
+        getRecord: () => Response.json({ value: image, cid: CID }),
+        getBlob: () => new Response(WEBP),
+      };
+      const agent = {
+        fetchHandler: async (path: string) => {
+          const method = new URL(path, "https://pds.example").pathname.slice("/xrpc/com.atproto.space.".length);
+          return { ...usual, ...answers }[method as keyof typeof usual]();
+        },
+      } as unknown as Agent;
+      const pdsCall = (async (_ctx: unknown, _did: unknown, op: PdsOperation<unknown>) => {
+        if (ended !== undefined) return ended;
+        try {
+          return { kind: "ok", value: await op(agent, memberClient(agent, DID)) };
+        } catch {
+          return { kind: "transient", code: "pds_unavailable" };
+        }
+      }) as never;
+      return createPrivateImages(pdsCall).read(DID, "3jzfcijpj2z2i", CID);
+    };
+
+    test.each<[string, Answers]>([
+      ["no space", { listSpaces: () => Response.json({ spaces: [] }) }],
+      ["no record", { getRecord: error("RecordNotFound", 400) }],
+      ["another version of it", { getRecord: () => Response.json({ value: {}, cid: `${CID.slice(0, -1)}a` }) }],
+      ["no file", { getBlob: error("BlobNotFound", 400) }],
+    ])("%s is not found", async (_what, answers) => {
+      expect(await read(answers)).toEqual({ ok: false, reason: "not_found" });
+    });
+
+    test.each<[string, Answers]>([
+      ["its space", { listSpaces: error("InternalServerError", 500) }],
+      ["its record", { getRecord: error("UpstreamFailure", 502) }],
+      ["its file, from a PDS that is down", { getBlob: error("BlobNotFound", 503) }],
+      ["its file, from a busy PDS", { getBlob: error("RateLimitExceeded", 429) }],
+      ["its file, refused for another reason", { getBlob: error("InvalidToken", 401) }],
+    ])("%s unread is unavailable", async (_what, answers) => {
+      expect(await read(answers)).toEqual({ ok: false, reason: "unavailable" });
+    });
+
+    test("an owner whose sign-in ended or does not answer leaves it unavailable", async () => {
+      expect(await read({}, { kind: "auth_dead" } as never)).toEqual({ ok: false, reason: "unavailable" });
+      expect(await read({}, { kind: "transient" } as never)).toEqual({ ok: false, reason: "unavailable" });
+    });
+  });
 });
 
 /** A raw-codec sha256 CIDv1, as a PDS names an uploaded file. */
