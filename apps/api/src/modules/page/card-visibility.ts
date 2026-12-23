@@ -407,6 +407,23 @@ async function keepPrivate(stores: Stores, did: Did, rkey: string, value: unknow
   return { ok: false as const, reason };
 }
 
+/** The own level for the fewest people on a page at `pageLevel`: `level`, or one that `entries` name for card `rkey`. */
+function fewestOf(
+  did: Did,
+  rkey: string,
+  pageLevel: Visibility,
+  level: Visibility | null,
+  entries: readonly Entry[],
+): Visibility | null {
+  let fewest = level;
+  for (const { uri, visibility } of entries) {
+    if (visibility === undefined || typeof uri !== "string" || cardRef(did, uri)?.rkey !== rkey) continue;
+    const named = readVisibility({ visibility });
+    if (narrows(cardVisibility(pageLevel, fewest ?? undefined), cardVisibility(pageLevel, named))) fewest = named;
+  }
+  return fewest;
+}
+
 /**
  * The member's change to a card that cannot be read, for `reason`: one to fewer people is recorded all the same, and the
  * page job makes it later; one to more people changes nothing. When neither is certain, or the member chose between
@@ -504,20 +521,19 @@ export async function setCardVisibility(
     await narrowings.update(did, kept, { state: "conflict" });
     return { ok: false, reason: "two_versions" };
   }
+  const fewest = fewestOf(did, rkey, pageLevel, level, [...open.entries, ...closed.entries]);
   // A card its page alone keeps from everyone goes where its page is by now.
   if (held !== undefined && (held.withPage ? by === "retry" : asOpenAsPage(held)) && narrows(asked, held.level)) {
     // Unless a page names fewer people for it. That may be from before the member's change, or another app's choice
     // since, so it is not opened without the member.
-    const named = [...open.entries, ...closed.entries].filter(
-      (entry) => typeof entry.uri === "string" && cardRef(did, entry.uri)?.rkey === rkey,
-    );
-    const fewer = named.some((entry) => narrows(asked, cardVisibility(pageLevel, entry.visibility)));
-    if (fewer && (by === "page" || by === "retry")) {
+    if (fewest !== level && (by === "page" || by === "retry")) {
       await narrowings.update(did, held, { state: "conflict" });
       return { ok: false, reason: "two_versions" };
     }
     if (by === "retry") return setCardVisibility(moves, did, rkey, cid, level, "page");
   }
+  // `level` is from when the card was found out of place. Another app may have named fewer people for it since.
+  if (by === "page" && fewest !== level) return setCardVisibility(moves, did, rkey, cid, fewest, by);
   // Any other retry finishes what was asked and never opens a card.
   if (by === "retry" && held !== undefined && narrows(asked, held.level)) {
     await narrowings.update(did, held, { state: "conflict" });
@@ -801,7 +817,8 @@ function closable(
   for (const { rkey, visibility } of cards) {
     const source = open.cards.get(rkey);
     const { at } = entriesOf(did, open.page, rkey);
-    const asked = cardVisibility(pageLevel, visibility);
+    const level = fewestOf(did, rkey, pageLevel, visibility ?? null, [...open.entries, ...closed.entries]);
+    const asked = cardVisibility(pageLevel, level ?? undefined);
     const row = recorded.find((each) => each.card === rkey);
     if (source === undefined || at === undefined || asked === "public") continue;
     if (row !== undefined && holds(row) && (!row.withPage || row.state === "conflict")) continue;
@@ -812,7 +829,6 @@ function closable(
     if (copy !== undefined && !isDeepStrictEqual(copy.value, value)) continue;
     bytes += Buffer.byteLength(JSON.stringify(value));
     if (bytes > BATCH_BYTES) break;
-    const level = visibility ?? null;
     const place = entriesOf(did, closed.page, rkey).at;
     const entry = leveled((place === undefined ? open.entries[at] : closed.entries[place]) as Entry, level);
     picked.push({ rkey, level, asked, value, cid: source.cid, entry, copied: copy !== undefined });

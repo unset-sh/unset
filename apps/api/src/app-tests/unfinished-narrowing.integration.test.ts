@@ -4553,6 +4553,53 @@ describe("the member's own list while a card is between its two places", () => {
   });
 });
 
+describe("a card whose own level another app changes while the page job moves it", () => {
+  const PAGE = `${PAGE_COLLECTION}/self`;
+  const uriOf = (w: World, rkey: string) => `at://${w.owner}/${CARD_COLLECTION}/${rkey}`;
+  /** The page in `store`, listing `keys`, those in `kept` for the member alone. */
+  const list = (w: World, store: Store, keys: readonly string[], kept: readonly string[], more: object = {}) =>
+    store.put(PAGE, {
+      $type: PAGE_COLLECTION,
+      createdAt: NOW,
+      ...more,
+      cards: keys.map((rkey) => ({ uri: uriOf(w, rkey), ...(kept.includes(rkey) ? { visibility: "only-me" } : {}) })),
+    });
+  const levelIn = (store: Store, w: World, rkey: string) =>
+    (store.records.get(PAGE)?.cards as { uri: string; visibility?: string }[]).find(({ uri }) => uri === uriOf(w, rkey))
+      ?.visibility;
+
+  test("a private card that followed its open page stays private once it is for the member alone", async () => {
+    const w = await world([{ rkey: SECRET, text: SECRET, level: "friends" }]);
+    list(w, w.closed, [SECRET], []);
+    w.closed.afterNextPage(() => list(w, w.closed, [SECRET], [SECRET]));
+    await settle(w);
+    expect(JSON.stringify([...w.open.records])).not.toContain(SECRET);
+    expect(levelIn(w.closed, w, SECRET)).toBe("only-me");
+    expect((await w.everyone()).friend).toEqual([]);
+  });
+
+  test("one that nobody changed is still opened with its page", async () => {
+    const w = await world([{ rkey: SECRET, text: SECRET, level: "friends" }]);
+    list(w, w.closed, [SECRET], []);
+    await settle(w);
+    expect((await w.everyone()).visitor).toEqual([SECRET]);
+  });
+
+  test.each([1, 3])(
+    "a card that leaves with its closed page, one of %i, keeps the level it has by then",
+    async (count) => {
+      const keys = [SECRET, OTHER, "third"].slice(0, count);
+      const w = await world(keys.map((rkey) => ({ rkey, text: rkey })));
+      const closedPage = { visibility: "friends" };
+      list(w, w.open, keys, [], closedPage);
+      w.closed.afterNextPage(() => list(w, w.open, keys, [SECRET], closedPage));
+      await settle(w);
+      expect(levelIn(w.closed, w, SECRET)).toBe("only-me");
+      expect((await w.everyone()).friend).toEqual(keys.slice(1).toSorted());
+    },
+  );
+});
+
 describe("when the member's page is not there", () => {
   const PAGE = `${PAGE_COLLECTION}/self`;
   const NEW = {
