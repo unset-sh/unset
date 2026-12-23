@@ -3,12 +3,13 @@
 // sign-in lock from its callback to its session and takes the erasure lock inside it, so a member signing in again
 // never races the retry that would erase them. Both locks stay held while the process is paused.
 // Raw SQL: each write depends on the row it finds, and the locks and the clock are Postgres's own.
-import { createDb, type Db, type Tx } from "@unset-sh/db";
+import { createDb, type Tx } from "@unset-sh/db";
 import { sql } from "drizzle-orm";
 import type { ErasureId } from "../../modules/account/contracts.ts";
-import { type ErasedMembers, type ErasureKind, type RetryOutcome } from "../../modules/account/erasure.ts";
+import type { ErasedMembers, ErasureKind, RetryOutcome } from "../../modules/account/erasure.ts";
 import { type Did, parseDid } from "../../shared/identity/index.ts";
 import { holdingAccounts } from "./access-ended.ts";
+import { repoLeft } from "./left-repos.ts";
 import { type LockPool, LockNamespace, lockOn } from "./lock.ts";
 import type { Pool } from "./pool.ts";
 
@@ -22,14 +23,16 @@ const BATCH = 500;
 const backoff = (attempts: number) => Math.min(2 ** attempts, 24);
 
 /**
- * Keeps `did` as erased, from now. Erased before and never agreed since, the row is there already: its time moves, and
- * what their plugins left is due again.
+ * Keeps `did` as erased, from now, and has the index reader see to Tap's copy of their repo. Erased before and never
+ * agreed since, the row is there already: its time moves, and what their plugins left is due again.
  * It goes when its member agrees to the terms (migration agreed_comes_back).
  */
-export const recordErased = (tx: Db | Tx, did: Did) =>
-  tx.execute(sql`
-  INSERT INTO app.erased_member (did) VALUES (${did})
-  ON CONFLICT (did) DO UPDATE SET erased_at = now(), settled = false`);
+export async function recordErased(tx: Tx, did: Did): Promise<void> {
+  await tx.execute(sql`
+    INSERT INTO app.erased_member (did) VALUES (${did})
+    ON CONFLICT (did) DO UPDATE SET erased_at = now(), settled = false`);
+  await tx.execute(repoLeft(did));
+}
 
 type Pending = { readonly id: ErasureId; readonly since: Date; readonly attempts: number; readonly kind: ErasureKind };
 

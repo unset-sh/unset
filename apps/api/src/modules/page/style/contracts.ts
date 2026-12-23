@@ -1,4 +1,4 @@
-// What the style routes call: the caller's sh.unset.actor.style record in their repo (shared/documents/style.ts), for
+// What the style routes call: the look in the caller's own repo (shared/documents/style.ts), for
 // their own DID only. No Elysia here.
 import type { Did } from "../../../shared/identity/index.ts";
 import type { StoreFailure } from "../../../shared/store-failure.ts";

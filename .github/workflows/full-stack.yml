@@ -253,6 +253,22 @@ jobs:
           PGUSER: postgres
           PGPASSWORD: local-only
         run: bun run check:removals
+      - name: Friend requests, blocks and lost notices
+        if: ${{ !cancelled() && steps.postgres.outcome == 'success' }}
+        timeout-minutes: 10
+        env:
+          PGHOST: 127.0.0.1
+          PGUSER: postgres
+          PGPASSWORD: local-only
+        run: bun run check:relationships
+      - name: Who may see what on a page
+        if: ${{ !cancelled() && steps.postgres.outcome == 'success' }}
+        timeout-minutes: 10
+        env:
+          PGHOST: 127.0.0.1
+          PGUSER: postgres
+          PGPASSWORD: local-only
+        run: bun run check:audiences
       - name: Stop Postgres and remove its volumes
         if: always()
         run: docker compose -p unset-members down -v

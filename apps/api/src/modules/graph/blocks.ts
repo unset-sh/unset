@@ -1,32 +1,37 @@
 // Blocks and mutes: the records in the member's private space and what a block ends.
 import type { Did } from "../../shared/identity/index.ts";
-import type { Context, Watch } from "./context.ts";
+import type { Context } from "./context.ts";
 import type { Ended } from "./contracts.ts";
-import { blockEnded, DONE, type Finished } from "./ended.ts";
+import { within } from "../../utils/within.ts";
+import { blockEnded, DONE, madeSince, type Finished } from "./ended.ts";
 import type { Follows } from "./follows.ts";
-import type { Friendships } from "./friendships.ts";
 import {
+  ANSWER,
   BLOCK,
-  FRIEND,
+  DELIVERY,
   FOLLOW,
+  FRIEND,
+  FRIEND_REQUEST,
   INBOX,
   MUTE,
   OK,
   fail,
   field,
   idOf,
-  stateOf,
+  spaceOf,
+  version,
   type Hidden,
   type Outcome,
 } from "./types.ts";
 
+/** How long lifting a block waits to read when the other person last asked to be friends. */
+const ASKED_PATIENCE_MS = 2_000;
+
 export function createBlocks(
-  { ports, own, members, ended, now, tell, untell, admit }: Context,
+  { ports, own, members, reader, ended, now, untell, blocked: hasBlocked }: Context,
   follows: Follows,
-  friendships: Friendships,
 ) {
   const { notify } = follows;
-  const { sendRequest } = friendships;
 
   /** Whom the member blocked, from the moment they asked, and muted. The adapter reads every page or returns a failure. */
   async function hidden(me: Did): Promise<Outcome<Hidden>> {
@@ -75,10 +80,8 @@ export function createBlocks(
     // Only a follower is told: anyone else would learn of the block from a notice about nothing. Told before they are
     // off the list, or a try cut off in between would leave nobody to tell.
     if (followers.ok && followers.value.includes(other)) await notify(me, other, "follower-removed", askedAt, version);
-    for (const type of ["sh.unset.space.followers", "sh.unset.space.friends", "sh.unset.space.chosen"] as const) {
-      const dropped = await members.remove(me, type, [other]);
-      if (!dropped.ok) return fail(dropped.failure);
-    }
+    const off = await takeOff(me, other);
+    if (!off.ok) return off;
     return untold ? DONE : fail("failed");
   }
 
@@ -87,28 +90,92 @@ export function createBlocks(
     (await ports.chat?.(me, other, true)) === false ? fail("failed") : OK;
 
   /**
-   * Lifts a block: lets `other` write to the inbox again. Nothing the block ended comes back, but a follow or friend
-   * request `other` made while blocked goes through now, read with their grant; with it gone they stay as they were.
+   * Whether the member blocked `other` and their own records still hold something the block ends: another app made it, or
+   * finishing it stopped half-way.
    */
-  async function unblock(me: Did, other: Did, watching: Watch): Promise<Outcome> {
+  async function unfinished(me: Did, other: Did): Promise<Outcome<boolean>> {
+    const blocked = await hasBlocked(me, other);
+    if (!blocked.ok) return fail(blocked.failure);
+    if (!blocked.value) return { ok: true, value: false };
+    const [friend, follow, jobs] = await Promise.all([
+      own.get(me, FRIEND, other),
+      own.get(me, FOLLOW, other),
+      own.list(me, DELIVERY),
+    ]);
+    if (!friend.ok) return fail(friend.failure);
+    if (!follow.ok) return fail(follow.failure);
+    if (!jobs.ok) return fail(jobs.failure);
+    const accepting = jobs.value.some(
+      ({ value }) => field(value, "subject") === other && field(value, "kind") === "friend-accepted",
+    );
+    const friends = friend.value !== null && field(friend.value.value, "state") !== "ended";
+    return { ok: true, value: friends || follow.value !== null || accepting };
+  }
+
+  /** Takes `other` off every list of the member's. */
+  async function takeOff(me: Did, other: Did): Promise<Outcome> {
+    for (const type of ["sh.unset.space.followers", "sh.unset.space.friends", "sh.unset.space.chosen"] as const) {
+      const dropped = await members.remove(me, type, [other]);
+      if (!dropped.ok) return fail(dropped.failure);
+    }
+    return OK;
+  }
+
+  /**
+   * Lifts a block, and nothing else: whatever `other` did before or during it lets them in nowhere and is not shown until
+   * they do it anew. What they asked so far counts as answered, in the member's own record: to `other` it looks like a
+   * request nobody answered yet, also when their next visit sends it again. A follow from then is on no list. What the
+   * block ends has ended first (./graph.ts); it stays when that did not finish.
+   */
+  async function unblock(me: Did, other: Did): Promise<Outcome> {
+    const left = await unfinished(me, other);
+    if (!left.ok) return left;
+    if (left.value) return fail("failed");
+    const block = await own.get(me, BLOCK, other);
+    if (!block.ok) return fail(block.failure);
+    if (block.value !== null) {
+      const off = await takeOff(me, other);
+      if (!off.ok) return off;
+      const answered = await own.put(me, ANSWER, `friend:${other}`, await answerToAll(me, other));
+      if (!answered.ok) return fail(answered.failure);
+    }
     const opened = await members.remove(me, INBOX, [other]);
     if (!opened.ok) return fail(opened.failure);
     const removed = await own.remove(me, BLOCK, other);
     if (!removed.ok) return fail(removed.failure);
-    const [follows, asked] = await Promise.all([own.get(other, FOLLOW, me), own.get(other, FRIEND, me)]);
-    if (follows.ok && follows.value !== null && stateOf(follows.value.value) === "accepted") {
-      const added = await admit(me, other, "sh.unset.space.followers", watching);
-      if (!added.ok) return added;
-      await tell(me, "new_follower", other);
-    }
-    const request = asked.ok ? asked.value?.value : undefined;
-    const requestId = idOf(request);
-    const createdAt = field(request, "createdAt");
-    if (field(request, "state") === "pending" && requestId !== undefined && typeof createdAt === "string") {
-      const sent = await sendRequest(other, me, requestId, createdAt);
-      if (sent.ok) await tell(me, "friend_request", other);
-    }
     return (await ports.chat?.(me, other, false)) === false ? fail("failed") : OK;
+  }
+
+  /**
+   * A no to all `other` asked so far. It names the request they wait on, from their own record or the member's inbox:
+   * by a clock that is ahead its date may be later. With their server away it is named once it is read (`unnamed`).
+   */
+  async function answerToAll(me: Did, other: Did): Promise<Record<string, unknown>> {
+    const [waiting, left] = await Promise.all([
+      within(own.get(other, FRIEND, me), ASKED_PATIENCE_MS, { ok: false, failure: "pds_unreachable" }),
+      within(reader.read(me, spaceOf(me, INBOX), other, FRIEND_REQUEST, "self"), ASKED_PATIENCE_MS, {
+        ok: false,
+        reason: "unavailable",
+      }),
+    ]);
+    const mine = waiting.ok ? waiting.value?.value : undefined;
+    const requests = [field(mine, "state") === "pending" ? mine : undefined, left.ok ? left.value : undefined];
+    const requestId = requests.map(idOf).find((id) => id !== undefined);
+    const createdAt = now();
+    const dates = requests
+      .filter((request) => idOf(request) === undefined || idOf(request) !== requestId)
+      .map((request) => field(request, "createdAt"))
+      .filter((at): at is string => typeof at === "string" && madeSince(at, createdAt));
+    return {
+      $type: ANSWER,
+      subject: other,
+      kind: "friend",
+      answer: "denied",
+      createdAt,
+      // One that has no id, or lies in the inbox beside a newer one, is covered by its date.
+      until: dates.sort().at(-1) ?? createdAt,
+      ...version(requestId),
+    };
   }
 
   /** Mutes `other` (`on`) or unmutes them: only what unset shows the member changes. */
@@ -120,7 +187,7 @@ export function createBlocks(
     return done.ok ? OK : fail(done.failure);
   }
 
-  return { hidden, safety, finishBlock, blockInChat, unblock, mute };
+  return { hidden, safety, finishBlock, blockInChat, unfinished, unblock, mute };
 }
 
 export type Blocks = ReturnType<typeof createBlocks>;

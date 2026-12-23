@@ -68,7 +68,7 @@ export const PublicProfileBody = closed({
     title: t.Optional(t.String({ minLength: 1, maxLength: 280 })),
     description: t.Optional(t.String({ minLength: 1, maxLength: 800 })),
   }),
-  /** The member's look (sh.unset.actor.style), public whatever the page's visibility; the default when unread. */
+  /** The member's look (docs/protocol/style.md), public whatever the page's visibility; the default when unread. */
   style: Style,
 });
 /**
