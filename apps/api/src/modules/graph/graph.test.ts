@@ -2,7 +2,7 @@
 import { describe, expect, jest, setSystemTime, test } from "bun:test";
 import { isEnded } from "./ended.ts";
 import { fromJson, sh } from "@unset-sh/lexicons";
-import { changeTime, inChangeTime } from "../../shared/change-time.ts";
+import { changeTime, inChangeTime, untilStopped } from "../../shared/change-time.ts";
 import type { Did } from "../../shared/identity/index.ts";
 import { CHOSEN_LIMIT, createGraph, type Graph, type GraphPorts, UNREAD } from "./graph.ts";
 import friendshipFixtures from "./fixtures/friendship-v1.json";
@@ -48,6 +48,139 @@ describe("shared friendship conformance fixtures", () => {
       expect(list(A, "sh.unset.space.friends").has(B)).toBe(fixture.expectedReadAccess);
     });
   }
+});
+
+/** What ending something asks, in order: of whom, and how long that may take. */
+function asking({ ports }: ReturnType<typeof world>, away: readonly Did[] = []) {
+  const asked: { what: string; of: "own" | "other"; left: number }[] = [];
+  const seen = <T>(what: string, did: string, call: () => Promise<T>): Promise<T> => {
+    asked.push({ what, of: did === A ? "own" : "other", left: (changeTime()?.deadlineAt ?? 0) - performance.now() });
+    return away.includes(did as Did) ? (Promise.resolve({ ok: false, failure: "pds_unreachable" }) as never) : call();
+  };
+  const ownerOf = (space: string) => space.split("/")[1] ?? "";
+  const { own, members, foreign, reader } = ports;
+  const graph = createGraph({
+    ...ports,
+    own: {
+      ...own,
+      get: (did, collection, rkey) => seen(`get ${collection}`, did, () => own.get(did, collection, rkey)),
+      remove: (did, collection, rkey) => seen(`remove ${collection}`, did, () => own.remove(did, collection, rkey)),
+    },
+    members: {
+      ...members,
+      remove: (did, type, dids) => seen(`unlist ${type}`, did, () => members.remove(did, type, dids)),
+    },
+    foreign: {
+      create: (did, space, ...rest) =>
+        seen(`create ${rest[0]}`, ownerOf(space), () => foreign.create(did, space, ...rest)),
+      put: (did, space, ...rest) => seen(`put ${rest[0]}`, ownerOf(space), () => foreign.put(did, space, ...rest)),
+      remove: (did, space, ...rest) =>
+        seen(`take back ${rest[0]}`, ownerOf(space), () => foreign.remove(did, space, ...rest)),
+    },
+    reader: {
+      ...reader,
+      read: (viewer, space, repo, ...rest) =>
+        seen(`read ${rest[0]}`, repo, () => reader.read(viewer, space, repo, ...rest)),
+    },
+  });
+  return { graph, asked };
+}
+
+describe("ending something with somebody whose server is slow", () => {
+  const both = async () => {
+    const made = world();
+    await made.graph.ask(A, B, "follow");
+    await made.graph.ask(B, A, "follow");
+    await made.graph.ask(A, B, "friend");
+    expect(await made.graph.answer(B, A, true)).toMatchObject({ ok: true });
+    await made.graph.reconcile(A);
+    return made;
+  };
+  const endings = [
+    ["an unfollow", (graph: ReturnType<typeof world>["graph"]) => graph.end(A, B, "follow")],
+    ["an unfriending", (graph: ReturnType<typeof world>["graph"]) => graph.end(A, B, "friend")],
+    ["taking a follower off", (graph: ReturnType<typeof world>["graph"]) => graph.removeFollower(A, B)],
+    ["a block", (graph: ReturnType<typeof world>["graph"]) => graph.block(A, B)],
+  ] as const;
+
+  test.each(endings)("%s asks it for a few seconds at most, after what is the member's own", async (_, end) => {
+    const { graph, asked } = asking(await both());
+    expect(await inChangeTime(() => end(graph))).toEqual({ ok: true, value: { waiting: false } });
+    const others = asked.filter(({ of }) => of === "other");
+    expect(others.length).toBeGreaterThan(0);
+    for (const { left } of others) expect(left).toBeLessThanOrEqual(3_000);
+    const taken = asked.findIndex(
+      ({ what, of }) => of === "own" && /^(unlist|remove sh.unset.graph.follow)/.test(what),
+    );
+    expect(taken).toBeGreaterThanOrEqual(0);
+    expect(asked.slice(0, taken).filter(({ of }) => of === "other")).toEqual([]);
+    for (const { left } of asked.filter(({ of }) => of === "own")) expect(left).toBeGreaterThan(10_000);
+  });
+
+  test("the graph job gives it the time it needs", async () => {
+    const made = await both();
+    expect(await asking(made, [B]).graph.end(A, B, "follow")).toEqual({ ok: true, value: { waiting: true } });
+    const { graph, asked } = asking(made);
+    await untilStopped(new AbortController().signal, 60_000, () => graph.reconcile(A));
+    const others = asked.filter(
+      ({ of, what }) => of === "other" && !what.startsWith("get") && !what.startsWith("read"),
+    );
+    expect(others.length).toBeGreaterThan(0);
+    for (const { left } of others) expect(left).toBeGreaterThan(10_000);
+  });
+
+  test("an unfollow takes the follow away while it does not answer, and it is told later", async () => {
+    const made = await both();
+    expect(await asking(made, [B]).graph.end(A, B, "follow")).toEqual({ ok: true, value: { waiting: true } });
+    expect(await made.ports.own.get(A, "sh.unset.graph.follow", B)).toEqual({ ok: true, value: null });
+    // Whose inbox to clear, should the member delete everything now.
+    const deliveries = await made.ports.own.list(A, "sh.unset.graph.delivery");
+    const told = deliveries.ok ? deliveries.value.map(({ value }) => value) : [];
+    expect(told).toContainEqual(expect.objectContaining({ subject: B, kind: "follow-ended" }));
+    expect(await made.graph.reconcile(A)).toMatchObject({ ok: true });
+    expect(made.list(B, "sh.unset.space.followers").has(A)).toBe(false);
+  });
+
+  test("a follow another app makes while it is told of the end waits for the member's word", async () => {
+    const { ports } = await both();
+    const newer = { $type: "sh.unset.graph.follow", subject: B, createdAt: "2026-12-03T00:00:00.000Z" };
+    const graph = createGraph({
+      ...ports,
+      foreign: {
+        ...ports.foreign,
+        put: async (...notice) => {
+          await ports.own.put(A, "sh.unset.graph.follow", B, newer);
+          return ports.foreign.put(...notice);
+        },
+      },
+    });
+    expect(await graph.end(A, B, "follow")).toMatchObject({ ok: true });
+    expect(await ports.own.get(A, "sh.unset.graph.follow", B)).toEqual({ ok: true, value: { value: newer } });
+    expect(await ports.ended.between(A, B)).toMatchObject([{ action: "unfollow", state: "conflict" }]);
+  });
+
+  test("a follow nobody had seen when it was ended is told of later too", async () => {
+    const made = await both();
+    const { own } = made.ports;
+    let looks = 0;
+    const late = {
+      ...made,
+      ports: {
+        ...made.ports,
+        own: {
+          ...own,
+          get: ((did, collection, rkey) =>
+            did === A && collection === "sh.unset.graph.follow" && looks++ === 0
+              ? Promise.resolve({ ok: true, value: null })
+              : own.get(did, collection, rkey)) as GraphPorts["own"]["get"],
+        },
+      },
+    };
+    expect(await asking(late, [B]).graph.end(A, B, "follow")).toEqual({ ok: true, value: { waiting: true } });
+    expect(await own.get(A, "sh.unset.graph.follow", B)).toEqual({ ok: true, value: null });
+    expect(await made.graph.reconcile(A)).toMatchObject({ ok: true });
+    expect(made.list(B, "sh.unset.space.followers").has(A)).toBe(false);
+  });
 });
 
 describe("follows", () => {

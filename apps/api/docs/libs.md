@@ -687,6 +687,10 @@ is kept out by a row, `modules/graph/removals.ts` finishes it, and `libs/postgre
   seen to.
 - PDS 0.6.0 takes no condition on a write to a space (`swapRecord` is not read by its `space.deleteRecord`, `putRecord` or
   `applyWrites`). A record that another app writes between the last read and the delete goes with it.
+- An unfollow deletes the member's own follow first, having kept in their records whom it tells. Whatever a removal asks
+  of the other person's server comes after the member's own part and gets three seconds a call while the member waits
+  (`briefly` in `shared/change-time.ts`); the visit gives it longer. Until that visit a new follow of the same person
+  can fail as if their server were away.
 - An unfollow is finished once the other member's list no longer names the member. When their grant cannot see to that,
   the row is `settling` until their own visit has.
 - A notice that an inbox refuses for good, or whose server has not answered for a week, keeps nothing going: the list

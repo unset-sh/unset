@@ -90,6 +90,13 @@ hold up everyone (`apps/api/src/wiring/member-turns.ts`):
   connection alone, not for the same member's other changes, which may take longer. A block or removal is on record by then
   and holds in unset; the graph job finishes it. A visit of the job waits ten seconds and is made again later.
 
+A removal does its own part first. Then each thing it asks of the other person's server may take three seconds, and the
+graph job, which gives it more, does what is left. Their server is not counted among those the removal takes a place of,
+or one that never answers could hold up a block.
+
+These places are counted in each API copy, and nothing adds them up: with two copies a slow server can have two at a time
+in each pool.
+
 So members on one other server take turns in each API copy, also when that server is well, and at most one member on
 another server at a time follows or befriends someone there. Both pools can grow if that is felt.
 

@@ -6,7 +6,11 @@ import { AsyncLocalStorage } from "node:async_hooks";
 /** Less than web waits for an answer (30 s), with the look at who is signed in before it. */
 export const CHANGE_MS = 20_000;
 
-export type ChangeTime = { readonly deadline: AbortSignal; readonly deadlineAt: number };
+/** How long each call to someone else's server may hold up a removal, whose own part is done by then. */
+const BRIEF_MS = 3_000;
+
+/** `job`: nobody waits for it. */
+export type ChangeTime = { readonly deadline: AbortSignal; readonly deadlineAt: number; readonly job?: true };
 
 const current = new AsyncLocalStorage<ChangeTime>();
 
@@ -18,7 +22,21 @@ export const inChangeTime = <T>(work: () => Promise<T>, ms = CHANGE_MS): Promise
 
 /** Runs `work`, for which nobody waits, until `stop` or for `ms`: a job stops asking servers when it is stopped. */
 export const untilStopped = <T>(stop: AbortSignal, ms: number, work: () => Promise<T>): Promise<T> =>
-  current.run({ deadline: AbortSignal.any([stop, AbortSignal.timeout(ms)]), deadlineAt: performance.now() + ms }, work);
+  current.run(
+    { deadline: AbortSignal.any([stop, AbortSignal.timeout(ms)]), deadlineAt: performance.now() + ms, job: true },
+    work,
+  );
+
+/**
+ * Runs `work`, a call to someone else's server that ends something with them, for a few seconds at most of the change it
+ * is in. What it does not get to is the graph job's, which gives it the time it needs.
+ */
+export function briefly<T>(work: () => Promise<T>): Promise<T> {
+  const time = changeTime();
+  if (time === undefined || time.job === true) return work();
+  const deadline = AbortSignal.any([time.deadline, AbortSignal.timeout(BRIEF_MS)]);
+  return current.run({ deadline, deadlineAt: Math.min(time.deadlineAt, performance.now() + BRIEF_MS) }, work);
+}
 
 /**
  * Runs `work`, which goes on after whoever began it was answered or serves others too, with a time of its own: the change
