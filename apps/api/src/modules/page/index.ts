@@ -52,6 +52,7 @@ import {
   DocumentEditBody,
   namesEachCardOnce,
   OwnedDocumentsBody,
+  savedBody,
   SavedDocumentsBody,
 } from "../../shared/http/document-schema.ts";
 import type { PagesPort } from "./contracts.ts";
@@ -427,15 +428,8 @@ export function plugin({
             return change?.deletes === true ? [{ rkey, index, again: change.state === "moving" }] : [];
           });
           return {
-            saved: result.saved.map((document) => ({ ...document })),
-            deleted: result.deleted.map((document) => ({ ...document })),
-            conflicts: result.conflicts.map((document) => ({ ...document })),
-            refused: result.refused.map((document) => ({ ...document })),
-            unsaved: result.unsaved.map((document) => ({ ...document })),
+            ...savedBody(published ? result : { ...result, stopped: result.stopped ?? "pds_unreachable" }),
             ...(undeleted.length === 0 ? {} : { undeleted }),
-            ...(result.stopped === undefined && published
-              ? {}
-              : { stopped: result.stopped ?? ("pds_unreachable" as const) }),
           };
         }),
     )

@@ -19,7 +19,7 @@ import { createGroupDirectory } from "../libs/atproto/group-host/directory.ts";
 import { createGroupMembership } from "../libs/atproto/group-host/membership.ts";
 import { createTabImages } from "../libs/atproto/group-host/tab-images.ts";
 import { createCommunityTabs, tabSpace } from "../libs/atproto/group-host/tabs.ts";
-import { context, ensureSpace, xrpc } from "../libs/atproto/pds/space-client.ts";
+import { context, ensureSpace, putRecord } from "../libs/atproto/pds/space-client.ts";
 import { createPrivateImages, createPrivatePages } from "../libs/atproto/pds/space-repo.ts";
 import { createPublicImages } from "../libs/atproto/public-image.ts";
 import { createPublicProfiles } from "../libs/atproto/public-profile.ts";
@@ -173,21 +173,22 @@ async function world() {
     return (await uploaded.json()) as { blob: Json };
   });
   const imageRecord = { $type: IMAGE_COLLECTION, image: blob, aspectRatio: { width: 1, height: 1 }, createdAt: NOW };
-  const personal = await as(owner, (agent) => ensureSpace(agent, owner));
+  const personal = await as(owner, (_agent, client) => ensureSpace(client, owner));
   expect((await ports.members.ensure(owner, FOLLOWERS)).ok).toBe(true);
   for (const { did } of everyone) expect((await ports.members.ensure(did, "sh.unset.space.inbox")).ok).toBe(true);
   const followers = spaceOf(owner, FOLLOWERS);
 
   const inRepo = (collection: string, rkey: string, record: Json) =>
-    as(owner, (agent) =>
-      xrpc(agent, "com.atproto.repo.putRecord", {
-        body: { repo: owner, collection, rkey, record, validate: false },
-      }),
-    );
+    as(owner, async (agent) => {
+      const saved = await agent.fetchHandler("/xrpc/com.atproto.repo.putRecord", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ repo: owner, collection, rkey, record, validate: false }),
+      });
+      return String(((await saved.json()) as Json).cid);
+    });
   const inSpace = (space: string, collection: string, rkey: string, record: Json) =>
-    as(owner, (agent) =>
-      xrpc(agent, "com.atproto.space.putRecord", { body: { space, repo: owner, collection, rkey, record } }),
-    );
+    as(owner, async (_agent, client) => String(await putRecord(client, space, { collection, rkey }, record)));
   const uri = (rkey: string) => `at://${owner}/${CARD_COLLECTION}/${rkey}`;
   const pageOf = (visibility: string, cards: Json[]) => ({ $type: PAGE_COLLECTION, createdAt: NOW, visibility, cards });
   const use = (rkey: string, cid: unknown) => ({
@@ -196,7 +197,7 @@ async function world() {
   });
 
   // The repo: a page of ten public cards, the first of which shows a picture.
-  const open = { rkey: rkeyOf(0), cid: String((await inRepo(IMAGE_COLLECTION, rkeyOf(0), imageRecord)).cid) };
+  const open = { rkey: rkeyOf(0), cid: await inRepo(IMAGE_COLLECTION, rkeyOf(0), imageRecord) };
   const repo = new Map<string, Json>([
     [`sh.unset.actor.profile/${MAIN_PAGE}`, { $type: "sh.unset.actor.profile", displayName: "Owner", createdAt: NOW }],
     [`sh.unset.actor.style/${MAIN_PAGE}`, { $type: "sh.unset.actor.style", createdAt: NOW }],
@@ -213,7 +214,7 @@ async function world() {
   }
   // The spaces: a card for followers with a picture of its own, and one for signed-in members.
   const [forFollowers, forMembers, closed] = [rkeyOf(10), rkeyOf(11), rkeyOf(12)];
-  const kept = { rkey: closed, cid: String((await inSpace(personal, IMAGE_COLLECTION, closed, imageRecord)).cid) };
+  const kept = { rkey: closed, cid: await inSpace(personal, IMAGE_COLLECTION, closed, imageRecord) };
   const followersCard = cardOf("followers", [use(kept.rkey, kept.cid)]);
   const followersEntry = { uri: uri(forFollowers), visibility: "followers" };
   await inSpace(personal, CARD_COLLECTION, forFollowers, followersCard);

@@ -4,7 +4,12 @@
 // unset reads it as itself; every other tab is read with service auth the member's PDS signs, so the host alone
 // decides who is in. A space nobody has written to yet is not there, and reads as an empty tab.
 import type { Did } from "../../../shared/identity/index.ts";
-import { CARD_COLLECTION, publicPage, type PublicRecordRead } from "../../../shared/documents/public-page.ts";
+import {
+  CARD_COLLECTION,
+  forEveryone,
+  publicPage,
+  type PublicRecordRead,
+} from "../../../shared/documents/public-page.ts";
 import { PAGE_COLLECTION } from "../../../shared/documents/visibility.ts";
 import type {
   CommunityTab,
@@ -139,8 +144,11 @@ export function createCommunityTabs(options: CommunityTabsOptions): NonNullable<
         record === undefined ? { ok: false, reason: "not_found" } : { ok: true, value: record.value },
       );
     };
-    const page = await publicPage(group, read);
-    return page.ok ? { ok: true, value: page.cards } : { ok: false, failure: "failed" };
+    // The tab is the audience, and unset's editor names no level in one. Another app may: a card or page it keeps for
+    // fewer people, or at a level this version does not know, is shown to nobody but in the admins' editor.
+    const page = await publicPage(group, read, forEveryone);
+    if (!page.ok) return { ok: false, failure: "failed" };
+    return { ok: true, value: page.visibility === "public" ? page.cards : [] };
   };
 }
 
