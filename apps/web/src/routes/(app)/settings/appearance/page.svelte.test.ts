@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/svelte";
 import { beforeEach, expect, test, vi } from "vitest";
+import type { ComponentProps } from "svelte";
 import Page from "./+page.svelte";
 
 vi.mock("$app/state", () => ({ page: { url: new URL("https://unset.test/settings/appearance") } }));
@@ -45,7 +46,7 @@ test("a page look that failed to load says so with Try again", () => {
   expect(screen.getByRole("link", { name: /Try again/ })).toHaveAttribute("href", "/settings/appearance");
 });
 
-const saved = { accent: "orange", typography: "default" };
+const saved = { accent: "orange", typography: "default", cid: "opened" };
 const answered = (form: object, pageStyle: object = saved) =>
   render(Page, { props: { data: { theme: "system", pageStyle }, form } as unknown as Props });
 
@@ -105,7 +106,7 @@ test("saving the look keeps an unsaved theme, and a choice made while the save i
   await choose("Violet");
   await saveLook();
   await choose("Orange");
-  server.answer({ type: "success", data: { styleSaved: { accent: "violet", typography: "default" } } });
+  server.answer({ type: "success", data: { styleSaved: { accent: "violet", typography: "default", cid: "saved" } } });
   await waitFor(() =>
     expect(region("Your page's look").querySelector("form")).not.toHaveAttribute("aria-busy", "true"),
   );
@@ -114,6 +115,7 @@ test("saving the look keeps an unsaved theme, and a choice made while the save i
   // What was saved is not what is chosen now, so nothing says Saved.
   expect(said()).toEqual([]);
   await saveLook();
+  expect(server.sent.map((form) => form.get("was-cid"))).toEqual(["opened", "saved"]);
   expect(Object.fromEntries(server.sent.at(-1) as FormData)).toMatchObject({
     accent: "orange",
     "was-accent": "violet",
@@ -155,7 +157,7 @@ test("a conflict keeps the choice, names the newer version, and only a second sa
     data: {
       styleError: "It changed somewhere else.",
       attempted: { accent: "violet" },
-      current: { accent: "green", typography: "classic" },
+      current: { accent: "green", typography: "classic", cid: "newer" },
     },
   });
   expect(await screen.findByText("Your page now has the colour Green and the typeface Classic.")).toBeInTheDocument();
@@ -168,6 +170,8 @@ test("a conflict keeps the choice, names the newer version, and only a second sa
     "was-accent": "green",
     typography: "classic",
     "was-typography": "classic",
+    // The next save is made over the version just shown.
+    "was-cid": "newer",
   });
 });
 
@@ -187,4 +191,14 @@ test("a look that cannot be read again later keeps the form and what was chosen"
   await view.rerender({ data: { theme: "dark", pageStyle: null } } as unknown as Props);
   expect(screen.getByRole("radio", { name: /^Dark/ })).toBeChecked();
   expect(screen.getByRole("radio", { name: "Violet" })).toBeChecked();
+});
+
+test("a look read again while a choice is unsaved keeps the version the choice was made over", async () => {
+  const view = answered({});
+  const reread = (pageStyle: object) =>
+    view.rerender({ data: { theme: "system", pageStyle }, form: {} } as unknown as ComponentProps<typeof Page>);
+  await choose("Violet");
+  await reread({ accent: "green", typography: "default", cid: "newer" });
+  await saveLook();
+  expect(server.sent.at(-1)?.get("was-cid")).toBe("opened");
 });

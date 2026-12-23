@@ -21,11 +21,12 @@ import { LATE_COPIES, type Narrowings } from "../../domains/page/narrowing.ts";
 import { createPageLease } from "../../domains/page/page-lease.ts";
 import { CARD_COLLECTION, type PublicRecordRead } from "../../domains/page/public-page.ts";
 import { PAGE_COLLECTION } from "../../domains/page/visibility.ts";
-import { type Audience, publishPage, withdrawAudience } from "../../domains/profile/audience.ts";
+import { type Audience } from "../../shared/records/audience.ts";
+import { publishPage, withdrawAudience } from "../../domains/profile/audience.ts";
 import { recordedCopies } from "../../domains/profile/copies.ts";
 import { createProfileVisibility, type ProfileStore } from "../../domains/profile/operations.ts";
-import { dropAvatarIn } from "../../domains/profile/picture-deletion.ts";
-import { chosenAvatar } from "../../domains/profile/profile.ts";
+import { dropAvatarIn } from "../../domains/profile/operations.ts";
+import { chosenAvatar } from "../../shared/records/profile.ts";
 import { type Did, parseDid } from "../../domains/identity/index.ts";
 import { createPublicPages, type PublicPages } from "../../domains/authz/public-page.ts";
 import { createAudiencePages } from "../../libs/atproto/audience-pages.ts";
@@ -732,13 +733,13 @@ async function world(cards: readonly Card[], levels: Levels = memoryLevels()) {
     load: meanwhile.at("the profile record", async () =>
       gate.away()
         ? { ok: false, failure: "pds_unreachable" }
-        : { ok: true, value: open.records.get(`${PROFILE_COLLECTION}/self`) ?? null },
+        : { ok: true, value: open.records.get(`${PROFILE_COLLECTION}/self`) ?? null, cid: null },
     ),
     save: async (_did, build) => {
       if (gate.away()) return { ok: false, failure: "pds_unreachable" };
-      const built = build(open.records.get(`${PROFILE_COLLECTION}/self`) ?? null);
+      const built = build(open.records.get(`${PROFILE_COLLECTION}/self`) ?? null, null);
       if (built.ok) open.put(`${PROFILE_COLLECTION}/self`, built.record);
-      return built.ok ? { ok: true } : built;
+      return built.ok ? { ok: true, cid: "cid" } : built;
     },
   };
   const blocked = new Set<Did>();

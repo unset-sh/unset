@@ -81,3 +81,6 @@ export async function isRecordFile(record: sh.unset.embed.image.Main, bytes: Uin
   if (bytes.length > MAX_FILE_BYTES || !isWebp(bytes)) return false;
   return bytesMatchCid(blobCid(record.image), bytes);
 }
+
+/** The converted file and its pixel size, as the worker answers. */
+export type ConvertedImage = { readonly webp: Uint8Array; readonly width: number; readonly height: number };

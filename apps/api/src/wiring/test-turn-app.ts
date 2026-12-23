@@ -3,7 +3,6 @@
 // the whole process right after the lease was asked for and before the batch leaves.
 import type { CardRepo } from "../domains/page/card-repo.ts";
 import { CARD_COLLECTION } from "../domains/page/public-page.ts";
-import { AUDIENCE_SPACES } from "../domains/profile/audience.ts";
 import { loopbackFetch } from "../libs/egress/test-loopback.ts";
 import { createCardRepo } from "../libs/atproto/pds/card-repo.ts";
 import { writeCheckedFetch } from "../libs/atproto/write-check.ts";
@@ -12,6 +11,7 @@ import type { SavedSession } from "../libs/atproto/oauth/oauth-client.ts";
 import { SCOPE } from "../libs/atproto/oauth/scopes.ts";
 import { createSpaceCardRepo } from "../libs/atproto/pds/space-repo.ts";
 import type { PdsMember } from "../libs/atproto/test-pds.ts";
+import { AUDIENCE_SPACES } from "../shared/records/audience.ts";
 import { createPool, type PoolOptions } from "../libs/postgres/pool.ts";
 import { silent } from "./test-member-grants.ts";
 import { wirePageLease } from "./page-cards.ts";

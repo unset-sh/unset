@@ -662,7 +662,7 @@ describe("backend accounts", () => {
   test("edit_profile_sends_a_patch_and_maps_each_refusal", async () => {
     const profile = { did: "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa", displayName: "Alice", description: "Designer" };
     const { accounts, seen } = over(200, profile);
-    const edit = { displayName: "Alice", description: "Designer" };
+    const edit = { displayName: "Alice", description: "Designer", cid: "cid" };
     expect(await accounts.editProfile(TOKEN, edit, deadline())).toEqual({ ok: true, profile });
     expect(seen[0]).toMatchObject({ method: "PATCH", body: edit });
     for (const [status, code, expected] of [
@@ -674,7 +674,7 @@ describe("backend accounts", () => {
       [503, "authorization_unavailable", "service.unavailable"],
     ] as const) {
       const refused = over(status, problem(status, code)).accounts;
-      expect(await refused.editProfile(TOKEN, { displayName: "Alice" }, deadline())).toEqual({
+      expect(await refused.editProfile(TOKEN, { displayName: "Alice", cid: "" }, deadline())).toEqual({
         ok: false,
         code: expected,
       });
@@ -683,13 +683,13 @@ describe("backend accounts", () => {
 
   test("a_refused_field_is_named_only_when_it_is_one_the_profile_has", async () => {
     const named = (field: unknown) => over(400, { ...problem(400, "text_too_long"), field }).accounts;
-    expect(await named("description").editProfile(TOKEN, { description: "x" }, deadline())).toEqual({
+    expect(await named("description").editProfile(TOKEN, { description: "x", cid: "" }, deadline())).toEqual({
       ok: false,
       code: "profile.too_long",
       field: "description",
     });
     for (const field of ["handle", "__proto__", 7]) {
-      expect(await named(field).editProfile(TOKEN, { description: "x" }, deadline())).toEqual({
+      expect(await named(field).editProfile(TOKEN, { description: "x", cid: "" }, deadline())).toEqual({
         ok: false,
         code: "profile.too_long",
       });

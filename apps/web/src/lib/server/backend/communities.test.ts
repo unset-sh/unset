@@ -50,3 +50,26 @@ describe("a community's activity", () => {
     });
   });
 });
+
+describe("a community's avatar", () => {
+  test("is read with its version, and a change names it; one made over an older version is a conflict", async () => {
+    const actor = "riders.c.unset.test";
+    const read = recording(() => Response.json({ cid: "about-1" }));
+    expect(await read.communities.communityAvatar(TOKEN, actor, deadline())).toEqual({
+      ok: true,
+      avatar: null,
+      cid: "about-1",
+    });
+    const { sent, communities } = recording(() =>
+      Response.json({ type: "about:blank", title: "Conflict", status: 409, code: "conflict" }, { status: 409 }),
+    );
+    const conflict = { ok: false, code: "profile.conflict" };
+    const draft = "8f9c2b1e-3d4a-4b5c-9e6f-7a8b9c0d1e2f";
+    expect(await communities.setCommunityAvatar(TOKEN, actor, { draft, cid: "about-1" }, deadline())).toEqual(conflict);
+    expect(await communities.setCommunityAvatar(TOKEN, actor, { draft: null, cid: "about-1" }, deadline())).toEqual(
+      conflict,
+    );
+    expect(await sent[0]?.json()).toEqual({ draft, cid: "about-1" });
+    expect([sent[1]?.method, new URL(sent[1]?.url ?? "").search]).toEqual(["DELETE", "?cid=about-1"]);
+  });
+});

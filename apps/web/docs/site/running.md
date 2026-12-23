@@ -22,8 +22,10 @@ with `Could not resolve '@unset-sh/ui/...'`. Run it again when one of those pack
 Settings come from the environment. They are declared to SvelteKit in `src/env.ts`
 ([environment variables](https://svelte.dev/docs/kit/environment-variables)) from the fields in
 `src/lib/server/config/web.ts`, and app code reads them from `$app/env/private`. SvelteKit checks each one when the app
-starts; the rules across settings run right after. `server.ts` checks the same variables before it listens. A missing
-or invalid setting stops the process with exit code 78 and names the setting, never its value. While SvelteKit builds,
+starts; the rules across settings run right after. Before that, `server.ts` reads the same fields with the loader every
+app uses. A missing or invalid setting stops the process with exit code 78 and a `config.invalid` line for each one,
+which names the setting (`BACKEND_TLS_KEY` for a bad `BACKEND_TLS_KEY_FILE`), never its value. An `UNSET_*` variable web
+does not read is named in a `config.unknown_keys` line, and web starts. While SvelteKit builds,
 no setting is read, so the build needs no runtime values and never sees a secret.
 
 | Setting                 | Required         | What it is                                                                                                                                                                                                                                                                                |
@@ -99,7 +101,8 @@ adapter-node documents a [custom server](https://svelte.dev/docs/kit/adapter-nod
 - Set the security headers every response carries and check the host, before the handler, so static files (which
   adapter-node serves before any hook) and SvelteKit's own refusals get them too.
 - Pass agents' protocol calls past SvelteKit (`src/lib/server/agents/lane.ts`): SvelteKit's Origin check runs before
-  `handle`, and a token request is a form post without an Origin.
+  `handle`, and a token request is a form post without an Origin. These paths never reach SvelteKit: without the
+  handler for them they answer 503. An agent that leaves stops its call to the API.
 - Log what it answers itself and the refusals SvelteKit sends before the hook.
 - Find the build's stylesheet for the gate's refusal page, which only the build's manifest names.
 - Listen, and on SIGTERM drain: `/health` answers 503, in-flight requests finish within `SHUTDOWN_GRACE_MS`, then the
@@ -108,8 +111,8 @@ adapter-node documents a [custom server](https://svelte.dev/docs/kit/adapter-nod
 Everything else lives on the SvelteKit side. The `init` hook builds the services (`src/lib/server/compose.ts`),
 Valkey's shared rate-limit store included. Headers that depend on the route (CSP, indexing, caching) are set in the
 `handle` hook, which also answers a page's conditional GET itself so its 304 keeps every header of the 200. The hook
-puts the request id, the step times and the shared reads on `event.locals` and writes the log line; code that is not
-handed the event reads them through SvelteKit's `getRequestEvent` (`src/lib/server/request.ts`).
+puts the request id and the step times on `event.locals` and writes the log line; code that is not handed the event reads
+them through SvelteKit's `getRequestEvent` (`src/lib/server/request.ts`).
 
 adapter-bun has no such entry point. Its generated server owns `Bun.serve`'s `fetch` and `routes`, and immutable
 files are answered by Bun's static routes before any code runs, so those responses would carry no CSP, `nosniff` or
@@ -146,7 +149,11 @@ Look again when adapter-bun exports a handler or a hook that runs for every resp
   evidence package of an upload that matches known abuse (`apps/api/docs/domains.md`); nothing else stores them.
 - Only `GET`, `HEAD` and `POST`. A `POST` must be a form, from the site's own origin, to a route that takes a body,
   with a declared length within that route's limit.
-- A deadline. Past it the visitor gets 503.
+- A deadline, `REQUEST_DEADLINE_MS` unless the route has its own, counted from the first rate limit. Past it the visitor
+  gets 503. The calls to the API made for the request stop then, and also when the browser goes away first, which is
+  logged with the status 499. A session read cut short this way never signs anyone out.
+- The renewed session cookie, once, on whatever the answer is: a page, a redirect, an error or a refusal. Only a
+  refusal after the route began, as at the deadline, leaves it out: the route may have ended or replaced the session.
 - One log line per response the hook handles, one per response `server.ts` answers itself (a host refusal as
   `/unrouted`, an agent's call by its path), and one for a refusal SvelteKit sends before the hook (its Origin check's
   403, as `/unrouted`). It names the route template, the method, the status, the time until the response's headers
@@ -163,9 +170,8 @@ Look again when adapter-bun exports a handler or a hook that runs for every resp
   method, such as `notifications` or `chat-count`) and the page's own render (`resolve`) are timed. The response
   carries them as a `Server-Timing` header (`session;dur=42.1`), so a browser's network panel shows them, and the log
   line as `steps` (`session=42,notifications=30`). Steps can overlap, since loads call backend side by side.
-- Shared reads. Within one GET or HEAD request, the profile, chat setup, page visibility and confirmation methods are
-  read from backend once per member, so a layout and a page, or two helpers of one page, share the answer. A form post
-  reads them again, after its action.
+- No repeated reads on Home. The page hands the profile it read to the setup check (`src/lib/server/setup.ts`), and the
+  shell and the setup check share one chat setup read, kept on that request's `event.locals`.
 
 Each route has one row in `src/lib/server/http/routes.ts`, keyed by its SvelteKit route id (`event.route.id`), which
 `handle` reads before any load, action or endpoint runs. The row names the route's group, session, rate limit and body
@@ -175,8 +181,7 @@ change updates both, and the diff shows the change in access. Layout loads are n
 `+server.ts` endpoints never run them. `server.ts` sets the adapter's body cap to the largest route limit; there is no separate
 environment setting for a default body limit. A route without a policy is refused. A page whose route reads the session is sent `private, no-store`, because
 what it shows can differ for each browser. A public profile is no exception, so a page its member closes is gone for
-everyone at the next request. A route's `visitorCacheSeconds` would let a shared cache keep its HTML for a GET that sent
-no cookie at all; no route sets it.
+everyone at the next request.
 
 ## The app shell
 

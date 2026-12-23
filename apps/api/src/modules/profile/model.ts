@@ -2,6 +2,7 @@
 import { t } from "elysia";
 import { FieldProblem, Problem } from "../../server/http/problem.ts";
 import { cardSchema } from "../../server/http/card-schema.ts";
+import { CidOrNew } from "../../server/http/document-schema.ts";
 import { closed, HandleNames, Layout, Style } from "../../server/http/schema.ts";
 
 /** The path's actor: a DID (at most 2048 characters) or a handle (at most 253). */
@@ -16,6 +17,8 @@ export const PreviewQuery = t.Object({
 /** A profile as web sees it: the DID, the handle only when it verifies both ways, each field when set. */
 export const ProfileBody = closed({
   did: t.String({ minLength: 1 }),
+  /** The version of the profile record: its CID, empty while there is no record. */
+  cid: CidOrNew,
   handle: t.Optional(t.String({ minLength: 1 })),
   displayName: t.Optional(t.String({ minLength: 1 })),
   description: t.Optional(t.String({ minLength: 1 })),
@@ -72,12 +75,14 @@ export const PublicProfileBody = closed({
  */
 export const ProfileEditBody = closed(
   {
+    /** The version the edit was chosen over, as the profile's own read answered it. */
+    cid: CidOrNew,
     displayName: t.Optional(t.String({ maxLength: 640 })),
     description: t.Optional(t.String({ maxLength: 2560 })),
     /** A picture draft from `POST /me/images` to show as the avatar, or null to go back to the generated one. */
     avatar: t.Optional(t.Nullable(t.String({ format: "uuid" }))),
   },
-  { minProperties: 1 },
+  { minProperties: 2 },
 );
 
 /** Refusals both routes share: no session, the grant gone, not allowed, or a server that did not answer. */

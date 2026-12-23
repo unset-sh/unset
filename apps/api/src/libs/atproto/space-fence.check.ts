@@ -13,13 +13,8 @@ import { saveOwnedDocuments } from "../../domains/page/own-documents.ts";
 import { IMAGE_COLLECTION } from "../../domains/page/page-commit.ts";
 import { CARD_COLLECTION } from "../../domains/page/public-page.ts";
 import { PAGE_COLLECTION, type Visibility } from "../../domains/page/visibility.ts";
-import {
-  type Audience,
-  AUDIENCE_SPACES,
-  type AudienceStores,
-  publishPage,
-  withdrawAudience,
-} from "../../domains/profile/audience.ts";
+import { type Audience, AUDIENCE_SPACES } from "../../shared/records/audience.ts";
+import { type AudienceStores, publishPage, withdrawAudience } from "../../domains/profile/audience.ts";
 import { createPageNarrowings } from "../postgres/page-narrowings.ts";
 import { startTestPostgres, type TestPostgres } from "../postgres/test-database.ts";
 import { agentOf, newAccount } from "./accounts.check.ts";

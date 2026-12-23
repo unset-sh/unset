@@ -29,11 +29,11 @@ function client() {
           headers.get("authorization") === `Bearer ${TOKEN}` ? { did: DID, expiresAt: new Date() } : null,
       },
       profiles: {
-        get: async (did) => ({ ok: true, profile: { did, handle: "alice.example.com" } }),
+        get: async (did) => ({ ok: true, profile: { did, cid: "cid", handle: "alice.example.com" } }),
         edit: async (did, { displayName }) =>
           displayName === "taken"
             ? { ok: false, reason: "conflict" }
-            : { ok: true, profile: { did, ...(displayName === undefined ? {} : { displayName }) } },
+            : { ok: true, profile: { did, cid: "cid", ...(displayName === undefined ? {} : { displayName }) } },
       },
       authorizer: { may: async () => "allow" },
     }),
@@ -62,12 +62,12 @@ describe("Eden over the declaration", () => {
     const notAny: IsAny<typeof result.data> = false;
     expect(notAny).toBe(false);
     if (result.error) throw new Error(`unexpected ${result.error.status}`);
-    const profile: { did: string; handle?: string; displayName?: string } = result.data;
-    expect(profile).toEqual({ did: DID, handle: "alice.example.com" });
+    const profile: { did: string; cid: string; handle?: string; displayName?: string } = result.data;
+    expect(profile).toEqual({ did: DID, cid: "cid", handle: "alice.example.com" });
   });
 
   test("a refusal comes back as its status and problem code", async () => {
-    const result = await client().me.profile.patch({ displayName: "taken" });
+    const result = await client().me.profile.patch({ displayName: "taken", cid: "" });
     expect(result.data).toBeNull();
     if (result.error?.status !== 409) throw new Error("expected 409");
     const code: "conflict" = result.error.value.code;
@@ -103,7 +103,7 @@ describe("Eden over the declaration", () => {
 
   test("a request body the route does not take is a type error", async () => {
     // @ts-expect-error displayTitle is not a field of PATCH /me/profile
-    const call = () => client().me.profile.patch({ displayTitle: "x" });
+    const call = () => client().me.profile.patch({ displayTitle: "x", cid: "" });
     expect(typeof call).toBe("function");
   });
 });

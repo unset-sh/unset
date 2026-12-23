@@ -1,6 +1,7 @@
 // A member's new picture becomes a draft: the image worker converts it to WebP (apps/image-worker), the known-abuse
 // screen matches the converted file last (safety.ts), and the draft is kept for a day until a save publishes it to
 // their PDS. Metadata stripping and the fail-closed picture checks are in docs/domains.md.
+import type { ConvertedImage } from "../../shared/records/image.ts";
 import { stripMetadata } from "@unset-sh/picture-metadata";
 import type { Did } from "../identity/index.ts";
 import type { Pdq, PictureScreen, UploadContext } from "./safety.ts";
@@ -11,9 +12,6 @@ export const MAX_WEBP_BYTES = 1_500_000;
 /** A draft's identity in an image use: a random id, never derived from the member or the bytes. */
 export type DraftId = string;
 export type Draft = { readonly id: DraftId; readonly width: number; readonly height: number };
-/** The converted file and its pixel size, as the worker answers. */
-export type ConvertedImage = { readonly webp: Uint8Array; readonly width: number; readonly height: number };
-
 /** Why the worker refused a picture: the worker's own codes (apps/image-worker/src/convert.ts `ConvertCode`). */
 export type PictureCode = "unsupported" | "animated" | "too_large" | "unreadable" | "too_detailed";
 /**

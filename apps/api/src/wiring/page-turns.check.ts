@@ -6,12 +6,12 @@
 // ROUNDS repeats each case. It fails, not skips, without the PDS and the Postgres that PGHOST names.
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { CARD_COLLECTION } from "../domains/page/public-page.ts";
-import { AUDIENCE_SPACES } from "../domains/profile/audience.ts";
 import { newAccount, PDS } from "../libs/atproto/accounts.check.ts";
 import { createCardRepo } from "../libs/atproto/pds/card-repo.ts";
 import { createSpaceCardRepo } from "../libs/atproto/pds/space-repo.ts";
 import { callsTo, type PdsMember } from "../libs/atproto/test-pds.ts";
 import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
+import { AUDIENCE_SPACES } from "../shared/records/audience.ts";
 import { silent } from "./test-member-grants.ts";
 import { until } from "./test-process.ts";
 import type { Place, Turn, TurnOptions } from "./test-turn-app.ts";

@@ -1,6 +1,7 @@
 // The profile's fields and the record they are written to: the fields sh.unset.actor.profile has, against the generated lexicon code.
 import { describe, expect, test } from "bun:test";
-import { chosenAvatar, parseEdit, parseField, readField, withAvatar, withEdit } from "./profile.ts";
+import { chosenAvatar, readField } from "../../shared/records/profile.ts";
+import { parseEdit, parseField, withAvatar, withEdit } from "./profile.ts";
 
 const parseDisplayName = (raw: unknown) => parseField("displayName", raw);
 const readDisplayName = (stored: unknown) => readField("displayName", stored);

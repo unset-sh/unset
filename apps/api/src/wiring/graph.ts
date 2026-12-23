@@ -20,12 +20,8 @@ import type { Did } from "../domains/identity/index.ts";
 import { createGraph } from "../domains/graph/graph.ts";
 import { createPageLease } from "../domains/page/page-lease.ts";
 import { createSpaceNotify, watchedSpace } from "../domains/graph/space-notify.ts";
-import {
-  createPreferences,
-  lockedPreferences,
-  PREFERENCES_COLLECTION,
-  PREFERENCES_KEY,
-} from "../domains/profile/preferences.ts";
+import { PREFERENCES_COLLECTION, PREFERENCES_KEY } from "../shared/records/preferences.ts";
+import { createPreferences, lockedPreferences } from "../domains/profile/preferences.ts";
 import { UNNOTIFIED_SWEEP_MS } from "../server/jobs/graph-visit.ts";
 import { type GraphJob, type GraphJobPorts, wireGraphJob } from "./graph-job.ts";
 import type { JobsWiring } from "./jobs.ts";

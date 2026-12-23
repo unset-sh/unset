@@ -49,7 +49,7 @@ rule that needs a third exception gets rewritten in an ADR. A cycle is never an 
 ## Checks in CI
 
 The `ci` workflow's root job runs `bun run check:repo`, which includes type checks and `bun run boundaries`
-(dependency-cruiser over packages and scripts); its workspace jobs run each app's own check and tests. Locally,
+(dependency-cruiser over packages, scripts and deploy); its workspace jobs run each app's own check and tests. Locally,
 `bun run check` runs all of it. The dependency-cruiser configs (the root one, `.dependency-cruiser.shared.cjs` and each
 app's own) forbid cycles, an app importing another app, a package importing an app, and one module folder importing
 another. Their paths follow the folders above.

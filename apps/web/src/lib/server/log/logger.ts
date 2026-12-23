@@ -41,6 +41,9 @@ export const createLogger = defineLogger(EVENTS, (error): ErrorCode =>
 export type Logger = ReturnType<typeof createLogger>;
 type LogFields = Fields<ErrorCode>;
 
+/** The status in the log line of a request whose caller left before its answer; no one receives it. */
+export const CALLER_GONE = 499;
+
 const METHODS: readonly NonNullable<LogFields["method"]>[] = [
   "GET",
   "HEAD",

@@ -21,6 +21,7 @@ index and builds nothing else.
 | Layer              | Folders | Holds                                                                        |
 | ------------------ | ------- | ---------------------------------------------------------------------------- |
 | `src/domains/`     | 14      | Product rules, no I/O                                                        |
+| `src/shared/`      |         | What several features share; `records/` holds the record definitions         |
 | `src/modules/`     | 27      | HTTP routes (`index.ts`), their schemas (`model.ts`) and contracts           |
 | `src/libs/`        | 23      | Vendor SDKs, Postgres, Valkey, the PDS and other outside systems             |
 | `src/server/http/` |         | The HTTP shell: the Elysia app, its listeners, schemas and problem documents |
@@ -63,6 +64,9 @@ Module layout and boundaries:
   Chat and notifications have `service.ts` implementations; notifications keeps its contracts beside its operations.
 - Product rules live in `src/domains/`. SDKs live in `src/libs/`, the only folder that imports outside libraries
   (Elysia in controllers and server files excepted). `src/main.ts` wires dependencies.
+- A record's definition (its fields, limits and how a stored one is read) that two features use lives in
+  `src/shared/records/`, which imports no feature. Profiles may use page rules; pages and picture uploads never use a
+  profile (rules `page-below-profile` and `image-stands-alone`).
 - One module reaches another only through that module's `contracts.ts` (`bun run boundaries` refuses anything else).
   HTTP schemas two modules share live in `src/server/`. An adapter reaches a module only through its `contracts.ts`,
   and `src/server/` reaches adapters only from the shared runtime pieces the boundaries rule `server-imports` names.

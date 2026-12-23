@@ -7,7 +7,7 @@ import type { Connection } from "@unset-sh/server-kit";
 import type { CardRepo } from "../domains/page/card-repo.ts";
 import { CARD_COLLECTION } from "../domains/page/public-page.ts";
 import { PAGE_COLLECTION } from "../domains/page/visibility.ts";
-import { AUDIENCE_SPACES } from "../domains/profile/audience.ts";
+import { AUDIENCE_SPACES } from "../shared/records/audience.ts";
 import { createCardRepo } from "../libs/atproto/pds/card-repo.ts";
 import { createSpaceCardRepo } from "../libs/atproto/pds/space-repo.ts";
 import { callsTo, type PdsMember, startTestPds, type TestPds } from "../libs/atproto/test-pds.ts";

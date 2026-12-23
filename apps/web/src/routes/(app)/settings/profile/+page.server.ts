@@ -7,6 +7,7 @@ import { services } from "#lib/server/compose.ts";
 import { single } from "#lib/server/sign-in/sign-in.ts";
 import type { Actions } from "./$types";
 import { memberOf, shown } from "#lib/server/route.ts";
+import { openedProfile } from "#lib/server/opened-profile.ts";
 
 export const load = async ({ request, locals, cookies }: Pick<RequestEvent, "request" | "locals" | "cookies">) => {
   const member = memberOf(locals);
@@ -28,6 +29,8 @@ export const actions = {
     const member = memberOf(locals);
     const data = await request.formData();
     const fields = ["displayName", "description"] as const;
+    // Every refusal answers what the form was opened on, so the page never takes a newer profile for it unsaid.
+    const opened = openedProfile(data);
     const values: { -readonly [F in ProfileField]?: string } = {};
     // Both fields are read before refusing either, so the member can correct one without losing the other.
     for (const field of fields) {
@@ -48,14 +51,34 @@ export const actions = {
       else edit[field] = value.trim();
     }
     const first = fields.find((field) => refused[field] !== undefined);
-    if (first !== undefined) return fail(400, { error: refused[first], field: first, refused, values });
+    if (first !== undefined) return fail(400, { error: refused[first], field: first, refused, values, opened });
     if (Object.keys(edit).length === 0) {
       return fields.some((field) => data.has(field))
         ? { saved: true }
-        : fail(400, { error: messageOf("profile.invalid"), field: null, values });
+        : fail(400, { error: messageOf("profile.invalid"), field: null, values, opened });
     }
     try {
-      const saved = await services().accounts.editProfile(member.token, edit satisfies ProfileEdit, locals.deadline);
+      // A form that names no version, as one from an older page, is refused as one over an older version is.
+      const saved =
+        opened.cid === null
+          ? { ok: false as const, code: "profile.conflict" as const }
+          : await services().accounts.editProfile(
+              member.token,
+              { ...(edit satisfies ProfileEdit), cid: opened.cid },
+              locals.deadline,
+            );
+      if (!saved.ok && saved.code === "profile.conflict") {
+        const now = await services()
+          .accounts.profile(member.token, locals.deadline)
+          .catch(() => null);
+        return fail(409, {
+          error: "Your profile changed somewhere else since you opened it, so nothing was saved.",
+          field: null,
+          // Only what the member changed: a field they left alone shows what it has now.
+          values: Object.fromEntries(fields.filter((field) => field in edit).map((field) => [field, values[field]])),
+          ...(now?.ok === true ? { current: now.profile } : { opened }),
+        });
+      }
       if (!saved.ok) {
         return fail(ERROR_CODES[saved.code].status, {
           error:
@@ -65,13 +88,14 @@ export const actions = {
               : shown(saved, cookies),
           field: saved.field ?? null,
           values,
+          opened,
         });
       }
       return { saved: true };
     } catch (cause) {
       // Availability errors keep the draft.
       if (!(cause instanceof AppError) || cause.code !== "service.unavailable") throw cause;
-      return fail(cause.status, { error: messageOf(cause.code), field: null, values });
+      return fail(cause.status, { error: messageOf(cause.code), field: null, values, opened });
     }
   },
 } satisfies Actions;

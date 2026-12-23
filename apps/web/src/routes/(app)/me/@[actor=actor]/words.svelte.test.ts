@@ -130,7 +130,7 @@ test("leaving the words for the Save button takes them at once", async () => {
 
 test("a picture address the API's parser refuses is said on the card, and the words stay", async () => {
   const view = await opened("A day.");
-  // POST ?/save as the API answers a picture that is not one of the member's (domains/profile/save-document.ts).
+  // POST ?/save as the API answers a picture that is not one of the member's (domains/page/save-document.ts).
   const refusal = {
     error: null,
     save: {

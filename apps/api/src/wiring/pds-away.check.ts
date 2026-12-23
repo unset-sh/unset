@@ -14,7 +14,7 @@ import { CARD_COLLECTION } from "../domains/page/public-page.ts";
 import { IMAGE_COLLECTION } from "../domains/page/page-commit.ts";
 import { PAGE_COLLECTION } from "../domains/page/visibility.ts";
 import { DISCOVERABILITY_OFF } from "../domains/profile/discoverability.ts";
-import { PROFILE_COLLECTION } from "../domains/profile/profile.ts";
+import { PROFILE_COLLECTION } from "../shared/records/profile.ts";
 import { STYLE_COLLECTION } from "../domains/profile/style.ts";
 import { internalApi } from "../server/http/internal-api.ts";
 import { testDeps } from "../server/http/test-deps/index.ts";

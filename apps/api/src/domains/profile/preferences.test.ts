@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { createPreferences, lockedPreferences, readPreferences, withPreferences } from "./preferences.ts";
+import { readPreferences } from "../../shared/records/preferences.ts";
+import { createPreferences, lockedPreferences, withPreferences } from "./preferences.ts";
 
 describe("preferences", () => {
   test("no record means friend requests from anyone, the count for the member alone, nothing public", () => {

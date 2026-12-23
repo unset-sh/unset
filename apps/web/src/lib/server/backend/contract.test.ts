@@ -36,7 +36,7 @@ if (read.data) {
   const did: string = read.data.did;
   console.log(did);
 }
-const saved = await api.me.profile.patch({ displayName: "Alice" });
+const saved = await api.me.profile.patch({ displayName: "Alice", cid: "" });
 if (saved.error?.status === 409) {
   const code: "conflict" = saved.error.value.code;
   console.log(code);
@@ -47,14 +47,14 @@ if (saved.error?.status === 409) {
 const BAD = {
   "wrong-path": [`await api.me.nowhere.get();`, "TS2339"],
   "wrong-method": [`await api.me.profile.put({});`, "TS2339"],
-  "wrong-body-field": [`await api.me.profile.patch({ displayTitle: "x" });`, "TS2353"],
-  "wrong-body-type": [`await api.me.profile.patch({ displayName: 1 });`, "TS2322"],
+  "wrong-body-field": [`await api.me.profile.patch({ displayTitle: "x", cid: "" });`, "TS2353"],
+  "wrong-body-type": [`await api.me.profile.patch({ displayName: 1, cid: "" });`, "TS2322"],
   "undeclared-status": [
     `const r = await api.me.profile.get();\nif (r.error?.status === 418) console.log(r);`,
     "TS2367",
   ],
   "undeclared-code": [
-    `const r = await api.me.profile.patch({});\nif (r.error?.status === 409 && r.error.value.code === "gone") console.log(r);`,
+    `const r = await api.me.profile.patch({ cid: "" });\nif (r.error?.status === 409 && r.error.value.code === "gone") console.log(r);`,
     "TS2367",
   ],
   "wrong-answer-type": [

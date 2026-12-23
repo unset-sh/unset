@@ -15,8 +15,8 @@ import {
 } from "../../domains/page/card-visibility.ts";
 import { heldFor, type Narrowings, pictureRow, type ShownLevel, stricter } from "../../domains/page/narrowing.ts";
 import type { LibraryImagesPort, PrivateImagesPort } from "../image/contracts.ts";
-import { addPicture, listPictures } from "../../domains/profile/pictures.ts";
-import { holdPicture, keepPicture, type PictureDeletion, tryPicture } from "../../domains/profile/picture-deletion.ts";
+import { addPicture, listPictures } from "../../domains/page/pictures.ts";
+import { holdPicture, keepPicture, type PictureDeletion, tryPicture } from "../../domains/page/picture-deletion.ts";
 import {
   type DraftPictures,
   holdDeletes,
@@ -24,7 +24,7 @@ import {
   readOwnedDocuments,
   saveOwnedPages,
 } from "../../domains/page/own-documents.ts";
-import type { StoreFailure } from "../../domains/profile/store.ts";
+import type { StoreFailure } from "../../shared/store-failure.ts";
 import { ALWAYS, problem } from "../../server/http/problem.ts";
 import { unreachable } from "../../shared/unreachable.ts";
 import type { SessionsPort } from "../session/contracts.ts";

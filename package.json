@@ -57,7 +57,7 @@
     "check:pds-away": "bun test ./apps/api/src/wiring/pds-away.check.ts",
     "check:pds": "bun test ./deploy/environments/chatbrowser/space-copy.check.ts ./apps/api/src/libs/atproto/spaces.check.ts ./apps/api/src/libs/atproto/pds-contract.check.ts ./apps/api/src/libs/atproto/new-card-race.check.ts",
     "format": "bun fmt",
-    "boundaries": "bun --bun depcruise packages scripts apps/chat-server-policy/test --config .dependency-cruiser.cjs",
+    "boundaries": "bun --bun depcruise packages scripts deploy apps/chat-server-policy/test --config .dependency-cruiser.cjs",
     "generate": "bun run --filter '*' generate",
     "env:generate": "bun scripts/env-tables.ts",
     "coolify:generate": "python3 deploy/environments/staging/generate-coolify.py",

@@ -1,8 +1,8 @@
 // The owner's cards as an editor reads and saves them: the caller's own page (modules/page) and a community tab
 // (modules/communities) take the same shapes.
 import { t } from "elysia";
-import { SURFACES } from "../../domains/page/card-kinds.ts";
-import { CONTENT_FIELD } from "../../domains/profile/save-content.ts";
+import { SURFACES } from "../../shared/records/card-kinds.ts";
+import { CONTENT_FIELD } from "../../domains/page/save-content.ts";
 import { VISIBILITIES } from "../../domains/page/visibility.ts";
 import { closed, Layout } from "./schema.ts";
 import {
@@ -24,7 +24,7 @@ const RkeyOrNew = t.String({ maxLength: 512, pattern: "^[A-Za-z0-9._:~-]*$" });
 /** The key the editor chose for a card it creates: a TID, as sh.unset.card's record key is (atproto.com/specs/tid). */
 const NewKey = t.Optional(t.String({ pattern: "^[234567abcdefghij][234567abcdefghijklmnopqrstuvwxyz]{12}$" }));
 export const Cid = t.String({ minLength: 1, maxLength: 256 });
-const CidOrNew = t.String({ maxLength: 256 });
+export const CidOrNew = t.String({ maxLength: 256 });
 const Index = t.Number({ minimum: 0, maximum: 99 });
 /** The surfaces sh.unset.card `surface` knows, as the domain lists them. */
 const Surface = t.UnionEnum(SURFACES);
