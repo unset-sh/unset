@@ -141,6 +141,8 @@ export function createGraph(ports: GraphPorts) {
       locked(async () => {
         const first = await removals.finishFirst(me, other, action);
         if (!first.ok) return first;
+        // Whoever asked was active then, and may no longer be after the wait for the lock.
+        if (!(await ports.active(me))) return fail("failed");
         // Asked after that: one that began just before it was finished and forgotten there with the earlier one.
         return (await watching.unchanged()) ? operation(me, other, watching, ...args) : fail("failed");
       })(me);
@@ -262,12 +264,11 @@ export function createGraph(ports: GraphPorts) {
     async reconcile(me: Did, place?: string): Promise<Visit> {
       // What the member ended goes before anything that could let someone in.
       const removed = await locked(removals.finishAll)(me);
-      const active = await ports.active(me).catch(() => null);
-      if (active === null) return fail("failed");
-      const sent = await locked(graph.sendPending)(me, active);
+      const sent = await locked(graph.sendPending)(me);
+      const active = sent.ok && sent.value.active;
       const read = sent.ok ? await inbox.fetchNext(me, sent.value.space, place).catch(() => fail("failed")) : sent;
       const fetched = active ? read : onlyEndings(me, read);
-      const accepted = active && sent.ok && fetched.ok ? await inbox.fetchAcceptances(me, sent.value) : [];
+      const accepted = active && fetched.ok ? await inbox.fetchAcceptances(me, sent.value) : [];
       let next = place;
       let againMs: number | null = null;
       const settle = async (): Promise<Outcome<string | null>> => {
@@ -277,7 +278,11 @@ export function createGraph(ports: GraphPorts) {
           next = undefined;
           return fetched;
         }
-        const visit = await inbox.settleNext(me, sent.value, fetched.value, accepted, place);
+        // Asked again: other people's servers were read meanwhile, and the lock was waited for.
+        const still = active && (await ports.active(me));
+        const visit = still
+          ? await inbox.settleNext(me, sent.value, fetched.value, accepted, place)
+          : await inbox.settleNext(me, { ...sent.value, active: false }, endingsIn(fetched.value), [], place);
         next = visit.place;
         return visit;
       };

@@ -2617,6 +2617,159 @@ describe("a visit to a member whose account is inactive", () => {
     expect([...list(A, FRIENDS)]).toEqual([B]);
   });
 
+  describe("that becomes so while the visit runs", () => {
+    const SENT = ["sh.unset.graph.friendRequest", "sh.unset.friendship.request"];
+    const askedOf = (w: ReturnType<typeof world>) =>
+      [...w.spaces.keys()].filter((key) => SENT.includes(key.split(" ")[2] as string)).map((key) => key.split(" ")[0]);
+    /** Alice waits on Bob and Carol, and neither request was sent. */
+    const unsent = async (portable: boolean) => {
+      const w = world(true, portable);
+      for (const other of [B, C]) await w.graph.ask(A, other, "friend");
+      w.spaces.clear();
+      return w;
+    };
+
+    test.each([false, true])("sends no request after the one that was under way (portable: %p)", async (portable) => {
+      const w = await unsent(portable);
+      const sending = w.ports.foreign;
+      const last = <T>(sent: T) => (w.inactive.add(A), sent);
+      const foreign = {
+        ...sending,
+        create: (...asked: Parameters<typeof sending.create>) => sending.create(...asked).then(last),
+        put: (...asked: Parameters<typeof sending.put>) => sending.put(...asked).then(last),
+      };
+      expect((await createGraph({ ...w.ports, foreign }).reconcile(A)).ok).toBe(true);
+      expect(askedOf(w)).toHaveLength(1);
+      w.inactive.delete(A);
+      await w.graph.reconcile(A);
+      expect(new Set(askedOf(w))).toEqual(new Set([inboxOf(B), inboxOf(C)]));
+    });
+
+    test.each([false, true])(
+      "sends none when that was while it waited for the lock (portable: %p)",
+      async (portable) => {
+        const w = await unsent(portable);
+        let turns = 0;
+        const serialize = <T>(_did: Did, work: () => Promise<T>) => {
+          turns += 1;
+          // The first turn finishes what the member ended; the second one sends.
+          if (turns === 2) w.inactive.add(A);
+          return work();
+        };
+        expect((await createGraph({ ...w.ports, serialize }).reconcile(A)).ok).toBe(true);
+        expect(askedOf(w)).toEqual([]);
+      },
+    );
+
+    test("says yes to nobody after the one that was under way, and still says what ended", async () => {
+      const w = world();
+      const { graph, inactive, list } = w;
+      const D = "did:plc:dddddddddddddddddddddddd" as Did;
+      w.localMembers.add(D);
+      await friends(w, A, D);
+      for (const other of [B, C]) await graph.ask(other, A, "friend");
+      const away = () => Promise.resolve({ ok: false as const, failure: "pds_unreachable" as const });
+      const cut = createGraph({ ...w.ports, foreign: { ...w.ports.foreign, put: away, create: away } });
+      for (const other of [B, C]) await cut.answer(A, other, true);
+      await cut.end(A, D, "friend");
+      list(A, FRIENDS).clear();
+      const kept = w.ports.own;
+      const own = {
+        ...kept,
+        // An acceptance leaves the journal once it is said.
+        remove: async (...asked: Parameters<typeof kept.remove>) => {
+          if (list(A, FRIENDS).size === 1) inactive.add(A);
+          return kept.remove(...asked);
+        },
+      };
+      await createGraph({ ...w.ports, own }).reconcile(A);
+      expect(list(A, FRIENDS).size).toBe(1);
+      await graph.reconcile(A);
+      expect(list(A, FRIENDS).size).toBe(1);
+      const left = [...w.own]
+        .filter(([key]) => key.startsWith(`${A} sh.unset.graph.delivery `))
+        .map(([, value]) => value);
+      expect(left).toHaveLength(1);
+      expect(left).toMatchObject([{ kind: "friend-accepted" }]);
+    });
+
+    test("lets nobody in who accepted, and takes off who ended it, when that was while the inbox was read", async () => {
+      const w = world();
+      const { graph, inactive, list } = w;
+      await friends(w, A, C);
+      await graph.ask(A, B, "friend");
+      await graph.answer(B, A, true);
+      await graph.end(C, A, "friend");
+      const reader = {
+        ...w.ports.reader,
+        writers: (...asked: Parameters<typeof w.ports.reader.writers>) => {
+          inactive.add(A);
+          return w.ports.reader.writers(...asked);
+        },
+      };
+      expect((await createGraph({ ...w.ports, reader }).reconcile(A)).ok).toBe(true);
+      expect([...list(A, FRIENDS)]).toEqual([]);
+      expect(await graph.side(A, B, "friend")).toEqual({ ok: true, value: "pending" });
+      inactive.delete(A);
+      await graph.reconcile(A);
+      expect([...list(A, FRIENDS)]).toEqual([B]);
+    });
+
+    test.each([false, true])(
+      "a request is noted but not sent when that was just before (portable: %p)",
+      async (portable) => {
+        const w = world(true, portable);
+        const kept = w.ports.own;
+        const own = {
+          ...kept,
+          put: (...asked: Parameters<typeof kept.put>) => {
+            if (asked[1] === "sh.unset.graph.friend") w.inactive.add(A);
+            return kept.put(...asked);
+          },
+        };
+        expect((await createGraph({ ...w.ports, own }).ask(A, B, "friend")).ok).toBe(false);
+        expect([askedOf(w), w.told]).toEqual([[], []]);
+        w.inactive.delete(A);
+        await w.graph.reconcile(A);
+        expect(askedOf(w)).toEqual([inboxOf(B)]);
+      },
+    );
+
+    test("nobody is put on a list when that was while it was noted that they would be", async () => {
+      const w = world();
+      const noted = w.ports.ended;
+      const ended = {
+        ...noted,
+        admitting: (...asked: Parameters<typeof noted.admitting>) => {
+          w.inactive.add(A);
+          return noted.admitting(...asked);
+        },
+      };
+      expect((await createGraph({ ...w.ports, ended }).choose(A, B, true)).ok).toBe(false);
+      expect([...w.list(A, "sh.unset.space.chosen")]).toEqual([]);
+      expect(await noted.admissions(A)).toEqual([]);
+    });
+
+    test("nothing a member asked for is made when that was while it waited for the lock", async () => {
+      const w = world();
+      await w.graph.ask(C, A, "friend");
+      const before = [...w.own.keys(), ...w.spaces.keys()];
+      w.told.length = 0;
+      const waiting = createGraph({ ...w.ports, serialize: (_did, work) => (w.inactive.add(A), work()) });
+      for (const asked of [
+        () => waiting.ask(A, B, "follow"),
+        () => waiting.ask(A, B, "friend"),
+        () => waiting.answer(A, C, true),
+        () => waiting.choose(A, B, true),
+      ]) {
+        w.inactive.clear();
+        expect((await asked()).ok).toBe(false);
+      }
+      expect([...w.own.keys(), ...w.spaces.keys()]).toEqual(before);
+      expect(w.told).toEqual([]);
+    });
+  });
+
   test("one with no inbox yet gets none, and that is no failure", async () => {
     const { ports, inactive } = world();
     const made: Did[] = [];

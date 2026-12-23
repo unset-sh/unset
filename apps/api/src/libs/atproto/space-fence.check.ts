@@ -151,6 +151,7 @@ async function member(start: "private" | "public", level: Visibility = "only-me"
         narrowings,
         private: stores.private,
         audiences,
+        active: () => Promise.resolve(true),
       }),
     /** What is in the audience's space: the text of its card, and how many cards its page names. */
     async copy(audience: Audience) {

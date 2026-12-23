@@ -70,6 +70,8 @@ export async function publishAudience(
     readonly currentVisibility?: () => Promise<Visibility | null>;
     /** A card as others may see it; undefined for one they may not, which gets no copy. Left out, as it is. */
     readonly shown?: (card: unknown) => unknown;
+    /** Asked right before each write that gives someone more, after everything was taken away; false ends it there. */
+    readonly mayOpen?: () => Promise<boolean>;
   },
 ): Promise<boolean> {
   const sourceHead = await stores.private.latestCommit(did);
@@ -94,6 +96,7 @@ export async function publishAudience(
     if (value === undefined) unshown.add(ref.rkey);
     else sourceCards.set(ref.rkey, value as Readonly<Record<string, unknown>>);
   }
+  const mayOpen = stores.mayOpen ?? (() => Promise.resolve(true));
   const all = named.filter((entry) => keysOf(did, [entry]).isDisjointFrom(unshown));
   const current = async () => {
     const head = await stores.private.latestCommit(did);
@@ -151,7 +154,11 @@ export async function publishAudience(
     });
     if (!hadPage) {
       const empty = await target.latestCommit(did);
-      if (!empty.ok || !(await target.applyWrites(did, [pageWith("create", { cards: [] })], empty.cid)).ok)
+      if (
+        !empty.ok ||
+        !(await mayOpen()) ||
+        !(await target.applyWrites(did, [pageWith("create", { cards: [] })], empty.cid)).ok
+      )
         return false;
     }
     // The space's fence before the source is looked at again: a close after that look ends it.
@@ -164,7 +171,7 @@ export async function publishAudience(
       writes.push({ op: heldKeys.has(rkey) ? "update" : "create", collection: CARD_COLLECTION, rkey, record });
     }
     writes.push(pageWith("update", { ...(source.value as Entry), visibility, cards: entries }));
-    return (await target.applyWrites(did, writes, head.cid)).ok;
+    return (await mayOpen()) && (await target.applyWrites(did, writes, head.cid)).ok;
   };
   const plans = await Promise.all(AUDIENCES.map(planned));
   const complete = plans.filter((plan) => plan !== undefined);
@@ -190,6 +197,8 @@ export async function publishPage(
     readonly narrowings: Pick<Narrowings, "of">;
     readonly private: CardRepo;
     readonly audiences: AudienceStores;
+    /** Whether the member's account is active. */
+    readonly active: (did: Did) => Promise<boolean>;
   },
 ): Promise<boolean> {
   const level = await pages.cardsLevel(did);
@@ -206,6 +215,7 @@ export async function publishPage(
       },
     },
     currentVisibility: () => pages.cardsLevel(did),
+    mayOpen: () => stores.active(did),
     shown: (card) => withoutGone(card, gone),
   });
 }
