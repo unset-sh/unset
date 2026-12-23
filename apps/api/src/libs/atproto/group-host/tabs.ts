@@ -4,7 +4,13 @@
 // unset reads it as itself; every other tab is read with service auth the member's PDS signs, so the host alone
 // decides who is in. A space nobody has written to yet is not there, and reads as an empty tab.
 import type { Did } from "../../../shared/identity/index.ts";
-import { CARD_COLLECTION, publicPage, type PublicRecordRead } from "../../../shared/documents/public-page.ts";
+import {
+  CARD_COLLECTION,
+  forEveryone,
+  type PublicCard,
+  publicPage,
+  type PublicRecordRead,
+} from "../../../shared/documents/public-page.ts";
 import { PAGE_COLLECTION } from "../../../shared/documents/visibility.ts";
 import type {
   CommunityTab,
@@ -54,23 +60,23 @@ export async function readTab(
 ): Promise<TabRecords> {
   const space = tabSpace(group, tab);
   const records = new Map<string, { value: unknown; cid: string }>();
-  for (const collection of collections) {
-    const prefix = `${space}/${group}/${collection}/`;
-    const failure = await readIndex(index, { group, space, collection }, (page) => {
-      for (const { uri, repo, value, cid } of page) {
-        if (repo !== group || !uri.startsWith(prefix)) continue;
-        const key = `${collection}/${uri.slice(prefix.length)}`;
-        // Newest first, so the first one of a key wins.
-        if (!records.has(key)) records.set(key, { value, cid });
-      }
-    });
-    // After another collection was read there, the space is not one that was never made: it went meanwhile.
-    if (failure === "no_space")
-      return collection === collections[0]
-        ? { ok: true, exists: false, records: new Map() }
-        : { ok: false, failure: "failed" };
-    if (failure !== undefined) return { ok: false, failure };
-  }
+  const failures = await Promise.all(
+    collections.map((collection) => {
+      const prefix = `${space}/${group}/${collection}/`;
+      return readIndex(index, { group, space, collection }, (page) => {
+        for (const { uri, repo, value, cid } of page) {
+          if (repo !== group || !uri.startsWith(prefix)) continue;
+          const key = `${collection}/${uri.slice(prefix.length)}`;
+          // Newest first, so the first one of a key wins.
+          if (!records.has(key)) records.set(key, { value, cid });
+        }
+      });
+    }),
+  );
+  if (failures.every((failure) => failure === "no_space")) return { ok: true, exists: false, records: new Map() };
+  // Another collection was read there, so the space is not one that was never made: it went meanwhile.
+  const failure = failures.find((each) => each !== undefined);
+  if (failure !== undefined) return { ok: false, failure: failure === "no_space" ? "failed" : failure };
   return { ok: true, exists: true, records };
 }
 
@@ -100,15 +106,29 @@ export function createCommunityTabs(options: CommunityTabsOptions): NonNullable<
     if (!auth.ok) return auth;
     const listed = await readTab({ fetch: hostFetch, url: options.url, bearer: auth.value, deadline }, group, tab.tab);
     if (!listed.ok) return listed;
-    const read = (collection: string, rkey: string): Promise<PublicRecordRead> => {
-      const record = listed.records.get(`${collection}/${rkey}`);
-      return Promise.resolve(
-        record === undefined ? { ok: false, reason: "not_found" } : { ok: true, value: record.value },
-      );
-    };
-    const page = await publicPage(group, read);
-    return page.ok ? { ok: true, value: page.cards } : { ok: false, failure: "failed" };
+    const cards = await cardsShown(group, listed.records);
+    return cards === undefined ? { ok: false, failure: "failed" } : { ok: true, value: cards };
   };
+}
+
+/**
+ * The cards of a tab its readers are shown, from its page and card `records`. The tab is the audience, and unset's
+ * editor names no level in one. Another app may: a card or page it keeps for fewer people, or at a level this version
+ * does not know, is shown to nobody but in the admins' editor. Undefined when the page cannot be made out.
+ */
+export async function cardsShown(
+  group: Did,
+  records: Extract<TabRecords, { ok: true }>["records"],
+): Promise<readonly PublicCard[] | undefined> {
+  const read = (collection: string, rkey: string): Promise<PublicRecordRead> => {
+    const record = records.get(`${collection}/${rkey}`);
+    return Promise.resolve(
+      record === undefined ? { ok: false, reason: "not_found" } : { ok: true, value: record.value },
+    );
+  };
+  const page = await publicPage(group, read, forEveryone);
+  if (!page.ok) return undefined;
+  return page.visibility === "public" ? page.cards : [];
 }
 
 /**

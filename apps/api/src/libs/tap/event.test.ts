@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { sh } from "@unset-sh/lexicons";
 import { MAX_MESSAGE_BYTES, parseEvent } from "./event.ts";
 
 const DID = "did:plc:6yr5pi7d3q3ttn36dyswl4zp";
@@ -97,6 +98,21 @@ describe("a Tap message", () => {
     expect(parseEvent(record({ collection: "sh.unset.unknown", action: "update", cid: CID, record: unknown }))).toEqual(
       { ok: false, id: 7, reason: "lexicon", instead: dropped("sh.unset.unknown") },
     );
+  });
+
+  test("a valid record of a type meant for a space is refused like one with no lexicon", () => {
+    const block = {
+      $type: "sh.unset.graph.block",
+      subject: "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb",
+      createdAt: "2026-12-01T00:00:00.000Z",
+    };
+    expect(sh.unset.graph.block.$safeParse(block).success).toBe(true);
+    expect(parseEvent(record({ collection: block.$type, action: "create", cid: CID, record: block }))).toEqual({
+      ok: false,
+      id: 7,
+      reason: "lexicon",
+      instead: dropped(block.$type),
+    });
   });
 
   test("a main page that fails its lexicon is still stored as the repo holds it, so its visibility applies", () => {

@@ -2,12 +2,19 @@
 import { describe, expect, test } from "bun:test";
 import { internalApi } from "../../app.ts";
 import { testDeps } from "../../app-tests/test-deps/index.ts";
-import type { PublicCard } from "../../shared/documents/public-page.ts";
+import {
+  CARD_COLLECTION,
+  type CardRef,
+  forEveryone,
+  type PublicCard,
+  publicPage,
+} from "../../shared/documents/public-page.ts";
+import { PAGE_COLLECTION } from "../../shared/documents/visibility.ts";
 import type { Authorizer } from "../../shared/authz/index.ts";
 import type { Did } from "../../shared/identity/index.ts";
 import { DISCOVERABILITY_OFF, type Discoverability } from "./discoverability/discoverability.ts";
 import { DEFAULT_STYLE } from "../../shared/documents/style.ts";
-import type { PublicProfilesPort } from "./contracts.ts";
+import type { PrivatePagesPort, PublicProfilesPort } from "./contracts.ts";
 
 const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
 
@@ -76,6 +83,86 @@ describe("GET /users/:actor/profile", () => {
       style: DEFAULT_STYLE,
     }));
     expect(((await empty.json()) as { newMember?: true }).newMember).toBe(true);
+  });
+
+  test("the owner is told how many of their cards could not be shown, and nobody else is", async () => {
+    const OTHER = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb";
+    const pageOf = (cards: Record<string, unknown>) =>
+      publicPage(DID, async (collection, rkey) => {
+        if (collection === PAGE_COLLECTION) {
+          const listed = Object.keys(cards).map((key) => ({ uri: `at://${DID}/${CARD_COLLECTION}/${key}` }));
+          return { ok: true, value: { $type: PAGE_COLLECTION, visibility: "public", cards: listed } };
+        }
+        return cards[rkey] === undefined ? { ok: false, reason: "not_found" } : { ok: true, value: cards[rkey] };
+      });
+    const text = { $type: CARD_COLLECTION, content: { $type: "sh.unset.md.defs#document", text: "Whole" } };
+    const seenBy = async (viewer: string | null, broken: Record<string, unknown>) => {
+      const open = await pageOf({ "3jzfcijpj2z2a": text, ...broken });
+      const kept = await pageOf(broken);
+      if (!open.ok || !kept.ok) throw new Error("the pages are there");
+      const deps = testDeps();
+      const response = await internalApi(
+        testDeps({
+          publicProfiles: {
+            read: async () => ({ ...open, profile: { did: DID, handle: "ada.test" }, style: DEFAULT_STYLE }),
+          },
+          privatePages: { read: async () => ({ ...kept, listed: [] }) },
+          graph: { ...deps.graph, safety: async () => ({ ok: true, value: { blocked: false, muted: false } }) },
+          discoverability: noChoices,
+          sessions: { current: async () => (viewer === null ? null : { did: viewer, expiresAt: new Date() }) as never },
+          authorizer: { may: async () => "allow" },
+        }),
+      ).handle(new Request(`http://backend/users/${DID}/profile`));
+      expect(response.status).toBe(200);
+      return (await response.json()) as { leftOut?: number; cards: unknown[] };
+    };
+    const broken = { "3jzfcijpj2z2b": undefined, "3jzfcijpj2z2c": { $type: CARD_COLLECTION, content: 7 } };
+    expect(await seenBy(DID, broken)).toMatchObject({ leftOut: 4, cards: [{ text: "Whole" }] });
+    expect(await seenBy(DID, {})).not.toHaveProperty("leftOut");
+    for (const viewer of [OTHER, null]) expect(await seenBy(viewer, broken)).toEqual(await seenBy(viewer, {}));
+  });
+
+  test("a visitor's answer is the same with cards kept from them, with none, and when those cannot be read", async () => {
+    const card = (rkey: string) => ({ uri: `at://${DID}/sh.unset.card/${rkey}` });
+    const answer = async (
+      entries: readonly Record<string, unknown>[],
+      kept: Awaited<ReturnType<PrivatePagesPort["read"]>>,
+    ) => {
+      const page = await publicPage(
+        DID,
+        async (collection) => ({
+          ok: true,
+          value:
+            collection === PAGE_COLLECTION
+              ? { $type: PAGE_COLLECTION, visibility: "public", cards: entries }
+              : { $type: CARD_COLLECTION, content: { $type: "sh.unset.md.defs#document", text: "Open" } },
+        }),
+        forEveryone,
+      );
+      if (!page.ok) throw new Error("the page is there");
+      const app = internalApi(
+        testDeps({
+          publicProfiles: {
+            read: async () => ({ ...page, ok: true, profile: { did: DID, handle: "ada.test" }, style: DEFAULT_STYLE }),
+          },
+          privatePages: { read: async () => kept },
+          discoverability: noChoices,
+          sessions: { current: async () => null },
+          authorizer: openPage,
+        }),
+      );
+      const response = await app.handle(new Request(`http://backend/users/${DID}/profile`));
+      return [response.status, await response.text()];
+    };
+    const open = card("3jzfcijpj2z2a");
+    const closed = { ...card("3jzfcijpj2z2b"), visibility: "followers" };
+    const none = await answer([open], { ok: true, cards: [], listed: [] });
+    expect(none[0]).toBe(200);
+    expect(none[1]).toContain("Open");
+    expect(await answer([open, closed], { ok: true, cards: [{ kind: "text", text: "Closed" }], listed: [] })).toEqual(
+      none,
+    );
+    expect(await answer([open, closed], { ok: false, listed: null })).toEqual(none);
   });
 
   test("a public card carries its record key, never its source address", async () => {
@@ -354,6 +441,7 @@ describe("who sees the page and its private cards", () => {
           ...(keep({ uri: "", rkey: "card", visibility: "signed-in" }) ? [MEMBERS] : []),
           ...(keep({ uri: "", rkey: "card", visibility: "owner-only" }) ? [MINE] : []),
         ],
+        listed: [],
       };
     },
   });
@@ -367,8 +455,10 @@ describe("who sees the page and its private cards", () => {
     const app = internalApi(
       testDeps({
         graph: {
-          side: async () => ({ ok: true, value: "none" }),
-          closed: async () => ({ ok: true, value: new Set() }),
+          access: async () => ({
+            ok: true,
+            value: { closed: new Set(), sides: { ok: true, value: { follow: "none", friend: "none" } } },
+          }),
           safety: async () =>
             blocks === "unreadable"
               ? { ok: false, failure: "pds_unreachable" }
@@ -442,6 +532,140 @@ describe("who sees the page and its private cards", () => {
     expect((await as(null, "signed-in")).unpublished).toBeUndefined();
     expect((await as(DID, "owner-only")).unpublished).toBe(true);
     expect((await as(DID, "public")).unpublished).toBeUndefined();
+  });
+});
+
+describe("a signed-in reader while a data server does not answer", () => {
+  const READER = "did:plc:bobbobbobbobbobbobbobbob";
+  const PATIENCE_MS = 200;
+  type Answer<T> = () => Promise<T>;
+  type Cards = { readonly ok: true; readonly cards: readonly PublicCard[]; readonly listed: readonly CardRef[] };
+  const silent = () => new Promise<never>(() => undefined);
+  const after =
+    <T>(ms: number, value: T): Answer<T> =>
+    () =>
+      Bun.sleep(ms).then(() => value);
+  const NOTE = { kind: "text", text: "For everyone" } as const;
+  const COPIED = { uri: `at://${DID}/sh.unset.card/followers`, rkey: "followers", visibility: "followers" };
+  const FOR_FOLLOWERS: Cards = {
+    ok: true,
+    cards: [{ kind: "text", text: "PRIVATE for followers", sourceUri: COPIED.uri }],
+    listed: [],
+  };
+  // The private page lists the card the followers hold a copy of.
+  const FOR_MEMBERS: Cards = { ok: true, cards: [{ kind: "text", text: "PRIVATE for members" }], listed: [COPIED] };
+  const open = { ok: true, value: { blocked: false, muted: false } };
+  const follows = { ok: true, value: { follow: "accepted", friend: "none" } };
+  /** A page asked for by `viewer`; each data server answers at once unless `servers` says otherwise. */
+  const ask = (
+    viewer: string,
+    servers: { safety?: Answer<unknown>; side?: Answer<unknown>; space?: Answer<Cards>; members?: Answer<Cards> },
+    visibility: "public" | "signed-in" = "public",
+    rest: Parameters<typeof testDeps>[0] = {},
+  ) =>
+    internalApi(
+      testDeps({
+        graph: {
+          access: async () => ({
+            ok: true,
+            value: { closed: new Set(), sides: await (servers.side ?? after(0, follows))() },
+          }),
+          safety: servers.safety ?? after(0, open),
+        } as never,
+        publicProfiles: {
+          read: async () => ({
+            ok: true,
+            profile: { did: DID, handle: "ada.example.com" },
+            cards: visibility === "public" ? [NOTE] : [],
+            visibility,
+            style: DEFAULT_STYLE,
+          }),
+        },
+        discoverability: noChoices,
+        privatePages: { read: servers.members ?? after(0, FOR_MEMBERS) },
+        audiencePages: {
+          read: async (_viewer: Did, _owner: Did, audience: string) =>
+            audience === "followers"
+              ? (servers.space ?? after(0, FOR_FOLLOWERS))()
+              : { ok: false, reason: "forbidden" },
+        } as never,
+        sessions: { current: async () => ({ did: viewer, expiresAt: new Date() }) as never },
+        authorizer: { may: async () => "allow" },
+        viewerPatienceMs: PATIENCE_MS,
+        ...rest,
+      }),
+    ).handle(new Request(`http://backend/users/${DID}/profile`));
+  const textsOf = async (response: Response) =>
+    ((await response.json()) as { cards: { text: string }[] }).cards.map(({ text }) => text);
+
+  test("one whose servers answer sees the private cards meant for them", async () => {
+    expect(await textsOf(await ask(READER, {}))).toEqual([
+      "For everyone",
+      "PRIVATE for followers",
+      "PRIVATE for members",
+    ]);
+  });
+
+  const LATE = PATIENCE_MS + 100;
+  test.each([
+    ["the owner's never says who is blocked", { safety: silent }],
+    ["the reader's never says whom they follow", { side: silent }],
+    ["the followers' space never answers", { space: silent }],
+    ["the cards for members never come", { members: silent }],
+    ["who is blocked comes late", { safety: after(LATE, open) }],
+    ["the followers' cards come late", { space: after(LATE, FOR_FOLLOWERS) }],
+    ["the cards for members come late", { members: after(LATE, FOR_MEMBERS) }],
+    ["both come late", { space: after(LATE, FOR_FOLLOWERS), members: after(LATE, FOR_MEMBERS) }],
+  ])("a public page shows exactly what a visitor sees: %s", async (_name, servers) => {
+    const response = await ask(READER, servers);
+    expect(response.status).toBe(200);
+    // Whatever arrives before the answer is read must not join it either.
+    await Bun.sleep(200);
+    const body = await response.text();
+    expect(body).not.toContain("PRIVATE");
+    expect(JSON.parse(body)).toMatchObject({ cards: [NOTE] });
+    expect(JSON.parse(body)).not.toHaveProperty("restricted");
+  });
+
+  test("the owner waits for their own private cards and is never shown a visitor's page instead", async () => {
+    expect(await textsOf(await ask(DID, { members: after(LATE, FOR_MEMBERS) }))).toEqual([
+      "For everyone",
+      "PRIVATE for members",
+    ]);
+    const waiting = ask(DID, { members: silent });
+    expect(await Promise.race([waiting.then(() => "answered"), after(LATE + 200, "waiting")()])).toBe("waiting");
+  });
+
+  test("a page for signed-in members opens to nobody without an answer about blocks", async () => {
+    const waiting = ask(READER, { safety: silent }, "signed-in");
+    expect(await Promise.race([waiting.then(() => "answered"), after(LATE + 200, "waiting")()])).toBe("waiting");
+  });
+
+  test("a page that changes meanwhile is read again within the same wait", async () => {
+    let reads = 0;
+    const began = performance.now();
+    const response = await ask(READER, { space: silent }, "public", {
+      viewerPatienceMs: 1_000,
+      publicProfiles: {
+        read: async () => {
+          reads += 1;
+          return {
+            ok: true,
+            profile: { did: DID, handle: "ada.example.com" },
+            cards: [NOTE],
+            visibility: "public",
+            style: DEFAULT_STYLE,
+            // The second read already accounts for the change.
+            changes: new Set(reads === 1 ? [] : ["change"]),
+          };
+        },
+      },
+      narrowings: { of: async () => [{ version: "change" }] } as never,
+    });
+    const took = performance.now() - began;
+    expect([response.status, reads, await textsOf(response)]).toEqual([200, 2, ["For everyone"]]);
+    expect(took).toBeGreaterThan(900);
+    expect(took).toBeLessThan(1_800);
   });
 });
 
@@ -559,6 +783,7 @@ describe("the owner's Preview as", () => {
             })
               ? [FOLLOWERS]
               : [],
+            listed: [],
           }),
         },
         sessions: {

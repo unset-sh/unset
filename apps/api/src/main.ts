@@ -27,6 +27,7 @@ import { wirePageCards } from "./wiring/page-cards.ts";
 import { wirePageJob } from "./wiring/page-job.ts";
 import { wirePages } from "./wiring/pages.ts";
 import { wirePlugins } from "./wiring/plugins.ts";
+import { wirePublicIndex } from "./wiring/public-index.ts";
 import { wireSearch } from "./wiring/search.ts";
 import { wireStores } from "./wiring/stores.ts";
 import { wireUploads } from "./wiring/uploads.ts";
@@ -65,6 +66,7 @@ const moderation = await wireModeration(stores, graph, uploads);
 const auth = wireAuth(stores, chatAccounts, graph, pages, plugins);
 const chat = await wireChat(stores, chatAccounts, graph, auth);
 const search = wireSearch(stores);
+const publicIndex = wirePublicIndex(stores, jobs);
 const housekeeping = wireHousekeeping(stores, uploads, chatAccounts, auth, plugins, jobs);
 
 const clients = {
@@ -99,7 +101,12 @@ serve(
   { api: config.LISTEN_PORT, probe: config.PROBE_PORT },
   stores.tls,
   async () => {
-    await Promise.all([jobs?.stopWork(), housekeeping.stop(), stores.finishRenewals()]);
+    await Promise.all([
+      // The comparison is a job and uses the index's connections, so its work ends first.
+      Promise.resolve(jobs?.stopWork()).then(() => publicIndex?.stop()),
+      housekeeping.stop(),
+      stores.finishRenewals(),
+    ]);
   },
   // A request that finishes meanwhile can still ask for a job, so the queue is left last.
   async () => {
@@ -123,6 +130,7 @@ serve(
       ...(pages === undefined ? {} : { pagesStuck: pages.stuck, pagesOldestS: pages.oldestS }),
       ...(graphOldestS === undefined ? {} : { graphOldestS }),
       ...(grantsOverdue === undefined ? {} : { grantsOverdue }),
+      ...publicIndex?.counts(),
     };
   },
 );

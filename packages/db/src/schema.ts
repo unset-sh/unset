@@ -839,6 +839,12 @@ export const appviewAccount = appview.table(
   ],
 );
 
+/** Whose turn it is to write what a channel sends: the newest. A write of an earlier turn is refused (apps/api appview-ingest.ts). */
+export const appviewReaderTurn = appview.table("reader_turn", {
+  channel: text().primaryKey(),
+  turn: bigint({ mode: "bigint" }).notNull(),
+});
+
 export const appviewPageChange = appview.table("page_change", {
   did: did().primaryKey(),
   dueAt: timestamp("due_at", { withTimezone: true, mode: "date" })

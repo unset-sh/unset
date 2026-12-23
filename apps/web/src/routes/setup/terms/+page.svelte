@@ -4,6 +4,7 @@
   import * as Alert from "@unset-sh/ui/components/ui/alert/index.js";
   import { Button } from "@unset-sh/ui/components/ui/button/index.js";
   import { resolve } from "$app/paths";
+  import SignOutNote from "#lib/shell/sign-out-note.svelte";
   import { asOpened } from "#lib/shell/opened-for.ts";
   import type { Attachment } from "svelte/attachments";
   import type { PageProps } from "./$types";
@@ -45,10 +46,13 @@
   {/if}
   {#snippet actions()}
     <form method="POST" autocomplete="off" action={asOpened("")} class="grid">
+      <input type="hidden" name="terms" value={data.versions.terms} />
+      <input type="hidden" name="privacy" value={data.versions.privacy} />
       <Button type="submit" class="h-12">Agree and continue</Button>
     </form>
     <form method="POST" autocomplete="off" action={asOpened("/logout")} class="grid">
       <Button type="submit" variant="ghost" class="h-12">Sign out</Button>
+      <SignOutNote />
     </form>
   {/snippet}
 </SetupPage>

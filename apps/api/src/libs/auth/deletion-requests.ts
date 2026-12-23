@@ -10,7 +10,7 @@ import {
   type DeletionRequestsPort,
 } from "../../modules/account/contracts.ts";
 import type { SendMail } from "../../modules/security/confirmation/contracts.ts";
-import { type Auth, deletionRequestKey, FIRST_PASSKEY_SIGN_IN_S } from "./better-auth.ts";
+import { type Auth, deletionRequestKey, FIRST_PASSKEY_SIGN_IN_S, readSession } from "./better-auth.ts";
 import { changeGate } from "./confirmations.ts";
 
 const MAIL_DEADLINE_MS = 10_000;
@@ -50,7 +50,7 @@ export function createDeletionRequests(
   auth: Auth,
   { announce, sendMail, mailFailed, alone, now = () => new Date() }: DeletionRequestOptions,
 ): DeletionRequestsPort {
-  const sessionOf = (headers: Headers) => auth.api.getSession({ headers, query: { disableCookieCache: true } });
+  const sessionOf = (headers: Headers) => readSession(auth, headers);
   type Found = NonNullable<Awaited<ReturnType<typeof sessionOf>>>;
 
   const signedInLately = (found: Found) =>

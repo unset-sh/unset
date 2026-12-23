@@ -52,6 +52,7 @@ import {
   DocumentEditBody,
   namesEachCardOnce,
   OwnedDocumentsBody,
+  savedBody,
   SavedDocumentsBody,
 } from "../../shared/http/document-schema.ts";
 import type { PagesPort } from "./contracts.ts";
@@ -374,7 +375,9 @@ export function plugin({
             "refusal, and no `audience` counts as only the caller. The page is rewritten only " +
             "when its entries change: the named cards fill, in the request's order, the places they held (new cards " +
             "go last), `layout` replaces an entry's layout (`null` removes it, absent keeps it), and every entry the " +
-            "request does not name keeps its place and fields. A card both edited and deleted, or named twice, or a `key` on a stored one, is a " +
+            "request does not name keeps its place and fields. An entry that changes a stored card's layout lists in " +
+            "`from` where its editor may find the card (`null`: no layout); a card found anywhere else but the new " +
+            "place is a conflict, and nothing of that entry is written. A card both edited and deleted, or named twice, or a `key` on a stored one, is a " +
             "400. Empty text is refused and omitted. A missing card is a conflict and is not created. Every entry " +
             "carries the draft's index, and a new card's rkey stays empty until saved. A " +
             "commit that may have landed (a timeout, a server error, an unreadable answer) is reported as conflicts, so the editor " +
@@ -430,15 +433,8 @@ export function plugin({
             return change?.deletes === true ? [{ rkey, index, again: change.state === "moving" }] : [];
           });
           return {
-            saved: result.saved.map((document) => ({ ...document })),
-            deleted: result.deleted.map((document) => ({ ...document })),
-            conflicts: result.conflicts.map((document) => ({ ...document })),
-            refused: result.refused.map((document) => ({ ...document })),
-            unsaved: result.unsaved.map((document) => ({ ...document })),
+            ...savedBody(published ? result : { ...result, stopped: result.stopped ?? "pds_unreachable" }),
             ...(undeleted.length === 0 ? {} : { undeleted }),
-            ...(result.stopped === undefined && published
-              ? {}
-              : { stopped: result.stopped ?? ("pds_unreachable" as const) }),
           };
         }),
     )

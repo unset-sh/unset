@@ -68,6 +68,14 @@ const DOCUMENT = {
   record_invalid: "profile.invalid",
 } as const satisfies Record<DocumentCodes, ErrorCode>;
 
+/** Throws for a card of a kind web cannot draw, or without the keys a save names it by: web cannot edit that page safely. */
+export function mustBeEditable(
+  cards: readonly { readonly kind: string; readonly rkey: string; readonly cid: string }[],
+): void {
+  if (!cards.every((card) => isOwnedKind(card.kind) && card.rkey !== "" && card.cid !== ""))
+    throw new AppError("service.unavailable");
+}
+
 export function createCards(client: BackendClient) {
   const { api, as } = client;
   return {
@@ -79,15 +87,8 @@ export function createCards(client: BackendClient) {
       call(async () => {
         const result = await api.me.page.documents.get(as(token, deadline));
         if (result.error) return mapped(result.error, DOCUMENT);
-        // A card of a kind web cannot draw, or without the keys a save names it by, is not a page web can edit safely.
         const { cards, versions } = result.data;
-        if (
-          ![...cards, ...(versions ?? [])].every(
-            (card) => isOwnedKind(card.kind) && card.rkey !== "" && card.cid !== "",
-          )
-        ) {
-          throw new AppError("service.unavailable");
-        }
+        mustBeEditable([...cards, ...(versions ?? [])]);
         return { ok: true as const, cards, ...(versions === undefined ? {} : { versions }) };
       }),
 

@@ -22,6 +22,10 @@ const indexOf = (records: Record<string, unknown>, standing: Standing): AppviewI
   return {
     read,
     readAll: (did, collection, rkeys) => Promise.all(rkeys.map((rkey) => read(did, collection, rkey))),
+    // Through `read` as it is then, so a test that says how a record reads says it here too.
+    async open(did, rkey, collections) {
+      return { standing, records: await Promise.all(collections.map((each) => this.read(did, each, rkey))) };
+    },
     standing: async () => standing,
     people: async () => [],
   };
