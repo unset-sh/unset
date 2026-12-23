@@ -129,7 +129,7 @@ test("an erasure tried again deletes what plugins stored, with one connection fo
     await signUpAs((sql) => postgres.sql(name, sql), asUser(member));
     const erased = createErasedMembers(pools.pool, { pool: pools.erasureLockPool, log }, signIns.exclusive);
     const key = new Secret("local-only-plugin-key");
-    const { plugins } = wirePlugins(
+    const { storedValues } = wirePlugins(
       {
         ...pools,
         log,
@@ -154,7 +154,7 @@ test("an erasure tried again deletes what plugins stored, with one connection fo
     await erased.begin(member);
 
     const retried = erased.retry(member, new Date(Date.now() + 3_600_000), async () => {
-      await plugins?.forget(member);
+      await storedValues.forget(member);
       return "done";
     });
     expect(await ends(retried)).toBe("done");
@@ -210,7 +210,7 @@ test.each([
       } as never,
       { notificationSettings: {} } as never,
       {} as never,
-      {} as never,
+      { storedValues: { forget: async () => undefined } } as never,
     );
     expect(await routes.accounts.delete(new Headers({ authorization: `Bearer ${token}` }))).toBe(outcome);
     const kept = await postgres.sql(

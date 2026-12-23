@@ -11,7 +11,14 @@ import { createPluginInstallations } from "../libs/postgres/plugin-installations
 import { createNoticeLimit } from "../libs/valkey/plugin-notices.ts";
 import { createRunSlots } from "../libs/valkey/plugin-run-slots.ts";
 import type { EventName } from "@unset-sh/plugin-contract";
-import { createPlugins, MAX_DATA_BYTES, NOTICES_PER_HOUR, PLUGIN_RUN_TIMEOUT_MS } from "../modules/plugins/broker.ts";
+import {
+  createPlugins,
+  createPluginsWhenOff,
+  MAX_DATA_BYTES,
+  NOTICES_PER_HOUR,
+  PLUGIN_RUN_TIMEOUT_MS,
+} from "../modules/plugins/broker.ts";
+import { createStoredValues } from "../modules/plugins/stored.ts";
 import { createNotificationSettingsService } from "../modules/preferences/notification-settings/service.ts";
 import { pluginNotices } from "./plugin-notices.ts";
 import type { Bookmarks } from "../modules/bookmarks/service.ts";
@@ -33,12 +40,11 @@ export function wirePlugins(
     log,
     guard,
     pool,
-    pluginDataLockPool,
-    pluginInstallLockPool,
+    ownStoreLockPool,
+    outerLockPool,
     queueValkey,
     authorizer,
     publicPages,
-    pluginProjection,
     publicProfiles,
     identity,
   } = stores;
@@ -68,15 +74,23 @@ export function wirePlugins(
       : undefined;
   const noticeLimit = queueValkey === undefined ? undefined : createNoticeLimit(queueValkey, NOTICES_PER_HOUR);
   const pluginInstallations = createPluginInstallations(pool);
+  const catalog = pluginStore && createPluginCatalog(pluginStore, config.PLUGIN_PACKAGES, log);
+  // Read, merge and write of one member's values hold this lock, so API replicas never lose each other's writes.
+  const serialize = <T>(key: string, work: () => Promise<T>): Promise<T> =>
+    withAdvisoryLock({ pool: ownStoreLockPool, log }, LockNamespace.pluginData, key, work);
+  const serializeInstall = <T>(key: string, work: () => Promise<T>): Promise<T> =>
+    withAdvisoryLock({ pool: outerLockPool, log }, LockNamespace.pluginInstall, key, work, { keepAlive: true });
   const plugins =
-    config.PLUGIN_RUNNER_URL === undefined || pluginStore === undefined
+    config.PLUGIN_RUNNER_URL === undefined ||
+    catalog === undefined ||
+    pluginStore === undefined ||
+    pluginData === undefined
       ? undefined
       : createPlugins({
-          catalog: createPluginCatalog(pluginStore, config.PLUGIN_PACKAGES, log),
+          catalog,
           log,
           packages: pluginStore,
           store: pluginInstallations,
-          projection: pluginProjection,
           runner: createPluginRunner({
             url: config.PLUGIN_RUNNER_URL,
             timeoutMs: PLUGIN_RUN_TIMEOUT_MS,
@@ -88,17 +102,11 @@ export function wirePlugins(
             return read?.ok !== true || read.value.blocked;
           },
           mayOpen: (owner) => publicPages.mayOpen(owner),
-          ...(pluginData === undefined ? {} : { data: pluginData }),
-          // Read, merge and write of one member's values hold this lock, so API replicas never lose each other's writes.
-          serialize: (key, work) =>
-            withAdvisoryLock({ pool: pluginDataLockPool, log }, LockNamespace.pluginData, key, work),
-          serializeInstall: (key, work) =>
-            withAdvisoryLock({ pool: pluginInstallLockPool, log }, LockNamespace.pluginInstall, key, work, {
-              keepAlive: true,
-            }),
+          data: pluginData,
+          serialize,
+          serializeInstall,
           // With Valkey, a member's places are counted across every API process.
           ...(queueValkey === undefined ? {} : { slots: createRunSlots(queueValkey) }),
-          onRollbackFailed: () => log.error("plugin.install_rollback_failed"),
           handleOf: async (author) => {
             const did = parseDid(author);
             if (did === null) return null;
@@ -152,15 +160,20 @@ export function wirePlugins(
             },
           },
         });
-  const raise =
+  const events =
     plugins === undefined || jobs === undefined
       ? undefined
       : wirePluginEvents({ log, installations: pluginInstallations, plugins }, jobs);
-  const raisePluginEvent = (did: Did, event: EventName, at: Date): void => raise?.(did, event, at);
+  const raisePluginEvent = (did: Did, event: EventName, at: Date): void => events?.raise(did, event, at);
   return {
     plugins,
+    /** What plugins stored, whether or not they can run. */
+    storedValues: createStoredValues({ store: pluginInstallations, catalog, data: pluginData, serialize }),
     raisePluginEvent,
+    /** Resolves once the events raised so far are in the queue or given up. */
+    pluginEventsRaised: async () => events?.raised(),
     routes: {
+      pluginsWhenOff: createPluginsWhenOff({ store: pluginInstallations, serializeInstall }),
       // What the member chose for a removed plugin stays, for when they install it again.
       plugins,
       // The senders a member can choose for: their enabled plugins that notify, and the communities they are in.
@@ -169,7 +182,7 @@ export function wirePlugins(
         async (did) =>
           plugins === undefined
             ? []
-            : (await plugins.list(did))
+            : (await plugins.list(did)).offered
                 .filter(
                   (plugin) =>
                     plugin.installation?.enabled === true &&

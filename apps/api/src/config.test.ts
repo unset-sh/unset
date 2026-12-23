@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ConfigError, loadConfig } from "@unset-sh/server-kit";
+import { ConfigError, loadConfig, Secret } from "@unset-sh/server-kit";
 import { backendConfig, indexerConfig, oauthRedirectUri } from "./config.ts";
 
 const TLS = ["INTERNAL_TLS_CERT", "INTERNAL_TLS_KEY", "INTERNAL_TLS_CLIENT_CA"] as const;
@@ -38,21 +38,26 @@ describe("internal TLS settings", () => {
   });
 });
 
-describe("OpenFGA URL", () => {
-  const holds = (config: Record<string, unknown>) =>
-    backendConfig.rules.find((rule) => rule.key === "OPENFGA_URL")?.holds(config as never) ?? false;
+describe("plugins", () => {
+  const KEYS = [
+    "PLUGIN_RUNNER_URL",
+    "PLUGIN_STORE_URL",
+    "PLUGIN_STORE_ACCESS_KEY",
+    "PLUGIN_STORE_SECRET_KEY",
+    "PLUGIN_DATA_ACCESS_KEY",
+    "PLUGIN_DATA_SECRET_KEY",
+  ];
+  const starts = (config: Record<string, unknown>) =>
+    backendConfig.rules.filter((rule) => KEYS.includes(rule.key)).every((rule) => rule.holds(config as never));
+  const set = Object.fromEntries(KEYS.map((key) => [key, "set"]));
 
-  test("dev_and_test_may_use_plain_http", () => {
-    for (const env of ["dev", "test"]) {
-      expect(holds({ UNSET_ENV: env, OPENFGA_URL: "http://127.0.0.1:8080/" })).toBe(true);
-      expect(holds({ UNSET_ENV: env, OPENFGA_URL: "https://openfga.internal/" })).toBe(true);
-    }
-  });
-
-  test("prod_refuses_plain_http", () => {
-    expect(holds({ UNSET_ENV: "prod", OPENFGA_URL: "http://127.0.0.1:8080/" })).toBe(false);
-    expect(holds({ UNSET_ENV: "prod", OPENFGA_URL: "https://openfga.internal/" })).toBe(true);
-    expect(holds({ OPENFGA_URL: "http://openfga.internal/" })).toBe(false);
+  test("run with everything they need, the key to their stored values included, and without the runner not at all", () => {
+    expect(starts({})).toBe(true);
+    expect(starts(set)).toBe(true);
+    for (const missing of KEYS.filter((key) => key !== "PLUGIN_RUNNER_URL"))
+      expect(starts({ ...set, [missing]: undefined })).toBe(false);
+    // Without the key to stored values, removing a plugin could not delete what it kept.
+    expect(starts({ ...set, PLUGIN_DATA_ACCESS_KEY: undefined, PLUGIN_DATA_SECRET_KEY: undefined })).toBe(false);
   });
 });
 
@@ -234,11 +239,34 @@ describe("text classifier", () => {
   });
 });
 
+describe("the API as the reader of Tap's channel", () => {
+  const KEYS = ["TAP_URL", "TAP_ADMIN_PASSWORD", "PG_INDEXER_PASSWORD"] as const;
+  const refusedKeys = (config: Record<string, unknown>) =>
+    backendConfig.rules
+      .filter((rule) => (KEYS as readonly string[]).includes(rule.key) && !rule.holds(config as never))
+      .map((rule) => rule.key);
+  const settings = {
+    TAP_URL: "http://tap:2480",
+    TAP_ADMIN_PASSWORD: new Secret("0a".repeat(32)),
+    PG_INDEXER_PASSWORD: new Secret("p".repeat(16)),
+  };
+
+  test("is off unless told otherwise, and needs all of its settings", () => {
+    expect(refusedKeys({})).toEqual([]);
+    const { TAP_URL: _url, ...rest } = settings;
+    expect(refusedKeys(rest)).toEqual([...KEYS]);
+  });
+
+  test("is refused while the index cannot tell that a record was deleted", () => {
+    expect(refusedKeys(settings)).toEqual(["TAP_URL"]);
+  });
+});
+
 describe("the indexer", () => {
   test("logs in as `indexer` unless told otherwise, and holds nothing of the API's", () => {
     expect(indexerConfig.fields.PG_USER.default).toBe("indexer");
     const keys = Object.keys(indexerConfig.fields);
-    for (const key of ["PG_AUTH_PASSWORD", "OPENFGA_KEY", "BETTER_AUTH_SECRET", "SEAL_KEYRING", "VALKEY_PASSWORD"])
+    for (const key of ["PG_AUTH_PASSWORD", "BETTER_AUTH_SECRET", "SEAL_KEYRING", "VALKEY_PASSWORD"])
       expect(keys).not.toContain(key);
   });
 });
@@ -312,5 +340,39 @@ describe("the indexer's Tap password file", () => {
     ["not permitted", hex, 0o000, "unreadable"],
   ] as const)("refuses boot when it is %s", (_, content, mode, reason) => {
     expect(refusal(content, mode)).toBe(reason);
+  });
+});
+
+describe("plugin settings", () => {
+  const PLUGINS = [
+    "RUNNER_URL",
+    "STORE_URL",
+    "STORE_ACCESS_KEY",
+    "STORE_SECRET_KEY",
+    "DATA_ACCESS_KEY",
+    "DATA_SECRET_KEY",
+  ];
+  /** Whether the API starts with every plugin setting but these. */
+  const startsWithout = (...left: readonly string[]) => {
+    const config = Object.fromEntries(
+      PLUGINS.filter((key) => !left.includes(key)).map((key) => [`PLUGIN_${key}`, "x"]),
+    );
+    const rules = backendConfig.rules.filter((rule) => rule.key.startsWith("PLUGIN_"));
+    return rules.every((rule) => rule.holds(config as never));
+  };
+
+  test("plugins are switched off by the runner alone, and what they stored stays in reach", () => {
+    expect(startsWithout()).toBe(true);
+    expect(startsWithout("RUNNER_URL")).toBe(true);
+    expect(startsWithout(...PLUGINS)).toBe(true);
+  });
+
+  test("the runner without the store or its key, half a key and a key without the store are refused", () => {
+    expect(startsWithout("STORE_URL")).toBe(false);
+    expect(startsWithout("STORE_ACCESS_KEY", "STORE_SECRET_KEY")).toBe(false);
+    expect(startsWithout("STORE_SECRET_KEY")).toBe(false);
+    expect(startsWithout("RUNNER_URL", "STORE_SECRET_KEY")).toBe(false);
+    expect(startsWithout("RUNNER_URL", "DATA_SECRET_KEY")).toBe(false);
+    expect(startsWithout("RUNNER_URL", "STORE_URL")).toBe(false);
   });
 });

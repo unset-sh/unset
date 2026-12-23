@@ -22,6 +22,7 @@ function startSweep(sweep: Sweep, timeoutMs?: number) {
       return { enqueue: async () => undefined };
     },
     exhausted: async () => 0,
+    stopWork: async () => undefined,
     stop: async () => undefined,
   };
   const cleanup = startCleanup({

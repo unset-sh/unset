@@ -13,7 +13,7 @@ import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-data
 import { clientOf } from "../libs/valkey/client.ts";
 import { Relay } from "../libs/valkey/test-relay.ts";
 import { wipeQueue } from "../libs/valkey/test-wipe.ts";
-import { CHANGED, type PluginAppOptions, READ } from "./test-plugin-app.ts";
+import { AUTHOR, CHANGED, NOTIFY, type PluginAppOptions, READ } from "./test-plugin-app.ts";
 import { startProcess, until } from "./test-process.ts";
 
 const url = process.env.VALKEY_URL;
@@ -22,13 +22,15 @@ if (!url || !password) throw new Error("plugin-events.integration.test.ts needs 
 const VALKEY = { url, password, timeoutMs: 1_000 };
 const valkey = clientOf(VALKEY);
 const [ALICE, BOB, CAROL] = ["a", "b", "c"].map((letter) => `did:plc:${letter.repeat(24)}`) as [Did, Did, Did];
-const HELD = { enabled: true, operations: [CHANGED, READ] } as const;
+const HELD = { enabled: true, operations: [CHANGED, READ], author: AUTHOR } as const;
 
 let postgres: TestPostgres;
 let database: string;
 let connection: Connection;
 let store: InstallationStore;
 let members: Awaited<ReturnType<typeof startTestMembers>>;
+/** Each member's inbox, by DID. */
+const users: Record<string, string> = {};
 let prefix: string;
 let runner: ReturnType<typeof startRunner>;
 const ends: (() => Promise<unknown>)[] = [];
@@ -39,7 +41,10 @@ beforeAll(async () => {
   connection = await postgres.connectionAs(database, "backend");
   store = createPluginInstallations(await postgres.connectAs(database, "backend"));
   members = await startTestMembers(postgres, database, "http://127.0.0.1:8080");
-  for (const did of [ALICE, BOB, CAROL]) await members.signIn(did);
+  for (const did of [ALICE, BOB, CAROL]) {
+    const headers = new Headers({ authorization: `Bearer ${await members.signIn(did)}` });
+    users[did] = (await members.sessions.viewer(headers))?.userId ?? "";
+  }
 }, 60_000);
 afterAll(async () => {
   valkey.close();
@@ -62,6 +67,7 @@ type Run = {
   readonly input: { readonly at: string };
   /** One call of the plugin's to Core, and its answer. */
   readonly read: () => Promise<unknown>;
+  readonly notify: (notice: { readonly text: string; readonly dedupeKey?: string }) => Promise<unknown>;
   readonly end: (outcome?: object) => void;
   readonly closed: () => boolean;
 };
@@ -93,15 +99,17 @@ function startRunner() {
           ws.send(JSON.stringify({ type: "outcome", outcome }));
         };
         held.add(ws);
+        const call = (operation: string, input: object) => {
+          ws.data.answered = Promise.withResolvers();
+          ws.data.calls += 1;
+          ws.send(JSON.stringify({ type: "call", id: ws.data.calls, operation, input }));
+          return ws.data.answered.promise;
+        };
         runs.push({
           plugin: message.plugin,
           input: message.input,
-          read: () => {
-            ws.data.answered = Promise.withResolvers();
-            ws.data.calls += 1;
-            ws.send(JSON.stringify({ type: "call", id: ws.data.calls, operation: READ, input: { key: "k" } }));
-            return ws.data.answered.promise;
-          },
+          read: () => call(READ, { key: "k" }),
+          notify: (notice) => call(NOTIFY, notice),
           end,
           closed: () => ws.data.closed,
         });
@@ -168,7 +176,7 @@ const queued = async () => {
 test("a change runs each plugin that was granted it once, with the event and its time, and queues identifiers only", async () => {
   runner.answerWith(DONE);
   await store.save(asUser(ALICE), "notes", HELD);
-  await store.save(asUser(ALICE), "feed", { enabled: true, operations: [READ] });
+  await store.save(asUser(ALICE), "feed", { enabled: true, operations: [READ], author: AUTHOR });
   await store.save(asUser(BOB), "notes", { ...HELD, enabled: false });
   const app = start();
   const at = moment();
@@ -209,7 +217,7 @@ test("an event that waited is not run once its plugin was removed, switched off,
   for (const change of [
     () => store.remove(ALICE, "notes"),
     () => store.save(asUser(ALICE), "notes", { ...HELD, enabled: false }),
-    () => store.save(asUser(ALICE), "notes", { enabled: true, operations: [READ] }),
+    () => store.save(asUser(ALICE), "notes", { enabled: true, operations: [READ], author: AUTHOR }),
     () => store.remove(ALICE, "notes").then(() => store.save(asUser(ALICE), "notes", HELD)),
   ]) {
     runner.answerWith(undefined);
@@ -281,6 +289,77 @@ test.each(["kill", "terminate"] as const)(
   },
   60_000,
 );
+
+test("an event raised just before the process stops is run by the next one", async () => {
+  runner.answerWith(DONE);
+  await store.save(asUser(ALICE), "notes", HELD);
+  const first = start();
+  await settled(first);
+  const at = moment();
+  // Whose plugins hold the event cannot be read until after the stop began.
+  const locked = postgres.sql(
+    database,
+    "BEGIN; LOCK TABLE app.plugin_installation IN ACCESS EXCLUSIVE MODE; SELECT pg_sleep(1); COMMIT",
+  );
+  await Bun.sleep(200);
+  await first.raise(ALICE, at);
+  await Bun.sleep(200);
+  expect(await first.terminate()).toBe(0);
+  await locked;
+  expect(first.logged("plugin.event_raise_failed")).toEqual([]);
+  start();
+  await until(() => runsAt(at).length === 1);
+}, 60_000);
+
+/** The texts in the member's inbox, oldest first. */
+const inbox = async (did: Did) =>
+  (
+    await postgres.sql(
+      database,
+      `SELECT text FROM app.notification WHERE user_id = '${users[did]}' AND reason = 'plugin' ORDER BY created_at, text`,
+    )
+  )
+    .split("\n")
+    .filter((text) => text !== "");
+
+test("an event asked for again after the queue forgot it runs again, and its notices are not sent again", async () => {
+  await postgres.sql(database, "DELETE FROM app.notification");
+  await store.save(asUser(ALICE), "notes", { ...HELD, operations: [CHANGED, NOTIFY] });
+  const app = start({ users, keepDoneMs: 1_000 });
+  const [at, next] = [moment(), moment()];
+  await app.raise(ALICE, at);
+  await until(() => runsAt(at).length === 1);
+  for (const text of ["one", "two"]) expect(await runsAt(at)[0]?.notify({ text })).toMatchObject({ ok: true });
+  runsAt(at)[0]?.end();
+  await until(async () => (await queued()).includes(at));
+  await until(async () => !(await queued()).includes(at));
+  await app.raise(ALICE, at);
+  await until(() => runsAt(at).length === 2);
+  // What the plugin says may differ the second time: it read its own stored values again.
+  for (const text of ["one, again", "two, again", "three"])
+    expect(await runsAt(at)[1]?.notify({ text })).toMatchObject({ ok: true });
+  runsAt(at)[1]?.end();
+  expect(await inbox(ALICE)).toEqual(["one", "two", "three"]);
+  await app.raise(ALICE, next);
+  await until(() => runsAt(next).length === 1);
+  await runsAt(next)[0]?.notify({ text: "of the next event" });
+  expect(await inbox(ALICE)).toEqual(["one", "two", "three", "of the next event"]);
+}, 60_000);
+
+test("a process killed after its plugin's notice was sent leaves the event to another, which sends it no second time", async () => {
+  await postgres.sql(database, "DELETE FROM app.notification");
+  await store.save(asUser(ALICE), "notes", { ...HELD, operations: [CHANGED, NOTIFY] });
+  const first = start({ users });
+  const at = moment();
+  await first.raise(ALICE, at);
+  await until(() => runsAt(at).length === 1);
+  await runsAt(at)[0]?.notify({ text: "Your profile was changed." });
+  await first.kill();
+  start({ users });
+  await until(() => runsAt(at).length === 2);
+  await runsAt(at)[1]?.notify({ text: "Your profile was changed." });
+  expect(await inbox(ALICE)).toEqual(["Your profile was changed."]);
+}, 60_000);
 
 test("a run whose permission was taken away and given back is refused, and the next event's run is not", async () => {
   await store.save(asUser(ALICE), "notes", HELD);

@@ -46,7 +46,6 @@ describe("the build context", () => {
       `!${APP}/tsconfig.json`,
       `!${APP}/src/`,
       "!packages/authz/src/",
-      "!packages/authz/model/",
       "!packages/card-grid/src/",
       "!packages/db/src/",
       "!packages/db/migrations/",
@@ -86,10 +85,9 @@ describe("the build context", () => {
     expect(included("packages/lexicons/src/index.test.ts")).toBe(false);
   });
 
-  test("holds packages/authz and its model, but not its tests", () => {
-    expect(included("packages/authz/src/openfga/index.ts")).toBe(true);
-    expect(included("packages/authz/model/core.fga")).toBe(true);
-    expect(included("packages/authz/src/openfga/openfga.test.ts")).toBe(false);
+  test("holds packages/authz, but not its tests", () => {
+    expect(included("packages/authz/src/visibility.ts")).toBe(true);
+    expect(included("packages/authz/src/visibility.test.ts")).toBe(false);
   });
 
   test("holds packages/card-grid, but not its tests", () => {
@@ -115,6 +113,19 @@ describe("the build context", () => {
       expect(sources).toContain(file);
       expect(included(`${APP}/${file}`)).toBe(false);
     }
+  });
+
+  test("holds no test, check or fake of any folder the Dockerfile copies", () => {
+    const folders = ignore.filter((line) => /^!.*\/src\/$/.test(line)).map((line) => line.slice(1));
+    const files = folders.flatMap((folder) =>
+      (readdirSync(join(CONTEXT, folder), { recursive: true }) as string[]).map((file) => `${folder}${file}`),
+    );
+    const helpers = files.filter((file) =>
+      /\.(test|check|fake)\.ts$|\/(test|fake)-[^/]*\.ts$|\/(test-deps|testing|fixtures)\//.test(file),
+    );
+    expect(helpers).toContain("packages/server-kit/src/test-net.ts");
+    expect(helpers).toContain("apps/api/src/libs/testing/index.ts");
+    expect(helpers.filter(included)).toEqual([]);
   });
 
   // From each source in the image, follows the imports Bun keeps at run time (type-only ones are dropped) into this
@@ -164,9 +175,7 @@ describe("the build context", () => {
   });
 
   test("a package file left out is found, with who imports it", () => {
-    const left = "packages/authz/src/openfga/index.ts";
-    expect(missingImports((path) => path !== left && inImage(path))).toEqual([
-      `${APP}/src/libs/openfga/compare-cli.ts -> ${left}`,
-    ]);
+    const left = "packages/seal/src/index.ts";
+    expect(missingImports((path) => path !== left && inImage(path))).toEqual([`${APP}/src/config.ts -> ${left}`]);
   });
 });

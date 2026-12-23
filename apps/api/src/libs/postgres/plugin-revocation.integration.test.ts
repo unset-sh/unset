@@ -1,11 +1,12 @@
 // A plugin's write against its removal and its member's erasure, across two API replicas on one Postgres: each has its
-// own pools, and only the database's locks and rows tell them of each other. The object store, OpenFGA's answers and the
-// member's bookmarks stand in, shared by both. Fails, never skips, without Postgres.
+// own pools, and only the database's locks and rows tell them of each other. The object store and the
+// member's bookmarks stand in, shared by both, and an authorizer that allows everything, so the record has to refuse. Fails, never skips, without Postgres.
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import type { Manifest } from "@unset-sh/plugin-contract";
 import type { Did } from "../../shared/identity/index.ts";
 import { asUser } from "../../shared/identity/test-user.ts";
-import { createPlugins, type PluginData, type RunCall } from "../../modules/plugins/broker.ts";
+import { createPlugins, type PluginData, type RunCall, type Serialize } from "../../modules/plugins/broker.ts";
+import { createStoredValues } from "../../modules/plugins/stored.ts";
 import { memoryData } from "../../modules/plugins/test-ports.ts";
 import { createLogger } from "../../shared/log/index.ts";
 import { createErasedMembers } from "./erased-members.ts";
@@ -18,8 +19,15 @@ import { startTestPostgres, type TestPostgres } from "./test-database.ts";
 const ALICE = `did:plc:${"a".repeat(24)}` as Did;
 const WRITE = "sh.unset.plugin.storage.write";
 const NOTE = { key: "note", value: { text: "kept" } };
+const AUTHOR = "did:web:unset.sh";
 const QUIET = { key: "quiet", label: "Quiet", kind: "toggle" };
-const manifest = { name: "notes", title: "Notes", operations: [WRITE], settings: [QUIET] } as unknown as Manifest;
+const manifest = {
+  name: "notes",
+  author: AUTHOR,
+  title: "Notes",
+  operations: [WRITE],
+  settings: [QUIET],
+} as unknown as Manifest;
 const log = createLogger({ service: "test", commit: "a".repeat(40), env: "test", write: () => {} });
 
 let postgres: TestPostgres;
@@ -42,8 +50,7 @@ afterAll(() => postgres.stop());
 const values = new Map<string, Readonly<Record<string, object>>>();
 const memory = memoryData(values);
 const stored = async () => (await memory.read(ALICE, "notes")).values;
-let projected: boolean;
-/** Awaited by OpenFGA's stand-in once it has read its answer, and by the store before it makes an object and before it writes. */
+/** Awaited by the authorizer before its answer arrives, and by the store before it makes an object and before it writes. */
 let answering: () => Promise<void>;
 let creating: () => Promise<void>;
 let writing: () => Promise<void>;
@@ -53,7 +60,6 @@ beforeEach(async () => {
   await postgres.empty(database);
   await signUpAs((sql) => postgres.sql(database, sql), asUser(ALICE));
   values.clear();
-  projected = true;
   answering = nothing;
   creating = nothing;
   writing = nothing;
@@ -75,22 +81,22 @@ const data: PluginData = {
 const replica = (index: 0 | 1, plugin: (call: RunCall) => Promise<unknown> = async () => null) => {
   const { main, locks, installs } = pools[index] as (typeof pools)[number];
   const store = createPluginInstallations(main);
+  const catalog = { list: async () => [{ package: "p", manifest, backend: "b", ui: "u" }] };
+  const serialize: Serialize = (key, work) =>
+    withAdvisoryLock({ pool: locks, log }, LockNamespace.pluginData, key, work);
   const plugins = createPlugins({
-    catalog: { list: async () => [{ package: "p", manifest, backend: "b", ui: "u" }] },
+    catalog,
     packages: { file: async () => "module" },
     store,
-    projection: { project: async (_did, _plugin, state) => void (projected = state !== null) },
     runner: {
       timeoutMs: 5_000,
       run: async (_plugin, _module, _input, call) => ({ ok: true, value: await plugin(call) }),
     },
     authorizer: {
       may: async () => {
-        const answer = projected ? "allow" : "deny";
         await answering();
-        return answer;
+        return "allow";
       },
-      ready: async () => true,
     },
     core: {
       readProfile: async () => null,
@@ -103,11 +109,12 @@ const replica = (index: 0 | 1, plugin: (call: RunCall) => Promise<unknown> = asy
     blockedBy: async () => false,
     mayOpen: async () => "allow",
     data,
-    serialize: (key, work) => withAdvisoryLock({ pool: locks, log }, LockNamespace.pluginData, key, work),
+    serialize,
     serializeInstall: (key, work) => withAdvisoryLock({ pool: installs, log }, LockNamespace.pluginInstall, key, work),
   });
   const erased = createErasedMembers(main, { pool: locks, log }, (_did, work) => work(new AbortController().signal));
-  return { plugins, store, erased };
+  const storedValues = createStoredValues({ store, catalog, data, serialize });
+  return { plugins, storedValues, store, erased };
 };
 
 type Replica = ReturnType<typeof replica>;
@@ -131,7 +138,7 @@ const gate = () => {
 };
 
 const install = (store: ReturnType<typeof createPluginInstallations>) =>
-  store.save(asUser(ALICE), "notes", { enabled: true, operations: [WRITE] });
+  store.save(asUser(ALICE), "notes", { enabled: true, operations: [WRITE], author: AUTHOR });
 
 /** Waits until a session of this database waits for an advisory lock. */
 const someoneWaits = async () => {
@@ -165,7 +172,7 @@ test("a removal waits for a write already being made, then deletes it", async ()
   const removal = replica(1).plugins.remove(asUser(ALICE), "notes");
   await someoneWaits();
   written.open();
-  expect(await run).toEqual({ ok: true, value: { ok: true, value: undefined } });
+  expect(await run).toEqual({ ok: true, value: { ok: true, value: {} } });
   expect(await removal).toBe("removed");
   expect(await stored()).toEqual({});
 });
@@ -174,8 +181,9 @@ test.each([
   ["a plugin's", (app: Replica) => app.plugins.invoke(ALICE, "notes", null), { ok: false, error: "denied" }],
   [
     "the member's options as a",
-    (app: Replica) => app.plugins.saveSettings(ALICE, "notes", { quiet: true }),
-    "not_found",
+    async (app: Replica) =>
+      app.plugins.saveSettings(ALICE, "notes", (await app.store.get(ALICE, "notes"))?.version ?? "", { quiet: true }),
+    "changed",
   ],
 ] as const)(
   "%s first write whose lock was lost leaves no values, though it arrives after a removal and another install",
@@ -225,7 +233,7 @@ test("a write allowed before its member's erasure began stores nothing once the 
   await checked.reached;
   const other = replica(1);
   await other.erased.begin(ALICE);
-  await other.plugins.forget(ALICE);
+  await other.storedValues.forget(ALICE);
   checked.open();
   expect(await run).toEqual({ ok: true, value: { ok: false, error: "denied" } });
   expect(await stored()).toEqual({});

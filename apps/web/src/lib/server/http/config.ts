@@ -37,7 +37,8 @@ export const httpKitConfig = {
   HTTP_ALLOWED_HOSTS: withRule(list(str({ pattern: HOST_ENTRY })), (config) =>
     hostAllowed(new URL(String(config.ORIGIN)).hostname, config.HTTP_ALLOWED_HOSTS as readonly string[]),
   ),
-  SHUTDOWN_GRACE_MS: int({ min: 1000, max: 30000, default: 10000 }),
+  /** As long as the API gives its own requests, so web cuts off no answer the API still finishes. */
+  SHUTDOWN_GRACE_MS: int({ min: 1000, max: 30000, default: 20000 }),
   /** At least 5 s, so a route's last step, such as logout's token drop, keeps its reserve. */
   REQUEST_DEADLINE_MS: int({ min: 5000, max: 60000, default: 30000 }),
   /** Where the client address comes from: the edge's header, or the socket where there is no edge (admin). */

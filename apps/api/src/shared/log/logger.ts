@@ -9,7 +9,15 @@ const EVENTS = [
   "index.event_refused",
   "index.store_failed",
   "index.channel_open",
+  "index.channel_silent",
   "index.channel_closed",
+  // This process reads Tap's channel from now on, or no longer does (wiring/index-reader.ts).
+  "index.reader_on",
+  "index.reader_off",
+  "index.reader_failed",
+  // The index compared with a member's PDS: how many rows were wrong, or why it could not be compared.
+  "index.corrected",
+  "index.compare_failed",
   // Background graph reconciliation: counts and the number of a try only, never account IDs or private record contents.
   "graph.look_failed",
   "graph.sync_done",
@@ -110,6 +118,7 @@ const EVENTS = [
   // A PDS call: a 401 while the token set is still stored (not a logout), and a failure whose class
   // was not one of the expected ones. `kind` is the class name, never the message (it can carry a DID).
   "pds.401_with_live_set",
+  "pds.account_unread",
   "pds.unexpected",
   // A call the member's grant does not cover (a session from before the app asked for a permission). No field.
   "pds.scope_missing",
@@ -119,6 +128,9 @@ const EVENTS = [
   // A member's report that did not reach the moderation service: the failure's kind, and the transient code or the
   // XRPC error name and status as reason and status. No reporter, subject or text.
   "report.failed",
+  // A report that failed and whose claim could not be released (libs/valkey/report-once.ts): the same report, sent again
+  // within its window, is answered as sent and not forwarded. The error's class name as kind. No reporter or subject.
+  "report.claim_kept",
   // A community the member asked for that was not founded, or founded without unset's grant on it
   // (libs/atproto/group-host/provision.ts): the phase, the error's class name as kind, or the host's status. No DID.
   "community.found_failed",
@@ -129,20 +141,6 @@ const EVENTS = [
   // A revocation that failed when a grant ended (libs/atproto/oauth/grant.ts: the last browser's sign-out, a
   // refused callback's stray grant, or a lock or count that failed). `kind` is the class name. No DID.
   "oauth.revoke_failed",
-  // A fact the API wrote to OpenFGA (libs/openfga): the fact's kind, and its op (record, retract or forget) as
-  // phase. No DID, plugin, level or store id.
-  "authz.fact_changed",
-  // Recording an owner fact failed. `kind` is the error class. No DID, URL or store id.
-  "openfga.fact_failed",
-  // OpenFGA and Postgres compared (wiring/authz.ts, AUTHZ_MODE=compare): decisions both answered, those only OpenFGA
-  // was asked, and each difference with the action as kind and the two answers, OpenFGA's first, as reason. Counts only.
-  "authz.compared",
-  "authz.compare_skipped",
-  "authz.differs",
-  // Decisions that differ only because the page's level was copied and its record has not confirmed it yet.
-  "authz.compare_unverified",
-  // Postgres would allow what OpenFGA just denied: the action as kind, at most once a minute each.
-  "authz.wider",
   // Members' page levels in Postgres at each daily page sweep (wiring/page-job.ts), by kind: verified, unverified or missing.
   "authz.levels",
   "authz.levels_uncounted",
@@ -159,9 +157,6 @@ const EVENTS = [
   "plugin.leftovers_done",
   // The API could not queue an event about a member for their plugins (modules/plugins/events.ts raiseFor). No member.
   "plugin.event_raise_failed",
-  // A failed install whose earlier record or its tuples could not be put back (modules/plugins install). No member or
-  // plugin.
-  "plugin.install_rollback_failed",
   // Deleting an account stopped part-way (modules/account/erasure.ts): the step that did not finish as reason (chat,
   // rows, grant or facts) only. No DID, user id or localpart.
   "account.erase_incomplete",
@@ -217,7 +212,6 @@ const EVENTS = [
   "sign_in.inbox_failed",
   "sign_in.account_check_failed",
   "sign_in.page_sync_failed",
-  "sign_in.plugin_sync_failed",
   "graph.untell_failed",
   "graph.pending_failed",
   "graph.requeue_failed",

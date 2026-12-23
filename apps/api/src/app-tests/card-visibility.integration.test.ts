@@ -130,6 +130,7 @@ const world = (pageLevel?: string) => {
     narrowings,
     withdraw: async () => true,
     now: () => NOW,
+    held: () => true,
   });
   return { open, closed, moves };
 };

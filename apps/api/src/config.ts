@@ -4,8 +4,8 @@
 import { authSecretsFile } from "./libs/auth/secrets.ts";
 import { ed25519KeyFile } from "./libs/chat-server/index.ts";
 import { LOCAL_PLC_ORIGIN } from "./libs/egress/index.ts";
-import { openFgaFields } from "./libs/openfga/index.ts";
 import { indexerPoolFields, poolFields, postgresFields, postgresFieldsAs } from "./libs/postgres/config.ts";
+import { KNOWS_DELETED_RECORDS } from "./libs/postgres/deleted-records.ts";
 import { sealFields } from "@unset-sh/seal";
 import {
   type Config,
@@ -14,7 +14,6 @@ import {
   int,
   isDevOrTest,
   list,
-  oneOf,
   optionalSecretFile,
   optionalStr,
   optionalUrl,
@@ -150,19 +149,20 @@ const chatMediaHolds = (config: Readonly<Record<string, unknown>>): boolean => {
   const set = [config.CHAT_MEDIA_URL, config.CHAT_MEDIA_ACCESS_KEY, config.CHAT_MEDIA_SECRET_KEY];
   return set.every((value) => (value === undefined) === (config.CHAT_SERVER_URL === undefined));
 };
+/**
+ * The runner switches plugins on and needs the package store and the stored values, each with its key: without the
+ * latter, removing a plugin could not delete what it kept. Without the runner both may stay: what plugins stored is
+ * still exported and erased.
+ */
 const pluginsHold = (config: Readonly<Record<string, unknown>>): boolean => {
-  const set = [
-    config.PLUGIN_RUNNER_URL,
-    config.PLUGIN_STORE_URL,
-    config.PLUGIN_STORE_ACCESS_KEY,
-    config.PLUGIN_STORE_SECRET_KEY,
-  ];
-  return set.every((value) => value === undefined) || set.every((value) => value !== undefined);
+  const store = [config.PLUGIN_STORE_ACCESS_KEY, config.PLUGIN_STORE_SECRET_KEY];
+  const values = [config.PLUGIN_DATA_ACCESS_KEY, config.PLUGIN_DATA_SECRET_KEY];
+  const has = (keys: readonly unknown[]) => keys.every((key) => key !== undefined);
+  const none = (keys: readonly unknown[]) => keys.every((key) => key === undefined);
+  if (![store, values].every((keys) => has(keys) || none(keys))) return false;
+  if (config.PLUGIN_STORE_URL === undefined && (has(store) || has(values))) return false;
+  return config.PLUGIN_RUNNER_URL === undefined || (has(store) && has(values));
 };
-/** The API's key to plugins' stored values: both or neither, and only with the package store, whose RustFS it uses. */
-const pluginDataHolds = (config: Readonly<Record<string, unknown>>): boolean =>
-  (config.PLUGIN_DATA_ACCESS_KEY === undefined) === (config.PLUGIN_DATA_SECRET_KEY === undefined) &&
-  (config.PLUGIN_DATA_ACCESS_KEY === undefined || config.PLUGIN_STORE_URL !== undefined);
 /** A raw Ed25519 public key, base64url: 32 bytes are 43 characters. */
 const rawPublicKey = optionalStr({ pattern: /[A-Za-z0-9_-]{43}/ });
 /** Our Ozone and its moderation DID, which the picture check trusts labels from: both or neither. */
@@ -247,6 +247,33 @@ const chatFields = {
   CHAT_MEDIA_SECRET_KEY: withRule(optionalSecretFile({ minBytes: 8 }), chatMediaHolds),
 };
 
+/** Tap's admin password. Tap's entrypoint (deploy/services/atproto) accepts the same files. */
+const tapPassword = (config: Readonly<Record<string, unknown>>): boolean =>
+  /^[0-9A-Fa-f]{64}$/.test((config.TAP_ADMIN_PASSWORD as Secret).reveal());
+
+/** Reading Tap's channel in the API: all three or none. */
+const tapHolds = (config: Readonly<Record<string, unknown>>): boolean => {
+  const given = [config.TAP_URL, config.TAP_ADMIN_PASSWORD, config.PG_INDEXER_PASSWORD];
+  return given.every((value) => value === undefined) || given.every((value) => value !== undefined);
+};
+
+/**
+ * The API as the reader of Tap's channel (wiring/public-index.ts), in place of the process src/indexer.ts. Refused as
+ * long as the index does not know what was deleted (libs/postgres/deleted-records.ts).
+ */
+const publicIndexFields = {
+  TAP_URL: withRule(
+    optionalUrl({ protocols: ["http:", "https:"] }),
+    (config) => tapHolds(config) && (config.TAP_URL === undefined || KNOWS_DELETED_RECORDS),
+  ),
+  TAP_ADMIN_PASSWORD: withRule(
+    { ...optionalSecretFile({ minBytes: 64 }), allowed: "64 hexadecimal characters" },
+    (config) => tapHolds(config) && (config.TAP_ADMIN_PASSWORD === undefined || tapPassword(config)),
+  ),
+  PG_INDEXER_USER: str({ pattern: /[a-z_][a-z0-9_]{0,62}/, default: "indexer" }),
+  PG_INDEXER_PASSWORD: withRule(optionalSecretFile({ minBytes: 16 }), tapHolds),
+};
+
 export const backendConfig = defineEntrypointConfig("backend", {
   ...postgresFields,
   ...poolFields,
@@ -255,14 +282,9 @@ export const backendConfig = defineEntrypointConfig("backend", {
   PG_AUTH_PASSWORD: secretFile({ minBytes: 16 }),
   PG_AUTH_POOL_MAX: int({ min: 1, max: 20, default: 5 }),
   /** The leases' own pool (work-lease.ts), in short queries, so asking for one never waits behind other queries. */
-  LOCK_POOL_MAX: int({ min: 1, max: 20, default: 4 }),
+  LOCK_POOL_MAX: int({ min: 1, max: 20, default: 3 }),
+  ...publicIndexFields,
   ...sealFields,
-  ...openFgaFields,
-  /**
-   * Who decides who may do what: `postgres`; `openfga`, to go back; or `compare`, where OpenFGA decides and the answers
-   * Postgres would give are counted beside it (`authz.differs`). Both keep getting their facts whatever this says.
-   */
-  AUTHZ_MODE: oneOf(["openfga", "compare", "postgres"], { default: "postgres" }),
   /**
    * Better Auth's versioned secrets, current first (libs/auth/secrets.ts): the current signs session tokens and
    * encrypts, the rest still decrypt. A new current version signs every member out.
@@ -326,7 +348,9 @@ export const backendConfig = defineEntrypointConfig("backend", {
   MAIL_FROM: withRule(optionalStr({ pattern: MAIL_FROM }), mailHolds),
   /**
    * The plugin runner (apps/plugin-runner), the package store (RustFS bucket plugin-packages) with the API's read-only
-   * key, and the packages Core offers, each by the SHA-256 of its index. All four or none; unset, no plugin is offered.
+   * key, and the packages Core offers, each by the SHA-256 of its index. The runner needs the store and the key below. To
+   * switch plugins off, unset PLUGIN_RUNNER_URL alone: without the keys, the account of a member with a plugin can be
+   * neither exported nor fully erased.
    */
   PLUGIN_RUNNER_URL: withRule(optionalUrl({ protocols: ["http:"] }), pluginsHold),
   PLUGIN_STORE_URL: withRule(optionalUrl({ protocols: ["http:", "https:"] }), pluginsHold),
@@ -334,10 +358,10 @@ export const backendConfig = defineEntrypointConfig("backend", {
   PLUGIN_STORE_SECRET_KEY: withRule(optionalSecretFile({ minBytes: 8 }), pluginsHold),
   /**
    * The API's key to plugins' stored values (RustFS bucket plugin-data, deploy/services/rustfs/plugin-data), at
-   * PLUGIN_STORE_URL. Both or neither; unset, a plugin's storage calls answer `unavailable`.
+   * PLUGIN_STORE_URL. Both or neither. They stay set while plugins are switched off.
    */
-  PLUGIN_DATA_ACCESS_KEY: withRule(optionalSecretFile({ minBytes: 3 }), pluginDataHolds),
-  PLUGIN_DATA_SECRET_KEY: withRule(optionalSecretFile({ minBytes: 8 }), pluginDataHolds),
+  PLUGIN_DATA_ACCESS_KEY: withRule(optionalSecretFile({ minBytes: 3 }), pluginsHold),
+  PLUGIN_DATA_SECRET_KEY: withRule(optionalSecretFile({ minBytes: 8 }), pluginsHold),
   PLUGIN_PACKAGES: list(str({ pattern: /^[0-9a-f]{64}$/ }), { default: [] }),
   SPACE_NOTIFY_KEY: optionalSecretFile({ minBytes: 32 }),
   /** Our SearXNG (deploy/services/searxng), inside the stack. Unset, web search answers `search_unavailable`. */
@@ -366,10 +390,7 @@ export type BackendConfig = Config<typeof backendConfig.fields>;
 export const indexerConfig = defineEntrypointConfig("indexer", {
   /** Tap's HTTP and WebSocket base, http://tap:2480 on the internal network. */
   TAP_URL: url({ protocols: ["http:", "https:"] }),
-  /** Tap's admin password, sent as basic auth. Tap's entrypoint (deploy/services/atproto) accepts the same files. */
-  TAP_ADMIN_PASSWORD: withRule({ ...secretFile({ minBytes: 64 }), allowed: "64 hexadecimal characters" }, (config) =>
-    /^[0-9A-Fa-f]{64}$/.test((config.TAP_ADMIN_PASSWORD as Secret).reveal()),
-  ),
+  TAP_ADMIN_PASSWORD: withRule({ ...secretFile({ minBytes: 64 }), allowed: "64 hexadecimal characters" }, tapPassword),
   ...postgresFieldsAs("indexer"),
   ...indexerPoolFields,
   /** The image's health probe: plain HTTP on 127.0.0.1 inside the container (server-kit `probeAnswer`). */

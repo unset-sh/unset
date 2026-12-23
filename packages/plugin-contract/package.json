@@ -19,6 +19,7 @@
   },
   "license": "MIT",
   "dependencies": {
+    "@atproto/lex-schema": "catalog:",
     "@unset-sh/lexicons": "workspace:*"
   },
   "repository": {

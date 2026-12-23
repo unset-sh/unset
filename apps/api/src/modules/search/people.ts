@@ -3,8 +3,11 @@
 import { type Did, type HandleNames, type HandleVerdict, namesOf } from "../../shared/identity/index.ts";
 import { chosenAvatar, readField } from "../../shared/records/profile.ts";
 
-/** A row the index proposes: the account and its profile record. The index's own handle finds it, and is never shown. */
-export type PersonCandidate = { readonly did: Did; readonly value: unknown };
+/**
+ * A row the index proposes: the account and its profile record. The index's own handle finds it, and is never shown.
+ * `byHandle`: only that handle holds the words searched for, and the account may have changed it since.
+ */
+export type PersonCandidate = { readonly did: Did; readonly value: unknown; readonly byHandle: boolean };
 
 export type Person = HandleNames & {
   readonly did: string;
@@ -14,8 +17,15 @@ export type Person = HandleNames & {
   readonly avatar?: string;
 };
 
+/**
+ * Whether the words still find this candidate. One found by the indexed handle alone needs a handle that verifies now
+ * and holds them: a name they gave up must not lead to them, so one that cannot be asked for finds nobody either.
+ */
+export const isStillFound = (row: PersonCandidate, words: string | null, handle: HandleVerdict): boolean =>
+  !row.byHandle || (handle.status === "verified" && handle.handle.includes((words ?? "").toLowerCase()));
+
 /** The candidate's public basics, each only when the lexicon allows it, and their handle only when it verifies. */
-export function personOf(row: PersonCandidate, handle: HandleVerdict): Person {
+export function personOf(row: Omit<PersonCandidate, "byHandle">, handle: HandleVerdict): Person {
   const displayName = readField("displayName", row.value);
   const description = readField("description", row.value);
   const avatar = chosenAvatar(row.value);

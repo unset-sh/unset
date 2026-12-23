@@ -17,8 +17,8 @@ import { twoFactor } from "better-auth/plugins/two-factor";
 import { inArray, like, or } from "drizzle-orm";
 import { CONSENT_SCOPES } from "../../modules/agents/contracts.ts";
 import type { Fetch } from "../egress/index.ts";
-import type { AuthzFacts } from "../../shared/authz/index.ts";
 import { type Did, parseDid } from "../../shared/identity/index.ts";
+import { StoreError } from "../../shared/store-error.ts";
 import type { Secret } from "@unset-sh/server-kit";
 import type { Logger } from "../../shared/log/index.ts";
 import type { Grant } from "../atproto/oauth/grant.ts";
@@ -123,8 +123,6 @@ export type AuthOptions = {
   /** Web's origin, the one trusted origin: a request that carries a cookie must come from it. */
   readonly webOrigin: string;
   readonly grant: Grant;
-  /** Where a sign-in records that the member owns their profile and account (shared/authz). */
-  readonly facts: Pick<AuthzFacts, "recordProfileOwner" | "recordAccountOwner">;
   /**
    * Erases everything unset.sh keeps about a user but the user row itself (user-erasure.ts), before Better Auth deletes
    * it. Throws when a step did not finish; the user then stays, and the retry finishes it.
@@ -249,7 +247,7 @@ export function createAuth(options: AuthOptions) {
         allowDynamicClientRegistration: false,
       }),
       cimd({ fetchClientMetadataResource: options.clientMetadataFetch, metadataProfile: "mcp-2026-07-28" }),
-      atproto(options.grant, options.facts, options.returned, options.deleting, options.log),
+      atproto(options.grant, options.returned, options.deleting, options.log),
       // Passkeys and security keys (WebAuthn) with web's host as relying party. Every use asks for user verification,
       // so a passkey alone is two factors; a key that cannot verify its user is refused. Discoverable.
       // An authenticator app (TOTP) and backup codes as further ways to confirm, reached only through `auth.api`
@@ -298,3 +296,39 @@ const registrationExtensions = { credProps: true, prf: {} };
 export const PASSKEY_ALGORITHMS = [-8, -7, -257];
 
 export type Auth = ReturnType<typeof createAuth>;
+
+/**
+ * The caller's session, or null when there is none. Always read from the database, so one that ended elsewhere is seen
+ * on the next request. Throws StoreError when the database cannot say, which is not "no session": Better Auth 1.7.30
+ * answers whatever its adapter threw with a server error of its own (dist/api/routes/session.mjs, `getSession`).
+ */
+export async function readSession(auth: Auth, headers: Headers) {
+  try {
+    return await auth.api.getSession({ headers, query: { disableCookieCache: true } });
+  } catch (error) {
+    if (error instanceof APIError && error.status === "INTERNAL_SERVER_ERROR") {
+      throw new StoreError("store.unavailable", { cause: error });
+    }
+    throw error;
+  }
+}
+
+/** The codes Better Auth 1.7.30 and its plugins refuse a call with when they found no session. */
+const SESSIONLESS = new Set<unknown>(["UNAUTHORIZED", "SESSION_REQUIRED", "INVALID_TWO_FACTOR_COOKIE"]);
+
+/**
+ * Runs a Better Auth call that finds the caller's session for itself. When its own read fails it says there is none
+ * (dist/api/routes/session.mjs, `getSessionFromCtx`), which would sign the member out while the database is away. So
+ * that refusal stands only once the database says so too; otherwise this throws StoreError.
+ */
+export async function asCaller<T>(auth: Auth, headers: Headers, call: () => Promise<T>): Promise<T> {
+  try {
+    return await call();
+  } catch (error) {
+    const refused = error instanceof APIError && SESSIONLESS.has((error.body as { code?: unknown } | undefined)?.code);
+    if (refused && (await readSession(auth, headers)) !== null) {
+      throw new StoreError("store.unavailable", { cause: error });
+    }
+    throw error;
+  }
+}

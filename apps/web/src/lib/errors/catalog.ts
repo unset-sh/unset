@@ -12,6 +12,7 @@ export const ERROR_CODES = {
   "http.misdirected": { status: 421, public: true },
   "http.rate_limited": { status: 429, public: true },
   "http.deadline": { status: 503, public: true },
+  "http.outcome_unknown": { status: 503, public: true },
   "csrf.denied": { status: 403, public: true },
   "login.attempt_missing": { status: 403, public: true },
   "internal.error": { status: 500, public: true },
@@ -162,6 +163,7 @@ export const ERROR_CODES = {
   "plugins.not_found": { status: 404, public: true },
   "plugins.not_requested": { status: 400, public: true },
   "plugins.author_changed": { status: 409, public: true },
+  "plugins.removal_unfinished": { status: 409, public: true },
   "plugins.forbidden": { status: 403, public: true },
   "plugins.unavailable": { status: 503, public: true },
   "agents.expired": { status: 400, public: true },
@@ -171,6 +173,7 @@ export const ERROR_CODES = {
   "plugins.not_removed": { status: 503, public: true },
   "plugins.sign_in_again": { status: 403, public: true },
   "plugins.setting_invalid": { status: 400, public: true },
+  "plugins.settings_changed": { status: 409, public: true },
   "plugins.settings_full": { status: 400, public: true },
   "plugins.settings_unavailable": { status: 503, public: true },
   // Deleting the unset.sh account (Settings › Account).

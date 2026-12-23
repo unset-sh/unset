@@ -1,7 +1,7 @@
 // A Core for a plugin's own tests and the dev runner: it answers every operation as Core does for one member, from
 // memory, checking each input against its lexicon. What it does not model: other members' profiles, the hourly
 // notice and bookmark windows (it counts each for the whole fake), bookmarks the member saved themselves, Core's
-// bookmark keys (its own are stable but not the lexicon's hash) and OpenFGA. Past the calls a run may make it answers
+// bookmark keys (its own are stable but not the lexicon's hash) and who decides permissions. Past the calls a run may make it answers
 // `denied`, as Core does.
 import {
   type Input,
@@ -18,7 +18,7 @@ export type FakeProfile = { readonly did: string; readonly displayName?: string;
 
 export type FakeCoreOptions = {
   readonly manifest: Manifest;
-  /** What the member granted: every operation the manifest declares by default. */
+  /** What the member granted: nothing by default, so a test says what its plugin was allowed. */
   readonly granted?: readonly OperationName[];
   readonly profile?: FakeProfile;
   readonly stored?: Readonly<Record<string, object>>;
@@ -45,7 +45,7 @@ const refuse = (error: Exclude<OperationResult, { ok: true }>["error"]): Operati
 
 export function fakeCore(options: FakeCoreOptions) {
   const { manifest } = options;
-  const granted = new Set(options.granted ?? manifest.operations);
+  const granted = new Set(options.granted);
   const profile = options.profile ?? EXAMPLE_PROFILE;
   const stored = new Map<string, object>(Object.entries(options.stored ?? {}));
   const notices: FakeNotice[] = [];
@@ -79,7 +79,7 @@ export function fakeCore(options: FakeCoreOptions) {
         if (body === null || typeof body.value !== "object" || body.value === null) return refuse("invalid");
         const before = stored.get(body.key);
         stored.set(body.key, structuredClone(body.value));
-        if (size() <= LIMITS.storedBytes) return { ok: true, value: undefined };
+        if (size() <= LIMITS.storedBytes) return { ok: true, value: {} };
         if (before === undefined) stored.delete(body.key);
         else stored.set(body.key, before);
         return refuse("too_large");
@@ -92,7 +92,7 @@ export function fakeCore(options: FakeCoreOptions) {
         if (body === null) return refuse("invalid");
         if (notices.length >= LIMITS.noticesPerHour) return refuse("rate_limited");
         notices.push(body);
-        return { ok: true, value: undefined };
+        return { ok: true, value: {} };
       }
       case "sh.unset.plugin.bookmark.add": {
         const body = parseInput(operation, input);
@@ -128,7 +128,7 @@ export function fakeCore(options: FakeCoreOptions) {
       case "sh.unset.plugin.bookmark.remove": {
         const body = parseInput(operation, input);
         if (body === null) return refuse("invalid");
-        return bookmarks.delete(body.key) ? { ok: true, value: undefined } : refuse("not_found");
+        return bookmarks.delete(body.key) ? { ok: true, value: {} } : refuse("not_found");
       }
     }
   };

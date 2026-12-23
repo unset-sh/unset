@@ -15,7 +15,7 @@ import { createSpaceReader, onePerCall, type SpaceReaderOptions } from "../libs/
 import { libraryFetch } from "../libs/egress/index.ts";
 import { createAccessEnded } from "../libs/postgres/access-ended.ts";
 import { createGraphDue } from "../libs/postgres/graph-due.ts";
-import { LockNamespace, lockOn } from "../libs/postgres/lock.ts";
+import { LockNamespace, lockOn, REQUEST_QUEUE_MS } from "../libs/postgres/lock.ts";
 import { createMembers } from "../libs/postgres/members.ts";
 import type { Did } from "../shared/identity/index.ts";
 import { createGraph } from "../modules/graph/graph.ts";
@@ -48,7 +48,7 @@ export function wireGraph(deps: GraphDeps, chatBlocks: ChatAccounts["chatBlocks"
     log,
     pool,
     graphLockPool,
-    graphJobLockPool,
+    memberServerLockPool,
     pdsCall,
     guard,
     notificationStore,
@@ -113,7 +113,9 @@ export function wireGraph(deps: GraphDeps, chatBlocks: ChatAccounts["chatBlocks"
   };
   // One change at a time to whom a member follows, admits or blocks, in every process, their preferences included. No
   // host refuses such a write because it comes late, so the lock is one that a paused process keeps.
-  const lease = createPageLease(lockOn({ pool: graphLockPool, log }, LockNamespace.graph));
+  const lease = createPageLease(
+    lockOn({ pool: graphLockPool, log }, LockNamespace.graph, { queueMs: REQUEST_QUEUE_MS }),
+  );
   const leasedCall = underLease(pdsCall, lease);
   const graph = createGraph({
     ...ports,
@@ -128,7 +130,7 @@ export function wireGraph(deps: GraphDeps, chatBlocks: ChatAccounts["chatBlocks"
       graphDue,
       notified: spaceNotify !== undefined,
       ports: (lease) => ({ ...ports, ...memberSpaces(underLease(pdsCall, lease), log) }),
-      hold: lockOn({ pool: graphJobLockPool, log }, LockNamespace.graph),
+      hold: lockOn({ pool: memberServerLockPool, log }, LockNamespace.graph),
       memberUser,
       pdsOf: (did) => identity.pdsOf(did),
     },
@@ -197,7 +199,7 @@ type GraphDeps = Pick<
   | "log"
   | "pool"
   | "graphLockPool"
-  | "graphJobLockPool"
+  | "memberServerLockPool"
   | "pdsCall"
   | "guard"
   | "notificationStore"

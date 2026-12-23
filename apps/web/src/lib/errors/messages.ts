@@ -15,6 +15,7 @@ export const ERROR_MESSAGES: Record<PublicCode, string> = {
   "http.misdirected": "That request reached the wrong address.",
   "http.rate_limited": "Too many tries. Wait a moment and try again.",
   "http.deadline": "That took too long. Try again.",
+  "http.outcome_unknown": "That took too long, so we can't tell yet whether it went through. Reload the page to see.",
   "csrf.denied": "The form expired or came from another site. Reload the page and try again.",
   "login.attempt_missing": "Open the sign-in page again, with cookies allowed, and try once more.",
   "internal.error": "Something went wrong on our side.",
@@ -153,6 +154,8 @@ export const ERROR_MESSAGES: Record<PublicCode, string> = {
   "plugins.not_found": "That plugin is not installed, or is no longer offered.",
   "plugins.not_requested": "That plugin did not ask for that permission.",
   "plugins.author_changed": "That plugin now comes from another author. Check what it may do, then add it again.",
+  "plugins.removal_unfinished":
+    "Removing this plugin has not finished, so your permissions were not saved and it stays off. Remove it again, or choose to add it again.",
   "plugins.forbidden": "You can't change plugins from this session.",
   "plugins.unavailable": "Plugins can't be reached right now. Try again.",
   "agents.expired": "This request has expired or was already answered. Start connecting again from the app.",
@@ -164,6 +167,8 @@ export const ERROR_MESSAGES: Record<PublicCode, string> = {
   "plugins.sign_in_again":
     "To add a plugin or give it more permissions, sign out and sign in again, then come back within ten minutes.",
   "plugins.setting_invalid": "One of the options is not a value this plugin takes. Check them and save again.",
+  "plugins.settings_changed":
+    "This plugin was added again or changed since you opened this page, so your options were not saved. Reload the page and check them.",
   "plugins.settings_full": "This plugin has stored as much as it may for you, so your options could not be saved.",
   "plugins.settings_unavailable": "This plugin's options can't be read or saved right now. Try again.",
   "account.changed":

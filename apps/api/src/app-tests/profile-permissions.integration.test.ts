@@ -1,9 +1,9 @@
 // Who sees what of a member's page, and who may use a member's own routes, through the internal API: real sessions and
-// the AppView index in Postgres, the decisions of OpenFGA and of Postgres, which must be the same, and the pages the real publishing leaves in each space. Only the
-// network stands in: the DID directory, the owner's PDS, and the space hosts, which admit whoever `ADMITTED` names.
-// Fails, never skips, without Postgres and OpenFGA.
+// the AppView index in Postgres, the decisions made there, and the pages the real publishing leaves in each space. Only the network stands in: the DID
+// directory, the owner's PDS, and the space hosts, which admit whoever `ADMITTED` names. Fails, never skips, without
+// Postgres.
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { type AuthzFacts, type Authorizer, principalOf, type ProfileVisibility } from "../shared/authz/index.ts";
+import { type Authorizer, principalOf, type ProfileVisibility } from "../shared/authz/index.ts";
 import { createPublicPages, type PublicPages } from "../shared/authz/public-page.ts";
 import { type Did, parseDid } from "../shared/identity/index.ts";
 import { asUser } from "../shared/identity/test-user.ts";
@@ -29,7 +29,6 @@ import { spaceHost } from "../libs/atproto/space-host.fake.ts";
 import { createSpaceReader, type SpaceReaderOptions } from "../libs/atproto/space-reader.ts";
 import { createPublicProfiles } from "../libs/atproto/public-profile.ts";
 import { startTestMembers } from "../libs/auth/test-members.ts";
-import { startTestOpenFga } from "../libs/openfga/test-store.ts";
 import { createAppviewIndex } from "../libs/postgres/appview-index.ts";
 import { createErasedMembers } from "../libs/postgres/erased-members.ts";
 import { createDiscoverabilityStore } from "../libs/postgres/discoverability-store.ts";
@@ -197,7 +196,7 @@ const OUTSIDER = did("outsider");
 const ERASED = did("erased");
 /** Erased as well, and then a level was recorded by work that began before the erasure. */
 const ERASED_LATE = did("erasedlate");
-/** Erased and back, by what their page's record still says; OpenFGA got that level again from work that was late. */
+/** Erased and back, by what their page's record still says, which was held for them before it. */
 const RETURNED = {
   public: did("backpublic"),
   "signed-in": did("backsigned"),
@@ -271,17 +270,14 @@ const audiences = new Map<Did, Record<Audience, ReturnType<typeof memoryRepo>>>(
 
 let postgres: TestPostgres;
 let members: Awaited<ReturnType<typeof startTestMembers>>;
-let fga: Awaited<ReturnType<typeof startTestOpenFga>>;
 let pool: Pool;
 /** A database nothing answers for. */
 let unreachable: Pool;
 let index: ReturnType<typeof createAppviewIndex>;
 
-/** Who decides. Every answer is asked of both. */
-const DECIDERS = ["OpenFGA", "Postgres"] as const;
-type Decider = (typeof DECIDERS)[number];
 type Deciding = { readonly authorizer: Authorizer; readonly publicPages: PublicPages };
-let deciders: Record<Decider, { readonly up: Deciding; readonly down: Deciding }>;
+/** Who decides: Postgres; without the authorizer's answers alone; or with the whole database away. */
+let deciding: Record<"up" | "no decision" | "down", Deciding>;
 const tokens = new Map<Did, string>();
 /** The records a member's PDS serves, by path; it answers for no other member. */
 const served = new Map<Did, ReadonlyMap<string, unknown>>();
@@ -323,11 +319,11 @@ async function indexRepo(owner: Did, records: ReadonlyMap<string, unknown>): Pro
   for (const [path, value] of records) await indexed(owner, path.split("/")[0] ?? "", value, path.split("/")[1]);
 }
 
-/** What stands behind the API for one test: who decides, and an outage of that, the viewer's own grant, or the blocks. */
-type Outage = { by?: Decider; authorizer?: boolean; viewerGrant?: boolean; blocks?: boolean };
+/** What stands behind the API for one test, by what is away: the database decisions are made from, the viewer's own grant, or the blocks. */
+type Outage = { authorizer?: boolean; viewerGrant?: boolean; blocks?: boolean };
 
 function api(outage: Outage = {}, ports: Parameters<typeof testDeps>[0] = {}) {
-  const { authorizer, publicPages } = deciders[outage.by ?? "Postgres"][outage.authorizer ? "down" : "up"];
+  const { authorizer, publicPages } = deciding[outage.authorizer ? "down" : "up"];
   const { sessions } = members;
   return internalApi(
     testDeps({
@@ -420,18 +416,15 @@ const ask = async (
   return { status: response.status, body };
 };
 
-/** What a request for `owner`'s page shows `viewer`, which is the same whoever decides. */
-async function seen(owner: Did, viewer: Did | null, outage: Outage = {}, query = "") {
-  const [onOpenFga, onPostgres] = await Promise.all(
-    DECIDERS.map((by) => seenBy(owner, viewer, { ...outage, by }, query)),
-  );
-  expect({ Postgres: onPostgres }).toEqual({ Postgres: onOpenFga });
-  return onPostgres;
-}
-
-/** Its cards by name, that it is kept from them, or the refusal. */
-async function seenBy(owner: Did, viewer: Did | null, outage: Outage, query: string) {
-  const { status, body } = await ask(`/users/${owner}/profile${query}`, viewer, outage);
+/** What a request for `owner`'s page shows `viewer`: its cards by name, that it is kept from them, or the refusal. */
+async function seen(
+  owner: Did,
+  viewer: Did | null,
+  outage: Outage = {},
+  query = "",
+  ports: Parameters<typeof testDeps>[0] = {},
+) {
+  const { status, body } = await ask(`/users/${owner}/profile${query}`, viewer, outage, {}, ports);
   if (status !== 200) return `${status} ${String(body.code)}`;
   const cards = (body.cards as { text: string }[]).map((card) => card.text).toSorted();
   return body.restricted === true && cards.length === 0 ? NOTHING : cards;
@@ -445,7 +438,6 @@ beforeAll(async () => {
   pool = await postgres.connectAs(database, "backend");
   index = createAppviewIndex(pool);
   members = await startTestMembers(postgres, database, WEB_ORIGIN);
-  fga = await startTestOpenFga(fetch);
   const log = createLogger({ service: "backend", commit: "0".repeat(40), env: "test", write: () => undefined });
   unreachable = createPool({
     connection: { ...(await postgres.connectionAs(database, "backend")), port: 9 },
@@ -454,48 +446,26 @@ beforeAll(async () => {
     connectTimeoutS: 1,
   });
   /** As wiring/authz.ts puts them together. */
-  const deciding = (authorizer: Authorizer, database: Pool, recorded: Authorizer): Deciding => ({
+  const together = (authorizer: Authorizer, database: Pool): Deciding => ({
     authorizer,
-    publicPages: createPublicPages({ authorizer, standings: createStandings(database, 2_000), recorded }),
+    publicPages: createPublicPages({ authorizer, standings: createStandings(database, 2_000) }),
   });
-  const { access, down } = fga;
-  deciders = {
-    OpenFGA: {
-      up: deciding(access.authorizer, pool, access.authorizer),
-      down: deciding(down.authorizer, pool, down.authorizer),
-    },
-    Postgres: {
-      up: deciding(createPostgresAuthorizer({ pool, log, timeoutMs: 2_000 }), pool, access.authorizer),
-      down: deciding(createPostgresAuthorizer({ pool: unreachable, log }), unreachable, access.authorizer),
-    },
+  const away = createPostgresAuthorizer({ pool: unreachable, log });
+  deciding = {
+    up: together(createPostgresAuthorizer({ pool, log, timeoutMs: 2_000 }), pool),
+    "no decision": together(away, pool),
+    down: together(away, unreachable),
   };
   const levels = createProfileLevels(pool);
   const recordLevel = async (owner: Did, level: ProfileVisibility) =>
-    facts.recordProfileVisibility(owner, level, await facts.readingNow());
-  // Each decider's facts, as wiring/authz.ts records them.
-  const facts: AuthzFacts = {
-    ...fga.access.facts,
-    readingNow: () => levels.readingNow(),
-    async recordProfileVisibility(owner, level, readAt) {
-      await levels.record(owner, level, readAt);
-      await fga.access.facts.recordProfileVisibility(owner, level);
-    },
-    async forgetMember(owner) {
-      await levels.forgetMember(owner);
-      await fga.access.facts.forgetMember(owner);
-    },
-  };
+    levels.record(owner, level, await levels.readingNow());
   const signedIn = [
     ...[...Object.values(VIEWERS), ...Object.values(OWNERS), REVOKED, ENDED],
     ...[NO_PAGE, NO_LEVEL, ERASED, ERASED_LATE, ...Object.values(RETURNED), ...Object.values(DELETED)],
     ...Object.values(REMADE),
     ...[...Object.values(STRICTER), MISPLACED, HALF_MOVED, ...Object.values(INACTIVE)],
   ];
-  for (const member of signedIn) {
-    tokens.set(member, await members.signIn(member));
-    await facts.recordProfileOwner(member);
-    await facts.recordAccountOwner(member);
-  }
+  for (const member of signedIn) tokens.set(member, await members.signIn(member));
   for (const level of LEVELS) {
     const stored = level === "a level unset does not know" ? "everyone" : level;
     await savePage(OWNERS[level], stored);
@@ -531,19 +501,17 @@ beforeAll(async () => {
     await recordLevel(erased, "public");
     await sql.run(`INSERT INTO app.erased_member (did) VALUES ('${erased}');
       DELETE FROM app.oauth_session WHERE did = '${erased}'`);
-    await facts.forgetMember(erased);
+    await levels.forgetMember(erased);
   }
   await recordLevel(ERASED_LATE, "public");
   const erasures = createErasedMembers(pool, { pool, log }, (_did, work) => work(new AbortController().signal));
   for (const [name, back] of Object.entries(RETURNED)) {
     await savePage(back, name);
-    const level = authzLevel(readVisibility({ visibility: name }));
-    await recordLevel(back, level);
+    await recordLevel(back, authzLevel(readVisibility({ visibility: name })));
     await sql.run(`INSERT INTO app.erased_member (did) VALUES ('${back}')`);
-    await facts.forgetMember(back);
+    await levels.forgetMember(back);
     await erasures.returned(back, false);
     await sql.run(`SELECT app.come_back('${back}')`);
-    await fga.access.facts.recordProfileVisibility(back, level);
   }
   // Their PDS ended unset's grant with the account, so only their records can still show them.
   for (const owner of Object.values(INACTIVE)) await sql.run(`DELETE FROM app.oauth_session WHERE did = '${owner}'`);
@@ -640,12 +608,11 @@ describe("a page with something missing", () => {
   test.each([
     ["a public page nobody here owns", UNCLAIMED, NOTHING],
     ["an erased member's page, its level recorded late", ERASED_LATE, "404 not_found"],
-  ] as const)("%s reaches nobody, though OpenFGA alone would open it", async (_what, owner, answer) => {
+  ] as const)("%s reaches nobody", async (_what, owner, answer) => {
     const resource = { kind: "profile", id: owner } as const;
     for (const viewer of [null, ...Object.values(VIEWERS)]) {
       const asker = principalOf(viewer === null ? null : { did: viewer });
-      expect(await deciders.OpenFGA.up.authorizer.may(asker, "read", resource)).toBe("allow");
-      expect(await deciders.Postgres.up.authorizer.may(asker, "read", resource)).toBe("deny");
+      expect(await deciding.up.authorizer.may(asker, "read", resource)).toBe("deny");
       expect(await seen(owner, viewer)).toBe(answer);
     }
   });
@@ -836,6 +803,7 @@ describe("cards the public repo holds for fewer people", () => {
         narrowings: createPageNarrowings(pool),
         withdraw: async () => true,
         now: () => "2026-12-02T12:00:00.000Z",
+        held: () => true,
       },
       HALF_MOVED,
       "public",
@@ -912,7 +880,7 @@ describe("an account its host does not serve", () => {
 });
 
 describe("the pages search engines are told of", () => {
-  test("only public pages a visitor may read are listed, whoever decides, and none while it cannot be decided", async () => {
+  test("only public pages a visitor may read are listed, and none while it cannot be decided", async () => {
     const optedIn = [...Object.values(OWNERS), ...Object.values(STRICTER), NO_LEVEL];
     const store = createDiscoverabilityStore(pool);
     for (const owner of optedIn)
@@ -923,8 +891,8 @@ describe("the pages search engines are told of", () => {
       await sql.run(
         `INSERT INTO app.discoverability (did, search_engines, ai_search, updated_at) VALUES ('${owner}', true, false, now())`,
       );
-    const listed = async (by: Decider, authorizer?: true) => {
-      const { publicPages } = deciders[by][authorizer ? "down" : "up"];
+    const listed = async (by: keyof typeof deciding) => {
+      const { publicPages } = deciding[by];
       const discoverability = createDiscoverability({
         store,
         // The records themselves, which an erased member's PDS still serves.
@@ -933,17 +901,14 @@ describe("the pages search engines are told of", () => {
         handleOf: async () => ({ status: "invalid" }),
       });
       const path = "/discoverable-profiles?for=search-engines";
-      const { status, body } = await ask(path, null, { by }, {}, { discoverability });
+      const { status, body } = await ask(path, null, {}, {}, { discoverability });
       expect(status).toBe(200);
       return (body.data as { did: Did }[]).map((each) => each.did);
     };
-    for (const by of DECIDERS) {
-      expect({ by, listed: await listed(by) }).toEqual({
-        by,
-        listed: [OWNERS.public, NO_LEVEL, OUTSIDER].toSorted(),
-      });
-      expect(await listed(by, true)).toEqual([]);
-    }
+    expect(await listed("up")).toEqual([OWNERS.public, NO_LEVEL, OUTSIDER].toSorted());
+    // Someone unset knows nothing about needs no decision, only their standing.
+    expect(await listed("no decision")).toEqual([OUTSIDER]);
+    expect(await listed("down")).toEqual([]);
   });
 });
 
@@ -1038,11 +1003,10 @@ describe("when a decision cannot be had", () => {
   });
 });
 
-test("a page for followers needs no authorizer, only to know from Postgres that it is not closed", async () => {
-  const asked = (by: Decider) => seenBy(OWNERS.followers, VIEWERS.follower, { by, authorizer: true }, "");
-  // Without OpenFGA, and without Postgres.
-  expect(await asked("OpenFGA")).toEqual(sorted(FOLLOWERS));
-  expect(await asked("Postgres")).toBe("503 authorization_unavailable");
+test("a page for followers needs no decision, only to know from Postgres that it is not closed", async () => {
+  const undecided = deciding["no decision"];
+  expect(await seen(OWNERS.followers, VIEWERS.follower, {}, "", undecided)).toEqual(sorted(FOLLOWERS));
+  expect(await seen(OWNERS.followers, VIEWERS.follower, { authorizer: true })).toBe("503 authorization_unavailable");
 });
 
 /** The members each protected operation was reached for, in order. */
@@ -1100,13 +1064,13 @@ describe("a member's own routes", () => {
     reached = [];
   });
 
-  test.each(DECIDERS.flatMap((by) => OWN_ROUTES.map((each) => [by, ...each] as const)))(
-    "decided by %s, %s: %s reaches its operation only for the owner on record",
-    async (by, _need, route, body, done) => {
+  test.each(OWN_ROUTES)(
+    "%s: %s reaches its operation only for the owner on record",
+    async (_need, route, body, done) => {
       const [method = "", path = ""] = route.split(" ");
       const init = { method, ...(body === undefined ? {} : { body: JSON.stringify(body) }) };
       const refused = async (caller: Did | null, outage: Outage = {}) => {
-        const { status, body: answer } = await ask(path, caller, { ...outage, by }, init, OPERATIONS);
+        const { status, body: answer } = await ask(path, caller, outage, init, OPERATIONS);
         return `${status} ${String(answer.code)}`;
       };
       expect(await refused(UNOWNED)).toBe("403 forbidden");
@@ -1114,7 +1078,7 @@ describe("a member's own routes", () => {
       expect(await refused(ERASED)).toBe("401 no_session");
       expect(await refused(VIEWERS.stranger, { authorizer: true })).toBe("503 authorization_unavailable");
       expect(reached).toEqual([]);
-      expect((await ask(path, VIEWERS.stranger, { by }, init, OPERATIONS)).status).toBe(done);
+      expect((await ask(path, VIEWERS.stranger, {}, init, OPERATIONS)).status).toBe(done);
       expect(reached).toEqual([VIEWERS.stranger]);
     },
   );

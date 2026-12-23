@@ -1,6 +1,6 @@
 // Black-box health checks against compose.yaml here, with Docker: the indexer turns healthy after
-// start-up and unhealthy when what it depends on stops answering, and OpenFGA's metrics answer only on its network.
-// The stuck case waits out a 3-minute heartbeat, so the file takes about 5 minutes. HEALTH_STACK=1 turns it on.
+// start-up and unhealthy when what it depends on stops answering.
+// The two cases without Tap each wait out a 3-minute heartbeat, so the file takes about 10 minutes. HEALTH_STACK=1 turns it on.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { join } from "node:path";
 
@@ -10,7 +10,6 @@ if (process.env.HEALTH_STACK !== "1")
 // Named on every call: an inherited COMPOSE_PROJECT_NAME would otherwise choose whose volumes `down` removes.
 const PROJECT = `unset-health-${crypto.randomUUID().slice(0, 8)}`;
 const COMPOSE = ["docker", "compose", "-p", PROJECT, "-f", join(import.meta.dir, "compose.yaml")];
-const BUN_IMAGE = "oven/bun:1.5.0-slim@sha256:87bb0c95059d336a4f0eeb75385e4035a6027e7323ac0d91587c2fa83e44123d";
 /** An image named by HEALTH_API_IMAGE is the one to test, so one that is missing is not built in its place. */
 const given = process.env.HEALTH_API_IMAGE ? ["--no-build"] : [];
 const STUCK_MS = 5 * 60_000;
@@ -56,37 +55,21 @@ describe("the indexer's health check", () => {
     await becomes("indexer", "healthy", 60_000);
   }, 150_000);
 
-  test(
-    "a lost Tap turns the indexer unhealthy, and its return healthy again",
-    async () => {
-      run([...COMPOSE, "stop", "tap"]);
+  // A frozen Tap keeps its connections open, so only its silence shows it.
+  test.each([
+    ["lost", "stop", "start"],
+    ["frozen", "pause", "unpause"],
+  ])(
+    "a %s Tap turns the indexer unhealthy, and its return healthy again",
+    async (_what, lose, back) => {
+      run([...COMPOSE, lose, "tap"]);
       try {
         expect(await becomes("indexer", "unhealthy", STUCK_MS)).toBeLessThan(4.5 * 60_000);
       } finally {
-        run([...COMPOSE, "start", "tap"]);
+        run([...COMPOSE, back, "tap"]);
       }
       await becomes("indexer", "healthy", 120_000);
     },
     STUCK_MS + 4 * 60_000,
   );
-});
-
-describe("openfga metrics", () => {
-  test("answer on its internal network", () => {
-    const body = run([
-      "docker",
-      "run",
-      "--rm",
-      "--network",
-      `${PROJECT}_data`,
-      BUN_IMAGE,
-      "-e",
-      "const r = await fetch('http://openfga:2112/metrics'); console.log(r.status, (await r.text()).includes('go_goroutines'))",
-    ]);
-    expect(body).toBe("200 true");
-  }, 120_000);
-
-  test("are not published to the host", () => {
-    expect(run(["docker", "port", `${PROJECT}-openfga-1`])).toBe("");
-  });
 });

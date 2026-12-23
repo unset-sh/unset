@@ -47,7 +47,7 @@ test("the hourly pass clears what is left of members erased lately, and of nobod
   const log = createLogger({ service: "backend", commit: "a".repeat(40), env: "test", write: () => undefined });
   const erased = createErasedMembers(pool, { pool, log }, (_did, work) => work(new AbortController().signal));
   let backInTime = false;
-  const plugins = {
+  const storedValues = {
     forget: async (did: Did) => {
       if (did === STUCK) {
         // While the pass is at another member, this one signs up again and agrees to the terms.
@@ -61,7 +61,7 @@ test("the hourly pass clears what is left of members erased lately, and of nobod
   const prefix = `plugin-leftovers-test-${crypto.randomUUID()}`;
   const jobs = createJobs({ valkey: VALKEY, log, prefix });
   try {
-    wirePluginLeftovers({ log, erased, plugins }, jobs);
+    wirePluginLeftovers({ log, erased, storedValues }, jobs);
     await until(() => !left.has(GONE), 20_000);
     expect([...left]).toEqual([LONG_GONE, MEMBER, BACK, STUCK]);
   } finally {
@@ -90,7 +90,7 @@ test("the pass reaches every member erased lately, however many went at one mome
   const prefix = `plugin-leftovers-test-${crypto.randomUUID()}`;
   const jobs = createJobs({ valkey: VALKEY, log, prefix });
   try {
-    wirePluginLeftovers({ log, erased, plugins: { forget: async (did) => void cleared.push(did) } }, jobs);
+    wirePluginLeftovers({ log, erased, storedValues: { forget: async (did) => void cleared.push(did) } }, jobs);
     await over.promise;
     expect(cleared.toSorted()).toEqual(many.toSorted());
   } finally {

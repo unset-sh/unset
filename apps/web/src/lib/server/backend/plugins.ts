@@ -22,12 +22,14 @@ const PLUGINS = {
   not_found: "plugins.not_found",
   not_requested: "plugins.not_requested",
   author_changed: "plugins.author_changed",
+  removal_unfinished: "plugins.removal_unfinished",
   invalid_request: "plugins.not_found",
   failed: "plugins.unavailable",
   passkey_required: "security.passkey_required",
   sign_in_again: "plugins.sign_in_again",
   setting_invalid: "plugins.setting_invalid",
   settings_too_large: "plugins.settings_full",
+  installation_changed: "plugins.settings_changed",
 } as const satisfies Record<Codes, ErrorCode>;
 
 /** Reading or saving options: the store being down is about the options, not removing the plugin. */
@@ -38,13 +40,14 @@ const SETTINGS = { ...PLUGINS, plugin_data_unavailable: "plugins.settings_unavai
 
 export function createPlugins({ api, as }: BackendClient) {
   return {
-    /** The plugins Core offers and the member's installations of them. */
+    /** The plugins Core offers, the member's installations of them, and those of plugins it offers no longer. */
     plugins: (token: string, deadline: AbortSignal) =>
       answer(
         () => api.me.plugins.get(as(token, deadline)),
         PLUGINS,
         (data) => ({
           plugins: data.data,
+          withdrawn: data.withdrawn,
         }),
       ),
 
@@ -59,7 +62,7 @@ export function createPlugins({ api, as }: BackendClient) {
         }),
       ),
 
-    /** An installed plugin's options as Core draws them, and the member's value for each. */
+    /** An installed plugin's options as Core draws them, the member's value for each, and the installation they are of. */
     pluginSettings: (token: string, name: string, deadline: AbortSignal) =>
       answer(
         () => api.me.plugins({ name }).settings.get(as(token, deadline)),
@@ -67,28 +70,42 @@ export function createPlugins({ api, as }: BackendClient) {
         (data) => ({
           settings: data.settings,
           values: data.values,
+          version: data.version,
         }),
       ),
 
-    /** Installs a plugin, or changes its grants, to exactly `operations`, consenting to `author`, the DID the member saw. */
+    /**
+     * Installs a plugin, or changes its grants, to exactly `operations`, consenting to `author`, the DID the member saw.
+     * `again`: they chose to add one whose removal did not finish.
+     */
     installPlugin: (
       token: string,
       name: string,
       operations: readonly string[],
       author: string,
+      again: boolean,
       deadline: AbortSignal,
     ) =>
-      answer(() => api.me.plugins({ name }).put({ operations: [...operations], author }, as(token, deadline)), PLUGINS),
+      answer(
+        () => api.me.plugins({ name }).put({ operations: [...operations], author, again }, as(token, deadline)),
+        PLUGINS,
+      ),
 
     removePlugin: (token: string, name: string, deadline: AbortSignal) =>
       answer(() => api.me.plugins({ name }).delete(undefined, as(token, deadline)), PLUGINS),
 
+    /** Saves options to the installation `version` names, the one they were read from. */
     savePluginSettings: (
       token: string,
       name: string,
+      version: string,
       values: Readonly<Record<string, boolean | string>>,
       deadline: AbortSignal,
-    ) => answer(() => api.me.plugins({ name }).settings.put({ values: { ...values } }, as(token, deadline)), SETTINGS),
+    ) =>
+      answer(
+        () => api.me.plugins({ name }).settings.put({ version, values: { ...values } }, as(token, deadline)),
+        SETTINGS,
+      ),
 
     invokePlugin: (token: string, name: string, input: unknown, deadline: AbortSignal) =>
       answer(

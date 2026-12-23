@@ -47,15 +47,15 @@ export function wireAuth(
   { chatAccounts, chatAccountMaker, chatLifecycle, chatServer, sessionEnds }: ChatAccounts,
   { memberLists, spaceReader, notificationSettings }: GraphWiring,
   { runPageMutation, settlePage, publishAudiences }: PageWiring,
-  { plugins }: PluginWiring,
+  { storedValues }: PluginWiring,
 ) {
   const {
     config,
     log,
     pool,
     erasureLockPool,
-    deletionLockPool,
-    confirmationLockPool,
+    outerLockPool,
+    ownStoreLockPool,
     authDatabase,
     pdsCall,
     facts,
@@ -80,7 +80,7 @@ export function wireAuth(
         chatAccounts,
         eraseChat: chatLifecycle?.erase,
         chatUnconfigured: () => log.warn("account.erase_chat_unconfigured", {}),
-        ...(plugins === undefined ? {} : { forgetPlugins: (did: Did) => plugins.forget(did) }),
+        forgetPlugins: (did) => storedValues.forget(did),
         rows: createMemberRows(pool),
         erased: erasedMembers,
         stillAlone: signInLock.stillHeld,
@@ -99,7 +99,6 @@ export function wireAuth(
     secrets: config.BETTER_AUTH_SECRETS,
     webOrigin: config.WEB_ORIGIN,
     grant,
-    facts,
     erase: (userId) => eraseUser(userId, signInLock.lost()),
     returned: (did, signedUp) => erasedMembers.returned(did, signedUp),
     deleting: (did) => erasedMembers.deleting(did),
@@ -121,7 +120,7 @@ export function wireAuth(
     log,
   });
   const methodChanges: MethodChanges = (userId, work) =>
-    withAdvisoryLock({ pool: confirmationLockPool, log }, LockNamespace.confirmationMethods, userId, work);
+    withAdvisoryLock({ pool: ownStoreLockPool, log }, LockNamespace.confirmationMethods, userId, work);
   const passkeys = createPasskeys(auth, methodChanges);
   // Confirmation codes by email, when a mail server is configured; a bad URL refuses boot.
   const sendMail = createMail(config, isDevOrTest(config));
@@ -138,7 +137,6 @@ export function wireAuth(
     memberLists,
     accountChecks: stores.accountChecks,
     page: { runPageMutation, settlePage, publishAudiences },
-    syncPlugins: plugins === undefined ? undefined : (did) => plugins.sync(did),
     recordSignIn: (viewer, userAgent) => notifications.recordSignIn(viewer, userAgent),
   });
   return {
@@ -172,7 +170,7 @@ export function wireAuth(
         sendMail,
         mailFailed: (warning, result) => log.warn("account.deletion_mail_failed", { kind: warning, reason: result }),
         alone: (userId, work) =>
-          withAdvisoryLock({ pool: deletionLockPool, log }, LockNamespace.deletionRequest, userId, work, {
+          withAdvisoryLock({ pool: outerLockPool, log }, LockNamespace.deletionRequest, userId, work, {
             waitMs: 30_000,
             holdMs: 90_000,
             keepAlive: true,
@@ -185,7 +183,7 @@ export function wireAuth(
             userOf: memberUser,
             auth: createAuthExport(authDatabase),
             app: createMemberExport(pool),
-            plugins: async (member) => (plugins === undefined ? [] : plugins.held(member)),
+            plugins: (member) => storedValues.held(member),
             spaces: (member) => spacesOf(createSpaceFinder(pdsCall), spaceReader.visit().list, member),
             chatServer: warnOnFailure(log, "export.chat_server_failed", async (member: Did) => {
               const account = await chatAccounts.find(member);

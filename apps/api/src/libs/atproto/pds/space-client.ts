@@ -129,6 +129,7 @@ function pages(
   names: (entry: Json) => boolean,
   ask: (client: Client, page: PageQuery) => Promise<unknown>,
   left: Allowance = listingAllowance(),
+  clearEnd = false,
 ) {
   return pagesOf(
     async (page) => {
@@ -142,6 +143,7 @@ function pages(
     },
     names,
     left,
+    clearEnd,
   );
 }
 
@@ -179,15 +181,15 @@ export const spaceMembers = (client: Client, space: string, left?: Allowance) =>
     left,
   );
 
-/** Every page of `collection` in the member's public repo. */
-export async function* publicRecords(client: Client, collection: string, left?: Allowance) {
+/** Every page of `collection` in the member's public repo; `clearEnd` as for `pagesOf`. */
+export async function* publicRecords(client: Client, collection: string, left?: Allowance, clearEnd = false) {
   const nsid = collection as Parameters<Client["listRecords"]>[0];
   const ask = (reading: Client, page: PageQuery) => reading.listRecords(nsid, { ...UNCHECKED, ...page });
   const from = `at://${client.assertDid}/${collection}/`;
   const keyOf = (uri: unknown) =>
     typeof uri === "string" && uri.startsWith(from) ? uri.slice(from.length) : undefined;
   const names = ({ uri, cid }: Json) => isRecordVersion(collection, { rkey: keyOf(uri), cid });
-  for await (const page of pages(client, "records", names, ask, left)) {
+  for await (const page of pages(client, "records", names, ask, left, clearEnd)) {
     yield page.map(({ uri, cid, value }) => ({ rkey: keyOf(uri) as string, cid: cid as string, value }));
   }
 }
@@ -303,17 +305,19 @@ export const isNotFound = (error: unknown): boolean =>
   isRefusal(error, notFound("RecordNotFound")) || isRefusal(error, notFound("RepoNotFound"));
 
 /** One record of the member's own repo in their space, or null when it, or the space, is not there. */
-export async function getRecord(
+export const getRecord = async (
   client: Client,
   did: Did,
   collection: string,
   rkey: string,
   type: SpaceType = PRIVATE_SPACE,
-) {
-  const space = await findSpace(client, did, type);
+) => recordIn(client, await findSpace(client, did, type), { collection, rkey });
+
+/** One record of the account's repo in `space`, or null when it, or the space, is not there. */
+export async function recordIn(client: Client, space: string | undefined, at: RecordKey) {
   if (space === undefined) return null;
   try {
-    return await readRecord(client, space, { collection, rkey });
+    return await readRecord(client, space, at);
   } catch (error) {
     if (isNotFound(error)) return null;
     throw error;

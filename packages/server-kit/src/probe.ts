@@ -1,7 +1,7 @@
 // The container image's health probe answer, and the heartbeat a worker loop keeps so a stuck loop reads as down.
 import { X509Certificate } from "node:crypto";
 
-/** The body cap of a listener that answers GET /health and reads no body; Bun's own default is 128 MiB. */
+/** The body cap of a listener that answers health probes and reads no body; Bun's own default is 128 MiB. */
 export const NO_BODY_BYTES = 1_024;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -11,8 +11,9 @@ export const CERT_WARN_DAYS = 21;
 
 /**
  * The answer to the image's HEALTHCHECK, for a plain HTTP listener each app opens on 127.0.0.1 only: under mutual TLS
- * a probe inside the container has no client certificate, and must not be given one. Only GET /health answers; a
- * `ready` that throws counts as down. `counts` are shown for whoever watches: they never change the status, and are left
+ * a probe inside the container has no client certificate, and must not be given one. GET /health says whether the process
+ * can serve now, and GET /health/live only that it runs: it asks nothing else, since a restart brings back no Postgres,
+ * so it is what decides on a restart. A `ready` that throws counts as down. `counts` are shown for whoever watches: they never change the status, and are left
  * out when they fail or take over a second. Web-standard Request and Response, so each app hosts it with its own server.
  */
 export function probeAnswer(
@@ -21,8 +22,9 @@ export function probeAnswer(
   counts?: () => Promise<Record<string, number>>,
 ): (request: Request) => Promise<Response> {
   return async (request) => {
-    if (request.method !== "GET" || new URL(request.url).pathname !== "/health")
-      return new Response(null, { status: 404 });
+    const path = request.method === "GET" ? new URL(request.url).pathname : undefined;
+    if (path === "/health/live") return Response.json({ status: "ok" });
+    if (path !== "/health") return new Response(null, { status: 404 });
     const counted = withinLimit(counts);
     let ok = await ready().catch(() => false);
     let days = {};

@@ -4,6 +4,7 @@
   // Settings › Plugins: what Core offers and the permissions each asks for, as plain forms. Adding one or granting
   // more first asks the member to confirm: on `stepUp` the page runs that step and sends the form once more.
   import { enhance } from "$app/forms";
+  import { refreshAll } from "$app/navigation";
   import type { SubmitFunction } from "$app/forms";
   import ConfirmDialog from "#lib/components/confirm/confirm-dialog.svelte";
   import ConfirmWithoutScript from "#lib/components/confirm/confirm-without-script.svelte";
@@ -40,6 +41,8 @@
     return async ({ result, update }) => {
       if (result.type !== "failure" || result.data?.["stepUp"] !== true || stepping) {
         stepping = false;
+        // Refused, and the plugin is not as this page shows it: its removal was begun.
+        if (result.type === "failure" && result.data?.["changed"] === true) await refreshAll();
         await update();
         return restore();
       }
@@ -54,6 +57,47 @@
     };
   };
 </script>
+
+{#snippet permissions(plugin: PageProps["data"]["plugins"][number])}
+  <!-- One whose removal did not finish is added as if it were new. -->
+  {@const kept = plugin.unfinished ? undefined : plugin.installation}
+  <form
+    method="POST"
+    autocomplete="off"
+    action={asOpened("?/install")}
+    use:enhance={saving}
+    class="flex flex-col gap-3"
+  >
+    <input type="hidden" name="name" value={plugin.name} />
+    <input type="hidden" name="author" value={plugin.author} />
+    {#if plugin.unfinished}<input type="hidden" name="again" value="yes" />{/if}
+    <Field.Set>
+      <Field.Legend variant="label">It may</Field.Legend>
+      {#if plugin.operations.length === 0}
+        <p class="text-muted-foreground text-sm">Nothing of yours: it asks for no permission.</p>
+      {/if}
+      {#each plugin.operations as operation (operation.id)}
+        <Field.Field orientation="horizontal">
+          <NativeCheckbox
+            id="{plugin.name}-{operation.id}"
+            name="operation"
+            value={operation.id}
+            checked={kept?.operations.includes(operation.id) ?? true}
+          />
+          <Field.Label for="{plugin.name}-{operation.id}">{operation.consent}</Field.Label>
+        </Field.Field>
+      {/each}
+    </Field.Set>
+    <div class="flex flex-wrap gap-2">
+      <Button type="submit" name="adding" value={kept && !kept.authorChanged ? "no" : "yes"}
+        >{kept && !kept.authorChanged ? "Save permissions" : `Add ${plugin.title}`}</Button
+      >
+      {#if kept}
+        <Button type="submit" variant="destructive" formaction={asOpened("?/remove")}>Remove {plugin.title}</Button>
+      {/if}
+    </div>
+  </form>
+{/snippet}
 
 <svelte:head><title>{settingsTitle("/(app)/settings/plugins")}</title></svelte:head>
 
@@ -85,7 +129,7 @@
         {#if plugin.installation?.authorChanged}
           <Alert.Root>
             <Alert.Description>
-              {`${plugin.title} now comes from ${plugin.by}, not the author you added it from. It is off until you check what it may do and add it again.`}
+              {`${plugin.title} comes from ${plugin.by}, which is not an author you agreed to. It is off until you check what it may do and add it again. Adding it deletes what was kept for you under its name.`}
             </Alert.Description>
           </Alert.Root>
         {:else if plugin.notAllowed.length > 0}
@@ -96,47 +140,44 @@
             </Alert.Description>
           </Alert.Root>
         {/if}
-        <form
-          method="POST"
-          autocomplete="off"
-          action={asOpened("?/install")}
-          use:enhance={saving}
-          class="flex flex-col gap-3"
-        >
+        {#if plugin.unfinished}
+          <Alert.Root>
+            <Alert.Description>
+              {`Removing ${plugin.title} has not finished. It is off, but some of what it stored for you may be left.`}
+            </Alert.Description>
+          </Alert.Root>
+          <form method="POST" autocomplete="off" action={asOpened("?/remove")} use:enhance={saving}>
+            <input type="hidden" name="name" value={plugin.name} />
+            <Button type="submit" variant="destructive">Try removing {plugin.title} again</Button>
+          </form>
+          <details class="rounded-md border p-4">
+            <summary class="cursor-pointer text-sm font-medium">Add {plugin.title} again instead</summary>
+            <p class="text-muted-foreground my-2 text-sm">
+              What it stored for you is deleted first, so it starts anew.
+            </p>
+            {@render permissions(plugin)}
+          </details>
+        {:else}
+          {@render permissions(plugin)}
+        {/if}
+      </section>
+    {/each}
+    {#each data.withdrawn as plugin (plugin.name)}
+      <section aria-labelledby="plugin-{plugin.name}" class="flex flex-col gap-3">
+        <h3 id="plugin-{plugin.name}" class="font-medium">
+          {plugin.name}
+          {#if plugin.author}<span class="text-muted-foreground text-sm break-all">by {plugin.author}</span>{/if}
+        </h3>
+        <p class="text-sm">
+          {plugin.enabled
+            ? "This plugin isn't offered right now, so it does nothing. Removing it deletes what it stored for you."
+            : "Removing this plugin has not finished. It is off, but some of what it stored for you may be left."}
+        </p>
+        <form method="POST" autocomplete="off" action={asOpened("?/remove")} use:enhance={saving}>
           <input type="hidden" name="name" value={plugin.name} />
-          <input type="hidden" name="author" value={plugin.author} />
-          <Field.Set>
-            <Field.Legend variant="label">It may</Field.Legend>
-            {#if plugin.operations.length === 0}
-              <p class="text-muted-foreground text-sm">Nothing of yours: it asks for no permission.</p>
-            {/if}
-            {#each plugin.operations as operation (operation.id)}
-              <Field.Field orientation="horizontal">
-                <NativeCheckbox
-                  id="{plugin.name}-{operation.id}"
-                  name="operation"
-                  value={operation.id}
-                  checked={plugin.installation?.operations.includes(operation.id) ?? true}
-                />
-                <Field.Label for="{plugin.name}-{operation.id}">{operation.consent}</Field.Label>
-              </Field.Field>
-            {/each}
-          </Field.Set>
-          <div class="flex flex-wrap gap-2">
-            <Button
-              type="submit"
-              name="adding"
-              value={plugin.installation && !plugin.installation.authorChanged ? "no" : "yes"}
-              >{plugin.installation && !plugin.installation.authorChanged
-                ? "Save permissions"
-                : `Add ${plugin.title}`}</Button
-            >
-            {#if plugin.installation}
-              <Button type="submit" variant="destructive" formaction={asOpened("?/remove")}
-                >Remove {plugin.title}</Button
-              >
-            {/if}
-          </div>
+          <Button type="submit" variant="destructive"
+            >{plugin.enabled ? `Remove ${plugin.name}` : `Try removing ${plugin.name} again`}</Button
+          >
         </form>
       </section>
     {/each}

@@ -1,6 +1,7 @@
 // GET and POST /setup/terms: where the terms gate (lib/server/sign-in/email-gate.ts) sends a member who has not agreed
-// to the current terms and privacy notice. Opening either document records nothing; agreeing records the versions
-// served now (#lib/legal/documents.ts) with the time, then the member goes on to the next step left.
+// to the current terms and privacy notice. Opening either document records nothing; agreeing records the versions the
+// page showed, as long as they are the ones served now (#lib/legal/documents.ts), with the time, then the member goes
+// on to the next step left.
 import { fail, redirect } from "@sveltejs/kit";
 import { AGREED_VERSIONS } from "#lib/legal/documents.ts";
 import { messageOf, withErrorParam } from "#lib/errors/index.ts";
@@ -15,13 +16,18 @@ export const load: PageServerLoad = ({ locals }) => {
   // Already agreed to what is served now: nothing is left here, so the roadmap picks up the next step.
   if (legal?.terms === AGREED_VERSIONS.terms && legal.privacy === AGREED_VERSIONS.privacy) redirect(303, "/setup");
   // An earlier agreement means a document changed since: the page says so.
-  return { changed: legal !== null };
+  return { changed: legal !== null, versions: AGREED_VERSIONS };
 };
 
 export const actions = {
-  default: async ({ locals, cookies }) => {
+  default: async ({ locals, cookies, request }) => {
     const member = locals.member;
     if (member === undefined) throw new Error("setup/terms: reached without a session");
+    const form = await request.formData();
+    if (form.get("terms") !== AGREED_VERSIONS.terms || form.get("privacy") !== AGREED_VERSIONS.privacy)
+      return fail(409, {
+        error: "Our terms or privacy notice changed while this page was open. Please read them before you agree.",
+      });
     const saved = await services()
       .accounts.acceptLegal(member.token, AGREED_VERSIONS, locals.deadline)
       .catch(() => null);

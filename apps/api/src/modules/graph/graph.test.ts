@@ -52,6 +52,33 @@ describe("follows", () => {
     expect(await graph.side(A, B, "follow")).toEqual({ ok: true, value: "none" });
   });
 
+  test.each<[string, (graph: ReturnType<typeof world>["graph"]) => Promise<unknown>]>([
+    ["stopped following", (graph) => graph.end(A, B, "follow")],
+    ["took off their followers", (graph) => graph.removeFollower(A, B)],
+    [
+      "blocked for a while",
+      async (graph) => {
+        await graph.block(A, B);
+        await graph.unblock(A, B);
+      },
+    ],
+  ])("someone they %s and left a notice for is still named in the member's own records", async (_how, end) => {
+    const { graph, own, spaces } = world();
+    await graph.ask(A, B, "follow");
+    await graph.ask(B, A, "follow");
+    await end(graph);
+    if (own.has(`${A} sh.unset.graph.follow ${B}`)) await graph.end(A, B, "follow");
+    const left = [...spaces.keys()].filter((at) => at.startsWith(`${inboxOf(B)} ${A} `));
+    expect(left.length).toBeGreaterThan(0);
+    // What deleting everything unset saved finds the inbox by (libs/atproto/pds/space-repo.ts `clearInboxes`).
+    const naming = () =>
+      [...own].filter(([at, value]) => at.startsWith(`${A} `) && (value as { subject?: string }).subject === B);
+    expect(naming()).toHaveLength(left.length);
+    // Nothing is left to send for it, so the graph job drops none and asks for no visit soon.
+    expect(await graph.reconcile(A)).not.toMatchObject({ value: null });
+    expect(naming()).toHaveLength(left.length);
+  });
+
   test("a member whose grant ended cannot be followed, never ending the caller's session, and can still be unfollowed", async () => {
     const { graph, list, gone } = world();
     await graph.ask(A, B, "follow");
@@ -1677,6 +1704,25 @@ describe("reading the inbox from other people's hosts", () => {
     expect(blocked).toEqual({ ok: true, value: { waiting: false } });
     release();
     await reading;
+  });
+
+  test("the people chosen are read while another of the member's changes is still running", async () => {
+    const w = world();
+    let release = () => {};
+    const running = new Promise<void>((resolve) => (release = resolve));
+    let tail: Promise<unknown> = Promise.resolve();
+    const graph = createGraph({
+      ...w.ports,
+      serialize: (_did, work) => {
+        const run = tail.then(work);
+        tail = run.then(() => running);
+        return run;
+      },
+    });
+    expect(await graph.choose(A, B, true)).toEqual({ ok: true, value: { waiting: false } });
+    const read = await Promise.race([graph.chosen(A), Bun.sleep(300).then(() => "stuck")]);
+    release();
+    expect(read).toEqual({ ok: true, value: [B] });
   });
 
   test("a writer's host that fails costs that writer's reads, not the inbox", async () => {

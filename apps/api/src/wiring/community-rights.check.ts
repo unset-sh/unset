@@ -46,7 +46,7 @@ type Answered = {
 
 /** The API as `who` uses it; `between` sees each request to the host first. */
 function api(between?: Parameters<typeof host.through>[0]) {
-  const lease = wireTabLease({ log: silent, pageLockPool: locks });
+  const lease = wireTabLease({ log: silent, memberServerLockPool: locks });
   const fetch = host.through(between);
   const options = { url: host.url, did: host.did, identity: host.identity, pdsCall: host.pdsCall, fetch };
   const acting = { ...options, asGroup: host.asGroup(fetch), stillHeld: lease.stillHeld };

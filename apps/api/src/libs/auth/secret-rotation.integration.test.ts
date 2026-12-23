@@ -45,7 +45,6 @@ const authWith = (keys: Pick<AuthOptions, "secret" | "secrets">) =>
     ...keys,
     webOrigin: "https://web.test",
     grant: {} as Grant,
-    facts: { recordProfileOwner: async () => undefined, recordAccountOwner: async () => undefined },
     erase: async () => undefined,
     returned: async () => undefined,
     deleting: async () => false,

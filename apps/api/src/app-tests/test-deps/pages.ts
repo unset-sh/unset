@@ -51,7 +51,9 @@ export const pageDefaults = {
     publish: () => Promise.resolve(true),
     withdraw: () => Promise.resolve(true),
     expect: () => Promise.resolve(true),
+    held: () => true,
     run: async (_did, operation) => operation(),
+    choose: async (_did, _visibility, change) => ({ kind: "done", value: await change() }),
   },
 } satisfies Partial<InternalApiDeps>;
 
@@ -91,7 +93,6 @@ export function pageDeps(overrides: PageOverrides) {
   };
   const authorizer: Authorizer = {
     may: unused("authorizer.may"),
-    ready: unused("authorizer.ready"),
     ...overrides.authorizer,
   };
   // Every owner is a member unless a test says otherwise, so the authorizer decides.
@@ -99,7 +100,6 @@ export function pageDeps(overrides: PageOverrides) {
     ...createPublicPages({
       authorizer,
       standings: (owners) => Promise.resolve(new Map(owners.map((owner) => [owner, "member"]))),
-      recorded: authorizer,
     }),
     ...overrides.publicPages,
   };

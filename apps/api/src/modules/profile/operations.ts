@@ -203,7 +203,7 @@ const RETRY_MS = [100, 400] as const;
  * recorded (shared/documents/narrowing.ts) before anything else and holds from then on: a failure after that leaves it to
  * the page job's `resume`, and nothing here goes back to the wider level. A widening reaches the page first, then
  * the authorizer. Each level is tried three times. Readers (modules/profile/visible-cards.ts) hold a page to the
- * stricter of its record, the unfinished change and the authorizer's tuples; `sync` reconciles the tuples. The page
+ * stricter of its record, the unfinished change and the recorded level; `sync` reconciles that level. The page
  * record is public on the network, so another app may still show its cards. A save swaps on the repo head read before
  * its page: whatever was written meanwhile, a newer level most of all, refuses it.
  */
@@ -305,19 +305,24 @@ export function createProfileVisibility(options: VisibilityOptions) {
       const readAt = await readingNow();
       if (readAt === null) return { ok: false, reason: "authorization_unavailable" };
       const ask = { card: WHOLE_PAGE, level: visibility, ownLevel: null, withPage: false, sourceCid: null };
-      // Before the PDS is asked, which may take long: what others are shown now is known here.
+      // Before the PDS is asked, which may take long: what others are shown now is known here. A choice recorded before
+      // its turn (modules/page/level-turns.ts) stays as it is: a later one, still waiting, names its version.
+      const same = (change: Narrowing | undefined) =>
+        change?.state === "moving" && change.level === visibility ? change : undefined;
+      const current = async () => (await narrowings.of(did)).find((each) => each.card === WHOLE_PAGE);
       const shown = await options.shownLevel?.(did, WHOLE_PAGE);
-      if (shown !== undefined && narrows(shown, visibility)) await narrowings.begin(did, ask);
+      if (shown !== undefined && narrows(shown, visibility) && same(await current()) === undefined)
+        await narrowings.begin(did, ask);
       const loaded = await load(did);
       if (!loaded.ok) return setUnread(did, visibility, loaded.failure);
-      const row = (await narrowings.of(did)).find((each) => each.card === WHOLE_PAGE);
+      const row = await current();
       const stored = readVisibility(loaded.value);
       const held = row !== undefined && holds(row) ? row : undefined;
       const before = held === undefined ? stored : stricter(stored, held.level);
 
       // The level it already has is recorded too: a wider one sent before it may still be on its way.
       if (visibility !== "public" && !narrows(visibility, before)) {
-        const narrowing = await narrowings.begin(did, ask);
+        const narrowing = same(row) ?? (await narrowings.begin(did, ask));
         if (!(await withdraw(did))) return { ok: false, reason: "pds_unreachable", narrowing };
         if (!(await recorded(did, visibility, readAt)))
           return { ok: false, reason: "authorization_unavailable", narrowing };
@@ -325,15 +330,19 @@ export function createProfileVisibility(options: VisibilityOptions) {
         return failure === undefined ? { ok: true, visibility, narrowing } : { ok: false, reason: failure, narrowing };
       }
 
-      // Asking for more people: until that is done the page stays as it was, and a failure leaves it to the member.
-      if (row !== undefined) await narrowings.update(did, row, { state: "conflict" });
+      // Asking for more people: until that is done the page stays as it was. A failure leaves it to the member when they
+      // had closed the page and that was not finished yet.
+      const asked = held === undefined ? undefined : await narrowings.update(did, held, { state: "conflict" });
+      if (asked === null) return { ok: false, reason: "conflict" };
       if (!(await withdraw(did))) return { ok: false, reason: "pds_unreachable" };
+      // Else everyone is held to the level from before, and the page job writes that one back if this never ends.
+      const kept = asked ?? (before === "public" ? row : await narrowings.begin(did, { ...ask, level: before }));
       const failure = await save(did, visibility, loaded);
       if (failure !== undefined) return { ok: false, reason: failure };
       if (!(await recorded(did, visibility, readAt))) return { ok: false, reason: "authorization_unavailable" };
-      if (row === undefined) return { ok: true, visibility };
+      if (kept === undefined) return { ok: true, visibility };
       if (visibility === "public") {
-        await narrowings.clear(did, row);
+        await narrowings.clear(did, kept);
         return { ok: true, visibility };
       }
       return { ok: true, visibility, narrowing: await narrowings.begin(did, ask) };
@@ -351,7 +360,7 @@ export function createProfileVisibility(options: VisibilityOptions) {
 
     /**
      * Reconciles the authorizer with the page: records the level its record holds now, or the stricter one of an
-     * unfinished change, so a failed write or a change another app made reaches the tuples. False when the page or the
+     * unfinished change, so a failed write or a change another app made takes effect. False when the page or the
      * authorizer could not answer.
      */
     async sync(did: Did): Promise<boolean> {

@@ -22,7 +22,7 @@ const ACTOR = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
  * answer any visitor. Every operation here fails the request, so a route's later questions are not listed.
  */
 const AS_A_VISITOR: Readonly<Record<string, readonly string[]>> = {
-  "GET /health": ["probes.db.ready", "probes.authDatabase.ready", "probes.authorizer.ready", "probes.valkey.ready"],
+  "GET /health": ["probes.db.ready", "probes.authDatabase.ready", "probes.valkey.ready"],
   "GET /official-accounts": [],
   "GET /auth/oauth-client-metadata": ["oauthClientMetadata"],
   "GET /auth/service-did-document": ["serviceDidDocument"],

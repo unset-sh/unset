@@ -472,8 +472,7 @@ export const discoverability = app.table(
 /**
  * A member's installation of a plugin (apps/api modules/plugins): enabled or not, the Core operations they granted it,
  * and the author's DID they consented to (null on rows from before it was kept, filled at the next consent).
- * Authoritative: OpenFGA holds a projection, and a plugin's call needs both to allow, so a projection that lags behind a
- * revocation or a failed write never grants more than this row.
+ * This row alone says what the plugin may do (apps/api libs/postgres/authorizer.ts).
  */
 export const pluginInstallation = app.table(
   "plugin_installation",
@@ -814,6 +813,12 @@ export const appviewAccount = appview.table(
       .where(sql`${table.checkDueAt} IS NOT NULL`),
   ],
 );
+
+/** Whose turn it is to write what a channel sends: the newest. A write of an earlier turn is refused (apps/api appview-ingest.ts). */
+export const appviewReaderTurn = appview.table("reader_turn", {
+  channel: text().primaryKey(),
+  turn: bigint({ mode: "bigint" }).notNull(),
+});
 
 export const appviewPageChange = appview.table("page_change", {
   did: did().primaryKey(),

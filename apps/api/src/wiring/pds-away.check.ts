@@ -1,7 +1,7 @@
 // A member chooses fewer people, or deletes a card or a picture, while their PDS is stopped (docs/decisions/0023),
 // checked on a real PDS: the routes, the page's stores and the page job as the API wires them, with the index, the
 // changes and the levels in the Postgres PGHOST names. The PDS runs in the container PDS_CONTAINER names, which this
-// stops and starts, so it must be one nobody else uses. Only the sign-ins, OpenFGA, the job's queue and the follow
+// stops and starts, so it must be one nobody else uses. Only the sign-ins, the job's queue and the follow
 // records stand in.
 //   PDS_CONTAINER=my-pds SPACES_PDS=http://127.0.0.1:2583 SPACES_PLC=http://127.0.0.1:2582 SPACES_HANDLE_DOMAIN=.test \
 //     SPACES_OPEN_SIGN_UP=true bun test ./apps/api/src/wiring/pds-away.check.ts
@@ -141,7 +141,7 @@ async function world() {
   const index = async () => {
     const now = await repo.latestCommit(owner);
     if (!now.ok) throw new Error(now.failure);
-    const writer = createIndexWriter(indexer);
+    const writer = await createIndexWriter(indexer).takeTurn(() => Promise.resolve(true));
     const page = await repo.loadPage(owner);
     if (!page.ok) throw new Error(page.failure);
     const event = { id: 1, type: "record", did: owner, rev: now.rev ?? "" } as const;
@@ -168,7 +168,9 @@ async function world() {
       });
     }
   };
-  await createIndexWriter(indexer).apply({
+  await (
+    await createIndexWriter(indexer).takeTurn(() => Promise.resolve(true))
+  ).apply({
     id: 1,
     type: "identity",
     did: owner,
@@ -190,7 +192,12 @@ async function world() {
   function resolved(actor: string) {
     return Promise.resolve({ did: actor, handle: { status: "unknown" }, pds: new URL(PDS) });
   }
-  const stores = { pool, lockPool, pageLockPool: lockPool, sessionStore: { get: () => Promise.resolve(undefined) } };
+  const stores = {
+    pool,
+    lockPool,
+    memberServerLockPool: lockPool,
+    sessionStore: { get: () => Promise.resolve(undefined) },
+  };
   /** One process's own wiring of members' pages. */
   const processOf = (more: object) =>
     wirePageCards({ log: silent, ...stores, pdsCall, facts, ...more } as never, images as never);
@@ -234,7 +241,7 @@ async function world() {
         },
       },
       authorizer,
-      publicPages: createPublicPages({ authorizer, standings: createStandings(pool), recorded: authorizer }),
+      publicPages: createPublicPages({ authorizer, standings: createStandings(pool) }),
       publicProfiles: { read: (...asked) => publicProfiles.read(...asked) },
       narrowings: api.narrowings,
       shownLevel: (...asked) => publicProfiles.shownLevel(...asked),
@@ -242,7 +249,7 @@ async function world() {
       dropAvatar: api.dropAvatar,
       cards: api.pageCards.public,
       privateCards: api.pageCards.private,
-      audiences: { ...api.copies, run: api.pageLease.run },
+      audiences: { ...api.copies, run: api.pageLease.run, choose: api.levelTurns.choose, held: api.pageLease.held },
       pageChanges: { enqueue: api.pageChanges.enqueue },
       members: { has: () => Promise.resolve(true), standing: () => Promise.resolve("known") },
       discoverability: { get: () => Promise.resolve(DISCOVERABILITY_OFF) },

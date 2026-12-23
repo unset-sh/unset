@@ -26,7 +26,7 @@ space and role records unset first drew up.
 
 unset holds no group's password or keys. To write as a group it holds an OAuth grant the group host issued when a
 member approved unset for that group; the host checks that member's roles at every write, under the group's write
-lock, and ends the grant when they leave or lose the role. No copy of the roles is kept in OpenFGA.
+lock, and ends the grant when they leave or lose the role. unset.sh keeps no copy of the roles.
 
 ## Records
 
@@ -173,8 +173,8 @@ gives read to each role that reads the tab; a fresh token then holds those write
 lock named by the group and the tab: the host takes no swap, so each save reads the tab after the one before it is
 written, and two admins' new cards both stay on its page. The lock stays held while its process sleeps, so a late write
 never goes over a newer save ([0026](../decisions/0026-long-work-holds-a-lease.md)). A save asks whether it still holds it
-as each write leaves for the host (a picture, the space and the cards), also when the write is sent again
-with a new nonce. So one that lost it with its connection writes nothing more and reports its cards as unsaved. Only a write already sent can still land.
+as each write leaves for the host (a picture, the space and the cards), also when the write is sent again with
+a new nonce. So one that lost it with its connection writes nothing more and reports its cards as unsaved. Only a write already sent can still land.
 
 A picture on a tab starts as the admin's own upload (`POST /me/images`: stripped on the device, re-encoded to WebP by the
 image worker and scanned), then goes to the host as the group with `com.atproto.repo.uploadBlob`, and an

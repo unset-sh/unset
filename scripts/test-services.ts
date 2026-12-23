@@ -1,4 +1,4 @@
-export type Service = "postgres" | "valkey" | "openfga" | "synapse" | "docker";
+export type Service = "postgres" | "valkey" | "synapse" | "docker";
 
 export type ServiceInfo = {
   readonly files: readonly string[];
@@ -15,7 +15,7 @@ export const SERVICES: Record<Service, ServiceInfo> = {
       "apps/api/src/main.test.ts",
       "apps/api/src/libs/auth/*.integration.test.ts",
       "apps/api/src/libs/postgres/*.integration.test.ts",
-      "apps/api/src/libs/openfga/*.integration.test.ts",
+      "apps/api/src/libs/plugin-sandbox/runner.integration.test.ts",
       "apps/api/src/libs/postgres/schema.test.ts",
       "apps/api/src/libs/valkey/jobs.integration.test.ts",
       "apps/api/src/wiring/access-removal.integration.test.ts",
@@ -23,6 +23,7 @@ export const SERVICES: Record<Service, ServiceInfo> = {
       "apps/api/src/app-tests/card-visibility.integration.test.ts",
       "apps/api/src/app-tests/chat-contact.integration.test.ts",
       "apps/api/src/app-tests/plugin-permissions.integration.test.ts",
+      "apps/api/src/app-tests/plugin-sdk.integration.test.ts",
       "apps/api/src/app-tests/profile-permissions.integration.test.ts",
       "apps/api/src/app-tests/profile-visibility.integration.test.ts",
       "apps/api/src/app-tests/security-email.integration.test.ts",
@@ -51,21 +52,6 @@ export const SERVICES: Record<Service, ServiceInfo> = {
       "apps/web/src/lib/server/valkey/buckets.bun.test.ts",
     ],
   },
-  openfga: {
-    env: [],
-    start: "docker compose up -d openfga",
-    files: [
-      "apps/api/src/main.test.ts",
-      "apps/api/src/libs/openfga/*.integration.test.ts",
-      "apps/api/src/libs/plugin-sandbox/runner.integration.test.ts",
-      "apps/api/src/app-tests/plugin-permissions.integration.test.ts",
-      "apps/api/src/app-tests/profile-permissions.integration.test.ts",
-      "apps/api/src/app-tests/unfinished-narrowing.integration.test.ts",
-      "apps/api/src/wiring/authz.integration.test.ts",
-      "packages/authz/src/openfga/model.test.ts",
-      "packages/authz/src/openfga/openfga.test.ts",
-    ],
-  },
   synapse: {
     env: ["SYNAPSE_URL", "SYNAPSE_EXPIRY_URL", "RUSTFS_URL"],
     start:
@@ -85,8 +71,6 @@ export const SERVICES: Record<Service, ServiceInfo> = {
     ],
   },
 };
-
-export const OPENFGA_DEFAULT_URL = "http://127.0.0.1:8080";
 
 export const filesOf = (services: readonly Service[]): string[] =>
   services.flatMap((service) => [...SERVICES[service].files]);

@@ -4,7 +4,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:tes
 import type { Did } from "../../shared/identity/index.ts";
 import type { Ask } from "../../shared/documents/narrowing.ts";
 import { createPageChanges } from "./page-changes.ts";
-import { createPageNarrowings } from "./page-narrowings.ts";
+import { createPageNarrowings, recordLevel } from "./page-narrowings.ts";
 import type { Pool } from "./pool.ts";
 import { startTestPostgres, type TestPostgres } from "./test-database.ts";
 
@@ -56,6 +56,18 @@ describe("a recorded change", () => {
     expect(await narrowings.of(DID)).toMatchObject([{ card: "/", level: "public", state: "finished" }]);
   });
 
+  test("in another state than was read is left as it is, though its version is the same", async () => {
+    const narrowings = createPageNarrowings(pool);
+    const begun = await narrowings.begin(DID, ask("only-me"));
+    const read = await narrowings.update(DID, begun, { state: "settling" });
+    if (read === null) throw new Error("not recorded");
+    const now = await narrowings.update(DID, read, { state: "conflict" });
+    expect(now?.version).toBe(read.version);
+    expect(await narrowings.update(DID, read, { state: "finished" })).toBeNull();
+    await narrowings.clear(DID, read);
+    expect(await narrowings.of(DID)).toEqual([now as NonNullable<typeof now>]);
+  });
+
   test("to delete a card stays one through each step, and ends with the member's next choice", async () => {
     const narrowings = createPageNarrowings(pool);
     const row = await narrowings.begin(DID, { ...ask("only-me"), ownLevel: null, deletes: true });
@@ -75,6 +87,28 @@ describe("a recorded change", () => {
   });
 });
 
+describe("a choice for the whole page, recorded outside its turn", () => {
+  test("counts only over the choice it was made over", async () => {
+    const first = await recordLevel(pool, DID, "friends", null);
+    expect(first).toMatchObject({ card: "", level: "friends", state: "moving" });
+    expect(await recordLevel(pool, DID, "followers", null)).toBeNull();
+    const second = await recordLevel(pool, DID, "only-me", first?.version ?? "");
+    expect(await recordLevel(pool, DID, "followers", first?.version ?? "")).toBeNull();
+    expect(await createPageNarrowings(pool).of(DID)).toEqual([second as NonNullable<typeof second>]);
+  });
+
+  test("is not recorded once its time is over", async () => {
+    expect(await recordLevel(pool, DID, "only-me", null, () => false)).toBeNull();
+    expect(await createPageNarrowings(pool).of(DID)).toEqual([]);
+  });
+
+  test("leaves nothing for an account that is being erased", async () => {
+    await postgres.sql(database, `INSERT INTO app.erased_member (did) VALUES ('${DID}')`);
+    await expect(recordLevel(pool, DID, "only-me", null)).rejects.toThrow("account erased");
+    expect(await createPageNarrowings(pool).of(DID)).toEqual([]);
+  });
+});
+
 describe("a change left unfinished", () => {
   test("comes back after 30 seconds, then after longer each time, and still after many tries", async () => {
     await createPageNarrowings(pool).begin(DID, ask("only-me"));
@@ -89,6 +123,21 @@ describe("a change left unfinished", () => {
       await pass("65 minutes");
       expect(await given()).toEqual([DID]);
     }
+  });
+
+  test("gets its turn behind any number that never finish", async () => {
+    const narrowings = createPageNarrowings(pool);
+    // Two and a half times what one look wakes, all due for longer.
+    await postgres.sql(
+      database,
+      `INSERT INTO app.page_narrowing (did, card, level, state, due_at)
+       SELECT 'did:plc:' || translate(lpad(to_hex(n), 24, 'q'), '0189', 'wxyz'), 'card', 'followers', 'moving',
+         now() - interval '1 hour' FROM generate_series(1, 250) n`,
+    );
+    await narrowings.begin(DID, ask("only-me"));
+    await pass("30 seconds");
+    for (let look = 0; look < 3; look += 1) await narrowings.wake();
+    expect(await createPageChanges(pool).due(500)).toContain(DID);
   });
 
   test("brings one member's page once for all their cards, and each member's", async () => {

@@ -33,10 +33,10 @@ export function wireHousekeeping(
   { evidenceStore }: Uploads,
   { sessionEnds, sessionEndStore, chatAccountMaker }: ChatAccounts,
   { grant, eraseUser, erasedMembers }: AuthWiring,
-  { plugins }: PluginWiring,
+  { storedValues }: PluginWiring,
   jobs: JobsWiring,
 ) {
-  if (jobs !== undefined && plugins !== undefined) wirePluginLeftovers({ log, erased: erasedMembers, plugins }, jobs);
+  if (jobs !== undefined) wirePluginLeftovers({ log, erased: erasedMembers, storedValues }, jobs);
   if (jobs !== undefined) wireGrantEnds({ log, ends: groupGrantEnds, revoke: createGrantRevocation(client) }, jobs);
   jobs?.start({
     name: "oauth-state",

@@ -3,7 +3,7 @@
 import { sh } from "@unset-sh/lexicons";
 
 type OutputSchema = { safeParse(value: unknown): { success: true } | (Error & { success: false }) };
-type Method = { $nsid: string; $output: { schema?: OutputSchema } };
+type Method = { $nsid: string; $output: { schema: OutputSchema } };
 
 function method(nsid: string): Method {
   const [root, ...path] = nsid.split(".");
@@ -15,14 +15,9 @@ function method(nsid: string): Method {
   return node as Method;
 }
 
-/** The body, when it is what `nsid`'s output lexicon allows; a method with no output answers no body. */
+/** The body, when it is what `nsid`'s output lexicon allows. Every method in lexicons/ has an output. */
 export function xrpcOutput(nsid: string, body: unknown): unknown {
-  const schema = method(nsid).$output.schema;
-  if (schema === undefined) {
-    if (body !== undefined) throw new Error(`${nsid} has no output, but answered ${JSON.stringify(body)}`);
-    return body;
-  }
-  const result = schema.safeParse(body);
+  const result = method(nsid).$output.schema.safeParse(body);
   if (!result.success) throw new Error(`${nsid} answered outside its output lexicon: ${result.message}`);
   return body;
 }

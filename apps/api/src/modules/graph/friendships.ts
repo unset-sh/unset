@@ -17,6 +17,7 @@ import {
   field,
   grantGone,
   idOf,
+  isUnfinished,
   sameAttempt,
   spaceOf,
   version,
@@ -97,8 +98,7 @@ export function createFriendships({
     const requestId = idOf(value);
     const peerRequestId = field(value, "peerRequestId");
     const peer = typeof peerRequestId === "string" ? { peerRequestId } : {};
-    if (kind !== "friend-accepted" && kind !== "friend-ended" && kind !== DECLINED)
-      return { local: OK, delivered: true };
+    if (!isUnfinished(value)) return { local: OK, delivered: true };
     if (
       typeof other !== "string" ||
       !other.startsWith("did:") ||

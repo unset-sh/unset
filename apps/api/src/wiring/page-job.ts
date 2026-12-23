@@ -10,7 +10,6 @@ import { type Did, parseDid, workingFor } from "../shared/identity/index.ts";
 import { checkAccounts } from "../modules/account/account-checks.ts";
 import { reportPageTry, syncPage, tryPage } from "../modules/page/page-job.ts";
 import { type Logger, warnOf } from "../shared/log/index.ts";
-import type { AuthzWiring } from "./authz.ts";
 import type { Images } from "./images.ts";
 import type { JobsWiring } from "./jobs.ts";
 import { type PageCards, wirePageCards, type wirePageLease } from "./page-cards.ts";
@@ -34,7 +33,6 @@ type PageWorkDeps = {
   readonly finishPage: PageCards["finishPage"];
   readonly confirmPage: PageCards["confirmPage"];
   readonly unpublished: Pick<PageCards["unpublished"], "forget">;
-  readonly repair: AuthzWiring["queued"]["repair"];
   /** Asks afresh where a member's repo is; throws when nobody can say. */
   readonly pdsOf: (did: Did) => Promise<URL>;
 };
@@ -48,7 +46,6 @@ export function wirePageTry({
   finishPage,
   confirmPage,
   unpublished,
-  repair,
   pdsOf,
 }: PageWorkDeps) {
   const eligibility = createEligibility(pool);
@@ -65,7 +62,6 @@ export function wirePageTry({
         if ((await standings([did])).get(did) === "outsider") return "outsider";
         return (await levels.held(did))?.from === ERASED ? "erased" : "member";
       },
-      repair,
       finish: async (did) => {
         // Asked before their grant is used, as nobody may have looked at them for days: a grant for a server they have
         // left then ends (libs/atproto/oauth/oauth-client.ts), and no change counts as finished because it landed there.
@@ -97,17 +93,16 @@ export function wirePageTry({
 
 /** Starts the job. `prompt` has a page looked at now; a queue that did not take it only leaves that to the next look. */
 export function wirePageJob(
-  { guard, identity, queued, accountChecks, ...stores }: PageJobStores,
+  { guard, identity, accountChecks, ...stores }: PageJobStores,
   images: Pick<Images, "libraryImages" | "privateImages">,
   jobs: JobsWiring,
 ) {
   const { log, pool } = stores;
   // No member is at hand to sign in again, so what the public repo holds is read without their grant too.
   const { publicRepos, hostStatus } = wirePublicRepos(guard, identity);
-  const { pageLease, pageChanges, narrowings, unpublished, finishPage, confirmPage } = wirePageCards(
+  const { pageLease, levelTurns, pageChanges, narrowings, unpublished, finishPage, confirmPage } = wirePageCards(
     {
       ...stores,
-      facts: queued.facts,
       publicRepos,
       leaseTimes: { waitMs: JOB_WAIT_MS, totalMs: TRY_MS },
     },
@@ -117,11 +112,10 @@ export function wirePageJob(
     log,
     pool,
     pageChanges,
-    pageLease,
+    pageLease: { held: pageLease.held, run: (did, ...work) => levelTurns.run(did as Did, ...work) },
     finishPage,
     confirmPage,
     unpublished,
-    repair: queued.repair,
     pdsOf: publicRepos.pdsOf,
   });
 
@@ -193,7 +187,7 @@ export function wirePageJob(
 }
 
 type PageJobStores = Parameters<typeof wirePageLease>[0] &
-  Pick<Stores, "pdsCall" | "guard" | "queued" | "accountChecks" | "memberUser"> & {
+  Pick<Stores, "pdsCall" | "guard" | "facts" | "accountChecks" | "memberUser"> & {
     readonly identity: Pick<Stores["identity"], "pdsOf">;
   };
 export type PageJob = ReturnType<typeof wirePageJob>;

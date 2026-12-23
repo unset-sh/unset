@@ -234,13 +234,27 @@ describe("backend accounts", () => {
       [403, "passkey_required", "security.passkey_required"],
       [403, "sign_in_again", "plugins.sign_in_again"],
       [409, "author_changed", "plugins.author_changed"],
+      [409, "removal_unfinished", "plugins.removal_unfinished"],
     ] as const) {
       const refused = over(status, problem(status, code)).accounts;
-      expect(await refused.installPlugin(TOKEN, "hello", [], "did:web:unset.sh", deadline())).toEqual({
+      expect(await refused.installPlugin(TOKEN, "hello", [], "did:web:unset.sh", false, deadline())).toEqual({
         ok: false,
         code: expected,
       });
     }
+  });
+
+  test("options_are_saved_to_the_installation_they_were_read_from", async () => {
+    const saved = over(204);
+    expect(await saved.accounts.savePluginSettings(TOKEN, "hello", "7", { digest: true }, deadline())).toEqual({
+      ok: true,
+    });
+    expect(saved.seen[0]?.body).toEqual({ version: "7", values: { digest: true } });
+    const refused = over(409, problem(409, "installation_changed")).accounts;
+    expect(await refused.savePluginSettings(TOKEN, "hello", "7", {}, deadline())).toEqual({
+      ok: false,
+      code: "plugins.settings_changed",
+    });
   });
 
   test("chat_history_is_deleted_and_each_refusal_maps", async () => {
