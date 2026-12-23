@@ -28,6 +28,9 @@
 !packages/ui/package.json
 !apps/image-worker/src/
 !packages/server-kit/src/
-apps/image-worker/src/**/*.test.ts
+# Tests, checks run by hand (docs/testing.md), fakes and their helpers, in every folder above.
 **/*.test.ts
-packages/server-kit/src/test-pki.ts
+**/*.check.ts
+**/*.fake.ts
+**/test-*.ts
+**/fake-*.ts
