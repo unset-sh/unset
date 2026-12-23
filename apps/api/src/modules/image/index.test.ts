@@ -435,7 +435,11 @@ describe("a library image", () => {
                   }),
                 },
                 privatePages: { read: async () => ({ ok: true, cards: open("private"), listed: [] }) },
-                narrowings: { ...testDeps().narrowings, of: async () => (closed ? [close as never] : []) },
+                narrowings: {
+                  ...testDeps().narrowings,
+                  of: async () => (closed ? [close as never] : []),
+                  lastLook: async () => ({ changes: closed ? ["1"] : [], owner: "member", reader: "member" }),
+                },
                 sessions: { current: async () => ({ did: OTHER, expiresAt: new Date() }) as never },
                 authorizer: { may: async () => "allow" },
               }),
@@ -447,6 +451,39 @@ describe("a library image", () => {
       expect(await answers(true)).toBe(404);
     },
   );
+
+  test("a_picture_of_a_member's_space_or_a_community_that_comes_after_its_time_is_not_given", async () => {
+    const OTHER = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb";
+    const late = async () => {
+      await Bun.sleep(300);
+      return { ok: true as const, bytes: FILE };
+    };
+    const cards = (await shown.publicProfiles.read()).cards;
+    const statusOf = async (known: "known" | "unknown") => {
+      const began = performance.now();
+      const response = await read(
+        internalApi(
+          testDeps({
+            readMs: 100,
+            graph: {
+              ...testDeps().graph,
+              safety: async () => ({ ok: true, value: { blocked: false, muted: false } }),
+            },
+            members: { ...testDeps().members, standing: async () => known },
+            privateImages: { read: late },
+            communityImages: late,
+            publicProfiles: { read: async () => ({ ...(await shown.publicProfiles.read()), cards: [] }) },
+            privatePages: { read: async () => ({ ok: true, cards, listed: [] }) },
+            sessions: { current: async () => ({ did: OTHER, expiresAt: new Date() }) as never },
+            authorizer: { may: async () => "allow" },
+          }),
+        ),
+      );
+      expect(performance.now() - began).toBeLessThan(250);
+      return response.status;
+    };
+    expect([await statusOf("known"), await statusOf("unknown")]).toEqual([503, 503]);
+  });
 
   test("a_picture_is_read_from_the_store_of_the_card_that_shows_it_and_from_no_other", async () => {
     const OTHER = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb";

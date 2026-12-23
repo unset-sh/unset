@@ -45,12 +45,14 @@ export const STEP_UP_S = 5 * 60;
 export const FIRST_PASSKEY_SIGN_IN_S = 10 * 60;
 /** Where a confirmation is kept: Better Auth's verification table, under the session that made it. Any method writes it (confirmations.ts). */
 export const stepUpKey = (sessionId: string) => `passkey-step-up:${sessionId}`;
+/** How a member confirmed: with a passkey, or a code from an authenticator app, a backup list or an email. */
+export type ConfirmedWith = "passkey" | "authenticator" | "backup" | "email";
 /**
- * The value a confirmation is kept with: the user's id, marked when it was an unset.sh passkey assertion, which alone
- * opens what no other method may (`passkeyOnly`, deleting chat history).
+ * The value a confirmation is kept with: the user's id, and the method unless it was a mailed code, which opens the
+ * least. A value that names none is therefore never taken for more (confirmations.ts `ACCEPTED`).
  */
-export const confirmedBy = (userId: string, method: "passkey" | "code"): string =>
-  method === "passkey" ? `${userId} passkey` : userId;
+export const confirmedBy = (userId: string, method: ConfirmedWith): string =>
+  method === "email" ? userId : `${userId} ${method}`;
 
 type VerificationRow = { identifier: string; value: string; expiresAt: Date };
 
@@ -72,24 +74,30 @@ export const emailCodeKey = (sessionId: string) => `email-code:${sessionId}`;
  */
 export const codeMailKey = (feature: string, email: string) =>
   `code-mail:${feature}:${createHash("sha256").update(inbox(email)).digest("hex")}`;
+/** The codes to confirm with that one session asked for today (confirmations.ts). */
+export const codeMailSessionKey = (sessionId: string) => `code-mail-session:${sessionId}`;
 
 /**
- * The inbox an address delivers to, whatever its spelling: letter case, compatibility forms and the domain's Unicode or
- * `xn--` form do not matter, Gmail ignores dots and a `+tag` in the local part, and googlemail.com is gmail.com. The
- * domain is mapped as the mailer maps it (UTS 46), so both mean the same host.
+ * The inbox an address most likely delivers to, whatever its spelling: letter case, compatibility forms and the domain's
+ * Unicode or `xn--` form do not matter, nor does a `+tag`, which most providers ignore; where one does not, its addresses
+ * share a day's codes and nothing else. Gmail also ignores dots, and googlemail.com is gmail.com. The domain is mapped
+ * as the mailer maps it (UTS 46), so both mean the same host. Only for counting: a code goes to the address as written.
  */
 function inbox(email: string): string {
   const address = email.trim();
   const at = address.lastIndexOf("@");
-  const local = address.slice(0, at).normalize("NFKC").toLowerCase();
-  const written = address.slice(at + 1);
-  const domain = (domainToASCII(written) || written.toLowerCase()).replace(/\.$/, "");
+  const written = address.slice(0, at).normalize("NFKC").toLowerCase();
+  // One that begins with a plus sign has no name before its tag, so it is taken whole.
+  const local = written.split("+")[0] || written;
+  const host = address.slice(at + 1);
+  const domain = (domainToASCII(host) || host.toLowerCase()).replace(/\.$/, "");
   if (domain !== "gmail.com" && domain !== "googlemail.com") return `${local}@${domain}`;
-  return `${local.split("+")[0]?.replaceAll(".", "")}@gmail.com`;
+  return `${local.replaceAll(".", "")}@gmail.com`;
 }
-/** A member's failed code tries across every code method, for the lockout (confirmations.ts). */
-export const codeFailuresKey = (userId: string) => `code-failures:${userId}`;
-/** A member's wrong code tries in the day, across every code method, for the daily cap (confirmations.ts). */
+/** A session's failed code tries in a row across every code method, for the lockout (confirmations.ts). */
+export const codeFailuresKey = (sessionId: string) => `code-failures:${sessionId}`;
+/** Wrong code tries in the day across every code method: one session's, and all of the member's (confirmations.ts). */
+export const codeSessionDayKey = (sessionId: string) => `code-day-session:${sessionId}`;
 export const codeDayKey = (userId: string) => `code-day:${userId}`;
 /** The authenticator codes the member confirmed with lately, hashed, so none confirms twice (confirmations.ts). */
 export const usedTotpKey = (userId: string) => `totp-used:${userId}`;

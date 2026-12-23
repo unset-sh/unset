@@ -16,6 +16,7 @@ import {
   ActorText,
   IdentityBody,
   AnswerBody,
+  AnsweredBody,
   ChosenBody,
   DidParams,
   GraphRefused,
@@ -73,7 +74,7 @@ function limitRefusal<S extends (code: never, body: never) => unknown>(status: S
     : send(503, problem(503, "trust_unavailable"));
 }
 
-const waitingOf = ({ waiting }: Removed) => (waiting ? { waiting: true as const } : {});
+const waitingOf = (removed: Removed | undefined) => (removed?.waiting ? { waiting: true as const } : {});
 
 /** How long a list of accounts waits for one's name: anyone can put a slow host behind theirs. */
 const NAME_PATIENCE_MS = 5_000;
@@ -274,18 +275,20 @@ export function plugin({ sessions, graph, publicProfiles, authorizer, trust }: G
         authz: { resource: "profile", action: "update" },
         parse: "json",
         body: AnswerBody,
-        response: { 200: AnswerBody, ...refusals },
+        response: { 200: AnsweredBody, ...refusals },
         detail: {
           summary: "Approve or deny a friend request",
           description:
             "Keeps the answer in the caller's private space. Approving lets the asker read the caller's pages for " +
-            "friends and leaves them a notice; the friendship is then mutual. Follows need no answer.",
+            "friends and leaves them a notice; the friendship is then mutual. Follows need no answer. Denying takes back " +
+            "an approval that did not go through. It holds from now on, also when the caller's data server does not " +
+            "answer: then `waiting`, and unset tells it later.",
           tags: ["graph"],
         },
       },
       async ({ session, body, status }) => {
         const answered = await graph.answer(session.did, body.did as Did, body.answer === "approved");
-        return answered.ok ? body : refusal(status, answered.failure);
+        return answered.ok ? { ...body, ...waitingOf(answered.value) } : refusal(status, answered.failure);
       },
     )
     .delete(

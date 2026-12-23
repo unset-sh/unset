@@ -138,6 +138,38 @@ describe("a member and their communities", () => {
     ...port,
   });
 
+  test.each([
+    `/me/communities/${GROUP}`,
+    `/communities/${GROUP}/activity`,
+    `/communities/${GROUP}/members`,
+    `/communities/${GROUP}/tabs/members`,
+    `/communities/${GROUP}/tabs/members/documents`,
+    `/communities/${GROUP}/tabs/members/pictures`,
+  ])("what only members may read is given up after its one time: %s", async (path) => {
+    const late = async () => {
+      await Bun.sleep(300);
+      return { ok: false, failure: "forbidden" } as const;
+    };
+    const app = internalApi(
+      testDeps({
+        readMs: 100,
+        sessions: signedIn,
+        authorizer: ownWrites,
+        communities: riders,
+        membership: membership({ standing: late, joined: late, members: late }),
+        tabs: late,
+        tabStore: late,
+      }),
+    );
+    const began = performance.now();
+    const response = await call(app, "GET", path);
+    expect([response.status, ((await problemOf(response)) as { code: string }).code]).toEqual([
+      503,
+      "host_unreachable",
+    ]);
+    expect(performance.now() - began).toBeLessThan(250);
+  });
+
   test("lists the caller's own communities, asked as them", async () => {
     const asked: Did[] = [];
     const app = internalApi(

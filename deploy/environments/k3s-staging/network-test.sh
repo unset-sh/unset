@@ -7,6 +7,8 @@ cd "$(dirname "$0")"
 . ./paths.sh
 
 internet=1.1.1.1
+# Who reads the public records from Tap: the API while the indexer is not started (index-in-api/).
+indexers=$(kubectl -n unset get deployment/indexer -o jsonpath='{.spec.replicas}')
 # With this rule four services may reach the internet, which public-egress-test.sh looks at.
 public=$(kubectl -n unset get networkpolicy/public-egress --ignore-not-found -o name)
 no_internet() {
@@ -52,7 +54,13 @@ closed web "group host" group-host-console tcp "$(address group-host)" 2600
 closed web ozone api tcp "$(address ozone)" 3000
 closed web postgres api tcp "$postgres" 5432
 no_internet web
-closed api tap indexer tcp "$(address tap)" 2480
+if [[ $indexers == 0 ]]; then
+  opens api tap tcp "$(address tap)" 2480
+  closed web tap api tcp "$(address tap)" 2480
+else
+  opens indexer tap tcp "$(address tap)" 2480
+  closed api tap indexer tcp "$(address tap)" 2480
+fi
 closed api "pds, past the edge" handle-dns tcp "$(address pds)" 2583
 no_internet api
 opens api "plugin runner" tcp "$(address plugin-runner)" 8080
@@ -66,7 +74,9 @@ closed searxng "api, through Smokescreen" web proxy "$api" 8080
 closed searxng "Kubernetes API, through Smokescreen" control proxy "$kubernetes" 443
 closed searxng "its node's kubelet, through Smokescreen" control proxy node 10250
 # K3s lets echo requests through whatever the rules say, so the pods themselves must not be able to send any.
-for app in api web indexer handle-dns plugin-runner image-worker; do
+pinging=(api web handle-dns plugin-runner image-worker)
+if [[ $indexers != 0 ]]; then pinging+=(indexer); fi
+for app in "${pinging[@]}"; do
   closed "$app" "internet by ping" control ping "$internet" 0
 done
 for namespace in unset unset-edge; do

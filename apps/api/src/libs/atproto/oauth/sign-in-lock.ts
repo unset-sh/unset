@@ -48,6 +48,9 @@ type VersionedStore<V> = TokenSetStore<V> & {
   keyOf(value: V): string;
 };
 
+/** A token set as it is stored, and the version that names it. */
+export type UsedSet<V> = { readonly value: V; readonly version: string };
+
 /** The lock name the library passes to `requestLock` for an account. */
 const lockName = (did: string): string => `@atproto-oauth-client-${did}`;
 
@@ -57,9 +60,11 @@ type Held = {
   ended: Promise<unknown>;
   stillHeld: () => Promise<boolean>;
 };
-type Scope = {
+type ScopeOf<V> = {
   /** The versions the work may replace or delete: what it read under the account's lock and wrote since. */
   known: readonly string[] | undefined;
+  /** What the library last read under the account's lock, or has stored since. */
+  used: UsedSet<V> | undefined;
   /** The work may end the grant it began with (`exclusive`, `ending`), so it is handed no other version. */
   ends: boolean;
   /** The library runs under the account's lock now, so what it reads is what it will use. */
@@ -94,11 +99,16 @@ export function createSignInLock<V>(options: {
   exclusive: <T>(did: string, fn: (lost: AbortSignal) => Promise<T>) => Promise<T>;
   attempt: <T>(fn: () => Promise<T>, key?: string) => Promise<T>;
   ending: (did: string, fn: () => Promise<void>) => Promise<void>;
+  /** Inside `attempt`: the token set this use read under the lock, or stored. Undefined in any other scope. */
+  used: () => UsedSet<V> | undefined;
+  /** Whether `version` is the one stored for `did` now. It reads without the lock and opens nothing. */
+  stillStored: (did: string, version: string) => Promise<boolean>;
   /** Aborts when the scope this runs in loses its lock; undefined outside one. */
   lost: () => AbortSignal | undefined;
   /** Asks whether the scope this runs in holds its lock at this moment; false outside one. */
   stillHeld: () => Promise<boolean>;
 } {
+  type Scope = ScopeOf<V>;
   const { store, lock } = options;
   const turn = options.turn ?? lock;
   const scopes = new AsyncLocalStorage<Scope>();
@@ -171,6 +181,11 @@ export function createSignInLock<V>(options: {
     return version === undefined ? [] : [version];
   };
 
+  const usedSet = (value: V | undefined): UsedSet<V> | undefined => {
+    const version = value === undefined ? undefined : store.versionOf(value);
+    return value === undefined || version === undefined ? undefined : { value, version };
+  };
+
   const tokenSets: TokenSetStore<V> = {
     async get(did, read) {
       const scope = scopes.getStore();
@@ -183,7 +198,10 @@ export function createSignInLock<V>(options: {
       if (scope?.ends === true && !versions(value).every((version) => scope.known?.includes(version)))
         throw new Error("sign-in lock: another token set is stored than the one to end");
       // The library reads once more after its lock, to see whether there is a set to delete: that one it never used.
-      if (scope?.locked === true && !scope.ends) scope.known = versions(value);
+      if (scope?.locked === true && !scope.ends) {
+        scope.known = versions(value);
+        scope.used = usedSet(value);
+      }
       return value;
     },
     async set(did, value) {
@@ -193,6 +211,7 @@ export function createSignInLock<V>(options: {
         // The library only renews the set it read under its lock. That set's refresh token is spent, so the write is
         // worth waiting for, with the lock or without.
         await store.renew(did, scope.known ?? [], value);
+        scope.used = usedSet(value);
       } finally {
         // Also after a failure: the write may have landed although its answer was lost.
         scope.known = [...(scope.known ?? []), ...versions(value)];
@@ -236,6 +255,7 @@ export function createSignInLock<V>(options: {
   const scopeOf = (options: Pick<Scope, "open" | "lock">): Scope => ({
     ...options,
     known: undefined,
+    used: undefined,
     ends: false,
     locked: false,
     turn: Promise.resolve(),
@@ -362,6 +382,12 @@ export function createSignInLock<V>(options: {
       if ((await store.current(did)) !== undefined) throw new Error("sign-in lock: a newer token set is stored");
     });
 
+  const used = (): UsedSet<V> | undefined => {
+    const scope = scopes.getStore();
+    return scope === undefined || scope.open || scope.ends ? undefined : scope.used;
+  };
+  const stillStored = async (did: string, version: string): Promise<boolean> => (await store.current(did)) === version;
+
   const stillHeld = async (): Promise<boolean> => (await (await live()?.held)?.stillHeld()) ?? false;
 
   return {
@@ -374,6 +400,8 @@ export function createSignInLock<V>(options: {
     exclusive,
     attempt,
     ending,
+    used,
+    stillStored,
     lost: () => live()?.lost.signal,
     stillHeld,
   };

@@ -14,7 +14,8 @@ export const DUE = "due";
  * When it looks: every ten seconds, and as a copy of the API starts. That may be right before or after another look, so
  * they are held apart, by a little under the time between two.
  */
-export const LOOKS = { id: DUE, cron: "*/10 * * * * *", apartMs: 9_000 };
+export const LOOKS = { cron: "*/10 * * * * *", apartMs: 9_000 };
+export type Looks = typeof LOOKS;
 /**
  * Accounts it asks for at once. No more than a PDS takes from one caller, were they all there: some eight requests a
  * second, of its ten.

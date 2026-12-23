@@ -6,6 +6,7 @@ import { AuthMethodUnsatisfiableError, TokenInvalidError, TokenRefreshError } fr
 import { changeTime, eachInChangeTime, inChangeTime } from "../../../shared/change-time.ts";
 import type { Did } from "../../../shared/identity/index.ts";
 import type { LogEvent, Logger } from "../../../shared/log/index.ts";
+import { StoreError } from "../../../shared/store-error.ts";
 import { createPdsCall, type PdsContext } from "./pds-call.ts";
 import { applyRecordWrites } from "./repo-record.ts";
 import { ensureSpace, putRecord } from "./space-client.ts";
@@ -400,6 +401,65 @@ describe("pdsCall", () => {
     );
     expect(result).toEqual({ kind: "transient", code: "pds_unavailable", wroteNothing: "not_sent" });
     expect(calls).toBe(0);
+  });
+
+  test.each(["the signal", "the clock, before a busy process hears the signal"])(
+    "restores no session once the look at whose account it is outlasts the time, by %s",
+    async (by) => {
+      let restores = 0;
+      const timer = new AbortController();
+      const { pdsCall, ctx } = harness({
+        restore: async () => {
+          restores += 1;
+          return { fetchHandler: async () => Response.json({}) };
+        },
+        sameAccount: async () => {
+          if (by === "the signal") timer.abort();
+          else await Bun.sleep(30);
+          return true;
+        },
+      });
+      const until = by === "the signal" ? far() : performance.now() + 20;
+      const result = await pdsCall(ctx(until, timer.signal), DID, async () => "sent", IDEMPOTENT);
+      expect(result).toEqual({ kind: "transient", code: "pds_unavailable", wroteNothing: "not_sent" });
+      expect(restores).toBe(0);
+    },
+  );
+
+  test.each([
+    ["the look at whose account it is", 1],
+    ["restoring that session", 2],
+  ])("goes on with no newer sign-in's session once %s outlasts the time", async (_what, restoresAtMost) => {
+    const timer = new AbortController();
+    let [restores, looks, sent] = [0, 0, 0];
+    const { pdsCall, ctx } = harness({
+      restore: async () => {
+        restores += 1;
+        if (restores === 1) return { fetchHandler: () => Promise.reject(new StoreError("store.superseded")) };
+        timer.abort();
+        return {
+          fetchHandler: async () => {
+            sent += 1;
+            return Response.json({});
+          },
+        };
+      },
+      sameAccount: async () => {
+        looks += 1;
+        if (looks === 2 && restoresAtMost === 1) timer.abort();
+        return true;
+      },
+    });
+    const result = await pdsCall(
+      ctx(far(), timer.signal),
+      DID,
+      (xrpc) => xrpc.com.atproto.server.getSession(),
+      IDEMPOTENT,
+    );
+    // What the call goes on with after its answer would show by now.
+    await Bun.sleep(10);
+    expect(result).toEqual({ kind: "transient", code: "pds_unavailable" });
+    expect([restores, sent]).toEqual([restoresAtMost, 0]);
   });
 
   test("pdsCall.deadline_during_restore_never_dispatches", async () => {

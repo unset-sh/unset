@@ -76,7 +76,9 @@ if (import.meta.main) {
   /** Returns when some process holds the lease `other`, or after five seconds: that one may have given up by then. */
   const heldByAnother = async (other: string) => {
     for (const end = Date.now() + 5_000; Date.now() < end; await Bun.sleep(5)) {
-      const rows = await pool`SELECT 1 FROM app.work_lease WHERE key = ${other} AND expires_at > clock_timestamp()`;
+      const rows = await pool<
+        unknown[]
+      >`SELECT 1 FROM app.work_lease WHERE key = ${other} AND expires_at > clock_timestamp()`;
       if (rows.length > 0) return;
     }
   };

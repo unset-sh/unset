@@ -63,9 +63,11 @@ async function startApi(): Promise<Api> {
     testDeps({
       sessions: { current: async () => ({ did: DID, expiresAt: new Date() }) },
       authorizer: { may: async () => "allow" as const },
-      confirmations: createConfirmations(auth, mailer, createCodeAttempts(authDatabase), (member, work) =>
-        withAdvisoryLock({ pool: locks, log }, LockNamespace.confirmationMethods, member, work),
-      ),
+      confirmations: createConfirmations(auth, mailer, createCodeAttempts(authDatabase), {
+        alone: (member, work) =>
+          withAdvisoryLock({ pool: locks, log }, LockNamespace.confirmationMethods, member, work),
+        tell: async () => undefined,
+      }),
     }),
   );
 }
@@ -291,14 +293,18 @@ describe("a code to confirm with", () => {
     expect(await start("member@x.example")).toEqual({ status: 204 });
   });
 
-  test("a mail server whose answer is lost may have sent it: the code works, and it counts as one of the five", async () => {
+  test("a mail server whose answer is lost may have sent it: the code works, and it counts as one of the browser's five", async () => {
     await proven("member@x.example");
     smtp.does("lose_answer");
     const browser = await signIn();
     expect(await send(browser)).toEqual({ status: 503, code: "mail_failed" });
     expect(await confirm(browser, lastCode())).toEqual({ status: 204 });
-    for (let sends = 1; sends < 5; sends += 1) await send(await signIn());
-    expect(await send(await signIn())).toEqual({ status: 429, code: "daily_limit" });
+    for (let sends = 1; sends < 5; sends += 1) {
+      await admin("DELETE FROM auth.verification WHERE identifier LIKE 'email-code:%'");
+      await send(browser);
+    }
+    await admin("DELETE FROM auth.verification WHERE identifier LIKE 'email-code:%'");
+    expect(await send(browser)).toEqual({ status: 429, code: "daily_limit" });
     expect(smtp.deliveries).toHaveLength(5);
   });
 });

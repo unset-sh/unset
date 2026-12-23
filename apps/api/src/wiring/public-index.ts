@@ -12,6 +12,7 @@ import { createPool } from "../libs/postgres/pool.ts";
 import { wireIndexComparison } from "./index-comparison.ts";
 import { wireIndexConfirmation } from "./index-confirmation.ts";
 import { createIndexReader } from "./index-reader.ts";
+import { LOOKS, type Looks } from "./index-reads.ts";
 import type { JobsWiring } from "./jobs.ts";
 import { wirePublicRepos } from "./public-repos.ts";
 import type { Stores } from "./stores.ts";
@@ -19,6 +20,8 @@ import type { Stores } from "./stores.ts";
 export function wirePublicIndex(
   { config, log, pool: requests, guard, identity }: Pick<Stores, "config" | "log" | "pool" | "guard" | "identity">,
   jobs: JobsWiring,
+  /** When it looks for accounts due: as in production unless given, as by a test that cannot wait that long. */
+  looks: Looks = LOOKS,
 ) {
   const { TAP_URL, TAP_ADMIN_PASSWORD, PG_INDEXER_PASSWORD, INTERNAL_HOSTS: ownHosts } = config;
   const { publicRepos } = wirePublicRepos(guard, identity);
@@ -26,7 +29,7 @@ export function wirePublicIndex(
   // Who is a member is not the indexer's to read.
   const standings = createStandings(requests);
   if (PG_INDEXER_PASSWORD === undefined) {
-    wireIndexConfirmation({ log, due: createComparisonDue(requests), publicRepos, ownHosts, doubt }, jobs);
+    wireIndexConfirmation({ log, due: createComparisonDue(requests), publicRepos, ownHosts, doubt, looks }, jobs);
     return undefined;
   }
   const connection = {
@@ -34,7 +37,7 @@ export function wirePublicIndex(
     username: config.PG_INDEXER_USER,
     password: PG_INDEXER_PASSWORD.reveal(),
   };
-  // Of the role's ten connections each copy of the API takes two, and a third to read the channel.
+  // Of the role's sixteen connections each copy of the API takes two, and a third to read the channel.
   const poolOf = (max: number) =>
     createPool({ connection, service: "indexer", max, connectTimeoutS: config.PG_CONNECT_TIMEOUT_S, log });
   const pool = poolOf(2);
@@ -49,6 +52,7 @@ export function wirePublicIndex(
       ownHosts,
       // Whether a member is signed in is not the indexer's to read.
       doubt,
+      looks,
     },
     jobs,
   );

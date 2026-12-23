@@ -1,7 +1,7 @@
 // Who may read a page whose own record says it is public or for signed-in members: the one place this is decided, asked
 // for every reader but the owner and for the listings search engines get. A
 // page for followers, friends or chosen people is its space's to open, and asks `mayOpen` here first. A reason to hold
-// every page of an owner's back that the authorizer does not know joins `notClosed` here, and one that holds
+// every page of an owner's back that the authorizer does not know joins `opens` here, and one that holds
 // only a level back (a restriction not carried out yet) joins `decide`.
 import { type Authorizer, type Decision, ownProfile, type Principal, principalOf } from "./index.ts";
 import type { Did } from "../identity/index.ts";
@@ -14,6 +14,27 @@ import type { Did } from "../identity/index.ts";
  */
 export type Standing = "member" | "outsider" | "closed" | "inactive";
 
+/** Whether an owner of this standing shows their page to anyone else at all; not known for one that was not read. */
+export function opens(standing: Standing | undefined): Decision {
+  switch (standing) {
+    case "member":
+    case "outsider":
+      return "allow";
+    case "closed":
+    case "inactive":
+      return "deny";
+    // Not read, or a word this version does not know.
+    default:
+      return "unavailable";
+  }
+}
+
+/** How someone of this standing, who is signed in, reads other people's pages: inactive, as a visitor does. */
+export function readerOf(standing: Standing | undefined): "member" | "visitor" | "unknown" {
+  if (standing === undefined) return "unknown";
+  return standing === "inactive" ? "visitor" : "member";
+}
+
 export type PublicPages = {
   /** `level` is what the page's own record says. */
   mayRead(principal: Principal, owner: Did, level: "public" | "signed-in"): Promise<Decision>;
@@ -22,7 +43,7 @@ export type PublicPages = {
    * nothing: the page's space, or the authorizer, still decides for whom.
    */
   mayOpen(owner: Did): Promise<Decision>;
-  /** Whether `reader`, who is signed in, reads other people's pages as a member or, inactive, as a visitor does. */
+  /** `readerOf` for `reader`'s standing now. */
   readsAs(reader: Did): Promise<"member" | "visitor" | "unknown">;
   /** Those of `owners` whose public page a visitor may read; one that cannot be decided is left out. */
   openToVisitors(owners: readonly Did[]): Promise<ReadonlySet<Did>>;
@@ -36,26 +57,13 @@ export function createPublicPages({
   /** Each owner's standing in Postgres, in one read. Throws when it cannot tell. */
   readonly standings: (owners: readonly Did[]) => Promise<ReadonlyMap<Did, Standing>>;
 }): PublicPages {
-  const notClosed = (standing: Standing | undefined): Decision => {
-    switch (standing) {
-      case "member":
-      case "outsider":
-        return "allow";
-      case "closed":
-      case "inactive":
-        return "deny";
-      // Not read, or a word this version does not know.
-      default:
-        return "unavailable";
-    }
-  };
   const decide = async (
     principal: Principal,
     owner: Did,
     level: "public" | "signed-in",
     standing: Standing | undefined,
   ): Promise<Decision> => {
-    const open = notClosed(standing);
+    const open = opens(standing);
     if (open !== "allow") return open;
     if (standing === "member" || level === "signed-in") return authorizer.may(principal, "read", ownProfile(owner));
     // Someone with public unset records who never signed in here: their record decides.
@@ -66,12 +74,8 @@ export function createPublicPages({
   return {
     mayRead: async (principal, owner, level) =>
       decide(principal, owner, level, (await standingsOf([owner])).get(owner)),
-    mayOpen: async (owner) => notClosed((await standingsOf([owner])).get(owner)),
-    async readsAs(reader) {
-      const standing = (await standingsOf([reader])).get(reader);
-      if (standing === undefined) return "unknown";
-      return standing === "inactive" ? "visitor" : "member";
-    },
+    mayOpen: async (owner) => opens((await standingsOf([owner])).get(owner)),
+    readsAs: async (reader) => readerOf((await standingsOf([reader])).get(reader)),
     async openToVisitors(owners) {
       if (owners.length === 0) return new Set();
       const known = await standingsOf(owners);

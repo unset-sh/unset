@@ -1,6 +1,6 @@
 # 0013. Background work runs inside the API; only untrusted work is isolated
 
-Status: proposed. Date: 2026-12-15, corrected 2026-12-22.
+Status: proposed. Date: 2026-12-15, corrected 2026-12-23.
 
 ## Context
 
@@ -24,8 +24,9 @@ reported as success for work with no durable source. Plugin events are best effo
 **Queue Valkey.** Version 9.2, append-only file with fsync on every write, and `noeviction`. Completed jobs are removed
 after 15 minutes or beyond 120,000 (adjustable), and failed ones are kept within a bound.
 
-**Public records.** One active consumer in the API reads Tap through the official client's `TapChannel`. Postgres
-records which replica owns it, and another takes over safely. An event is acknowledged only after its commit. Each
+**Public records.** One active consumer in the API reads Tap through a small client of our own
+(`apps/api/src/libs/tap/consume.ts`), until the official one passes two cases ([0022](0022-built-ins-and-proven-packages-first.md#exceptions)).
+A lock in Postgres says which replica reads, and another takes over safely. An event is acknowledged only after its commit. Each
 indexed repository has one nullable `lastDeleteRev`, the newest deletion revision seen. When a create or update would
 insert a missing row and `event.rev <= lastDeleteRev`, the consumer verifies the record against the member's current
 PDS; the comparison never rejects the event by itself. We will keep no tombstone per record.
@@ -67,4 +68,4 @@ A job measurably slows requests, or one kind of work needs to scale very differe
   [job schedulers](https://docs.bullmq.io/guide/job-schedulers) and
   [retries](https://docs.bullmq.io/guide/retrying-failing-jobs).
 - atproto, [Tap client](https://github.com/bluesky-social/atproto/tree/main/packages/tap): `TapChannel` and
-  at-least-once delivery with acknowledgements.
+  at-least-once delivery with acknowledgements. We read it, and do not use it yet.

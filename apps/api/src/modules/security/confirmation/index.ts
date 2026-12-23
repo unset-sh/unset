@@ -39,10 +39,11 @@ export type ConfirmationDeps = {
 const MANAGE = { resource: "account", action: "manage_security", whileInactive: "own account" } as const;
 const GATE =
   "`passkey_required`: the member has a way to confirm and used none in the last five minutes; `sign_in_again`: " +
-  "they have none yet and signed in more than ten minutes ago.";
+  "they have none yet and signed in more than ten minutes ago; `strong_confirmation_required`: they have a passkey or " +
+  "an authenticator app, and confirmed with neither, nor with a backup code, in the last five minutes.";
 const CODES =
   "`code_refused`: wrong. `code_expired`: none was sent, it ran out, or it had five wrong tries. `locked`: " +
-  "ten wrong codes in a row, of any method; codes are refused for fifteen minutes.";
+  "ten wrong codes in a row in this session, of any method; codes are refused for fifteen minutes.";
 
 export function plugin({ sessions, confirmations, profiles, authorizer }: ConfirmationDeps) {
   return new Elysia({ name: "confirmation" })
@@ -99,6 +100,7 @@ export function plugin({ sessions, confirmations, profiles, authorizer }: Confir
             return status(401, problem(401, reason));
           case "sign_in_again":
           case "passkey_required":
+          case "strong_confirmation_required":
             return status(403, problem(403, reason));
           case "already_set":
             return status(409, problem(409, reason));
@@ -139,6 +141,7 @@ export function plugin({ sessions, confirmations, profiles, authorizer }: Confir
             return status(401, problem(401, reason));
           case "sign_in_again":
           case "passkey_required":
+          case "strong_confirmation_required":
             return status(403, problem(403, reason));
           case "code_refused":
           case "code_expired":
@@ -176,6 +179,7 @@ export function plugin({ sessions, confirmations, profiles, authorizer }: Confir
             return status(401, problem(401, result));
           case "sign_in_again":
           case "passkey_required":
+          case "strong_confirmation_required":
             return status(403, problem(403, result));
           case "not_found":
             return status(404, problem(404, result));
@@ -214,6 +218,7 @@ export function plugin({ sessions, confirmations, profiles, authorizer }: Confir
             return status(401, problem(401, reason));
           case "sign_in_again":
           case "passkey_required":
+          case "strong_confirmation_required":
             return status(403, problem(403, reason));
           case "not_found":
             return status(404, problem(404, reason));
@@ -254,6 +259,7 @@ export function plugin({ sessions, confirmations, profiles, authorizer }: Confir
             return status(401, problem(401, result));
           case "sign_in_again":
           case "passkey_required":
+          case "strong_confirmation_required":
             return status(403, problem(403, result));
           case "too_soon":
           case "daily_limit":
@@ -329,6 +335,7 @@ export function plugin({ sessions, confirmations, profiles, authorizer }: Confir
             return status(401, problem(401, result));
           case "sign_in_again":
           case "passkey_required":
+          case "strong_confirmation_required":
             return status(403, problem(403, result));
           case "not_found":
             return status(404, problem(404, result));
@@ -355,7 +362,8 @@ export function plugin({ sessions, confirmations, profiles, authorizer }: Confir
           description:
             "Good for ten minutes and five tries; a new one replaces it. `method_missing`: no proven address. " +
             "`too_soon`, `daily_limit`, `mail_unavailable`, `mail_failed` as on `POST /me/security-email-registrations`; " +
-            "the daily limit counts confirmation codes apart from codes that prove an address.",
+            "the daily limit counts confirmation codes apart from codes that prove an address: five for this session, " +
+            "fifteen for the address.",
           tags: ["confirmation"],
         },
       },

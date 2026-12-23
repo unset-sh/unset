@@ -1,7 +1,8 @@
 // What the confirmation routes call: the ways a member confirms a sensitive action besides a passkey (an
 // authenticator app, a code by email, a backup code), implemented by src/libs/auth/confirmations.ts. Every
-// method writes the same step-up the passkey assertion writes, so every gated action (a chat ticket, a passkey or
-// method change, deleting the account) takes any of them through `PasskeysPort.stepUp`. Codes go out by `SendMail`,
+// method writes the same step-up the passkey assertion writes, so gated actions (a chat ticket, deleting the account)
+// take any of them through `PasskeysPort.stepUp`; changing the methods takes a mailed code only from a member with no
+// other. Codes go out by `SendMail`,
 // implemented by src/libs/mail/.
 
 /**
@@ -40,13 +41,15 @@ export type CodeMethod = "authenticator" | "email" | "backup";
 
 /**
  * Why a change to the methods was refused: `sign_in_again`, a member with no method yet whose session started more
- * than ten minutes ago; `passkey_required`, a member with a method who confirmed none in the last five minutes.
+ * than ten minutes ago; `passkey_required`, a member with a method who confirmed none in the last five minutes;
+ * `strong_confirmation_required`, one who has a passkey or an authenticator app and confirmed with neither, nor with a
+ * backup code, in that time: a mailed code does not count for them.
  */
-export type Gate = "no_session" | "sign_in_again" | "passkey_required";
+export type Gate = "no_session" | "sign_in_again" | "passkey_required" | "strong_confirmation_required";
 
 /**
  * Why a code was refused: `code_refused`, wrong; `code_expired`, none was sent, it ran out, or it had five wrong
- * tries; `locked`, ten wrong codes in a row, for fifteen minutes.
+ * tries; `locked`, ten wrong codes in a row in this session, for fifteen minutes, or the day's used up.
  */
 export type CodeRefusal = "code_refused" | "code_expired" | "locked";
 
@@ -54,8 +57,8 @@ export type CodeRefusal = "code_refused" | "code_expired" | "locked";
 export type MailRefusal = "mail_unavailable" | "mail_failed";
 
 /**
- * Why no code was sent yet: `too_soon`, one went out under a minute ago; `daily_limit`, the address had five codes
- * for this feature today.
+ * Why no code was sent yet: `too_soon`, one went out under a minute ago; `daily_limit`, the address,
+ * or this session, had its codes for this feature today.
  */
 export type SendRefusal = "too_soon" | "daily_limit";
 

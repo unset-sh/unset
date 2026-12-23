@@ -272,8 +272,9 @@ made once the PDS answers, replaces it as any other. A card's own level follows 
   made from an older list leaves every other card as it is.
 - If Postgres cannot say what is unfinished, everyone but the member gets 503.
 - A request already on its way when the member closes a page or card does not show what was closed. Before anyone else is
-  answered with cards or a picture, Postgres is asked whether a change began since the page was read, or the account is
-  gone (`modules/profile/visible-cards.ts` `narrowedSince`). If so, the page is read once more; a second change, or no
+  answered with cards or a picture, one statement asks Postgres whether a change began since the page was read, whether the
+  owner's account is gone or inactive, and whether the reader's became inactive (`modules/profile/visible-cards.ts`
+  `narrowedSince`). That statement is the moment that decides: a change committed after it applies to the next request. If so, the page is read once more; a second change, or no
   answer, is 503. A finished row stays for this too. When a row goes because the page or card is open to everyone again,
   the member's `REOPENED` row gets a new version, so a close and a reopening in between are seen as well.
 - The account's standing and its profile, page and look are one query to the index (`libs/postgres/appview-index.ts`
@@ -859,9 +860,38 @@ their records can be deleted only with their own sign-in, and only they can say 
 `account_deletion_requested` to every session but the asking one, sessions signed in later included, and the asking
 session cannot hide it for 24 hours; with mail configured, it also goes to their security email, once. A warning the mail server refuses or never answers for is logged (`account.deletion_mail_failed`), and the job `deletion-warning` sends it again while the request waits, for some four hours while nothing went out and once more when nobody knows. When the notice cannot
 be stored the request is removed again and the call fails, so no request waits unannounced. Any session can cancel it, by its id: a page opened before a newer request leaves that one, and a notice that fails takes back only the request it was for. A cancel waits for a deletion already under way (one lease per member, `LockNamespace.deletionRequest`, held for the whole deletion, records clear and erasure included, and around the cancel; a lease that cannot be taken fails the call), so it never answers ok for a deletion it could not stop, and the security email is told again once the account is gone; that mail is sent once only, as nothing keeps the address after the deletion. Whoever
-holds the member's PDS sign-in can ask too, so the wait, the notice and the cancel are the guard. Changes to the ways to
-confirm run under a per-member advisory lock (`LockNamespace.confirmationMethods`), so a member with none cannot get two
-first methods past the ten-minute sign-in at once.
+holds the member's PDS sign-in can ask too, so the wait, the notice and the cancel are the guard.
+
+### Ways to confirm
+
+A member confirms with a passkey, an authenticator code, a backup code or a code sent to their security email.
+`libs/auth/confirmations.ts` keeps which one it was with the confirmation, for five minutes and for that session.
+
+| Action                                                                                  | What it takes                                                              |
+| --------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| Adding or removing a passkey, the authenticator or the security email, new backup codes | a passkey, an authenticator code or a backup code, once the member has one |
+| The same, for a member with a security email alone                                      | a code sent to it                                                          |
+| The same, for a member with no way yet                                                  | a sign-in within the last ten minutes                                      |
+| Renaming a passkey, and what only a passkey opens                                       | a passkey                                                                  |
+| Everything else that asks for a confirmation, deleting the account included             | any of the four                                                            |
+
+A change is judged when it starts and again when it ends, under one advisory lock for each member
+(`LockNamespace.confirmationMethods`), so two changes at once cannot both count as the first. A code sent to a new
+address while the member had no stronger way stops working once they have one. Once a method is removed or replaced,
+what it confirmed ends in all the member's sessions. A member who lost their passkey and has only the security email left
+cannot change their ways to confirm until recovery ([decision 0004](../../../docs/decisions/0004-recovery-proves-identity-inside-unset.md)) is built; they can
+sign in, use their page and ask for deletion.
+
+After a change, `libs/auth/factor-notices.ts` sends a `security_changed` notice and, where a security email was proven
+before the change, a mail to that address: the old one when it was replaced or removed. The notice goes to every session
+but the acting one, later ones included: an owner whose browsers were ended first, and who signs in again afterwards,
+would never see a notice kept to older sessions. Neither names the address or the browser. A notice or mail that fails is
+logged (`account.security_notice_failed`, `account.security_mail_failed`) and does not undo the change; nothing sends it
+again.
+
+Wrong codes are counted for each session, ten in a row or 30 a day, inside 100 a day for the member, so a session that
+guesses uses up its own tries first. Codes by email are counted the same way: five a day for a session, inside fifteen for
+the address.
 
 No step spans the systems, so each step is safe to repeat and an erasure that fails part-way is run again from the
 start. Chat, what plugins stored and the application rows go first, then the AT Protocol grant, and the authorization

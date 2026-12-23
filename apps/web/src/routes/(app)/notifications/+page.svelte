@@ -76,6 +76,7 @@
     return () => clearInterval(tick);
   });
 
+  const STILL_TELLING = "We're still telling your data server.";
   const REQUESTS_PROBLEM = "Your friend requests couldn't be loaded";
 
   /** Whether requests are left that this part of the inbox does not list. */
@@ -168,7 +169,9 @@
 {#if form && "answered" in form && form.answered && chosenRequest === null}
   <Alert.Root class="mb-4" role="status">
     <Alert.Description
-      >{form.answered.approved ? "Request accepted." : "Request declined. They aren't told."}</Alert.Description
+      >{form.answered.approved
+        ? "Request accepted."
+        : `Request declined. They aren't told.${form.answered.waiting ? ` ${STILL_TELLING}` : ""}`}</Alert.Description
     >
   </Alert.Root>
 {/if}
@@ -471,7 +474,7 @@
       <p class="mt-1 text-sm text-muted-foreground">
         {answered.approved
           ? `You and ${name} are now friends. You can each see public, follower and friend content.`
-          : `${name} isn't told you declined.`}
+          : `${name} isn't told you declined.${answered.waiting ? ` ${STILL_TELLING}` : ""}`}
       </p>
     {/if}
   </div>

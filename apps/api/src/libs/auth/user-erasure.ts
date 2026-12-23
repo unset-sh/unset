@@ -11,6 +11,8 @@ import type { Logger } from "../../shared/log/index.ts";
 import {
   codeDayKey,
   codeFailuresKey,
+  codeMailSessionKey,
+  codeSessionDayKey,
   chatResetKey,
   deletionRequestKey,
   recordsLeftKey,
@@ -65,8 +67,14 @@ export function createUserErasure(database: AuthDatabase, eraseRest: EraseRest) 
     await eraseRest(member, signal === undefined ? deadline : AbortSignal.any([signal, deadline]));
     // Registration challenges last five minutes and are not looked for here.
     const keys = [
-      ...member.sessionIds.flatMap((id) => [stepUpKey(id), chatResetKey(id), emailCodeKey(id)]),
-      codeFailuresKey(userId),
+      ...member.sessionIds.flatMap((id) => [
+        stepUpKey(id),
+        chatResetKey(id),
+        emailCodeKey(id),
+        codeFailuresKey(id),
+        codeSessionDayKey(id),
+        codeMailSessionKey(id),
+      ]),
       codeDayKey(userId),
       deletionRequestKey(userId),
       recordsLeftKey(userId),
