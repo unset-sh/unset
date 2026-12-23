@@ -77,15 +77,26 @@ export async function lastingAt(
   pause: () => Promise<void>,
   copies: (service: string) => Promise<readonly string[]> = copiesOf,
   ask: (port: number, host: string) => Promise<ProbeAnswer | undefined> = askProbe,
+  moment: () => Promise<void> = () => Bun.sleep(1_000),
 ): Promise<string[]> {
+  // The network rules let a new pod out only some 0.4 s after it starts (measured on K3s). Counted as a look without an
+  // answer, that would hide every sign first seen a look later, so one look asks up to ten times for an answer.
+  const answerOf = async (host: string) => {
+    let answer = await ask(port, host);
+    for (let n = 1; n < 10 && answer === undefined; n += 1) {
+      await moment();
+      answer = await ask(port, host);
+    }
+    return answer;
+  };
   const atEach = services.map(async (service) => {
     const first = await copies(service);
     // One that is not there yet, or no more, is looked for again each time.
     const anyCopy = async () => {
       const [found] = await copies(service);
-      return found === undefined ? undefined : ask(port, found);
+      return found === undefined ? undefined : answerOf(found);
     };
-    const looks = first.length === 0 ? [anyCopy] : first.map((host) => () => ask(port, host));
+    const looks = first.length === 0 ? [anyCopy] : first.map((host) => () => answerOf(host));
     const found = (await Promise.all(looks.map((look) => lasting(look, pause)))).flat();
     return [...new Set(found)].map((sign) => `${service}: ${sign}`);
   });

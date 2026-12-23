@@ -40,9 +40,9 @@ spec:
   failedJobsHistoryLimit: 3
   jobTemplate:
     spec:
-      # It looks four times by itself. A second try would only say the same later.
+      # It looks four times by itself, in at most seven minutes. A second try would only say the same later.
       backoffLimit: 0
-      activeDeadlineSeconds: 300
+      activeDeadlineSeconds: 480
       template:
         metadata:
           labels: { app: attention }

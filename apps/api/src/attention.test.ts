@@ -75,13 +75,23 @@ describe("copies in other pods", () => {
     expect(told).toEqual(["api: queueAway: 1, the queue does not answer: no uploads and no background jobs"]);
   });
 
+  test("a_pod_whose_way_is_not_open_yet_still_sees_the_sign_at_its_first_look", async () => {
+    let asked = 0;
+    const ask = () => {
+      asked += 1;
+      return Promise.resolve(asked === 1 ? undefined : { status: 200, body: { ...WELL, queueAway: 1 } });
+    };
+    const told = await lastingAt(["api"], 8081, none, () => Promise.resolve(["10.0.0.1"]), ask, none);
+    expect(told).toEqual(["api: queueAway: 1, the queue does not answer: no uploads and no background jobs"]);
+  });
+
   test("a_service_with_no_copy_is_a_sign_and_one_that_comes_back_is_none", async () => {
-    expect(await lastingAt(["api"], 8081, none, () => Promise.resolve([]), answers({}))).toEqual([
+    expect(await lastingAt(["api"], 8081, none, () => Promise.resolve([]), answers({}), none)).toEqual([
       "api: health: no answer",
     ]);
     let asked = 0;
     const later = () => Promise.resolve((asked += 1) > 1 ? ["10.0.0.1"] : []);
-    expect(await lastingAt(["api"], 8081, none, later, answers({ "10.0.0.1": WELL }))).toEqual([]);
+    expect(await lastingAt(["api"], 8081, none, later, answers({ "10.0.0.1": WELL }), none)).toEqual([]);
   });
 });
 
