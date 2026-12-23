@@ -176,7 +176,7 @@ function api(settings: Readonly<Record<string, unknown>>) {
       lock: createRequestLock({ pool: pools.lockPool, log }),
       turn: createSignInTurn({ pool: pools.signInLockPool, log }, { pool: pools.lockPool, log }),
     }),
-    groupGrants: { toEnd: async () => ({ groups: [], store: {} }) },
+    groupGrantEnds: { retire: async () => undefined },
     identity: { forget: () => undefined },
     facts: { forgetMember: async () => undefined },
     memberUser: createMemberUser(authDatabase),
