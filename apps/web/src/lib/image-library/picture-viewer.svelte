@@ -6,6 +6,7 @@
   import { Icon } from "@unset-sh/ui/components/icon/index.js";
   import { Button } from "@unset-sh/ui/components/ui/button/index.js";
   import * as Dialog from "@unset-sh/ui/components/ui/dialog/index.js";
+  import { wantsLessMotion } from "#lib/less-motion.ts";
 
   type Slide = { readonly key: string; readonly src: string; readonly width: number; readonly height: number };
 
@@ -31,7 +32,7 @@
   function go(step: number): void {
     if (row === null) return;
     const next = Math.max(0, Math.min(slides.length - 1, index + step));
-    row.scrollTo({ left: next * row.clientWidth, behavior: "smooth" });
+    row.scrollTo({ left: next * row.clientWidth, behavior: wantsLessMotion() ? "instant" : "smooth" });
   }
 
   function settled(): void {
