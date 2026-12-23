@@ -1,6 +1,7 @@
 // The request gate of the web process: route policy, body limits, rate limits, session, deadline and CSP.
 // The order and the reasons are in docs/site/running.md.
 import { randomUUID } from "node:crypto";
+import { untilAbort } from "@unset-sh/server-kit";
 import { isRedirect, type RequestEvent, redirect } from "@sveltejs/kit";
 import type { Handle, HandleServerError, ServerInit } from "@sveltejs/kit/hooks";
 import { building, dev } from "$app/env";
@@ -15,9 +16,9 @@ import {
   withFrameSource,
   zeroScriptCsp,
 } from "#lib/server/http/csp.ts";
-import { type ClientIp, createClientIpResolver, createEdgeRequestId } from "#lib/server/http/index.ts";
+import { type ClientIp, createEdgeRequestId } from "#lib/server/http/index.ts";
 import { type PolicyName, refusalOf } from "#lib/server/http/limits/policies.ts";
-import { limitFor, openedForOf, type PageGroup, type RoutePolicy } from "#lib/server/http/policy.ts";
+import { limitFor, openedForOf, type RoutePolicy } from "#lib/server/http/policy.ts";
 import { refusalAction, refusalPage, wantsPage } from "#lib/server/http/refusal-page.ts";
 import { policyOf } from "#lib/server/http/routes.ts";
 import { config, markLogged, stylesheet } from "#lib/server/runtime.ts";
@@ -30,50 +31,36 @@ import { AGREED_VERSIONS } from "#lib/legal/documents.ts";
 import { emailGate, TERMS_PATH, termsGate, VERIFY_EMAIL_PATH } from "#lib/server/sign-in/email-gate.ts";
 import { FRAME_SOURCES } from "#lib/embeds/providers.ts";
 import { serverTiming, stepsField, timed } from "#lib/server/timing.ts";
-import { methodField } from "#lib/server/log/index.ts";
+import { CALLER_GONE, methodField } from "#lib/server/log/index.ts";
 
 /** SvelteKit's Origin check covers exactly these types, so refusing other POST bodies keeps every POST under it. */
 const FORM_TYPES = new Set(["application/x-www-form-urlencoded", "multipart/form-data"]);
-const UNTRUSTED_PEER_LOG_MS = 60_000;
 
 const ZERO_SCRIPT = zeroScriptCsp(config.ORIGIN);
 const edgeRequestId = createEdgeRequestId(config);
 
-let untrustedLoggedAt = Number.NEGATIVE_INFINITY;
-const clientIpOf = createClientIpResolver(config, () => {
-  if (performance.now() - untrustedLoggedAt < UNTRUSTED_PEER_LOG_MS) return;
-  untrustedLoggedAt = performance.now();
-  services().log.warn("proxy.untrusted_peer", {});
+/** What the gate answers instead of the route; `finished` turns it into the page, the action's answer or plain text. */
+type Refusal = Readonly<{ status: number; code: string; headers?: Readonly<Record<string, string>> }>;
+
+const refuse = (status: number, code: string, headers: Readonly<Record<string, string>> = {}): Refusal => ({
+  status,
+  code,
+  headers,
 });
 
-/** The gate's refusals and their codes, so `handle` can answer a browser's document request with the page. */
-const REFUSALS = new WeakMap<Response, string>();
-
-function plain(status: number, code: string, headers: Record<string, string> = {}): Response {
-  const response = new Response(`${code}\n`, {
-    status,
-    headers: { "content-type": "text/plain; charset=utf-8", ...headers },
-  });
-  REFUSALS.set(response, code);
-  return response;
-}
-
 /** Checks on the request itself, before anyone is identified: method, body type and declared size. */
-function requestProblem(request: Request, policy: RoutePolicy): Response | undefined {
+function requestProblem(request: Request, policy: RoutePolicy): Refusal | undefined {
   if (request.method === "GET" || request.method === "HEAD") return undefined;
-  if (request.method !== "POST") return plain(405, "http.method_not_allowed", { allow: "GET, HEAD, POST" });
-  if (policy.maxBody === undefined) return plain(405, "http.method_not_allowed", { allow: "GET, HEAD" });
+  if (request.method !== "POST") return refuse(405, "http.method_not_allowed", { allow: "GET, HEAD, POST" });
+  if (policy.maxBody === undefined) return refuse(405, "http.method_not_allowed", { allow: "GET, HEAD" });
   const type = request.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase() ?? "";
-  if (!FORM_TYPES.has(type)) return plain(415, "http.unsupported_media_type");
+  if (!FORM_TYPES.has(type)) return refuse(415, "http.unsupported_media_type");
   // A body with no declared length (chunked) is refused; BODY_SIZE_LIMIT still counts what is read.
   const length = Number(request.headers.get("content-length") ?? "NaN");
   if (!Number.isFinite(length) || length > policy.maxBody)
-    return plain(413, "http.payload_too_large", { connection: "close" });
+    return refuse(413, "http.payload_too_large", { connection: "close" });
   return undefined;
 }
-
-const limitOf = (event: RequestEvent, policy: RoutePolicy): PolicyName =>
-  limitFor(event.request.method, event.url, policy);
 
 /** The key that signs `__Host-login_attempt`: `RATE_LIMIT_KEY` when set, else one this process keeps. */
 function attemptKey(): Uint8Array {
@@ -88,36 +75,53 @@ const loginClientFrom = (header: string | null): string | null =>
 async function limited(
   name: PolicyName,
   subject: { ip: ClientIp | null; client?: string | null } | { did: string },
-): Promise<Response | undefined> {
+): Promise<Refusal | undefined> {
   const verdict = await services().limiter.consume(name, subject);
-  return verdict.ok ? undefined : plain(429, refusalOf(name), { "retry-after": String(verdict.retryAfterS) });
+  return verdict.ok ? undefined : refuse(429, refusalOf(name), { "retry-after": String(verdict.retryAfterS) });
 }
 
-/** The gate, in order; a Response means the request stops there. */
-const gate: Handle = async ({ event, resolve }) => {
-  const policy = policyOf(event.route.id);
+/** The gate, in order; a Refusal means the request stops there. */
+async function gate(
+  { event, resolve }: Parameters<Handle>[0],
+  policy: RoutePolicy | undefined,
+): Promise<Response | Refusal> {
   if (policy === undefined) {
     services().log.error("error", { code: "internal.error", route: "/unlisted" }); // a route with no policy: refuse, never guess
-    return plain(500, "internal.error");
+    return refuse(500, "internal.error");
   }
   const problem = requestProblem(event.request, policy);
   if (problem) return problem;
+  const limit = limitFor(event.request.method, event.url, policy);
+  return underDeadline(event, policy, async (deadline) => {
+    const stopped =
+      (await addressProblem(event, policy, limit)) ?? (await sessionProblem(event, policy, limit, deadline));
+    if (stopped) return stopped;
+    deadline.throwIfAborted();
+    // From here the route may end or replace the session, so a refusal after it no longer sends the gate's cookie.
+    delete event.locals.sessionCookie;
+    return timed("resolve", () => resolve(event, { transformPageChunk: themed(policy, event) })).finally(() =>
+      forgetSession(event.request),
+    );
+  });
+}
+
+/** The limits before anyone is identified: this address's own, and in socket mode this browser's sign-in key. */
+async function addressProblem(
+  event: RequestEvent,
+  policy: RoutePolicy,
+  limit: PolicyName,
+): Promise<Refusal | undefined> {
   // Socket mode has no per-address key (the peer is the proxy), so sign-in is counted by a cookie web mints; a
   // sign-in step without a valid one is refused before the limiter. Header mode keys by address.
-  const name = limitOf(event, policy);
-  const signInClient = config.TRUSTED_PROXY_MODE === "socket" && (name === "login" || policy.writeLimit === "login");
+  const signInClient = config.TRUSTED_PROXY_MODE === "socket" && (limit === "login" || policy.writeLimit === "login");
   const client = signInClient ? loginClientFrom(event.request.headers.get("cookie")) : undefined;
-  if (signInClient && name === "login" && client === null) return plain(403, "login.attempt_missing");
-  const ip = policy.probe ? null : clientIpOf(event.request.headers, event.getClientAddress());
+  if (signInClient && limit === "login" && client === null) return refuse(403, "login.attempt_missing");
+  const ip = policy.probe ? null : services().clientIp(event.request.headers, event.getClientAddress());
   event.locals.clientIp = config.TRUSTED_PROXY_MODE === "header" ? ip : null;
-  const byIp = policy.probe
-    ? undefined
-    : await timed("limit-route", () =>
-        limited(name, {
-          ip,
-          ...(client !== undefined && name === "login" ? { client } : {}),
-        }),
-      );
+  if (policy.probe) return undefined;
+  const byIp = await timed("limit-route", () =>
+    limited(limit, { ip, ...(client !== undefined && limit === "login" ? { client } : {}) }),
+  );
   if (byIp) return byIp;
   if (client === null && event.request.method === "GET" && policy.writeLimit === "login") {
     // Each key is a fresh sign-in bucket, so handing them out has a limit of its own.
@@ -125,16 +129,8 @@ const gate: Handle = async ({ event, resolve }) => {
     if (minting) return minting;
     putCookie(event.cookies, "attempt", mintLoginAttempt(attemptKey()));
   }
-  return withDeadline(
-    event,
-    policy,
-    async (deadline) =>
-      (await sessionProblem(event, policy, deadline)) ??
-      timed("resolve", () => resolve(event, { transformPageChunk: themed(policy, event) })).finally(() =>
-        forgetSession(event.request),
-      ),
-  );
-};
+  return undefined;
+}
 
 /**
  * Fills app.html's `%unset.theme%`, `%unset.scheme%` and `%unset.access%` from the theme and accessibility cookies.
@@ -168,10 +164,12 @@ function themed(policy: RoutePolicy, { request, cookies }: RequestEvent): (input
 async function sessionProblem(
   event: RequestEvent,
   policy: RoutePolicy,
+  limit: PolicyName,
   deadline: AbortSignal,
-): Promise<Response | undefined> {
+): Promise<Refusal | undefined> {
   if (policy.session === undefined) return undefined;
-  const member = await timed("session", () => memberOf(event.request, event.cookies, deadline));
+  deadline.throwIfAborted();
+  const member = await timed("session", () => memberOf(event, deadline));
   if (member === undefined) {
     // SvelteKit's redirect keeps cookie changes and answers client-side navigation in the form its client expects.
     if (policy.session !== "optional") {
@@ -186,37 +184,40 @@ async function sessionProblem(
   }
   // First, so another member's window changes nothing: it is not counted, sent on to a setup page, or read any further.
   if (policy.openedFor === true && event.request.method === "POST" && openedForOf(event.url) !== member.did) {
-    return plain(409, "account.changed");
+    return refuse(409, "account.changed");
   }
   if (termsGate(policy, member.legal, AGREED_VERSIONS) === "terms") redirect(303, TERMS_PATH);
   if (emailGate(policy.session, member.email) === "verify") redirect(303, VERIFY_EMAIL_PATH);
   event.locals.member = member;
-  return timed("limit-member", () => limited(limitOf(event, policy), { did: member.did }));
+  return timed("limit-member", () => limited(limit, { did: member.did }));
 }
 
-/** The route runs under its deadline; past it the visitor gets 503 and a late result is logged, never sent. */
-async function withDeadline(
+/**
+ * Runs the gate and the route until the route's deadline, or until the caller hangs up. Loads and actions pass
+ * `locals.deadline` to every call they make, so both stop those too. Past the deadline the visitor gets 503; work that
+ * ends later is logged and never sent.
+ */
+async function underDeadline(
   event: RequestEvent,
   policy: RoutePolicy,
-  run: (deadline: AbortSignal) => Promise<Response>,
-): Promise<Response> {
-  const ms = policy.deadlineMs ?? config.REQUEST_DEADLINE_MS;
-  const deadline = AbortSignal.timeout(ms);
-  event.locals.deadline = deadline; // loads and actions pass it to every call they make
-  const result = run(deadline);
-  const timedOut = new Promise<"deadline">((done) =>
-    deadline.addEventListener("abort", () => done("deadline"), { once: true }),
-  );
-  const outcome = await Promise.race([result, timedOut]);
-  if (outcome !== "deadline") return outcome;
+  run: (deadline: AbortSignal) => Promise<Response | Refusal>,
+): Promise<Response | Refusal> {
+  const { signal: hungUp } = event.request;
+  const deadline = AbortSignal.any([hungUp, AbortSignal.timeout(policy.deadlineMs ?? config.REQUEST_DEADLINE_MS)]);
+  event.locals.deadline = deadline;
+  const work = run(deadline);
+  try {
+    return await untilAbort(work, deadline);
+  } catch (error) {
+    if (!deadline.aborted) throw error;
+  }
+  if (hungUp.aborted) return refuse(CALLER_GONE, "http.caller_gone");
   const { log } = services();
-  const route = event.route.id ?? "/unmatched";
-  log.warn("http.deadline", { route, reqId: event.locals.reqId });
-  result.then(
-    () => log.warn("http.late_result", { route, reqId: event.locals.reqId }),
-    () => log.warn("http.late_result", { route, reqId: event.locals.reqId }),
-  );
-  return plain(503, "http.deadline");
+  const fields = { route: event.route.id ?? "/unmatched", reqId: event.locals.reqId };
+  log.warn("http.deadline", fields);
+  const late = () => log.warn("http.late_result", fields);
+  void work.then(late, late);
+  return refuse(503, "http.deadline");
 }
 
 /** Builds every service before the first request, so a failure stops the process before server.ts listens. */
@@ -225,13 +226,14 @@ export const init: ServerInit = async () => {
 };
 
 /** What the gate answers for a caught error: a public catalog failure keeps its status and code, else 500. Only the code is sent. */
-function caughtResponse(error: unknown): Response {
-  if (error instanceof AppError && ERROR_CODES[error.code].public) return plain(error.status, error.code);
-  return plain(500, "internal.error");
+function caught(error: unknown): Refusal {
+  services().log.logError(error);
+  if (error instanceof AppError && ERROR_CODES[error.code].public) return refuse(error.status, error.code);
+  return refuse(500, "internal.error");
 }
 
 /**
- * The gate's outcome, an unexpected error as a code, and the group's headers, then the request's log line. server.ts
+ * The gate's outcome, an unexpected error as a code, and the route's headers, then the request's log line. server.ts
  * sets the headers every response carries.
  */
 export const handle: Handle = async (input) => {
@@ -240,10 +242,14 @@ export const handle: Handle = async (input) => {
   const given = event.request.headers.get("x-request-id") ?? undefined;
   event.locals.reqId = edgeRequestId(given, event.getClientAddress()) ?? randomUUID();
   event.locals.steps = [];
-  if (event.request.method === "GET" || event.request.method === "HEAD") event.locals.reads = new Map();
+  const policy = policyOf(event.route.id);
   let status = 500;
   try {
-    const response = await notModified(event.request, withoutFramework(await respond(input)));
+    const answer = await gate(input, policy).catch((error: unknown) => {
+      if (isRedirect(error)) throw error; // SvelteKit builds it; server.ts still gives it the headers
+      return caught(error);
+    });
+    const response = await notModified(event.request, finished(event, policy, answer));
     status = response.status;
     return response;
   } catch (error) {
@@ -262,12 +268,6 @@ export const handle: Handle = async (input) => {
   }
 };
 
-/** SvelteKit marks page responses with `x-sveltekit-page`; it tells a visitor nothing they need, so it never leaves. */
-function withoutFramework(response: Response): Response {
-  response.headers.delete("x-sveltekit-page");
-  return response;
-}
-
 /**
  * The page's 304, answered here: SvelteKit's own 304 keeps only a few of the 200's headers, so the stored page's CSP
  * and indexing decision would be lost, or replaced by server.ts's defaults (RFC 9111 §4.3.4 merges them into the
@@ -284,96 +284,73 @@ async function notModified(request: Request, response: Response): Promise<Respon
   return new Response(null, { status: 304, headers });
 }
 
-async function respond(input: Parameters<Handle>[0]): Promise<Response> {
-  const { event } = input;
-  let response: Response;
-  try {
-    response = await gate(input);
-  } catch (error) {
-    if (isRedirect(error)) throw error; // SvelteKit builds it; server.ts still gives it the headers
-    services().log.logError(error);
-    response = caughtResponse(error);
-  }
-  const policy = policyOf(event.route.id);
+/** A refusal as its caller reads it: a page for a browser's document request, an action's failure, else its code as text. */
+function refusalResponse(
+  { request, isDataRequest, locals }: RequestEvent,
+  refusal: Refusal,
+  styled: boolean,
+): Response {
+  const { status, code } = refusal;
+  const headers = new Headers({ "content-type": "text/plain; charset=utf-8", ...refusal.headers });
+  // SvelteKit adds cookies only to what a route answers, so the gate's own session cookie is added here.
+  if (locals.sessionCookie !== undefined) headers.append("set-cookie", locals.sessionCookie);
+  if (wantsPage(request, isDataRequest))
+    return refusalPage(code, status, headers, locals.reqId, styled ? stylesheet() : undefined);
+  if (request.headers.has("x-sveltekit-action")) return refusalAction(code, status, headers);
+  return new Response(`${code}\n`, { status, headers });
+}
+
+/**
+ * The answer with its route's headers. An `app` page keeps SvelteKit's CSP, narrowed; every other response gets its
+ * group's fixed one. App pages, pages that read the session and any response that sets a cookie are private, never
+ * stored and vary on Cookie.
+ */
+function finished(event: RequestEvent, policy: RoutePolicy | undefined, answer: Response | Refusal): Response {
   const group = policy?.group ?? "static";
-  // A page that reads the session may differ per browser even in the public group, so it is cached like an app page.
-  const personal = policy?.session !== undefined;
-  const refused = REFUSALS.get(response);
+  const refusal = answer instanceof Response ? undefined : answer;
+  const page = refusal !== undefined && group !== "static" && wantsPage(event.request, event.isDataRequest);
+  // A copy, since SvelteKit's own responses may have immutable headers.
+  const response =
+    answer instanceof Response ? new Response(answer.body, answer) : refusalResponse(event, answer, group !== "static");
+  const { headers } = response;
+  headers.delete("x-sveltekit-page"); // SvelteKit's own mark, which tells a visitor nothing they need
+  const html = headers.get("content-type")?.startsWith("text/html") === true;
   // Both route and loaded content opt in. A failure, data request or unlisted route always stays out of search.
-  response = new Response(response.body, response);
   const searchable =
     config.SEARCH_LISTING === "on" &&
     policy?.search === true &&
     event.locals.searchVisible === true &&
     !event.isDataRequest &&
     response.status === 200 &&
-    response.headers.get("content-type")?.startsWith("text/html") === true;
-  response.headers.set("x-robots-tag", searchable ? "index, follow, max-image-preview:large" : "noindex");
-  if (refused !== undefined && wantsPage(event.request, event.isDataRequest)) {
-    const styled = group === "app" || group === "public";
-    response = refusalPage(
-      refused,
-      response.status,
-      response.headers,
-      event.locals.reqId,
-      styled ? stylesheet() : undefined,
-    );
-    // The app group's fallback CSP (default-src 'none') would block the stylesheet, so use the public policy.
-    if (styled) return withGroupHeaders(response, group, personal, event.isDataRequest, "public");
-  } else if (refused !== undefined && event.request.headers.has("x-sveltekit-action")) {
-    response = refusalAction(refused, response.status, response.headers);
+    html;
+  headers.set("x-robots-tag", searchable ? "index, follow, max-image-preview:large" : "noindex");
+  // A plugin page named by its hash is kept by the member's browser, unless this response also sets a cookie.
+  const kept = policy?.pluginFrame === true && headers.get("cache-control") === PLUGIN_FRAME_CACHE;
+  // A 303 is not cacheable without explicit freshness (RFC 9110 §15.4.4); this keeps it so behind any cache.
+  if (response.status >= 300 && response.status < 400 && !headers.has("cache-control")) {
+    headers.set("cache-control", "no-store");
   }
-  const out = withGroupHeaders(response, group, personal, event.isDataRequest);
-  if (event.locals.steps.length > 0) out.headers.set("server-timing", serverTiming(event.locals.steps));
+  // A page that reads the session may differ per browser even in the public group, so it is cached like an app page.
+  const personal = group === "app" || policy?.session !== undefined;
+  if ((personal && (html || event.isDataRequest)) || headers.has("set-cookie")) {
+    if (!kept || headers.has("set-cookie")) headers.set("cache-control", "private, no-store");
+    headers.append("vary", "Cookie");
+  }
+  const kit = headers.get("content-security-policy");
+  // The app group's fallback CSP (default-src 'none') would block a refusal page's stylesheet, so it uses the public one.
+  const csp = kit !== null && group === "app" ? kitPolicy(kit) : ZERO_SCRIPT[page ? "public" : group];
+  headers.set("content-security-policy", csp);
+  if (page) return response;
+  if (event.locals.steps.length > 0) headers.set("server-timing", serverTiming(event.locals.steps));
   if (policy?.framable === true) {
-    out.headers.set("content-security-policy", framedBySelf(out.headers.get("content-security-policy") ?? ""));
-    out.headers.set("x-frame-options", "SAMEORIGIN");
+    headers.set("content-security-policy", framedBySelf(csp));
+    headers.set("x-frame-options", "SAMEORIGIN");
   }
   if (policy?.pluginFrame === true) {
-    out.headers.set("content-security-policy", PLUGIN_FRAME_CSP);
-    out.headers.set("x-frame-options", "SAMEORIGIN");
-    // A plugin page named by its hash is kept by the member's browser, unless this response also sets a cookie.
-    const kept = response.headers.get("cache-control");
-    if (kept === PLUGIN_FRAME_CACHE && !out.headers.has("set-cookie")) out.headers.set("cache-control", kept);
+    headers.set("content-security-policy", PLUGIN_FRAME_CSP);
+    headers.set("x-frame-options", "SAMEORIGIN");
   }
-  if (
-    policy?.visitorCacheSeconds !== undefined &&
-    event.request.method === "GET" &&
-    !event.request.headers.has("cookie") &&
-    !event.isDataRequest &&
-    out.status === 200 &&
-    out.headers.get("content-type")?.startsWith("text/html") === true &&
-    !out.headers.has("set-cookie")
-  ) {
-    out.headers.set("cache-control", `public, max-age=${policy.visitorCacheSeconds}`);
-  }
-  return out;
-}
-
-/**
- * An `app` page keeps SvelteKit's CSP, narrowed; every other response gets its group's fixed one. App pages, pages
- * that read the session and any response that sets a cookie are private, never stored and vary on Cookie.
- */
-function withGroupHeaders(
-  response: Response,
-  group: PageGroup,
-  personal: boolean,
-  dataRequest: boolean,
-  cspGroup: PageGroup = group,
-): Response {
-  const out = new Response(response.body, response); // SvelteKit's own responses may have immutable headers
-  const html = out.headers.get("content-type")?.startsWith("text/html") === true;
-  // A 303 is not cacheable without explicit freshness (RFC 9110 §15.4.4); this keeps it so behind any cache.
-  if (out.status >= 300 && out.status < 400 && !out.headers.has("cache-control")) {
-    out.headers.set("cache-control", "no-store");
-  }
-  if (((group === "app" || personal) && (html || dataRequest)) || out.headers.has("set-cookie")) {
-    out.headers.set("cache-control", "private, no-store");
-    out.headers.append("vary", "Cookie");
-  }
-  const kit = out.headers.get("content-security-policy");
-  out.headers.set("content-security-policy", kit !== null && group === "app" ? kitPolicy(kit) : ZERO_SCRIPT[cspGroup]);
-  return out;
+  return response;
 }
 
 /**
