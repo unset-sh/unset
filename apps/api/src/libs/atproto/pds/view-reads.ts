@@ -8,6 +8,9 @@ import type { PdsContext, PdsResult } from "./pds-call.ts";
 import type { PdsCall, PdsOperation, PdsRead } from "./repo-record.ts";
 import { context, findSpace } from "./space-client.ts";
 
+/** How every call here is made: it may go out twice, and nothing in it may write. */
+const READS = { idempotent: true, readsOnly: true } as const;
+
 /** Why a view has no session of a member's; undefined once it has one. */
 type NoSession = Exclude<PdsResult<never>, { readonly kind: "ok" }>;
 
@@ -22,11 +25,11 @@ export async function readAs<T>(
   ctx: PdsContext = context(),
 ): Promise<PdsResult<T>> {
   const memo = viewMemo();
-  if (memo === undefined) return pdsCall(ctx, did, op, { idempotent: true });
+  if (memo === undefined) return pdsCall(ctx, did, op, READS);
   const shared = { ...ctx, memo };
   const key = `opening:${did}`;
   const opening = memo.get(key) as Promise<NoSession | undefined> | undefined;
-  if (opening !== undefined) return (await opening) ?? pdsCall(shared, did, op, { idempotent: true });
+  if (opening !== undefined) return (await opening) ?? pdsCall(shared, did, op, READS);
   const { promise, resolve, reject } = Promise.withResolvers<NoSession | undefined>();
   memo.set(key, promise);
   // The first read passes its own failure on; there may be no other to hear of it here.
@@ -37,7 +40,7 @@ export async function readAs<T>(
     return op(agent, client);
   };
   try {
-    const result = await pdsCall(shared, did, opened, { idempotent: true });
+    const result = await pdsCall(shared, did, opened, READS);
     // Nothing once the session is there: then this is how one read went.
     resolve(result.kind === "ok" ? undefined : result);
     return result;

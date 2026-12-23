@@ -3,6 +3,7 @@
 import { expect, test } from "bun:test";
 import { OAuthSession, type TokenSet } from "@atproto/oauth-client";
 import { JoseKey } from "@atproto/jwk-jose";
+import { inChangeTime } from "../../../shared/change-time.ts";
 import { viewSession } from "./view-session.ts";
 
 const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
@@ -53,6 +54,20 @@ test("a read goes out with the credentials of the view, and the library asks its
   });
   expect((await view.fetchHandler("/xrpc/any")).status).toBe(200);
   expect([asked, sent]).toEqual([[], [`${HOME} DPoP held`]]);
+});
+
+test("the library is asked for no credentials once Postgres' answer comes after the time is over", async () => {
+  const { session, asked, sent } = await library();
+  const view = viewSession(session, {
+    used: used(setOf("held", 3_600)),
+    stillStored: async () => {
+      await Bun.sleep(30);
+      return false;
+    },
+    moved: () => false,
+  });
+  await expect(inChangeTime(() => view.fetchHandler("/xrpc/any"), 10)).rejects.toThrow();
+  expect([asked, sent]).toEqual([[], []]);
 });
 
 test("the library renews the credentials the server refuses, and sends the read again with the new ones", async () => {

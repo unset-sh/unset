@@ -6,7 +6,7 @@
 // `DPoP-Nonce`) and an `invalid_token` once each (@atproto/oauth-client 0.11.1 fetch-dpop.js, oauth-session.js). An
 // operation gets two clients over the one session (PdsOperation in repo-record.ts); both take what OAuthSession is, a
 // fetchHandler.
-import { changeTime } from "../../../shared/change-time.ts";
+import { changeTime, timeIsOver } from "../../../shared/change-time.ts";
 import { Agent } from "@atproto/api";
 import { untilAbort } from "@unset-sh/server-kit";
 import type { Did } from "../../../shared/identity/index.ts";
@@ -95,6 +95,8 @@ export type CallOpts = {
    * that goes on. A request already sent cannot be called back, so the PDS may still carry that one out.
    */
   readonly stop?: AbortSignal;
+  /** Refuses whatever `op` sends that is not a GET: a call for reads whose requests go out over what the reads share. */
+  readonly readsOnly?: true;
   /** What the call's writes are made under; a call without it asks nobody. */
   readonly lease?: WriteLease;
 };
@@ -127,12 +129,14 @@ function fits(deadlineAt: number, timeoutMs: number, waitMs: number): boolean {
 
 /**
  * `agent` with every request it makes ended by `signal`, so work the caller stopped waiting for makes no further one.
- * The rest of the session stays the library's: callers read its token's facts through `sessionManager`.
+ * With `readsOnly` it makes none that could write. The rest of the session stays the library's, its renewals included:
+ * callers read its token's facts through `sessionManager`.
  */
-function stoppable(agent: Agent, signal: AbortSignal): Agent {
+function stoppable(agent: Agent, signal: AbortSignal, readsOnly: boolean): Agent {
   const session = agent.sessionManager;
   const fetchHandler: Agent["fetchHandler"] = (url, init) => {
     signal.throwIfAborted();
+    if (readsOnly && !onlyReads(init)) throw new Error("a call that only reads was about to write");
     const until = init.signal ? AbortSignal.any([init.signal, signal]) : signal;
     return session.fetchHandler(url, { ...init, signal: until });
   };
@@ -151,9 +155,14 @@ function inTime(given: PdsContext | null): PdsContext | null {
   };
 }
 
-/** The request's deadline has fired. A function, so TypeScript keeps no narrowing of `aborted` across an await. */
-function spent(ctx: PdsContext | null): boolean {
-  return ctx?.deadline.aborted === true;
+/** The request's time is over. */
+const spent = (ctx: PdsContext | null): boolean => ctx !== null && timeIsOver(ctx);
+
+/** Throws once the time of the request `init` belongs to is over. */
+function throwIfSpent(init: RequestInit): void {
+  init.signal?.throwIfAborted();
+  const time = changeTime();
+  if (time !== undefined && timeIsOver(time)) throw new Error("the time is over");
 }
 
 /** `restored`, or that nothing was sent once `deadline` fires; a renewal it waits for goes on. */
@@ -230,7 +239,9 @@ export function createPdsCall<S extends SessionFetch>(deps: PdsCallDeps<S>) {
       } catch (error: unknown) {
         if (!(error instanceof StoreError) || error.code !== "store.superseded") throw error;
         if (!(await sameAccount(did))) throw new Error("another account's sign-in", { cause: error });
+        throwIfSpent(init);
         send = requestsOn(await deps.attempt(() => restored(did, inView)));
+        throwIfSpent(init);
         return send(url, init);
       }
     };
@@ -296,6 +307,9 @@ export function createPdsCall<S extends SessionFetch>(deps: PdsCallDeps<S>) {
       const same = await sameAccount(did).catch(warnOf(deps.log, "pds.account_unread"));
       if (same === undefined) return notSent;
       if (!same) return dead;
+      // Postgres may have answered late, and restoring can renew the grant. A renewal already asked for goes on, and what
+      // it brings is stored: its refresh token is spent.
+      if (spent(ctx)) return notSent;
       const restored = restore(did, inView);
       const session = await (ctx === null ? restored : beforeDeadline(restored, ctx.deadline));
       if ("kind" in session) return session;
@@ -310,7 +324,7 @@ export function createPdsCall<S extends SessionFetch>(deps: PdsCallDeps<S>) {
       const timer = AbortSignal.timeout(timeoutMs);
       const signal = ctx === null ? timer : AbortSignal.any([timer, ctx.deadline]);
       try {
-        const agent = stoppable(xrpc, signal);
+        const agent = stoppable(xrpc, signal, opts.readsOnly === true);
         const client = memberClient(agent.sessionManager, did);
         return { kind: "ok", value: await untilAbort(op(agent, client), signal) };
       } catch (error: unknown) {
