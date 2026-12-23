@@ -24,7 +24,9 @@ Where the folders sit and why is in [README.md](README.md#the-apps-and-their-bou
    `authz: { resource, action }` (`apps/api/src/shared/http/route-guards.ts`); `apps/api/src/app.test.ts` fails a route
    that declares none, and `apps/api/src/app-tests/route-policies.test.ts` lists each with its policy. The last two refuse a
    member whose account is inactive; a route they still need says why with `whileInactive` and joins
-   `apps/api/src/app-tests/test-deps/inactive-routes.ts`. A route that may take a
+   `apps/api/src/app-tests/test-deps/inactive-routes.ts`. A job asks `createInactiveAccounts`
+   (`apps/api/src/libs/postgres/inactive-accounts.ts`) before it opens, publishes or sends something of a member's, and
+   keeps it owed while the answer is no. A route that may take a
    body names its schema, or `NoBody` (`apps/api/src/shared/http/schema.ts`) when it takes none. A new permission also
    gets its rows in `apps/api/src/shared/authz/test-permission-cases.ts`.
 

@@ -284,7 +284,9 @@ for `update` on the caller's own profile, which someone whose host reports their
 they still need says why with `whileInactive`: their own account, their own page, signing in, leaving a community, or
 Chat, which asks the member's Chat account itself. `app-tests/test-deps/inactive-routes.ts` lists those routes, and
 `profile-permissions.integration.test.ts` calls every other one as such a member. A public route that shows a signed-in
-caller more takes them for a visitor then (`readsAsMember`, `PublicPages.readsAs`).
+caller more takes them for a visitor then (`isActiveMember`, `PublicPages.readsAs`).
+An open route that can also give something away asks `isActiveMember` before that part: installing a plugin or giving it
+more, and allowing an agent.
 
 - **Agents:** the OAuth authorization server's public paths and the MCP endpoint need no session, because an agent
   has none; the server checks its own tokens and signatures, and the MCP endpoint answers only a verified access
@@ -292,7 +294,9 @@ caller more takes them for a visitor then (`readsAsMember`, `PublicPages.readsAs
   `manage_security` on the caller's own account.
 - **Communities:** changing one, joining it or answering for it takes `update` on the caller's own profile, and the
   community's host decides the rest, as it does for reading one. Leaving one, and what that takes to read, stays open to
-  an inactive member.
+  an inactive member. Its member list, activity and waiting requests leave out whoever's account is inactive, with
+  nothing to say so, for those who manage it too: here they only answer requests, and one of someone away cannot be
+  accepted and comes back with them.
 - **Chat:** any member with chat can be sent a request, whatever their page privacy and whether they blocked the
   caller. A blocked person's request stays pending, as Synapse's ignore keeps it, so they are never told. The contact
   lookup answers one 404 for every way it can fail, so it never tells a stranger from a member without chat. The door
