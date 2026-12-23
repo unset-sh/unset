@@ -4,7 +4,8 @@
 // half written. A write refused by its lexicon still drops the record's earlier copy, so nothing stale stays; the main
 // page is stored as the repo holds it instead, since a missing page reads as public and its visibility must apply. One
 // nested too deep to handle, or with text Postgres cannot hold, is treated the same, and of a main page only the plain
-// fields that can be stored, its visibility among them:
+// fields that can be stored, its visibility among them. One that cannot be kept becomes a level nobody knows, which is
+// the owner's alone, as without any the page would be public:
 // the depth is checked before the parse, and what lies below those fields is never parsed.
 import { fromJson } from "@unset-sh/lexicons";
 import { parseDid } from "../../shared/identity/index.ts";
@@ -124,7 +125,8 @@ export function parseEvent(
       const plain = Object.fromEntries(
         Object.entries(r.record).filter((field) => typeof field[1] !== "object" && isStorable(field)),
       );
-      const kept = isMainPage(at.collection, key.rkey) ? { ...write, value: plain } : { action: "delete" as const };
+      const page = "visibility" in r.record && !("visibility" in plain) ? { ...plain, visibility: "" } : plain;
+      const kept = isMainPage(at.collection, key.rkey) ? { ...write, value: page } : { action: "delete" as const };
       return { ...refuse(tooDeep ? "too_deep" : "bad_text"), instead: { ...at, ...key, write: kept } };
     }
     if (!matchesLexicon(r.collection as string, r.record)) {
