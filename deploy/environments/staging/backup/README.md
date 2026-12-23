@@ -110,7 +110,7 @@ A restore puts data back as it was at the snapshot, which drops every write made
    `pg_restore --clean --if-exists -d <db>`, or copy a `files` volume back with its ownership kept.
 4. A restore also brings back members erased after the snapshot. Before restoring, save the DIDs in
    `app.erased_member`, then erase those members again once the restore is done.
-5. After loading the app's database and before the API starts, run `bun packages/db/src/plugin-restore-cli.ts` with the
+5. After loading the app's database and running its migrations, and before the API starts, run `bun packages/db/src/plugin-restore-cli.ts` with the
    migrator's credentials, as the migrations are. Every plugin is then off for everyone: the backup may hold an
    approval withdrawn since, and permissions members have taken back since. Approve each plugin that may still run again
    ([how](../../../../docs/plugins.md#approving-a-plugin-and-switching-it-off-for-everyone)), and only from today's

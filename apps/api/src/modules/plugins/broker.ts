@@ -888,6 +888,15 @@ export function createPlugins(ports: PluginPorts) {
         let since = previous?.version ?? null;
         const anew = previous !== null && (previous.author !== author || !previous.enabled);
         if (inSpaces !== undefined && (previous === null || anew)) {
+          // What this author's plugin was still writing when it was switched off is ended first: it would come after the
+          // look at what is stored, and the plugin would have it without the member being asked.
+          if (previous?.enabled === false && previous.author === author) {
+            const ended = await inSpaces.endWrites(did, { author, name }).then(
+              () => true,
+              () => false,
+            );
+            if (!ended) return { ok: false, reason: "unavailable" };
+          }
           const held = await settleKept(inSpaces, who, { author, name }, kept).catch(() => "unavailable" as const);
           if (held !== "settled") return { ok: false, reason: held };
         }

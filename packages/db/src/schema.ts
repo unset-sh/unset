@@ -512,6 +512,14 @@ export const pluginSwitch = app.table(
 );
 
 /**
+ * When the database was restored from a backup (src/plugin-restore-cli.ts). A backup can be from before a plugin's first
+ * row in `plugin_switch`, so after a restore a plugin with no row is off, wherever its package comes from.
+ */
+export const pluginRestore = app.table("plugin_restore", {
+  at: timestamp({ withTimezone: true, mode: "date" }).primaryKey().defaultNow(),
+});
+
+/**
  * Who sees a member's page, as the permission decision holds it (apps/api libs/postgres/authorizer.ts): written before
  * a page is narrowed and after it is widened. The page record on the member's PDS is the choice itself; no row here
  * means their page is theirs alone. So does a row not `verified`: its level was copied from the index, or its member

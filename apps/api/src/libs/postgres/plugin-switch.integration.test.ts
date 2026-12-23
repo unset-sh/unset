@@ -341,6 +341,19 @@ describe("after a restore", () => {
     expect(await holdPlugins(operator)).toEqual({ plugins: 1, installations: 1 });
     expect((await process(0).plugins.list(ALICE)).offered[0]?.switchedOff).toBe(true);
   });
+
+  test("a plugin the backup knows nothing of is off until an operator approves it, wherever it comes from", async () => {
+    const { plugins } = process(0);
+    const listedOff = async () => (await plugins.list(ALICE)).offered[0]?.switchedOff;
+    const add = () => plugins.install(asUser(ALICE), "notes", [READ], AUTHOR, true);
+    expect(await listedOff()).toBe(false);
+    expect(await holdPlugins(operator)).toEqual({ plugins: 0, installations: 0 });
+    expect(await listedOff()).toBe(true);
+    expect(await add()).toMatchObject({ reason: "switched_off" });
+    await turn(false);
+    expect(await add()).toEqual({ ok: true });
+    expect(await plugins.invoke(ALICE, "notes", null)).toEqual({ ok: true, value: null });
+  });
 });
 
 describe("a consent that lapses while its member saves the same permissions", () => {
