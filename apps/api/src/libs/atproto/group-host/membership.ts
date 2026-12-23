@@ -46,6 +46,8 @@ export const MEMBER_METHODS = {
 } as const;
 const MEMBERSHIP = "org.atgrp.membership";
 const ABOUT = "org.atgrp.about";
+/** The most communities of one member read for one answer, by their DIDs' order. */
+const MOST_COMMUNITIES = 1_000;
 /** The most memberships read for the activity, newest first. */
 const MOST_JOINED = 5_000;
 
@@ -157,27 +159,34 @@ function requestsOf(raw: unknown): JoinRequest[] {
   });
 }
 
+/** The host answers the newest hundred with the group, and does not say whether more wait behind them. */
+const waiting = (raw: unknown) => ({
+  requests: requestsOf(raw),
+  ...(Array.isArray(raw) && raw.length >= PAGE ? { moreRequests: true as const } : {}),
+});
+
+/** One page of `field`, asked for with `asked`; undefined when it is no list, or leads on to nowhere new. */
+function pageOf(body: Record<string, unknown>, field: "groups" | "members", asked: string | undefined) {
+  const { [field]: entries, cursor } = body;
+  if (!Array.isArray(entries) || (cursor !== undefined && typeof cursor !== "string")) return undefined;
+  if (cursor !== undefined && cursor === asked) return undefined;
+  const objects = entries.filter((each): each is Record<string, unknown> => typeof each === "object" && each !== null);
+  return { entries: objects, ...(cursor === undefined || cursor === "" ? {} : { cursor }) };
+}
+
 export function createGroupMembership(options: GroupMembershipOptions): NonNullable<MembershipPort> {
   const hostFetch = boundAtprotoFetch(options.fetch);
 
-  /** Asks `method` of the host as `member`; a query with `query`, a procedure with `body`. A refusal is an answer too. */
-  const ask = async (
-    member: Did,
-    method: string,
-    request: {
-      readonly query?: Record<string, string>;
-      readonly body?: Record<string, unknown>;
-    },
-  ): Promise<MemberResult<Answer>> => {
-    const deadline = answerDeadline();
-    const auth = await memberServiceAuth(options.pdsCall, options.did, member, method, deadline);
-    if (!auth.ok) return auth;
+  type Request = { readonly query?: Record<string, string>; readonly body?: Record<string, unknown> };
+
+  /** Sends `method` with service auth `signed` for it; a query with `query`, a procedure with `body`. */
+  const send = async (signed: string, method: string, request: Request, deadline: AbortSignal) => {
     const query = request.query === undefined ? "" : `?${new URLSearchParams(request.query).toString()}`;
     try {
       const response = await hostFetch(new URL(`/xrpc/${method}${query}`, options.url), {
         method: request.body === undefined ? "GET" : "POST",
         headers: {
-          authorization: `Bearer ${auth.value}`,
+          authorization: `Bearer ${signed}`,
           ...(request.body === undefined ? {} : { "content-type": "application/json" }),
         },
         ...(request.body === undefined ? {} : { body: JSON.stringify(request.body) }),
@@ -185,10 +194,17 @@ export function createGroupMembership(options: GroupMembershipOptions): NonNulla
       });
       const body = (await response.json().catch(() => null)) as Record<string, unknown> | null;
       const answer = { status: response.status, body: typeof body === "object" && body !== null ? body : {} };
-      return { ok: true, value: answer };
+      return { ok: true as const, value: answer };
     } catch {
       return failed("host_unreachable");
     }
+  };
+
+  /** Asks `method` of the host as `member`. A refusal is an answer too. */
+  const ask = async (member: Did, method: string, request: Request): Promise<MemberResult<Answer>> => {
+    const deadline = answerDeadline();
+    const auth = await memberServiceAuth(options.pdsCall, options.did, member, method, deadline);
+    return auth.ok ? send(auth.value, method, request, deadline) : auth;
   };
 
   /** `ask`, for a method whose refusals the member is told as they are. */
@@ -239,26 +255,28 @@ export function createGroupMembership(options: GroupMembershipOptions): NonNulla
 
   return {
     async communitiesOf(member) {
-      const answer = await call(member, MEMBER_METHODS.groups, {
-        query: { actor: member, limit: String(PAGE) },
-      });
-      if (!answer.ok) return answer;
-      const { groups } = answer.value.body;
-      if (!Array.isArray(groups)) return failed("failed");
-      const listed: MemberCommunity[] = [];
-      for (const group of groups as unknown[]) {
-        if (typeof group !== "object" || group === null) continue;
-        const view = group as Record<string, unknown>;
-        const handle = text(view.handle);
-        if (!isDid(view.did) || handle === undefined) continue;
-        const displayName = text(view.displayName);
-        listed.push({
-          did: view.did,
-          handle,
-          ...(displayName === undefined ? {} : { displayName }),
-        });
+      const deadline = answerDeadline();
+      const auth = await memberServiceAuth(options.pdsCall, options.did, member, MEMBER_METHODS.groups, deadline);
+      if (!auth.ok) return auth;
+      const communities: MemberCommunity[] = [];
+      let cursor: string | undefined;
+      for (let read = 0; read < MOST_COMMUNITIES; read += PAGE) {
+        const query = { actor: member, limit: String(PAGE), ...(cursor === undefined ? {} : { cursor }) };
+        const answer = await send(auth.value, MEMBER_METHODS.groups, { query }, deadline);
+        if (!answer.ok) return answer;
+        if (!isDone(answer.value)) return failed(refusal(answer.value));
+        const page = pageOf(answer.value.body, "groups", cursor);
+        if (page === undefined) return failed("failed");
+        for (const view of page.entries) {
+          const handle = text(view.handle);
+          if (!isDid(view.did) || handle === undefined) continue;
+          const displayName = text(view.displayName);
+          communities.push({ did: view.did, handle, ...(displayName === undefined ? {} : { displayName }) });
+        }
+        cursor = page.cursor;
+        if (cursor === undefined) return { ok: true, value: { communities, more: false } };
       }
-      return { ok: true, value: listed };
+      return { ok: true, value: { communities, more: true } };
     },
 
     async standing(member, group) {
@@ -285,7 +303,7 @@ export function createGroupMembership(options: GroupMembershipOptions): NonNulla
         ...(typeof count === "number" && Number.isInteger(count) && count >= 0 ? { memberCount: count } : {}),
         admits: actions.includes("admit"),
         tabs: tabsReadBy(viewer.member === true ? roles : []),
-        ...(actions.includes("admit") ? { requests: requestsOf(answer.value.body.joinRequests) } : {}),
+        ...(actions.includes("admit") ? waiting(answer.value.body.joinRequests) : {}),
       };
       return { ok: true, value: standing };
     },
@@ -411,30 +429,27 @@ export function createGroupMembership(options: GroupMembershipOptions): NonNulla
       return { ok: true, value: joined };
     },
 
-    async members(member, group) {
+    async members(member, group, cursor) {
       const answer = await call(member, MEMBER_METHODS.members, {
-        query: { group, limit: String(PAGE) },
+        query: { group, limit: String(PAGE), ...(cursor === undefined ? {} : { cursor }) },
       });
       if (!answer.ok) return answer;
-      const { members: rows } = answer.value.body;
-      if (!Array.isArray(rows)) return failed("failed");
+      const page = pageOf(answer.value.body, "members", cursor);
+      if (page === undefined) return failed("failed");
       const members: CommunityMember[] = [];
-      for (const row of rows as unknown[]) {
-        if (typeof row !== "object" || row === null) continue;
-        const { actor, roles } = row as {
-          actor?: Record<string, unknown>;
-          roles?: unknown;
-        };
-        if (!isDid(actor?.did)) continue;
+      for (const { actor, roles } of page.entries) {
+        const did = (actor as { did?: unknown } | null | undefined)?.did;
+        // Left out, someone in the community would be missing from its list.
+        if (!isDid(did)) return failed("failed");
         const keys = Array.isArray(roles)
           ? roles.flatMap((role) => {
               const key = (role as { role?: unknown } | null)?.role;
               return typeof key === "string" ? [key] : [];
             })
           : [];
-        members.push({ did: actor.did, roles: keys });
+        members.push({ did, roles: keys });
       }
-      return { ok: true, value: members };
+      return { ok: true, value: { members, ...(page.cursor === undefined ? {} : { cursor: page.cursor }) } };
     },
   };
 }

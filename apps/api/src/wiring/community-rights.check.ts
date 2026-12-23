@@ -238,6 +238,54 @@ test("the activity names every member of a community with more than one page of 
   expect(seen.size).toBe(108);
 });
 
+test("nobody past the first hundred is missing, or loses a right: 101 and 201 members, and as many waiting", async () => {
+  const { admin, second, member, stranger, group, send, at } = await community("approval");
+  const people = async () => {
+    const seen: string[] = [];
+    let cursor: unknown;
+    do {
+      const from = cursor === undefined ? "" : `?cursor=${encodeURIComponent(cursor as string)}`;
+      const page = await send(admin, "GET", `${at}/members${from}`);
+      expect(page.status).toBe(200);
+      seen.push(...(page.body.data ?? []).map(({ did }) => did));
+      cursor = page.body.cursor;
+    } while (cursor !== undefined);
+    return seen;
+  };
+  const inside: Did[] = [admin, second, member];
+  for (const count of [101, 201]) {
+    const more = await Promise.all(Array.from({ length: count - inside.length }, () => host.newPerson()));
+    for (const each of more) await host.joins(each, group);
+    const waiting = async () => (await send(admin, "GET", `/me/communities/${group}`)).body;
+    const full = await waiting();
+    expect([(full.requests as unknown[]).length, full.moreRequests]).toEqual(
+      more.length >= 100 ? [100, true] : [more.length, undefined],
+    );
+    // The oldest waits behind the hundred shown, and is let in all the same.
+    for (const each of more) expect((await send(admin, "PUT", `${at}/members/${each}`)).status).toBe(204);
+    inside.push(...more);
+    expect((await waiting()).requests).toEqual([]);
+    expect((await people()).toSorted()).toEqual(inside.toSorted());
+    const last = inside.toSorted().at(-1) as Did;
+    await host.setRoles(admin, group, last, ["member", "admin"]);
+    expect((await send(last, "GET", `/me/communities/${group}`)).body.tabs).toEqual(["public", "members", "admins"]);
+    const key = `3jzfcijpj2z${count === 101 ? "3" : "4"}a`;
+    expect((await send(last, "PATCH", `${at}/tabs/admins/documents`, card("from the last", key))).status).toBe(200);
+  }
+  expect((await send(stranger, "GET", `${at}/members`)).status).toBe(403);
+}, 180_000);
+
+test("a member of 101 communities, then of 201, has each of them listed", async () => {
+  const [member, send] = [await host.newPerson(), api()];
+  const groups: Did[] = [];
+  for (const count of [101, 201]) {
+    while (groups.length < count) groups.push(await host.found(member, "open"));
+    const listed = await send(member, "GET", "/me/communities");
+    expect(listed.body.data?.map(({ did }) => did).toSorted()).toEqual(groups.toSorted());
+    expect(listed.body.more).toBeUndefined();
+  }
+}, 240_000);
+
 const LIST = "org.atgrp.internal.listSpaceRecords";
 const GROUP = "org.atgrp.internal.getGroup";
 /** What a host may answer in place of a whole page: each is a failure to read, never the end of the list. */

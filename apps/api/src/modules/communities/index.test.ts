@@ -142,16 +142,8 @@ describe("a member and their communities", () => {
         membership: membership({
           communitiesOf: async (member) => {
             asked.push(member);
-            return {
-              ok: true,
-              value: [
-                {
-                  did: GROUP,
-                  handle: "riders.c.unset.test",
-                  displayName: "Riders",
-                },
-              ],
-            };
+            const community = { did: GROUP, handle: "riders.c.unset.test", displayName: "Riders" };
+            return { ok: true, value: { communities: [community], more: true } };
           },
         }),
       }),
@@ -160,6 +152,7 @@ describe("a member and their communities", () => {
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({
       data: [{ did: GROUP, handle: "riders.c.unset.test", displayName: "Riders" }],
+      more: true,
     });
     expect(asked).toEqual([ME]);
   });
@@ -415,11 +408,14 @@ describe("a member and their communities", () => {
         sessions: signedIn,
         communities: riders,
         membership: membership({
-          members: async () =>
+          members: async (_member, _group, from) =>
             allowed
               ? {
                   ok: true,
-                  value: [{ did: ME, roles: ["admin", "member"] }],
+                  value: {
+                    members: [{ did: ME, roles: ["admin", "member"] }],
+                    ...(from === "a" ? { cursor: "b" } : {}),
+                  },
                 }
               : { ok: false, failure: "forbidden" },
         }),
@@ -427,6 +423,8 @@ describe("a member and their communities", () => {
     );
     const listed = await call(app, "GET", "/communities/riders.c.unset.test/members");
     expect(await listed.json()).toEqual({ data: [{ did: ME, roles: ["admin", "member"] }] });
+    const next = await call(app, "GET", "/communities/riders.c.unset.test/members?cursor=a");
+    expect(await next.json()).toMatchObject({ cursor: "b" });
     allowed = false;
     expect((await call(app, "GET", "/communities/riders.c.unset.test/members")).status).toBe(403);
   });
@@ -578,7 +576,7 @@ describe("a member and their communities", () => {
           return verdict === undefined ? new Promise(() => undefined) : Promise.resolve(verdict);
         },
         membership: membership({
-          members: async () => ({ ok: true, value: everyone.map((did) => ({ did, roles: ["member"] })) }),
+          members: async () => ({ ok: true, value: { members: everyone.map((did) => ({ did, roles: ["member"] })) } }),
           joined: async () => ({ ok: true, value: everyone.map((did) => ({ did, createdAt: at })) }),
           standing: async () => ({
             ok: true,
@@ -661,7 +659,7 @@ describe("a member and their communities", () => {
         communities: riders,
         membership: membership({
           joined: async () => ({ ok: true, value: [{ did: ME, createdAt: "2026-12-01T10:00:00.000Z" }] }),
-          members: async () => ({ ok: true, value: [] }),
+          members: async () => ({ ok: true, value: { members: [] } }),
           standing: async () => ({
             ok: true,
             value: {

@@ -131,16 +131,20 @@ leads. That page shows what the host shows anyone who is not a member: unset ask
 itself, so a community whose meta space is public shows its name and description, and one whose meta is members-only
 shows only its handle.
 
-Members join and leave from the community's page, and `/communities` lists theirs. Each of those calls is the member's
-own: their PDS signs service auth for that one method (`getActorGroups`, `getGroup`, `listMembers`, `requestJoin`,
-`leaveGroup`, `cancelJoinRequest`, `denyJoinRequest`), sent straight to the host, which needs no `atproto-proxy` for
-it; the member's grant asks for those `rpc:` scopes, so a member signed in earlier signs in again once. Communities are
-founded open to anyone who asks to join. In one that approves members, an admin sees the requests waiting (`getGroup`
-gives them to a role that may `admit`), turns one down with `denyJoinRequest`, and lets one in by writing their
-`org.atgrp.membership` (role `member`) in the members space as the group, with a group token; the host has no approve
-method. A member sees the member list, as the host lets members read the members space, and an invite link, which is
-the page's own address. The founding form shows the whole handle as it is typed, with the host's handle domain
-(`GET /communities/handle-domain`, from its `describeServer`).
+Members join and leave from the community's page, and `/communities` lists theirs, up to a thousand, and says so when
+there are more. Each of those calls is the member's own: their PDS signs service auth for that one method
+(`getActorGroups`, `getGroup`, `listMembers`, `requestJoin`, `leaveGroup`, `cancelJoinRequest`, `denyJoinRequest`), sent
+straight to the host, which needs no `atproto-proxy` for it; the member's grant asks for those `rpc:` scopes, so a
+member signed in earlier signs in again once. Communities are founded open to anyone who asks to join. In one that
+approves members, an admin sees the requests waiting (`getGroup` gives them to a role that may `admit`), turns one down
+with `denyJoinRequest`, and lets one in by writing their `org.atgrp.membership` (role `member`) in the members space as
+the group, with a group token; the host has no approve method. A member sees the member list, as the host lets members
+read the members space, a hundred to a page with a link to the next, and an invite link, which is the page's own
+address. Whether someone is an admin comes from their own standing (`getGroup` as them), never from where they come in
+that list. The host gives the newest hundred requests waiting with `getGroup`; with a hundred there, the page says older
+ones may come up as these are answered. Reading further needs `org.atgrp.listJoinRequests`, which the member's grant
+does not ask for. The founding form shows the whole handle as it is typed, with the host's handle domain (`GET
+/communities/handle-domain`, from its `describeServer`).
 
 When a request waits on an admin, unset tells each member who holds its grant on the group and whom the host still lets
 admit (`getGroup` as them), one inbox entry per community a day (`community_join_request`). Letting someone in tells

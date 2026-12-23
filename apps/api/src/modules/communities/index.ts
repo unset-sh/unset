@@ -58,6 +58,7 @@ import {
   HandleDomainBody,
   FoundRefused,
   MembersBody,
+  MembersQuery,
   MyCommunitiesBody,
   MyCommunitiesRefused,
   PublicTabRefused,
@@ -549,14 +550,16 @@ export function plugin({
           summary: "The communities the caller is in",
           description:
             "The groups on unset's group host the caller is a member of, as the host lists them for the caller " +
-            "themselves (org.atgrp.internal.getActorGroups, signed by their PDS). The first hundred; unset keeps no copy.",
+            "themselves (org.atgrp.internal.getActorGroups, signed by their PDS). Up to a thousand, " +
+            "with `more` when they are in others too. unset keeps no copy.",
           tags: ["communities"],
         },
       },
       async ({ session, status }) => {
         if (membership === undefined) return status(503, problem(503, "communities_unavailable"));
         const listed = await membership.communitiesOf(session.did);
-        if (listed.ok) return { data: [...listed.value] };
+        if (listed.ok)
+          return { data: [...listed.value.communities], ...(listed.value.more ? { more: true as const } : {}) };
         return listed.failure === "not_found" || listed.failure === "join_closed" || listed.failure === "last_admin"
           ? status(502, problem(502, "failed"))
           : refuseMember(status, listed.failure);
@@ -573,7 +576,7 @@ export function plugin({
           description:
             "Whether the caller is a member of the community `actor` names, is waiting on their request to join, or " +
             "neither; how it lets people in; how many are in it (members only); and whether the caller may admit people, " +
-            "with the first hundred requests waiting when they may.",
+            "with the newest hundred requests waiting when they may. `moreRequests` says older ones may wait behind them.",
           tags: ["communities"],
         },
       },
@@ -766,26 +769,31 @@ export function plugin({
       {
         caller: true,
         params: CommunityParams,
+        query: MembersQuery,
         response: { ...memberRefusals, 200: MembersBody },
         detail: {
           summary: "A community's members",
           description:
-            "The first hundred members of the community `actor` names, each with their roles, for a caller the " +
-            "group host lets read its members (org.atgrp.internal.listMembers as the caller); `forbidden` otherwise. " +
+            "The members of the community `actor` names, a hundred at a time by DID, each with their roles; " +
+            "`cursor` leads on to the next. For a caller the group host lets read its members (org.atgrp.internal.listMembers as the caller); `forbidden` otherwise. " +
             "`handle` is one that verifies both ways, `lastHandle` the last that did while it cannot be checked.",
           tags: ["communities"],
         },
       },
-      async ({ session, params, status }) => {
+      async ({ session, params, query, status }) => {
         const group = await groupOf(params.actor);
         if (!group.ok)
           return group.failure === "unavailable"
             ? status(503, problem(503, "communities_unavailable"))
             : refuseMember(status, group.failure);
-        const listed = await group.membership.members(session.did, group.did);
+        const listed = await group.membership.members(session.did, group.did, query.cursor);
         if (!listed.ok) return refuseMember(status, listed.failure);
-        const members = await named(listed.value);
-        return { data: members.map((member) => ({ ...member, roles: [...member.roles] })) };
+        const { cursor } = listed.value;
+        const members = await named(listed.value.members);
+        return {
+          data: members.map((member) => ({ ...member, roles: [...member.roles] })),
+          ...(cursor === undefined ? {} : { cursor }),
+        };
       },
     )
     .get(

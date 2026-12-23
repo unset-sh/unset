@@ -99,8 +99,10 @@ export type Standing = {
   readonly admits: boolean;
   /** The card tabs their roles read, widest first: Public alone for anyone not in the group. */
   readonly tabs: readonly TabName[];
-  /** The first hundred requests waiting, as the host lists them; only to one who admits. */
+  /** The newest hundred requests waiting, as the host lists them; only to one who admits. */
   readonly requests?: readonly JoinRequest[];
+  /** There are a hundred, so older ones may wait behind them: they come up as these are answered. */
+  readonly moreRequests?: true;
 };
 
 /** Someone asking to join. */
@@ -118,6 +120,11 @@ export type CommunityMember = {
   readonly roles: readonly string[];
 };
 
+export type MemberPage = { readonly members: readonly CommunityMember[]; readonly cursor?: string };
+
+/** The first thousand communities a member is in; `more` when they are in others too. */
+export type MemberCommunities = { readonly communities: readonly MemberCommunity[]; readonly more: boolean };
+
 /**
  * The member's own dealings with groups on unset's group host, each call signed as them by their PDS. The host is the
  * authority on who is in a group and what they may do, not on what anyone is called, so people come as DIDs; unset
@@ -125,12 +132,13 @@ export type CommunityMember = {
  */
 export type MembershipPort =
   | {
-      readonly communitiesOf: (member: Did) => Promise<MemberResult<readonly MemberCommunity[]>>;
+      readonly communitiesOf: (member: Did) => Promise<MemberResult<MemberCommunities>>;
       readonly standing: (member: Did, group: Did) => Promise<MemberResult<Standing>>;
       /** `message` goes with a request that waits on an admin: the answers to the join form's questions. */
       readonly join: (member: Did, group: Did, message?: string) => Promise<MemberResult<"member" | "pending">>;
       readonly leave: (member: Did, group: Did) => Promise<MemberResult<null>>;
-      readonly members: (member: Did, group: Did) => Promise<MemberResult<readonly CommunityMember[]>>;
+      /** A page of a hundred, by their DIDs' order; `cursor` leads on to the next. */
+      readonly members: (member: Did, group: Did, cursor?: string) => Promise<MemberResult<MemberPage>>;
       /** When each member joined, from the membership records in the members space, read as the member: the newest five thousand. */
       readonly joined: (member: Did, group: Did) => Promise<MemberResult<readonly Joined[]>>;
       /** Lets `requester` in, or turns them away: `forbidden` when the member may not admit, or nobody waits. */

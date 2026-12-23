@@ -69,9 +69,12 @@
   /** The page's own address, without the tab, an edit or a form action a visit happened to carry. */
   const link = $derived(`${page.url.origin}${page.url.pathname}`);
   /** Admins edit; the group host decides for certain when they save. */
-  const admin = $derived(data.members?.some((each) => each.did === data.self && each.roles.includes("admin")) === true);
-  /** The host refuses to let a group's last admin go; say so rather than offer it. */
-  const onlyAdmin = $derived(admin && data.members?.filter((each) => each.roles.includes("admin")).length === 1);
+  const admin = $derived(standing?.tabs.includes("admins") === true);
+  const allMembers = $derived(data.membersNext === null && !data.membersEarlier);
+  /** The host refuses to let a group's last admin go; say so rather than offer it, when everyone in it is listed. */
+  const onlyAdmin = $derived(
+    admin && allMembers && data.members?.filter((each) => each.roles.includes("admin")).length === 1,
+  );
   const answered = $derived(
     form && "answered" in form ? (form.answered === "admitted" ? "They're in." : "Request declined.") : "",
   );
@@ -296,6 +299,11 @@
               </li>
             {/each}
           </ul>
+          {#if standing.moreRequests}
+            <p class="text-sm text-muted-foreground">
+              These are the newest {requests.length}. Older ones, if there are any, appear as you answer these.
+            </p>
+          {/if}
         {/if}
       </Card.Content>
     </Card.Root>
@@ -332,6 +340,18 @@
               </li>
             {/each}
           </ul>
+          {#if !allMembers}
+            <nav aria-label="Pages of members" class="flex gap-2 pt-4">
+              {#if data.membersEarlier}
+                <Button href={here} variant="outline" size="sm">First members</Button>
+              {/if}
+              {#if data.membersNext !== null}
+                <Button href={withQuery(`members=${encodeURIComponent(data.membersNext)}`)} variant="outline" size="sm"
+                  >More members</Button
+                >
+              {/if}
+            </nav>
+          {/if}
         </Card.Content>
       </Card.Root>
     {:else}

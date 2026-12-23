@@ -86,7 +86,7 @@ describe("a member's dealings with groups", () => {
     );
     expect(await port.communitiesOf(ME)).toEqual({
       ok: true,
-      value: [{ did: GROUP, handle: "riders.c.unset.test", displayName: "Riders" }],
+      value: { communities: [{ did: GROUP, handle: "riders.c.unset.test", displayName: "Riders" }], more: false },
     });
     expect(signed).toEqual([{ aud: HOST, lxm: "org.atgrp.internal.getActorGroups" }]);
     expect(asked[0]?.auth).toBe("Bearer jwt-for-org.atgrp.internal.getActorGroups");
@@ -412,16 +412,17 @@ describe("a member's dealings with groups", () => {
             roles: [{ role: "admin" }, { role: "member" }],
           },
           { actor: { did: "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb" }, roles: [] },
-          { actor: {} },
         ],
       }),
     );
     expect(await port.members(ME, GROUP)).toEqual({
       ok: true,
-      value: [
-        { did: ME, roles: ["admin", "member"] },
-        { did: "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb" as Did, roles: [] },
-      ],
+      value: {
+        members: [
+          { did: ME, roles: ["admin", "member"] },
+          { did: "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb" as Did, roles: [] },
+        ],
+      },
     });
     const outsider = membership(() => Response.json({ error: "Forbidden" }, { status: 403 }));
     expect(await outsider.port.members(ME, GROUP)).toEqual({
@@ -486,6 +487,77 @@ describe("a member's dealings with groups", () => {
     const { port, asked } = membership(() => Response.json({ error: "LastConfigurer" }, { status: 403 }));
     expect((await port.leave(ME, GROUP)).ok).toBe(false);
     expect(asked).toHaveLength(1);
+  });
+
+  /** `count` DIDs in order, and the page of them a host answers with, whose cursor is the last one it gave. */
+  const people = (count: number) =>
+    Array.from({ length: count }, (_, at) => parseDid(`did:plc:${"a".repeat(20)}${numbered(at)}`) as Did);
+  const numbered = (at: number) => [512, 64, 8, 1].map((unit) => "abcdefgh"[Math.floor(at / unit) % 8]).join("");
+  const pageFrom = (all: readonly Did[], { query }: Asked) => {
+    const rest = all.filter((did) => did > (query.get("cursor") ?? ""));
+    const page = rest.slice(0, Number(query.get("limit")));
+    return { page, ...(rest.length > page.length ? { cursor: page.at(-1) } : {}) };
+  };
+
+  test.each([100, 101, 201, 1_000])("a member of %d communities has each of them listed", async (count) => {
+    const all = people(count);
+    const { port, asked, signed } = membership((_method, call) => {
+      const { page, cursor } = pageFrom(all, call);
+      return Response.json({ groups: page.map((did) => ({ did, handle: "a.c.unset.test" })), cursor });
+    });
+    const listed = await port.communitiesOf(ME);
+    if (!listed.ok) throw new Error(listed.failure);
+    expect(listed.value.communities.map(({ did }) => did)).toEqual(all);
+    expect(listed.value.more).toBe(false);
+    expect([asked.length, signed.length]).toEqual([Math.ceil(count / 100), 1]);
+  });
+
+  test("past a thousand communities the list says there are more; a page that fails takes none for all", async () => {
+    const answer = (broken: boolean) =>
+      membership((_method, call) => {
+        if (broken && call.query.get("cursor") !== null) return Response.json({ groups: [], cursor: 7 });
+        const { page, cursor } = pageFrom(people(1_001), call);
+        return Response.json({ groups: page.map((did) => ({ did, handle: "a.c.unset.test" })), cursor });
+      }).port.communitiesOf(ME);
+    const listed = await answer(false);
+    expect(listed.ok && [listed.value.communities.length, listed.value.more]).toEqual([1_000, true]);
+    expect(await answer(true)).toEqual({ ok: false, failure: "failed" });
+  });
+
+  test.each([101, 201])("a community of %d is read to its last member, page after page", async (count) => {
+    const all = people(count);
+    const { port } = membership((_method, call) => {
+      const { page, cursor } = pageFrom(all, call);
+      return Response.json({ members: page.map((did) => ({ actor: { did }, roles: [] })), cursor });
+    });
+    const seen: Did[] = [];
+    let cursor: string | undefined;
+    do {
+      const page = await port.members(ME, GROUP, cursor);
+      if (!page.ok) throw new Error(page.failure);
+      seen.push(...page.value.members.map(({ did }) => did));
+      cursor = page.value.cursor;
+    } while (cursor !== undefined);
+    expect(seen).toEqual(all);
+  });
+
+  test("a page of members that names nobody, or leads back to itself, is a failure", async () => {
+    const page = (body: unknown) => membership(() => Response.json(body)).port.members(ME, GROUP, "here");
+    expect(await page({ members: [{ actor: {}, roles: [] }] })).toEqual({ ok: false, failure: "failed" });
+    expect(await page({ members: [], cursor: "here" })).toEqual({ ok: false, failure: "failed" });
+  });
+
+  test("a hundred requests waiting say older ones may wait too; fewer are all there are", async () => {
+    const standing = (count: number) =>
+      membership(() =>
+        Response.json({
+          group: { did: GROUP, viewer: { member: true, roles: [{ role: "admin" }], actions: ["admit"] } },
+          joinRequests: people(count).map((member) => ({ member, createdAt: "2026-12-01T00:00:00.000Z" })),
+        }),
+      ).port.standing(ME, GROUP);
+    const [some, full] = [await standing(99), await standing(100)];
+    expect(some.ok && [some.value.requests?.length, some.value.moreRequests]).toEqual([99, undefined]);
+    expect(full.ok && [full.value.requests?.length, full.value.moreRequests]).toEqual([100, true]);
   });
 
   test("a grant without the scope, an ended session and a host that is down each say so", async () => {

@@ -65,6 +65,8 @@ test("a visitor sees the community at its handle, its Public tab and nothing of 
     activity: null,
     activityProblem: false,
     members: null,
+    membersNext: null,
+    membersEarlier: false,
     editing: null,
     editProblem: null,
     problem: null,
@@ -162,6 +164,23 @@ test("a member in it sees where they stand and who else is in it", async () => {
     members: [{ did: MEMBER.did, roles: ["admin"] }],
   });
   expect(accounts.communityStanding).toHaveBeenCalledWith("t", GROUP.did, "read", expect.anything());
+});
+
+test("a community of more than a hundred is listed a page at a time, and says where the next one starts", async () => {
+  const standing = { status: "member", tabs: ["public", "members", "admins"], admits: true, moreRequests: true };
+  accounts.communityStanding.mockResolvedValue({ ok: true, standing });
+  accounts.communityMembers.mockResolvedValue({ ok: true, members: [], cursor: "next" });
+  expect(await visit("riders.c.unset.test", MEMBER)).toMatchObject({
+    standing: { moreRequests: true },
+    membersNext: "next",
+    membersEarlier: false,
+  });
+  accounts.communityMembers.mockResolvedValue({ ok: true, members: [] });
+  expect(await visit("riders.c.unset.test", MEMBER, "?members=next")).toMatchObject({
+    membersNext: null,
+    membersEarlier: true,
+  });
+  expect(accounts.communityMembers).toHaveBeenLastCalledWith("t", GROUP.did, "next", expect.anything());
 });
 
 test("a member's Activity tab reads the community's activity at the cursor given; others never ask for it", async () => {
