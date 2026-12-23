@@ -68,12 +68,13 @@ export type CatalogEntry = {
 export type PluginCatalog = { list(): Promise<readonly CatalogEntry[]> };
 
 /**
- * How a plugin stands for everyone: whether it is switched off, and which change made it so (0: never switched). A run,
- * its result and a queued event belong to the change they began under; off and on again is another one.
+ * How one package of a plugin stands for everyone: whether it is off, because the plugin is switched off or another
+ * package is the approved one, and which change made it so (0: none). A run, its result and a queued event belong to the
+ * change they began under; off and on again is another one.
  */
 export type SwitchState = { readonly off: boolean; readonly change: number };
-/** Reads the switch of one author's plugin (libs/postgres/plugin-switch.ts), as it is now. Throws when it cannot. */
-export type PluginSwitch = { read(author: string, plugin: string): Promise<SwitchState> };
+/** Reads how `approved`, one package of an author's plugin, stands now (libs/postgres/plugin-switch.ts). Throws when it cannot. */
+export type PluginSwitch = { read(author: string, plugin: string, approved: string): Promise<SwitchState> };
 
 /** What a plugin offers now, by the package and the switch's last change: an event raised for another is not run. */
 const releaseOf = (entry: CatalogEntry, change: number): string => `${entry.package}.${change}`;
@@ -140,6 +141,8 @@ type Run = {
   readonly operations: readonly OperationName[];
   /** The installation it began under: once that was changed, removed or installed again, every call is refused. */
   readonly version: string;
+  /** The package it runs. */
+  readonly package: string;
   /** The change of the plugin's switch it began under: once another was made, every call is refused. */
   readonly change: number;
   /** Ends the run at the runner: its plugin was switched off. */
@@ -382,7 +385,7 @@ export const broker =
     const recorded = async (): Promise<Decision> => {
       const [state, standing] = await Promise.all([
         store.get(member, manifest.name),
-        switches.read(manifest.author, manifest.name),
+        switches.read(manifest.author, manifest.name, run.package),
       ]);
       if (standing.off || standing.change !== run.change) {
         run.stop();
@@ -641,7 +644,7 @@ export function createPlugins(ports: PluginPorts) {
     if (found === undefined) return undefined;
     const [state, { off, change }] = await Promise.all([
       ports.store.get(did, name),
-      ports.switches.read(found.manifest.author, name),
+      ports.switches.read(found.manifest.author, name, found.package),
     ]);
     return !off && state?.enabled === true && consented(state, found.manifest)
       ? { ...found, state, change }
@@ -667,6 +670,7 @@ export function createPlugins(ports: PluginPorts) {
         manifest: found.manifest,
         operations: found.state.operations.filter((op) => found.manifest.operations.includes(op)),
         version: found.state.version,
+        package: found.package,
         change: found.change,
         stop: () => stopped.abort(),
         expires: now() + deadline,
@@ -683,10 +687,15 @@ export function createPlugins(ports: PluginPorts) {
         return { ok: false, error: "unavailable" };
       };
       const until = signal === undefined ? stopped.signal : AbortSignal.any([signal, stopped.signal]);
+      const switched = async () => {
+        const { off, change } = await ports.switches.read(found.manifest.author, found.manifest.name, found.package);
+        return off || change !== found.change;
+      };
+      // Read again last: it may have been switched while this run waited for its place or its module.
+      if (await switched()) return null;
       const outcome = await ports.runner.run(found.package, module, input, call, until);
       // Read after the run, so nothing it answered passes a switch made while it went on.
-      const after = await ports.switches.read(found.manifest.author, found.manifest.name);
-      return after.off || after.change !== found.change ? null : outcome;
+      return (await switched()) ? null : outcome;
     } catch (error) {
       ports.log?.logError(error);
       return { ok: false, error: "unavailable" };
@@ -718,7 +727,7 @@ export function createPlugins(ports: PluginPorts) {
         ),
       );
       const off = await Promise.all(
-        catalog.map(async (e) => (await ports.switches.read(e.manifest.author, e.manifest.name)).off),
+        catalog.map(async (e) => (await ports.switches.read(e.manifest.author, e.manifest.name, e.package)).off),
       );
       const offered = catalog.map((e, i): PluginListing => {
         const installation = mine.get(e.manifest.name) ?? null;
@@ -769,7 +778,7 @@ export function createPlugins(ports: PluginPorts) {
         if (previous?.enabled === false && previous.author === author && !again)
           return { ok: false, reason: "removal_unfinished" } as const;
         const wider = widens(previous, operations, author);
-        if (wider && (await ports.switches.read(author, name)).off)
+        if (wider && (await ports.switches.read(author, name, found.package)).off)
           return { ok: false, reason: "switched_off" } as const;
         if (!confirmed && wider) return { ok: false, reason: "unconfirmed" } as const;
         if (!operations.every((op) => found.manifest.operations.includes(op)))
@@ -894,7 +903,7 @@ export function createPlugins(ports: PluginPorts) {
     async release(name: string): Promise<string | null> {
       const found = await entry(name);
       if (found === undefined) return null;
-      const { off, change } = await ports.switches.read(found.manifest.author, name);
+      const { off, change } = await ports.switches.read(found.manifest.author, name, found.package);
       return off ? null : releaseOf(found, change);
     },
 

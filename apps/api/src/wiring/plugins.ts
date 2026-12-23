@@ -90,7 +90,7 @@ export function wirePlugins(
           ...offeredFrom(pluginStore),
           log,
           store: pluginInstallations,
-          switches: createPluginSwitch(pool),
+          switches: createPluginSwitch(pool, { approvalRequired: config.PLUGIN_SOURCE === "bundle" }),
           runner: createPluginRunner({
             url: config.PLUGIN_RUNNER_URL,
             timeoutMs: PLUGIN_RUN_TIMEOUT_MS,

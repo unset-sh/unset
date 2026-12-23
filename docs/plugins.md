@@ -228,12 +228,24 @@ it, nothing is requested from that site.
 - **Stored values.** The API starts with plugins only when it also has its key to their stored values
   (`PLUGIN_DATA_ACCESS_KEY_FILE`, `PLUGIN_DATA_SECRET_KEY_FILE`): without it, nothing could be deleted.
 
-## Switching a plugin off for everyone
+## Approving a plugin, and switching it off for everyone
 
-`bun packages/db/src/plugin-switch-cli.ts off <author DID> <plugin> --by <operator> --reason <text>`, run with the
-migrator's credentials as the migrations are, switches one author's plugin off everywhere; `on` in place of `off` ends
-it. Each change is a row of `app.plugin_switch` with who, why, when and the database login, and the rows are the audit:
-the API's own login can only read them. Every API process reads the switch at each check, so nothing is restarted:
+Two commands, run with the migrator's credentials as the migrations are:
+
+- `bun packages/db/src/plugin-switch-cli.ts on <author DID> <plugin> <package id> --by <operator> --reason <text>` approves
+  that one package. The id is the `hash` in `packages/plugins/approved.json`.
+- `bun packages/db/src/plugin-switch-cli.ts off <author DID> <plugin> --by <operator> --reason <text>` switches the plugin
+  off everywhere, whatever its package.
+
+Each is a row of `app.plugin_switch` with who, why, when and the database login, and the rows are the audit: the API's own
+login can only read them. The last row counts. Every API process compares the package in its own image with the approved id
+at each check, so nothing is restarted, and approving a correction stops the version before it in every image. With
+`PLUGIN_SOURCE=bundle` a plugin nobody approved is off. With the package store it runs, as `PLUGIN_PACKAGES` names it.
+
+A new version therefore needs its own approval once it is deployed; until then it is off. An API built before this rule
+does not read the approval: see [going back](../deploy/README.md#go-back-to-an-earlier-image-with-plugins).
+
+While a plugin is off, or another package is the approved one:
 
 - No run starts, no page opens and no option is saved. The plugin is listed as switched off and cannot be added or
   given more.
@@ -247,8 +259,9 @@ While the switch cannot be read, calls answer `unavailable`.
 ## Approved packages in the image
 
 The API's image also carries the plugins in `packages/plugins`, as listed in `packages/plugins/approved.json`: folder,
-author, name, version and package id. With `PLUGIN_SOURCE=bundle` the API offers those instead of the package store's; no
-environment sets it yet. A package that differs from its line in the list in any byte, or that the list does not name,
+author, name, version and package id. With `PLUGIN_SOURCE=bundle` the API offers those instead of the package store's; the
+K3s staging sets it, the Compose staging does not. The package store stays until the plugin release has passed, and is then
+removed. A package that differs from its line in the list in any byte, or that the list does not name,
 is not offered, and the API logs `plugin.package_refused`; the others stay. After changing a plugin, print its new id with
 `publish.ts <folder> --print` and put it in the list: `apps/api/src/libs/plugin-bundle/index.test.ts` fails until the two
 agree, and when a new plugin's files are missing from the image.

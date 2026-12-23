@@ -419,8 +419,9 @@ export const pluginInstallation = app.table(
 );
 
 /**
- * Every time a plugin was switched off for everyone, or on again (ADR 0014): the row with the highest `change` is how it
- * stands, no row means it was never off, and the rows together are the audit. An operator adds rows
+ * Every time a plugin was approved, which is switching it on, or switched off for everyone (ADR 0014): the row with the
+ * highest `change` is how it stands, and the rows together are the audit. `package` is the id of the one package that may
+ * run, in every image; null while off. No row: nobody approved it here. An operator adds rows
  * (src/plugin-switch-cli.ts); no runtime role may, and none is changed or deleted. The key makes `change` count one by
  * one, so of two operators at once one is refused, never lost.
  */
@@ -431,6 +432,7 @@ export const pluginSwitch = app.table(
     plugin: text().notNull(),
     change: integer().notNull(),
     off: boolean().notNull(),
+    package: text(),
     reason: text().notNull(),
     operator: text().notNull(),
     dbUser: text("db_user")
@@ -443,6 +445,10 @@ export const pluginSwitch = app.table(
     check("plugin_switch_author", sql`${table.author} ~ '^did:' AND length(${table.author}) <= 2048`),
     check("plugin_switch_plugin", sql`${table.plugin} ~ '^[a-z][a-z0-9-]{1,39}$'`),
     check("plugin_switch_change", sql`${table.change} > 0`),
+    check(
+      "plugin_switch_package",
+      sql`${table.off} = (${table.package} IS NULL) AND ${table.package} ~ '^[0-9a-f]{64}$'`,
+    ),
     check("plugin_switch_reason", sql`length(${table.reason}) BETWEEN 1 AND 500`),
     check("plugin_switch_operator", sql`length(${table.operator}) BETWEEN 1 AND 100`),
   ],
