@@ -11,5 +11,5 @@ export type PreferencesPort = {
   edit(
     did: Did,
     edit: PreferencesEdit,
-  ): Promise<{ ok: true; preferences: Preferences } | { ok: false; reason: Failure | "invalid_request" }>;
+  ): Promise<{ ok: true; preferences: Preferences } | { ok: false; reason: Failure | "invalid_request" | "conflict" }>;
 };

@@ -109,7 +109,7 @@ describe("the caller's notification inbox", () => {
           notifications: {
             list: async (_headers, limit) => {
               limits.push(limit);
-              return { ok: true, list: { entries, count: 1, more } };
+              return { ok: true, list: { entries, count: 1, more, waiting: false } };
             },
           },
         }),
@@ -139,7 +139,7 @@ describe("the caller's notification inbox", () => {
         notifications: {
           list: async (_headers, _limit, after) => {
             afters.push(after);
-            return { ok: true, list: { entries: [], count: 0, more: false } };
+            return { ok: true, list: { entries: [], count: 0, more: false, waiting: false } };
           },
         },
       }),

@@ -43,6 +43,7 @@
         readonly entries: readonly NotificationView[];
         readonly count: number;
         readonly more: boolean;
+        readonly heldBack: boolean;
       }
     | { readonly state: "unavailable" }
     | null;
@@ -421,7 +422,9 @@
         {#if bell === null || bell.state === "unavailable"}
           <p class="px-3 pt-1 pb-3 text-sm text-muted-foreground">Notifications could not be loaded right now.</p>
         {:else if bell.entries.length === 0}
-          <p class="px-3 pt-1 pb-3 text-sm text-muted-foreground">{button.empty}</p>
+          <p class="px-3 pt-1 pb-3 text-sm text-muted-foreground">
+            {bell.heldBack ? "Some notifications are waiting until we can read which senders you hide." : button.empty}
+          </p>
         {:else}
           <ul class="m-0 flex list-none flex-col gap-1 p-0">
             {#each bell.entries as entry (entry.id)}

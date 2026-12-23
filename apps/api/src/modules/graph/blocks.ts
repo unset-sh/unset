@@ -28,7 +28,7 @@ import {
 const ASKED_PATIENCE_MS = 2_000;
 
 export function createBlocks(
-  { ports, own, members, reader, ended, now, untell, blocked: hasBlocked }: Context,
+  { ports, own, members, reader, ended, now, untellBoth, blocked: hasBlocked }: Context,
   follows: Follows,
 ) {
   const { notify } = follows;
@@ -65,7 +65,7 @@ export function createBlocks(
 
   /**
    * Brings the records in line with a block: keeps it in the member's private space, bars `other` from the inbox, takes
-   * them out of the member's followers, friends and people chosen, and their friend request out of the member's
+   * them out of the member's followers, friends and people chosen, and what either was told about the other out of their
    * notifications. The member's own follow and friendship with them are ended beside it (./graph.ts). The notice that
    * tells a follower is best effort: an account that blocked the member first refuses it, and has ended its side.
    */
@@ -75,7 +75,7 @@ export function createBlocks(
     const barred = await members.bar(me, [other]);
     if (!barred.ok) return fail(barred.failure);
     // A failure here is answered at the end: what the block takes away goes first.
-    const untold = await untell(me, other);
+    const untold = await untellBoth(me, other);
     const followers = await members.list(me, "sh.unset.space.followers");
     // Only a follower is told: anyone else would learn of the block from a notice about nothing. Told before they are
     // off the list, or a try cut off in between would leave nobody to tell.
@@ -139,10 +139,16 @@ export function createBlocks(
       const answered = await own.put(me, ANSWER, `friend:${other}`, await answerToAll(me, other));
       if (!answered.ok) return fail(answered.failure);
     }
+    // The inbox takes no condition: with the lock gone, this may land after a newer block. A visit then bars them again
+    // (`repairLists`), so one is asked for before, and stays unless the block went after it, under the same lock.
+    const visit = await ports.ahead?.(me);
     const opened = await members.remove(me, INBOX, [other]);
     if (!opened.ok) return fail(opened.failure);
     const removed = await own.remove(me, BLOCK, other);
     if (!removed.ok) return fail(removed.failure);
+    // The port logs its own failure; the visit then finds nothing to do.
+    // ast-grep-ignore: no-silent-catch
+    if (!opened.value.repeated) await visit?.().catch(() => undefined);
     return (await ports.chat?.(me, other, false)) === false ? fail("failed") : OK;
   }
 
