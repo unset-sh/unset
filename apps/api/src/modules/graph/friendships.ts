@@ -519,7 +519,7 @@ export function createFriendships({
     return added.ok ? { ok: true, value: true } : fail(added.failure);
   }
 
-  return { ask, finishEnd, see, settleEnd, answer, applyFriend, deliver, sendRequest };
+  return { admits, ask, finishEnd, see, settleEnd, answer, applyFriend, deliver, sendRequest };
 }
 
 export type Friendships = ReturnType<typeof createFriendships>;

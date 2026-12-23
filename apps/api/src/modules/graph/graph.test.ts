@@ -112,6 +112,41 @@ describe("follows", () => {
     expect([...list(B, "sh.unset.space.followers")]).toEqual([A]);
   });
 
+  test("an unblock brings back no follower from before the block, whatever their own record still says", async () => {
+    const { graph, list, told, spaces, own } = world();
+    await graph.ask(A, B, "follow");
+    told.length = 0;
+    await graph.block(B, A);
+    // They have not read that it ended, or the notice was lost.
+    spaces.clear();
+    expect(own.has(`${A} sh.unset.graph.follow ${B}`)).toBe(true);
+    await graph.unblock(B, A);
+    expect([...list(B, "sh.unset.space.followers")]).toEqual([]);
+    expect(told).toEqual([]);
+    // Nor when they were taken off first, and blocked later.
+    await graph.ask(A, B, "follow");
+    await graph.removeFollower(B, A);
+    spaces.clear();
+    await graph.block(B, A);
+    await graph.unblock(B, A);
+    for (const did of [A, B, A, B]) await graph.reconcile(did);
+    expect([...list(B, "sh.unset.space.followers")]).toEqual([]);
+    // They may follow again themselves.
+    await graph.ask(A, B, "follow");
+    expect([...list(B, "sh.unset.space.followers")]).toEqual([A]);
+  });
+
+  test("a request made while blocked is not announced on the unblock to a member who takes none", async () => {
+    const { graph, own, told } = world();
+    const preferences = { $type: "sh.unset.actor.preferences", friendRequests: "nobody" };
+    own.set(`${B} sh.unset.actor.preferences self`, preferences);
+    await graph.block(B, A);
+    expect(await graph.ask(A, B, "friend")).toEqual({ ok: true, value: "pending" });
+    await graph.unblock(B, A);
+    expect(told).toEqual([]);
+    expect(await graph.inbox(B)).toMatchObject({ ok: true, value: { requests: [] } });
+  });
+
   test("an unblock with nothing asked while blocked adds no one", async () => {
     const { graph, list, told } = world();
     await graph.block(B, A);

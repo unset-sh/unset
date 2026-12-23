@@ -733,8 +733,9 @@ describe("two members changing one list at once, each under their own lock", () 
     { before: ["follow"], first: "remove", second: "unfollow", ends: false },
     { before: ["follow"], first: "block", second: "follow", ends: false },
     { before: ["follow"], first: "block", second: "unfollow", ends: false },
-    { before: ["follow", "block"], first: "unblock", second: "unfollow", ends: false },
-    { before: ["follow", "block"], first: "unblock", second: "follow", ends: true },
+    // The second follow is made while blocked: only such a one is let in by the unblock.
+    { before: ["follow", "block", "follow"], first: "unblock", second: "unfollow", ends: false },
+    { before: ["follow", "block", "follow"], first: "unblock", second: "follow", ends: true },
   ];
   test.each(PAIRS)("$first held at the list, then $second: on it is $ends", async ({ before, first, second, ends }) => {
     const [one, two] = [copy(), copy(1)];

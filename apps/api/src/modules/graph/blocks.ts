@@ -2,7 +2,7 @@
 import type { Did } from "../../shared/identity/index.ts";
 import type { Context, Watch } from "./context.ts";
 import type { Ended } from "./contracts.ts";
-import { DONE, type Finished } from "./ended.ts";
+import { DONE, type Finished, madeSince } from "./ended.ts";
 import type { Follows } from "./follows.ts";
 import type { Friendships } from "./friendships.ts";
 import {
@@ -26,7 +26,7 @@ export function createBlocks(
   friendships: Friendships,
 ) {
   const { notify } = follows;
-  const { sendRequest } = friendships;
+  const { admits, sendRequest } = friendships;
 
   /** Whom the member blocked, from the moment they asked, and muted. The adapter reads every page or returns a failure. */
   async function hidden(me: Did): Promise<Outcome<Hidden>> {
@@ -82,16 +82,27 @@ export function createBlocks(
     (await ports.chat?.(me, other, true)) === false ? fail("failed") : OK;
 
   /**
-   * Lifts a block: lets `other` write to the inbox again. Nothing the block ended comes back, but a follow or friend
-   * request `other` made while blocked goes through now, read with their grant; with it gone they stay as they were.
+   * Lifts a block: lets `other` write to the inbox again. Nothing from before the block comes back: their follow may still
+   * say accepted, when they have not read that it ended. A follow or friend request `other` made while blocked goes
+   * through now, read with their grant; with it gone they stay as they were. A second try finds no block to compare a
+   * follow with, and adds nobody.
    */
   async function unblock(me: Did, other: Did, watching: Watch): Promise<Outcome> {
     const opened = await members.remove(me, INBOX, [other]);
     if (!opened.ok) return fail(opened.failure);
+    const block = await own.get(me, BLOCK, other);
+    if (!block.ok) return fail(block.failure);
+    const blockedAt = field(block.value?.value, "createdAt");
     const removed = await own.remove(me, BLOCK, other);
     if (!removed.ok) return fail(removed.failure);
     const [follows, asked] = await Promise.all([own.get(other, FOLLOW, me), own.get(other, FRIEND, me)]);
-    if (follows.ok && follows.value !== null && stateOf(follows.value.value) === "accepted") {
+    const follow = follows.ok ? follows.value?.value : undefined;
+    if (
+      typeof blockedAt === "string" &&
+      follow !== undefined &&
+      stateOf(follow) === "accepted" &&
+      madeSince(field(follow, "createdAt"), blockedAt)
+    ) {
       const added = await admit(me, other, "sh.unset.space.followers", watching);
       if (!added.ok) return added;
       await tell(me, "new_follower", other);
@@ -101,7 +112,9 @@ export function createBlocks(
     const createdAt = field(request, "createdAt");
     if (field(request, "state") === "pending" && requestId !== undefined && typeof createdAt === "string") {
       const sent = await sendRequest(other, me, requestId, createdAt);
-      if (sent.ok) await tell(me, "friend_request", other);
+      // One the member's preference shuts out stays hidden in the inbox, and is not announced either.
+      const open = await admits(me, other);
+      if (sent.ok && open.ok && open.value) await tell(me, "friend_request", other);
     }
     return (await ports.chat?.(me, other, false)) === false ? fail("failed") : OK;
   }

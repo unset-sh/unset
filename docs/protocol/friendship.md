@@ -70,6 +70,13 @@ All names above have the `sh.unset.` prefix. The [source Lexicons](../../package
 
 The delivery record is a write journal as well as an outbox. A failed response after persisting intent can still finish during recovery. Unknown delivery kinds are retained and ignored for forward compatibility. Completed deliveries are removed; ended records remain as tombstones. When withdrawal delivery completes, the sender removes its old request if it still belongs to the current attempt. Old queued endings do not remove a newer request or revoke newer local membership.
 
+## Lifting a block
+
+Lifting a block removes the block and lets the person write to the inbox again. No follower and no friend from before the
+block comes back, even when the person's own record still says so because they have not read that it ended: a follow
+counts only when it was made after the block. A follow or a friend request made **while** blocked goes through then, since
+the person was not told of the block. A request is announced only if the member takes requests from that person.
+
 ## Synchronization and operation
 
 Relationship reads already synchronize a peer; inbox reads synchronize its writers. The API's [graph job](../../apps/api/docs/libs.md#graph-work) also reconciles authorized accounts without anyone opening either view. It visits two accounts at a time per copy of the API and checks that a saved grant exists before each visit, so a revoked grant cannot be used to keep synchronizing. A visit that fails is made again after 30 seconds, then after twice as long each time, up to an hour.
