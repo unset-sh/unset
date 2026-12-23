@@ -10,7 +10,7 @@ import { heldFor, pictureRow } from "../../shared/documents/narrowing.ts";
 import { type DocumentWrite, IMAGE_COLLECTION } from "../../shared/documents/page-commit.ts";
 import { CARD_COLLECTION, parsedCard } from "../../shared/documents/public-page.ts";
 import { ownerCardBody } from "../../shared/records/card-kinds.ts";
-import type { Did } from "../../shared/identity/index.ts";
+import { type Did, parseDid } from "../../shared/identity/index.ts";
 import type { CardMoves, Stores } from "./card-visibility.ts";
 import { fileOf } from "./pictures.ts";
 
@@ -20,7 +20,8 @@ const cardOf = (value: unknown): Card | undefined =>
 
 /**
  * How a try ended. `later`: something is left for another one. `permission`: the sign-in may not write to the space, so
- * only the next one can go on. `unproven`: how many pictures no card shows stayed since the space is not known to have them.
+ * only the next one can go on. `unproven`: how many pictures stayed that no card is known to show, since the space is not
+ * known to have them or a card this version does not know may show them.
  */
 export type LooseMoved = {
   readonly ended: "done" | "later" | "permission";
@@ -57,8 +58,8 @@ async function readStore(repo: CardRepo, did: Did) {
   return { ok: true as const, head: head.cid, images: images.records, cards: cards.records };
 }
 
-/** An address of a library picture, whoever's: its key. */
-const ANY_KEY = new RegExp(`/${RegExp.escape(IMAGE_COLLECTION)}/([A-Za-z0-9._:~-]+)`, "g");
+/** An address of a library picture, or the end of one: whose, where it says so, and its key. */
+const ANY_ADDRESS = new RegExp(`(?:at://([^/\\s"]+))?/${RegExp.escape(IMAGE_COLLECTION)}/([A-Za-z0-9._:~-]+)`, "g");
 
 /** Whether this version knows every part of the card, so that it can tell which pictures the card shows. */
 function isKnown(card: Card): boolean {
@@ -68,51 +69,64 @@ function isKnown(card: Card): boolean {
 
 /**
  * Whether one of `cards` shows a picture of `did`'s: at the version it names, as another picture can have the address by
- * now. A card of a kind this version does not know can show one in any way, so any address counts there. Undefined when
- * one of them cannot be read.
+ * now. `unsure`: a card of a kind this version does not know has its key, and can mean it in any way. An address that is
+ * another account's in full is not it. Undefined when one of them cannot be read.
  */
-function showing(did: Did, cards: readonly ListedRecord[]): ((picture: ListedRecord) => boolean) | undefined {
+function showing(
+  did: Did,
+  cards: readonly ListedRecord[],
+): ((picture: ListedRecord) => "shown" | "unsure" | "loose") | undefined {
   const versions = new Set<string>();
   const keys = new Set<string>();
   for (const { value } of cards) {
     const card = cardOf(value);
     if (card === undefined) return undefined;
-    if (isKnown(card)) for (const { uri, cid } of shownImages(card.content)) versions.add(`${uri} ${cid}`);
-    else for (const [, key] of JSON.stringify(card).matchAll(ANY_KEY)) keys.add(key as string);
+    const known = isKnown(card);
+    for (const { uri, cid } of known ? shownImages(card.content) : namedImages(card)) versions.add(`${uri} ${cid}`);
+    if (known) continue;
+    for (const [, owner, key] of JSON.stringify(card).matchAll(ANY_ADDRESS)) {
+      const account = owner === undefined ? undefined : parseDid(owner);
+      if (!account || account === did) keys.add(key as string);
+    }
   }
-  return ({ rkey, cid }) => keys.has(rkey) || versions.has(`${imageUri(did, rkey)} ${cid}`);
+  return ({ rkey, cid }) => {
+    if (versions.has(`${imageUri(did, rkey)} ${cid}`)) return "shown";
+    return keys.has(rkey) ? "unsure" : "loose";
+  };
 }
 
 type Narrowed = Pick<CardMoves["narrowings"], "of">;
 
 /**
- * The pictures of the repo `open` that none of its cards shows, `broken` those whose record names no file that could be
- * kept. Undefined when a card cannot be read.
+ * The pictures of the repo `open` that none of its cards is known to show. `staying`: the addresses of those that cannot
+ * leave, as their record names no file that could be kept or a card may show them after all. Undefined when a card cannot be read.
  */
 async function looseIn(narrowings: Narrowed, did: Did, open: Pick<Stored, "images" | "cards">) {
-  const [found, broken]: [Loose[], string[]] = [[], []];
-  if (open.images.length === 0) return { found, broken };
+  const [found, staying]: [Loose[], string[]] = [[], []];
+  if (open.images.length === 0) return { found, staying };
   const shown = showing(did, open.cards);
   if (shown === undefined) return undefined;
   const recorded = await narrowings.of(did);
   for (const record of open.images) {
-    if (shown(record)) continue;
+    const is = shown(record);
+    if (is === "shown") continue;
     const [file, uri] = [fileOf(record)?.file, imageUri(did, record.rkey)];
-    if (file === undefined) broken.push(uri);
     // One the member is deleting goes from both stores with its own deletion (picture-deletion.ts).
-    else if (heldFor(recorded, pictureRow(file)) === undefined) found.push({ record, file, uri });
+    if (file !== undefined && heldFor(recorded, pictureRow(file)) !== undefined) continue;
+    if (file === undefined || is === "unsure") staying.push(uri);
+    else found.push({ record, file, uri });
   }
-  return { found, broken };
+  return { found, staying };
 }
 
-/** Whether the repo has a picture no public card shows; undefined when that cannot be told now. */
+/** Whether the repo has a picture no public card is known to show; undefined when that cannot be told now. */
 export async function hasLoosePictures(
   { stores, narrowings }: { readonly stores: Pick<Stores, "public">; readonly narrowings: Narrowed },
   did: Did,
 ): Promise<boolean | undefined> {
   const open = await readStore(stores.public, did);
   const loose = open.ok ? await looseIn(narrowings, did, open) : undefined;
-  return loose === undefined ? undefined : loose.found.length + loose.broken.length > 0;
+  return loose === undefined ? undefined : loose.found.length + loose.staying.length > 0;
 }
 
 /** The space's record of the same file: under the picture's own key, else, when another picture has that key, any. */
@@ -183,8 +197,8 @@ export async function moveLoosePictures(
   if (!open.ok) return stopped(open.failure);
   const inRepo = await looseIn(narrowings, did, open);
   if (inRepo === undefined) return end("later");
-  const { found, broken } = inRepo;
-  for (const uri of broken) unproven.add(uri);
+  const { found } = inRepo;
+  for (const uri of inRepo.staying) unproven.add(uri);
   if (found.length === 0) return end(unproven.size === 0 ? "done" : "later");
 
   // From here on, as reading long lists must not take the time of every try.

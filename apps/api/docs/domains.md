@@ -391,8 +391,9 @@ published, and only after the change was recorded in `app.page_unpublished`:
 
 1. It lists the pictures and cards of the repo. A picture counts as shown when a card
    shows it at the version (CID) it has: an address in a text's words, code or links does not, nor does one the text no
-   longer shows. In a card of a kind this version does not know, or a broken one, any address with the picture's key
-   counts. A list that does not say
+   longer shows. A card of a kind this version does not know, or a broken one, shows a picture whose address and
+   version it names; one that has only the picture's key may mean it, so the picture stays too, and counts as one that
+   stays public (below). An address that names another account in full is not the member's picture. A list that does not say
    clearly that it ended, or a card that cannot be read, deletes nothing.
 2. It copies each picture the space does not have, as the stored file with its metadata, so that it keeps its CID. A
    file that comes back with another CID is not used. (Everyone else is given a picture without its metadata.) A record
@@ -403,8 +404,8 @@ published, and only after the change was recorded in `app.page_unpublished`:
 4. It deletes from the repo each picture whose record and file it could read back from the space, if the repo has not
    changed since step 1.
 
-A picture whose copy cannot be proven stays public. The answer to the change and the owner's own read of their cards
-say so (`picturesPublic`), for as long as something is owed and the repo has a picture none of its cards shows. That is logged as `page.pictures_public` with a count and a reason,
+A picture whose copy cannot be proven, or that such a card may mean, stays public. The answer to the change and the owner's own read of their cards
+say so (`picturesPublic`), for as long as something is owed and the repo has a picture none of its cards is known to show. That is logged as `page.pictures_public` with a count and a reason,
 and stays owed: the page job tries again (`later`), or the next sign-in does when this one may not write to the space
 (`permission`). A try begins with a picture whatever the time, then goes on for five seconds. The space and the repo
 share no commit, so another app can still delete the copy after it was read back.
@@ -441,7 +442,7 @@ private picture is copied into the repo when a public card uses it. A new pictur
 private until a card uses it. Deleting one removes it from every card first, then deletes its records. The lexicon
 already says a reader shows nothing for a reference to a deleted image, so this only keeps the cards tidy. A markdown
 card loses the picture's `![...](at://...)` from its text too, exactly where the parser sees that picture start and end,
-and no other byte (`document.ts` `withoutMarkdownImages`). A text that shows it in a way that cannot be cut out alone is
+and no other byte (`document.ts` `withoutMarkdownImages`). A text that shows it in a way that cannot be cut out alone, or has over a thousand places where a picture may start, is
 left as it is, and so is the picture (`card_kept`).
 
 The deletion is recorded in `app.page_narrowing` before the PDS is asked, as a card's is (`picture-deletion.ts`). The

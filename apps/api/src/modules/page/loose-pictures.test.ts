@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { CardRepo, ListedRecord } from "../../shared/documents/card-repo.ts";
 import type { DocumentWrite } from "../../shared/documents/page-commit.ts";
 import type { Did } from "../../shared/identity/index.ts";
-import { moveLoosePictures } from "./loose-pictures.ts";
+import { hasLoosePictures, moveLoosePictures } from "./loose-pictures.ts";
 
 const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
 const CID = "bafyreig5deljnyk6f3rjgqinajcuyx4umgrcjhponvl4oxzgj2xlqorxqi";
@@ -173,7 +173,46 @@ describe("moveLoosePictures", () => {
     expect((await with_(said(words, "no picture", CID))).repo).toEqual([[gone("a")]]);
     // One the card's kind is known for, and that is broken, is not known.
     expect((await with_(said(words, `![x](${uri("a")})`))).repo).toEqual([]);
-    expect((await with_(said("com.example.card", theirs))).repo).toEqual([]);
+  });
+
+  describe("a card of a kind it does not know", () => {
+    const unknown = (content: Record<string, unknown>): ListedRecord => ({
+      rkey: "odd",
+      cid: CID,
+      value: { $type: CARD, content: { $type: "com.example.card", ...content }, createdAt: "2026-11-25T15:00:00.000Z" },
+    });
+    const beside = async (content: Record<string, unknown>) => {
+      const open = { images: [picture("a")], cards: [unknown(content)] };
+      const { ended, repo } = await move(open, {});
+      const stores = { public: store(open).repo };
+      return { ended, repo, told: await hasLoosePictures({ stores, narrowings: { of: async () => [] } }, DID) };
+    };
+    const STAYS = { ended: { ended: "later" as const, unproven: 1 }, repo: [], told: true };
+
+    test("shows the version of a picture it names, wherever it stands", async () => {
+      const use = { image: { uri: uri("a"), cid: CID } };
+      expect(await beside({ hero: { deep: [use] } })).toEqual({ ended: DONE, repo: [], told: false });
+    });
+
+    test.each([
+      ["the address alone", { text: `See ${uri("a")}` }],
+      ["another version of it", { hero: { image: { uri: uri("a"), cid: FILE } } }],
+      ["an address that names no account", { text: `at://ada.example/${IMAGE}/a` }],
+      ["an address that is not whole", { text: `/${IMAGE}/a` }],
+      ["an account written in a way none is", { text: `at://DID:PLC:bbbbbbbbbbbbbbbbbbbbbbbb/${IMAGE}/a` }],
+      ["another account's and the key alone", { text: `at://did:plc:bbbbbbbbbbbbbbbbbbbbbbbb/${IMAGE}/a /${IMAGE}/a` }],
+    ])("keeps a picture for %s, and says that it stays", async (_what, content) => {
+      expect(await beside(content)).toEqual(STAYS);
+    });
+
+    test("does not keep one for another account's picture with the same key", async () => {
+      for (const other of ["did:plc:bbbbbbbbbbbbbbbbbbbbbbbb", "did:web:pictures.social"])
+        expect(await beside({ text: `See at://${other}/${IMAGE}/a` })).toEqual({
+          ended: DONE,
+          repo: [[gone("a")]],
+          told: true,
+        });
+    });
   });
 
   test("leaves a record that is no picture anybody can keep, and says so", async () => {
