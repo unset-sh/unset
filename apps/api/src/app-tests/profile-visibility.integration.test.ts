@@ -64,6 +64,7 @@ function world(
       if (options.rereadFails === true && reads > 1) return { ok: false, failure: "pds_unreachable" };
       return { ok: true, value };
     },
+    listRecords: async () => ({ ok: true, records: [] }),
     applyWrites: async (_did, [write]) => {
       if (options.saveFails) {
         events.push("write failed");

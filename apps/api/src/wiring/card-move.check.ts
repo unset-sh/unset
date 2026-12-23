@@ -406,6 +406,8 @@ describe("a private card closed again while the repo has no page", () => {
     await m.losePage(PROFILE);
     const [head, profile] = [await m.head(), await m.repoRecords(PROFILE_COLLECTION)];
     expect(await m.move("only-me")).toMatchObject({ ok: true });
+    // The PDS makes a commit of a write that changes nothing: were it to skip one, nothing would refuse the card.
+    expect(await m.head()).not.toBe(head);
     expect(await m.publishLate(head)).toEqual({ ok: false, failure: "conflict" });
     expect(await m.repoRecords(PROFILE_COLLECTION)).toEqual(profile);
     expect(await m.repoRecords(PAGE_COLLECTION)).toEqual([]);

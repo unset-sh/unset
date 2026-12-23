@@ -4745,6 +4745,24 @@ describe("when the member's page is not there", () => {
     });
   });
 
+  test("the page job makes no page for a change to one that has gone, and the change ends", async () => {
+    const w = await world([]);
+    w.gate.setAway(true);
+    await setPage(w, "friends");
+    w.gate.setAway(false);
+    for (const store of [w.open, w.closed]) store.records.delete(PAGE);
+    expect(await w.recorded()).toContainEqual(["", "friends", "moving"]);
+    const [head, profile] = [await headOf(w), w.open.records.get(`${PROFILE_COLLECTION}/self`)];
+    await settle(w);
+    // So a page for more people, sent before the change, is refused.
+    expect(await headOf(w)).not.toBe(head);
+    expect(w.open.records.get(`${PROFILE_COLLECTION}/self`)).toEqual(profile);
+    expect(w.open.records.has(PAGE)).toBe(false);
+    expect((await w.recorded()).filter(([, , state]) => state !== "finished")).toEqual([]);
+    expect((await w.ask("/me/page/documents")).body).toEqual({ cards: [], noPage: true });
+    await lateSaveIsRefused(w);
+  });
+
   test.each([
     { left: "a page in their space", level: "only-me" },
     { left: "a page in their space", level: "public" },

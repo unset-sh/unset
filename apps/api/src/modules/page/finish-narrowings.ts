@@ -19,8 +19,8 @@ import { narrows, type Visibility } from "../../shared/documents/visibility.ts";
 
 /** The page's own level, kept in line with the authorizer (modules/profile/operations.ts `createProfileVisibility`). */
 type PageLevel = {
-  /** `stored`: the level the page's record says. */
-  get(did: Did): Promise<{ readonly ok: true; readonly stored: Visibility } | { readonly ok: false }>;
+  /** `stored`: the level the page's record says; null without a page. */
+  get(did: Did): Promise<{ readonly ok: true; readonly stored: Visibility | null } | { readonly ok: false }>;
   /** Finishes `held`, a change to the whole page; false when it could not. */
   resume(did: Did, held: Narrowing): Promise<boolean>;
   /** Records the level the page holds now; false when the page or the authorizer could not answer. */
@@ -136,7 +136,7 @@ async function settle({ moves, pages }: Pick<PageFinish, "moves" | "pages">, did
     if (whole) {
       const page = await pages.get(did);
       if (!page.ok) continue;
-      again = narrows(page.stored, each.level);
+      again = page.stored !== null && narrows(page.stored, each.level);
     } else {
       const card = await stores.public.loadCard(did, each.card);
       if (!card.ok && card.failure !== "not_found") continue;

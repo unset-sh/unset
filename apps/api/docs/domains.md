@@ -284,11 +284,14 @@ made once the PDS answers, replaces it as any other. A card's own level follows 
   no unfinished change to the page's level. Any other save that finds no page is a conflict and writes nothing but its
   deletes; the member makes a page again by choosing who sees it. A private card asked to follow such a page stays private
   (`card-visibility.ts`), and so does the private one of two versions when the member keeps it.
+- The page job never makes a page. A change to who sees one that has gone ends there, also when it was the member's first
+  choice and its page was never made: they choose again. One limit stays: a first save (`firstPage`) says only that its
+  editor found no page, so a tab still open from then makes one even if a page was made and deleted elsewhere since.
 - When a page takes its cards along, each card's own level is read again with the card, and the one for fewer people
   counts. A change another app makes after that read and before the write to the other store is not seen: the two stores
   share no commit.
 - Moving or deleting a card makes no page in the repo. Where a move has to move the repo's head and there is no page to
-  write again, it writes the profile again as it is (`moveHead`).
+  write again, it writes the profile again as it is, and so does the page job for a page that has gone (`repo-head.ts`).
   The scan rule `page-made-on-purpose` keeps every other write of a page to an update.
 - A new card is not made at the key of one the member deleted here, whose row in `app.page_narrowing` stays (`finished`):
   it is an earlier save sent again, and so a conflict. So every new card names its key. Asking who sees a deleted card

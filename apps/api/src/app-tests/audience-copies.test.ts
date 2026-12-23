@@ -84,6 +84,7 @@ describe("cumulative audience publication", () => {
       store: {
         latestCommit: () => Promise.reject(new Error("not used")),
         loadPage: async () => ({ ok: true, value: stored }),
+        listRecords: () => Promise.reject(new Error("not used")),
         applyWrites: () => Promise.reject(new Error("not used")),
       },
       narrowings: {

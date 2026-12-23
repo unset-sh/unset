@@ -10,7 +10,7 @@ import { imageUri, imageUris, namedImages, withImages } from "../../shared/docum
 import { fileOf } from "./pictures.ts";
 import { mayPass, type OwnedStores, readOwnedDocuments } from "../../shared/documents/own-documents.ts";
 import { CARD_COLLECTION, cardRef, cardRefs, entriesFit } from "../../shared/documents/public-page.ts";
-import { PROFILE_COLLECTION } from "../../shared/records/profile.ts";
+import { commitProfileAsIs } from "../../shared/documents/repo-head.ts";
 import type { StoreFailure } from "../../shared/store-failure.ts";
 import {
   changeUnread,
@@ -361,14 +361,8 @@ async function copyInto(
  */
 async function moveHead(did: Did, side: Side, now: string) {
   if (side.page === null) {
-    const profile = await side.repo.listRecords(did, PROFILE_COLLECTION);
-    if (!profile.ok) return { ok: false as const, reason: profile.failure };
-    const found = profile.records.find(({ rkey }) => rkey === MAIN_PAGE);
-    if (found === undefined) return { ok: true as const };
-    const record = found.value as Readonly<Record<string, unknown>>;
-    return commit(side.repo, did, side.head, [
-      { op: "update", collection: PROFILE_COLLECTION, rkey: MAIN_PAGE, record },
-    ]);
+    const written = await commitProfileAsIs(side.repo, did, side.head);
+    return written?.ok === false ? { ok: false as const, reason: written.failure } : { ok: true as const };
   }
   const record = withEntries(side.page, side.entries, now);
   if (record === null) return { ok: false as const, reason: "page_invalid" as const };
