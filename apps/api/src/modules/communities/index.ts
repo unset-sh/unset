@@ -19,6 +19,7 @@ import { type Did, type HandleVerdict, namesOf, parseDid } from "../../shared/id
 import { within } from "../../utils/within.ts";
 import { authz, type AuthzDeps } from "../../shared/http/route-guards.ts";
 import { ALWAYS, Problem, problem } from "../../shared/http/problem.ts";
+import { NoBody } from "../../shared/http/schema.ts";
 import { activityEntries, activityPage } from "./activity.ts";
 import { checkFounding } from "./founding.ts";
 import { checkAnswers, joinFormRecord, joinMessage } from "./join-form.ts";
@@ -697,6 +698,7 @@ export function plugin({
       {
         caller: true,
         params: CommunityPersonParams,
+        body: NoBody,
         response: { ...memberRefusals, 204: t.Void() },
         detail: {
           summary: "Let someone into a community",

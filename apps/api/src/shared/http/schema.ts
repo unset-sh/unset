@@ -8,6 +8,9 @@ export const closed = <P extends Parameters<typeof t.Object>[0]>(
   options: { readonly minProperties?: number } = {},
 ) => t.Object(properties, { ...options, additionalProperties: false });
 
+/** The body of a route that takes none: a request that sends one is refused before the handler runs. */
+export const NoBody = t.Undefined();
+
 /** sh.unset.actor.page#gridPlace: a card's cell on the page's grid, within the lexicon's bounds. Clamping and overlaps are the reader's. */
 export const Layout = closed({
   x: t.Integer({ minimum: 0, maximum: 999 }),

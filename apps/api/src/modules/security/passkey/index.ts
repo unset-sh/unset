@@ -6,6 +6,7 @@ import { Elysia, t } from "elysia";
 import { authz } from "../../../shared/http/route-guards.ts";
 import type { Authorizer } from "../../../shared/authz/index.ts";
 import { ALWAYS, problem } from "../../../shared/http/problem.ts";
+import { NoBody } from "../../../shared/http/schema.ts";
 import { unreachable } from "../../../utils/unreachable.ts";
 import type { ProfilesPort } from "../../profile/contracts.ts";
 import type { SessionsPort } from "../../session/contracts.ts";
@@ -69,6 +70,7 @@ export function plugin({ sessions, passkeys, profiles, authorizer }: PasskeyDeps
       "/me/passkey-registrations",
       {
         authz: { resource: "account", action: "manage_security" },
+        body: NoBody,
         response: {
           201: RegistrationStarted,
           401: ChangeRefused[401],
@@ -235,6 +237,7 @@ export function plugin({ sessions, passkeys, profiles, authorizer }: PasskeyDeps
       "/me/passkey-assertions/options",
       {
         authz: { resource: "account", action: "manage_security" },
+        body: NoBody,
         response: {
           201: RegistrationStarted,
           401: AssertRefused[401],

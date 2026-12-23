@@ -164,7 +164,8 @@ in the client. Installation alone does not prove either.
 
 - `svelte-code-writer` and the Svelte specialist need the official Svelte CLI/MCP
   for their required analysis. That runtime is installed in the optional web profile.
-- `openfga` uses the installed `fga` CLI for mandatory model validation/testing.
+- `openfga`, the `fga` CLI and its wrapper (`tools/fga/`) are still installed and have no work here: Postgres decides
+  permissions ([who may do what](../apps/api/docs/domains.md#who-may-do-what)).
 - `playwright-cli` has its CLI and browser runtime installed; optional PR attachment
   examples also require a newer `gh` than the locally audited 2.92.0.
 - Docker execution needs Docker/Compose. The separately authorized local fixtures and homelab deployments are recorded

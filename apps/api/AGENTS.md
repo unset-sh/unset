@@ -12,12 +12,12 @@ semantics, `data-engineer` for persistence or migrations, `atproto-engineer` for
 
 ## Contracts and layout
 
-- Module layout and the `src/wiring/` composition root (until N17): [README](README.md#responsibility); `bun run boundaries` enforces it.
+- Module layout and the `src/wiring/` composition root: [README](README.md#responsibility); `bun run boundaries` enforces it.
   main.ts builds the [shared clients](docs/libs.md#shared-clients-handed-to-features) and passes them; tests use `testApp()`.
 - Route schemas are the contract ([API conventions](docs/api-conventions.md)). Commit no OpenAPI snapshot or compiled
   `dist/`. Web imports only `@unset-sh/api/app`, type-only. Internal member UUIDs never become external
   identities.
-- Validate inputs and responses. Keep HTTP schemas, domain ports and UI models distinct. Map provider failures to the
+- Validate inputs and responses. Keep HTTP schemas, a feature's rules and UI models distinct. Map provider failures to the
   approved problem contract without sensitive detail. Every route declares an authz macro (`public`, `caller`, `authz`). Keep OpenAPI on
   the internal listener.
 
@@ -38,7 +38,7 @@ semantics, `data-engineer` for persistence or migrations, `atproto-engineer` for
   records apart from private app data. Projections are not authoritative backups. Lexicons live in `packages/lexicons`.
 - Chat: the API signs tickets and answers chat-door envelopes (domains/chat); keep device keys, origins, sessions apart.
 - The API stores no files ([media bucket](docs/libs.md#chat-media-bucket-libsmedia-bucket)). Its
-  background work is [BullMQ jobs](docs/libs.md#background-jobs-libsvalkeyjobsts) and [housekeeping](docs/libs.md#housekeeping-wiringcleanupts) among them. Plugin events (until N15) and Tap (until N34) stay in their own processes.
+  background work is [BullMQ jobs](docs/libs.md#background-jobs-libsvalkeyjobsts) and [housekeeping](docs/libs.md#housekeeping-wiringcleanupts) among them. Reading Tap (until N34) stays in its own process.
 
 ## PostgreSQL and Drizzle
 

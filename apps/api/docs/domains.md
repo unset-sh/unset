@@ -5,11 +5,7 @@ params:
   doc_kind: reference
 ---
 
-Features are moving into `src/modules/<feature>/` (model, service, routes); this page shrinks as each moves. What it says
-of `src/domains/` and plugin runs describes today
-([what changes, and when](../../../docs/current-status.md#rules-that-are-changing)).
-
-This page records behaviour of the code in `src/domains/` that a single file's name and types do not show. The
+This page records behaviour of the product rules in `src/modules/<feature>/`, and of chat's in `src/domains/chat/`, that a single file's name and types do not show. The
 source files carry a one-line header and point here for the longer contract.
 
 ## Who may do what
@@ -729,6 +725,23 @@ many rooms they are in; their messages are encrypted on their devices and are on
 (`modules/account/held.ts`) whose unset rows must quote the privacy notice's "How long we keep it" (`held.test.ts`).
 Secrets stay out: session tokens, the authenticator secret and backup codes, sealed grants and keys, the chat key copy.
 So do sealed picture-safety evidence and the public records in the member's repo, which their PDS's own copy holds.
+
+## Records in the member's own account
+
+What unset writes on a member's server, by the place it is in. `libs/postgres/data-list.integration.test.ts` holds this to
+the lexicons, to what a sign-in asks for, and to what the export and the deletion go through, so a new record type or
+space needs its line here first. "With the records" is a deletion that also asks for
+them (`?records=delete`); without it they stay, as the member's own.
+
+| Place                                                                         | Record types                                                                                                                                                                                                                                                                                          | Export (`GET /me/export`)                                                             | Erase                                                                                   |
+| ----------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| `sh.unset.space.private`                                                      | `sh.unset.actor.page`, `sh.unset.actor.preferences`, `sh.unset.card`, `sh.unset.embed.image`, `sh.unset.fence`, `sh.unset.graph.answer`, `sh.unset.graph.block`, `sh.unset.graph.delivery`, `sh.unset.graph.follow`, `sh.unset.graph.friend`, `sh.unset.graph.mute`, `sh.unset.notification.settings` | Their own space records                                                               | With the records                                                                        |
+| `sh.unset.space.private`                                                      | `community.lexicon.bookmarks.bookmark`                                                                                                                                                                                                                                                                | Their own space records                                                               | With the records, from this space only: one another app keeps in the public repo stays  |
+| `sh.unset.space.private`                                                      | `sh.unset.chat.keyBackup`                                                                                                                                                                                                                                                                             | Not exported (a key)                                                                  | With the records, and when chat is erased                                               |
+| `sh.unset.space.followers`, `sh.unset.space.friends`, `sh.unset.space.chosen` | `sh.unset.actor.page`, `sh.unset.card`, `sh.unset.embed.image`, `sh.unset.fence`                                                                                                                                                                                                                      | Their own space records                                                               | With the records                                                                        |
+| `sh.unset.space.inbox`                                                        | `sh.unset.graph.followRequest`, `sh.unset.graph.friendRequest`, `sh.unset.graph.notice`                                                                                                                                                                                                               | Not exported (in the member's inbox, others' records; in others' inboxes, about them) | With the records: what they wrote in others' inboxes. What others wrote in theirs stays |
+| Public repo                                                                   | `sh.unset.actor.page`, `sh.unset.actor.profile`, `sh.unset.actor.style`, `sh.unset.card`, `sh.unset.embed.image`, `sh.unset.gallery`, `sh.unset.graph.declaration`, `sh.unset.graph.follow`, `sh.unset.graph.friend`                                                                                  | Not exported (the repo's own copy has them)                                           | With the records                                                                        |
+| A community's repo                                                            | `sh.unset.community.joinForm`                                                                                                                                                                                                                                                                         | Not exported (the community's, public)                                                | Not deleted: the community's. One in the member's own repo goes with the records        |
 
 ## Data list
 
