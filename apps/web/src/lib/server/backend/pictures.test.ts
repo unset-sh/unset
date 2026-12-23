@@ -157,6 +157,16 @@ describe("backend pictures", () => {
     expect(kept.seen[0]?.url).toMatch(/\/me\/pictures\/[^/]+\/keep$/);
   });
 
+  test.each([
+    ["202 with no body", 202, undefined],
+    ["202 that does not say what is left", 202, {}],
+    ["200", 200, {}],
+  ])("a_picture_deletion_answered_%s_is_not_called_deleted", async (_what, status, body) => {
+    await expect(over(status, body).accounts.deletePicture(TOKEN, CID, [RKEY], deadline())).rejects.toThrow(
+      "service.unavailable",
+    );
+  });
+
   test("a_picture_provider_refusal_is_returned", async () => {
     expect(await over(503, problem(503, "pds_unreachable")).accounts.pictures(TOKEN, deadline())).toEqual({
       ok: false,

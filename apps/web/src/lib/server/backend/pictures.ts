@@ -145,7 +145,10 @@ export function createPictures(client: BackendClient) {
         const query = records.length === 0 ? {} : { records: records.join(",") };
         const result = await api.me.pictures({ file }).delete(undefined, { ...as(token, deadline), query });
         if (result.error) return mapped(result.error, PICTURES);
-        return result.status === 202 && result.data ? { ok: true as const, held: result.data } : { ok: true as const };
+        if (result.status === 204) return { ok: true as const };
+        // Any other success must say what is left; one that does not leaves the outcome unknown.
+        if (result.status !== 202 || typeof result.data?.again !== "boolean") throw new AppError("service.unavailable");
+        return { ok: true as const, held: result.data };
       }),
 
     /** Ends a deletion that is not done: the cards that still hold the picture show it again. */
