@@ -959,11 +959,12 @@ async function world(cards: readonly Card[], levels: Levels = memoryLevels()) {
     deliver: async (records: Events, resynced?: "resynced") => {
       const head = await open.repo.latestCommit(owner);
       const now = head.ok ? (head.rev ?? "") : "";
+      const reader = await createIndexWriter(indexer).takeTurn(async () => true);
       for (const [path, { value, rev }] of records) {
         const [collection = "", rkey = ""] = path.split("/");
         const write = { action: "create", cid: await recordCid(value), value } as const;
         const at = resynced === undefined ? rev : now;
-        await createIndexWriter(indexer).apply({ id: 1, type: "record", did: owner, collection, rkey, rev: at, write });
+        await reader.apply({ id: 1, type: "record", did: owner, collection, rkey, rev: at, write });
       }
     },
     /** Resolves once someone waits for the page's lock. */

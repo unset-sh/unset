@@ -6,7 +6,10 @@ import type { Fetch } from "../../egress/library-fetch.ts";
 import { readPublicRecord } from "./public-record.ts";
 
 /** How a member's public repo is reached with no session: the guarded fetch, and where their DID document says it is. */
-export type PublicRepos = { readonly fetch: Fetch; readonly pdsOf: (did: Did) => Promise<URL> };
+export type PublicRepos = {
+  readonly fetch: Fetch;
+  readonly pdsOf: (did: Did, options?: { readonly signal?: AbortSignal }) => Promise<URL>;
+};
 
 /**
  * `store`, which reads a page from its member's public repo when their grant did not read it, whatever the reason: the
