@@ -17,7 +17,8 @@ server, configured in `apps/api/src/libs/auth/better-auth.ts`.
 3. The agent sends the member's browser to `/api/auth/oauth2/authorize`. Web's `/connect` page signs the member in if
    needed, shows the agent and what it asks for, and records the answer. An agent the member already allowed gets the
    browser back at once. Web sends it only to an address `returnAddress` (`apps/web/src/lib/agents/request.ts`) accepts:
-   https, http on this device, or an app's own scheme.
+   https, http on this device, or an app's own scheme in the reverse-domain form (`com.example.app:`, RFC 8252 section
+   7.1). Any other scheme is refused, `cursor:` included: the addresses Cursor publishes are https and this device.
 4. The agent exchanges the code (with PKCE) at `/api/auth/oauth2/token` for an access token bound to the `/mcp`
    resource. The token is a JWT signed with the jwt plugin's key, kept in `auth.jwks`. A key signs for 90 days; the
    next token then gets a new one, and the old key stays in the JWKS for 30 more days so the tokens it signed still verify.
@@ -68,9 +69,9 @@ Disconnecting needs no passkey step, since it only removes access. Another membe
 already running when the member disconnects still finishes, and a token refresh that races the delete can leave a
 token behind; the consent check refuses it on its first call, since its consent is gone.
 
-Each agent connection (a member and an agent) may make 300 MCP calls an hour (`AGENT_CALLS_PER_HOUR` in
+All of a member's agents together may make 300 MCP calls an hour (`AGENT_CALLS_PER_HOUR` in
 `apps/api/src/modules/agents/contracts.ts`), counted in a fixed one-hour window on the queue Valkey under
-`agent-budget:<member>:<sha256 of the client id>`, or in the API process where no queue Valkey is configured, which only dev and test allow. A JSON-RPC batch
+`agent-budget:<member>`, or in the API process where no queue Valkey is configured, which only dev and test allow. A JSON-RPC batch
 spends a call for each message in it, and runs none of them when they do not all fit. The call
 after the last one answers 429 with `Retry-After` and a JSON-RPC error. If the count cannot be read, the call is
 refused with 503 and the failure is logged: agent access is optional, a limit that silently stops counting is not.
@@ -85,7 +86,7 @@ authorize, which counts for the member's address. What the agent can expect for 
 | Calls            | Limit for one address        | Enough for                                                              |
 | ---------------- | ---------------------------- | ----------------------------------------------------------------------- |
 | Token and revoke | 20 at once, then 20 a minute | About 1,200 members in use, each refreshing once an hour, spread evenly |
-| `/mcp`           | 120 at once, then 2 a second | 7,200 calls an hour, beside each connection's own 300                   |
+| `/mcp`           | 120 at once, then 2 a second | 7,200 calls an hour, beside each member's own 300                       |
 
 - Past a limit web answers 429 with `Retry-After` in seconds and the text `http.rate_limited`, not OAuth's or MCP's JSON.
   The call never reached the API, so a refused refresh has not used its refresh token: wait, then send the same one.

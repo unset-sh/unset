@@ -289,12 +289,12 @@ it refuses by itself (the table above), and the health answer inside the contain
 For example, a plugin may send a member 10 notices an hour. The first at 10:05 starts the hour, the eleventh is
 refused, and at 11:05 the count is gone.
 
-| Limit                     | Window                              | Key                                                 |
-| ------------------------- | ----------------------------------- | --------------------------------------------------- |
-| New members' allowances   | The UTC day                         | `trust-day:<action>:<did>:<date>`                   |
-| Pictures sent for drafts  | The UTC day                         | `image-drafts-day:<did>:<date>`                     |
-| Agent calls               | An hour from the connection's first | `agent-budget:<member>:<hash of the client id>`     |
-| Plugin notices, bookmarks | An hour from the plugin's first     | `plugin-notices:…`, `plugin-bookmarks:<did>:<hash>` |
+| Limit                     | Window                          | Key                                                 |
+| ------------------------- | ------------------------------- | --------------------------------------------------- |
+| New members' allowances   | The UTC day                     | `trust-day:<action>:<did>:<date>`                   |
+| Pictures sent for drafts  | The UTC day                     | `image-drafts-day:<did>:<date>`                     |
+| Agent calls               | An hour from the member's first | `agent-budget:<member>`                             |
+| Plugin notices, bookmarks | An hour from the plugin's first | `plugin-notices:…`, `plugin-bookmarks:<did>:<hash>` |
 
 - **A count always ends.** `INCREX` changes no expiry when it refuses, so a full count that lost its expiry would refuse
   for ever. A refusal therefore reads the time left and gives such a count one more window.

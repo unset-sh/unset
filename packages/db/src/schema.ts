@@ -115,6 +115,7 @@ export const notification = app.table(
     createdAt: timestamp("created_at", { withTimezone: true, mode: "date" })
       .notNull()
       .default(sql`now()`),
+    /** When a sign-in alert was marked seen for every session. Kept for rows that have it: nothing writes or reads it to list. */
     seenAt: timestamp("seen_at", { withTimezone: true, mode: "date" }),
     /** The session whose action sent it, which does not see it for its first day and never dismisses it. */
     requesterSessionId: uuid("requester_session_id"),
@@ -215,7 +216,7 @@ export const notificationSessionSeen = app.table("notification_session_seen", {
   seenAt: timestamp("seen_at", { withTimezone: true, mode: "date" }).notNull(),
 });
 
-/** How far every browser of this member has marked ordinary entries seen. Sign-in alerts keep their own `seen_at`. */
+/** How far every browser of this member has marked entries seen. It does not count for a notice about the account's security. */
 export const notificationAccountSeen = app.table("notification_account_seen", {
   userId: uuid("user_id").primaryKey(),
   seenAt: timestamp("seen_at", { withTimezone: true, mode: "date" }).notNull(),
