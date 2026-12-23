@@ -64,7 +64,7 @@ const cardWith = (...pictures: { rkey: string; cid: string }[]) => ({
   $type: "sh.unset.card",
   content: {
     $type: "sh.unset.md.defs#document",
-    text: "A card",
+    text: `A card ${pictures.map(({ rkey }) => `![](at://${GROUP}/sh.unset.embed.image/${rkey})`).join(" ")}`,
     images: pictures.map(({ rkey, cid }) => ({
       image: { uri: `at://${GROUP}/sh.unset.embed.image/${rkey}`, cid },
       alt: "",

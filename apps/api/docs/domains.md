@@ -392,7 +392,8 @@ published, and only after the change was recorded in `app.page_unpublished`:
 
 1. It lists the pictures and cards of the repo. A picture counts as shown when a card
    shows it at the version (CID) it has: an address in a text's words, code or links does not, nor does one the text no
-   longer shows. A card of a kind this version does not know, or a broken one, shows a picture whose address and
+   longer shows. `/images` goes by the same rule: nobody but the owner gets a picture from a text card that lists it
+   without showing it. A card of a kind this version does not know, or a broken one, shows a picture whose address and
    version it names; one that has only the picture's key may mean it, so the picture stays too, and counts as one that
    stays public (below). An address that names another account in full is not the member's picture. A list that does not say
    clearly that it ended, or a card that cannot be read, deletes nothing.

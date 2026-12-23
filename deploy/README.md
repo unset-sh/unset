@@ -70,7 +70,7 @@ Staging adds `plc`, the fall-through, from [environments/staging/plc](environmen
 | Software                                                        | Container(s)                     | Why we use it                                                                                                                                                                            | Talks to it                                                                                                      | Data it holds                                                                                                                   |
 | --------------------------------------------------------------- | -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
 | [Postgres](https://www.postgresql.org/docs/18/) 18 (`postgres`) | `postgres`                       | The one server every Unset service with a database uses, each with its own database and role. The environment's init script creates them on first start of an empty volume.              | The API and its processes, the indexer and the chat door (`data`).                                               | `postgres-data`.                                                                                                                |
-| [Valkey](https://valkey.io/docs/) 9.2.2 (`valkey`)              | `valkey`, `valkey-queue`         | `valkey` is the cache (picture drafts, check verdicts), nothing on disk. `valkey-queue` keeps the background jobs and limits in an append-only file, written to disk before each answer. | The API, web (cache); the API (queue), on `data`.                                                                | `valkey-queue-data`: the append-only file.                                                                                      |
+| [Valkey](https://valkey.io/docs/) 9.2.2 (`valkey`)              | `valkey`, `valkey-queue`         | `valkey` is the cache (picture drafts, check verdicts), nothing on disk. `valkey-queue` keeps the background jobs and limits in an append-only file, written to disk before each answer. | The API (both), on `data`. On K3s web counts its rate limits in `valkey-queue` too.                              | `valkey-queue-data`: the append-only file.                                                                                      |
 | [RustFS](https://docs.rustfs.com/) 1.0.7 (`rustfs`)             | `rustfs`, `plugin-store-account` | The S3-compatible object store (`apps/api/src/libs/{media-bucket,plugin-store,plugin-data}`): Synapse's media, the plugin packages and plugins' stored values.                           | Synapse (`synapse-media`), the API's delete-only media key (`media-delete`), the package store (`plugin-store`). | `rustfs-data`. Buckets: `unset`, `synapse-media`, `plugin-packages`, `picture-cache`, `plugin-data` (`bootstrap/buckets.json`). |
 
 `rustfs/plugin-store/` and `rustfs/plugin-data/` hold the account
@@ -199,10 +199,12 @@ UNSET_COMMIT="$(git rev-parse HEAD)" docker compose run --rm -T --entrypoint bun
 UNSET_COMMIT="$(git rev-parse HEAD)" docker compose run --rm -T --entrypoint bun \
   -w /app pds-setup test ./apps/api/src/libs/atproto/spaces.check.ts \
     ./apps/api/src/libs/atproto/space-reader.check.ts \
-    ./apps/api/src/libs/atproto/pds-contract.check.ts ./apps/api/src/libs/atproto/new-card-race.check.ts
+    ./apps/api/src/libs/atproto/pds-contract.check.ts ./apps/api/src/libs/atproto/new-card-race.check.ts \
+    ./apps/api/src/wiring/bookmarks.check.ts
 ```
 
-This invokes the same test command as the root `check:pds` script directly inside the API image.
+This runs the files of the root `check:pds` script directly inside the API image, all but
+[`plugin-spaces.check.ts`](../apps/api/src/wiring/plugin-spaces.check.ts).
 Use the native test runner here: Bun 1.5.0 package-script execution reports `MissingShell` in the distroless
 image, including with `--shell=bun`.
 The check fails if its required environment is unavailable. It does not provision that environment or skip its

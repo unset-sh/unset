@@ -73,6 +73,7 @@ export const ERROR_MESSAGES: Record<PublicCode, string> = {
     "New members can add 20 pictures a day. Try again tomorrow, or see how to lift this in Settings › Account.",
   "picture.busy": "Another picture is still being added. Wait for it to finish, then try again.",
   "picture.crowded": "Pictures are busy right now. Try again in a minute.",
+  "picture.too_slow": "The picture was coming in too slowly while others were waiting. Please try again.",
   "picture.unavailable": "The picture could not be added right now. Try again.",
   "pictures.unavailable": "Your pictures could not be reached right now. Try again in a minute.",
   "pictures.not_found": "That picture is already gone.",

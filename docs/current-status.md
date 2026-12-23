@@ -33,8 +33,8 @@ unset is early, and the first layer is where the work is. What the code does now
 - **Agents:** an MCP server at `/mcp`. The member allows each agent once through OAuth; there is one read tool for
   now. See [agent guide](agents.md).
 - **Communities** on Atmosphere Groups (`org.atgrp.*`): the API and screens for founding, joining and managing
-  members are written, and the group host runs on staging. Founding a community still needs invite codes and
-  `FOUNDER_ISSUERS`, which staging does not set yet, so communities are not usable.
+  members are written, and the group host runs on staging, where a member can found one
+  ([what is not verified yet](protocol/community.md#not-yet-verified)). The K3s staging has none until its names are public.
 - **Underneath:** `may()` in the API decides who may do what with a member's own resources, a profile at its
   public, signed-in and owner-only levels, and what each plugin was granted. It answers from Postgres and refuses when
   Postgres cannot answer. Audiences

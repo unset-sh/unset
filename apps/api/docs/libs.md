@@ -539,7 +539,7 @@ sequenceDiagram
   Note over A: The request answers "try again", and the new session stays
 ```
 
-When nobody signed in meanwhile, the same delete removes the set and every session on it, and the member signs in again.
+When nobody signed in meanwhile, the same delete removes the set. The member's browsers stay signed in, and they reconnect.
 
 A version alone does not tell whose set it is. A restored session signs every request with the DPoP key it was restored
 with, while the library reads the stored token set anew for each one. Each sign-in makes a key of its own, and the PDS
