@@ -31,7 +31,6 @@ import { withLease } from "../libs/postgres/work-lease.ts";
 import { createAgentBudget, createLocalAgentBudget } from "../libs/valkey/agent-budget.ts";
 import { eraseMember } from "../modules/account/erasure.ts";
 import { exportMember, spacesOf, pluginSpacesOf } from "../modules/account/export.ts";
-import { endingChatDevices } from "../domains/chat/session-end.ts";
 import { StoreError } from "../shared/store-error.ts";
 import type { Did } from "../shared/identity/index.ts";
 import { notify } from "../shared/notifications.ts";
@@ -44,7 +43,7 @@ import type { GraphWiring } from "./graph.ts";
 import type { JobsWiring } from "./jobs.ts";
 import type { PageWiring } from "./pages.ts";
 import type { PluginWiring } from "./plugins.ts";
-import { createSignInFollowUps, withFollowUps } from "./sign-in-follow-ups.ts";
+import { createSignInFollowUps, routeSessions } from "./sign-in-follow-ups.ts";
 import type { Stores } from "./stores.ts";
 
 export function wireAuth(
@@ -185,11 +184,7 @@ export function wireAuth(
         });
         return grant?.tokenSet.iss ?? null;
       },
-      sessions: {
-        ...sessions,
-        ...(sessionEnds ? endingChatDevices(sessions, sessionEnds) : {}),
-        ...withFollowUps(sessions, followUps, log),
-      },
+      sessions: routeSessions(sessions, followUps, sessionEnds, log),
       passkeys,
       confirmations: createConfirmations(auth, sendMail, createCodeAttempts(authDatabase), methodChanges),
       accounts: createAccounts(auth, log, signInLock.exclusive),
