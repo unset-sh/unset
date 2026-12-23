@@ -80,6 +80,34 @@ describe("expand lint", () => {
     expect(expand("ALTER TABLE x SET SCHEMA other;")).toEqual([{ line: 2, rule: "set_schema" }]);
   });
 
+  test.each([
+    ["dashes in a string", `SELECT '--'; DROP TABLE app.x;`],
+    ["dashes in a string with a doubled quote", `SELECT 'it''s --'; DROP TABLE app.x;`],
+    ["dashes in an escape string", `SELECT E'\\' --'; DROP TABLE app.x;`],
+    ["a backslash that ends a plain string", `SELECT '\\'; DROP TABLE app.x; --'`],
+    ["dashes in a quoted name", `SELECT 1 AS "--"; DROP TABLE app.x;`],
+    ["dashes in a dollar-quoted string", `SELECT $a$ -- $a$; DROP TABLE app.x;`],
+    ["a quote in a comment in a function body", `DO $$ BEGIN -- it's\n END $$; SELECT '--'; DROP TABLE app.x;`],
+    ["a comment opened in a string", `SELECT '/*'; DROP TABLE app.x; SELECT '*/';`],
+    ["a comment opened in a line comment", `-- /*\nDROP TABLE app.x; -- */`],
+    ["a block comment between the words", `DROP /* a */ TABLE app.x;`],
+    ["a block comment in a block comment", `DROP /* a /* b */ c */ TABLE app.x;`],
+    ["a block comment in a function body", `DO $$ BEGIN DROP /* a */ TABLE app.x; END $$;`],
+    ["a dollar sign in a name", `SELECT a$b$ FROM t; -- $b$\nDROP TABLE app.x;`],
+  ])("an_expand_file_drops_nothing_behind_%s", (_what, sql) => {
+    const line = sql.slice(0, sql.indexOf("DROP")).split("\n").length + 1;
+    expect(expand(sql)).toEqual([{ line, rule: "drop" }]);
+  });
+
+  test.each([
+    `/* DROP TABLE app.x; */ SELECT 1;`,
+    `/* a /* b */ DROP TABLE app.x; */ SELECT 1;`,
+    `DO $$ BEGIN /* DROP TABLE app.x; */ END $$;`,
+    `SELECT '--'; -- DROP TABLE app.x;`,
+  ])("a_comment_drops_nothing: %s", (sql) => {
+    expect(expand(sql)).toEqual([]);
+  });
+
   test("constraints_on_a_table_this_file_creates_are_allowed", () => {
     // What Drizzle Kit writes for a new table with a foreign key: the table, then a separate ALTER TABLE.
     const created =

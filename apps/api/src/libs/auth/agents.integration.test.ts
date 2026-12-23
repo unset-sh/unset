@@ -39,7 +39,7 @@ let signJwt: (payload: Record<string, unknown>) => Promise<string>;
 let agents: AgentsPort;
 let clientId: string;
 let sweep: () => Promise<number>;
-let newClient: (name: string, session: string) => Promise<string>;
+let newClient: (name: string, session: string, redirect?: string) => Promise<string>;
 let budget: AgentBudget = createLocalAgentBudget(AGENT_CALLS_PER_HOUR);
 const read: Did[] = [];
 const lookedUp: string[] = [];
@@ -236,12 +236,12 @@ beforeAll(async () => {
   });
   sessionA = await member(A, "a");
   sessionB = await member(B, "b");
-  newClient = async (name, session) =>
+  newClient = async (name, session, redirect = REDIRECT) =>
     (
       await auth.api.adminCreateOAuthClient({
         headers: new Headers({ authorization: `Bearer ${session}` }),
         body: {
-          redirect_uris: [REDIRECT],
+          redirect_uris: [redirect],
           client_name: name,
           application_type: "native",
           token_endpoint_auth_method: "none",
@@ -739,6 +739,31 @@ describe("the authorization server", () => {
     const answered = await agents.consent(headers, query, false);
     if (!answered.ok) throw new Error("refusal failed");
     expect(new URL(answered.url).searchParams.get("error")).toBe("access_denied");
+  });
+
+  test("records no answer, yes or no, for an agent the browser may not be sent back to", async () => {
+    const headers = new Headers({ authorization: `Bearer ${sessionA}` });
+    const signedFor = async (redirect: string) => {
+      const authorize = new URL("http://backend/api/auth/oauth2/authorize");
+      authorize.search = new URLSearchParams({
+        response_type: "code",
+        client_id: await newClient("Another way back", sessionA, redirect),
+        redirect_uri: redirect,
+        scope: "profile.read",
+        prompt: "consent",
+        code_challenge: pkce().challenge,
+        code_challenge_method: "S256",
+        resource: `${WEB}/mcp`,
+      }).toString();
+      const sent = await agents.oauth(new Request(authorize.href, { headers, redirect: "manual" }));
+      return new URL(sent.headers.get("location") ?? "", WEB).search.slice(1);
+    };
+    const refused = await signedFor("cursor://anysphere.cursor-mcp/oauth/callback");
+    const allowed = await signedFor("com.example.app:/callback");
+    for (const accept of [true, false]) {
+      expect(await agents.consent(headers, refused, accept)).toEqual({ ok: false, reason: "invalid_request" });
+      expect(await agents.consent(headers, allowed, accept)).toMatchObject({ ok: true });
+    }
   });
 
   test("refuses a consent whose query was altered", async () => {

@@ -35,6 +35,12 @@ export type Job = {
    * must not repeat is held off in Postgres.
    */
   readonly once?: boolean;
+  /**
+   * Names what the ids of a `once` job have in common, when one run may do for several. While one of them waits, for
+   * another try too, a new one is dropped, as the run to come sees what it is about. Asked for during a run, the newest
+   * runs after it.
+   */
+  readonly alike?: (id: string) => string;
 };
 
 export type Jobs = {
@@ -180,7 +186,16 @@ export function createJobs(options: Options): Jobs {
   }, restoreEveryMs);
   timer.unref();
 
-  const start = ({ name, run, sweeps = [], timeoutMs, concurrency = 1, attempts = ATTEMPTS, once = false }: Job) => {
+  const start = ({
+    name,
+    run,
+    sweeps = [],
+    timeoutMs,
+    concurrency = 1,
+    attempts = ATTEMPTS,
+    once = false,
+    alike,
+  }: Job) => {
     const failed = (phase: string) => (error: unknown) => {
       // During an outage BullMQ repeats the same error for every command.
       if (!away) log.warn("jobs.failed", { job: name, phase, kind: kindOf(error) });
@@ -208,7 +223,12 @@ export function createJobs(options: Options): Jobs {
         await queue.add(
           name,
           { id },
-          once ? { jobId: encodeURIComponent(id) } : { deduplication: { id, keepLastIfActive: true } },
+          {
+            ...(once ? { jobId: encodeURIComponent(id) } : {}),
+            ...(once && alike === undefined
+              ? {}
+              : { deduplication: { id: alike?.(id) ?? id, keepLastIfActive: true } }),
+          },
         );
       } catch (error) {
         missed = true;

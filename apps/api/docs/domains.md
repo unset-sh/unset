@@ -484,18 +484,22 @@ by the quality it has with its contrast stretched. A hash of quality under 50 af
 close to one plain colour or a plain slope. No picture or hash leaves unset for this check. The API
 does not start without a hash in the list, except where every account is a test account: on this machine, on `.test`
 hosts, and with `PICTURE_CHECK=skip`. A picture reused from
-the library is screened the same way; the worker only hashes it, and the stored file is kept as it is.
+the library is screened the same way, and the stored file is kept as it is. The worker takes in no WebP only to hash it:
+one that is reused, or read back from its server, is converted once more, and its hashes are those of that version.
 
-The hashes of each WebP the screen cleared are kept in `app.picture_hash` (`libs/postgres/picture-hashes.ts`), so that no
-file is hashed twice, whoever has it. For a picture uploaded here that is when a save puts it in a record; until then they
-are in Valkey with the draft and go with it after a day, so a picture that was only a draft leaves no row. A row is read
-as strictly as the worker's own answer, one to three hashes with a quality each; one that is anything else is deleted and
-the picture is hashed again. They are what the worker answered, not a verdict: the verdict on an account's file
-is only a copy in Valkey, for 30 days and for one list. When that is gone, or the list is a new one, the API asks the
-list of the kept hashes, without the worker. So a new list is asked of every picture before it is next shown, and those
-it does not have show without a gap. A picture nobody looks at is not asked about, as the table does not say whose it is.
-A row goes a year after its picture was last looked at; the picture is then screened as a new one. When the worker's
-hashing changes, a migration must empty the table.
+The hashes of each WebP the screen cleared are kept in `app.picture_hash` (`libs/postgres/picture-hashes.ts`), so that
+no file is hashed twice, whoever has it. For a picture uploaded here that is when a save puts it in a record; until then
+they are in Valkey with the draft and go with it after a day, so a picture that was only a draft leaves no row. The save
+reads them together with the draft, so a cache that goes away meanwhile loses none; a process that ends right after the
+save may, and the picture is hashed when it is first read. A row is read as strictly as the worker's own answer, one to
+three hashes with a quality each; one that is anything else is deleted and the picture is hashed again. They are what
+the worker answered, not a verdict: the verdict on an account's file is only a copy in Valkey, for 30 days and for one
+list. When that is gone, or the list is a new one, the API asks the list of the kept hashes, without the worker. So a
+new list is asked of every picture before it is next shown, and those it does not have show without a gap. A picture
+nobody looks at is not asked about, as the table does not say whose it is. A row goes a year after its picture was last
+looked at; the picture is then screened as a new one. When the worker's hashing changes, a migration must empty the
+table. `SCREEN_VERSION` (`libs/valkey/image-drafts.ts`) goes up then, and also when the hashes are read or matched in
+another way, so that no verdict given before counts.
 
 On a match nothing is kept or published, and the member sees `refused`, the same answer as any other refusal. The API
 seals an evidence package (`modules/image/evidence.ts`): the picture, the DID and the handle, the upload time, the
@@ -507,20 +511,40 @@ as child safety (CSAM), marked automated, with no picture or hash in the report;
 identity nothing is filed. A log line says only whether the package was kept and the report filed.
 
 Packages live in schema `evidence`, apart from member data and outside account erasure. `backend` may only insert
-one and run the retention sweep; no grant or function lets it read a package. The hourly sweep destroys a package 21 days after the notification
-unless a hold runs longer.
+one and run the retention sweep; no grant or function lets it read a package. The hourly sweep destroys a package 21 days (504 hours) after the notification
+unless a hold runs longer. One that someone reads or changes at that moment waits for the next sweep.
 
-Whoever answers a police request gets a database login of their own, with `CONNECT` on the database and membership of
-the `evidence_reader` group, both granted by hand. They read a package in two steps:
+Whoever answers a police request gets a database login of their own, made by hand as the superuser. The limits end a
+transaction left open, which would keep the sweep from the package it read:
+
+```sql
+CREATE ROLE <name> LOGIN;
+ALTER ROLE <name> SET idle_in_transaction_session_timeout = '1min';
+ALTER ROLE <name> SET transaction_timeout = '5min';
+ALTER ROLE <name> SET idle_session_timeout = '15min';
+GRANT CONNECT ON DATABASE unset TO <name>;
+GRANT evidence_reader TO <name>;
+\password <name>
+```
+
+They read a package in two steps:
 
 1. `SELECT evidence.ask('<package id>', '<reason>');` writes a line in `evidence.access` and answers its number.
 2. `SELECT * FROM evidence.read(<number>);` gives the package, only once that line is committed, only to the login that
    wrote it, and only within 10 minutes. In one transaction with the first step it is refused, so a rollback leaves
    nothing read. Each read in those 10 minutes counts under the same line.
 
-`evidence.mark_notified('<package id>', '<reason>')` (the day the police were told), `evidence.hold('<package id>',
-'<until>', '<reason>')` (a court order's date) and `evidence.dismiss('<package id>', '<reason>')` (destroys a package
-never notified) write their line together with the change. The name in every line is the login, never one the reader
+Three more functions change a package. Each answers whether it did, and writes its line together with the change:
+
+- `evidence.mark_notified('<package id>', '<reason>')`: the police were told today. Once only.
+- `evidence.hold('<package id>', '<until>', '<reason>')`: a court order's date. It must be still to come and later than
+  the one that stands, so a hold is only made longer: check the date, as none of these functions ends a hold early. A
+  package past its time is not held again. A date more than 5 years away is refused until
+  `beyond_five_years => true` follows the reason.
+- `evidence.dismiss('<package id>', '<reason>')`: destroys a package never notified, unless a hold stands.
+
+A line that ends in `_attempt` (`hold_attempt`) changed nothing. Lines from before 2026-12-23 do not make that difference.
+An `open` line says that someone asked, not that there was a package to read. The name in every line is the login, never one the reader
 gives. The log does not bind the owner of the schema (`migrator`) or a superuser: they can read the tables without a
 line, and change or remove lines. What they read is still sealed to the key Alex keeps offline.
 

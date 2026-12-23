@@ -286,8 +286,14 @@ member removes the plugin or their account ends. With it on:
 
 ## Approving a plugin, and switching it off for everyone
 
-Two commands, run with the database login `plugin_operator`, which can add these rows and nothing else. Where that login
-has no password (`pg_plugin_operator_password` is not given to the migration), `PG_USER=migrator` does it too:
+The database login `plugin_operator` can add these rows and nothing else. Its password is in the file
+`pg_plugin_operator_password`, given to the migration. An empty file says that nobody logs in with it, as every environment
+here does today: to take the login away again, empty the file and run the migration. A session already open stays open. When
+a run has set a password and a later one finds no file, that run stops with `password_file_missing` and changes no password, so
+a mount somebody forgot neither switches the login off nor leaves an old password on. Set it only through that file: a
+password given by hand is not known to the migration, which takes it away.
+
+Two commands, run with that login, or with `PG_USER=migrator` where it has no password:
 
 - `bun packages/db/src/plugin-switch-cli.ts on <author DID> <plugin> <package id> --by <operator> --reason <text>` approves
   that one package. The id is the `hash` in `packages/plugins/approved.json`. The command refuses an author, plugin and id that are not

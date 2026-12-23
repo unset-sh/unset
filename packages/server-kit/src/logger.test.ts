@@ -321,6 +321,22 @@ describe("logger", () => {
     }
   });
 
+  test("role_and_right_keep_only_their_shape", () => {
+    const { log, records } = capture("prod");
+    log.info("config.unknown_keys", { role: "backend_auth", right: "pg_advisory_xact_lock(integer, integer)" });
+    log.info("config.unknown_keys", { role: "door", right: "connect(template1)" });
+    log.info("config.unknown_keys", { role: "did:plc:eeeeeeeeeeeeeeeeeeeeeeee", right: "alice.example.com" });
+    log.info("config.unknown_keys", { role: "alice.example.com", right: "SELECT * FROM a WHERE b = 'c'" });
+    log.info("config.unknown_keys", { role: "203.0.113.7", right: "f('did:plc:eeeeeeeeeeeeeeeeeeeeeeee')" });
+    expect(records().map(({ role, right }) => [role, right])).toEqual([
+      ["backend_auth", "pg_advisory_xact_lock(integer, integer)"],
+      ["door", "connect(template1)"],
+      ["[role]", "[right]"],
+      ["[role]", "[right]"],
+      ["[role]", "[right]"],
+    ]);
+  });
+
   test("column_and_kid_keep_only_their_shape", () => {
     const { log, records } = capture();
     log.info("config.unknown_keys", { column: "app.oauth_session.sealed", kid: "k2026" });

@@ -192,8 +192,8 @@ describe("addPicture", () => {
   const saved: string[] = [];
   beforeEach(() => void saved.splice(0));
   const drafts = {
-    draft: async (_did: string, id: string) => (id === "d1" ? draft : undefined),
-    saved: async (_did: string, ids: readonly string[]) => void saved.push(...ids),
+    draft: async (_did: string, id: string) =>
+      id === "d1" ? { ...draft, saved: async () => void saved.push(id) } : undefined,
   };
   const uploads = (file: string): Partial<CardRepo> => ({
     uploadPicture: async () => ({

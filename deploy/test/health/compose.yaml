@@ -64,6 +64,7 @@ services:
       PG_SSLMODE: disable
       PG_PASSWORD_FILE: /run/configs/pg_password
       TAP_URL: http://tap:2480
+      WEB_ORIGIN: http://localhost:3000
       TAP_ADMIN_PASSWORD_FILE: /run/configs/tap_password
     configs:
       - { source: pg_password, target: /run/configs/pg_password }

@@ -1,9 +1,10 @@
 import { expect, test } from "bun:test";
 import { type Did, parseDid } from "../../shared/identity/index.ts";
-import { parseOccurrence, raiseFor } from "./events.ts";
+import { occurrenceId, parseOccurrence, raiseFor, sameChange } from "./events.ts";
 import type { HeldInstallation } from "./broker.ts";
 
 const ALICE = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;
+const OTHER = parseDid("did:plc:bbbbbbbbbbbbbbbbbbbbbbbb") as Did;
 const PROFILE = "sh.unset.plugin.event.profileChanged";
 const AT = "2026-12-08T01:02:03.000Z";
 
@@ -53,6 +54,14 @@ test("an event that could not be queued for one plugin is reported only once the
   slow.resolve();
   expect(await raised.catch((error: unknown) => error)).toEqual(new Error("queue away"));
   expect(queued.map((id) => parseOccurrence(id)?.plugin)).toEqual(["slow"]);
+});
+
+test("two saves are the same change for one installation, and for no other", () => {
+  const event = { did: ALICE, plugin: "notes", event: PROFILE, at: AT, version: "7.5", release: "abc.2" } as const;
+  const same = sameChange(occurrenceId(event));
+  expect(sameChange(occurrenceId({ ...event, at: "2026-12-08T09:09:09.000Z" }))).toBe(same);
+  for (const other of [{ plugin: "feed" }, { version: "7.6" }, { release: "abc.3" }, { did: OTHER }])
+    expect(sameChange(occurrenceId({ ...event, ...other }))).not.toBe(same);
 });
 
 test.each([
