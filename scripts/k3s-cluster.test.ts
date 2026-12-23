@@ -35,6 +35,7 @@ case "$*" in
   *"get deployment/api --ignore-not-found"*) [[ \${FAKE_LOCKS:-} != unread ]] || exit 1; printf %s "\${FAKE_LOCKS:-}" ;;
   # As kubectl: an absent object is an error, unless --ignore-not-found makes it an empty answer.
   *"get configmap $FAKE_UNREAD"*) echo "Unable to connect to the server" >&2; exit 1 ;;
+  *"get configmap restore"*) printf %s "\${FAKE_RESTORE:-}" ;;
   *"get configmap ids"*) if [[ -n \${FAKE_IDS:-} ]]; then echo "$FAKE_IDS"; elif [[ $* != *--ignore-not-found* ]]; then exit 1; fi ;;
   *"get nodes -o jsonpath"*) [[ \${FAKE_NODES:-} != unread ]] || exit 1; printf %s "\${FAKE_NODES-10.0.0.1}" ;;
   *"create -f builder/builder.yaml"*) mkdir "$FAKE_LOG.builder" 2>/dev/null ;;
@@ -146,6 +147,7 @@ const SCRIPTS = [
   "images.sh",
   "deploy.sh",
   "compare-openfga.sh",
+  "restore.sh",
   "secrets.sh",
   "network-test.sh",
   "public-egress-test.sh",
@@ -862,4 +864,25 @@ describe("while OpenFGA is still on the cluster", () => {
       expect(api?.includes("openfga_key") && api.includes("outbound-cas.crt")).toBe(kept);
     },
   );
+});
+
+describe("while a restore is under way", () => {
+  const deploy = (env: Record<string, string>) => {
+    writeFileSync(join(repo, K3S, "secrets.sh"), "#!/usr/bin/env bash\n");
+    release(commit(), digests());
+    return run(script("deploy.sh"), { FAKE_APPLY: "0", FAKE_LOCK: "0", FAKE_NAMESPACE: "yes", POLL_S: "0", ...env });
+  };
+  const applied = () => calls().filter((call) => call.includes("apply --server-side") && call.includes("phase="));
+
+  test.each(["loading", "switching", "going-back"])("nothing starts at %j", async (step) => {
+    const { code, err } = await deploy({ FAKE_RESTORE: step });
+    expect(code).not.toBe(0);
+    expect(err).toContain("a restore is under way");
+    expect(applied()).toEqual([]);
+  });
+
+  test("nor when that cannot be read", async () => {
+    expect((await deploy({ FAKE_UNREAD: "restore" })).code).not.toBe(0);
+    expect(applied()).toEqual([]);
+  });
 });

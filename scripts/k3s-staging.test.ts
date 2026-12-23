@@ -468,7 +468,11 @@ describe("mail", () => {
 });
 
 describe("backup", () => {
-  type Mounted = Container & { command?: string[]; volumeMounts?: { name: string; mountPath: string }[] };
+  type Mounted = Container & {
+    name?: string;
+    command?: string[];
+    volumeMounts?: { name: string; mountPath: string }[];
+  };
   type Claimed = { volumes?: { persistentVolumeClaim?: { claimName: string } }[] };
   const podOf = (name: string) => named(workloads, name).template?.spec as Pod & Claimed & { affinity?: object };
   const scripts = `${root}deploy/environments/k3s-staging/backup`;
@@ -500,12 +504,82 @@ describe("backup", () => {
     expect(dump).toContain("/data/dumps/unset.dump");
     expect(databases).toHaveLength(3);
     expect(load).toContain("$name-db-rw");
-    const restored = (podOf("restore-databases").initContainers ?? []).map(({ name }) => name);
-    // The app's comes last, and before any API can start no plugin is approved.
-    expect(restored).toEqual(["dumps", "deletions", "plc", "ozone", "unset"]);
-    expect(podOf("restore-databases").containers).toMatchObject([
-      { name: "plugins", args: ["/app/packages/db/src/plugin-restore-cli.ts"] },
+    // Before any API can start, nobody is signed in and no plugin is approved.
+    const { initContainers = [], containers } = podOf("restore-unset");
+    expect([...initContainers, ...containers].map((each) => (each as Mounted).name)).toEqual([
+      "dump",
+      "deletions",
+      "load",
+      "access",
+      "plugins",
     ]);
+    expect([initContainers.at(-1), containers[0]]).toMatchObject([
+      { args: ["/app/packages/db/src/access-restore-cli.ts"] },
+      { args: ["/app/packages/db/src/plugin-restore-cli.ts"] },
+    ]);
+    for (const each of ["pds", "group-host"])
+      expect(podOf(`restore-${each}`).containers).toMatchObject([
+        { name: "sessions", command: ["bun", "--no-env-file", "/backup/end-sessions.ts", "/volume", each] },
+      ]);
+  });
+
+  test("a database's restore holds that one's password and reaches that one's server", () => {
+    type Secrets = { volumes?: { name: string; secret?: { items?: { key: string }[] } }[] };
+    for (const [each, role, cluster] of [
+      ["unset", "migrator", "postgres"],
+      ["plc", "plc", "plc-db"],
+      ["ozone", "ozone", "ozone-db"],
+    ] as const) {
+      const held = (podOf(`restore-${each}`) as unknown as Secrets).volumes?.find(({ name }) => name === "password");
+      expect(held?.secret?.items?.map(({ key }) => key)).toEqual(["data-ca.crt", `pg_${role}_password`]);
+      expect(named(manifests, `restore-to-${each}`)).toMatchObject({
+        podSelector: { matchLabels: { app: "restore-database", database: each } },
+        egress: [{ to: [{ podSelector: { matchLabels: { "cnpg.io/cluster": cluster } } }] }],
+      });
+    }
+  });
+
+  test("the list of deleted accounts is read by a login that can read nothing else", () => {
+    type Secrets = { volumes?: { secret?: { secretName: string } }[] };
+    const secrets = ((podOf("backup-deletions") as Secrets).volumes ?? []).flatMap(
+      ({ secret }) => secret?.secretName ?? [],
+    );
+    expect(secrets.toSorted()).toEqual(["backup", "backup-deletions"]);
+  });
+
+  test("every backup and restore ends in time", () => {
+    const jobs = [...manifests].filter(({ metadata }) => /^(backup|restore)-/.test(metadata.name));
+    for (const { kind, metadata, spec } of jobs) {
+      if (kind !== "Job" && kind !== "CronJob") continue;
+      type Timed = { activeDeadlineSeconds?: number; jobTemplate?: { spec: { activeDeadlineSeconds?: number } } };
+      const { activeDeadlineSeconds, jobTemplate } = spec as Timed;
+      expect(jobTemplate?.spec.activeDeadlineSeconds ?? activeDeadlineSeconds, metadata.name).toBeGreaterThan(0);
+    }
+  });
+
+  test("the store's size that the nightly check knows is its volume's", async () => {
+    type Stateful = { volumeClaimTemplates?: { spec: { resources: { requests: { storage: string } } } }[] };
+    const store = manifests.find(({ kind, metadata }) => kind === "StatefulSet" && metadata.name === "rustfs-backup");
+    const [claim] = (store?.spec as Stateful | undefined)?.volumeClaimTemplates ?? [];
+    const known = /^BACKUP_STORE_BYTES=(\d+)$/m.exec(
+      await Bun.file(`${root}deploy/environments/k3s-staging/app/backup.env`).text(),
+    );
+    expect(`${String(Number(known?.[1]) / 1024 ** 3)}Gi`).toBe(claim?.spec.resources.requests.storage ?? "");
+  });
+
+  test("the way in from outside is a rule of its own, which only an open site gets", async () => {
+    const edge = await read("deploy/environments/k3s-staging/edge/network.yaml");
+    const open = [...manifests, ...edge].filter(({ metadata }) => {
+      const { labels } = metadata as { labels?: Record<string, string> };
+      return labels?.["unset.sh/phase"] === "open";
+    });
+    expect(open.map(({ kind, metadata }) => `${kind}/${metadata.name}`)).toEqual(["NetworkPolicy/traefik-public"]);
+    const others = edge.filter(
+      ({ metadata, spec }) =>
+        metadata.name !== "traefik-public" &&
+        JSON.stringify((spec as { ingress?: unknown }).ingress ?? []).includes("8443"),
+    );
+    expect(others).toEqual([]);
   });
 
   test("a volume is saved beside its service, and what is saved there can be put back", () => {
@@ -515,7 +589,9 @@ describe("backup", () => {
         podAffinity: { requiredDuringSchedulingIgnoredDuringExecution: [near] },
       });
       const saves = (podOf(`backup-${name}`).containers[0] as Mounted).command ?? [];
-      const puts = (podOf(`restore-${name}`).containers[0] as Mounted).command ?? [];
+      const { initContainers = [], containers } = podOf(`restore-${name}`);
+      const files = [...initContainers, ...containers].find((each) => (each as Mounted).name === "files");
+      const puts = (files as Mounted | undefined)?.command ?? [];
       const paths = saves.filter((each) => each.startsWith("/data/"));
       expect(paths).toContain(`/data/${name}`);
       expect(puts.filter((each) => each.startsWith("/data/"))).toEqual(paths);

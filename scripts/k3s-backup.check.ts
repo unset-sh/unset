@@ -9,6 +9,8 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { $ } from "bun";
+import { endAccess } from "../packages/db/src/access-restore-cli.ts";
+import { connect } from "../packages/db/src/migrate.ts";
 import { runCommand } from "../packages/db/src/migrate-cli.ts";
 import { createMigrateLogger } from "../packages/db/src/migrate-log.ts";
 import { MIGRATIONS } from "../packages/db/src/migrate.ts";
@@ -39,7 +41,7 @@ const BOB = `did:plc:${"b".repeat(24)}`;
 /** Deleted before the backup, so the backup says so itself. */
 const CARA = `did:plc:${"c".repeat(24)}`;
 const random = () => randomBytes(32).toString("hex");
-const PASSWORDS = { migrator: random(), plc: random(), ozone: random(), backend: random() };
+const PASSWORDS = { migrator: random(), plc: random(), ozone: random(), backend: random(), reader: random() };
 
 async function timed<T>(what: string, work: () => Promise<T>): Promise<T> {
   const from = performance.now();
@@ -160,7 +162,7 @@ async function startPostgres(what: string) {
          UNION ALL SELECT 'schema', nspname, nspacl::text FROM pg_namespace WHERE nspname !~ '^(pg_|inf)'
          UNION ALL SELECT 'default', defaclobjtype::text, defaclacl::text FROM pg_default_acl
          UNION ALL SELECT 'column', attrelid::regclass || '.' || attname, attacl::text FROM pg_attribute WHERE attacl IS NOT NULL
-         UNION ALL SELECT 'database', datname, datacl::text FROM pg_database WHERE datname = 'unset'
+         UNION ALL SELECT 'database', datname, (SELECT array_agg(each::text ORDER BY each::text) FROM unnest(datacl) each)::text FROM pg_database WHERE datname = 'unset'
          UNION ALL SELECT 'role', rolname, concat(rolcanlogin, rolsuper, rolcreaterole, rolcreatedb, rolbypassrls, rolconnlimit, rolconfig::text) FROM pg_roles
           WHERE rolname !~ '^(pg_|postgres|migrator)' ORDER BY 1, 2`,
       ),
@@ -192,8 +194,12 @@ async function pod(postgresAt: string, of: string, mounts: string[], command: st
 }
 const sh = (script: string, ...args: string[]) => ["/bin/sh", `/backup/${script}`, ...args];
 const bash = (script: string, ...args: string[]) => ["/bin/bash", `/backup/${script}`, ...args];
-const save = (tag: string, ...paths: string[]) =>
-  sh("restic.sh", "backup", "--host", "unset-k3s", "--tag", tag, ...paths);
+const save = (target: string, ...paths: string[]) => sh("restic.sh", "save", target, ...paths);
+/** What choose.sh answers, as ../restore.sh hands it to the other pods. */
+const chosen = (said: string) => ({
+  set: `RESTORE_SET=${/^set (.+)$/m.exec(said)?.[1] ?? ""}`,
+  deletions: `RESTORE_DELETIONS=${/^deletions (.+)$/m.exec(said)?.[1] ?? ""}`,
+});
 /** As app/backup.yaml has it: the copies have the databases, and the volume everything else. */
 const NO_DATABASES = [".sqlite", ".db"].flatMap((end) =>
   ["", "-wal", "-shm", "-journal"].flatMap((beside) => ["--exclude", `/data/pds/**/*${end}${beside}`]),
@@ -263,7 +269,15 @@ async function startPds(what: string, data: string) {
     ).json()) as T;
   return { call, post };
 }
-type Account = { did: string; handle: string; accessJwt: string; password: string; picture: Uint8Array; cid: string };
+type Account = {
+  did: string;
+  handle: string;
+  accessJwt: string;
+  refreshJwt: string;
+  password: string;
+  picture: Uint8Array;
+  cid: string;
+};
 
 beforeAll(async () => {
   directory = await startDirectory((endpoint) => endpoint);
@@ -280,10 +294,12 @@ beforeAll(async () => {
   for (const role of ["backend_auth", "door", "indexer"]) await Bun.write(join(local, `pg_${role}_password`), random());
   await Bun.write(join(local, "pg_backend_password"), PASSWORDS.backend);
   await Bun.write(join(local, "pg_plugin_operator_password"), "");
+  await Bun.write(join(local, "pg_deletion_reader_password"), PASSWORDS.reader);
   await fill(`${name}-keys`, {
     pg_migrator_password: PASSWORDS.migrator,
     pg_plc_password: PASSWORDS.plc,
     pg_ozone_password: PASSWORDS.ozone,
+    pg_deletion_reader_password: PASSWORDS.reader,
     rustfs_backup_access_key: `k3s${randomBytes(8).toString("hex")}`,
     rustfs_backup_secret_key: random(),
     backup_writer_access_key: `k3s${randomBytes(8).toString("hex")}`,
@@ -365,7 +381,7 @@ test("what is restored from the store alone is what was saved, and who left sinc
   const accounts: Account[] = [];
   for (let n = 0; n < 8; n += 1) {
     const password = randomBytes(16).toString("hex");
-    const made = await pds.post<{ did: string; handle: string; accessJwt: string }>(
+    const made = await pds.post<{ did: string; handle: string; accessJwt: string; refreshJwt: string }>(
       "com.atproto.server.createAccount",
       { handle: `member-${n}.pds.test`, email: `m${n}@example.invalid`, password },
     );
@@ -404,7 +420,7 @@ test("what is restored from the store alone is what was saved, and who left sinc
   })();
 
   const firstAt = await addressOf("first");
-  for (const each of ["dumps", "copies", "list", "list2", "dumps2", "pds2"]) await volume(each);
+  for (const each of ["dumps", "copies", "list", "list2", "dumps2", "pds2", "small"]) await volume(each);
   await docker([
     "run",
     "--rm",
@@ -447,6 +463,26 @@ test("what is restored from the store alone is what was saved, and who left sinc
   writing = false;
   await writer;
 
+  // A night in which two targets failed is no set, and nothing can be restored from it.
+  const night = () => pod(firstAt, RESTIC, [], sh("prune.sh"));
+  await expect(night()).rejects.toThrow("No whole set for over 26 hours");
+  const choose = (...env: string[]) => pod(firstAt, RESTIC, [], sh("choose.sh"), env);
+  await expect(choose("RESTORE_WITHOUT_LAST_LIST=yes")).rejects.toThrow("No whole set");
+  await fill(`${name}-small`, { file: "one" });
+  await expect(pod(firstAt, RESTIC, [], save("rustfs", "/data/nothing-here"))).rejects.toThrow("was not saved whole");
+  for (const each of ["group-host", "rustfs"])
+    await pod(firstAt, RESTIC, [`small:/data/${each}:ro`], save(each, `/data/${each}`));
+  await night();
+  // It says that there is no list of who left since, and goes on only when a person asked for that.
+  await expect(choose()).rejects.toThrow("No list of deleted accounts");
+  expect(chosen(await choose("RESTORE_WITHOUT_LAST_LIST=yes")).deletions).toBe("RESTORE_DELETIONS=none");
+  // The store cannot be read: that is no answer, whatever was asked for.
+  await expect(
+    choose("RESTORE_WITHOUT_LAST_LIST=yes", "RESTIC_REPOSITORY=s3:http://rustfs-backup:9000/no-such"),
+  ).rejects.toThrow();
+  // A list of nobody is a list.
+  await pod(firstAt, POSTGRES, ["list:/data/deletions"], bash("deletions.sh"));
+
   // Alice leaves after the backup, and an operator takes the list, as the hourly job does when it is on.
   const rightsBefore = await first.rights();
   await eraseRows(before, { did: ALICE as never });
@@ -454,7 +490,13 @@ test("what is restored from the store alone is what was saved, and who left sinc
   await pod(firstAt, POSTGRES, ["list:/data/deletions"], bash("deletions.sh"));
   await pod(firstAt, RESTIC, ["list:/data/deletions:ro"], save("deletions", "/data/deletions"));
   await before.close();
-  await pod(firstAt, RESTIC, [], sh("prune.sh"));
+  await night();
+  await expect(pod(firstAt, RESTIC, [], sh("prune.sh"), ["BACKUP_STORE_BYTES=1000"])).rejects.toThrow(
+    "give it more room",
+  );
+  const take = chosen(await choose());
+  expect(take.set).toMatch(/=[0-9a-f]{64}$/);
+  expect(take.deletions).toMatch(/=[0-9a-f]{64}$/);
   // Each database is in the snapshot once, as its copy.
   const saved = await pod(firstAt, RESTIC, [], sh("restic.sh", "ls", "latest", "--tag", "pds"));
   expect(saved).toContain("/data/sqlite/pds/account.sqlite");
@@ -467,24 +509,65 @@ test("what is restored from the store alone is what was saved, and who left sinc
 
   const secondAt = await addressOf("second");
   await timed("restore of the databases", async () => {
-    await pod(secondAt, RESTIC, ["dumps2:/data/dumps"], sh("find.sh", "databases", "/data/dumps", "/data/dumps"));
+    await pod(secondAt, RESTIC, ["dumps2:/data/dumps"], sh("find.sh", "databases", "/data/dumps", "/data/dumps"), [
+      ...[take.set, "RESTORE_ONLY=plc.*"],
+    ]);
+    expect(await pod(secondAt, BUN, ["dumps2:/data/dumps"], ["ls", "/data/dumps"])).toBe("plc.dump");
+    await pod(secondAt, RESTIC, ["dumps2:/data/dumps"], sh("find.sh", "databases", "/data/dumps", "/data/dumps"), [
+      take.set,
+    ]);
     await pod(
       secondAt,
       RESTIC,
       ["list2:/data/deletions"],
       sh("find.sh", "deletions", "/data/deletions", "/data/deletions"),
+      [take.deletions],
     );
+    const load = (env: string[], dumps = "dumps2", list = "list2") =>
+      pod(secondAt, POSTGRES, [`${dumps}:/data/dumps:ro`, `${list}:/data/deletions:ro`], bash("load.sh", "unset"), env);
+    // Without a word on the list, or with one cut short, nothing is loaded.
+    await expect(load(["RESTORE_DATABASE=unset"])).rejects.toThrow("RESTORE_DELETIONS");
+    await volume("short");
+    await fill(`${name}-short`, { dids: "", count: "1" });
+    await expect(load(["RESTORE_DATABASE=unset", take.deletions], "dumps2", "short")).rejects.toThrow("not whole");
+    // Nor from a dump that ends early.
+    await volume("torn");
+    await docker([
+      ...[
+        "run",
+        "--rm",
+        "-v",
+        `${name}-dumps2:/from:ro`,
+        "-v",
+        `${name}-torn:/to`,
+        "--entrypoint",
+        "sh",
+        POSTGRES,
+        "-c",
+      ],
+      "cp /from/unset.globals.sql /to/ && head -c $(($(stat -c %s /from/unset.dump) * 9 / 10)) /from/unset.dump > /to/unset.dump",
+    ]);
+    await expect(load(["RESTORE_DATABASE=unset", take.deletions], "torn")).rejects.toThrow();
+    expect(await second.su("unset", "SELECT count(*) FROM pg_namespace WHERE nspname = 'app'")).toBe("0");
     for (const each of ["unset", "plc", "ozone"]) {
       const said = await pod(
         secondAt,
         POSTGRES,
         ["dumps2:/data/dumps:ro", "list2:/data/deletions:ro"],
         bash("load.sh", each),
+        [`RESTORE_DATABASE=${each}`, take.deletions],
       );
       took.push(said);
     }
   });
-  // As the Job does last: no plugin runs until it is approved again.
+  // As the Job does next: the session Bob had at the backup is over.
+  expect(await second.su("unset", "SELECT count(*) FROM auth.session")).not.toBe("0");
+  const owner = await connect({ ...second.connection, username: "migrator", password: PASSWORDS.migrator }, "check");
+  if (owner === null) throw new Error("no connection");
+  await endAccess(owner);
+  await owner.close();
+  expect(await second.su("unset", "SELECT count(*) FROM auth.session")).toBe("0");
+  // And last: no plugin runs until it is approved again.
   await Bun.write(join(local, "migrator"), PASSWORDS.migrator);
   const hold = await $`bun --no-env-file ${join(root, "packages/db/src/plugin-restore-cli.ts")}`
     .cwd(root)
@@ -504,7 +587,11 @@ test("what is restored from the store alone is what was saved, and who left sinc
       RESTIC,
       ["pds2:/volume"],
       sh("find.sh", "pds", "/data/pds", "/volume", "/data/sqlite/pds", "/volume"),
+      [take.set],
     );
+    const end = (service: string) => ["bun", "--no-env-file", "/backup/end-sessions.ts", "/volume", service];
+    await expect(pod(secondAt, BUN, ["pds2:/volume"], end("group-host"))).rejects.toThrow("other tables");
+    took.push(await pod(secondAt, BUN, ["pds2:/volume"], end("pds")));
   });
 
   expect(await second.rights()).toBe(rightsBefore);
@@ -522,14 +609,18 @@ test("what is restored from the store alone is what was saved, and who left sinc
   await after.close();
   expect(await second.su("unset", "SELECT did FROM appview.record ORDER BY did")).toBe(BOB);
   // Asked again, neither takes the place of what is there.
-  await expect(pod(secondAt, POSTGRES, ["dumps2:/data/dumps:ro"], bash("load.sh", "unset"))).rejects.toThrow(
-    "is not empty",
-  );
+  await expect(
+    pod(secondAt, POSTGRES, ["dumps2:/data/dumps:ro", "list2:/data/deletions:ro"], bash("load.sh", "unset"), [
+      ...["RESTORE_DATABASE=unset", take.deletions],
+    ]),
+  ).rejects.toThrow("is not empty");
   await expect(pod(secondAt, RESTIC, ["pds2:/volume"], sh("empty.sh"))).rejects.toThrow("is not empty");
 
   const restored = await timed("start of the restored PDS", () => startPds("pds2", `${name}-pds2`));
   let notes = 0;
-  for (const { did, handle, password, picture, cid } of accounts) {
+  for (const { did, handle, password, picture, cid, refreshJwt } of accounts) {
+    // The session of before the backup is over, and the password still opens a new one.
+    await expect(restored.post("com.atproto.server.refreshSession", undefined, refreshJwt)).rejects.toThrow("Token");
     await restored.post("com.atproto.server.createSession", { identifier: handle, password });
     const blob = await restored.call(`com.atproto.sync.getBlob?did=${did}&cid=${cid}`);
     expect(Bun.SHA256.hash(await blob.arrayBuffer(), "hex")).toBe(Bun.SHA256.hash(picture, "hex"));

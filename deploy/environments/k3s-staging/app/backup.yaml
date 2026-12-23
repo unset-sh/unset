@@ -1,7 +1,7 @@
 # The backup (../backup/, README): a store of its own, a second RustFS as Compose has it (../../staging/backup), and one
 # CronJob for each target. The PDS, the group host and RustFS may each stand on another node, and a volume opens on one
 # node only, so each is saved by a pod beside it. Kubernetes cannot pause them: ../backup/copy-sqlite.ts says how their
-# databases are copied meanwhile. `RESTIC_REPOSITORY` (backup.env) says where the copies go. A run that fails stays as a
+# databases are copied meanwhile. `backup-prune` then names the four snapshots of a night as one set. `RESTIC_REPOSITORY` (backup.env) says where the copies go. A run that fails stays as a
 # failed Job. deploy.sh runs the Job `backup-store` before the first of them.
 apiVersion: v1
 kind: Service
@@ -93,6 +93,8 @@ metadata:
   labels: { unset.sh/phase: backup-store }
 spec:
   backoffLimit: 6
+  # deploy.sh waits for its end, whichever that is.
+  activeDeadlineSeconds: 900
   template:
     metadata:
       labels: { app: backup-store }
@@ -192,7 +194,7 @@ spec:
               image: restic/restic:0.20.0@sha256:93999df80d4ac6cb148e82d2ef1fe6a81996f17ff535e772723538211b31555a
               securityContext:
                 { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
-              command: [/bin/sh, /backup/restic.sh, backup, "--host", unset-k3s, "--tag", databases, /data/dumps]
+              command: [/bin/sh, /backup/restic.sh, save, databases, /data/dumps]
               envFrom: [{ configMapRef: { name: backup } }]
               resources: { requests: { cpu: 50m, memory: 64Mi }, limits: { cpu: "1", memory: 512Mi } }
               volumeMounts:
@@ -266,10 +268,7 @@ spec:
                 [
                   /bin/sh,
                   /backup/restic.sh,
-                  backup,
-                  "--host",
-                  unset-k3s,
-                  "--tag",
+                  save,
                   pds,
                   "--exclude=/data/pds/**/*.sqlite",
                   "--exclude=/data/pds/**/*.sqlite-wal",
@@ -356,10 +355,7 @@ spec:
                 [
                   /bin/sh,
                   /backup/restic.sh,
-                  backup,
-                  "--host",
-                  unset-k3s,
-                  "--tag",
+                  save,
                   group-host,
                   "--exclude=/data/group-host/**/*.sqlite",
                   "--exclude=/data/group-host/**/*.sqlite-wal",
@@ -431,7 +427,7 @@ spec:
               image: restic/restic:0.20.0@sha256:93999df80d4ac6cb148e82d2ef1fe6a81996f17ff535e772723538211b31555a
               securityContext:
                 { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
-              command: [/bin/sh, /backup/restic.sh, backup, "--host", unset-k3s, "--tag", rustfs, /data/rustfs]
+              command: [/bin/sh, /backup/restic.sh, save, rustfs, /data/rustfs]
               envFrom: [{ configMapRef: { name: backup } }]
               resources: { requests: { cpu: 50m, memory: 64Mi }, limits: { cpu: "1", memory: 512Mi } }
               volumeMounts:
@@ -550,7 +546,7 @@ spec:
               image: restic/restic:0.20.0@sha256:93999df80d4ac6cb148e82d2ef1fe6a81996f17ff535e772723538211b31555a
               securityContext:
                 { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
-              command: [/bin/sh, /backup/restic.sh, backup, "--host", unset-k3s, "--tag", deletions, /data/deletions]
+              command: [/bin/sh, /backup/restic.sh, save, deletions, /data/deletions]
               envFrom: [{ configMapRef: { name: backup } }]
               resources: { requests: { cpu: 50m, memory: 64Mi }, limits: { cpu: "1", memory: 512Mi } }
               volumeMounts:
@@ -559,7 +555,7 @@ spec:
                 - { name: tmp, mountPath: /tmp }
                 - { name: list, mountPath: /data/deletions, readOnly: true }
           volumes:
-            - { name: databases, secret: { secretName: backup-databases, defaultMode: 0440 } }
+            - { name: databases, secret: { secretName: backup-deletions, defaultMode: 0440 } }
             - { name: keys, secret: { secretName: backup, defaultMode: 0440 } }
             - { name: scripts, configMap: { name: backup-files } }
             - { name: list, emptyDir: { sizeLimit: 64Mi } }

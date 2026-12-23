@@ -131,6 +131,7 @@ scan findings accepted for it, and for the edge's port 443, with their reasons a
 | `compare-openfga.sh`                          | Whether OpenFGA and Postgres hold the same, asked just before OpenFGA leaves                       |
 | `mail/`, `mail-relay.ts`                      | Mail to the outside: added to `app/` only while its Secret exists                                  |
 | `backup/`, `app/backup.yaml`                  | [The backup](#the-backup): what is saved each night, and how it is put back                        |
+| `restore.sh`                                  | Puts a backup set back, with the site closed ([how](#restore-from-the-backup))                     |
 | `app/attention.yaml`                          | Asks every ten minutes whether [somebody has to act](#look-for-what-needs-someone)                 |
 | `cluster.sh`, `release.sh`                    | Shared: the one cluster the scripts may touch, and what a complete release is                      |
 | `network-test.sh`, `network-control.yaml`     | Shows from the running pods which paths are open and which are refused; `paths.sh` does the asking |
@@ -285,7 +286,9 @@ indexer, the certificates of web and the image worker, or the backup, whose own 
 ## The backup
 
 Each night at 03:00 UTC, with the images and rules of [Compose's backup](../staging/backup/README.md): restic, encrypted,
-into a store of its own, 7 daily and 4 weekly snapshots of each target, and a check of the store at 04:30.
+into a store of its own. At 04:30 the night's four snapshots are named together as one **set**, if all four were saved
+within an hour of each other. 7 daily and 4 weekly sets are kept, and the store is checked. That Job fails, and stays to
+be seen, when the newest set is older than 26 hours or the store's volume is 70% full.
 
 | Saved                                      | Holds                                                               |
 | ------------------------------------------ | ------------------------------------------------------------------- |
@@ -303,7 +306,8 @@ it alone opens nothing.
 
 Compose pauses the containers while it copies. Kubernetes cannot, so each SQLite file is copied in one read
 transaction while its service runs, and pictures are saved after the databases that name them. Each database is whole,
-but the targets are not of one moment: a restore can show a post in one that another has not heard of.
+but the targets are not of one moment: a restore can show a post in one that another has not heard of. A picture deleted
+while the copy runs can be missing from it although its post is there: a reader sees the post without the picture.
 
 **Where it goes** is the one setting `RESTIC_REPOSITORY` in `app/backup.env`. For a store outside: put its address there and
 its key into `material` as `backup_writer_access_key` and `backup_writer_secret_key`, and give the pods `backup`,
@@ -314,44 +318,59 @@ Run one by hand with `./cluster.sh kubectl -n unset create job <name> --from=cro
 ### Accounts deleted after the backup
 
 A restore brings back who was deleted after it was made. `backup-deletions` saves the list of accounts deleted in the
-last six weeks: their DIDs and nothing else. A restore takes the newest list and queues each of them for deletion again before the API
-starts; until that is done nobody can sign in to them. **The hourly run is off (`suspend: true`) until Alex decides.** While it is off, run it
-once by hand before a restore, for as long as the database still answers. A deletion after the last list comes back.
+last six weeks: their DIDs and nothing else. A restore takes that list once more after
+everything that writes has stopped, and queues each of them for deletion again before the API starts. The edge stays
+closed until the last of them is deleted. A list says how many it holds, so an empty one is not a missing one. **The hourly
+run is off (`suspend: true`) until Alex decides.** It is for a database that is lost: then no last list can be taken, and
+who left since the newest list comes back.
 
 Single things a member deleted, such as a post, a picture or what a plugin stored, come back too, and nothing deletes them again.
 
 ### Restore from the backup
 
-It drops everything written since the backup, so it needs Alex's decision. `backup/restore.yaml` has one Job for each
-target. Each stops when its database or volume already holds something, so nothing is written over.
+It drops everything written since the backup, so it needs Alex's decision. It always takes a whole set. Nothing is served
+until deletions, sessions and rights are settled, and whatever fails or cannot be read stops it with the site closed.
 
-1. Save the list of deleted accounts, if the database answers: `create job last-list --from=cronjob/backup-deletions`.
-2. Stop what writes: set `suspend: true` on the backup's CronJobs, and scale the API, web, the indexer, Ozone, the PLC
-   server, the PDS, the group host and RustFS to 0, as far as they use what you restore.
-3. Make room. For the app's Postgres, [a new database](#start-a-new-database) beside the old one: steps 1 and 2 there. For
-   the PLC directory, Ozone and a volume the name is fixed, so an empty one takes the place of the old. **That deletes the
-   old data for good:** copy it first if there is any doubt.
-   - A database: delete its `Cluster`, and apply it again from `local/app.yaml`.
-   - A volume: the pods of finished backup Jobs hold it, so delete those Jobs first, or the deletion waits for ever.
-     Nothing makes the empty one until its service starts, which is too early, so make it from the old one's claim:
+1. `./restore.sh start r1`, or `./restore.sh start r1 2026-12-24` for the last set of that day. `r1` is a name you choose. It
+   closes the edge, stops everything that writes, waits for running backups, takes the last list of deleted accounts, and
+   loads the set into new databases and volumes beside the old ones. Only when every row count matches does it switch.
+2. `./deploy.sh <commit>`. It starts everything on what was restored. The edge stays closed.
+3. `./restore.sh open`. It opens the edge once no deletion is due, no earlier session is left and
+   [the health look](#look-for-what-needs-someone) finds nothing. When it says what is still wrong, wait or put that right, and run it again.
+4. When you are sure, delete what was replaced. `open` prints the names. **It still holds members who have left since.**
 
-   ```sh
-   ./cluster.sh kubectl -n unset get pvc data-pds-0 -o json |
-     jq '{apiVersion, kind, metadata: {name: .metadata.name, namespace: .metadata.namespace},
-       spec: {accessModes: .spec.accessModes, resources: .spec.resources}}' > local/claim.json
-   ./cluster.sh kubectl -n unset delete pvc data-pds-0
-   ./cluster.sh kubectl create -f local/claim.json
-   ```
+- **It broke off while loading:** nothing was switched. Start again with another name.
+- **It broke off after "Switches":** run the same `start` again.
+- **You want the old state back,** at any time before `open`: `./restore.sh back`, then steps 2 and 3.
+- **It says that a deployment or a restore runs,** after one was cut off: delete the ConfigMap `deploy-lock` as it says.
+- **The last list cannot be taken,** because the database is lost: `RESTORE_WITHOUT_LAST_LIST=yes ./restore.sh start r2`. It uses
+  the newest list that is younger than the backup, or none, and says which. Who left after that comes back.
+- **On a new cluster** deploy first, so that there is something to restore beside.
 
-4. Name that database, and the day if it is not the newest you want:
-   `create configmap restore --from-literal=database=<name> --from-literal=day=2026-12-24`.
-5. `./restore.sh databases pds > local/restore.yaml`, with the targets you want, and apply that file. It fills in the
-   names of what is deployed. Wait for the Jobs, and read their logs. After the databases every plugin is off until it is
-   [approved again](#approve-a-plugin-or-switch-it-off), because the backup may hold an approval withdrawn since.
-6. Delete what that file made: its network rules open the databases to these Jobs.
-7. Run `deploy.sh`. Its migration sets the passwords and lets the services in, and it starts what you stopped. Then set
-   `suspend` back.
-8. Tap keeps what it had confirmed to the old database. Delete its volume, so that it reads the PDS again.
+What it ends, because the backup may hold one that was ended since: every sign-in, open confirmation, stored sign-in at a
+PDS and agent's consent in the app; every session, app's grant and app password on the PDS and the group host; every
+plugin, until it is [approved again](#approve-a-plugin-or-switch-it-off). Members sign in again. Tap reads the PDS afresh.
+
+**What it cannot settle.** These are as they were at the backup, and nobody can tell from it what changed since:
+
+- On the PDS: passwords, e-mail addresses and the second factor by e-mail. Somebody who changed a password because it
+  was known to another has the old one again. Tell the members to change it.
+- In the app: a passkey or second factor removed since is back.
+- For members on this PDS: a block, an unfollow, a page made narrower, and anything deleted since are undone.
+- An account deleted on the PDS alone, and what moderators decided since: takedowns must be made again.
+- Somebody who deleted their account and signed up again under the same DID is deleted again.
+- The group host's record of who was signed out everywhere, and which apps are told of changes in a space.
+- An access token that the PDS gave out before goes on until it runs out, two hours at most. The edge is closed meanwhile
+  for as long as the restore takes, not longer.
+
+**Limits.**
+
+- The backup's store is in the same cluster, and traffic to it inside the cluster is not encrypted. It is lost with the cluster until there is a
+  place outside.
+- The key that saves can also delete. One that cannot delete could still write over what is there, so two keys would
+  protect little; only a store with versions of its own would.
+- A failed Job is seen by whoever looks. Nothing sends it anywhere.
+- The four targets are copied one after the other, not in one moment.
 
 #### What has been tried
 

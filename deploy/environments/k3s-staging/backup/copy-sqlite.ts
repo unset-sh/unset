@@ -3,6 +3,8 @@
 // and a file copied during a write can be torn. VACUUM INTO reads in one transaction, with what the write-ahead log
 // holds (https://www.sqlite.org/lang_vacuum.html#vacuuminto). restic saves the copies, and every other file from the
 // volume itself, afterwards: a record copied before its picture then finds it, where the other order could miss it.
+// Its volume is not mounted read-only: SQLite can open a database with a write-ahead log only where it may make the
+// `-shm` file beside it (https://www.sqlite.org/wal.html#read_only_databases). It opens every one read-only.
 import { Database } from "bun:sqlite";
 import { mkdirSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";

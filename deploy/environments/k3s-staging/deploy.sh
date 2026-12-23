@@ -165,6 +165,15 @@ if grep -q "name: plugin-worker$" "$tree/app.yaml"; then
 fi
 take_lock
 # Under the lock, because another deployment could change what this looks at. A refusal gives the lock back.
+# While a restore is under way nothing starts before it has switched, and the edge stays closed until restore.sh opens it.
+restore=$(k get configmap restore --ignore-not-found -o jsonpath='{.data.step}') ||
+  { echo "Could not read whether a restore is under way; stopped" >&2; exit 1; }
+case $restore in
+  "") ;;
+  switched | back)
+    grep -q "unset.sh/phase: open" "$tree/edge.yaml" || { echo "Nothing was changed: the edge of $commit cannot stay closed, and a restore is under way" >&2; exit 1; } ;;
+  *) echo "Nothing was changed: a restore is under way and has not finished ($restore). See restore.sh" >&2; exit 1 ;;
+esac
 # While OpenFGA is still here, so may be API copies that write to it. They must decide from Postgres already: what the
 # new copies change beside them reaches Postgres alone.
 leaving=$(k get deployment/openfga --ignore-not-found -o name)
@@ -201,6 +210,8 @@ else
   k delete service/searxng service/smokescreen networkpolicy/searxng networkpolicy/smokescreen --ignore-not-found
 fi
 if ! grep -q "name: mailpit-outside$" "$tree/app.yaml"; then k delete networkpolicy/mailpit-outside --ignore-not-found; fi
+# First, so that a cluster whose edge had this in its other rule is not closed for a moment.
+if [[ -z $restore ]]; then phase open; fi
 phase config
 phase data
 k wait --for=condition=Ready cluster.postgresql.cnpg.io/postgres cluster.postgresql.cnpg.io/plc-db cluster.postgresql.cnpg.io/ozone-db --timeout=900s

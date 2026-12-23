@@ -41,7 +41,10 @@ configMapGenerator:
       - ../backup/copy-sqlite.ts
       - ../backup/deletions.sh
       - ../backup/prune.sh
+      - ../backup/set.sh
+      - ../backup/choose.sh
       - ../backup/find.sh
+      - ../backup/end-sessions.ts
       - ../backup/empty.sh
       - ../backup/load.sh
   - name: backup-store-files

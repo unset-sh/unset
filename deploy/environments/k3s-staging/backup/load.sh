@@ -1,18 +1,26 @@
 #!/bin/bash
-# Loads one dump into an empty database, as its owner: load.sh <unset|plc|ozone>. With the app's come the roles, and the
-# accounts deleted since the backup are queued to be deleted again, before any API starts.
+# Loads one dump into an empty database, as its owner: load.sh <unset|plc|ozone>. It is a new one beside the
+# one in use (RESTORE_DATABASE), which ../restore.sh makes. With the app's come the roles, and the
+# accounts deleted since the backup are queued to be deleted again, before any API starts. RESTORE_DELETIONS says whether
+# there is a list of them (find.sh); without that word, or with a list that is not whole, nothing is loaded.
 set -euo pipefail
 export PGSSLMODE=verify-full PGSSLROOTCERT=/run/secrets/data-ca.crt PGCONNECT_TIMEOUT=10
 name=$1
 dump=/data/dumps/$name.dump
 case $name in
-  unset) export PGHOST=${PG_HOST:?} PGDATABASE=${PG_DATABASE:?} PGUSER=migrator ;;
-  *) export PGHOST=$name-db-rw PGDATABASE=$name PGUSER=$name ;;
+  unset) export PGHOST=${PG_HOST:?} PGUSER=migrator ;;
+  *) export PGHOST=$name-db-rw PGUSER=$name ;;
 esac
+export PGDATABASE=${RESTORE_DATABASE:?}
 PGPASSWORD=$(cat "/run/secrets/pg_${PGUSER}_password")
 export PGPASSWORD
 work=$(mktemp -d)
 sql() { psql -X -q -v ON_ERROR_STOP=1 "$@"; }
+
+if [[ $name == unset && ${RESTORE_DELETIONS:?} != none ]]; then
+  [[ -f /data/deletions/dids && $(cat /data/deletions/count) == "$(wc -l < /data/deletions/dids | tr -d " ")" ]] ||
+    { echo "The list of deleted accounts is not whole; nothing was restored" >&2; exit 1; }
+fi
 
 tables=$(sql -Atc "SELECT count(*) FROM pg_class WHERE relkind = 'r' AND relnamespace::regnamespace::text !~ '^(pg_|information_schema)'")
 [[ $tables == 0 ]] || { echo "$PGDATABASE is not empty; nothing was restored" >&2; exit 1; }
@@ -37,19 +45,26 @@ pg_restore -f - --schema-only "$dump" |
 pg_restore -d "$PGDATABASE" --single-transaction --exit-on-error -L "$work/list" "$dump"
 sql --single-transaction -f "$work/passed-on.sql"
 
-# Each table holds as many rows as the dump has for it, as Compose's drill asks.
+# Every table of the dump is there and holds as many rows as the dump has for it, as Compose's drill asks. Counted into a
+# file first, so that a dump which cannot be read to its end stops here.
+pg_restore --data-only -f - "$dump" |
+  awk '/^COPY / { table = $2; rows = 0; copying = 1; next }
+       copying && $0 == "\\." { print table, rows; copying = 0; next }
+       copying { rows++ }' > "$work/rows"
+listed=$(grep -cE '^[0-9]+; [0-9]+ [0-9]+ TABLE DATA ' "$work/list" || :)
+made=$(grep -E '^[0-9]+; [0-9]+ [0-9]+ TABLE ' "$work/list" | grep -vcE '^[0-9]+; [0-9]+ [0-9]+ TABLE DATA ' || :)
+there=$(sql -Atc "SELECT count(*) FROM pg_class WHERE relkind = 'r' AND relnamespace::regnamespace::text !~ '^(pg_|information_schema)'")
 tables=0
 while read -r table rows; do
   restored=$(sql -Atc "SELECT count(*) FROM $table" < /dev/null)
   [[ $restored == "$rows" ]] || { echo "$name: a table has $restored rows, its dump $rows" >&2; exit 1; }
   tables=$((tables + 1))
-done < <(pg_restore --data-only -f - "$dump" |
-  awk '/^COPY / { table = $2; rows = 0; copying = 1; next }
-       copying && $0 == "\\." { print table, rows; copying = 0; next }
-       copying { rows++ }')
+done < "$work/rows"
+[[ $tables -gt 0 && $tables == "$listed" && $there == "$made" ]] ||
+  { echo "$name: $tables of $listed tables compared, $there of $made there" >&2; exit 1; }
 echo "$name: $tables tables, every row count matches its dump"
 
-[[ $name == unset && -s /data/deletions/dids ]] || exit 0
+[[ $name == unset && $RESTORE_DELETIONS != none ]] || exit 0
 sql --single-transaction <<'SQL'
 CREATE TEMP TABLE gone (did text PRIMARY KEY);
 \copy gone FROM /data/deletions/dids
