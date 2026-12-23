@@ -697,7 +697,8 @@ is kept out by a row, `modules/graph/removals.ts` finishes it, and `libs/postgre
   another.
 - Asking again for an unfollow whose own record is gone keeps the record named before, so the other member's list is still
   seen to. A block or unfollow asked for again also keeps that the other person is still to be told (`TO_TELL` in
-  `contracts.ts`), unless it is about another record.
+  `contracts.ts`), unless it is about another record. When the two run at the same moment, the earlier one notes it with
+  the later one's row.
 - When a removal is done but a later step needs a new sign-in, the answer is that sign-in alone and does not say that the
   removal holds. Saying both needs a new field in the answers of blocks and relationships, and words for it in web.
 - PDS 0.6.0 takes no condition on a write to a space (`swapRecord` is not read by its `space.deleteRecord`, `putRecord` or

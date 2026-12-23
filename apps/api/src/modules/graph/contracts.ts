@@ -161,6 +161,11 @@ export type AccessEnded = {
   readonly admissions: (owner: Did) => Promise<readonly LeftAdmission[]>;
   /** Forgets `admission`; false when it is gone, was made anew, or has become `stale` since it was read. */
   readonly forget: (admission: LeftAdmission) => Promise<boolean>;
+  /**
+   * Notes that the other person of `ended` is still to be told (`TO_TELL`), with the latest ask for the same: one made
+   * since finds the records as this one leaves them. False when none is unfinished.
+   */
+  readonly tellLater: (ended: Ended) => Promise<boolean>;
   /** Moves `ended` along; false when it is gone or was asked for again. */
   readonly update: (ended: Ended, now: Pick<Ended, "state" | "attempt">) => Promise<boolean>;
   /** Forgets `ended`; false when it is gone or was asked for again. */

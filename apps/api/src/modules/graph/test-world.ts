@@ -266,6 +266,12 @@ export function endedInMemory(ahead = new Set<Did>()): AccessEnded {
       if (same) rows.set(keyOf(ended), { ...ended, ...now });
       return Promise.resolve(same);
     },
+    tellLater: (ended) => {
+      const held = rows.get(keyOf(ended));
+      const noted = held?.state === "pending";
+      if (noted) rows.set(keyOf(ended), { ...held, attempt: TO_TELL[ended.action] });
+      return Promise.resolve(noted);
+    },
     clear: (ended) => Promise.resolve(rows.get(keyOf(ended))?.version === ended.version && rows.delete(keyOf(ended))),
   };
 }
