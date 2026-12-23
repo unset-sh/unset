@@ -664,10 +664,11 @@ export type MemberPlugins = {
 
 /**
  * Runs one member may have going at once: fewer than the runner has places for one plugin (MAX_PER_PLUGIN), so nobody
- * alone keeps a plugin from the others. One more waits OWN_PLACE_WAIT_MS for its turn, then answers `unavailable`.
+ * alone keeps a plugin from the others. One more from a page waits OWN_PLACE_WAIT_MS for its turn, then answers
+ * `unavailable`; an event's is `busy` at once, and its job asks again.
  */
 export const MAX_RUNS_PER_MEMBER = LIMITS.runsAtOnce;
-/** How long a run waits for the member's other one to end, as when an event's run and their own meet. */
+/** How long a run from a page waits for the member's other one to end, as when an event's run and their own meet. */
 export const OWN_PLACE_WAIT_MS = 3_000;
 /** How often it asks meanwhile. */
 const OWN_PLACE_ASK_MS = 100;
@@ -793,12 +794,26 @@ export function createPlugins(ports: PluginPorts) {
     if (off || change !== found.change) return false;
     return held?.enabled === true && held.version === state.version && consented(held, manifest);
   };
-  /** One of the member's own running places; null when none came free in time, `signal` aborted or it cannot be told. */
-  const ownPlace = async (did: Did, ttlMs: number, signal: AbortSignal | undefined): Promise<string | null> => {
-    const until = performance.now() + (ports.ownPlaceWaitMs ?? OWN_PLACE_WAIT_MS);
+  /** One of the member's own running places: `busy` when none came free in `waitMs`, `unavailable` when none can be told. */
+  const ownPlace = async (
+    did: Did,
+    ttlMs: number,
+    waitMs: number,
+  ): Promise<{ readonly lease: string } | "busy" | "unavailable"> => {
+    const until = performance.now() + waitMs;
     for (;;) {
-      const place = await slots.take(did, ttlMs).catch(() => null);
-      if (place !== null || signal?.aborted === true || performance.now() >= until) return place;
+      const over = performance.now() >= until;
+      try {
+        const lease = await slots.take(did, ttlMs);
+        if (lease !== null) return { lease };
+        if (over) return "busy";
+      } catch (error) {
+        // The store may answer the next time; only the last failure ends the run.
+        if (over) {
+          ports.log?.logError(error);
+          return "unavailable";
+        }
+      }
       await Bun.sleep(OWN_PLACE_ASK_MS);
     }
   };
@@ -808,11 +823,13 @@ export function createPlugins(ports: PluginPorts) {
     input: unknown,
     signal?: AbortSignal,
     raised?: { readonly event: EventName; readonly at: string },
-  ): Promise<RunOutcome | null> => {
+  ): Promise<RunOutcome | "busy" | null> => {
     const event = raised === undefined ? undefined : `${raised.event}/${raised.at}`;
     const deadline = ports.runner.timeoutMs + RUN_GRACE_MS;
-    const place = await ownPlace(did, deadline, signal);
-    if (place === null) return { ok: false, error: "unavailable" };
+    // An event's job holds one of the few workers that every member's events share, so it does not wait here.
+    const place = await ownPlace(did, deadline, raised === undefined ? (ports.ownPlaceWaitMs ?? OWN_PLACE_WAIT_MS) : 0);
+    if (place === "busy") return place;
+    if (place === "unavailable") return { ok: false, error: place };
     let run: Run | undefined;
     const stopped = new AbortController();
     try {
@@ -854,7 +871,7 @@ export function createPlugins(ports: PluginPorts) {
       if (run !== undefined) run.ended = true;
       // A place the store could not release expires with the run.
       // ast-grep-ignore: no-silent-catch
-      await slots.give(did, place).catch(() => {});
+      await slots.give(did, place.lease).catch(() => {});
     }
   };
   /** Ends what a plugin is still writing in the member's data server; false when that cannot be told. */
@@ -1083,14 +1100,16 @@ export function createPlugins(ports: PluginPorts) {
       const found = await installed(did, name);
       if (found === undefined) return null;
       if (openedAs(found.state, releaseOf(found, found.change)) !== opened) return "changed";
-      return await start(did, found, input);
+      const outcome = await start(did, found, input);
+      return outcome === "busy" ? { ok: false, error: "unavailable" } : outcome;
     },
 
     /**
      * Runs the plugin for an event Core raised for the installation `version` names and the `release` it was then; null
      * when either is another by now, or the plugin is off or does not hold the event, as read now. `elsewhere`: both
      * still stand, but the release is of a package this copy of the API does not offer, as while images are rolled out,
-     * so only a copy that offers it can tell. Once `signal` aborts the run is stopped and answers `unavailable`.
+     * so only a copy that offers it can tell. `busy`: the member's other run is still going. Once `signal` aborts the
+     * run is stopped and answers `unavailable`.
      */
     async runEvent(
       raised: {
@@ -1103,7 +1122,7 @@ export function createPlugins(ports: PluginPorts) {
       },
       input: unknown,
       signal?: AbortSignal,
-    ): Promise<RunOutcome | "elsewhere" | null> {
+    ): Promise<RunOutcome | "elsewhere" | "busy" | null> {
       const { did, plugin: name, event } = raised;
       if (await offeredElsewhere(raised)) return "elsewhere";
       const found = await installed(did, name);
