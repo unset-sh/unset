@@ -57,6 +57,7 @@ const TAB_EDIT = {
   invalid_request: "community.card_invalid",
   busy: "page.busy",
   failed: "community.unreachable",
+  authorization_unavailable: "community.unreachable",
   host_unreachable: "community.unreachable",
   communities_unavailable: "community.unreachable",
 } as const satisfies Record<
@@ -79,6 +80,7 @@ const MEMBER = {
   answers_needed: "community.answers_needed",
   invalid_request: "http.not_found",
   failed: "community.unreachable",
+  authorization_unavailable: "community.unreachable",
   host_unreachable: "community.unreachable",
   communities_unavailable: "community.unreachable",
 } as const satisfies Record<

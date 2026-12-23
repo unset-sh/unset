@@ -58,6 +58,7 @@ export function portsAt(hosts: string): Omit<GraphPorts, "ended"> {
     reader: group("reader", "discoverInbox", "read", "list", "writers"),
     published: group("published", "list", "put", "remove"),
     isMember: call("isMember"),
+    active: call("active"),
     tell: call("tell"),
     newKey: () => crypto.randomUUID(),
     now: () => new Date().toISOString(),

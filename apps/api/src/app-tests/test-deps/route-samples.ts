@@ -96,7 +96,8 @@ const BODIES: Record<string, unknown> = {
   },
   "POST /chat-door/space-copies/read": { envelope: "a.b" },
   "POST /chat-door/media/delete": { envelope: "a.b" },
-  "POST /me/agent-consents": { oauth_query: "client_id=x", accept: true },
+  // Refusing, which every member may (modules/agents/index.test.ts has allowing).
+  "POST /me/agent-consents": { oauth_query: "client_id=x", accept: false },
 };
 
 const PARAMS: readonly (readonly [string, string])[] = [

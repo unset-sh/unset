@@ -156,6 +156,18 @@ exception, so they never reach unset's own PDS.
 
 **Account status.** An inactive event hides an account at once. Only its PDS's own answer shows it again, because a
 replayed or late event could otherwise lift a restriction (`apps/api/docs/libs.md`, AppView indexer).
+While an account is inactive, requests and background work alike only take away: nothing of its member's is opened,
+published or sent, and what waits is done when the account is active again.
+
+**How long a wrong "active" can last.** The status comes from Tap within seconds. Without Tap, each member's own PDS is
+asked about once an hour, at a random moment of the hour, so an inactive account counts as active for two hours at most
+while its PDS answers. The limits:
+
+- A PDS that does not answer is asked again, up to an hour apart, and the account stays as it was until it answers.
+- The questions are at most two a second for the whole installation. Past about 7,000 members a round takes longer than
+  an hour, and longer in proportion. Accounts held as inactive go first.
+- An account the index has no status of counts as active and is not asked about: a member Tap has never reported.
+- A PDS is believed about its own accounts, in either direction.
 
 **Changes to fewer people.** A card or page made less open is recorded in Postgres before any other write, and every
 read by someone else is held to that level until every write has landed. This does not wait for the member's PDS: while it

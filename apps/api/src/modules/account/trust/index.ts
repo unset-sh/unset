@@ -19,7 +19,7 @@ export function plugin({ sessions, authorizer, trustStatus }: TrustDeps) {
   return new Elysia({ name: "trust" }).use(authz({ sessions, authorizer })).get(
     "/me/trust",
     {
-      authz: { resource: "profile", action: "read" },
+      authz: { resource: "profile", action: "read", whileInactive: "own account" },
       response: {
         200: TrustBody,
         401: Problem(401, ["no_session"]),

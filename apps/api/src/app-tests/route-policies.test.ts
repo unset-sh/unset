@@ -4,13 +4,14 @@
 import { expect, test } from "bun:test";
 import { internalApi } from "../app.ts";
 import { type Did, parseDid } from "../shared/identity/index.ts";
-import { type RouteAuthz, routeAuthz } from "../shared/http/route-guards.ts";
+import { type RouteAuthz, routeAuthz, routeWhileInactive } from "../shared/http/route-guards.ts";
+import { OPEN_WHILE_INACTIVE } from "./test-deps/inactive-routes.ts";
 import { testDeps } from "./test-deps/index.ts";
 import { sampleOf } from "./test-deps/route-samples.ts";
 
 const ME = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;
 
-/** `caller` needs a session and answers only for it. */
+/** `caller` needs a session, of an active member unless inactive-routes.ts names the route, and answers only for it. */
 const POLICIES: Readonly<Record<string, readonly string[]>> = {
   "profile read": [
     "GET /me/bookmarks",
@@ -27,6 +28,8 @@ const POLICIES: Readonly<Record<string, readonly string[]>> = {
     "GET /users/:actor/relationship",
   ],
   "profile update": [
+    "DELETE /communities/:actor/avatar",
+    "DELETE /communities/:actor/requests/:did",
     "DELETE /me/chosen/:did",
     "DELETE /me/followers/:did",
     "DELETE /me/pictures/:file",
@@ -34,6 +37,8 @@ const POLICIES: Readonly<Record<string, readonly string[]>> = {
     "DELETE /users/:actor/block",
     "DELETE /users/:actor/mute",
     "GET /me/discoverability",
+    "PATCH /communities/:actor",
+    "PATCH /communities/:actor/tabs/:tab/documents",
     "PATCH /me/page",
     "PATCH /me/page/documents",
     "PATCH /me/preferences",
@@ -48,9 +53,14 @@ const POLICIES: Readonly<Record<string, readonly string[]>> = {
     "POST /me/pictures",
     "POST /me/pictures/:file/keep",
     "POST /reports",
+    "PUT /communities/:actor/avatar",
+    "PUT /communities/:actor/join-form",
+    "PUT /communities/:actor/members/:did",
     "PUT /me/chosen/:did",
+    "PUT /me/communities/:actor",
     "PUT /me/discoverability",
     "PUT /me/page/cards/:rkey/visibility",
+    "PUT /me/plugins/:name/settings",
     "PUT /users/:actor/:kind",
     "PUT /users/:actor/block",
     "PUT /users/:actor/mute",
@@ -100,8 +110,6 @@ const POLICIES: Readonly<Record<string, readonly string[]>> = {
   ],
   "account export": ["GET /me/export"],
   caller: [
-    "DELETE /communities/:actor/avatar",
-    "DELETE /communities/:actor/requests/:did",
     "DELETE /me/chat/history",
     "DELETE /me/chat/passkeys/:id",
     "DELETE /me/communities/:actor",
@@ -124,19 +132,12 @@ const POLICIES: Readonly<Record<string, readonly string[]>> = {
     "GET /search/media",
     "GET /search/web",
     "GET /users/:actor/chat-contact",
-    "PATCH /communities/:actor",
-    "PATCH /communities/:actor/tabs/:tab/documents",
     "POST /auth/sign-out",
     "POST /me/chat/tickets",
     "POST /me/email/check",
     "POST /me/link-previews",
     "POST /me/plugins/:name/invoke",
-    "PUT /communities/:actor/avatar",
-    "PUT /communities/:actor/join-form",
-    "PUT /communities/:actor/members/:did",
-    "PUT /me/communities/:actor",
     "PUT /me/legal",
-    "PUT /me/plugins/:name/settings",
   ],
 };
 
@@ -153,6 +154,14 @@ const declaredBy = (app: Parameters<typeof routeAuthz>[0]) =>
 test("every route that is not public has the policy written here", () => {
   const written = Object.entries(POLICIES).flatMap(([policy, routes]) => routes.map((route) => `${route}: ${policy}`));
   expect(declaredBy(internalApi(testDeps()))).toEqual(written.toSorted());
+});
+
+test("the routes open to an inactive member are the ones named, each for its reason", () => {
+  const written = Object.entries(OPEN_WHILE_INACTIVE).flatMap(([why, routes]) => routes.map((at) => `${at}: ${why}`));
+  const declared = Object.entries(routeWhileInactive(internalApi(testDeps())))
+    .filter(([, why]) => why !== undefined)
+    .map(([route, why]) => `${route}: ${why ?? ""}`);
+  expect(declared.toSorted()).toEqual(written.toSorted());
 });
 
 test("a route that declares no policy is listed as such", () => {

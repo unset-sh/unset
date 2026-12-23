@@ -18,10 +18,21 @@ import { createContext, type Watch } from "./context.ts";
 import type { EndedAction } from "./contracts.ts";
 import { createFollows } from "./follows.ts";
 import { createFriendships } from "./friendships.ts";
-import { createInbox, PAGE_PATIENCE_MS, SYNC_PATIENCE_MS, type Visit } from "./inbox.ts";
+import { createInbox, endingsIn, type Fetched, PAGE_PATIENCE_MS, SYNC_PATIENCE_MS, type Visit } from "./inbox.ts";
 import { createPublisher } from "./publish.ts";
 import { createRemovals, type Removed } from "./removals.ts";
-import { fail, OK, type GraphPorts, type Kind, type Notice, type Outcome, type Request, type State } from "./types.ts";
+import {
+  fail,
+  INBOX,
+  OK,
+  spaceOf,
+  type GraphPorts,
+  type Kind,
+  type Notice,
+  type Outcome,
+  type Request,
+  type State,
+} from "./types.ts";
 
 export type { Removed } from "./removals.ts";
 export {
@@ -37,6 +48,13 @@ export {
   type Failure,
   type GraphPorts,
 } from "./types.ts";
+
+/** What a visit to an inactive member goes by: the endings in their inbox, and none when they have no inbox to read. */
+function onlyEndings(me: Did, read: Outcome<Fetched>): Outcome<Fetched> {
+  if (read.ok) return { ok: true, value: endingsIn(read.value) };
+  if (read.failure !== "failed") return read;
+  return { ok: true, value: { space: spaceOf(me, INBOX), batches: [], cursor: undefined } };
+}
 
 export function createGraph(ports: GraphPorts) {
   const ctx = createContext(ports);
@@ -123,6 +141,8 @@ export function createGraph(ports: GraphPorts) {
       locked(async () => {
         const first = await removals.finishFirst(me, other, action);
         if (!first.ok) return first;
+        // Whoever asked was active then, and may no longer be after the wait for the lock.
+        if (!(await ports.active(me))) return fail("failed");
         // Asked after that: one that began just before it was finished and forgotten there with the earlier one.
         return (await watching.unchanged()) ? operation(me, other, watching, ...args) : fail("failed");
       })(me);
@@ -238,14 +258,17 @@ export function createGraph(ports: GraphPorts) {
      * Finishes what the member ended and what others ended with them, checks the lists someone was put on, retries
      * portable deliveries, consumes inbox updates and takes blocked accounts off the member's lists: one visit of the
      * graph job. It takes the inbox writers it has time for and answers the `place` the next one goes on from; the
-     * caller keeps it. `againMs` is when a list has to be looked at once more. As in `inbox`, the lock is free while other people's hosts are read.
+     * caller keeps it. `againMs` is when a list has to be looked at once more. While the member's account is inactive it
+     * only takes away, and the visit their return asks for does the rest. As in `inbox`, the lock is free while other people's hosts are read.
      */
     async reconcile(me: Did, place?: string): Promise<Visit> {
       // What the member ended goes before anything that could let someone in.
       const removed = await locked(removals.finishAll)(me);
       const sent = await locked(graph.sendPending)(me);
-      const fetched = sent.ok ? await inbox.fetchNext(me, sent.value.space, place).catch(() => fail("failed")) : sent;
-      const accepted = sent.ok && fetched.ok ? await inbox.fetchAcceptances(me, sent.value) : [];
+      const active = sent.ok && sent.value.active;
+      const read = sent.ok ? await inbox.fetchNext(me, sent.value.space, place).catch(() => fail("failed")) : sent;
+      const fetched = active ? read : onlyEndings(me, read);
+      const accepted = active && fetched.ok ? await inbox.fetchAcceptances(me, sent.value) : [];
       let next = place;
       let againMs: number | null = null;
       const settle = async (): Promise<Outcome<string | null>> => {
@@ -255,7 +278,11 @@ export function createGraph(ports: GraphPorts) {
           next = undefined;
           return fetched;
         }
-        const visit = await inbox.settleNext(me, sent.value, fetched.value, accepted, place);
+        // Asked again: other people's servers were read meanwhile, and the lock was waited for.
+        const still = active && (await ports.active(me));
+        const visit = still
+          ? await inbox.settleNext(me, sent.value, fetched.value, accepted, place)
+          : await inbox.settleNext(me, { ...sent.value, active: false }, endingsIn(fetched.value), [], place);
         next = visit.place;
         return visit;
       };

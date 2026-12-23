@@ -849,6 +849,29 @@ describe("what a member took back or removed", () => {
     expect([await may(WRITE), await may(READ)]).toEqual(["denied", "ok"]);
   });
 
+  test("while the host of their account does not serve it a member takes permissions back and gives none", async () => {
+    expect(await agree([READ, WRITE])).toBe(204);
+    await postgres.sql(
+      database,
+      `INSERT INTO appview.account (did, active, status) VALUES ('${ME}', false, 'deactivated')`,
+    );
+    try {
+      for (const operations of [[READ, WRITE, ADD], [ADD]] as const) {
+        const { status, body } = await as("PUT", "/me/plugins/one", { operations, author: AUTHOR });
+        expect([status, (body as { code: string }).code]).toEqual([403, "forbidden"]);
+      }
+      expect((await as("PUT", "/me/plugins/two", { operations: [], author: AUTHOR })).status).toBe(403);
+      expect((await store.get(ME, "one"))?.operations).toEqual([READ, WRITE]);
+      expect(await agree([READ])).toBe(204);
+      expect((await store.get(ME, "one"))?.operations).toEqual([READ]);
+      expect((await as("DELETE", "/me/plugins/one")).status).toBe(204);
+      expect((await as("PUT", "/me/plugins/one", { operations: [READ], author: AUTHOR })).status).toBe(403);
+    } finally {
+      await postgres.sql(database, `DELETE FROM appview.account WHERE did = '${ME}'`);
+    }
+    expect(await agree([READ])).toBe(204);
+  });
+
   test("a change that fails while Postgres writes it takes nothing back and gives nothing", async () => {
     expect(await agree([READ, WRITE])).toBe(204);
     // After the row was changed, so the change is under way when it fails.

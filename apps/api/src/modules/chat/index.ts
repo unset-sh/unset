@@ -112,7 +112,7 @@ export function plugin({ sessions, chat, authorizer, graph, report, trust }: Cha
     .post(
       "/me/chat/tickets",
       {
-        caller: true,
+        caller: { whileInactive: "chat" },
         parse: "json",
         body: TicketRequest,
         response: {
@@ -162,7 +162,7 @@ export function plugin({ sessions, chat, authorizer, graph, report, trust }: Cha
       "/users/:actor/chat-contact",
       {
         // A session to ask as, though any member's contact is answered alike.
-        caller: true,
+        caller: { whileInactive: "chat" },
         params: ActorDidParam,
         response: {
           200: Contact,
@@ -572,7 +572,7 @@ export function plugin({ sessions, chat, authorizer, graph, report, trust }: Cha
     .get(
       "/me/chat/setup",
       {
-        caller: true,
+        caller: { whileInactive: "chat" },
         response: {
           200: SetupState,
           401: NoSession,
@@ -593,7 +593,7 @@ export function plugin({ sessions, chat, authorizer, graph, report, trust }: Cha
     .get(
       "/me/chat/passkeys",
       {
-        caller: true,
+        caller: { whileInactive: "chat" },
         response: {
           200: ChatPasskeys,
           401: NoSession,
@@ -618,7 +618,7 @@ export function plugin({ sessions, chat, authorizer, graph, report, trust }: Cha
     .delete(
       "/me/chat/passkeys/:id",
       {
-        caller: true,
+        caller: { whileInactive: "chat" },
         params: ChatPasskeyIdParam,
         response: {
           204: t.Undefined(),
@@ -650,7 +650,7 @@ export function plugin({ sessions, chat, authorizer, graph, report, trust }: Cha
     .delete(
       "/me/chat/history",
       {
-        caller: true,
+        caller: { whileInactive: "chat" },
         response: {
           204: t.Undefined(),
           401: NoSession,
@@ -684,7 +684,7 @@ export function plugin({ sessions, chat, authorizer, graph, report, trust }: Cha
     .get(
       "/me/chat/count",
       {
-        caller: true,
+        caller: { whileInactive: "chat" },
         response: {
           200: Count,
           401: NoSession,

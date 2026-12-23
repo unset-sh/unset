@@ -21,6 +21,7 @@ export function world(chatKeeps = true, portable = PORTABLE.on) {
   const ahead = new Set<Did>(); // members a change under way asked a visit for
   const chat: string[] = [];
   const gone = new Set<string>(); // members whose grant ended
+  const inactive = new Set<Did>(); // members whose host does not serve their account
   const ended = Promise.resolve({ ok: false as const, failure: "session_ended" as const });
   const earlier = new Set<string>(); // members who have not agreed to the records other apps read
   const refused = new Set<string>(); // record keys no data server takes
@@ -126,6 +127,7 @@ export function world(chatKeeps = true, portable = PORTABLE.on) {
     },
     ended: endedInMemory(ahead),
     isMember: (did) => Promise.resolve(localMembers.has(did)),
+    active: (did) => Promise.resolve(!inactive.has(did)),
     tell: (to, reason, about) => {
       told.push(`${reason} ${about} -> ${to}`);
       return Promise.resolve();
@@ -167,6 +169,7 @@ export function world(chatKeeps = true, portable = PORTABLE.on) {
     told,
     chat,
     gone,
+    inactive,
     earlier,
     refused,
     localMembers,
