@@ -1,0 +1,40 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "57d46177-7f61-4644-ba9d-b7796019f4b1",
+  "prevIds": [
+    "db39d929-87cb-4eda-adbe-fd4ae54e115b",
+    "14d2c3a9-9aba-4e59-9a2a-9cdb58445af3",
+    "fe6f47a2-005e-4bc0-9728-2e280942ab42"
+  ],
+  "footprints": [
+    {
+      "statementType": "alter_check",
+      "statementTarget": [
+        "table",
+        "app",
+        "picture_hash"
+      ],
+      "writes": [
+        "s|ck|app.picture_hash.picture_hash_pdqs"
+      ],
+      "reads": [
+        "n|tbl|app.picture_hash",
+        "n|sch|app",
+        "n|col|app.picture_hash.pdqs",
+        "e|col|app.picture_hash.pdqs"
+      ],
+      "sqlHash": "89d65ffbe12fdbe9"
+    }
+  ],
+  "deltas": [
+    {
+      "op": "alter",
+      "key": "checks\u0000[\"app\",\"picture_hash\",\"picture_hash_pdqs\"]",
+      "set": {
+        "value": "CASE WHEN jsonb_typeof(\"pdqs\") = 'array' THEN jsonb_array_length(\"pdqs\") IN (1, 4) ELSE false END"
+      }
+    }
+  ]
+}

@@ -72,7 +72,7 @@ const VERDICT_S = 300;
 const SCREENED_S = 30 * DAY_S;
 
 /** Raise it when pictures are hashed, or hashes read or matched, in another way: older verdicts then stop counting. */
-const SCREEN_VERSION = 2;
+const SCREEN_VERSION = 3;
 
 /**
  * The known-abuse screen's verdicts on pictures from other servers (modules/image/found-pictures.ts), each good for the

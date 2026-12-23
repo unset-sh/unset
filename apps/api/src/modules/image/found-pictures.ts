@@ -57,8 +57,8 @@ export function createFoundPictures(deps: {
     if (convert === undefined) return { ok: false, reason: stripped === undefined ? "failed" : "unavailable" };
     const converted = await convert(stripped?.bytes ?? bytes, account);
     if (!converted.ok) {
-      const later = converted.code === "busy" || converted.code === "unavailable";
-      return { ok: false, reason: later ? "unavailable" : "failed" };
+      if (converted.code === "busy") return { ok: false, reason: "unavailable", noTurn: true };
+      return { ok: false, reason: converted.code === "unavailable" ? "unavailable" : "failed" };
     }
     if (await matches(list, converted.pdqs, account, key)) return { ok: false, reason: "not_found" };
     if (stripped === undefined) return { ok: true, bytes: converted.image.webp };
