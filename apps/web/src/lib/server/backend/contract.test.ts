@@ -49,6 +49,14 @@ const BAD = {
   "wrong-method": [`await api.me.profile.put({});`, "TS2339"],
   "wrong-body-field": [`await api.me.profile.patch({ displayTitle: "x", cid: "" });`, "TS2353"],
   "wrong-body-type": [`await api.me.profile.patch({ displayName: 1, cid: "" });`, "TS2322"],
+  "profile-edit-without-its-version": [
+    `const edit: Parameters<typeof api.me.profile.patch>[0] = { displayName: "Alice" };\nawait api.me.profile.patch(edit);`,
+    "TS2741",
+  ],
+  "look-edit-without-its-version": [
+    `const edit: Parameters<typeof api.me.style.patch>[0] = { accent: "blue" };\nawait api.me.style.patch(edit);`,
+    "TS2741",
+  ],
   "undeclared-status": [
     `const r = await api.me.profile.get();\nif (r.error?.status === 418) console.log(r);`,
     "TS2367",

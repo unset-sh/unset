@@ -55,6 +55,7 @@ export {
 export { onProcessEvents, type ProcessLog, type ProcessOptions, type Stop } from "./process.ts";
 export { scrub } from "./scrub.ts";
 export {
+  NO_BODY_BYTES,
   CERT_WARN_DAYS,
   certificateDaysLeft,
   type Heartbeat,
@@ -62,4 +63,4 @@ export {
   probeAnswer,
   watchCertificate,
 } from "./probe.ts";
-export { BodyTooLargeError, type Message, readCapped, untilAbort } from "./read-capped.ts";
+export { BodyTooLargeError, MAX_REQUEST_BODY_BYTES, type Message, readCapped, untilAbort } from "./read-capped.ts";

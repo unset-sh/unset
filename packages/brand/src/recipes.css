@@ -304,8 +304,8 @@ html.style-vega[data-recipes="true"] [data-sonner-toast][data-styled="true"] [da
 [data-generated-avatar] [data-part="accent"] {fill:var(--link)}
 [data-generated-avatar][data-corner="small"] {border-radius:3px}
 [data-generated-avatar][data-corner="large"] {border-radius:var(--radius-xl)}
-[data-generated-avatar] [data-variant="circle"], .rounded-full > [data-generated-avatar] [data-variant="square"] {display:none}
-.rounded-full > [data-generated-avatar] {border-radius:50%} .rounded-full > [data-generated-avatar] [data-variant="circle"] {display:inline}
+[data-generated-avatar] [data-variant="circle"], :is(.rounded-full,.rounded-full > [data-avatar]) > [data-generated-avatar] [data-variant="square"] {display:none}
+:is(.rounded-full,.rounded-full > [data-avatar]) > [data-generated-avatar] {border-radius:50%} :is(.rounded-full,.rounded-full > [data-avatar]) > [data-generated-avatar] [data-variant="circle"] {display:inline}
 /* Forced colours: the ground and glyphs take system colours, whatever the ink (hence the [data-ink] selector). */
 @media(forced-colors:active){[data-generated-avatar]:is([data-ink],:not([data-ink])) {background:Canvas;fill:CanvasText} [data-generated-avatar] [data-part] {fill:GrayText}}
 

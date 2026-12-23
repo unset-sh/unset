@@ -462,7 +462,7 @@ describe("a call in a space", () => {
     }
   });
 
-  test("that lets someone in is not sent again by itself: they may have been taken off the list since", async () => {
+  test("that changes a member list is sent twice at most, to a server that fails", async () => {
     const friends = "sh.unset.space.friends";
     const BOB = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb";
     const sent: string[] = [];
@@ -477,8 +477,7 @@ describe("a call in a space", () => {
     });
     const lists = createMemberLists(pdsCall, { warn: () => undefined });
     expect(await lists.add(DID, friends, [BOB])).toEqual({ ok: false, failure: "pds_unreachable" });
-    expect(sent.filter((method) => method === "putMembers")).toHaveLength(1);
-    // Taking someone off says the same thing twice, so that is sent again.
+    expect(sent.filter((method) => method === "putMembers")).toHaveLength(2);
     expect((await lists.remove(DID, friends, [BOB])).ok).toBe(false);
     expect(sent.filter((method) => method === "removeMembers")).toHaveLength(2);
   });

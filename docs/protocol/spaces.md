@@ -45,7 +45,7 @@ The protocol pages for [friendships](friendship.md), [profiles](profile.md), [bo
 ## The behaviour Unset depends on
 
 1. Only the owner can read the private space. Another account's read is refused.
-2. A member space admits the accounts on its member list. Once the owner removes someone, their next credential is refused. A credential they already hold keeps working until it expires, so the reader asks for a new one for each request, and someone removed is refused on their next one. A run of the graph job over a member's own inbox counts as one request.
+2. A member space admits the accounts on its member list. Once the owner removes someone, their next credential is refused. A credential they already hold keeps working until it expires, so the reader asks for a new one for each request, and someone removed is refused on their next one. A run of the graph job over a member's own inbox counts as one request. What the member ended holds even before their server has the change ([0025](../decisions/0025-ended-access-holds-before-the-records-say-so.md)).
 3. Anyone signed in can write to an inbox. The owner can list who wrote and read what they wrote, and nobody else can.
 4. A record deleted from a space is gone for every reader.
 5. A write to the owner's own space builds on the commit the owner read. `applyWrites` has no compare-and-swap, so on a community's tab two saves racing can both land (see [communities](community.md)). In the private space and the audiences' each batch that changes the page, its cards or their pictures also ends a fence record (`sh.unset.fence`), and the host refuses a batch whose fence is gone ([0024](../decisions/0024-a-fence-orders-writes-to-a-members-spaces.md)). That needs a batch to be refused whole when it deletes a record that is gone or creates one that is there.
@@ -67,7 +67,9 @@ SPACES_PDS=http://localhost:2583 SPACES_PLC=http://localhost:2582 SPACES_HANDLE_
 
 [`space-fence.check.ts`](../../apps/api/src/libs/atproto/space-fence.check.ts) moves, edits, lays out and publishes a card while batches arrive late, twice or without an answer. [`space-grant.check.ts`](../../apps/api/src/libs/atproto/space-grant.check.ts) signs a member in through the PDS's own pages with our OAuth client, and shows what that grant may write. The first also needs a Postgres (`PGHOST` and the rest), so both have their own command, `bun run check:fence`, and `check:pds` leaves it out. A PDS that takes sign-ups without an invitation needs `SPACES_OPEN_SIGN_UP=true` in place of the admin password.
 
-Each check creates throwaway accounts and fails, rather than skips, when the PDS cannot be reached. On 2026-12-09 it passed against `@atproto/pds` 0.6.4 with `@did-plc/server` from `@atproto/dev-env` 0.8.3. Run it again before taking a new PDS image.
+[`access-removal.check.ts`](../../apps/api/src/wiring/access-removal.check.ts) needs no PDS of yours: `bun run check:removals` starts two in Docker, one for each of two members, with a stand-in for the PLC directory, and removes them. It needs a Postgres (`PGHOST` and the rest). Two copies of the API let a follower in and take them off at the same time, a PDS is stopped during an unfollow and a block, and a process is killed between its write to a member list and the check of it ([0025](../decisions/0025-ended-access-holds-before-the-records-say-so.md)). Each case is also shown without its protection. The last case shows that `space.deleteRecord` takes no condition; when it fails after a PDS update, a gap named in 0025 can be closed.
+
+Each check creates throwaway accounts and fails, rather than skips, when the PDS cannot be reached. `access-removal.check.ts` passed against `@atproto/pds` 0.6.0 on 2026-12-22. On 2026-12-09 the others passed against `@atproto/pds` 0.6.4 with `@did-plc/server` from `@atproto/dev-env` 0.8.3. Run them again before taking a new PDS image.
 
 ## Risks we accept
 

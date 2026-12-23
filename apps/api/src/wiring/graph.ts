@@ -13,6 +13,7 @@ import { underLease } from "../libs/atproto/pds/pds-call.ts";
 import type { PdsCall } from "../libs/atproto/pds/repo-record.ts";
 import { createSpaceReader, onePerCall, type SpaceReaderOptions } from "../libs/atproto/space-reader.ts";
 import { libraryFetch } from "../libs/egress/index.ts";
+import { createAccessEnded } from "../libs/postgres/access-ended.ts";
 import { createGraphDue } from "../libs/postgres/graph-due.ts";
 import { LockNamespace, withAdvisoryLock } from "../libs/postgres/lock.ts";
 import { createMembers } from "../libs/postgres/members.ts";
@@ -97,6 +98,7 @@ export function wireGraph(deps: GraphDeps, chatBlocks: ChatAccounts["chatBlocks"
   const ports: GraphJobPorts = {
     ...spaces,
     reader: spaceReader,
+    ended: createAccessEnded(pool),
     isMember: (did) => createMembers(pool).has(did),
     ...graphNotices({ log, memberUser, identity, settings: notificationSettings, store: notificationStore }),
     pending: warnOnFailure(log, "graph.pending_failed", changed),
@@ -128,8 +130,10 @@ export function wireGraph(deps: GraphDeps, chatBlocks: ChatAccounts["chatBlocks"
     createPrivateRecord(pdsCall, PREFERENCES_COLLECTION, PREFERENCES_KEY),
     () => new Date().toISOString(),
   );
+  // Only `graph` puts anyone on a list: it records that first, and checks the list after.
+  const { add: _admits, ...listsOnly } = spaces.members;
   return {
-    memberLists: spaces.members,
+    memberLists: listsOnly,
     spaceNotify,
     spaceReader,
     notificationSettings,

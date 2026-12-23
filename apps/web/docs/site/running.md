@@ -368,12 +368,14 @@ One browser has one session, so signing in as another account in one tab changes
 Each form or upload that publishes, deletes, or changes who sees or may do something therefore names the member its page
 was drawn for (`src/lib/shell/opened-for.ts` `asOpened`), and its route's policy says `openedFor`. The gate compares the
 two before it counts the request, applies the setup gates or reads the body, and answers a mismatch or a missing name
-with 409 `account.changed`: nothing is sent to backend, and an editor keeps its words. The page editor, a member's or a
-community tab's, names the member it was opened by (`target.ts` `member`) for as long as it stays on screen: a reload
-after the switch reads the root layout for the new member, while the editor still holds the first one's words. Signing in to the page's own
-account again lets the same window save. A new route that takes a member's post must set `openedFor`, or be listed with
-its reason in `src/lib/server/http/routes.test.ts`. This guards against a mix-up, not an attack: backend still
-authorises every operation by the session.
+with 409 `account.changed`: nothing is sent to backend, and an editor keeps its words. A window keeps the member it was
+opened for as long as its document lives (`openFor`, called by the root layout): the page's data may be read again after
+the switch, for the new member, while a form still holds the first one's words. Every sign-in and sign-out loads a new
+document. Signing in to the page's own account again lets the same window save. The terms are agreed to only by the
+member they were shown to. A form drawn for a visitor, such as a report, names nobody and is refused once somebody
+signed in; one drawn for a member and sent after they signed out goes to `/login`, never on as a visitor's. A new route
+that takes a member's post must set `openedFor`, or be listed with its reason in `src/lib/server/http/routes.test.ts`.
+This guards against a mix-up, not an attack: backend still authorises every operation by the session.
 
 A sign-in lands on `/setup/continue`, which shows the setup roadmap (`/setup`) while a required step is left and
 goes home otherwise. Each step's state comes from what the member saved (`src/lib/setup/steps.ts`): the terms, a

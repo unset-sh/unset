@@ -1,0 +1,324 @@
+// Test support for access-removal.check.ts: two members, each on a real PDS of their own in Docker, with a stand-in for
+// the PLC directory and a gate in front of each PDS that holds a call and counts them. Run as a program, it is one
+// process that lets a member in through those same servers, for the check to kill.
+import { randomBytes } from "node:crypto";
+import type { Connection } from "@unset-sh/server-kit";
+import { createGraph, type GraphPorts } from "../modules/graph/graph.ts";
+import type { AccessEnded } from "../modules/graph/contracts.ts";
+import type { Did } from "../shared/identity/index.ts";
+import { createIdentity } from "../libs/atproto/identity.ts";
+import {
+  createForeignSpaceWrites,
+  createMemberLists,
+  createPrivateRecords,
+  createPublicRecords,
+} from "../libs/atproto/pds/space-repo.ts";
+import type { PdsCall } from "../libs/atproto/pds/repo-record.ts";
+import { createSpaceReader, onePerCall } from "../libs/atproto/space-reader.ts";
+import { callsTo } from "../libs/atproto/test-pds.ts";
+import { loopbackFetch } from "../libs/egress/test-loopback.ts";
+import { createAccessEnded } from "../libs/postgres/access-ended.ts";
+import { LockNamespace, withAdvisoryLock } from "../libs/postgres/lock.ts";
+import { createPool, type Pool } from "../libs/postgres/pool.ts";
+import { createLogger } from "../shared/log/index.ts";
+
+/** As deploy/services/atproto/compose.yaml pins it: @atproto/pds 0.6.0. */
+const IMAGE = "ghcr.io/bluesky-social/pds@sha256:56a265473c54e76aa69902f73a6ec6eb44d90b49a40526a725bcf69ec3e22f93";
+const log = createLogger({ service: "backend", commit: "0".repeat(40), env: "test", write: () => undefined });
+
+/** A member and the gate in front of their PDS. */
+export type Placed = { readonly did: Did; readonly bearer: string; readonly gate: string };
+
+async function docker(args: readonly string[], stdin = ""): Promise<string> {
+  const child = Bun.spawn(["docker", ...args], {
+    stdin: new Blob([stdin]),
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  const [out, error, code] = await Promise.all([
+    new Response(child.stdout).text(),
+    new Response(child.stderr).text(),
+    child.exited,
+  ]);
+  if (code !== 0) throw new Error(`docker ${args[0] ?? ""}: ${error.trim()}`);
+  return out.trim();
+}
+
+async function answering(url: string) {
+  const end = performance.now() + 60_000;
+  while (performance.now() < end) {
+    const up = await loopbackFetch(`${url}/xrpc/_health`).then(
+      ({ ok }) => ok,
+      () => false,
+    );
+    if (up) return;
+    await Bun.sleep(100);
+  }
+  throw new Error("the PDS did not start");
+}
+
+function freePort(): number {
+  const taken = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => new Response() });
+  const { port } = taken;
+  void taken.stop(true);
+  if (port === undefined) throw new Error("no free port");
+  return port;
+}
+
+type Operation = {
+  readonly alsoKnownAs: readonly string[];
+  readonly verificationMethods: Record<string, string>;
+  readonly services: Record<string, { readonly type: string; readonly endpoint: string }>;
+};
+
+/** Keeps the last operation of each account, unchecked, and names the gate of its PDS as the containers reach it. */
+function startDirectory(gateOf: (endpoint: string) => string) {
+  const operations = new Map<string, Operation>();
+  const server = Bun.serve({
+    port: 0,
+    hostname: "127.0.0.1",
+    fetch: async (request) => {
+      const [did = "", ...more] = decodeURIComponent(new URL(request.url).pathname.slice(1)).split("/");
+      if (request.method === "POST") {
+        operations.set(did, (await request.json()) as Operation);
+        return new Response();
+      }
+      const operation = operations.get(did);
+      if (operation === undefined) return new Response(null, { status: 404 });
+      if (more.length > 0) return Response.json(more[0] === "data" ? { did, ...operation } : operation);
+      return Response.json({
+        "@context": ["https://www.w3.org/ns/did/v1", "https://w3id.org/security/multikey/v1"],
+        id: did,
+        alsoKnownAs: operation.alsoKnownAs,
+        verificationMethod: Object.entries(operation.verificationMethods).map(([id, key]) => ({
+          id: `${did}#${id}`,
+          type: "Multikey",
+          controller: did,
+          publicKeyMultibase: key.replace("did:key:", ""),
+        })),
+        service: Object.entries(operation.services).map(([id, { type, endpoint }]) => ({
+          id: `#${id}`,
+          type,
+          serviceEndpoint: gateOf(endpoint),
+        })),
+      });
+    },
+  });
+  return { port: Number(server.port), stop: () => server.stop(true) };
+}
+
+type Hold = { readonly picks: (method: string, body: string) => boolean; reached: () => void; go: Promise<void> };
+
+/** Every call to a PDS from the API, and from the other PDS. */
+function startGate(pds: string) {
+  const calls: string[] = [];
+  let hold: Hold | undefined;
+  const server = Bun.serve({
+    port: 0,
+    hostname: "127.0.0.1",
+    // A held call outlives the default idle time.
+    idleTimeout: 0,
+    fetch: async (request) => {
+      const url = new URL(request.url);
+      const method = url.pathname.slice("/xrpc/".length);
+      const body = request.method === "POST" ? await request.text() : undefined;
+      calls.push(method);
+      const here = hold?.picks(method, body ?? "") === true ? hold : undefined;
+      if (here !== undefined) {
+        hold = undefined;
+        here.reached();
+        await here.go;
+      }
+      const headers = new Headers(request.headers);
+      for (const name of ["host", "connection", "content-length", "accept-encoding"]) headers.delete(name);
+      return loopbackFetch(`${pds}${url.pathname}${url.search}`, {
+        method: request.method,
+        headers,
+        ...(body === undefined ? {} : { body }),
+      }).catch(() => Response.json({ error: "UpstreamFailure" }, { status: 502 }));
+    },
+  });
+  return {
+    port: Number(server.port),
+    calls,
+    /** Holds the next call `picks` names before it reaches the PDS. It goes on even when whoever sent it is gone. */
+    holdNext: (picks: Hold["picks"]) => {
+      const [reached, go] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+      hold = { picks, reached: reached.resolve, go: go.promise };
+      return { reached: reached.promise, release: go.resolve };
+    },
+    stop: () => server.stop(true),
+  };
+}
+
+export async function startTwoPds() {
+  const run = randomBytes(4).toString("hex");
+  const gates = new Map<string, number>();
+  const directory = startDirectory((endpoint) => {
+    const port = gates.get(new URL(endpoint).hostname);
+    return port === undefined ? endpoint : `http://host.docker.internal:${port}`;
+  });
+  const start = async (who: "owner" | "reader") => {
+    const [name, port, host] = [`unset-check-pds-${who}-${run}`, freePort(), `${who}-${run}.test`];
+    const secrets = {
+      PDS_JWT_SECRET: randomBytes(16).toString("hex"),
+      PDS_ADMIN_PASSWORD: randomBytes(16).toString("hex"),
+      // Below the curve's order, whatever the rest is.
+      PDS_PLC_ROTATION_KEY_K256_PRIVATE_KEY_HEX: `7f${randomBytes(31).toString("hex")}`,
+    };
+    const settings = {
+      PDS_HOSTNAME: host,
+      PDS_SERVICE_HANDLE_DOMAINS: `.${host}`,
+      PDS_PORT: "2583",
+      PDS_DATA_DIRECTORY: "/home/node",
+      PDS_BLOBSTORE_DISK_LOCATION: "/home/node/blocks",
+      PDS_DID_PLC_URL: `http://host.docker.internal:${directory.port}`,
+      PDS_DEV_MODE: "true",
+      PDS_INVITE_REQUIRED: "false",
+      PDS_RATE_LIMITS_ENABLED: "false",
+      PDS_CRAWLERS: "",
+      PDS_SPACES_MIGRATION_JITTER_WINDOW_MS: "0",
+    };
+    await docker(
+      [
+        "run",
+        "--detach",
+        "--name",
+        name,
+        "--publish",
+        `127.0.0.1:${port}:2583`,
+        "--add-host",
+        "host.docker.internal:host-gateway",
+        // From stdin, so no secret is on the command line.
+        "--env-file",
+        "/dev/stdin",
+        ...Object.entries(settings).flatMap(([key, value]) => ["--env", `${key}=${value}`]),
+        IMAGE,
+      ],
+      Object.entries(secrets)
+        .map(([key, value]) => `${key}=${value}\n`)
+        .join(""),
+    );
+    const pds = `http://127.0.0.1:${port}`;
+    const gate = startGate(pds);
+    gates.set(host, gate.port);
+    const stop = async () => {
+      await gate.stop();
+      await docker(["rm", "--force", "--volumes", name]);
+    };
+    try {
+      await answering(pds);
+    } catch (cause) {
+      await stop();
+      throw cause;
+    }
+    return {
+      gate,
+      newMember: async (): Promise<Placed> => {
+        const member = `m-${randomBytes(4).toString("hex")}`;
+        const handle = `${member}.${host}`;
+        const made = await loopbackFetch(`${pds}/xrpc/com.atproto.server.createAccount`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            handle,
+            email: `${member}@example.invalid`,
+            password: randomBytes(16).toString("hex"),
+          }),
+        });
+        const body = (await made.json()) as { did: Did; accessJwt: string; message?: string };
+        if (!made.ok) throw new Error(`createAccount: ${body.message ?? made.status}`);
+        return { did: body.did, bearer: `Bearer ${body.accessJwt}`, gate: `http://127.0.0.1:${gate.port}` };
+      },
+      /** The PDS itself stops, and starts again with what it had. */
+      halt: () => docker(["stop", name]),
+      resume: async () => {
+        await docker(["start", name]);
+        await answering(pds);
+      },
+      /** The PDS stands still with whatever it has open. */
+      pause: () => docker(["pause", name]),
+      unpause: () => docker(["unpause", name]),
+      stop,
+    };
+  };
+  const [owner, reader] = await Promise.all([start("owner"), start("reader")]);
+  return {
+    owner,
+    reader,
+    directory: directory.port,
+    stop: async () => {
+      await Promise.all([owner.stop(), reader.stop()]);
+      await directory.stop();
+    },
+  };
+}
+
+/** The API's own adapters on the members' servers, as wiring/graph.ts joins them, with tokens in place of grants. */
+export function realPorts(members: readonly Placed[], directory: number, pool: Pool) {
+  const calls = new Map(members.map((member) => [member.did, callsTo(member.gate, [member], log)]));
+  const pdsCall: PdsCall = (context, did, op, options) => {
+    const call = calls.get(did);
+    if (call === undefined) throw new Error("not a member of this check");
+    return call(context, did, op, options);
+  };
+  const { documentOf } = createIdentity({
+    network: { fetch: loopbackFetch, txt: () => Promise.resolve(null) },
+    plcUrl: new URL(`http://127.0.0.1:${directory}`),
+    internalHosts: ["host.docker.internal"],
+    ttlMs: 300_000,
+    absentTtlMs: 60_000,
+    max: 100,
+    isMember: () => Promise.resolve(false),
+  });
+  const pdsOf = (did: string) => {
+    const gate = members.find((member) => member.did === did)?.gate;
+    return gate === undefined ? Promise.reject(new Error("unknown account")) : Promise.resolve(new URL(gate));
+  };
+  const reading = { pdsCall, fetch: loopbackFetch, identity: { documentOf, pdsOf } };
+  const newReader = () => createSpaceReader(reading);
+  const ports: GraphPorts = {
+    own: createPrivateRecords(pdsCall),
+    published: createPublicRecords(pdsCall),
+    foreign: createForeignSpaceWrites(pdsCall),
+    members: createMemberLists(pdsCall, log),
+    reader: onePerCall(reading),
+    ended: createAccessEnded(pool),
+    isMember: (did: Did) => Promise.resolve(calls.has(did)),
+    tell: () => Promise.resolve(),
+    newKey: () => crypto.randomUUID(),
+    now: () => new Date().toISOString(),
+  };
+  return { ports, newReader, pdsCall };
+}
+
+/** Lets someone in as if nothing could have ended meanwhile: what a control runs with. */
+export const unguarded = (ended: AccessEnded): AccessEnded => ({
+  ...ended,
+  versions: () => Promise.resolve(""),
+  admitting: () => Promise.resolve({ stands: () => Promise.resolve(true), takenOff: () => Promise.resolve() }),
+});
+
+export type LettingIn = {
+  readonly postgres: Connection;
+  readonly members: readonly Placed[];
+  readonly directory: number;
+  readonly me: Did;
+  readonly other: Did;
+  readonly guarded: boolean;
+};
+
+if (import.meta.main) {
+  const { postgres, members, directory, me, other, guarded } = (await Bun.stdin.json()) as LettingIn;
+  const connect = (service: string) => createPool({ connection: postgres, service, max: 2, connectTimeoutS: 5 });
+  const [pool, locks] = [connect("dies"), connect("dies-lock")];
+  const { ports } = realPorts(members, directory, pool);
+  const graph = createGraph({
+    ...ports,
+    ended: guarded ? ports.ended : unguarded(ports.ended),
+    serialize: (did, work) =>
+      withAdvisoryLock({ pool: locks, log }, LockNamespace.graph, did, work, { keepAlive: true }),
+  });
+  await graph.ask(me, other, "follow");
+  process.exit(0);
+}

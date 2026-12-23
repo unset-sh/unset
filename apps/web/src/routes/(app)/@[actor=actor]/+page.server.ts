@@ -6,6 +6,7 @@ import { error, fail, redirect } from "@sveltejs/kit";
 import { resolve } from "$app/paths";
 import { AppError, ERROR_CODES, messageOf, withErrorParam } from "#lib/errors/index.ts";
 import { services } from "#lib/server/compose.ts";
+import { only } from "#lib/server/only.ts";
 import { refusalCode } from "#lib/server/route.ts";
 import { config } from "#lib/server/runtime.ts";
 import { publicPageSeo } from "#lib/server/seo.ts";
@@ -62,7 +63,7 @@ export const load: PageServerLoad = async ({ params, url, setHeaders, locals, de
   ]);
   locals.searchVisible = indexable;
   return {
-    profile: read.profile,
+    profile: only(read.profile, "did", "handle", "lastHandle", "displayName", "description", "avatar", "newMember"),
     name,
     cards: read.cards,
     /** The member's look, drawn even when the page keeps its cards from this viewer. */
@@ -107,7 +108,7 @@ async function relate({ request, locals, cookies, params }: Parameters<Actions[s
     const code = refusalCode(done, cookies);
     return fail(ERROR_CODES[code].status, { error: messageOf(code), kind });
   }
-  return { kind, state: done.state, actor: params.actor };
+  return { kind, state: done.state, waiting: done.waiting === true, actor: params.actor };
 }
 
 /** The member, and the account a form names; a missing session goes to sign-in, a bad DID is a 400. */
@@ -129,7 +130,7 @@ async function protect(event: Parameters<Actions[string]>[0], which: "block" | "
     const code = refusalCode(done, event.cookies);
     return fail(ERROR_CODES[code].status, { error: messageOf(code), kind: which });
   }
-  return { kind: which, on: done.on };
+  return { kind: which, on: done.on, waiting: done.waiting === true };
 }
 
 /** Reports this member to unset's moderators. */

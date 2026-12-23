@@ -10,6 +10,7 @@ import type { Did } from "../shared/identity/index.ts";
 import { startTestMembers } from "../libs/auth/test-members.ts";
 import { createPdsCall, underLease } from "../libs/atproto/pds/pds-call.ts";
 import { renewingPds, sessionOver } from "../libs/atproto/pds/test-session.ts";
+import { createAccessEnded } from "../libs/postgres/access-ended.ts";
 import { createGraphDue, type GraphDue } from "../libs/postgres/graph-due.ts";
 import { createErasedMembers } from "../libs/postgres/erased-members.ts";
 import { createMemberRows } from "../libs/postgres/member-rows.ts";
@@ -61,11 +62,12 @@ afterAll(async () => {
 });
 beforeEach(async () => {
   prefix = `graph-test-${crypto.randomUUID()}`;
-  await sql(`DELETE FROM app.graph_due; DELETE FROM app.erased_member; DELETE FROM app.erasure_pending;
+  await sql(`DELETE FROM app.graph_due; DELETE FROM app.access_ended; DELETE FROM app.erased_member; DELETE FROM app.erasure_pending;
     INSERT INTO app.oauth_session SELECT * FROM app.grants ON CONFLICT DO NOTHING`);
   hosts = startHosts();
   graph = createGraph({
     ...hosts.world.ports,
+    ended: createAccessEnded(pool),
     pending: due.changed,
     ahead: async (did) => {
       const asked = await due.ahead(did);
@@ -207,6 +209,133 @@ test("an ending the other member's host missed is delivered, and his side ends t
   await makeDue();
   await delivered();
   await until(() => !friends().theirs);
+}, 60_000);
+
+const CHOSEN = "sh.unset.space.chosen";
+const chosen = () => hosts.world.list(A, CHOSEN).has(B);
+/** Alice takes Bob off the people she chose, and the process dies once that is recorded. */
+const removeThenDie = () =>
+  createAccessEnded(pool).begin({ actor: A, other: B, actions: ["remove_chosen"], askedAt: new Date().toISOString() });
+const unfinished = async () => Number(await sql("SELECT count(*) FROM app.access_ended"));
+
+test("a removal recorded by a process that died before any write is finished without the member", async () => {
+  await graph.choose(A, B, true);
+  await removeThenDie();
+  expect({ chosen: chosen(), unfinished: await unfinished() }).toEqual({ chosen: true, unfinished: 1 });
+  start("only");
+  await makeDue();
+  await until(async () => (await unfinished()) === 0);
+  expect(chosen()).toBe(false);
+}, 60_000);
+
+const lists = (owner: Did) =>
+  ["followers", "friends", "chosen"].filter((each) =>
+    hosts.world.list(owner, `sh.unset.space.${each}`).has(owner === A ? B : A),
+  );
+test.each([
+  {
+    letIn: "a follow",
+    ask: { step: "ask", me: A, other: B } as const,
+    end: () => graph.removeFollower(B, A),
+    kept: ["followers"],
+  },
+  {
+    letIn: "a choice",
+    ask: { step: "choose", me: B, other: A } as const,
+    end: () => graph.choose(B, A, false),
+    kept: ["chosen"],
+  },
+  {
+    letIn: "an unblock",
+    before: async () => {
+      await graph.block(B, A);
+      await graph.ask(A, B, "follow");
+    },
+    ask: { step: "unblock", me: B, other: A } as const,
+    end: () => graph.end(A, B, "follow"),
+    kept: ["followers"],
+  },
+  {
+    letIn: "an accepted friend request",
+    before: () => graph.ask(A, B, "friend"),
+    ask: { step: "answer", me: B, other: A } as const,
+    end: () => graph.end(A, B, "friend"),
+    kept: ["friends"],
+  },
+])(
+  "$letIn killed between the list and its check is undone only when it was ended",
+  async ({ before, ask, end, kept }) => {
+    for (const ending of [false, true]) {
+      await before?.();
+      const held = hosts.holdNext("before", "members.add");
+      const app = start("dies", { ask });
+      await held.reached;
+      // Ended while the write is on its way: all the ending had to do is done before that lands.
+      if (ending) expect((await end()).ok).toBe(true);
+      await app.kill();
+      held.release();
+      await until(() => lists(B).length > 0);
+      expect(lists(B)).toEqual([...kept]);
+      const closed = await graph.closed(A, B);
+      expect(closed.ok ? [...closed.value].map(String) : closed).toEqual(ending ? [...kept] : []);
+      const job = start("job");
+      // Finishing the acceptance adds her once more, and that is checked as well; a day passes each time.
+      await until(async () => {
+        await sql(`UPDATE app.access_ended SET asked_at = asked_at - interval '1 day';
+        UPDATE app.graph_due SET due_at = now() WHERE due_at > now() AND coalesce(split_part(place, '|', 1), '') = ''`);
+        return (await unfinished()) === 0;
+      });
+      expect(lists(B)).toEqual(ending ? [] : [...kept]);
+      await job.kill();
+      await sql("DELETE FROM app.graph_due");
+      hosts.world.spaces.clear();
+      hosts.world.own.clear();
+      for (const each of kept) hosts.world.list(B, `sh.unset.space.${each}`).clear();
+    }
+  },
+  90_000,
+);
+
+test("a removal waits for a grant that was lost, and goes on by itself once the member is back", async () => {
+  await graph.choose(A, B, true);
+  await sql(`DELETE FROM app.oauth_session WHERE did = '${A}'`);
+  await removeThenDie();
+  const app = start("only");
+  await makeDue();
+  await until(async () => !(await queued(A)));
+  expect({ chosen: chosen(), unfinished: await unfinished() }).toEqual({ chosen: true, unfinished: 1 });
+  await sql("INSERT INTO app.oauth_session SELECT * FROM app.grants ON CONFLICT DO NOTHING");
+  await until(async () => (await unfinished()) === 0);
+  expect(chosen()).toBe(false);
+  expect(app.logged("graph.look_failed")).toHaveLength(0);
+}, 60_000);
+
+test("a block recorded by a process that died before any write is finished without the member", async () => {
+  await befriend();
+  await graph.choose(A, B, true);
+  const askedAt = new Date().toISOString();
+  await createAccessEnded(pool).begin({
+    actor: A,
+    other: B,
+    actions: ["block", "unfollow", "end_friendship"],
+    askedAt,
+  });
+  start("only");
+  await makeDue();
+  await until(async () => (await unfinished()) === 0);
+  expect(chosen()).toBe(false);
+  expect(friends()).toEqual({ mine: false, theirs: false });
+  expect(await graph.safety(A, B)).toEqual({ ok: true, value: { blocked: true, muted: false } });
+}, 60_000);
+
+test("a friendship that ended is ended on the other side although nothing tells that member's app", async () => {
+  await befriend();
+  const app = start("only");
+  await settled(app);
+  await endUndelivered();
+  await sql("DELETE FROM app.graph_due");
+  await until(() => !friends().theirs);
+  await until(async () => (await unfinished()) === 0);
 }, 60_000);
 
 test("a member is visited at once when prompted, without waiting for the next look", async () => {

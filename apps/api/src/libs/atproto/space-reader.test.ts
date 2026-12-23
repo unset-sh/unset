@@ -1,9 +1,10 @@
 // The space reader's own rules: a member of a member space reads its record, a non-member is refused, the owner reads it.
 import { describe, expect, spyOn, test } from "bun:test";
 import type { Did } from "../../shared/identity/index.ts";
+import { createAudiencePages } from "./audience-pages.ts";
 import { online } from "./identity.fake.ts";
 import { spaceHost } from "./space-host.fake.ts";
-import { createSpaceReader, spaceAuthority } from "./space-reader.ts";
+import { createSpaceReader, type SpaceReaderOptions, spaceAuthority } from "./space-reader.ts";
 
 const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
 
@@ -323,6 +324,41 @@ describe("asking for a credential", () => {
     } finally {
       timed.mockRestore();
     }
+  });
+});
+
+describe("a page someone shares", () => {
+  test("is asked for anew each time, so whoever was taken off the list since is refused at once", async () => {
+    const viewer = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb" as Did;
+    const host = await spaceHost();
+    let admitted = true;
+    let credentials = 0;
+    const options: SpaceReaderOptions = online({
+      pdsCall: (async () => ({ kind: "ok", value: host.delegation() })) as never,
+      fetch: async (input, init) => {
+        const url = new URL(input instanceof Request ? input.url : String(input));
+        if (url.host === "plc.test")
+          return Response.json({
+            "@context": ["https://www.w3.org/ns/did/v1"],
+            id: DID,
+            verificationMethod: [host.verificationMethod(DID)],
+            service: [{ id: "#atproto_pds", type: "AtprotoPersonalDataServer", serviceEndpoint: "https://pds.test" }],
+          });
+        // The host looks at its member list here, and takes a credential it gave until that runs out.
+        if (url.pathname.endsWith("authorizeSpaceSync")) {
+          if (!admitted) return Response.json({ error: "NotAuthorized" }, { status: 403 });
+          credentials += 1;
+          return host.credential({ input, init });
+        }
+        return Response.json({ error: "RecordNotFound" }, { status: 400 });
+      },
+    });
+    const pages = createAudiencePages(() => createSpaceReader(options));
+    const read = () => pages.read(viewer, DID, "chosen", () => true);
+    expect((await read()).ok).toBe(true);
+    expect(credentials).toBe(1);
+    admitted = false;
+    expect(await read()).toEqual({ ok: false, reason: "forbidden" });
   });
 });
 

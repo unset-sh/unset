@@ -171,8 +171,11 @@ async function sessionProblem(
   deadline.throwIfAborted();
   const member = await timed("session", () => memberOf(event, deadline));
   if (member === undefined) {
+    // A member's window, posted once they signed out, is not a visitor's: they sign in again first.
+    const membersWindow =
+      policy.openedFor === true && event.request.method === "POST" && openedForOf(event.url) !== null;
     // SvelteKit's redirect keeps cookie changes and answers client-side navigation in the form its client expects.
-    if (policy.session !== "optional") {
+    if (policy.session !== "optional" || membersWindow) {
       // A form post's address may answer no GET, so only a page read is come back to.
       const back = event.url.pathname + event.url.search;
       if (event.request.method === "GET" && SITE_PATH.test(back)) putCookie(event.cookies, "next", back);

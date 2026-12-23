@@ -64,7 +64,12 @@ export async function receivePicture(input: {
     const picture = form?.get("picture");
     if (!(picture instanceof File) || picture.size === 0) return refused("http.bad_request");
     if (picture.size > MAX_PICTURE_BYTES) return refused("picture.too_large");
-    const deadline = AbortSignal.any([input.deadline, AbortSignal.timeout(input.backendMs ?? BACKEND_MS)]);
+    // A member who leaves ends the call too, which frees the places backend holds for it.
+    const deadline = AbortSignal.any([
+      input.deadline,
+      request.signal,
+      AbortSignal.timeout(input.backendMs ?? BACKEND_MS),
+    ]);
     const answer = await input.upload(picture, deadline).catch((cause: unknown) => {
       if (cause instanceof AppError) return { ok: false as const, code: cause.code };
       throw cause;

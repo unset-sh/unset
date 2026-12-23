@@ -427,23 +427,27 @@ export function createMemberLists(pdsCall: PdsCall, log: Pick<Logger, "warn">) {
         true,
       ),
     /**
-     * Lets `members` read. Not marked as one to send again: a second try, after an answer that was lost, could let in
-     * someone taken off the list in between. The caller decides that from the relationship as it is then.
+     * Lets `members` read. It may be sent again after an answer that was lost, and says so: an earlier one may still land
+     * once someone was taken off, so whoever calls this checks the list afterwards (`admit` in modules/graph/context.ts).
      */
-    add: (did: Did, type: Exclude<SpaceType, typeof PRIVATE_SPACE>, members: readonly string[]) =>
-      call(
+    add: (did: Did, type: Exclude<SpaceType, typeof PRIVATE_SPACE>, members: readonly string[]) => {
+      let sent = 0;
+      return call(
         did,
         async (client) => {
           const space = await ensureSpace(client, did, type);
-          if (members.length === 0) return;
+          if (members.length === 0) return { repeated: false };
+          sent += 1;
           await putMembers(
             client,
             space,
             members.map((member) => ({ did: member, read: true, write: false })),
           );
+          return { repeated: sent > 1 };
         },
-        false,
-      ),
+        true,
+      );
+    },
     /** Blocked accounts: listed in the inbox with neither read nor write (packages/lexicons/lexicons/sh/unset/space/inbox.json). */
     bar: (did: Did, members: readonly string[]) =>
       call(

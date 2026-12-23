@@ -47,3 +47,27 @@ export async function call<T>(run: () => Promise<T>): Promise<T> {
     throw new AppError("service.unavailable", { cause });
   }
 }
+
+type Answered = { readonly data: unknown; readonly error: { readonly value: unknown } | null };
+/** What a call's success answers carry, as the route's own type says. */
+type DataOf<R extends Answered> = Extract<R, { readonly error: null }>["data"];
+
+/**
+ * One call's answer: what `pick` takes from it, or the refusal `table` gives its problem code. A success that carries
+ * no object where `pick` wants one is out of contract: `service.unavailable`. A call that only succeeds has no `pick`.
+ */
+export function answer<R extends Answered, T extends object = Record<never, never>>(
+  ask: () => Promise<R>,
+  table: Readonly<Record<string, ErrorCode>>,
+  pick?: (data: DataOf<R>) => T,
+): Promise<({ readonly ok: true } & T) | Refusal> {
+  return call(async () => {
+    const { data, error } = await ask();
+    if (error) return mapped(error, table);
+    if (pick === undefined) return { ok: true, ...({} as T) };
+    if (typeof data !== "object" || data === null || data instanceof ArrayBuffer) {
+      throw new AppError("service.unavailable");
+    }
+    return { ok: true, ...pick(data) };
+  });
+}
