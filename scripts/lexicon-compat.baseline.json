@@ -79,6 +79,38 @@
     }
   ],
   "lexicons": {
+    "com.atproto.identity.resolveHandle": {
+      "id": "com.atproto.identity.resolveHandle",
+      "defs": {
+        "main": {
+          "type": "query",
+          "errors": [
+            {
+              "name": "HandleNotFound",
+              "description": "The resolution process confirmed that the handle does not resolve to any DID."
+            }
+          ],
+          "output": {
+            "schema": {
+              "type": "object",
+              "required": ["did"],
+              "properties": { "did": { "type": "string", "format": "did" } }
+            },
+            "encoding": "application/json"
+          },
+          "parameters": {
+            "type": "params",
+            "required": ["handle"],
+            "properties": {
+              "handle": { "type": "string", "format": "handle", "description": "The handle to resolve." }
+            }
+          },
+          "description": "Resolves an atproto handle (hostname) to a DID. Does not necessarily bi-directionally verify against the the DID document."
+        }
+      },
+      "$type": "com.atproto.lexicon.schema",
+      "lexicon": 1
+    },
     "com.atproto.repo.applyWrites": {
       "$type": "com.atproto.lexicon.schema",
       "lexicon": 1,
@@ -325,6 +357,54 @@
       "$type": "com.atproto.lexicon.schema",
       "lexicon": 1,
       "description": "A URI with a content-hash fingerprint."
+    },
+    "com.atproto.server.describeServer": {
+      "id": "com.atproto.server.describeServer",
+      "defs": {
+        "main": {
+          "type": "query",
+          "output": {
+            "schema": {
+              "type": "object",
+              "required": ["did", "availableUserDomains"],
+              "properties": {
+                "did": { "type": "string", "format": "did" },
+                "links": { "ref": "#links", "type": "ref", "description": "URLs of service policy documents." },
+                "contact": { "ref": "#contact", "type": "ref", "description": "Contact information" },
+                "blobUploadLimit": {
+                  "type": "integer",
+                  "description": "Maximum size of a blob that can be uploaded via com.atproto.repo.uploadBlob, in bytes."
+                },
+                "inviteCodeRequired": {
+                  "type": "boolean",
+                  "description": "If true, an invite code must be supplied to create an account on this instance."
+                },
+                "availableUserDomains": {
+                  "type": "array",
+                  "items": { "type": "string" },
+                  "description": "List of domain suffixes that can be used in account handles."
+                },
+                "phoneVerificationRequired": {
+                  "type": "boolean",
+                  "description": "If true, a phone verification token must be supplied to create an account on this instance."
+                }
+              }
+            },
+            "encoding": "application/json"
+          },
+          "description": "Describes the server's account creation requirements and capabilities. Implemented by PDS."
+        },
+        "links": {
+          "type": "object",
+          "properties": {
+            "privacyPolicy": { "type": "string", "format": "uri" },
+            "termsOfService": { "type": "string", "format": "uri" }
+          }
+        },
+        "contact": { "type": "object", "properties": { "email": { "type": "string" } } }
+      },
+      "$type": "com.atproto.lexicon.schema",
+      "lexicon": 1
     },
     "com.atproto.sync.getLatestCommit": {
       "$type": "com.atproto.lexicon.schema",
@@ -1979,8 +2059,27 @@
             {
               "name": "TooLarge",
               "description": "The value, or the plugin's values for this member together, are over Core's limit."
-            }
+            },
+            { "name": "RateLimited", "description": "The member's plugins stored too much too often in the last hour." }
           ]
+        }
+      }
+    },
+    "sh.unset.plugin.value": {
+      "lexicon": 1,
+      "id": "sh.unset.plugin.value",
+      "defs": {
+        "main": {
+          "type": "record",
+          "key": "any",
+          "description": "One value a plugin stored for the account, in the plugin's space (sh.unset.space.plugin). The record key is `k.` and the key the plugin gave it, or `settings` for the options the account chose for the plugin.",
+          "record": {
+            "type": "object",
+            "required": ["value"],
+            "properties": {
+              "value": { "type": "unknown", "description": "The value, an object, as the plugin gave it." }
+            }
+          }
         }
       }
     },
@@ -2258,6 +2357,19 @@
           "title": "Requests and notices sent to you",
           "collections": ["sh.unset.graph.followRequest", "sh.unset.graph.friendRequest", "sh.unset.graph.notice"],
           "description": "A member space where anyone signed in may write (publicWrite) and only the owner reads (publicRead off). Each writer's records stay in their own repo in the space. Blocked accounts are listed as members with neither read nor write, which shuts them out."
+        }
+      }
+    },
+    "sh.unset.space.plugin": {
+      "lexicon": 1,
+      "id": "sh.unset.space.plugin",
+      "defs": {
+        "main": {
+          "type": "space",
+          "key": "any",
+          "title": "What a plugin stored for you",
+          "collections": ["sh.unset.plugin.value", "sh.unset.fence"],
+          "description": "What one plugin stored for the account, under the personal policy: only the account and the apps it allows read or write it. The key is the plugin's name, a colon and its author's DID, such as `hello:did:web:unset.sh`, so two plugins, or two authors' plugins of one name, never share a record. It holds values and nothing about what the plugin may do."
         }
       }
     },

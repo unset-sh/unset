@@ -230,12 +230,25 @@ describe("a member's dealings with groups", () => {
       colour: "green",
     };
 
-    /** The host's about record as every admin reads and writes it; a picture's CID is `file-<its first byte>`. */
+    /** The CID of a picture that is one byte, by that byte: 0 to 3. */
+    const PICTURES = [
+      "bafkreidogqfzz75tpkmjzjke425xqcrmpcib2p5tg44hnbirumdbpl5adu",
+      "bafkreicl6ujc6ncfktctxxroxognfn7d2fqavvrryoc2lv6m4i6hpbkfti",
+      "bafkreig3yg2msah74sgvow25uxddqbabex3f3mh6hysess3w5kmgiv6zqy",
+      "bafkreiaij7wqrolyv5gx2glkordkq22yacpgg23bdwyweenwlknk37zjyu",
+    ];
+    const picture = (byte: number): string => {
+      const cid = PICTURES[byte];
+      if (cid === undefined) throw new Error("no such picture");
+      return cid;
+    };
+
+    /** The host's about record as every admin reads and writes it. */
     function aboutHost(first: object = ABOUT) {
       const host = { record: first, version: 1, writes: 0 };
       const cid = () => `about-${host.version}`;
       const admin = (member: Did, options: { stillHeld?: boolean; refusal?: Response } = {}) => {
-        let picture = 0;
+        let sent = 0;
         const { port } = membership(
           (method, { query }) => {
             expect([method, query.get("space"), query.get("collection")]).toEqual([
@@ -249,7 +262,7 @@ describe("a member's dealings with groups", () => {
           undefined,
           (path, body) => {
             if (options.refusal !== undefined) return options.refusal;
-            if (path.endsWith("uploadBlob")) return Response.json({ blob: file(`file-${picture}`) });
+            if (path.endsWith("uploadBlob")) return Response.json({ blob: file(picture(sent)) });
             const { record, ...where } = body as { record: object };
             expect([path, where]).toEqual([
               "/xrpc/com.atproto.space.putRecord",
@@ -269,7 +282,7 @@ describe("a member's dealings with groups", () => {
             return read.value;
           },
           choose: (byte: number, version: string) => {
-            picture = byte;
+            sent = byte;
             return port.setAvatar(member, GROUP, new Uint8Array([byte]), version);
           },
           remove: (version: string) => port.setAvatar(member, GROUP, null, version),
@@ -285,8 +298,8 @@ describe("a member's dealings with groups", () => {
       const me = admin(ME);
       expect(await me.open()).toEqual({ cid: "about-1" });
       expect(await me.choose(1, "about-1")).toEqual(SAVED);
-      expect(host.record).toEqual({ ...ABOUT, avatar: file("file-1") });
-      expect(await me.open()).toEqual({ cid: "about-2", avatar: "file-1" });
+      expect(host.record).toEqual({ ...ABOUT, avatar: file(picture(1)) });
+      expect(await me.open()).toEqual({ cid: "about-2", avatar: picture(1) });
       expect(await me.remove("about-2")).toEqual(SAVED);
       expect(host.record).toEqual(ABOUT);
     });
@@ -298,9 +311,9 @@ describe("a member's dealings with groups", () => {
       expect(await other.choose(2, theirs.cid)).toEqual(SAVED);
       expect(await me.choose(1, mine.cid)).toEqual(CONFLICT);
       expect(await me.remove(mine.cid)).toEqual(CONFLICT);
-      expect(host).toEqual({ record: { ...ABOUT, avatar: file("file-2") }, version: 2, writes: 1 });
+      expect(host).toEqual({ record: { ...ABOUT, avatar: file(picture(2)) }, version: 2, writes: 1 });
       expect(await me.choose(1, (await me.open()).cid)).toEqual(SAVED);
-      expect(host.record).toEqual({ ...ABOUT, avatar: file("file-1") });
+      expect(host.record).toEqual({ ...ABOUT, avatar: file(picture(1)) });
     });
 
     test("an admin's old tab, one naming no version, and a new name since all conflict; the same choice again is saved", async () => {
@@ -317,7 +330,7 @@ describe("a member's dealings with groups", () => {
       host.version += 1;
       expect(await me.choose(3, shown.cid)).toEqual(CONFLICT);
       expect(host).toEqual({
-        record: { ...ABOUT, displayName: "Riders United", avatar: file("file-1") },
+        record: { ...ABOUT, displayName: "Riders United", avatar: file(picture(1)) },
         version: 3,
         writes: 1,
       });
@@ -339,7 +352,7 @@ describe("a member's dealings with groups", () => {
         refusal: Response.json({ error: "RateLimitExceeded" }, { status: 429 }),
       });
       expect(await limited.choose(1, "about-1")).toEqual({ ok: false, code: "image_limit" });
-      const refused = aboutHost({ ...ABOUT, avatar: file("file-1") }).admin(ME, {
+      const refused = aboutHost({ ...ABOUT, avatar: file(picture(1)) }).admin(ME, {
         refusal: Response.json({ error: "Forbidden" }, { status: 403 }),
       });
       expect(await refused.remove("about-1")).toEqual({ ok: false, failure: "forbidden" });

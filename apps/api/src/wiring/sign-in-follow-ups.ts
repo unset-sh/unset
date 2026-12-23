@@ -1,7 +1,7 @@
 // What a finished sign-in sets going, and what waits until the person has agreed to the terms: until then nothing is
 // written to their PDS and nothing of theirs is shown again, so someone back from a deletion stays closed. None of it
 // can fail the sign-in or the agreement, and only the alert is waited for.
-import type { InboxViewer } from "../modules/notifications/service.ts";
+import type { InboxViewer } from "../modules/notifications/contracts.ts";
 import type { Sessions } from "../libs/auth/index.ts";
 import { INBOX } from "../modules/graph/graph.ts";
 import type { Did } from "../shared/identity/index.ts";

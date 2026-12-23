@@ -21,7 +21,7 @@ import {
   RETIRED_REASONS,
   SECURITY_REASONS,
 } from "../../shared/notifications.ts";
-import type { NoticePermission, NotificationStore, NotificationViewer } from "../../modules/notifications/store.ts";
+import type { NoticePermission, NotificationStore, NotificationViewer } from "../../modules/notifications/contracts.ts";
 import type { Pool } from "./pool.ts";
 import { untilAbort } from "./until-abort.ts";
 

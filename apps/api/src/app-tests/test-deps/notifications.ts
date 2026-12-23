@@ -1,5 +1,5 @@
 // Fakes for the notification inbox and its settings.
-import type { NotificationsPort } from "../../modules/notifications/service.ts";
+import type { NotificationsPort } from "../../modules/notifications/contracts.ts";
 import type { InternalApiDeps } from "../../app.ts";
 import { unused } from "./unused.ts";
 

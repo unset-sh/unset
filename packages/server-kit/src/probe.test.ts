@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, jest, test } from "bun:test";
 import { X509Certificate } from "node:crypto";
-import { CERT_WARN_DAYS, certificateDaysLeft, heartbeat, probeAnswer, watchCertificate } from "./index.ts";
+import { askProbe, CERT_WARN_DAYS, certificateDaysLeft, heartbeat, probeAnswer, watchCertificate } from "./index.ts";
 import { testPki } from "./test-pki.ts";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -16,6 +16,21 @@ beforeAll(() => {
 });
 
 afterAll(() => pki.remove());
+
+describe("askProbe", () => {
+  test("hands_on_what_the_probe_says_also_when_it_cannot_serve", async () => {
+    const answer = probeAnswer(
+      () => Promise.resolve(false),
+      undefined,
+      () => Promise.resolve({ queueAway: 1 }),
+    );
+    const probe = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: answer });
+    const port = Number(probe.port);
+    expect(await askProbe(port)).toEqual({ status: 503, body: { status: "unavailable", queueAway: 1 } });
+    await probe.stop(true);
+    expect(await askProbe(port)).toBeUndefined();
+  });
+});
 
 describe("probeAnswer", () => {
   const at = (path: string, method = "GET") => new Request(`http://127.0.0.1${path}`, { method });

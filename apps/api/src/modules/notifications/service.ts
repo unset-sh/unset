@@ -10,35 +10,8 @@ import {
   parseNotificationIds,
   readSize,
 } from "../../shared/notifications.ts";
-import type { NotificationStore, NotificationViewer } from "./store.ts";
+import type { InboxViewer, NotificationsPort, NotificationStore } from "./contracts.ts";
 import { within } from "../../utils/within.ts";
-
-export type InboxViewer = NotificationViewer & { readonly did: Did };
-
-export type InboxList = {
-  /** Entries wait unlisted: the member's notification settings could not be read yet, so what they hide is not known. */
-  readonly waiting: boolean;
-  readonly entries: readonly Entry[];
-  readonly count: number;
-  readonly more: boolean;
-};
-
-export type NotificationsPort = {
-  /** `after` is the previous page's cursor: an entry id, or absent for the newest page. */
-  list(
-    headers: Headers,
-    limit: number,
-    after?: string,
-  ): Promise<{ ok: true; list: InboxList } | { ok: false; reason: "no_session" }>;
-  markSeen(headers: Headers, upTo: string): Promise<{ ok: true } | { ok: false; reason: "no_session" | "invalid" }>;
-  dismiss(headers: Headers, ids: readonly string[]): Promise<{ ok: true } | { ok: false; reason: "no_session" }>;
-  dismissUpTo(headers: Headers, upTo: string): Promise<{ ok: true } | { ok: false; reason: "no_session" | "invalid" }>;
-  /**
-   * A completed sign-in, recorded for the member's other browsers and named by the browser it came from, coarsely
-   * ("Firefox on macOS"), never its User-Agent or address. Failure is the caller's to log.
-   */
-  recordSignIn(viewer: InboxViewer, userAgent: string | undefined): Promise<void>;
-};
 
 /** How long the inbox waits for a member's name: anyone can put a slow host behind theirs. */
 const NAME_PATIENCE_MS = 2_000;
