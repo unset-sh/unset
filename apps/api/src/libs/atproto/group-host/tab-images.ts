@@ -115,7 +115,8 @@ export function createTabImages(options: TabImagesOptions): TabImages {
       GET_SPACE_BLOB,
       { group, space, repo: group, cid: blobCid(record.image) },
       blobAuth.value,
-    );
+    ).catch(() => undefined);
+    if (file === undefined) return { ok: false, reason: "unavailable" };
     if (file.status >= 500) return { ok: false, reason: "unavailable" };
     if (!file.ok) return { ok: false, reason: "not_found" };
     const bytes = new Uint8Array(await file.arrayBuffer());
@@ -125,27 +126,48 @@ export function createTabImages(options: TabImagesOptions): TabImages {
       : { ok: false, reason: "failed" };
   };
 
+  type May = { readonly kept: Kept; readonly tabs: readonly CommunityTab["tab"][] };
+
   return async (group, rkey, cid, viewer) => {
-    try {
-      const asViewer: Bearer = (lxm) =>
-        viewer === undefined
-          ? Promise.resolve({ ok: false, failure: "forbidden" })
-          : memberServiceAuth(options.pdsCall, options.did, viewer, lxm);
-      // A card on one tab may show a picture kept on another, so every tab the viewer reads is looked in until both the
-      // picture and a card that shows it are found.
-      let kept: Kept | undefined;
-      let shown = false;
-      for (const tab of viewer === undefined ? (["public"] as const) : TAB_NAMES) {
+    // One token for each method serves the whole request: the host decides anew on every call made with it.
+    const tokens = new Map<string, ReturnType<Bearer>>();
+    const asViewer: Bearer = (lxm) => {
+      if (viewer === undefined) return Promise.resolve({ ok: false, failure: "forbidden" });
+      const token = tokens.get(lxm) ?? memberServiceAuth(options.pdsCall, options.did, viewer, lxm);
+      tokens.set(lxm, token);
+      return token;
+    };
+
+    /**
+     * Whether the asker may have the picture now, and from which of `tabs` that shows. A card on one tab may show a
+     * picture kept on another, so each is looked in until both are found.
+     */
+    const mayHave = async (tabs: readonly CommunityTab["tab"][]): Promise<May | Unread> => {
+      let kept: { readonly at: Kept; readonly tab: CommunityTab["tab"] } | undefined;
+      let shownOn: CommunityTab["tab"] | undefined;
+      for (const tab of tabs) {
         const found = await lookIn(group, tab, rkey, cid, tab === "public" ? asUnset : asViewer);
         if (found === "absent") continue;
         if ("ok" in found) return found;
-        kept ??= found.kept;
-        shown ||= found.shown;
-        if (kept !== undefined && shown) return await fileOf(group, kept);
+        if (found.kept !== undefined) kept ??= { at: found.kept, tab };
+        if (found.shown) shownOn ??= tab;
+        if (kept !== undefined && shownOn !== undefined)
+          return { kept: kept.at, tabs: kept.tab === shownOn ? [shownOn] : [kept.tab, shownOn] };
       }
-      // No answer reads as no: "unavailable" here would tell anyone else that the picture is there.
-      const edits = kept !== undefined && viewer !== undefined && (await options.asGroup(viewer, group, kept.space)).ok;
-      return kept !== undefined && edits ? await fileOf(group, kept) : { ok: false, reason: "not_found" };
+      // Asked also when the picture is not there, so that both answers of "not found" take the same work. No answer
+      // reads as no: "unavailable" here would tell anyone else that the picture is there.
+      const space = kept?.at.space ?? tabSpace(group, "public");
+      const edits = viewer !== undefined && (await options.asGroup(viewer, group, space)).ok;
+      return kept !== undefined && edits ? { kept: kept.at, tabs: [kept.tab] } : { ok: false, reason: "not_found" };
+    };
+
+    try {
+      const may = await mayHave(viewer === undefined ? ["public"] : TAB_NAMES);
+      if ("ok" in may) return may;
+      const file = await fileOf(group, may.kept);
+      // Asked again once the file is here, also when it did not come: until then nothing is said of it.
+      const still = await mayHave(may.tabs);
+      return "ok" in still ? still : file;
     } catch {
       return { ok: false, reason: "unavailable" };
     }

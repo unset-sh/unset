@@ -33,6 +33,8 @@ const record = (tab: Tab, repo: string = GROUP) => ({
 });
 
 type Host = {
+  /** Called with each call to the host before it is answered: what changes meanwhile changes here. */
+  before?: (lxm: string, tab: Tab) => void;
   records?: (tab: Tab) => Response;
   file?: (tab: Tab) => Response;
   /** The tab's page and its card, which shows the picture unless said otherwise. */
@@ -89,6 +91,7 @@ function images(host: Host = {}) {
     const lxm = url.pathname.slice("/xrpc/".length);
     const tab = (url.searchParams.get("space") ?? "").split("/").at(-1) as Tab;
     asked.push({ lxm, tab, auth: new Headers(init?.headers).get("authorization"), query: url.searchParams });
+    host.before?.(lxm, tab);
     if (lxm === LIST_RECORDS) {
       if (host.unadmitted?.includes(tab) === true)
         return Response.json({ error: "NotAuthorized", message: "no role" }, { status: 401 });
@@ -109,7 +112,8 @@ function images(host: Host = {}) {
     did: HOST,
     identity,
     pdsCall,
-    asGroup: async (member) => {
+    asGroup: async (member, _group, space) => {
+      asked.push({ lxm: "asGroup", tab: space.split("/").at(-1) as Tab, auth: null, query: new URLSearchParams() });
       if (host.editors === "unavailable") return { ok: false, failure: "host_unreachable" };
       return host.editors?.includes(member) === true
         ? { ok: true, value: {} as never }
@@ -135,9 +139,11 @@ describe("a community tab's picture", () => {
       [LIST_RECORDS, `Bearer unset-${HOST}-${LIST_RECORDS}`],
       [LIST_RECORDS, `Bearer unset-${HOST}-${LIST_RECORDS}`],
       [GET_SPACE_BLOB, `Bearer unset-${HOST}-${GET_SPACE_BLOB}`],
+      // The three again, before it is given.
+      ...Array.from({ length: 3 }, () => [LIST_RECORDS, `Bearer unset-${HOST}-${LIST_RECORDS}`]),
     ]);
     expect(asked[0]?.query.get("uri")).toBe(uriIn("public"));
-    expect(Object.fromEntries(asked.at(-1)?.query ?? [])).toEqual({
+    expect(Object.fromEntries(asked.find(({ lxm }) => lxm === GET_SPACE_BLOB)?.query ?? [])).toEqual({
       group: GROUP,
       space: tabSpace(GROUP, "public"),
       repo: GROUP,
@@ -155,6 +161,7 @@ describe("a community tab's picture", () => {
       `Bearer member-${HOST}-${LIST_RECORDS}`,
       `Bearer member-${HOST}-${LIST_RECORDS}`,
       `Bearer member-${HOST}-${GET_SPACE_BLOB}`,
+      ...Array.from({ length: 3 }, () => `Bearer member-${HOST}-${LIST_RECORDS}`),
     ]);
   });
 
@@ -170,8 +177,10 @@ describe("a community tab's picture", () => {
         Array.from({ length: 3 }, () => [LIST_RECORDS, tab]),
       ),
       [GET_SPACE_BLOB, "admins"],
+      // Only the tab that has it is looked in again.
+      ...Array.from({ length: 3 }, () => [LIST_RECORDS, "admins"]),
     ]);
-    expect(asked.at(-1)?.auth).toBe(`Bearer member-${HOST}-${GET_SPACE_BLOB}`);
+    expect(asked.find(({ lxm }) => lxm === GET_SPACE_BLOB)?.auth).toBe(`Bearer member-${HOST}-${GET_SPACE_BLOB}`);
   });
 
   test("a viewer the host does not let read Members is not_found", async () => {
@@ -269,5 +278,65 @@ describe("a community picture opened by its address", () => {
   test.each(closed)("%s is not found, for a visitor and a member", async (_where, host) => {
     expect(await open(host)).toBe(404);
     expect(await open(host, ME)).toBe(404);
+  });
+
+  describe("while its file is on the way", () => {
+    /** The picture is kept on `kept` and shown by a card on Members; `change` comes just before the file is answered. */
+    const during = (change: (host: Host) => void, kept: Tab = "members", more: Host = {}) => {
+      const host: Host = {
+        records: (tab) => (tab === kept ? Response.json({ records: [record(tab)] }) : notHere()),
+        page: (tab) => (tab === "members" ? pageWith() : { $type: "sh.unset.actor.page", cards: [] }),
+        ...more,
+      };
+      host.before = (lxm) => {
+        if (lxm === GET_SPACE_BLOB) change(host);
+      };
+      return open(host, ME);
+    };
+    const none = { $type: "sh.unset.actor.page", cards: [] };
+
+    test("nothing changes: it is given", async () => {
+      expect(await during(() => undefined)).toBe(200);
+      expect(await during(() => undefined, "public")).toBe(200);
+    });
+
+    test.each<[string, (host: Host) => void]>([
+      ["its card is taken off the page", (host) => (host.page = () => none)],
+      ["its card is kept for fewer people", (host) => (host.page = () => pageWith({ visibility: "only-me" }))],
+      ["its card gets another picture", (host) => (host.card = () => cardWith({ rkey: RKEY, cid: WEBP_CID }))],
+      ["the reader is taken off the community", (host) => (host.unadmitted = ["members", "admins"])],
+      ["the picture is deleted", (host) => (host.records = notHere)],
+    ])("%s: it is not found", async (_what, change) => {
+      expect(await during(change)).toBe(404);
+      expect(await during(change, "public")).toBe(404);
+    });
+
+    test("an editor who may no longer edit is not given one that no card shows", async () => {
+      const editing = { page: () => none, editors: [ME] };
+      expect(await during(() => undefined, "members", editing)).toBe(200);
+      expect(await during((host) => (host.editors = []), "members", editing)).toBe(404);
+    });
+
+    test("a file that does not come is said only to someone who may still have it", async () => {
+      const away = { file: () => new Response(null, { status: 503 }) };
+      expect(await during(() => undefined, "members", away)).toBe(503);
+      expect(await during((host) => (host.page = () => none), "members", away)).toBe(404);
+    });
+
+    test("a host that no longer answers for the card leaves it unavailable", async () => {
+      expect(await during((host) => (host.unread = ["members"]))).toBe(503);
+    });
+  });
+
+  test("one that no card shows takes the same work as one that is not there", async () => {
+    const work = async (records: Host["records"]) => {
+      const { read, asked } = images({
+        page: () => ({ $type: "sh.unset.actor.page", cards: [] }),
+        ...(records === undefined ? {} : { records }),
+      });
+      expect(await read(GROUP, RKEY, VERSION, ME)).toEqual({ ok: false, reason: "not_found" });
+      return asked.map(({ lxm, tab }) => (lxm === "asGroup" ? lxm : `${lxm} ${tab}`)).toSorted();
+    };
+    expect(await work(undefined)).toEqual(await work(notHere));
   });
 });
