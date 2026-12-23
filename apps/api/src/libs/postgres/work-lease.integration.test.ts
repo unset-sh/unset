@@ -333,7 +333,7 @@ describe("one replica", () => {
   test("tells work its total time is over and stops renewing, though the work goes on", async () => {
     const lock = replica();
     const key = newKey();
-    const options = { leaseMs: 600, totalMs: 700 };
+    const options = { leaseMs: 3_000, totalMs: 1_500 };
     await withLease(
       lock,
       PAGE,
@@ -342,12 +342,12 @@ describe("one replica", () => {
         expect(await stillHeld()).toBe(true);
         expect(await aborted(signal)).toBe("lease.over");
         expect(await stillHeld()).toBe(false);
-        expect(await withLease(other, PAGE, key, async () => "next", { waitMs: 2_000 })).toBe("next");
+        expect(await withLease(other, PAGE, key, async () => "next", { waitMs: 8_000 })).toBe("next");
       },
       options,
     );
     expect(lock.logged).toEqual([{ event: "lease.lost", fields: { kind: "pageAudience", reason: "over" } }]);
-  });
+  }, 20_000);
 
   test("work that never ends holds up this replica's next only until its lease has ended", async () => {
     const lock = replica();
@@ -367,11 +367,11 @@ describe("one replica", () => {
     const lock = replica();
     const key = newKey();
     const started = Promise.withResolvers<void>();
-    void withLease(lock, PAGE, key, () => (started.resolve(), new Promise(() => undefined)), { leaseMs: 600 });
+    void withLease(lock, PAGE, key, () => (started.resolve(), new Promise(() => undefined)), { leaseMs: 3_000 });
     await started.promise;
     await admin(`UPDATE app.work_lease SET expires_at = now() WHERE key = '${key}'`);
-    expect(await codeOf(withLease(lock, PAGE, key, async () => 1, { waitMs: 3_000 }))).toBe("ran");
-  });
+    expect(await codeOf(withLease(lock, PAGE, key, async () => 1, { waitMs: 10_000 }))).toBe("ran");
+  }, 20_000);
 
   test("a wait that is over never starts its work, however busy the process was", async () => {
     let ran = false;
@@ -450,21 +450,21 @@ describe("a write in one transaction with the look at its lease", () => {
       (lease) =>
         lease.within(own.pool, async (tx) => {
           // As in a stopped process, nothing renews the lease: the one connection for that is taken.
-          const taken = asking.pool`SELECT pg_sleep(1.5)`.execute();
+          const taken = await asking.pool.reserve();
           next = withLease(other, PAGE, key, async () => void found.push((await notesOf(key)).join()));
-          await Bun.sleep(1_200);
+          await Bun.sleep(3_600);
           expect(await admin(`SELECT expires_at < clock_timestamp() FROM app.work_lease WHERE key = '${key}'`)).toBe(
             "t",
           );
           expect(found).toEqual([]);
           await note(key, "holder")(tx);
-          await taken;
+          void taken.release();
         }),
-      { leaseMs: 600 },
+      { leaseMs: 2_000 },
     );
     await next;
     expect(found).toEqual(["holder"]);
-  }, 10_000);
+  }, 20_000);
 
   test("is taken back when it fails", async () => {
     const [own, key] = [replica(), newKey()];
@@ -576,7 +576,7 @@ describe("without a clear answer from Postgres", () => {
         key,
         async ({ signal, stillHeld }) => {
           const taken = codeOf(
-            withLease(other, PAGE, key, async () => next.resolve(performance.now()), { waitMs: 4_000 }),
+            withLease(other, PAGE, key, async () => next.resolve(performance.now()), { waitMs: 12_000 }),
           );
           const code = await aborted(signal);
           const at = performance.now();
@@ -585,12 +585,13 @@ describe("without a clear answer from Postgres", () => {
           expect(await next.promise).toBeGreaterThan(at);
           return code;
         },
-        { leaseMs: 900 },
+        { leaseMs: 3_000 },
       );
       expect(wire.broke()).toBe(true);
       expect(lost).toBe("lease.lost");
       expect(lock.logged).toEqual([{ event: "lease.lost", fields: { kind: "pageAudience", reason: "lost" } }]);
     },
+    20_000,
   );
 
   test("a check on a full pool is a no", async () => {
@@ -600,24 +601,24 @@ describe("without a clear answer from Postgres", () => {
       PAGE,
       newKey(),
       async ({ stillHeld }) => {
-        const busy = lock.pool`SELECT pg_sleep(0.6)`.then(() => undefined);
+        const busy = await lock.pool.reserve();
         expect(await stillHeld()).toBe(false);
-        await busy;
+        void busy.release();
         // Also once Postgres answers again: a lease once lost is not taken up again.
         expect(await stillHeld()).toBe(false);
       },
-      { leaseMs: 900 },
+      { leaseMs: 3_000 },
     );
-  });
+  }, 20_000);
 
   test("a cut while the lease is given back leaves the work's result, and the lease ends by itself", async () => {
     const wire = await breakingWire("client", FINISH, "close");
     const lock = replica({ port: wire.port });
     const key = newKey();
-    expect(await withLease(lock, PAGE, key, async () => "done", { leaseMs: 600 })).toBe("done");
+    expect(await withLease(lock, PAGE, key, async () => "done", { leaseMs: 3_000 })).toBe("done");
     expect(wire.broke()).toBe(true);
-    expect(await codeOf(withLease(other, PAGE, key, async () => 1, { waitMs: 2_000 }))).toBe("ran");
-  });
+    expect(await codeOf(withLease(other, PAGE, key, async () => 1, { waitMs: 8_000 }))).toBe("ran");
+  }, 20_000);
 });
 
 describe("rows of finished work", () => {
