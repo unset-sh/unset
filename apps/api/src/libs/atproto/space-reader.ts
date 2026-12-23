@@ -309,13 +309,13 @@ export function createSpaceReader(options: SpaceReaderOptions) {
       collection: string,
       left: Allowance = listingAllowance(),
     ): Promise<
-      | { readonly ok: true; readonly records: readonly { rkey: string; value: unknown }[] }
+      | { readonly ok: true; readonly records: readonly { rkey: string; value: unknown; cid: string }[] }
       | { readonly ok: false; readonly reason: Failure }
     > => {
       const sent = asSent(LISTED);
       const opened = open(viewer, space, left, (response) => sent.keep(response));
       if (opened === undefined) return { ok: false, reason: "not_found" };
-      const found: { rkey: string; value: unknown }[] = [];
+      const found: { rkey: string; value: unknown; cid: string }[] = [];
       const signal = AbortSignal.timeout(timeoutMs);
       const query = { repo: repo as string as Repo, collection: collection as Collection };
       try {
@@ -328,7 +328,8 @@ export function createSpaceReader(options: SpaceReaderOptions) {
           (entry) => isRecordVersion(collection, entry),
           left,
         );
-        for await (const page of pages) for (const { rkey, value } of page) found.push({ rkey: rkey as string, value });
+        for await (const page of pages)
+          for (const { rkey, value, cid } of page) found.push({ rkey: rkey as string, value, cid: cid as string });
         return { ok: true, records: found };
       } catch (error) {
         return failed(error);

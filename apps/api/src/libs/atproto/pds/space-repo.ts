@@ -53,6 +53,7 @@ import {
   latestRev,
   publicRecords,
   putMembers,
+  createRecord,
   putRecord,
   readFile,
   readRecord,
@@ -555,6 +556,15 @@ export function createMemberLists(pdsCall: PdsCall, log: Pick<Logger, "warn">) {
  */
 export function createForeignSpaceWrites(pdsCall: PdsCall) {
   return {
+    /** Never over what is there, which counts as written. For a record that is not changed, whose grant has no update. */
+    create: (did: Did, space: string, collection: string, rkey: string, record: Readonly<Record<string, unknown>>) =>
+      pdsCall(context(), did, (_agent, client) => createRecord(client, space, { collection, rkey }, record), {
+        idempotent: true,
+      }).then((result) =>
+        result.kind === "ok"
+          ? { ok: true as const, value: undefined }
+          : { ok: false as const, failure: failureOf(result) },
+      ),
     put: (did: Did, space: string, collection: string, rkey: string, record: Readonly<Record<string, unknown>>) =>
       pdsCall(context(), did, (_agent, client) => putRecord(client, space, { collection, rkey }, record), {
         idempotent: true,
@@ -761,6 +771,8 @@ export const UNSET_RECORD_COLLECTIONS: readonly string[] = [
   sh.unset.chat.keyBackup.$type,
   sh.unset.community.joinForm.$type,
   sh.unset.embed.image.$type,
+  sh.unset.friendship.request.$type,
+  sh.unset.friendship.response.$type,
   sh.unset.gallery.$type,
   sh.unset.graph.answer.$type,
   sh.unset.graph.block.$type,

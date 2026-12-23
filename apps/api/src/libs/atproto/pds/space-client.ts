@@ -59,6 +59,22 @@ export async function putRecord(
   return (await client.xrpc(spaces.putRecord, { ...UNCHECKED, body })).body.cid;
 }
 
+/** Writes one record where there is none; a key that is taken keeps what is there. */
+export async function createRecord(
+  client: Client,
+  space: string,
+  at: RecordKey,
+  record: Readonly<Record<string, unknown>>,
+): Promise<void> {
+  const body = { space, repo: client.assertDid, ...at, record } as lexicons.com.atproto.space.createRecord.$InputBody;
+  try {
+    await client.xrpc(spaces.createRecord, { ...UNCHECKED, body });
+  } catch (error) {
+    // In the method's lexicon; @atproto/pds 0.6.0 answers it with 400 (actor-store/space/transactor.js).
+    if (!isRefusal(error, { names: ["RecordAlreadyExists"], statuses: [400, 409] })) throw error;
+  }
+}
+
 /** Deletes one record; one that is not there is deleted already. */
 export async function deleteRecord(client: Client, space: string, at: RecordKey): Promise<void> {
   const body = { space, repo: client.assertDid, ...at } as lexicons.com.atproto.space.deleteRecord.$InputBody;
