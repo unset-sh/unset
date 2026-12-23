@@ -13,7 +13,15 @@ const utc = (offsetS: number) =>
 
 type Session = { id: string; signedInAt: Date };
 
-function world(options: { passkeys?: number; email?: string; confirmed?: boolean; announceFails?: boolean } = {}) {
+function world(
+  options: {
+    passkeys?: number;
+    email?: string;
+    confirmed?: boolean;
+    announceFails?: boolean;
+    mail?: "failed" | "unanswered";
+  } = {},
+) {
   let clock = START.getTime();
   const now = () => new Date(clock);
   const kept = new Map<string, { value: string; expiresAt: Date }>();
@@ -54,6 +62,7 @@ function world(options: { passkeys?: number; email?: string; confirmed?: boolean
   const announced: { userId: string; sessionId: string }[] = [];
   let announceFails = options.announceFails ?? false;
   const sent: Mail[] = [];
+  const unsent: string[] = [];
   let held = Promise.resolve();
   let lockDown = false;
   const alone = <T>(_userId: string, work: () => Promise<T>): Promise<T> => {
@@ -73,8 +82,9 @@ function world(options: { passkeys?: number; email?: string; confirmed?: boolean
     },
     sendMail: async (mail) => {
       sent.push(mail);
-      return "sent";
+      return options.mail ?? "sent";
     },
+    mailFailed: (warning, result) => void unsent.push(`${warning} ${result}`),
     now,
   });
   return {
@@ -82,6 +92,7 @@ function world(options: { passkeys?: number; email?: string; confirmed?: boolean
     kept,
     announced,
     sent,
+    unsent,
     after: (seconds: number) => void (clock += seconds * 1000),
     signIn: (id: string) => void (session = { id, signedInAt: now() }),
     use: (other: Session) => void (session = other),
@@ -176,6 +187,20 @@ describe("asking to delete without a confirmation", () => {
     ]);
   });
 });
+
+test.each(["failed", "unanswered"] as const)(
+  "a warning the mail server %s keeps the request and its notice, is told of, and is sent only once",
+  async (mail) => {
+    const { requests, announced, sent, unsent } = world({ email: "me@example.com", mail });
+    expect(await requests.request(h)).toMatchObject({ ok: true, created: true });
+    expect(await requests.request(h)).toMatchObject({ ok: true, created: false });
+    expect(announced).toHaveLength(1);
+    expect(await requests.cancel(h)).toBe("ok");
+    await requests.tellDeleted("me@example.com");
+    expect(sent).toHaveLength(2);
+    expect(unsent).toEqual([`requested ${mail}`, `deleted ${mail}`]);
+  },
+);
 
 describe("deleting with a request", () => {
   test("deletion before the wait is refused", async () => {

@@ -25,7 +25,7 @@ export async function deployedGraceMs(service: string): Promise<number> {
   const pod = resources.find(({ kind, metadata }) => kind === "Deployment" && metadata.name === service)?.spec.template
     .spec;
   if (services[service] === undefined || pod === undefined) throw new Error(`${service} is not deployed`);
-  // Docker's default is 10 s (docs.docker.com/reference/compose-file/services, stop_grace_period), Kubernetes' 30 s.
+  // Docker's default is 10 s (docs.docker.com/reference/compose-file/container-spec, stop_grace_period), Kubernetes' 30 s.
   const compose = /^(\d+)s$/.exec(services[service].stop_grace_period ?? "10s")?.[1];
   const pause = pod.containers[0]?.lifecycle?.preStop?.sleep?.seconds ?? 0;
   const seconds = Math.min(Number(compose), (pod.terminationGracePeriodSeconds ?? 30) - pause);

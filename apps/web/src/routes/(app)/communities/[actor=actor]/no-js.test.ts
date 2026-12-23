@@ -25,6 +25,8 @@ const page = (community: object, more: object = {}) =>
         editProblem: null,
         standing: null,
         members: null,
+        membersNext: null,
+        membersEarlier: false,
         problem: null,
         shell: { signedIn: false },
         ...more,
@@ -46,8 +48,9 @@ test("an admin is offered editing, and editing opens the shared editor, saving t
     {
       shell: { signedIn: true },
       self: ME,
-      standing: { status: "member", tabs: ["public", "members"], admits: true },
-      members: [{ did: ME, roles: ["admin"] }],
+      standing: { status: "member", tabs: ["public", "members", "admins"], admits: true },
+      // The hundred shown need not hold them.
+      members: [{ did: "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb", roles: ["member"] }],
     },
   );
   expect(admin).toContain("Edit page");

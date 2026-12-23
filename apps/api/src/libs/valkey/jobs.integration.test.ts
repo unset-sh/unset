@@ -37,6 +37,8 @@ afterAll(async () => {
 afterEach(async () => {
   for (const end of ends.splice(0).toReversed()) await end();
   await wipe();
+  // An app that kept its connections would leave none for the last tests of this file: Postgres has 100 by default.
+  await until(async () => (await connected()) === 0);
 }, 30_000);
 
 /** A database and queue keys of the test's own. */
@@ -53,6 +55,12 @@ async function setUp() {
   };
   prefix = `jobs-test-${crypto.randomUUID()}`;
 }
+
+/** The connections the test's apps have to its database. */
+const connected = async () =>
+  Number(
+    await query(`SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND usename = 'migrator'`),
+  );
 
 /** Every key the queue has, gone, as after a lost volume. */
 const wipe = () => wipeQueue(valkey, prefix);
@@ -300,6 +308,27 @@ test("a job that gave up stays reported after a later success, until its time is
   await Bun.sleep(500);
   expect(await app.exhausted()).toBe(1);
   await until(async () => (await app.exhausted()) === 0);
+}, 60_000);
+
+test("a job that gave up leaves the queue once its time is over, with no other job to push it out", async () => {
+  await setUp();
+  const app = here("a", { attempts: 1, reportMs: 2_000, keepDoneMs: 1_000 });
+  await want("alice", "fail");
+  await ask(app, "alice");
+  await until(() => app.logged("jobs.exhausted").length > 0);
+  expect(await stored()).toContain("alice");
+  await query("DELETE FROM work");
+  await until(async () => !(await stored()).includes("alice"));
+}, 60_000);
+
+test("a job that was done leaves the queue once its time is over, with no other job to push it out", async () => {
+  await setUp();
+  const app = here("a", { keepDoneMs: 2_000 });
+  await want("alice");
+  await ask(app, "alice");
+  await until(() => isDone("alice"));
+  expect(await stored()).toContain("alice");
+  await until(async () => !(await stored()).includes("alice"));
 }, 60_000);
 
 test("a silent queue holds the health answer up for a second at most, and is left out of it", async () => {

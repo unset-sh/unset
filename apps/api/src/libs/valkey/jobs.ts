@@ -26,7 +26,10 @@ export type Job = {
   readonly attempts?: number;
   /**
    * An id names one delivery, not a thing to look at again: asking for it while it waits, runs or is still kept after
-   * it ended (at least 15 minutes) changes nothing. Not a guarantee: a queue that lost its data has forgotten it.
+   * it ended changes nothing. How long it is kept has no guaranteed minimum: a job that was done goes after 15 minutes
+   * or once KEEP_COMPLETED others are done, one that gave up after a day or once KEEP_FAILED others gave up, and a queue
+   * that lost its data has forgotten all. Asked for after that it runs again, as it may after a crash, so an effect that
+   * must not repeat is held off in Postgres.
    */
   readonly once?: boolean;
 };
@@ -61,14 +64,16 @@ type Options = {
   readonly lockMs?: number;
   /** How often a refused request or a queue that lost its data is looked for, besides at each reconnection. */
   readonly restoreEveryMs?: number;
-  /** How long `exhausted` counts a job that gave up. */
+  /** How long a job that gave up is kept, and `exhausted` counts it. */
   readonly reportMs?: number;
+  /** How long a job that was done is kept. */
+  readonly keepDoneMs?: number;
 };
 
 const ATTEMPTS = 5;
 const FIRST_RETRY_MS = 1_000;
-const KEEP_COMPLETED = { age: 15 * 60, count: 120_000 };
-const KEEP_FAILED = { count: 100 };
+const KEEP_COMPLETED = 120_000;
+const KEEP_FAILED = 100;
 const STOP_WITHIN_MS = 5_000;
 /** Longer than BullMQ's longest wait for a job (10 s), so only a connection that went silent is cut. */
 const SILENT_MS = 15_000;
@@ -102,6 +107,7 @@ export function createJobs(options: Options): Jobs {
     lockMs = 30_000,
     restoreEveryMs = 60_000,
     reportMs = 24 * 60 * 60_000,
+    keepDoneMs = 15 * 60_000,
   } = options;
   const connect = (options: object) =>
     new Redis(valkey.url, {
@@ -125,6 +131,7 @@ export function createJobs(options: Options): Jobs {
   const queues: Queue<Data>[] = [];
   const workers: Worker<Data>[] = [];
   const restores: (() => Promise<void>)[] = [];
+  const cleans: (() => Promise<void>)[] = [];
   let away = false;
 
   const restoreAll = async () => {
@@ -143,7 +150,10 @@ export function createJobs(options: Options): Jobs {
     away = false;
     void restoreAll();
   });
-  const timer = setInterval(() => void restoreAll(), restoreEveryMs);
+  const timer = setInterval(() => {
+    void restoreAll();
+    for (const clean of cleans) void clean();
+  }, restoreEveryMs);
   timer.unref();
 
   const start = ({ name, run, sweeps = [], timeoutMs, concurrency = 1, attempts = ATTEMPTS, once = false }: Job) => {
@@ -159,8 +169,8 @@ export function createJobs(options: Options): Jobs {
       defaultJobOptions: {
         attempts,
         backoff: { type: "exponential", delay: FIRST_RETRY_MS },
-        removeOnComplete: KEEP_COMPLETED,
-        removeOnFail: KEEP_FAILED,
+        removeOnComplete: { age: Math.ceil(keepDoneMs / 1_000), count: KEEP_COMPLETED },
+        removeOnFail: { age: Math.ceil(reportMs / 1_000), count: KEEP_FAILED },
       },
     });
     queue.on("error", failed("queue"));
@@ -200,6 +210,20 @@ export function createJobs(options: Options): Jobs {
       } catch (error) {
         missed = true;
         failed("restore")(error);
+      }
+    };
+
+    // A job holds a member's DID, and so does the queue's event for a repeated request, which nothing here reads.
+    // BullMQ 6.9.0 drops an old job only when another of its queue ends (KeepJobs), and an event only once there are
+    // about 10,000, so on a quiet queue both would stay.
+    const clean = async () => {
+      if (producer.status !== "ready") return;
+      try {
+        await queue.clean(keepDoneMs, 0, "completed");
+        await queue.clean(reportMs, 0, "failed");
+        await producer.xtrim(queue.toKey("events"), "MINID", Date.now() - keepDoneMs);
+      } catch (error) {
+        failed("clean")(error);
       }
     };
 
@@ -243,6 +267,7 @@ export function createJobs(options: Options): Jobs {
     queues.push(queue);
     workers.push(worker);
     restores.push(restore);
+    cleans.push(clean);
     void restore();
     return { enqueue };
   };

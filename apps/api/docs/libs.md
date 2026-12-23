@@ -337,6 +337,9 @@ returns after the commit.
   lists the due ones there, by Postgres's clock, and enqueues each.
 - **`concurrency`** is how many runs, each for another id, one API copy has under way: one unless given.
 - **`once`** makes the id one delivery: while its job waits, runs or is kept as finished, asking again changes nothing.
+  No time is guaranteed. A job that was done is kept for 15 minutes or until 120,000 others are done, one that gave up for
+  a day or until 100 others gave up, and a queue that lost its data has forgotten both. After that the same id runs again,
+  so an effect that must not repeat is held off in Postgres.
 - **One run per id at a time,** across API copies. The exception is a worker that lost Valkey for over 30 seconds: another
   takes its job over while the first may still be busy, which is why a run is safe to repeat.
 - **Attempts** count starts, so a job that kills its process stops too. A new request starts a new count: a feature that
@@ -350,7 +353,9 @@ returns after the commit.
   still ask for a job. A plugin event under way to the queue is waited for, as no row holds it.
 
 BullMQ needs [ioredis](https://github.com/redis/ioredis), because Bun's client gives up after about 30 seconds without a
-server. Nothing else uses it. A finished job is kept for 15 minutes, at most 120,000 of them, and the last 100 failed ones.
+server. Nothing else uses it. A finished job is kept for 15 minutes, at most 120,000 of them, and a failed one for a
+day, at most 100 of each kind. Every minute the API removes what is older, the queue's own events too: a job names a
+member, and BullMQ removes an old one only when another ends.
 [`jobs.integration.test.ts`](../src/libs/valkey/jobs.integration.test.ts) holds these rules against a real Valkey and
 Postgres.
 
@@ -673,10 +678,15 @@ flowchart LR
 
 - **The job's id is the event:** its name, its time, the plugin, the installation's version and the member. No permission,
   value or profile text travels in it. `once: true` makes the id one delivery: asking for it again while it waits, runs
-  or is kept as finished adds none.
+  or is kept as finished adds none. That memory is the queue's and [ends](#background-jobs-libsvalkeyjobsts).
 - **A queued event is tried several times and may arrive more than once.** After the fifth start that could not finish it
   is given up, which `jobs.exhausted` logs. A process that stops after the plugin finished, but before the queue noted it,
   leaves the job to run again, so a plugin can see a finished event twice. `docs/plugins.md` tells authors.
+- **A notice is not sent twice for one event,** which is what a member would see of a repeated run. A notice without a
+  `dedupeKey` is stored under the event, its time and its place among the run's notices, and Postgres keeps the first. One
+  with a `dedupeKey` replaces the earlier one, so it stays one entry but is unseen again. A notice the member dismissed
+  before the repeat comes back, as its row is gone. A repeated bookmark is the same record; stored values are the plugin's
+  own to keep right.
 - **An event is for one installation.** The job runs only while the installation still has the version the event was
   raised for. A plugin removed and installed again, or saved with other permissions, never gets an older event.
 - **Permission is read when the job runs,** and every call the plugin makes is checked against the installation the run

@@ -13,7 +13,7 @@ export type ChatNoticePorts = {
   readonly insert: (userId: string, notification: Notification) => Promise<void>;
   readonly provenEmail: (userId: string, provenBy: Date) => Promise<string | null>;
   /** Absent when no mail server is set up. */
-  readonly email?: (to: string, notice: ChatNotice, topic: string) => Promise<"sent" | "failed">;
+  readonly email?: (to: string, notice: ChatNotice, topic: string) => Promise<"sent" | "failed" | "unanswered">;
   readonly emailFailed: (notice: ChatNotice) => void;
   readonly now: () => number;
 };

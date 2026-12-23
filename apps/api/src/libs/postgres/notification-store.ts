@@ -38,6 +38,10 @@ type Row = {
 /** The account an entry is about: a member, or the community whose reason it is (`isCommunityReason`). */
 const aboutOf = ({ about, community }: Notification): string | null => about ?? community ?? null;
 
+/** A plugin's notice under a key it sent before takes the earlier one's place, as a new entry, unless it is sent once. */
+const replacesEarlier = ({ plugin, dedupeKey, once }: Notification): boolean =>
+  plugin !== undefined && dedupeKey !== undefined && once !== true;
+
 const entryOf = (row: Row): Entry | null => {
   if (!(REASONS as readonly string[]).includes(row.reason)) return null;
   const about = row.about === null ? null : parseDid(row.about);
@@ -65,9 +69,7 @@ const rowsOf = (rows: readonly Row[]): Entry[] =>
 /** NotificationStore.insert, inside the caller's transaction. */
 async function insertIn(tx: Tx, userId: string, notification: Notification, sentAt?: Date): Promise<void> {
   const at = sentAt?.toISOString() ?? null;
-  const replaces = notification.plugin !== undefined && notification.dedupeKey !== undefined;
-  // A plugin's notice under a key it sent before takes the earlier one's place, as a new entry.
-  if (replaces)
+  if (replacesEarlier(notification))
     await tx.execute(sql`
             DELETE FROM app.notification
              WHERE user_id = ${userId}::uuid AND dedupe_key = ${notification.dedupeKey ?? null}
@@ -123,7 +125,6 @@ async function insertUnderIn(
   // A plugin's notices are counted by the plugin; one about a member or a community by its reason and them, any
   // other source's by its reason and topic. A transaction-scoped advisory lock on that makes concurrent sends count one after another.
   const source = notification.plugin ?? aboutOf(notification) ?? notification.topic ?? null;
-  const replaces = notification.plugin !== undefined && notification.dedupeKey !== undefined;
   await tx.execute(
     sql`SELECT pg_advisory_xact_lock(hashtextextended(${`${userId}/${notification.reason}/${source ?? ""}`}, 0))`,
   );
@@ -134,8 +135,7 @@ async function insertUnderIn(
              AND created_at > now() - make_interval(hours => ${hours}::int)
         `);
   if ((counted?.sent ?? limit) >= limit) return false;
-  // A plugin's notice under a key it sent before takes the earlier one's place, as a new entry.
-  if (replaces)
+  if (replacesEarlier(notification))
     await tx.execute(sql`
             DELETE FROM app.notification
              WHERE user_id = ${userId}::uuid AND dedupe_key = ${notification.dedupeKey ?? null}

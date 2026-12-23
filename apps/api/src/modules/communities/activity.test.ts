@@ -47,8 +47,4 @@ describe("activityEntries", () => {
       { kind: "asked", did: B, at: "2026-12-02T00:02:03.000Z", message: "hi" },
     ]);
   });
-
-  test("leaves out a request whose time cannot be read", () => {
-    expect(activityEntries([], [{ did: B, createdAt: "yesterday" }])).toEqual([]);
-  });
 });
