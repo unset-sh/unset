@@ -10,6 +10,7 @@ import { createDatabase, type Database } from "../libs/postgres/create.ts";
 import { LockNamespace, queuesFor, takePlace } from "../libs/postgres/lock.ts";
 import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
 import { parseTarget } from "../modules/bookmarks/targets.ts";
+import { createLogger } from "../shared/log/index.ts";
 import { CHANGE_MS, changeTime, inChangeTime } from "../shared/change-time.ts";
 import type { Did } from "../shared/identity/index.ts";
 import { wireBookmarks } from "./bookmarks.ts";
@@ -89,7 +90,7 @@ const noAnswer = (init: RequestInit) =>
   });
 
 /** One copy of the API, as far as a member's graph, preferences and bookmarks go. */
-function api(ignore = () => Promise.resolve(true)) {
+function api(ignore = () => Promise.resolve(true), log = silent) {
   const { pdsCall } = createPdsCall({
     client: {
       restore: async (did) =>
@@ -107,7 +108,7 @@ function api(ignore = () => Promise.resolve(true)) {
   const stores = {
     ...database,
     config: { WEB_ORIGIN: "http://127.0.0.1:8080", SIGN_UP_SERVER: OURS },
-    log: silent,
+    log,
     pdsCall,
     guard: createNetGuard({ internalHosts: [], allowLoopback: false, commit: "a".repeat(40) }),
     queueValkey: undefined,
@@ -329,6 +330,20 @@ test("members who follow people on servers that never answer keep nobody else fr
   for (const { answer } of others) expect(answer).toMatchObject(DONE);
   expect(Math.max(...others.map(({ ms }) => ms))).toBeLessThan(SOON_MS);
 }, 90_000);
+
+test("a look at whether an account is active that fails is logged, without naming anybody", async () => {
+  const lines: string[] = [];
+  const log = createLogger({ service: "api", commit: "test", env: "test", write: (line) => void lines.push(line) });
+  const on = api(undefined, log);
+  await postgres.sql(name, "ALTER TABLE appview.account RENAME TO account_away");
+  try {
+    expect((await on.graph.ask(ME, FRIEND, "follow")).ok).toBe(false);
+  } finally {
+    await postgres.sql(name, "ALTER TABLE appview.account_away RENAME TO account");
+  }
+  expect(lines.join()).toContain("graph.account_check_failed");
+  for (const did of [ME, FRIEND]) expect(lines.join()).not.toContain(did);
+});
 
 type Ends = (on: ReturnType<typeof api>, me: Did, other: Did) => Promise<unknown>;
 const unfriends: Ends = (on, me, other) => on.graph.end(me, other, "friend");

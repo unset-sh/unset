@@ -226,6 +226,8 @@ export function createContext(ports: GraphPorts): Context {
     const shut = await shutOut(to, about);
     // An earlier try may have told it, and could not see then that it had to be taken back.
     if (shut === true) return kept ? untold() : "kept_back";
+    // The port logs its own failure.
+    // ast-grep-ignore: no-silent-catch
     const active = await ports.active(about).catch(() => undefined);
     if (active === false) return "kept_back";
     if (shut === undefined || active === undefined) return "not_now";

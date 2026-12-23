@@ -116,7 +116,7 @@ export function wireGraph(deps: GraphDeps, chatBlocks: ChatAccounts["chatBlocks"
     reader: spaceReader,
     ended: createAccessEnded(pool),
     isMember: (did) => createMembers(pool).has(did),
-    active: createInactiveAccounts(pool).active,
+    active: warnOnFailure(log, "graph.account_check_failed", createInactiveAccounts(pool).active),
     ...graphNotices({ log, memberUser, identity, settings: notificationSettings, store: notificationStore }),
     pending: warnOnFailure(log, "graph.pending_failed", changed),
     ahead,
