@@ -31,6 +31,8 @@ function world(
     signedIn?: boolean;
     /** What the authorizer answers about reading the page itself; as `signedIn` unless given. */
     page?: Decision;
+    /** The owner's private page as it lists its cards now; null when it cannot be read. */
+    listed?: readonly (readonly [Visibility, PublicCard])[] | null;
   } = {},
 ) {
   const reads: string[] = [];
@@ -45,12 +47,13 @@ function world(
       mayRead: (principal, owner) => authorizer.may(principal, "read", ownProfile(owner)),
     },
     privatePages: {
-      read: async (_owner, keep) => ({
-        ok: true,
-        cards: privateCards
+      read: async (_owner, keep) => {
+        if (options.listed === null) return { ok: false };
+        const cards = (options.listed ?? privateCards)
           .filter(([visibility, card]) => keep({ uri: card.sourceUri ?? "", rkey: visibility, visibility }))
-          .map(([, card]) => card),
-      }),
+          .map(([, card]) => card);
+        return { ok: true, cards };
+      },
     },
     graph: {
       safety: async () => ({ ok: true, value: { blocked: options.blocked ?? false, muted: false } }),
@@ -169,6 +172,31 @@ describe("cumulative audience reads", () => {
     expect(await world({ friend: "accepted", signedIn: true }).seen()).toMatchObject({
       ok: true,
       cards: [PUBLIC, FOLLOWER, FRIEND, SIGNED],
+    });
+  });
+
+  describe("on a public page, a copy left behind by a change in another app", () => {
+    const friend = (listed: readonly (readonly [Visibility, PublicCard])[] | null) =>
+      world({ friend: "accepted", signedIn: true, listed }).seen();
+
+    test("is not shown to those its card is no longer for", async () => {
+      for (const level of ["chosen", "only-me"] as const)
+        expect(
+          await friend([
+            ["followers", FOLLOWER],
+            [level, FRIEND],
+          ]),
+        ).toEqual({ ok: true, cards: [PUBLIC, FOLLOWER] });
+    });
+
+    test("is not shown once its card is gone", async () => {
+      expect(await friend([["friends", FRIEND]])).toEqual({ ok: true, cards: [PUBLIC, FRIEND] });
+      expect(await friend([])).toEqual({ ok: true, cards: [PUBLIC] });
+    });
+
+    test("is still shown to those its card is for, and while the private page cannot be read", async () => {
+      expect(await friend(privateCards)).toMatchObject({ cards: [PUBLIC, FOLLOWER, FRIEND, SIGNED] });
+      expect(await friend(null)).toEqual({ ok: true, cards: [PUBLIC, FOLLOWER, FRIEND] });
     });
   });
 
