@@ -229,8 +229,7 @@ describe("a sign-in that is not stored leaves the old one working", () => {
     });
     void dead.finish(await dead.start(), "second").catch(() => undefined);
     await reached.promise;
-    await sql(`SELECT pg_terminate_backend(pid) FROM pg_locks WHERE locktype = 'advisory' AND pid <> pg_backend_pid()`);
-    await sql(END_LEASES);
+    await gone();
     expect(await api.works()).toBe("ok");
     // The one it had just made, whose token reached nobody.
     expect(await sessions()).toEqual(["first", "second"]);
@@ -252,7 +251,9 @@ function dies(at: "before" | "after") {
 }
 /** The process that stopped is gone: its connections go, and its leases run out. */
 const gone = async () => {
-  await sql(`SELECT pg_terminate_backend(pid) FROM pg_locks WHERE locktype = 'advisory' AND pid <> pg_backend_pid()`);
+  // Other test files run on this Postgres server, each in a database of its own.
+  await sql(`SELECT pg_terminate_backend(pid) FROM pg_locks WHERE locktype = 'advisory' AND pid <> pg_backend_pid()
+    AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`);
   await sql(END_LEASES);
 };
 
