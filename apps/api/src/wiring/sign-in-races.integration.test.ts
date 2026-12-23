@@ -75,7 +75,7 @@ async function replica(beforeStoring: () => Promise<void> = () => Promise.resolv
   const watched = Object.assign((strings: TemplateStringsArray, ...values: unknown[]) => pool(strings, ...values), {
     async unsafe(text: string, params: unknown[]) {
       if (/^\s*(insert into|with.*update) "app"\."oauth_session"/is.test(text)) await beforeStoring();
-      return pool.unsafe(text, params);
+      return (await pool.unsafe(text, params)) as unknown;
     },
     begin: pool.begin.bind(pool),
     options: pool.options,
