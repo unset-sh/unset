@@ -13,7 +13,7 @@ import type { AudiencePagesPort, OwnerPage, PrivatePagesPort, SeenCards } from "
 export type VisibleCardsDeps = {
   readonly privatePages: PrivatePagesPort;
   readonly authorizer: Pick<Authorizer, "may">;
-  readonly publicPages: Pick<PublicPages, "mayOpen" | "mayRead">;
+  readonly publicPages: Pick<PublicPages, "mayOpen" | "mayRead" | "readsAs">;
   readonly audiencePages: AudiencePagesPort;
   readonly graph: Pick<GraphPort, "safety" | "side" | "sync" | "access">;
   readonly narrowings: Pick<Narrowings, "of">;
@@ -79,8 +79,19 @@ export function createVisibleCards({
   const publicCards = async (owner: Did, page: OwnerPage): Promise<SeenCards> =>
     refusal(await publicPages.mayRead(principalOf(null), owner, "public")) ?? { ok: true, cards: page.cards };
 
-  /** The cards `viewer` (null for a visitor) sees on `owner`'s main page. */
+  /**
+   * The cards `viewer` (null for a visitor) sees on `owner`'s main page. A member whose account is inactive sees what a
+   * visitor does, also where the space's host would still let them in.
+   */
   async function seen(viewer: Did | null, owner: Did, page: OwnerPage): Promise<SeenCards> {
+    if (viewer === null || viewer === owner) return seenBy(viewer, owner, page);
+    const reads = await publicPages.readsAs(viewer);
+    if (reads !== "unknown") return seenBy(reads === "member" ? viewer : null, owner, page);
+    const shown = await seenBy(viewer, owner, page);
+    return shown.ok && !shown.restricted ? { ok: false, reason: "authorization_unavailable" } : shown;
+  }
+
+  async function seenBy(viewer: Did | null, owner: Did, page: OwnerPage): Promise<SeenCards> {
     const { visibility } = page;
     const isOwner = viewer === owner;
     const principal = principalOf(viewer === null ? null : { did: viewer });

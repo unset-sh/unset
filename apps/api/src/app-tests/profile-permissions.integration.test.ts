@@ -7,6 +7,7 @@ import { type Authorizer, principalOf, type ProfileVisibility } from "../shared/
 import { createPublicPages, type PublicPages } from "../shared/authz/public-page.ts";
 import { type Did, parseDid } from "../shared/identity/index.ts";
 import { asUser } from "../shared/identity/test-user.ts";
+import { routeAuthz } from "../shared/http/route-guards.ts";
 import type { CardRepo } from "../shared/documents/card-repo.ts";
 import { setCardVisibility } from "../modules/page/card-visibility.ts";
 import { CARD_COLLECTION, type CardRef, publicPage, type PublicRecordRead } from "../shared/documents/public-page.ts";
@@ -42,6 +43,7 @@ import { createNotifications } from "../modules/notifications/service.ts";
 import { createLogger } from "../shared/log/index.ts";
 import { internalApi } from "../app.ts";
 import { testDeps, WEB_ORIGIN } from "./test-deps/index.ts";
+import { sampleOf } from "./test-deps/route-samples.ts";
 
 const did = (name: string) => parseDid(`did:plc:${name.padEnd(24, "a")}`) as Did;
 
@@ -64,16 +66,21 @@ const REVOKED = did("revoked");
 /** The hosts still let them into both spaces, but their own side of both relationships has ended. */
 const ENDED = did("ended");
 
+/**
+ * Inactive accounts, by the status the index holds. Their records are in the index, their PDS still serves them, and
+ * the owners' spaces would still let them in.
+ */
+const INACTIVE = { suspended: did("suspended"), deactivated: did("deactivated") } as const;
 /** Whom the owners' space hosts let in. */
 const ADMITTED: Record<Audience, readonly Did[]> = {
-  followers: [VIEWERS.follower, VIEWERS.blocked, ENDED],
-  friends: [VIEWERS.friend, VIEWERS.blocked, ENDED],
-  chosen: [VIEWERS.chosen, VIEWERS.blocked],
+  followers: [VIEWERS.follower, VIEWERS.blocked, ENDED, ...Object.values(INACTIVE)],
+  friends: [VIEWERS.friend, VIEWERS.blocked, ENDED, ...Object.values(INACTIVE)],
+  chosen: [VIEWERS.chosen, VIEWERS.blocked, ...Object.values(INACTIVE)],
 };
 /** Whose own side of the relationship says accepted. */
 const ACCEPTED: Record<"follow" | "friend", readonly Did[]> = {
-  follow: [VIEWERS.follower, VIEWERS.blocked, REVOKED],
-  friend: [VIEWERS.friend, VIEWERS.blocked, REVOKED],
+  follow: [VIEWERS.follower, VIEWERS.blocked, REVOKED, ...Object.values(INACTIVE)],
+  friend: [VIEWERS.friend, VIEWERS.blocked, REVOKED, ...Object.values(INACTIVE)],
 };
 
 const NOTHING = "restricted";
@@ -203,8 +210,6 @@ const RETURNED = {
   friends: did("backfriend"),
   chosen: did("backchosen"),
 } as const;
-/** Inactive accounts, by the status the index holds. Their records are in the index, and their PDS still serves them. */
-const INACTIVE = { suspended: did("suspended"), deactivated: did("deactivated") } as const;
 /** Public pages for which the authorizer holds a stricter level, or none, as while a narrowing is under way. */
 const STRICTER = {
   "owner-only": did("strictowner"),
@@ -838,6 +843,9 @@ describe("cards the public repo holds for fewer people", () => {
   });
 });
 
+/** Chat's own routes, which ask the member's account themselves. */
+const CHAT = /\/chat\b/;
+
 describe("an account its host does not serve", () => {
   beforeAll(async () => {
     for (const [status, owner] of Object.entries(INACTIVE)) {
@@ -866,6 +874,42 @@ describe("an account its host does not serve", () => {
       tokens.set(owner, await members.signIn(owner));
       expect(await seen(owner, owner)).toEqual(["public"]);
     }
+  });
+
+  test("signed in, they change nothing but their account, and leave a community", async () => {
+    const app = api();
+    for (const owner of Object.values(INACTIVE)) {
+      tokens.set(owner, await members.signIn(owner));
+      const authorization = `Bearer ${tokens.get(owner)}`;
+      const open: string[] = [];
+      for (const [route, policy] of Object.entries(routeAuthz(app))) {
+        const [method = "", path = ""] = route.split(" ");
+        if (policy === "public" || method === "GET" || CHAT.test(path)) continue;
+        const { path: sample, init } = sampleOf(route);
+        const headers = { ...init.headers, authorization };
+        const response = await app.handle(new Request(`http://backend${sample}`, { ...init, headers }));
+        if (response.status !== 403) open.push(typeof policy === "object" ? policy.resource : route);
+      }
+      expect([...new Set(open)].toSorted()).toEqual([
+        "DELETE /me/communities/:actor",
+        "POST /auth/sign-out",
+        "POST /me/email/check",
+        "POST /me/link-previews",
+        "POST /me/plugins/:name/invoke",
+        "PUT /me/legal",
+        "account",
+      ]);
+    }
+  });
+
+  test("signed in, they see of another member's page what a visitor sees", async () => {
+    for (const reader of Object.values(INACTIVE)) tokens.set(reader, await members.signIn(reader));
+    for (const reader of Object.values(INACTIVE))
+      for (const level of LEVELS)
+        expect({ level, sees: await seen(OWNERS[level], reader) }).toEqual({
+          level,
+          sees: await seen(OWNERS[level], null),
+        });
   });
 
   test("they are in no people search, and have no bare page once their records are gone", async () => {

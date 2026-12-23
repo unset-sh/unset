@@ -23,6 +23,7 @@ import {
   SaveSettingsBody,
   SettingsBody,
   SettingsRefused,
+  SettingsSaveUnavailable,
   SettingsUnavailable,
   UiBody,
 } from "./model.ts";
@@ -244,7 +245,7 @@ export function plugin({ sessions, authorizer, passkeys, plugins, pluginsWhenOff
     .put(
       "/me/plugins/:name/settings",
       {
-        caller: true,
+        authz: { resource: "profile", action: "update" },
         params: PluginParams,
         parse: "json",
         body: SaveSettingsBody,
@@ -253,7 +254,7 @@ export function plugin({ sessions, authorizer, passkeys, plugins, pluginsWhenOff
           401: Refused[401],
           403: Refused[403],
           404: Refused[404],
-          503: SettingsUnavailable,
+          503: SettingsSaveUnavailable,
           ...ALWAYS,
           400: SettingsRefused,
           409: InstallationChanged,

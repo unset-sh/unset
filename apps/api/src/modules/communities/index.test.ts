@@ -114,6 +114,9 @@ describe("communities anyone can find", () => {
   });
 });
 
+/** What the authorizer answers a member about their own writes. */
+const ownWrites = { may: () => Promise.resolve("allow" as const) };
+
 describe("a member and their communities", () => {
   const ME = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;
   const GROUP = parseDid("did:plc:cccccccccccccccccccccccc") as Did;
@@ -139,6 +142,7 @@ describe("a member and their communities", () => {
     const app = internalApi(
       testDeps({
         sessions: signedIn,
+        authorizer: ownWrites,
         membership: membership({
           communitiesOf: async (member) => {
             asked.push(member);
@@ -195,6 +199,7 @@ describe("a member and their communities", () => {
     const app = internalApi(
       testDeps({
         sessions: signedIn,
+        authorizer: ownWrites,
         communities: riders,
         membership: membership({
           standing: async () => ({
@@ -227,6 +232,7 @@ describe("a member and their communities", () => {
     const app = internalApi(
       testDeps({
         sessions: signedIn,
+        authorizer: ownWrites,
         communities: riders,
         membership: membership({
           standing: async () => ({
@@ -275,6 +281,7 @@ describe("a member and their communities", () => {
     const app = internalApi(
       testDeps({
         sessions: signedIn,
+        authorizer: ownWrites,
         communities: riders,
         membership: membership({
           standing: async () => ({
@@ -321,7 +328,7 @@ describe("a member and their communities", () => {
       rules: [{ title: "Be kind" }],
       questions: ["Why join?"],
     });
-    const app = internalApi(testDeps({ sessions: signedIn, communities: riders, joinForms }));
+    const app = internalApi(testDeps({ sessions: signedIn, authorizer: ownWrites, communities: riders, joinForms }));
     const save = (target: ReturnType<typeof internalApi>, body: unknown) =>
       target.handle(
         new Request("http://backend/communities/riders.c.unset.test/join-form", {
@@ -367,6 +374,7 @@ describe("a member and their communities", () => {
       const app = internalApi(
         testDeps({
           sessions: signedIn,
+          authorizer: ownWrites,
           communities: riders,
           membership: membership({
             standing: async () => ({
@@ -388,6 +396,7 @@ describe("a member and their communities", () => {
     const app = internalApi(
       testDeps({
         sessions: signedIn,
+        authorizer: ownWrites,
         communities: riders,
         membership: membership({
           leave: async () => (lastAdmin ? { ok: false, failure: "last_admin" } : { ok: true, value: null }),
@@ -406,6 +415,7 @@ describe("a member and their communities", () => {
     const app = internalApi(
       testDeps({
         sessions: signedIn,
+        authorizer: ownWrites,
         communities: riders,
         membership: membership({
           members: async (_member, _group, from) =>
@@ -435,6 +445,7 @@ describe("a member and their communities", () => {
     const app = internalApi(
       testDeps({
         sessions: signedIn,
+        authorizer: ownWrites,
         communities: riders,
         membership: membership({
           answer: async (member, group, requester, admit) => {
@@ -462,6 +473,7 @@ describe("a member and their communities", () => {
     const app = internalApi(
       testDeps({
         sessions: signedIn,
+        authorizer: ownWrites,
         communities: riders,
         membership: membership({
           standing: async () => ({
@@ -498,6 +510,7 @@ describe("a member and their communities", () => {
     const app = internalApi(
       testDeps({
         sessions: signedIn,
+        authorizer: ownWrites,
         communities: riders,
         membership: membership({ leave: async () => ({ ok: true, value: null }) }),
         notices: createCommunityNotices({
@@ -523,6 +536,7 @@ describe("a member and their communities", () => {
     const app = internalApi(
       testDeps({
         sessions: signedIn,
+        authorizer: ownWrites,
         communities: riders,
         membership: membership({
           joined: async () =>
@@ -577,6 +591,7 @@ describe("a member and their communities", () => {
     const app = internalApi(
       testDeps({
         sessions: signedIn,
+        authorizer: ownWrites,
         communities: riders,
         // The slow one's name never comes: anyone can put a host that hangs behind theirs.
         memberHandle: (did) => {
@@ -631,6 +646,7 @@ describe("a member and their communities", () => {
     const app = internalApi(
       testDeps({
         sessions: signedIn,
+        authorizer: ownWrites,
         communities: riders,
         membership: membership({
           joined: async () => ({ ok: false, failure: "host_unreachable" }),
@@ -647,6 +663,7 @@ describe("a member and their communities", () => {
     const app = internalApi(
       testDeps({
         sessions: signedIn,
+        authorizer: ownWrites,
         communities: riders,
         membership: membership({
           joined: async () => ({
@@ -670,6 +687,7 @@ describe("a member and their communities", () => {
     const app = internalApi(
       testDeps({
         sessions: signedIn,
+        authorizer: ownWrites,
         communities: riders,
         membership: membership({
           joined: async () => ({
@@ -709,6 +727,7 @@ describe("a member and their communities", () => {
     const app = internalApi(
       testDeps({
         sessions: signedIn,
+        authorizer: ownWrites,
         communities: riders,
         images: {
           draft: async (did, id) => (did === ME && id === DRAFT_ID ? { webp: WEBP, width: 1, height: 1 } : undefined),
@@ -764,6 +783,7 @@ describe("a member and their communities", () => {
     const app = internalApi(
       testDeps({
         sessions: signedIn,
+        authorizer: ownWrites,
         communities: riders,
         tabLease: {
           run: (name, save) => {
@@ -798,6 +818,7 @@ describe("a member and their communities", () => {
     const app = internalApi(
       testDeps({
         sessions: signedIn,
+        authorizer: ownWrites,
         communities: riders,
         membership: membership({
           setJoinPolicy: async (member, group, joinPolicy) => {
@@ -831,6 +852,7 @@ describe("a member and their communities", () => {
     const unknown = internalApi(
       testDeps({
         sessions: signedIn,
+        authorizer: ownWrites,
         communities: async () => ({ ok: false, reason: "not_found" }),
       }),
     );
@@ -838,6 +860,7 @@ describe("a member and their communities", () => {
     const none = internalApi(
       testDeps({
         sessions: signedIn,
+        authorizer: ownWrites,
         communities: undefined,
         membership: undefined,
       }),
@@ -870,7 +893,7 @@ describe("a member and their communities", () => {
     expect(await open.json()).toEqual({
       cards: [{ kind: "text", text: "Welcome." }],
     });
-    const member = internalApi(testDeps({ sessions: signedIn, communities: riders, tabs }));
+    const member = internalApi(testDeps({ sessions: signedIn, authorizer: ownWrites, communities: riders, tabs }));
     expect((await call(member, "GET", "/communities/riders.c.unset.test/tabs/members")).status).toBe(200);
     expect((await call(member, "GET", "/communities/riders.c.unset.test/tabs/admins")).status).toBe(200);
     expect((await call(member, "GET", "/communities/riders.c.unset.test/tabs/owners")).status).toBe(422);
@@ -885,6 +908,7 @@ describe("a member and their communities", () => {
     const app = internalApi(
       testDeps({
         sessions: signedIn,
+        authorizer: ownWrites,
         communities: riders,
         tabs: async () => ({ ok: false, failure: "forbidden" }),
       }),
@@ -923,6 +947,7 @@ describe("a member and their communities", () => {
     const app = internalApi(
       testDeps({
         sessions: signedIn,
+        authorizer: ownWrites,
         communities: riders,
         tabStore: async (member, group, tab) => {
           asked.push([member, group, tab]);
@@ -977,6 +1002,7 @@ describe("a member and their communities", () => {
     const app = internalApi(
       testDeps({
         sessions: signedIn,
+        authorizer: ownWrites,
         communities: riders,
         tabStore: async () => ({ ok: true, value: repo }),
         images: {
@@ -1045,6 +1071,7 @@ describe("a member and their communities", () => {
     const app = internalApi(
       testDeps({
         sessions: signedIn,
+        authorizer: ownWrites,
         communities: riders,
         tabStore: async (_member, _group, tab) =>
           tab === "public" ? { ok: true, value: repo } : { ok: false, failure: "forbidden" },

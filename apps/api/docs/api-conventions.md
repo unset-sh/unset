@@ -281,6 +281,8 @@ profile; the rest need only a session or are public by design.
   has none; the server checks its own tokens and signatures, and the MCP endpoint answers only a verified access
   token. Allowing an agent changes what it may read of the member's data, so describing and answering a request need
   `manage_security` on the caller's own account.
+- **Communities:** changing one, joining it or answering for it takes `update` on the caller's own profile, and the
+  community's host decides the rest. Leaving one needs only a session.
 - **Chat:** any member with chat can be sent a request, whatever their page privacy and whether they blocked the
   caller. A blocked person's request stays pending, as Synapse's ignore keeps it, so they are never told. The contact
   lookup answers one 404 for every way it can fail, so it never tells a stranger from a member without chat. The door
