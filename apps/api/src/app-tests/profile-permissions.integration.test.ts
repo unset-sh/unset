@@ -848,11 +848,14 @@ describe("the pages search engines are told of", () => {
     const optedIn = [
       ...Object.values(OWNERS),
       ...Object.values(STRICTER),
-      ...[NO_LEVEL, UNOWNED, OUTSIDER, ERASED, ERASED_LATE],
+      ...[NO_LEVEL, UNOWNED, OUTSIDER],
     ];
     const store = createDiscoverabilityStore(pool);
     for (const owner of optedIn)
       await store.save(owner, { searchEngines: true, aiSearch: false, title: "", description: "" });
+    // The store saves none for an erased member; one left behind is still not listed.
+    for (const owner of [ERASED, ERASED_LATE])
+      await sql.run(`INSERT INTO app.discoverability (did, search_engines, ai_search) VALUES ('${owner}', true, false)`);
     const listed = async (by: Decider, authorizer?: true) => {
       const { publicPages } = deciders[by][authorizer ? "down" : "up"];
       const discoverability = createDiscoverability({

@@ -15,8 +15,7 @@ export function createMembers(pool: Pool): MembersPort {
     },
     async standing(did) {
       const [row] = (await pool`
-        SELECT EXISTS (SELECT 1 FROM app.erased_member WHERE did = ${did})
-            OR EXISTS (SELECT 1 FROM app.erasure_pending WHERE did = ${did}) AS erased,
+        SELECT EXISTS (SELECT 1 FROM app.account_leaving WHERE did = ${did}) AS erased,
           EXISTS (SELECT 1 FROM appview.account WHERE did = ${did} AND NOT active) AS inactive,
           EXISTS (SELECT 1 FROM app.oauth_session WHERE did = ${did})
             OR EXISTS (SELECT 1 FROM app.chat_account WHERE did = ${did})

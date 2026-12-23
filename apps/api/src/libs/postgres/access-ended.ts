@@ -265,8 +265,7 @@ async function standing(
     SELECT
       (SELECT coalesce(string_agg(version::text, ' ' ORDER BY did), '') FROM app.page_narrowing
         WHERE did = ANY(${dids}::text[]) AND card = ${ENDED}) AS since,
-      EXISTS (SELECT 1 FROM app.erased_member WHERE did = ANY(${dids}::text[]))
-        OR EXISTS (SELECT 1 FROM app.erasure_pending WHERE did = ANY(${dids}::text[])) AS erased,
+      EXISTS (SELECT 1 FROM app.account_leaving WHERE did = ANY(${dids}::text[])) AS erased,
       (SELECT state FROM app.access_ended WHERE actor = ${one} AND other = ${other}
           AND action = ${note?.action ?? null}::text AND version = ${note?.version ?? null}::uuid) AS note`) as {
     since: string;
@@ -280,8 +279,7 @@ async function standing(
 /** Whether the account of any of `dids` is erased, or being erased. */
 async function isErased(sql: Pool, dids: readonly Did[]): Promise<boolean> {
   const [row] = (await sql`
-    SELECT EXISTS (SELECT 1 FROM app.erased_member WHERE did = ANY(${dids}::text[]))
-        OR EXISTS (SELECT 1 FROM app.erasure_pending WHERE did = ANY(${dids}::text[])) AS erased`) as {
+    SELECT EXISTS (SELECT 1 FROM app.account_leaving WHERE did = ANY(${dids}::text[])) AS erased`) as {
     erased: boolean;
   }[];
   return row?.erased !== false;

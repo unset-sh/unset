@@ -208,7 +208,9 @@ const left = async ({ into }: Write, userId: string) => {
 const within = (tx: Pool): Pool =>
   new Proxy(tx, {
     get: (target, key) =>
-      key === "begin" ? (work: (sql: Pool) => Promise<unknown>) => work(target) : Reflect.get(target, key, target),
+      key === "begin"
+        ? (work: (sql: Pool) => Promise<unknown>) => work(target)
+        : (Reflect.get(target, key, target) as unknown),
   });
 /** Until `work` is over, or waits for the member's lock. */
 async function settledOrWaiting(work: Promise<unknown>) {
@@ -235,7 +237,7 @@ describe.each(WRITES)("$name", (each) => {
     await each.before?.(userId);
     let erased: Promise<unknown> | undefined;
     await poolOf(each).begin(async (tx) => {
-      await each.write(within(tx as unknown as Pool), userId);
+      await each.write(within(tx), userId);
       erased = createMemberRows(backend).forget(memberOf(userId));
       await settledOrWaiting(erased);
     });
@@ -248,7 +250,7 @@ describe.each(WRITES)("$name", (each) => {
     await each.before?.(userId);
     let written: Promise<unknown> | undefined;
     await backend.begin(async (tx) => {
-      await createMemberRows(within(tx as unknown as Pool)).forget(memberOf(userId));
+      await createMemberRows(within(tx)).forget(memberOf(userId));
       written = refusable(each.write(poolOf(each), userId));
       await settledOrWaiting(written);
     });
@@ -277,7 +279,8 @@ test("every column that names a member is one of these writes, or is kept clean 
        AND (c.domain_name = 'did' OR c.column_name IN ('did', 'user_id', 'session_id'))
      ORDER BY 1`);
   const otherwise: Record<string, string> = {
-    "app.chat_account.did": "drawn at the sign-in that ends an erasure, whose lock keeps the erasure away",
+    "app.chat_account.did":
+      "drawn at a sign-in, whose lock keeps the erasure away; a draw by a ticket or the sweep is not kept from one yet",
     "app.chat_session_end.session_id": "a session that no longer exists, deleted once the door ends it",
     "app.erased_member.did": "what erasure keeps",
     "app.erasure_pending.did": "erasure's own record",

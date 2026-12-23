@@ -28,8 +28,7 @@ export function createAppviewIndex(pool: Pool) {
   async function readAll(did: string, collection: string, rkeys: readonly string[]): Promise<readonly IndexRead[]> {
     try {
       const rows = (await pool`
-        SELECT EXISTS (SELECT 1 FROM app.erased_member WHERE did = ${did})
-            OR EXISTS (SELECT 1 FROM app.erasure_pending WHERE did = ${did})
+        SELECT EXISTS (SELECT 1 FROM app.account_leaving WHERE did = ${did})
             OR EXISTS (SELECT 1 FROM appview.account WHERE did = ${did} AND NOT active) AS hidden,
           r.did IS NOT NULL AS found, r.value, r.cid, r.rev
         FROM unnest(${rkeys}::text[]) WITH ORDINALITY AS asked (rkey, place) LEFT JOIN appview.record r
@@ -57,8 +56,7 @@ export function createAppviewIndex(pool: Pool) {
     async standing(did: string): Promise<Standing> {
       try {
         const [row] = (await pool`
-          SELECT EXISTS (SELECT 1 FROM app.erased_member WHERE did = ${did})
-              OR EXISTS (SELECT 1 FROM app.erasure_pending WHERE did = ${did}) AS erased,
+          SELECT EXISTS (SELECT 1 FROM app.account_leaving WHERE did = ${did}) AS erased,
             (SELECT active FROM appview.account WHERE did = ${did}) AS active`) as {
           erased: boolean;
           active: boolean | null;
@@ -100,8 +98,7 @@ export function createAppviewIndex(pool: Pool) {
         LEFT JOIN appview.record g ON g.did = p.did AND g.collection = 'sh.unset.actor.page' AND g.rkey = 'self'
         WHERE p.collection = 'sh.unset.actor.profile' AND p.rkey = 'self' AND a.active IS NOT FALSE
           AND (g.value->'visibility' IS NULL OR g.value->>'visibility' = ANY(${SHARED_VISIBILITIES}::text[]))
-          AND NOT EXISTS (SELECT 1 FROM app.erased_member e WHERE e.did = p.did)
-          AND NOT EXISTS (SELECT 1 FROM app.erasure_pending e WHERE e.did = p.did)
+          AND NOT EXISTS (SELECT 1 FROM app.account_leaving e WHERE e.did = p.did)
           AND NOT EXISTS (SELECT 1 FROM app.page_narrowing n
             WHERE n.did = p.did AND n.card = '' AND n.level <> ALL(${SHARED_VISIBILITIES}::text[])
               AND (n.state <> 'finished' OR g.rev <= n.rev))

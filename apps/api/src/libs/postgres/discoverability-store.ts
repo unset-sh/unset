@@ -37,7 +37,7 @@ export function createDiscoverabilityStore(pool: Pool): DiscoverabilityStore {
         return;
       }
       // One statement, so two saves at once leave the later one whole, with no read in between.
-      const saved = await pool`
+      const saved: unknown[] = await pool`
         INSERT INTO app.discoverability (did, search_engines, ai_search, search_title, search_description, updated_at)
         SELECT ${did}::text, ${value.searchEngines}::boolean, ${value.aiSearch}::boolean, nullif(${value.title}::text, ''),
                nullif(${value.description}::text, ''), now()

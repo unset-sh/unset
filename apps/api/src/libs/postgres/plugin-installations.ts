@@ -38,7 +38,7 @@ export function createPluginInstallations(pool: Pool): InstallationStore & HeldI
       return new Map(rows.map((row) => [row.plugin, { ...stateOf(row), version: row.version }]));
     },
     async save(did, plugin, state) {
-      const saved = await pool`
+      const saved: unknown[] = await pool`
         INSERT INTO app.plugin_installation (did, plugin, enabled, operations, author, updated_at)
         SELECT ${did}::text, ${plugin}::text, ${state.enabled}::boolean, ${JSON.stringify(state.operations)}::text::jsonb,
                ${state.author ?? null}::text, now()
