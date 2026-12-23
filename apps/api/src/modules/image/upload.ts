@@ -3,6 +3,7 @@
 // their PDS. Metadata stripping and the fail-closed picture checks are in docs/domains.md.
 import type { ConvertedImage } from "../../shared/records/image.ts";
 import { stripMetadata } from "@unset-sh/picture-metadata";
+import type { DraftPicture } from "../../shared/documents/own-documents.ts";
 import type { Did } from "../../shared/identity/index.ts";
 import type { FileHashes, PictureHashes } from "./contracts.ts";
 import { fileKey } from "./found-pictures.ts";
@@ -59,10 +60,11 @@ export type DraftStore = {
   start(
     did: Did,
   ): Promise<{ readonly ok: true; readonly draft: StartedDraft } | { readonly ok: false; readonly code: "too_many" }>;
-  /** The member's own draft, or undefined when it expired, never existed or is someone else's. */
-  take(did: Did, id: DraftId): Promise<ConvertedImage | undefined>;
-  /** The hashes of the member's own draft, or undefined as `take` answers it. */
-  hashes(did: Did, id: DraftId): Promise<FileHashes | undefined>;
+  /**
+   * The member's own draft, or undefined when it expired, never existed or is someone else's. `hashes` is undefined when
+   * only they are gone.
+   */
+  take(did: Did, id: DraftId): Promise<(ConvertedImage & { readonly hashes: FileHashes | undefined }) | undefined>;
 };
 
 /**
@@ -164,24 +166,23 @@ export function createImageUploads(deps: {
      * The member's draft for a save to publish: undefined when expired, someone else's or uploads are off;
      * `unavailable` when the store did not answer.
      */
-    async draft(did: Did, id: DraftId): Promise<ConvertedImage | undefined | "unavailable"> {
+    async draft(did: Did, id: DraftId): Promise<DraftPicture | undefined | "unavailable"> {
       if (!open || drafts === undefined) return undefined;
       try {
-        return await drafts.take(did, id);
+        const taken = await drafts.take(did, id);
+        if (taken === undefined) return undefined;
+        const { hashes, ...image } = taken;
+        // Only a saved picture's hashes outlast its draft. They are in hand here, so a cache that goes away during the
+        // save loses none; one whose hashes are not kept is hashed again when it is first read.
+        const saved = async () => {
+          // The store logs its own failures, and the save is done.
+          // ast-grep-ignore: no-silent-catch
+          if (hashes !== undefined) await deps.hashes?.keep(hashes.file, hashes.pdqs).catch(() => undefined);
+        };
+        return { ...image, saved };
       } catch {
         return "unavailable";
       }
-    },
-    /**
-     * Told of the drafts a record now holds: only then do their hashes outlast the draft. Never fails, as the save is
-     * done; a picture without them is hashed again when it is first read.
-     */
-    async saved(did: Did, ids: readonly DraftId[]): Promise<void> {
-      const keepHashes = async (id: DraftId) => {
-        const found = await drafts?.hashes(did, id);
-        if (found !== undefined) await deps.hashes?.keep(found.file, found.pdqs);
-      };
-      await Promise.allSettled(ids.map(keepHashes));
     },
     /**
      * A draft of a picture already in the member's library: the stored WebP, rechecked and screened, and kept as is
