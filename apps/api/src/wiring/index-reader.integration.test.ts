@@ -144,7 +144,7 @@ test("everyone is to be compared when it begins to read, not after a short drop;
   await start({
     onReturn: () => void asked.push("everyone"),
     onReread: (did) => void asked.push(did),
-    rereadQuietMs: 200,
+    rereadQuietMs: 1_000,
   });
   await until(() => tap.open() === 1);
   tap.write(DID, KEYS[0], REV, CARD, CID);
@@ -154,7 +154,7 @@ test("everyone is to be compared when it begins to read, not after a short drop;
   tap.write(DID, KEYS[0], REV, CARD, CID, false);
   tap.write(DID, KEYS[1], REV, CARD, CID, false);
   await until(() => asked.length === 2);
-  await Bun.sleep(300);
+  await Bun.sleep(1_300);
   expect(asked).toEqual(["everyone", DID]);
 });
 
@@ -205,7 +205,7 @@ test("another process begins to read only once the write in hand of the one befo
   const owner = await postgres.connectAs(database, "indexer", 1);
   const release = await hold(owner, KEYS[0]);
   tap.write(DID, KEYS[0], REV, CARD, CID);
-  await Bun.sleep(100);
+  await until(async () => (await postgres.sql(database, "SELECT count(*) FROM pg_locks WHERE NOT granted")) !== "0");
   await cutLocks();
   await until(() => second.reader.reading());
   await Bun.sleep(300);

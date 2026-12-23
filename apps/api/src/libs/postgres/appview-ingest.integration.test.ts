@@ -364,7 +364,8 @@ describe("the index compared with a member's PDS", () => {
         () => "whole",
         () => "ended",
       );
-    await Bun.sleep(300);
+    while (((await db.backend`SELECT 1 FROM pg_locks WHERE NOT granted`) as unknown[]).length === 0)
+      await Bun.sleep(20);
     stop.abort();
     release.resolve();
     await holding;
