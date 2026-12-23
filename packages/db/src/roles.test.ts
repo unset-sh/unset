@@ -7,7 +7,7 @@ import { createHash, createHmac, randomBytes } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { alterRolePasswordSql, ROSTER, scramVerifier, syncRolePasswords } from "./roles.ts";
+import { alterRolePasswordSql, ROSTER, type RosterEntry, scramVerifier, syncRolePasswords } from "./roles.ts";
 import { randomPassword, startTestPostgres, type TestPostgres } from "./test-database.ts";
 
 const PASSWORD = randomBytes(24).toString("base64url");
@@ -22,10 +22,10 @@ const NOWHERE = {
   tls: false as const,
 };
 
-/** Writes a fresh password file for each roster role and returns them by role. */
-function newPasswords(folder: string): Record<string, string> {
+/** Writes a fresh password file for each role of `roster` and returns them by role. */
+function newPasswords(folder: string, roster: readonly RosterEntry[]): Record<string, string> {
   const passwords: Record<string, string> = {};
-  for (const role of ROSTER) {
+  for (const role of roster) {
     passwords[role.name] = randomPassword();
     writeFileSync(join(folder, role.passwordFrom), `${passwords[role.name]}\n`);
   }
@@ -144,10 +144,15 @@ describe("role passwords", () => {
 describe("role passwords against Postgres", () => {
   let pg: TestPostgres;
   let database: string;
+  /** The deployed roster on roles of this file's own: the server's are shared with the files beside it. */
+  let roster: readonly RosterEntry[];
+  const named = (name: string) => roster.find((role) => role.name.endsWith(`_${name}`))?.name ?? "";
   const secrets = mkdtempSync(join(tmpdir(), "backend-role-passwords-"));
   beforeAll(async () => {
     pg = await startTestPostgres();
     database = await pg.migratedDatabase();
+    const own = await pg.rolesOfItsOwn(ROSTER.map(({ name }) => name));
+    roster = ROSTER.map((role, i) => ({ ...role, name: own[i] ?? "" }));
   });
   afterAll(async () => {
     await pg.stop();
@@ -173,48 +178,70 @@ describe("role passwords against Postgres", () => {
   }
 
   test("each_role_holds_its_file's_password_and_a_rotation_replaces_it", async () => {
-    const first = newPasswords(secrets);
-    expect(await syncRolePasswords({ connection: asMigrator(), secretsDir: secrets })).toEqual({
+    const first = newPasswords(secrets, roster);
+    expect(await syncRolePasswords({ connection: asMigrator(), secretsDir: secrets, roster })).toEqual({
       ok: true,
-      roles: ["backend", "backend_auth", "door", "indexer", "plugin_operator"],
+      roles: ["backend", "backend_auth", "door", "indexer", "plugin_operator"].map(named),
     });
-    for (const role of ROSTER) expect(await holds(role.name, first[role.name] as string)).toBe(true);
-    const second = newPasswords(secrets);
-    expect((await syncRolePasswords({ connection: asMigrator(), secretsDir: secrets })).ok).toBe(true);
-    for (const role of ROSTER) {
+    for (const role of roster) expect(await holds(role.name, first[role.name] as string)).toBe(true);
+    const second = newPasswords(secrets, roster);
+    expect((await syncRolePasswords({ connection: asMigrator(), secretsDir: secrets, roster })).ok).toBe(true);
+    for (const role of roster) {
       expect(await holds(role.name, second[role.name] as string)).toBe(true);
       expect(await holds(role.name, first[role.name] as string)).toBe(false);
     }
   });
 
+  test("runs at the same moment wait for each other, and each sets every password or none", async () => {
+    const runs = 4;
+    const folders = Array.from({ length: runs }, () => mkdtempSync(join(tmpdir(), "backend-role-passwords-")));
+    try {
+      const given = folders.map((folder) => newPasswords(folder, roster));
+      const results = await Promise.all(
+        folders.map((secretsDir) => syncRolePasswords({ connection: asMigrator(), secretsDir, roster })),
+      );
+      expect(results.map((result) => result.ok || result)).toEqual(Array.from({ length: runs }, () => true));
+      const whole = await Promise.all(
+        given.map(async (passwords) =>
+          (await Promise.all(roster.map(({ name }) => holds(name, passwords[name] as string)))).every(Boolean),
+        ),
+      );
+      expect(whole.filter(Boolean)).toHaveLength(1);
+    } finally {
+      for (const folder of folders) rmSync(folder, { recursive: true, force: true });
+    }
+  });
+
   test("a_role_whose_password_a_deployment_may_leave_out_is_skipped_without_its_file", async () => {
-    newPasswords(secrets);
+    newPasswords(secrets, roster);
     rmSync(join(secrets, "pg_plugin_operator_password"));
-    expect(await syncRolePasswords({ connection: asMigrator(), secretsDir: secrets })).toEqual({
+    expect(await syncRolePasswords({ connection: asMigrator(), secretsDir: secrets, roster })).toEqual({
       ok: true,
-      roles: ["backend", "backend_auth", "door", "indexer"],
+      roles: ["backend", "backend_auth", "door", "indexer"].map(named),
     });
     rmSync(join(secrets, "pg_indexer_password"));
-    expect(await syncRolePasswords({ connection: asMigrator(), secretsDir: secrets })).toMatchObject({ ok: false });
+    expect(await syncRolePasswords({ connection: asMigrator(), secretsDir: secrets, roster })).toMatchObject({
+      ok: false,
+    });
   });
 
   test("the_server_stores_a_scram_verifier_never_the_password", async () => {
-    const passwords = newPasswords(secrets);
-    expect((await syncRolePasswords({ connection: asMigrator(), secretsDir: secrets })).ok).toBe(true);
-    const stored = await pg.sql("postgres", "SELECT rolpassword FROM pg_authid WHERE rolname = 'backend'");
+    const passwords = newPasswords(secrets, roster);
+    expect((await syncRolePasswords({ connection: asMigrator(), secretsDir: secrets, roster })).ok).toBe(true);
+    const stored = await pg.sql("postgres", `SELECT rolpassword FROM pg_authid WHERE rolname = '${named("backend")}'`);
     expect(stored).toMatch(/^SCRAM-SHA-256\$4096:/);
-    expect(stored).not.toContain(passwords.backend as string);
+    expect(stored).not.toContain(passwords[named("backend")] as string);
   });
 
   test("a_missing_role_sets_no_password_at_all", async () => {
-    const passwords = newPasswords(secrets);
+    const passwords = newPasswords(secrets, roster);
     writeFileSync(join(secrets, "pg_nobody_here_password"), `${randomPassword()}\n`);
-    const roster = [...ROSTER, { name: "nobody_here", passwordFrom: "pg_nobody_here_password" }];
-    expect(await syncRolePasswords({ connection: asMigrator(), secretsDir: secrets, roster })).toEqual({
+    const more = [...roster, { name: "nobody_here", passwordFrom: "pg_nobody_here_password" }];
+    expect(await syncRolePasswords({ connection: asMigrator(), secretsDir: secrets, roster: more })).toEqual({
       ok: false,
       reason: "role_absent",
       role: "nobody_here",
     });
-    expect(await holds("backend", passwords.backend as string)).toBe(false);
+    expect(await holds(named("backend"), passwords[named("backend")] as string)).toBe(false);
   });
 });

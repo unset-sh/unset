@@ -4,6 +4,7 @@ import { describe, expect, test } from "bun:test";
 import { recordCid } from "@unset-sh/lexicons";
 import type { Did } from "../../shared/identity/index.ts";
 import { field } from "./types.ts";
+import { createGraph } from "./graph.ts";
 import { createHandshake } from "./handshake.ts";
 import { A, B, C, inboxOf, world as anyWorld } from "./test-world.ts";
 
@@ -76,10 +77,14 @@ describe("asking and accepting", () => {
     expect([left(w, A, B, OLD_REQUEST), left(w, B, A, OLD_NOTICE)]).toEqual([{}, {}]);
   });
 
-  test("the asker's own grant is enough to learn of the acceptance", async () => {
+  test("the acceptance lets nobody in while the asker's own withdrawal could lie unread in the other inbox", async () => {
     const w = world();
     await accepted(w);
     onlyTheInbox(w, B);
+    // It waits and has not failed: it is looked at again within the hour.
+    expect(await w.graph.reconcile(A)).toMatchObject({ ok: true, value: "unread" });
+    expect(await state(w, A, B)).toBe("pending");
+    w.gone.delete(B);
     await visit(w, A);
     expect(await state(w, A, B)).toBe("accepted, listed");
   });
@@ -91,7 +96,8 @@ describe("asking and accepting", () => {
     w.gone.add(A);
     await visit(w, B);
     w.gone.delete(A);
-    onlyTheInbox(w, B);
+    // Their own record of it is not read: the response is all there is.
+    w.localMembers.delete(B);
     await visit(w, A);
     expect(await state(w, A, B)).toBe("accepted, listed");
   });
@@ -439,36 +445,363 @@ test("whoever left something in an inbox has a record of their own that names th
   expect(checked).toBeGreaterThan(20);
 });
 
-describe("next to the records before them", () => {
-  const cases = [
-    ["the asker has not agreed yet", [A]],
-    ["the one asked has not agreed yet", [B]],
-    ["neither has agreed yet", [A, B]],
+describe("a no one of them wrote with another app, once they were friends", () => {
+  const either = [
+    ["the one asked", B, A],
+    ["the asker", A, B],
   ] as const;
-  for (const [name, earlier] of cases)
-    test(`${name}: they become friends, and either ends it`, async () => {
-      for (const [ender, other] of [
-        [A, B],
-        [B, A],
-      ] as const) {
-        const w = world();
-        for (const did of earlier) w.earlier.add(did);
-        await befriend(w);
-        expect(await w.graph.end(ender, other, "friend")).toMatchObject({ ok: true });
-        await visit(w, A, B, A, B);
-        expect(await states(w)).toEqual(APART);
-        expect([await requests(w, A), await requests(w, B)]).toEqual([[], []]);
-      }
+  /** `me` writes a no with another app: over their response, or where one would lie, and nothing else of theirs moves. */
+  const refuseElsewhere = async (w: World, me: Did, other: Did) => {
+    const [asker, asked] = [A, B];
+    const [id = "", request] = w.sent ?? [];
+    const uri = `${inboxOf(asked)}/${asker}/${REQUEST}/${id}`;
+    const said = { status: "declined", createdAt: "2026-12-03T00:00:00Z" };
+    w.spaces.set(`${inboxOf(other)} ${me} ${RESPONSE} ${id}`, {
+      $type: RESPONSE,
+      request: { uri, cid: await recordCid(request) },
+      ...said,
     });
-
-  /** Friends by the earlier records alone, who have both agreed to the new ones since. */
-  const before = async () => {
-    const w = world();
-    for (const did of [A, B]) w.earlier.add(did);
+  };
+  type World = ReturnType<typeof world> & { sent?: [string, unknown] };
+  const noting = (w: World) => {
+    const [sent] = Object.entries(left(w, A, B, REQUEST));
+    if (sent !== undefined) w.sent = sent;
+  };
+  const friends = async (): Promise<World> => {
+    const w: World = world();
     await befriend(w);
-    w.earlier.clear();
+    noting(w);
     return w;
   };
+
+  test.each(either)("%s: the other person's visit closes it for both at once", async (_name, me, other) => {
+    const w = await friends();
+    await refuseElsewhere(w, me, other);
+    await visit(w, other);
+    // The list of whoever said no is still to follow, on their own visit, which was asked for.
+    expect((await states(w)).map((each) => each.split(",")[0])).toEqual(APART);
+    expect(w.pending).toContain(me);
+    w.gone.add(other);
+    await visit(w, me);
+    w.gone.delete(other);
+    expect(await states(w)).toEqual(APART);
+    await visit(w, A, B, A, B);
+    expect(await states(w)).toEqual(APART);
+    await befriend(w);
+  });
+
+  test.each(either)("%s: so does the other person opening their profile", async (_name, me, other) => {
+    const w = await friends();
+    await refuseElsewhere(w, me, other);
+    expect(await w.graph.sync(other, me)).toMatchObject({ ok: true });
+    await visit(w, me);
+    expect(await states(w)).toEqual(APART);
+  });
+
+  // The limit docs/decisions/0034 names: nobody else may read what lies in an inbox.
+  test.each(either)("%s: it is not seen before the other person is signed in again", async (_name, me, other) => {
+    const w = await friends();
+    await refuseElsewhere(w, me, other);
+    w.gone.add(other);
+    await visit(w, me, me);
+    expect(await state(w, me, other)).toBe("accepted, listed");
+    w.gone.delete(other);
+    await visit(w, other, me);
+    expect(await states(w)).toEqual(APART);
+  });
+
+  test.each(either)("%s: taken off the list as well, nobody is put back on it", async (_name, me, other) => {
+    const w = await friends();
+    await refuseElsewhere(w, me, other);
+    w.list(me, FRIENDS).delete(other);
+    w.gone.add(other);
+    await visit(w, me);
+    expect(w.list(me, FRIENDS).has(other)).toBe(false);
+    w.gone.delete(other);
+    await visit(w, me);
+    expect(await state(w, me, other)).toBe("none");
+  });
+
+  test("a friend who is only missing from the list is put back, also where the response was lost", async () => {
+    const w = await friends();
+    w.list(B, FRIENDS).delete(A);
+    await visit(w, B);
+    expect(await states(w)).toEqual(FRIENDLY);
+    lose(w, B, A, RESPONSE);
+    w.list(B, FRIENDS).delete(A);
+    await visit(w, B);
+    expect(await states(w)).toEqual(FRIENDLY);
+  });
+
+  test("a yes that was noted, and whose list could not be written, lets nobody in after it", async () => {
+    const w: World = world();
+    await asks(w, A, B);
+    noting(w);
+    const lists = { ...w.ports.members };
+    const add: typeof lists.add = (...asked) => lists.add(...asked);
+    Object.assign(w.ports.members, { add: () => Promise.resolve({ ok: false, failure: "failed" }) });
+    expect(await w.graph.answer(B, A, true)).toMatchObject({ ok: false });
+    const list = w.list(B, FRIENDS);
+    const seen: boolean[] = [];
+    const watched: typeof add = (did, type, dids) => {
+      seen.push(did === B && type === FRIENDS);
+      return add(did, type, dids);
+    };
+    Object.assign(w.ports.members, { add: watched });
+    await refuseElsewhere(w, B, A);
+    await w.graph.reconcile(B);
+    expect(await state(w, B, A)).toBe("none");
+    await visit(w, B, A, B);
+    expect(seen).not.toContain(true);
+    expect(list.has(A)).toBe(false);
+    expect(await states(w)).toEqual(APART);
+  });
+
+  test("an acceptance of a request that was withdrawn with another app lets nobody in", async () => {
+    const w: World = world();
+    await accepted(w);
+    noting(w);
+    await refuseElsewhere(w, A, B);
+    await visit(w, A);
+    expect(await state(w, A, B)).toBe("none");
+    await visit(w, B, A);
+    expect(await states(w)).toEqual(APART);
+  });
+
+  describe("their own record still says yes while the asker waits", () => {
+    /** B accepted, and said no with another app before A read anything. */
+    const stale = async (): Promise<World> => {
+      const w: World = world();
+      await accepted(w);
+      noting(w);
+      await refuseElsewhere(w, B, A);
+      return w;
+    };
+    const away = { ok: false as const, reason: "unavailable" as const };
+    /** A's look through the inbox misses what B left; `single`: one record of it cannot be read either. */
+    const missing = (w: World, single: boolean) => {
+      const { reader } = w.ports;
+      const real = { ...reader };
+      const list: typeof reader.list = (...asked) =>
+        asked[0] === A && asked[2] === B ? Promise.resolve(away) : real.list(...asked);
+      const read: typeof reader.read = (...asked) =>
+        single && asked[0] === A && asked[2] === B ? Promise.resolve(away) : real.read(...asked);
+      Object.assign(reader, { list, read });
+      return () => Object.assign(reader, real);
+    };
+
+    test("a visit that missed the no in the inbox reads it before it lets them in", async () => {
+      const w = await stale();
+      missing(w, false);
+      await visit(w, A);
+      expect(await state(w, A, B)).toBe("none");
+      await visit(w, B);
+      expect(await states(w)).toEqual(APART);
+    });
+
+    test("also where both had asked, and the friendship has the other request's id", async () => {
+      const w: World = world();
+      await asks(w, B, A);
+      await asks(w, A, B);
+      noting(w);
+      expect(await w.graph.answer(B, A, true)).toMatchObject({ ok: true });
+      await refuseElsewhere(w, B, A);
+      missing(w, false);
+      await visit(w, A);
+      expect(await state(w, A, B)).toBe("none");
+      await visit(w, B);
+      expect(await states(w)).toEqual(APART);
+    });
+
+    test("and lets nobody in while it cannot be read", async () => {
+      const w = await stale();
+      const back = missing(w, true);
+      await visit(w, A);
+      expect(await state(w, A, B)).toBe("pending");
+      back();
+      await visit(w, A, B);
+      expect(await states(w)).toEqual(APART);
+    });
+
+    test("a yes only their own record tells of waits, and is looked at again, while their inbox cannot be read", async () => {
+      const w = world();
+      await accepted(w);
+      lose(w, B, A, RESPONSE);
+      const { reader } = w.ports;
+      const real = { ...reader };
+      Object.assign(reader, {
+        read: (...asked: Parameters<typeof reader.read>) =>
+          asked[0] === B ? Promise.resolve(away) : real.read(...asked),
+      });
+      expect(await w.graph.reconcile(A)).toMatchObject({ ok: true, value: "unread" });
+      expect(await state(w, A, B)).toBe("pending");
+      Object.assign(reader, real);
+      await visit(w, A);
+      expect(await state(w, A, B)).toBe("accepted, listed");
+    });
+
+    test("asking once more reads it as well, and is a new request", async () => {
+      const w = await stale();
+      await asks(w, A, B);
+      expect(await state(w, A, B)).toBe("pending");
+      expect(Object.keys(left(w, A, B, REQUEST))).not.toContain(w.sent?.[0]);
+      await visit(w, B);
+      expect(await state(w, B, A)).toBe("none");
+      expect(await requests(w, B)).toEqual([A]);
+    });
+
+    test("a no that comes between reading the yes and using it counts", async () => {
+      const w: World = world();
+      await accepted(w);
+      noting(w);
+      const { reader } = w.ports;
+      const real = { ...reader };
+      let once = false;
+      const list: typeof reader.list = async (...asked) => {
+        const read = await real.list(...asked);
+        if (!once && asked[0] === A && asked[3] === RESPONSE) {
+          once = true;
+          await refuseElsewhere(w, B, A);
+        }
+        return read;
+      };
+      Object.assign(reader, { list });
+      await visit(w, A);
+      expect(once).toBe(true);
+      expect(await state(w, A, B)).toBe("none");
+    });
+  });
+
+  test("a yes begun before the request was withdrawn lets nobody in when it is finished later", async () => {
+    const w: World = world();
+    await asks(w, A, B);
+    noting(w);
+    w.refused.add(w.sent?.[0] ?? "");
+    expect(await w.graph.answer(B, A, true)).toMatchObject({ ok: false });
+    w.refused.clear();
+    await refuseElsewhere(w, A, B);
+    await w.graph.reconcile(B);
+    expect(left(w, B, A, RESPONSE)).toEqual({});
+    await visit(w, B, A, B);
+    // Their own side still shows a request that waits: it lets nobody in, and nobody is asked.
+    expect(await states(w)).toEqual(["pending", "none"]);
+    expect(await requests(w, B)).toEqual([]);
+  });
+});
+
+describe("a member who has not agreed to these records yet", () => {
+  const nothingOld = (w: World) =>
+    expect([
+      left(w, A, B, OLD_REQUEST),
+      left(w, B, A, OLD_REQUEST),
+      left(w, A, B, OLD_NOTICE),
+      left(w, B, A, OLD_NOTICE),
+    ]).toEqual([{}, {}, {}, {}]);
+
+  test("is asked to sign in again to ask someone, and the request goes out once they did", async () => {
+    const w = world();
+    w.earlier.add(A);
+    expect(await w.graph.ask(A, B, "friend")).toEqual({ ok: false, failure: "scope_missing" });
+    // It waits and has not failed, so the visit does the rest of its work and looks again within the hour.
+    expect(await w.graph.reconcile(A)).toMatchObject({ ok: true, value: "unread" });
+    expect(await requests(w, B)).toEqual([]);
+    nothingOld(w);
+    w.earlier.clear();
+    await visit(w, A);
+    expect(await requests(w, B)).toEqual([A]);
+  });
+
+  test.each(["active", "inactive"])(
+    "has what ended said while a yes waits for that, their account %s",
+    async (account) => {
+      // Friends by the records before these: ending that needs no permission for the new ones.
+      const w = world();
+      const old = createGraph({ ...w.ports, portable: false });
+      expect(await old.ask(C, B, "friend")).toMatchObject({ ok: true });
+      expect(await old.answer(B, C, true)).toMatchObject({ ok: true });
+      await old.reconcile(C);
+      w.earlier.add(B);
+      await asks(w, A, B);
+      expect(await w.graph.answer(B, A, true)).toEqual({ ok: false, failure: "scope_missing" });
+      const away = () => Promise.resolve({ ok: false as const, failure: "pds_unreachable" as const });
+      await createGraph({ ...w.ports, foreign: { ...w.ports.foreign, put: away } }).end(B, C, "friend");
+      const ends = () =>
+        Object.values(left(w, B, C, OLD_NOTICE)).filter((notice) => field(notice, "kind") === "friend-ended");
+      expect(ends()).toEqual([]);
+      if (account === "inactive") w.inactive.add(B);
+      await visit(w, B);
+      expect(ends()).toHaveLength(1);
+      expect(left(w, B, A, RESPONSE)).toEqual({});
+      // Signing in again gives the yes only for someone whose account is active.
+      w.earlier.clear();
+      await visit(w, B, B);
+      expect(Object.keys(left(w, B, A, RESPONSE))).toHaveLength(account === "active" ? 1 : 0);
+      w.inactive.clear();
+      await visit(w, B, A);
+      expect(await states(w)).toEqual(FRIENDLY);
+    },
+  );
+
+  test("is asked to sign in again to accept, lets nobody in before, and is friends once they did", async () => {
+    const w = world();
+    w.earlier.add(B);
+    await asks(w, A, B);
+    await asks(w, C, B);
+    expect(await w.graph.answer(B, A, true)).toEqual({ ok: false, failure: "scope_missing" });
+    expect(await w.graph.reconcile(B)).toMatchObject({ ok: true, value: "unread" });
+    await visit(w, A);
+    expect(await states(w)).toEqual(["pending", "none"]);
+    expect(await requests(w, B)).toEqual([C]);
+    nothingOld(w);
+    w.earlier.clear();
+    await visit(w, B, A);
+    expect(await states(w)).toEqual(FRIENDLY);
+  });
+
+  test("still ends a friendship at once, for both", async () => {
+    for (const [me, other] of [
+      [A, B],
+      [B, A],
+    ] as const) {
+      const w = world();
+      await befriend(w);
+      w.earlier.add(me);
+      expect(await w.graph.end(me, other, "friend")).toMatchObject({ ok: true });
+      await visit(w, other, me);
+      expect(await states(w)).toEqual(APART);
+      nothingOld(w);
+      w.earlier.clear();
+      await visit(w, me);
+      expect(Object.values(left(w, me, other, RESPONSE))).toMatchObject([{ status: "declined" }]);
+    }
+  });
+});
+
+describe("next to the records before them", () => {
+  /** Two people who used unset before these records, with `done` between them then; both have agreed to them since. */
+  const since = async (done: (w: World) => Promise<void>): Promise<World> => {
+    const w = anyWorld(true, false);
+    await done(w);
+    return { ...w, graph: createGraph({ ...w.ports, portable: true }) };
+  };
+  const before = () => since(befriend);
+
+  test("a request from before is accepted, and either ends the friendship", async () => {
+    for (const [ender, other] of [
+      [A, B],
+      [B, A],
+    ] as const) {
+      const w = await since((old) => asks(old, A, B));
+      expect(Object.keys(left(w, A, B, OLD_REQUEST))).toHaveLength(1);
+      expect(await w.graph.answer(B, A, true)).toMatchObject({ ok: true });
+      await visit(w, A);
+      expect(await states(w)).toEqual(FRIENDLY);
+      expect(await w.graph.end(ender, other, "friend")).toMatchObject({ ok: true });
+      await visit(w, A, B, A, B);
+      expect(await states(w)).toEqual(APART);
+      expect([await requests(w, A), await requests(w, B)]).toEqual([[], []]);
+    }
+  });
 
   test.each([
     ["the asker comes first", [A, B, A]],
@@ -522,10 +855,22 @@ describe("next to the records before them", () => {
     }
   });
 
+  test("a notice from before puts nobody back who was taken off after a no with another app", async () => {
+    const w = await before();
+    await visit(w, A, B, A);
+    const [[id = "", request] = []] = Object.entries(left(w, A, B, REQUEST));
+    const ref = { uri: `${inboxOf(B)}/${A}/${REQUEST}/${id}`, cid: await recordCid(request) };
+    const said = { $type: RESPONSE, request: ref, status: "declined", createdAt: "2026-12-03T00:00:00Z" };
+    w.spaces.set(`${inboxOf(B)} ${A} ${RESPONSE} ${id}`, said);
+    expect(Object.keys(left(w, B, A, OLD_NOTICE))).toHaveLength(1);
+    w.list(A, FRIENDS).delete(B);
+    w.gone.add(B);
+    await visit(w, A);
+    expect(w.list(A, FRIENDS).has(B)).toBe(false);
+  });
+
   test("one accepted in the earlier record notes the request as it was sent", async () => {
-    const w = world();
-    w.earlier.add(B);
-    await befriend(w);
+    const w = await before();
     await visit(w, A, B, A);
     const [[id = "", sent]] = Object.entries(left(w, A, B, REQUEST)) as [[string, unknown]];
     expect(field(w.own.get(`${A} sh.unset.graph.friend ${B}`), "requests")).toEqual([
@@ -534,18 +879,14 @@ describe("next to the records before them", () => {
   });
 
   test("one the data server will not take holds up no other", async () => {
-    const w = await before();
-    await asks(w, A, C);
-    w.earlier.add(A).add(C);
-    await w.graph.answer(C, A, true);
-    await visit(w, A);
-    w.earlier.clear();
+    const w = await since(async (old) => {
+      await befriend(old);
+      await asks(old, A, C);
+      expect(await old.graph.answer(C, A, true)).toMatchObject({ ok: true });
+      await visit(old, A);
+    });
     const id = String(field(w.own.get(`${A} sh.unset.graph.friend ${B}`), "requestId"));
     w.refused.add(id);
-    lose(w, A, C, REQUEST);
-    const record = w.own.get(`${A} sh.unset.graph.friend ${C}`) as Record<string, unknown>;
-    const { requests: _requests, ...bare } = record;
-    w.own.set(`${A} sh.unset.graph.friend ${C}`, bare);
     await visit(w, A);
     expect(Object.keys(left(w, A, C, REQUEST))).toHaveLength(1);
     expect(await states(w)).toEqual(FRIENDLY);
@@ -678,7 +1019,6 @@ describe("what someone else may write", () => {
 
   test("an earlier notice that claims to be a response, and names another's request, gets that address nowhere", async () => {
     const w = world();
-    w.earlier.add(A).add(B);
     await asks(w, A, B);
     w.localMembers.delete(B);
     const requestId = String(field(w.own.get(`${A} sh.unset.graph.friend ${B}`), "requestId"));

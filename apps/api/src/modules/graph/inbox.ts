@@ -176,6 +176,8 @@ type Sent = {
   readonly waiting: readonly { readonly other: Did; readonly request: string }[];
   readonly delivered: boolean;
   readonly pending: boolean;
+  /** Something waits for a new sign-in, or for someone else's: it is looked at again within the hour. */
+  readonly waits: boolean;
 };
 
 export function createInbox(
@@ -213,13 +215,15 @@ export function createInbox(
     requestId?: string,
     peerRequestId?: string,
     ref?: Ref,
-  ): Promise<Outcome<boolean | "later" | "quiet">> {
+  ): Promise<Outcome<boolean | "later" | "quiet" | "waits">> {
     if (ref !== undefined && requestId !== undefined && (kind === "friend-accepted" || kind === "friend-ended")) {
       const notice = await friendships.noticeOf(me, from, kind, requestId, ref);
       if (!notice.ok) return notice;
       if (notice.value === null) return { ok: true, value: false };
       const applied = await applyFriend(me, from, notice.value.kind, at, notice.value.requestId, requestId, [ref]);
-      return applied.ok && applied.value && notice.value.kind === DECLINED ? { ok: true, value: "quiet" } : applied;
+      return applied.ok && applied.value === true && notice.value.kind === DECLINED
+        ? { ok: true, value: "quiet" }
+        : applied;
     }
     if (kind === "friend-accepted" || kind === "friend-ended" || kind === DECLINED) {
       return applyFriend(me, from, kind, at, requestId, peerRequestId);
@@ -492,6 +496,7 @@ export function createInbox(
         );
         if (!applied.ok) return applied;
         if (applied.value === "later") later = true;
+        if (applied.value === "waits") unread = true;
         if (applied.value !== true || muted.has(writer) || kind === DECLINED) continue;
         notices.push({ did: writer, kind: kind as NoticeKind, createdAt });
       }
@@ -582,20 +587,26 @@ export function createInbox(
     if (!deliveries.ok) return fail(deliveries.failure);
     let pending = false;
     let delivered = false;
+    // What waits for a new sign-in, or for someone else's, holds up nothing else and is not tried every few seconds.
+    let waits = false;
     const onlyEndings = (): Outcome<Sent> => ({
       ok: true,
-      value: { active: false, space: spaceOf(me, INBOX), waiting: [], delivered, pending },
+      value: { active: false, space: spaceOf(me, INBOX), waiting: [], delivered, pending, waits },
     });
     for (const record of endingsFirst(deliveries.value.filter(({ value }) => isUnfinished(value)))) {
       const ends = ENDINGS.has(field(record.value, "kind"));
       if (!ends && !(await stillActive())) continue;
-      const held = await own.get(me, DELIVERY, record.rkey);
-      if (!held.ok) return fail(held.failure);
-      if (held.value === null) continue;
-      delivered = true;
-      const sent = await deliver(me, record.rkey, held.value.value);
+      const kept = await own.get(me, DELIVERY, record.rkey);
+      if (!kept.ok) return fail(kept.failure);
+      if (kept.value === null) continue;
+      const sent = await deliver(me, record.rkey, kept.value.value);
+      if (sent.waits === true) {
+        waits = true;
+        continue;
+      }
       // Theirs to send on their return, and no reason to leave the endings.
       if (!sent.delivered && !ends && !(await stillActive())) continue;
+      delivered = true;
       if (!sent.delivered) pending = true;
       if (!sent.local.ok) return sent.local;
     }
@@ -611,6 +622,10 @@ export function createInbox(
         if (!(await stillActive())) return onlyEndings();
         waiting.push({ other: record.rkey as Did, request: id });
         const sent = await sendRequest(me, record.rkey as Did, id, at);
+        if (!sent.ok && sent.failure === "scope_missing" && handshake.portable) {
+          waits = true;
+          continue;
+        }
         if (!sent.ok && grantGone(sent.failure)) return sent;
         if (!sent.ok) pending = true;
       }
@@ -618,7 +633,7 @@ export function createInbox(
     if (!(await stillActive())) return onlyEndings();
     const space = await ensureInbox(me);
     if (!space.ok) return space;
-    return { ok: true, value: { active, space: space.value, waiting, delivered, pending } };
+    return { ok: true, value: { active, space: space.value, waiting, delivered, pending, waits } };
   }
 
   /**
@@ -642,15 +657,20 @@ export function createInbox(
     return found;
   }
 
-  /** Applies what `fetchAcceptances` found, once every notice was. True when the member's side moved. */
-  async function settleAcceptances(me: Did, found: readonly Acceptance[]): Promise<Outcome<boolean>> {
+  /** Applies what `fetchAcceptances` found, once every notice was: whether the member's side moved, or one waits. */
+  async function settleAcceptances(
+    me: Did,
+    found: readonly Acceptance[],
+  ): Promise<Outcome<{ readonly moved: boolean; readonly waits: boolean }>> {
     let moved = false;
+    let waits = false;
     for (const each of found) {
       const applied = await friendships.applyAcceptance(me, each);
       if (!applied.ok) return applied;
-      moved ||= applied.value;
+      moved ||= applied.value === true;
+      waits ||= applied.value === "waits";
     }
-    return { ok: true, value: moved };
+    return { ok: true, value: { moved, waits } };
   }
 
   /** What the next writers left for `reconcile`, from `place`, where its last run stopped. */
@@ -687,9 +707,9 @@ export function createInbox(
     const carried = sent.active ? await friendships.carryOver(me) : { ok: true as const, value: false };
     if (!carried.ok) return carried;
     if (sent.pending || later) return fail("pds_unreachable");
-    if (sent.delivered || repaired.value || accepted.value || mended.value || carried.value)
+    if (sent.delivered || repaired.value || accepted.value.moved || mended.value || carried.value)
       return { ok: true, value: null };
-    if (unread) return { ok: true, value: UNREAD };
+    if (unread || sent.waits || accepted.value.waits) return { ok: true, value: UNREAD };
     const seen = [...settled.value.requests, ...settled.value.notices].map(
       (item) => `${item.did}:${item.kind}:${item.createdAt}`,
     );
