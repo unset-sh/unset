@@ -87,6 +87,7 @@ const ACCOUNT_DELETE = {
   // A step of the erasure did not finish; trying again is safe.
   failed: "account.delete_failed",
   records_failed: "account.records_failed",
+  records_refused: "account.records_refused",
   // Web sends only the one `records` value the route takes, so it never gets this.
   invalid_request: "account.unavailable",
 } as const satisfies Record<AccountDeleteCodes, ErrorCode>;

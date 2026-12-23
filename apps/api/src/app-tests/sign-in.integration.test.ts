@@ -133,7 +133,7 @@ const forgotten: Did[] = [];
 /** Whose PDS records `DELETE /me/account?records=delete` cleared: a stand-in, as no PDS runs here. */
 const recordsCleared: Did[] = [];
 /** How their PDS clears them. */
-let clearing = async (): Promise<"ok" | "session_ended" | "failed"> => "ok";
+let clearing = async (): Promise<"ok" | "session_ended" | "refused" | "failed"> => "ok";
 const announced: string[] = [];
 const deactivated: Localpart[] = [];
 let chatDown = false;
@@ -1817,6 +1817,7 @@ describe("deleting the account", () => {
 
     test.each([
       ["failed", 503, "records_failed"],
+      ["refused", 403, "records_refused"],
       ["session_ended", 401, "no_session"],
     ] as const)("a clean-up that ends as %s deletes nothing on unset.sh", async (outcome, status, code) => {
       const token = await signIn(DID_C);

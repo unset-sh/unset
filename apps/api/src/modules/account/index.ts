@@ -187,7 +187,9 @@ export function plugin({
             "waited, from a session signed in within ten minutes; before then, `deletion_waiting`. The request stays " +
             "until the account is gone, so a failed try can be repeated. " +
             "With `records=delete`, every record Unset wrote on the member's PDS is deleted first, while the grant still " +
-            "allows it; when that does not finish, nothing on unset.sh is deleted (`records_failed`). `failed`: the " +
+            "allows it; when that does not finish, nothing on unset.sh is deleted: `records_failed`, which " +
+            "may be tried again, or `records_refused` when the PDS does not let this sign-in delete them, which only " +
+            "a new sign-in can change. Without `records=delete` the account can be deleted either way. `failed`: the " +
             "deletion did not start, and may be tried again. 202: it started, which ended every session and agent " +
             "connection of the member, but a step did not finish; unset.sh finishes it by itself, and refuses a " +
             "sign-in to the account until then.",
@@ -206,6 +208,8 @@ export function plugin({
               return status(202, { finished: false });
             case "no_session":
               return status(401, problem(401, outcome));
+            case "records_refused":
+              return status(403, problem(403, outcome));
             case "records_failed":
             case "failed":
               return status(503, problem(503, outcome));

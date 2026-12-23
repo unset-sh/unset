@@ -113,6 +113,7 @@ describe("deleting the caller's account", () => {
       ["unfinished", 202, undefined],
       ["no_session", 401, "no_session"],
       ["records_failed", 503, "records_failed"],
+      ["records_refused", 403, "records_refused"],
       ["failed", 503, "failed"],
     ] as const) {
       const seen: (string | null)[] = [];
@@ -212,6 +213,7 @@ describe("deleting the caller's account", () => {
   test("a deletion that erases nothing tells nobody", async () => {
     for (const [outcome, status] of [
       ["records_failed", 503],
+      ["records_refused", 403],
       ["no_session", 401],
     ] as const) {
       const told: string[] = [];

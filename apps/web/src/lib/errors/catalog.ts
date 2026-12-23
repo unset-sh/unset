@@ -179,6 +179,7 @@ export const ERROR_CODES = {
   "account.unavailable": { status: 503, public: true },
   "account.delete_failed": { status: 503, public: true },
   "account.records_failed": { status: 503, public: true },
+  "account.records_refused": { status: 403, public: true },
   "account.deletion_waiting": { status: 403, public: true },
   "account.request_sign_in_again": { status: 403, public: true },
   "account.not_needed": { status: 403, public: true },
