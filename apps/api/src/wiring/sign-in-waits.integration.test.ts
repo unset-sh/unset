@@ -21,7 +21,8 @@ import { type Did, parseDid } from "../shared/identity/index.ts";
 import { wireAuth } from "./auth.ts";
 import { until } from "./test-process.ts";
 
-const NONCE = `${"A".repeat(42)}Q`;
+/** A new browser's nonce, which is also its sign-in's state here. */
+const newNonce = () => `${crypto.randomUUID().replaceAll("-", "")}${"A".repeat(10)}Q`;
 const member = (letter: string) => parseDid(`did:plc:${letter.repeat(24)}`) as Did;
 /** As many as had a connection each for their sign-ins and endings. */
 const SLOW = ["b", "c", "d"].map(member);
@@ -114,8 +115,8 @@ function api() {
       signInParts: {
         client: {},
         // Each sign-in starts as its answer comes.
-        pending: async () =>
-          JSON.stringify({ v: 1, nonce: NONCE, did: null, startedAt: await sql("SELECT clock_timestamp()::text") }),
+        pending: async (nonce: string) =>
+          JSON.stringify({ v: 1, nonce, did: null, startedAt: await sql("SELECT clock_timestamp()::text") }),
         exchange: async (query: URLSearchParams) => ({
           did: query.get("sub"),
           saved: () => ({ authMethod: { method: "none" }, tokenSet: { sub: query.get("sub") } }),
@@ -142,7 +143,8 @@ function api() {
     ...auth,
     hasGrant: (did: Did) => oauthSessionExists(pool, did),
     async signIn(did: Did): Promise<string> {
-      const result = await auth.sessions.complete(`code=c&state=s&sub=${did}`, NONCE, undefined, undefined);
+      const nonce = newNonce();
+      const result = await auth.sessions.complete(`code=c&state=${nonce}&sub=${did}`, nonce, undefined, undefined);
       if (!result.ok) throw new Error(result.reason);
       await usedSessions(sql);
       return result.sessionToken;

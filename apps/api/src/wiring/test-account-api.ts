@@ -42,8 +42,8 @@ const log = createLogger({
 });
 
 export const AUTH_SECRET = "s".repeat(48);
-/** The browser's nonce. */
-const NONCE = `${"A".repeat(42)}Q`;
+/** A new browser's nonce, which is also its sign-in's state here. */
+const newNonce = () => `${crypto.randomUUID().replaceAll("-", "")}${"A".repeat(10)}Q`;
 
 /** Who each system outside unset still knows. */
 export const outside = {
@@ -94,9 +94,9 @@ export async function startAccountApi(
     client: {} as never,
     // Each sign-in starts as its answer comes.
     abandon: () => Promise.resolve(),
-    pending: async () => {
+    pending: async (nonce) => {
       const [clock] = (await backend`SELECT clock_timestamp()::text AS at`) as { at: string }[];
-      return JSON.stringify({ v: 1, nonce: NONCE, did: null, startedAt: clock?.at });
+      return JSON.stringify({ v: 1, nonce, did: null, startedAt: clock?.at });
     },
     exchange: (query) => {
       const did = parseDid(query.get("sub") ?? "");
@@ -175,7 +175,8 @@ export async function startAccountApi(
     }),
     /** Signs `did` in on one more browser; its token, or null when the sign-in is refused. */
     async signIn(did: Did): Promise<string | null> {
-      const result = await sessions.complete(`code=c&state=s&sub=${did}`, NONCE, undefined, undefined);
+      const nonce = newNonce();
+      const result = await sessions.complete(`code=c&state=${nonce}&sub=${did}`, nonce, undefined, undefined);
       if (!result.ok) return null;
       await usedSessions((text) => postgres.sql(database, text));
       return result.sessionToken;
