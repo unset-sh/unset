@@ -61,7 +61,7 @@ test("a page closed while a picture of it is still public says so", () => {
     picturesPublic: true,
   });
   expect(container.querySelector("#result")).toHaveTextContent(
-    "Saved. Some of your pictures can still be opened outside unset, though no public card shows them. unset makes them private as soon as it can.",
+    "Saved. Some of your pictures can still be opened outside unset, though unset finds no public card that shows them. unset makes them private as soon as it can.",
   );
 });
 

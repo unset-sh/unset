@@ -319,8 +319,8 @@
             <Alert.Root>
               <Alert.Title>Not private yet</Alert.Title>
               <Alert.Description>
-                No public card shows this picture, but its file is still public in your account. unset makes it private
-                as soon as it can. If you don't need the picture any more, you can delete it.
+                unset finds no public card that shows this picture, but its file is still public in your account. unset
+                makes it private as soon as it can. If you don't need the picture any more, you can delete it.
               </Alert.Description>
             </Alert.Root>
           {/if}

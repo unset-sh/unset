@@ -169,7 +169,7 @@ test("two versions are said to be kept from others by unset, not to be unseen", 
 });
 
 const PICTURES_LEFT =
-  "Some of your pictures can still be opened outside unset, though no public card shows them. unset makes them private as soon as it can.";
+  "Some of your pictures can still be opened outside unset, though unset finds no public card that shows them. unset makes them private as soon as it can.";
 
 test("pictures that are still public without a card are said to be, and nothing is said otherwise", () => {
   show([], [], true);
