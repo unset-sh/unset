@@ -259,6 +259,12 @@ export async function createWorkerdRunner(settings: WorkerdSettings = {}) {
     }
   };
 
+  /** Takes no more runs and waits for those under way to end by themselves. */
+  const finish = async () => {
+    closed = true;
+    await Promise.allSettled(live.keys());
+  };
+
   /** Cancels every run, waits for each to be cleaned up, and takes no more. */
   const close = async () => {
     closed = true;
@@ -267,7 +273,10 @@ export async function createWorkerdRunner(settings: WorkerdSettings = {}) {
     await rm(dir, { recursive: true, force: true });
   };
 
-  return { run, close };
+  /** Whether it takes runs: until a stop begins. */
+  const takesRuns = () => !closed;
+
+  return { run, takesRuns, finish, close };
 }
 
 export type WorkerdRunner = Awaited<ReturnType<typeof createWorkerdRunner>>;

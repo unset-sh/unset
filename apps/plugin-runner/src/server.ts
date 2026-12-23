@@ -2,10 +2,16 @@
 // sends each Core call the plugin makes and reads its answer, and the outcome ends it. The socket is what says whose run
 // a call is, so no message names one. It checks no caller: the API is its only one.
 import type { RunOutcome } from "@unset-sh/plugin-sdk";
-import { isRequestId } from "@unset-sh/server-kit";
+import { isRequestId, probeAnswer } from "@unset-sh/server-kit";
 import type { Call, WorkerdRunner } from "./workerd.ts";
 
 const MAX_TIMEOUT_MS = 30_000;
+/** A run's time when its message names none: what the API gives each run (plugin-contract LIMITS.runMs). */
+const RUN_MS = 10_000;
+/** How long a runner told to stop lets the runs under way go on; whatever still runs then is cancelled. */
+export const FINISH_MS = RUN_MS + 1_000;
+/** How long the whole stop may take. Its container gets longer before it is killed (deploy/services/unset). */
+export const STOP_WITHIN_MS = FINISH_MS + 4_000;
 /** How long the runner waits for Core's answer to one call: Core's own deadline plus room for the network. */
 const ANSWER_TIMEOUT_MS = 6_000;
 /** The largest message Core may answer a call with; past it the plugin is answered `unavailable`. */
@@ -56,7 +62,7 @@ function parseRun(message: Readonly<Record<string, unknown>>): RunMessage | null
     plugin,
     module,
     input: message.input,
-    timeoutMs: typeof timeoutMs === "number" ? Math.min(timeoutMs, MAX_TIMEOUT_MS) : 10_000,
+    timeoutMs: typeof timeoutMs === "number" ? Math.min(timeoutMs, MAX_TIMEOUT_MS) : RUN_MS,
     ...(isRequestId(reqId) ? { reqId } : {}),
   };
 }
@@ -80,6 +86,8 @@ function askCore(ws: Socket, { id, operation, input }: Call): Promise<unknown> {
 export function runnerServer(isolates: WorkerdRunner, report: Report = () => undefined) {
   let running = 0;
   const perPlugin = new Map<string, number>();
+  // Not ready while a stop lets the last runs finish, though still alive.
+  const health = probeAnswer(() => Promise.resolve(isolates.takesRuns()));
 
   /** Takes one of the slots for `plugin`, or answers null when none is free; the slot frees when called. */
   const takeSlot = (plugin: string): (() => void) | null => {
@@ -137,7 +145,7 @@ export function runnerServer(isolates: WorkerdRunner, report: Report = () => und
   return {
     fetch(request: Request, server: Bun.Server<Connection>) {
       const url = new URL(request.url);
-      if (url.pathname === "/health") return new Response("ok");
+      if (url.pathname === "/health" || url.pathname === "/health/live") return health(request);
       const data = { abort: new AbortController(), waiting: new Map(), asked: false };
       if (url.pathname === "/run" && server.upgrade(request, { data })) return undefined;
       return new Response(null, { status: 404 });

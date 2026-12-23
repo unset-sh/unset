@@ -666,6 +666,7 @@ services:
         target: /run/secrets/api_server_ca
     security_opt:
       - no-new-privileges:true
+    stop_grace_period: 30s
     tmpfs:
       - /tmp:size=64m
     user: 65532:65532
@@ -1627,6 +1628,7 @@ services:
         target: /run/secrets/api_server_ca
     security_opt:
       - no-new-privileges:true
+    stop_grace_period: 30s
     tmpfs:
       - /tmp
   plugin-store-account:

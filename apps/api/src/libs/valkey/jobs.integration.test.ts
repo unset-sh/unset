@@ -498,6 +498,22 @@ test("stopping ends a running job by its signal, and another copy does it", asyn
   expect(first.logged("jobs.stop_cut")).toEqual([]);
 }, 60_000);
 
+test("a request made while the process stops is taken, and done by another copy", async () => {
+  await setUp();
+  // Asked for once, so no sweep would find it.
+  const first = here("first", { once: true });
+  await want("before");
+  await ask(first, "before");
+  await until(() => isDone("before"));
+  await first.stopWork();
+  await want("alice");
+  await first.enqueue("alice");
+  await first.stop();
+  expect(await runsOf("alice")).toBe(0);
+  here("second", { once: true });
+  await until(() => isDone("alice"));
+}, 60_000);
+
 test("stopping does not wait for a job that ignores its signal, nor for a queue that is away", async () => {
   await setUp();
   const relay = await relayed();
