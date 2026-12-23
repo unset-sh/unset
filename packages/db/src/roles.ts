@@ -109,6 +109,16 @@ async function resetSettings(tx: SQL, role: string, settings: Readonly<Record<st
     await tx.unsafe(`ALTER ROLE "${role}" SET ${name} = '${value}'`);
 }
 
+/**
+ * Lets only the roster into the database `tx` is on, as the migrations did: loading a backup into a new database brings
+ * their rows and not these rights. Logins let in by hand keep theirs. For the database's owner.
+ */
+async function letIn(tx: SQL, roles: readonly string[]): Promise<void> {
+  const [database] = await tx<{ name: string }[]>`SELECT pg_catalog.quote_ident(pg_catalog.current_database()) AS name`;
+  await tx.unsafe(`REVOKE ALL ON DATABASE ${database?.name} FROM PUBLIC`);
+  await tx.unsafe(`GRANT CONNECT ON DATABASE ${database?.name} TO ${roles.map((role) => `"${role}"`).join(", ")}`);
+}
+
 /** Reads every password file first, through the reader the services use (`secretFile`), so both see the same bytes. */
 function readPasswords(roles: readonly RosterEntry[], dir: string): Map<string, Secret> | PasswordSyncResult {
   const passwords = new Map<string, Secret>();
@@ -132,7 +142,7 @@ function readPasswords(roles: readonly RosterEntry[], dir: string): Map<string, 
 /**
  * Sets every roster password and the settings beside it, and takes the password from an optional role whose file is not
  * there, all or none: the roster is checked, every file read and every role found before the first ALTER ROLE, and the
- * statements run in one transaction. A second run at the same moment waits for this one.
+ * statements run in one transaction, which also lets the roster, and nobody else by default, into the database. A second run at the same moment waits for this one.
  */
 export async function syncRolePasswords(options: PasswordSyncOptions): Promise<PasswordSyncResult> {
   const roster = options.roster ?? ROSTER;
@@ -162,6 +172,7 @@ export async function syncRolePasswords(options: PasswordSyncOptions): Promise<P
       const emptied = without.filter((name) => present.has(name));
       for (const name of [...names, ...emptied].toSorted()) await tx.unsafe(lockRoleSql(name));
       for (const { name, settings = {} } of roster) if (present.has(name)) await resetSettings(tx, name, settings);
+      await letIn(tx, [...names, ...emptied]);
       // A file that is gone takes its password with it. Sessions already open stay.
       for (const name of emptied) await tx.unsafe(`ALTER ROLE "${name}" PASSWORD NULL`);
       for (const name of names) {

@@ -22,18 +22,42 @@ afterAll(async () => {
   rmSync(passwordsDir, { recursive: true, force: true });
 });
 
-test("another run cannot start while this one is still setting the role passwords", async () => {
-  const database = await postgres.migratedDatabase();
-  const log = createMigrateLogger({ service: "migrate", commit: "0".repeat(40), env: "test", write: () => undefined });
-  const connection = {
+/** The command on `database` as `migrator`, silent. */
+const optionsFor = (database: string) => ({
+  connection: {
     hostname: postgres.host,
     port: postgres.port,
     database,
     username: "migrator",
     password: postgres.migratorPassword,
     tls: false as const,
-  };
-  const options = { connection, ...MIGRATIONS, log, retryDelaysMs: [] };
+  },
+  ...MIGRATIONS,
+  log: createMigrateLogger({ service: "migrate", commit: "0".repeat(40), env: "test", write: () => undefined }),
+  retryDelaysMs: [],
+});
+
+test("a run gives the database's own rights to the processes alone, also with no migration left to apply", async () => {
+  const database = await postgres.migratedDatabase();
+  const rights = () => postgres.sql("postgres", `SELECT datacl FROM pg_database WHERE datname = '${database}'`);
+  const migrated = await rights();
+  // As in a database a backup was loaded into: every login may enter, and the processes only as everyone does.
+  const logins = ROSTER.map(({ name }) => name).join(", ");
+  await postgres.sql(
+    database,
+    `GRANT CONNECT, TEMPORARY ON DATABASE ${database} TO PUBLIC; REVOKE ALL ON DATABASE ${database} FROM ${logins}`,
+  );
+  expect(await rights()).not.toBe(migrated);
+  await postgres.changingRoles(async () => {
+    expect(await runCommand({ ...optionsFor(database), passwordsDir })).toBe(0);
+  });
+  const sorted = (acl: string) => acl.replace(/[{}]/g, "").split(",").toSorted();
+  expect(sorted(await rights())).toEqual(sorted(migrated));
+}, 20_000);
+
+test("another run cannot start while this one is still setting the role passwords", async () => {
+  const database = await postgres.migratedDatabase();
+  const options = optionsFor(database);
   const admin = adminConnection(database);
   try {
     await postgres.changingRoles(async () => {
