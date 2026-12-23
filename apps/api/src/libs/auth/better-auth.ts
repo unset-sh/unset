@@ -335,10 +335,10 @@ export async function readSession(auth: Auth, headers: Headers) {
 
 /**
  * The session these headers bring as it is stored, with no question about the browser: for a look of the API's own.
- * Always read from the database, so one that ended elsewhere is seen
- * on the next request. Throws StoreError when the database cannot say, which is not "no session": Better Auth 1.7.30
- * answers whatever its adapter threw with a server error of its own (dist/api/routes/session.mjs, `getSession`).
- * `disableRefresh` answers before the write there that moves the session's end.
+ * Always read from the database, so one that ended elsewhere is seen on the next request. Throws StoreError when the
+ * database cannot say, which is not "no session": Better Auth 1.7.30 answers whatever its adapter threw with a server
+ * error of its own (dist/api/routes/session.mjs, `getSession`). `disableRefresh` answers before the write there that
+ * moves the session's end.
  */
 export async function lookAtSession(auth: Auth, headers: Headers) {
   try {

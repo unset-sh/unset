@@ -25,9 +25,10 @@ export const UNFINISHED = "unfinished";
 type Asking = Pick<RequestEvent, "request">;
 
 /**
- * The member this request's session cookie belongs to, undefined for nobody, or `UNFINISHED`; throws when backend cannot say. `checks`: the
- * request only asks whether they are signed in (RoutePolicy `sessionCheck`), so no kept answer will do, and it does not
- * renew the session. Any other question does: backend moves the session's end, with nothing for the browser to keep.
+ * The member this request's session cookie belongs to, undefined for nobody, or `UNFINISHED`; throws when backend cannot
+ * say. `checks`: the request only asks whether they are signed in (RoutePolicy `sessionCheck`), so no kept answer will
+ * do, and it does not renew the session. Any other question does: backend moves the session's end, with nothing for the
+ * browser to keep.
  */
 export async function memberOf(
   { request }: Asking,

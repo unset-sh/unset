@@ -397,17 +397,17 @@ the stored set is touched:
    cleanup's: a sign-in asks for one.
 
 **A browser has one sign-in open** (`auth/sign-in-attempts.ts`), so two answers under way cannot give it two accounts,
-whichever lands last. Web keeps one nonce for the browser (an hour after its last visit to the form), and
-every start names itself under the nonce's hash in `auth.verification`. A start ends the sign-in open before it. When
-that one has made a session the start does not bring, its form was sent before the browser had the session, and nothing
-in it says whether the browser has it by now. The session's first use does (`auth.session` `arrived`). A read of the
-API itself is none (`made` in `auth/index.ts`). One not used yet
-ends there: its answer was still on the way. One in use stays, and a start without any session is refused as
-`already_signed_in`: it was late, and whoever is signed in signs out first. Between the answer and its first use lies
-one redirect (`/auth/callback` to `/setup/continue`), and a start that lands just then still wins, before anyone was
-shown as signed in. A browser that lost its session but kept the nonce looks the same, so web answers that refusal with a
-new nonce, and the next try goes through. A callback makes a session only while its sign-in is the open one, which is asked and written under one lock.
-Signing out ends the open one first (`endSignIns`), so an answer still on its way signs nobody in.
+whichever lands last. Web keeps one nonce for the browser (an hour after its last visit to the form), and every start
+names itself under the nonce's hash in `auth.verification`. A start ends the sign-in open before it. When that one has
+made a session the start does not bring, its form was sent before the browser had the session, and nothing in it says
+whether the browser has it by now. The session's first use does (`auth.session` `arrived`). A read of the API itself is
+none (`made` in `auth/index.ts`). One not used yet ends there: its answer was still on the way. One in use stays, and a
+start without any session is refused as `already_signed_in`: it was late, and whoever is signed in signs out first.
+Between the answer and its first use lies one redirect (`/auth/callback` to `/setup/continue`), and a start that lands
+just then still wins, before anyone was shown as signed in. A browser that lost its session but kept the nonce looks the
+same, so web answers that refusal with a new nonce, and the next try goes through. A callback makes a session only while
+its sign-in is the open one, which is asked and written under one lock. Signing out ends the open one first
+(`endSignIns`), so an answer still on its way signs nobody in.
 
 **A session works in the browser it was made for alone.** Until its first use it keeps that browser's key (`browser`), and
 the request that brings it first says which nonce its browser has, or that it has none (the header `browser-nonce`,
@@ -425,10 +425,9 @@ ends at the new one's first use; web signs it out at the callback, and this does
 
 What remains: when the browser has had a third nonce since, the session whose cookie was replaced is not known here and
 stays with no browser. It is listed with the member's devices, and they can end it there; else it ends by itself seven
-days later.
-When the ended one's answer still reaches the browser after the newer one's, it carries a session that is over: the
-browser is then signed out, not signed in as someone else, and its next start ends the session it lost.
-A sign-in that began on a release without this has no name; it is taken while the browser has started none here.
+days later. When the ended one's answer still reaches the browser after the newer one's, it carries a session that is
+over: the browser is then signed out, not signed in as someone else, and its next start ends the session it lost. A
+sign-in that began on a release without this has no name; it is taken while the browser has started none here.
 
 **A reconnect's state has a version of its own** (2; a sign-in's is 1). A release from before reconnecting refuses it,
 where it would otherwise finish as a new sign-in for a session that may be over.
