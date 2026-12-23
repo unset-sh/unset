@@ -9,7 +9,7 @@
 import { Agent } from "@atproto/api";
 import { untilAbort } from "@unset-sh/server-kit";
 import type { Did } from "../../../shared/identity/index.ts";
-import type { Logger } from "../../../shared/log/index.ts";
+import { type Logger, warnOf } from "../../../shared/log/index.ts";
 import { StoreError } from "../../../shared/store-error.ts";
 import { askingToWrite } from "../write-check.ts";
 import { className, opFailure, restoreOutcome, statusOf, wroteNothing } from "./pds-errors.ts";
@@ -248,7 +248,7 @@ export function createPdsCall<S extends SessionFetch>(deps: PdsCallDeps<S>) {
     const shared = stop === undefined && lease === undefined;
     let xrpc = shared ? (ctx?.memo.get(key) as Agent | undefined) : undefined;
     if (xrpc === undefined) {
-      const same = await sameAccount(did).catch(() => undefined);
+      const same = await sameAccount(did).catch(warnOf(deps.log, "pds.account_unread"));
       if (same === undefined) return notSent;
       if (!same) return dead(ctx);
       const session = await restore(ctx, did);
