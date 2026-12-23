@@ -86,6 +86,7 @@ const json = (body: unknown) => Response.json(body);
 const atOnce: Jobs = {
   start: ({ run }) => ({ enqueue: (id) => run(id, new AbortController().signal) }),
   exhausted: () => Promise.resolve(0),
+  stopWork: () => Promise.resolve(),
   stop: () => Promise.resolve(),
 };
 

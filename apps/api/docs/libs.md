@@ -348,8 +348,9 @@ returns after the commit.
   and cause stay out, because a database error can hold a member's data.
 - **`jobsExhausted`** counts the jobs that gave up in the last 24 hours, at most 100 of each kind. A later success does not
   lower it. The health answer waits a second for it at most, then leaves it out.
-- **Shutdown** aborts the runs and waits up to five seconds, before the process ends. The job is done by the other copy
-  or after the restart.
+- **Shutdown** comes in two parts. `stopWork` aborts the runs and waits up to five seconds; the job is done by the other
+  copy or after the restart. `stop` leaves the queue once the last request has ended, so one that finishes meanwhile can
+  still ask for a job. A plugin event under way to the queue is waited for, as no row holds it.
 
 BullMQ needs [ioredis](https://github.com/redis/ioredis), because Bun's client gives up after about 30 seconds without a
 server. Nothing else uses it. A finished job is kept for 15 minutes, at most 120,000 of them, and a failed one for a

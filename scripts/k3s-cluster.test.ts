@@ -46,7 +46,9 @@ case "$*" in
     if (($(grep -c "get pods -l app=api" "$FAKE_LOG") <= \${FAKE_DRAIN:-1})); then image=localhost:30500/unset/api@sha256:old; fi
     printf '{"items":[{"status":{"phase":"Running"},"spec":{"containers":[{"image":"%s","envFrom":[{"configMapRef":{"name":"api-old"}}]}]}},
       {"status":{"phase":"Failed"},"spec":{"containers":[{"image":"evicted"}]}}]}' "$image" ;;
-  *"get configmap api-old"*) echo "$FAKE_SETTINGS" ;;
+  # The settings change to FAKE_MEANWHILE just before this run holds the lock, as by a deployment that ends then.
+  *"get configmap api-old"*) if [[ -n \${FAKE_MEANWHILE:-} ]] && grep -q "create configmap deploy-lock" "$FAKE_LOG"; then echo "$FAKE_MEANWHILE"; else echo "$FAKE_SETTINGS"; fi ;;
+  *"get namespace unset"*) if [[ -n \${FAKE_NAMESPACE:-} ]]; then echo namespace/unset; fi ;;
   *"get job "*) printf 1 ;;
   *"logs job/"*) echo "PDS_LEXICON_AUTHORITY_DID=did:plc:x"; printf '%064d\\n' 1 ;;
   *"get secret material -o json"*) echo "\${FAKE_MATERIAL:-}" ;;
@@ -383,10 +385,13 @@ describe("while OpenFGA is still on the cluster", () => {
       FAKE_SETTINGS: old("postgres"),
       FAKE_APPLY: "0",
       FAKE_LOCK: "0",
+      FAKE_NAMESPACE: "yes",
       POLL_S: "0",
       ...rest,
     });
   };
+  /** A refusal's only marks: the lock, taken and given back. */
+  const lockOnly = () => changes().map((call) => / (create|delete) configmap deploy-lock/.exec(call)?.[1] ?? call);
   const at = (what: RegExp, from = 0) => calls().findIndex((call, index) => index >= from && what.test(call));
 
   test("its way to and from the API opens before the other rules close it, and closes after the last earlier copy", async () => {
@@ -398,7 +403,7 @@ describe("while OpenFGA is still on the cluster", () => {
     expect(at(/secrets\.sh/)).toBeGreaterThan(opened);
     expect(at(/apply .*phase=config/)).toBeGreaterThan(opened);
     const rolled = at(/rollout status deployment\/api/);
-    // Seen once before anything changed, three more times with an earlier copy, and once without.
+    // Seen once before anything is applied, three more times with an earlier copy, and once without.
     expect(calls().filter((call) => call.includes("get pods -l app=api"))).toHaveLength(5);
     const gone = at(/delete deployment\/openfga/);
     expect(gone).toBeGreaterThan(rolled);
@@ -420,14 +425,28 @@ describe("while OpenFGA is still on the cluster", () => {
     const { code, err } = await deploy({ FAKE_SETTINGS: old(mode) });
     expect(code).not.toBe(0);
     expect(err).toContain("does not let Postgres decide");
-    expect(changes()).toEqual([]);
+    expect(lockOnly()).toEqual(["create", "delete"]);
+  });
+
+  test("it looks at the copies only once no other deployment can change them", async () => {
+    const { code, err } = await deploy({ FAKE_MEANWHILE: old("openfga") });
+    expect(code).not.toBe(0);
+    expect(err).toContain("does not let Postgres decide");
+    expect(lockOnly()).toEqual(["create", "delete"]);
+  });
+
+  test("nothing changes while another deployment runs, whose lock stays", async () => {
+    const { code, err } = await deploy({ FAKE_LOCK: "1" });
+    expect(code).not.toBe(0);
+    expect(err).toContain("Another deployment runs");
+    expect(lockOnly()).toEqual(["create"]);
   });
 
   test.each(["", "7329f275", "main"])("nothing changes while the release to go back to is %j", async (named) => {
     const { code, err } = await deploy({ named });
     expect(code).not.toBe(0);
     expect(err).toContain("does not name the release to go back to");
-    expect(changes()).toEqual([]);
+    expect(lockOnly()).toEqual(["create", "delete"]);
   });
 
   test("a run after one that was cut off goes on, though the copies it finds know no OpenFGA", async () => {

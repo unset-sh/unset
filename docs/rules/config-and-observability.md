@@ -49,10 +49,9 @@ the `Secret` type, the JSON logger and the health probe.
 ## Health checks
 
 - Every long-running process answers health checks, on a listener the platform can reach.
-- Today every process answers `GET /health` through server-kit's probe, as a readiness check: it answers 503 until
-  its dependencies are up.
-- The target (C6) splits it in two: liveness (`/health/live`, the process is running, no dependency checks) and readiness
-  (`/health/ready`, the process can serve now).
+- `GET /health` is readiness: the process can serve now. It answers 503 until its dependencies are up.
+- `GET /health/live` is liveness: the process runs. Server-kit's probe answers it without asking any dependency.
+- Only liveness may restart a process. A database that is away comes back no sooner for a restart.
 - A worker loop keeps a heartbeat, so a stuck loop reads as down.
 
 ## What to watch
