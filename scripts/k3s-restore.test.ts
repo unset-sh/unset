@@ -30,6 +30,14 @@ type Faults = {
   chosen?: string;
   due?: string;
   oldEdge?: boolean;
+  /** The restored database is from before the last schema that an earlier API cannot run on. */
+  before?: boolean;
+  /** Sealed values that the API's keys do not open. */
+  closed?: boolean;
+  /** A claim that names its volume and is not bound to it. */
+  pending?: string;
+  /** What the Job of the last list says. */
+  saved?: string;
   /** The process ends at the call that holds this. */
   cutAt?: string;
 };
@@ -70,15 +78,19 @@ if (line.startsWith("get job ")) {
   if (faults.failing?.includes(name)) end(line.includes("conditions") ? "Failed" : "");
   end("1");
 }
+if (line.startsWith("logs job/last-list")) end(faults.saved ?? "saved deletions ${LIST}");
+if (line.startsWith("wait ") && line.includes("pvc/")) end("", line.includes("pvc/" + faults.pending) ? 1 : 0);
 if (line.startsWith("logs job/restore-choose")) end(faults.chosen ?? "set ${SET}\\ndeletions ${LIST}");
 if (line.startsWith("get cluster.postgresql")) end(name + "-1");
+if (line.startsWith("exec deployment/api ")) end("", faults.closed ? 1 : 0);
 if (verb === "exec") {
   const on = c.databases[args[2].replace(/-1$/, "")];
   for (let at = 0; at < args.length; at += 1) {
     if (args[at] !== "-c" || args[at + 1] === "postgres") continue;
     const sql = args[at + 1];
-    const has = /WHERE datname = '(\\w+)'/.exec(sql), made = /CREATE DATABASE (\\w+)/.exec(sql), renamed = /ALTER DATABASE (\\w+) RENAME TO (\\w+)/.exec(sql);
-    if (has) end(on.includes(has[1]) ? "1" : "0");
+    const made = /CREATE DATABASE (\\w+)/.exec(sql), renamed = /ALTER DATABASE (\\w+) RENAME TO (\\w+)/.exec(sql);
+    if (sql.includes("FROM pg_database")) end(["postgres", ...on].join("\\n"));
+    if (sql.includes("__drizzle_migrations")) end(faults.before ? "0" : "1");
     if (sql.includes("erasure_pending")) end(faults.due ?? "0");
     if (sql.includes("auth.session")) end("0");
     if (made) { if (on.includes(made[1])) end("", 1); on.push(made[1]); }
@@ -88,7 +100,7 @@ if (verb === "exec") {
 }
 if (line.startsWith("get pvc ")) {
   if (!(name in c.claims)) end("", line.includes("--ignore-not-found") ? 0 : 1);
-  end(line.includes("volumeName") ? c.claims[name] : JSON.stringify({ apiVersion: "v1", kind: "PersistentVolumeClaim", metadata: { name }, spec: { accessModes: ["ReadWriteOnce"], storageClassName: "s", resources: {} } }));
+  end(line.includes("status.phase") ? c.claims[name] + (name === faults.pending ? " Pending" : " Bound") : line.includes("volumeName") ? c.claims[name] : JSON.stringify({ apiVersion: "v1", kind: "PersistentVolumeClaim", metadata: { name }, spec: { accessModes: ["ReadWriteOnce"], storageClassName: "s", resources: {} } }));
 }
 if (line.startsWith("delete pvc ")) { delete c.claims[name]; end(); }
 if (line.startsWith("get pv ")) end(JSON.stringify({ metadata: { name }, spec: { accessModes: [], storageClassName: "s", capacity: { storage: "1Gi" } } }));
@@ -107,6 +119,11 @@ if (line.startsWith("create -f -")) {
 if (line.startsWith("delete ") && line.endsWith("-f -")) { if (input().includes("kind: Job")) c.jobs = c.jobs.filter((each) => !each.startsWith("restore-")); end(); }
 end();
 `;
+
+const SCHEMA =
+  /unset\.sh\/schema: *"?([0-9]+)/.exec(
+    readFileSync(join(root, "deploy/services/unset/kubernetes.yaml"), "utf8"),
+  )?.[1] ?? "";
 
 const made: string[] = [];
 let repo = "";
@@ -136,7 +153,14 @@ beforeEach(() => {
     ].join("\n"),
   );
   const cluster: Cluster = {
-    ...{ restore: null, ids: { PG_DATABASE: "unset_7" }, lock: false, publicRule: true, jobs: [], calls: [] },
+    ...{
+      restore: null,
+      ids: { PG_DATABASE: "unset_7", LEXICONS: "newer" },
+      lock: false,
+      publicRule: true,
+      jobs: [],
+      calls: [],
+    },
     databases: { postgres: ["unset_7"], "plc-db": ["plc"], "ozone-db": ["ozone"] },
     claims: Object.fromEntries([...CLAIMS, "data-tap-0"].map((name) => [name, `first-${name}`])),
   };
@@ -200,27 +224,26 @@ describe("a restore", () => {
     expect({ publicRule, lock }).toEqual({ publicRule: false, lock: false });
   });
 
-  test("without a last list goes no further, unless a person said so", async () => {
-    const { code, err } = await restore(["start", "r1"], { failing: ["last-list"] });
-    expect(code).not.toBe(0);
-    expect(err).toContain("members who left would come back");
-    expect(at("made Job")).toBe(-1);
+  test("without a last list goes no further, and one of before does not take its place", async () => {
+    for (const faults of [{ failing: ["last-list"] }, { saved: "saved" }]) {
+      const { code, err } = await restore(["start", "r1"], faults);
+      expect(code).not.toBe(0);
+      expect(err).toContain("members who left would come back");
+      expect(at("made Job")).toBe(-1);
+      untouched();
+      change((cluster) => (cluster.restore = null));
+    }
+    // Another list than the one just saved is no choice.
+    const other = await restore(["start", "r1"], { chosen: `set ${SET}\ndeletions ${"c".repeat(64)}` });
+    expect(other.err).toContain("not the last list");
     untouched();
-    const asked = await restore(["start", "r2"], { failing: ["last-list"] }, { RESTORE_WITHOUT_LAST_LIST: "yes" });
-    expect(asked.code).toBe(0);
-    expect(asked.err).toContain("WITHOUT a last list");
-    // The list may have failed at the backup store alone: what the database in use knows of members' pages still counts.
-    expect(state().restore).toMatchObject({ "without-last-list": "yes", "levels-from": "unset_7" });
   });
 
-  test("goes by the restored levels alone only when the database in use cannot be read", async () => {
-    const lost = { failing: ["last-list"], unreadable: "FROM app.member" };
-    const { code, err } = await restore(["start", "r1"], lost, { RESTORE_WITHOUT_LAST_LIST: "yes" });
-    expect({ code, err }).toMatchObject({
-      code: 0,
-      err: expect.stringContaining("who closed their page since") as string,
-    });
-    expect(state().restore).toMatchObject({ "levels-from": "none" });
+  test("of a lost database takes no list from the one in use and asks it nothing", async () => {
+    const { code } = await restore(["start-lost", "r1"], { unreadable: "create job last-list" });
+    expect(code).toBe(0);
+    expect(at("create job last-list")).toBe(-1);
+    expect(state().restore).toMatchObject({ deletions: LIST, "levels-from": "none", "was-database": "unset_7" });
   });
 
   test.each([
@@ -257,9 +280,9 @@ describe("a restore", () => {
   ])("cut off while it switches (%s), goes on where it was", async (cutAt) => {
     expect((await restore(["start", "r1"], { cutAt })).code).not.toBe(0);
     expect(state().restore).toMatchObject({ step: "switching" });
-    expect((await restore(["open"])).code).not.toBe(0);
-    expect((await restore(["start", "r2"])).err).toContain('is at "switching"');
     change((cluster) => (cluster.lock = false));
+    expect((await restore(["open"])).err).toContain('is at "switching"');
+    expect((await restore(["start", "r2"])).err).toContain('is at "switching"');
     const { code, err } = await restore(["start", "r1"]);
     expect(err).toBe("");
     expect(code).toBe(0);
@@ -269,6 +292,62 @@ describe("a restore", () => {
     expect(databases["ozone-db"]?.toSorted()).toEqual(["ozone", "ozone_before_r1"]);
     for (const each of CLAIMS) expect(claims[each]).toBe(`volume-of-r1-${each}-restored`);
   });
+
+  test("waits until each claim has the volume meant, also when it is run again", async () => {
+    const pending = { pending: "data-group-host-0" };
+    for (const _ of [1, 2]) {
+      const { code, err } = await restore(["start", "r1"], pending);
+      expect(code).not.toBe(0);
+      expect(err).toContain("data-group-host-0 is not bound");
+      expect(state()).toMatchObject({ restore: { step: "switching" }, ids: { PG_DATABASE: "unset_7" } });
+    }
+    expect((await restore(["start", "r1"])).code).toBe(0);
+  });
+
+  test("has the lexicons published again, as the restored PDS may have older ones", async () => {
+    await restore(["start", "r1"]);
+    expect(state().ids["LEXICONS"] ?? null).toBeNull();
+  });
+
+  test.each([["start", "r1"], ["start-lost", "r1"], ["back"], ["open"]])(
+    "reads nothing before it has the lock (%s)",
+    async (...args) => {
+      await restore(["start", "r0"]);
+      change((cluster) => {
+        cluster.lock = true;
+        cluster.calls = [];
+      });
+      expect((await restore(args)).err).toContain("A deployment or a restore runs");
+      expect(state().calls).toHaveLength(1);
+      expect(state().lock).toBe(true);
+    },
+  );
+
+  test("goes back only by a clear answer, and says so only then", async () => {
+    await restore(["start", "r1"]);
+    const { code, out } = await restore(["back"], { unreadable: "FROM pg_database" });
+    expect(code).not.toBe(0);
+    expect(out).not.toContain("as it was before");
+    expect(state()).toMatchObject({ restore: { step: "going-back" }, publicRule: false });
+    expect((await restore(["open"])).code).not.toBe(0);
+    expect((await restore(["start", "r2"])).code).not.toBe(0);
+    expect((await restore(["back"])).code).toBe(0);
+    untouched();
+  });
+
+  test.each(["delete pvc data-rustfs-0 --wait", "RENAME TO plc_r1", "RENAME TO ozone", "patch configmap ids"])(
+    "cut off on the way back (%s), goes on where it was",
+    async (cutAt) => {
+      await restore(["start", "r1"]);
+      expect((await restore(["back"], { cutAt })).code).not.toBe(0);
+      expect(state().restore).toMatchObject({ step: "going-back" });
+      change((cluster) => (cluster.lock = false));
+      expect((await restore(["back"])).code).toBe(0);
+      untouched();
+      expect(state().databases["plc-db"]?.toSorted()).toEqual(["plc", "plc_r1"]);
+      expect(state().databases["ozone-db"]?.toSorted()).toEqual(["ozone", "ozone_r1"]);
+    },
+  );
 
   test("goes back to exactly what was there", async () => {
     await restore(["start", "r1"]);
@@ -281,7 +360,76 @@ describe("a restore", () => {
   });
 });
 
+describe("the schema of what was restored", () => {
+  test("is kept under its new name as it is used, so deploy.sh refuses a release from before it", async () => {
+    await restore(["start", "r1"]);
+    expect(state().ids).toMatchObject({ PG_DATABASE: "unset_r1", "SCHEMA.unset_r1": SCHEMA });
+    expect(state().calls.filter((call) => call.startsWith("patch configmap ids"))).toHaveLength(1);
+  });
+
+  test("is not kept when the backup is from before it, so such a release may start on it", async () => {
+    await restore(["start", "r1"], { before: true });
+    expect(state().ids["PG_DATABASE"]).toBe("unset_r1");
+    expect(state().ids["SCHEMA.unset_r1"] ?? null).toBeNull();
+  });
+
+  test("that cannot be read stops the switch, and the same start goes on later", async () => {
+    const { code } = await restore(["start", "r1"], { unreadable: "__drizzle_migrations" });
+    expect(code).not.toBe(0);
+    expect(state()).toMatchObject({ ids: { PG_DATABASE: "unset_7" }, restore: { step: "switching" } });
+    expect((await restore(["start", "r1"])).code).toBe(0);
+    expect(state().ids).toMatchObject({ PG_DATABASE: "unset_r1", "SCHEMA.unset_r1": SCHEMA });
+  });
+
+  test("restore.sh knows the one the manifest names", async () => {
+    expect(SCHEMA).toMatch(/^[0-9]{14}$/);
+    const script = await Bun.file(join(root, K3S, "restore.sh")).text();
+    expect(/^schemas="([0-9 ]+)"$/m.exec(script)?.[1]?.split(" ").at(-1)).toBe(SCHEMA);
+  });
+});
+
 describe("the edge", () => {
+  test.each(["patch configmap restore", "phase=open", "delete configmap restore"])(
+    "once it opens can only be opened, wherever that was cut off (%s)",
+    async (cutAt) => {
+      await restore(["start", "r1"]);
+      change((cluster) => (cluster.calls = []));
+      // The first patch notes from where, the second that it opens.
+      expect(
+        (await restore(["open"], { cutAt: cutAt.startsWith("patch") ? '"step": "opening"' : cutAt })).code,
+      ).not.toBe(0);
+      change((cluster) => (cluster.lock = false));
+      if (cutAt.startsWith("patch")) {
+        expect(state()).toMatchObject({ publicRule: false, restore: { step: "switched" } });
+        return;
+      }
+      expect(state().restore).toMatchObject({ step: "opening" });
+      for (const args of [["back"], ["start", "r2"], ["start-lost", "r2"]]) {
+        const { code, err } = await restore(args);
+        expect(code).not.toBe(0);
+        expect(err).toContain('is at "opening"');
+      }
+      expect(state().ids["PG_DATABASE"]).toBe("unset_r1");
+      expect(at("delete deployment")).toBe(-1);
+      // It was fit to open when it began, and nobody could deploy or go back since.
+      const { code, out } = await restore(["open"], { due: "1" });
+      expect(code).toBe(0);
+      expect(out).toContain("plc_before_r1");
+      expect(state()).toMatchObject({ publicRule: true, restore: null });
+    },
+  );
+
+  test("stays closed while the API's keys do not open what came back, unless a person said so", async () => {
+    await restore(["start", "r1"]);
+    const { code, err } = await restore(["open"], { closed: true });
+    expect(code).not.toBe(0);
+    expect(err).toContain("do not open everything");
+    expect(state()).toMatchObject({ publicRule: false, lock: false });
+    const asked = await restore(["open"], { closed: true }, { RESTORE_WITHOUT_KEYS: "yes" });
+    expect(asked.code).toBe(0);
+    expect(asked.err).toContain("WITHOUT");
+  });
+
   test.each([
     ["deletions are due", { due: "1" }, "still to delete again: 1"],
     ["the database does not answer", { unreadable: "erasure_pending" }, "Could not ask"],

@@ -3,27 +3,32 @@
 #   ./restore.sh start <name> [day]  closes the edge, stops what writes, takes the last list of deleted accounts, loads
 #                                    the set into new databases and volumes beside the old, and then switches to them
 #   ./deploy.sh <commit>             starts everything on them, with the edge still closed
-#   ./restore.sh open                checks what must hold, and opens the edge
+#   ./restore.sh open                checks what must hold, and opens the edge. Once it says that it opens, only this goes on
 #   ./restore.sh back                before `open`: goes back to the old databases and volumes; then deploy.sh and open
 # Whatever fails or cannot be read stops it, and the site stays closed. Nothing old is deleted. <name>, such as r1, ends
 # the new databases' names. A `start` that broke off is started again with another name, or, once it says that it
-# switches, with the same one. The ConfigMap `restore` keeps how far it is, and deploy.sh reads it.
-# RESTORE_WITHOUT_LAST_LIST=yes goes on when the last list cannot be taken, as from a database that is lost: then who
-# was deleted since the newest list, or without one since the backup, comes back, and who closed their page since the
-# backup has it open again.
+# switches, with the same one. What may be done at which step is in restore-state.sh, which deploy.sh asks too.
+#   ./restore.sh start-lost <name> [day]   instead of `start` when the database is lost, which only you can say. What stands
+#                                    in its place now, such as a new cluster's, is not asked for anything. Who was deleted
+#                                    since the newest list that names somebody comes back, and who closed their page since
+#                                    the backup has it open again.
+# RESTORE_WITHOUT_KEYS=yes opens although the API's keys do not open every sealed value that came back.
 set -euo pipefail
 . "$(dirname "$0")/cluster.sh"
 cd "$(dirname "$0")"
+# shellcheck source=restore-state.sh
+. ./restore-state.sh
 k() { kubectl -n unset "$@"; }
 e() { kubectl -n unset-edge "$@"; }
 stop() { echo "$*" >&2; exit 1; }
 claims="data-pds-0 data-group-host-0 data-rustfs-0"
+# Each migration that an earlier API cannot run on, oldest first: the value `unset.sh/schema` has had in the API's manifest.
+schemas="20261223175205"
 jobs="restore-unset restore-plc restore-ozone restore-pds restore-group-host restore-rustfs"
 
 # --- What is kept in the ConfigMap `restore`
-state=""
-read_state() { state=$(k get configmap restore --ignore-not-found -o json) || stop "Could not read how far the restore is; stopped"; }
-kept() { jq -r --arg key "$1" '.data[$key] // empty' <<< "$state"; }
+read_state() { restore=$(k get configmap restore -o json) || stop "Could not read how far the restore is; stopped"; }
+kept() { jq -r --arg key "$1" '.data[$key] // empty' <<< "$restore"; }
 keep() {
   k patch configmap restore --type=merge -p "$(jq -n --arg key "$1" --arg value "$2" '{data: {($key): $value}}')" >/dev/null
   read_state
@@ -77,30 +82,49 @@ pg() {
   [[ -n $primary ]] || { echo "$1 has no primary" >&2; return 1; }
   k exec -i "$primary" -c postgres -- psql -X -q -At -v ON_ERROR_STOP=1 "${@:2}"
 }
-has_database() { [[ $(pg "$1" -c "SELECT count(*) FROM pg_database WHERE datname = '$2'") == 1 ]]; }
-# Gives the database <in use> its place to <other>, and keeps it as <aside>.
+# The names of a cluster's databases, each between spaces. One that is not among them is not there; no answer stops.
+databases() {
+  local names
+  names=$(pg "$1" -c "SELECT datname FROM pg_database") || stop "Could not ask $1 for its databases; stopped"
+  echo " ${names//$'\n'/ } "
+}
+# Gives the place of the database <in use> to <other>, and keeps it as <aside>.
 swap_database() {
-  local cluster=$1 used=$2 other=$3 aside=$4
-  has_database "$cluster" "$other" || { has_database "$cluster" "$used" && has_database "$cluster" "$aside" && return; stop "$cluster has no database $other"; }
-  if has_database "$cluster" "$used"; then pg "$cluster" -c "ALTER DATABASE $used RENAME TO $aside"; fi
-  pg "$cluster" -c "ALTER DATABASE $other RENAME TO $used"
+  local cluster=$1 used=$2 other=$3 aside=$4 there
+  there=$(databases "$cluster")
+  if [[ $there == *" $other "* ]]; then
+    if [[ $there == *" $used "* ]]; then pg "$cluster" -c "ALTER DATABASE $used RENAME TO $aside"; fi
+    pg "$cluster" -c "ALTER DATABASE $other RENAME TO $used"
+    there=$(databases "$cluster")
+  fi
+  [[ $there == *" $used "* && $there == *" $aside "* && $there != *" $other "* ]] ||
+    stop "$cluster does not have $used and $aside alone, but:$there"
 }
 
 # --- Volumes
 volume_of() { k get pvc "$1" --ignore-not-found -o jsonpath='{.spec.volumeName}'; }
-# A claim of this name for this volume. A claim names its volume for good, so the one that is there goes; its volume is
-# kept (`Retain`) with all it holds.
+# A claim of this name, bound to this volume. A claim names its volume for good, so the one that is there goes; its volume
+# is kept (`Retain`) with all it holds. The volume is reserved for the claim before that is made, so no other gets it
+# (https://kubernetes.io/docs/concepts/storage/persistent-volumes/#reserving-a-persistentvolume).
 swap_volume() {
   local claim=$1 volume=$2 now spec
   now=$(volume_of "$claim")
-  [[ $now != "$volume" ]] || return 0
-  [[ -z $now ]] || k delete pvc "$claim" --wait >/dev/null
-  spec=$(kubectl get pv "$volume" -o json)
-  kubectl patch pv "$volume" --type=merge -p '{"spec":{"claimRef":null}}' >/dev/null
-  jq --arg claim "$claim" '{apiVersion: "v1", kind: "PersistentVolumeClaim", metadata: {name: $claim}, spec: {volumeName: .metadata.name,
-    accessModes: .spec.accessModes, storageClassName: .spec.storageClassName, resources: {requests: {storage: .spec.capacity.storage}}}}' <<< "$spec" |
+  if [[ $now != "$volume" ]]; then
+    [[ -z $now ]] || k delete pvc "$claim" --wait >/dev/null
+    spec=$(kubectl get pv "$volume" -o json)
+    kubectl patch pv "$volume" --type=merge -p "$(jq -n --arg name "$claim" '{spec: {claimRef: {apiVersion: "v1",
+      kind: "PersistentVolumeClaim", namespace: "unset", name: $name, uid: null, resourceVersion: null}}}')" >/dev/null
+    new_claim "$claim" <<< "$spec"
+  fi
+  # A claim that names a volume may still wait for it.
+  k wait --for=jsonpath='{.status.phase}'=Bound "pvc/$claim" --timeout=180s >/dev/null || stop "$claim is not bound to its volume. Run this again once it is"
+  now=$(k get pvc "$claim" -o jsonpath='{.spec.volumeName} {.status.phase}')
+  [[ $now == "$volume Bound" ]] || stop "$claim is not bound to $volume but: $now"
+}
+new_claim() {
+  jq --arg claim "$1" '{apiVersion: "v1", kind: "PersistentVolumeClaim", metadata: {name: $claim}, spec: {volumeName: .metadata.name,
+    accessModes: .spec.accessModes, storageClassName: .spec.storageClassName, resources: {requests: {storage: .spec.capacity.storage}}}}' |
     k create -f - >/dev/null
-  k wait --for=jsonpath='{.status.phase}'=Bound "pvc/$claim" --timeout=180s >/dev/null
 }
 
 # --- The steps
@@ -148,20 +172,13 @@ no_backups() {
     k delete --ignore-not-found --cascade=foreground --wait -f - >/dev/null
 }
 last_list() {
+  local id
   k create job last-list --from=cronjob/backup-deletions >/dev/null
-  if ended 1200 last-list; then
-    echo "The last list of deleted accounts is saved"
-  elif [[ ${RESTORE_WITHOUT_LAST_LIST:-} == yes ]]; then
-    keep without-last-list yes
-    # Without that database nobody knows either who closed their page since (level-restore-cli.ts).
-    if ! pg postgres -d "$(kept was-database)" -c "SELECT count(*) FROM app.member" >/dev/null; then
-      keep levels-from none
-      echo "WITHOUT what the database in use knew: who closed their page since the backup has it open again. Tell all members" >&2
-    fi
-    echo "WITHOUT a last list of deleted accounts, as RESTORE_WITHOUT_LAST_LIST says" >&2
-  else
-    stop "The last list of deleted accounts could not be saved, so members who left would come back. RESTORE_WITHOUT_LAST_LIST=yes goes on all the same"
-  fi
+  ended 1200 last-list && id=$(k logs job/last-list -c restic | sed -nE 's/^saved deletions ([0-9a-f]{64})$/\1/p') && [[ $id =~ ^[0-9a-f]{64}$ ]] ||
+    stop "The last list of deleted accounts could not be saved, so members who left would come back. Nothing was switched. Only if the database is lost: ./restore.sh start-lost"
+  # This one and no other, whatever the clocks say (backup/choose.sh).
+  keep deletions "$id"
+  echo "The last list of deleted accounts is saved"
   k delete job last-list --cascade=foreground --wait >/dev/null
 }
 choose() {
@@ -173,6 +190,7 @@ choose() {
   for key in set deletions; do
     value=$(sed -n "s/^$key //p" <<< "$said")
     [[ $value =~ ^([0-9a-f]{64}|none)$ ]] || stop "No $key in what was chosen"
+    [[ $key == set || -z $(kept deletions) || $value == "$(kept deletions)" ]] || stop "That is not the last list of deleted accounts"
     keep "$key" "$value"
   done
   echo "Restores the set $(kept set)"
@@ -190,7 +208,7 @@ make_room() {
   done
 }
 switch() {
-  local name=$1 claim volume other
+  local name=$1 claim volume other schema found had=""
   for claim in $claims; do
     if [[ -z $(kept "new-$claim") ]]; then
       other=$(volume_of "$claim-restored")
@@ -205,10 +223,19 @@ switch() {
   done
   swap_database plc-db plc "plc_$name" "plc_before_$name"
   swap_database ozone-db ozone "ozone_$name" "ozone_before_$name"
-  use_database "unset_$name"
+  # What deploy.sh refuses an earlier commit by: what the restored database really has had.
+  for schema in $schemas; do
+    found=$(pg postgres -d "unset_$name" -c "SELECT count(*) FROM drizzle.__drizzle_migrations WHERE name LIKE '${schema}\\_%'") ||
+      stop "Could not ask what the restored database can run with; run the same start again"
+    [[ $found == 0 ]] || had=$schema
+  done
+  use_database "unset_$name" "$(jq -n --arg key "SCHEMA.unset_$name" --arg had "$had" '{($key): (if $had == "" then null else $had end)}')"
 }
+# The PDS that belongs to it may have other lexicons than the last deployment published, so the next one does it again.
 use_database() {
-  k patch configmap ids --type=merge -p "$(jq -n --arg value "$1" '{data: {PG_DATABASE: $value}}')" >/dev/null
+  local more=${2:-}
+  [[ -n $more ]] || more='{}'
+  k patch configmap ids --type=merge -p "$(jq -n --arg value "$1" --argjson more "$more" '{data: ({PG_DATABASE: $value, LEXICONS: null} + $more)}')" >/dev/null
 }
 # What stands beside the stores and still speaks of the other moment. Tap reads every repo again from an empty volume.
 forget_derived() {
@@ -217,34 +244,33 @@ forget_derived() {
 }
 
 start() {
-  local name=${1:-} day=${2:-} ids database
+  local lost=$1 name=${2:-} day=${3:-} ids database levels_from
   [[ $name =~ ^[a-z0-9]{1,12}$ ]] || stop "Give the restore a short name of small letters and digits, such as r1"
   [[ -z $day || $day =~ ^20[0-9]{2}-[0-9]{2}-[0-9]{2}$ ]] || stop "The day is written as 2026-12-24"
   [[ -f local/app.yaml && -f local/edge.yaml ]] || stop "No local/app.yaml: deploy.sh writes it. On a new cluster deploy first"
-  read_state
-  if [[ $(kept step) == switching && $(kept name) == "$name" ]]; then
-    take_lock
+  take_lock
+  restore_may start
+  if [[ $restore_step == switching ]]; then
+    [[ $(kept name) == "$name" ]] || stop "The restore $(kept name) is at \"switching\": start it again under that name, or go ./restore.sh back"
   else
-    case $(kept step) in
-      "") ;;
-      loading) [[ $(kept name) != "$name" ]] || stop "$name broke off before it switched. Choose another name; nothing uses what it left" ;;
-      *) stop "The restore $(kept name) is at \"$(kept step)\": finish it with deploy.sh and ./restore.sh open, or go ./restore.sh back" ;;
-    esac
+    [[ $restore_step == none || $(kept name) != "$name" ]] || stop "$name broke off before it switched. Choose another name; nothing uses what it left"
     ids=$(k get configmap ids -o json) || stop "Could not read ids; stopped"
     database=$(jq -r '.data.PG_DATABASE // "unset"' <<< "$ids")
-    take_lock
+    levels_from=$database
+    if [[ -n $lost ]]; then levels_from=none; fi
     print_jobs
     k delete configmap restore --ignore-not-found >/dev/null
     k create configmap restore --from-literal=step=loading --from-literal=name="$name" --from-literal=day="$day" \
       --from-literal=unset="unset_$name" --from-literal=plc="plc_$name" --from-literal=ozone="ozone_$name" \
-      --from-literal=was-database="$database" --from-literal=levels-from="$database" >/dev/null
+      --from-literal=was-database="$database" --from-literal=levels-from="$levels_from" >/dev/null
     read_state
     close_edge
     no_jobs
     k delete job last-list --ignore-not-found --cascade=foreground --wait >/dev/null
     stop_writers
     no_backups
-    last_list
+    if [[ -z $lost ]]; then last_list
+    else echo "WITHOUT what the lost database knew: who left or closed their page since. Tell all members" >&2; fi
     part NetworkPolicy | k create -f - >/dev/null
     choose
     make_room "$name"
@@ -265,15 +291,14 @@ start() {
 }
 
 back() {
-  local name claim
-  read_state
-  name=$(kept name)
-  [[ -n $name ]] || stop "No restore is under way"
+  local name claim each there
   take_lock
+  restore_may back
+  name=$(kept name)
   close_edge
   stop_writers
   if [[ -f local/restore.yaml ]]; then no_jobs; fi
-  if [[ $(kept step) != loading ]]; then
+  if [[ $restore_step != loading ]]; then
     keep step going-back
     for claim in $claims; do
       [[ -n $(kept "was-$claim") ]] || continue
@@ -281,9 +306,9 @@ back() {
       swap_volume "$claim" "$(kept "was-$claim")"
     done
     for each in plc ozone; do
-      if has_database "$each-db" "${each}_before_$name"; then
-        swap_database "$each-db" "$each" "${each}_before_$name" "${each}_$name"
-      fi
+      there=$(databases "$each-db")
+      if [[ $there == *" ${each}_before_$name "* ]]; then swap_database "$each-db" "$each" "${each}_before_$name" "${each}_$name"
+      else [[ $there == *" $each "* ]] || stop "$each-db has no database $each, but:$there"; fi
     done
     use_database "$(kept was-database)"
     forget_derived
@@ -299,24 +324,15 @@ none() {
   [[ $answer == 0 ]] || stop "$2: $answer. The edge stays closed"
 }
 open() {
-  local database each
-  read_state
-  case $(kept step) in switched | back) ;; "") stop "No restore is under way" ;; *) stop "The restore is at \"$(kept step)\"; the edge stays closed" ;; esac
+  local each
   take_lock
-  for each in deployment/api deployment/web deployment/indexer deployment/plc deployment/ozone statefulset/pds statefulset/tap \
-    statefulset/group-host statefulset/rustfs; do
-    k rollout status "$each" --timeout="${OPEN_WAIT_S:-120}s" >/dev/null || stop "$each does not run: ./deploy.sh <commit> first. The edge stays closed"
-  done
-  if [[ $(kept step) == switched ]]; then
-    database=$(kept unset)
-    [[ $(k get configmap ids -o jsonpath='{.data.PG_DATABASE}') == "$database" ]] || stop "ids names another database; the edge stays closed"
-    none "$database" "Deleted accounts that the API has still to delete again" "SELECT count(*) FROM app.erasure_pending WHERE kind = 'deletion'"
-    none "$database" "Sessions from before the restore" "SELECT count(*) FROM auth.session WHERE \"createdAt\" <= coalesce((SELECT max(at) FROM app.plugin_restore), 'infinity')"
+  restore_may open
+  if [[ $restore_step != opening ]]; then
+    may_open
+    keep from "$restore_step"
+    # Before anybody gets in: what members do from then on is only in what was restored.
+    keep step opening
   fi
-  k delete job restore-look --ignore-not-found --cascade=foreground --wait >/dev/null
-  k create job restore-look --from=cronjob/attention >/dev/null
-  ended 600 restore-look || stop "Something needs somebody first. The edge stays closed"
-  k delete job restore-look --cascade=foreground --wait >/dev/null
   for each in databases pds group-host rustfs prune; do
     k patch cronjob "backup-$each" --type=merge -p '{"spec":{"suspend":false}}' >/dev/null
   done
@@ -324,7 +340,7 @@ open() {
   # Kept until here, so that a run that breaks off is run again.
   k delete configmap restore >/dev/null
   echo "Open. What it replaced is still there, with members who have left since. Delete it when you are sure:"
-  if [[ $(kept step) == switched ]]; then
+  if [[ $(kept from) == switched ]]; then
     echo "  databases: $(kept was-database) on postgres, plc_before_$(kept name) on plc-db, ozone_before_$(kept name) on ozone-db"
     for each in $claims; do echo "  volume: $(kept "was-$each") (was $each)"; done
   else
@@ -332,10 +348,35 @@ open() {
     for each in $claims; do echo "  volume: $(kept "new-$each")"; done
   fi
 }
+# Everything that must hold before the edge opens.
+may_open() {
+  local database each
+  for each in deployment/api deployment/web deployment/indexer deployment/plc deployment/ozone statefulset/pds statefulset/tap \
+    statefulset/group-host statefulset/rustfs; do
+    k rollout status "$each" --timeout="${OPEN_WAIT_S:-120}s" >/dev/null || stop "$each does not run: ./deploy.sh <commit> first. The edge stays closed"
+  done
+  if [[ $restore_step == switched ]]; then
+    database=$(kept unset)
+    [[ $(k get configmap ids -o jsonpath='{.data.PG_DATABASE}') == "$database" ]] || stop "ids names another database; the edge stays closed"
+    none "$database" "Deleted accounts that the API has still to delete again" "SELECT count(*) FROM app.erasure_pending WHERE kind = 'deletion'"
+    none "$database" "Sessions from before the restore" "SELECT count(*) FROM auth.session WHERE \"createdAt\" <= coalesce((SELECT max(at) FROM app.plugin_restore), 'infinity')"
+    # What came back sealed was sealed with the keys of its day.
+    if ! k exec deployment/api -c api -- bun --no-env-file src/libs/postgres/seal-check-cli.ts >&2; then
+      [[ ${RESTORE_WITHOUT_KEYS:-} == yes ]] ||
+        stop "The API's keys do not open everything that came back: put the keys of that day into seal_keyring beside today's, and deploy. RESTORE_WITHOUT_KEYS=yes opens all the same. The edge stays closed"
+      echo "WITHOUT the keys to everything that came back, as RESTORE_WITHOUT_KEYS says" >&2
+    fi
+  fi
+  k delete job restore-look --ignore-not-found --cascade=foreground --wait >/dev/null
+  k create job restore-look --from=cronjob/attention >/dev/null
+  ended 600 restore-look || stop "Something needs somebody first. The edge stays closed"
+  k delete job restore-look --cascade=foreground --wait >/dev/null
+}
 
 case ${1:-} in
-  start) start "${@:2}" ;;
+  start) start "" "${@:2}" ;;
+  start-lost) start lost "${@:2}" ;;
   back) back ;;
   open) open ;;
-  *) stop "restore.sh knows start <name> [day], open and back" ;;
+  *) stop "restore.sh knows start <name> [day], start-lost <name> [day], open and back" ;;
 esac

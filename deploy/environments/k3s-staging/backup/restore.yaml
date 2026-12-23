@@ -36,8 +36,8 @@ spec:
           env:
             - { name: RESTORE_DAY, valueFrom: { configMapKeyRef: { name: restore, key: day, optional: true } } }
             - {
-                name: RESTORE_WITHOUT_LAST_LIST,
-                valueFrom: { configMapKeyRef: { name: restore, key: without-last-list, optional: true } },
+                name: RESTORE_DELETIONS,
+                valueFrom: { configMapKeyRef: { name: restore, key: deletions, optional: true } },
               }
           resources: { requests: { cpu: 50m, memory: 64Mi }, limits: { cpu: "1", memory: 512Mi } }
           volumeMounts:

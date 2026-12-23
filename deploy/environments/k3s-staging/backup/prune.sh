@@ -10,7 +10,9 @@ restic forget --host unset-k3s --tag set --group-by host,tags --keep-daily 7 --k
 restic forget --host unset-k3s --tag deletions --group-by host,tags --keep-within 42d
 restic snapshots --json --host unset-k3s > /tmp/snapshots
 : > /tmp/named
-for id in $(jq -r '.[] | select(.tags == ["set"]) | .id' /tmp/snapshots); do restic dump "$id" /set >> /tmp/named; done
+# On a line of its own, as below: a list that cannot be read stops this, and never reads as an empty one.
+sets=$(jq -r '.[] | select(.tags == ["set"]) | .id' /tmp/snapshots)
+for id in $sets; do restic dump "$id" /set >> /tmp/named; done
 unneeded=$(jq -r --rawfile named /tmp/named '
   ($named | split("\n") | map(split(" ")[1])) as $kept
   | (map(select(.tags[0] as $t | ["databases", "pds", "group-host", "rustfs"] | index($t)))
@@ -27,7 +29,8 @@ jq -e 'any(.[]; .tags == ["set"] and (.time[0:19] + "Z" | fromdateiso8601) > now
   { echo "No whole set for over 26 hours: look at last night's backup Jobs" >&2; wrong=1; }
 # The store's own volume, where it is in this cluster (../app/backup.env).
 if [ -n "${BACKUP_STORE_BYTES:-}" ]; then
-  used=$(restic stats --mode raw-data --json | jq .total_size)
+  restic stats --mode raw-data --json > /tmp/stats
+  used=$(jq -e .total_size /tmp/stats)
   [ "$((used * 10))" -lt "$((BACKUP_STORE_BYTES * 7))" ] ||
     { echo "The store holds $used of $BACKUP_STORE_BYTES bytes: give it more room" >&2; wrong=1; }
 fi

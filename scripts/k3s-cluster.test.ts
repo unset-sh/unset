@@ -36,14 +36,14 @@ const KUBECTL = `#!/usr/bin/env bash
 printf '%s \\n' "\${*//$'\\n'/ }" >> "$FAKE_LOG"
 case "$*" in
   *"get namespace kube-system"*) printf %s "$FAKE_UID" ;;
-  *"kustomize "*) for last; do :; done; [[ $last == */edge ]] || sed -nE 's/.*newName: ([^,]*), digest: "(.*)" .*/image: \\1@\\2/p' "$last/kustomization.yaml" | tee -a "$FAKE_LOG"; [[ $last == */edge ]] || grep -E "PG_DATABASE|PLUGIN_PACKAGES|components" "$last/kustomization.yaml" >> "$FAKE_LOG"; [[ $last == */edge ]] || grep -hE "member-locks|plugin-source|unset.sh/schema|phase: app" "$last/../../../../services/unset/kubernetes.yaml" || true ;;
+  *"kustomize "*) for last; do :; done; [[ $last != */edge ]] || echo "unset.sh/phase: open"; [[ $last == */edge ]] || sed -nE 's/.*newName: ([^,]*), digest: "(.*)" .*/image: \\1@\\2/p' "$last/kustomization.yaml" | tee -a "$FAKE_LOG"; [[ $last == */edge ]] || grep -E "PG_DATABASE|PLUGIN_PACKAGES|components" "$last/kustomization.yaml" >> "$FAKE_LOG"; [[ $last == */edge ]] || grep -hE "member-locks|plugin-source|unset.sh/schema|phase: app" "$last/../../../../services/unset/kubernetes.yaml" || true ;;
   *"get deployment/"*"spec.replicas"*) printf 2 ;;
   *"get deployment/api --ignore-not-found"*plugin-source*) [[ \${FAKE_PLUGINS:-} != unread ]] || exit 1; printf %s "\${FAKE_PLUGINS:-}" ;;
   *"get deployment/api --ignore-not-found"*"sh/schema"*) [[ \${FAKE_SCHEMA:-} != unread ]] || exit 1; printf %s "\${FAKE_SCHEMA:-}" ;;
   *"get deployment/api --ignore-not-found"*) [[ \${FAKE_LOCKS:-} != unread ]] || exit 1; printf %s "\${FAKE_LOCKS:-}" ;;
   # As kubectl: an absent object is an error, unless --ignore-not-found makes it an empty answer.
   *"get configmap $FAKE_UNREAD"*) echo "Unable to connect to the server" >&2; exit 1 ;;
-  *"get configmap restore"*) printf %s "\${FAKE_RESTORE:-}" ;;
+  *"get configmap restore"*) [[ -z \${FAKE_RESTORE:-} ]] || printf '{"data":{"step":"%s"}}' "$FAKE_RESTORE" ;;
   *"get configmap ids"*) if [[ -n \${FAKE_IDS:-} ]]; then echo "$FAKE_IDS"; elif [[ $* != *--ignore-not-found* ]]; then exit 1; fi ;;
   *"get nodes -o jsonpath"*) [[ \${FAKE_NODES:-} != unread ]] || exit 1; printf %s "\${FAKE_NODES-10.0.0.1}" ;;
   *"create -f builder/builder.yaml"*) mkdir "$FAKE_LOG.builder" 2>/dev/null ;;
@@ -638,11 +638,19 @@ describe("while a restore is under way", () => {
   };
   const applied = () => calls().filter((call) => call.includes("apply --server-side") && call.includes("phase="));
 
-  test.each(["loading", "switching", "going-back"])("nothing starts at %j", async (step) => {
+  test.each(["loading", "switching", "going-back", "opening", "?"])("nothing starts at %j", async (step) => {
     const { code, err } = await deploy({ FAKE_RESTORE: step });
     expect(code).not.toBe(0);
     expect(err).toContain("a restore is under way");
     expect(applied()).toEqual([]);
+    // Asked under the lock, since a restore could begin just before that.
+    expect(at("get configmap restore")).toBeGreaterThan(at("create configmap deploy-lock"));
+  });
+
+  test.each(["switched", "back"])("at %j everything starts but the way in", async (step) => {
+    expect((await deploy({ FAKE_RESTORE: step })).err).not.toContain("a restore is under way");
+    expect(applied().length).toBeGreaterThan(0);
+    expect(applied().filter((call) => call.includes("phase=open"))).toEqual([]);
   });
 
   test("nor while another deployment runs, whose lock stays", async () => {

@@ -11,6 +11,8 @@ set -euo pipefail
 cd "$(dirname "$0")"
 # shellcheck source=release.sh
 . ./release.sh
+# shellcheck source=restore-state.sh
+. ./restore-state.sh
 k() { kubectl -n unset "$@"; }
 # Reads what earlier runs kept. Empty only when the cluster says it has none: a failed read stops the run, because
 # without the names kept there this would deploy on the first database.
@@ -87,7 +89,11 @@ phase() {
 job() {
   k delete job "$1" --ignore-not-found --wait >/dev/null
   phase "$1" >&2
-  until [[ -n $(k get job "$1" -o jsonpath='{.status.succeeded}{.status.conditions[?(@.type=="Failed")].type}') ]]; do sleep 2; done
+  local end=$((SECONDS + 3600))
+  until [[ -n $(k get job "$1" -o jsonpath='{.status.succeeded}{.status.conditions[?(@.type=="Failed")].type}') ]]; do
+    ((SECONDS < end)) || { echo "Job $1 did not end within an hour" >&2; exit 1; }
+    sleep 2
+  done
   if [[ $(k get job "$1" -o jsonpath='{.status.succeeded}') != 1 ]]; then
     k describe job "$1" >&2
     k logs -l "batch.kubernetes.io/job-name=$1" --tail=20 --ignore-errors >&2 || true
@@ -155,14 +161,9 @@ done
 take_lock
 # Under the lock, because another deployment could change what this looks at. A refusal gives the lock back.
 # While a restore is under way nothing starts before it has switched, and the edge stays closed until restore.sh opens it.
-restore=$(k get configmap restore --ignore-not-found -o jsonpath='{.data.step}') ||
-  { echo "Could not read whether a restore is under way; stopped" >&2; exit 1; }
-case $restore in
-  "") ;;
-  switched | back)
-    grep -q "unset.sh/phase: open" "$tree/edge.yaml" || { echo "Nothing was changed: the edge of $commit cannot stay closed, and a restore is under way" >&2; exit 1; } ;;
-  *) echo "Nothing was changed: a restore is under way and has not finished ($restore). See restore.sh" >&2; exit 1 ;;
-esac
+restore_may deploy
+[[ $restore_step == none ]] || grep -q "unset.sh/phase: open" "$tree/edge.yaml" ||
+  { echo "Nothing was changed: the edge of $commit cannot stay closed, and a restore is under way" >&2; exit 1; }
 refuse_older
 stop_other plugin-source plugins
 kubectl apply --server-side --field-manager=deploy.sh -f "$source/app/namespace.yaml"
@@ -187,7 +188,7 @@ else
 fi
 if ! grep -q "name: mailpit-outside$" "$tree/app.yaml"; then k delete networkpolicy/mailpit-outside --ignore-not-found; fi
 # First, so that a cluster whose edge had this in its other rule is not closed for a moment.
-if [[ -z $restore ]]; then phase open; fi
+if [[ $restore_step == none ]]; then phase open; fi
 phase config
 phase data
 k wait --for=condition=Ready cluster.postgresql.cnpg.io/postgres cluster.postgresql.cnpg.io/plc-db cluster.postgresql.cnpg.io/ozone-db --timeout=900s

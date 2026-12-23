@@ -22,6 +22,11 @@ if [ "$1" = save ]; then
   restic --retry-lock 30m backup --quiet --json --host unset-k3s --tag "$target-unfinished" "$@" > /tmp/said ||
     { echo "$target was not saved whole" >&2; exit 1; }
   id=$(jq -r 'select(.message_type == "summary") | .snapshot_id' /tmp/said)
-  exec restic --retry-lock 30m tag --set "$target" "${id:?}"
+  restic --retry-lock 30m tag --set "$target" "${id:?}"
+  # A snapshot gets another ID with its new tag, and names its first one as `original`.
+  restic --retry-lock 30m snapshots --json --host unset-k3s --tag "$target" > /tmp/tagged
+  id=$(jq -r --arg id "$id" '.[] | select(.original == $id) | .id' /tmp/tagged)
+  echo "saved $target ${id:?}"
+  exit 0
 fi
 exec restic --retry-lock 30m "$@"
