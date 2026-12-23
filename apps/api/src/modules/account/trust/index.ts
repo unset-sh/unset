@@ -35,7 +35,8 @@ export function plugin({ sessions, authorizer, trustStatus }: TrustDeps) {
           "uploads a day, no new conversation with someone who does not follow them, and no founding a community. " +
           "`used` is null while today's count cannot be read. " +
           `The limits lift early once ${WAYS_TO_LIFT} of the \`ways\` are met; this call looks at them again now. ` +
-          "`reported`: a report holds the limits past the seven days and the page no longer counts. `moderator`: only a " +
+          "`reported`: a report holds the limits past the seven days and the page does not count; it is said only once " +
+          "those days are over. `moderator`: only a " +
           "moderator lifts them. Only the resulting standing is kept, never the ways.",
         tags: ["trust"],
       },

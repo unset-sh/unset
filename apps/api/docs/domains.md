@@ -576,9 +576,15 @@ accounts may still found one. The rules live in the API, so web, chat and a futu
 
 The limits lift early once two of four ways are met: a passkey or a proven authenticator app; real public history
 elsewhere on the network (an account at least 90 days old with 10 posts and 10 followers, read from Bluesky's public
-AppView by DID, never from the member's PDS); an accepted friend who is established; and a published page with a name, a
-description and a card. A review looks at the ways again: `GET /me/trust` always, a gated action when the last review is
+AppView by DID, never from the member's PDS); a friend who joined unset at least seven days ago and is not limited; and a
+published page with a name, a description and a card. A friend counts once both of them accepted, each by the record in
+their own space, as chat asks it (`areFriends`): the member's own friends list only says whom to ask, at most five of
+the first twenty it names. A review looks at the ways again: `GET /me/trust` always, a gated action when the last review is
 over ten minutes old.
+
+A change of standing names the states it may come from and is one statement, so a review that began before a report or a
+moderator's decision writes nothing over it. A report holds a member who was limited when it came, even when their
+limits lift at that moment.
 
 Only the resulting standing is stored (`app.member_trust`): `limited`, `held`, `restricted` or `lifted`, when the
 seven days end and when the ways were last looked at. The ways themselves are never stored. Today's use of each
@@ -591,7 +597,8 @@ charged, because the limits had lifted by then, gives nothing back.
 
 A report sent through unset (`POST /reports`, a chat report) holds a limited member: the seven days no longer lift the
 limits and the page way stops counting, but the other three ways still do, so one report alone cannot keep someone
-limited for good. A report about an established member changes nothing here. A moderator's `restrict` puts any member
+limited for good. `GET /me/trust` says nothing of it until the seven days are over, since the moment of a report would tell
+the member who sent it: until then it answers as for any new member, the page way included. A report about an established member changes nothing here. A moderator's `restrict` puts any member
 back under the limits until a moderator's `release` (moderation, handoff item 9). A member who is limited because they
 are new or reported carries `newMember` on their profile (`GET /users/:actor/profile`), on their requests in the inbox
 (`GET /me/inbox`) and on their chat name (`POST /chat-door/names`); a moderator's restriction does not show.
