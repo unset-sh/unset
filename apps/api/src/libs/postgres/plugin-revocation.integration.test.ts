@@ -197,7 +197,7 @@ test.each([
     await sent.reached;
     await postgres.sql(
       database,
-      "SELECT pg_terminate_backend(pid) FROM pg_locks WHERE locktype = 'advisory' AND granted",
+      "SELECT pg_terminate_backend(pid) FROM pg_locks WHERE locktype = 'advisory' AND granted AND database = (SELECT oid FROM pg_database WHERE datname = current_database())",
     );
     const other = replica(1);
     expect(await other.plugins.remove(ALICE, "notes")).toBe("removed");
