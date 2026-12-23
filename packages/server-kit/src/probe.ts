@@ -42,6 +42,19 @@ export function probeAnswer(
   };
 }
 
+export type ProbeAnswer = { readonly status: number; readonly body: Readonly<Record<string, unknown>> };
+
+/** What this container's own probe says on GET /health, or `undefined` when it does not answer. It asks loopback only. */
+export async function askProbe(port: number): Promise<ProbeAnswer | undefined> {
+  try {
+    const response = await fetch(`http://127.0.0.1:${port}/health`, { signal: AbortSignal.timeout(5_000) });
+    return { status: response.status, body: (await response.json()) as Record<string, unknown> };
+  } catch {
+    // The caller tells of it as "no answer".
+    return undefined;
+  }
+}
+
 /** The counts, or none when they fail or are late: the status is what matters to whoever restarts a container. */
 async function withinLimit(counts?: () => Promise<Record<string, number>>): Promise<Record<string, number>> {
   if (counts === undefined) return {};

@@ -6,7 +6,6 @@ import * as account from "./modules/account/index.ts";
 import * as bookmarks from "./modules/bookmarks/index.ts";
 import * as agents from "./modules/agents/index.ts";
 import * as chat from "./modules/chat/index.ts";
-import * as confirmation from "./modules/security/confirmation/index.ts";
 import * as discoverability from "./modules/profile/discoverability/index.ts";
 import * as graph from "./modules/graph/index.ts";
 import * as image from "./modules/image/index.ts";
@@ -14,7 +13,6 @@ import * as health from "./shared/http/health/index.ts";
 import * as notifications from "./modules/notifications/index.ts";
 import * as notificationSettings from "./modules/preferences/notification-settings/index.ts";
 import * as page from "./modules/page/index.ts";
-import * as passkey from "./modules/security/passkey/index.ts";
 import * as plugins from "./modules/plugins/index.ts";
 import * as preferences from "./modules/preferences/index.ts";
 import * as profile from "./modules/profile/index.ts";
@@ -24,6 +22,7 @@ import * as communities from "./modules/communities/index.ts";
 import * as linkPreviews from "./modules/page/link-previews/index.ts";
 import * as official from "./modules/profile/official/index.ts";
 import * as search from "./modules/search/index.ts";
+import * as security from "./modules/security/index.ts";
 import * as session from "./modules/session/index.ts";
 import * as spaceSync from "./shared/ingestion/space-sync/index.ts";
 import * as style from "./modules/page/style/index.ts";
@@ -46,8 +45,7 @@ export type InternalApiDeps = health.HealthDeps &
   bookmarks.BookmarkDeps &
   discoverability.DiscoverabilityDeps &
   Omit<image.ImageDeps, "visibleCards" | "uploadPlaces"> &
-  passkey.PasskeyDeps &
-  confirmation.ConfirmationDeps &
+  security.SecurityDeps &
   notifications.NotificationDeps &
   notificationSettings.NotificationSettingsDeps &
   search.SearchDeps &
@@ -157,8 +155,7 @@ export function internalApi(deps: InternalApiDeps, log?: Logger, uploadPlaces: U
     .use(bookmarks.plugin(given))
     .use(discoverability.plugin(given))
     .use(image.plugin({ ...given, uploadPlaces, visibleCards: createVisibleCards(given) }))
-    .use(passkey.plugin(given))
-    .use(confirmation.plugin(given))
+    .use(security.plugin(given))
     .use(notifications.plugin(given))
     .use(notificationSettings.plugin(given))
     .use(search.plugin(given))

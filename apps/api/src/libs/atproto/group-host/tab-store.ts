@@ -120,7 +120,7 @@ export function createTabStore(options: TabStoreOptions): TabStore {
       allocateRkey: newRecordKey,
       async uploadPicture(_did, webp) {
         if (!agent.ok) return { ok: false, failure: storeFailure(agent.failure) };
-        return uploadAsGroup(inTurn(agent.value), webp);
+        return uploadAsGroup(inTurn(agent.value), group, webp);
       },
       recordCid,
       async applyWrites(_did, writes) {
