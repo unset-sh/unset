@@ -11,7 +11,7 @@ import { createAudiencePages } from "../libs/atproto/audience-pages.ts";
 import { createPrivatePages } from "../libs/atproto/pds/space-repo.ts";
 import { createPublicProfiles } from "../libs/atproto/public-profile.ts";
 import { startTestMembers } from "../libs/auth/test-members.ts";
-import type { loopbackFetch } from "../libs/egress/test-loopback.ts";
+import { keptLoopbackFetch } from "../libs/egress/test-loopback.ts";
 import { createAppviewIndex } from "../libs/postgres/appview-index.ts";
 import { createPostgresAuthorizer, createProfileLevels, createStandings } from "../libs/postgres/authorizer.ts";
 import { LockNamespace, withAdvisoryLock } from "../libs/postgres/lock.ts";
@@ -45,15 +45,6 @@ type Card = (typeof CARDS)[number];
 const CREATED = "2026-12-01T12:00:00.000Z";
 /** Longer than containers take to start on a busy machine. */
 const SLOW = 600_000;
-/**
- * Keeps its connections and uses them again. The API's own fetch makes one for each request, and this check sends
- * enough of them to use up every port macOS has. Unzipped, as the gate hands an answer on as it came.
- */
-const send = ((input: string | URL | Request, init?: RequestInit) => {
-  const request = new Request(input, init);
-  request.headers.set("accept-encoding", "identity");
-  return fetch(request);
-}) as typeof loopbackFetch;
 
 let postgres: TestPostgres;
 let database: string;
@@ -69,7 +60,7 @@ beforeAll(async () => {
   pool = await postgres.connectAs(database, "backend");
   locks = await postgres.connectAs(database, "backend");
   members = await startTestMembers(postgres, database, WEB_ORIGIN);
-  servers = await startTwoPds(send);
+  servers = await startTwoPds(keptLoopbackFetch);
 }, SLOW);
 afterAll(async () => {
   await servers?.stop();
@@ -79,7 +70,7 @@ afterAll(async () => {
 
 /** The API over `placed`, with what its routes read and write as wiring/graph.ts and wiring/page-cards.ts join them. */
 function apiOf(placed: readonly Placed[], tokens: ReadonlyMap<Did, string>) {
-  const { ports, newReader, pdsCall } = realPorts(placed, servers.directory, pool, send);
+  const { ports, newReader, pdsCall } = realPorts(placed, servers.directory, pool, keptLoopbackFetch);
   const graph = createGraph({
     ...ports,
     serialize: (did, work) =>
@@ -96,7 +87,7 @@ function apiOf(placed: readonly Placed[], tokens: ReadonlyMap<Did, string>) {
   const images = { libraryImages: noPicture, privateImages: noPicture };
   const cards = wirePageCards({ log, pool, pageLockPool: locks, pdsCall, facts } as never, images as never);
   const publicProfiles = createPublicProfiles({
-    fetch: send,
+    fetch: keptLoopbackFetch,
     identity: {
       resolve: (did: string) => Promise.resolve({ did, handle: { status: "unknown" }, pds: gateOf(did) }),
       pdsOf: (did: string) => Promise.resolve(gateOf(did)),
@@ -172,7 +163,7 @@ type Api = ReturnType<typeof apiOf>;
 
 /** Writes a record as another app does, straight to the member's PDS. */
 async function put({ did, bearer, gate }: Placed, collection: string, rkey: string, record: object) {
-  const written = await send(`${gate}/xrpc/com.atproto.repo.putRecord`, {
+  const written = await keptLoopbackFetch(`${gate}/xrpc/com.atproto.repo.putRecord`, {
     method: "POST",
     headers: { authorization: bearer, "content-type": "application/json" },
     body: JSON.stringify({ repo: did, collection, rkey, record: { $type: collection, ...record }, validate: false }),

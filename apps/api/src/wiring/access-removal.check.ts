@@ -16,6 +16,7 @@ import type { Pool } from "../libs/postgres/pool.ts";
 import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
 import { WEB_ORIGIN } from "../app-tests/test-deps/index.ts";
 import { removalApi } from "./test-removal-api.ts";
+import { keptLoopbackFetch } from "../libs/egress/test-loopback.ts";
 import { type LettingIn, realPorts, startTwoPds, unguarded } from "./test-real-pds.ts";
 
 const FOLLOWERS = "sh.unset.space.followers";
@@ -36,7 +37,7 @@ beforeAll(async () => {
   pool = await postgres.connectAs(database, "backend");
   lockPools = [await postgres.connectAs(database, "backend"), await postgres.connectAs(database, "backend")];
   sessions = await startTestMembers(postgres, database, WEB_ORIGIN);
-  servers = await startTwoPds();
+  servers = await startTwoPds(keptLoopbackFetch);
 }, 120_000);
 afterAll(async () => {
   await servers?.stop();
@@ -63,7 +64,7 @@ async function pair() {
     INSERT INTO appview.record (did, collection, rkey, cid, rev, value) VALUES
       ('${owner}', 'sh.unset.actor.profile', 'self', 'bafy', '3n3pfgfshrz2d', '{"displayName":"Owner"}'),
       ('${owner}', '${PAGE_COLLECTION}', '${MAIN_PAGE}', 'bafy', '3n3pfgfshrz2d', '${JSON.stringify(page)}')`);
-  const real = realPorts(placed, servers.directory, pool);
+  const real = realPorts(placed, servers.directory, pool, keptLoopbackFetch);
   const { foreign, members } = real.ports;
   expect((await members.ensure(owner, FOLLOWERS)).ok).toBe(true);
   for (const did of [owner, reader]) expect((await members.ensure(did, "sh.unset.space.inbox")).ok).toBe(true);

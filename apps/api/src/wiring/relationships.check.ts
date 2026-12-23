@@ -12,6 +12,7 @@ import { spaceOf } from "../modules/graph/graph.ts";
 import { DELIVERY, FRIEND, FOLLOW, FRIEND_REQUEST, INBOX, NOTICE } from "../modules/graph/types.ts";
 import type { Did } from "../shared/identity/index.ts";
 import { removalApi } from "./test-removal-api.ts";
+import { keptLoopbackFetch } from "../libs/egress/test-loopback.ts";
 import { realPorts, startTwoPds } from "./test-real-pds.ts";
 
 let postgres: TestPostgres;
@@ -27,7 +28,7 @@ beforeAll(async () => {
   pool = await postgres.connectAs(database, "backend");
   lockPools = [await postgres.connectAs(database, "backend"), await postgres.connectAs(database, "backend")];
   sessions = await startTestMembers(postgres, database, WEB_ORIGIN);
-  servers = await startTwoPds();
+  servers = await startTwoPds(keptLoopbackFetch);
 }, 600_000);
 afterAll(async () => {
   await servers?.stop();
@@ -42,7 +43,7 @@ async function pair() {
   const [ana, ben] = placed.map(({ did }) => did) as [Did, Did];
   const tokens = new Map<Did, string>();
   for (const did of [ana, ben]) tokens.set(did, await sessions.signIn(did));
-  const real = realPorts(placed, servers.directory, pool);
+  const real = realPorts(placed, servers.directory, pool, keptLoopbackFetch);
   const { ports, pdsCall } = real;
   for (const did of [ana, ben])
     for (const type of [INBOX, "sh.unset.space.followers", "sh.unset.space.friends"] as const)
