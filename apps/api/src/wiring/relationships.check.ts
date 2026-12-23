@@ -498,6 +498,53 @@ test("in the records other apps read: asked, accepted, left again when lost, and
   }
 }, 600_000);
 
+test("a no that another app writes later ends it for both, and gives nobody back a place that app took away", async () => {
+  for (const ender of ["ana", "ben"] as const) {
+    const p = await pair(true);
+    await befriend(p);
+    await visits(p);
+    expect(await p.state()).toEqual({ ana: FRIENDS, ben: FRIENDS });
+    const [request] = (await p.left(p.ben, REQUEST)) as readonly Left[];
+    const [me, other] = ender === "ana" ? [p.ana, p.ben] : [p.ben, p.ana];
+    const uri = `${spaceOf(p.ana, INBOX)}/${p.ben}/${REQUEST}/${request?.rkey ?? ""}`;
+    const no = {
+      $type: RESPONSE,
+      request: { uri, cid: request?.cid },
+      status: "declined",
+      createdAt: new Date().toISOString(),
+    };
+    const space = spaceOf(other, INBOX);
+    expect(await p.ports.foreign.put(me, space, RESPONSE, request?.rkey ?? "", no)).toMatchObject({ ok: true });
+    expect(await p.ports.members.remove(me, "sh.unset.space.friends", [other])).toMatchObject({ ok: true });
+    // Their own visit asks the other's inbox before it puts anyone back; without that no it would.
+    await p.visit(me);
+    expect((await p.state())[ender]).toEqual(NONE);
+    await visits(p);
+    expect(await p.state()).toEqual({ ana: NONE, ben: NONE });
+  }
+}, 600_000);
+
+test("a no that another app writes later reaches both sides by the other person's visit", async () => {
+  for (const ender of ["ana", "ben"] as const) {
+    const p = await pair(true);
+    await befriend(p);
+    await visits(p);
+    const [request] = (await p.left(p.ben, REQUEST)) as readonly Left[];
+    const [me, other] = ender === "ana" ? [p.ana, p.ben] : [p.ben, p.ana];
+    const uri = `${spaceOf(p.ana, INBOX)}/${p.ben}/${REQUEST}/${request?.rkey ?? ""}`;
+    const no = { $type: RESPONSE, request: { uri, cid: request?.cid }, status: "declined" };
+    const said = { ...no, createdAt: new Date().toISOString() };
+    const space = spaceOf(other, INBOX);
+    expect(await p.ports.foreign.put(me, space, RESPONSE, request?.rkey ?? "", said)).toMatchObject({ ok: true });
+    await p.visit(other);
+    const after = await p.state();
+    // Closed in unset at once, and off the list with their own visit.
+    expect([after.ana.friend, after.ben.friend]).toEqual(["none", "none"]);
+    await p.visit(me);
+    expect(await p.state()).toEqual({ ana: NONE, ben: NONE });
+  }
+}, 600_000);
+
 test("friends by the records before them are carried over on their own visits, and stay friends", async () => {
   const p = await pair();
   await befriend(p);
