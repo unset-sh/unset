@@ -800,6 +800,7 @@ async function closeTogether(
   cards: readonly { readonly rkey: string; readonly visibility?: Visibility }[],
 ): Promise<{ readonly tried: readonly string[]; readonly moved: readonly Narrowing[]; readonly left: number }> {
   const none = { tried: [], moved: [], left: 0 };
+  if (cards.length < 2) return none;
   const [open, closed] = await Promise.all([wholeSide(stores.public, did), wholeSide(stores.private, did)]);
   // A page that never named its level gets it written before its first card leaves (`setCardVisibility`).
   if (open === undefined || closed === undefined || open.page === null || !namesLevel(open.page)) return none;
@@ -910,7 +911,10 @@ export async function rehomeCards(
   const withdrawn: CardMoves = { ...moves, withdraw: () => Promise.resolve(true) };
   try {
     while (moves.held()) {
-      const together = await closeTogether(withdrawn, did, [...misplaced.values()]);
+      const leaving = [...misplaced.values()].filter(
+        (card) => card.place === "public" && cardVisibility(level, card.visibility) !== "public",
+      );
+      const together = await closeTogether(withdrawn, did, leaving);
       if (together.tried.length === 0) break;
       for (const rkey of together.tried) misplaced.delete(rkey);
       moved.push(...together.moved);
