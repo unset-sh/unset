@@ -157,7 +157,8 @@ const EVENTS = [
   // (libs/atproto/group-host/provision.ts): the phase, the error's class name as kind, or the host's status. No DID.
   "community.found_failed",
   // A member's founder status on the group host that unset could not end after founding (provision.ts endFounder):
-  // the host's status or the error's class name as kind. No DID.
+  // the host's status or the error's class name as kind; `FounderListCut`, also from the job, when the host lists more
+  // founders than are read in one go. No DID.
   "community.founder_kept",
   // Founders a founding left on the group host, ended by the job (wiring/founder-ends.ts): how many. No DID.
   "community.founder_ended",

@@ -781,8 +781,26 @@ indexer image of `af8d07d0` already reads that variable. Without it that indexer
 although Tap refuses it, so check that its log says `channel_open`.
 
 An API image from before migration `20261223175101_grant_ends_kept` can't open a community grant moved with `sealed_as`,
-and uses up its tries. A new installation starts empty and has none; do not run both versions side by side on one that
-is not.
+and uses up its tries; it also asks nobody about members who were leaving, so their grants would stay. A new installation
+starts empty and has neither; do not run both versions side by side on one that is not. Before restoring such an image:
+
+1. Stop `web`, so nobody starts to leave or deletes an account, and leave `api` running.
+2. Have those who were leaving cleared up now. Each is asked about once more, and one without an answer loses the grant:
+
+   ```sh
+   dc exec postgres psql -U postgres -d unset -c \
+     "UPDATE app.group_grant SET leaving_since = least(leaving_since, now() - interval '7 days'), leave_check_at = now()
+       WHERE leaving_since IS NOT NULL"
+   ```
+
+3. Count what is left, until both are 0. Grants moved as they were take up to 24 hours, unless the key that opens them
+   is back:
+
+   ```sh
+   dc exec postgres psql -U postgres -d unset -c \
+     "SELECT (SELECT count(*) FROM app.group_grant WHERE leaving_since IS NOT NULL) AS leaving,
+             (SELECT count(*) FROM app.group_grant_end WHERE sealed_as IS NOT NULL) AS unopened"
+   ```
 
 Before restoring an API image from before migration `20261222102933_page_narrowing`, finish the changes to fewer people
 that are under way. That image does not read `app.page_narrowing`, so it would show the public copy of a card whose

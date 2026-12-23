@@ -72,7 +72,7 @@ export function endingGrants<M extends Pick<NonNullable<MembershipPort>, "leave"
       // They have left either way; the host ends the grant itself as they do.
       if (left.ok) await ends.retireOne(member, group).catch(warnOf(log, "community.grant_kept"));
       else if (leaving !== undefined && DID_NOT_LEAVE.includes(left.failure)) {
-        // Otherwise the pass clears it, once the host says so.
+        // Only what this try noted: how an earlier one ended is for the pass to ask.
         await ends.stays(leaving).catch(warnOf(log, "community.grant_kept"));
       }
       return left;

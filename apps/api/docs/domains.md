@@ -811,8 +811,9 @@ says. Should they still be in, they go on as before, since no action in a commun
 requests to join. The host itself ends a grant as its member leaves or is put out (group-host v0.13.0 `group_members.rs`
 `cut_off`; `bun run check:communities` asks a real one). The row of someone put out stays here until they leave or
 delete their account, and opens nothing. A community is on the list anyone can find while a member holds a grant on it,
-so it goes from that list when its founder leaves. Limit: a grant the host has issued and the process did not store
-before it died is known nowhere here, so nothing revokes it.
+so it goes from that list when its founder leaves. Limit: when a grant did not move and its member joined again before
+the host was asked, it stays, though the host has ended it; they are a member and it opens nothing. Limit: a grant the
+host has issued and the process did not store before it died is known nowhere here, so nothing revokes it.
 
 Once every step is done, this process drops its cached DID document and handle (others
 stop using theirs within `IDENTITY_CACHE_TTL_S`, and drop them within the hour). Chat deletes every key backup version before the

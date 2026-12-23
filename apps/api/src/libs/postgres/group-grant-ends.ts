@@ -43,7 +43,10 @@ export type GroupGrantEnds<E> = {
   retire(member: Did, erasure: ErasureId): Promise<void>;
   /** Moves the member's grant on `group` here, if they hold one. */
   retireOne(member: Did, group: Did): Promise<void>;
-  /** Notes on the member's grant on `group`, if they hold one, that they are leaving. Before the host is asked. */
+  /**
+   * Notes on the member's grant on `group`, if they hold one, that they are leaving. Before the host is asked. Answers
+   * what `stays` may take back: nothing while an earlier try to leave is still to be cleared up.
+   */
   leaving(member: Did, group: Did): Promise<Leaving | undefined>;
   /**
    * Up to `limit` whose leaving must be over by `now`, though their grant did not move. Each is given again later;
@@ -130,13 +133,17 @@ export function createGroupGrantEnds<V, E>({
       });
     },
     async leaving(member, group) {
-      const [row] = await db.execute<{ turn: string }>(sql`
-        UPDATE app.group_grant
-           SET leaving_since = coalesce(leaving_since, now()),
-             leave_check_at = now() + ${LEAVING_MS} * interval '1 millisecond'
-         WHERE member_did = ${member} AND group_did = ${group}
-        RETURNING leave_check_at::text AS turn`);
-      return row === undefined ? undefined : { member, group, turn: row.turn };
+      // However often they try, the check is never later than the end of the first try's time.
+      const [row] = await db.execute<{ turn: string; first: boolean }>(sql`
+        UPDATE app.group_grant AS held
+           SET leaving_since = coalesce(held.leaving_since, now()),
+             leave_check_at = least(now() + ${LEAVING_MS} * interval '1 millisecond',
+               held.leaving_since + ${LEAVING_KEPT_MS} * interval '1 millisecond')
+          FROM (SELECT key, leaving_since FROM app.group_grant
+                 WHERE member_did = ${member} AND group_did = ${group} FOR UPDATE) AS before
+         WHERE held.key = before.key
+        RETURNING held.leave_check_at::text AS turn, before.leaving_since IS NULL AS first`);
+      return row?.first === true ? { member, group, turn: row.turn } : undefined;
     },
     async takeLeaving(now, limit) {
       const rows = await db.execute<{ member: Did; group: Did; turn: string; overdue: boolean }>(sql`
