@@ -4,6 +4,7 @@ apiVersion: v1
 kind: Service
 metadata:
   name: rustfs
+  namespace: unset
   labels: { unset.sh/phase: data }
 spec:
   selector: { app: rustfs }
@@ -13,6 +14,7 @@ apiVersion: apps/v1
 kind: StatefulSet
 metadata:
   name: rustfs
+  namespace: unset
   labels: { unset.sh/phase: data }
 spec:
   replicas: 1
@@ -22,10 +24,21 @@ spec:
     metadata:
       labels: { app: rustfs }
     spec:
-      securityContext: { runAsUser: 10001, runAsGroup: 10001, fsGroup: 10001 }
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        {
+          runAsNonRoot: true,
+          runAsUser: 10001,
+          runAsGroup: 10001,
+          fsGroup: 10001,
+          seccompProfile: { type: RuntimeDefault },
+        }
       containers:
         - name: rustfs
           image: rustfs/rustfs:1.0.7@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c
+          securityContext:
+            { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
           env:
             - { name: RUSTFS_ACCESS_KEY_FILE, value: /run/secrets/rustfs_access_key }
             - { name: RUSTFS_SECRET_KEY_FILE, value: /run/secrets/rustfs_secret_key }
@@ -70,6 +83,7 @@ apiVersion: batch/v1
 kind: Job
 metadata:
   name: plugin-store-account
+  namespace: unset
   labels: { unset.sh/phase: plugin-store-account }
 spec:
   backoffLimit: 6
@@ -78,10 +92,21 @@ spec:
       labels: { app: plugin-store-account }
     spec:
       restartPolicy: OnFailure
-      securityContext: { runAsUser: 10001, runAsGroup: 10001, fsGroup: 10001 }
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        {
+          runAsNonRoot: true,
+          runAsUser: 10001,
+          runAsGroup: 10001,
+          fsGroup: 10001,
+          seccompProfile: { type: RuntimeDefault },
+        }
       containers:
         - name: account
           image: rustfs/rustfs:1.0.7@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c
+          securityContext:
+            { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
           command: [/bin/sh, /etc/plugin-store/account.sh]
           resources: { requests: { cpu: 50m, memory: 32Mi }, limits: { cpu: 250m, memory: 128Mi } }
           volumeMounts:

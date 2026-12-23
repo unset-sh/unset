@@ -189,3 +189,20 @@ export const openFgaForgetInstallations = async (client: OpenFgaClient, did: str
     continuationToken = page.continuation_token || undefined;
   } while (continuationToken !== undefined);
 };
+
+/** The tuples `facts` stand for that the store lacks, and those it holds that none of them stands for. */
+export const openFgaDifferences = async (
+  client: OpenFgaClient,
+  facts: readonly Fact[],
+): Promise<{ readonly missing: readonly Tuple[]; readonly extra: readonly Tuple[] }> => {
+  const nameOf = ({ user, relation, object }: Tuple) => `${object} ${relation} ${user}`;
+  const missing = new Map(facts.flatMap((fact) => changes(fact).writes).map((tuple) => [nameOf(tuple), tuple]));
+  const extra: Tuple[] = [];
+  let continuationToken: string | undefined;
+  do {
+    const page = await client.read({}, { pageSize: 100, ...(continuationToken ? { continuationToken } : {}) });
+    for (const { key } of page.tuples) if (!missing.delete(nameOf(key))) extra.push(key);
+    continuationToken = page.continuation_token || undefined;
+  } while (continuationToken !== undefined);
+  return { missing: [...missing.values()], extra };
+};

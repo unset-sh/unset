@@ -26,6 +26,7 @@ import type { OAuthClientMetadata } from "../../../modules/session/contracts.ts"
 import type { Fetch } from "../../egress/index.ts";
 import { boundAtprotoFetch } from "../bounded-fetch.ts";
 import type { Identity } from "../identity.ts";
+import { writeCheckedFetch } from "../write-check.ts";
 import { SCOPE } from "./scopes.ts";
 
 /** A private JWK as the library writes one (`Key.privateJwk`); read back with JoseKey.fromJWK. */
@@ -286,7 +287,7 @@ export async function createOAuthClient(options: OAuthClientOptions) {
       runtimeImplementation: runtimeImplementation(requestLock),
       // The library's Fetch type is Bun's `typeof fetch`, which adds `preconnect`; it does nothing here, since it would
       // open a socket outside the guard. boundAtprotoFetch counts the response before the library parses it.
-      fetch: Object.assign(boundAtprotoFetch(options.fetch), {
+      fetch: Object.assign(writeCheckedFetch(boundAtprotoFetch(options.fetch)), {
         preconnect: () => undefined,
       }),
       identityResolver: options.identityResolver,

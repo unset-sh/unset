@@ -16,7 +16,6 @@ import {
   heldPage,
   holds,
   holdTo,
-  LATE_COPIES,
   letGo,
   type Narrowing,
   type Narrowings,
@@ -388,7 +387,7 @@ async function keepPrivate(stores: Stores, did: Did, rkey: string, value: unknow
 
 /**
  * The member's change to a card that cannot be read, for `reason`: one to fewer people is recorded all the same, and the
- * graph worker makes it later; one to more people changes nothing. When neither is certain, or the member chose between
+ * page job makes it later; one to more people changes nothing. When neither is certain, or the member chose between
  * two versions, the level is recorded, since it can only close the card, and the change is `unsure`.
  */
 async function recordUnread(
@@ -655,9 +654,9 @@ export async function dropLeftCopy(moves: CardMoves, did: Did, rkey: string): Pr
 }
 
 /**
- * The worker's try at a deletion the member asked for (`row`), from both stores; true when nothing is left for another
+ * The page job's try at a deletion the member asked for (`row`), from both stores; true when nothing is left for another
  * try. Only the version they deleted goes. The PDS being away, or the sign-in having ended, leaves it for later. After a
- * refusal, or when the card is still there after the worker's own unanswered try, it is the member's to answer.
+ * refusal, or when the card is still there after the job's own unanswered try, it is the member's to answer.
  */
 export async function finishDelete(moves: CardMoves, did: Did, row: Narrowing): Promise<boolean> {
   const { stores, narrowings } = moves;
@@ -691,16 +690,6 @@ export async function finishDelete(moves: CardMoves, did: Did, row: Narrowing): 
   }
   return (await narrowings.update(did, last, { state: "settling" })) !== null;
 }
-
-/**
- * After a change to more people whose copies for the audiences could not be published: leaves them to the graph worker.
- * False when that could not be recorded.
- */
-export const publishLater = (narrowings: Narrowings, did: Did): Promise<boolean> =>
-  narrowings.begin(did, { card: LATE_COPIES, level: "public", ownLevel: null, withPage: false, sourceCid: null }).then(
-    () => true,
-    () => false,
-  );
 
 /** Every write of each change in `done` has landed, at the PDS and in the audiences' spaces. */
 export async function landed(narrowings: Narrowings, did: Did, done: readonly Narrowing[]): Promise<void> {
@@ -740,7 +729,7 @@ const ownLevelOf = ({ ownLevel }: Narrowing) => (ownLevel === null ? {} : { visi
 
 /**
  * After the page's own level changed, moves every card whose place no longer matches its level. `unmoved` counts those
- * that could not be, which the graph worker tries again; `moved` holds the changes to fewer people that are done. A card
+ * that could not be, which the page job tries again; `moved` holds the changes to fewer people that are done. A card
  * the member is still changing to a level of its own, or has two versions of, is left to that; so is one in `tried`.
  * Only a page that names its level opens any card (visibility.ts `cardsLevel`).
  */

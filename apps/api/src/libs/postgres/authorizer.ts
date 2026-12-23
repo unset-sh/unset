@@ -1,6 +1,6 @@
 // The Authorizer port (domains/authz) decided from Postgres, as `backend`. Each decision reads the facts where they are
 // kept: app.member (Better Auth's accounts) says who owns a profile and an account, app.erased_member whose are gone,
-// app.plugin_installation what a plugin may do, and app.profile_level who sees a page. Only the level is written for
+// app.erasure_pending whose are going, app.plugin_installation what a plugin may do, and app.profile_level who sees a page. Only the level is written for
 // this: the choice itself is a record on the member's PDS. A fact that is missing denies; a read that fails or takes
 // too long is `unavailable`. Nothing here opens a page to followers, friends or chosen people: their spaces do.
 import { grantOf, OPERATION_NAMES } from "@unset-sh/plugin-contract";
@@ -26,6 +26,8 @@ const TIMEOUT_MS = 500;
 
 type Facts = {
   readonly owned: boolean;
+  /** Their erasure began and has not ended: what is left of them is theirs alone, to finish it or to sign in and stay. */
+  readonly erasing: boolean;
   readonly level: string | null;
   /** Whether the page's own record confirmed `level`; one it has not opens the page to nobody else. */
   readonly verified: boolean;
@@ -54,6 +56,7 @@ export function createPostgresAuthorizer({
       pool`
         SELECT EXISTS (SELECT 1 FROM app.member WHERE did = ${owner})
              AND NOT EXISTS (SELECT 1 FROM app.erased_member WHERE did = ${owner}) AS owned,
+          EXISTS (SELECT 1 FROM app.erasure_pending WHERE did = ${owner}) AS erasing,
           l.visibility AS level, coalesce(l.verified, false) AS verified,
           EXISTS (SELECT 1 FROM app.plugin_installation
              WHERE did = ${owner} AND plugin = ${plugin}::text AND enabled
@@ -100,7 +103,10 @@ function partsOf({ kind, id }: Resource): { owner: string | null; plugin: string
   return { owner: parseDid(id.slice(0, Math.max(slash, 0))), plugin: id.slice(slash + 1) };
 }
 
-/** The rules, in order: a page or account nobody owns is closed to all, then the owner's own, then the page's level. */
+/**
+ * The rules, in order: a page or account nobody owns is closed to all, one being erased to everyone but its owner, their
+ * plugins included, then the owner's own, then the page's level.
+ */
 function allowed(
   principal: Principal,
   action: string,
@@ -110,6 +116,7 @@ function allowed(
 ): boolean {
   if (!facts.owned) return false;
   const isOwner = principal.kind === "member" && principal.did === owner;
+  if (facts.erasing && (!isOwner || kind === "installation")) return false;
   switch (kind) {
     case "account":
       return isOwner;
@@ -134,12 +141,12 @@ export const createStandings =
       pool`
         SELECT o.did,
           CASE
-            WHEN EXISTS (SELECT 1 FROM app.erased_member WHERE did = o.did) THEN 'closed'
+            WHEN EXISTS (SELECT 1 FROM app.erased_member WHERE did = o.did)
+              OR EXISTS (SELECT 1 FROM app.erasure_pending WHERE did = o.did) THEN 'closed'
             WHEN EXISTS (SELECT 1 FROM app.profile_level
               WHERE did = o.did AND NOT verified AND read_at > '-infinity') THEN 'closed'
             WHEN EXISTS (SELECT 1 FROM app.member WHERE did = o.did) THEN 'member'
-            WHEN EXISTS (SELECT 1 FROM app.erasure_pending WHERE did = o.did)
-              OR EXISTS (SELECT 1 FROM app.profile_level WHERE did = o.did) THEN 'closed'
+            WHEN EXISTS (SELECT 1 FROM app.profile_level WHERE did = o.did) THEN 'closed'
             ELSE 'outsider'
           END AS standing
         FROM jsonb_array_elements_text(${JSON.stringify(owners)}::text::jsonb) AS o (did)`,

@@ -1,9 +1,9 @@
 # Run staging on the homelab VM
 
-This page describes what runs today; OpenFGA, the graph and plugin workers and the indexer stay until their rows land
+This page describes what runs today; OpenFGA, the plugin worker and the indexer stay until their rows land
 ([what changes, and when](../../../docs/current-status.md#rules-that-are-changing)).
 
-This environment runs web/API, the API's graph worker, the chat door and policy Synapse, dedicated chat storage, and a fresh public PDS
+This environment runs web/API, the chat door and policy Synapse, dedicated chat storage, and a fresh public PDS
 on VM646, an Ubuntu 24.04 LTS x86-64 VM, using Docker Engine
 and Compose 2.24.4 or newer. Pangolin's separately managed connector runs on the same VM. The public
 origin is `https://staging.unset.sh`. All app settings use `UNSET_ENV=prod`, which enables deployed TLS
@@ -15,10 +15,10 @@ Browser → HTTPS Pangolin → tunnel + HTTPS Traefik :8443 → private HTTP web
                                                         API → Postgres / HTTPS OpenFGA
 PDS apex → HTTPS Pangolin → verified HTTPS Traefik :8444 → private HTTP PDS :2583
 PDS handles → Pangolin TCP/TLS passthrough → Traefik :8444 (browser verifies VM646 certificate)
-API, graph worker → HTTPS Traefik :443 on pds-api (as staging.unset.ac) → private HTTP PDS :2583
+API → HTTPS Traefik :443 on pds-api (as staging.unset.ac) → private HTTP PDS :2583
 ```
 
-The API and graph worker reach our own PDS inside the VM: on the `pds-api` network Traefik answers as
+The API reaches our own PDS inside the VM: on the `pds-api` network Traefik answers as
 `staging.unset.ac` with the same certificate, and `INTERNAL_HOSTS` lets the API's egress guard accept that private
 address for this one host. Out through the Pangolin gate and back cost about 50 ms per PDS call.
 
@@ -42,7 +42,7 @@ The door authenticates to API with its own client certificate. Synapse, its dedi
 have isolated networks; private chat/media HTTP has no published port. RustFS has no console or egress.
 PDS retains public PLC discovery and SSRF protection, with its own egress network.
 Community DIDs are the exception: the group host makes each group's `did:plc` in staging's own test PLC directory
-(`plc-directory`, with its own Postgres `plc-db` and volume `plc-data`), not on the public one. The API, graph worker
+(`plc-directory`, with its own Postgres `plc-db` and volume `plc-data`), not on the public one. The API
 and group host reach it as `http://plc:2582`, a small fall-through (`deploy/environments/staging/plc/overlay.ts`): reads try the
 test directory first and then `https://plc.directory`, so members' DIDs and groups made before this change still
 resolve; writes go to the test directory only and never to the public one. Members' DIDs stay on the public directory
@@ -183,7 +183,7 @@ Chat and PDS additionally require these files in the same restricted directory:
 | `ozone-signing-key`                                                                                            | Ozone's labeler key: a secp256k1 private scalar, 64 hex characters; Ozone only (UID 1000)                                                                                 |
 | `ozone-admin-password`, `ozone-db-password`                                                                    | Independent random secrets: Ozone's admin password, and its database's (Ozone and `ozone-db`)                                                                             |
 | `service-signing-key`                                                                                          | unset's own `#atproto` key (`did:web:staging.unset.sh`): secp256k1 scalar, 64 hex characters; API only                                                                    |
-| `space-notify-key`                                                                                             | At least 32 random bytes as text: the API and graph worker derive members' inbox notification tokens                                                                      |
+| `space-notify-key`                                                                                             | At least 32 random bytes as text: the API derives members' inbox notification tokens                                                                                      |
 | `personas-maya-mcp-token`, `personas-kenji-mcp-token`, `personas-amara-mcp-token`, `personas-jordan-mcp-token` | One tester's bearer token for `/mcp`: at least 32 random bytes as text, a different one per file, readable by UID 65532 (see Testers)                                     |
 
 How to rotate each of these is in "Rotate keys and certificates" below.
@@ -307,9 +307,8 @@ both runtime roles, whose passwords it synchronizes after successful migrations.
 an old and a new `migrate` can overlap (a deploy or rollback in progress): an image from before 2026-12-22 sets the
 passwords after releasing the migration lock, and even under the lock the run that comes last wins, so an old secret
 file can overwrite the new one. Let every `migrate` finish, rotate, then run it once with the new files. API must become healthy
-before web starts, then web before Traefik. The graph worker has no health check: `dc logs graph-worker`
-should show `graph.sync_done` after each pass. API, the graph worker and the indexer read which migrations are
-applied before they start, and exit 1 with `database.schema_refused` if one is missing. Investigate a failed dependency before opening traffic.
+before web starts, then web before Traefik. `dc logs api` should show `graph.sync_done` and
+`page.sync_done` soon after a start. The API and the indexer read which migrations are applied before they start, and exit 1 with `database.schema_refused` if one is missing. Investigate a failed dependency before opening traffic.
 
 Create the Pangolin HTTPS resource only with the verified upstream transport described in the TLS guide.
 Its target is `traefik:8443`, with Host and certificate name `staging.unset.sh`. Allow anonymous access to
@@ -556,24 +555,37 @@ compatible; the session-expiry API change must precede its web update. Run migra
 then update web and confirm the same checks. Monitor readiness failures, authentication errors, migration
 errors and certificate renewal failures; stop rollout on any critical-flow failure.
 
-**Stop the old graph worker before the new one starts**, on an update from an image older than migration
-`20261222090629_permission_facts` and on a rollback to one. The older worker changes page levels without the page's lock
-and without telling Postgres, so the two versions must never run side by side: a plain rolling replacement of this one
-process is not safe. Neither `up` nor a Coolify deploy promises that order, so do it by hand on the VM:
+**Stop and remove the old graph worker before the new API starts**, on the update that takes the worker out of this
+Compose file. Its work is a job inside the API now. Neither `up` nor a Coolify deploy promises to stop a service that has
+left the file, or to do it first, so do it by hand on the VM. A worker from an image older than migration
+`20261222090629_permission_facts` changes page levels without the page's lock and without telling Postgres, so it must
+never run beside a newer API. A later one loses nothing beside it, but it gives up on a page after eight tries, and with
+it the `backend` role runs out of connections during a rolling restart.
 
-1. Stop the running graph worker and check that none is left:
+1. Stop and remove the running graph worker and check that none is left:
 
    ```sh
    docker stop $(docker ps -q --filter label=com.docker.compose.service=graph-worker)
-   docker ps --filter label=com.docker.compose.service=graph-worker
+   docker rm $(docker ps -aq --filter label=com.docker.compose.service=graph-worker)
+   docker ps -a --filter label=com.docker.compose.service=graph-worker
    ```
 
 2. Only when an older image has run since that migration, as after a rollback: stop the older API in the same way
    (`service=api`), then run the reset below. Both must be gone first, or they change levels behind it. The reset runs
    before this deployment's migrations and works on every schema since `20261222090629_permission_facts`.
-3. Deploy. Migrations run first, then the new API and graph worker start.
+3. Deploy. Migrations run first, then the new API starts. It looks at every signed-in member once, whatever the worker left.
 
-The reset closes every member's page to others, members without a recorded level included, until the new worker has read
+**Going back to an image that has a graph worker:** stop the newer API first, then deploy the older Compose file, which
+starts the worker again. It goes on from the same rows, places and counts of failures. Two things wait for the next
+release that has the job: copies a cut-off save still owes an audience (`app.page_unpublished`), and any page the older
+worker gives up on after eight tries. Before going back, wait for both to be empty:
+
+```sh
+dc exec postgres psql -U postgres -d unset -c \
+  "SELECT (SELECT count(*) FROM app.page_unpublished) AS unpublished, (SELECT count(*) FROM appview.page_change WHERE attempts > 0) AS failing"
+```
+
+The reset closes every member's page to others, members without a recorded level included, until the page job has read
 the page again. Do it at a quiet hour with the PDSs reachable; how long a full pass takes has not been measured. Run it
 as `migrator` on the `unset` database:
 
@@ -602,6 +614,65 @@ its new image can only be built from the staging branch, so the order is merge, 
 3. Deploy the commit with the new pin. It replaces the API and the runner together. A rollback to an older commit brings
    back that commit's own pin.
 
+### Who decides permissions
+
+Postgres does, unless `AUTHZ_MODE` in `staging.env` says `compare` or `openfga`. OpenFGA gets the same facts whichever it is. Postgres
+opens a page to others only once the page's own record confirmed its level, so on the first deployment that lets it
+decide, check that first:
+
+1. Set `AUTHZ_MODE=compare` before deploying. OpenFGA decides, and the answers Postgres would give are counted. No API or
+   graph worker from before migration `20261222090629_permission_facts` may run any more: it tells OpenFGA alone.
+2. The API looks at every page that is not confirmed as it starts. Count what is left:
+
+   ```sh
+   dc exec postgres psql -U postgres -d unset -c \
+     "SELECT count(*) FILTER (WHERE l.verified) AS confirmed, count(*) FILTER (WHERE l.verified IS NOT TRUE) AS waiting
+      FROM app.member m LEFT JOIN app.profile_level l ON l.did = m.did
+      WHERE NOT EXISTS (SELECT 1 FROM app.erased_member e WHERE e.did = m.did)"
+   ```
+
+   Go on when `waiting` is 0, or each one left is an account whose PDS cannot be read. Such a page is open to its owner
+   alone until it can.
+
+3. Read the log for a day. `authz.differs` says the action, the two answers (OpenFGA's first) and how often. An `allow_deny`
+   beside a page or erasure under way is expected, and so is a `deny_allow` for the owner of an account or plugin whose
+   tuple is not written yet. Any other `authz.wider`, where Postgres would allow what OpenFGA denied, needs an explanation
+   before going on.
+4. Take `AUTHZ_MODE` out of `staging.env` and deploy.
+
+To go back, OpenFGA must hold exactly what Postgres does. Only the last of these steps says so; do not skip it:
+
+1. Stop what changes permissions, and leave `api` running so that it finishes what is queued:
+   `dc stop web plugin-worker indexer`.
+2. Count the pages that are still to be tried, until the number no longer falls. What stays is pages whose PDS cannot be
+   read or whose member has to sign in:
+
+   ```sh
+   dc exec postgres psql -U postgres -d unset -c "SELECT count(*) FROM appview.page_change"
+   ```
+
+   Also wait until no account deletion is pending, as OpenFGA may still allow what such a member's plugins were granted.
+   The API tries each again by itself, at `next_at`:
+
+   ```sh
+   dc exec postgres psql -U postgres -d unset -c "SELECT attempts, next_at FROM app.erasure_pending"
+   ```
+
+3. Stop the API too, and compare who owns each profile and account, each page's level and each plugin's grants:
+
+   ```sh
+   dc stop api
+   dc run --rm --no-deps api src/libs/openfga/compare-cli.ts
+   ```
+
+   It prints how many tuples OpenFGA lacks (`missing`) and has too many (`extra`), by relation, and changes nothing.
+   With a deletion pending it compares nothing, prints `erasuresPending` and exits 1.
+
+4. Only if it exited 0, set `AUTHZ_MODE=openfga` and deploy. On any other exit start the services again as they were:
+   Postgres goes on deciding, and a difference in a level goes away once its page was tried again.
+
+### Going back to an older image
+
 Never roll Tap back with the app. A Compose file from before `tap-admin-password` starts Tap without a password and
 puts it back on `pds`; one from before `smokescreen-tap` lets it call any address again. Deploy the older app from a
 commit that keeps today's `tap`, `smokescreen-tap`, `pds`, `tap-egress`, `pds-tap`, `tap-data` and `tap_admin_password`
@@ -613,8 +684,8 @@ Before restoring an API image from before migration `20261222102933_page_narrowi
 that are under way. That image does not read `app.page_narrowing`, so it would show the public copy of a card whose
 member was told it is hidden ([decision 0023](../../../docs/decisions/0023-a-pending-change-only-removes-access.md)):
 
-1. Stop `web`, so no new change starts, and leave `api` and `graph-worker` running.
-2. Make every change due, so the graph worker takes it on its next sweep:
+1. Stop `web`, so no new change starts, and leave `api` running.
+2. Make every change due, so the page job takes it within seconds:
 
    ```sh
    dc exec postgres psql -U postgres -d unset -c \
@@ -699,8 +770,8 @@ An image rollback cannot reverse PDS or Synapse schema changes; retain VM315 unc
 
 Every long-running app container has a Docker health check: the image's `HEALTHCHECK` asks
 `127.0.0.1:${PROBE_PORT:-8081}/health` inside the container. The API answers 503 when a Postgres pool or OpenFGA does
-not answer, or when the queue Valkey is older than 9.2 and cannot count the limits. The graph worker, plugin worker and indexer answer 503 when their loop has not turned
-for 3 minutes (6 for the graph loop, above its 5-minute backoff); the indexer also needs Postgres and stops beating
+not answer, or when the queue Valkey is older than 9.2 and cannot count the limits. The plugin worker and indexer
+answer 503 when their loop has not turned for 3 minutes; the indexer also needs Postgres and stops beating
 while Tap's channel is closed. Tap's own check asks its `/health` with the admin password. `docker inspect --format '{{.State.Health.Status}}' <container>` shows the state.
 Compose does not restart an unhealthy container; it only marks it.
 
@@ -719,6 +790,26 @@ It puts `jobsExhausted` there too: background jobs that used up their attempts i
 each kind. It stays out while the queue Valkey does not answer, and never turns the check unhealthy. Each
 such job is logged once as `jobs.exhausted` (error) with its name. A number above 0 needs someone: read that job's earlier
 `jobs.failed` lines, and look for a later success, which does not lower the number.
+
+`pagesStuck` is there too: pages still queued after eight tries. Their members' changes are not finished: a card may
+still be where it was, or an audience may lack a new one. Nothing is given up, so the number falls by itself once the
+cause is gone, most often a PDS that does not answer. Each further try logs `page.stuck` (error) with a `reason` and
+nobody's name. A page is left out once a try found that it only waits for its member to sign in, and so is one whose
+member is being deleted. While such a page is tried again, every six hours at most, it can show here for seconds.
+
+**The numbers to act on are `pagesOldestS` and `graphOldestS`:** for how many seconds the page, and the member whose
+follows and friendships are due, that waited longest have been waiting. Both are 0 when nothing waits, and grow when each
+try fails and also when nobody tries, because the looks at the table fail or the queue is stuck. Act when either passes
+3600, an hour. `page.look_failed` and `graph.look_failed` in the log say that the looks fail. Otherwise the member's PDS,
+or that of someone they wrote to, does not answer: one that is gone for good keeps the number up until its account is
+deleted or moves. To find the pages, on the VM:
+
+```sh
+dc exec postgres psql -U postgres -d unset -c \
+  "SELECT did, attempts, due_at, owed_since, unread_since FROM appview.page_change ORDER BY owed_since LIMIT 20"
+dc exec postgres psql -U postgres -d unset -c \
+  "SELECT did, attempts, due_at, owed_since FROM app.graph_due WHERE due_at <= now() OR attempts > 0 ORDER BY owed_since LIMIT 20"
+```
 
 OpenFGA serves Prometheus metrics on `openfga:2112/metrics` and Synapse on `synapse:9000/_synapse/metrics`. Neither
 port is published or routed by Traefik, so only containers on the same internal network reach them. Nothing scrapes
@@ -764,7 +855,7 @@ one ([keyring parser](../../../packages/seal/src/keyring.ts)). The two keyrings 
    them under a new kid beside the existing keys as the `active` one without printing them:
    `(umask 077; jq --arg kid <new-kid> --rawfile key next-seal-key '.keys[$kid] = ($key | rtrimstr("\n")) | .active = $kid' seal-keyring.json > seal-keyring.next.json)`,
    then move the new file over the old one and delete `next-seal-key`. Recreate every service that reads the keyring:
-   the API and the graph worker for `seal-keyring.json`, the chat door for `door-seal-keyring.json`. New values seal
+   the API for `seal-keyring.json`, the chat door for `door-seal-keyring.json`. New values seal
    under the new kid, and every listed kid still opens. Rewrap only once all of them run with the new keyring, or one
    still on the old keyring cannot open what the others seal and keeps sealing under the old kid.
 2. Rewrap: `docker exec <api> bun src/libs/postgres/rewrap-cli.ts` and `docker exec <chat-door> bun src/rewrap.ts`

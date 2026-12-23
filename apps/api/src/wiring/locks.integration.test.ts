@@ -6,6 +6,8 @@ import { Secret } from "@unset-sh/server-kit";
 import { type Did, parseDid } from "../domains/identity/index.ts";
 import { keyOfSet, type SavedSession } from "../libs/atproto/oauth/oauth-client.ts";
 import { createSignInLock } from "../libs/atproto/oauth/sign-in-lock.ts";
+import { createPdsCall } from "../libs/atproto/pds/pds-call.ts";
+import { sessionOver } from "../libs/atproto/pds/test-session.ts";
 import { createAuthDatabase } from "../libs/auth/index.ts";
 import { startTestMembers } from "../libs/auth/test-members.ts";
 import { createNetGuard } from "../libs/egress/index.ts";
@@ -208,3 +210,51 @@ test.each([
     await signedIn.close();
   }
 });
+
+test("a page save that finds its lock gone while it looks at the space writes nothing", async () => {
+  const pools = database(4);
+  const did = members[0] as Did;
+  const writes: string[] = [];
+  let held = true;
+  let loses = false;
+  const { pdsCall } = createPdsCall({
+    client: {
+      restore: async () =>
+        sessionOver(async ({ pathname }, init) => {
+          if (init.method === "POST") {
+            writes.push(pathname);
+            return Response.json({ results: [] });
+          }
+          if (pathname.endsWith("listSpaces"))
+            return Response.json({ spaces: [{ space: `at:space/${did}/sh.unset.space.private/self` }] });
+          if (loses) held = false;
+          return Response.json({ error: "RepoNotFound", message: "no repo" }, { status: 400 });
+        }),
+    },
+    attempt: (use) => use(),
+    endSessions: async () => undefined,
+    tokenSetRemains: async () => true,
+    log,
+  });
+  const { pageLease, pageCards } = wirePageCards(
+    { ...pools, log, pdsCall, facts: {} } as never,
+    { libraryImages: {}, privateImages: {} } as never,
+  );
+  const record = { $type: "sh.unset.card", content: { $type: "sh.unset.md.defs#document", text: "Later" } };
+  const save = () =>
+    pageLease.run(
+      did,
+      () =>
+        pageCards.private.applyWrites(
+          did,
+          [{ op: "create", collection: "sh.unset.card", rkey: "3jzfcijpj2z2a", record }],
+          "none",
+        ),
+      async () => held,
+    );
+  await save();
+  expect(writes).toEqual(["/xrpc/com.atproto.space.applyWrites"]);
+  loses = true;
+  expect((await save()).ok).toBe(false);
+  expect(writes).toHaveLength(1);
+}, 15_000);

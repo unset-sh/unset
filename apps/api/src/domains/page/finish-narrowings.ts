@@ -1,8 +1,8 @@
-// The graph worker's pass over one member's page, also run at sign-in: finishes the changes to fewer people a request
-// left part way, and the deletions of cards and pictures (narrowing.ts), brings the authorizer and each card's place in
-// line with the page, then ends each change whose writes have all landed. It also publishes the copies a change to more people left late, for the
-// audiences the page already names. Everything it does may be repeated. It opens a card to more people only when the
-// member opened its page and nothing but the page kept the card in (card-visibility.ts `rehomeCards`).
+// The page job's try at one member's page, also run at sign-in: finishes the changes to fewer people a request left part
+// way and the deletions of cards and pictures (narrowing.ts), brings the authorizer and each card's place in line with
+// the page, publishes to the audiences what a save still owes them, then ends each change whose writes have all landed.
+// Everything it does may be repeated. It opens a card to more people only when the member opened its page and nothing but
+// the page kept the card in (card-visibility.ts `rehomeCards`).
 import type { Did } from "../identity/index.ts";
 import type { ProfileVisibilityOperations } from "../profile/operations.ts";
 import { type CardMoves, finishDelete, landed, rehomeCards, setCardVisibility } from "./card-visibility.ts";
@@ -15,6 +15,8 @@ export type PageFinish = {
   readonly pages: Pick<ProfileVisibilityOperations, "get" | "resume" | "sync">;
   /** Brings the audiences' spaces in line with the member's private page; false when some are not. */
   readonly publish: (did: Did) => Promise<boolean>;
+  /** Whether an earlier save or try still owes the audiences that (domains/profile/copies.ts). */
+  readonly owed: (did: Did) => Promise<boolean>;
   readonly dropAvatar: PictureDeletion["dropAvatar"];
 };
 
@@ -25,7 +27,10 @@ export type PageFinish = {
 export type PageFinished = "done" | "cards" | "unread";
 
 /** Caller holds the page's lock. */
-export async function finishPage({ moves, pages, publish, dropAvatar }: PageFinish, did: Did): Promise<PageFinished> {
+export async function finishPage(
+  { moves, pages, publish, owed, dropAvatar }: PageFinish,
+  did: Did,
+): Promise<PageFinished> {
   const { narrowings } = moves;
   const waiting = (await narrowings.of(did)).filter((each) => each.state === "moving");
   const late = heldFor(waiting, LATE_COPIES);
@@ -42,7 +47,7 @@ export async function finishPage({ moves, pages, publish, dropAvatar }: PageFini
   // Before a card is moved, which would copy a picture that is to go.
   const pictures = moving.filter((each) => pictureFile(each) !== undefined);
   for (const picture of pictures) {
-    const tried = await tryPicture({ ...withdrawn, dropAvatar }, did, picture, "worker");
+    const tried = await tryPicture({ ...withdrawn, dropAvatar }, did, picture, "job");
     if (typeof tried === "object" && tried.again) left += 1;
   }
   const cards = moving.filter((each) => each.card !== WHOLE_PAGE && !pictures.includes(each));
@@ -58,8 +63,8 @@ export async function finishPage({ moves, pages, publish, dropAvatar }: PageFini
     else if (result.reason !== "two_versions" && result.reason !== "page_invalid") left += 1;
   }
   const { unmoved, moved } = await rehomeCards(withdrawn, did, new Set(cards.map((each) => each.card)));
-  if ((late !== undefined || moving.length + moved.length > 0) && !(await publish(did)))
-    return level ? "cards" : "unread";
+  const owes = late !== undefined || moving.length + moved.length > 0 || (await owed(did));
+  if (owes && !(await publish(did))) return level ? "cards" : "unread";
   if (late !== undefined) await narrowings.clear(did, late);
   await landed(narrowings, did, [
     ...done,
@@ -72,12 +77,26 @@ export async function finishPage({ moves, pages, publish, dropAvatar }: PageFini
 }
 
 /**
+ * What can be done for the page of a member who is signed in nowhere, which is to record the level its public record
+ * says. `waits`: something only their grant can finish is still owed, and their next sign-in finishes it. A card out of
+ * place is not looked for: no reader is given one the page closes, and the sign-in moves it. Caller holds the page's lock.
+ */
+export async function confirmPage(
+  { moves, pages, owed }: Pick<PageFinish, "moves" | "pages" | "owed">,
+  did: Did,
+): Promise<"done" | "waits" | "unread"> {
+  if (!(await pages.sync(did))) return "unread";
+  const open = (await moves.narrowings.of(did)).some(({ state }) => state === "moving" || state === "settling");
+  return open || (await owed(did)) ? "waits" : "done";
+}
+
+/**
  * Ends each change whose writes have landed, once the public repo is seen without it. What the index has from before the
  * revision read here stays hidden from then on, whatever version it is; a later one is new. A card or page that is
  * public again by now is the member's to answer. Gone is only what the repo says it does not have, asked for by its own
  * key; what cannot be told yet waits for its next turn.
  */
-async function settle({ moves, pages }: Omit<PageFinish, "publish" | "dropAvatar">, did: Did): Promise<void> {
+async function settle({ moves, pages }: Pick<PageFinish, "moves" | "pages">, did: Did): Promise<void> {
   const { narrowings, stores } = moves;
   const waiting = (await narrowings.of(did)).filter((each) => each.state === "settling");
   if (waiting.length === 0) return;

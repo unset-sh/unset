@@ -28,7 +28,7 @@ import { oauthRedirectUri, type BackendConfig } from "../config.ts";
 import type { Logger } from "../shared/log/index.ts";
 import { timedStep } from "../shared/log/steps.ts";
 
-/** The API and graph worker share token restoration, sealing, refresh locks, network policy and one identity resolver. */
+/** Token restoration, sealing, refresh locks, network policy and the one identity resolver. */
 export async function createAtprotoRuntime(
   config: BackendConfig,
   pool: Pool,

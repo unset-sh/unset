@@ -1,0 +1,232 @@
+// Test support: members' PDS over HTTP, for processes that share one. In memory, it answers what the page's adapters ask
+// and takes or refuses a batch as a whole, as the PDS does; with SPACES_PDS set, the same tests run against a real one
+// (accounts.check.ts). A gate in front of either cuts, delays or loses answers.
+import { TokenRefreshError } from "@atproto/oauth-client";
+import { recordCid } from "@unset-sh/lexicons";
+import type { Did } from "../../domains/identity/index.ts";
+import type { Logger } from "../../shared/log/index.ts";
+import { loopbackFetch } from "../egress/test-loopback.ts";
+import { createPdsCall } from "./pds/pds-call.ts";
+import type { PdsCall } from "./pds/repo-record.ts";
+
+export type PdsMember = { readonly did: Did; readonly bearer: string };
+type Json = Record<string, unknown>;
+type Write = { readonly $type: string; readonly collection: string; readonly rkey: string; readonly value?: unknown };
+
+/** One repo or space: its records by path, and a head that moves with every batch. */
+class Shelf {
+  readonly records = new Map<string, unknown>();
+  head = 0;
+  get rev() {
+    // A TID has no 0, 1, 8 or 9.
+    const digits = String(this.head).padStart(9, "0");
+    return `3n3p${digits.replaceAll(/\d/g, (digit) => "234567abcd"[Number(digit)] ?? "")}`;
+  }
+}
+
+const refused = (error: string, status = 400) => Response.json({ error, message: error }, { status });
+
+/** Members made so far, in any PDS: each is another person. */
+let made = 0;
+
+function memoryPds() {
+  const shelves = new Map<string, Shelf>();
+  const shelf = (at: string) => {
+    const found = shelves.get(at) ?? new Shelf();
+    shelves.set(at, found);
+    return found;
+  };
+  const get = async (on: Shelf | undefined, base: string, query: URLSearchParams) => {
+    const path = `${query.get("collection")}/${query.get("rkey")}`;
+    if (on?.records.has(path) !== true) return refused("RecordNotFound");
+    const value = on.records.get(path);
+    return Response.json({ uri: `${base}/${path}`, cid: await recordCid(value), value });
+  };
+  const list = async (on: Shelf | undefined, base: string, query: URLSearchParams) => {
+    const under = `${query.get("collection")}/`;
+    const found = [...(on?.records ?? [])].filter(([path]) => path.startsWith(under));
+    const records = found.map(async ([path, value]) => ({
+      uri: `${base}/${path}`,
+      rkey: path.slice(under.length),
+      cid: await recordCid(value as Json),
+      value,
+    }));
+    return Response.json({ records: await Promise.all(records) });
+  };
+  const apply = async (on: Shelf, base: string, writes: readonly Write[]) => {
+    const there = new Set(on.records.keys());
+    for (const { $type, collection, rkey } of writes) {
+      const [path, creates] = [`${collection}/${rkey}`, $type.endsWith("#create")];
+      if (there.has(path) === creates) return refused(creates ? "RecordAlreadyExists" : "RecordNotFound");
+      if ($type.endsWith("#delete")) there.delete(path);
+      else there.add(path);
+    }
+    on.head += 1;
+    const results: Json[] = [];
+    for (const { $type, collection, rkey, value } of writes) {
+      const path = `${collection}/${rkey}`;
+      if ($type.endsWith("#delete")) on.records.delete(path);
+      else on.records.set(path, value);
+      const kind = $type.replace(/#(\w+)$/, "#$1Result");
+      results.push(
+        $type.endsWith("#delete")
+          ? { $type: kind }
+          : { $type: kind, uri: `${base}/${path}`, cid: await recordCid(value) },
+      );
+    }
+    return Response.json({ results });
+  };
+  const server = Bun.serve({
+    port: 0,
+    hostname: "127.0.0.1",
+    fetch: async (request) => {
+      const url = new URL(request.url);
+      const query = url.searchParams;
+      const did = request.headers.get("authorization")?.slice("Bearer ".length) || (query.get("repo") ?? "");
+      const body = request.method === "POST" ? ((await request.json()) as Json) : {};
+      const space = query.get("space") ?? (body.space as string | undefined) ?? "";
+      const repo = `at://${did}`;
+      switch (url.pathname.slice("/xrpc/".length)) {
+        case "com.atproto.sync.getLatestCommit": {
+          const { head, rev } = shelf(repo);
+          return Response.json({ cid: await recordCid({ head }), rev });
+        }
+        case "com.atproto.sync.getRepoStatus":
+          return Response.json({ did: query.get("did"), active: true });
+        case "com.atproto.repo.getRecord":
+          return get(shelf(repo), repo, query);
+        case "com.atproto.repo.listRecords":
+          return list(shelf(repo), repo, query);
+        case "com.atproto.repo.applyWrites":
+          if (body.swapCommit !== (await recordCid({ head: shelf(repo).head }))) return refused("InvalidSwap");
+          return apply(shelf(repo), repo, body.writes as Write[]);
+        case "com.atproto.space.listSpaces": {
+          const wanted = `at:space/${did}/${query.get("spaceType")}/`;
+          const spaces = [...shelves.keys()].filter((at) => at.startsWith(wanted)).map((at) => ({ space: at }));
+          return Response.json({ spaces });
+        }
+        case "com.atproto.space.createSpace": {
+          const at = `at:space/${did}/${String(body.spaceType)}/self`;
+          shelf(at);
+          return Response.json({ space: at });
+        }
+        case "com.atproto.space.getLatestCommit":
+          // A space nobody has written to yet has no repo of its member's.
+          return shelf(space).head === 0
+            ? refused("RepoNotFound")
+            : Response.json({ commit: { rev: shelf(space).rev } });
+        case "com.atproto.space.getRecord":
+          return get(shelves.get(space), space, query);
+        case "com.atproto.space.listRecords":
+          return list(shelves.get(space), space, query);
+        case "com.atproto.space.applyWrites":
+          return apply(shelf(space), space, body.writes as Write[]);
+        default:
+          return refused("MethodNotImplemented", 501);
+      }
+    },
+  });
+  return {
+    url: `http://127.0.0.1:${server.port}`,
+    newMember: (): Promise<PdsMember> => {
+      const did = `did:plc:${"page".padEnd(22, "a")}${"abcdefghijklmnopqrstuvwxyz"[Math.floor(made / 26)]}${"abcdefghijklmnopqrstuvwxyz"[made++ % 26]}`;
+      return Promise.resolve({ did: did as Did, bearer: `Bearer ${did}` });
+    },
+    stop: () => server.stop(true),
+  };
+}
+
+async function realPds(url: string) {
+  const { newAccount } = await import("./accounts.check.ts");
+  return { url, newMember: async (): Promise<PdsMember> => newAccount(), stop: () => undefined };
+}
+
+/** What happens to one request: it waits before it arrives, or its answer does after. */
+type Hold = { readonly when: "before" | "after"; readonly what: string; reached: () => void; go: Promise<void> };
+
+export async function startTestPds() {
+  const real = process.env.SPACES_PDS;
+  const pds = real === undefined ? memoryPds() : await realPds(real);
+  let hold: Hold | undefined;
+  let down = false;
+  const batches: { readonly type: string; readonly status: number }[] = [];
+  const gate = Bun.serve({
+    port: 0,
+    hostname: "127.0.0.1",
+    // A held answer outlives the default idle time.
+    idleTimeout: 0,
+    fetch: async (request) => {
+      if (down) return refused("InternalServerError", 503);
+      const url = new URL(request.url);
+      const body = request.method === "POST" ? await request.text() : undefined;
+      const headers = { "content-type": "application/json", authorization: request.headers.get("authorization") ?? "" };
+      const forward = () =>
+        loopbackFetch(`${pds.url}${url.pathname}${url.search}`, {
+          method: request.method,
+          headers,
+          ...(body === undefined ? {} : { body }),
+        });
+      const method = url.pathname.slice("/xrpc/".length);
+      const isBatch = method.endsWith(".applyWrites");
+      const type = /sh\.unset\.space\.\w+/.exec(isBatch ? (body ?? "") : "")?.[0] ?? "repo";
+      const here = hold?.what === (isBatch ? type : method) ? hold : undefined;
+      if (here !== undefined) hold = undefined;
+      if (here?.when === "before") {
+        here.reached();
+        await here.go;
+      }
+      const answer = await forward();
+      if (isBatch) batches.push({ type, status: answer.status });
+      if (here?.when === "after") {
+        here.reached();
+        await here.go;
+      }
+      return answer;
+    },
+  });
+  return {
+    url: `http://127.0.0.1:${gate.port}`,
+    newMember: pds.newMember,
+    /** Every batch that reached the PDS, and how it was answered. */
+    batches,
+    setDown: (now: boolean) => {
+      down = now;
+    },
+    /**
+     * Holds the next batch to a space, or the next call of a method, that `what` names: before it reaches the PDS, or
+     * once it has landed there.
+     */
+    holdNext: (when: Hold["when"], what: string) => {
+      const [reached, go] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+      hold = { when, what, reached: reached.resolve, go: go.promise };
+      return { reached: reached.promise, release: go.resolve };
+    },
+    stop: async () => {
+      await gate.stop(true);
+      await pds.stop();
+    },
+  };
+}
+export type TestPds = Awaited<ReturnType<typeof startTestPds>>;
+
+/** The API's own PDS call (pds-call.ts) with members' tokens in place of their OAuth sessions; nobody else has a grant. */
+export const callsTo = (pds: string, members: readonly PdsMember[], log: Logger): PdsCall =>
+  createPdsCall({
+    client: {
+      restore: (did) => {
+        const bearer = members.find((member) => member.did === did)?.bearer;
+        if (bearer === undefined) return Promise.reject(new TokenRefreshError(did, "no session"));
+        const fetchHandler = (path: string, init: RequestInit) =>
+          loopbackFetch(`${pds}${path}`, {
+            ...init,
+            headers: { ...Object.fromEntries(new Headers(init.headers)), authorization: bearer },
+          });
+        return Promise.resolve(Object.assign({ did }, { fetchHandler }));
+      },
+    },
+    attempt: (use) => use(),
+    endSessions: () => Promise.resolve(),
+    tokenSetRemains: (did) => Promise.resolve(members.some((member) => member.did === did)),
+    log,
+    callTimeoutMs: 60_000,
+  }).pdsCall;

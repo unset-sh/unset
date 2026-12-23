@@ -15,8 +15,8 @@ export const WHOLE_PAGE = "";
  */
 export const REOPENED = "/";
 /**
- * The `card` of the row that says the audiences' copies are still to be published after a change to more people, so the
- * graph worker does it. Like REOPENED it holds nobody to anything.
+ * The `card` of the row an earlier release left when the audiences' copies were still to be published. What is owed to
+ * them is recorded apart now (profile/copies.ts), and the page job only ends such a row. It holds nobody to anything.
  */
 export const LATE_COPIES = "//";
 
@@ -24,27 +24,32 @@ export const LATE_COPIES = "//";
  * The `card` of the deletion of a picture is this and the picture's file (its blob CID). Its `sourceCid` holds the keys
  * of the library records with that file, apart by spaces. Nobody else is shown one of them in a card. A key deleted for
  * certain has `@` and the public repo's revision from just before: only a card from then or earlier still means the
- * picture that is gone, and a later one may mean another put under the same key.
+ * picture that is gone, and a later one may mean another put under the same key. One put there before the deletion was
+ * over has its record's CID after a second `@`: a card that names that version means the new picture, whenever it is from.
  */
 const PICTURE = "/picture/";
 export const pictureRow = (file: string): string => `${PICTURE}${file}`;
 export const pictureFile = ({ card }: Narrowing): string | undefined =>
   card.startsWith(PICTURE) ? card.slice(PICTURE.length) : undefined;
-/** The keys of a picture's deletion, each with the last revision that means the deleted picture; undefined for any. */
-export type PictureKeys = ReadonlyMap<string, string | undefined>;
+/** The last revision at which a key means the deleted picture, but for a card that names version `now`. */
+export type PictureEnd = { readonly rev: string; readonly now?: string | undefined };
+/** The keys of a picture's deletion, each with its end; undefined for one that still holds in any card. */
+export type PictureKeys = ReadonlyMap<string, PictureEnd | undefined>;
 export const pictureKeys = (row: Narrowing | undefined): PictureKeys =>
   new Map(
     row === undefined || pictureFile(row) === undefined
       ? []
       : (row.sourceCid ?? "").split(" ").flatMap((each) => {
-          const [key = "", rev] = each.split("@");
-          return key === "" ? [] : [[key, rev] as const];
+          const [key = "", rev, now] = each.split("@");
+          return key === "" ? [] : [[key, rev === undefined ? undefined : { rev, now }] as const];
         }),
   );
 /** `keys` as a row's `sourceCid`, with `more` held at any revision. */
 export const withPictureKeys = (keys: PictureKeys, more: readonly string[] = []): string =>
   [...new Map([...keys, ...more.map((key) => [key, undefined] as const)])]
-    .map(([key, rev]) => (rev === undefined ? key : `${key}@${rev}`))
+    .map(([key, end]) =>
+      [key, ...(end === undefined ? [] : [end.rev, ...(end.now === undefined ? [] : [end.now])])].join("@"),
+    )
     .join(" ");
 
 /**
@@ -73,7 +78,7 @@ export type Narrowing = {
    */
   readonly rev: string | null;
   /**
-   * The member deleted the card. `moving`: the worker deletes it, while it is still version `sourceCid`; with none, its
+   * The member deleted the card. `moving`: the page job deletes it, while it is still version `sourceCid`; with none, its
    * own try was the last. `conflict`: it could not be deleted, and the member says what now.
    */
   readonly deletes?: true;

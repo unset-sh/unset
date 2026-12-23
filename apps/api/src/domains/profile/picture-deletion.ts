@@ -1,6 +1,6 @@
 // Deleting a picture from the library, held as a card's deletion is (page/narrowing.ts, docs/decisions/0023): recorded
 // before the member's PDS is asked, so nobody else is shown the picture from then on, then tried until it is done. The
-// graph worker tries again where that can help; after a refusal the member deletes it again or shows it again.
+// page job tries again where that can help; after a refusal the member deletes it again or shows it again.
 import type { Did } from "../identity/index.ts";
 import {
   holds,
@@ -68,22 +68,20 @@ export async function holdPicture(
 }
 
 /**
- * One try at the deletion on record as `row`. `none`: neither store has the picture. `again`: the graph worker tries it
+ * One try at the deletion on record as `row`. `none`: neither store has the picture. `again`: the page job tries it
  * once more. Where that cannot help the row says that the member is asked.
  */
 export async function tryPicture(
   { stores, narrowings, withdraw, dropAvatar }: PictureDeletion,
   did: Did,
   row: Narrowing,
-  by: "member" | "worker",
+  by: "member" | "job",
 ): Promise<"done" | "none" | { readonly again: boolean; readonly reason: PictureHeld }> {
   const file = pictureFile(row) ?? "";
   let last: Narrowing | null = row;
   const finished = async ({ rev, others }: PictureGone): Promise<void> => {
     if (last === null) return;
-    const keys = [...pictureKeys(last)].flatMap(([key, until]) =>
-      until !== undefined ? [[key, until] as const] : others.has(key) ? [] : [[key, rev] as const],
-    );
+    const keys = [...pictureKeys(last)].map(([key, end]) => [key, end ?? { rev, now: others.get(key) }] as const);
     await narrowings.update(did, last, { state: "finished", sourceCid: withPictureKeys(new Map(keys)) });
   };
   const left = async (failure: WriteFailure | "unconfirmed" | "card_kept") => {
@@ -110,7 +108,7 @@ export async function tryPicture(
     return "none";
   }
   if (deleted.code !== "unconfirmed" || by === "member") return left(deleted.code);
-  // The worker's own try got no answer: what the stores hold now decides, so it is not repeated for ever.
+  // The job's own try got no answer: what the stores hold now decides, so it is not repeated for ever.
   const now = await pictureGone(stores, did, file);
   if (!now.ok) return left(now.failure);
   if (now.gone === undefined) return left("failed");

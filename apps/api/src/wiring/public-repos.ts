@@ -1,4 +1,4 @@
-// How the graph worker reaches a member's public repo with no session: for a page their grant does not read, and to ask
+// How the page job reaches a member's public repo with no session: for a page their grant does not read, and to ask
 // whether their PDS still serves them.
 import { boundAtprotoFetch } from "../libs/atproto/bounded-fetch.ts";
 import type { Identity } from "../libs/atproto/identity.ts";

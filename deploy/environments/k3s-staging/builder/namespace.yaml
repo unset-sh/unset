@@ -1,5 +1,5 @@
-# Apart from the app: BuildKit needs a privileged pod (inside its own user namespace, builder.yaml), which the app's
-# namespace refuses.
+# Apart from the app: BuildKit needs capabilities and settings (builder.yaml) that only the `privileged` policy lets in,
+# and the app's namespace refuses.
 apiVersion: v1
 kind: Namespace
 metadata:

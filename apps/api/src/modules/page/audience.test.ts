@@ -24,6 +24,7 @@ function world() {
             events.push("unlock");
           }
         },
+        expect: async () => true,
         withdraw: async () => {
           events.push("withdraw");
           return controls.withdrawal;

@@ -197,7 +197,7 @@ describe("the build context", () => {
   test("a package file left out is found, with who imports it", () => {
     const left = "packages/authz/src/openfga/index.ts";
     expect(missingImports((path) => path !== left && inImage(path))).toEqual([
-      `${APP}/src/libs/openfga/index.ts -> ${left}`,
+      `${APP}/src/libs/openfga/compare-cli.ts -> ${left}`,
     ]);
   });
 });

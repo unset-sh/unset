@@ -1,7 +1,8 @@
-// A member chooses fewer people, or deletes a card or a picture, while their PDS is stopped (docs/decisions/0023), checked on a real PDS: the routes, the
-// page's stores and the graph worker's pass as the processes wire them, with the index, the changes and the levels in
-// the Postgres PGHOST names. The PDS runs in the container PDS_CONTAINER names, which this stops and starts, so it must
-// be one nobody else uses. Only the sign-ins, OpenFGA and the follow records stand in.
+// A member chooses fewer people, or deletes a card or a picture, while their PDS is stopped (docs/decisions/0023),
+// checked on a real PDS: the routes, the page's stores and the page job as the API wires them, with the index, the
+// changes and the levels in the Postgres PGHOST names. The PDS runs in the container PDS_CONTAINER names, which this
+// stops and starts, so it must be one nobody else uses. Only the sign-ins, OpenFGA, the job's queue and the follow
+// records stand in.
 //   PDS_CONTAINER=my-pds SPACES_PDS=http://127.0.0.1:2583 SPACES_PLC=http://127.0.0.1:2582 SPACES_HANDLE_DOMAIN=.test \
 //     SPACES_OPEN_SIGN_UP=true bun test ./apps/api/src/wiring/pds-away.check.ts
 // It fails, not skips, without them.
@@ -18,7 +19,11 @@ import { STYLE_COLLECTION } from "../domains/profile/style.ts";
 import { internalApi } from "../server/http/internal-api.ts";
 import { testDeps } from "../server/http/test-deps/index.ts";
 import type { Logger } from "../shared/log/index.ts";
+import type { JobsWiring } from "./jobs.ts";
 import { wirePageCards } from "./page-cards.ts";
+import { wirePageJob } from "./page-job.ts";
+import { createNetGuard } from "../libs/egress/index.ts";
+import { createAccountChecks } from "../libs/postgres/account-checks.ts";
 import { createAppviewIndex } from "../libs/postgres/appview-index.ts";
 import { createIndexWriter } from "../libs/postgres/appview-ingest.ts";
 import { createPostgresAuthorizer, createProfileLevels, createStandings } from "../libs/postgres/authorizer.ts";
@@ -80,12 +85,14 @@ let postgres: TestPostgres;
 let database: string;
 let pool: Pool;
 let pageLockPool: Pool;
+let pageJobLockPool: Pool;
 let indexer: Pool;
 beforeAll(async () => {
   postgres = await startTestPostgres();
   database = await postgres.migratedDatabase();
   pool = await postgres.connectAs(database, "backend");
   pageLockPool = await postgres.connectAs(database, "backend");
+  pageJobLockPool = await postgres.connectAs(database, "backend");
   indexer = await postgres.connectAs(database, "indexer");
 }, 60_000);
 afterAll(() => postgres?.stop());
@@ -98,7 +105,8 @@ async function world() {
     `WITH u AS (INSERT INTO auth."user" (name, email, "emailVerified")
        VALUES ('', '${createHash("sha256").update(owner).digest("hex")}@did.invalid', false) RETURNING id)
      INSERT INTO auth.account ("accountId", "providerId", "userId", "updatedAt")
-       SELECT '${owner}', 'atproto', id, now() FROM u`,
+       SELECT '${owner}', 'atproto', id, now() FROM u;
+     INSERT INTO app.oauth_session (did, sealed, client_kid, updated_at) VALUES ('${owner}', 's1.k1.x', 'k1', now())`,
   );
   for (const record of [PROFILE, STYLE])
     await agentOf(owner).com.atproto.repo.putRecord({
@@ -194,7 +202,29 @@ async function world() {
     narrowings: recorded,
   } as never);
   const api = processOf({ publicProfiles });
-  const worker = processOf({ publicRepos: { fetch: plainFetch, pdsOf: identity.pdsOf } });
+  type Job = Parameters<NonNullable<JobsWiring>["start"]>[0];
+  let run: Job["run"] = () => Promise.reject(new Error("the page job did not start"));
+  /** The queue: what is asked for runs at once. */
+  const jobs = {
+    start: (job: Job) => {
+      run = job.run;
+      return { enqueue: (id: string) => job.run(id, new AbortController().signal) };
+    },
+  };
+  wirePageJob(
+    {
+      log: silent,
+      pool,
+      pageJobLockPool,
+      pdsCall,
+      guard: createNetGuard({ internalHosts: [], allowLoopback: true, commit: "a".repeat(40) }),
+      identity,
+      queued: { facts, repair: () => Promise.resolve() },
+      accountChecks: createAccountChecks(pool),
+    } as never,
+    images as never,
+    jobs as never,
+  );
   const synced = await api.pageLease.run(owner, () => api.pages.sync(owner));
   if (!synced) throw new Error("no level");
   const app = internalApi(
@@ -214,7 +244,7 @@ async function world() {
       dropAvatar: api.dropAvatar,
       cards: api.pageCards.public,
       privateCards: api.pageCards.private,
-      audiences: { publish: api.publishAudiences, withdraw: api.withdrawAudiences, run: api.pageLease.run },
+      audiences: { ...api.copies, run: api.pageLease.run },
       pageChanges: { enqueue: api.pageChanges.enqueue },
       members: { has: () => Promise.resolve(true), standing: () => Promise.resolve("known") },
       discoverability: { get: () => Promise.resolve(DISCOVERABILITY_OFF) },
@@ -290,10 +320,16 @@ async function world() {
       stranger: await seen(stranger),
       follower: await seen(follower),
     }),
-    /** The graph worker's passes over the page, with the index told of what each wrote. */
+    /** The page job's looks for what was left undone, hours apart, with the index told of what each wrote. */
     work: async () => {
       for (let pass = 0; pass < 3; pass += 1) {
-        await worker.pageLease.run(owner, () => worker.finishPage(owner));
+        await postgres.sql(
+          database,
+          `UPDATE app.page_unpublished SET since = since - interval '2 hours';
+           UPDATE app.page_narrowing SET due_at = due_at - interval '2 hours';
+           UPDATE appview.page_change SET due_at = due_at - interval '2 hours'`,
+        );
+        await run("due", new AbortController().signal);
         await index();
       }
       return (await recorded.of(owner)).map((each) => [each.card, each.level, each.state]);

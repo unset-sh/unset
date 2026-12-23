@@ -1,5 +1,5 @@
 // A change to fewer people, stopped at every single write it makes. The member asks through their own routes, everyone
-// else looks through theirs, and the graph worker's pass runs in between, with the recorded changes and the index in
+// else looks through theirs, and the page job's pass runs in between, with the recorded changes and the index in
 // Postgres. The member's repo and spaces and OpenFGA stand in, naming records by their content as a PDS does. A write
 // is refused, or lands with its answer lost, or is the last thing the process does. After each, nobody sees more than
 // before, nothing the member wrote is gone, and the change ends clean or asks them. Fails, never skips, without Postgres, and
@@ -17,11 +17,12 @@ import {
 import type { CardRepo } from "../../domains/page/card-repo.ts";
 import { pictureFiles } from "../../domains/page/card-visibility.ts";
 import { finishPage } from "../../domains/page/finish-narrowings.ts";
-import type { Narrowings } from "../../domains/page/narrowing.ts";
+import { LATE_COPIES, type Narrowings } from "../../domains/page/narrowing.ts";
 import { createPageLease } from "../../domains/page/page-lease.ts";
 import { CARD_COLLECTION, type PublicRecordRead } from "../../domains/page/public-page.ts";
 import { PAGE_COLLECTION } from "../../domains/page/visibility.ts";
 import { type Audience, publishPage, withdrawAudience } from "../../domains/profile/audience.ts";
+import { recordedCopies } from "../../domains/profile/copies.ts";
 import { createProfileVisibility, type ProfileStore } from "../../domains/profile/operations.ts";
 import { dropAvatarIn } from "../../domains/profile/picture-deletion.ts";
 import { chosenAvatar } from "../../domains/profile/profile.ts";
@@ -39,7 +40,9 @@ import { createIndexWriter } from "../../libs/postgres/appview-ingest.ts";
 import { LockNamespace, withAdvisoryLock } from "../../libs/postgres/lock.ts";
 import { createStandings } from "../../libs/postgres/authorizer.ts";
 import { createMemberRows } from "../../libs/postgres/member-rows.ts";
+import { createPageChanges } from "../../libs/postgres/page-changes.ts";
 import { createPageNarrowings } from "../../libs/postgres/page-narrowings.ts";
+import { createPageUnpublished } from "../../libs/postgres/page-unpublished.ts";
 import type { Pool } from "../../libs/postgres/pool.ts";
 import { startTestPostgres, type TestPostgres } from "../../libs/postgres/test-database.ts";
 import { internalApi } from "./internal-api.ts";
@@ -88,7 +91,7 @@ class Gone extends Error {}
 let postgres: TestPostgres;
 let pool: Pool;
 let lockPool: Pool;
-/** The graph worker is another process, with connections of its own. */
+/** The page job has lock connections of its own. */
 let workerLockPool: Pool;
 let indexer: Pool;
 let sql: (text: string) => Promise<unknown>;
@@ -601,7 +604,7 @@ function lastLook(mayOpen: PublicPages["mayOpen"], changes: Narrowings["of"]) {
   };
 }
 
-/** One member with a public page of `cards`, behind the internal API and the graph worker's pass. */
+/** One member with a public page of `cards`, behind the internal API and the page job's pass. */
 async function world(cards: readonly Card[], levels: Levels = memoryLevels()) {
   members += 1;
   const LETTERS = "bcdefghijklmnopqrstuvwxyz234567";
@@ -696,8 +699,17 @@ async function world(cards: readonly Card[], levels: Levels = memoryLevels()) {
     now: () => NOW,
     pause: async () => undefined,
   });
-  const publish = (member: Did) => publishPage(member, { pages, narrowings, private: closed.repo, audiences });
-  const withdraw = (member: Did) => withdrawAudience(member, audiences);
+  const unpublished = createPageUnpublished(pool);
+  const copies = recordedCopies({
+    unpublished: {
+      ...unpublished,
+      expect: (member) => ours(() => unpublished.expect(member)),
+      clear: (...args) => ours(() => unpublished.clear(...args)),
+    },
+    publish: (member) => publishPage(member, { pages, narrowings, private: closed.repo, audiences }),
+    withdraw: (member) => withdrawAudience(member, audiences),
+  });
+  const { publish, withdraw } = copies;
   if (!(await publish(owner))) throw new Error("not published");
 
   const meanwhile = interruptions();
@@ -792,7 +804,7 @@ async function world(cards: readonly Card[], levels: Levels = memoryLevels()) {
       pages,
       cards: cardStores.public,
       privateCards: cardStores.private,
-      audiences: { publish, withdraw, run: lease.run },
+      audiences: { ...copies, run: lease.run },
       pageChanges: { enqueue: async () => undefined },
       libraryImages: {
         read: meanwhile.at("the picture's file", open.image),
@@ -852,6 +864,29 @@ async function world(cards: readonly Card[], levels: Levels = memoryLevels()) {
     if (status !== 200) throw new Error(`the page answered ${status} ${JSON.stringify(body)}`);
     return (body.cards as Shown[]).map(textOf).toSorted();
   };
+  /** One pass of the page job. */
+  const finish = () => {
+    locks = workerLockPool;
+    const pass = lease.run(owner, () =>
+      finishPage(
+        {
+          moves: {
+            stores: cardStores,
+            files: pictureFiles({ public: open.image, private: closed.image }),
+            narrowings,
+            withdraw,
+            now: () => NOW,
+          },
+          pages,
+          ...copies,
+          dropAvatar: dropAvatarIn(avatarStore),
+        },
+        owner,
+      ),
+    );
+    locks = lockPool;
+    return pass;
+  };
   return {
     owner,
     gate,
@@ -899,28 +934,18 @@ async function world(cards: readonly Card[], levels: Levels = memoryLevels()) {
     },
     /** The changes on record, each as its card and the level it holds others to. */
     recorded: async () => (await stored.of(owner)).map((each) => [each.card, each.level, each.state]),
-    /** One pass of the graph worker. */
-    finish: () => {
-      locks = workerLockPool;
-      const pass = lease.run(owner, () =>
-        finishPage(
-          {
-            moves: {
-              stores: cardStores,
-              files: pictureFiles({ public: open.image, private: closed.image }),
-              narrowings,
-              withdraw,
-              now: () => NOW,
-            },
-            pages,
-            publish,
-            dropAvatar: dropAvatarIn(avatarStore),
-          },
-          owner,
-        ),
-      );
-      locks = lockPool;
-      return pass;
+    finish,
+    /** The page job some hours on: it looks for what was left undone, and works only on a page it finds. */
+    look: async () => {
+      await sql(`UPDATE app.page_unpublished SET since = since - interval '2 hours';
+        UPDATE app.page_narrowing SET due_at = due_at - interval '2 hours';
+        UPDATE appview.page_change SET due_at = due_at - interval '2 hours'`);
+      await stored.wake();
+      await unpublished.wake();
+      const queue = createPageChanges(pool);
+      const change = await queue.begin(owner);
+      if (change !== null && (await finish()) === "done") await queue.done(change);
+      return change !== null;
     },
     /** Tap's events for `records`, taken by the indexer; `resynced`: each at the repo's revision now, as a resync sends them. */
     deliver: async (records: Events, resynced?: "resynced") => {
@@ -1237,6 +1262,72 @@ describe.each(CHANGES)("$name", ({ cards, ask, holds, after }) => {
           await shut(w, onlyOther);
         },
       );
+    },
+    60_000,
+  );
+});
+
+/** Who the member's own page says may read each card, and as what. */
+const promised = async (w: World): Promise<Views> => {
+  const { cards } = await w.own();
+  const levels: Record<Viewer, readonly (string | undefined)[]> = {
+    visitor: [undefined],
+    stranger: [undefined],
+    follower: [undefined, "followers"],
+    // A friend is let see what a follower may.
+    friend: [undefined, "friends", "followers"],
+  };
+  return Object.fromEntries(
+    (Object.keys(VIEWERS) as Viewer[]).map((viewer) => [
+      viewer,
+      cards
+        .filter((card) => levels[viewer].includes(card.visibility))
+        .map(textOf)
+        .toSorted(),
+    ]),
+  ) as unknown as Views;
+};
+
+describe.each([
+  {
+    name: "the words of a card for friends",
+    save: async (w: World) =>
+      w.ask("/me/page/documents", "PATCH", {
+        documents: [{ rkey: SECRET, cid: (await secretOf(w))?.cid, text: "new words" }],
+      }),
+    level: "friends",
+  },
+  { name: "a card for friends, now for followers", save: (w: World) => setCard(w, "followers"), level: "friends" },
+  { name: "a private card, now for friends", save: (w: World) => setCard(w, "friends"), level: "only-me" },
+])("a save of $name that ends half way", ({ save, level }) => {
+  const CARDS: readonly Card[] = [
+    { rkey: SECRET, text: SECRET, level },
+    { rkey: OTHER, text: OTHER },
+  ];
+
+  test.each(FAULTS)(
+    "because a write %s: each audience gets what the page says, without the member",
+    async (fault) => {
+      let behind = 0;
+      let at = 1;
+      for (; at < 60; at += 1) {
+        const w = await world(CARDS);
+        w.gate.plan(at, fault);
+        await save(w).catch(() => undefined);
+        w.gate.clear();
+        if (!w.gate.hit()) break;
+        await w.index();
+        if (!isDeepStrictEqual(await w.everyone(), await promised(w))) behind += 1;
+        for (let pass = 0; pass < 3; pass += 1) {
+          await w.look();
+          await w.index();
+        }
+        expect([at, await w.everyone()]).toEqual([at, await promised(w)]);
+        expect([at, await w.look()]).toEqual([at, false]);
+      }
+      expect(at).toBeLessThan(60);
+      // The save did stop between the page and its copies.
+      expect(behind).toBeGreaterThan(0);
     },
     60_000,
   );
@@ -2098,7 +2189,10 @@ describe("a change to more people whose copies for an audience are late", () => 
         await w.index();
         // A card the PDS did not take yet is counted in the answer (`unmoved`), and its own notice asks the member.
         if (answer?.status === 200 && answer.body.unmoved === undefined) {
-          if (answer.body.late === true) late += 1;
+          if (answer.body.late === true) {
+            late += 1;
+            expect([at, await w.look()]).toEqual([at, true]);
+          }
           await settle(w);
           expect([at, await w.everyone()]).toEqual([at, ALL]);
           expect(await unfinished(w)).toEqual([]);
@@ -2116,6 +2210,20 @@ describe("a change to more people whose copies for an audience are late", () => 
     },
     60_000,
   );
+
+  test("a row an earlier release left for them is found and ended", async () => {
+    const w = await world(FRIENDS);
+    await createPageNarrowings(pool).begin(w.owner, {
+      card: LATE_COPIES,
+      level: "public",
+      ownLevel: null,
+      withPage: false,
+      sourceCid: null,
+    });
+    expect(await w.look()).toBe(true);
+    expect(await w.everyone()).toEqual(ALL);
+    expect((await w.recorded()).map(([row]) => row)).not.toContain(LATE_COPIES);
+  });
 });
 
 describe("a new card on a page that is not public", () => {
@@ -3605,6 +3713,25 @@ describe("a picture deleted while the member's PDS is away", () => {
       expect([when, await w.seen(viewer)]).toEqual([when, [OTHER, SECRET]]);
       expect([when, await w.pictures(viewer)]).toEqual([when, true]);
     }
+  });
+
+  test("stays off its old card when another app replaced it and the index hears of that late", async () => {
+    const w = await world(cardsAt());
+    const key = `${IMAGE_COLLECTION}/pic`;
+    await whileAway(w);
+    w.open.put(key, { ...w.open.records.get(key), image: OTHER_BLOB });
+    const image = { uri: `at://${w.owner}/${key}`, cid: await w.open.cid(key) };
+    w.open.put(`${CARD_COLLECTION}/${SECRET}`, {
+      $type: CARD_COLLECTION,
+      content: { $type: "sh.unset.card.pictures", images: [{ image, alt: "new words" }] },
+    });
+    // The deletion is over, and the index still has the card as it was before all this.
+    for (let pass = 0; pass < 3; pass += 1) await w.finish();
+    expect(await deleting(w)).toEqual([undefined]);
+    expect(await w.seen("visitor")).toEqual(without);
+    await w.index();
+    expect(await w.seen("visitor")).toEqual(["new words", OTHER]);
+    expect(await w.pictures("visitor")).toBe(true);
   });
 
   test("is in no copy for an audience while it is still to be deleted, and back when it is shown again", async () => {

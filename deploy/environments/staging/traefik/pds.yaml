@@ -51,7 +51,7 @@ http:
       middlewares: [pds-headers]
       service: pds
       tls: {}
-    # The API and graph worker reach the PDS here, by its own name only. The listener has no password limit and answers on
+    # The API reaches the PDS here, by its own name only. The listener has no password limit and answers on
     # every network Traefik joins, so the rule names theirs: pds-api's range in compose.yaml.
     pds-internal:
       entryPoints: [pdsinternal]

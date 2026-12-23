@@ -277,8 +277,8 @@ restores. Client options: [Bun's Redis guide](https://bun.com/docs/runtime/redis
 ## Background jobs (`libs/valkey/jobs.ts`)
 
 Jobs run inside the API on [BullMQ](https://docs.bullmq.io/), in the queue Valkey. `jobs.ts` owns the connections,
-retries and shutdown; what a job does stays with its feature. The first job deletes expired sign-in state
-(`wiring/housekeeping.ts`).
+retries and shutdown; what a job does stays with its feature. One deletes expired sign-in state
+(`wiring/housekeeping.ts`), another finishes and repairs members' pages (`wiring/page-job.ts`, [below](#page-work)).
 
 Postgres holds what must happen. The queue only says "look now", so losing it costs time, never work.
 
@@ -293,15 +293,16 @@ flowchart LR
   C -- fifth start fails --> G[jobs.exhausted, and jobsExhausted in /health]
 ```
 
-To add a job, call `jobs.start({ name, run, sweep, timeoutMs })` where the feature is wired, and call the `enqueue` it
+To add a job, call `jobs.start({ name, run, sweeps, timeoutMs })` where the feature is wired, and call the `enqueue` it
 returns after the commit.
 
 - **`run(id, signal)`** rereads the rows and may run twice for the same change, so its effect is safe to repeat. It stops
   when `signal` aborts. A job carries its id only, never content, an email address or a code.
 - **`enqueue(id)`** rejects when the queue did not take the request; it never reports work as asked for that was not.
   Asking again before the run starts changes nothing. Asking while it runs gives one more run afterwards.
-- **`sweep`** names the id whose run finds what Postgres still holds. A feature with many rows lists the due ones there,
-  by Postgres's clock, and enqueues each.
+- **`sweeps`** name the ids whose runs find what Postgres still holds, each on its own schedule. A feature with many rows
+  lists the due ones there, by Postgres's clock, and enqueues each.
+- **`concurrency`** is how many runs, each for another id, one API copy has under way: one unless given.
 - **One run per id at a time,** across API copies. The exception is a worker that lost Valkey for over 30 seconds: another
   takes its job over while the first may still be busy, which is why a run is safe to repeat.
 - **Attempts** count starts, so a job that kills its process stops too. A new request starts a new count: a feature that
@@ -461,49 +462,129 @@ Synapse is one fixed, configured origin on the internal network `chat`, reached 
 admin API and no admin token: ending a device is a sign-in on it followed by `/logout`, and ending all of them is that
 for each device. Each token lives only for the call that uses it.
 
+## Page work
+
+Some of what a page needs happens in other places than Postgres: at the member's PDS, in their audiences' spaces, and in
+OpenFGA. A request does it at once when it can. What is left goes to the job `page` (`wiring/page-job.ts`), which works
+inside the API.
+
+Three tables remember what is left; the queue holds DIDs and nothing else.
+
+| Table                  | A row means                                             | Ends when                                                          |
+| ---------------------- | ------------------------------------------------------- | ------------------------------------------------------------------ |
+| `appview.page_change`  | Look at this page                                       | A try that began after the last ask found it right                 |
+| `app.page_narrowing`   | A change to fewer people is unfinished, or was finished | [Its own states](domains.md#changes-to-fewer-people)               |
+| `app.page_unpublished` | The audiences' copies may differ from the page          | [A publication finished](domains.md#copies-the-audiences-are-owed) |
+
+```mermaid
+flowchart TD
+  I[The indexer sees a level change] --> P[(appview.page_change)]
+  R[A request leaves something undone] --> P
+  R -. prompt, after the commit .-> Q[BullMQ job page, id: the DID]
+  L[Look: every 5 s and at start] -- unfinished narrowings, owed publications --> P
+  P -- pages that are due --> L
+  L --> Q
+  Q --> T[A try: count it and set the next one, take the page's lock, do the work]
+  T -- all done, and nobody asked since --> X[Delete the row]
+  T -- anything left, or the process died --> P
+```
+
+- **A try is counted before it starts,** and the same statement sets the time of the next one: 30 seconds later, then
+  twice as long each time up to 64 minutes, and six hours from the 30th try. A process that dies has therefore failed
+  like any other, and no lease has to run out first.
+- **A finished try deletes only the row it began with.** Each ask and each try gives the row a new `version`. An indexer
+  or API from before that column changes only `due_at`, so that is compared too.
+- **Nothing is let go.** From the eighth try `page.stuck` is logged as an error at each one, and `pagesStuck` in `/health`
+  counts the pages that have come that far. The page is done as soon as what stood in its way is gone. `owed_since` says
+  since when it is owed something, and `pagesOldestS` is the age of the oldest, so looks that fail show too.
+- **A member with no session** has nothing done with their grant. Their page's level is read in public, and when nothing
+  private is left to do the row goes. A change to fewer people or a publication that is owed waits for their next sign-in,
+  logged as `page.sync_waits`. The try notes that in `sign_in_awaited`, and only then are `pagesStuck` and `pagesOldestS`
+  without the page, until something asks for it, it is tried again or the member signs in.
+- **A member being erased** gets no new row, and a row they have waits. Whether they still may be worked for
+  (`libs/postgres/eligibility.ts`) is asked again, with the lock, just before each request that writes to their PDS, one sent
+  again included (`pds-call.ts` `underLease`). Once shutdown begins, no further write starts either.
+- **The page's lock is held throughout** (`domains/page/page-lease.ts`), with two connections of its own per API copy,
+  so page jobs never take a request's. A process that lost the lock is refused by the
+  [spaces' fence](../../../docs/decisions/0024-a-fence-orders-writes-to-a-members-spaces.md).
+- **What one try does** (`server/jobs/page-job.ts` `syncPage`): it copies the level Postgres holds to OpenFGA when that
+  narrows the page, finishes unfinished changes, brings both stores to the level the page record holds, moves the cards
+  that level puts elsewhere, reading public pictures through the same Ozone check as the API, and publishes the audiences'
+  copies when a card moved or a publication is owed.
+- **The page record is read from the public repo** when the member's grant does not read it. A page nobody can read keeps
+  its level for a day from the first try that failed (`unread_since`). Then it is closed to everyone but its owner
+  (`page.closed_unread`) until it can be read.
+- **Recording a level queues the page beforehand,** due a minute later, and takes that back once both stores have the
+  level (`wiring/authz.ts`, `page-changes.ts` `ahead` and `finished`), unless anything else queued the page.
+- **A look that fails** is logged as `page.look_failed` and is not counted in `jobsExhausted`: the next one is five
+  seconds away.
+- **Everyone is looked at once a day** (03:30 UTC) and at each start: every signed-in member's page is queued, so
+  anything lost outside these rules is repaired within a day. So is each page whose level its own record has not
+  confirmed, signed in or not: Postgres keeps it closed to others until it was read. The same run logs `authz.levels`.
+- **An account reported active again** is asked about at its own PDS every ten seconds (`server/jobs/account-checks.ts`).
+
+[`page-job.integration.test.ts`](../src/wiring/page-job.integration.test.ts) kills, pauses and doubles the process, empties
+the queue and shifts the clock. It runs against a real PDS when `SPACES_PDS` names one.
+
+## Graph work
+
+Follows, friendships, requests and blocks live in the members' own spaces, and so does what must still be sent: a
+delivery stays in its sender's private space until it has arrived. `app.graph_due` in Postgres says whose turn it is, when, and where the last
+visit stopped in their inbox. The `graph` job (`wiring/graph-job.ts`) makes the visit; it works as [page work](#page-work) does,
+and the queue again only says "look now".
+
+```mermaid
+flowchart TD
+  N[A space host says the inbox changed] --> G[(app.graph_due)]
+  A[A request is about to change relationships: due in a minute] --> G
+  F[A request could not deliver: due now] --> G
+  S[Look at everyone: at start and daily] --> G
+  N & F -. prompt, after the commit .-> Q[BullMQ job graph, id: the DID]
+  G -- look every 5 s: members who are due --> Q
+  Q --> V[A visit: count it, then send, read the inbox, repair lists and public copies]
+  V -- nothing left, and nobody asked since --> X[Delete the row]
+  V -- more to do, unread, failed, or the process died --> G
+```
+
+- **A visit is counted before it starts** and leaves the member due again in 12 minutes in case it never ends. One that
+  fails is made again after 30 seconds, then twice as long each time up to an hour. Until then nobody's asking brings
+  the member back sooner, on purpose: a member whose space host is away would otherwise be visited at every notice. One
+  cut short because the process stops did not fail, and is due at once. Nothing is given up, and `graphOldestS` in
+  `/health` is how long the member owed a visit the longest has been.
+- **A visit ends only what it began with.** Each ask and each visit gives the row a new `version`, and the visit under way
+  keeps its version in front of the place (`version|place`). An ask meanwhile leaves the member due; a visit that was
+  overtaken changes nothing.
+- **A request asks first** (`domains/graph/publish.ts`): before it changes a relationship or the public copies, it asks
+  for a visit in a minute, and takes that back once everything is done. A request that is cut off is therefore finished
+  without the member.
+- **Everyone is looked at** at each start and once a day (04:00 UTC), or every ten minutes when space hosts cannot tell
+  of changes (`SPACE_NOTIFY_KEY` is not set). This finds what no callback told of.
+- **The member's lock** is the requests' own, on two connections kept for the job. Before each request that writes and each notice the
+  visit asks whether it still holds it, whether the process is stopping, and whether either member is being erased. If one
+  says so it writes nothing more, and the next visit starts from the records as they are then.
+
+[`graph-job.integration.test.ts`](../src/wiring/graph-job.integration.test.ts) kills and doubles the process, empties the
+queue, takes the other member's host away and shifts the clock.
+
 ## Work queues and events between services
 
-These queues and their rules hold until N14 (`page_change`, `graph_due`) and N15 (plugin events)
+The plugin events' queue and its rules hold until N15
 ([what changes, and when](../../../docs/current-status.md#rules-that-are-changing)).
 
-Work passes between services through three queues: `appview.page_change` (indexer and API to graph worker),
-`app.graph_due` (API to graph worker) and the `plugin-events` Valkey stream (API to plugin worker). There is no outbox
-or event bus. Each follows the same rule, and a new queue follows it too:
+Work passes between services through two queues: `appview.page_change` (indexer and API to the API's page job, [page
+work](#page-work)) and the `plugin-events` Valkey stream (API to plugin worker). There is no outbox or event bus. Each
+follows the same rule, and a new queue follows it too:
 
 - Delivery is at least once. A consumer can see the same work twice, after a crash, a deploy or a slow run.
-- Each consumer is idempotent by its key: the DID for `page_change` and `graph_due`, the dedupe key for plugin events
+- Each consumer is idempotent by its key: the DID for `page_change`, the dedupe key for plugin events
   (`plugin-event:<key>`, set by the publish script), and the record's `rev` for the indexer (`src/libs/postgres/appview-ingest.ts`).
-- A consumer claims work with a lease and deletes it only once the work is done. `page_change` pushes `due_at` out by
-  the lease and deletes only while that lease still holds, so a crash leaves the row to come back, and a change queued
-  again during the run is not lost. The plugin stream's pending entries play the same part: an unfinished delivery is
-  claimed again once idle. `graph_due` claims for 15 minutes, and its row keeps the place where a visit stopped in a
-  member's inbox (`place`), so the next one goes on there. A visit that outlives its claim changes nothing in the row
-  once another has claimed it.
-- A `page_change` run holds the page's own lease throughout (`domains/page/page-lease.ts`, wired in
-  `wiring/page-sync.ts`). It first copies the level Postgres holds to OpenFGA when that narrows the page, which needs nothing from the member's PDS.
-  Then it syncs the level with the page record, read from the public repo when the member's grant does not read it, and moves each card
-  that level puts in the other store, reading public pictures through the same Ozone check as
-  the API (`wiring/picture-check.ts`) (`server/jobs/page-sync.ts` `syncPage`); a card that stays where it was keeps the change
-  queued and backing off. `PATCH /me/page` and sign-in queue the page themselves when a card stayed, so a move the PDS
-  refused is tried again even when the indexer saw no change.
-- Each write of a page level also queues the page beforehand, due a minute later, and takes that back once both stores
-  have the level (`wiring/authz.ts`, `page-changes.ts` `ahead` and `finished`). It is not taken back when anything else
-  queued the page.
-- A page out of tries (eight, about an hour) is dropped only when its record was read and just a card is out of place.
-  Otherwise it stays, tried every 64 minutes, then every six hours from the 30th try, and `page.level_unsettled` counts
-  it. `unread_since` holds when the first try failed to read it, and only a try that reads it clears that. A day later
-  the page is closed to everyone but its owner until it can be read (`page.closed_unread`). The queue holds at most one row per DID; a DID with no account here leaves it at its
-  first run, and a member's row goes with their erasure, so members bound it even when a PDS never comes back.
-- `app.page_narrowing` is not a queue of its own: before each pass the graph worker queues `page_change` for every
-  unfinished change that is due (`libs/postgres/page-narrowings.ts` `wake`), backing off from 30 seconds to about an
-  hour and never giving up, so a `page_change` dropped after its last try does not end one.
-- Every drop is logged with an event code and counts, never a member id: `page.sync_dropped`, `plugin.event_dropped`,
+- A consumer claims work and deletes it only once the work is done, and only if nobody asked for it again meanwhile. The
+  plugin stream's pending entries play that part: an unfinished delivery is claimed again once idle.
+- Every drop is logged with an event code and counts, never a member id: `plugin.event_dropped`,
   `plugin.event_unreadable` and `plugin.event_gone`. A raise that fails is logged as `plugin.event_raise_failed`; the
   member's own action has already succeeded.
 - A capped queue warns before it trims: the plugin stream keeps about 10 000 entries and logs `plugin.events_near_cap`
   at 80%, at most once a minute per process.
-- A daily sweep queues every signed-in member again for `page_change` and `graph_due`, so anything lost outside these
-  rules is repaired within a day.
 
 ## AppView indexer (`libs/tap`)
 
@@ -527,12 +608,12 @@ signatures and structure, backfills a repo when it is added and resends each eve
   indexers may share the channel.
 - An account its host reports inactive is hidden at once: page, bare page, pictures, avatar, search, plugins and agents
   answer as for an unknown account, except to its own member. An event that says it is active again does not show it;
-  the graph worker first asks its PDS (`com.atproto.sync.getRepoStatus`, `libs/postgres/account-checks.ts`), and the
+  the page job first asks its PDS (`com.atproto.sync.getRepoStatus`, `libs/postgres/account-checks.ts`), and the
   answer counts only while the stored status is the one it asked about. A sign-in asks again too. An account Tap never
   reported keeps the read from its PDS, once the PDS says it is active.
 - A read the index cannot answer is `unavailable`, never a read from the PDS instead.
 - A main page (`sh.unset.actor.page`, `self`) whose `visibility` changed is queued in `appview.page_change`, in the
-  same transaction as its write, for the graph worker. Only `sh.unset.*` collections are indexed; space records never
+  same transaction as its write, for the page job. Only `sh.unset.*` collections are indexed; space records never
   come through Tap.
 
 ## Chat media bucket (`libs/media-bucket`)

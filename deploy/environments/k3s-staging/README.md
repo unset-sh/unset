@@ -52,18 +52,15 @@ flowchart LR
   edge -->|plc name, cluster only| plc
   plc --> plcdb[(PLC Postgres)]
   api[API x2] -->|account documents| plc
-  grapher[Graph worker] -->|account documents| plc
-  grapher -->|application data| pg
-  grapher -->|permissions| fga[OpenFGA x2]
-  events[Plugin worker] -->|takes events| queue[(Valkey: queue)]
+  api -->|page and graph jobs| queue[(Valkey: queue)]
+  events[Plugin worker] -->|takes events| queue
   events -->|starts runs| api
   dns[Cluster DNS] -->|handle questions| names[handle-dns x2]
   names -->|looks up the handle| pds
   pds -->|mail| mail[Mailpit]
 ```
 
-The diagrams leave out DNS lookups, the set-up Jobs, the graph worker's Valkey connections, and Tap's and the graph
-worker's calls through Traefik.
+The diagrams leave out DNS lookups, the set-up Jobs, and Tap's and the API's calls through Traefik.
 
 What holds the arrows in place is `app/network.yaml` and `edge/network.yaml`: every pod starts with no connections
 allowed, in or out, and each rule opens one path. The plugin runner and the image worker can open none: a plugin asks for
@@ -82,20 +79,25 @@ until both refuse, which takes about two seconds: the plugin runner and the imag
 wrote, and the PDS, whose own guard is off (below). If the rules never arrive, the pod stays at `Init:0/1`. The other pods
 have the gap.
 
-The plugin runner and the image worker also run as users that are nobody on the node. Like every container of the app, theirs have a read-only root,
-no capabilities, the runtime's seccomp profile and no Kubernetes token. [The runner's isolation page](../../../apps/plugin-runner/docs/isolation.md)
+The plugin runner and the image worker also run as users that are nobody on the node. Like every container of the app and
+the edge, theirs have a user above 10000, a read-only root, no capabilities, the runtime's seccomp profile and no
+Kubernetes token. Each manifest says so itself; `scripts/k3s-staging.test.ts` and the repository scan check it. [The runner's isolation page](../../../apps/plugin-runner/docs/isolation.md)
 asks for gVisor on separate nodes before it runs plugins that Unset did not write. No node here has gVisor, so only
 Unset's own Hello plugin runs.
 
 Four namespaces separate the parts: `unset` holds the app, `unset-edge` Traefik, `unset-build` the image builder and
 registry, and `unset-keys` the generated key material, with no pods.
 
+The image builder is the exception, for as long as a build takes. BuildKit is root in its own user namespace, which makes
+it an unprivileged user on the node, and has the capabilities it needs to mount and unpack there. It is not a privileged
+pod and keeps the seccomp profile, but AppArmor is off for it. `scripts/scan/trivyignore.yaml` lists the
+scan findings accepted for it, and for the edge's port 443, with their reasons and end date.
+
 ## Files
 
 | File                                      | What it is                                                                                     |
 | ----------------------------------------- | ---------------------------------------------------------------------------------------------- |
 | `app/`, `edge/`                           | The two namespaces: settings, network rules and routes over `../../services/*/kubernetes.yaml` |
-| `hardening.yaml`                          | What every pod runs under                                                                      |
 | `cluster-dns.yaml`                        | The environment's names, for the cluster's own pods                                            |
 | `builder/`, `images.sh`                   | Builds the images of a commit inside the cluster and serves them there                         |
 | `secrets.sh`                              | Makes the missing secrets, straight into Kubernetes                                            |
@@ -193,7 +195,7 @@ The PDS wants an invite code, which `smoke.ts` shows how to make. Its mail stops
 - **The visitor's address** is the connection's, as Traefik sees it; nothing sits in front. The limit on password tries
   at the PDS counts by it, as on staging.
 - **Two copies of web and of the API.** Each edge pod keeps to one copy of web, whose session answers live ten seconds in
-  its own memory. The API's copies and the graph worker can open 81 of the 84 connections the `backend` role may hold.
+  its own memory. The API's copies can open 72 of the 84 connections the `backend` role may hold.
 - **Between nodes** the pod network is not encrypted. Postgres, Valkey, OpenFGA, the API and the image worker use TLS
   themselves; the edge to web and the PDS, the API to the plugin runner and RustFS, and Tap's connections do not.
 
@@ -204,7 +206,7 @@ This is what the parts promise by their documentation. No node has been stopped 
 - **No address moves.** A client whose node is gone must use another one.
 - **With copies elsewhere:** web, the API, OpenFGA, `handle-dns`, Traefik and Postgres. Web needs a ready API, and the API
   needs Postgres and OpenFGA. When one of them is away, pages, sign-in and saves may fail although web answers.
-- **One copy and no data:** the indexer, the graph worker, the plugin worker and runner, the image worker, the cache
+- **One copy and no data:** the indexer, the plugin worker and runner, the image worker, the cache
   Valkey, the PLC server and Mailpit. Kubernetes starts them elsewhere about five minutes after the node is lost.
 - **One copy with a volume:** the PDS, Tap, RustFS, the queue Valkey, the PLC directory's database and the image registry.
   Longhorn has the data on the other nodes, but these **do not move by themselves**: Kubernetes cannot know that the lost

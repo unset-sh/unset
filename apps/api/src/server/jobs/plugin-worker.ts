@@ -1,4 +1,4 @@
-// The plugin worker's loop (entry: src/plugin-worker.ts), a process apart from the API, as the graph worker is. It holds
+// The plugin worker's loop (entry: src/plugin-worker.ts), a process apart from the API. It holds
 // no shared secret (decision 9): the API raises the scheduled events and starts each run, and the worker asks it to over
 // HTTP with a short-lived token (libs/plugin-worker). Each minute it asks the API to raise the hourly and daily events
 // for installations that are due; the queue keeps one per installation and period, however many workers ask. Between

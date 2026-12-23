@@ -11,5 +11,3 @@ configMapGenerator:
       - ../../../services/traefik/extension/src/github.com/unset-sh/requestid/.traefik.yml
       - ../../../services/traefik/extension/src/github.com/unset-sh/requestid/go.mod
       - ../../../services/traefik/extension/src/github.com/unset-sh/requestid/requestid.go
-patches:
-  - { path: ../hardening.yaml, target: { kind: DaemonSet } }

@@ -1,5 +1,5 @@
 // A member deletes a public card, and what becomes of it for a visitor: by what their PDS answers to the commit, and
-// then through the graph worker's pass. The PDS is a stand-in that keeps records; visitors are served by an index that
+// then through the page job's pass. The PDS is a stand-in that keeps records; visitors are served by an index that
 // still has the card, as it does until Tap catches up. The change is recorded in Postgres.
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import type { ReadAt } from "../../../domains/authz/index.ts";
@@ -188,10 +188,16 @@ function member(credentials: Credentials = "gone") {
       );
     },
     showToEveryone: () => setCardVisibility(moves, DID, RKEY, CID, null),
-    /** One pass of the graph worker over the page. */
+    /** One pass of the page job over the page. */
     finish: () =>
       finishPage(
-        { moves, pages, publish: async () => true, dropAvatar: async () => ({ ok: true, dropped: false }) },
+        {
+          moves,
+          pages,
+          publish: async () => true,
+          owed: async () => false,
+          dropAvatar: async () => ({ ok: true, dropped: false }),
+        },
         DID,
       ),
     /** How many cards a visitor is shown. */

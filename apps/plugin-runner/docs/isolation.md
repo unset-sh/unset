@@ -18,7 +18,7 @@ input, numbered, and Core's answer goes out on it. The outcome is the last messa
 The socket is what authenticates a call. The API opened it for one run and keeps, in its own memory, who that run acts
 for, the operations granted when it began, its deadline and its call count. No message can name a run, a member or a
 plugin, and there is no token to steal or replay. On every call Core also reads the member's installation record, asks
-OpenFGA about its copy and about the member's own permission, and checks last that the run has not ended meanwhile. A
+`may()` about the grant and about the member's own permission, and checks last that the run has not ended meanwhile. A
 call has 5 seconds in Core (6 in the runner) and 32 KiB, a run has `MAX_CALLS` calls, and an API process works on 32 at
 once.
 

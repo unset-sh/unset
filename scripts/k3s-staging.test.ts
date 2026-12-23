@@ -6,11 +6,16 @@ import { Glob, YAML } from "bun";
 
 const root = new URL("..", import.meta.url).pathname;
 type Rule = { ports?: { port: number }[]; to?: object[]; from?: object[] };
-type Container = { image: string; resources?: { limits?: object }; env?: { name: string; value?: string }[] };
+type Container = {
+  image: string;
+  resources?: { limits?: object };
+  securityContext?: object;
+  env?: { name: string; value?: string }[];
+};
 type Pod = {
   hostUsers?: boolean;
   securityContext?: { runAsUser?: number };
-  initContainers?: (Container & { name: string; securityContext?: object })[];
+  initContainers?: (Container & { name: string })[];
   containers: Container[];
 };
 type Manifest = {
@@ -35,27 +40,40 @@ const workloads = (await Promise.all(files.map(read)))
   .filter(({ kind }) => ["Deployment", "StatefulSet", "DaemonSet", "Job"].includes(kind));
 const policies = await read("deploy/environments/k3s-staging/app/network.yaml");
 
-test("every workload names its user and limits, and outside images are pinned by digest", () => {
+const locked = { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: ["ALL"] } };
+
+test("every workload is hardened and limited, and outside images are pinned by digest", () => {
   expect(workloads.length).toBeGreaterThan(15);
   for (const { metadata, spec } of workloads) {
-    const { securityContext, containers = [] } = spec.template?.spec ?? {};
-    // hardening.yaml patches the first container only.
-    expect(containers, metadata.name).toHaveLength(1);
-    expect(securityContext?.runAsUser, metadata.name).toBeGreaterThan(0);
-    expect(containers[0]?.resources?.limits, metadata.name).toBeDefined();
-    expect(containers[0]?.image, metadata.name).toMatch(/^unset\/[a-z-]+$|@sha256:[0-9a-f]{64}$/);
+    const pod = spec.template?.spec;
+    expect(pod, metadata.name).toMatchObject({
+      automountServiceAccountToken: false,
+      enableServiceLinks: false,
+      securityContext: { runAsNonRoot: true, seccompProfile: { type: "RuntimeDefault" } },
+    });
+    // Below that an id can belong to an account of the node.
+    expect(pod?.securityContext?.runAsUser, metadata.name).toBeGreaterThan(10_000);
+    for (const { image, resources, securityContext } of [...(pod?.initContainers ?? []), ...(pod?.containers ?? [])]) {
+      expect(securityContext, metadata.name).toEqual(locked);
+      expect(resources?.limits, metadata.name).toBeDefined();
+      // deploy.sh puts the release's digest in place of `:release`, and refuses an image without one.
+      expect(image, metadata.name).toMatch(/^unset\/[a-z-]+:release$|@sha256:[0-9a-f]{64}$/);
+    }
   }
 });
 
-test("hardening.yaml reaches every kind of workload", async () => {
-  type Kustomization = { patches: { path?: string; target: { kind: string } }[] };
-  const patched: string[] = [];
-  for (const folder of ["app", "edge"]) {
-    const path = `${root}deploy/environments/k3s-staging/${folder}/kustomization.yaml`;
-    const { patches } = YAML.parse(await Bun.file(path).text()) as Kustomization;
-    patched.push(...patches.filter((patch) => patch.path === "../hardening.yaml").map(({ target }) => target.kind));
-  }
-  expect(patched.sort()).toEqual(["DaemonSet", "Deployment", "Job", "StatefulSet"]);
+test("the image builder is root only in its own user namespace, and not privileged", async () => {
+  const [builder] = (await read("deploy/environments/k3s-staging/builder/builder.yaml")) as unknown as { spec: Pod }[];
+  expect(builder?.spec).toMatchObject({
+    hostUsers: false,
+    automountServiceAccountToken: false,
+    securityContext: { seccompProfile: { type: "RuntimeDefault" } },
+  });
+  expect(builder?.spec.containers).toHaveLength(1);
+  const settings = builder?.spec.containers[0]?.securityContext;
+  expect(settings).toMatchObject({ readOnlyRootFilesystem: true, capabilities: { drop: ["ALL"] } });
+  expect(settings).not.toHaveProperty("privileged");
+  expect(settings).not.toHaveProperty("seccompProfile");
 });
 
 test("the network is closed unless a rule opens it, and no rule opens it to every address", () => {
@@ -84,13 +102,8 @@ test("they and the PDS start only once their network rules hold", () => {
     expect(named(workloads, name).template?.spec.initContainers, name).toMatchObject([
       {
         name: "await-policy",
-        image: name === "pds" ? (expect.stringMatching(/^oven\/bun:.*@sha256:/) as string) : `unset/${name}`,
-        // hardening.yaml does not reach an init container.
-        securityContext: {
-          allowPrivilegeEscalation: false,
-          readOnlyRootFilesystem: true,
-          capabilities: { drop: ["ALL"] },
-        },
+        image: name === "pds" ? (expect.stringMatching(/^oven\/bun:.*@sha256:/) as string) : `unset/${name}:release`,
+        securityContext: locked,
       },
     ]);
   }
@@ -142,7 +155,7 @@ test("one indexer reads Tap", () => {
   ]);
 });
 
-test("the API's and graph worker's pools fit the 84 connections the backend role may hold", async () => {
+test("the pools of the API's copies fit the 84 connections the backend role may hold", async () => {
   const shared = await Bun.file(`${root}deploy/environments/k3s-staging/app/api.env`).text();
   const setting = (name: string, key: string) =>
     Number(
@@ -151,6 +164,6 @@ test("the API's and graph worker's pools fit the 84 connections the backend role
     );
   const pools = (name: string) => setting(name, "PG_POOL_MAX") + setting(name, "LOCK_POOL_MAX");
   // Beside those, the lock pools of a fixed size, as in staging-connection-budget.test.ts.
-  const api = (named(workloads, "api").replicas ?? 1) * (pools("api") + 4 + 7 * 2);
-  expect(api + pools("graph-worker") + 1 + 2).toBeLessThanOrEqual(84);
+  const api = (named(workloads, "api").replicas ?? 1) * (pools("api") + 4 + 9 * 2);
+  expect(api).toBeLessThanOrEqual(84);
 });

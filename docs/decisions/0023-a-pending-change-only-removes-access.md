@@ -22,7 +22,7 @@ unfinished, the CID of the public version it started from. It never holds conten
   records say. No row, state or retry ever opens anything.
 - **It does not wait for the member's PDS.** When the page or card cannot be read, the level asked for is compared with
   what others are shown: the index and the rows already here. A level for fewer people is recorded and in effect, and the
-  graph worker writes it once the PDS answers. A level for more people records nothing, leaves a row already here as it
+  page job writes it once the PDS answers. A level for more people records nothing, leaves a row already here as it
   is, and is refused as not saved. When what others are shown cannot be told either, the level is recorded as a limit,
   and the member is still told that it was not saved: the page may already say something stricter, which then stands.
 - **A failure keeps the stricter level.** Only the member asking again, through unset, lifts it.
@@ -52,7 +52,8 @@ unfinished, the CID of the public version it started from. It never holds conten
   when a card changed meanwhile. After a refusal, or when such a text is in the way, the member deletes the picture
   again or shows it again. If it is their avatar, others see the generated one, and one they chose meanwhile stays. The
   copies for an audience are written without the picture. Once it is deleted, only cards from the public repo's revision
-  before that or earlier stay without it, so another picture put under the same key later shows.
+  before that or earlier stay without it, so another picture put under the same key later shows. For one
+  put there before the deletion was over, the row keeps its CID, and a card that names that version shows it.
 - **A card as open as its page goes with the page.** When the member opens the page while such a card's own change is
   unfinished, the card is opened with it, as the member asked for both. Any other card's own change holds. When a page names
   fewer people for the card, which another app may have chosen since, it is not opened, and the member is asked.
@@ -81,7 +82,7 @@ Each read by someone else costs one more indexed query, and a second one when a 
 for signed-in members. A picture is asked for again on every view, and each time costs
 a read of its owner's page.
 
-The finished row keeps a card's key and a revision after the content is gone. It keeps no CID and no content. The rows
+The finished row keeps a card's key and a revision after the content is gone. It keeps no CID of what is gone, and no content. The rows
 stay until the card is opened to everyone again or the account is erased. One row for each member then stays, which holds
 only a version, so an answer already on its way can tell that something was closed and opened again.
 

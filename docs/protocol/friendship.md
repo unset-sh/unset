@@ -72,27 +72,21 @@ The delivery record is a write journal as well as an outbox. A failed response a
 
 ## Synchronization and operation
 
-Relationship reads already synchronize a peer; inbox reads synchronize its writers. The standalone worker (until N14, [what changes](../current-status.md#rules-that-are-changing)) also reconciles authorized accounts without anyone opening either view:
-
-```sh
-bun run --cwd apps/api graph:worker
-```
-
-Run it with the same backend configuration, OAuth keys and database access as the API. It does not start an HTTP listener. It enumerates saved grants in pages of 100, processes two accounts concurrently, and checks authorization before reconciliation. Successful complete passes wait 30 seconds; failures back off from 20 seconds to five minutes. Revoked grants cannot be used to keep synchronizing.
+Relationship reads already synchronize a peer; inbox reads synchronize its writers. The API's [graph job](../../apps/api/docs/libs.md#graph-work) also reconciles authorized accounts without anyone opening either view. It visits two accounts at a time per copy of the API and checks that a saved grant exists before each visit, so a revoked grant cannot be used to keep synchronizing. A visit that fails is made again after 30 seconds, then after twice as long each time, up to an hour.
 
 Anyone can write to an inbox, from as many accounts as they like, so no number of writers may shut it. Each writer has their own share of a read: 200 notices and 256 KiB. A read names writers eight at a time, in the order of their last write, and stops after 8 seconds or 1,000 writers. A blocked or removed writer costs only their name. Of one writer, a read applies the five newest notices of each kind: older ones are history.
 
 - **Opening Notifications** shows what one read found. When writers are left, `GET /me/inbox` answers a `cursor` and the page links to the next part. A host that takes over 5 seconds is passed over.
-- **The worker** goes on where its last run stopped, 30 seconds later, until every writer is read. It keeps the place in `app.graph_due`, so a restart goes on from there too. The place names no writer.
-- **A writer who cannot be read**, who left more than their share, or whose notices cannot be applied, is never taken for one who left nothing. The worker reads the inbox again within the hour, and nobody else's requests wait for it.
+- **The graph job** goes on where its last run stopped, 30 seconds later, until every writer is read. It keeps the place in `app.graph_due`, so a restart goes on from there too. The place names no writer.
+- **A writer who cannot be read**, who left more than their share, or whose notices cannot be applied, is never taken for one who left nothing. The job reads the inbox again within the hour, and nobody else's requests wait for it.
 
 The member's lock is free while other people's hosts are read. Opening someone's profile reads what they left the same way, waits 3 seconds for their host at most, and takes the lock only to apply it to the member's records as they are by then. The steps a member takes themselves (follow, ask, answer, end, block, unblock) still call the other account's host under the lock, as does applying an ended follow.
 
 **Known limit: 10,000 followers.** A member's follower list is read whole, and one of more than 10,000 is unavailable rather than cut short. For that member, "someone stopped following" notices then fail the inbox read they are in, a friend request when only followers may ask fails, and so does the repair of a block that stopped half-way. Following, removing a follower and blocking go on working. From 5,000 on, each read logs `graph.list_long` with the size in whole thousands and no account. When that line appears, plan reading these lists in parts.
 
-API and worker operations share a per-account PostgreSQL advisory lock, with a separate pool to avoid starving OAuth refresh locks. This serializes Unset replicas; it is not a transaction across PDS hosts, does not fence external applications, and does not guarantee exclusivity after a database lock connection is lost. Compatible apps must preserve idempotency and identity checks. Shutdown stops scheduling accounts and waits for active reconciliation to settle.
+Requests and the graph job share a per-account PostgreSQL advisory lock, each with a separate pool to avoid starving OAuth refresh locks. This serializes Unset replicas; it is not a transaction across PDS hosts, does not fence external applications, and does not guarantee exclusivity after a database lock connection is lost. Compatible apps must preserve idempotency and identity checks. Shutdown gives a visit under way five seconds; one that is cut off is made again.
 
-New private delivery and public declaration permissions require renewed OAuth consent. Missing declaration-publication scope is tolerated for existing grants; such an account is not newly advertised until consent permits publication. Missing required delivery permissions produce an error rather than silently dropping withdrawal. Do not enable the worker rollout without testing consent upgrade on the target host.
+New private delivery and public declaration permissions require renewed OAuth consent. Missing declaration-publication scope is tolerated for existing grants; such an account is not newly advertised until consent permits publication. Missing required delivery permissions produce an error rather than silently dropping withdrawal. Do not roll the job out without testing consent upgrade on the target host.
 
 Remote convergence is eventual, not instantaneous. If Bob's PDS/app is offline or has no valid grant, Alice can revoke Bob's access to Alice's content immediately after her local membership write succeeds; Bob's private view and grants update when his compatible app processes Alice's notice. Revocation cannot erase content already downloaded.
 
@@ -103,7 +97,7 @@ The reusable [JSON fixtures](../../apps/api/src/domains/graph/fixtures/friendshi
 Run the focused tests with the repository's pinned Bun:
 
 ```sh
-bun test apps/api/src/domains/graph/graph.test.ts apps/api/src/server/jobs/graph-worker.test.ts
+bun test apps/api/src/domains/graph/graph.test.ts apps/api/src/server/jobs/graph-visit.test.ts
 bun test apps/api/src/libs/atproto/space-reader.test.ts apps/api/src/libs/atproto/pds/space-repo.test.ts apps/api/src/libs/atproto/oauth/scopes.test.ts
 bun run --cwd packages/lexicons check
 ```

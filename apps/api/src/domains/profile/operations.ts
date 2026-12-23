@@ -176,7 +176,7 @@ const RETRY_MS = [100, 400] as const;
 /**
  * Who sees the member's profile: read from their main page, changed there and in the authorizer. A narrowing is
  * recorded (domains/page/narrowing.ts) before anything else and holds from then on: a failure after that leaves it to
- * the graph worker's `resume`, and nothing here goes back to the wider level. A widening reaches the page first, then
+ * the page job's `resume`, and nothing here goes back to the wider level. A widening reaches the page first, then
  * the authorizer. Each level is tried three times. Readers (modules/profile/visible-cards.ts) hold a page to the
  * stricter of its record, the unfinished change and the authorizer's tuples; `sync` reconciles the tuples. The page
  * record is public on the network, so another app may still show its cards. A save swaps on the repo head read before
@@ -216,7 +216,7 @@ export function createProfileVisibility(options: VisibilityOptions) {
     return saved.failure === "unconfirmed" ? "pds_unreachable" : saved.failure;
   };
   /**
-   * `set` when the page itself cannot be read. A change to fewer people is recorded all the same, and the graph worker
+   * `set` when the page itself cannot be read. A change to fewer people is recorded all the same, and the page job
    * writes it later; one to more people changes nothing. When neither is certain the level is recorded too, since it
    * can only close the page, but the answer has no `narrowing`: the member is not told that it is saved.
    */

@@ -1,8 +1,8 @@
 // The permission decision as data: each case gives what happened to one member, in order, who asks for what, and the
-// answer the rules require. It names no engine, so any implementation of `Authorizer` can run the same table;
-// libs/openfga/permissions.integration.test.ts runs it on OpenFGA and on Postgres. Where OpenFGA answers something else today, the case
-// says so in `defect`: that answer is never the rule, and no other implementation may give it. A case that has to change
-// is a behaviour change: say so where it is changed, never adjust it to make an implementation pass.
+// answer the rules require. libs/openfga/permissions.integration.test.ts runs the table on Postgres, which
+// decides, and on OpenFGA, which is kept to go back to. Where OpenFGA alone answers something else, the case says so in
+// `openFga`: that answer is never the rule, and Postgres may not give it. A case that has to change is a behaviour
+// change: say so where it is changed, never adjust it to make an implementation pass.
 import { GRANTS } from "@unset-sh/plugin-contract";
 import { VISIBILITIES } from "@unset-sh/authz/visibility";
 import type { Decision, PluginOperation, ResourceKind, Resources } from "./index.ts";
@@ -40,8 +40,11 @@ export type PermissionCase = {
   readonly asked: Asked;
   /** What the rules require, whatever is answered today. */
   readonly expected: Answer;
-  /** A known defect: OpenFGA gives `today` instead of `expected`, until the plan rows in `fixedIn` land. */
-  readonly defect?: { readonly today: Answer; readonly fixedIn: string };
+  /**
+   * What OpenFGA alone answers instead of `expected`. With it deciding too, no reader of a page gets that answer:
+   * whose page it is, and whether they are erased, is asked of Postgres first (public-page.ts).
+   */
+  readonly openFga?: Answer;
 };
 type Answer = Extract<Decision, "allow" | "deny">;
 
@@ -62,16 +65,10 @@ const forEachAsker = (
     expected: allowed.includes(asker) ? "allow" : "deny",
   }));
 
-/** The same cases, of which OpenFGA allows `today` to more than the rules do. */
-const wronglyAllowed = (
-  fixedIn: string,
-  today: readonly Asker[],
-  cases: readonly PermissionCase[],
-): readonly PermissionCase[] =>
+/** The same cases, which OpenFGA alone allows to `allowed` against the rules. */
+const allowedByOpenFga = (allowed: readonly Asker[], cases: readonly PermissionCase[]): readonly PermissionCase[] =>
   cases.map((each) =>
-    each.expected === "deny" && today.includes(each.asker)
-      ? { ...each, defect: { today: "allow" as const, fixedIn } }
-      : each,
+    each.expected === "deny" && allowed.includes(each.asker) ? { ...each, openFga: "allow" as const } : each,
   );
 
 const read = { kind: "profile", action: "read" } as const;
@@ -107,10 +104,10 @@ const profileAt = (
   ...forEachAsker(name, given, update, who.update),
 ];
 
-/** A page nobody may read or change, which OpenFGA opens today to everyone a public page is open to. */
-const openToReadersToday = (fixedIn: string, name: string, given: readonly Happened[]) => [
-  ...wronglyAllowed(fixedIn, EVERYONE, forEachAsker(name, given, read, NOBODY)),
-  ...wronglyAllowed(fixedIn, MEMBERS, forEachAsker(name, given, readSignedIn, NOBODY)),
+/** A page nobody may read or change, which OpenFGA alone opens to everyone a public page is open to. */
+const closedToAll = (name: string, given: readonly Happened[]) => [
+  ...allowedByOpenFga(EVERYONE, forEachAsker(name, given, read, NOBODY)),
+  ...allowedByOpenFga(MEMBERS, forEachAsker(name, given, readSignedIn, NOBODY)),
   ...forEachAsker(name, given, update, NOBODY),
 ];
 
@@ -132,9 +129,9 @@ const pages: PermissionCase[] = [
   ...profileAt("no level recorded yet", ["signed in"], { read: OWNER, readSignedIn: OWNER, update: OWNER }),
   ...profileAt("nothing recorded at all", [], { read: NOBODY, readSignedIn: NOBODY, update: NOBODY }),
   // Missing ownership denies, but in OpenFGA the level alone opens a page to its readers, whoever owns it.
-  ...openToReadersToday("N13", "a public page with no owner recorded", [{ page: "public" }]),
-  // So a level written late, by work that began before the erasure, opens the erased member's page again.
-  ...openToReadersToday("N13, N14 and N29", "an erased member's page whose level is recorded after the erasure", [
+  ...closedToAll("a public page with no owner recorded", [{ page: "public" }]),
+  // So there a level written late, by work that began before the erasure, opens the erased member's page again.
+  ...closedToAll("an erased member's page whose level is recorded after the erasure", [
     "signed in",
     { page: "public" },
     "erased",

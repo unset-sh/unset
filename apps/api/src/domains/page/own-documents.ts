@@ -757,10 +757,10 @@ export const mayPass = (failure: string): boolean =>
   failure === "pds_unreachable" || failure === "session_ended" || failure === "unconfirmed";
 
 /**
- * A store that says what its commit made of the cards in `held`. One that landed leaves the row to be ended by the graph
- * worker once the repo is seen without the card (`settling`): the index others read may hear of it much later. One
- * refused because the page changed puts things back. Any other refusal is the member's to answer, and what another try
- * may finish stays with the worker (`finishDelete`).
+ * A store that says what its commit made of the cards in `held`. One that landed leaves the row to be ended by the page
+ * job once the repo is seen without the card (`settling`): the index others read may hear of it much later. One refused
+ * because the page changed puts things back. Any other refusal is the member's to answer, and what another try may
+ * finish stays with the job (`finishDelete`).
  */
 const tellingDeletes = (repo: CardRepo, narrowings: Narrowings, held: DeleteHolds): CardRepo => ({
   ...repo,

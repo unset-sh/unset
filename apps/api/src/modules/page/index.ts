@@ -10,7 +10,6 @@ import {
   landed,
   moveInside,
   pictureFiles,
-  publishLater,
   rehomeCards,
   chooseCardVisibility,
 } from "../../domains/page/card-visibility.ts";
@@ -78,6 +77,8 @@ export type PageDeps = {
   readonly audiences: {
     readonly publish: (did: Did) => Promise<boolean>;
     readonly withdraw: (did: Did) => Promise<boolean>;
+    /** Records that a change needing no withdrawal owes them a publication; false when it must not be made. */
+    readonly expect: (did: Did) => Promise<boolean>;
     /** Same owner lock as sign-in backfill; held across withdrawal, source mutation and publication. */
     run<T>(did: Did, operation: () => Promise<T>): Promise<T>;
   };
@@ -86,7 +87,7 @@ export type PageDeps = {
   readonly privateImages: PrivateImagesPort;
   /** A picture deleted while it is the avatar takes the avatar back to the generated one first. */
   readonly dropAvatar: PictureDeletion["dropAvatar"];
-  /** Queues the page for the graph worker, which moves again the cards a level change left in the wrong place. */
+  /** Queues the page for the page job, which moves again the cards a level change left in the wrong place. */
   readonly pageChanges: { enqueue(did: Did): Promise<void> };
   /** The automatic text checks on what a save writes (domains/text-safety). Left out, nothing is checked. */
   readonly textScreens?: (where: Where) => TextScreen;
@@ -273,12 +274,12 @@ export function plugin({
               return { cid: result.cid, ...level };
             }
             const late = result.narrowing === undefined;
-            if (late && !(await publishLater(narrowings, did))) return status(503, problem(503, "pds_unreachable"));
+            if (late && !(await audiences.expect(did))) return status(503, problem(503, "pds_unreachable"));
             await pageChanges.enqueue(did);
             return { cid: result.cid, ...level, ...(late ? { late } : { unfinished: "moving" as const }) };
           }
           const { reason } = result;
-          // Others are held to it already and the graph worker finishes it; a dead grant needs the member first.
+          // Others are held to it already and the page job finishes it; a dead grant needs the member first.
           const left = heldFor(await narrowings.of(did), params.rkey);
           // A deletion that still waits is not what was asked, though it names no level of its own either.
           const changing =
@@ -387,7 +388,7 @@ export function plugin({
           const deletes = await holdDeletes(narrowings, session.did, body.documents);
           // Existing content and deletions can revoke readable data; layout-only saves need no withdrawal.
           const changesContent = body.documents.some((document) => document.rkey !== "" && !("place" in document));
-          if (changesContent && !(await audiences.withdraw(session.did))) {
+          if (!(await (changesContent ? audiences.withdraw : audiences.expect)(session.did))) {
             if (deletes.size === 0) return status(503, problem(503, "pds_unreachable"));
             const unsaved = body.documents.map(({ rkey }, index) => ({ rkey, index }));
             const undeleted = unsaved.filter(({ rkey }) => deletes.has(rkey)).map((each) => ({ ...each, again: true }));
@@ -401,7 +402,7 @@ export function plugin({
               private: privateCards,
               narrowings,
               moveInside: async (did, rkey, cid) => {
-                // The graph worker ends the change once the audiences have it too.
+                // The page job ends the change once the audiences have it too.
                 await pageChanges.enqueue(did);
                 return moveInside(moves, did, rkey, cid);
               },
@@ -531,7 +532,7 @@ export function plugin({
               ]);
             const unfinished = narrowing !== undefined && (unmoved > 0 || !published);
             const late = !published && !unfinished;
-            if (late && !(await publishLater(narrowings, did))) return status(503, problem(503, "pds_unreachable"));
+            if (late && !(await audiences.expect(did))) return status(503, problem(503, "pds_unreachable"));
             if (unmoved > 0 || !published) await pageChanges.enqueue(did);
             return {
               visibility: result.visibility,
@@ -715,7 +716,7 @@ export function plugin({
           );
           if (typeof tried === "object" && tried.again) return status(202, tried);
           // The picture's own outcome is certain by now; copies that could not be published come later.
-          if (!(await audiences.publish(did)) && !(await publishLater(narrowings, did)))
+          if (!(await audiences.publish(did)) && !(await audiences.expect(did)))
             return status(503, problem(503, "pds_unreachable"));
           if (typeof tried === "object") return status(202, tried);
           // Deleted by an earlier try, though the caller's page still showed it.
@@ -750,9 +751,10 @@ export function plugin({
       async ({ session, params, status }) =>
         audiences.run(session.did, async () => {
           const { did } = session;
+          // The audiences' copies were made without it: owed before it is shown again, so they get it whatever stops this.
+          if (!(await audiences.expect(did))) return status(503, problem(503, "pds_unreachable"));
           if (!(await keepPicture(narrowings, did, params.file))) return status(404, problem(404, "not_found"));
-          // The audiences' copies were made without it.
-          if (!(await audiences.publish(did)) && !(await publishLater(narrowings, did)))
+          if (!(await audiences.publish(did)) && !(await audiences.expect(did)))
             return status(503, problem(503, "pds_unreachable"));
           return status(204, undefined);
         }),
