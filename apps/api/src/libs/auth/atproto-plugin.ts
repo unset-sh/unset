@@ -344,6 +344,7 @@ export function atproto(
               (s) => (s as { did?: unknown }).did === did,
             ).length;
           // A grant that cannot be ended now is logged there, and the session sweep ends it.
+          // ast-grep-ignore: no-silent-catch
           await grant
             .endIfLast(did, remaining, ctx.request?.signal ?? AbortSignal.timeout(15_000))
             .catch(() => undefined);
