@@ -81,48 +81,86 @@ test("the owner sees their own private picture whatever the check says", async (
   expect(await picture(OWNER, "down")).toBe(200);
 });
 
-test("a process reads 48 private pictures at once and 6 of one member's, and gives each read its turn", async () => {
+/** The API's reads of private pictures, whose servers answer only once told to. `serverOf`: where each owner's space is. */
+function heldReads(serverOf: (did: string) => string | undefined) {
   const under = new Map<string, number>();
-  const waiting: (() => void)[] = [];
-  let most = 0;
-  let mostEach = 0;
+  const waiting: { readonly did: string; readonly answer: () => void }[] = [];
+  const most = { all: 0, member: 0, server: 0 };
+  const count = (key: string, by: number) => {
+    under.set(key, (under.get(key) ?? 0) + by);
+    return under.get(key) ?? 0;
+  };
   const pdsCall = async (_context: unknown, did: string) => {
-    under.set(did, (under.get(did) ?? 0) + 1);
-    mostEach = Math.max(mostEach, under.get(did) ?? 0);
-    most = Math.max(
-      most,
-      [...under.values()].reduce((sum, each) => sum + each, 0),
-    );
-    await new Promise<void>((resolve) => waiting.push(resolve));
-    under.set(did, (under.get(did) ?? 0) - 1);
+    const keys = { all: "all", member: did, server: `at ${serverOf(did)}` };
+    for (const each of ["all", "member", "server"] as const) most[each] = Math.max(most[each], count(keys[each], 1));
+    await new Promise<void>((answer) => waiting.push({ did, answer }));
+    for (const key of Object.values(keys)) count(key, -1);
     return { kind: "ok", value: { bytes: FILE, pixels: { width: 1, height: 1 } } };
   };
+  const documents = plcAnswering((did) => {
+    const server = serverOf(did);
+    return server === undefined ? undefined : didDocument(did, server);
+  });
   const { privateImages } = wireImages(
     {
       config: { WEB_ORIGIN: "http://127.0.0.1:8080" } as never,
       log: createLogger({ service: "api", commit: "test", env: "test", write: () => {} }),
       guard: {} as NetGuard,
-      identity: identityOver({ fetch: plcAnswering(() => undefined) }),
+      identity: identityOver({ fetch: documents }),
       pdsCall: pdsCall as never,
       valkey: undefined,
     },
     { list: undefined, reports: undefined, verdicts: undefined, hashes: undefined },
   );
-  const owners = Array.from({ length: 10 }, (_, at) => `did:plc:${"abcdefghij"[at]?.repeat(24)}` as Did);
-  // The owner's own reads and a viewer's share the places.
-  const reads = owners.flatMap((owner) =>
-    Array.from({ length: 8 }, (_, at) => privateImages.read(owner, RKEY, VERSION, at % 2 === 0 ? owner : FOLLOWER)),
-  );
-  let ended = false;
-  const all = Promise.all(reads).finally(() => (ended = true));
-  await Bun.sleep(20);
-  expect([most, mostEach, waiting.length]).toEqual([48, 6, 48]);
-  while (!ended) {
-    waiting.shift()?.();
-    await Bun.sleep(1);
-  }
-  expect((await all).every((read) => read.ok)).toBe(true);
-  expect([most, mostEach]).toEqual([48, 6]);
+  return { read: privateImages.read, waiting, most };
+}
+const owner = (letter: string) => `did:plc:${letter.repeat(24)}` as Did;
+
+test.each([
+  ["servers that are known", (did: string) => `https://pds${did.charCodeAt(8) % 4}.example.com`],
+  // Those of the first two are not, and count as one.
+  [
+    "servers of which one is not",
+    (did: string) => ((did[8] ?? "") < "e" ? undefined : `https://${did[8]}.example.com`),
+  ],
+])(
+  "a process reads 48 private pictures at once, 16 of one server's and 6 of one member's, from %s",
+  async (_what, at) => {
+    const { read, waiting, most } = heldReads(at);
+    // The owner's own reads and a viewer's share the places.
+    const reads = [..."abcdefghijkl"].flatMap((letter) =>
+      Array.from({ length: 8 }, (_, each) =>
+        read(owner(letter), RKEY, VERSION, each % 2 === 0 ? owner(letter) : FOLLOWER),
+      ),
+    );
+    let ended = false;
+    const all = Promise.all(reads).finally(() => (ended = true));
+    await Bun.sleep(50);
+    expect(waiting).toHaveLength(48);
+    while (!ended) {
+      waiting.shift()?.answer();
+      await Bun.sleep(1);
+    }
+    expect((await all).every((each) => each.ok)).toBe(true);
+    expect(most).toEqual({ all: 48, member: 6, server: 16 });
+  },
+);
+
+test("two servers that do not answer leave a third one's pictures their places", async () => {
+  const { read, waiting } = heldReads((did) => {
+    const letter = did[8] ?? "";
+    return `https://${letter < "i" ? "slow1" : letter < "q" ? "slow2" : "quick"}.example.com`;
+  });
+  for (const letter of "abcdefghijklmnop")
+    for (let at = 0; at < 6; at += 1) void read(owner(letter), RKEY, VERSION, FOLLOWER);
+  await Bun.sleep(50);
+  expect(waiting).toHaveLength(32);
+  const theirs = read(owner("z"), RKEY, VERSION, owner("z"));
+  await Bun.sleep(50);
+  const asked = waiting.find(({ did }) => did === owner("z"));
+  expect(asked).toBeDefined();
+  asked?.answer();
+  expect(await theirs).toMatchObject({ ok: true });
 });
 
 const LISTED = "a".repeat(32) + "5".repeat(32);

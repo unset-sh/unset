@@ -167,8 +167,8 @@ and database.
 through the egress guard (`apps/api/src/libs/egress/`), which vets the resolved address. Link previews and
 agents' client metadata, whose addresses a member or an agent picks, use a guard without the `INTERNAL_HOSTS`
 exception, so they never reach unset's own PDS. The API reads four previews at once and one for each member, since each
-holds a page and a picture in memory. A private picture is held whole too, so a process reads at most 48 at once and
-6 of one member's; its answer may be as large as the largest picture unset makes, and any other answer to a member's
+holds a page and a picture in memory. A private picture is held whole too, so a process reads at most 48 at once,
+16 from one server and 6 of one member's; its answer may be as large as the largest picture unset makes, and any other answer to a member's
 session at most 1 MiB (`apps/api/docs/libs.md`, Answers from AT Protocol servers).
 
 **Account status.** An inactive event hides an account at once. Only its PDS's own answer shows it again, because a
