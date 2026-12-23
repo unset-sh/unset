@@ -1,7 +1,7 @@
 // A member's "Search and AI" choices: whether search engines may list their public page, whether the named AI search
 // crawlers may show it, and an optional title and description. Both switches start off. They count only while the page
 // is public (visibility.ts), and are app data (packages/db `discoverability`), not a PDS record.
-import type { Did, HandleVerdict } from "../../../shared/identity/index.ts";
+import type { AccountUser, Did, HandleVerdict } from "../../../shared/identity/index.ts";
 import { isPlainName, isPlainText } from "../../../shared/records/member-text.ts";
 import type { Visibility } from "../../../shared/documents/visibility.ts";
 
@@ -94,8 +94,11 @@ export type ListedMember = { readonly did: Did; readonly handle?: string };
 export type DiscoverabilityStore = {
   /** The member's choices; all off when they have none. Throws when the database cannot answer. */
   get(did: Did): Promise<Discoverability>;
-  /** Replaces the member's choices in one statement; all off deletes them. */
-  save(did: Did, value: Discoverability): Promise<void>;
+  /**
+   * Replaces the member's choices in one statement; all off deletes them. Throws once the account of `who` is being
+   * deleted or is another user's.
+   */
+  save(who: AccountUser, value: Discoverability): Promise<void>;
   /** Up to `limit` members who turned `kind` on, in a stable order. */
   optedIn(kind: ListingKind, limit: number): Promise<readonly Did[]>;
 };
@@ -123,7 +126,7 @@ export function createDiscoverability(options: DiscoverabilityOptions) {
 
     /** Saves the member's choices, or names the field it refused. */
     async save(
-      did: Did,
+      who: AccountUser,
       raw: Parameters<typeof parseDiscoverability>[0],
     ): Promise<
       | { readonly ok: true; readonly value: Discoverability }
@@ -131,7 +134,7 @@ export function createDiscoverability(options: DiscoverabilityOptions) {
     > {
       const parsed = parseDiscoverability(raw);
       if (!parsed.ok) return { ok: false, reason: "field_refused", field: parsed.field, code: parsed.code };
-      await store.save(did, parsed.value);
+      await store.save(who, parsed.value);
       return { ok: true, value: parsed.value };
     },
 

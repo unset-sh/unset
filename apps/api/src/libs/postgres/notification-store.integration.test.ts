@@ -3,13 +3,14 @@
 // browser that signed in.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { Did } from "../../shared/identity/index.ts";
+import { asUser } from "../../shared/identity/test-user.ts";
 import { type NotificationId, RETIRED_REASONS } from "../../shared/notifications.ts";
 import type { NotificationViewer } from "../../modules/notifications/store.ts";
 import { createNotificationStore } from "./notification-store.ts";
 import { createMemberRows } from "./member-rows.ts";
 import { createPluginInstallations } from "./plugin-installations.ts";
 import type { Pool } from "./pool.ts";
-import { signUp } from "./test-account.ts";
+import { signUp, signUpAs } from "./test-account.ts";
 import { startTestPostgres, type TestPostgres } from "./test-database.ts";
 
 let postgres: TestPostgres;
@@ -285,9 +286,10 @@ describe("notification store", () => {
     const NOTIFY = "sh.unset.plugin.notify" as const;
     const notice = { reason: "plugin", topic: "Hello", text: "hi", plugin: "hello" } as const;
     const granted = { enabled: true, operations: [NOTIFY] };
+    beforeAll(() => signUpAs(admin, asUser(DID)));
     const setUp = async () => {
       const installations = createPluginInstallations(backend);
-      await installations.save(DID, "hello", granted);
+      await installations.save(asUser(DID), "hello", granted);
       const version = (await installations.get(DID, "hello"))?.version ?? "";
       const me = member(at(0));
       const store = listingEntries();
@@ -310,10 +312,10 @@ describe("notification store", () => {
     test("is denied once the plugin was switched off, narrowed, removed, given back or its member is being erased", async () => {
       const { installations: store } = await setUp();
       for (const change of [
-        () => store.save(DID, "hello", { ...granted, enabled: false }),
-        () => store.save(DID, "hello", { ...granted, operations: [] }),
+        () => store.save(asUser(DID), "hello", { ...granted, enabled: false }),
+        () => store.save(asUser(DID), "hello", { ...granted, operations: [] }),
         () => store.remove(DID, "hello"),
-        () => store.save(DID, "hello", granted),
+        () => store.save(asUser(DID), "hello", granted),
         () => admin(`INSERT INTO app.erasure_pending (did, next_at, kind) VALUES ('${DID}', now(), 'deletion')`),
       ]) {
         const { insert, listed } = await setUp();

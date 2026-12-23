@@ -5,10 +5,12 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:tes
 import { join } from "node:path";
 import { MIGRATIONS } from "@unset-sh/db/migrate";
 import type { Did } from "../../shared/identity/index.ts";
+import { asUser } from "../../shared/identity/test-user.ts";
 import { parseOccurrence, raiseFor } from "../../modules/plugins/events.ts";
 import type { InstallationState } from "../../modules/plugins/broker.ts";
 import { createPluginInstallations } from "./plugin-installations.ts";
 import type { Pool } from "./pool.ts";
+import { signUpAs } from "./test-account.ts";
 import { startTestPostgres, type TestPostgres } from "./test-database.ts";
 
 let postgres: TestPostgres;
@@ -21,23 +23,26 @@ beforeAll(async () => {
   backend = await postgres.connectAs(database, "backend");
 });
 afterAll(() => postgres.stop());
-beforeEach(() => postgres.empty(database));
 
 const ALICE = `did:plc:${"a".repeat(24)}` as Did;
 const BOB = `did:plc:${"b".repeat(24)}` as Did;
+beforeEach(async () => {
+  await postgres.empty(database);
+  await signUpAs((sql) => postgres.sql(database, sql), asUser(ALICE), asUser(BOB));
+});
 const CHANGED = "sh.unset.plugin.event.profileChanged";
 
 describe("plugin installations", () => {
   test("save, read back, replace and remove one member's installation", async () => {
     const store = createPluginInstallations(backend);
     expect(await store.get(ALICE, "hello")).toBeNull();
-    await store.save(ALICE, "hello", { enabled: true, operations: ["sh.unset.plugin.profile.read"] });
+    await store.save(asUser(ALICE), "hello", { enabled: true, operations: ["sh.unset.plugin.profile.read"] });
     expect(await store.get(ALICE, "hello")).toMatchObject({
       enabled: true,
       operations: ["sh.unset.plugin.profile.read"],
     });
     expect(await store.get(BOB, "hello")).toBeNull();
-    await store.save(ALICE, "hello", { enabled: false, operations: [] });
+    await store.save(asUser(ALICE), "hello", { enabled: false, operations: [] });
     expect(await store.list(ALICE)).toEqual(new Map([["hello", { enabled: false, operations: [] }]]));
     await store.remove(ALICE, "hello");
     expect(await store.list(ALICE)).toEqual(new Map());
@@ -48,7 +53,7 @@ describe("plugin installations", () => {
     const state = { enabled: true, operations: ["sh.unset.plugin.notify"] as const };
     const versions: (string | undefined)[] = [];
     for (let i = 0; i < 3; i++) {
-      await store.save(ALICE, "hello", state);
+      await store.save(asUser(ALICE), "hello", state);
       versions.push((await store.get(ALICE, "hello"))?.version);
       expect((await store.get(ALICE, "hello"))?.version).toBe(versions[i] as string);
       if (i === 1) await store.remove(ALICE, "hello");
@@ -60,14 +65,14 @@ describe("plugin installations", () => {
   test("an event names the installation it was raised for, though the plugin is installed again right after it is read", async () => {
     const store = createPluginInstallations(backend);
     const state = { enabled: true, operations: [CHANGED] as const };
-    await store.save(ALICE, "hello", state);
-    await store.save(ALICE, "off", { ...state, enabled: false });
-    await store.save(BOB, "hello", state);
+    await store.save(asUser(ALICE), "hello", state);
+    await store.save(asUser(ALICE), "off", { ...state, enabled: false });
+    await store.save(asUser(BOB), "hello", state);
     const raisedFor = (await store.get(ALICE, "hello"))?.version;
     const reinstalling = (async (...query: Parameters<Pool>) => {
       const rows: unknown = await backend(...query);
       await store.remove(ALICE, "hello");
-      await store.save(ALICE, "hello", state);
+      await store.save(asUser(ALICE), "hello", state);
       return rows;
     }) as unknown as Pool;
     const asked: (string | undefined)[] = [];
@@ -82,7 +87,7 @@ describe("plugin installations", () => {
 
   test("an event about a member whose erasure began asks for no run", async () => {
     const store = createPluginInstallations(backend);
-    await store.save(ALICE, "hello", { enabled: true, operations: [CHANGED] });
+    await store.save(asUser(ALICE), "hello", { enabled: true, operations: [CHANGED] });
     await postgres.sql(
       database,
       `INSERT INTO app.erasure_pending (did, next_at, kind) VALUES ('${ALICE}', now(), 'deletion')`,
@@ -99,7 +104,7 @@ describe("plugin installations", () => {
 
   test("keeps the author consented to, and reads a row without one as from before it was kept", async () => {
     const store = createPluginInstallations(backend);
-    await store.save(ALICE, "hello", { enabled: true, operations: [], author: "did:web:unset.sh" });
+    await store.save(asUser(ALICE), "hello", { enabled: true, operations: [], author: "did:web:unset.sh" });
     expect(await store.get(ALICE, "hello")).toMatchObject({
       enabled: true,
       operations: [],
@@ -144,8 +149,8 @@ describe("plugin installations", () => {
   test("a member being erased has no installation to run, while the erasure still finds what to delete", async () => {
     const store = createPluginInstallations(backend);
     const state: InstallationState = { enabled: true, operations: ["sh.unset.plugin.notify"] };
-    await store.save(ALICE, "hello", state);
-    await store.save(BOB, "hello", state);
+    await store.save(asUser(ALICE), "hello", state);
+    await store.save(asUser(BOB), "hello", state);
     await postgres.sql(
       database,
       `INSERT INTO app.erasure_pending (did, next_at, kind) VALUES ('${ALICE}', now(), 'deletion')`,

@@ -31,9 +31,13 @@ export function createDiscoverabilityStore(pool: Pool): DiscoverabilityStore {
         description: row.search_description ?? "",
       };
     },
-    async save(did, value) {
+    async save({ did, userId }, value) {
       if (isAllOff(value)) {
-        await pool`DELETE FROM app.discoverability WHERE did = ${did}`;
+        const [held] = (await pool`
+          WITH held AS MATERIALIZED (SELECT app.hold_account(${did}, ${userId}::uuid) AS state),
+               off AS (DELETE FROM app.discoverability USING held WHERE did = ${did} AND held.state = 'here')
+          SELECT state FROM held`) as { state: string }[];
+        if (held?.state !== "here") throw new StoreError("store.superseded");
         return;
       }
       // One statement, so two saves at once leave the later one whole, with no read in between.
@@ -41,7 +45,7 @@ export function createDiscoverabilityStore(pool: Pool): DiscoverabilityStore {
         INSERT INTO app.discoverability (did, search_engines, ai_search, search_title, search_description, updated_at)
         SELECT ${did}::text, ${value.searchEngines}::boolean, ${value.aiSearch}::boolean, nullif(${value.title}::text, ''),
                nullif(${value.description}::text, ''), now()
-         WHERE app.hold_account(${did}) = 'here'
+         WHERE app.hold_account(${did}, ${userId}::uuid) = 'here'
         ON CONFLICT (did) DO UPDATE SET search_engines = excluded.search_engines, ai_search = excluded.ai_search,
           search_title = excluded.search_title, search_description = excluded.search_description,
           updated_at = excluded.updated_at

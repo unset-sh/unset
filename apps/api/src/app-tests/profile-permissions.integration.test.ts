@@ -6,6 +6,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:tes
 import { type AuthzFacts, type Authorizer, principalOf, type ProfileVisibility } from "../shared/authz/index.ts";
 import { createPublicPages, type PublicPages } from "../shared/authz/public-page.ts";
 import { type Did, parseDid } from "../shared/identity/index.ts";
+import { asUser } from "../shared/identity/test-user.ts";
 import type { CardRepo } from "../shared/documents/card-repo.ts";
 import { setCardVisibility } from "../modules/page/card-visibility.ts";
 import { CARD_COLLECTION, publicPage, type PublicRecordRead } from "../shared/documents/public-page.ts";
@@ -845,12 +846,13 @@ describe("an account its host does not serve", () => {
 
 describe("the pages search engines are told of", () => {
   test("only public pages a visitor may read are listed, whoever decides, and none while it cannot be decided", async () => {
-    const optedIn = [...Object.values(OWNERS), ...Object.values(STRICTER), ...[NO_LEVEL, UNOWNED, OUTSIDER]];
+    const optedIn = [...Object.values(OWNERS), ...Object.values(STRICTER), NO_LEVEL];
     const store = createDiscoverabilityStore(pool);
     for (const owner of optedIn)
-      await store.save(owner, { searchEngines: true, aiSearch: false, title: "", description: "" });
-    // The store saves none for an erased member; one left behind is still not listed.
-    for (const owner of [ERASED, ERASED_LATE])
+      await store.save(asUser(owner), { searchEngines: true, aiSearch: false, title: "", description: "" });
+    // The store saves none for an erased member or for someone with no account; one left behind counts only as far as
+    // the page may be read.
+    for (const owner of [ERASED, ERASED_LATE, UNOWNED, OUTSIDER])
       await sql.run(
         `INSERT INTO app.discoverability (did, search_engines, ai_search, updated_at) VALUES ('${owner}', true, false, now())`,
       );

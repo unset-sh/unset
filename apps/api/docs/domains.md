@@ -558,7 +558,8 @@ deletes other members' follow and friend notifications about the member, whateve
 names a member asks `app.hold_account` in its own statement, or `app.hold_user` when it knows the Better Auth user. Both
 take the member's `LockNamespace.memberRows`, shared, until the transaction ends, and the rows step takes it alone. So a
 write lands before the deletion and goes with it, or is refused. A user who deleted their account and signed up again is
-another user, and `hold_user` answers `gone` for the old one. While an erasure is `going` only the index and the page's level
+another user, and `hold_user` answers `gone` for the old one. Plugin permissions and the Search and AI choices
+also give `hold_account` the user who saves them, so a request of the old account cannot change those of the new one. While an erasure is `going` only the index and the page's level
 are still written, since the member may come back. `late-writes.integration.test.ts` tries each write beside an erasure
 and names the tables kept clean another way.
 

@@ -4,6 +4,7 @@ import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { createSealer, parseKeyring } from "@unset-sh/seal";
 import { Secret } from "@unset-sh/server-kit";
 import { type Did, parseDid } from "../shared/identity/index.ts";
+import { asUser } from "../shared/identity/test-user.ts";
 import { keyOfSet, type SavedSession } from "../libs/atproto/oauth/oauth-client.ts";
 import { createSignInLock } from "../libs/atproto/oauth/sign-in-lock.ts";
 import { createPdsCall } from "../libs/atproto/pds/pds-call.ts";
@@ -16,6 +17,7 @@ import { createErasedMembers } from "../libs/postgres/erased-members.ts";
 import { createRequestLock } from "../libs/postgres/lock.ts";
 import { createOAuthSessionStore } from "../libs/postgres/oauth-stores.ts";
 import { createPluginInstallations } from "../libs/postgres/plugin-installations.ts";
+import { signUpAs } from "../libs/postgres/test-account.ts";
 import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
 import type { Logger } from "../shared/log/index.ts";
 import { wireAuth } from "./auth.ts";
@@ -108,6 +110,7 @@ test("an erasure tried again deletes what plugins stored, with one connection fo
       store: { ...createOAuthSessionStore<SavedSession>({ pool: pools.pool, sealer, log }), keyOf: keyOfSet },
       lock,
     });
+    await signUpAs((sql) => postgres.sql(name, sql), asUser(member));
     const erased = createErasedMembers(pools.pool, { pool: pools.erasureLockPool, log }, signIns.exclusive);
     const key = new Secret("local-only-plugin-key");
     const { plugins } = wirePlugins(
@@ -131,7 +134,7 @@ test("an erasure tried again deletes what plugins stored, with one connection fo
       undefined,
     );
     for (const name of ["notes", "tasks"])
-      await createPluginInstallations(pools.pool).save(member, name, { enabled: true, operations: [] });
+      await createPluginInstallations(pools.pool).save(asUser(member), name, { enabled: true, operations: [] });
     await erased.begin(member);
 
     const retried = erased.retry(member, new Date(Date.now() + 3_600_000), async () => {

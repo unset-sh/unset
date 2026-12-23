@@ -37,12 +37,12 @@ export function createPluginInstallations(pool: Pool): InstallationStore & HeldI
       })[];
       return new Map(rows.map((row) => [row.plugin, { ...stateOf(row), version: row.version }]));
     },
-    async save(did, plugin, state) {
+    async save({ did, userId }, plugin, state) {
       const saved: unknown[] = await pool`
         INSERT INTO app.plugin_installation (did, plugin, enabled, operations, author, updated_at)
         SELECT ${did}::text, ${plugin}::text, ${state.enabled}::boolean, ${JSON.stringify(state.operations)}::text::jsonb,
                ${state.author ?? null}::text, now()
-         WHERE app.hold_account(${did}) = 'here'
+         WHERE app.hold_account(${did}, ${userId}::uuid) = 'here'
         ON CONFLICT (did, plugin) DO UPDATE SET enabled = excluded.enabled, operations = excluded.operations,
           author = excluded.author, updated_at = excluded.updated_at
         RETURNING did`;

@@ -4,13 +4,13 @@ import { Elysia } from "elysia";
 import { authz } from "../../../shared/http/route-guards.ts";
 import type { Authorizer } from "../../../shared/authz/index.ts";
 import type { Discoverability } from "./discoverability.ts";
-import { ALWAYS, fieldProblem, UNTRUSTED_ORIGIN } from "../../../shared/http/problem.ts";
+import { ALWAYS, fieldProblem, problem, UNTRUSTED_ORIGIN } from "../../../shared/http/problem.ts";
 import type { SessionsPort } from "../../session/contracts.ts";
 import { DiscoverabilityBody, DiscoverabilityRefused, EditRefused, ListingBody, ListingQuery } from "./model.ts";
 import type { DiscoverabilityPort } from "./contracts.ts";
 
 export type DiscoverabilityDeps = {
-  readonly sessions: Pick<SessionsPort, "current">;
+  readonly sessions: Pick<SessionsPort, "current" | "viewer">;
   readonly discoverability: DiscoverabilityPort;
   readonly authorizer: Authorizer;
 };
@@ -72,8 +72,10 @@ export function plugin({ sessions, discoverability, authorizer }: Discoverabilit
           tags: ["discoverability"],
         },
       },
-      async ({ session, body, status }) => {
-        const result = await discoverability.save(session.did, body);
+      async ({ request, body, status }) => {
+        const who = await sessions.viewer(request.headers);
+        if (who === null) return status(401, problem(401, "no_session"));
+        const result = await discoverability.save(who, body);
         if (result.ok) return shown(result.value);
         return status(400, fieldProblem(400, result.code, result.field));
       },

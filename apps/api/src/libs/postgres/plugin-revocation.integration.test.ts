@@ -4,6 +4,7 @@
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import type { Manifest } from "@unset-sh/plugin-contract";
 import type { Did } from "../../shared/identity/index.ts";
+import { asUser } from "../../shared/identity/test-user.ts";
 import { createPlugins, type PluginData, type RunCall } from "../../modules/plugins/broker.ts";
 import { memoryData } from "../../modules/plugins/test-ports.ts";
 import { createLogger } from "../../shared/log/index.ts";
@@ -11,6 +12,7 @@ import { createErasedMembers } from "./erased-members.ts";
 import { LockNamespace, withAdvisoryLock } from "./lock.ts";
 import { createPluginInstallations } from "./plugin-installations.ts";
 import type { Pool } from "./pool.ts";
+import { signUpAs } from "./test-account.ts";
 import { startTestPostgres, type TestPostgres } from "./test-database.ts";
 
 const ALICE = `did:plc:${"a".repeat(24)}` as Did;
@@ -49,6 +51,7 @@ const nothing = async () => {};
 
 beforeEach(async () => {
   await postgres.empty(database);
+  await signUpAs((sql) => postgres.sql(database, sql), asUser(ALICE));
   values.clear();
   projected = true;
   answering = nothing;
@@ -128,7 +131,7 @@ const gate = () => {
 };
 
 const install = (store: ReturnType<typeof createPluginInstallations>) =>
-  store.save(ALICE, "notes", { enabled: true, operations: [WRITE] });
+  store.save(asUser(ALICE), "notes", { enabled: true, operations: [WRITE] });
 
 /** Waits until a session of this database waits for an advisory lock. */
 const someoneWaits = async () => {
@@ -146,7 +149,7 @@ test("a write allowed before the plugin was removed elsewhere stores nothing aft
   await install(writer.store);
   const run = writer.plugins.invoke(ALICE, "notes", null);
   await checked.reached;
-  expect(await replica(1).plugins.remove(ALICE, "notes")).toBe("removed");
+  expect(await replica(1).plugins.remove(asUser(ALICE), "notes")).toBe("removed");
   checked.open();
   expect(await run).toEqual({ ok: true, value: { ok: false, error: "denied" } });
   expect(await stored()).toEqual({});
@@ -159,7 +162,7 @@ test("a removal waits for a write already being made, then deletes it", async ()
   await install(writer.store);
   const run = writer.plugins.invoke(ALICE, "notes", null);
   await written.reached;
-  const removal = replica(1).plugins.remove(ALICE, "notes");
+  const removal = replica(1).plugins.remove(asUser(ALICE), "notes");
   await someoneWaits();
   written.open();
   expect(await run).toEqual({ ok: true, value: { ok: true, value: undefined } });
@@ -188,7 +191,7 @@ test.each([
       "SELECT pg_terminate_backend(pid) FROM pg_locks WHERE locktype = 'advisory' AND granted",
     );
     const other = replica(1);
-    expect(await other.plugins.remove(ALICE, "notes")).toBe("removed");
+    expect(await other.plugins.remove(asUser(ALICE), "notes")).toBe("removed");
     await install(other.store);
     sent.open();
     expect(await writes).toEqual(typeof refused === "string" ? refused : { ok: true, value: refused });

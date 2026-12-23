@@ -1,6 +1,6 @@
 // Plugins run in the plugin runner, from packages in RustFS read with the API's read-only key; all of it or none. Their
 // stored values sit in the same RustFS behind the API's own key to bucket plugin-data.
-import { type Did, parseDid } from "../shared/identity/index.ts";
+import { type AccountUser, type Did, parseDid } from "../shared/identity/index.ts";
 import { guardedFetch, internalPolicy } from "../libs/egress/index.ts";
 import { createPluginData, pluginDataPolicy } from "../libs/plugin-data/index.ts";
 import { createPluginRunner } from "../libs/plugin-sandbox/index.ts";
@@ -168,10 +168,10 @@ export function wirePlugins(
           ? undefined
           : {
               ...plugins,
-              async remove(did: Did, name: string) {
-                const removed = await plugins.remove(did, name);
+              async remove(who: AccountUser, name: string) {
+                const removed = await plugins.remove(who, name);
                 if (removed === "removed") {
-                  const forgot = await notificationSettings.forget(did, pluginSource(name)).catch(() => null);
+                  const forgot = await notificationSettings.forget(who.did, pluginSource(name)).catch(() => null);
                   if (forgot?.ok !== true) log.warn("notification.settings_forget_failed");
                 }
                 return removed;

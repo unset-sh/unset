@@ -9,6 +9,7 @@ import type { Did } from "../../shared/identity/index.ts";
 import type { NotificationId } from "../../shared/notifications.ts";
 import type { Ask } from "../../shared/documents/narrowing.ts";
 import type { Logger } from "../../shared/log/index.ts";
+import { DISCOVERABILITY_OFF } from "../../modules/profile/discoverability/discoverability.ts";
 import { createAccessEnded } from "./access-ended.ts";
 import { createIndexWriter } from "./appview-ingest.ts";
 import { createProfileLevels } from "./authorizer.ts";
@@ -73,13 +74,16 @@ const WRITES: readonly Write[] = [
   {
     name: "the Search and AI choices",
     into: "app.discoverability.did",
-    write: (pool) =>
-      createDiscoverabilityStore(pool).save(DID, { searchEngines: true, aiSearch: true, title: "", description: "" }),
+    write: (pool, userId) =>
+      createDiscoverabilityStore(pool).save(
+        { did: DID, userId },
+        { searchEngines: true, aiSearch: true, title: "", description: "" },
+      ),
   },
   {
     name: "a plugin's installation",
     into: "app.plugin_installation.did",
-    write: (pool) => createPluginInstallations(pool).save(DID, "hello", INSTALLED),
+    write: (pool, userId) => createPluginInstallations(pool).save({ did: DID, userId }, "hello", INSTALLED),
   },
   {
     name: "a new member's limits",
@@ -273,6 +277,12 @@ describe.each(WRITES)("$name", (each) => {
 });
 
 describe("someone who deleted their account and signed up again", () => {
+  const joinedThenLeft = async () => {
+    const old = await joined();
+    await admin(`DELETE FROM auth."user" WHERE id = '${old}'`);
+    return old;
+  };
+
   test.each([
     ["a notification", (store: NotificationWrites, old: string) => store.insert(old, { reason: "sign_in" }, undefined)],
     [
@@ -286,11 +296,34 @@ describe("someone who deleted their account and signed up again", () => {
         store.insertUnder(old, { reason: "community_join_request", community: OTHER, topic: "a.test" }, 1, 24),
     ],
   ] as const)("gets nothing late for the user they were: %s", async (_name, write) => {
-    const old = await joined();
-    await admin(`DELETE FROM auth."user" WHERE id = '${old}'`);
+    const old = await joinedThenLeft();
     await joined();
     await write(createNotificationStore(backend), old);
     expect(await admin("SELECT count(*) FROM app.notification")).toBe("0");
+  });
+
+  test("keeps the plugin permissions they chose since, whatever their old session still saves", async () => {
+    const [old, now] = [await joinedThenLeft(), await joined()];
+    const store = createPluginInstallations(backend);
+    await expect(store.save({ did: DID, userId: old }, "hello", INSTALLED)).rejects.toThrow("store.superseded");
+    expect(await store.list(DID)).toEqual(new Map());
+    const chosen = { ...INSTALLED, operations: [] };
+    await store.save({ did: DID, userId: now }, "hello", chosen);
+    await expect(store.save({ did: DID, userId: old }, "hello", INSTALLED)).rejects.toThrow("store.superseded");
+    expect(await store.list(DID)).toEqual(new Map([["hello", chosen]]));
+  });
+
+  test("keeps the Search and AI choices they made since, whatever their old session still saves", async () => {
+    const [old, now] = [await joinedThenLeft(), await joined()];
+    const store = createDiscoverabilityStore(backend);
+    const listed = { searchEngines: true, aiSearch: true, title: "", description: "" };
+    await expect(store.save({ did: DID, userId: old }, listed)).rejects.toThrow("store.superseded");
+    expect(await store.get(DID)).toEqual(DISCOVERABILITY_OFF);
+    const chosen = { ...listed, aiSearch: false };
+    await store.save({ did: DID, userId: now }, chosen);
+    for (const late of [listed, DISCOVERABILITY_OFF])
+      await expect(store.save({ did: DID, userId: old }, late)).rejects.toThrow("store.superseded");
+    expect(await store.get(DID)).toEqual(chosen);
   });
 });
 

@@ -4,6 +4,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { ownProfile, principalOf, type ProfileVisibility } from "../../shared/authz/index.ts";
 import { type Did, parseDid } from "../../shared/identity/index.ts";
+import { asUser } from "../../shared/identity/test-user.ts";
 import { createProfileVisibility } from "../../modules/profile/operations.ts";
 import { createLogger } from "../../shared/log/index.ts";
 import { startTestMembers } from "../auth/test-members.ts";
@@ -97,11 +98,11 @@ describe("a decision beside a change", () => {
         id: `${did}/one`,
       });
     for (const change of [
-      (tx: Pool) => createPluginInstallations(tx).save(did, "one", { ...granted, operations: [] }),
-      (tx: Pool) => createPluginInstallations(tx).save(did, "one", { ...granted, enabled: false }),
+      (tx: Pool) => createPluginInstallations(tx).save(asUser(did), "one", { ...granted, operations: [] }),
+      (tx: Pool) => createPluginInstallations(tx).save(asUser(did), "one", { ...granted, enabled: false }),
       (tx: Pool) => createPluginInstallations(tx).remove(did, "one"),
     ]) {
-      await store.save(did, "one", granted);
+      await store.save(asUser(did), "one", granted);
       expect(await around(change, decide)).toEqual(["allow", "deny"]);
     }
   });
@@ -148,7 +149,7 @@ describe("a decision beside a change", () => {
 describe("a member being erased", () => {
   test("from the moment it is on record only they see anything of theirs, until it is off the record again", async () => {
     const did = await member("public");
-    await createPluginInstallations(pool).save(did, "one", {
+    await createPluginInstallations(pool).save(asUser(did), "one", {
       enabled: true,
       operations: ["sh.unset.plugin.notify"],
       author: "did:web:author.test",
