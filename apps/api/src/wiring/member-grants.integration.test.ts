@@ -13,6 +13,7 @@ import { createGroupGrantStores } from "../libs/postgres/group-grants.ts";
 import type { Pool } from "../libs/postgres/pool.ts";
 import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
 import { memberGrants, sealer, silent } from "./test-member-grants.ts";
+import { until } from "./test-process.ts";
 
 const PAST = "2026-01-01T00:00:00.000Z";
 const FOUNDER = "did:plc:ffffffffffffffffffffffff";
@@ -438,7 +439,11 @@ test("a sign-out's revoke that answers too late leaves the next sign-in alone", 
   await b.signIn("old");
   const revoked = Promise.withResolvers<void>();
   server.revoking = revoked.promise;
-  await grantOf(a).endIfLast(did, async () => 0, AbortSignal.timeout(300));
+  const patience = new AbortController();
+  const ending = grantOf(a).endIfLast(did, async () => 0, patience.signal);
+  await until(() => server.revoked.length > 0);
+  patience.abort();
+  await ending;
   expect(await browsers()).toEqual([]);
   server.revoking = Promise.resolve();
   await b.signIn("new");
@@ -558,12 +563,6 @@ const loseLocks = () =>
   sql(`SELECT pg_terminate_backend(pid) FROM pg_locks WHERE locktype = 'advisory' AND granted
     AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`);
 
-/** Waits until `ready`, for at most a few seconds. */
-async function until(ready: () => boolean) {
-  for (let i = 0; i < 300 && !ready(); i += 1) await Bun.sleep(10);
-  if (!ready()) throw new Error("it never happened");
-}
-
 const grantOf = (on: Replica) =>
   createGrant({
     client: on.client,
@@ -674,7 +673,8 @@ for (const failing of ["first", "second"] as const) {
     test("in a sign-out whose revoke fails, its own cleanup does not end a newer sign-in", async () => {
       const { a, b } = await pair();
       await b.signIn("old");
-      const ending = grantOf(a).endIfLast(did, async () => 0, AbortSignal.timeout(300));
+      const patience = new AbortController();
+      const ending = grantOf(a).endIfLast(did, async () => 0, patience.signal);
       const revoked = Promise.withResolvers<void>();
       server.revoking = revoked.promise;
       await until(() => server.revoked.length > 0);
@@ -682,6 +682,7 @@ for (const failing of ["first", "second"] as const) {
       // The stand-in holds back only the first revoke, so the new sign-in is stored before the sign-out gives up.
       server.revoking = Promise.resolve();
       await b.signIn("new");
+      patience.abort();
       await ending.catch(() => undefined);
       expect(await access(b)).toBe("at-2-0");
       revoked.resolve();
@@ -864,16 +865,26 @@ describe("a process told to stop", () => {
         GRANTS_POSTGRES: JSON.stringify(await postgres.connectionAs(database, "backend")),
         GRANTS_SLOW_MS: "6000",
       },
+      stdin: "pipe",
       stdout: "pipe",
       stderr: "inherit",
     });
+    const reader = child.stdout.getReader();
+    /** Reads on until the process says `word`; the time a storage outage may last runs from when it is refused. */
+    const says = async (word: string) => {
+      for (let said = ""; !said.includes(word);) {
+        const { done, value } = await reader.read();
+        if (done) throw new Error(`the process ended without saying "${word}"`);
+        said += new TextDecoder().decode(value);
+      }
+    };
     try {
-      const reader = child.stdout.getReader();
-      expect(new TextDecoder().decode((await reader.read()).value)).toContain("spent");
+      await says("spent");
       child.kill("SIGTERM");
-      await Bun.sleep(5_500);
       const { end } = await outage();
-      await Bun.sleep(4_000);
+      void child.stdin.write("answer\n");
+      await child.stdin.end();
+      await says("refused");
       await end();
       expect(await child.exited).toBe(0);
     } finally {

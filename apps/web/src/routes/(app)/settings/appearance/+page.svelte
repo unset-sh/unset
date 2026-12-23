@@ -159,6 +159,7 @@
     <form
       {@attach pending}
       method="POST"
+      autocomplete="off"
       action={asOpened("")}
       id="appearance-form"
       aria-busy={saving.theme}
@@ -224,6 +225,7 @@
       <form
         {@attach pending}
         method="POST"
+        autocomplete="off"
         action={asOpened("")}
         id="look-form"
         class="flex flex-col gap-6"

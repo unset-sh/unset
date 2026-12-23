@@ -335,7 +335,7 @@ describe("the app shell", () => {
     // SvelteKit's resolve() writes links relative to the page (kit 3.2.0 $app/paths).
     expect(answer.body).toMatch(/<a [^>]*href="\.\/login"[^>]*>[\s\S]*?Sign in/);
     expect(answer.body).toMatch(/<a href="\.\/home" aria-current="page"/);
-    for (const member of ["Messages", "Notifications", "Account menu", "Sign out", 'action="/logout"'])
+    for (const member of ["Messages", "Notifications", "Account menu", "Sign out", 'action="/logout'])
       expect(answer.body, member).not.toContain(member);
   });
 
