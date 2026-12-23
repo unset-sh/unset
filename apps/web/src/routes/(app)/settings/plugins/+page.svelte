@@ -146,7 +146,7 @@
               {`Removing ${plugin.title} has not finished. It is off, but some of what it stored for you may be left.`}
             </Alert.Description>
           </Alert.Root>
-          <form method="POST" action={asOpened("?/remove")} use:enhance={saving}>
+          <form method="POST" autocomplete="off" action={asOpened("?/remove")} use:enhance={saving}>
             <input type="hidden" name="name" value={plugin.name} />
             <Button type="submit" variant="destructive">Try removing {plugin.title} again</Button>
           </form>
@@ -173,7 +173,7 @@
             ? "This plugin isn't offered right now, so it does nothing. Removing it deletes what it stored for you."
             : "Removing this plugin has not finished. It is off, but some of what it stored for you may be left."}
         </p>
-        <form method="POST" action={asOpened("?/remove")} use:enhance={saving}>
+        <form method="POST" autocomplete="off" action={asOpened("?/remove")} use:enhance={saving}>
           <input type="hidden" name="name" value={plugin.name} />
           <Button type="submit" variant="destructive"
             >{plugin.enabled ? `Remove ${plugin.name}` : `Try removing ${plugin.name} again`}</Button
