@@ -34,6 +34,7 @@ type Row = {
   plugin: string | null;
   plugin_place: string | null;
   created_at: Date;
+  own: boolean;
   seen: boolean;
 };
 
@@ -58,6 +59,7 @@ const entryOf = (row: Row): Entry | null => {
     plugin: row.plugin,
     place: row.plugin_place,
     sentAt: row.created_at,
+    own: row.own,
     seen: row.seen,
   };
 };
@@ -269,12 +271,12 @@ async function isPermitted(tx: Tx, { did, plugin, operation, version }: NoticePe
 }
 
 /**
- * The member's entries that are not for another browser or past the keep window, each with what the member chose for its
+ * The member's entries that are not for another browser, dismissed in this one or past the keep window, each with what the member chose for its
  * sender, read in the same statement so a sender hidden a moment ago is hidden here. `listed` is null while their
  * choices are not known: the entry waits.
  */
 const entriesFor = (viewer: NotificationViewer) => sql`
-  SELECT n.*, ${LISTED} AS listed,
+  SELECT n.*, ${LISTED} AS listed, n.requester_session_id IS NOT DISTINCT FROM ${viewer.sessionId}::uuid AS own,
          n.counted AND (s.name IS NULL
            OR coalesce((c.choices -> coalesce(s.own, s.name) ->> 'badge')::boolean, true)) AS on_badge
     FROM app.notification n
@@ -285,8 +287,28 @@ const entriesFor = (viewer: NotificationViewer) => sql`
      AND (NOT n.older_sessions_only OR n.created_at > ${viewer.sessionCreatedAt.toISOString()}::timestamptz)
      AND (n.requester_session_id IS DISTINCT FROM ${viewer.sessionId}::uuid
           OR n.created_at <= now() - make_interval(hours => ${REQUESTER_HIDDEN_HOURS}::int))
+     AND ${viewer.sessionId}::uuid <> ALL(n.dismissed_by)
      -- The keep window holds even while the sweep is paused (wiring/cleanup.ts).
      AND n.created_at > now() - make_interval(days => ${KEEP_DAYS}::int)`;
+
+/**
+ * Dismisses those of `chosen`, a select of `id`s among `entriesFor(viewer)`, that this browser did not ask for itself: a
+ * notice about the account's security for this browser alone, any other for every one.
+ */
+const dismissing = (viewer: NotificationViewer, chosen: ReturnType<typeof sql>) => sql`
+  WITH chosen AS (${chosen}), kept AS (
+    UPDATE app.notification n SET dismissed_by = array_append(n.dismissed_by, ${viewer.sessionId}::uuid)
+      FROM chosen c
+     WHERE n.id = c.id AND NOT c.own AND n.reason = ANY(${sql.param(SECURITY_REASONS)}::text[])
+    RETURNING n.*
+  ), gone AS (
+    DELETE FROM app.notification n
+     USING chosen c
+     WHERE n.id = c.id AND NOT c.own AND n.reason <> ALL(${sql.param(SECURITY_REASONS)}::text[])
+    RETURNING n.*
+  )
+  SELECT id, reason, topic, about, text, plugin, plugin_place, created_at, false AS own, false AS seen
+    FROM (SELECT * FROM kept UNION ALL SELECT * FROM gone) AS dismissed`;
 
 export function createNotificationStore(pool: Pool) {
   const db = createDb(pool);
@@ -321,7 +343,8 @@ export function createNotificationStore(pool: Pool) {
         tallied AS (
           SELECT v.*, (count(*) FILTER (WHERE NOT v.seen AND v.on_badge) OVER ())::int AS unseen FROM visible v
         )
-        SELECT n.id, n.reason, n.topic, n.about, n.text, n.plugin, n.plugin_place, n.created_at, n.seen, n.unseen
+        SELECT n.id, n.reason, n.topic, n.about, n.text, n.plugin, n.plugin_place, n.created_at, n.own, n.seen,
+               n.unseen
           FROM tallied n
          -- Keyset paging on the sort order below; a cursor that names none of this member's entries matches nothing.
          WHERE (${after ?? null}::uuid IS NULL OR EXISTS (
@@ -343,24 +366,17 @@ export function createNotificationStore(pool: Pool) {
 
     async dismiss(viewer, ids): Promise<Entry[]> {
       if (ids.length === 0) return [];
-      const rows = await db.execute<Row>(sql`
-        DELETE FROM app.notification n
-         USING (${entriesFor(viewer)}) v
-         WHERE n.id = v.id AND v.listed AND v.id = ANY(${sql.param(ids)}::uuid[])
-        RETURNING n.id, n.reason, n.topic, n.about, n.text, n.plugin, n.plugin_place, n.created_at, false AS seen
-      `);
-      return rowsOf(rows);
+      const chosen = sql`
+        SELECT v.id, v.own FROM (${entriesFor(viewer)}) v WHERE v.listed AND v.id = ANY(${sql.param(ids)}::uuid[])`;
+      return rowsOf(await db.execute<Row>(dismissing(viewer, chosen)));
     },
 
     async dismissUpTo(viewer: NotificationViewer, upTo: NotificationId): Promise<Entry[]> {
-      const rows = await db.execute<Row>(sql`
-        WITH visible AS (SELECT v.id, v.created_at FROM (${entriesFor(viewer)}) v WHERE v.listed)
-        DELETE FROM app.notification n
-         USING visible v
-         WHERE n.id = v.id AND v.created_at <= (SELECT u.created_at FROM visible u WHERE u.id = ${upTo}::uuid)
-        RETURNING n.id, n.reason, n.topic, n.about, n.text, n.plugin, n.plugin_place, n.created_at, false AS seen
-      `);
-      return rowsOf(rows);
+      const chosen = sql`
+        WITH visible AS (SELECT v.id, v.own, v.created_at FROM (${entriesFor(viewer)}) v WHERE v.listed)
+        SELECT v.id, v.own FROM visible v
+         WHERE v.created_at <= (SELECT u.created_at FROM visible u WHERE u.id = ${upTo}::uuid)`;
+      return rowsOf(await db.execute<Row>(dismissing(viewer, chosen)));
     },
 
     /**

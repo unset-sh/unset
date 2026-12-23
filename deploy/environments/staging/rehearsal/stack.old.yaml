@@ -1,0 +1,9 @@
+# What only the old release has (stack.sh).
+services:
+  graph-worker:
+    image: unset-rehearsal-api:old
+    environment: { PLUGIN_PACKAGES: !reset null }
+  plugin-worker: { image: "unset-rehearsal-api:old" }
+  indexer: { image: "unset-rehearsal-indexer:old" }
+  openfga-store: { image: "unset-rehearsal-api:old" }
+  openfga-model: { image: "unset-rehearsal-api:old" }

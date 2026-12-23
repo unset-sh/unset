@@ -108,3 +108,88 @@ describe("an account reported active again", () => {
     expect(await standing()).toBe("active");
   });
 });
+
+describe("a member's account", () => {
+  const member = () =>
+    postgres.sql(
+      database,
+      `WITH u AS (INSERT INTO auth."user" (name, email, "emailVerified") VALUES ('', repeat('a', 64) || '@did.invalid', false) RETURNING id)
+       INSERT INTO auth.account ("accountId", "providerId", "userId", "updatedAt")
+         SELECT '${DID}', 'atproto', id, now() FROM u`,
+    );
+  const passTime = () =>
+    postgres.sql(database, `UPDATE appview.account SET check_due_at = check_due_at - interval '1 hour'`);
+  const due = (table: string) =>
+    postgres.sql(database, `SELECT count(*) FROM ${table} WHERE did = '${DID}' AND due_at <= now()`);
+
+  test("held as active is asked about within an hour of each look, and is inactive once its PDS says so", async () => {
+    const checks = createAccountChecks(backend);
+    await member();
+    await say(true, "active");
+    await checks.sweep();
+    await passTime();
+    expect(await pass(async () => ({ active: true }))).toEqual({ count: 1, failed: 0 });
+    expect(await standing()).toBe("active");
+    await checks.sweep();
+    await passTime();
+    expect(await pass(async () => ({ active: false }))).toEqual({ count: 1, failed: 0 });
+    expect(await standing()).toBe("inactive");
+    expect(await postgres.sql(database, "SELECT status FROM appview.account")).toBe("inactive");
+    // And back again, with no event and no sign-in.
+    await checks.sweep();
+    await passTime();
+    await pass(async () => ({ active: true }));
+    expect(await standing()).toBe("active");
+  });
+
+  test("stays as it is while its PDS does not answer, and is asked again", async () => {
+    const checks = createAccountChecks(backend);
+    await member();
+    await say(true, "active");
+    await checks.sweep();
+    await passTime();
+    expect(await pass(async () => undefined)).toEqual({ count: 1, failed: 1 });
+    expect(await standing()).toBe("active");
+    // The next look does not put off a question that waits already.
+    await checks.sweep();
+    await passTime();
+    expect(await pass(async () => ({ active: false }))).toEqual({ count: 1, failed: 0 });
+  });
+
+  test("is asked about after one that is hidden, and nobody else's is", async () => {
+    const checks = createAccountChecks(backend);
+    await say(true, "active");
+    await checks.sweep();
+    await passTime();
+    expect(await pass(async () => ({ active: false }))).toEqual({ count: 0, failed: 0 });
+    await member();
+    await checks.sweep();
+    await postgres.sql(
+      database,
+      `UPDATE appview.account SET check_due_at = now() - interval '1 day';
+       INSERT INTO appview.account (did, active, status, check_due_at) VALUES ('did:plc:bbbbbbbbbbbbbbbbbbbbbbbb', false, 'deactivated', now())`,
+    );
+    expect((await checks.take(1)).map(({ did }): string => did)).toEqual(["did:plc:bbbbbbbbbbbbbbbbbbbbbbbb"]);
+    expect((await checks.take(1)).map(({ did }) => did)).toEqual([DID]);
+  });
+
+  test("active again has the member's page and follows looked at now; one that stays as it was has neither", async () => {
+    const checks = createAccountChecks(backend);
+    await member();
+    await say(false, "deactivated");
+    await checks.request(DID);
+    await pass(async () => ({ active: false }));
+    expect([await due("appview.page_change"), await due("app.graph_due")]).toEqual(["0", "0"]);
+    // Waiting out tries that failed while the account was away.
+    await postgres.sql(
+      database,
+      `INSERT INTO appview.page_change (did, due_at) VALUES ('${DID}', now() + interval '6 hours');
+       INSERT INTO app.graph_due (did, due_at, attempts, place) VALUES ('${DID}', now() + interval '1 hour', 8, '|further')`,
+    );
+    await checks.request(DID);
+    await pass(async () => ({ active: true }));
+    expect([await due("appview.page_change"), await due("app.graph_due")]).toEqual(["1", "1"]);
+    // The inbox is read from its start: notices passed over while the account was away are still in it.
+    expect(await postgres.sql(database, "SELECT count(*) FROM app.graph_due WHERE place IS NULL")).toBe("1");
+  });
+});

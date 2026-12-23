@@ -45,6 +45,8 @@ export const actions = {
     const address = typeof contact === "string" ? contact.trim() : "";
     if (address !== "" && (address.length > MAX_CONTACT || !EMAIL.test(address)))
       return fail(400, { error: "Enter an email address like you@example.com, or leave it empty." });
+    if (!(await services().limiter.consume("visitorReport", { ip: locals.clientIp })).ok)
+      return fail(429, { error: messageOf("http.rate_limited") });
     const done = await services().accounts.visitorReport(
       {
         subject,

@@ -20,6 +20,7 @@ import type { Stores } from "./stores.ts";
 const DUE = "due";
 const MEMBERS = "members";
 const ACCOUNTS = "accounts";
+const STATUSES = "statuses";
 /** Pages asked for in one look; the rest are still the longest waiting at the next. */
 const LOOK = 500;
 /** One try at a page, its turn on the page included. */
@@ -29,7 +30,7 @@ type PageWorkDeps = {
   readonly log: Logger;
   readonly pool: Pool;
   readonly pageChanges: PageChanges;
-  readonly pageLease: Pick<PageCards["pageLease"], "held" | "run">;
+  readonly pageLease: Pick<ReturnType<typeof wirePageLease>, "held" | "run">;
   readonly finishPage: PageCards["finishPage"];
   readonly confirmPage: PageCards["confirmPage"];
   readonly unpublished: Pick<PageCards["unpublished"], "forget">;
@@ -136,7 +137,7 @@ export function wirePageJob(
       await started?.enqueue(did);
     }
   };
-  /** Accounts reported active again are asked about at their own PDS. */
+  /** Accounts whose time has come are asked about at their own PDS. */
   const askAccounts = async () => {
     const { count, failed } = await checkAccounts({
       ...accountChecks,
@@ -162,6 +163,7 @@ export function wirePageJob(
     sweeps: [
       { id: DUE, cron: "*/5 * * * * *" },
       { id: ACCOUNTS, cron: "*/10 * * * * *" },
+      { id: STATUSES, cron: "15 * * * *" },
       { id: MEMBERS, cron: "30 3 * * *" },
     ],
     run: async (id, signal) => {
@@ -171,6 +173,8 @@ export function wirePageJob(
           return look(signal).catch(warnOf(log, "page.look_failed"));
         case ACCOUNTS:
           return askAccounts().catch(warnOf(log, "account.check_failed"));
+        case STATUSES:
+          return accountChecks.sweep().catch(warnOf(log, "account.check_failed"));
         case MEMBERS:
           await pageChanges.sweep(indexCompared);
           return reportLevels();

@@ -1,6 +1,6 @@
 // Brand's gallery code block highlighter (packages/brand/site/gallery/src/lib/registry/lib/highlighter.ts), adapted for
-// web: brand's Moss & clay themes, the GrammarState re-export so only this folder imports shiki, and LANGUAGES and
-// languageOfFile for a code card's language.
+// web: brand's Moss & clay themes, a limit on the time colouring takes, and LANGUAGES and languageOfFile for a code card's
+// language.
 import {
   createHighlighterCore,
   type GrammarState,
@@ -63,6 +63,11 @@ function brandTheme(theme: Omit<ThemeRegistration, "type">, type: "light" | "dar
   return { ...theme, type };
 }
 
+/** Characters. The time a line takes can grow with the cube of its length. */
+const LONGEST_LINE = 300;
+/** Milliseconds for one line in one theme; the rest of the line keeps the colour it had reached. */
+const LINE_MS = 50;
+
 let highlighter: Promise<HighlighterCore> | undefined;
 
 function getHighlighter() {
@@ -104,8 +109,6 @@ export type HighlightedToken = {
 };
 
 // A line of plain text, or the highlighted tokens of a line.
-export type { GrammarState };
-
 export type HighlightedLine = string | HighlightedToken[];
 
 function toHighlightedLine(tokens: ThemedToken[]): HighlightedToken[] {
@@ -136,32 +139,27 @@ export async function loadHighlighter(language: string) {
   }
 
   return {
-    // Returns the tokens of each line, and the grammar state after the last
-    // line. Pass that state back to continue where the code left off.
-    highlight(code: string, state?: GrammarState) {
-      const tokenize = (text: string) =>
-        shiki.codeToTokens(text, {
+    // Returns the tokens of each line, and how long that took. Colouring runs on the page's own thread and some
+    // grammars take far longer than others over the same length, so it goes line by line and stops after `within`
+    // milliseconds; the lines after that are plain, as is one longer than LONGEST_LINE.
+    highlight(code: string, within: number, now: () => number = () => performance.now()) {
+      const began = now();
+      let state: GrammarState | undefined;
+      const lines = code.split(/\r?\n/).map((line): HighlightedLine => {
+        if (line.length > LONGEST_LINE || now() - began >= within) return line;
+        const { tokens } = shiki.codeToTokens(line, {
           lang,
           themes: { light: LIGHT, dark: DARK },
           defaultColor: false,
+          tokenizeTimeLimit: LINE_MS,
           ...(state === undefined ? {} : { grammarState: state }),
-        }).tokens;
+        });
+        // ANSI has no grammar state.
+        state = lang === "ansi" ? undefined : shiki.getLastGrammarState(tokens);
+        return toHighlightedLine(tokens[0] ?? []);
+      });
 
-      // ANSI has no grammar state, so each line is tokenized on its own and
-      // gets the same colors whether it arrives in one piece or streams.
-      const tokens = lang === "ansi" ? code.split("\n").flatMap((line) => tokenize(line)) : tokenize(code);
-
-      return {
-        lines: tokens.map((line) => toHighlightedLine(line)),
-        state: shiki.getLastGrammarState(tokens),
-      };
+      return { lines, ms: now() - began };
     },
   };
-}
-
-// Returns the tokens of each line, or null for a language that is not listed.
-export async function highlightCode(code: string, language: string) {
-  const highlighter = await loadHighlighter(language);
-
-  return highlighter ? highlighter.highlight(code).lines : null;
 }

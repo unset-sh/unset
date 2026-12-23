@@ -103,6 +103,7 @@ function api() {
           networkHistory: async () => null,
           filledPage: async () => false,
           friends: async () => [],
+          confirmed: async () => false,
         },
         now: () => new Date(),
       }),

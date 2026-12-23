@@ -56,7 +56,7 @@ export function createChat(deps: {
   readonly deleteMedia?: DeleteChatMedia;
   /** Adds the member's blocks to their ignored users on the homeserver again; absent, nothing is synced. */
   readonly syncBlocks?: (did: Did) => Promise<unknown>;
-  /** Writes a notice to the member's inbox, which `requesterSessionId`'s session cannot hide; absent, none is written. */
+  /** Writes a notice to the member's inbox, which `requesterSessionId`'s session cannot dismiss; absent, none is written. */
   readonly tell?: (did: Did, notice: ChatNotice, topic: string, requesterSessionId?: string) => Promise<void>;
   readonly count: ChatCountPort;
   /** The door's lookups and the viewers' live sessions they are checked against; absent where chat is not configured. */
@@ -212,7 +212,7 @@ export function createChat(deps: {
       if (deps.doorPasskeyList !== undefined && !(await deps.doorPasskeyList.forgetRetired(account.localpart)))
         return "unavailable";
       if ((await deps.deleteMedia?.(account.localpart, "all")) !== "deleted") return "unavailable";
-      await deps.tell?.(viewer.did, "chat_history_deleted", when());
+      await deps.tell?.(viewer.did, "chat_history_deleted", when(), viewer.sessionId);
       return "deleted";
     },
     ...createChatKeyCopy(deps, now),

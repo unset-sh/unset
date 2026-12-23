@@ -20,7 +20,7 @@ for, the operations granted when it began, its deadline and its call count. No m
 plugin, and there is no token to steal or replay. On every call Core also reads the member's installation record, asks
 `may()` about the grant and about the member's own permission, and checks last that the run has not ended meanwhile. A
 call has 5 seconds in Core (6 in the runner) and 32 KiB, a run has `MAX_CALLS` calls, and an API process works on 32 at
-once.
+once, at most 4 of them for one member (`MAX_CALLS_PER_MEMBER`); a member's next call waits within its 5 seconds.
 
 A write that has to wait its turn (stored values, bookmarks) is checked again when its turn comes, right before it is
 made. A read is checked again once it has its value, right before that is handed over. A removal deletes in the same turn, so a write is either refused or deleted with the rest. A member whose erasure
@@ -28,7 +28,7 @@ has begun has no installation to read, so no run starts for them and a running o
 
 A call past its 5 seconds is answered `unavailable`, and its work is told to stop: it begins no further step. A request
 already sent to a store or a PDS is not taken back, since cutting it off would not say whether it was done, and would
-end the write's turn while the store may still be applying it. The call keeps its place among the 32 until its work ends,
+end the write's turn while the store may still be applying it. The call keeps its place among the 32, and among the member's 4, until its work ends,
 or for 30 seconds (`CALL_HOLD_MS`). Then the place is given back whatever the work does, and `plugin.call` is logged
 with the reason `abandoned`. Regular ones mean something Core calls has no time limit of its own.
 
@@ -39,8 +39,10 @@ RpcTarget the host worker hands it, whose calls arrive on that run's callback so
 
 A run ends when the plugin answers, throws, passes its deadline, crashes, or the API closes the socket. Each time the
 runner kills the process, waits for it to exit, and removes the folder, before it answers and frees the slot. It takes
-`MAX_RUNS` (4) runs at once and `MAX_PER_PLUGIN` (2) of one package. One more is not queued: it answers `unavailable`, which
-the plugin's own page receives and has to show the member.
+`MAX_RUNS` (4) runs at once and `MAX_PER_PLUGIN` (2) of one package. One more waits its turn,
+first come first served, for `PLACE_WAIT_MS` (4 s) at most and with at most `MAX_WAITING` (16) others, 8 of one package. Then it answers `unavailable`,
+which the plugin's own page receives and has to show the member. A member has one run at a time (`LIMITS.runsAtOnce`), fewer than a
+package has places, so nobody alone keeps a package from the others.
 
 On SIGTERM the runner takes no more runs, which answer `unavailable`, and lets those under way finish: 11 seconds, one
 more than a run may take. Then it ends what is left. The whole stop takes 15 seconds at most. Meanwhile `/health` answers
@@ -71,6 +73,13 @@ What this does not stop:
   CPU or memory limit on an isolate (`single-tenant-policy.h`, workerd 1.20261202.1), and a cgroup per run needs rights
   this container does not have. Beside a run that spins, others are slower; beside one that fills memory, they wait
   until it is killed.
+- **Members who work together.** Two whose data servers answer slowly can fill one package's places, and four all of
+  them, for up to ten seconds a run. Others then wait in turn with them, and some are answered `unavailable`.
+- **A plugin's page that reaches out by WebRTC.** The page runs in the member's browser, not here, and no browser policy
+  covers it: see [Known limits](../../../docs/plugins.md#known-limits).
+- **A taken-over runner filling the API's memory.** The API reads no message over 2 MiB and no call past `MAX_CALLS`, but
+  Bun 1.5.0's WebSocket client has no limit to set and holds a message of up to 128 MiB, compressed or not, before the API
+  can look at its length. Each run has one connection, and a runner holds four at once.
 - **Another caller on the `plugins` network.** The runner accepts whoever reaches it, which is the API alone. The run
   travels unencrypted on that internal network.
 
@@ -120,7 +129,8 @@ the plugins' console output included, go to the report.
 
 A plugin never handles a session or a token of the member's. Core decides every call from the installation the run
 was started for; nothing the plugin sends says who it acts for. Its UI page is served from the package by hash, under a
-sandbox CSP with no origin and no network, and kept by the member's browser as immutable.
+sandbox CSP with no origin, inside a wrapper page that lets it navigate nowhere else, and kept by the member's browser
+as immutable. WebRTC is the one way out that policy does not close.
 
 ## What needs Alex
 

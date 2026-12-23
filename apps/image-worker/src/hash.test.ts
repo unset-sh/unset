@@ -15,6 +15,11 @@ const picture = () =>
   ]);
 const hashOf = (webp: Uint8Array) => runChild<Hashed>(HASH_JOB, { webp });
 
+// Hashing here leaves only WebP readable in this process; the files after this one read other formats.
+afterAll(async () => {
+  await convert(new Uint8Array(await picture().png().toBuffer()));
+});
+
 test("the hash child is killed at its own deadline, so a short one gives no answer", async () => {
   const webp = new Uint8Array(await picture().webp().toBuffer());
   expect(await runChild<Hashed>(HASH_JOB, { webp }, { timeout: 1 })).toBeUndefined();
@@ -22,10 +27,6 @@ test("the hash child is killed at its own deadline, so a short one gives no answ
 });
 
 describe("hashWebp", () => {
-  afterAll(async () => {
-    await convert(new Uint8Array(await picture().png().toBuffer()));
-  });
-
   test("hashes_a_webp_and_leaves_jpeg_blocked_until_convert_asks_again", async () => {
     const webp = new Uint8Array(await picture().webp().toBuffer());
     const jpeg = new Uint8Array(await picture().jpeg().toBuffer());

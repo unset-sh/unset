@@ -127,9 +127,7 @@ function apiOf(placed: readonly Placed[], tokens: ReadonlyMap<Did, string>) {
       privateCards: cards.pageCards.private,
       audiences: {
         ...cards.copies,
-        run: cards.pageLease.run,
-        choose: cards.levelTurns.choose,
-        held: cards.pageLease.held,
+        ...cards.levelTurns,
       },
       pageChanges: { enqueue: cards.pageChanges.enqueue },
       members: createMembers(pool),
@@ -168,7 +166,7 @@ function apiOf(placed: readonly Placed[], tokens: ReadonlyMap<Did, string>) {
     visit: (did: Did) => graph.reconcile(did),
     /** Reads the page's level again, as a visit of the page job does. */
     settle: async (did: Did) => {
-      const finished = await cards.pageLease.run(did, () => cards.finishPage(did));
+      const finished = await cards.levelTurns.run(did, () => cards.finishPage(did));
       if (finished !== "done") throw new Error(`the page was left ${finished}`);
     },
     /**

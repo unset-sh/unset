@@ -10,6 +10,8 @@ type PeopleCodes = CodesOf<Api["search"]["people"]["get"]>;
 
 const SEARCH = {
   no_session: "login.session_ended",
+  forbidden: "profile.forbidden",
+  authorization_unavailable: "search.unavailable",
   search_unavailable: "search.unavailable",
   invalid_request: "http.bad_request",
   failed: "search.unavailable",

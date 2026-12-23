@@ -78,10 +78,16 @@ export const WebResult = closed({
 
 export const WebResults = closed({ data: t.Array(WebResult, { maxItems: MAX_RESULTS }), partial: t.Boolean() });
 
-export const SearchRefused = {
-  401: Problem(401, ["no_session"]),
+/** `GET /search/people`, which anyone may ask. */
+export const PeopleRefused = {
   403: Problem(403, ["untrusted_origin"]),
   503: Problem(503, ["search_unavailable"]),
+} as const;
+/** The searches for an active member only. */
+export const SearchRefused = {
+  401: Problem(401, ["no_session"]),
+  403: Problem(403, ["untrusted_origin", "forbidden"]),
+  503: Problem(503, ["authorization_unavailable", "search_unavailable"]),
 } as const;
 
 /** No `q` lists the latest profile edits. `cursor` is the page to read, as the previous answer named it. */

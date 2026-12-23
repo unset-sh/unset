@@ -2,7 +2,7 @@
 // `GET /users/:actor/images/...` serves a library image from its owner's PDS, only for accounts unset.sh knows, or from a
 // community's tab on unset's group host.
 import { Elysia, t } from "elysia";
-import { authz } from "../../shared/http/route-guards.ts";
+import { authz, isActiveMember } from "../../shared/http/route-guards.ts";
 import type { Authorizer } from "../../shared/authz/index.ts";
 import { type Did, parseDid } from "../../shared/identity/index.ts";
 import { showsImage } from "../../shared/documents/public-page.ts";
@@ -233,8 +233,11 @@ export function plugin({
           // Not a member: a community unset's group host keeps, whose host decides who reads each tab.
           const group = parseDid(params.actor);
           if (communityImages === undefined || group === null) return status(404, problem(404, "not_found"));
+          const session = await sessions.current(request.headers);
+          const member = session === null ? "deny" : await isActiveMember(authorizer, session);
+          if (member === "unavailable") return status(503, problem(503, "pds_unreachable"));
+          const viewer = member === "allow" ? session?.did : undefined;
           const { rkey, cid } = params;
-          const viewer = (await sessions.current(request.headers))?.did;
           const file = await communityImages(group, rkey, cid, viewer);
           result = await screened(file, { store: "tab", owner: group, rkey, cid, viewer });
         } else {

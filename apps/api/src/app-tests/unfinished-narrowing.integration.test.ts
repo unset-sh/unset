@@ -737,18 +737,21 @@ async function world(cards: readonly Card[], levels: Levels = memoryLevels()) {
   });
   const unpublished = createPageUnpublished(pool);
   const copies = recordedCopies({
+    active: () => Promise.resolve(true),
     unpublished: {
       ...unpublished,
       expect: (member) => ours(() => unpublished.expect(member)),
       clear: (...args) => ours(() => unpublished.clear(...args)),
     },
-    publish: (member) => publishPage(member, { pages, narrowings, private: closed.repo, audiences }),
+    publish: (member) =>
+      publishPage(member, { pages, narrowings, private: closed.repo, audiences, active: async () => true }),
     withdraw: (member) => withdrawAudience(member, audiences),
   });
   const { publish, withdraw } = copies;
   if (!(await lease.run(owner, () => publish(owner)))) throw new Error("not published");
 
   const meanwhile = interruptions();
+  let turnBegan: (() => Promise<unknown>) | undefined;
   /** The member's profile record, at the same PDS. */
   const avatarStore: ProfileStore = {
     load: meanwhile.at("the profile record", async () =>
@@ -833,13 +836,21 @@ async function world(cards: readonly Card[], levels: Levels = memoryLevels()) {
       publicProfiles: {
         read: meanwhile.at("the page", (...asked: Parameters<typeof profiles.read>) => profiles.read(...asked)),
       },
-      narrowings: { ...narrowings, of: look.of },
+      narrowings: {
+        ...narrowings,
+        of: async (member) => {
+          const change = lease.held() ? turnBegan : undefined;
+          if (change !== undefined) turnBegan = undefined;
+          await change?.();
+          return look.of(member);
+        },
+      },
       dropAvatar: dropAvatarIn(avatarStore),
       shownLevel: (...asked) => profiles.shownLevel(...asked),
       pages,
       cards: cardStores.public,
       privateCards: cardStores.private,
-      audiences: { ...copies, run: lease.run, choose: levelTurns.choose, held: lease.held },
+      audiences: { ...copies, run: levelTurns.run, choose: levelTurns.choose, held: lease.held },
       pageChanges: { enqueue: async () => undefined },
       libraryImages: {
         read: meanwhile.at("the picture's file", open.image),
@@ -915,6 +926,7 @@ async function world(cards: readonly Card[], levels: Levels = memoryLevels()) {
           },
           pages,
           ...copies,
+          active: () => Promise.resolve(true),
           dropAvatar: dropAvatarIn(avatarStore),
         },
         owner,
@@ -937,6 +949,10 @@ async function world(cards: readonly Card[], levels: Levels = memoryLevels()) {
     duringLook: look.plan,
     /** Makes `change` in the middle of the next request that gets this far. */
     during: (after: Moment, change: () => Promise<unknown>) => meanwhile.plan(after, change),
+    /** Makes `change` once the next turn on the page has begun, before that turn writes anything. */
+    atTurn: (change: () => Promise<unknown>) => {
+      turnBegan = change;
+    },
     /** What our own database says of the account from now on. */
     stand: (now: "hidden" | "no answer") => {
       standing = async () => (now === "hidden" ? now : noAnswer());
@@ -1742,8 +1758,8 @@ describe("choices of who sees the page that overlap", () => {
     { rkey: OTHER, text: OTHER },
   ];
   /** Its leases last as long as the API's, so a busy machine ends none of them. */
-  const slowMachine = async () => {
-    const w = await world(PRIVATE);
+  const slowMachine = async (cards = PRIVATE) => {
+    const w = await world(cards);
     w.levelTimes.leaseMs = 15_000;
     return w;
   };
@@ -1811,6 +1827,108 @@ describe("choices of who sees the page that overlap", () => {
       expect([inRepo(w), await unfinished(w), (await texts(w)).toSorted()]).toEqual([[], [], all]);
     });
   }, 120_000);
+
+  const NEW = "3jzfcijpj2z2k";
+  const documents = (w: World, ...drafts: readonly object[]) =>
+    w.ask("/me/page/documents", "PATCH", { documents: drafts });
+  const newCard = (text: string) => ({ rkey: "", cid: "", key: NEW, text, audience: "public" });
+  const openPage = async (cards: readonly Card[] = PRIVATE) => {
+    const w = await slowMachine(cards);
+    await w.index();
+    return w;
+  };
+  const ONE_CLOSED: readonly Card[] = [
+    { rkey: SECRET, text: SECRET, level: "only-me" },
+    { rkey: OTHER, text: OTHER },
+  ];
+  const publicText = (w: World) => JSON.stringify([...w.open.records.values()]);
+
+  test.each([
+    ["a new card", PRIVATE, (w: World) => documents(w, newCard("just written")), "just written", all],
+    [
+      "new words on a card",
+      PRIVATE,
+      async (w: World) =>
+        documents(w, { rkey: SECRET, cid: (await secretOf(w))?.cid, text: "just written", audience: "public" }),
+      "just written",
+      all,
+    ],
+    ["a private card being opened", ONE_CLOSED, (w: World) => setCard(w, "public"), `"text":"${SECRET}"`, all],
+  ] as const)(
+    "closing the page stops %s before it reaches the public repo",
+    async (_what, cards, change, words, left) => {
+      let at = 1;
+      let stopped = 0;
+      for (; at < 30; at += 1) {
+        const w = await openPage(cards);
+        const stop = w.gate.stopAt("before a write", at);
+        const changing = change(w);
+        if ((await Promise.race([stop.reached.then(() => "stopped"), changing.then(() => "over")])) === "over") break;
+        const already = publicText(w).includes(words);
+        const asked = await nextChoice(w);
+        const began = performance.now();
+        const closing = setPage(w, "only-me");
+        await asked();
+        expect(await w.everyone()).toEqual(nobody);
+        stop.resume();
+        const { status, body } = await changing;
+        if (!already) {
+          stopped += 1;
+          expect(publicText(w)).not.toContain(words);
+          // Nothing the member is told is saved is missing.
+          expect([status, body.saved ?? []]).toEqual([body.saved === undefined ? 503 : 200, []]);
+        }
+        expect(await closing).toMatchObject({ status: 200, body: { visibility: "only-me" } });
+        // It had its turn as soon as the change under way came to its next write.
+        expect(performance.now() - began).toBeLessThan(5_000);
+        await settle(w);
+        expect([await w.everyone(), inRepo(w), await unfinished(w)]).toEqual([nobody, [], []]);
+        if (!already) expect((await texts(w)).toSorted()).toEqual([...left]);
+      }
+      expect(stopped).toBeGreaterThan(0);
+      expect(at).toBeLessThan(30);
+    },
+    120_000,
+  );
+
+  test.each([
+    ["a card being closed", (w: World) => setCard(w, "only-me")],
+    [
+      "a card being deleted",
+      async (w: World) => documents(w, { rkey: SECRET, cid: (await secretOf(w))?.cid, delete: true }),
+    ],
+  ])("closing the page while %s has yet to write anything asks the member to try again", async (_what, change) => {
+    const w = await openPage();
+    const asked = await nextChoice(w);
+    let closing: ReturnType<typeof setPage> | undefined;
+    w.atTurn(async () => {
+      closing = setPage(w, "only-me");
+      await asked();
+    });
+    expect(await change(w)).toMatchObject({ status: 503, body: { code: "busy" } });
+    expect(await closing).toMatchObject({ status: 200, body: { visibility: "only-me" } });
+    await settle(w);
+    expect([await w.everyone(), inRepo(w), await unfinished(w)]).toEqual([nobody, [], []]);
+    expect((await texts(w)).toSorted()).toEqual([...all]);
+  });
+
+  test("a save whose server is slow does not keep the page open, and a save after the closing goes to the space", async () => {
+    const w = await openPage();
+    const stop = w.gate.stopAt("before a write", 1);
+    const saving = documents(w, newCard("just written"));
+    await stop.reached;
+    const closed = await setPage(w, "only-me");
+    expect([closed.status, closed.body]).toEqual([200, { visibility: "only-me", unfinished: "moving" }]);
+    expect(await w.everyone()).toEqual(nobody);
+    stop.resume();
+    expect((await saving).body).toMatchObject({ saved: [], unsaved: [{ rkey: "", index: 0 }] });
+    const again = await documents(w, { ...newCard("just written"), audience: "only-me" });
+    expect(again.body).toMatchObject({ unsaved: [], saved: [{ rkey: NEW }] });
+    expect(publicText(w)).not.toContain("just written");
+    await settle(w);
+    expect([await w.everyone(), inRepo(w), await unfinished(w)]).toEqual([nobody, [], []]);
+    expect((await texts(w)).toSorted()).toEqual(["just written", OTHER, SECRET].toSorted());
+  }, 30_000);
 
   test("closing that never gets its turn is answered with the level in force, and the job writes it", async () => {
     const w = await slowMachine();

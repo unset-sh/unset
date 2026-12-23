@@ -24,6 +24,11 @@ export function isPlainName(name: string): boolean {
   return isPlainText(name, false) && !NAME_SPOOF.test(name);
 }
 
+const NAME_UNSHOWN = new RegExp(`${CONTROL.source}|${NAME_SPOOF.source}`, "gu");
+
+/** A name another app or an older unset stored, without what `isPlainName` refuses; empty when nothing else is in it. */
+export const shownName = (name: string): string => name.replace(NAME_UNSHOWN, "").trim();
+
 /**
  * Characters a card's words may not carry, removed when the member saves: the bidirectional embeddings, overrides and
  * isolates (U+202A..U+202E, U+2066..U+2069), which reorder text so it reads other than it is stored (unicode.org/

@@ -6,7 +6,7 @@ import { bootOrExit, defineLogger } from "@unset-sh/server-kit";
 import { configSchema } from "./config.ts";
 import { enroll } from "./enroll.ts";
 import { dayOf } from "./files.ts";
-import { stagingProblem } from "./guard.ts";
+import { onlyHosts, stagingProblem } from "./guard.ts";
 import { createTester } from "./mcp.ts";
 import { CAST } from "./personas/index.ts";
 import { writeDigest } from "./reports.ts";
@@ -82,6 +82,7 @@ if (command !== "serve") refuse("unknown_command");
 const browser = await chromium.launch({
   ...(config.PERSONAS_CHROMIUM_PATH === "" ? {} : { executablePath: config.PERSONAS_CHROMIUM_PATH }),
   args: [
+    onlyHosts(allowed),
     "--disable-features=AvoidUnnecessaryBeforeUnloadCheckSync,DestroyProfileOnBrowserClose,DialMediaRouteProvider,GlobalMediaControls,HttpsUpgrades,LensOverlay,MediaRouter,PaintHolding,BlockOriginHeaderModificationOnRedirect,AvoidCorsURLLoaderRestartOnRedirect,Translate,AutoDeElevate,OptimizationHints,NetworkTimeServiceQuerying,AimEnabled",
   ],
 });

@@ -201,7 +201,14 @@ export const ROUTES: Readonly<Record<PageRouteId | EndpointRouteId, RoutePolicy>
     group: "static",
     limit: "default",
     session: "required",
-    pluginFrame: true,
+    pluginFrame: "page",
+  },
+  // Our page around that one, which lets it navigate nowhere else.
+  "/(app)/plugins/[name]/wrapper/[ui]": {
+    group: "static",
+    limit: "default",
+    session: "required",
+    pluginFrame: "wrapper",
   },
   // Web search results for a member: each search reaches SearXNG through the API, under the search limit.
   "/(app)/search": { group: "app", limit: "search", session: "required" },
@@ -424,12 +431,13 @@ export const ROUTES: Readonly<Record<PageRouteId | EndpointRouteId, RoutePolicy>
   "/oauth-client-metadata.json": { group: "static", limit: "default" },
   // An open window asking whether its member is still signed in; the answer has no body.
   "/session": { group: "static", limit: "default", session: "optional", sessionCheck: true },
-  // The report form anyone can use, signed in or not: reads at the page limit, a report at the visitor report limit. A
-  // report's 1500 characters of details take up to 9 bytes each URL-encoded, with a contact address beside them.
+  // The report form anyone can use, signed in or not: reads at the page limit, a report at the report limit. A visitor's
+  // counts against `visitorReport` too, in the action, which knows whose it is. A report's 1500 characters of details
+  // take up to 9 bytes each URL-encoded, with a contact address beside them.
   "/report": {
     group: "public",
     limit: "default",
-    writeLimit: "visitorReport",
+    writeLimit: "report",
     maxBody: 16_384,
     session: "optional",
   },

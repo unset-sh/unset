@@ -23,7 +23,7 @@ const base = {
   opened: "7/a.1",
 };
 
-test("the plugin's frame is sandboxed and takes its source once the page is listening", async () => {
+test("the plugin's page is framed through our wrapper, once this page is listening", async () => {
   render(Page, {
     props: {
       data: base as never,
@@ -32,8 +32,7 @@ test("the plugin's frame is sandboxed and takes its source once the page is list
     },
   });
   const frame = screen.getByTitle("Hello plugin");
-  expect(frame).toHaveAttribute("sandbox", "allow-scripts");
-  await waitFor(() => expect(frame).toHaveAttribute("src", expect.stringContaining("/frame/")));
+  await waitFor(() => expect(frame).toHaveAttribute("src", `/plugins/hello/wrapper/${base.ui}`));
 });
 
 test("the page says which permissions the plugin asks for that the member has not allowed", () => {
@@ -85,7 +84,7 @@ test("options that failed to load say so with Try again, and the frame still loa
   });
   expect(screen.getByText("This plugin's options couldn't be loaded")).toBeInTheDocument();
   expect(screen.getByRole("link", { name: /Try again/ })).toHaveAttribute("href", "/plugins/hello");
-  expect(screen.getByTitle("Hello plugin")).toHaveAttribute("sandbox", "allow-scripts");
+  expect(screen.getByTitle("Hello plugin")).toBeInTheDocument();
 });
 
 test("a run the page asks for names what it was opened with, and the member is asked to reload once that changed", async () => {
@@ -115,4 +114,40 @@ test("a run the page asks for names what it was opened with, and the member is a
   expect(screen.getByText("This plugin changed.")).toBeInTheDocument();
   port?.close();
   vi.unstubAllGlobals();
+});
+
+test("another plugin's page, package or place gets a frame of its own", async () => {
+  const shown = render(Page, { props: { data: base as never, params: { name: "hello" }, form: null } });
+  let before = screen.getByTitle("Hello plugin");
+  const others = [
+    { ...base, at: "due?list=7&x=1" },
+    { ...base, ui: "b".repeat(64) },
+    { ...base, name: "other", opened: "8/b.1" },
+  ];
+  for (const other of others) {
+    await shown.rerender({ data: other as never, params: { name: other.name }, form: null });
+    expect(before.isConnected).toBe(false);
+    before = screen.getByTitle("Hello plugin");
+  }
+  await shown.rerender({ data: { ...others[0], notAllowed: ["x"] } as never, params: { name: "hello" }, form: null });
+  await waitFor(() =>
+    expect(screen.getByTitle("Hello plugin")).toHaveAttribute(
+      "src",
+      `/plugins/hello/wrapper/${base.ui}?at=due%3Flist%3D7%26x%3D1`,
+    ),
+  );
+});
+
+test("a frame is given one port, however often it loads", () => {
+  render(Page, { props: { data: base as never, params: { name: "hello" }, form: null } });
+  const frame = screen.getByTitle<HTMLIFrameElement>("Hello plugin");
+  const { contentWindow } = frame;
+  if (contentWindow === null) throw new Error("no frame");
+  const given: MessagePort[] = [];
+  contentWindow.postMessage = ((_message: unknown, _origin: string, ports: MessagePort[]) => {
+    given.push(...ports);
+  }) as typeof contentWindow.postMessage;
+  for (let load = 0; load < 3; load += 1) frame.dispatchEvent(new Event("load"));
+  expect(given).toHaveLength(1);
+  for (const port of given) port.close();
 });

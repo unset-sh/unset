@@ -26,6 +26,7 @@ const app = pgSchema("app");
 // is the domain's name, so a column that holds a DID or a seal envelope is found by type in pg_catalog.
 const did = customType<{ data: string }>({ dataType: () => "types.did" });
 const sealed = customType<{ data: string }>({ dataType: () => "types.sealed" });
+const transactionId = customType<{ data: string }>({ dataType: () => "xid8" });
 
 export const oauthState = app.table("oauth_state", {
   key: text().primaryKey(),
@@ -115,8 +116,13 @@ export const notification = app.table(
       .notNull()
       .default(sql`now()`),
     seenAt: timestamp("seen_at", { withTimezone: true, mode: "date" }),
-    /** The session whose action sent it, which neither sees nor dismisses it for its first day. */
+    /** The session whose action sent it, which does not see it for its first day and never dismisses it. */
     requesterSessionId: uuid("requester_session_id"),
+    /** The sessions that dismissed a notice about the account's security: it is gone for them and stays for the others. */
+    dismissedBy: uuid("dismissed_by")
+      .array()
+      .notNull()
+      .default(sql`'{}'`),
     /** False for a sender the member keeps off the badge: listed, never counted. */
     counted: boolean("counted").notNull().default(true),
   },
@@ -970,8 +976,8 @@ export const appviewPageChange = appview.table("page_change", {
 /**
  * Evidence packages for a known-abuse picture match (apps/api modules/image/evidence.ts), apart from member data and
  * outside account deletion. `backend` may only insert a package; nothing it runs can read one back. The
- * `evidence_reader` group opens one through `evidence.open`, which logs the access first, and packages are destroyed
- * 21 days after the police were notified unless a court order holds them longer.
+ * `evidence_reader` group asks for one with `evidence.ask`, which logs it, and reads it with `evidence.read` once that line
+ * is committed. Packages are destroyed 21 days after the police were notified unless a court order holds them longer.
  */
 const evidence = pgSchema("evidence");
 
@@ -993,7 +999,11 @@ export const evidencePackage = evidence.table(
   ],
 );
 
-/** Every opening of a package, written before it is opened. */
+/**
+ * Who asked for a package, or changed one, and why; an `open` line is committed before the package can be read. `who` is
+ * the database login, and `askedIn` the transaction that wrote the line. Where `askedIn` is null, `who` is `retention` for
+ * the sweep, or, on a line from before 2026-12-23, the name the reader gave.
+ */
 export const evidenceAccess = evidence.table(
   "access",
   {
@@ -1005,6 +1015,7 @@ export const evidenceAccess = evidence.table(
     who: text().notNull(),
     reason: text().notNull(),
     action: text().notNull(),
+    askedIn: transactionId("asked_in"),
   },
   (table) => [
     check("access_action", sql`${table.action} IN ('open', 'notified', 'held', 'dismissed', 'destroyed')`),

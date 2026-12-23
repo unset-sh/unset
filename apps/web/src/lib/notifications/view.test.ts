@@ -67,6 +67,7 @@ describe("notification view", () => {
     expect(sourceOf({ reason: "community_accepted" })).toBe("communities");
     expect(sourceOf({ reason: "sign_in" })).toBe("security");
     expect(sourceOf({ reason: "chat_key_reset" })).toBe("security");
+    expect(sourceOf({ reason: "account_deletion_requested" })).toBe("security");
     expect(sourceOf({ reason: "new_follower" })).toBe("people");
     expect(sourceOf({ reason: "friend_accepted" })).toBe("people");
     expect(sourceOf({ reason: "plugin" })).toBe("plugins");

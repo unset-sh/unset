@@ -136,6 +136,20 @@ test("an agreement that stops before the deletion is forgotten leaves them absen
   expect(await found()).toEqual(BACK);
 });
 
+test("signing in while the host of their account does not serve it makes no inbox and keeps what their audiences are owed", async () => {
+  await indexed();
+  await sql(`INSERT INTO appview.account (did, active, status) VALUES ('${member.did}', false, 'deactivated')`);
+  await app.signIn(member.did);
+  await app.agree(member.did);
+  expect((await found()).inbox).toBe(false);
+  const owed = () => sql(`SELECT count(*) FROM app.page_unpublished WHERE did = '${member.did}'`);
+  expect(await owed()).toBe("1");
+  await sql(`UPDATE appview.account SET active = true, status = 'active'`);
+  await app.signIn(member.did);
+  expect((await found()).inbox).toBe(true);
+  expect(await owed()).toBe("0");
+});
+
 test("a member who agreed to earlier terms keeps their page while the new ones wait", async () => {
   await indexed();
   await app.signIn(member.did);

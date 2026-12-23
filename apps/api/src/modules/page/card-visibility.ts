@@ -873,6 +873,8 @@ async function closeTogether(
 /** Whether only the page keeps the card from everyone: its own level, as asked for, is the page's or everyone. */
 const asOpenAsPage = (change: Narrowing): boolean =>
   change.deletes !== true && (change.ownLevel === null || change.ownLevel === "public");
+/** Whether a retry of `change` puts the card where its page is by now, which may be for more people. */
+export const followsPage = (change: Narrowing): boolean => change.withPage || asOpenAsPage(change);
 const ownLevelOf = ({ ownLevel }: Narrowing) => (ownLevel === null ? {} : { visibility: ownLevel });
 
 /**
@@ -881,15 +883,18 @@ const ownLevelOf = ({ ownLevel }: Narrowing) => (ownLevel === null ? {} : { visi
  * the page job tries again; `moved` holds the changes to fewer people that are done. A card the member is still changing
  * to a level of its own, or has two versions of, is left to that; so is one in `tried`.
  * Only a page that names its level opens any card (visibility.ts `cardsLevel`).
+ * `mayOpen` is asked before anything goes to more people; `waiting` counts what it kept back. A route has asked for an
+ * active member already.
  */
 export async function rehomeCards(
   moves: CardMoves,
   did: Did,
   tried: ReadonlySet<string> = new Set(),
-): Promise<{ readonly unmoved: number; readonly moved: readonly Narrowing[] }> {
+  mayOpen: () => Promise<boolean> = () => Promise.resolve(true),
+): Promise<{ readonly unmoved: number; readonly moved: readonly Narrowing[]; readonly waiting: number }> {
   const { stores, narrowings } = moves;
   const page = await stores.public.loadPage(did);
-  if (!page.ok) return { unmoved: 1, moved: [] };
+  if (!page.ok) return { unmoved: 1, moved: [], waiting: 0 };
   const recorded = await narrowings.of(did);
   const level = readVisibility(heldPage(did, page.value, recorded));
   const held = new Map(recorded.filter(holds).map((each) => [each.card, each]));
@@ -923,9 +928,14 @@ export async function rehomeCards(
       behind.push({ change, level: asked });
   }
   let unmoved = (open.ok ? 0 : 1) + (closed.ok ? 0 : 1);
+  let waiting = 0;
   const moved: Narrowing[] = [];
   // Nothing of theirs is left to write: the caller publishes the audiences' copies by the changes as they are now.
   for (const { change, level: now } of behind) {
+    if (!(await mayOpen())) {
+      waiting += 1;
+      continue;
+    }
     const followed = !moves.held()
       ? null
       : await narrowings.update(did, change, { level: now }).catch((error: unknown) => {
@@ -952,6 +962,10 @@ export async function rehomeCards(
     if (moves.held()) throw error;
   }
   for (const card of misplaced.values()) {
+    if (cardVisibility(level, card.visibility) === "public" && !(await mayOpen())) {
+      waiting += 1;
+      continue;
+    }
     // Once the turn is over the cards left are the page job's, which takes a turn of its own.
     const result = !moves.held()
       ? undefined
@@ -965,5 +979,5 @@ export async function rehomeCards(
     else if (!result.ok) unmoved += result.reason === "two_versions" ? 0 : 1;
     else if (result.narrowing !== undefined) moved.push(result.narrowing);
   }
-  return { unmoved, moved };
+  return { unmoved, moved, waiting };
 }

@@ -13,6 +13,8 @@ import { DISCOVERABILITY_OFF, searchPresence } from "./discoverability/discovera
 import type { DiscoverabilityPort } from "./discoverability/contracts.ts";
 import type { PublicPages } from "../../shared/authz/public-page.ts";
 import { addressIn, createVisibleCards } from "./visible-cards.ts";
+import { OPEN_SCREEN, saveScreened, type TextScreen, type Where } from "../../shared/text-safety/screen.ts";
+import { PROFILE_COLLECTION } from "../../shared/records/profile.ts";
 import { ALWAYS, fieldProblem, problem, UNTRUSTED_ORIGIN } from "../../shared/http/problem.ts";
 import { unreachable } from "../../utils/unreachable.ts";
 import { within } from "../../utils/within.ts";
@@ -54,7 +56,7 @@ export type ProfileDeps = {
   /** The member's Search and AI choices, for whether the public page may be indexed. */
   readonly discoverability: Pick<DiscoverabilityPort, "get">;
   readonly authorizer: Authorizer;
-  readonly publicPages: Pick<PublicPages, "mayOpen" | "mayRead">;
+  readonly publicPages: Pick<PublicPages, "mayOpen" | "mayRead" | "readsAs">;
   readonly members: MembersPort;
   readonly audiencePages: AudiencePagesPort;
   /**
@@ -63,6 +65,8 @@ export type ProfileDeps = {
    */
   readonly graph: Pick<GraphPort, "blocked" | "side" | "sync" | "access">;
   readonly trust: Pick<TrustPort, "newcomer">;
+  /** The automatic text checks on the name and description an edit writes (shared/text-safety). Left out, nothing is checked. */
+  readonly textScreens?: (where: Where) => TextScreen;
   /** VIEWER_PATIENCE_MS unless a test is in a hurry. */
   readonly viewerPatienceMs?: number;
 };
@@ -89,6 +93,7 @@ export function plugin({
   audiencePages,
   graph,
   trust,
+  textScreens = () => OPEN_SCREEN,
   viewerPatienceMs = VIEWER_PATIENCE_MS,
 }: ProfileDeps) {
   const visible = createVisibleCards({
@@ -106,7 +111,7 @@ export function plugin({
     .get(
       "/me/profile",
       {
-        authz: { resource: "profile", action: "read" },
+        authz: { resource: "profile", action: "read", whileInactive: "own page" },
         response: {
           200: ProfileBody,
           401: ProfileRefused[401],
@@ -169,12 +174,20 @@ export function plugin({
             "answers `conflict` and writes nothing, unless it already holds the choice. " +
             "Every other field is kept. `avatar` names a picture draft (`POST /me/images`) to show as the avatar in " +
             "every frame, sent to the caller's PDS first, or null to go back to the generated avatar. Only the " +
-            "fields the body names are judged; a stored field another app broke is kept as it is.",
+            "fields the body names are judged; a stored field another app broke is kept as it is. " +
+            "A text with an address on the known-abuse list is `content_refused`, with no field (shared/text-safety).",
           tags: ["profile"],
         },
       },
       async ({ session, body: { cid, ...edit }, status }) => {
-        const result = await profiles.edit(session.did, edit, cid);
+        const { avatar: _avatar, ...texts } = edit;
+        const result = await saveScreened(
+          textScreens({ author: session.did, repo: session.did }),
+          { collection: PROFILE_COLLECTION, rkey: "self", record: texts },
+          () => profiles.edit(session.did, edit, cid),
+          (saved) => (saved.ok ? saved.profile.cid : ""),
+        );
+        if (result === "refused") return status(400, problem(400, "content_refused"));
         if (result.ok) return result.profile;
         if (result.reason === "field_refused") return status(400, fieldProblem(400, result.code, result.field));
         if (result.reason === "avatar_refused") {
