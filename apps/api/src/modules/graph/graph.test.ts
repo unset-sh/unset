@@ -655,6 +655,51 @@ describe("blocks and mutes", () => {
     expect([...list(B, "sh.unset.space.followers")]).toEqual([]);
   });
 
+  test("a block takes the other person off every list before anyone else's server is asked anything", async () => {
+    const { graph, ports, list } = world();
+    await graph.ask(B, A, "follow");
+    await graph.ask(B, A, "friend");
+    await graph.answer(A, B, true);
+    await graph.choose(A, B, true);
+    const lists = () => ["followers", "friends", "chosen"].filter((each) => list(A, `sh.unset.space.${each}`).has(B));
+    expect(lists()).toEqual(["followers", "friends", "chosen"]);
+    const seen: string[] = [];
+    const [foreign, notices] = [ports.foreign, ports] as unknown as [
+      { put: GraphPorts["foreign"]["put"] },
+      { untell: NonNullable<GraphPorts["untell"]> },
+    ];
+    const { put } = foreign;
+    const { untell } = notices;
+    foreign.put = (...args) => {
+      seen.push(...lists());
+      return put(...args);
+    };
+    // Whom it names is looked up at their own domain.
+    notices.untell = (...args) => {
+      seen.push(...lists());
+      return untell(...args);
+    };
+    expect(await graph.block(A, B)).toEqual({ ok: true, value: { waiting: false } });
+    expect(seen).toEqual([]);
+    expect(await graph.reconcile(B)).toMatchObject({ ok: true });
+    expect(await graph.side(B, A, "follow")).toEqual({ ok: true, value: "none" });
+  });
+
+  test("a block that stopped once the follower was off the list still tells them when it is finished", async () => {
+    const { graph, ports, list } = world();
+    await graph.ask(B, A, "follow");
+    const members = ports.members as { remove: GraphPorts["members"]["remove"] };
+    const { remove } = members;
+    members.remove = async (did, type, dids) =>
+      type === "sh.unset.space.friends" ? { ok: false, failure: "pds_unreachable" } : remove(did, type, dids);
+    expect(await graph.block(A, B)).toEqual({ ok: true, value: { waiting: true } });
+    expect([...list(A, "sh.unset.space.followers")]).toEqual([]);
+    members.remove = remove;
+    expect((await graph.reconcile(A)).ok).toBe(true);
+    expect((await graph.reconcile(B)).ok).toBe(true);
+    expect(await graph.side(B, A, "follow")).toEqual({ ok: true, value: "none" });
+  });
+
   test("a block that could neither take the member off the other's followers nor tell them is finished by a retry", async () => {
     const { graph, ports, list } = world();
     await graph.ask(A, B, "follow");

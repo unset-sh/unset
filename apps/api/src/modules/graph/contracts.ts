@@ -46,7 +46,7 @@ export type Ended = {
   /** When they asked, written as records write times. */
   readonly askedAt: string;
   readonly state: EndedState;
-  /** The friendship it ends, by its request id, once that is known. */
+  /** The friendship it ends, by its request id, once that is known. For a block, whom it is still to tell (./blocks.ts). */
   readonly attempt: string | null;
   /** The record they meant, read before this was recorded; undefined when it could not be read in time. */
   readonly record: Seen | undefined;
