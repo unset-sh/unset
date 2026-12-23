@@ -336,7 +336,12 @@ describe("notification store", () => {
       });
       await switched.promise;
       const sending = insert();
-      while ((await admin("SELECT count(*) FROM pg_locks WHERE NOT granted")) === "0") await Bun.sleep(5);
+      while (
+        (await admin(
+          "SELECT count(*) FROM pg_locks JOIN pg_stat_activity USING (pid) WHERE NOT granted AND datname = current_database()",
+        )) === "0"
+      )
+        await Bun.sleep(5);
       finish.resolve();
       await removal;
       expect(await sending).toBe("denied");
@@ -370,7 +375,12 @@ describe("notification store", () => {
           `INSERT INTO app.erasure_pending (did, next_at) VALUES ('${DID}', now()) RETURNING since::text`,
         );
         const erased = createMemberRows(backend).forget({ did: DID, userId: me.userId, sessionIds: [], erasure });
-        while ((await admin("SELECT count(*) FROM pg_locks WHERE NOT granted")) === "0") await Bun.sleep(5);
+        while (
+          (await admin(
+            "SELECT count(*) FROM pg_locks JOIN pg_stat_activity USING (pid) WHERE NOT granted AND datname = current_database()",
+          )) === "0"
+        )
+          await Bun.sleep(5);
         go.resolve();
         expect(await kept).toBe("inserted");
         await erased;

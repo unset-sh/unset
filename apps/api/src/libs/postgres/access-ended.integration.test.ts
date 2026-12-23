@@ -67,7 +67,11 @@ test.each([
   const asking = createAccessEnded(slow).begin(ask());
   await wrote.promise;
   const erasing = erase(did);
-  while ((await sql("SELECT count(*) FROM pg_locks WHERE NOT granted")) === "0") {
+  while (
+    (await sql(
+      "SELECT count(*) FROM pg_locks JOIN pg_stat_activity USING (pid) WHERE NOT granted AND datname = current_database()",
+    )) === "0"
+  ) {
     if ((await sql(`SELECT count(*) FROM app.erased_member`)) === "1") break;
     await Bun.sleep(5);
   }

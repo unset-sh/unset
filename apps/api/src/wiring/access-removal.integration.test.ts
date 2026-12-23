@@ -831,7 +831,7 @@ describe("someone let in by a process that stopped before it checked", () => {
     (servers.ports as { members: typeof lists }).members = lists;
     // The dead process's lock goes with its connection.
     await sql(
-      "SELECT pg_terminate_backend(l.pid) FROM pg_locks l WHERE l.locktype = 'advisory' AND l.pid <> pg_backend_pid()",
+      "SELECT pg_terminate_backend(l.pid) FROM pg_locks l WHERE l.locktype = 'advisory' AND l.pid <> pg_backend_pid() AND database = (SELECT oid FROM pg_database WHERE datname = current_database())",
     );
   };
 
