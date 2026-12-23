@@ -7,6 +7,9 @@ import {
 import { createPool, type Pool } from "./pool.ts";
 import { silent } from "./test-log.ts";
 
+/** Where the migrations are, for a test that runs them itself. */
+export { MIGRATIONS } from "@unset-sh/db/migrate";
+
 export type TestPostgres = Postgres & {
   /** A pool on `database` as a runtime role, as its process connects; `stop` closes it. */
   readonly connectAs: (database: string, role: RuntimeRole, max?: number) => Promise<Pool>;
