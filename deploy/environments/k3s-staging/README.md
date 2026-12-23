@@ -145,6 +145,32 @@ the identity services and Traefik, the database migration, then the API and the 
 `Deployed <commit>`. When a commit changes the lexicons, it also publishes them to this environment's PDS and restarts the
 PDS, because sign-in reads the permissions there.
 
+### Keep room on the nodes
+
+Each node here has two disks: the system disk, which holds the unpacked images, and the volume disk, which holds a copy of
+every volume. Measured on one build of six images, and by removing 63 old ones from one node:
+
+| Where                      | What one commit takes                                                                      | When it goes                                  |
+| -------------------------- | ------------------------------------------------------------------------------------------ | --------------------------------------------- |
+| Volume disk, each node     | About 4 GiB while `images.sh` runs, and 12 GiB that Longhorn must still be able to promise | When the build ends                           |
+| Registry volume, each node | About 0.14 GiB, of 20                                                                      | Never: nothing deletes images there           |
+| System disk                | About 0.8 GiB on a node that runs every image, less elsewhere                              | When the kubelet clears old images, or you do |
+
+- **Keep 10 GiB of the system disk free on each node,** and look before each deployment: `df -h /`. The kubelet starts to
+  delete unused images only when the disk is 85 per cent full, and stops pods to make room when 5 per cent is left
+  (https://kubernetes.io/docs/concepts/architecture/garbage-collection/, and this cluster's own kubelet settings).
+- **Keep 12 GiB for Longhorn to promise.** It counts the full size of each volume, not what is in it, and also volumes that
+  nothing uses. With less, the builder may get no volume, and then `images.sh` gives up after five minutes. Longhorn's
+  own page shows it per node, as does `./cluster.sh kubectl -n longhorn-system get nodes.longhorn.io -o yaml`.
+
+To make room on a system disk, remove images on that node, never in the registry, so that each can be pulled again:
+
+1. Note the digests in `local/releases/` of the commit that runs and of the one you would go back to. Keep those.
+2. List this environment's images, and what containers use: `sudo crictl images --digests --no-trunc | grep /unset/` and
+   `sudo crictl ps -a`. Keep what a container uses, a finished one included.
+3. Remove the others one by one, by full name: `sudo crictl rmi localhost:30500/unset/<name>@sha256:<digest>`. Do not use
+   `--prune`: it takes the images of the way back too.
+
 ## Check it
 
 ```sh
