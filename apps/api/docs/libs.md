@@ -686,8 +686,8 @@ signatures and structure, backfills a repo when it is added and resends each eve
 
 - The index is a projection, never the truth: the PDS is. Any of it can be dropped and filled again from Tap, and no
   fact goes into `appview` that a member's repo does not hold.
-- Role `indexer` sees schema `appview` and, in `app`, only the DID column of `app.erased_member`, so an erased member's
-  records are not stored again.
+- Role `indexer` sees schema `appview` and, in `app`, only the DID column of `app.erased_member`. It may also ask
+  `app.hold_account`, so an erased member's records are not stored again.
 - An event is acknowledged only once stored. One the index can never hold (over 1.5 MiB, failing its `sh.unset.*`
   lexicon, or a collection with none) is acknowledged and logged by reason, never by content. A record refused by its
   lexicon still deletes its earlier copy; a refused main page is stored as written, since a missing page reads as

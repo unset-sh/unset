@@ -49,6 +49,7 @@ const keyring = parseKeyring(JSON.stringify({ active: "k1", keys: { k1: Buffer.a
 if (keyring === undefined) throw new Error("test keyring did not parse");
 const sealer = createSealer(keyring);
 
+type NotificationWrites = ReturnType<typeof createNotificationStore>;
 type Write = {
   readonly name: string;
   /** The table it writes to, with the column that names the member. */
@@ -268,6 +269,28 @@ describe.each(WRITES)("$name", (each) => {
     // Ending a change deletes its row, and only then leaves another.
     expect(await left(each, userId)).toBeLessThanOrEqual(expected);
     if (each.whileGoing === true) expect(await left(each, userId)).toBe(1);
+  });
+});
+
+describe("someone who deleted their account and signed up again", () => {
+  test.each([
+    ["a notification", (store: NotificationWrites, old: string) => store.insert(old, { reason: "sign_in" }, undefined)],
+    [
+      "a notification counted by what it is about",
+      (store: NotificationWrites, old: string) =>
+        store.insertUnder(old, { reason: "new_follower", about: OTHER }, 1, 24, [DID, OTHER]),
+    ],
+    [
+      "a community's notification",
+      (store: NotificationWrites, old: string) =>
+        store.insertUnder(old, { reason: "community_join_request", community: OTHER, topic: "a.test" }, 1, 24),
+    ],
+  ] as const)("gets nothing late for the user they were: %s", async (_name, write) => {
+    const old = await joined();
+    await admin(`DELETE FROM auth."user" WHERE id = '${old}'`);
+    await joined();
+    await write(createNotificationStore(backend), old);
+    expect(await admin("SELECT count(*) FROM app.notification")).toBe("0");
   });
 });
 

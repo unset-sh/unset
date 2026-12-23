@@ -552,8 +552,17 @@ which leave the session and its permission in place; then the AT Protocol grant,
 the member with it (migration 0006); the authorization facts last. Better Auth deletes the user, accounts and passkeys
 after this returns (`libs/auth/user-erasure.ts`, run from `better-auth.ts` `beforeDelete`). The rows step also
 deletes other members' follow and friend notifications about the member, whatever handle they had then, and records the DID in
-`app.erased_member`. A follow, friend, community or plugin notification written at that moment lands before the deletion or not at all: both
-take the member's `LockNamespace.memberRows` in their transaction. Once every step is done, this process drops its cached DID document and handle (others
+`app.erased_member`.
+
+`app.account_leaving` is the one place that says whose account is erased (`gone`) or being erased (`going`). A write that
+names a member asks `app.hold_account` in its own statement, or `app.hold_user` when it knows the Better Auth user. Both
+take the member's `LockNamespace.memberRows`, shared, until the transaction ends, and the rows step takes it alone. So a
+write lands before the deletion and goes with it, or is refused. A user who deleted their account and signed up again is
+another user, and `hold_user` answers `gone` for the old one. While an erasure is `going` only the index and the page's level
+are still written, since the member may come back. `late-writes.integration.test.ts` tries each write beside an erasure
+and names the tables kept clean another way.
+
+Once every step is done, this process drops its cached DID document and handle (others
 stop using theirs within `IDENTITY_CACHE_TTL_S`, and drop them within the hour). Chat deletes every key backup version before the
 Matrix user is deactivated, since the deactivation ends the sign-in that needs.
 

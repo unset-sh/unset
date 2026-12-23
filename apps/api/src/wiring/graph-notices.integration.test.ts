@@ -5,18 +5,22 @@ import { createNotifications } from "../modules/notifications/service.ts";
 import { createMemberRows } from "../libs/postgres/member-rows.ts";
 import { createNotificationStore } from "../libs/postgres/notification-store.ts";
 import type { Pool } from "../libs/postgres/pool.ts";
+import { signUp } from "../libs/postgres/test-account.ts";
 import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
 import { createLogger } from "../shared/log/index.ts";
 import { communityTell } from "./communities.ts";
 import { graphNotices } from "./graph.ts";
 
 let postgres: TestPostgres;
+let database: string;
 let backend: Pool;
 beforeAll(async () => {
   postgres = await startTestPostgres();
-  backend = await postgres.connectAs(await postgres.migratedDatabase(), "backend");
+  database = await postgres.migratedDatabase();
+  backend = await postgres.connectAs(database, "backend");
 });
 afterAll(() => postgres.stop());
+const userOf = async (did: Did) => (await signUp((text) => postgres.sql(database, text), did))[0] ?? "";
 
 test("a member who changes handle and then leaves is in nobody's notifications", async () => {
   const [leaving, staying, reader] = ["a", "b", "c"].map((letter) => `did:plc:${letter.repeat(24)}` as Did) as [
@@ -24,7 +28,7 @@ test("a member who changes handle and then leaves is in nobody's notifications",
     Did,
     Did,
   ];
-  const userId = crypto.randomUUID();
+  const userId = await userOf(reader);
   const store = createNotificationStore(backend);
   const names = new Map([
     [leaving, "first.test"],
@@ -63,7 +67,7 @@ test("a request taken back takes only that member's entry, whoever has the handl
     Did,
     Did,
   ];
-  const userId = crypto.randomUUID();
+  const userId = await userOf(reader);
   const store = createNotificationStore(backend);
   const names = new Map([[first, "shared.test"]]);
   const { tell, untell } = graphNotices({
@@ -89,8 +93,8 @@ test("a request taken back takes only that member's entry, whoever has the handl
 });
 
 test("a request taken back takes an entry from before entries named their member, by its handle", async () => {
-  const asking = `did:plc:${"g".repeat(24)}` as Did;
-  const userId = crypto.randomUUID();
+  const [asking, reader] = [`did:plc:${"g".repeat(24)}` as Did, `did:plc:${"j".repeat(24)}` as Did];
+  const userId = await userOf(reader);
   const store = createNotificationStore(backend);
   await store.insert(userId, { reason: "friend_request", topic: "old.test" }, new Date());
   await store.insert(userId, { reason: "friend_request", topic: "someone.test" }, new Date());
@@ -101,7 +105,7 @@ test("a request taken back takes an entry from before entries named their member
     settings: { choose: async () => ({ show: true, badge: true }) },
     store,
   });
-  await untell("did:plc:reader" as Did, "friend_request", asking);
+  await untell(reader, "friend_request", asking);
   const left = (await backend`SELECT topic FROM app.notification WHERE user_id = ${userId}`) as { topic: string }[];
   expect(left).toEqual([{ topic: "someone.test" }]);
 });
@@ -109,7 +113,7 @@ test("a request taken back takes an entry from before entries named their member
 test("an entry about a member is named by who has the handle now, and by the DID when nobody can tell", async () => {
   const [former, reader] = [`did:plc:${"h".repeat(24)}` as Did, `did:plc:${"i".repeat(24)}` as Did];
   const long = `did:web:${"w".repeat(60)}.unset.ac` as Did;
-  const userId = crypto.randomUUID();
+  const userId = await userOf(reader);
   const store = createNotificationStore(backend);
   let verdict: HandleVerdict = { status: "verified", handle: "wanted.unset.ac" as Handle };
   const handleOf = async () => verdict;
@@ -140,7 +144,10 @@ test("an entry about a member is named by who has the handle now, and by the DID
 
 describe("a notice held up while the member's settings are read", () => {
   const [about, reader] = [`did:plc:${"j".repeat(24)}` as Did, `did:plc:${"k".repeat(24)}` as Did];
-  const readerId = crypto.randomUUID();
+  let readerId: string;
+  beforeAll(async () => {
+    readerId = await userOf(reader);
+  });
   /** What the reader has once `meanwhile` happened between the read and the entry. */
   const after = async (meanwhile: () => Promise<unknown>) => {
     await backend`DELETE FROM app.notification WHERE user_id = ${readerId}`;
@@ -190,7 +197,10 @@ describe("a notice held up while the member's settings are read", () => {
 
 describe("a community's notice held up while the member's settings are read", () => {
   const [group, member] = [`did:plc:${"n".repeat(24)}` as Did, `did:plc:${"o".repeat(24)}` as Did];
-  const userId = crypto.randomUUID();
+  let userId: string;
+  beforeAll(async () => {
+    userId = await userOf(member);
+  });
   /** What the member has once `meanwhile` happened between the read and the entry. */
   const after = async (reason: "community_join_request" | "community_accepted", meanwhile: () => Promise<unknown>) => {
     await backend`DELETE FROM app.notification WHERE user_id = ${userId}`;
@@ -233,7 +243,7 @@ describe("a community's notice held up while the member's settings are read", ()
 
 test("an erasure waits for a notice being written, and then takes it", async () => {
   const [about, reader] = [`did:plc:${"l".repeat(24)}` as Did, `did:plc:${"m".repeat(24)}` as Did];
-  const userId = crypto.randomUUID();
+  const userId = await userOf(reader);
   const [written, go] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
   /** `backend`, whose transactions end only when told to. */
   const slow = new Proxy(backend, {

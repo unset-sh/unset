@@ -138,10 +138,11 @@ async function insertUnderIn(
           `;
   const rows = await tx<{ id: string }[]>`
           INSERT INTO app.notification (user_id, reason, topic, about, text, plugin, plugin_place, dedupe_key, counted)
-          VALUES (${userId}::uuid, ${notification.reason}, ${notification.topic ?? null}, ${aboutOf(notification)},
-                  ${notification.text ?? null},
-                  ${notification.plugin ?? null}, ${notification.place ?? null}, ${notification.dedupeKey ?? null},
-                  ${notification.counted ?? true})
+          SELECT ${userId}::uuid, ${notification.reason}::text, ${notification.topic ?? null}::text,
+                 ${aboutOf(notification)}::text, ${notification.text ?? null}::text, ${notification.plugin ?? null}::text,
+                 ${notification.place ?? null}::text, ${notification.dedupeKey ?? null}::text,
+                 ${notification.counted ?? true}::boolean
+           WHERE app.hold_user(${userId}::uuid) = 'here'
           ON CONFLICT (user_id, dedupe_key) DO NOTHING
           RETURNING id
         `;
