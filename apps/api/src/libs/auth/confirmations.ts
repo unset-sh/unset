@@ -19,6 +19,7 @@ import {
   emailCodeKey,
   FIRST_PASSKEY_SIGN_IN_S,
   keepVerification,
+  readSession,
   STEP_UP_S,
   stepUpKey,
   usedTotpKey,
@@ -58,9 +59,7 @@ type EmailCode = {
  */
 export type MethodChanges = <T>(userId: string, work: () => Promise<T>) => Promise<T>;
 
-const sessionOf = (auth: Auth, headers: Headers) =>
-  auth.api.getSession({ headers, query: { disableCookieCache: true } });
-type Found = NonNullable<Awaited<ReturnType<typeof sessionOf>>>;
+type Found = NonNullable<Awaited<ReturnType<typeof readSession>>>;
 
 const twoFactorOf = async (context: Context, userId: string) =>
   context.adapter.findOne<TwoFactorRow>({ model: "twoFactor", where: [{ field: "userId", value: userId }] });
@@ -97,7 +96,7 @@ export async function confirmationState(
   headers: Headers,
   passkeyOnly = false,
 ): Promise<{ state: StepUp; found: Found | null }> {
-  const found = await sessionOf(auth, headers);
+  const found = await readSession(auth, headers);
   if (found === null) return { state: "no_session", found };
   const context = await auth.$context;
   const has = passkeyOnly ? await hasPasskey(context, found) : await hasMethod(context, found);
@@ -130,7 +129,7 @@ export async function gatedChange<T>(
   headers: Headers,
   change: (found: Found, first: boolean) => Promise<T>,
 ): Promise<T | Gate> {
-  const found = await sessionOf(auth, headers);
+  const found = await readSession(auth, headers);
   if (found === null) return "no_session";
   return alone(found.user.id, async () => {
     const { gate, first } = await changeGateOf(auth, headers);
@@ -142,7 +141,7 @@ export async function takeConfirmation(
   auth: Auth,
   headers: Headers,
 ): Promise<"no_session" | "passkey_required" | null> {
-  const found = await sessionOf(auth, headers);
+  const found = await readSession(auth, headers);
   if (found === null) return "no_session";
   const context = await auth.$context;
   if (!(await hasMethod(context, found))) return null;
@@ -337,7 +336,7 @@ export function createConfirmations(
 
   return {
     async methods(headers) {
-      const found = await sessionOf(auth, headers);
+      const found = await readSession(auth, headers);
       if (found === null) return { ok: false, reason: "no_session" };
       const ctx = await context;
       const row = await twoFactorOf(ctx, found.user.id);
@@ -415,7 +414,7 @@ export function createConfirmations(
     // Proving the address confirms nothing: the change that started it was already gated. A code sent as the member's
     // first way to confirm expires once they have another.
     async verifyEmail(headers, code) {
-      const found = await sessionOf(auth, headers);
+      const found = await readSession(auth, headers);
       if (found === null) return "no_session";
       return alone(found.user.id, async () => {
         let proven: { email: string; first: boolean } | null = null;
@@ -428,7 +427,7 @@ export function createConfirmations(
         if (result !== "ok" || proven === null) return result === "ok" ? "code_expired" : result;
         const { email, first } = proven as { email: string; first: boolean };
         const ctx = await context;
-        if (first && (await hasMethod(ctx, (await sessionOf(auth, headers)) ?? found))) return "code_expired";
+        if (first && (await hasMethod(ctx, (await readSession(auth, headers)) ?? found))) return "code_expired";
         await ctx.internalAdapter.updateUser(found.user.id, {
           securityEmail: email,
           securityEmailVerifiedAt: new Date(),
@@ -451,7 +450,7 @@ export function createConfirmations(
     },
 
     async sendCode(headers) {
-      const found = await sessionOf(auth, headers);
+      const found = await readSession(auth, headers);
       if (found === null) return "no_session";
       const email = verifiedEmailOf(found);
       if (email === null) return "method_missing";
@@ -459,7 +458,7 @@ export function createConfirmations(
     },
 
     async confirm(headers, { method, code, chatReset }) {
-      const found = await sessionOf(auth, headers);
+      const found = await readSession(auth, headers);
       if (found === null) return "no_session";
       const ctx = await context;
       if (method === "email") {

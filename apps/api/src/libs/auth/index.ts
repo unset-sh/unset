@@ -14,7 +14,7 @@ import type { SessionSummary } from "../../modules/session/contracts.ts";
 import type { Logger } from "../../shared/log/index.ts";
 import type { StartResult } from "../atproto/oauth/grant.ts";
 import type { CompleteResult } from "./atproto-plugin.ts";
-import type { Auth } from "./better-auth.ts";
+import { type Auth, readSession } from "./better-auth.ts";
 
 export { createAuth, TELEMETRY_VARIABLES, telemetryVariablesSet } from "./better-auth.ts";
 export { createAuthDatabase } from "./database.ts";
@@ -82,7 +82,7 @@ const notFresh = (error: unknown): boolean =>
 /** The longest browser description kept: a real one is a few hundred characters at most. */
 export const USER_AGENT_MAX = 512;
 
-function viewerOf(found: NonNullable<Awaited<ReturnType<Auth["api"]["getSession"]>>>): SessionViewer | null {
+function viewerOf(found: NonNullable<Awaited<ReturnType<typeof readSession>>>): SessionViewer | null {
   const did = parseDid(found.session.did);
   const userId = found.user.id.toLowerCase();
   const sessionId = found.session.id.toLowerCase();
@@ -95,7 +95,7 @@ function viewerOf(found: NonNullable<Awaited<ReturnType<Auth["api"]["getSession"
 }
 
 /** The member and their cached email answer from a session read; null when the ids do not hold their shape. */
-function emailMemberOf(found: NonNullable<Awaited<ReturnType<Auth["api"]["getSession"]>>>): EmailMember | null {
+function emailMemberOf(found: NonNullable<Awaited<ReturnType<typeof readSession>>>): EmailMember | null {
   const viewer = viewerOf(found);
   if (viewer === null) return null;
   const { emailVerified, emailCheckedAt } = found.user;
@@ -115,13 +115,12 @@ export type SessionsOptions = {
 
 export function createSessions(auth: Auth, options: SessionsOptions): Sessions {
   // One session read per request: the authz macro's `current` and a route's own `email` share it, keyed by the
-  // request's Headers object. `disableCookieCache` keeps every read on the database, so a session ended elsewhere is
-  // seen on the next request.
-  const reads = new WeakMap<Headers, ReturnType<Auth["api"]["getSession"]>>();
+  // request's Headers object.
+  const reads = new WeakMap<Headers, ReturnType<typeof readSession>>();
   const get = (headers: Headers) => {
     const known = reads.get(headers);
     if (known !== undefined) return known;
-    const read = auth.api.getSession({ headers, query: { disableCookieCache: true } });
+    const read = readSession(auth, headers);
     reads.set(headers, read);
     return read;
   };
@@ -214,7 +213,7 @@ export function createSessions(auth: Auth, options: SessionsOptions): Sessions {
     // Better Auth's `listSessions` answers only the caller's live sessions and asks for a fresh one. Its rows carry
     // each token; none leaves this file.
     async list(headers) {
-      const me = await auth.api.getSession({ headers, query: { disableCookieCache: true } });
+      const me = await readSession(auth, headers);
       if (me === null) return { ok: false, reason: "no_session" };
       try {
         const rows = await auth.api.listSessions({ headers });
@@ -242,7 +241,7 @@ export function createSessions(auth: Auth, options: SessionsOptions): Sessions {
     // the AT Protocol grant when it is the account's last (atproto-plugin.ts `atprotoSignOut`). Another browser's is
     // never the last, since this one stays, so the grant stays too.
     async end(headers, id) {
-      const me = await auth.api.getSession({ headers, query: { disableCookieCache: true } });
+      const me = await readSession(auth, headers);
       if (me === null) return "no_session";
       if (id === me.session.id) return "current";
       try {
@@ -258,7 +257,7 @@ export function createSessions(auth: Auth, options: SessionsOptions): Sessions {
     },
 
     async endOthers(headers) {
-      const me = await auth.api.getSession({ headers, query: { disableCookieCache: true } });
+      const me = await readSession(auth, headers);
       if (me === null) return "no_session";
       const context = await auth.$context;
       const ended = (await context.internalAdapter.listSessions(me.user.id))

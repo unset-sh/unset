@@ -33,6 +33,7 @@ import { eraseMember } from "../modules/account/erasure.ts";
 import { exportMember, spacesOf } from "../modules/account/export.ts";
 import type { Localpart } from "../domains/chat/account.ts";
 import type { EmailAnswer } from "../shared/identity/email.ts";
+import { routeAuthz } from "../shared/http/route-guards.ts";
 import { type Did, IdentityError, parseDid } from "../shared/identity/index.ts";
 import { Secret } from "@unset-sh/server-kit";
 import { createChat } from "../modules/chat/service.ts";
@@ -44,6 +45,7 @@ import { createLogger } from "../shared/log/index.ts";
 import { createServer } from "../serve.ts";
 import { type Attest, cbor, der, none, selfPacked, withCertificates } from "./test-deps/attestations.ts";
 import { testDeps, WEB_ORIGIN } from "./test-deps/index.ts";
+import { sampleOf } from "./test-deps/route-samples.ts";
 
 const DID_A = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
 const DID_B = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb" as Did;
@@ -2361,4 +2363,43 @@ describe("confirmed email", () => {
   test("no session is 401", async () => {
     expect((await call("POST", "/me/email/check")).status).toBe(401);
   });
+});
+
+/** Runs `work` while this file's database takes no connection and has lost those it had, as in an outage. */
+async function whileDatabaseAway(work: () => Promise<void>): Promise<void> {
+  const reachable = (yes: boolean) => postgres.sql("postgres", `ALTER DATABASE ${database} ALLOW_CONNECTIONS ${yes}`);
+  await reachable(false);
+  try {
+    await postgres.sql(
+      "postgres",
+      `SELECT count(pg_terminate_backend(pid)) FROM pg_stat_activity WHERE datname = '${database}'`,
+    );
+    await work();
+  } finally {
+    await reachable(true);
+  }
+}
+
+test("while the database is away every route that asks who is calling says so, and the session is there again after", async () => {
+  const token = await signIn(DID_A);
+  // These are open to visitors too, and look up who is reading.
+  const read = ["GET /users/:actor/profile", "GET /users/:actor/images/:rkey/:cid", "GET /search/people"];
+  const routes = Object.entries(routeAuthz(app)).filter(
+    ([route, need]) => read.includes(route) || (need !== undefined && need !== "public"),
+  );
+  expect(routes.length).toBeGreaterThan(100);
+  await whileDatabaseAway(async () => {
+    for (const [route] of routes) {
+      const { path, init } = sampleOf(route);
+      const response = await app.handle(
+        new Request(`http://backend${path}`, { ...init, headers: { ...init.headers, ...bearer(token) } }),
+      );
+      expect({ route, status: response.status, body: await response.json() }).toEqual({
+        route,
+        status: 503,
+        body: { type: "about:blank", title: "Service Unavailable", status: 503, code: "authorization_unavailable" },
+      });
+    }
+  });
+  expect(await whoami(token)).toBe(DID_A);
 });

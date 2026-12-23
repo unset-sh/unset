@@ -13,7 +13,7 @@ import { getAuthenticatorName } from "@better-auth/passkey";
 import { APIError } from "better-auth/api";
 import type { PasskeySummary, PasskeysPort } from "../../modules/security/passkey/contracts.ts";
 import { bearsNoCertificate } from "./attestation.ts";
-import { chatResetKey, SESSION_FRESH_AGE_S, type Auth } from "./better-auth.ts";
+import { chatResetKey, readSession, SESSION_FRESH_AGE_S, type Auth } from "./better-auth.ts";
 import {
   changeGate,
   confirmationState,
@@ -72,7 +72,7 @@ export function createPasskeys(auth: Auth, alone: MethodChanges): PasskeysPort {
    * makes. `absent` when there is no session; the plugin is still asked, and its refusal stays `not_found`.
    */
   const freshness = async (headers: Headers): Promise<"fresh" | "stale" | "absent"> => {
-    const found = await auth.api.getSession({ headers, query: { disableCookieCache: true } });
+    const found = await readSession(auth, headers);
     if (found === null) return "absent";
     const createdAt = new Date(found.session.createdAt).getTime();
     if (Date.now() - createdAt >= SESSION_FRESH_AGE_S * 1000) return "stale";
@@ -117,7 +117,7 @@ export function createPasskeys(auth: Auth, alone: MethodChanges): PasskeysPort {
     // The plugin's options carry only the session's own credentials (`allowCredentials`) and the configured
     // `userVerification: "required"`. Without a passkey they would invite any discoverable one, so that is refused.
     async startAssertion(headers) {
-      const found = await auth.api.getSession({ headers, query: { disableCookieCache: true } });
+      const found = await readSession(auth, headers);
       if (found === null) return { ok: false, reason: "no_session" };
       if (((await auth.api.listPasskeys({ headers })) as Stored[]).length === 0) {
         return { ok: false, reason: "passkey_missing" };
@@ -145,7 +145,7 @@ export function createPasskeys(auth: Auth, alone: MethodChanges): PasskeysPort {
         // better-auth.ts's `afterVerification` already kept the confirmation; the chat reset is kept here.
         if (code === "UNABLE_TO_CREATE_SESSION") {
           if (chatReset !== undefined) {
-            const found = await auth.api.getSession({ headers, query: { disableCookieCache: true } });
+            const found = await readSession(auth, headers);
             if (found === null) return "no_session";
             await keepConfirmation(await auth.$context, found, chatReset, "passkey");
           }
@@ -163,7 +163,7 @@ export function createPasskeys(auth: Auth, alone: MethodChanges): PasskeysPort {
 
     // Consumed whatever it holds, so a wrong state also spends it; Better Auth drops an expired one as none.
     async takeChatReset(headers, state) {
-      const found = await auth.api.getSession({ headers, query: { disableCookieCache: true } });
+      const found = await readSession(auth, headers);
       if (found === null) return false;
       const kept = await (await auth.$context).internalAdapter.consumeVerificationValue(chatResetKey(found.session.id));
       return kept !== null && kept.value === state;

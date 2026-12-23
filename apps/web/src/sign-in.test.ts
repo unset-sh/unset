@@ -103,8 +103,8 @@ const freshState = () => ({
   callbackResult: undefined as Record<string, unknown> | undefined,
   /** When every session ends, as `/me/session` answers it: 3 days from each test. */
   expiresAt: new Date(Date.now() + 3 * 86_400_000).toISOString(),
-  /** Set to make every route answer 500, as a backend that has failed. */
-  broken: false,
+  /** Set to make every route refuse: 500 as a backend that has failed, 503 as one whose database is away. */
+  broken: false as false | 500 | 503,
   profileWriteBroken: false,
   profileReadBroken: false,
   profileWriteDropped: false,
@@ -185,7 +185,7 @@ function answer(
   body: Record<string, string>,
   query = new URLSearchParams(),
 ) {
-  if (state.broken) return problem(500, "failed");
+  if (state.broken) return problem(state.broken, state.broken === 500 ? "failed" : "authorization_unavailable");
   if (method === "GET" && path === "/auth/oauth-client-metadata") return json(200, CLIENT_METADATA);
   if (method === "POST" && path === "/auth/sign-in/atproto") {
     if (body.handle === "gone.example.com") return problem(400, "handle_not_found");
@@ -855,7 +855,7 @@ describe("public OAuth metadata", () => {
   });
 
   test("metadata_failure_is_not_a_cached_registration_or_a_login_redirect", async () => {
-    state.broken = true;
+    state.broken = 500;
     const response = await new Browser().call("/oauth-client-metadata.json");
     expect(response.status).toBe(503);
     expect(response.headers.location).toBeUndefined();
@@ -1138,7 +1138,7 @@ describe("signing in", () => {
   });
 
   test("a_backend_that_fails_says_so_and_starts_nothing", async () => {
-    state.broken = true;
+    state.broken = 500;
     const browser = new Browser();
     const answer = await browser.call("/login", { form: { handle: "alice.example.com" } });
     expect(answer.headers.location).toBe("/login?error=login.failed");
@@ -1217,13 +1217,18 @@ describe("the profile", () => {
     expect(browser.jar.has("__Host-sid")).toBe(false);
   });
 
-  test("a_backend_that_fails_is_unavailable_and_keeps_the_cookie", async () => {
-    const browser = await signedIn();
-    state.broken = true;
-    const answer = await browser.call("/settings/profile");
-    expect(answer.status).toBe(503);
-    expect(browser.jar.has("__Host-sid")).toBe(true);
-  });
+  test.each([500, 503] as const)(
+    "a_backend_that_answers_%i_is_unavailable_and_keeps_the_member_signed_in",
+    async (status) => {
+      const browser = await signedIn();
+      state.broken = status;
+      const answer = await browser.call("/settings/profile");
+      expect(answer.status).toBe(503);
+      expect(browser.jar.has("__Host-sid")).toBe(true);
+      state.broken = false;
+      expect((await browser.call("/settings/profile")).status).toBe(200);
+    },
+  );
 });
 
 describe("who sees the profile", () => {
@@ -1852,7 +1857,7 @@ describe("signing out", () => {
 
   test("a_failed_sign_out_is_a_retryable_503_and_keeps_the_cookie", async () => {
     const browser = await signedIn();
-    state.broken = true;
+    state.broken = 500;
     const answer = await browser.call("/logout", { form: {} });
     expect(answer.status).toBe(503);
     expect(answer.body).toContain("<title>This is unavailable right now. Try again soon.</title>");

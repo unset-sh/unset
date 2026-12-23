@@ -109,6 +109,9 @@ mapper in `src/shared/http/`:
   or HEAD. Other methods in this API do, including a route that declares no body schema. A response that fails
   its own schema is a server failure: `500` `failed`. The log line names the route template and the word
   `response`, and does not include the invalid value or the validator's message.
+- While the database cannot say whose session or grant it is, any route that asks answers `503`
+  `authorization_unavailable`, never `401`: the member is still signed in. A route with no other `503` does not list it,
+  and web reads it as unavailable.
 
 | Status | Meaning here                                                       | Example codes                                      |
 | ------ | ------------------------------------------------------------------ | -------------------------------------------------- |
