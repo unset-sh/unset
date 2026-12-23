@@ -5,6 +5,7 @@ import { type Ended, TO_TELL } from "./contracts.ts";
 import { within } from "../../utils/within.ts";
 import { blockEnded, DONE, madeSince, nameOf, type Finished } from "./ended.ts";
 import type { Follows } from "./follows.ts";
+import { newestOf } from "./handshake.ts";
 import { askElsewhere } from "./own-part.ts";
 import {
   ANSWER,
@@ -161,8 +162,9 @@ export function createBlocks(
   }
 
   /**
-   * A no to all `other` asked so far. It names the request they wait on, from their own record or the member's inbox:
-   * by a clock that is ahead its date may be later. With their server away it is named once it is read (`unnamed`).
+   * A no to all `other` asked so far. By a clock that is ahead a request may be dated later than now, so that one is named,
+   * from their own record or the member's inbox. Of two such the newest is, which is the only one that is read
+   * (./handshake.ts). With their server away it is named once it is read (`unnamed`).
    */
   async function answerToAll(me: Did, other: Did): Promise<Record<string, unknown>> {
     const [waiting, left] = await Promise.all([
@@ -174,20 +176,18 @@ export function createBlocks(
     ]);
     const mine = waiting.ok ? waiting.value?.value : undefined;
     const requests = [field(mine, "state") === "pending" ? mine : undefined, left.ok ? left.value : undefined];
-    const requestId = requests.map(nameOf).find((id) => id !== undefined);
     const createdAt = now();
-    const dates = requests
-      .filter((request) => nameOf(request) === undefined || nameOf(request) !== requestId)
-      .map((request) => field(request, "createdAt"))
-      .filter((at): at is string => typeof at === "string" && madeSince(at, createdAt));
+    const named = requests.filter((request) => nameOf(request) !== undefined);
+    const ahead = named.filter((request) => madeSince(field(request, "createdAt"), createdAt));
+    const requestId = nameOf(newestOf(ahead) ?? named[0]);
     return {
       $type: ANSWER,
       subject: other,
       kind: "friend",
       answer: "denied",
       createdAt,
-      // One that has no id, or lies in the inbox beside a newer one, is covered by its date.
-      until: dates.sort().at(-1) ?? createdAt,
+      // By the member's own clock: a date the other person wrote would answer what they ask from now on too.
+      until: createdAt,
       ...version(requestId),
     };
   }

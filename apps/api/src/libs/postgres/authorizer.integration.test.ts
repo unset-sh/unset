@@ -241,6 +241,7 @@ describe("a member being erased", () => {
           await resume.promise;
           return { ok: true, value: { visibility: "public" } };
         },
+        listRecords: async () => ({ ok: true, records: [] }),
         applyWrites: async () => ({ ok: false, failure: "pds_unreachable" }),
       },
       narrowings: createPageNarrowings(pool),
@@ -311,6 +312,19 @@ describe("a page held to the index", () => {
     if (page !== undefined) await index(did, page);
     await levels.closeAsIndexed(did);
     expect((await levels.held(did))?.visibility).toBe(held);
+  });
+
+  test("a page nobody has confirmed closes and never opens, and the index does not count as having it", async () => {
+    const [open, closed] = [await member("public"), await member("owner-only")];
+    const before = await countProfileLevels(pool);
+    await index(open, { visibility: "only-me" });
+    await index(closed, { visibility: "public" });
+    await admin(`UPDATE appview.record SET unconfirmed = true WHERE did IN ('${open}', '${closed}')`);
+    for (const did of [open, closed]) {
+      await levels.closeAsIndexed(did);
+      expect((await levels.held(did))?.visibility).toBe("owner-only");
+    }
+    expect((await countProfileLevels(pool)).unindexed).toBe(before.unindexed);
   });
 
   test("the page counts as unread since it was last read, not since it was held to the index", async () => {

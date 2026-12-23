@@ -2,6 +2,7 @@
 // written to their PDS and nothing of theirs is shown again, so someone back from a deletion stays closed. None of it
 // can fail the sign-in or the agreement, and only the alert is waited for.
 import type { InboxViewer } from "../modules/notifications/contracts.ts";
+import { endingChatDevices } from "../domains/chat/session-end.ts";
 import type { Sessions } from "../libs/auth/index.ts";
 import { INBOX } from "../modules/graph/graph.ts";
 import type { Did } from "../shared/identity/index.ts";
@@ -58,9 +59,21 @@ export const createSignInFollowUps = (deps: SignInFollowUps) => {
   };
 };
 
+/** `sessions` as the API's routes get them, in the app and in every test of a sign-in. */
+export const routeSessions = (
+  sessions: Sessions,
+  followUps: ReturnType<typeof createSignInFollowUps>,
+  sessionEnds: Parameters<typeof endingChatDevices>[1] | undefined,
+  log: Pick<Logger, "warn">,
+): Sessions => ({
+  ...sessions,
+  ...(sessionEnds === undefined ? {} : endingChatDevices(sessions, sessionEnds)),
+  ...withFollowUps(sessions, followUps, log),
+});
+
 /** `sessions`, whose completed sign-ins and agreements set the follow-ups going. */
 export const withFollowUps = (
-  sessions: Pick<Sessions, "complete" | "viewer" | "legal" | "acceptLegal">,
+  sessions: Pick<Sessions, "complete" | "made" | "viewer" | "acceptLegal">,
   followUps: ReturnType<typeof createSignInFollowUps>,
   log: Pick<Logger, "warn">,
 ): Pick<Sessions, "complete" | "acceptLegal"> => ({
@@ -69,12 +82,12 @@ export const withFollowUps = (
     const result = await sessions.complete(...args);
     if (!result.ok) return result;
     try {
-      const headers = new Headers({ authorization: `Bearer ${result.sessionToken}` });
-      const viewer = await sessions.viewer(headers);
-      if (viewer === null) log.warn("notification.sign_in_failed", { reason: "session" });
+      const made = await sessions.made(result.sessionToken);
+      if (made === null) log.warn("notification.sign_in_failed", { reason: "session" });
       else {
+        const { viewer, legal } = made;
         // An older version counts: the terms page asks for the new one, and their profile stays as it is meanwhile.
-        if (await sessions.legal(headers)) followUps.member(viewer.did);
+        if (legal !== null) followUps.member(viewer.did);
         if (result.reconnected) followUps.reconnected(viewer.did);
         else await followUps.signedIn(viewer, userAgent);
       }

@@ -20,6 +20,8 @@ export type AppOptions = {
   readonly cron?: string;
   /** What the scheduled run is for: `PENDING` unless given. */
   readonly sweepId?: string;
+  /** How far apart its scheduled runs are at the least. */
+  readonly apartMs?: number;
   /** Further scheduled runs. */
   readonly others?: readonly { readonly id: string; readonly cron: string }[];
   readonly concurrency?: number;
@@ -66,7 +68,12 @@ export function startApp(options: AppOptions, write: (line: string) => void) {
     run,
     once,
     // A delivery that is asked for once has no row a sweep could find.
-    sweeps: once ? [] : [{ id: sweepId, cron }, ...(options.others ?? [])],
+    sweeps: once
+      ? []
+      : [
+          { id: sweepId, cron, ...(options.apartMs === undefined ? {} : { apartMs: options.apartMs }) },
+          ...(options.others ?? []),
+        ],
     ...(options.concurrency === undefined ? {} : { concurrency: options.concurrency }),
     timeoutMs: 60_000,
     ...(attempts === undefined ? {} : { attempts }),

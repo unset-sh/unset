@@ -170,6 +170,54 @@ describe("an account its host does not serve", () => {
   });
 });
 
+describe("a page the index has and nobody has confirmed", () => {
+  const SINCE = "3n3pfgfshrz2e";
+  /** The PDS has a profile, `page`, and its repo at `rev`. */
+  const reader = (page: unknown, rev: string | null) => {
+    const fetch: Fetch = async (input) => {
+      const url = new URL(input instanceof Request ? input.url : String(input));
+      if (url.host === "plc.test") return Response.json(DOC);
+      if (url.pathname.endsWith("getLatestCommit"))
+        return rev === null
+          ? new Response("", { status: 503 })
+          : Response.json({ cid: "bafyreig5deljnyk6f3rjgqinajcuyx4umgrcjhponvl4oxzgj2xlqorxqi", rev });
+      const collection = url.searchParams.get("collection");
+      const value = collection === "sh.unset.actor.page" ? page : undefined;
+      return value === undefined
+        ? Response.json({ error: "RecordNotFound", message: "no record" }, { status: 400 })
+        : Response.json({ uri: `at://${DID}/${collection}/self`, value });
+    };
+    const index: AppviewIndex = {
+      ...indexOf({}, "active"),
+      read: async (_did, collection) =>
+        collection === "sh.unset.actor.profile"
+          ? { state: "found", cid: "bafy", rev: SINCE, value: { displayName: "Ada" } }
+          : { state: "missing", ...(collection === "sh.unset.actor.page" ? { since: SINCE } : {}) },
+    };
+    return createPublicProfiles({ fetch, identity: identityOver({ fetch }), index });
+  };
+  const older = "3n3pfgfshrz2d";
+
+  test.each([
+    { has: "none", page: undefined },
+    { has: "one for everyone", page: { cards: [], visibility: "public" } },
+  ])("is not open by an older state of the PDS, which has $has", async ({ page }) => {
+    for (const rev of [older, null]) {
+      const profiles = reader(page, rev);
+      expect(await profiles.read(DID)).toEqual({ ok: false, reason: "unavailable" });
+      expect(await profiles.pageVisibility(DID)).toBeUndefined();
+      expect(await profiles.shownLevel(DID, "")).toBeUndefined();
+    }
+  });
+
+  test("is as the PDS has it once that is not behind, and to its owner always", async () => {
+    expect(await reader(undefined, SINCE).read(DID)).toMatchObject({ ok: true, visibility: "public", noPage: true });
+    const closed = { cards: [], visibility: "owner-only" };
+    expect(await reader(closed, SINCE).pageVisibility(DID)).toBe("owner-only");
+    expect(await reader(closed, older).read(DID, DID)).toMatchObject({ ok: true, visibility: "owner-only" });
+  });
+});
+
 describe("the member's look", () => {
   /** The index holds `indexed`; the PDS answers each getRecord with `pds(collection)`. */
   const reader = (indexed: Record<string, unknown>, pds: (collection: string) => Response) => {

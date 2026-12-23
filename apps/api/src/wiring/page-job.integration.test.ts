@@ -26,6 +26,7 @@ import { createAppviewIndex } from "../libs/postgres/appview-index.ts";
 import { createIndexWriter } from "../libs/postgres/appview-ingest.ts";
 import { createErasedMembers } from "../libs/postgres/erased-members.ts";
 import { eraseRows } from "../libs/postgres/test-erasure.ts";
+import { createComparisonDue } from "../libs/postgres/comparison-due.ts";
 import { createLeftRepos } from "../libs/postgres/left-repos.ts";
 import { createPageChanges } from "../libs/postgres/page-changes.ts";
 import { createPageNarrowings } from "../libs/postgres/page-narrowings.ts";
@@ -236,7 +237,9 @@ function pageCardsOn(on: Pool, call: ReturnType<typeof callsTo>, levelTimes?: Le
       },
       levelTimes,
     } as unknown as Parameters<typeof wirePageCards>[0],
-    { libraryImages: { read: none }, privateImages: { read: none } } as unknown as Parameters<typeof wirePageCards>[1],
+    { libraryImages: { readStored: none }, privateImages: { read: none } } as unknown as Parameters<
+      typeof wirePageCards
+    >[1],
   );
 }
 
@@ -878,7 +881,9 @@ test.each(["in", "out"])(
     const compare = createIndexComparison({
       log,
       writer: createIndexWriter(indexerPool),
+      due: createComparisonDue(indexerPool),
       left: createLeftRepos(indexerPool),
+      isOurs: async () => true,
       publicRepos: { fetch: (input, init) => fetch(input, init), pdsOf: async () => new URL(pds.url) },
       doubt: createPageChanges(pool).doubt,
     });

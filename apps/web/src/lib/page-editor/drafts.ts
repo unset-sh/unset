@@ -30,6 +30,11 @@ export type Draft = {
   card: OwnedBody;
   opened: string;
   text: string;
+  /**
+   * The version (CID) of each picture the card's text ever listed here, by address: the text names no version, and a
+   * save may put back only the one the member had.
+   */
+  pictures: Readonly<Record<string, string>>;
   content: ItemContent | null;
   openedLayout: CardLayout | null;
   layout: CardLayout | null;
@@ -47,6 +52,8 @@ export type Draft = {
 /** The limits of the draft's card: its kind's, or the loosest for a card of a kind this version does not know. */
 export const rulesOf = (draft: Draft): CardRules => rulesOfKind(draft.card.kind);
 
+export type PictureVersion = { readonly uri: string; readonly cid: string };
+
 /** What a save sends for one draft (`id` is the draft's): an edit, a content entry, a restyle, a place or a delete. */
 export type Sent =
   | {
@@ -56,6 +63,8 @@ export type Sent =
       /** The record key a new card is made with. */
       readonly key?: string;
       readonly text: string;
+      /** The versions of the pictures the text shows. */
+      readonly pictures?: readonly PictureVersion[];
       readonly layout?: CardLayout;
       readonly from?: readonly (CardLayout | null)[];
       readonly surface?: Surface;
@@ -114,6 +123,9 @@ export function openedDraft({
     card,
     opened: text,
     text,
+    pictures: Object.fromEntries(
+      (card.kind === "text" ? (card.images ?? []) : []).map(({ image }) => [image.uri, image.cid]),
+    ),
     content: contentOf(card),
     openedLayout: layout,
     layout,
@@ -124,6 +136,30 @@ export function openedDraft({
     surface,
     deleted: false,
   };
+}
+
+/** `read`, the card as it was read again, in the place of `draft`, whose words may still be put back. */
+const readAgain = (draft: Draft, read: Draft): Draft => ({
+  ...read,
+  id: draft.id,
+  pictures: { ...draft.pictures, ...read.pictures },
+});
+
+/** The most pictures a text may show (sh.unset.md.defs#document `images`). */
+const MOST_PICTURES = 100;
+
+/**
+ * The version of each picture `words` may show: the one `draft` had, else the one that the other drafts had, as words are
+ * moved between cards. One that they had different versions of is left out, and the save then refuses it.
+ */
+function versionsIn(words: string, draft: Draft, drafts: readonly Draft[]): { pictures?: PictureVersion[] } {
+  const known = new Map<string, string | null>();
+  for (const other of drafts)
+    for (const [uri, cid] of Object.entries(other.pictures))
+      known.set(uri, (known.get(uri) ?? cid) === cid && known.get(uri) !== null ? cid : null);
+  for (const [uri, cid] of Object.entries(draft.pictures)) known.set(uri, cid);
+  const pictures = [...known].flatMap(([uri, cid]) => (cid !== null && words.includes(uri) ? [{ uri, cid }] : []));
+  return pictures.length === 0 ? {} : { pictures: pictures.slice(0, MOST_PICTURES) };
 }
 
 /**
@@ -303,7 +339,9 @@ export function toSend(
     const words = sentText(draft.text);
     const reworded = rkey === "" || words !== draft.opened || (was !== undefined && "text" in was);
     if (draft.card.kind === "text" && words.trim() !== "" && reworded) {
-      sent.push({ id, rkey, cid, ...named, text: words, ...layout, ...(restyled ? { surface: draft.surface } : {}) });
+      const versions = versionsIn(words, draft, drafts);
+      const surface = restyled ? { surface: draft.surface } : {};
+      sent.push({ id, rkey, cid, ...named, text: words, ...versions, ...layout, ...surface });
     } else if (rkey === "" && draft.content !== null && !unfinished(draft) && !emptyPictures(draft)) {
       sent.push({ id, rkey, cid, ...named, content: draft.content, ...layout, surface: draft.surface });
     } else if (
@@ -398,17 +436,19 @@ export function draftsAfterReload(cards: readonly OwnedCard[], drafts: readonly 
       ? []
       : drafts.map((draft) => {
           const card = draft.rkey === "" || edited(draft) ? undefined : byRkey.get(draft.rkey);
-          return card === undefined ? draft : { ...openedDraft(card), id: draft.id };
+          return card === undefined ? draft : readAgain(draft, openedDraft(card));
         });
   return [...kept, ...cards.filter((card) => !held.has(card.rkey)).map(openedDraft)];
 }
 
-/** The drafts with each saved card's own level as the page was just read, whatever else of it the draft edits. */
+/** The drafts with each saved card's own level, and whether it is still moving there, as the page was just read. */
 export function draftsAtLevels(cards: readonly OwnedCard[], drafts: readonly Draft[]): Draft[] {
   const byRkey = new Map(cards.map((card) => [card.rkey, card]));
   return drafts.map((draft) => {
     const card = byRkey.get(draft.rkey);
-    return card === undefined ? draft : { ...draft, visibility: card.visibility ?? null };
+    if (card === undefined) return draft;
+    const moved = draft.unfinished === "moving" && card.unfinished === undefined;
+    return { ...draft, visibility: card.visibility ?? null, ...(moved ? { unfinished: null, deleting: false } : {}) };
   });
 }
 
@@ -490,7 +530,8 @@ function adopted(
       : "content" in sent
         ? content?.holds === true && read.openedSurface === (sent.surface ?? draft.openedSurface)
         : "restyle" in sent && read.openedSurface === sent.surface && heldOf(read.card) === heldOf(draft.card);
-  const opened = { card: read.card, opened: read.opened, openedSurface: read.openedSurface };
+  const { pictures } = readAgain(draft, read);
+  const opened = { card: read.card, opened: read.opened, openedSurface: read.openedSurface, pictures };
   if (written && card.cid !== draft.cid) {
     next = { ...next, cid: read.cid, ...opened };
     // The next save sends the library image, so it never publishes the draft a second time.
@@ -551,13 +592,14 @@ export function draftsAfterSave(
         if (draft.deleted || cleared(draft)) return [];
         // Its own level is gone with it (card-readers.svelte.ts keeps whom its words were for).
         const remade = { layout: draft.layout, surface: draft.surface };
-        if (draft.card.kind === "text") return [{ ...newDraft(draft.id), text: draft.text, ...remade }];
+        if (draft.card.kind === "text")
+          return [{ ...newDraft(draft.id), text: draft.text, pictures: draft.pictures, ...remade }];
         if (draft.card.kind === "unknown" || draft.content === null) return [];
         return [{ ...newDraft(draft.id, draft.card.kind), content: draft.content, ...remade }];
       }
       const card = byRkey.get(draft.rkey);
       if (card === undefined) return [draft];
-      const follow = (read: OwnedCard): Draft => ({ ...openedDraft(read), id: draft.id });
+      const follow = (read: OwnedCard): Draft => readAgain(draft, openedDraft(read));
       if (what === undefined || "delete" in what) return [edited(draft) ? draft : follow(card)];
       if (!edited(draft) && !putBack(draft, what)) return [follow(card)];
       const result = resultOf(draft);
@@ -605,6 +647,7 @@ function createdDraft(draft: Draft, card: OwnedCard): Draft {
     cid: read.cid,
     card: read.card,
     opened: read.opened,
+    pictures: readAgain(draft, read).pictures,
     openedLayout: read.openedLayout,
     openedSurface: read.openedSurface,
     visibility: read.visibility,

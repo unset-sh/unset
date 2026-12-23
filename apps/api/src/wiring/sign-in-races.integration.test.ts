@@ -237,14 +237,63 @@ describe("a grant its server did not end at the last sign-out", () => {
     await api.signOut(token(await api.finish(await api.start())));
     const [last] = (await sql("SELECT id FROM app.replaced_grant")).split("\n");
     // The fifty are older and do not open, which fails as a dead server does.
-    await sql(`INSERT INTO app.replaced_grant (id, did, jwe, replaced_at)
-      SELECT gen_random_uuid(), did, jwe, replaced_at - interval '1 hour' FROM app.replaced_grant, generate_series(1, 50)`);
+    await sql(`INSERT INTO app.replaced_grant (id, did, jwe, server, replaced_at)
+      SELECT gen_random_uuid(), did, jwe, server, replaced_at - interval '1 hour' FROM app.replaced_grant, generate_series(1, 50)`);
     server.refuseRevoke = false;
     expect(await api.cleanUp()).toBe(0);
     expect([await api.cleanUp(), await count(`app.replaced_grant WHERE id = '${last}'`), revoked()]).toEqual([
       1,
       0,
       ["1"],
+    ]);
+  });
+
+  test.each([
+    [
+      "one server with many accounts",
+      "'did:plc:' || translate(lpad(i::text, 24, '0'), '0189', 'abcd')",
+      "'https://b.example'",
+    ],
+    ["one account at the same server", "'did:plc:bbbbbbbbbbbbbbbbbbbbbbbb'", "server"],
+  ])(
+    "does not keep others from their turn: 200 older ones of %s, and the only one of another ends in the first pass",
+    async (_whose, did, at) => {
+      const api = await replica();
+      server.refuseRevoke = true;
+      await api.signOut(token(await api.finish(await api.start())));
+      await sql(`INSERT INTO app.replaced_grant (id, did, jwe, server, replaced_at)
+      SELECT gen_random_uuid(), ${did}, jwe, ${at}, replaced_at - interval '1 hour' FROM app.replaced_grant, generate_series(1, 200) i`);
+      server.refuseRevoke = false;
+      expect([await api.cleanUp(), revoked()]).toEqual([1, ["1"]]);
+      // The rest of the pass is not left unused.
+      expect(await count("app.replaced_grant WHERE tried_at IS NOT NULL")).toBe(49);
+    },
+  );
+
+  test("waits with four others at most: the oldest is forgotten when a sixth comes, and the log counts it", async () => {
+    const api = await replica();
+    server.refuseRevoke = true;
+    const forgotten = () =>
+      lines
+        .map((line) => JSON.parse(line) as { event: string; count?: number })
+        .filter(({ event }) => event === "oauth.grants_given_up")
+        .map(({ count: many }) => many);
+    for (let each = 0; each < 5; each += 1) await api.signOut(token(await api.finish(await api.start())));
+    expect([await waiting(), forgotten()]).toEqual([5, []]);
+    const [oldest] = (await sql("SELECT id FROM app.replaced_grant ORDER BY replaced_at LIMIT 1")).split("\n");
+    // By a sign-out, and by a sign-in over the one in use.
+    token(await api.finish(await api.start()));
+    token(await api.finish(await api.start()));
+    expect([await waiting(), forgotten(), await count(`app.replaced_grant WHERE id = '${oldest}'`)]).toEqual([
+      5,
+      [1],
+      0,
+    ]);
+    server.refuseRevoke = false;
+    expect([await api.cleanUp(), revoked().toSorted(), await api.works()]).toEqual([
+      5,
+      ["2", "3", "4", "5", "6"],
+      "ok",
     ]);
   });
 

@@ -291,3 +291,26 @@ and the older one offers no plugin:
   release, then deploy it. On the way forward stop the older `api` first as well.
 
 Once a build with the rule runs again, the approvals and switches made before hold again by themselves.
+
+### An API that does not know unconfirmed records
+
+The indexer marks a record that may be deleted as `unconfirmed`, and every read of the index leaves it out
+([libs.md](../apps/api/docs/libs.md)). An API built before that does not know the mark and shows the record. So no such
+API may run beside an indexer that marks, nor find a marked row. A deployment starts the API and the indexer in no
+certain order, so do this by hand:
+
+- **Forwards:** stop the API and wait until it is gone, then deploy.
+- **Back:** stop the API and the indexer and wait until both are gone. Delete the marked rows as `migrator`, the owner of the
+  index, and only then deploy the older release:
+
+  ```sql
+  DELETE FROM appview.record WHERE unconfirmed;
+  ```
+
+  The older indexer has no such rule: what Tap sends it late is shown again.
+
+On K3s stop them with `./cluster.sh kubectl -n unset delete deployment/api deployment/indexer --cascade=foreground --wait`
+(the first alone on the way forward). `deploy.sh` stops the API by itself only when its plugins or locks are of another
+kind, and never the indexer. On Compose stop the services `api` and `indexer`.
+
+A new system starts with an empty index and this release, so there is nothing from an earlier one to mark or to repair.

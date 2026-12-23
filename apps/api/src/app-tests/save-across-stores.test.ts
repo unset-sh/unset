@@ -50,13 +50,16 @@ function world() {
     active: () => Promise.resolve(true),
     unpublished: {
       expect: async () => (owed = `v${(version += 1)}`),
-      owed: async () => owed,
+      owed: async () => (owed === null ? null : { version: owed, waits: false }),
+      wait: async () => undefined,
       clear: async (_did, ended) => {
         if (owed === ended) owed = null;
       },
       forget: async () => undefined,
     },
     withdraw: (did) => withdrawAudience(did, audiences),
+    moveLoose: async () => "done",
+    hasLoose: async () => false,
     publish: (did) =>
       publishPage(did, {
         pages: { cardsLevel: async () => "public" },

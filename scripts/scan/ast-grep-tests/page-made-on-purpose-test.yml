@@ -1,0 +1,11 @@
+id: page-made-on-purpose
+valid:
+  - 'const write = { op: "update", collection: PAGE_COLLECTION, rkey: MAIN_PAGE, record };'
+  - 'const write = { op: "delete", collection: PAGE_COLLECTION, rkey: MAIN_PAGE };'
+  - 'const write = { op: "create", collection: CARD_COLLECTION, rkey, record };'
+  - "await loadRecord(call, context, did, { collection: PAGE_COLLECTION, rkey: MAIN_PAGE });"
+  - 'const pageWrite = (side, record) => ({ op: side.page === null ? "create" : "update", collection: PAGE_COLLECTION, record });'
+invalid:
+  - 'const write = { op: "create", collection: PAGE_COLLECTION, rkey: MAIN_PAGE, record };'
+  - "const write = { op, collection: PAGE_COLLECTION, rkey: MAIN_PAGE, record };"
+  - 'commit(repo, [{ op: page === null ? "create" : "update", collection: PAGE_COLLECTION, rkey: MAIN_PAGE, record }]);'

@@ -116,6 +116,7 @@ function decoderOf(contentType: string, bytes: Uint8Array): TextDecoder {
 
 export function createLinkPreview(options: {
   readonly guard: NetGuard;
+  /** For the page and its picture together. */
   readonly timeoutMs: number;
   readonly pageBytes: number;
   readonly pictureBytes: number;
@@ -128,13 +129,13 @@ export function createLinkPreview(options: {
     };
   };
 
-  async function picture(url: string, signal: AbortSignal) {
+  async function picture(url: string, signal: AbortSignal, timeoutMs: number) {
     try {
       const response = await options.guard.request(pictureSource, {
         url,
         headers: { accept: PICTURE_TYPES.join(", ") },
         accept: PICTURE_TYPES,
-        timeoutMs: options.timeoutMs,
+        timeoutMs,
         maxBytes: options.pictureBytes,
         signal,
         redirects: REDIRECTS,
@@ -152,6 +153,7 @@ export function createLinkPreview(options: {
   }
 
   return async (uri, signal) => {
+    const end = performance.now() + options.timeoutMs;
     try {
       const response = await options.guard.request(linkPage, {
         url: uri,
@@ -169,7 +171,10 @@ export function createLinkPreview(options: {
         };
       const html = decoderOf(response.headers.get("content-type") ?? "", response.body).decode(response.body);
       const { picture: address, pictureAlt, ...found } = previewOf(await pageTags(html), uri);
-      const drawn = address === undefined ? undefined : await picture(address, signal);
+      const drawn =
+        address === undefined
+          ? undefined
+          : await picture(address, signal, Math.max(1, Math.ceil(end - performance.now())));
       const withAlt = drawn === undefined || pictureAlt === undefined ? drawn : { ...drawn, alt: pictureAlt };
       return {
         ok: true,

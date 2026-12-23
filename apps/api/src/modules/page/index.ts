@@ -11,6 +11,7 @@ import {
   moveInside,
   pictureFiles,
   rehomeCards,
+  undecidedCards,
   chooseCardVisibility,
 } from "./card-visibility.ts";
 import { heldFor, type Narrowings, pictureRow, type ShownLevel, stricter } from "../../shared/documents/narrowing.ts";
@@ -83,6 +84,8 @@ export type PageDeps = {
     readonly withdraw: (did: Did) => Promise<boolean>;
     /** Records that a change needing no withdrawal owes them a publication; false when it must not be made. */
     readonly expect: (did: Did) => Promise<boolean>;
+    /** Whether pictures a change took off the last public card can still be public (copies.ts). */
+    readonly picturesPublic: (did: Did) => Promise<boolean>;
     /**
      * The owner's page lease, which every write to the page needs; held across withdrawal, source mutation and
      * publication. Throws when the page stays busy (shared/busy.ts), which the server answers with 503 `busy`. It
@@ -104,7 +107,7 @@ export type PageDeps = {
     readonly held: () => boolean;
   };
   /** A card's pictures move with it between the repo and the space, read from wherever they are now. */
-  readonly libraryImages: Pick<LibraryImagesPort, "read">;
+  readonly libraryImages: Pick<LibraryImagesPort, "readStored">;
   readonly privateImages: PrivateImagesPort;
   /** A picture deleted while it is the avatar takes the avatar back to the generated one first. */
   readonly dropAvatar: PictureDeletion["dropAvatar"];
@@ -151,13 +154,16 @@ export function plugin({
 }: PageDeps) {
   const moves: CardMoves = {
     stores: { public: cards, private: privateCards },
-    files: pictureFiles({ public: libraryImages.read, private: privateImages.read }),
+    files: pictureFiles({ public: libraryImages.readStored, private: privateImages.read }),
     narrowings,
     shownLevel,
     withdraw: audiences.withdraw,
+    expect: audiences.expect,
     now: () => new Date().toISOString(),
     held: audiences.held,
   };
+  /** What every answer about the caller's cards says of pictures that are still public without one. */
+  const pictures = async (did: Did) => ((await audiences.picturesPublic(did)) ? { picturesPublic: true as const } : {});
   return new Elysia({ name: "page" })
     .use(authz({ sessions, authorizer }))
     .get(
@@ -181,7 +187,11 @@ export function plugin({
             "a card others are already kept from while its move is written (`moving`), or until the caller chooses " +
             "(`conflict`); `deleting` says that the change is a deletion. `versions` holds the public copy of a card whose private one differs; " +
             "`PUT /me/page/cards/:rkey/visibility` with `keep` ends that. No card is left out because it is being moved: " +
-            "when that cannot be told the answer is `busy` (503). `scope_missing` (403): the sign-in has no permission for " +
+            "when that cannot be told the answer is `busy` (503). `noPage`: the caller has no page yet, and their first save " +
+            "says so with `firstPage`. `pageGone`: the page is missing though the caller had one or chose who sees it, and nothing can be " +
+            "saved to it until they choose who sees it. `picturesPublic`: pictures that no public card shows any more can " +
+            "still be opened by anyone, until the server has made them private; every change to the cards or who sees " +
+            "them says so too. `scope_missing` (403): the sign-in has no permission for " +
             "the caller's private cards, so they cannot be listed; sign in again.",
           tags: ["page"],
         },
@@ -190,7 +200,7 @@ export function plugin({
         const owned = await readOwnedPages({ public: cards, private: privateCards, narrowings }, session.did);
         if (owned === "busy") return status(503, problem(503, "busy"));
         if (owned === "late") return status(503, problem(503, "pds_unreachable"));
-        const { open: read, closed: spaceRead, changes: unfinished } = owned;
+        const { open: read, closed: spaceRead, changes: unfinished, noPage, pageGone } = owned;
         // A sign-in without the space permission cannot tell whether an earlier one left private cards there, so it gets
         // no list without them: the member signs in again.
         const result = read.ok ? spaceRead : read;
@@ -221,6 +231,9 @@ export function plugin({
               own,
             ).map(marked),
             ...(versions.length === 0 ? {} : { versions: versions.map(marked) }),
+            ...(noPage ? { noPage: true as const } : {}),
+            ...(pageGone ? { pageGone: true as const } : {}),
+            ...(await pictures(session.did)),
           };
         }
         if (result.ok) return status(502, problem(502, "failed"));
@@ -294,12 +307,17 @@ export function plugin({
             const published = await audiences.publish(did);
             if (published) {
               if (result.narrowing !== undefined) await landed(narrowings, did, [result.narrowing]);
-              return { cid: result.cid, ...level };
+              return { cid: result.cid, ...level, ...(await pictures(did)) };
             }
             const late = result.narrowing === undefined;
             if (late && !(await audiences.expect(did))) return status(503, problem(503, "pds_unreachable"));
             await pageChanges.enqueue(did);
-            return { cid: result.cid, ...level, ...(late ? { late } : { unfinished: "moving" as const }) };
+            return {
+              cid: result.cid,
+              ...level,
+              ...(late ? { late } : { unfinished: "moving" as const }),
+              ...(await pictures(did)),
+            };
           }
           const { reason } = result;
           // Others are held to it already and the page job finishes it; a dead grant needs the member first.
@@ -354,7 +372,9 @@ export function plugin({
           description:
             "One com.atproto.repo.applyWrites commit of the records that changed, swapped on the repo commit read " +
             "before them, so a write in between refuses it. Each named card's stored CID must still be the one the " +
-            "editor opened. A text or `surface` change updates that markdown card. `delete: true` deletes a " +
+            "editor opened. A text or `surface` change updates that markdown card; a picture its " +
+            "words show is one it lists or another of the caller's own (`image_address` otherwise). A picture of theirs that is in " +
+            "their other store is copied, as one chosen from their pictures is. `delete: true` deletes a " +
             "card of any kind and removes its page entries; nobody else sees it from the request on, and when the " +
             "deletion does not finish it is in `undeleted`: the server tries again (`again`), or, after a refusal, the " +
             "caller deletes it again or chooses who sees it. `place: true`, with a rkey, CID and an optional " +
@@ -370,7 +390,8 @@ export function plugin({
             "The record's other fields, the " +
             "content's other keys and contact buttons of a kind this version does not know are kept, the buttons " +
             "after the written ones. Its kind must be the stored card's (`kind_mismatch`). An image use names a " +
-            "library image already on the card (`image_new` otherwise), or a draft from `POST /me/images` as " +
+            "library image already on the card or another of the caller's own (`image_new` otherwise), or a draft " +
+            "from `POST /me/images` as " +
             "`{draft, alt, crop?}`: the save sends the draft's file to the caller's PDS and creates its library " +
             "image (sh.unset.embed.image) in the same commit as the card, one image per draft however often it is " +
             "used. A draft that expired or is not the caller's is `image_draft_missing`; a draft store that does not " +
@@ -388,7 +409,7 @@ export function plugin({
             "commit; a page that cannot list it refuses it (`page_full`, `page_invalid`). Its `key`, a TID the editor " +
             "chose, is the new record's key, so a create sent again after a lost answer cannot make the card twice: a " +
             "key that already holds a card, in the repo or the personal space, is a conflict and that card is left as " +
-            "it is. Without one the API picks the key. An entry with `text` or `content` says in `audience` whom its " +
+            "it is. An entry with `text` or `content` says in `audience` whom its " +
             "editor showed as reading it: the card's own level, else the page's. When more people would read it now, " +
             "nothing of that entry is written, its pictures included, and it is `audience_widened`; fewer is no " +
             "refusal, and no `audience` counts as only the caller. The page is rewritten only " +
@@ -396,8 +417,10 @@ export function plugin({
             "go last), `layout` replaces an entry's layout (`null` removes it, absent keeps it), and every entry the " +
             "request does not name keeps its place and fields. An entry that changes a stored card's layout lists in " +
             "`from` where its editor may find the card (`null`: no layout); a card found anywhere else but the new " +
-            "place is a conflict, and nothing of that entry is written. A card both edited and deleted, or named twice, or a `key` on a stored one, is a " +
-            "400. Empty text is refused and omitted. A missing card is a conflict and is not created. Every entry " +
+            "place is a conflict, and nothing of that entry is written. A card both edited and deleted, or named twice, a `key` on a stored one, or a new one without it, is a " +
+            "400. Without a page only a save with `firstPage: true` makes one, from an editor that `GET` told `noPage`; any " +
+            "other entry but a delete is then a conflict, as a new card with `firstPage` is once there is a page. " +
+            "Empty text is refused and omitted. A missing card is a conflict and is not created. Every entry " +
             "carries the draft's index, and a new card's rkey stays empty until saved. A " +
             "commit that may have landed (a timeout, a server error, an unreadable answer) is reported as conflicts, so the editor " +
             "reloads rather than creating cards twice; when a new card's `key` is then read and holds no card, none of " +
@@ -410,7 +433,8 @@ export function plugin({
         audiences.run(session.did, async () => {
           if (!namesEachCardOnce(body.documents)) return status(400, problem(400, "invalid_request"));
           // A card the member deletes is gone for everyone else from here on, whatever the PDS answers and when.
-          const deletes = await holdDeletes(narrowings, session.did, body.documents);
+          const deletes = await holdDeletes({ ...moves.stores, narrowings }, session.did, body.documents);
+          if (deletes === undefined) return status(503, problem(503, "busy"));
           // Existing content and deletions can revoke readable data; layout-only saves need no withdrawal.
           const changesContent = body.documents.some((document) => document.rkey !== "" && !("place" in document));
           if (!(await (changesContent ? audiences.withdraw : audiences.expect)(session.did))) {
@@ -431,6 +455,7 @@ export function plugin({
                 await pageChanges.enqueue(did);
                 return moveInside(moves, did, rkey, cid);
               },
+              readPicture: (...asked) => moves.files.read(...asked),
             },
             session.did,
             body.documents,
@@ -441,6 +466,7 @@ export function plugin({
               private: textScreens({ author: session.did, space: "the author's personal space" }),
             },
             deletes,
+            body.firstPage === true,
           );
           // A card deleted while it was being moved out of the public repo leaves nothing there.
           for (const { rkey } of result.deleted) if (!(await dropLeftCopy(moves, session.did, rkey))) break;
@@ -449,11 +475,15 @@ export function plugin({
           const left = asked.size === 0 ? [] : await narrowings.of(session.did);
           const undeleted = body.documents.flatMap(({ rkey }, index) => {
             const change = asked.has(rkey) ? heldFor(left, rkey) : undefined;
-            return change?.deletes === true ? [{ rkey, index, again: change.state === "moving" }] : [];
+            // `settling`: there is no card any more, or never was one.
+            return change?.deletes === true && change.state !== "settling"
+              ? [{ rkey, index, again: change.state === "moving" }]
+              : [];
           });
           return {
             ...savedBody(published ? result : { ...result, stopped: result.stopped ?? "pds_unreachable" }),
             ...(undeleted.length === 0 ? {} : { undeleted }),
+            ...(await pictures(session.did)),
           };
         }),
     )
@@ -474,15 +504,18 @@ export function plugin({
           description:
             "Read from the caller's main page, their `sh.unset.actor.page/self` record. No page, or no " +
             "`visibility` on it, is `public`; a level this version does not know is `owner-only`. While a change to " +
-            "fewer people is `unfinished`, the level it asked for.",
+            "fewer people is `unfinished`, the level it asked for. `undecided` counts the cards that wait for the " +
+            "caller's choice while the public repo still has a copy of them.",
           tags: ["page"],
         },
       },
       async ({ session, status }) => {
         const result = await pages.get(session.did);
         if (result.ok) {
+          const undecided = await undecidedCards(moves, session.did);
           return {
             visibility: result.visibility,
+            ...(undecided === 0 ? {} : { undecided }),
             ...(result.chosen === undefined ? {} : { chosen: result.chosen }),
             ...(result.unfinished === undefined ? {} : { unfinished: result.unfinished }),
           };
@@ -526,7 +559,8 @@ export function plugin({
             "compare-and-swap on the CID it read (`conflict` when it changed in between), and records the level " +
             "with the authorizer. A change to fewer people is recorded first and holds everyone else from then on; " +
             "when a later step fails, or the caller's PDS does not answer, the answer is `unfinished` and the server " +
-            "goes on with it. It holds without waiting for another change to the page that is under way, which stops. " +
+            "goes on with it. `undecided` counts the cards the server does not go on with, as only the caller can say " +
+            "which copy to keep or who sees it: until then the public repo still has one. It holds without waiting for another change to the page that is under way, which stops. " +
             "The answer comes within about 22 seconds, however long the change takes; `outcome_unknown` when it could not be " +
             "told by then what holds. `conflict` also says that a later " +
             "choice of the caller's is what holds. One to more people is refused while the PDS does not answer (503), and " +
@@ -557,11 +591,14 @@ export function plugin({
             const late = !published && !unfinished;
             if (late && !(await audiences.expect(did))) return status(503, problem(503, "pds_unreachable"));
             if (unmoved > 0 || !published) await pageChanges.enqueue(did);
+            const undecided = await undecidedCards(moves, did);
             return {
               visibility: result.visibility,
               ...(unmoved === 0 ? {} : { unmoved }),
+              ...(undecided === 0 ? {} : { undecided }),
               ...(unfinished ? { unfinished: "moving" as const } : {}),
               ...(late ? { late } : {}),
+              ...(await pictures(did)),
             };
           }
           const { reason } = result;

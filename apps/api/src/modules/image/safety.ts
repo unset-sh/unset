@@ -9,7 +9,7 @@ export type ScreenedImage = { readonly webp: Uint8Array; readonly width: number;
 
 /**
  * A PDQ hash as the image worker answers it: 64 hex characters and its quality, 0 to 100. A picture has one of its
- * stored colours and, with transparency, one as it shows on white and one on black.
+ * stored colours and, with transparency, one each as it shows on white, on black and on middle grey.
  */
 export type Pdq = { readonly hash: string; readonly quality: number };
 

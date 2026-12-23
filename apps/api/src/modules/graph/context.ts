@@ -2,7 +2,7 @@
 import { fromJson, sh } from "@unset-sh/lexicons";
 import type { Did } from "../../shared/identity/index.ts";
 import type { TakenBack } from "../../shared/notifications.ts";
-import type { AdmittingList } from "./contracts.ts";
+import type { AdmittingList, Ended } from "./contracts.ts";
 import { blockEnded, lostFollowers } from "./ended.ts";
 import { createHandshake } from "./handshake.ts";
 import {
@@ -61,6 +61,11 @@ export type Watch = {
   readonly since: string;
   /** Whether neither has ended anything since, finished or not. */
   readonly unchanged: () => Promise<boolean>;
+  /**
+   * What the member ended before, and settles by what they decide now: it keeps nobody out of that decision, and stands
+   * for everyone else until that has let the other person in.
+   */
+  readonly settles?: Ended;
 };
 
 /**

@@ -550,6 +550,9 @@ An approval does not go back with the commit: a plugin whose older version is in
 version is approved again. A commit from before approvals does not ask for one, so `deploy.sh` gives it no plugins at all:
 [going back to an earlier image with plugins](../../README.md#go-back-to-an-earlier-image-with-plugins).
 
+A commit whose API does not know unconfirmed records needs the API and the indexer stopped and those rows deleted first:
+[an API that does not know unconfirmed records](../../README.md#an-api-that-does-not-know-unconfirmed-records).
+
 The Secrets are the exception: `deploy.sh` makes them with this checkout's `secrets.sh`, which gives the migration an empty
 `pg_plugin_operator_password`. A commit without the migration `lock_rights` refuses an empty one, so `deploy.sh` stops at
 its migration. To go back to one, check it out and run its own `deploy.sh`.

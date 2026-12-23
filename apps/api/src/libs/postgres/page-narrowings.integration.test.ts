@@ -80,6 +80,29 @@ describe("a recorded change", () => {
     expect(now).not.toHaveProperty("deletes");
   });
 
+  test("to delete a card stays once it is done, whichever process asks who sees the card", async () => {
+    const narrowings = createPageNarrowings(pool);
+    const row = await narrowings.begin(DID, { ...ask("only-me"), ownLevel: null, deletes: true });
+    const done = await narrowings.update(DID, row, { state: "finished" });
+    if (done === null) throw new Error("not recorded");
+    // Another process read the card's row before the deletion was done.
+    const other = createPageNarrowings(await postgres.connectAs(database, "backend"));
+    for (const over of [undefined, null, crypto.randomUUID()])
+      expect(await other.begin(DID, ask("friends"), over).catch(({ message }: Error) => message)).toBe(
+        "page narrowing replaced",
+      );
+    expect(await narrowings.of(DID)).toEqual([done]);
+    // A deletion asked for again takes its place, and so does a change to a card found there since, by its version.
+    expect(await narrowings.begin(DID, { ...ask("only-me"), ownLevel: null, deletes: true })).toMatchObject({
+      deletes: true,
+      state: "moving",
+    });
+    const [again] = await narrowings.of(DID);
+    if (again === undefined) throw new Error("not recorded");
+    const last = await narrowings.update(DID, again, { state: "finished" });
+    expect(await narrowings.begin(DID, ask("friends"), last?.version)).toMatchObject({ level: "friends" });
+  });
+
   test("with a level this version does not know lets nobody else in", async () => {
     await createPageNarrowings(pool).begin(DID, ask("friends"));
     await postgres.sql(database, `UPDATE app.page_narrowing SET level = 'neighbours'`);

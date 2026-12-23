@@ -169,14 +169,21 @@ describe("a refused sign-in leaves the old one as it was", () => {
     expect(live(2)).toEqual(["1"]);
   });
 
-  test("another browser: it changes nothing, and the one that started it can still finish", async () => {
+  // The answer only goes where the server sent the member, so one that lands elsewhere is not to be used again.
+  test.each([
+    ["another browser", OTHER_NONCE],
+    ["a browser without a nonce", ""],
+  ])("%s: it ends the sign-in it was for, and nothing else", async (_name, nonce) => {
     const api = await signedIn();
-    const answer = await api.start();
-    expect(await api.finish(answer, "other", OTHER_NONCE)).toBe("state_mismatch");
+    const [answer, waiting] = [await api.start(), await api.start()];
+    expect(await api.finish(answer, "other", nonce)).toBe("state_mismatch");
+    expect(await api.finish(answer, "second")).toBe("expired");
     expect(await sessions()).toEqual(["first"]);
-    expect(await api.finish(answer, "second")).toBe("signed in");
     expect(await api.works()).toBe("ok");
-    expect(await sessions()).toEqual(["first", "second"]);
+    // Only who knows a sign-in's state ends it.
+    const unknown = new URLSearchParams({ code: "code", iss: PDS, state: "unknown" });
+    expect(await api.finish(unknown, "other", nonce)).toBe("expired");
+    expect(await api.finish(waiting, "second")).toBe("signed in");
   });
 });
 
@@ -507,11 +514,11 @@ describe("an accepted sign-in", () => {
     server.account = otherDid;
     expect(await bob.finish(forBob, "bob", OTHER_NONCE)).toBe("signed in");
     server.account = did;
-    // Ann's late answer comes from the browser that holds Bob's secret by now.
-    expect(await ann.finish(forAnn, "ann", OTHER_NONCE)).toBe("state_mismatch");
-    expect(await sessions(otherDid)).toEqual(["bob"]);
-    expect(await bob.works(otherDid)).toBe("ok");
     expect(await ann.finish(forAnn, "ann")).toBe("signed in");
+    expect(await sessions(otherDid)).toEqual(["bob"]);
+    // Ann's next one, late, comes from the browser that holds Bob's secret by now.
+    expect(await ann.finish(await ann.start(NONCE, did), "ann", OTHER_NONCE)).toBe("state_mismatch");
+    expect(await bob.works(otherDid)).toBe("ok");
     expect(await sessions(otherDid)).toEqual(["bob"]);
   });
 });

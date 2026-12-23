@@ -77,8 +77,10 @@ async function signIn(nonce: string, did?: Did): Promise<string> {
 }
 const endSignIns = (nonce: string, token?: string, headers: Record<string, string> = {}) =>
   call("POST", "/auth/sign-in/atproto/end", { body: { nonce }, headers, ...held(token) });
-const whoIs = async (token: string) => {
-  const { status, answer } = await call("GET", "/me/session", { token });
+/** As web asks before a page, with the browser's nonce when it is given. */
+const whoIs = async (token: string, nonce?: string) => {
+  const headers = nonce === undefined ? {} : { "browser-nonce": nonce };
+  const { status, answer } = await call("GET", "/me/session", { token, headers });
   return status === 200 ? answer.did : status;
 };
 
@@ -121,7 +123,7 @@ describe("a sign-in under way", () => {
 
   test("does not start when it comes late: the account that came in meanwhile stays, until it signs out", async () => {
     const laptop = await signIn(LAPTOP);
-    expect(await whoIs(laptop)).toBe(ann);
+    expect(await whoIs(laptop, LAPTOP)).toBe(ann);
     for (const [path, body] of [
       ["/auth/sign-in/atproto", { handle: ann, nonce: LAPTOP }],
       ["/auth/sign-up/atproto", { nonce: LAPTOP }],

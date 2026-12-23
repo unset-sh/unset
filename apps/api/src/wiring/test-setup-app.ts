@@ -120,7 +120,7 @@ export async function startSetupApp(
       facts,
       publicProfiles,
     },
-    { libraryImages: { read: none, readAvatar: none }, privateImages: { read: none } },
+    { libraryImages: { read: none, readStored: none, readAvatar: none }, privateImages: { read: none } },
   );
   /** The page job on a queue that runs what it is asked to at once. */
   let run: Parameters<Jobs["start"]>[0]["run"] | undefined;
@@ -139,7 +139,7 @@ export async function startSetupApp(
       accountChecks: createAccountChecks(pool),
       memberUser: () => Promise.resolve(null),
     },
-    { libraryImages: { read: none, readAvatar: none }, privateImages: { read: none } },
+    { libraryImages: { read: none, readStored: none, readAvatar: none }, privateImages: { read: none } },
     {
       start: (job) => {
         ({ run } = job);

@@ -390,6 +390,7 @@ const saving = (search: string, opened: string | null = GROUP.did) =>
         ["layout", ""],
         ["surface", ""],
         ["content", ""],
+        ["key", "3jzfcijpj2z2k"],
       ]),
     }),
   }) as never;
@@ -402,7 +403,7 @@ test("an admin saves the editor's cards to the tab the address names, as the API
     "t",
     GROUP.did,
     "members",
-    [{ rkey: "", cid: "", text: "Hello" }],
+    [{ rkey: "", cid: "", key: "3jzfcijpj2z2k", text: "Hello" }],
     expect.anything(),
   );
   await save(saving("?tab=public&edit"));
@@ -510,7 +511,7 @@ test("an unreachable host is said as such, and a form that is not the editor's i
   accounts.saveCommunityTab.mockClear();
   const bad = {
     ...(saving("?tab=public&edit") as object),
-    request: new Request("https://unset.test/", { method: "POST", body: new URLSearchParams({ op: "nope" }) }),
+    request: new Request("https://unset.test/", { method: "POST", body: new URLSearchParams({ op: "nope", key: "" }) }),
   };
   expect(await save(bad as never)).toMatchObject({ status: 400 });
   expect(accounts.saveCommunityTab).not.toHaveBeenCalled();

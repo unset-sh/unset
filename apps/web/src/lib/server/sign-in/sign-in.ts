@@ -1,6 +1,6 @@
 // Signing in. GET /login gives this browser a nonce, which each start sends to backend with what it asks for; the
 // authorization URL waits for /login/continue in a Strict cookie. The callback sends the nonce back, and backend refuses
-// another browser's, and any but the last sign-in this one started. No grant is held here.
+// another browser's, which ends that sign-in, and any but the last one this one started. No grant is held here.
 import { type Cookies, error, redirect } from "@sveltejs/kit";
 import { isDev } from "@unset-sh/server-kit";
 import { AppError, type ErrorCode, withErrorParam } from "../../errors/index.ts";
@@ -139,8 +139,9 @@ export function storedTarget(request: Request): string | null {
 
 /**
  * GET /auth/callback: the query and this browser's nonce go to backend for a session token or a refusal. Without a
- * nonce backend is not asked. `address` is the one a sign-in keeps, null when the edge names none. A refusal returns to
- * the form with its code and touches no session. A browser signed in as someone else is one, and so is a sign-in that
+ * nonce backend is asked too: it refuses, and ends the sign-in, so nobody finishes it with the address of this page.
+ * `address` is the one a sign-in keeps, null when the edge names none. A refusal returns to the form with its code and
+ * touches no session. A browser signed in as someone else is one, and so is a sign-in that
  * another one was started after: one browser, one account, whichever answer lands last.
  * No answer clears the nonce or the target: by the time it lands, both can be those of a sign-in started since. They
  * expire by themselves, and backend takes each sign-in once.
@@ -154,8 +155,7 @@ export async function completeSignIn(
 ): Promise<never> {
   const { accounts, log } = services();
   const query = new URL(request.url).search.slice(1);
-  const nonce = cookieValue(request.headers.get("cookie"), "nonce");
-  if (nonce === null || !NONCE.test(nonce)) back("login.state_mismatch");
+  const nonce = nonceOf(request);
   if (query === "" || query.length > MAX_QUERY) back("login.expired");
   const held = cookieValue(request.headers.get("cookie"), "session");
   const completed = await accounts

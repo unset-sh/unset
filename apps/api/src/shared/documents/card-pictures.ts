@@ -1,12 +1,15 @@
 // The pictures a card names: found, renamed or taken out wherever its content holds one, and what others may see of a card
 // while a picture it shows is being deleted.
-import { markdownImageDestinations } from "../records/document.ts";
+import { fromJson, sh } from "@unset-sh/lexicons";
+import { markdownImageDestinations, parseDocument, withoutMarkdownImages } from "../records/document.ts";
 import type { Did } from "../identity/index.ts";
 import { type Narrowing, type PictureEnd, pictureKeys } from "./narrowing.ts";
 import { IMAGE_COLLECTION } from "./page-commit.ts";
 import { CARD_COLLECTION, type PublicRecordRead } from "./public-page.ts";
 
 export const imageUri = (did: Did, rkey: string) => `at://${did}/${IMAGE_COLLECTION}/${rkey}`;
+
+const DOCUMENT = "sh.unset.md.defs#document";
 
 type Json = Record<string, unknown>;
 const isObject = (value: unknown): value is Json => typeof value === "object" && value !== null;
@@ -18,82 +21,132 @@ const imageRef = (value: unknown): { readonly uri: string; readonly cid: string 
     : undefined;
 const refUri = (value: unknown) => imageRef(value)?.uri;
 
-/** The record and version each image use in `value` names, at any depth. */
+/** The record and version each image use in `value` names, at any depth, inside another use too. */
 export function namedImages(value: unknown): readonly { readonly uri: string; readonly cid: string }[] {
-  const ref = imageRef(value);
-  if (ref !== undefined) return [ref];
   if (Array.isArray(value)) return value.flatMap(namedImages);
-  return isObject(value) ? Object.values(value).flatMap(namedImages) : [];
+  if (!isObject(value)) return [];
+  const ref = imageRef(value);
+  return [...(ref === undefined ? [] : [ref]), ...Object.values(value).flatMap(namedImages)];
+}
+
+/**
+ * `namedImages` of a card's content that a reader is shown: a markdown document may list a picture its text no longer
+ * has.
+ */
+export function shownImages(content: unknown): ReturnType<typeof namedImages> {
+  const uses = namedImages(content);
+  if (!isObject(content) || content.$type !== DOCUMENT || typeof content.text !== "string") return uses;
+  const shown = new Set(markdownImageDestinations(content.text));
+  return uses.filter(({ uri }) => shown.has(uri));
 }
 
 /** Every image URI an image use in `value` names, at any depth. */
 export const imageUris = (value: unknown): Set<string> => new Set(namedImages(value).map((image) => image.uri));
 
-/** `value` with every image use whose URI `moved` maps naming that record instead. */
+/** What a record key may hold (atproto.com/specs/record-key): an address followed by one of these is another picture's. */
+const KEY = "[A-Za-z0-9._:~-]";
+
+/**
+ * `text` with each picture address `moved` maps replaced where the text shows that picture, and nowhere else: not in its
+ * words, its code or a link. Each place gets an address of its own first, and the parser says which of them are pictures.
+ */
+function withAddresses(text: string, moved: ReadonlyMap<string, { readonly uri: string }>): string {
+  const from = [...moved].flatMap(([uri, to]) => (uri === to.uri ? [] : [RegExp.escape(uri)]));
+  if (from.length === 0) return text;
+  const places = new RegExp(`(?:${from.join("|")})(?!${KEY})`, "g");
+  let at = 0;
+  const shown = new Set(markdownImageDestinations(text.replaceAll(places, (uri) => `${uri}~${(at += 1)}`)));
+  at = 0;
+  return text.replaceAll(places, (uri) => (shown.has(`${uri}~${(at += 1)}`) ? (moved.get(uri)?.uri ?? uri) : uri));
+}
+
+/** `value` with every image use whose URI `moved` maps naming that record instead, in a markdown document's text too. */
 export function withImages(
   value: unknown,
   moved: ReadonlyMap<string, { readonly uri: string; readonly cid: string }>,
 ): unknown {
-  const uri = refUri(value);
-  if (uri !== undefined) {
-    const to = moved.get(uri);
-    return to === undefined ? value : { ...(value as Json), image: { uri: to.uri, cid: to.cid } };
-  }
   if (Array.isArray(value)) return value.map((item) => withImages(item, moved));
   if (!isObject(value)) return value;
-  return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, withImages(item, moved)]));
+  const next: Json = Object.fromEntries(Object.entries(value).map(([key, item]) => [key, withImages(item, moved)]));
+  const to = moved.get(refUri(value) ?? "");
+  if (to !== undefined) next.image = { uri: to.uri, cid: to.cid };
+  if (value.$type === DOCUMENT && typeof value.text === "string") next.text = withAddresses(value.text, moved);
+  return next;
+}
+
+/** Whether `card` is as the lexicon has it, and a markdown document lists the pictures its text shows. */
+function isWhole(card: Json): boolean {
+  try {
+    if (!sh.unset.card.$safeParse(fromJson({ ...card, $type: CARD_COLLECTION })).success) return false;
+  } catch {
+    return false;
+  }
+  return !isObject(card.content) || card.content.$type !== DOCUMENT || parseDocument(card.content).ok;
+}
+
+/**
+ * Card `card` with its pictures named as `moved` says. Undefined when that would break it: a text that is too long by it,
+ * or one picture named twice. One that was broken before is only renamed.
+ */
+export function renamedCard(card: Json, moved: Parameters<typeof withImages>[1]): Json | undefined {
+  const next = { ...card, content: withImages(card.content, moved) };
+  return isWhole(next) || !isWhole(card) ? next : undefined;
+}
+
+/** Whether `value` names the picture at `uri` anywhere but in a text's words, which show no picture. */
+export function stillNames(value: unknown, uri: string): boolean {
+  if (typeof value === "string") return new RegExp(`${RegExp.escape(uri)}(?!${KEY})`).test(value);
+  if (Array.isArray(value)) return value.some((item) => stillNames(item, uri));
+  if (!isObject(value)) return false;
+  return Object.entries(value).some(([key, item]) =>
+    value.$type === DOCUMENT && key === "text" && typeof item === "string"
+      ? markdownImageDestinations(item).includes(uri)
+      : stillNames(item, uri),
+  );
 }
 
 /** The most bytes a markdown document's text may have (sh.unset.md.defs#document `text.maxLength`). */
 const MAX_TEXT_BYTES = 80_000;
 
-/** What follows a picture's description: its destination, then a title or nothing. */
-const DESTINATION = /\]\(\s*<?([^\s<>()]+)>?(?:\s+"[^"]*")?\s*\)/g;
-
-/** `text` without the pictures whose address is in `uris`. Reads the text once, however many brackets it has. */
-function withoutPictures(text: string, uris: ReadonlySet<string>): string {
-  const kept: string[] = [];
-  let from = 0;
-  for (const match of text.matchAll(DESTINATION)) {
-    if (!uris.has(match[1] as string) || match.index < from) continue;
-    // A description holds no `]`, so it starts after the last one.
-    const after = Math.max(from, text.lastIndexOf("]", match.index - 1) + 1);
-    const start = text.slice(after, match.index).indexOf("![");
-    if (start < 0) continue;
-    kept.push(text.slice(from, after + start));
-    from = match.index + match[0].length;
-  }
-  return kept.join("") + text.slice(from);
-}
-
 /**
  * `value` without any use of `uris`: an array loses the item, an object the field, a markdown document the pictures in
  * its text. Undefined when the text still names one in a form not removed here, or is longer than a document may be.
+ * `means`: whether a use of one of them means the picture that goes; left out, each does.
  */
-export function withoutImages(value: unknown, uris: ReadonlySet<string>): unknown {
-  const named = (item: unknown) => uris.has(refUri(item) ?? "");
+export function withoutImages(
+  value: unknown,
+  uris: ReadonlySet<string>,
+  means: (use: { readonly uri: string; readonly cid: string }) => boolean = () => true,
+): unknown {
+  const named = (item: unknown) => {
+    const ref = imageRef(item);
+    return ref !== undefined && uris.has(ref.uri) && means(ref);
+  };
   if (Array.isArray(value)) {
     const kept: unknown[] = [];
     for (const item of value) {
       if (named(item)) continue;
-      const next = withoutImages(item, uris);
+      const next = withoutImages(item, uris, means);
       if (next === undefined) return undefined;
       kept.push(next);
     }
     return kept;
   }
-  if (!isObject(value) || refUri(value) !== undefined) return value;
+  if (!isObject(value)) return value;
   const kept: Json = {};
   for (const [key, item] of Object.entries(value)) {
     if (named(item)) continue;
-    const next = withoutImages(item, uris);
+    const next = withoutImages(item, uris, means);
     if (next === undefined) return undefined;
     kept[key] = next;
   }
-  if (value.$type === "sh.unset.md.defs#document" && typeof value.text === "string") {
+  if (value.$type === DOCUMENT && typeof value.text === "string") {
     if (Buffer.byteLength(value.text) > MAX_TEXT_BYTES) return undefined;
-    const text = withoutPictures(value.text, uris);
-    if (markdownImageDestinations(text).some((destination) => uris.has(destination))) return undefined;
+    // A picture in the text is the version the document lists.
+    const others = new Set(namedImages(value.images).flatMap((use) => (means(use) ? [] : [use.uri])));
+    const going = uris.difference(others);
+    const text = withoutMarkdownImages(value.text, going);
+    if (text === undefined) return undefined;
     kept.text = text;
   }
   return kept;

@@ -58,6 +58,9 @@ export const isMainPage = (collection: string, rkey: string) => collection === "
 /** The levels down to a record's own fields: the message, Tap's envelope and the record. */
 const RECORD_LEVELS = 3;
 
+/** Whether `value` is a repo's revision, a TID (atproto.com/specs/tid). */
+export const isRevision = (value: unknown): value is string => typeof value === "string" && TID.test(value);
+
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 const str = (value: unknown, pattern: RegExp) => typeof value === "string" && pattern.test(value);

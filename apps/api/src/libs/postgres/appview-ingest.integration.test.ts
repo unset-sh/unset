@@ -79,6 +79,89 @@ describe("the index", () => {
     expect(await stored(RKEY)).toEqual([]);
   });
 
+  test("the last delete's revision only rises, whatever Tap repeats, and says nothing of what was deleted", async () => {
+    const store = await createIndexWriter(db.indexer).takeTurn(async () => true);
+    const MARKED = "did:plc:mmmmmmmmmmmmmmmmmmmmmmmm";
+    const gone = (rev: string, rkey: string) =>
+      store.apply({ ...card(rev, "", rkey), did: MARKED, write: { action: "delete" } } as TapEvent);
+    const marker = async () => (await db.owner`SELECT * FROM appview.deletion WHERE did = ${MARKED}`) as unknown[];
+    await gone("3n3pfgfshrz2d", "never-here");
+    expect(await marker()).toEqual([{ did: MARKED, rev: "3n3pfgfshrz2d" }]);
+    await gone("3n3ntgxp46p2d", "another");
+    expect(await marker()).toEqual([{ did: MARKED, rev: "3n3pfgfshrz2d" }]);
+    await store.apply({ id: 3, type: "identity", did: MARKED, handle: "m.example", active: true, status: "active" });
+    await gone("3n3pfgfshrz2e", "never-here");
+    expect(await marker()).toEqual([{ did: MARKED, rev: "3n3pfgfshrz2e" }]);
+  });
+
+  test("a card that is shown stays so when Tap repeats it after a delete of another, but not with other content", async () => {
+    const store = await createIndexWriter(db.indexer).takeTurn(async () => true);
+    const HERE = "did:plc:hhhhhhhhhhhhhhhhhhhhhhhh";
+    const write = (cid: string) => {
+      const event = card("3n3ntgxp46p2d", "x");
+      return store.apply({ ...event, did: HERE, write: { action: "update", cid, value: {} } } as TapEvent);
+    };
+    const held = async () =>
+      (await db.owner`SELECT cid, unconfirmed FROM appview.record WHERE did = ${HERE}`) as unknown[];
+    await write(CID);
+    const gone = { ...card("3n3pfgfshrz2d", "", "other"), did: HERE, write: { action: "delete" } };
+    await store.apply(gone as TapEvent);
+    await write(CID);
+    expect(await held()).toEqual([{ cid: CID, unconfirmed: false }]);
+    await write("bafyother");
+    expect(await held()).toEqual([{ cid: "bafyother", unconfirmed: true }]);
+  });
+
+  test("a card of an account its host deleted is not shown when Tap repeats it", async () => {
+    const CLOSED = "did:plc:kkkkkkkkkkkkkkkkkkkkkkkk";
+    const store = await createIndexWriter(db.indexer).takeTurn(async () => true);
+    const theirs = { ...card("3n3ntgxp46p2d", "x"), did: CLOSED };
+    const newest = { ...card("3n3pfgfshrz2d", "y", "3n3nteahpxc2p"), did: CLOSED };
+    await store.apply(newest);
+    await store.apply(theirs);
+    await store.apply({ id: 4, type: "identity", did: CLOSED, handle: null, active: false, status: "deleted" });
+    await store.apply(theirs);
+    await store.apply(newest);
+    expect(await db.owner`SELECT unconfirmed FROM appview.record WHERE did = ${CLOSED}`).toEqual([
+      { unconfirmed: true },
+      { unconfirmed: true },
+    ]);
+  });
+
+  test("a write and a comparison wait for whoever writes of the account, with the locks the indexer's login may take", async () => {
+    const WAITS = `did:plc:${"w".repeat(24)}`;
+    const store = createIndexWriter(db.indexer);
+    const { apply } = await store.takeTurn(async () => true);
+    const write = { ...card("3n3ntgxp46p2d", "held"), did: WAITS };
+    const raw = Promise.resolve(
+      db.indexer`SELECT pg_advisory_xact_lock(${LockNamespace.memberRows}, hashtext(${WAITS}))`,
+    );
+    expect(await raw.catch((error: { errno?: string }) => error.errno)).toBe("42501");
+    const rows = async () =>
+      ((await db.backend`SELECT 1 FROM appview.record WHERE did = ${WAITS}`) as unknown[]).length;
+    const compared = () =>
+      store.compare(WAITS, "3n3pfgfshrz2d", ["sh.unset.card"], [], {
+        signal: AbortSignal.timeout(20_000),
+        until: performance.now() + 20_000,
+      });
+    for (const [work, before, after] of [
+      [() => apply(write), 0, 1],
+      [compared, 1, 0],
+    ] as const) {
+      let working: Promise<unknown> | undefined;
+      await db.owner.begin(async (tx) => {
+        // Shared, as every write about a member has it: only one that wants the account alone waits for it.
+        await tx`SELECT app.hold_account(${WAITS})`;
+        working = work();
+        const waiting = () => tx`SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND classid = 13 AND NOT granted`;
+        while (((await waiting()) as unknown[]).length === 0) await Bun.sleep(5);
+        expect(await rows()).toBe(before);
+      });
+      await working;
+      expect(await rows()).toBe(after);
+    }
+  });
+
   test("an identity is stored and replaced", async () => {
     const store = await createIndexWriter(db.indexer).takeTurn(async () => true);
     const identity = { id: 2, type: "identity" as const, did: DID, handle: "t.example", status: "active" };
@@ -240,7 +323,7 @@ describe("the index", () => {
 
 describe("the index compared with a member's PDS", () => {
   const OWNER = "did:plc:cccccccccccccccccccccccc";
-  const [OLD, READ, NEWER] = ["3n3ntgxp46p2d", "3n3pfgfshrz2d", "3n3pfgfshrz2e"];
+  const [OLD, READ, BETWEEN, NEWER] = ["3n3ntgxp46p2d", "3n3pfgfshrz2d", "3n3pfgfshrz2e", "3n3pfgfshrz2f"];
   const OTHER_CID = "bafyreie5737gdxlw5i64vzichcalba3z2v5n6icifvx5xytvske7mr3hpm";
   const text = (value: string) => ({ $type: "sh.unset.card", content: { $type: "sh.unset.card.code", text: value } });
   const page = (visibility: string) => ({ $type: "sh.unset.actor.page", visibility });
@@ -282,6 +365,8 @@ describe("the index compared with a member's PDS", () => {
   afterEach(async () => {
     await db.owner`DELETE FROM appview.record WHERE did = ${OWNER}`;
     await db.owner`DELETE FROM appview.page_change WHERE did = ${OWNER}`;
+    await db.owner`DELETE FROM appview.deletion WHERE did = ${OWNER}`;
+    await db.owner`DELETE FROM appview.comparison_due WHERE did = ${OWNER}`;
   });
 
   test("loses what the PDS no longer has and takes its current version, and leaves newer writes alone", async () => {
@@ -328,31 +413,151 @@ describe("the index compared with a member's PDS", () => {
     expect(await held()).toEqual({ self: { rev: READ, value: page("only-me") } });
   });
 
-  test("a repo put back to an earlier state takes back what the index had of a later one", async () => {
-    await apply(at("sh.unset.card", KEYS.gone, NEWER, text("made later")));
-    await apply(at("sh.unset.card", KEYS.same, NEWER, text("same")));
-    await apply(at("sh.unset.actor.page", "self", NEWER, page("only-me")));
-    // The PDS had these a day ago, so one that is at an earlier revision now has gone back.
-    await db.owner`UPDATE appview.record SET indexed_at = now() - interval '1 day' WHERE did = ${OWNER}`;
-    // Written while the PDS was read.
-    await apply(at("sh.unset.card", KEYS.later, NEWER, text("later")));
-    const done = await compare(
-      OWNER,
-      READ,
-      ["sh.unset.card", "sh.unset.actor.page"],
-      [
+  describe("whose repo is at an earlier state than what is known of it", () => {
+    const CARDS_AND_PAGE = ["sh.unset.card", "sh.unset.actor.page"];
+    const LAST = "3n3pfgfshrz2g";
+    const aDayOn = () =>
+      db.owner`UPDATE appview.record SET indexed_at = indexed_at - interval '1 day' WHERE did = ${OWNER}`;
+    const self = (visibility: string, cid = OTHER_CID) => listed("sh.unset.actor.page", "self", page(visibility), cid);
+    const deletedAt = (rev: string) => db.owner`INSERT INTO appview.deletion (did, rev) VALUES (${OWNER}, ${rev})`;
+    const rows = async () =>
+      (await db.owner`SELECT rkey, rev, unconfirmed FROM appview.record WHERE did = ${OWNER} ORDER BY rkey`) as unknown[];
+    /** `compare` for what is due for them. */
+    const settled = async (rev: string, collections: readonly string[], now: Compare[3]) => {
+      const [due] = (await db.owner`SELECT version FROM appview.comparison_due WHERE did = ${OWNER}`) as [
+        { version: string },
+      ];
+      return store().compare(OWNER, rev, collections, now, inTime(), due.version);
+    };
+
+    test("only loses what is not there, however often and long it is seen, until its member writes again", async () => {
+      await apply(at("sh.unset.card", KEYS.gone, NEWER, text("made later")));
+      await apply(at("sh.unset.card", KEYS.edited, NEWER, text("edited later")));
+      await apply(at("sh.unset.card", KEYS.same, NEWER, text("same")));
+      await apply(at("sh.unset.actor.page", "self", NEWER, page("only-me")));
+      await aDayOn();
+      // Written while the PDS was read.
+      await apply(at("sh.unset.card", KEYS.later, NEWER, text("later")));
+      const now = [
         listed("sh.unset.card", KEYS.same, text("same")),
-        listed("sh.unset.actor.page", "self", page("public"), OTHER_CID),
-      ],
-    );
-    expect(done).toEqual({ removed: 1, corrected: 1 });
-    expect(await held()).toEqual({
-      [KEYS.same]: { rev: READ, value: text("same") },
-      [KEYS.later]: { rev: NEWER, value: text("later") },
-      self: { rev: READ, value: page("public") },
+        listed("sh.unset.card", KEYS.edited, text("before"), OTHER_CID),
+        self("public"),
+      ];
+      const kept = {
+        [KEYS.edited]: { rev: NEWER, value: text("edited later") },
+        [KEYS.same]: { rev: NEWER, value: text("same") },
+        self: { rev: NEWER, value: page("only-me") },
+      };
+      expect(await compare(OWNER, READ, CARDS_AND_PAGE, now)).toEqual({ removed: 1, corrected: 0 });
+      expect(await held()).toEqual({ ...kept, [KEYS.later]: { rev: NEWER, value: text("later") } });
+      await aDayOn();
+      expect(await compare(OWNER, READ, CARDS_AND_PAGE, now)).toEqual({ removed: 1, corrected: 0 });
+      await aDayOn();
+      expect(await compare(OWNER, READ, CARDS_AND_PAGE, now)).toEqual({ removed: 0, corrected: 0 });
+      expect(await held()).toEqual(kept);
+      expect(await store().pageAfter(OWNER, READ, inTime())).toBe(true);
+      // The repo really was put back. The next write has a revision by the clock, so after all that is known.
+      const next = listed("sh.unset.card", KEYS.later, text("next"));
+      await apply(at("sh.unset.card", KEYS.later, LAST, text("next")));
+      expect(await compare(OWNER, LAST, CARDS_AND_PAGE, [...now, next])).toEqual({ removed: 0, corrected: 2 });
+      expect(await held()).toEqual({
+        [KEYS.edited]: { rev: LAST, value: text("before") },
+        [KEYS.same]: { rev: LAST, value: text("same") },
+        [KEYS.later]: { rev: LAST, value: text("next") },
+        self: { rev: LAST, value: page("public") },
+      });
+      expect(await store().pageAfter(OWNER, LAST, inTime())).toBe(false);
+      expect(await pageChanges()).toBe(1);
     });
-    expect(await store().pageAfter(OWNER, READ, inTime())).toBe(false);
-    expect(await pageChanges()).toBe(1);
+
+    test("keeps a closed page closed though two earlier states were seen a day apart, the older one public", async () => {
+      await apply(at("sh.unset.actor.page", "self", NEWER, page("only-me")));
+      await aDayOn();
+      await compare(OWNER, READ, CARDS_AND_PAGE, [self("only-me")]);
+      await aDayOn();
+      await compare(OWNER, OLD, CARDS_AND_PAGE, [self("public")]);
+      // A public version from in between, late.
+      await apply(at("sh.unset.actor.page", "self", BETWEEN, page("public")));
+      expect(await held()).toEqual({ self: { rev: NEWER, value: page("only-me") } });
+    });
+
+    test("has a card it lost by that stay unseen when Tap sends it once more", async () => {
+      await apply(at("sh.unset.card", KEYS.gone, NEWER, text("made later")));
+      await aDayOn();
+      await compare(OWNER, READ, ["sh.unset.card"], []);
+      await apply(at("sh.unset.card", KEYS.gone, NEWER, text("made later")));
+      expect(await rows()).toEqual([{ rkey: KEYS.gone, rev: NEWER, unconfirmed: true }]);
+    });
+
+    test.each([
+      { had: "public", was: "only-me", shows: "only-me" },
+      { had: "only-me", was: undefined, shows: "only-me" },
+    ])("has a page that is $had, and was $was before, be $shows at once", async ({ had, was, shows }) => {
+      await apply(at("sh.unset.actor.page", "self", NEWER, page(had)));
+      await aDayOn();
+      await compare(OWNER, READ, CARDS_AND_PAGE, was === undefined ? [] : [self(was)]);
+      expect(await held()).toEqual({ self: { rev: NEWER, value: page(shows) } });
+      // A public version from in between, late.
+      await apply(at("sh.unset.actor.page", "self", BETWEEN, page("public")));
+      expect(await held()).toEqual({ self: { rev: NEWER, value: page(shows) } });
+    });
+
+    test("is not shown what waits, however long, loses the rest at once, and is shown it after their next write", async () => {
+      await deletedAt(NEWER);
+      // One of a revision the PDS has passed, one of a later one, and one that is not there.
+      await apply(at("sh.unset.card", KEYS.edited, OLD, text("same")));
+      for (const rkey of [KEYS.same, KEYS.gone]) await apply(at("sh.unset.card", rkey, BETWEEN, text("same")));
+      const now = [KEYS.edited, KEYS.same].map((rkey) => listed("sh.unset.card", rkey, text("same")));
+      const waiting = [
+        { rkey: KEYS.edited, rev: OLD, unconfirmed: true },
+        { rkey: KEYS.same, rev: BETWEEN, unconfirmed: true },
+      ];
+      for (let days = 0; days < 3; days++) {
+        await aDayOn();
+        const { removed } = await settled(READ, ["sh.unset.card"], now);
+        expect(removed).toBe(days === 0 ? 1 : 0);
+        expect(await rows()).toEqual(waiting);
+      }
+      await settled(LAST, ["sh.unset.card"], now);
+      expect(await rows()).toEqual(waiting.map(({ rkey }) => ({ rkey, rev: LAST, unconfirmed: false })));
+    });
+
+    test("whose last delete alone is later: only loses what is not there, and is held to a page for fewer people", async () => {
+      await apply(at("sh.unset.card", KEYS.gone, OLD, text("gone")));
+      await apply(at("sh.unset.card", KEYS.edited, OLD, text("old")));
+      await apply(at("sh.unset.actor.page", "self", OLD, page("only-me")));
+      await deletedAt(NEWER);
+      const edited = listed("sh.unset.card", KEYS.edited, text("before the delete"), OTHER_CID);
+      await compare(OWNER, READ, CARDS_AND_PAGE, [edited, self("public")]);
+      expect(await held()).toEqual({
+        [KEYS.edited]: { rev: OLD, value: text("old") },
+        self: { rev: OLD, value: page("only-me") },
+      });
+      await db.owner`UPDATE appview.record SET value = ${page("public")} WHERE did = ${OWNER} AND rkey = 'self'`;
+      await compare(OWNER, READ, CARDS_AND_PAGE, [edited, self("only-me")]);
+      expect((await held()).self).toEqual({ rev: READ, value: page("only-me") });
+    });
+
+    test("is taken as it is once an operator says so (docs/libs.md)", async () => {
+      await apply(at("sh.unset.actor.page", "self", NEWER, page("only-me")));
+      await deletedAt(NEWER);
+      await apply(at("sh.unset.card", KEYS.same, BETWEEN, text("same")));
+      await aDayOn();
+      const now = [listed("sh.unset.card", KEYS.same, text("same")), self("public")];
+      await db.owner.begin(async (tx) => {
+        await tx`SELECT appview.hold_records(${OWNER})`;
+        await tx`UPDATE appview.deletion SET rev = ${READ} WHERE did = ${OWNER} AND rev > ${READ}`;
+        await tx`UPDATE appview.record SET rev = ${READ} WHERE did = ${OWNER} AND rev > ${READ}`;
+        await tx`INSERT INTO appview.comparison_due (did, due_at) VALUES (${OWNER}, now())
+          ON CONFLICT (did) DO UPDATE SET due_at = now(), attempts = 0, version = pg_catalog.gen_random_uuid()`;
+      });
+      await settled(READ, CARDS_AND_PAGE, now);
+      expect(await rows()).toEqual([
+        { rkey: KEYS.same, rev: READ, unconfirmed: false },
+        { rkey: "self", rev: READ, unconfirmed: false },
+      ]);
+      expect((await held()).self?.value).toEqual(page("public"));
+    });
   });
 
   test("text Postgres cannot hold drops the record, and leaves a main page its plain fields", async () => {
@@ -388,16 +593,16 @@ describe("the index compared with a member's PDS", () => {
     await apply(at(CARD, KEYS.later, OLD, text("here")));
     const missing = await store().missing(
       OWNER,
-      [CARD, BLOCK],
       [
         listed(CARD, KEYS.gone, text("missing")),
+        listed(CARD, KEYS.same, text("missing too")),
         listed(CARD, KEYS.edited, { $type: CARD, content: "refused" }),
         listed(CARD, KEYS.later, text("here")),
         listed(BLOCK, KEYS.same, { $type: BLOCK }),
       ],
       inTime(),
     );
-    expect(missing).toBe(1);
+    expect(missing).toBe(2);
   });
 
   test("a collection that was not listed keeps its records", async () => {

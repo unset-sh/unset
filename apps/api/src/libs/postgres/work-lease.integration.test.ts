@@ -200,12 +200,11 @@ describe("two replicas", () => {
 
   test("two that want each other's lease are both told to try again", async () => {
     const [a, b] = [newKey(), newKey()];
-    const plan = { workMs: 700, leaseMs: 600, waitMs: 800 };
+    const plan = { workMs: 0, leaseMs: 3_000, waitMs: 800 };
     const both = [
       startReplica(connection, { ...plan, key: a, inner: b }),
       startReplica(connection, { ...plan, key: b, inner: a }),
     ];
-    await Promise.all(both.map((each) => each.until("start")));
     const said = (await Promise.all(both.map((each) => each.done()))).map((lines) => lines.map(({ what }) => what));
     // The first to give up may free the other; neither waits for ever.
     expect(said.flat()).toContain("lease.busy");

@@ -18,11 +18,17 @@
   import * as NativeRadioGroup from "@unset-sh/ui/components/native-radio-group/index.js";
   import MemberAvatar from "#lib/components/avatar/member-avatar.svelte";
   import { LABELS } from "#lib/image-library/sensitive.ts";
+  import { PICTURES_PUBLIC } from "#lib/page-editor/pictures-public.ts";
+  import { pageNotYet } from "#lib/page-editor/still-moving.ts";
   import { SEARCH_TEXT_LIMITS } from "#lib/profile/search-choices.ts";
   import type { Attachment } from "svelte/attachments";
   import type { PageProps } from "./$types";
 
   let { data, form }: PageProps = $props();
+  const notYet = $derived(pageNotYet(data.visibility, data.moving, data.undecided));
+  const savedNotYet = $derived(
+    form && "saved" in form && form.saved ? pageNotYet(form.saved, form.finishing, form.undecided) : "",
+  );
   const FRIEND_REQUESTS = [
     { value: "anyone", label: "Anyone" },
     { value: "followers", label: "People who follow you" },
@@ -107,6 +113,7 @@
               </Alert.Description>
             </Alert.Root>
           {/if}
+          {#if notYet !== "" && !(form && "saved" in form)}<p role="status">{notYet}</p>{/if}
           {#if error !== null}<Alert.Root
               id={searchPosted ? undefined : "result"}
               variant="destructive"
@@ -116,16 +123,18 @@
               ><Alert.Description>{error}</Alert.Description></Alert.Root
             >{/if}
           {#if form && "saved" in form && form.saved}<p id="result" role="status" tabindex="-1" {@attach focus}>
-              Saved. {#if form.finishing}
-                It is in effect now. Moving your cards takes a little longer. If a card needs a choice from you, the
-                editor asks you.
+              {#if savedNotYet !== ""}
+                {form.saved === "public" ? "Saved. " : ""}{savedNotYet}
               {:else if form.unmoved}
-                {form.unmoved === 1 ? "One card is" : `${form.unmoved} cards are`} still being moved. If a card needs a choice
-                from you, the editor asks you.
+                Saved. {form.unmoved === 1 ? "One card is" : `${form.unmoved} cards are`} still being moved. If a card needs
+                a choice from you, the editor asks you.
               {:else if form.late}
-                Cards for followers, friends or close friends may take a little longer to reach them. You don't have to
-                do anything.
+                Saved. Cards for followers, friends or close friends may take a little longer to reach them. You don't
+                have to do anything.
+              {:else}
+                Saved.
               {/if}
+              {#if form.picturesPublic}{PICTURES_PUBLIC}{/if}
             </p>{/if}
         </form>
       {:else if form && "error" in form && form.error}
