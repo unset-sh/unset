@@ -22,7 +22,7 @@ import {
   type InstallationStore,
   type RunCall,
 } from "../modules/plugins/broker.ts";
-import { memoryData } from "../modules/plugins/test-ports.ts";
+import { memoryData, neverOff } from "../modules/plugins/test-ports.ts";
 import { startTestMembers } from "../libs/auth/test-members.ts";
 import { createNotificationStore } from "../libs/postgres/notification-store.ts";
 import { createPluginInstallations } from "../libs/postgres/plugin-installations.ts";
@@ -210,6 +210,7 @@ beforeAll(async () => {
         await store.remove(...gone);
       },
     },
+    switches: neverOff,
     runner: {
       timeoutMs: 1_000,
       run: async (_package, _module, _input, core) => {
@@ -406,7 +407,12 @@ describe("an installed plugin", () => {
         expect(await authorizerSays(step)).toBe("deny");
         expect(await run(ME)).toBe("404 not_found");
         const version = (await store.get(ME, "one"))?.version ?? "";
-        expect(await plugins.runEvent({ did: ME, plugin: "one", event, at: AT, version }, {})).toBeNull();
+        expect(
+          await plugins.runEvent(
+            { did: ME, plugin: "one", event, at: AT, version, release: (await plugins.release("one")) ?? "" },
+            {},
+          ),
+        ).toBeNull();
         stopsAt = null;
         expect(await plugins.remove(ME, "one")).toBe("removed");
         expect(await store.get(ME, "one")).toBeNull();
@@ -429,7 +435,14 @@ describe("an installed plugin", () => {
   describe.each(EVENTS)("a run for %s", (event) => {
     const raise = async () =>
       plugins.runEvent(
-        { did: ME, plugin: "one", event, at: AT, version: (await store.get(ME, "one"))?.version ?? "" },
+        {
+          did: ME,
+          plugin: "one",
+          event,
+          at: AT,
+          version: (await store.get(ME, "one"))?.version ?? "",
+          release: (await plugins.release("one")) ?? "",
+        },
         {},
       );
     const others = OPERATION_NAMES.filter((name) => name !== event);

@@ -5,7 +5,7 @@ import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import type { Manifest } from "@unset-sh/plugin-contract";
 import type { Did } from "../../shared/identity/index.ts";
 import { createPlugins, type PluginData, type RunCall } from "../../modules/plugins/broker.ts";
-import { memoryData } from "../../modules/plugins/test-ports.ts";
+import { memoryData, neverOff } from "../../modules/plugins/test-ports.ts";
 import { createLogger } from "../../shared/log/index.ts";
 import { createErasedMembers } from "./erased-members.ts";
 import { LockNamespace, withAdvisoryLock } from "./lock.ts";
@@ -84,6 +84,7 @@ const replica = (index: 0 | 1, plugin: (call: RunCall) => Promise<unknown> = asy
     catalog: { list: async () => [{ package: "p", manifest, backend: "b", ui: "u" }] },
     packages: { file: async () => "module" },
     store,
+    switches: neverOff,
     runner: {
       timeoutMs: 5_000,
       run: async (_plugin, _module, _input, call) => {

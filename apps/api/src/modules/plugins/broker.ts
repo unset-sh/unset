@@ -67,6 +67,18 @@ export type CatalogEntry = {
 };
 export type PluginCatalog = { list(): Promise<readonly CatalogEntry[]> };
 
+/**
+ * How one package of a plugin stands for everyone: whether it is off, because the plugin is switched off or another
+ * package is the approved one, and which change made it so (0: none). A run, its result and a queued event belong to the
+ * change they began under; off and on again is another one.
+ */
+export type SwitchState = { readonly off: boolean; readonly change: number };
+/** Reads how `approved`, one package of an author's plugin, stands now (libs/postgres/plugin-switch.ts). Throws when it cannot. */
+export type PluginSwitch = { read(author: string, plugin: string, approved: string): Promise<SwitchState> };
+
+/** What a plugin offers now, by the package and the switch's last change: an event raised for another is not run. */
+const releaseOf = (entry: CatalogEntry, change: number): string => `${entry.package}.${change}`;
+
 const FILE = /^[a-z0-9-]+(\/[a-z0-9-]+)*\.(js|html|json)$/;
 
 /**
@@ -129,6 +141,12 @@ type Run = {
   readonly operations: readonly OperationName[];
   /** The installation it began under: once that was changed, removed or installed again, every call is refused. */
   readonly version: string;
+  /** The package it runs. */
+  readonly package: string;
+  /** The change of the plugin's switch it began under: once another was made, every call is refused. */
+  readonly change: number;
+  /** Ends the run at the runner: its plugin was switched off. */
+  readonly stop: () => void;
   /** Epoch milliseconds. */
   readonly expires: number;
   /** The event it was started for, by name and time; absent for a member's own run. */
@@ -349,6 +367,7 @@ export const broker =
   (
     authorizer: Authorizer,
     store: Pick<InstallationStore, "get">,
+    switches: PluginSwitch,
     core: CoreOperations,
     data: ReturnType<typeof serialized>,
     blockedBy: BlockedBy,
@@ -364,7 +383,14 @@ export const broker =
     if (!isOperation(operation) || !manifest.operations.includes(operation)) return { ok: false, error: "undeclared" };
     if (!run.operations.includes(operation)) return { ok: false, error: "denied" };
     const recorded = async (): Promise<Decision> => {
-      const state = await store.get(member, manifest.name);
+      const [state, standing] = await Promise.all([
+        store.get(member, manifest.name),
+        switches.read(manifest.author, manifest.name, run.package),
+      ]);
+      if (standing.off || standing.change !== run.change) {
+        run.stop();
+        return "deny";
+      }
       return state?.enabled === true &&
         state.version === run.version &&
         consented(state, manifest) &&
@@ -510,6 +536,7 @@ export type PluginPorts = {
   readonly catalog: PluginCatalog;
   readonly packages: PackageStore;
   readonly store: InstallationStore;
+  readonly switches: PluginSwitch;
   readonly runner: PluginRunner;
   readonly authorizer: Authorizer;
   readonly core: CoreOperations;
@@ -538,6 +565,8 @@ export type PluginListing = CatalogEntry & {
   readonly installation: InstallationState | null;
   /** The installation's consent was to another author: it runs nothing until the member installs it again. */
   readonly authorChanged: boolean;
+  /** Switched off for everyone: it runs nothing and cannot be added, but can be removed. */
+  readonly switchedOff: boolean;
   readonly authorHandle: string | null;
 };
 type Unknown = { readonly ok: false; readonly reason: "unknown" };
@@ -599,22 +628,44 @@ export function createPlugins(ports: PluginPorts) {
   const data = serialized(ports.data, serialize);
   const serializeInstall = ports.serializeInstall ?? localQueue();
   const oneChange = <T>(did: Did, name: string, work: () => Promise<T>) => serializeInstall(`${did}/${name}`, work);
-  const answer = broker(ports.authorizer, ports.store, ports.core, data, ports.blockedBy, ports.mayOpen, now);
+  const answer = broker(
+    ports.authorizer,
+    ports.store,
+    ports.switches,
+    ports.core,
+    data,
+    ports.blockedBy,
+    ports.mayOpen,
+    now,
+  );
   const entry = async (name: string) => (await ports.catalog.list()).find((e) => e.manifest.name === name);
   const installed = async (did: Did, name: string) => {
     const found = await entry(name);
     if (found === undefined) return undefined;
-    const state = await ports.store.get(did, name);
-    return state?.enabled === true && consented(state, found.manifest) ? { ...found, state } : undefined;
+    const [state, { off, change }] = await Promise.all([
+      ports.store.get(did, name),
+      ports.switches.read(found.manifest.author, name, found.package),
+    ]);
+    return !off && state?.enabled === true && consented(state, found.manifest)
+      ? { ...found, state, change }
+      : undefined;
   };
-  /** Whether the member's installation is still the one a run was started for, not only one of the same plugin. */
-  const stands = async (did: Did, { manifest, state }: CatalogEntry & { readonly state: HeldInstallation }) => {
-    const held = await ports.store.get(did, manifest.name);
+  /** Whether the installation is still the one a run was started for, and the plugin not switched for everyone since. */
+  const stands = async (
+    did: Did,
+    found: CatalogEntry & { readonly state: HeldInstallation; readonly change: number },
+  ): Promise<boolean> => {
+    const { manifest, state } = found;
+    const [held, { off, change }] = await Promise.all([
+      ports.store.get(did, manifest.name),
+      ports.switches.read(manifest.author, manifest.name, found.package),
+    ]);
+    if (off || change !== found.change) return false;
     return held?.enabled === true && held.version === state.version && consented(held, manifest);
   };
   const start = async (
     did: Did,
-    found: CatalogEntry & { readonly state: HeldInstallation },
+    found: CatalogEntry & { readonly state: HeldInstallation; readonly change: number },
     input: unknown,
     signal?: AbortSignal,
     event?: string,
@@ -623,6 +674,7 @@ export function createPlugins(ports: PluginPorts) {
     const place = await slots.take(did, deadline).catch(() => null);
     if (place === null) return { ok: false, error: "unavailable" };
     let run: Run | undefined;
+    const stopped = new AbortController();
     try {
       const module = await ports.packages.file(found.backend);
       if (module === null) return { ok: false, error: "unavailable" };
@@ -631,6 +683,9 @@ export function createPlugins(ports: PluginPorts) {
         manifest: found.manifest,
         operations: found.state.operations.filter((op) => found.manifest.operations.includes(op)),
         version: found.state.version,
+        package: found.package,
+        change: found.change,
+        stop: () => stopped.abort(),
         expires: now() + deadline,
         ...(event === undefined ? {} : { event }),
         notices: 0,
@@ -644,10 +699,11 @@ export function createPlugins(ports: PluginPorts) {
         ports.log?.logError(new AnswerOutsideLexicon());
         return { ok: false, error: "unavailable" };
       };
-      // Read again last: the member may have removed or changed it while this run waited for its place or its module.
+      const until = signal === undefined ? stopped.signal : AbortSignal.any([signal, stopped.signal]);
+      // Read again last: it may have been taken away or switched while this run waited for its place or its module.
       if (!(await stands(did, found))) return null;
-      const outcome = await ports.runner.run(found.package, module, input, call, signal);
-      // Read after the run, so its answer reaches nobody who took the plugin away while it went on.
+      const outcome = await ports.runner.run(found.package, module, input, call, until);
+      // Read after the run, so nothing it answered passes a removal or a switch made while it went on.
       return (await stands(did, found)) ? outcome : null;
     } catch (error) {
       ports.log?.logError(error);
@@ -679,12 +735,16 @@ export function createPlugins(ports: PluginPorts) {
           authors.map(async (author) => [author, (await ports.handleOf?.(author).catch(() => null)) ?? null] as const),
         ),
       );
-      const offered = catalog.map((e): PluginListing => {
+      const off = await Promise.all(
+        catalog.map(async (e) => (await ports.switches.read(e.manifest.author, e.manifest.name, e.package)).off),
+      );
+      const offered = catalog.map((e, i): PluginListing => {
         const installation = mine.get(e.manifest.name) ?? null;
         return {
           ...e,
           installation,
           authorChanged: installation !== null && !consented(installation, e.manifest),
+          switchedOff: off[i] === true,
           authorHandle: handles.get(e.manifest.author) ?? null,
         };
       });
@@ -699,7 +759,9 @@ export function createPlugins(ports: PluginPorts) {
      * and removals of one plugin for one member run one at a time. A plugin is its author's: when the member accepts
      * another author, or the record names none, what was kept for them is deleted first, as a removal does, and while
      * that fails the plugin stays off. One whose removal did not finish is off under the same author: it is
-     * `removal_unfinished` unless the member chose to add it `again`, and then the deletion is finished first. Throws when the record cannot be read or written.
+     * `removal_unfinished` unless the member chose to add it `again`, and then the deletion is finished first. One
+     * switched off for everyone is given nothing (`switched_off`); its grants can still be taken back. Throws when the
+     * record cannot be read or written.
      */
     async install(
       did: Did,
@@ -713,7 +775,8 @@ export function createPlugins(ports: PluginPorts) {
       | Unknown
       | {
           ok: false;
-          reason: "not_requested" | "author_changed" | "removal_unfinished" | "unconfirmed" | "unavailable";
+          reason:
+            "not_requested" | "author_changed" | "removal_unfinished" | "switched_off" | "unconfirmed" | "unavailable";
         }
     > {
       return oneChange(did, name, async () => {
@@ -723,7 +786,10 @@ export function createPlugins(ports: PluginPorts) {
         const previous: InstallationState | null = await ports.store.get(did, name);
         if (previous?.enabled === false && previous.author === author && !again)
           return { ok: false, reason: "removal_unfinished" } as const;
-        if (!confirmed && widens(previous, operations, author)) return { ok: false, reason: "unconfirmed" } as const;
+        const wider = widens(previous, operations, author);
+        if (wider && (await ports.switches.read(author, name, found.package)).off)
+          return { ok: false, reason: "switched_off" } as const;
+        if (!confirmed && wider) return { ok: false, reason: "unconfirmed" } as const;
         if (!operations.every((op) => found.manifest.operations.includes(op)))
           return { ok: false, reason: "not_requested" } as const;
         if (previous !== null && (previous.author !== author || !previous.enabled)) {
@@ -841,8 +907,18 @@ export function createPlugins(ports: PluginPorts) {
     },
 
     /**
-     * The plugin's answer, or null when the caller has no enabled installation of it, or removed or changed the one it
-     * was started for before it answered.
+     * What an event raised now for the plugin names (`runEvent`); null when Core does not offer it or it is switched off.
+     */
+    async release(name: string): Promise<string | null> {
+      const found = await entry(name);
+      if (found === undefined) return null;
+      const { off, change } = await ports.switches.read(found.manifest.author, name, found.package);
+      return off ? null : releaseOf(found, change);
+    },
+
+    /**
+     * The plugin's answer, or null when the caller has no enabled installation of it, or before it answered they removed
+     * or changed the one it was started for, or it was switched off for everyone.
      */
     async invoke(did: Did, name: string, input: unknown): Promise<RunOutcome | null> {
       const found = await installed(did, name);
@@ -850,8 +926,9 @@ export function createPlugins(ports: PluginPorts) {
     },
 
     /**
-     * Runs the plugin for an event Core raised for the installation `version` names; null when that is no longer the
-     * member's installation, or it is off or does not hold the event, as read now. Once `signal` aborts the run is stopped and answers `unavailable`.
+     * Runs the plugin for an event Core raised for the installation `version` names and the `release` it was then; null
+     * when either is another by now, or the plugin is off or does not hold the event, as read now. Once `signal` aborts
+     * the run is stopped and answers `unavailable`.
      */
     async runEvent(
       raised: {
@@ -860,6 +937,7 @@ export function createPlugins(ports: PluginPorts) {
         readonly event: EventName;
         readonly at: string;
         readonly version: string;
+        readonly release: string;
       },
       input: unknown,
       signal?: AbortSignal,
@@ -867,6 +945,7 @@ export function createPlugins(ports: PluginPorts) {
       const { did, plugin: name, event } = raised;
       const found = await installed(did, name);
       if (found === undefined || found.state.version !== raised.version) return null;
+      if (releaseOf(found, found.change) !== raised.release) return null;
       if (!found.manifest.operations.includes(event) || !found.state.operations.includes(event)) return null;
       const decision = await ports.authorizer.may({ kind: "member", did }, grantOf(event), {
         kind: "installation",

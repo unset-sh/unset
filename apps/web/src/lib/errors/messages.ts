@@ -148,6 +148,8 @@ export const ERROR_MESSAGES: Record<PublicCode, string> = {
   "devices.unavailable": "Your devices could not be read or signed out right now. Try again.",
   "plugins.not_found": "That plugin is not installed, or is no longer offered.",
   "plugins.not_requested": "That plugin did not ask for that permission.",
+  "plugins.switched_off":
+    "That plugin is switched off for everyone right now, so it can't be added or given more permissions.",
   "plugins.author_changed": "That plugin now comes from another author. Check what it may do, then add it again.",
   "plugins.removal_unfinished":
     "Removing this plugin has not finished, so your permissions were not saved and it stays off. Remove it again, or choose to add it again.",
