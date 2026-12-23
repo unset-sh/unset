@@ -9,7 +9,7 @@ import { ErasureIncomplete } from "../../modules/account/erasure.ts";
 import { type Did, parseDid } from "../../shared/identity/index.ts";
 import type { AccountsPort, DeleteOutcome } from "../../modules/account/contracts.ts";
 import type { Logger } from "../../shared/log/index.ts";
-import { type Auth, keepVerification } from "./better-auth.ts";
+import { asCaller, type Auth, keepVerification, readSession } from "./better-auth.ts";
 
 /** Long enough for the one call it is minted for; the erasure runs after the token is used up. */
 const DELETE_TOKEN_S = 60;
@@ -27,7 +27,7 @@ export function createAccounts(
   return {
     async delete(headers, clearRecords) {
       const memberOf = async () => {
-        const found = await auth.api.getSession({ headers, query: { disableCookieCache: true } });
+        const found = await readSession(auth, headers);
         const did = parseDid(found?.session.did ?? "");
         return found === null || did === null ? null : { did, userId: found.user.id };
       };
@@ -49,7 +49,7 @@ export function createAccounts(
           value: member.userId,
           expiresAt: new Date(Date.now() + DELETE_TOKEN_S * 1000),
         });
-        await auth.api.deleteUser({ headers, body: { token } });
+        await asCaller(auth, headers, () => auth.api.deleteUser({ headers, body: { token } }));
         return "ok";
       };
       try {
