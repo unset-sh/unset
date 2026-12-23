@@ -75,15 +75,15 @@ coverage rounded down to 5%; raise one when the tests do. Generated lexicon code
 its own), and, in a second job, the Synapse suites (`./apps/chat-server-policy/test` and `./apps/chat/test`), so they run even
 when nothing in chat changed. A job of its own runs `bun run check:communities` on a real group host. The job `members` runs these on real PDS, each as a step of its own:
 
-| Command                                   | What it runs                                                                                            |
-| ----------------------------------------- | ------------------------------------------------------------------------------------------------------- |
-| `bun run with:pds bun run check:fence`    | The fence, moving a card (`card-move.check.ts`), what a sign-in may do, a second sign-in and page turns |
-| `bun run with:pds bun run check:pds-away` | Fewer people chosen, or a deletion, while the PDS is stopped                                            |
-| `bun run check:removals`                  | Ended access, with a PDS stopped or a process killed                                                    |
-| `bun run check:relationships`             | Friend requests, blocks and lost notices                                                                |
-| `bun run check:audiences`                 | Who may see what on a page                                                                              |
-| `bun run check:reports`                   | Reports in unset's own name, on a real Ozone                                                            |
-| `bun run check:page-reads`                | How often one visit asks a PDS and Postgres                                                             |
+| Command                                   | What it runs                                                                                                                        |
+| ----------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `bun run with:pds bun run check:fence`    | The fence, moving a card (`card-move.check.ts`), what a sign-in may do, a space another app opened, a second sign-in and page turns |
+| `bun run with:pds bun run check:pds-away` | Fewer people chosen, or a deletion, while the PDS is stopped                                                                        |
+| `bun run check:removals`                  | Ended access, with a PDS stopped or a process killed                                                                                |
+| `bun run check:relationships`             | Friend requests, blocks and lost notices                                                                                            |
+| `bun run check:audiences`                 | Who may see what on a page                                                                                                          |
+| `bun run check:reports`                   | Reports in unset's own name, on a real Ozone                                                                                        |
+| `bun run check:page-reads`                | How often one visit asks a PDS and Postgres                                                                                         |
 
 It runs on every push to `staging`, nightly at 04:41 UTC and by hand (`workflow_dispatch`), never on pull requests,
 by Alex's decision.

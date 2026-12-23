@@ -1002,6 +1002,16 @@ them (`?records=delete`); without it they stay, as the member's own.
 | Public repo                                                                   | `sh.unset.actor.page`, `sh.unset.actor.profile`, `sh.unset.actor.style`, `sh.unset.card`, `sh.unset.embed.image`, `sh.unset.gallery`, `sh.unset.graph.declaration`, `sh.unset.graph.follow`, `sh.unset.graph.friend`                                          | Not exported (the repo's own copy has them)                                           | With the records                                                                        |
 | A community's repo                                                            | `sh.unset.community.joinForm`                                                                                                                                                                                                                                 | Not exported (the community's, public)                                                | Not deleted: the community's. One in the member's own repo goes with the records        |
 
+### A space another app opened
+
+Every write to a space of the member's first asks their server who may read it, unless unset made the space in that same
+step ([spaces](../../../docs/protocol/spaces.md#a-spaces-rules-are-read-before-each-write)). When the answer is not what unset gave
+it, `pdsCall` tells the member (`wiring/space-notices.ts`), gives the space its rules again, and runs the operation once
+more from its start. When that is not possible the operation is refused with `failed` and `pds.space_open` is logged,
+without an account. The graph job looks at all of a member's spaces on their first visit of a day (`onceADay` in
+`wiring/graph-job.ts`), in the member's turn and
+remembered in the process: a restart looks again.
+
 ## Data list
 
 Every store that holds something about a member, and what happens to it. Retention matches the privacy notice's "How

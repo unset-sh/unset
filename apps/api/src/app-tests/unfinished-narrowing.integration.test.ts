@@ -3,6 +3,7 @@
 // Postgres. The member's repo and spaces and the authorizer stand in, naming records by their content as a PDS does. A write
 // is refused, or lands with its answer lost, or is the last thing the process does. After each, nobody sees more than
 // before, nothing the member wrote is gone, and the change ends clean or asks them. Fails, never skips, without Postgres.
+import { spaceAnswer } from "../libs/atproto/test-space-rules.ts";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { isDeepStrictEqual } from "node:util";
 import { recordCid } from "@unset-sh/lexicons";
@@ -402,6 +403,8 @@ function memoryStore(gate: Faults, name: string) {
       case "/xrpc/com.atproto.space.listSpaces":
         address = spaceOf(url.searchParams.get("spaceDid") ?? "", url.searchParams.get("spaceType") ?? "");
         return Response.json({ spaces: [{ space: address }] });
+      case "/xrpc/com.atproto.space.getSpace":
+        return spaceAnswer(url.searchParams.get("space"));
       case "/xrpc/com.atproto.space.getLatestCommit":
         return Response.json({ commit: { rev: spaceRev(head) } });
       case "/xrpc/com.atproto.space.listRecords": {

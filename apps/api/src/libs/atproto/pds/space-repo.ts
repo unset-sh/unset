@@ -64,6 +64,7 @@ import {
   removeMembers,
   SPACE_POLICIES,
   spaceMembers,
+  underOurRules,
   spaceRecords,
   type SpaceType,
   UNCHECKED,
@@ -220,7 +221,12 @@ export function createSpaceCardRepo(
       const result = await call(
         did,
         async (client) => {
-          const space = await spaceFor(did, () => ensureSpace(client, did, type));
+          // One an earlier read of this turn found was not asked for its rules.
+          const known = remembered()?.get(`${type} ${did}`);
+          const space =
+            known === undefined
+              ? await spaceFor(did, () => ensureSpace(client, did, type))
+              : await underOurRules(client, known, type);
           if ((await revOf(client, space)) !== rev) return { kind: "conflict" as const };
           return { kind: "saved" as const, records: await send(client, space, [...writes, ...pass.writes]) };
         },
@@ -624,6 +630,25 @@ export function createSpaceFinder(pdsCall: PdsCall) {
     return result.kind === "ok" && result.value.length < 2 ? result.value[0] : null;
   };
 }
+
+/**
+ * Looks at the rules of each space `did` has and puts right what another app changed, also for a member who writes
+ * nothing; the call tells them (pds-call.ts). False when one of them could not be asked now.
+ */
+export const createSpaceCheck =
+  (pdsCall: PdsCall) =>
+  async (did: Did): Promise<boolean> => {
+    let asked = true;
+    for (const type of Object.keys(SPACE_POLICIES) as SpaceType[]) {
+      const look = async (client: Client) => {
+        const space = await findSpace(client, did, type);
+        if (space !== undefined) await underOurRules(client, space, type);
+      };
+      const result = await pdsCall(context(), did, (_agent, client) => look(client), { idempotent: true });
+      if (result.kind === "transient") asked = false;
+    }
+    return asked;
+  };
 
 export function createPrivateRecords(pdsCall: PdsCall) {
   const done = <T>(result: PdsResult<T>) =>

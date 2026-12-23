@@ -1,48 +1,99 @@
 // How a member's spaces come to be, over a fake PDS that keys, lists and refuses them as @atproto/pds 0.6.0 does
 // (dist/api/com/atproto/space/createSpace.js and listSpaces.js). ../spaces.check.ts asks a real one.
 import { describe, expect, test } from "bun:test";
-import type { Agent } from "@atproto/api";
 import type { Did } from "../../../shared/identity/index.ts";
-import { memberClient } from "./repo-client.ts";
-import type { PdsCall } from "./repo-record.ts";
-import { createMemberLists, createPrivateRecords, createSpaceFinder } from "./space-repo.ts";
+import type { Logger } from "../../../shared/log/index.ts";
+import { createPdsCall } from "./pds-call.ts";
+import {
+  createMemberLists,
+  createPrivateRecords,
+  createSpaceCardRepo,
+  createSpaceCheck,
+  createSpaceFinder,
+  SPACE_POLICIES,
+  type SpaceType,
+} from "./space-repo.ts";
 
 const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
 const NOTE = "sh.unset.test.note";
 const spaceAt = (type: string, key: string) => `at:space/${DID}/${type}/${key}`;
 const PRIVATE = "sh.unset.space.private";
 const FRIENDS = "sh.unset.space.friends";
+type Policy = Readonly<Record<string, unknown>> & { readonly $type: string };
+const MEMBERS = "com.atproto.memberspace.policy";
+const PERSONAL = "com.atproto.personalspace.policy";
+const OPEN: Policy = { $type: MEMBERS, publicRead: true };
+
+type Options = {
+  /** The rules a space has that another app made or changed; any other has unset's. */
+  readonly rules?: Readonly<Record<string, Policy>>;
+  /** What an `updateSpace` is answered with in place of being carried out. */
+  readonly update?: () => Response;
+  /** Runs as a member is told of a space of theirs. */
+  readonly telling?: () => void;
+};
 
 /** A PDS holding `spaces`; `listing` answers a request for them in place of the usual. */
 function pds(
   spaces: string[] = [],
   listing?: (usual: () => Response, cursor: string | undefined) => Promise<Response> | Response,
+  { rules = {}, update, telling }: Options = {},
 ) {
   const records = new Map<string, unknown>();
+  const policies = new Map<string, Policy>(Object.entries(rules));
+  const policyOf = (space: string): Policy => {
+    const held = policies.get(space) ?? SPACE_POLICIES[space.split("/")[2] as SpaceType];
+    // As space-policy/policy.js fills them in.
+    const off = { publicRead: false, publicWrite: false, publishPolicy: false, publishMembers: false };
+    return held.$type === MEMBERS ? { ...off, ...held } : held;
+  };
+  const asked: string[] = [];
+  const told: string[] = [];
   let made = 0;
   const refused = (error: string) => Response.json({ error, message: error }, { status: 400 });
   const fetchHandler = async (path: string, init: RequestInit): Promise<Response> => {
     const url = new URL(path, "https://pds.example");
-    const asked = Object.fromEntries(url.searchParams);
-    const body = (init.body === undefined ? asked : JSON.parse(init.body as string)) as Record<string, unknown>;
+    const query = Object.fromEntries(url.searchParams);
+    asked.push(url.pathname.slice(url.pathname.lastIndexOf(".") + 1));
+    const body = (init.body === undefined ? query : JSON.parse(init.body as string)) as Record<string, unknown>;
     const at = [body.space, body.collection, body.rkey].join("/");
     switch (url.pathname) {
       case "/xrpc/com.atproto.space.listSpaces": {
         const usual = () =>
           Response.json({
             spaces: spaces
-              .filter((space) => space.startsWith(spaceAt(asked.spaceType ?? "", "")))
+              .filter((space) => space.startsWith(spaceAt(query.spaceType ?? "", "")))
               .toSorted()
               .map((space) => ({ space })),
           });
-        return listing === undefined ? usual() : listing(usual, asked.cursor);
+        return listing === undefined ? usual() : listing(usual, query.cursor);
       }
       case "/xrpc/com.atproto.space.createSpace": {
         const space = spaceAt(body.spaceType as string, (body.skey as string | undefined) ?? `3n5bbh3xzpk2${++made}`);
         if (spaces.includes(space)) return refused("SpaceAlreadyExists");
         spaces.push(space);
+        policies.set(space, body.policy as Policy);
         return Response.json({ space });
       }
+      case "/xrpc/com.atproto.space.getSpace":
+        return Response.json({ space: body.space, policy: policyOf(body.space as string) });
+      case "/xrpc/com.atproto.space.updateSpace":
+        if (update !== undefined) return update();
+        policies.set(body.space as string, body.policy as Policy);
+        return Response.json({});
+      case "/xrpc/com.atproto.memberspace.putMembers":
+        return Response.json({});
+      case "/xrpc/com.atproto.space.getLatestCommit":
+        return refused("RepoNotFound");
+      case "/xrpc/com.atproto.space.listRecords":
+        return Response.json({ records: [] });
+      case "/xrpc/com.atproto.space.applyWrites":
+        return Response.json({
+          results: (body.writes as { collection: string; rkey: string }[]).map(({ collection, rkey }) => ({
+            uri: `${body.space as string}/${DID}/${collection}/${rkey}`,
+            cid: "bafyreig5deljnyk6f3rjgqinajcuyx4umgrcjhponvl4oxzgj2xlqorxqi",
+          })),
+        });
       case "/xrpc/com.atproto.space.putRecord":
         records.set(at, body.record);
         return Response.json({ uri: at, cid: "bafyreig5deljnyk6f3rjgqinajcuyx4umgrcjhponvl4oxzgj2xlqorxqi" });
@@ -57,16 +108,27 @@ function pds(
         return refused("MethodNotImplemented");
     }
   };
-  const pdsCall = (async (_ctx, _did, op) => {
-    try {
-      return { kind: "ok", value: await op({ fetchHandler } as unknown as Agent, memberClient({ fetchHandler }, DID)) };
-    } catch (error) {
-      return { kind: "rejected", xrpcError: (error as { error?: string }).error ?? "rejected", status: 400 };
-    }
-  }) as PdsCall;
+  const { pdsCall } = createPdsCall({
+    client: { restore: () => Promise.resolve({ fetchHandler }) },
+    attempt: (use) => use(),
+    forgetGrant: () => Promise.resolve(),
+    tokenSetRemains: () => Promise.resolve(true),
+    log: { warn: () => undefined } as unknown as Logger,
+    spaceOpen: (_did, type, state) => {
+      telling?.();
+      told.push(`${type} ${state}`);
+      return Promise.resolve();
+    },
+  });
   return {
     spaces,
+    records,
+    asked,
+    told,
+    policyOf,
     own: createPrivateRecords(pdsCall),
+    cards: createSpaceCardRepo(pdsCall),
+    check: createSpaceCheck(pdsCall),
     lists: createMemberLists(pdsCall, { warn: () => undefined }),
     find: createSpaceFinder(pdsCall),
   };
@@ -176,5 +238,105 @@ describe("the space an export reads", () => {
   test("cannot be told when there are two, so neither is taken for all", async () => {
     const two = [spaceAt(PRIVATE, "3n3nuu23k2l2d"), spaceAt(PRIVATE, "self")];
     expect(await pds(two).find(DID, PRIVATE)).toBeNull();
+  });
+});
+
+describe("a space with other rules than unset gave it", () => {
+  const space = spaceAt(PRIVATE, "self");
+  const friends = spaceAt(FRIENDS, "self");
+  const inbox = spaceAt("sh.unset.space.inbox", "self");
+  const missing = () => Response.json({ error: "ScopeMissingError", message: "missing" }, { status: 403 });
+
+  test("is closed before anything is written, and the member is told of both", async () => {
+    const member = pds([space], undefined, { rules: { [space]: OPEN } });
+    expect((await member.own.put(DID, NOTE, "a", note("a"))).ok).toBe(true);
+    expect(member.policyOf(space)).toEqual({ $type: PERSONAL });
+    expect(member.asked.indexOf("updateSpace")).toBeLessThan(member.asked.indexOf("putRecord"));
+    // Read again after the change, not taken from its answer.
+    expect(member.asked.slice(member.asked.indexOf("updateSpace"))).toContain("getSpace");
+    expect(member.told).toEqual([`${PRIVATE} open`, `${PRIVATE} closed`]);
+  });
+
+  test("that the grant cannot close takes nothing, and the member is told it is open", async () => {
+    const member = pds([space], undefined, { rules: { [space]: OPEN }, update: missing });
+    expect(await member.own.put(DID, NOTE, "a", note("a"))).toEqual({ ok: false, failure: "failed" });
+    expect(member.records.size).toBe(0);
+    expect(member.told).toEqual([`${PRIVATE} open`]);
+  });
+
+  test("that stays open after the change was answered takes nothing", async () => {
+    const member = pds([space], undefined, { rules: { [space]: OPEN }, update: () => Response.json({}) });
+    expect((await member.own.put(DID, NOTE, "a", note("a"))).ok).toBe(false);
+    expect(member.records.size).toBe(0);
+    expect(member.told).toEqual([`${PRIVATE} open`]);
+  });
+
+  test("is not closed while the member cannot be told, and takes nothing", async () => {
+    const telling = () => {
+      throw new Error("no database");
+    };
+    const member = pds([space], undefined, { rules: { [space]: OPEN }, telling });
+    expect((await member.own.put(DID, NOTE, "a", note("a"))).ok).toBe(false);
+    expect(member.records.size).toBe(0);
+    expect(member.asked).not.toContain("updateSpace");
+  });
+
+  test.each<[string, SpaceType, Policy, string[]]>([
+    ["people on a list in the private space", PRIVATE, { $type: MEMBERS }, ["open", "closed"]],
+    ["another app deciding who reads", PRIVATE, { $type: "com.atproto.managedspace.policy" }, ["open", "closed"]],
+    ["a policy no one knows", FRIENDS, { $type: "org.example.policy" }, ["open", "closed"]],
+    ["the owner alone in a list space", FRIENDS, { $type: PERSONAL }, ["open", "closed"]],
+    ["anyone reading", FRIENDS, OPEN, ["open", "closed"]],
+    ["the list shown to anyone", FRIENDS, { $type: MEMBERS, publishMembers: true }, ["open", "closed"]],
+    ["anyone writing", FRIENDS, { $type: MEMBERS, publicWrite: true }, []],
+    ["the policy shown to anyone", FRIENDS, { $type: MEMBERS, publishPolicy: true }, []],
+    ["only some apps", FRIENDS, { $type: MEMBERS, allowedApps: [] }, []],
+    ["nobody writing to the inbox", "sh.unset.space.inbox", { $type: MEMBERS }, []],
+  ])(
+    "with %s is given unset's rules, and the member is told when others could read",
+    async (_name, type, rule, told) => {
+      const at = spaceAt(type, "self");
+      const member = pds([at], undefined, { rules: { [at]: rule } });
+      expect(await member.check(DID)).toBe(true);
+      expect(member.policyOf(at)).toEqual(pds([at]).policyOf(at));
+      expect(member.told).toEqual(told.map((state) => `${type} ${state}`));
+    },
+  );
+
+  test("lets nobody onto its list before it is closed", async () => {
+    const member = pds([friends], undefined, { rules: { [friends]: OPEN }, update: missing });
+    expect((await member.lists.add(DID, FRIENDS, ["did:plc:bbbbbbbbbbbbbbbbbbbbbbbb"])).ok).toBe(false);
+    expect(member.asked).not.toContain("putMembers");
+  });
+
+  test("another first write made is looked at too", async () => {
+    let asked = 0;
+    const member = pds([space], (usual) => ((asked += 1) === 1 ? Response.json({ spaces: [] }) : usual()), {
+      rules: { [space]: OPEN },
+      update: missing,
+    });
+    expect((await member.own.put(DID, NOTE, "a", note("a"))).ok).toBe(false);
+    expect(member.records.size).toBe(0);
+  });
+
+  test("found by an earlier read of the same turn takes no page", async () => {
+    const member = pds([space], undefined, { rules: { [space]: OPEN }, update: missing });
+    const saved = await member.cards.asOne(async () => {
+      const head = await member.cards.latestCommit(DID);
+      if (!head.ok) throw new Error("no head");
+      const card = { op: "create", collection: "sh.unset.card", rkey: "3jzfcijpj2z2a", record: note("a") } as const;
+      return member.cards.applyWrites(DID, [card], head.cid);
+    });
+    expect(saved).toEqual({ ok: false, failure: "failed" });
+    expect(member.asked).not.toContain("applyWrites");
+  });
+
+  test("is looked for in each of the member's spaces, and those with unset's rules are left as they are", async () => {
+    const member = pds([space, friends, inbox]);
+    expect(await member.check(DID)).toBe(true);
+    expect(member.asked.filter((method) => method === "getSpace")).toHaveLength(3);
+    expect(member.asked).not.toContain("updateSpace");
+    expect(member.asked).not.toContain("createSpace");
+    expect(member.told).toEqual([]);
   });
 });

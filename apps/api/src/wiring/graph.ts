@@ -6,6 +6,7 @@ import {
   createMemberLists,
   createFencedRecords,
   createPublicRecords,
+  createSpaceCheck,
   newRecordKey,
 } from "../libs/atproto/pds/space-repo.ts";
 import { underLease } from "../libs/atproto/pds/pds-call.ts";
@@ -155,6 +156,7 @@ export function wireGraph(deps: GraphDeps, chatBlocks: ChatAccounts["chatBlocks"
       hold: turns(memberServerLockPool, LockNamespace.graph, { leaves: 1, job: true }),
       memberUser,
       pdsOf: (did) => identity.pdsOf(did),
+      checkSpaces: createSpaceCheck(pdsCall),
     },
     jobs,
   );

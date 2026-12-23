@@ -8,7 +8,7 @@ import { asSent, type Json, LISTED, RECORD } from "../as-sent.ts";
 import { type Allowance, charge, listingAllowance, type PageQuery, pagesOf } from "../listing.ts";
 import { PLUGIN_SPACE, PRIVATE_SPACE } from "../oauth/scopes.ts";
 import type { PdsContext } from "./pds-call.ts";
-import { isRefusal, notFound, opFailure } from "./pds-errors.ts";
+import { isRefusal, notFound, opFailure, SpaceRulesError } from "./pds-errors.ts";
 import { memberClient } from "./repo-client.ts";
 
 export type { Json };
@@ -313,13 +313,65 @@ export async function allSpaces(client: Client, did: Did, type: ListedSpaceType)
   return found;
 }
 
+type Rules = Json & { readonly $type?: unknown };
+
+/** What a member space's policy says when it says nothing (@atproto/pds 0.6.0 dist/space-policy/policy.js). */
+const UNSAID = { publicRead: false, publicWrite: false, publishPolicy: false, publishMembers: false } as const;
+
 /**
- * The member's space of `type`, made when they have none. A private space from before it was keyed `self` has a key of
- * its own and is used as it is.
+ * Whether `rules` are the ones unset gives a space of `type`. A field that is not known here counts for nothing: what
+ * cannot safely be ignored comes as a policy of another type (policy.js, `normalizePolicy`), which is never the same.
+ */
+function isOurs(type: SpaceType, rules: Rules): boolean {
+  const ours: Rules = { ...UNSAID, ...SPACE_POLICIES[type] };
+  if (rules.$type !== ours.$type) return false;
+  if (rules.$type === PERSONAL.$type) return true;
+  const fields = Object.keys(UNSAID) as (keyof typeof UNSAID)[];
+  return rules.allowedApps === undefined && fields.every((field) => (rules[field] ?? false) === ours[field]);
+}
+
+/** Who may read, write and see the list of `space`, as its host says now. */
+async function rulesOf(client: Client, space: string): Promise<Rules> {
+  const params = { space } as lexicons.com.atproto.space.getSpace.$Params;
+  const { body } = await client.xrpc(spaces.getSpace, { ...UNCHECKED, params });
+  const policy = (body as { readonly policy?: unknown }).policy;
+  if (typeof policy !== "object" || policy === null) throw new Error("getSpace answered no policy");
+  return policy as Rules;
+}
+
+/** Gives `space` unset's rules, whole: an update replaces the policy. Whether it has them then. */
+async function giveRules(client: Client, space: string, type: SpaceType): Promise<boolean> {
+  const body = { space, policy: SPACE_POLICIES[type] } as unknown as lexicons.com.atproto.space.updateSpace.$InputBody;
+  try {
+    await client.xrpc(spaces.updateSpace, { ...UNCHECKED, body });
+  } catch (error) {
+    const { kind } = opFailure(error);
+    if (kind === "scope_missing" || kind === "rejected") return false;
+    throw error;
+  }
+  return isOurs(type, await rulesOf(client, space));
+}
+
+/**
+ * `space`, which unset did not just make, once it has the rules unset gives one of `type`; otherwise this throws, and
+ * nothing may be written there. Another app the member let make or change their spaces may have given it others, at any
+ * time, so it is asked before each write. shortcut: a change between this and the write is not seen until the next one,
+ * as no write takes the rules it was sent under; upgrade when the space API has such a condition.
+ */
+export async function underOurRules(client: Client, space: string, type: SpaceType): Promise<string> {
+  const rules = await rulesOf(client, space);
+  if (isOurs(type, rules)) return space;
+  const open = rules.$type !== SPACE_POLICIES[type].$type || rules.publicRead === true || rules.publishMembers === true;
+  throw new SpaceRulesError({ spaceType: type, open, correct: () => giveRules(client, space, type) });
+}
+
+/**
+ * The member's space of `type`, made when they have none, and under unset's rules (`underOurRules`). A private space from
+ * before it was keyed `self` has a key of its own and is used as it is.
  */
 export async function ensureSpace(client: Client, did: Did, type: SpaceType = PRIVATE_SPACE): Promise<string> {
   const found = await findSpace(client, did, type);
-  if (found !== undefined) return found;
+  if (found !== undefined) return underOurRules(client, found, type);
   try {
     const space = await createSpace(client, { spaceType: type, skey: "self", policy: SPACE_POLICIES[type] });
     if (!isSpaceOf(did, type, space)) throw new Error("createSpace answered no space of its own");
@@ -328,7 +380,7 @@ export async function ensureSpace(client: Client, did: Did, type: SpaceType = PR
     // Another first write made it since the look above.
     const made = isRefusal(error, ALREADY_THERE) ? await findSpace(client, did, type) : undefined;
     if (made === undefined) throw error;
-    return made;
+    return underOurRules(client, made, type);
   }
 }
 

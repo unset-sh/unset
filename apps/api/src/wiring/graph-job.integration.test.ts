@@ -2,6 +2,7 @@
 // other side whatever happens to the process, the queue, the clock or the other member's host. The members' spaces are
 // in memory (modules/graph/test-world.ts), behind HTTP. Fails, never skips, without PGHOST, PGUSER, VALKEY_URL and
 // VALKEY_PASSWORD.
+import { spaceAnswer } from "../libs/atproto/test-space-rules.ts";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from "bun:test";
 import type { Connection } from "@unset-sh/server-kit";
 import { createGraph, type Graph } from "../modules/graph/graph.ts";
@@ -667,7 +668,7 @@ function pausedPds() {
             reached.resolve();
             await go.promise;
             return Response.json({ spaces: [{ space: `at:space/${A}/${FRIENDS}/self` }] });
-          }
+          } else if (at.pathname.endsWith("getSpace")) return spaceAnswer(at.searchParams.get("space"));
           return Response.json({});
         }),
     },
@@ -705,6 +706,7 @@ test.each([...cases, ["looks for the member's list when she signs up again", fal
     const { pdsCall, writes, reached, release } = await pds();
     let run: ((id: string, signal: AbortSignal) => Promise<void>) | undefined;
     let held = true;
+    let looked = false;
     const stopping = new AbortController();
     wireGraphJob(
       {
@@ -727,6 +729,7 @@ test.each([...cases, ["looks for the member's list when she signs up again", fal
         hold: (_did, work) => work(async () => held),
         memberUser: async () => account,
         pdsOf: async () => new URL("https://pds.example"),
+        checkSpaces: async () => (looked = true),
       },
       {
         start: (job: { run: typeof run }) => {
@@ -737,6 +740,8 @@ test.each([...cases, ["looks for the member's list when she signs up again", fal
     );
     const visit = run?.(A, stopping.signal);
     await reached;
+    // Before anyone is let on to a list.
+    expect(looked).toBe(true);
     await happens({ lose: () => void (held = false), stop: () => stopping.abort() });
     release();
     await visit;

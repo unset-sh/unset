@@ -41,6 +41,44 @@ The API's [graph job](../../apps/api/docs/libs.md#graph-work) reads a member's i
 
 A member has one space of each type, with the key `self`; a plugin's space has the key `<name>:<author DID>`. A private space made before it was given that key has a key of its own and stays the one in use: the API finds a space by its type and makes one only when there is none.
 
+### A space's rules are read before each write
+
+Another app the member gave access to can make one of these spaces before unset does, or change its policy later. So the
+policy in the table is not taken for granted. `underOurRules` (`libs/atproto/pds/space-client.ts`) asks
+`com.atproto.space.getSpace` before each write to a space unset did not just make, and compares the type, `publicRead`,
+`publicWrite`, `publishPolicy`, `publishMembers` and `allowedApps`. A field it doesn't know is ignored: a change that cannot
+safely be ignored comes as a policy of another type (`@atproto/pds` 0.6.0, `space-policy/policy.js`).
+
+When they differ, nothing is written yet:
+
+1. If others could read the space or its list, the member gets a security notice (`space_open`) in Notifications. While
+   that notice cannot be stored, unset changes nothing and writes nothing.
+2. unset gives the space its own policy again (`com.atproto.space.updateSpace`) and reads it back.
+3. Only when it then has unset's rules does the write go on, and the member is told that it is closed (`space_closed`).
+   Otherwise the save fails, and nothing is stored there.
+
+**The private space can't be closed by unset today.** The permission set (`sh.unset.authSpaces`) lets unset make it, not
+change it. An open private space takes no more writes until its policy is right again, and the member is told. The host's
+account pages (`@atproto/pds` 0.6.0) can remove an app but not change a space, so only an app with that permission, or
+the host, can close it. Nobody is told when they do: unset then finds the space in order and saves again.
+
+For members who write nothing, the graph job looks at all five spaces on their first visit of each day.
+
+What stays open:
+
+- From another app's change to the next write or the next daily look. A member whose permission for unset has ended is not looked at until
+  they sign in again.
+- Between reading the policy and the write itself: no space write takes a condition on the policy.
+- A credential the host gave out while a space was open works until it expires. What was read stays read, so what was in
+  the space counts as public, and both notices say so.
+- Someone another app put on a list. The daily visit takes anyone without an accepted friendship record off the friends'
+  list. The lists of followers and of chosen people are themselves the record of who is on them, so a stranger there
+  can't be told apart; the member sees them on those lists and can remove them.
+- A notice is sent once a day for each space and state. A space opened twice in a day is closed twice and told of once.
+
+A community's spaces are not covered: their policy belongs to its admins ([communities](community.md#saving-a-tab)). Nor are plugins' spaces,
+which are not in use.
+
 A picture is given to others only through a card they are shown, and read from the store that card is in: the public repo,
 or the owner's private space ([0030](../decisions/0030-a-card-keeps-the-store-it-came-from.md)). A protected card's picture is never looked for in public.
 
@@ -73,9 +111,9 @@ SPACES_PDS=http://localhost:2583 SPACES_PLC=http://localhost:2582 SPACES_HANDLE_
   SPACES_ADMIN_PASSWORD=... bun test ./apps/api/src/libs/atproto/spaces.check.ts ./apps/api/src/libs/atproto/space-reader.check.ts
 ```
 
-[`space-fence.check.ts`](../../apps/api/src/libs/atproto/space-fence.check.ts) moves, edits, lays out and publishes a card while batches arrive late, twice or without an answer. [`space-grant.check.ts`](../../apps/api/src/libs/atproto/space-grant.check.ts) signs a member in through the PDS's own pages with our OAuth client, and shows what that grant may write, and that it is enough to delete everything the member left in other people's inboxes. [`card-move.check.ts`](../../apps/api/src/wiring/card-move.check.ts) stops a card's move at each batch, and has another app change the card before each request, then lets the page job go on. The fence and move checks also need a Postgres (`PGHOST` and the rest), so all three have their own command, `bun run check:fence`, and `check:pds` leaves them out. A PDS that takes sign-ups without an invitation needs `SPACES_OPEN_SIGN_UP=true` in place of the admin password.
+[`space-fence.check.ts`](../../apps/api/src/libs/atproto/space-fence.check.ts) moves, edits, lays out and publishes a card while batches arrive late, twice or without an answer. [`space-grant.check.ts`](../../apps/api/src/libs/atproto/space-grant.check.ts) signs a member in through the PDS's own pages with our OAuth client, and shows what that grant may write, and that it is enough to delete everything the member left in other people's inboxes. [`space-access.check.ts`](../../apps/api/src/libs/atproto/space-access.check.ts) has a second app make or change a member's space, and shows that unset closes it before it saves there, or saves nothing. [`card-move.check.ts`](../../apps/api/src/wiring/card-move.check.ts) stops a card's move at each batch, and has another app change the card before each request, then lets the page job go on. The fence and move checks also need a Postgres (`PGHOST` and the rest), so all four have their own command, `bun run check:fence`, and `check:pds` leaves them out. A PDS that takes sign-ups without an invitation needs `SPACES_OPEN_SIGN_UP=true` in place of the admin password.
 
-[`page-turns.check.ts`](../../apps/api/src/wiring/page-turns.check.ts) puts one process to sleep between its last question about the page's lease and its write, lets a second one save, and wakes the first: the PDS must refuse the late write, and must take it when the write names no `swapCommit` and no fence. For a sign-in from before the fence, the second one must wait until the first is done. `bun run check:fence` runs these four with a Postgres.
+[`page-turns.check.ts`](../../apps/api/src/wiring/page-turns.check.ts) puts one process to sleep between its last question about the page's lease and its write, lets a second one save, and wakes the first: the PDS must refuse the late write, and must take it when the write names no `swapCommit` and no fence. For a sign-in from before the fence, the second one must wait until the first is done. `bun run check:fence` runs these five with a Postgres.
 
 [`access-removal.check.ts`](../../apps/api/src/wiring/access-removal.check.ts) needs no PDS of yours: `bun run check:removals` starts two in Docker, one for each of two members, with a stand-in for the PLC directory, and removes them. It needs a Postgres (`PGHOST` and the rest). Two copies of the API let a follower in and take them off at the same time, a PDS is stopped during an unfollow and a block, and a process is killed between its write to a member list and the check of it ([0025](../decisions/0025-ended-access-holds-before-the-records-say-so.md)). Each case is also shown without its protection. The last case shows that `space.deleteRecord` takes no condition; when it fails after a PDS update, a gap named in 0025 can be closed.
 
