@@ -87,6 +87,52 @@ describe("listPictures", () => {
   });
 });
 
+describe("two pictures under one key, one in each store", () => {
+  const named = (cid: string) => ({ image: { uri: uri("photo"), cid }, alt: "" });
+  const words = (cid: string) =>
+    card({ $type: "sh.unset.md.defs#document", text: `![x](${uri("photo")})`, images: [named(cid)] });
+  const stores = () => {
+    const one = (cid: string, file: string) => {
+      const cards: Record<string, unknown> = {
+        [`shows-${cid}`]: card({ $type: "sh.unset.card.pictures", images: [named(cid)] }),
+        [`says-${cid}`]: words(cid),
+      };
+      const held = store({}, cards);
+      const listRecords = async (_did: string, collection: string) => ({
+        ok: true,
+        records:
+          collection === "sh.unset.card"
+            ? Object.entries(cards).map(([rkey, value]) => ({ rkey, cid: `cid-${rkey}`, value }))
+            : [{ rkey: "photo", cid, value: image("2026-12-01T00:00:00.000Z", file) }],
+      });
+      return { ...held, repo: { ...held.repo, listRecords } as unknown as CardRepo };
+    };
+    return { open: one("cid-one", FILE_A), closed: one("cid-two", FILE_B) };
+  };
+
+  test("each is used by the cards that name its own version", async () => {
+    const { open, closed } = stores();
+    const listed = await listPictures({ public: open.repo, private: closed.repo }, DID);
+    const usesOf = (file: string) =>
+      listed.ok && listed.pictures.find((picture) => picture.file === file)?.uses.map((each) => each.card);
+    expect([usesOf(FILE_A), usesOf(FILE_B)]).toEqual([
+      ["shows-cid-one", "says-cid-one"],
+      ["shows-cid-two", "says-cid-two"],
+    ]);
+  });
+
+  test("deleting one leaves the other on its cards", async () => {
+    const { open, closed } = stores();
+    expect(await deletePicture({ public: open.repo, private: closed.repo }, DID, FILE_A)).toMatchObject({ ok: true });
+    expect(closed.written).toEqual([]);
+    expect(open.written[0]?.writes.map(({ op, rkey }) => [op, rkey])).toEqual([
+      ["update", "shows-cid-one"],
+      ["update", "says-cid-one"],
+      ["delete", "photo"],
+    ]);
+  });
+});
+
 describe("deletePicture", () => {
   const pictureText = (text: string) => ({
     ...card({ $type: "sh.unset.md.defs#document", text, images: [use("a")] }),

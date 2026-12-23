@@ -7,7 +7,7 @@ import type { Did } from "../../shared/identity/index.ts";
 import type { CardRepo, ListedRecord } from "../../shared/documents/card-repo.ts";
 import type { DraftPictures } from "../../shared/documents/own-documents.ts";
 import { type DocumentWrite, IMAGE_COLLECTION } from "../../shared/documents/page-commit.ts";
-import { imageUri, imageUris, withoutImages } from "../../shared/documents/card-pictures.ts";
+import { imageUri, namedImages, withoutImages } from "../../shared/documents/card-pictures.ts";
 import { CARD_COLLECTION } from "../../shared/documents/public-page.ts";
 import type { StoreFailure } from "../../shared/store-failure.ts";
 
@@ -30,6 +30,9 @@ export type Picture = {
   readonly records: readonly PictureRecord[];
   readonly uses: readonly PictureUse[];
 };
+
+/** A picture as a card means it: the record's address and version, as another one may have that address in the other store. */
+const versionOf = ({ uri, cid }: { readonly uri: string; readonly cid: string }) => `${uri} ${cid}`;
 
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null;
 
@@ -80,10 +83,10 @@ export async function listPictures(
   for (const [store, { cards }] of both.reads) {
     for (const card of cards) {
       const content = isObject(card.value) ? card.value.content : undefined;
-      for (const uri of imageUris(content)) {
+      for (const version of new Set(namedImages(content).map(versionOf))) {
         const use = { store, card: card.rkey, kind: kindOf(card.value) };
-        const known = uses.get(uri);
-        if (known === undefined) uses.set(uri, [use]);
+        const known = uses.get(version);
+        if (known === undefined) uses.set(version, [use]);
         else known.push(use);
       }
     }
@@ -98,8 +101,8 @@ export async function listPictures(
       if (file === undefined) continue;
       const picture = pictures.get(file.file) ?? { ...file, records: [], uses: [] };
       picture.records.push({ store, rkey: image.rkey, cid: image.cid });
-      // Its records in the two stores can share a key, and then the same cards name both.
-      for (const use of uses.get(imageUri(did, image.rkey)) ?? [])
+      // Its records in the two stores can be the same one, and then the same cards name both.
+      for (const use of uses.get(versionOf({ uri: imageUri(did, image.rkey), cid: image.cid })) ?? [])
         if (!picture.uses.includes(use)) picture.uses.push(use);
       if (file.createdAt < picture.createdAt) picture.createdAt = file.createdAt;
       pictures.set(file.file, picture);
@@ -172,11 +175,14 @@ export async function deletePicture(
   const both = await readBoth(stores, did);
   if (!both.ok) return both;
   const others = keysOfOthers(both.reads, file);
-  const named = new Set(
-    [...both.reads].flatMap(([, { images }]) =>
-      images.filter((image) => fileOf(image)?.file === file).map((image) => imageUri(did, image.rkey)),
-    ),
+  const going = [...both.reads].flatMap(([, { images }]) =>
+    images
+      .filter((image) => fileOf(image)?.file === file)
+      .map((image) => ({ uri: imageUri(did, image.rkey), cid: image.cid })),
   );
+  const named = new Set(going.map(({ uri }) => uri));
+  const versions = new Set(going.map(versionOf));
+  const means = (use: (typeof going)[number]) => versions.has(versionOf(use));
   if (named.size === 0) return { ok: false, code: "not_found", gone: { rev: before.rev, others } };
   if (!(await note([...named].map((uri) => uri.slice(imageUri(did, "").length)))))
     return { ok: false, code: "conflict" };
@@ -193,8 +199,8 @@ export async function deletePicture(
     const writes: DocumentWrite[] = [];
     for (const card of result.read.cards) {
       if (!isObject(card.value)) continue;
-      if (imageUris(card.value.content).isDisjointFrom(named)) continue;
-      const content = withoutImages(card.value.content, named);
+      if (!namedImages(card.value.content).some(means)) continue;
+      const content = withoutImages(card.value.content, named, means);
       if (content === undefined) return { ok: false, code: "card_kept", card: card.rkey };
       writes.push({ op: "update", collection: CARD_COLLECTION, rkey: card.rkey, record: { ...card.value, content } });
     }

@@ -136,6 +136,32 @@ describe("moveLoosePictures", () => {
     }
   });
 
+  test("sends the file again when the space has the record without it, and only then lets the public one go", async () => {
+    const both = [{ images: [picture("a")] }, { images: [picture("a")] }] as const;
+    for (const mended of [true, false]) {
+      let tries = 0;
+      const read = (at: string) => (at === "public" || (mended && (tries += 1) > 1) ? all : undefined);
+      expect(await move(...both, { read })).toMatchObject(
+        mended ? { ended: DONE, repo: [[gone("a")]] } : { ended: { ended: "later", unproven: 1 }, repo: [] },
+      );
+    }
+  });
+
+  test("goes by the member's own address in full, and by any at all in a card of a kind it does not know", async () => {
+    const said = (type: string, text: string): ListedRecord => ({
+      rkey: "said",
+      cid: CID,
+      value: { $type: CARD, content: { $type: type, text }, createdAt: "2026-11-25T15:00:00.000Z" },
+    });
+    const theirs = uri("a").replace(DID, "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb");
+    const with_ = (card: ListedRecord) => move({ images: [picture("a")], cards: [card] }, {});
+    const words = "sh.unset.md.defs#document";
+    expect((await with_(said(words, `See ${theirs}`))).repo).toEqual([[gone("a")]]);
+    expect((await with_(said(words, `See ${uri("ab")}`))).repo).toEqual([[gone("a")]]);
+    expect((await with_(said(words, `See ${uri("a")}`))).repo).toEqual([]);
+    expect((await with_(said("com.example.card", theirs))).repo).toEqual([]);
+  });
+
   test("leaves a record that is no picture anybody can keep, and says so", async () => {
     const broken = { rkey: "a", cid: CID, value: { $type: IMAGE, image: blob } };
     expect(await move({ images: [broken] }, {})).toMatchObject({ ended: { ended: "later", unproven: 1 }, repo: [] });

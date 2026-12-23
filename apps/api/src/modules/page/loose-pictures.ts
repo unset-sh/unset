@@ -4,11 +4,12 @@
 // member's own deletion of it. It goes by what the two stores hold and not by what was saved, so a try that ended half
 // way is simply made again: the change records what it owes before it writes (copies.ts), and the page job carries that
 // out. The space and the repo share no commit, so another app can still delete the copy after it was seen here.
-import { imageUri, namedImages, withImages } from "../../shared/documents/card-pictures.ts";
+import { imageUri, namedImages, renamedCard, stillNames } from "../../shared/documents/card-pictures.ts";
 import type { CardRepo, ListedRecord } from "../../shared/documents/card-repo.ts";
 import { heldFor, pictureRow } from "../../shared/documents/narrowing.ts";
 import { type DocumentWrite, IMAGE_COLLECTION } from "../../shared/documents/page-commit.ts";
-import { CARD_COLLECTION } from "../../shared/documents/public-page.ts";
+import { CARD_COLLECTION, parsedCard } from "../../shared/documents/public-page.ts";
+import { ownerCardBody } from "../../shared/records/card-kinds.ts";
 import type { Did } from "../../shared/identity/index.ts";
 import type { CardMoves } from "./card-visibility.ts";
 import { fileOf } from "./pictures.ts";
@@ -56,17 +57,29 @@ async function readStore(repo: CardRepo, did: Did) {
   return { ok: true as const, head: head.cid, images: images.records, cards: cards.records };
 }
 
-const RECORD = new RegExp(`/${RegExp.escape(IMAGE_COLLECTION)}/([A-Za-z0-9._:~-]+)`, "g");
+/** An address of a library picture, whoever's: the owner, then the key. */
+const ADDRESS = new RegExp(`at://([^/\\s"]+)/${RegExp.escape(IMAGE_COLLECTION)}/([A-Za-z0-9._:~-]+)`, "g");
+const ANY_KEY = new RegExp(`/${RegExp.escape(IMAGE_COLLECTION)}/([A-Za-z0-9._:~-]+)`, "g");
+
+/** Whether this version knows every part of the card, so that a picture of the member's is named by its address in full. */
+function isKnown(card: Card): boolean {
+  const record = parsedCard(card);
+  return record !== undefined && ownerCardBody(record).kind !== "unknown";
+}
 
 /**
- * The key of each picture `cards` name in any way: a card of a kind this version does not know can hold an address
- * anywhere. Undefined when one of them cannot be read.
+ * The key of each picture of `did`'s that `cards` name, wherever their address stands. A card of a kind this version does
+ * not know can name one in any way, so any address counts there. Undefined when one of them cannot be read.
  */
-function namedAnywhere(cards: readonly ListedRecord[]): ReadonlySet<string> | undefined {
+function namedAnywhere(did: Did, cards: readonly ListedRecord[]): ReadonlySet<string> | undefined {
   const keys = new Set<string>();
   for (const { value } of cards) {
-    if (cardOf(value) === undefined) return undefined;
-    for (const [, key] of JSON.stringify(value).matchAll(RECORD)) keys.add(key as string);
+    const card = cardOf(value);
+    if (card === undefined) return undefined;
+    const text = JSON.stringify(card);
+    if (isKnown(card)) {
+      for (const [, owner, key] of text.matchAll(ADDRESS)) if (owner === did) keys.add(key as string);
+    } else for (const [, key] of text.matchAll(ANY_KEY)) keys.add(key as string);
   }
   return keys;
 }
@@ -81,7 +94,7 @@ function copyOf({ record, file }: Loose, closed: Stored): ListedRecord | undefin
 
 /**
  * Each private card that names a picture of `loose` by its address in the repo while the copy has another, with the copy's
- * instead. `stuck`: the pictures a card would go on naming, or name twice.
+ * instead. `stuck`: the pictures a card would go on naming, name twice, or not hold.
  */
 function readdressed(did: Did, loose: readonly Loose[], closed: Stored) {
   const writes: DocumentWrite[] = [];
@@ -99,14 +112,13 @@ function readdressed(did: Did, loose: readonly Loose[], closed: Stored) {
         return to === undefined || (to.uri === each.uri && to.cid === each.record.cid) ? [] : [[each.uri, to] as const];
       }),
     );
-    if (moved.size === 0) continue;
-    const content = withImages(card?.content, moved);
-    const after = namedImages(content).map(({ uri }) => uri);
-    const text = JSON.stringify(content);
-    const still = [...moved].filter(([uri, to]) => uri !== to.uri && text.includes(uri));
+    if (card === undefined || moved.size === 0) continue;
+    const next = renamedCard(card, moved);
+    const after = namedImages(next?.content).map(({ uri }) => uri);
+    const still = [...moved].filter(([uri, to]) => uri !== to.uri && stillNames(next?.content, uri));
     const twice = new Set(after).size < new Set(uses.map(({ uri }) => uri)).size;
-    if (still.length > 0 || twice) for (const uri of moved.keys()) stuck.add(uri);
-    else writes.push({ op: "update", collection: CARD_COLLECTION, rkey, record: { ...card, content } });
+    if (next === undefined || still.length > 0 || twice) for (const uri of moved.keys()) stuck.add(uri);
+    else writes.push({ op: "update", collection: CARD_COLLECTION, rkey, record: next });
   }
   return { writes, stuck };
 }
@@ -139,7 +151,7 @@ export async function moveLoosePictures(
   const open = await readStore(stores.public, did);
   if (!open.ok) return stopped(open.failure);
   if (open.images.length === 0) return end("done");
-  const shown = namedAnywhere(open.cards);
+  const shown = namedAnywhere(did, open.cards);
   if (shown === undefined) return end("later");
   const recorded = await narrowings.of(did);
   const found: Loose[] = [];
@@ -160,6 +172,11 @@ export async function moveLoosePictures(
   loose = [...found.slice(first), ...found.slice(0, first)];
   const late = () => now() - began > BEGIN_MS;
   const copied = new Set<string>();
+  /** Sends the public file to the space: what the server kept of it, or why it did not. */
+  const send = async ({ record }: Loose) => {
+    const bytes = await files.read("public", did, record.rkey, record.cid);
+    return bytes === undefined ? undefined : stores.private.uploadPicture(did, bytes);
+  };
   let readdressings = 0;
   let postponed = false;
   for (;;) {
@@ -169,7 +186,8 @@ export async function moveLoosePictures(
 
     const creates: DocumentWrite[] = [];
     const missing = staying().filter((each) => copyOf(each, closed) === undefined);
-    for (const { record, file, uri } of missing) {
+    for (const each of missing) {
+      const { record, file, uri } = each;
       if (copied.has(uri)) {
         unproven.add(uri);
         continue;
@@ -179,8 +197,7 @@ export async function moveLoosePictures(
         break;
       }
       copied.add(uri);
-      const bytes = await files.read("public", did, record.rkey, record.cid);
-      const sent = bytes === undefined ? undefined : await stores.private.uploadPicture(did, bytes);
+      const sent = await send(each);
       if (sent !== undefined && "failure" in sent && sent.failure === "scope_missing") return stopped(sent.failure);
       if (sent?.ok !== true || sent.file.ref.$link !== file) {
         // One that cannot be kept now does not keep the others in the repo.
@@ -220,7 +237,10 @@ export async function moveLoosePictures(
       }
       const copy = copyOf(each, closed) as ListedRecord;
       // Answered only when the space has the very file the record names, and that is the one the repo's names.
-      if ((await files.read("private", did, copy.rkey, copy.cid)) === undefined) unproven.add(each.uri);
+      const isThere = async () => (await files.read("private", did, copy.rkey, copy.cid)) !== undefined;
+      // A record without its file, as an account that moved can have, takes the file as soon as it is sent
+      // (@atproto/pds 0.6.0 com.atproto.repo.uploadBlob).
+      if (!(await isThere()) && !((await send(each))?.ok === true && (await isThere()))) unproven.add(each.uri);
       else deletes.push({ op: "delete", collection: IMAGE_COLLECTION, rkey: each.record.rkey });
     }
     if (deletes.length > 0) {
