@@ -22,6 +22,10 @@ A freshness filter causes SearXNG to skip engines without time-range support. Th
 
 Personal defaults live in Unset’s private `sh.unset.preferences/self` record, in its `search` section, not in SearXNG cookies. Web resolves explicit URL options before saved defaults; the default-language choice leaves the instance’s language unchanged. A record without a choice uses Moderate SafeSearch, while malformed present values read as Strict. A preference read failure stops the search with a recoverable error. Saved enabled/disabled source overrides apply to the runtime defaults; a per-search source selection takes precedence. Disabled overrides win if a stored record contains a source in both lists. The API search adapter remains independent of preference storage.
 
+## What its log keeps
+
+When an engine refuses a request, SearXNG logs the whole address, with what was searched for in it, and has no setting against that. [A plugin](extension/unset_private_log.py) shortens every address in the log to its host, those in tracebacks included. Smokescreen's log also names hosts only.
+
 ## Image previews behind Smokescreen
 
 `SEARXNG_IMAGE_PROXY` is `true` and `settings.yml` sets `image_proxy: true`: result pictures load through SearXNG's native `/image` proxy, relayed on Unset's own origin, so the browser never fetches a picture from the site that hosts it and search pages keep `img-src 'self'`. A result SearXNG cannot serve shows no picture.
