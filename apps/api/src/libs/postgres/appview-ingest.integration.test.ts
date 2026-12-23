@@ -263,10 +263,11 @@ describe("the index compared with a member's PDS", () => {
       ?.n;
   const listed = (collection: string, rkey: string, value: object, cid = CID) => ({ collection, rkey, cid, value });
   const store = () => createIndexWriter(db.indexer);
+  const inTime = (ms = 60_000, signal = new AbortController().signal) => ({ signal, until: performance.now() + ms });
   const apply = async (event: TapEvent) => (await store().takeTurn()).apply(event);
   type Compare = Parameters<ReturnType<typeof store>["compare"]>;
   const compare = (did: Compare[0], rev: Compare[1], collections: Compare[2], records: Compare[3]) =>
-    store().compare(did, rev, collections, records, new AbortController().signal);
+    store().compare(did, rev, collections, records, inTime());
   const KEYS = { gone: "3n3nteahpxc2a", edited: "3n3nteahpxc2b", same: "3n3nteahpxc2c", later: "3n3nteahpxc2d" };
 
   afterEach(async () => {
@@ -359,7 +360,7 @@ describe("the index compared with a member's PDS", () => {
     await locked.promise;
     const stop = new AbortController();
     const ended = store()
-      .compare(OWNER, READ, ["sh.unset.card"], list, stop.signal)
+      .compare(OWNER, READ, ["sh.unset.card"], list, inTime(60_000, stop.signal))
       .then(
         () => "whole",
         () => "ended",
@@ -377,5 +378,30 @@ describe("the index compared with a member's PDS", () => {
     // The first hundred was done, and nothing that is still there went.
     expect(left).toHaveLength(200);
     expect(list.every(({ rkey }) => left.includes(rkey))).toBe(true);
+  });
+
+  test("a row someone holds is waited for only until the time is up, and nothing has changed then", async () => {
+    await apply(at("sh.unset.card", KEYS.gone, OLD, text("held")));
+    const [locked, release] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+    const holding = db.owner.begin(async (tx) => {
+      await tx`SELECT 1 FROM appview.record WHERE did = ${OWNER} FOR UPDATE`;
+      locked.resolve();
+      await release.promise;
+    });
+    await locked.promise;
+    const from = performance.now();
+    const ended = await store()
+      .compare(OWNER, READ, ["sh.unset.card"], [], inTime(300))
+      .then(
+        () => "whole",
+        () => "ended",
+      );
+    const took = performance.now() - from;
+    release.resolve();
+    await holding;
+    expect(ended).toBe("ended");
+    // The role alone would let it wait 3 seconds.
+    expect(took).toBeLessThan(2_000);
+    expect(Object.keys(await held())).toEqual([KEYS.gone]);
   });
 });

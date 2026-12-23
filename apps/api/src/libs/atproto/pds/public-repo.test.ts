@@ -68,7 +68,6 @@ test.each([
     "an entry is another account's",
     () => (lists[`${CARD} next`] = { records: [entry(CARD, key("b"), "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb")] }),
   ],
-  ["an empty page repeats its cursor", () => (lists[`${CARD} next`] = { records: [], cursor: "next" })],
   [
     "a key comes twice with different versions",
     () => (lists[`${CARD} next`] = { records: [{ ...entry(CARD, key("a")), cid: OTHER_CID }] }),
@@ -99,4 +98,14 @@ test("a PDS that goes on without end is left once the time is over, and what was
     reason: "unavailable",
   });
   expect(ended).toBe(1);
+});
+
+test.each([
+  ["an empty page repeats its cursor", { records: [], cursor: "next" }],
+  ["a page's cursor is empty", { records: [entry(CARD, key("b"))], cursor: "" }],
+  ["an empty page's cursor is empty", { records: [], cursor: "" }],
+])("a list that does not say it ended is no answer, and says so: %s", async (_what, last) => {
+  lists[CARD] = { records: [entry(CARD, key("a"))], cursor: "next" };
+  lists[`${CARD} next`] = last;
+  expect(await read(CARD)).toEqual({ ok: false, reason: "unclear_end" });
 });

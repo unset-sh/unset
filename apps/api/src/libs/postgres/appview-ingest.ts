@@ -62,6 +62,23 @@ const CHANNEL = "tap";
 /** Rows a comparison reads and changes in one transaction. */
 const COMPARED = 100;
 
+/** The most the role waits for a lock and for a statement; what is left of a comparison's time may be less. */
+const [LOCK_MS, STATEMENT_MS] = [3_000, 5_000];
+
+/** When a comparison ends: once `signal` aborts, or at `until` on `performance.now()`'s clock. */
+type Limit = { readonly signal: AbortSignal; readonly until: number };
+
+/** Throws once `limit` is reached, else has the next statements of `tx` end by then, whatever they wait for. */
+async function within({ signal, until }: Limit, tx: Tx): Promise<void> {
+  signal.throwIfAborted();
+  const left = Math.ceil(until - performance.now());
+  if (left <= 0) throw new Error("the comparison is out of time");
+  if (left >= STATEMENT_MS) return;
+  await tx.execute(sql`
+    SELECT set_config('lock_timeout', ${`${Math.min(left, LOCK_MS)}ms`}, true),
+           set_config('statement_timeout', ${`${left}ms`}, true)`);
+}
+
 /** Another process has begun to read the channel since, so nothing of this one is stored any more. */
 export class ReaderReplacedError extends Error {
   override readonly name = "ReaderReplacedError";
@@ -133,15 +150,15 @@ export function createIndexWriter(pool: Pool) {
      * them. Tap never reports some deletes (indigo #1561) nor what it could not check. A write newer than `rev` is
      * left alone, and one of a type that is not public goes. A record missing here is not added: a
      * delete Tap reported since `rev` leaves nothing to tell it by.
-     * Each transaction takes some of the rows, and each change is right by itself. Once `signal` aborts this throws, and
-     * the next comparison does the rest.
+     * Each transaction takes some of the rows, and each change is right by itself. Once `limit` is reached this throws,
+     * a wait for someone else's lock included, and the next comparison does the rest.
      */
     async compare(
       did: string,
       rev: string,
       collections: readonly string[],
       listed: readonly ListedRecord[],
-      signal: AbortSignal,
+      limit: Limit,
     ): Promise<{ readonly removed: number; readonly corrected: number }> {
       const there = new Map(listed.map((record) => [`${record.collection}/${record.rkey}`, record]));
       const done = { removed: 0, corrected: 0 };
@@ -149,6 +166,7 @@ export function createIndexWriter(pool: Pool) {
       const some = async (after: RecordKey | undefined): Promise<RecordKey | undefined> => {
         const changed = { removed: 0, corrected: 0 };
         const last = await db.transaction(async (tx) => {
+          await within(limit, tx);
           const rows = await tx
             .select({ collection: appviewRecord.collection, rkey: appviewRecord.rkey, cid: appviewRecord.cid })
             .from(appviewRecord)
@@ -167,7 +185,7 @@ export function createIndexWriter(pool: Pool) {
           for (const { collection, rkey, cid } of rows) {
             const now = there.get(`${collection}/${rkey}`);
             if (now?.cid === cid && PUBLIC_RECORDS.has(collection)) continue;
-            signal.throwIfAborted();
+            await within(limit, tx);
             const write =
               now === undefined
                 ? ({ action: "delete" } as const)
@@ -183,10 +201,8 @@ export function createIndexWriter(pool: Pool) {
         return last;
       };
       let after: RecordKey | undefined;
-      do {
-        signal.throwIfAborted();
-        after = await some(after);
-      } while (after !== undefined);
+      do after = await some(after);
+      while (after !== undefined);
       return done;
     },
   };

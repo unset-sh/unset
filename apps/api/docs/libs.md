@@ -740,7 +740,8 @@ signatures and structure, backfills a repo when it is added and resends each eve
   public and its `visibility` must apply.
 - An event the database refuses, for any reason, is never acknowledged. Tap sends it again and holds back what comes
   after it for that account alone; everyone else's events go on. Each try is logged (`index.store_failed`, with the
-  SQLSTATE). Where the API reads, the account is compared with its PDS meanwhile.
+  SQLSTATE). Where the API reads, the account is compared with its PDS 30 seconds after the first failure,
+  and again for as long as the event fails, however often Tap sends it.
 - Writes are idempotent and an older revision never replaces a newer one: Tap delivers at least once.
 - One process reads the channel at a time (`wiring/index-reader.ts`). It holds a lock in Postgres for as long as it
   reads. Any other one waits for the lock and takes over when the reader stops or its connection ends; what was not
@@ -781,7 +782,9 @@ The API can be the reader itself (`wiring/public-index.ts`), with `TAP_URL`, `TA
   newer than what it read, and adds none. A PDS that does not answer, or a repo written to three times while it is read,
   leaves the rows until the next time (`index.compare_failed`). So does an account whose PDS cannot be found, or is
   another one when that is asked again after the reading. A list counts only when it ended without a cursor and named no
-  record twice. The job's time limit ends the requests and the correction, which takes 100 rows in each transaction.
+  record twice. A PDS whose lists end in another way, with an empty cursor say, is never compared, and each try logs the
+  reason `unclear_end`. The job's time limit ends the requests, the search for the PDS and the correction, which takes
+  100 rows in each transaction and waits for no lock past it.
 
 ## Chat media bucket (`libs/media-bucket`)
 

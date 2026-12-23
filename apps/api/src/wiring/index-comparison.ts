@@ -13,6 +13,8 @@ const EVERYONE = "everyone";
 const PAGE = 500;
 /** A repo that is written to while it is read is read again at once, this often. */
 const READS = 3;
+/** How long one run may take, comparing an account included. */
+const RUN_MS = 5 * 60_000;
 
 /** `moved`: the account went to another PDS while it was read. */
 type Read = PublicRepo | { readonly ok: false; readonly reason: "moved" };
@@ -27,14 +29,15 @@ export function createIndexComparison({ log, writer, publicRepos }: ComparisonDe
   async function read(did: Did, collections: readonly string[], signal: AbortSignal): Promise<Read> {
     let repo: PublicRepo = { ok: false, reason: "unavailable" };
     try {
-      const pds = await publicRepos.pdsOf(did);
+      const pds = await publicRepos.pdsOf(did, { signal });
       for (let times = 0; times < READS; times++) {
         signal.throwIfAborted();
         repo = await readPublicRepo(publicRepos.fetch, pds, did, collections, signal);
         if (repo.ok || repo.reason !== "changed") break;
       }
       // Asked last, right before anything is removed: a PDS the account has left is no witness of what is deleted.
-      if (repo.ok && (await publicRepos.pdsOf(did)).href !== pds.href) return { ok: false, reason: "moved" };
+      if (repo.ok && (await publicRepos.pdsOf(did, { signal })).href !== pds.href)
+        return { ok: false, reason: "moved" };
     } catch {
       signal.throwIfAborted();
       return { ok: false, reason: "unavailable" };
@@ -43,12 +46,13 @@ export function createIndexComparison({ log, writer, publicRepos }: ComparisonDe
   }
 
   return async function compare(did: Did, signal: AbortSignal): Promise<void> {
+    const until = performance.now() + RUN_MS;
     const collections = await writer.collectionsOf(did);
     if (collections.length === 0) return;
     const repo = await read(did, collections, signal);
     signal.throwIfAborted();
     if (!repo.ok) return log.info("index.compare_failed", { reason: repo.reason });
-    const { removed, corrected } = await writer.compare(did, repo.rev, collections, repo.records, signal);
+    const { removed, corrected } = await writer.compare(did, repo.rev, collections, repo.records, { signal, until });
     if (removed + corrected > 0) log.info("index.corrected", { count: removed + corrected });
   };
 }
@@ -57,7 +61,7 @@ export function wireIndexComparison(deps: ComparisonDeps, jobs: JobsWiring) {
   const compare = createIndexComparison(deps);
   const started = jobs?.start({
     name: "index-compare",
-    timeoutMs: 5 * 60_000,
+    timeoutMs: RUN_MS,
     // One PDS that does not answer holds one of them up.
     concurrency: 2,
     sweeps: [{ id: EVERYONE, cron: "0 5 * * *" }],

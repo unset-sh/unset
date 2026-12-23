@@ -3,9 +3,12 @@
 // never skips, without them (PGHOST, PGUSER, VALKEY_URL, VALKEY_PASSWORD).
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { createIndexWriter } from "../libs/postgres/appview-ingest.ts";
+import type { PublicRepos } from "../libs/atproto/pds/page-store.ts";
 import type { Pool } from "../libs/postgres/pool.ts";
 import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
+import { clientOf } from "../libs/valkey/client.ts";
 import { createJobs } from "../libs/valkey/jobs.ts";
+import { storedUnder } from "../libs/valkey/test-stored.ts";
 import { type Did, parseDid } from "../shared/identity/index.ts";
 import type { Logger } from "../shared/log/index.ts";
 import { createIndexComparison, wireIndexComparison } from "./index-comparison.ts";
@@ -112,6 +115,29 @@ test("an account that moves while it is read, or whose PDS cannot be found again
   expect(await left(ADA)).toBe(KEPT);
 });
 
+test("a search for the PDS that does not end is over with the time, before the reading and after it", async () => {
+  const writer = await indexed(ADA);
+  const { publicRepos } = pds();
+  for (const answered of [0, 1]) {
+    const over = new AbortController();
+    let asked = 0;
+    const pdsOf: PublicRepos["pdsOf"] = (_did, options) =>
+      asked++ < answered
+        ? Promise.resolve(new URL("https://pds.example"))
+        : new Promise((_resolve, reject) => {
+            options?.signal?.addEventListener("abort", () => reject(new Error("over")));
+            over.abort();
+          });
+    const compare = createIndexComparison({ log: logged().log, writer, publicRepos: { ...publicRepos, pdsOf } });
+    const ended = compare(ADA, over.signal).then(
+      () => "whole",
+      () => "ended",
+    );
+    expect(await Promise.race([ended, Bun.sleep(3_000).then(() => "still waiting")])).toBe("ended");
+  }
+  expect(await left(ADA)).toBe(`${KEPT},${GONE}`);
+});
+
 test("everyone is compared at start and whenever asked, but for accounts their host does not serve", async () => {
   const { log } = logged();
   const { asked, publicRepos } = pds({ away: [BEA] });
@@ -141,3 +167,41 @@ test("everyone is compared at start and whenever asked, but for accounts their h
     await jobs.stop();
   }
 }, 40_000);
+
+test("a job left for a member who deleted their account asks nobody, and the queue forgets them", async () => {
+  const { log } = logged();
+  const { asked, publicRepos } = pds();
+  const writer = await indexed(BEA);
+  await postgres.sql(database, `INSERT INTO app.erased_member (did) VALUES ('${ADA}')`);
+  const prefix = `test-${crypto.randomUUID()}`;
+  const valkey = clientOf({ url, password, timeoutMs: 5_000 });
+  const stored = () => storedUnder(valkey, prefix);
+  const until = async (done: () => Promise<boolean>) => {
+    const deadline = performance.now() + 15_000;
+    while (!(await done())) {
+      if (performance.now() > deadline) throw new Error("it did not happen within 15 s");
+      await Bun.sleep(50);
+    }
+  };
+  const jobs = createJobs({
+    valkey: { url, password, timeoutMs: 1_000 },
+    log,
+    prefix,
+    keepDoneMs: 2_000,
+    restoreEveryMs: 500,
+  });
+  try {
+    const comparison = wireIndexComparison({ log, writer, publicRepos }, jobs);
+    // The queue answers: the comparison of everyone at the start is over.
+    await until(async () => (await left(BEA)) === KEPT);
+    comparison.one(ADA);
+    await until(async () => (await stored()).includes(ADA));
+    await until(async () => !(await stored()).includes(ADA));
+    expect(asked).not.toContain(ADA);
+    expect(await left(ADA)).toBe("null");
+  } finally {
+    await jobs.stop();
+    valkey.close();
+    await postgres.sql(database, "DELETE FROM app.erased_member");
+  }
+}, 60_000);

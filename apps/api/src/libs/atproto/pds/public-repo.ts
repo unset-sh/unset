@@ -2,7 +2,7 @@
 import { com } from "@unset-sh/lexicons/atproto";
 import type { Did } from "../../../shared/identity/index.ts";
 import type { Fetch } from "../../egress/library-fetch.ts";
-import { listingAllowance } from "../listing.ts";
+import { listingAllowance, UnclearEndError } from "../listing.ts";
 import { type DidString, memberClient, type MemberSession } from "./repo-client.ts";
 import { publicRecords } from "./space-client.ts";
 
@@ -17,13 +17,13 @@ export type PublicRepo =
         readonly value: unknown;
       }[];
     }
-  | { readonly ok: false; readonly reason: "changed" | "unavailable" };
+  | { readonly ok: false; readonly reason: "changed" | "unclear_end" | "unavailable" };
 
 /**
  * Every record `did` has in `collections` at `service`, and the revision they all belong to. The caller takes what is
  * not listed for deleted, so a list that is partial, failed or read across a commit is no answer: `changed` when the
- * repo's revision moved meanwhile (it only grows, atproto.com/specs/repository), else `unavailable`. `signal` ends what
- * is being asked.
+ * repo's revision moved meanwhile (it only grows, atproto.com/specs/repository), `unclear_end` when a list does not say
+ * that it ended, which a PDS may do each time, else `unavailable`. `signal` ends what is being asked.
  */
 export async function readPublicRepo(
   guarded: Fetch,
@@ -52,7 +52,7 @@ export async function readPublicRepo(
     const named = new Set(records.map(({ collection, rkey }) => `${collection}/${rkey}`));
     if (named.size < records.length) return { ok: false, reason: "unavailable" };
     return (await latestRev()) === rev ? { ok: true, rev, records } : { ok: false, reason: "changed" };
-  } catch {
-    return { ok: false, reason: "unavailable" };
+  } catch (error) {
+    return { ok: false, reason: error instanceof UnclearEndError ? "unclear_end" : "unavailable" };
   }
 }

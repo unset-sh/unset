@@ -5,6 +5,7 @@ import { type Connection, probeAnswer } from "@unset-sh/server-kit";
 import { Queue } from "bullmq";
 import { startTestPostgres, type TestPostgres } from "../postgres/test-database.ts";
 import { clientOf } from "./client.ts";
+import { storedUnder } from "./test-stored.ts";
 import { type AppOptions, startApp, TABLES } from "./test-jobs-app.ts";
 import { Relay } from "./test-relay.ts";
 import { wipeQueue } from "./test-wipe.ts";
@@ -83,20 +84,7 @@ const schedules = async () =>
     .map(({ key, pattern }) => ({ key, pattern }))
     .toSorted((a, b) => a.key.localeCompare(b.key));
 
-/** Every value the queue has stored, as text. */
-async function stored() {
-  const keys = (await valkey.send("KEYS", [`${prefix}:*`])) as string[];
-  const read: Record<string, (key: string) => Promise<unknown>> = {
-    hash: (key) => valkey.send("HVALS", [key]),
-    list: (key) => valkey.send("LRANGE", [key, "0", "-1"]),
-    zset: (key) => valkey.send("ZRANGE", [key, "0", "-1"]),
-    set: (key) => valkey.send("SMEMBERS", [key]),
-    stream: (key) => valkey.send("XRANGE", [key, "-", "+"]),
-    string: (key) => valkey.send("GET", [key]),
-  };
-  const values = keys.map(async (key) => read[(await valkey.send("TYPE", [key])) as string]?.(key));
-  return JSON.stringify(await Promise.all(values));
-}
+const stored = () => storedUnder(valkey, prefix);
 
 const optionsOf = (copy: string, more: Partial<AppOptions> = {}): AppOptions => ({
   postgres: connection,
