@@ -110,25 +110,33 @@ build "$root" new api web image-worker
 prepare
 store "$project" "$work/targets"
 bring_up_old
+mark "$project"
 fill
 before=$(counts)
 
 note "**There**"
-timed "7. Close the site" halt "$project" web indexer graph-worker plugin-worker api tap pds
+timed "9. Stop everything but the stores" only "$project" stores
 timed "9. Backup" backup
 timed "9. Drill" drill
-timed "13. Reset, counts first" reset "$project"
+timed "13. Reset, killed half way and run again" reset "$project"
 timed "14. Remove what goes" discard "$project" graph-worker plugin-worker openfga openfga-migrate api web indexer image-worker tap
 docker network rm "${project}_images" "${project}_tap-egress" > /dev/null
 timed "15. Start the new release" compose new up -d "${both[@]}" smokescreen-tap
 timed "15. Until all is healthy" check_new
+# Two leave after the backup: one is deleted, one has asked for it and waits.
+in_unset -c "INSERT INTO app.erased_member (did) SELECT did FROM app.chat_account ORDER BY did LIMIT 1;
+  INSERT INTO app.erasure_pending (did, next_at) SELECT did, now() + interval '1 hour' FROM app.chat_account ORDER BY did OFFSET 1 LIMIT 1"
 
 note "**Back**"
-timed "Close the new release" only_databases "$project"
-timed "Restore" restore "$project"
+timed "Close the new release" only "$project" databases
+timed "Restore, killed half way and run again" restore "$project"
+# Before the old release starts: it ends the made-up sessions, whose sealed sign-ins it cannot open.
+is "what the backup held" "$(counts)" "$before"
 discard "$project" api web indexer image-worker tap smokescreen-tap
 docker network rm "${project}_images" "${project}_tap-egress" > /dev/null
 timed "Start the old release" start_old
 timed "Until all is healthy" settled "${kept[@]}" openfga graph-worker plugin-worker
-is "what the backup held" "$(counts)" "$before"
+timed "Until both are deleted again" finish "$project"
+is "members left" "$(in_unset -c 'SELECT count(*) FROM auth."user"')" 18
+is "chat accounts left" "$(in_unset -c 'SELECT count(*) FROM app.chat_account')" 18
 is "the queue starts empty" "$(queue GET rehearsal)" ""

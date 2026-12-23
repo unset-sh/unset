@@ -30,14 +30,6 @@ build() {
 }
 
 containers() { docker ps -q --filter "label=com.docker.compose.project=$1" ${2:+--filter "label=com.docker.compose.service=$2"} "${@:3}"; }
-# halt <project> <service>...: stops them and leaves the containers, as step 7 of the move does.
-halt() {
-  local project=$1 service id
-  shift
-  for service in "$@"; do
-    for id in $(containers "$project" "$service"); do docker stop "$id" > /dev/null; done
-  done
-}
 # discard <project> <service>...: step 14.
 discard() {
   local project=$1 service id
@@ -46,12 +38,20 @@ discard() {
     for id in $(containers "$project" "$service" -a); do docker rm -f "$id" > /dev/null; done
   done
 }
-# only_databases <project>: stops everything but the Postgres containers, before a restore.
-only_databases() {
-  local id
+# only <project> databases|stores: stops everything but the Postgres containers, and for `stores` the file store.
+only() {
+  local id service
   for id in $(containers "$1"); do
-    [[ $(docker inspect -f '{{.Config.Image}}' "$id") == postgres:18* ]] || docker stop "$id" > /dev/null
+    service=$(docker inspect -f '{{index .Config.Labels "com.docker.compose.service"}} {{.Config.Image}}' "$id")
+    [[ $service == *" postgres:18"* || ($2 == stores && $service == "rustfs "*) ]] || docker stop "$id" > /dev/null
   done
+}
+in_server() { docker exec -i "$(containers "$1" postgres)" psql -X -q -At -v ON_ERROR_STOP=1 -U postgres -d postgres -c "$2"; }
+# mark <project>: this machine is the one reset.sh and restore.sh may change, as step 3 of the move writes it.
+mark() {
+  sudo mkdir -p /etc/unset-backup
+  echo "$1 $(cat /etc/machine-id) $(in_server "$1" 'SELECT system_identifier FROM pg_control_system()')" |
+    sudo sh -c 'umask 077 && cat > /etc/unset-backup/this-stack'
 }
 
 # The backup store of backup/compose.yaml with keys of its own, and the settings of backup.sh for <project>.
@@ -86,10 +86,57 @@ backup() {
   sed -n 's/^snapshot \([0-9a-f]*\) saved$/\1/p' "$work/backup.log" > "$work/snapshot"
   [[ -s $work/snapshot ]] || fail "the backup named no snapshot"
 }
-drill() { as_root "$staging/backup/restore-drill.sh"; }
-# <project>: the counts, then the reset, with the backup just made.
-reset() {
-  as_root "$staging/reset/reset.sh" --target "$1"
-  as_root "$staging/reset/reset.sh" --target "$1" --backup "$(cat "$work/snapshot")" --run
+drill() { as_root "$staging/backup/restore-drill.sh" "$(cat "$work/snapshot")"; }
+
+# stops_at <part of a docker call> <script> <argument>...: kills the script and all it started as it makes that call.
+stops_at() {
+  local at=$1
+  shift
+  mkdir -p "$work/stop"
+  cat > "$work/stop/docker" <<STUB
+#!/usr/bin/env bash
+if [[ "\$*" == *"\$STOP_AT"* ]]; then kill -KILL 0; fi
+exec $(command -v docker) "\$@"
+STUB
+  chmod 0755 "$work/stop/docker"
+  if sudo env BACKUP_ENV="$work/backup.env" BACKUP_SCRIPTS="$staging/backup" STOP_AT="$at" PATH="$work/stop:$PATH" \
+    setsid --fork --wait bash "$@"; then
+    fail "it did not stop at: $at"
+  fi
+  echo "rehearsal: killed at: $at"
 }
-restore() { as_root "$staging/reset/restore.sh" --target "$1" --backup "$(cat "$work/snapshot")" --run; }
+# no_logins <project>: what a stop half way leaves: no login but the superuser's gets into `unset`.
+no_logins() {
+  [[ $(in_server "$1" "SELECT datconnlimit FROM pg_database WHERE datname = 'unset'") == 0 ]] || fail "logins get in"
+}
+# counted <project>: the counts, and the number they give.
+counted() {
+  as_root "$staging/reset/reset.sh" --target "$1" --backup "$(cat "$work/snapshot")" | tee "$work/reset.log" >&2
+  sed -n 's/^reset: ready.*--counted \([0-9]*\)$/\1/p' "$work/reset.log"
+}
+# reset <project>: killed once the members' spaces are gone, then counted and run again, as README.md says.
+reset() {
+  local again=(--target "$1" --backup "$(cat "$work/snapshot")" --run --counted) number
+  number=$(counted "$1")
+  stops_at " -s -- --run" "$staging/reset/reset.sh" "${again[@]}" "$number"
+  no_logins "$1"
+  number=$(counted "$1")
+  as_root "$staging/reset/reset.sh" "${again[@]}" "$number"
+}
+# restore <project>: killed once `unset` is the old one again, which no longer knows who was deleted since. Then again.
+restore() {
+  local again=(--target "$1" --backup "$(cat "$work/snapshot")" --run)
+  stops_at "/data/dumps/openfga.dump" "$staging/reset/restore.sh" "${again[@]}"
+  no_logins "$1"
+  as_root "$staging/reset/restore.sh" "${again[@]}"
+}
+# finish <project>: until everybody deleted since the backup is deleted again, five minutes at most.
+finish() {
+  local tries
+  for tries in {1..20}; do
+    ! as_root "$staging/reset/restore.sh" --target "$1" --backup "$(cat "$work/snapshot")" --finish || return 0
+    [[ $((tries % 4)) -ne 0 ]] || docker restart "$(containers "$1" api)" > /dev/null
+    sleep 15
+  done
+  fail "deletions were not repeated"
+}

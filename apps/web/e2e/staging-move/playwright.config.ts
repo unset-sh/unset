@@ -8,8 +8,8 @@ export default defineConfig({
   testDir: ".",
   testMatch: "move.ts",
   globalSetup: "../members.ts",
-  // Of the chat suite only what makes two members who have talked, then the move.
-  grep: [/ [123]\. /, / move: /],
+  // Of the chat suite only what sets two members up, then the move.
+  grep: [/ [12]\. /, / move: /],
   projects: [
     {
       name: "move",
