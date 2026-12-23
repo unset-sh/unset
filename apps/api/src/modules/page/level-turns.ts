@@ -161,8 +161,13 @@ export function createLevelTurns(deps: LevelTurnDeps) {
     const last = (now?.version ?? null) === turn.known;
     if (typeof ran === "object" && "value" in ran && last) return { kind: "done", value: ran.value };
     const stands = await standing(did, level, ran === "late" ? turn : undefined, now);
-    // An opening that failed by itself: the page is as it was, and the failure is the member's to hear.
-    if (typeof ran === "object" && "error" in ran && last && stands.kind !== "held") throw ran.error;
+    if (typeof ran === "object" && "error" in ran && last && stands.kind !== "held") {
+      // The page is open, whatever stopped the steps after that; the job goes on with them.
+      if (turn.opened) return { kind: "opened" };
+      // Else it is as it was. Unless it was only time that stopped this, the failure is the member's to hear.
+      if (performance.now() - began >= times.turnMs) return { kind: "stopped" };
+      throw ran.error;
+    }
     return stands;
   }
 

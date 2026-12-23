@@ -1906,6 +1906,23 @@ describe("choices of who sees the page that overlap", () => {
     expect([await w.everyone(), inRepo(w), await unfinished(w)]).toEqual([nobody, [], []]);
   });
 
+  test("an opening whose time is over at any step is answered with what the page is then", async () => {
+    const answers = new Set<number>();
+    await eachStep(async (w, opening, go) => {
+      w.levelTimes.turnMs = 0;
+      go();
+      const { status, body } = await opening;
+      answers.add(status);
+      await w.index();
+      const open = status === 200;
+      expect([status, body.visibility]).toEqual(open ? [200, "public"] : [503, undefined]);
+      if (!open) expect(await w.everyone()).toEqual(nobody);
+      await settle(w);
+      expect([await w.everyone(), await unfinished(w)]).toEqual([open ? everybody : nobody, []]);
+    });
+    expect([...answers].toSorted()).toEqual([200, 503]);
+  }, 120_000);
+
   test("an opening that runs out of time is not saved, also when its last write still lands", async () => {
     const w = await closedPage();
     Object.assign(w.levelTimes, { turnMs: 200, answerMs: 400 });
