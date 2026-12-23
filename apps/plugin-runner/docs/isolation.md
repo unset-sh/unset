@@ -42,6 +42,11 @@ runner kills the process, waits for it to exit, and removes the folder, before i
 `MAX_RUNS` (4) runs at once and `MAX_PER_PLUGIN` (2) of one package. One more is not queued: it answers `unavailable`, which
 the plugin's own page receives and has to show the member.
 
+On SIGTERM the runner takes no more runs, which answer `unavailable`, and lets those under way finish: 11 seconds, one
+more than a run may take. Then it ends what is left. The whole stop takes 15 seconds at most. Meanwhile `/health` answers
+503, so Kubernetes sends it nothing new, and `/health/live`, the only check that may restart it, still answers 200. The
+image's own check asks `/health` too: Docker marks a container that fails it as unhealthy and does not stop it.
+
 ## Threats
 
 A plugin's code is taken to be hostile, or to have a bug that looks the same.

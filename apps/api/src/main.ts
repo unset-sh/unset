@@ -99,7 +99,12 @@ serve(
   { api: config.LISTEN_PORT, probe: config.PROBE_PORT },
   stores.tls,
   async () => {
-    await Promise.all([jobs?.stop(), housekeeping.stop(), stores.finishRenewals()]);
+    await Promise.all([jobs?.stopWork(), housekeeping.stop(), stores.finishRenewals()]);
+  },
+  // A request that finishes meanwhile can still ask for a job, so the queue is left last.
+  async () => {
+    await plugins.pluginEventsRaised();
+    await Promise.all([jobs?.stop(), stores.finishComparison()]);
   },
   STOP_WITHIN_MS,
   async () => {

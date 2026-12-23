@@ -4,6 +4,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./test-grace": "./src/test-grace.ts",
     "./test-net": "./src/test-net.ts",
     "./test-pki": "./src/test-pki.ts"
   },
