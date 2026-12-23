@@ -9,6 +9,7 @@ import {
   DONE,
   type Finished,
   followEndedBy,
+  followsSince,
   friendEndedBy,
   madeElsewhere,
   madeSince,
@@ -319,7 +320,7 @@ export function createFollows({
     const [follow, blocked] = await Promise.all([own.get(other, FOLLOW, me), hasBlocked(me, other)]);
     if (!follow.ok) return fail(theirs(follow.failure));
     if (!blocked.ok) return fail(blocked.failure);
-    if (blocked.value || !madeSince(field(follow.value?.value, "createdAt"), askedAt)) return OK;
+    if (blocked.value || !followsSince(follow.value?.value, askedAt)) return OK;
     return admit(me, other, FOLLOWERS, watching);
   }
 

@@ -9,6 +9,7 @@ import { type Ref, refOf } from "./handshake.ts";
 import {
   DONE,
   type Finished,
+  followsSince,
   isAnswered,
   isEnded,
   lostFollowers,
@@ -263,7 +264,7 @@ export function createInbox(
   /**
    * Takes `from` off the member's followers once their follow ended at `at`, which `end` does at once unless the
    * member's grant was gone. Follows need no answer, so the follower's own record says whether the notice is history:
-   * a follow made again since keeps them listed. An unreachable host fails, so the notice is read again; any other
+   * an accepted follow made again since keeps them listed, one still pending or without a date does not. An unreachable host fails, so the notice is read again; any other
    * read failure, such as a grant that is gone, changes nothing. "later" leaves the notice for the next visit, without
    * holding up the rest of it. `known`: what says that the follow of then is gone (`settleUnfollow`).
    *
@@ -298,8 +299,7 @@ export function createInbox(
     const theirs = await theirFollow();
     if (!theirs.ok && (known === undefined || theirs.failure === "pds_unreachable"))
       return { ok: true, value: theirs.failure === "pds_unreachable" ? "later" : false };
-    const since = theirs.ok ? field(theirs.value?.value, "createdAt") : undefined;
-    if (theirs.ok && theirs.value !== null && (typeof since !== "string" || since > at))
+    if (theirs.ok && followsSince(theirs.value?.value, at))
       return known === undefined || known.attempt === null || wasListed
         ? { ok: true, value: false }
         : followsAgain(me, from, watchFrom(me, from, known.attempt));
@@ -311,8 +311,7 @@ export function createInbox(
       if (wasListed) await seeLater(me, from, at, watching);
       return { ok: true, value: "later" };
     }
-    const remade = field(again.value?.value, "createdAt");
-    if (typeof remade !== "string" || remade <= at) return { ok: true, value: true };
+    if (!followsSince(again.value?.value, at)) return { ok: true, value: true };
     return followsAgain(me, from, watching);
   }
 

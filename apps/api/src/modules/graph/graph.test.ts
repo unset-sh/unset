@@ -1536,6 +1536,62 @@ describe("blocks and mutes", () => {
     expect([...list(B, "sh.unset.space.followers")]).toEqual([]);
   });
 
+  describe.each<[string, Record<string, string>]>([
+    ["is still pending", { state: "pending", createdAt: "2026-12-03T00:00:00.000Z" }],
+    ["has no date that can be read", { state: "accepted", createdAt: "soon" }],
+    ["has no date", { state: "accepted" }],
+  ])("a newer follow that %s", (_what, said) => {
+    const written = async ({ own }: Pick<World, "own">) =>
+      void own.set(`${A} sh.unset.graph.follow ${B}`, { $type: "sh.unset.graph.follow", subject: B, ...said });
+
+    test.each([
+      ["here", false],
+      ["with another app", true],
+    ])("lists nobody whose earlier one ended %s while their server was away", async (_where, elsewhere) => {
+      const { graph, list, back } = await takenOffThenAway(written, elsewhere);
+      back();
+      expect((await graph.reconcile(B)).ok).toBe(true);
+      expect([...list(B, "sh.unset.space.followers")]).toEqual([]);
+    });
+
+    test.each(["before", "while"])("lists nobody when it is there %s an ended one is taken off", async (when) => {
+      const w = world();
+      const { graph, list, gone, ports } = w;
+      await graph.ask(A, B, "follow");
+      gone.add(B);
+      await graph.end(A, B, "follow");
+      gone.delete(B);
+      const members = ports.members as { remove: GraphPorts["members"]["remove"] };
+      const { remove } = members;
+      if (when === "before") await written(w);
+      members.remove = async (...asked) => {
+        members.remove = remove;
+        await written(w);
+        return remove(...asked);
+      };
+      expect((await graph.reconcile(B)).ok).toBe(true);
+      expect([...list(B, "sh.unset.space.followers")]).toEqual([]);
+    });
+
+    test("lists nobody when the member had taken them off", async () => {
+      const w = world();
+      const { graph, list, ports } = w;
+      await graph.ask(A, B, "follow");
+      const members = ports.members as { remove: GraphPorts["members"]["remove"] };
+      const { remove } = members;
+      members.remove = async (...asked) => {
+        members.remove = remove;
+        // Followed again here, which ends the removal, and then another app wrote over that.
+        expect(await graph.ask(A, B, "follow")).toEqual({ ok: true, value: "accepted" });
+        await written(w);
+        return remove(...asked);
+      };
+      await graph.removeFollower(B, A);
+      await graph.reconcile(B);
+      expect([...list(B, "sh.unset.space.followers")]).toEqual([]);
+    });
+  });
+
   test("a follow made again while its old follow-ended notice is applied stays listed", async () => {
     const { graph, list, gone, ports } = world();
     await graph.ask(A, B, "follow");
