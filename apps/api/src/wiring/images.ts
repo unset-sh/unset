@@ -22,7 +22,10 @@ import type { Stores } from "./stores.ts";
 /** A library image's address, the same in the repo and in the personal space. */
 const imageRecord = (did: string, rkey: string) => `at://${did}/${IMAGE_COLLECTION}/${rkey}`;
 
-export function wireImages({ config, log, guard, identity, pdsCall, valkey }: ImageDeps, held: HeldPictures) {
+export function wireImages(
+  { config, log, guard, identity, pdsCall, grantServer, valkey }: ImageDeps,
+  held: HeldPictures,
+) {
   const pictureCheck = createPictureCheck(config, guard);
   const imageConverter = createImageWorker(config);
   // Anyone may read an avatar, so its conversion is kept and has no place of an upload; an upload's picture is new
@@ -83,12 +86,7 @@ export function wireImages({ config, log, guard, identity, pdsCall, valkey }: Im
     ),
   };
   // The owner's own reads show, move and remove their pictures; anyone else's passes the check, as a public one does.
-  const readOwn = inPlaces(createPrivateImages(pdsCall).read, async (did) => {
-    // Without its host the read itself says what is wrong.
-    // ast-grep-ignore: no-silent-catch
-    const server = await identity.pdsOf(did).catch(() => undefined);
-    return server?.host;
-  });
+  const readOwn = inPlaces(createPrivateImages(pdsCall).readWithin, grantServer);
   const checkedPrivate = checkedRead(readOwn, pictureCheck, verdicts, imageRecord);
   const privateImages: PrivateImagesPort = {
     read: (did, rkey, cid, viewer) => (viewer === did ? readOwn(did, rkey, cid) : checkedPrivate(did, rkey, cid)),
@@ -104,5 +102,5 @@ export function wireImages({ config, log, guard, identity, pdsCall, valkey }: Im
   };
 }
 
-type ImageDeps = Pick<Stores, "config" | "log" | "guard" | "identity" | "pdsCall" | "valkey">;
+type ImageDeps = Pick<Stores, "config" | "log" | "guard" | "identity" | "pdsCall" | "grantServer" | "valkey">;
 export type Images = ReturnType<typeof wireImages>;

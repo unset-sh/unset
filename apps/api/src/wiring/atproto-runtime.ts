@@ -3,6 +3,7 @@ import { createIdentityNetwork } from "../libs/atproto/identity-network.ts";
 import {
   createOAuthClient,
   hasMoved,
+  serverOf,
   keyOfSession,
   keyOfSet,
   type OAuthClientOptions,
@@ -32,7 +33,7 @@ import type { Pool } from "../libs/postgres/pool.ts";
 import { createRequestLock, createSignInTurn } from "../libs/postgres/work-lease.ts";
 import { createJweSealer, type JweSealer } from "@unset-sh/seal";
 import { oauthRedirectUri, type BackendConfig } from "../config.ts";
-import { askerOf } from "../shared/identity/index.ts";
+import { askerOf, type Did } from "../shared/identity/index.ts";
 import type { Logger } from "../shared/log/index.ts";
 import { timedStep } from "../shared/log/steps.ts";
 
@@ -158,6 +159,11 @@ export async function createMemberGrants(options: MemberGrantsOptions) {
   const pdsCall: typeof untimed = (ctx, did, op, opts) => timedStep("pds", () => untimed(ctx, did, op, opts));
   return {
     sessionStore,
+    /** The host a member's own calls go to, for a limit to count them by; undefined without a grant. One SELECT. */
+    grantServer: async (did: Did): Promise<string | undefined> => {
+      const saved = await sessionStore.get(did);
+      return saved === undefined ? undefined : serverOf(options.knownPds, did, saved);
+    },
     stateStore,
     signInLock,
     /** For the process's stop, before its pools close: no refresh token is spent from here on, and those spent land. */

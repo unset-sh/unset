@@ -475,9 +475,13 @@ describe("a view of a page", () => {
     await a.signIn("first");
     const sent = sentFrom();
     const moved = async () => void (known = new URL("https://elsewhere.dev"));
+    // Where reads of their pictures are counted (modules/image/private-reads.ts).
+    expect(await a.grantServer(did)).toBe(new URL(PDS).host);
     expect((await viewAround(a, moved)).after).toEqual([fine, fine]);
     // A renewal is what asks (oauth-client.ts `followingMoves`).
     expect(sent.slice(2)).not.toContain("at-1-0");
+    expect(await a.grantServer(did)).toBe("elsewhere.dev");
+    expect(await a.grantServer("did:plc:zzzzzzzzzzzzzzzzzzzzzzzz" as typeof did)).toBeUndefined();
   });
 
   test("renews credentials the server refuses before they end", async () => {

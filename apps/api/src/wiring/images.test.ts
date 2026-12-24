@@ -38,6 +38,7 @@ async function picture(viewer: Did, labels: readonly string[] | "down"): Promise
       guard,
       identity: identityOver({ fetch: plcAnswering(() => undefined) }),
       pdsCall: (async () => ({ kind: "ok", value: { bytes: FILE, pixels: { width: 1, height: 1 } } })) as never,
+      grantServer: async () => undefined,
       valkey: undefined,
     },
     { list: undefined, reports: undefined, verdicts: undefined, hashes: undefined },
@@ -81,7 +82,10 @@ test("the owner sees their own private picture whatever the check says", async (
   expect(await picture(OWNER, "down")).toBe(200);
 });
 
-/** The API's reads of private pictures, whose servers answer only once told to. `serverOf`: where each owner's space is. */
+/**
+ * The API's reads of private pictures, whose servers answer only once told to. `serverOf`: where each owner's grant is
+ * for, which is where they are read. Their DID documents each name another server, as while an account moves.
+ */
 function heldReads(serverOf: (did: string) => string | undefined) {
   const under = new Map<string, number>();
   const waiting: { readonly did: string; readonly answer: () => void }[] = [];
@@ -97,10 +101,7 @@ function heldReads(serverOf: (did: string) => string | undefined) {
     for (const key of Object.values(keys)) count(key, -1);
     return { kind: "ok", value: { bytes: FILE, pixels: { width: 1, height: 1 } } };
   };
-  const documents = plcAnswering((did) => {
-    const server = serverOf(did);
-    return server === undefined ? undefined : didDocument(did, server);
-  });
+  const documents = plcAnswering((did) => didDocument(did, `https://${did.slice(8, 12)}.example.com`));
   const { privateImages } = wireImages(
     {
       config: { WEB_ORIGIN: "http://127.0.0.1:8080" } as never,
@@ -108,6 +109,7 @@ function heldReads(serverOf: (did: string) => string | undefined) {
       guard: {} as NetGuard,
       identity: identityOver({ fetch: documents }),
       pdsCall: pdsCall as never,
+      grantServer: async (did) => serverOf(did),
       valkey: undefined,
     },
     { list: undefined, reports: undefined, verdicts: undefined, hashes: undefined },
@@ -254,6 +256,7 @@ describe("an avatar from the member's own server", () => {
         guard: network,
         identity: identityOver({ fetch: plcAnswering(() => didDocument(OWNER, "https://pds.test")) }),
         pdsCall: () => Promise.reject(new Error("not used")),
+        grantServer: () => Promise.reject(new Error("not used")),
         valkey: undefined,
       },
       {

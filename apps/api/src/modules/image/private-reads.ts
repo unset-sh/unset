@@ -1,5 +1,6 @@
 // How many pictures an API process reads from members' personal spaces at once. Such a file is held in memory whole
 // before anyone is given it, and a member's own server decides how slowly it comes.
+import { untilAbort } from "@unset-sh/server-kit";
 import { createPlaces, type Places, within } from "../../shared/http/places.ts";
 import type { Did } from "../../shared/identity/index.ts";
 import type { PrivateImagesPort } from "./contracts.ts";
@@ -10,14 +11,18 @@ export const PRIVATE_READS_AT_ONCE = 48;
 export const PRIVATE_READS_EACH = 6;
 /** From one server: a slow one leaves the others the rest (docs/libs.md has what a healthy one gets through). */
 export const PRIVATE_READS_A_SERVER = 16;
-/** How long a read waits for its places in all: with the read itself, less than web waits for a picture. */
+/** How long a read waits to begin: for its places, and for the name of its member's server between them. */
 const WAIT_MS = 12_000;
+/** The most a read takes once it has begun: one try has 10 s (pds-call.ts), and a slow one gets no second. */
+const READ_MS = 15_000;
+/** All of it, from the first wait to the last byte: less than the 30 s web waits for a picture. */
+const WHOLE_MS = 25_000;
 
 /** `count` places for each key, kept while one of the key's reads waits or is under way. */
-function placesEach<K>(count: number) {
+function placesEach<K>(count: number, waitMs: number) {
   const kept = new Map<K, { readonly places: Places; reads: number }>();
   return async <T>(key: K, use: (places: Places) => Promise<T>): Promise<T> => {
-    const own = kept.get(key) ?? { places: createPlaces(count, WAIT_MS), reads: 0 };
+    const own = kept.get(key) ?? { places: createPlaces(count, waitMs), reads: 0 };
     kept.set(key, own);
     own.reads += 1;
     try {
@@ -31,29 +36,39 @@ function placesEach<K>(count: number) {
 
 /**
  * `read` in a place of its member's, one of their server's and one of all; without them in time the picture is
- * `unavailable`, as when its server does not answer. `serverOf`: the host a member's space is read from. Members whose
- * host is not known share the places of one.
+ * `unavailable`, as when its server does not answer. `read` is given the time it may take. `serverOf`: the host a
+ * member's space is read from. Members whose host is not known share the places of one.
  */
 export function inPlaces(
-  read: (did: Did, rkey: string, cid: string) => ReturnType<PrivateImagesPort["read"]>,
+  read: (ms: number, did: Did, rkey: string, cid: string) => ReturnType<PrivateImagesPort["read"]>,
   serverOf: (did: Did) => Promise<string | undefined>,
-): typeof read {
-  const everyone = createPlaces(PRIVATE_READS_AT_ONCE, WAIT_MS);
-  const members = placesEach<Did>(PRIVATE_READS_EACH);
-  const servers = placesEach<string | undefined>(PRIVATE_READS_A_SERVER);
+  { waitMs, wholeMs } = { waitMs: WAIT_MS, wholeMs: WHOLE_MS },
+): (did: Did, rkey: string, cid: string) => ReturnType<PrivateImagesPort["read"]> {
+  const everyone = createPlaces(PRIVATE_READS_AT_ONCE, waitMs);
+  const members = placesEach<Did>(PRIVATE_READS_EACH, waitMs);
+  const servers = placesEach<string | undefined>(PRIVATE_READS_A_SERVER, waitMs);
   return async (did, rkey, cid) => {
-    const server = await serverOf(did);
-    const signal = AbortSignal.timeout(WAIT_MS);
-    // The common place last, so that nothing waits while it holds one.
-    const taken = await members(did, (own) =>
-      servers(server, (theirs) =>
-        within(own, signal, () =>
-          within(theirs, signal, () =>
-            within(everyone, signal, async () => ({ ok: true as const, value: await read(did, rkey, cid) })),
-          ),
-        ),
-      ),
+    const end = performance.now() + wholeMs;
+    const [waiting, whole] = [AbortSignal.timeout(waitMs), AbortSignal.timeout(wholeMs)];
+    const reading = async () => ({
+      ok: true as const,
+      value: await read(Math.min(READ_MS, end - performance.now()), did, rkey, cid),
+    });
+    // The member's place first, so that one with many pictures asks for their server a few times at once. The common
+    // place last, so that nothing waits while it holds one.
+    const taken = members(did, (own) =>
+      within(own, waiting, async () => {
+        // Without its host the read itself says what is wrong.
+        // ast-grep-ignore: no-silent-catch
+        const server = await untilAbort(serverOf(did), waiting).catch(() => undefined);
+        return servers(server, (theirs) => within(theirs, waiting, () => within(everyone, waiting, reading)));
+      }),
     );
-    return taken.ok ? taken.value : { ok: false, reason: "unavailable" };
+    // A read that goes on past its time keeps its places until it ends: its file is still in memory.
+    const ended = await untilAbort(taken, whole).catch((error: unknown) => {
+      if (whole.aborted) return undefined;
+      throw error;
+    });
+    return ended?.ok === true ? ended.value : { ok: false, reason: "unavailable" };
   };
 }

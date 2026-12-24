@@ -99,12 +99,23 @@ async function world(bytes: Uint8Array<ArrayBuffer>, size = bytes.length) {
       Promise.resolve({ did: whose, handle: { status: "unknown" }, pds: new URL(pds.url) } as const),
     pdsOf,
   };
-  const images = wireImages({ config: { WEB_ORIGIN }, log, guard, identity, pdsCall, valkey: undefined } as never, {
-    list: undefined,
-    reports: undefined,
-    verdicts: undefined,
-    hashes: undefined,
-  });
+  const images = wireImages(
+    {
+      config: { WEB_ORIGIN },
+      log,
+      guard,
+      identity,
+      pdsCall,
+      grantServer: async () => new URL(pds.url).host,
+      valkey: undefined,
+    } as never,
+    {
+      list: undefined,
+      reports: undefined,
+      verdicts: undefined,
+      hashes: undefined,
+    },
+  );
   const cards = wirePageCards(
     {
       log,

@@ -114,6 +114,14 @@ export function hasMoved(knownPds: OAuthClientOptions["knownPds"], did: Did, sav
 }
 
 /**
+ * The host the library sends `did`'s requests to on `saved`: the one its tokens are for, or, as `followingMoves` has it,
+ * the one the account is known to have moved to.
+ */
+export function serverOf(knownPds: OAuthClientOptions["knownPds"], did: Did, saved: SavedSession): string | undefined {
+  return hasMoved(knownPds, did, saved) ? knownPds(did)?.host : URL.parse(saved.tokenSet?.aud)?.host;
+}
+
+/**
  * `store`, where the token set of an account known to be hosted elsewhere by now reads as expired. The library sends to
  * the PDS a set was issued for until it renews the set, so without this a member who moved would go on writing to the
  * server they left while their token lasts. The renewal asks for their identity afresh, then goes on at the new PDS, or
