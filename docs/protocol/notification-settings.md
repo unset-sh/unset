@@ -14,7 +14,8 @@ whether its notifications are shown, and whether they count on the bell.
 
 The list is built from what can send, not written by hand:
 
-- **Security**: new sign-ins and changes to the member's Messages key. Always shown and counted, and drawn locked
+- **Security**: new sign-ins, changes to the member's Messages key, and a space of theirs that others could read
+  ([spaces](spaces.md#a-spaces-rules-are-read-before-each-write)). Always shown and counted, and drawn locked
   (Alex, 2026-12-10). The record can't turn it off.
 - **People**: follows and friend requests.
 - **Communities**: requests to join a community the member admits people to, and being let into one. One "All

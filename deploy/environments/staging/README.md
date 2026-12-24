@@ -620,10 +620,8 @@ COMMIT;
 **Stop and remove the old plugin worker before the new API starts**, on the update that takes the worker out of this
 Compose file. Plugins run for events as jobs inside the API now. By hand on the VM, for the same reason as above:
 
-1. Merge the change. Its push to staging builds the Hello plugin's image, whose package no longer asks for the hourly
-   event. Pin that image and set `PLUGIN_PACKAGES` to the id its package prints ([To move one of these
-   pins](#before-first-boot)), and merge that too. With the older package the API offers no Hello plugin at all; members'
-   installations and what it stored for them stay.
+1. Merge the change. The API offers the Hello plugin from its own image (`PLUGIN_SOURCE=bundle`), so no pin or
+   `PLUGIN_PACKAGES` decides its version. Members' installations and what it stored for them stay.
 2. Stop and remove the running plugin worker and check that none is left. Events still in its stream are dropped:
 
    ```sh
@@ -632,7 +630,8 @@ Compose file. Plugins run for events as jobs inside the API now. By hand on the 
    docker ps -a --filter label=com.docker.compose.service=plugin-worker
    ```
 
-3. Deploy the commit with the new pin. The migration takes the hourly and daily grants out of the installations, then
+3. Deploy, then [approve the plugin](../../../docs/plugins.md#approving-a-plugin-and-switching-it-off-for-everyone): until
+   then it is off. The migration takes the hourly and daily grants out of the installations, then
    the new API starts. Its log shows neither `plugin.event_raise_failed` nor a `jobs.exhausted` for `plugin-event`.
 4. When you will not go back, delete what only the worker used:
    - `plugin-worker.crt`, `plugin-worker.key`, `plugin-worker-signing-key`, `plugin-worker-public-key` and

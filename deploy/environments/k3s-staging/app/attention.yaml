@@ -1,0 +1,70 @@
+# Whether somebody has to act (../../../../apps/api/src/attention.ts), asked every ten minutes of each copy of the API and
+# of the indexer, one that is not ready included. A sign leaves a failed Job, whose log says what it is (README, Check
+# it). Nothing tells a person of it yet: that channel is Alex's to choose.
+apiVersion: v1
+kind: Service
+metadata:
+  name: api-probe
+  namespace: unset
+  labels: { unset.sh/phase: app }
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true
+  selector: { app: api }
+  ports: [{ port: 8081 }]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: indexer-probe
+  namespace: unset
+  labels: { unset.sh/phase: app }
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true
+  selector: { app: indexer }
+  ports: [{ port: 8081 }]
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: attention
+  namespace: unset
+  labels: { unset.sh/phase: app }
+spec:
+  schedule: "*/10 * * * *"
+  timeZone: Etc/UTC
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 300
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      # It looks four times by itself, in at most seven minutes. A second try would only say the same later.
+      backoffLimit: 0
+      activeDeadlineSeconds: 480
+      template:
+        metadata:
+          labels: { app: attention }
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          enableServiceLinks: false
+          securityContext:
+            {
+              runAsNonRoot: true,
+              runAsUser: 65532,
+              runAsGroup: 65532,
+              seccompProfile: { type: RuntimeDefault },
+              sysctls: [{ name: net.ipv4.ping_group_range, value: "1 0" }],
+            }
+          containers:
+            - name: attention
+              image: unset/api:release
+              securityContext:
+                { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+              args: [src/attention.ts]
+              env: [{ name: ATTENTION_HOSTS, value: "api-probe:api:2,indexer-probe:indexer:1" }]
+              resources: { requests: { cpu: 20m, memory: 64Mi }, limits: { cpu: 250m, memory: 128Mi } }
+              volumeMounts: [{ name: tmp, mountPath: /tmp }]
+          volumes: [{ name: tmp, emptyDir: { sizeLimit: 16Mi } }]

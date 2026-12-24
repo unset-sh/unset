@@ -1,6 +1,7 @@
 // Members' sessions for the tests of what may still be written (write-lease.test.ts, wiring/graph-job.integration.test.ts,
 // wiring/locks.integration.test.ts): one without the OAuth library, and one with it whose credentials run out between a
 // look and the write that follows it, over a stand-in for the PDS and its authorization server.
+import { spaceAnswer } from "../test-space-rules.ts";
 import type { Logger } from "../../../shared/log/index.ts";
 import { writeCheckedFetch } from "../write-check.ts";
 import { createOAuthClient, type SavedSession, type SavedState } from "../oauth/oauth-client.ts";
@@ -24,7 +25,7 @@ export const sessionOver = (pds: (at: URL, init: RequestInit) => Promise<Respons
 });
 
 /**
- * `did`, signed in, whose access token expires with the answer to a look for their space of `type`. The renewal stops
+ * `did`, signed in, whose access token expires with the answer to a look at the rules of their space of `type`. The renewal stops
  * once the refresh token is spent, `reached`, until `release` lets the server answer.
  */
 export async function renewingPds(type: string) {
@@ -40,11 +41,14 @@ export async function renewingPds(type: string) {
     const { pathname, searchParams } = new URL(request.url);
     if (!pathname.startsWith("/xrpc/")) return server.answer(request);
     if (request.method === "POST") writes.push(pathname.slice("/xrpc/".length));
-    if (searchParams.get("spaceType") !== type) return Response.json({});
+    if (searchParams.get("spaceType") === type)
+      return Response.json({ spaces: [{ space: `at:space/${did}/${type}/self` }] });
+    // The last read before a write.
+    if (!pathname.endsWith("getSpace")) return Response.json({});
     const set = sets.get(did);
     if (set === undefined) throw new Error("no credentials are stored");
     sets.set(did, { ...set, tokenSet: { ...set.tokenSet, expires_at: new Date(0).toISOString() } });
-    return Response.json({ spaces: [{ space: `at:space/${did}/${type}/self` }] });
+    return spaceAnswer(searchParams.get("space"));
   };
   const { client } = await createOAuthClient({
     redirectUri: "https://unset.example/auth/callback",

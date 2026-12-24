@@ -38,7 +38,8 @@ const apiAsBackend = () =>
 /** Most connections each service on the app Postgres can hold; `backend_auth` has its own pool, and other services one. */
 const POOLS: Record<string, () => number> = {
   api: () => apiAsBackend() + setting("api", backendConfig, "PG_AUTH_POOL_MAX"),
-  indexer: () => setting("indexer", indexerConfig, "PG_POOL_MAX"),
+  // Its pool, and the one its turn to read is asked for on (src/indexer.ts).
+  indexer: () => setting("indexer", indexerConfig, "PG_POOL_MAX") + 1,
   "chat-door": () => setting("chat-door", chatDoorConfig, "PG_POOL_MAX"),
   migrate: () => 2,
   // packages/db src/plugin-switch-cli.ts, which an operator runs beside the services.
@@ -62,19 +63,25 @@ test("each login admits every pool that uses it, of three APIs mid-restart", asy
     backend: COPIES * apiAsBackend(),
     backend_auth: COPIES * setting("api", backendConfig, "PG_AUTH_POOL_MAX"),
     door: setting("chat-door", chatDoorConfig, "PG_POOL_MAX"),
-    indexer: setting("indexer", indexerConfig, "PG_POOL_MAX"),
+    indexer: setting("indexer", indexerConfig, "PG_POOL_MAX") + 1,
     plugin_operator: 1,
+    // On K3s only: the list of deleted accounts.
+    deletion_reader: 1,
   };
   const limits = await loginLimits();
   expect(Object.keys(limits).sort()).toEqual(Object.keys(most).sort());
   expect(Object.entries(most).filter(([login, count]) => count > (limits[login] ?? 0))).toEqual([]);
 });
 
-/** With its own TAP_URL each API copy opens three more as `indexer` (wiring/public-index.ts), which nothing here counts. */
-const READS_TAP = "TAP_URL";
+/**
+ * With these the API compares or reads the public records, and each copy opens up to three more as `indexer`
+ * (wiring/public-index.ts). Only K3s sets them, so only there are they counted.
+ */
+const AS_INDEXER = /^(TAP_URL|PG_INDEXER_PASSWORD(_FILE)?)$/;
 
 test("every service that reaches the app Postgres is counted", () => {
-  expect(compose.services.api?.environment).not.toHaveProperty(READS_TAP);
+  const { environment = {} } = compose.services.api ?? {};
+  expect(Object.keys(environment).filter((key) => AS_INDEXER.test(key))).toEqual([]);
   const onPostgres = Object.entries(compose.services)
     .filter(([, service]) => service.environment?.PG_HOST === "postgres")
     .map(([name]) => name);
@@ -130,11 +137,13 @@ test("on K3s the pools of two APIs and two still stopping fit what their logins 
   expect(asBackend).toBeLessThanOrEqual(limits.backend ?? 0);
   expect(asAuth).toBeLessThanOrEqual(limits.backend_auth ?? 0);
 
-  const apiEnv = named("api").template?.spec.containers[0]?.env?.map(({ name }) => name) ?? [];
-  expect([...apiEnv, ...shared.split("\n").map((line) => line.split("=")[0])]).not.toContain(READS_TAP);
   // This environment has no chat door.
   expect(workloads.map(({ metadata }) => metadata.name)).not.toContain("chat-door");
-  const indexer = set("indexer", "PG_POOL_MAX", "", defaultOf(indexerConfig, "PG_POOL_MAX"));
+  // Each copy of the API that reads the public records (index-in-api/): two that write and compare, and one for the turn.
+  // The indexer has one for the turn too, and is still there, or there already, while one takes over from the other.
+  const OF_API = 3;
+  const indexer = copies * OF_API + set("indexer", "PG_POOL_MAX", "", defaultOf(indexerConfig, "PG_POOL_MAX")) + 1;
+  expect(indexer).toBeLessThanOrEqual(limits.indexer ?? 0);
   const MIGRATE = 2;
   const postgres = await Bun.file(join(root, "services", "postgres", "kubernetes.yaml")).text();
   const most = Number(/max_connections: "(\d+)"/.exec(postgres)?.[1]);
@@ -143,8 +152,9 @@ test("on K3s the pools of two APIs and two still stopping fit what their logins 
   // pool.go). On the primary: its metrics login on `postgres` and `unset`, each standby's slot upkeep on `postgres`, and
   // the superuser on both. Replication itself has slots of its own (PostgreSQL 12's release notes, max_wal_senders).
   const OPERATOR = 3;
-  const ordinary = asBackend + asAuth + indexer + MIGRATE + OPERATOR * 2 + OPERATOR * standbys;
-  // This environment has no backup yet; one adds its connections here.
+  // The nightly dump, one database at a time, and the list of deleted accounts, each as `migrator` (backup/dump.sh).
+  const BACKUP = 2;
+  const ordinary = asBackend + asAuth + indexer + MIGRATE + BACKUP + OPERATOR * 2 + OPERATOR * standbys;
   expect(ordinary).toBeLessThanOrEqual(most - RESERVED - SPARE);
   expect(ordinary + OPERATOR * 2).toBeLessThanOrEqual(most - SPARE);
 });

@@ -34,7 +34,7 @@ import { cookieValue, dropCookie, putCookie, SITE_PATH } from "#lib/server/sign-
 import { loginAttemptSigningKey, mintLoginAttempt, verifiedLoginAttempt } from "#lib/server/sign-in/login-attempt.ts";
 import { themeOr } from "#lib/theme.ts";
 import { accessOf, accessWords } from "#lib/accessibility.ts";
-import { forgetSession, memberOf } from "#lib/server/sign-in/session.ts";
+import { forgetSession, memberOf, UNFINISHED } from "#lib/server/sign-in/session.ts";
 import { AGREED_VERSIONS } from "#lib/legal/documents.ts";
 import { emailGate, TERMS_PATH, termsGate, VERIFY_EMAIL_PATH } from "#lib/server/sign-in/email-gate.ts";
 import { FRAME_SOURCES } from "#lib/embeds/providers.ts";
@@ -105,8 +105,6 @@ async function gate(
       (await addressProblem(event, policy, limit)) ?? (await sessionProblem(event, policy, limit, deadline));
     if (stopped) return stopped;
     deadline.throwIfAborted();
-    // From here the route may end or replace the session, so a refusal after it no longer sends the gate's cookie.
-    delete event.locals.sessionCookie;
     return timed("resolve", () => resolve(event, { transformPageChunk: themed(policy, event) })).finally(() =>
       forgetSession(event.request),
     );
@@ -177,7 +175,11 @@ async function sessionProblem(
 ): Promise<Refusal | undefined> {
   if (policy.session === undefined) return undefined;
   deadline.throwIfAborted();
-  const member = await timed("session", () => memberOf(event, deadline, policy.sessionCheck));
+  const asking = await timed("session", () => memberOf(event, deadline, policy.sessionCheck));
+  // Said on any page, also one a visitor may read: whoever opens it believes they have just signed in.
+  if (asking === UNFINISHED && event.request.method === "GET" && wantsPage(event.request, event.isDataRequest))
+    redirect(303, withErrorParam("/login", "login.unfinished"));
+  const member = asking === UNFINISHED ? undefined : asking;
   const membersOwn = needsItsMember(event.request.method, event.url, policy);
   if (member === undefined) {
     // A member's window, posted once they signed out, is not a visitor's: they sign in again first.
@@ -306,8 +308,6 @@ function refusalResponse(
 ): Response {
   const { status, code } = refusal;
   const headers = new Headers({ "content-type": "text/plain; charset=utf-8", ...refusal.headers });
-  // SvelteKit adds cookies only to what a route answers, so the gate's own session cookie is added here.
-  if (locals.sessionCookie !== undefined) headers.append("set-cookie", locals.sessionCookie);
   if (wantsPage(request, isDataRequest))
     return refusalPage(code, status, headers, locals.reqId, styled ? stylesheet() : undefined);
   if (request.headers.has("x-sveltekit-action")) return refusalAction(code, status, headers);

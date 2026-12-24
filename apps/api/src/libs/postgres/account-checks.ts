@@ -25,11 +25,12 @@ export function createAccountChecks(pool: Pool) {
         attempts: number;
         version: string;
       }>(sql`
-        UPDATE appview.account SET check_due_at = now() + ${LEASE}::interval
-        WHERE did IN (
+        WITH due AS MATERIALIZED (
           SELECT did FROM appview.account WHERE check_due_at <= now()
           ORDER BY active, check_due_at LIMIT ${limit} FOR UPDATE SKIP LOCKED)
-        RETURNING did, check_attempts AS attempts, updated_at::text AS version`);
+        UPDATE appview.account AS held SET check_due_at = now() + ${LEASE}::interval
+          FROM due WHERE held.did = due.did
+        RETURNING held.did, held.check_attempts AS attempts, held.updated_at::text AS version`);
       return rows.flatMap(({ did, attempts, version }) => {
         const parsed = parseDid(did);
         return parsed === null ? [] : [{ did: parsed, attempts, version }];

@@ -2,6 +2,7 @@
 // deletion. And what a deletion may still do once it has slept for longer than its turn lasts: nothing to a member who is
 // back. Through the wiring and the pools the API really builds, over real Postgres; the members' data servers stand in.
 // Fails, never skips, without Postgres.
+import { usedSessions } from "../libs/postgres/test-account.ts";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from "bun:test";
 import { createJweSealer, parseKeyring } from "@unset-sh/seal";
 import { Secret } from "@unset-sh/server-kit";
@@ -143,6 +144,7 @@ function api() {
     async signIn(did: Did): Promise<string> {
       const result = await auth.sessions.complete(`code=c&state=s&sub=${did}`, NONCE, undefined, undefined);
       if (!result.ok) throw new Error(result.reason);
+      await usedSessions(sql);
       return result.sessionToken;
     },
   };

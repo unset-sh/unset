@@ -35,8 +35,7 @@ export async function inReadTime<T, L>(work: () => Promise<T>, late: () => L, ms
   const time: ChangeTime = { deadline: AbortSignal.timeout(ms), deadlineAt: performance.now() + ms };
   const { promise: over, resolve } = Promise.withResolvers<void>();
   time.deadline.addEventListener("abort", () => resolve(), { once: true });
-  // The clock decides: the signal comes later when the process is busy.
-  const isOver = () => time.deadline.aborted || performance.now() >= time.deadlineAt;
+  const isOver = () => timeIsOver(time);
   try {
     const found = await Promise.race([current.run(time, work).then((value) => ({ value })), over]);
     return found === undefined || isOver() ? late() : found.value;
@@ -95,6 +94,10 @@ export const eachInChangeTime = <G extends Readonly<Record<string, (...args: nev
   Object.fromEntries(
     Object.entries(group).map(([name, run]) => [name, (...args: never[]) => inChangeTime(() => run(...args))]),
   ) as G;
+
+/** Whether `time` is over. The clock decides: the signal comes later when the process is busy. */
+export const timeIsOver = (time: Pick<ChangeTime, "deadline" | "deadlineAt">): boolean =>
+  time.deadline.aborted || performance.now() >= time.deadlineAt;
 
 /** When the change that runs now has to be over; undefined outside one. */
 export const changeTime = (): ChangeTime | undefined => current.getStore();

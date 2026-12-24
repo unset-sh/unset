@@ -26,6 +26,10 @@ read of Postgres (`libs/postgres/authorizer.ts`):
   `app.page_narrowing` only removes access ([how a level is written and closed](../../../docs/trust-boundaries.md#who-decides-who-may-read-a-page)).
 - **Writing a level:** take the page's lease and ask `readingNow` before reading the page. Fewer people is recorded before
   the page record is written, more people after it.
+- **A PDS in an older state than one known here** (`newestRevision`: the index's latest revision, or that of the account's
+  last delete), as after a restore, only takes away. The page job then lowers the recorded level or keeps it, shows no
+  card or copy to more people and ends no unfinished change. If that state had the page for more people, the job tries
+  again until the PDS has caught up, which the member's next write does. A plugin that asks for another member's profile goes by the recorded level alone.
 - **Whatever shows part of a page to someone other than its owner** asks `mayOpen` in `shared/authz/public-page.ts` first,
   a page for followers, friends or chosen people included. It also decides for people without an account here.
 - **Every permission is written out** in `shared/authz/test-permission-cases.ts`, allowed and denied.
@@ -217,6 +221,14 @@ the kept head, its page is committed again as it is, or without a page the profi
 save costs no such commit, because its own commit moved the head. When the head cannot be moved, the member hears that it
 is not done and to try again, and nobody else is shown the card meanwhile.
 
+**Three rules together** decide what one pass of the page job may do. It first asks how new the public repo is
+(`operations.ts` `reconcile`). A repo behind what is known here only narrows: nothing opens, nothing is copied or over,
+and its head is not moved, because committing the old page again would make it the newest one. Once the repo is not behind,
+the pass ends the personal space's fence before it reads the page to copy it (`refuseLate`), and moves the public head
+before it calls a deletion or a change over (`endLateWrites`). So the two stores are each closed to batches from an
+earlier turn before anything read there is relied on. One test needs all of it: "batches of an earlier turn to the repo
+and the space" in `page-job.integration.test.ts`.
+
 - A member with neither a page nor a profile in the repo has nothing to commit, so there it stays not done while the head
   is the kept one.
 - A commit sent by an API from before this note has none, so it is not waited for.
@@ -364,6 +376,8 @@ makes the next (`libs/atproto/pds/space-fence.ts`,
 A delete, an edit or a layout that arrives after a later batch is refused whole, and the caller reads the page again.
 Before a card's other copy goes, the page of the copy that stays is written, which ends the fence every older batch was
 built on.
+Before copies for an audience are made, the turn ends the personal space's fence as well, unless its own save has just
+done so. A save that outlived its turn then cannot change the page after it was read.
 A change to one card that is answered `busy` has begun nothing, so a card the member wanted to close stays as visible as
 it was. Only the whole page's level holds before its turn (`level-turns.ts`). It also stops what has the turn: a save, a
 card being opened or a change to a picture asks before each write whether the member chose again who sees the page, and
@@ -429,7 +443,8 @@ published, and only after the change was recorded in `app.page_unpublished`:
 
 1. It lists the pictures and cards of the repo. A picture counts as shown when a card
    shows it at the version (CID) it has: an address in a text's words, code or links does not, nor does one the text no
-   longer shows. A card of a kind this version does not know, or a broken one, shows a picture whose address and
+   longer shows. `/images` goes by the same rule: nobody but the owner gets a picture from a text card that lists it
+   without showing it. A card of a kind this version does not know, or a broken one, shows a picture whose address and
    version it names; one that has only the picture's key may mean it, so the picture stays too, and counts as one that
    stays public (below). An address that names another account in full is not the member's picture. A list that does not say
    clearly that it ended, or a card that cannot be read, deletes nothing.
@@ -843,6 +858,18 @@ are new or reported carries `newMember` on their profile (`GET /users/:actor/pro
 
 Erasure deletes the row. A member who signs in again after erasing is a new Better Auth user, so new again.
 
+## A sign-in that did not finish in this browser
+
+A new session is taken only in the browser that started the sign-in, known by its nonce ([libs.md](libs.md), "Sign-in
+lock"). Four times that signs out somebody who did nothing wrong; each costs one new sign-in, mixes up no accounts, and
+the page says that the sign-in did not finish in this browser. The nonce's cookie, which lives a day, was gone when they
+came back for the first time. A sign-in page asked for before the browser had a nonce answers after the callback and
+replaces it, or they signed in twice from two such pages, also as the same member. Or an API from before sessions named
+their browser made the session during an update. A nonce whose day ends in the middle of a sign-in costs the same.
+
+One more late answer costs a sign-in: a page that finds its session over removes the cookie, and when it lands after the
+browser has signed in anew, it removes the new one's. Nobody is mixed up; the session left over ends as any unused one.
+
 ## Account erasure
 
 Deleting a member's unset.sh account removes everything unset.sh keeps about them, but for their DID in a list people
@@ -897,9 +924,38 @@ their records can be deleted only with their own sign-in, and only they can say 
 `account_deletion_requested` to every session but the asking one, sessions signed in later included, and the asking
 session cannot hide it for 24 hours; with mail configured, it also goes to their security email, once. A warning the mail server refuses or never answers for is logged (`account.deletion_mail_failed`), and the job `deletion-warning` sends it again while the request waits, for some four hours while nothing went out and once more when nobody knows. When the notice cannot
 be stored the request is removed again and the call fails, so no request waits unannounced. Any session can cancel it, by its id: a page opened before a newer request leaves that one, and a notice that fails takes back only the request it was for. A cancel waits for a deletion already under way (one lease per member, `LockNamespace.deletionRequest`, held for the whole deletion, records clear and erasure included, and around the cancel; a lease that cannot be taken fails the call), so it never answers ok for a deletion it could not stop, and the security email is told again once the account is gone; that mail is sent once only, as nothing keeps the address after the deletion. Whoever
-holds the member's PDS sign-in can ask too, so the wait, the notice and the cancel are the guard. Changes to the ways to
-confirm run under a per-member advisory lock (`LockNamespace.confirmationMethods`), so a member with none cannot get two
-first methods past the ten-minute sign-in at once.
+holds the member's PDS sign-in can ask too, so the wait, the notice and the cancel are the guard.
+
+### Ways to confirm
+
+A member confirms with a passkey, an authenticator code, a backup code or a code sent to their security email.
+`libs/auth/confirmations.ts` keeps which one it was with the confirmation, for five minutes and for that session.
+
+| Action                                                                                  | What it takes                                                              |
+| --------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| Adding or removing a passkey, the authenticator or the security email, new backup codes | a passkey, an authenticator code or a backup code, once the member has one |
+| The same, for a member with a security email alone                                      | a code sent to it                                                          |
+| The same, for a member with no way yet                                                  | a sign-in within the last ten minutes                                      |
+| Renaming a passkey, and what only a passkey opens                                       | a passkey                                                                  |
+| Everything else that asks for a confirmation, deleting the account included             | any of the four                                                            |
+
+A change is judged when it starts and again when it ends, under one advisory lock for each member
+(`LockNamespace.confirmationMethods`), so two changes at once cannot both count as the first. A code sent to a new
+address while the member had no stronger way stops working once they have one. Once a method is removed or replaced,
+what it confirmed ends in all the member's sessions. A member who lost their passkey and has only the security email left
+cannot change their ways to confirm until recovery ([decision 0004](../../../docs/decisions/0004-recovery-proves-identity-inside-unset.md)) is built; they can
+sign in, use their page and ask for deletion.
+
+After a change, `libs/auth/factor-notices.ts` sends a `security_changed` notice and, where a security email was proven
+before the change, a mail to that address: the old one when it was replaced or removed. The notice goes to every session
+but the acting one, later ones included: an owner whose browsers were ended first, and who signs in again afterwards,
+would never see a notice kept to older sessions. Neither names the address or the browser. A notice or mail that fails is
+logged (`account.security_notice_failed`, `account.security_mail_failed`) and does not undo the change; nothing sends it
+again.
+
+Wrong codes are counted for each session, ten in a row or 30 a day, inside 100 a day for the member, so a session that
+guesses uses up its own tries first. Codes by email are counted the same way: five a day for a session, inside fifteen for
+the address.
 
 No step spans the systems, so each step is safe to repeat and an erasure that fails part-way is run again from the
 start. Chat, what plugins stored and the application rows go first, then the AT Protocol grant, and the authorization
@@ -1042,6 +1098,18 @@ them (`?records=delete`); without it they stay, as the member's own.
 | Public repo                                                                   | `sh.unset.actor.page`, `sh.unset.actor.profile`, `sh.unset.actor.style`, `sh.unset.card`, `sh.unset.embed.image`, `sh.unset.gallery`, `sh.unset.graph.declaration`, `sh.unset.graph.follow`, `sh.unset.graph.friend`                                          | Not exported (the repo's own copy has them)                                           | With the records                                                                        |
 | A community's repo                                                            | `sh.unset.community.joinForm`                                                                                                                                                                                                                                 | Not exported (the community's, public)                                                | Not deleted: the community's. One in the member's own repo goes with the records        |
 
+### A space another app opened
+
+Every write to a space of the member's first asks their server who may read it, unless unset made the space in that same
+step or the write only deletes ([spaces](../../../docs/protocol/spaces.md#a-spaces-rules-are-read-before-each-write)).
+When it lets in more than unset's own rules, `pdsCall` tells the member (`wiring/space-notices.ts`), takes that back, and
+runs the operation once more from its start. When that is not possible the operation is refused with `failed` and
+`pds.space_open` is logged, without an account. The notice comes first: `insertState` says whether it was stored, an equal
+one is there, or neither, and in the last case nothing is changed.
+
+The graph job looks at all of a member's spaces on their first visit of a day (`onceADay` in `wiring/graph-job.ts`), in the
+member's turn and remembered in the process: a restart looks again.
+
 ## Data list
 
 Every store that holds something about a member, and what happens to it. Retention matches the privacy notice's "How
@@ -1056,7 +1124,7 @@ and it ends by itself.
 | Store                                                                                                                                                                                                                                                     | Export (`GET /me/export`)                                                                                                                       | Erase (account deletion)                                                        | Expiry                                                                                                                                                                                                                                                                                                                                | Backup        |
 | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------- |
 | `auth.user`, `account`, `passkey`, `twoFactor`                                                                                                                                                                                                            | Account, agreements, security email, passkeys (secrets left out)                                                                                | User deleted; foreign keys cascade                                              | Abandoned sign-up (no terms, no sign-in for 30 days, created from 2026-12-15) queued hourly for the erasure retry                                                                                                                                                                                                                     | Set by P05    |
-| `auth.session`                                                                                                                                                                                                                                            | Sign-ins and their addresses                                                                                                                    | Deleted as the erasure starts, before the grant                                 | Until sign-out or 7 days without use; address 30 days at most                                                                                                                                                                                                                                                                         | Set by P05    |
+| `auth.session`                                                                                                                                                                                                                                            | Sign-ins and their addresses                                                                                                                    | Deleted as the erasure starts, before the grant                                 | Until sign-out, or 6 to 7 days after the last use, as a use moves the end once a day; address 30 days at most; the browser it was made for, by its nonce's hash, until its first use                                                                                                                                                  | Set by P05    |
 | `auth.oauthConsent`, `oauthAccessToken`, `oauthRefreshToken`, `oauthClient`                                                                                                                                                                               | Agent consents (tokens left out)                                                                                                                | Cascaded with the user                                                          | Tokens deleted within an hour of expiry; consents until revoked                                                                                                                                                                                                                                                                       | Set by P05    |
 | `auth.verification`                                                                                                                                                                                                                                       | Not exported (codes and step-ups)                                                                                                               | Member's keys deleted (`forgetVerifications`)                                   | Email codes 10 minutes; others by their `expiresAt`; a deletion request that has begun, and that a deletion leaves records, until the account is gone; the sign-in a browser has open, by its nonce's hash, an hour; that a deletion was asked for, by the DID's hash, so that no sign-in from before it makes a new account, an hour | Set by P05    |
 | `auth.oauthClientAssertion`                                                                                                                                                                                                                               | Not exported (names no member)                                                                                                                  | Not applicable                                                                  | By its `expiresAt`                                                                                                                                                                                                                                                                                                                    | Set by P05    |
@@ -1072,7 +1140,7 @@ and it ends by itself.
 | `app.chat_session_end`                                                                                                                                                                                                                                    | Not exported (a session that no longer exists)                                                                                                  | Kept until the chat door has ended the session                                  | 30 days at most                                                                                                                                                                                                                                                                                                                       | Set by P05    |
 | `app.group_grant`                                                                                                                                                                                                                                         | Communities                                                                                                                                     | Moved to `app.group_grant_end`                                                  | Until the member leaves or deletion, at most seven days after they asked to leave                                                                                                                                                                                                                                                     | Set by P05    |
 | `app.group_grant_end`                                                                                                                                                                                                                                     | Not exported: names nobody, but for the DIDs of a grant that did not open                                                                       | Revoked at each community's server, then deleted                                | 24 hours, revoked or not                                                                                                                                                                                                                                                                                                              | Set by P05    |
-| `app.replaced_grant`                                                                                                                                                                                                                                      | Not exported (sealed grant, and the server that gave it)                                                                                        | Ended at the server and deleted with the grant                                  | Once the server ended it. At most five of one account. Selected for at most 7 days, removed at the next hourly pass                                                                                                                                                                                                                   |
+| `app.replaced_grant`                                                                                                                                                                                                                                      | Not exported (sealed grant, and the server that gave it)                                                                                        | Ended at the server and deleted with the grant                                  | Once the server ended it. At most five of one account: past that the oldest is forgotten here, and can live at its server until it expires there. Selected for at most 7 days, removed at the next hourly pass                                                                                                                        |
 | `app.work_lease`                                                                                                                                                                                                                                          | Not exported (a lock on running work, usually named by a DID)                                                                                   | Not deleted: sooner than an hour would break the leases' order                  | Deleted by an hourly job once unused for an hour                                                                                                                                                                                                                                                                                      | Set by P05    |
 | `app.picture_hash`                                                                                                                                                                                                                                        | Not exported (the SHA-256 and PDQ hashes of a picture file, and the day it was last looked at; no account, address or place)                    | Not deleted: it does not say whose picture it was                               | Deleted by a daily job a year after the picture was last looked at                                                                                                                                                                                                                                                                    | Set by P05    |
 | `app.plugin_installation` and plugin data                                                                                                                                                                                                                 | Plugins; fails when the values cannot be read                                                                                                   | Deleted (`forgetPlugins`); unfinished until then                                | Until the plugin is removed                                                                                                                                                                                                                                                                                                           | Set by P05    |

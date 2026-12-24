@@ -401,36 +401,42 @@ the stored set is touched:
    cleanup's: a sign-in asks for one.
 
 **A browser has one sign-in open** (`auth/sign-in-attempts.ts`), so two answers under way cannot give it two accounts,
-whichever lands last. Web keeps one nonce for the browser (an hour after its last visit to the form), and
-every start names itself under the nonce's hash in `auth.verification`. A start ends the sign-in open before it. When
-that one has made a session the start does not bring, its form was sent before the browser had the session, and nothing
-in it says whether the browser has it by now. The session's first use that names the browser does (`auth.session`
-`arrived`): the header `browser-nonce`, which web sends when it asks who is there. A read of the API itself and a request
-without the header change nothing here (`made` and `used` in `auth/index.ts`). One not used yet
-ends there: its answer was still on the way. One in use stays, and a start without any session is refused as
-`already_signed_in`: it was late, and whoever is signed in signs out first. Between the answer and its first use lies
+whichever lands last. Web gives the browser one nonce, for a day, and every start names itself under the nonce's hash in
+`auth.verification`. A start ends the sign-in open before it. When that one has made a session the start does not bring,
+its form was sent before the browser had the session, and nothing in it says whether the browser has it by now. The
+session's first use does (`auth.session` `arrived`). A read of the API itself is none (`made` in `auth/index.ts`). One
+not used yet ends there: its answer was still on the way. One in use stays, and a start without any session is refused
+as `already_signed_in`: it was late, and whoever is signed in signs out first. Between the answer and its first use lies
 one redirect (`/auth/callback` to `/setup/continue`), and a start that lands just then still wins, before anyone was
-shown as signed in. A browser that lost its session but kept the nonce looks the same, so web answers that refusal with a
-new nonce, and the next try goes through. A callback makes a session only while its sign-in is the open one, which is asked and written under one lock.
-Signing out ends the open one first (`endSignIns`), so an answer still on its way signs nobody in.
+shown as signed in. A browser that lost its session but kept the nonce looks the same, so web answers that refusal with
+a new nonce, and the next try goes through. A callback makes a session only while its sign-in is the open one, which is
+asked and written under one lock. Signing out ends the open one first (`endSignIns`), so an answer still on its way
+signs nobody in.
+
+**A nonce lands in a browser once.** Web gives one only where the request brought none, and never sets it again
+(`giveNonce` in web's `sign-in/sign-in.ts`). A form is sent only with a nonce the browser has, so the one answer that
+gives it has landed before any session is made for it. Once another has taken its place, or a sign-out has cleared it,
+no answer brings it back, and nothing made for it counts any more.
+
+**A session works in the browser it was made for alone.** Until its first use it keeps that browser's key (`browser`), and
+the request that brings it first says which nonce its browser has, or that it has none (the header `browser-nonce`,
+`BROWSER_NONCE_HEADER`). The same nonce: the session has arrived, and nobody asks again. Another or none: something
+happened in between, so the session ends and the browser is signed out (`arrive`). So an answer that comes late signs
+nobody in after a sign-out, which clears the nonce, and none replaces the account the browser shows. A request that says
+nothing about its browser signs nobody in and ends nothing; `auth.browser_unnamed` in the log then tells that a route of
+web's forgot. Every read of a session for a caller goes through this (`readSession`, `asCaller`).
 
 Two first visits at once are given two nonces, and the browser keeps the one that lands last. Web takes a form only with
-that one. When it lands after the first tab's sign-in has started, there are two sign-ins under two nonces, which know
-nothing of each other. The first use of a session settles it (`arrive`), as web sends the nonce the browser has by then:
+that one, but a sign-in started with the first may be on its way. Its session ends at its first use. So do those of the
+nonce the browser has by then, also when one of them signs in again or reconnects: their cookie has just been replaced.
+A sign-in still open under that nonce goes on. In one browser with one nonce, the session a member signed in again from
+ends at the new one's first use; web signs it out at the callback, and this does when that failed.
 
-- The sign-in open under that nonce ends, and so does a session it made that has not been used. The browser has the account
-  it was shown first, and a start that comes late is refused as `already_signed_in`.
-- When a session of that nonce is in use already, this one's answer has just taken its place in the browser. For another
-  account both end, and the browser is signed out; for the same member the earlier one ends. A start keeps the session it
-  comes from beside its name (`using`), so this holds while the member reconnects or signs in again for a permission. The
-  session a member signed in again from ends so too: web signs it out at the callback, and this does when that failed.
-
-What remains: an answer that lands before the other session's first use replaces it unseen, and one whose session
-ended leaves the browser signed out. The session whose cookie was replaced then has no browser. It is listed
-with the member's devices, and they can end it there; else it ends by itself seven days later.
-When the ended one's answer still reaches the browser after the newer one's, it carries a session that is over: the
-browser is then signed out, not signed in as someone else, and its next start ends the session it lost.
-A sign-in that began on a release without this has no name; it is taken while the browser has started none here.
+What remains: when the browser has had a third nonce since, the session whose cookie was replaced is not known here and
+stays with no browser. It is listed with the member's devices, and they can end it there; else it ends by itself seven
+days later. When the ended one's answer still reaches the browser after the newer one's, it carries a session that is
+over: the browser is then signed out, not signed in as someone else, and its next start ends the session it lost. A
+sign-in that began on a release without this has no name; it is taken while the browser has started none here.
 
 **A reconnect's state has a version of its own** (2; a sign-in's is 1). A release from before reconnecting refuses it,
 where it would otherwise finish as a new sign-in for a session that may be over.
@@ -497,8 +503,12 @@ their version is still the one stored. A sign-out, an erasure, a renewal or a si
 removes it, and the read goes the library's way, under the lock: it takes the new ones or sends nothing. So does a read
 when they end within 40 seconds, when the server refuses them, or when the member is known to have moved, and so does
 every request that writes. The end and the move are looked at after Postgres answered, as either can come meanwhile.
-Without the lock a read stores, renews and deletes nothing. A session that cannot be restored is tried once in a view,
+Without the lock a read stores, renews and deletes nothing. A call made as such a read sends nothing but GETs (`readsOnly`). A session that cannot be restored is tried once in a view,
 and every read of that view over it fails alike; the next view tries again.
+
+Once a call's time is over, `pdsCall` begins no restore: it looks at the time again after Postgres said whose account it
+is, before it goes on with the session of a newer sign-in, and before a view's read is left to the library. A renewal
+that has already begun goes on without its caller, and what it brings is stored.
 
 Right before a refresh token is sent, a renewal asks whether it still has the lease (`renewals.ts`): a server that sees a token twice
 ends the whole grant.
@@ -535,7 +545,7 @@ sequenceDiagram
   Note over A: The request answers "try again", and the new session stays
 ```
 
-When nobody signed in meanwhile, the same delete removes the set and every session on it, and the member signs in again.
+When nobody signed in meanwhile, the same delete removes the set. The member's browsers stay signed in, and they reconnect.
 
 A version alone does not tell whose set it is. A restored session signs every request with the DPoP key it was restored
 with, while the library reads the stored token set anew for each one. Each sign-in makes a key of its own, and the PDS
@@ -1097,11 +1107,12 @@ Two more parts are off by default.
 - **Comparing** needs `PG_INDEXER_PASSWORD` alone and works beside the indexer process. It does what
   `index-confirm` does as well, and takes its place. Without it nothing makes good what Tap never reported, and such a
   record or deletion waits for the account's next write or for ever.
-- **Reading** the channel in the indexer's place needs `TAP_URL` and `TAP_ADMIN_PASSWORD` too. **The API refuses to start
-  with `TAP_URL` now**, until that move is decided (`libs/tap/api-reads.ts`). Both take the same lock, so one of them waits if both run.
+- **Reading** the channel in the indexer's place needs `TAP_URL` and `TAP_ADMIN_PASSWORD` too. Only the
+  [K3s staging](../../../deploy/environments/k3s-staging/README.md#who-reads-the-public-records) sets them, and real members
+  need a decision first. Both take the same lock, so one of them waits if both run.
 
 - It writes as role `indexer` over a pool of its own, so the login that answers requests still cannot change the index.
-  Each copy of the API uses two of that role's ten connections, and a third to read.
+  Each copy of the API uses two of that role's sixteen connections, and a third to read.
 - Where it reads, the health answer gains what the indexer process has in its own: `indexReader` (1 for the copy that reads), `indexSilentS`, for how many seconds Tap has not
   answered it, `indexFailing`, how many events could not be stored, and `indexWaiting`, how many Tap still holds. None makes the API unready: it serves what the
   index has.
@@ -1163,8 +1174,9 @@ Two more parts are off by default.
   limit. An account too large to list costs up to 200 requests for lists at each try, before the 25.
 - **The pass over everyone** has no pace but one account of a server at a time, so a server where many members are may refuse
   some of it for asking too often. Those are compared the next day.
-- **A page read from the PDS** says no revision. Whoever opens a page whose PDS answers from an old copy, and the page job,
-  take the level that copy has. What is above holds for the index alone.
+- **A page read from the PDS** says no revision. For a page the index does not have at all, whoever opens it takes the level
+  the PDS has, also from an old copy. The page job asks for the repo's revision first
+  ([permissions](domains.md)), and one that waits to be confirmed is read only from a PDS that is not behind.
 
 ## Chat media bucket (`libs/media-bucket`)
 

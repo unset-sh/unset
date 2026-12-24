@@ -64,18 +64,21 @@ export const noted = (repo: CardRepo, narrowings: Pick<Narrowings, "sending">): 
 /**
  * Makes sure that no commit sent to the repo before now can still land: when the last one was built on the head the repo
  * still has, the head is moved. Not `ok` when that cannot be done, and then nothing may be called over. Caller holds the
- * page's lease, so nobody sends one meanwhile. `unconfirmed`: moving it got no answer that says what became of it.
+ * page's lease, so nobody sends one meanwhile. `behind`: the repo is in an older state than one known here. Its head is
+ * not moved then: that would make the old page, perhaps from before it was closed, the newest there is. `unconfirmed`: moving it got no answer that says what became of it.
  */
 export async function endLateWrites(
   repo: CardRepo,
   narrowings: Pick<Narrowings, "sentOn">,
   did: Did,
+  behind = false,
 ): Promise<{ readonly ok: true } | { readonly ok: false; readonly reason: StoreFailure | "unconfirmed" }> {
   const sent = await narrowings.sentOn(did);
   if (sent === undefined) return { ok: true };
   const head = await repo.latestCommit(did);
   if (!head.ok) return { ok: false, reason: head.failure };
   if (head.cid !== sent) return { ok: true };
+  if (behind) return { ok: false, reason: "pds_unreachable" };
   const page = await repo.loadPage(did);
   if (!page.ok) return { ok: false, reason: page.failure };
   const moved = await moveHead(repo, did, { head: head.cid, page: page.value });

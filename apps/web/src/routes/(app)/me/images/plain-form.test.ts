@@ -2,7 +2,7 @@
 // kept, and every outcome is a redirect back to /me/pictures.
 import { describe, expect, test } from "vitest";
 import { receivePlainPicture } from "./plain-form.ts";
-import { createInFlight } from "./receive.ts";
+import { createUploadPlaces } from "./upload-places.ts";
 
 const DRAFT = { id: "0b9c4f9e-3a52-4d8e-9a7f-1c2d3e4f5a6b", width: 10, height: 10 };
 const MARK = "camera-and-place";
@@ -37,7 +37,7 @@ async function send(
     request: post(bytes),
     did: "did:plc:a",
     deadline: AbortSignal.timeout(5000),
-    inFlight: createInFlight(),
+    places: createUploadPlaces(),
     upload: async (picture) => {
       sent.push(new Uint8Array(await picture.arrayBuffer()));
       return { ok: true, draft: DRAFT };

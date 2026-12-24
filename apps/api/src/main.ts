@@ -99,7 +99,7 @@ serve(
   createServer(deps, log),
   ready,
   log,
-  { api: config.LISTEN_PORT, probe: config.PROBE_PORT },
+  { api: config.LISTEN_PORT, probe: config.PROBE_PORT, probeHost: config.PROBE_HOST },
   stores.tls,
   async () => {
     await Promise.all([

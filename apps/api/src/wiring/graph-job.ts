@@ -37,7 +37,24 @@ type GraphJobDeps = {
   readonly memberUser: (did: Did) => Promise<string | null>;
   /** Where a member's repo is, as of the last minutes; throws when nobody can say. */
   readonly pdsOf: (did: Did) => Promise<URL>;
+  /** Looks at the rules of the member's spaces (libs/atproto/pds/space-repo.ts); false when one could not be asked. */
+  readonly checkSpaces: (did: Did) => Promise<boolean>;
 };
+
+/**
+ * `check` for a member's first visit of a day (UTC) in this process, and for each after it until all their spaces answered:
+ * without a notifying host a member is visited every few minutes, and what they write is checked as it is written.
+ */
+export function onceADay(check: (did: Did) => Promise<boolean>, now: () => number = Date.now) {
+  let day = -1;
+  const checked = new Set<Did>();
+  return async (did: Did): Promise<void> => {
+    const today = Math.floor(now() / 86_400_000);
+    if (today !== day) checked.clear();
+    day = today;
+    if (!checked.has(did) && (await check(did))) checked.add(did);
+  };
+}
 
 /**
  * `ports` for one visit to `me`: before each write and notice the member's lease is still held, the visit was not told to
@@ -105,11 +122,13 @@ export type GraphJob = {
 };
 
 export function wireGraphJob(
-  { log, pool, graphDue, notified, ports, hold, memberUser, pdsOf }: GraphJobDeps,
+  { log, pool, graphDue, notified, ports, hold, memberUser, pdsOf, checkSpaces }: GraphJobDeps,
   jobs: JobsWiring,
 ): GraphJob {
   const eligibility = createEligibility(pool);
   const ended = createAccessEnded(pool);
+  // In the member's turn, like all else a visit asks of their server, so it leaves room for the members' own requests.
+  const checkToday = onceADay((did) => createPageLease(hold).run(did, () => checkSpaces(did)));
   const visit = visitMember(
     {
       begin: graphDue.begin,
@@ -124,9 +143,11 @@ export function wireGraphJob(
         return true;
       },
       reconcile: (did, place, signal) =>
-        untilStopped(signal, VISIT_MS, () =>
-          createGraph(visitPorts(ports, hold, eligibility, did, signal)).reconcile(did, place),
-        ),
+        untilStopped(signal, VISIT_MS, async () => {
+          // First, so nobody is let on to a list that others can read.
+          await checkToday(did);
+          return createGraph(visitPorts(ports, hold, eligibility, did, signal)).reconcile(did, place);
+        }),
       report: (ok, tries) =>
         ok ? log.info("graph.sync_done", { attempt: tries }) : log.warn("graph.sync_failed", { attempt: tries }),
     },

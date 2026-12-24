@@ -5,6 +5,8 @@ resources:
   - namespace.yaml
   - network.yaml
   - setup.yaml
+  - backup.yaml
+  - attention.yaml
   - ../../../services/postgres/kubernetes.yaml
   - ../../../services/valkey/kubernetes.yaml
   - ../../../services/rustfs/kubernetes.yaml
@@ -14,6 +16,8 @@ resources:
   - ../../../services/unset/kubernetes.yaml
   - ../../../services/searxng/kubernetes.yaml
   - ../../../services/smokescreen/kubernetes.yaml
+# Who reads the public records: with this line the API does, without it the separate indexer (README).
+components: [../index-in-api]
 generatorOptions:
   labels: { unset.sh/phase: config }
 configMapGenerator:
@@ -31,6 +35,25 @@ configMapGenerator:
   - { name: pds, envs: [pds.env] }
   - { name: ozone, envs: [ozone.env] }
   - { name: group-host, envs: [group-host.env] }
+  - { name: backup, envs: [backup.env] }
+  - name: backup-files
+    files:
+      - ../backup/restic.sh
+      - ../backup/dump.sh
+      - ../backup/copy-sqlite.ts
+      - ../backup/deletions.sh
+      - ../backup/prune.sh
+      - ../backup/set.sh
+      - ../backup/choose.sh
+      - ../backup/find.sh
+      - ../backup/end-sessions.ts
+      - ../backup/empty.sh
+      - ../backup/load.sh
+  - name: backup-store-files
+    files:
+      - ../../staging/backup/account.sh
+      - ../../staging/backup/writer-policy.json
+      - ../../staging/backup/buckets.json
   - name: tap
     literals:
       - TAP_DATABASE_URL=sqlite:///data/tap.db

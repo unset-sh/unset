@@ -176,7 +176,7 @@ async function member(start: Place, bytes: Uint8Array = WEBP, readers = false) {
       const pages = {
         get: () => Promise.resolve({ ok: true, stored: "public" } as const),
         resume: () => Promise.resolve(true),
-        sync: () => Promise.resolve(true),
+        reconcile: () => Promise.resolve("now" as const),
       };
       let owes = true;
       const rest = {

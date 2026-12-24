@@ -36,7 +36,7 @@ import type { AppviewIndex, IndexRead, Standing } from "../postgres/appview-inde
 import { boundAtprotoFetch } from "./bounded-fetch.ts";
 import type { Identity, ResolvedIdentity } from "./identity.ts";
 import { readHostStatus } from "./pds/host-status.ts";
-import { readPublicRecord, readRevision } from "./pds/public-record.ts";
+import { readPublicRecord, readLatestCommit } from "./pds/public-record.ts";
 
 /** `handle` is `handle.invalid` when it does not verify, and absent when that could not be checked. */
 export type PublicProfile = HandleNames & {
@@ -112,7 +112,7 @@ export function createPublicProfiles(options: PublicProfileOptions) {
     let hidden = standing === "erased" || standing === "inactive";
     let status: ReturnType<typeof readHostStatus> | undefined;
     /** Asked for once a visit, and before the records it is for: they are never older than it. */
-    let revision: ReturnType<typeof readRevision> | undefined;
+    let latest: ReturnType<typeof readLatestCommit> | undefined;
     const fromPds = async (collection: string, rkey: string, since?: string): Promise<PublicRecordRead> => {
       let host: URL;
       try {
@@ -133,7 +133,7 @@ export function createPublicProfiles(options: PublicProfileOptions) {
         const closed = oldUpTo(narrowings, page ? WHOLE_PAGE : rkey);
         const least = since === undefined || (closed !== undefined && closed > since) ? closed : since;
         if (least !== undefined) {
-          const rev = await (revision ??= readRevision(fetch, host, did));
+          const rev = (await (latest ??= readLatestCommit(fetch, host, did)))?.rev;
           if (rev === undefined) return { ok: false, reason: "unavailable" };
           if (rev < least) return { ok: false, reason: page ? "unavailable" : "not_found" };
         }

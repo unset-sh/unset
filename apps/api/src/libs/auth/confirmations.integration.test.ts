@@ -62,15 +62,15 @@ async function member(did: Did, name: string): Promise<Headers> {
     `INSERT INTO app.oauth_session (did, sealed, client_kid, updated_at) VALUES ('${did}', 's1.k1.x', 'k1', now())`,
   );
   const token = `token-${name}`;
-  await admin(`INSERT INTO auth."session" ("expiresAt", token, "updatedAt", "userId", did)
-    SELECT now() + interval '1 day', '${token}', now(), id, '${did}' FROM auth."user" WHERE name = '${name}'`);
+  await admin(`INSERT INTO auth."session" ("expiresAt", token, "updatedAt", "userId", did, arrived)
+    SELECT now() + interval '1 day', '${token}', now(), id, '${did}', true FROM auth."user" WHERE name = '${name}'`);
   const row = (await admin(`SELECT id, "userId" FROM auth."session" WHERE token = '${token}'`)).split("|");
   sessionId = row[0] ?? "";
   userId = row[1] ?? "";
   return new Headers({ authorization: `Bearer ${token}.${await makeSignature(token, SECRET)}` });
 }
 
-async function confirm(method: "passkey" | "code"): Promise<void> {
+async function confirm(method: "passkey" | "authenticator"): Promise<void> {
   await admin(`DELETE FROM auth.verification WHERE identifier = '${stepUpKey(sessionId)}'`);
   await admin(`INSERT INTO auth.verification (id, identifier, value, "expiresAt", "createdAt", "updatedAt")
     VALUES (gen_random_uuid(), '${stepUpKey(sessionId)}', '${confirmedBy(userId, method)}', now() + interval '5 minutes', now(), now())`);
@@ -92,7 +92,7 @@ afterAll(async () => {
 async function race(
   left: ReturnType<typeof createAuth>,
   right: ReturnType<typeof createAuth>,
-  method: "passkey" | "code",
+  method: "passkey" | "authenticator",
 ) {
   for (let round = 0; round < ROUNDS; round++) {
     await confirm(method);
@@ -107,7 +107,7 @@ test("two simultaneous requests on one auth instance spend a passkey confirmatio
 });
 
 test("two simultaneous requests on one auth instance spend a code confirmation once", async () => {
-  await race(first, first, "code");
+  await race(first, first, "authenticator");
 });
 
 test("two simultaneous requests on two replicas spend a passkey confirmation once", async () => {
@@ -115,7 +115,7 @@ test("two simultaneous requests on two replicas spend a passkey confirmation onc
 });
 
 test("two simultaneous requests on two replicas spend a code confirmation once", async () => {
-  await race(first, second, "code");
+  await race(first, second, "authenticator");
 });
 
 test("a spent confirmation is not there for the next request", async () => {

@@ -1159,14 +1159,14 @@ describe("signing in", () => {
     expect((await browser.call("/setup/continue")).headers.location).toBe("/@alice.example.com");
   });
 
-  test("the_initial_callback_cookie_ends_at_the_api_expiry", async () => {
+  test("the_callback_sets_the_session_cookie_for_400_days_whatever_the_session_has_left", async () => {
     const browser = await atTheForm();
     await browser.call("/login", { form: { handle: "alice.example.com" } });
     const answer = await browser.call("/auth/callback?code=c&state=s");
     expect(answer.status).toBe(303);
     const line = cookieLine(answer, "__Host-sid") ?? "";
-    expect(line).toContain(`expires=${new Date(state.expiresAt).toUTCString().toLowerCase()}`);
-    expect(line).not.toContain("max-age=");
+    expect(line).toContain("max-age=34560000");
+    expect(line).not.toContain("expires=");
     for (const attribute of ["path=/", "httponly", "secure", "samesite=lax"]) expect(line).toContain(attribute);
     expect(line).not.toContain("domain=");
   });
@@ -1325,6 +1325,44 @@ describe("signing in", () => {
     expect(other.jar.get("__Host-oauth_nonce")).not.toBe(nonce);
   });
 
+  // A nonce that could land twice could come back after somebody else signed in or out, and a session with it.
+  test("a_nonce_that_another_has_replaced_never_comes_back_however_late_the_answers_land", async () => {
+    const NONCE = "__Host-oauth_nonce";
+    const browser = new Browser();
+    /** What the browser asks now, with the cookies it has now; its answer lands when the test says so. */
+    const asks = async (path: string, form?: Record<string, string>) => {
+      const asked = new Browser();
+      for (const [name, value] of browser.jar) asked.jar.set(name, value);
+      const answer = await asked.call(path, form === undefined ? {} : { form });
+      return () => {
+        if (cookieLine(answer, NONCE) === undefined) return;
+        const now = asked.jar.get(NONCE);
+        if (now === undefined) browser.jar.delete(NONCE);
+        else browser.jar.set(NONCE, now);
+      };
+    };
+    const [one, two] = [await asks("/login"), await asks("/login")];
+    one();
+    const first = browser.jar.get(NONCE);
+    const late = [
+      await asks("/login"),
+      await asks("/login?error=login.expired"),
+      await asks("/login", { handle: "alice.example.com" }),
+      await asks("/login/create", {}),
+    ];
+    two();
+    const second = browser.jar.get(NONCE);
+    expect([first === undefined, second === undefined, first === second]).toEqual([false, false, false]);
+    for (const lands of late) {
+      lands();
+      expect(browser.jar.get(NONCE)).toBe(second);
+    }
+    // Nor once the browser has signed out, which leaves it none.
+    browser.jar.delete(NONCE);
+    for (const lands of late) lands();
+    expect(browser.jar.has(NONCE)).toBe(false);
+  });
+
   test("a_form_that_was_late_keeps_the_account_that_came_in_meanwhile_and_says_who_it_is", async () => {
     const browser = await signedIn();
     const held = browser.jar.get("__Host-sid") ?? "";
@@ -1424,17 +1462,16 @@ describe("the profile", () => {
     expect(cookieLine(answer, "__Host-sid")).toBeUndefined();
   });
 
-  test("the_session_cookie_ends_when_backend_says_the_session_does", async () => {
+  test("a_session_whose_end_backend_moved_goes_on_with_the_cookie_of_its_sign_in", async () => {
     const browser = await signedIn();
     const token = browser.jar.get("__Host-sid");
     state.expiresAt = new Date(Date.now() + 90 * 86_400_000).toISOString();
     const answer = await browser.call("/settings/profile");
     expect(answer.status).toBe(200);
-    // Renewal follows API expiry even beyond the old seven-day web cap.
-    const line = cookieLine(answer, "__Host-sid") ?? "";
-    expect(line).toContain(`__host-sid=${(token ?? "").toLowerCase()};`);
-    expect(line).toContain(`expires=${new Date(state.expiresAt).toUTCString().toLowerCase()}`);
-    expect(line).not.toContain("max-age=");
+    expect(cookieLine(answer, "__Host-sid")).toBeUndefined();
+    expect(state.calls.findLast(({ path }) => path === "/me/session")?.authorization).toBe(
+      `Bearer ${decodeURIComponent(token ?? "")}`,
+    );
   });
 
   test("the_display_name_is_saved_and_a_refusal_is_shown", async () => {
@@ -2303,9 +2340,13 @@ describe("a member whose own server ended unset's access", () => {
     expect(started.headers.location).toBe("/login/continue");
     expect(browser.jar.get("__Host-sid")).toBe(session);
     const calls = state.calls.length;
+    // The browser had its nonce already. Set again, it could land after another one had taken its place.
+    expect(cookieLine(started, "__Host-oauth_nonce")).toBeUndefined();
     const back = await browser.call("/auth/callback?code=c&state=s&iss=https%3A%2F%2Fpds.example");
     expect(back.headers.location).toBe("/setup/continue");
-    // The same session goes on: nobody is signed out for it.
+    // The same session goes on: nobody is signed out for it. Its cookie is not set again either, as this answer could
+    // land after another account signed in.
+    expect(cookieLine(back, "__Host-sid")).toBeUndefined();
     expect(browser.jar.get("__Host-sid")).toBe(session);
     expect(state.calls.slice(calls).map((call) => call.path)).not.toContain("/auth/sign-out");
     expect((await browser.call("/setup/continue")).headers.location).toBe("/settings/profile");
@@ -2318,6 +2359,16 @@ describe("a member whose own server ended unset's access", () => {
     for (const path of ["/settings/security", "/home", "/notifications"]) {
       expect({ path, status: (await browser.call(path)).status }).toEqual({ path, status: 200 });
     }
+  });
+
+  test("a_browser_whose_nonce_has_expired_is_given_one_as_the_reconnect_starts", async () => {
+    const browser = await signedIn();
+    browser.jar.delete("__Host-oauth_nonce");
+    state.grantEnded = true;
+    const page = await browser.call(RECONNECT);
+    const started = await press(browser, RECONNECT, button(parsed(page), /^Reconnect$/));
+    expect(started.headers.location).toBe("/login/continue");
+    expect(browser.jar.get("__Host-oauth_nonce")).toBe(state.reconnecting?.nonce);
   });
 
   test("a_server_that_is_only_away_does_not_ask_them_to_reconnect", async () => {

@@ -274,7 +274,7 @@ try {
   await xrpc(pds, "com.atproto.repo.putRecord", put, session["accessJwt"]);
   const written = Date.now();
   await expect(async () => {
-    await visitor.reload();
+    await visitor.goto(`${WEB}/@${handle}`);
     await expect(visitor.getByText("Written straight to the PDS.").first()).toBeVisible({ timeout: 1_000 });
   }).toPass({ timeout: 60_000 });
   done(`a record written to the PDS reached the page in ${Date.now() - written} ms`);

@@ -69,6 +69,9 @@ const EVENTS = [
   "seal.rewrap_left",
   "seal.rewrap_skipped",
   "seal.rewrap_done",
+  // After a restore: values the keyring does not open, by column and key id, and how many there are in all.
+  "seal.check_closed",
+  "seal.check_done",
   // The advisory lock: work still running past its hold time, and a session lost while holding a lock (both
   // with the namespace as kind, never the key, which is usually a DID).
   "lock.hold_exceeded",
@@ -158,6 +161,8 @@ const EVENTS = [
   "pds.unexpected",
   // A call the member's grant does not cover (a session from before the app asked for a permission). No field.
   "pds.scope_missing",
+  "pds.space_open",
+  "pds.space_untold",
   // A member's report that did not reach the moderation service: the failure's kind, and the transient code or the
   // XRPC error name and status as reason and status. No reporter, subject or text.
   "report.failed",
@@ -220,6 +225,11 @@ const EVENTS = [
   // A deletion's email warning was not sent (libs/auth/deletion-requests.ts): `requested` or `deleted` as kind, and
   // whether the mail server refused it or never answered as reason. No address.
   "account.deletion_mail_failed",
+  // A way to confirm was added, removed or replaced, and the member could not be told of it in the inbox, or by email
+  // (libs/auth/factor-notices.ts): what changed as kind, and for the email whether the mail server refused it or never
+  // answered as reason. No address.
+  "account.security_notice_failed",
+  "account.security_mail_failed",
   "agents.token_sweep_done",
   "agents.token_sweep_failed",
   // A chat key reset's or history deletion's email notice was not sent (wiring/chat.ts `tell`); the inbox has it. The
@@ -236,6 +246,9 @@ const EVENTS = [
   "auth.library",
   // Whether an account is being deleted could not be read at its sign-in, which is refused until it can: by class only.
   "auth.deletion_unread",
+  // The first use of a session came from web without a word about its browser: the member is not signed in until a
+  // request says it. A route of web's forgot to. Nothing about the session or the browser.
+  "auth.browser_unnamed",
   // The MCP server (src/libs/auth/agents.ts) failed a request out of band: its error class as kind.
   "agents.mcp_failed",
   // The automatic text checks (shared/text-safety): a flag raised (kind address, term or classifier), a classifier

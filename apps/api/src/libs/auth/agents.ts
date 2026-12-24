@@ -241,7 +241,13 @@ export function createAgents({ auth, database, webOrigin, tools, active, budget,
   };
 
   return {
-    oauth: (request) => auth.handler(atWebOrigin(request, webOrigin)),
+    async oauth(request) {
+      const asked = atWebOrigin(request, webOrigin);
+      // Better Auth's own read of the session asks nothing about the browser, so a first use is settled before it.
+      const authorizes = new URL(asked.url).pathname.endsWith("/oauth2/authorize");
+      if (authorizes && (await userOf(asked.headers)) === null) asked.headers.delete("authorization");
+      return auth.handler(asked);
+    },
     mcp: (request) => verified(atWebOrigin(request, webOrigin)),
     async describe(headers, oauthQuery) {
       const query = new URLSearchParams(oauthQuery);

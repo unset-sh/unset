@@ -129,8 +129,8 @@ export function plugin({
           description:
             "The session comes from Better Auth's `auth.api.getSession`; the profile is the caller's own " +
             "`sh.unset.actor.profile/self` record, read from their PDS over their OAuth session. The handle is present " +
-            "only when it resolves back to the DID. `session_ended`: the AT Protocol grant is gone, and every " +
-            "session on it with it.",
+            "only when it resolves back to the DID. `session_ended`: the AT Protocol grant is gone; this " +
+            "browser stays signed in, and the member reconnects.",
           tags: ["profile"],
         },
       },

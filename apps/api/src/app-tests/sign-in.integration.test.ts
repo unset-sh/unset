@@ -57,7 +57,8 @@ import { idleFollowUps } from "../wiring/test-member-grants.ts";
 import { sessionRef } from "../domains/chat/ticket.ts";
 import { createLogger } from "../shared/log/index.ts";
 import { createServer } from "../serve.ts";
-import { type Attest, cbor, der, none, selfPacked, withCertificates } from "./test-deps/attestations.ts";
+import { type Attest, none, selfPacked, withCertificates } from "./test-deps/attestations.ts";
+import { assertionAnswer, authenticatorAnswer } from "./test-deps/software-authenticator.ts";
 import { testDeps, WEB_ORIGIN } from "./test-deps/index.ts";
 import { sampleOf } from "./test-deps/route-samples.ts";
 import { silent } from "../libs/postgres/test-log.ts";
@@ -327,7 +328,10 @@ beforeAll(async () => {
     },
     log,
   });
-  const passkeys = createPasskeys(auth, (_userId, work) => work());
+  const passkeys = createPasskeys(auth, {
+    alone: (_userId, work) => work(),
+    tell: async () => undefined,
+  });
   // The door's side is its own test (apps/chat-door); here it answers yes, or nothing while `doorDown`.
   sessionEnds = createSessionEnds(createChatSessionEndStore(backend), async (ref) => {
     if (doorDown) return false;
@@ -344,7 +348,10 @@ beforeAll(async () => {
       }),
       sessions: routeSessions(sessions, idleFollowUps(), sessionEnds, log),
       passkeys,
-      confirmations: createConfirmations(auth, undefined, createCodeAttempts(authDatabase), (_userId, work) => work()),
+      confirmations: createConfirmations(auth, undefined, createCodeAttempts(authDatabase), {
+        alone: (_userId, work) => work(),
+        tell: async () => undefined,
+      }),
       accounts: createAccounts(auth, log, signInLock.exclusive),
       deletionRequests: createDeletionRequests(auth, {
         announce: async (userId) => void announced.push(userId),
@@ -442,7 +449,13 @@ const call = (method: string, path: string, options: { body?: unknown; headers?:
       ...(options.body === undefined ? {} : { body: JSON.stringify(options.body) }),
     }),
   );
-const bearer = (token: string) => ({ authorization: `Bearer ${token}` });
+/** The browser each session was made in, unless it is NONCE's. */
+const browsers = new Map<string, string>();
+/** As web brings a session, with the browser's nonce. */
+const bearer = (token: string) => ({
+  authorization: `Bearer ${token}`,
+  "browser-nonce": browsers.get(token) ?? NONCE,
+});
 /**
  * A token as stored in `auth.session`, signed the way web receives it: HMAC-SHA-256 under the secret, standard base64
  * written here with node:crypto so the format is checked
@@ -460,6 +473,7 @@ async function signIn(did: Did, userAgent?: string, address?: string): Promise<s
   expect(response.status).toBe(200);
   const { sessionToken } = (await response.json()) as { sessionToken: string };
   tokens.push(sessionToken);
+  browsers.set(sessionToken, nonce);
   return sessionToken;
 }
 
@@ -486,110 +500,6 @@ async function signOutEverywhere(did: Did): Promise<void> {
 }
 
 const b64url = (bytes: Uint8Array) => Buffer.from(bytes).toString("base64url");
-
-/**
- * A software authenticator's answer to `navigator.credentials.create`, attested by `attest`, built here from the spec so the plugin's checks meet a real P-256 key. `verified`: whether it
- * verified its user (flag UV); `origin`: where the browser says the ceremony ran.
- */
-async function authenticatorAnswer(
-  options: { challenge: string; rp: { id: string } },
-  {
-    verified = true,
-    origin = WEB_ORIGIN,
-    attest = none,
-  }: { verified?: boolean; origin?: string; attest?: Attest } = {},
-) {
-  const keys = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"]);
-  const jwk = await crypto.subtle.exportKey("jwk", keys.publicKey);
-  const coseKey = cbor(
-    new Map<number, unknown>([
-      [1, 2],
-      [3, -7],
-      [-1, 1],
-      [-2, Buffer.from(String(jwk.x), "base64url")],
-      [-3, Buffer.from(String(jwk.y), "base64url")],
-    ]),
-  );
-  const credentialId = crypto.getRandomValues(new Uint8Array(32));
-  credentials.set(b64url(credentialId), keys.privateKey);
-  const rpIdHash = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(options.rp.id)));
-  // User present, user verified when `verified`, backup eligible and backed up (a synced passkey), attested data.
-  const flags = 0x01 | (verified ? 0x04 : 0) | 0x08 | 0x10 | 0x40;
-  const authData = Uint8Array.from([
-    ...rpIdHash,
-    flags,
-    0,
-    0,
-    0,
-    0,
-    ...new Uint8Array(16),
-    0,
-    credentialId.length,
-    ...credentialId,
-    ...coseKey,
-  ]);
-  const clientData = new TextEncoder().encode(
-    JSON.stringify({ type: "webauthn.create", challenge: options.challenge, origin, crossOrigin: false }),
-  );
-  const { fmt, attStmt } = await attest({ keys, authData, clientData, credentialId });
-  const attestation = cbor(
-    new Map<string, unknown>([
-      ["fmt", fmt],
-      ["attStmt", attStmt],
-      ["authData", authData],
-    ]),
-  );
-  return {
-    id: b64url(credentialId),
-    rawId: b64url(credentialId),
-    type: "public-key",
-    response: {
-      clientDataJSON: b64url(clientData),
-      attestationObject: b64url(attestation),
-      transports: ["internal"],
-    },
-    clientExtensionResults: {},
-    authenticatorAttachment: "platform",
-  };
-}
-
-/** Each software credential's private key, by its id, for the assertions it later makes. */
-const credentials = new Map<string, CryptoKey>();
-
-/**
- * The same authenticator's answer to `navigator.credentials.get`: user present and
- * verified, counter 0, signed over authenticator data and the client data hash with credential `id`'s key, or with
- * `signer`'s key when given.
- */
-async function assertionAnswer(
-  options: { challenge: string; rpId: string },
-  id: string,
-  { origin = WEB_ORIGIN, signer = id }: { origin?: string; signer?: string } = {},
-) {
-  const key = credentials.get(signer);
-  if (key === undefined) throw new Error("unknown test credential");
-  const rpIdHash = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(options.rpId)));
-  const authData = Uint8Array.from([...rpIdHash, 0x01 | 0x04 | 0x08 | 0x10, 0, 0, 0, 0]);
-  const clientData = new TextEncoder().encode(
-    JSON.stringify({ type: "webauthn.get", challenge: options.challenge, origin, crossOrigin: false }),
-  );
-  const clientHash = new Uint8Array(await crypto.subtle.digest("SHA-256", clientData));
-  const signature = new Uint8Array(
-    await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, key, Uint8Array.from([...authData, ...clientHash])),
-  );
-  return {
-    id,
-    rawId: id,
-    type: "public-key",
-    response: {
-      clientDataJSON: b64url(clientData),
-      authenticatorData: b64url(authData),
-      signature: b64url(der(signature)),
-    },
-    clientExtensionResults: {},
-    authenticatorAttachment: "platform",
-  };
-}
 
 type Started = {
   options: { challenge: string; rp: { id: string; name: string }; user: Record<string, string> } & Record<
@@ -957,16 +867,16 @@ describe("passkey step-up", () => {
     const { token } = await withPasskey(DID_A);
     const [passkey] = await passkeysOf(token);
     const remove = () => call("DELETE", `/me/passkeys/${String(passkey?.id)}`, { headers: bearer(token) });
-    expect(await code(await remove())).toEqual([403, "passkey_required"]);
+    expect(await code(await remove())).toEqual([403, "strong_confirmation_required"]);
     const { status, body } = await startRegistration(token);
-    expect([status, body.code]).toEqual([403, "passkey_required"]);
+    expect([status, body.code]).toEqual([403, "strong_confirmation_required"]);
 
     await stepUp(token);
     const { body: started } = await startRegistration(token);
     // Lapsed between start and finish: the finish checks again.
     await admin(`DELETE FROM auth.verification WHERE identifier LIKE 'passkey-step-up:%'`);
     const late = await addPasskey(token, started, await authenticatorAnswer(started.options));
-    expect(await code(late)).toEqual([403, "passkey_required"]);
+    expect(await code(late)).toEqual([403, "strong_confirmation_required"]);
     await stepUp(token);
     const { body: again } = await startRegistration(token);
     expect((await addPasskey(token, again, await authenticatorAnswer(again.options))).status).toBe(201);
@@ -2523,7 +2433,7 @@ describe("sign-in and session", () => {
         await admin(`SELECT extract(epoch FROM "expiresAt" - now())::int FROM auth.session WHERE token = '${stored}'`),
       );
     expect(Math.abs((await secondsLeft()) - SESSION_EXPIRES_IN_S)).toBeLessThan(60);
-    // The session check answers that end, so web's cookie can end with it.
+    // The session check answers that end, for web's kept answers.
     const info = (await (await call("GET", "/me/session", { headers: bearer(token) })).json()) as { expiresAt: string };
     expect(Math.abs((Date.parse(info.expiresAt) - Date.now()) / 1000 - SESSION_EXPIRES_IN_S)).toBeLessThan(60);
     // Used within a day of its renewal: unchanged.

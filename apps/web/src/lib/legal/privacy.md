@@ -58,16 +58,16 @@ All our cookies are our own. None of them tracks you across sites or serves adve
 
 Needed for the site to work:
 
-| Cookie                 | What it does                                             | How long                |
-| ---------------------- | -------------------------------------------------------- | ----------------------- |
-| `__Host-sid`           | Keeps you signed in                                      | Until your session ends |
-| `__Host-oauth_nonce`   | Ties a sign-in to this browser                           | 10 minutes              |
-| `__Host-login_attempt` | Counts sign-in attempts from this browser, naming no one | 1 day                   |
-| `__Host-login_target`  | Holds the sign-in server's address for the next step     | 2 minutes               |
-| `__Host-passkey`       | Holds a passkey setup that this browser started          | 5 minutes               |
-| `__Host-chat_return`   | Brings you back to chat after signing in                 | 10 minutes              |
-| `__Host-login_next`    | Brings you back to the page you were on after signing in | 10 minutes              |
-| `__Host-agent_request` | Holds an agent's request while you sign in to allow it   | 10 minutes              |
+| Cookie                 | What it does                                             | How long                        |
+| ---------------------- | -------------------------------------------------------- | ------------------------------- |
+| `__Host-sid`           | Keeps you signed in                                      | 400 days, or until you sign out |
+| `__Host-oauth_nonce`   | Ties a sign-in to this browser                           | 1 day                           |
+| `__Host-login_attempt` | Counts sign-in attempts from this browser, naming no one | 1 day                           |
+| `__Host-login_target`  | Holds the sign-in server's address for the next step     | 2 minutes                       |
+| `__Host-passkey`       | Holds a passkey setup that this browser started          | 5 minutes                       |
+| `__Host-chat_return`   | Brings you back to chat after signing in                 | 10 minutes                      |
+| `__Host-login_next`    | Brings you back to the page you were on after signing in | 10 minutes                      |
+| `__Host-agent_request` | Holds an agent's request while you sign in to allow it   | 10 minutes                      |
 
 Remembering a choice you made:
 
@@ -179,3 +179,4 @@ Privacy: {{privacyContact}}. Support: {{supportContact}}. See also [our domains]
 - 2026-12-22: Added our copy of which notifications you hide, which we keep so that they stay hidden while your server is away. Not reviewed by a lawyer.
 - 2026-12-23: Added what we keep after you delete your account when someone had removed or blocked you and their sign-in server has not taken it yet. Not reviewed by a lawyer.
 - 2026-12-23: Added the 30-day note of which events you were notified of, so that none is repeated. Not reviewed by a lawyer.
+- 2026-12-23: The cookie that keeps you signed in now stays for up to 400 days. After 7 days without use you are still signed out. The one that ties a sign-in to this browser stays for a day. Not reviewed by a lawyer.

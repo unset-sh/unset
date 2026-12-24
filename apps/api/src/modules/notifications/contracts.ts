@@ -93,6 +93,17 @@ export type NotificationStore = {
     members?: readonly Did[],
   ): Promise<boolean>;
   /**
+   * Inserts a notice of how something stands, unless the newest of its reason, or of `ends`, about the same topic in the
+   * last `hours` says so already (`there`). `refused` when it is not stored and none is there, which `insertUnder` does not
+   * tell apart: the member is gone or going.
+   */
+  insertState(
+    userId: string,
+    notification: Notification,
+    ends: Reason | undefined,
+    hours: number,
+  ): Promise<"stored" | "there" | "refused">;
+  /**
    * A plugin's notice, inserted as `insert` does, or as `insertUnder` does with `under`, only while `permission` holds:
    * both are read and written in one transaction, so a removal of the plugin comes before the notice or after it.
    */

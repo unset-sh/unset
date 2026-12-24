@@ -77,7 +77,9 @@ The versions of the terms and the privacy notice a member agreed to are kept bes
 | confirmed or not confirmed  | the answer and the time               | `confirmed` or `unconfirmed`  |
 | nothing: no `account:email` | emptied; asked again after 15 minutes | `unknown`                     |
 | no answer in time           | unchanged; asked again after a minute | the last answer, or `unknown` |
-| the grant is revoked        | every session on it ends              | `401 no_session`              |
+| the grant is revoked        | unchanged; asked again after a minute | the last answer, or `unknown` |
+
+A revoked grant ends no session. `POST /me/email/check` then answers `401 session_ended`, and the member reconnects.
 
 Web lets `unknown` through: the gate is an anti-abuse and contact measure, not access control, which stays with
 `may()`. A write of the cache that fails logs `email.save_failed`; a check at sign-in that throws logs

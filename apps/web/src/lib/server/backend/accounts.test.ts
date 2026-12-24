@@ -206,7 +206,7 @@ describe("backend accounts", () => {
         callback.completeSignIn("code=c", NONCE, { userAgent: null, address: null, held: null }, deadline()),
       ).rejects.toThrow("service.unavailable");
       const current = over(200, { did: "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa", expiresAt, email: "confirmed" }).accounts;
-      await expect(current.memberOf(TOKEN, deadline())).rejects.toThrow("service.unavailable");
+      await expect(current.memberOf(TOKEN, null, deadline())).rejects.toThrow("service.unavailable");
     }
   });
 
@@ -614,7 +614,7 @@ describe("backend accounts", () => {
   test("calls_for_a_member_send_the_token_as_a_bearer_and_no_cookie", async () => {
     const session = { did: "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa", expiresAt: EXPIRES_AT, email: "unconfirmed" };
     const { accounts, seen } = over(200, session);
-    expect(await accounts.memberOf(TOKEN, deadline())).toEqual(session);
+    expect(await accounts.memberOf(TOKEN, null, deadline())).toEqual(session);
     expect(seen[0]?.url).toBe("http://backend.internal:3000/me/session");
     expect(seen[0]?.headers.get("authorization")).toBe(`Bearer ${TOKEN}`);
     expect(seen[0]?.headers.has("cookie")).toBe(false);
@@ -623,16 +623,18 @@ describe("backend accounts", () => {
   test("member_of_carries_the_email_status_and_refuses_one_outside_the_contract", async () => {
     const did = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
     for (const email of ["confirmed", "unconfirmed", "unknown"]) {
-      expect(await over(200, { did, expiresAt: EXPIRES_AT, email }).accounts.memberOf(TOKEN, deadline())).toEqual({
-        did,
-        expiresAt: EXPIRES_AT,
-        email,
-      });
+      expect(await over(200, { did, expiresAt: EXPIRES_AT, email }).accounts.memberOf(TOKEN, null, deadline())).toEqual(
+        {
+          did,
+          expiresAt: EXPIRES_AT,
+          email,
+        },
+      );
     }
     // An older backend without the field, or a value it does not declare: unavailable, never a guess.
     for (const email of [undefined, "verified", true]) {
       await expect(
-        over(200, { did, expiresAt: EXPIRES_AT, email }).accounts.memberOf(TOKEN, deadline()),
+        over(200, { did, expiresAt: EXPIRES_AT, email }).accounts.memberOf(TOKEN, null, deadline()),
       ).rejects.toThrow("service.unavailable");
     }
   });
@@ -666,16 +668,16 @@ describe("backend accounts", () => {
   });
 
   test("member_of_is_null_for_no_session_and_throws_when_backend_cannot_say", async () => {
-    expect(await over(401, problem(401, "no_session")).accounts.memberOf(TOKEN, deadline())).toBeNull();
-    await expect(over(500, problem(500, "failed")).accounts.memberOf(TOKEN, deadline())).rejects.toThrow(
+    expect(await over(401, problem(401, "no_session")).accounts.memberOf(TOKEN, null, deadline())).toBeNull();
+    await expect(over(500, problem(500, "failed")).accounts.memberOf(TOKEN, null, deadline())).rejects.toThrow(
       "service.unavailable",
     );
   });
 
   test("sign_out_tells_ended_from_failed", async () => {
-    expect(await over(204).accounts.signOut(TOKEN, deadline())).toBe("ok");
-    expect(await over(401, problem(401, "no_session")).accounts.signOut(TOKEN, deadline())).toBe("ended");
-    expect(await over(503, problem(503, "failed")).accounts.signOut(TOKEN, deadline())).toEqual({
+    expect(await over(204).accounts.signOut(TOKEN, null, deadline())).toBe("ok");
+    expect(await over(401, problem(401, "no_session")).accounts.signOut(TOKEN, null, deadline())).toBe("ended");
+    expect(await over(503, problem(503, "failed")).accounts.signOut(TOKEN, null, deadline())).toEqual({
       ok: false,
       code: "logout.failed",
     });
@@ -780,8 +782,8 @@ describe("backend accounts", () => {
     const refused = down.startSignIn("alice.example.com", NONCE, deadline());
     await expect(refused).rejects.toThrow(AppError);
     await expect(refused).rejects.toThrow("service.unavailable");
-    await expect(down.memberOf(TOKEN, deadline())).rejects.toThrow("service.unavailable");
-    await expect(down.signOut(TOKEN, deadline())).rejects.toThrow("service.unavailable");
+    await expect(down.memberOf(TOKEN, null, deadline())).rejects.toThrow("service.unavailable");
+    await expect(down.signOut(TOKEN, null, deadline())).rejects.toThrow("service.unavailable");
   });
 
   test("malformed_json_is_unavailable_without_exposing_the_parser_error", async () => {

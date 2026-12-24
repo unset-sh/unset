@@ -6,7 +6,6 @@ import { authSecretsFile } from "./libs/auth/secrets.ts";
 import { ed25519KeyFile } from "./libs/chat-server/index.ts";
 import { LOCAL_PLC_ORIGIN } from "./libs/egress/index.ts";
 import { indexerPoolFields, poolFields, postgresFields, postgresFieldsAs } from "./libs/postgres/config.ts";
-import { API_MAY_READ_TAP } from "./libs/tap/api-reads.ts";
 import { uploadsAllowed } from "./modules/image/upload.ts";
 import { sealFields } from "@unset-sh/seal";
 import {
@@ -272,13 +271,10 @@ const tapHolds = (config: Readonly<Record<string, unknown>>): boolean =>
 /**
  * The index of public records in the API (wiring/public-index.ts). With PG_INDEXER_PASSWORD alone it compares the index
  * with members' PDSes, whoever reads Tap's channel. With all three it reads the channel too, in place of the process
- * src/indexer.ts. That is refused until the move is decided (libs/tap/api-reads.ts).
+ * src/indexer.ts, which need not run then.
  */
 const publicIndexFields = {
-  TAP_URL: withRule(
-    optionalUrl({ protocols: ["http:", "https:"] }),
-    (config) => tapHolds(config) && (config.TAP_URL === undefined || API_MAY_READ_TAP),
-  ),
+  TAP_URL: withRule(optionalUrl({ protocols: ["http:", "https:"] }), tapHolds),
   TAP_ADMIN_PASSWORD: withRule(
     { ...optionalSecretFile({ minBytes: 64 }), allowed: "64 hexadecimal characters" },
     (config) => tapHolds(config) && (config.TAP_ADMIN_PASSWORD === undefined || tapPassword(config)),
@@ -404,6 +400,8 @@ export const backendConfig = defineEntrypointConfig("backend", {
   MODERATION_SERVICE_DID: optionalStr({ pattern: /^did:(?:plc:[a-z2-7]{24}|web:[a-z0-9.-]+)$/ }),
   /** The image's health probe: plain HTTP on 127.0.0.1 inside the container (server-kit `probeAnswer`). */
   PROBE_PORT: int({ min: 1024, max: 65535, default: 8081 }),
+  /** 0.0.0.0 lets other machines ask it, which only the cluster needs, where a network rule names the one that may. */
+  PROBE_HOST: oneOf(["127.0.0.1", "0.0.0.0"], { default: "127.0.0.1" }),
 });
 
 /** @public */
@@ -424,4 +422,6 @@ export const indexerConfig = defineEntrypointConfig("indexer", {
   ...indexerPoolFields,
   /** The image's health probe: plain HTTP on 127.0.0.1 inside the container (server-kit `probeAnswer`). */
   PROBE_PORT: int({ min: 1024, max: 65535, default: 8081 }),
+  /** 0.0.0.0 lets other machines ask it, which only the cluster needs, where a network rule names the one that may. */
+  PROBE_HOST: oneOf(["127.0.0.1", "0.0.0.0"], { default: "127.0.0.1" }),
 });

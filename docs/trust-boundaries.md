@@ -113,6 +113,10 @@ scripts and images to the app's own origin. A hidden button is never permission:
 API. Browser sessions and PDS credentials are separate: losing the grant leaves the member signed in and refuses
 whatever needs their PDS until they reconnect, and erasure ends both, the sessions first.
 
+A session alone does not change how its member confirms it's them: that takes a passkey, an authenticator code or a backup
+code once the member has one, never a mailed code, and the member is told in their other sessions and by mail
+([Ways to confirm](../apps/api/docs/domains.md#ways-to-confirm)).
+
 **Web to API.** Mutual TLS from one internal CA (`apps/api/src/config.ts`), then the member's session token as a
 bearer credential. Every product route names its resource and action, and `may()` (`apps/api/src/shared/authz`) decides,
 from the `backend` role's own reads in Postgres, refusing when Postgres cannot answer. The cards
@@ -190,7 +194,7 @@ PDS answers anyone directly until the public copy is deleted.
 
 **PDS to indexer.** Tap delivers public record events; the indexer writes only the AppView projection, and the PDS
 stays authoritative. Tap answers only requests that carry its admin password, and shares a network with the PDS,
-the indexer and its proxy alone. It has no route out: it reaches plc.directory and members' servers through
+what reads it (the indexer or the API) and its proxy alone. It has no route out: it reaches plc.directory and members' servers through
 Smokescreen, which refuses private addresses.
 
 **Services to data stores.** Postgres gives each process its own role: `migrator`, `backend`, `door` and `indexer`. The
@@ -198,9 +202,16 @@ API has a second one, `backend_auth`, for Better Auth's tables, and `backend` ha
 the queue Valkey gives each its own ACL user. `backend` cannot write the index of public records, with
 one exception: it may say what a member's PDS has at a record that waits to be confirmed, which shows or deletes that
 record. The database takes its word for it, so whoever holds that login could show a waiting record that was deleted.
+Where the API reads the public records itself, today only on the
+[K3s staging](../deploy/environments/k3s-staging/README.md#who-reads-the-public-records), its process holds the `indexer`
+login and Tap's admin password as well. Whoever took over that process could then write the whole index. Requests still
+use `backend`, so a mistake in one of their statements cannot.
 
 ## Known gaps
 
+- A member who lost their passkey and has only the security email left cannot change their ways to confirm until recovery
+  ([decision 0004](decisions/0004-recovery-proves-identity-inside-unset.md)) is built.
+- A mailed code still confirms deleting the account at once, also for a member who has a passkey.
 - The API cannot tell which caller a client certificate names (P15). A certificate alone opens nothing private, which
   `apps/api/src/app-tests/door-certificate.test.ts` checks on every route.
   [Decision 0027](decisions/0027-the-chat-door-gets-its-own-api-listener.md) proposes a listener for each caller.

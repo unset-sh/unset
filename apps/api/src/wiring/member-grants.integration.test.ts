@@ -6,15 +6,18 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, setSystem
 import type { Identity } from "../libs/atproto/identity.ts";
 import type { SavedSession } from "../libs/atproto/oauth/oauth-client.ts";
 import { SCOPE } from "../libs/atproto/oauth/scopes.ts";
+import { SpaceRulesError } from "../libs/atproto/pds/pds-errors.ts";
 import { did, identity, PDS, standInServer } from "../libs/atproto/oauth/test-oauth-server.ts";
 import type { PdsOperation } from "../libs/atproto/pds/repo-record.ts";
+import { context } from "../libs/atproto/pds/space-client.ts";
 import { readAs } from "../libs/atproto/pds/view-reads.ts";
 import { createGroupGrantStores } from "../libs/postgres/group-grants.ts";
 import type { Pool } from "../libs/postgres/pool.ts";
 import { signUp } from "../libs/postgres/test-account.ts";
 import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
 import { END_LEASES } from "../libs/postgres/test-locks.ts";
-import { asOneView } from "../shared/one-view.ts";
+import { inReadTime } from "../shared/change-time.ts";
+import { asOneView, viewMemo } from "../shared/one-view.ts";
 import { grantOver, memberGrants, sealer, signInOver, silent } from "./test-member-grants.ts";
 import { until } from "./test-process.ts";
 
@@ -384,7 +387,10 @@ describe("a view of a page", () => {
     counted.turns = 0;
     await asOneView(async () => {
       await read(on);
-      await readAs(on.pdsCall, did, (xrpc) => xrpc.com.atproto.server.requestEmailUpdate());
+      const ctx = { ...context(), memo: viewMemo() ?? new Map() };
+      await on.pdsCall(ctx, did, (xrpc) => xrpc.com.atproto.server.requestEmailUpdate(), {
+        idempotent: true,
+      });
     });
     expect(counted.turns).toBe(2);
   });
@@ -440,6 +446,28 @@ describe("a view of a page", () => {
       setSystemTime();
     }
     expect(sent).toEqual(["at-1-0", "at-1-0", "at-1-1", "at-1-1"]);
+  });
+
+  test("keeps what a renewal brings that was under way when the reader's time ended", async () => {
+    const a = await replica();
+    await a.signIn("first");
+    await expire(a);
+    const [spent, late] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+    server.refreshed = async () => {
+      spent.resolve();
+      await late.promise;
+    };
+    const reading = inReadTime(
+      () => asOneView(() => read(a)),
+      () => "late",
+      1_000,
+    );
+    await spent.promise;
+    expect(await reading).toBe("late");
+    late.resolve();
+    await until(async () => (await a.sessionStore.get(did))?.tokenSet.access_token === "at-1-1");
+    expect((await a.callPds()).kind).toBe("ok");
+    expect(await browsers()).toEqual(["first"]);
   });
 
   test("asks anew where the member's server is once they are known to have moved", async () => {
@@ -1229,4 +1257,21 @@ test("a renewal that lost the account's lock while it read the credentials spend
   expect(renewed).toBe(0);
   expect((await one.callPds()).kind).toBe("ok");
   expect([renewed, await browsers()]).toEqual([1, ["first"]]);
+});
+
+test("a member whose space others could read finds both notices in their list, and the call goes on", async () => {
+  await (await replica()).signIn("browser");
+  const pools = { pool: open[0] as Pool, lockPool: open[1] as Pool };
+  const userOf = (who: string) => sql(`SELECT "userId" FROM auth."session" WHERE did = '${who}'`);
+  const { pdsCall } = await memberGrants(pools, server, undefined, undefined, userOf);
+  let isOpen = true;
+  const correct = async () => !(isOpen = false);
+  const write: PdsOperation<string> = async () => {
+    if (isOpen) throw new SpaceRulesError({ spaceType: "sh.unset.space.friends", open: true, correct });
+    return "written";
+  };
+  expect(await pdsCall(null, did, write, { idempotent: false })).toEqual({ kind: "ok", value: "written" });
+  expect(await sql("SELECT reason, topic FROM app.notification WHERE reason LIKE 'space%' ORDER BY reason")).toBe(
+    "space_closed|what you share with friends\nspace_open|what you share with friends",
+  );
 });

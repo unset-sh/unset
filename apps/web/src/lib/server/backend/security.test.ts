@@ -256,6 +256,10 @@ describe("backend security", () => {
       ok: false,
       code: "security.passkey_required",
     });
+    const strong = problem(403, "strong_confirmation_required");
+    const refused = { ok: false, code: "security.strong_confirmation_required" };
+    expect(await over(403, strong).accounts.newBackupCodes(TOKEN, deadline())).toEqual(refused);
+    expect(await over(403, strong).accounts.removePasskey(TOKEN, ID, deadline())).toEqual(refused);
   });
 
   test("start_security_email_sends_the_address_and_distinguishes_mail_failures", async () => {

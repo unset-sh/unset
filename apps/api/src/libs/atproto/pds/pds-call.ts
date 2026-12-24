@@ -6,7 +6,7 @@
 // `DPoP-Nonce`) and an `invalid_token` once each (@atproto/oauth-client 0.11.1 fetch-dpop.js, oauth-session.js). An
 // operation gets two clients over the one session (PdsOperation in repo-record.ts); both take what OAuthSession is, a
 // fetchHandler.
-import { changeTime } from "../../../shared/change-time.ts";
+import { changeTime, timeIsOver } from "../../../shared/change-time.ts";
 import { Agent } from "@atproto/api";
 import { untilAbort } from "@unset-sh/server-kit";
 import type { Did } from "../../../shared/identity/index.ts";
@@ -14,7 +14,7 @@ import { type Logger, warnOf } from "../../../shared/log/index.ts";
 import { viewMemo } from "../../../shared/one-view.ts";
 import { StoreError } from "../../../shared/store-error.ts";
 import { askingToWrite } from "../write-check.ts";
-import { className, opFailure, restoreOutcome, statusOf, wroteNothing } from "./pds-errors.ts";
+import { className, opFailure, restoreOutcome, SpaceRulesError, statusOf, wroteNothing } from "./pds-errors.ts";
 import { memberClient } from "./repo-client.ts";
 import type { PdsCall, PdsOperation } from "./repo-record.ts";
 
@@ -79,6 +79,11 @@ export type PdsCallDeps<S extends SessionFetch> = {
    */
   readonly sameAccount?: (did: Did) => Promise<boolean>;
   /**
+   * Tells the member that others could read their space of `spaceType`: `open` before unset tries to close it, `closed`
+   * once it has. Until the first is kept, nothing is changed or written.
+   */
+  readonly spaceOpen?: (did: Did, spaceType: string, state: "open" | "closed") => Promise<void>;
+  /**
    * `session`, restored just now inside `attempt`, for the requests of one view that only read: they share the turn of
    * the lock the restore took (oauth/view-session.ts). Without it, each request takes its own.
    */
@@ -95,6 +100,8 @@ export type CallOpts = {
    * that goes on. A request already sent cannot be called back, so the PDS may still carry that one out.
    */
   readonly stop?: AbortSignal;
+  /** Refuses whatever `op` sends that is not a GET: a call for reads whose requests go out over what the reads share. */
+  readonly readsOnly?: true;
   /** What the call's writes are made under; a call without it asks nobody. */
   readonly lease?: WriteLease;
 };
@@ -127,12 +134,14 @@ function fits(deadlineAt: number, timeoutMs: number, waitMs: number): boolean {
 
 /**
  * `agent` with every request it makes ended by `signal`, so work the caller stopped waiting for makes no further one.
- * The rest of the session stays the library's: callers read its token's facts through `sessionManager`.
+ * With `readsOnly` it makes none that could write. The rest of the session stays the library's, its renewals included:
+ * callers read its token's facts through `sessionManager`.
  */
-function stoppable(agent: Agent, signal: AbortSignal): Agent {
+function stoppable(agent: Agent, signal: AbortSignal, readsOnly: boolean): Agent {
   const session = agent.sessionManager;
   const fetchHandler: Agent["fetchHandler"] = (url, init) => {
     signal.throwIfAborted();
+    if (readsOnly && !onlyReads(init)) throw new Error("a call that only reads was about to write");
     const until = init.signal ? AbortSignal.any([init.signal, signal]) : signal;
     return session.fetchHandler(url, { ...init, signal: until });
   };
@@ -151,9 +160,14 @@ function inTime(given: PdsContext | null): PdsContext | null {
   };
 }
 
-/** The request's deadline has fired. A function, so TypeScript keeps no narrowing of `aborted` across an await. */
-function spent(ctx: PdsContext | null): boolean {
-  return ctx?.deadline.aborted === true;
+/** The request's time is over. */
+const spent = (ctx: PdsContext | null): boolean => ctx !== null && timeIsOver(ctx);
+
+/** Throws once the time of the request `init` belongs to is over. */
+function throwIfSpent(init: RequestInit): void {
+  init.signal?.throwIfAborted();
+  const time = changeTime();
+  if (time !== undefined && timeIsOver(time)) throw new Error("the time is over");
 }
 
 /** `restored`, or that nothing was sent once `deadline` fires; a renewal it waits for goes on. */
@@ -230,7 +244,9 @@ export function createPdsCall<S extends SessionFetch>(deps: PdsCallDeps<S>) {
       } catch (error: unknown) {
         if (!(error instanceof StoreError) || error.code !== "store.superseded") throw error;
         if (!(await sameAccount(did))) throw new Error("another account's sign-in", { cause: error });
+        throwIfSpent(init);
         send = requestsOn(await deps.attempt(() => restored(did, inView)));
+        throwIfSpent(init);
         return send(url, init);
       }
     };
@@ -267,6 +283,30 @@ export function createPdsCall<S extends SessionFetch>(deps: PdsCallDeps<S>) {
     });
   }
 
+  /** Has the space `found` put right, or throws it again: nothing may be written there. */
+  async function correctSpace(did: Did, found: SpaceRulesError): Promise<void> {
+    if (found.open) await deps.spaceOpen?.(did, found.spaceType, "open");
+    if (!(await found.correct())) {
+      deps.log.warn("pds.space_open");
+      throw found;
+    }
+    // It is closed, and they were told that it was open.
+    if (found.open) await deps.spaceOpen?.(did, found.spaceType, "closed").catch(warnOf(deps.log, "pds.space_untold"));
+  }
+
+  /** `op`, once more from its start when it met a space that had to be put right first. */
+  const withSpaceRules =
+    <T>(did: Did, op: PdsOperation<T>): PdsOperation<T> =>
+    async (agent, client) => {
+      try {
+        return await op(agent, client);
+      } catch (error: unknown) {
+        if (!(error instanceof SpaceRulesError)) throw error;
+        await correctSpace(did, error);
+        return op(agent, client);
+      }
+    };
+
   async function pdsCall<T>(
     given: PdsContext | null,
     did: Did,
@@ -296,6 +336,9 @@ export function createPdsCall<S extends SessionFetch>(deps: PdsCallDeps<S>) {
       const same = await sameAccount(did).catch(warnOf(deps.log, "pds.account_unread"));
       if (same === undefined) return notSent;
       if (!same) return dead;
+      // Postgres may have answered late, and restoring can renew the grant. A renewal already asked for goes on, and what
+      // it brings is stored: its refresh token is spent.
+      if (spent(ctx)) return notSent;
       const restored = restore(did, inView);
       const session = await (ctx === null ? restored : beforeDeadline(restored, ctx.deadline));
       if ("kind" in session) return session;
@@ -310,9 +353,9 @@ export function createPdsCall<S extends SessionFetch>(deps: PdsCallDeps<S>) {
       const timer = AbortSignal.timeout(timeoutMs);
       const signal = ctx === null ? timer : AbortSignal.any([timer, ctx.deadline]);
       try {
-        const agent = stoppable(xrpc, signal);
+        const agent = stoppable(xrpc, signal, opts.readsOnly === true);
         const client = memberClient(agent.sessionManager, did);
-        return { kind: "ok", value: await untilAbort(op(agent, client), signal) };
+        return { kind: "ok", value: await untilAbort(withSpaceRules(did, op)(agent, client), signal) };
       } catch (error: unknown) {
         // An earlier write of `op`, such as the space it made first, may have landed.
         if (leaseLost && !wrote) return notSent;

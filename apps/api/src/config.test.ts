@@ -282,8 +282,8 @@ describe("the API as the reader of Tap's channel", () => {
     expect(refusedKeys({ PG_INDEXER_PASSWORD: settings.PG_INDEXER_PASSWORD })).toEqual([]);
   });
 
-  test("is refused while the index cannot tell that a record was deleted", () => {
-    expect(refusedKeys(settings)).toEqual(["TAP_URL"]);
+  test("is on with all three", () => {
+    expect(refusedKeys(settings)).toEqual([]);
   });
 });
 

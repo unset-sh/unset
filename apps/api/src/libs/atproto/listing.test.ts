@@ -1,5 +1,6 @@
 // How much of a server's answers one read takes. The servers here are hostile or very full; the calls, the session and
 // the readers are the real ones over a fake network.
+import { spaceAnswer } from "./test-space-rules.ts";
 import { describe, expect, test } from "bun:test";
 import { spacesOf } from "../../modules/account/export.ts";
 import { endedInMemory } from "../../modules/graph/test-world.ts";
@@ -45,6 +46,7 @@ function memberPds(pages: Pages, { callTimeoutMs, most = 300 }: { callTimeoutMs?
     if (method === "space.listSpaces") {
       return Response.json({ spaces: [{ space: `at:space/${ME}/${url.searchParams.get("spaceType")}/self` }] });
     }
+    if (method === "space.getSpace") return spaceAnswer(url.searchParams.get("space"));
     if (method === "space.getDelegationToken") return Response.json({ token: `delegation-${(tokens += 1)}` });
     if (LISTINGS.includes(method)) {
       asked.pages += 1;
@@ -536,6 +538,8 @@ describe("erasing what a member wrote", () => {
           }
           return Response.json({ spaces: space === undefined ? [] : [{ space }] });
         }
+        case "space.getSpace":
+          return spaceAnswer(url.searchParams.get("space"));
         case "memberspace.listMembers": {
           const { rkeys, ...rest } = page(`${query.get("space")} members`, query);
           const more = behaviour.deep?.("members") === true ? { note: DEEP } : {};
