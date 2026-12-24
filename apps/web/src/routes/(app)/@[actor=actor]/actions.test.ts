@@ -47,7 +47,7 @@ test("the friendship the page showed goes along when it is ended, and a changed 
   relate.mockResolvedValue({ ok: false, code: "graph.friendship_changed" });
   expect(await actions.friend?.(event({ friendship: "3lzy2ji4nxx2k" }))).toMatchObject({
     status: 409,
-    data: { kind: "friend", error: expect.stringContaining("nothing was done") },
+    data: { kind: "friend", error: expect.stringContaining("nothing was done") as unknown },
   });
   expect(relate).toHaveBeenCalledWith("t", expect.any(String), "friend", false, expect.anything(), "3lzy2ji4nxx2k");
   relate.mockClear();

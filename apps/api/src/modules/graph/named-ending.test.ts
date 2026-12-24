@@ -87,7 +87,7 @@ describe.each(EITHER)("ended by the one %s", (_who, me) => {
         await visits(w);
         await befriend(w);
       }
-      const { get } = w.ports.own;
+      const get = w.ports.own.get.bind(w.ports.own);
       Object.assign(w.ports.own, { get: async () => ({ ok: false, failure: "pds_unreachable" }) });
       expect(await w.graph.end(me, other(me), "friend", friendship)).toEqual({ ok: true, value: { waiting: true } });
       expect(w.list(me, FRIENDS).has(other(me))).toBe(false);
@@ -125,11 +125,11 @@ test.each([false, true])(
       expect(await w.ports.ended.between(A, B)).toMatchObject([{ state: "settling" }]);
     } else await visits(w);
     await w.graph.ask(B, A, "friend");
-    const { put } = w.ports.own;
+    const put = w.ports.own.put.bind(w.ports.own);
     const away: typeof put = async (did, collection, rkey, value) =>
       collection === FRIEND && did === A
         ? { ok: false, failure: "pds_unreachable" }
-        : put.call(w.ports.own, did, collection, rkey, value);
+        : put(did, collection, rkey, value);
     Object.assign(w.ports.own, { put: away });
     await w.graph.answer(A, B, true);
     Object.assign(w.ports.own, { put });
@@ -144,7 +144,7 @@ test("a second press goes on with an ending that is not finished", async () => {
   const w = world();
   await befriend(w);
   const friendship = await named(w, A);
-  const { remove } = w.ports.members;
+  const remove = w.ports.members.remove.bind(w.ports.members);
   Object.assign(w.ports.members, { remove: async () => ({ ok: false, failure: "pds_unreachable" }) });
   const WAITING = { ok: true, value: { waiting: true } } as const;
   expect(await w.graph.end(A, B, "friend", friendship)).toEqual(WAITING);
