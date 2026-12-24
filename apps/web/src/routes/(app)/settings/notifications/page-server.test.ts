@@ -156,6 +156,15 @@ describe("notification settings page", () => {
     const asked = (n: number) => new URL(`?at=${encodeURIComponent(community(n).source)}`, URL_OF);
     const third = { from: 201, to: 251, total: 251, next: null };
 
+    test("a page from before they came in parts is told to reload, and nothing is saved", async () => {
+      const entries = many.slice(1, 102).flatMap(({ source }): [string, string][] => [
+        ["source", source],
+        [`was:${source}`, "11"],
+      ]);
+      expect(await actions.save?.(post(entries))).toMatchObject({ data: { error: messageOf("http.page_outdated") } });
+      expect(setNotificationSettings).not.toHaveBeenCalled();
+    });
+
     test("the part with the sender asked for is drawn, by a save and a conflict too", async () => {
       notificationSettings.mockResolvedValue({ ok: true, sources: many, old: false });
       setNotificationSettings.mockResolvedValue({ ok: true, sources: many, old: false });

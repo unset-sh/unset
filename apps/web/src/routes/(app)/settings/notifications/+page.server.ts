@@ -40,6 +40,8 @@ export const actions = {
   save: async ({ request, locals, cookies, url }) => {
     const changes = changesOf(await request.formData());
     if (changes === null) return fail(400, { error: messageOf("http.bad_request") });
+    if (changes === "outdated")
+      return fail(ERROR_CODES["http.page_outdated"].status, { error: messageOf("http.page_outdated") });
     if (changes.length === 0) return { saved: true };
     const saved = await services().accounts.setNotificationSettings(memberOf(locals).token, locals.deadline, changes);
     if (!saved.ok) {

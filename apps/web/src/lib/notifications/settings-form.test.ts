@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { changesOf, partOf, wasOf } from "./settings-form.ts";
+import { changesOf, partOf, SENDERS_PER_PAGE, wasOf } from "./settings-form.ts";
 
 const form = (entries: [string, string][]) => {
   const data = new FormData();
@@ -84,6 +84,20 @@ describe("notification settings form", () => {
   test("the drawn state is two digits", () => {
     expect(wasOf({ show: true, badge: false })).toBe("10");
   });
+});
+
+test("a form names as many senders as a page has, and one more is of a page from before there were parts", () => {
+  const naming = (count: number) =>
+    changesOf(
+      form(
+        Array.from({ length: count }, (_, n): [string, string][] => [
+          ["source", `plugin:p${n}`],
+          [`was:plugin:p${n}`, "11"],
+        ]).flat(),
+      ),
+    );
+  expect(naming(SENDERS_PER_PAGE)).toHaveLength(100);
+  expect(naming(SENDERS_PER_PAGE + 1)).toBe("outdated");
 });
 
 describe("a list of senders", () => {
