@@ -587,6 +587,13 @@ describe("backup", () => {
     expect(secrets.toSorted()).toEqual(["backup", "backup-deletions"]);
   });
 
+  test("what a restore applies names its namespace itself, as no kustomization does it there", async () => {
+    const restore = await read("deploy/environments/k3s-staging/backup/restore.yaml");
+    const elsewhere = restore.filter(({ metadata }) => metadata.namespace !== "unset");
+    expect(restore.length).toBeGreaterThan(0);
+    expect(elsewhere.map(({ metadata }) => metadata.name)).toEqual([]);
+  });
+
   test("every backup and restore ends in time", () => {
     const jobs = [...manifests].filter(({ metadata }) => /^(backup|restore)-/.test(metadata.name));
     for (const { kind, metadata, spec } of jobs) {
