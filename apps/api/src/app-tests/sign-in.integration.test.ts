@@ -1056,7 +1056,7 @@ describe("devices", () => {
     expect(await whoami(laptop)).toBe(DID_A);
     expect(await agentRows(alice)).toBe("2|2|2");
     await admin(`INSERT INTO auth.verification (id, identifier, value, "expiresAt", "createdAt", "updatedAt")
-      VALUES (gen_random_uuid(), 'passkey-step-up:${await sessionIdOf(phone)}', '${alice}',
+      VALUES (gen_random_uuid(), 'passkey-step-up:${await sessionIdOf(phone)}', ${mailedCodeOf(alice)},
         now() + interval '5 minutes', now(), now())`);
     const others = [await sessionIdOf(laptop), await sessionIdOf(tablet)];
     doorEnded.length = 0;
@@ -1244,20 +1244,25 @@ describe("devices", () => {
     const confirm = (forSession: string, value: string, expires: string) =>
       admin(`DELETE FROM auth.verification WHERE identifier LIKE 'passkey-step-up:%';
         INSERT INTO auth.verification (id, identifier, value, "expiresAt", "createdAt", "updatedAt")
-        VALUES (gen_random_uuid(), 'passkey-step-up:${forSession}', '${value}', ${expires}, now(), now())`);
+        VALUES (gen_random_uuid(), 'passkey-step-up:${forSession}', ${value}, ${expires}, now(), now())`);
     const download = async () => {
       const response = await call("GET", "/me/export", { headers: bearer(token) });
       return response.status === 200 ? 200 : [response.status, ((await response.json()) as { code: string }).code];
     };
+    const mine = mailedCodeOf(userId);
     const refused = [403, "passkey_required"];
     expect(await download()).toEqual(refused);
-    await confirm(sessionId, userId, "now() - interval '1 second'");
+    await confirm(sessionId, mine, "now() - interval '1 second'");
     expect(await download()).toEqual(refused);
-    await confirm(otherSessionId, userId, "now() + interval '5 minutes'");
+    await confirm(otherSessionId, mine, "now() + interval '5 minutes'");
     expect(await download()).toEqual(refused);
-    await confirm(sessionId, "00000000-0000-4000-8000-000000000000", "now() + interval '5 minutes'");
+    await confirm(
+      sessionId,
+      `replace(${mine}, '${userId}', '00000000-0000-4000-8000-000000000000')`,
+      "now() + interval '5 minutes'",
+    );
     expect(await download()).toEqual(refused);
-    await confirm(sessionId, userId, "now() + interval '5 minutes'");
+    await confirm(sessionId, mine, "now() + interval '5 minutes'");
     expect(await download()).toBe(200);
     expect(await download()).toEqual(refused);
     await admin(`DELETE FROM auth.verification WHERE identifier LIKE 'passkey-step-up:%'`);
@@ -1398,10 +1403,13 @@ const aged = (token: string, interval: string) =>
 const withMethod = (userId: string) =>
   admin(`UPDATE auth."user" SET "securityEmail" = 'member@example.invalid', "securityEmailVerifiedAt" = now()
     WHERE id = '${userId}'`);
-/** A confirmation to delete kept under the session, as a passkey or code keeps it (better-auth.ts `stepUpKey`). */
+/** How a confirmation with a code mailed to the member's address is kept (better-auth.ts `confirmedBy`), as SQL. */
+const mailedCodeOf = (userId: string) => `(SELECT id || ' email ' ||
+  floor(extract(epoch FROM "securityEmailVerifiedAt") * 1000)::bigint FROM auth."user" WHERE id = '${userId}')`;
+/** One to delete, kept under the session. */
 const confirmedAs = async (token: string, userId: string, purpose = " for account_deletion") =>
   admin(`INSERT INTO auth.verification (id, identifier, value, "expiresAt", "createdAt", "updatedAt")
-    VALUES (gen_random_uuid(), 'passkey-step-up:${await sessionIdOf(token)}', '${userId}${purpose}',
+    VALUES (gen_random_uuid(), 'passkey-step-up:${await sessionIdOf(token)}', ${mailedCodeOf(userId)} || '${purpose}',
       now() + interval '5 minutes', now(), now())`);
 
 describe("deleting the account", () => {
@@ -1657,7 +1665,12 @@ describe("deleting the account", () => {
     await aged(token, "11 minutes");
     await withMethod(await userIdOf(DID_C));
     const other = await signIn(DID_D);
-    await confirmedAs(token, await userIdOf(DID_D));
+    const theirs = await userIdOf(DID_D);
+    await withMethod(theirs);
+    await confirmedAs(token, theirs);
+    await admin(
+      `UPDATE auth."user" SET "securityEmail" = NULL, "securityEmailVerifiedAt" = NULL WHERE id = '${theirs}'`,
+    );
     expect(await remove(token, "?records=delete")).toEqual([403, "passkey_required"]);
     expect(recordsCleared).toEqual([]);
     expect(await whoami(token)).toBe(DID_C);
@@ -1721,7 +1734,9 @@ describe("deleting the account", () => {
     await confirmedAs(token, userId, "");
     expect(await remove(token)).toEqual([403, "passkey_required"]);
     expect(await userIdOf(DID_C)).toBe(userId);
-    expect(await admin(`SELECT value FROM auth.verification WHERE identifier LIKE 'passkey-step-up:%'`)).toBe(userId);
+    expect(await admin(`SELECT value FROM auth.verification WHERE identifier LIKE 'passkey-step-up:%'`)).toStartWith(
+      `${userId} email `,
+    );
     await signOutEverywhere(DID_C);
   });
 

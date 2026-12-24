@@ -1,7 +1,7 @@
 // Two requests at once cannot both spend one step-up confirmation, on one auth instance and on two with their own
 // database pools (two API replicas), against the migrated database.
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { Secret } from "@unset-sh/server-kit";
 import { makeSignature } from "better-auth/crypto";
 import type { Did } from "../../shared/identity/index.ts";
@@ -70,10 +70,12 @@ async function member(did: Did, name: string): Promise<Headers> {
   return new Headers({ authorization: `Bearer ${token}.${await makeSignature(token, SECRET)}` });
 }
 
+/** The member's passkey and authenticator app. */
+const ways = { passkey: randomUUID(), authenticator: randomUUID() };
 async function confirm(method: "passkey" | "authenticator"): Promise<void> {
   await admin(`DELETE FROM auth.verification WHERE identifier = '${stepUpKey(sessionId)}'`);
   await admin(`INSERT INTO auth.verification (id, identifier, value, "expiresAt", "createdAt", "updatedAt")
-    VALUES (gen_random_uuid(), '${stepUpKey(sessionId)}', '${confirmedBy(userId, method)}', now() + interval '5 minutes', now(), now())`);
+    VALUES (gen_random_uuid(), '${stepUpKey(sessionId)}', '${confirmedBy(userId, { method, id: ways[method] })}', now() + interval '5 minutes', now(), now())`);
 }
 
 beforeAll(async () => {
@@ -82,6 +84,10 @@ beforeAll(async () => {
   first = await replica();
   second = await replica();
   headers = await member(DID, "a");
+  await admin(`INSERT INTO auth.passkey (id, "publicKey", "userId", "credentialID", counter, "deviceType", "backedUp")
+    VALUES ('${ways.passkey}', 'k', '${userId}', 'c', 0, 'singleDevice', false)`);
+  await admin(`INSERT INTO auth."twoFactor" (id, secret, "backupCodes", "userId", verified)
+    VALUES ('${ways.authenticator}', 's', 'c', '${userId}', true)`);
 });
 
 afterAll(async () => {

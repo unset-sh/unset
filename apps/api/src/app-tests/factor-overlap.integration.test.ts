@@ -28,6 +28,7 @@ let locks: Pool;
 let rows: Pool;
 let userId: string;
 let replicas: Awaited<ReturnType<typeof startFactorProcess>>[] = [];
+let plan: Parameters<typeof startFactorProcess>[0];
 const smtp = startFakeSmtp();
 const admin = (sql: string) => postgres.sql(database, sql);
 const through = (replica: number) =>
@@ -44,7 +45,7 @@ beforeAll(async () => {
   database = await postgres.migratedDatabase();
   locks = await postgres.connectAs(database, "backend", 1);
   rows = await postgres.connectAs(database, "backend_auth", 1);
-  const plan = {
+  plan = {
     auth: await postgres.connectionAs(database, "backend_auth"),
     backend: await postgres.connectionAs(database, "backend"),
     smtpPort: smtp.port,
@@ -106,6 +107,17 @@ const has = async () => {
 const confirmed = async (browser: string) =>
   (await admin(`SELECT count(*) FROM auth.verification v JOIN auth.session s ON v.identifier = 'passkey-step-up:' || s.id
     WHERE s.token = '${browser}'`)) === "1";
+
+/**
+ * Whether the browser's confirmation opens what any confirmation does, which uses it up: downloading everything, which
+ * the test's API then answers as no session. For a sign-in too long ago to open it by itself.
+ */
+const opens = async (browser: string) => {
+  const answer = await one.outcome(browser, "GET", "/me/export");
+  if (Bun.deepEquals(answer, [401, "no_session"])) return true;
+  expect(answer).toEqual([403, expect.stringMatching(/^(passkey_required|sign_in_again)$/)]);
+  return false;
+};
 
 const withBackupCode = async (browser: string, code: string | undefined) =>
   expect(await one.outcome(browser, "POST", "/me/confirmations", { method: "backup", code })).toBe(204);
@@ -517,6 +529,7 @@ describe("going on after a sign-in alone with a deletion that began by request, 
 });
 
 // The lock is on a connection of its own, which may go while the work under it does not.
+// What is kept then names a way that is gone, so it opens nothing.
 describe("the member's lock is lost, and the way goes before what was decided under it is kept", () => {
   const STOP = 7_070_707;
   beforeAll(() =>
@@ -543,31 +556,31 @@ describe("the member's lock is lost, and the way goes before what was decided un
   }
 
   test("a confirmation with the app that is removed", async () => {
-    const [own, other] = [await one.signIn(), await two.signIn()];
+    const [own, other] = [await one.signIn(), await two.signIn(EARLIER)];
     const { uri, backupCodes } = await one.addAuthenticator(own);
     await withBackupCode(own, backupCodes[0]);
     const answers = await overtaken(
       () => two.outcome(other, "POST", "/me/confirmations", { method: "authenticator", code: totp(uri, 1) }),
       () => one.outcome(own, "DELETE", "/me/authenticator"),
     );
-    expect(answers).toEqual([[400, "code_refused"], 204]);
-    expect(await confirmed(other)).toBe(false);
+    expect(answers).toEqual([204, 204]);
+    expect(await opens(other)).toBe(false);
   });
 
   test("a confirmation with a backup code, when they are replaced", async () => {
-    const [own, other] = [await one.signIn(), await two.signIn()];
+    const [own, other] = [await one.signIn(), await two.signIn(EARLIER)];
     const { backupCodes } = await one.addAuthenticator(own);
     await withBackupCode(own, backupCodes[0]);
     const answers = await overtaken(
       () => two.outcome(other, "POST", "/me/confirmations", { method: "backup", code: backupCodes[1] }),
       () => one.outcome(own, "POST", "/me/backup-codes"),
     );
-    expect(answers).toEqual([[400, "code_refused"], 201]);
-    expect(await confirmed(other)).toBe(false);
+    expect(answers).toEqual([204, 201]);
+    expect(await opens(other)).toBe(false);
   });
 
   test("a confirmation with the passkey that is removed, while another one stays", async () => {
-    const [own, other] = [await one.signIn(), await two.signIn()];
+    const [own, other] = [await one.signIn(), await two.signIn(EARLIER)];
     const passkey = await one.addPasskey(own);
     const answer = await two.passkeyAnswer(other);
     await one.confirmByPasskey(own);
@@ -577,13 +590,40 @@ describe("the member's lock is lost, and the way goes before what was decided un
       () => two.outcome(other, "POST", "/me/passkey-assertions", answer),
       () => one.outcome(own, "DELETE", `/me/passkeys/${passkey}`),
     );
-    expect(answers).toEqual([[400, "passkey_refused"], 204]);
-    expect(await confirmed(other)).toBe(false);
+    expect(answers).toEqual([204, 204]);
+    expect(await opens(other)).toBe(false);
+  });
+
+  test("a confirmation to delete with the passkey that is removed, by a process that is killed once it is kept", async () => {
+    replicas[2] = await startFactorProcess(plan);
+    const killed = through(2);
+    const [own, other] = [await one.signIn(), await two.signIn(EARLIER)];
+    const passkey = await one.addPasskey(own);
+    const answer = { ...(await killed.passkeyAnswer(other)), purpose: "account_deletion" };
+    await one.confirmByPasskey(own);
+    await one.addPasskey(own);
+    await one.confirmByPasskey(own);
+    let confirming: Promise<unknown> | undefined;
+    await rows.begin(async (passkeys) => {
+      await locks.begin(async (tx) => {
+        await tx`SELECT pg_advisory_xact_lock(${STOP})`;
+        confirming = killed.outcome(other, "POST", "/me/passkey-assertions", answer).catch(() => "killed");
+        await until("it is about to keep the confirmation", async () => (await waiting()) === 1);
+        await loseLock();
+        expect(await one.outcome(own, "DELETE", `/me/passkeys/${passkey}`)).toBe(204);
+        // From here on nobody looks at the passkeys until the process is gone.
+        await passkeys`LOCK TABLE auth.passkey IN ACCESS EXCLUSIVE MODE`;
+      });
+      await until("the confirmation is kept", () => confirmed(other));
+      await replicas[2]?.stop();
+    });
+    await confirming;
+    expect(await two.outcome(other, "DELETE", "/me/account")).toEqual([403, "passkey_required"]);
   });
 
   test("a confirmation with a code sent to the security email that is removed", async () => {
     await one.proven(ADDRESS);
-    const [own, other] = [await one.signIn(), await two.signIn()];
+    const [own, other] = [await one.signIn(), await two.signIn(EARLIER)];
     await one.confirmByEmail(own);
     expect(await two.outcome(other, "POST", "/me/confirmation-codes")).toBe(204);
     const code = two.mailedCode();
@@ -591,8 +631,8 @@ describe("the member's lock is lost, and the way goes before what was decided un
       () => two.outcome(other, "POST", "/me/confirmations", { method: "email", code }),
       () => one.outcome(own, "DELETE", "/me/security-email"),
     );
-    expect(answers).toEqual([[400, "code_refused"], 204]);
-    expect(await confirmed(other)).toBe(false);
+    expect(answers).toEqual([204, 204]);
+    expect(await opens(other)).toBe(false);
   });
 
   test("a code for a new address, opened by the passkey that is removed", async () => {
@@ -604,9 +644,8 @@ describe("the member's lock is lost, and the way goes before what was decided un
       () => two.outcome(other, "POST", "/me/security-email-registrations", { email: OTHER }),
       () => one.outcome(own, "DELETE", `/me/passkeys/${passkey}`),
     );
-    expect(answers).toEqual([[403, "sign_in_again"], 204]);
-    expect(two.mailedCode()).toBe("none");
-    expect(await admin("SELECT count(*) FROM auth.verification WHERE identifier LIKE 'email-code:%'")).toBe("0");
+    expect(answers).toEqual([204, 204]);
+    expect(await two.outcome(other, "PUT", "/me/security-email", { code: two.mailedCode() })).toEqual(EXPIRED);
   });
 });
 
@@ -643,7 +682,7 @@ describe("the lock of a change is lost", () => {
 
   test("while it is written: what the way confirmed until then ends with it", async () => {
     await one.proven(ADDRESS);
-    const [own, other] = [await one.signIn(), await two.signIn()];
+    const [own, other] = [await one.signIn(), await two.signIn(EARLIER)];
     await one.confirmByEmail(own);
     let answer: Promise<Answer> | undefined;
     await rows.begin(async (tx) => {
@@ -659,6 +698,6 @@ describe("the lock of a change is lost", () => {
       expect(await confirmed(other)).toBe(true);
     });
     expect(await answer).toBe(204);
-    expect(await confirmed(other)).toBe(false);
+    expect(await opens(other)).toBe(false);
   });
 });
