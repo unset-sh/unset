@@ -52,9 +52,9 @@ const lexicalReader = (reader: SpaceReading): SpaceReading => ({
   },
   async list(viewer, space, repo, collection, left) {
     const listed = await reader.list(viewer, space, repo, collection, left);
-    return listed.ok
-      ? { ok: true, records: listed.records.filter((record) => lexical(collection, record.value)) }
-      : listed;
+    if (!listed.ok) return listed;
+    const records = listed.records.filter((record) => lexical(collection, record.value));
+    return { ok: true, records, partial: records.length < listed.records.length };
   },
 });
 

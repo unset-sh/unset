@@ -259,7 +259,7 @@ export function createHandshake(ports: Pick<GraphPorts, "foreign" | "portable">)
 
   /**
    * Whether `writer` left a notice in `owner`'s inbox that ends the friendship `record`, with any app; undefined when that
-   * cannot be read, which takes `owner`'s grant.
+   * cannot be read, which takes `owner`'s grant, or where one of the notices is unreadable and may be the one.
    */
   async function isEndedByNotice(
     reader: SpaceReading,
@@ -274,7 +274,8 @@ export function createHandshake(ports: Pick<GraphPorts, "foreign" | "portable">)
       unread,
     );
     if (!left.ok) return left.reason === "not_found" ? false : undefined;
-    return left.records.some(({ value }) => field(value, "kind") === "friend-ended" && isEndOf(value, record));
+    const ends = left.records.some(({ value }) => field(value, "kind") === "friend-ended" && isEndOf(value, record));
+    return ends || (left.partial === true ? undefined : false);
   }
 
   /** Says no, or no longer, to each of `requests`, and takes those of `me`'s own back once that is said. */

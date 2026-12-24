@@ -104,7 +104,12 @@ export type SpaceReading = {
     collection: string,
     left?: Allowance,
   ): Promise<
-    | { readonly ok: true; readonly records: readonly { rkey: string; value: unknown; cid?: string }[] }
+    | {
+        readonly ok: true;
+        readonly records: readonly { rkey: string; value: unknown; cid?: string }[];
+        /** Some are left out, as nobody can read them. */
+        readonly partial?: boolean;
+      }
     | { readonly ok: false; readonly reason: "forbidden" | "not_found" | "unavailable" }
   >;
   /** One page of the accounts that wrote in `space`, at most `limit` names; `cursor` asks for the ones after it. */

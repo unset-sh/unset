@@ -645,13 +645,20 @@ export function createFriendships({
     return { looks: known, more: due.length > now.length && goesOn };
   }
 
-  /** Whether `owner`'s own record says that the friendship `record` is over; undefined when that cannot be read. */
+  /**
+   * Whether `owner`'s own record says that the friendship `record` is over; undefined when that cannot be read, or it says
+   * something else than unset writes. That there is none says nothing of an ending.
+   */
   async function isOverFor(owner: Did, me: Did, record: unknown): Promise<boolean | undefined> {
     const unread = { ok: false, failure: "pds_unreachable" } as const;
     const held = await within(own.get(owner, FRIEND, me), LOOK_PATIENCE_MS, unread);
     if (!held.ok) return undefined;
-    const theirs = held.value?.value;
-    return field(theirs, "state") === "ended" && isEndOf(theirs, record);
+    if (held.value === null) return false;
+    const theirs = held.value.value;
+    const state = field(theirs, "state");
+    if (state !== "ended") return state === "accepted" || state === "pending" ? false : undefined;
+    // One without an id may be of this friendship as well.
+    return isEndOf(theirs, record) || (idOf(theirs) === undefined && idOf(record) !== undefined ? undefined : false);
   }
 
   /**
