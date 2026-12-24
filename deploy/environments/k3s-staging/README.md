@@ -445,7 +445,8 @@ replaced. If that is lost, it is off for everybody.
   - `start-lost` restored and switched with the old database still there, and turned search engines off for everybody.
   - On 24 December once more through to `open`, with the API as the reader ([index-in-api](index-in-api/)) and two copies of
     it: one read and the other waited, the index was filled again within a minute of the deploy, and no indexer ran.
-- **Not tried:** restic's own steps and the store on this cluster, a community on the restored group host, a grant ended at a
+- **Not tried:** any of this with restic's image from GitHub, pinned since (in Docker it was the one from Docker Hub, with the
+  same program), restic's own steps and the store on this cluster, a community on the restored group host, a grant ended at a
   real server, `start-lost` through to `open` or with a database that is really gone, and any amount of data like a real site's.
 
 ## Open it
