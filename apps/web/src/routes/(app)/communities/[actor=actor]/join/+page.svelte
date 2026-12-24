@@ -52,9 +52,11 @@
           </ol>
         </section>
       {/if}
+      <!-- Multipart, as URL-encoding makes each byte outside ASCII three, and the questions go along with the answers. -->
       <form
         {@attach pending}
         method="POST"
+        enctype="multipart/form-data"
         autocomplete="off"
         action={asOpened(`?community=${community.did}`)}
         class="flex flex-col gap-6"

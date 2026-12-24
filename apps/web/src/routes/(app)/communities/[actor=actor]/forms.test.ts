@@ -2,6 +2,7 @@
 // open. Each form is posted as a browser without JavaScript posts it: to the address the page was drawn with.
 import { render } from "svelte/server";
 import { beforeEach, expect, test, vi } from "vitest";
+import { ROUTES } from "#lib/server/http/routes.ts";
 import { actions as pageActions } from "./+page.server.ts";
 import Page from "./+page.svelte";
 import { actions as joinActions, load as loadJoin } from "./join/+page.server.ts";
@@ -15,18 +16,20 @@ const WALKERS = "did:plc:dddddddddddddddddddddddd";
 const ME = { did: "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa", token: "t" };
 
 const app = vi.hoisted(() => ({
-  accounts: {} as Record<string, unknown>,
+  accounts: {},
   page: { url: new URL("https://unset.test/"), data: { openedFor: "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" } },
 }));
 vi.mock("#lib/server/compose.ts", () => ({ services: () => ({ accounts: app.accounts }) }));
 vi.mock("$app/state", () => ({ page: app.page }));
 
 /** Where the handle leads now, or why nobody can say; how the member stands; each community's questions. */
-let now: string | "http.not_found" | "community.unreachable";
+let now: string;
 let standing: object;
 let questions: Record<string, string[]>;
 /** Every write, with the community as it was named: a handle could move again between the check and the write. */
 let writes: unknown[][];
+/** How many bytes the last form sent took. */
+let size: number;
 
 const reached = (actor: string) => (actor.startsWith("did:") ? actor : now);
 const write =
@@ -72,7 +75,7 @@ const cookies = { delete: () => undefined, set: () => undefined };
 const at = (path: string) => (app.page.url = new URL(`/communities/${HANDLE}${path}`, "https://unset.test"));
 
 /** The page's form whose address holds `key`, as a browser would send it: its address, its hidden fields and the choices made. */
-function formOf(html: string, key: string): { address: string; hidden: [string, string][] } {
+function formOf(html: string, key: string): { address: string; hidden: [string, string][]; multipart: boolean } {
   const text = (value: string) =>
     value.replaceAll("&quot;", '"').replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&amp;", "&");
   for (const [, tag = "", body = ""] of html.matchAll(/<form([^>]*method="POST"[^>]*)>([\s\S]*?)<\/form>/g)) {
@@ -83,16 +86,20 @@ function formOf(html: string, key: string): { address: string; hidden: [string, 
       const goes = of("type") === "hidden" || (of("type") === "radio" && / checked(?=[ =/]|$)/.test(input));
       return goes ? [[of("name"), of("value")]] : [];
     });
-    return { address, hidden };
+    return { address, hidden, multipart: tag.includes('enctype="multipart/form-data"') };
   }
   throw new Error(`no form for ${key}`);
 }
 type Action = (event: never) => unknown;
 async function send(action: Action | undefined, html: string, key: string, typed: [string, string][] = []) {
-  const { address, hidden } = formOf(html, key);
+  const { address, hidden, multipart } = formOf(html, key);
   const left = hidden.filter(([name]) => !typed.some(([other]) => other === name));
   const url = new URL(address, app.page.url);
-  const request = new Request(url, { method: "POST", body: new URLSearchParams([...left, ...typed]) });
+  const fields = [...left, ...typed];
+  const body = multipart ? new FormData() : new URLSearchParams(fields);
+  if (body instanceof FormData) for (const [name, value] of fields) body.append(name, value);
+  const request = new Request(url, { method: "POST", body });
+  size = (await request.clone().arrayBuffer()).byteLength;
   app.page.url = url;
   const event = { params: { actor: HANDLE }, url, request, locals: locals(), cookies };
   return (await Promise.resolve(action?.(event as never)).catch((cause: unknown) => cause)) as {
@@ -173,7 +180,7 @@ test.each([
   at("/join");
   const html = await joinPage();
   now = WALKERS;
-  const refused = await send(joinActions.default as Action, html, "", ANSWERS);
+  const refused = await send(joinActions.default, html, "", ANSWERS);
   standing = other;
   const shown = await joinPage(refused.data);
   expect(shown).toContain("This address belongs to another community now");
@@ -209,9 +216,9 @@ test("settings reach the community their page showed, or none, also for who mana
   expect(writes).toEqual([]);
   now = RIDERS;
   at("/settings");
-  await send(settingsActions.joinForm as Action, await settingsPage(), "/joinForm", RULES);
+  await send(settingsActions.joinForm, await settingsPage(), "/joinForm", RULES);
   at("/settings");
-  await send(settingsActions.joinPolicy as Action, await settingsPage(), "/joinPolicy", [["joinPolicy", "open"]]);
+  await send(settingsActions.joinPolicy, await settingsPage(), "/joinPolicy", [["joinPolicy", "open"]]);
   expect(writes).toEqual([
     ["form", RIDERS, { rules: [{ title: "Lights at night", text: "Front and back." }], questions: ["Which bike?"] }],
     ["policy", RIDERS, "open"],
@@ -226,7 +233,7 @@ test.each([
   at("/settings");
   const html = await settingsPage();
   now = WALKERS;
-  const refused = await send(settingsActions.joinForm as Action, html, "/joinForm", RULES);
+  const refused = await send(settingsActions.joinForm, html, "/joinForm", RULES);
   standing = other;
   const shown = await settingsPage(refused.data);
   expect(shown).toContain("This address belongs to another community now");
@@ -238,10 +245,26 @@ test.each([
 test("a request goes with the questions its answers were written under", async () => {
   at("/join");
   const html = await joinPage();
-  await send(joinActions.default as Action, html, "", ANSWERS);
+  await send(joinActions.default, html, "", ANSWERS);
   expect(writes).toEqual([
     ["ask", RIDERS, { questions: ["Why join?", "Where do you ride?"], answers: ["For the views", "Up north"] }],
   ]);
+});
+
+test("the longest questions and answers allowed, in any script, fit what the route takes", async () => {
+  // 120 characters of 10 bytes each, the most the join form's lexicon allows; and 250 of 3, the most the page's fields do.
+  const long = Array.from({ length: 5 }, (_, index) => `${index}${"𠮷\u0301\u0301\u0301".repeat(119)}`);
+  questions[RIDERS] = long;
+  const answers = Array.from({ length: 5 }, () => "界".repeat(250));
+  at("/join");
+  await send(
+    joinActions.default,
+    await joinPage(),
+    "",
+    answers.map((answer) => ["answer", answer]),
+  );
+  expect(writes).toEqual([["ask", RIDERS, { questions: long, answers }]]);
+  expect(size).toBeLessThan(ROUTES["/(app)/communities/[actor=actor]/join"].maxBody ?? 0);
 });
 
 test("after the questions changed, an answer stays with its own question, and one to a question gone is kept apart", async () => {
@@ -249,7 +272,7 @@ test("after the questions changed, an answer stays with its own question, and on
   const html = await joinPage();
   questions[RIDERS] = ["Can you ride at night?", "Why join?"];
   app.accounts.askToJoinCommunity = () => Promise.resolve({ ok: false, code: "community.questions_changed" });
-  const refused = await send(joinActions.default as Action, html, "", ANSWERS);
+  const refused = await send(joinActions.default, html, "", ANSWERS);
   expect(refused.status).toBe(409);
   const shown = await joinPage(refused.data);
   expect([...shown.matchAll(/<textarea[^>]*>([\s\S]*?)<\/textarea>/g)].map(([, value]) => value)).toEqual([
@@ -264,12 +287,12 @@ test("after the questions changed, an answer stays with its own question, and on
 test("a form that names no community is refused, and fills in no form of the one shown now", async () => {
   at("/join");
   const unnamed = (html: string) => html.replaceAll(`community=${RIDERS}`, "");
-  const asked = await send(joinActions.default as Action, unnamed(await joinPage()), "", ANSWERS);
+  const asked = await send(joinActions.default, unnamed(await joinPage()), "", ANSWERS);
   expect(asked).toMatchObject({ status: 409 });
   expect(await joinPage(asked.data)).not.toContain("<form");
   standing = MANAGES;
   at("/settings");
-  const saved = await send(settingsActions.joinForm as Action, unnamed(await settingsPage()), "/joinForm", RULES);
+  const saved = await send(settingsActions.joinForm, unnamed(await settingsPage()), "/joinForm", RULES);
   expect(saved).toMatchObject({ status: 409 });
   expect(await settingsPage(saved.data)).not.toContain("<form");
   expect(writes).toEqual([]);
@@ -279,7 +302,7 @@ test("while nobody says how people join, a manager's saves write nothing about i
   standing = { ...MANAGES, joinPolicy: undefined };
   at("/settings");
   const html = await settingsPage();
-  if (html.includes("/joinPolicy")) await send(settingsActions.joinPolicy as Action, html, "/joinPolicy");
+  if (html.includes("/joinPolicy")) await send(settingsActions.joinPolicy, html, "/joinPolicy");
   expect(writes).toEqual([]);
   expect(html).toContain("can't tell how people join");
   at("/settings");
