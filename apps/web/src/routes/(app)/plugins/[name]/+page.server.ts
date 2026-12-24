@@ -8,6 +8,7 @@ import { error, fail } from "@sveltejs/kit";
 import { ERROR_CODES, messageOf } from "#lib/errors/index.ts";
 import { isOpenable, notAllowed } from "#lib/server/accounts/index.ts";
 import { services } from "#lib/server/compose.ts";
+import { INSTALLATION_FIELD, settingField } from "#lib/plugins/settings-fields.ts";
 import { asPlace } from "#lib/server/plugin-frames.ts";
 import { memberOf, refusalCode } from "#lib/server/route.ts";
 import type { Actions, PageServerLoad } from "./$types";
@@ -40,7 +41,7 @@ export const actions = {
     const member = memberOf(locals);
     const form = await request.formData();
     // The installation the form was drawn for: the one there now may be another author's.
-    const version = single(form, "version") ?? "";
+    const version = single(form, INSTALLATION_FIELD) ?? "";
     if (version === "") return fail(409, { settingsError: messageOf("plugins.settings_changed") });
     const read = await services().accounts.pluginSettings(member.token, params.name, locals.deadline);
     if (!read.ok)
@@ -49,7 +50,10 @@ export const actions = {
       });
     // A box left unticked sends nothing: off. Any other option sends its value, which the API checks.
     const values = Object.fromEntries(
-      read.settings.map((s) => [s.key, s.kind === "toggle" ? form.has(s.key) : (single(form, s.key) ?? "")]),
+      read.settings.map(({ key, kind }) => {
+        const field = settingField(key);
+        return [key, kind === "toggle" ? form.has(field) : (single(form, field) ?? "")];
+      }),
     );
     const saved = await services().accounts.savePluginSettings(
       member.token,

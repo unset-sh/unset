@@ -68,6 +68,7 @@ const PLACE_HREF = /^[A-Za-z0-9._~/?=&%-]{1,200}$/;
 /** How the addresses Core's bookmarks take begin; Core reads the rest of each too. */
 const SAVED_URI = /^(?:at:\/\/did:|at:space\/did:|https?:\/\/)\S+$/;
 const NOTICE_KEY = /^[A-Za-z0-9._:-]{1,64}$/;
+/** A notice's text and topic: one line, not empty. */
 // eslint-disable-next-line no-control-regex -- the refused characters are the control characters
 const PLAIN = /^[^\u0000-\u001f\u007f]+$/u;
 
@@ -81,7 +82,11 @@ export const parseInput = <O extends OperationName>(operation: O, input: unknown
     return STORAGE_KEY.test((result.value as { key: string }).key) ? result.value : null;
   if (operation === lex.notify.$nsid) {
     const notice = result.value as Input<typeof lex.notify.$nsid>;
-    const fits = shaped(notice.href, PLACE_HREF) && shaped(notice.dedupeKey, NOTICE_KEY) && shaped(notice.topic, PLAIN);
+    const fits =
+      PLAIN.test(notice.text) &&
+      shaped(notice.topic, PLAIN) &&
+      shaped(notice.href, PLACE_HREF) &&
+      shaped(notice.dedupeKey, NOTICE_KEY);
     return fits ? result.value : null;
   }
   if (operation === lex.bookmark.add.$nsid)
