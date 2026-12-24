@@ -151,12 +151,16 @@ jobs:
       valkey-image: ${{ matrix['valkey-image'] }}
 
   # Every test in deploy/test: the indexer until its health check turns unhealthy, staging's PDS and Tap closed off,
-  # Traefik in front of the PDS, and uploads through the image worker; over 20 minutes. This job is the pull request's,
-  # when the change reaches deploy/, the API or the image worker (scripts/affected-workspaces.ts). No image is published for
-  # its commit, so it builds the API's.
+  # Traefik in front of the PDS, and uploads through the image worker. The folders share nothing, and the first two mostly
+  # wait, so they run side by side. This job is the pull request's, when the change reaches deploy/, the API or the image
+  # worker (scripts/affected-workspaces.ts). No image is published for its commit, so it builds the API's.
   stack-tests:
     needs: changes
     if: needs.changes.outputs.stack == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        folders: [health, atproto, edge image-worker]
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:
@@ -180,12 +184,18 @@ jobs:
       - name: Build the API image
         run: docker build --tag "$HEALTH_API_IMAGE" --file apps/api/Dockerfile .
       - name: Docker stack tests
-        run: bash .github/scripts/stack-tests.sh
+        env:
+          FOLDERS: ${{ matrix.folders }}
+        run: bash .github/scripts/stack-tests.sh "$FOLDERS"
 
   # The same tests on a staging push, with the API image image-staging-api.yml published for this commit. Not in `ci`'s
   # needs, so `ci` does not wait for it. Deploy to Staging needs this whole run to pass.
   health-stack:
     if: github.event_name == 'push' && github.ref == 'refs/heads/staging'
+    strategy:
+      fail-fast: false
+      matrix:
+        folders: [health, atproto, edge image-worker]
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:
@@ -216,7 +226,9 @@ jobs:
           ACTOR: ${{ github.actor }}
         run: bash .github/scripts/staging-published-images.sh "$GITHUB_SHA" "api=$HEALTH_API_IMAGE"
       - name: Docker stack tests
-        run: bash .github/scripts/stack-tests.sh
+        env:
+          FOLDERS: ${{ matrix.folders }}
+        run: bash .github/scripts/stack-tests.sh "$FOLDERS"
 
   ci:
     name: ci

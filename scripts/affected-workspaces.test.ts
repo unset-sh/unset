@@ -529,9 +529,27 @@ describe("ci.yml", () => {
 
   describe("the Docker stack tests", () => {
     type Step = { run?: string; env?: Record<string, string> };
-    type Job = { if?: string; needs?: string[]; permissions: Record<string, string>; steps: Step[] };
+    type Job = {
+      if?: string;
+      needs?: string[];
+      permissions: Record<string, string>;
+      strategy?: { "fail-fast": boolean; matrix: { folders: string[] } };
+      steps: Step[];
+    };
     const { jobs } = Bun.YAML.parse(yml) as { jobs: Record<"stack-tests" | "health-stack" | "ci", Job> };
     const commands = (job: Job) => job.steps.flatMap(({ run }) => run ?? []).slice(-2);
+
+    test.each(["stack-tests", "health-stack"] as const)(
+      "%s runs each folder of deploy/test that has tests once",
+      (id) => {
+        const { strategy, steps } = jobs[id];
+        const tests = [...new Bun.Glob("deploy/test/**/*.test.ts").scanSync({ cwd: repo })];
+        const folders = [...new Set(tests.map((file) => file.split("/")[2] ?? ""))].sort();
+        expect(strategy?.matrix.folders.flatMap((group) => group.split(" ")).sort()).toEqual(folders);
+        expect(strategy?.["fail-fast"]).toBe(false);
+        expect(steps.at(-1)?.env).toEqual({ FOLDERS: "${{ matrix.folders }}" });
+      },
+    );
 
     test("a pull request's job builds the API image with no token, and `ci` needs it", () => {
       const job = jobs["stack-tests"];
@@ -540,7 +558,7 @@ describe("ci.yml", () => {
       expect(jobBlock(yml, "stack-tests")).not.toContain("github.token");
       expect(commands(job)).toEqual([
         'docker build --tag "$HEALTH_API_IMAGE" --file apps/api/Dockerfile .',
-        "bash .github/scripts/stack-tests.sh",
+        'bash .github/scripts/stack-tests.sh "$FOLDERS"',
       ]);
       expect(jobs.ci.needs).toContain("stack-tests");
     });
@@ -551,7 +569,7 @@ describe("ci.yml", () => {
       expect(new Set(Object.values(job.permissions))).toEqual(new Set(["read"]));
       expect(commands(job)).toEqual([
         'bash .github/scripts/staging-published-images.sh "$GITHUB_SHA" "api=$HEALTH_API_IMAGE"',
-        "bash .github/scripts/stack-tests.sh",
+        'bash .github/scripts/stack-tests.sh "$FOLDERS"',
       ]);
       expect(jobs.ci.needs).not.toContain("health-stack");
     });
