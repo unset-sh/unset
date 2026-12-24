@@ -40,6 +40,7 @@ async function picture(viewer: Did, labels: readonly string[] | "down"): Promise
       pdsCall: (async () => ({ kind: "ok", value: { bytes: FILE, pixels: { width: 1, height: 1 } } })) as never,
       grantServer: async () => undefined,
       valkey: undefined,
+      settledMember: async () => true,
     },
     { list: undefined, reports: undefined, verdicts: undefined, hashes: undefined },
   );
@@ -111,6 +112,7 @@ function heldReads(serverOf: (did: string) => string | undefined) {
       pdsCall: pdsCall as never,
       grantServer: async (did) => serverOf(did),
       valkey: undefined,
+      settledMember: async () => true,
     },
     { list: undefined, reports: undefined, verdicts: undefined, hashes: undefined },
   );
@@ -293,6 +295,7 @@ describe("an avatar from the member's own server", () => {
         pdsCall: () => Promise.reject(new Error("not used")),
         grantServer: () => Promise.reject(new Error("not used")),
         valkey: undefined,
+        settledMember: async () => true,
       },
       {
         list: list === null ? undefined : parseHeldList(list),

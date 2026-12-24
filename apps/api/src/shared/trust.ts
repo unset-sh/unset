@@ -294,4 +294,22 @@ export function createTrust(ports: TrustPorts) {
   };
 }
 
+/**
+ * Whether an account joined unset at least as long ago as new ones are limited for, and neither a report nor a moderator
+ * holds it. One that never joined is not, though it is under no limits. Only reads, so a page view may ask.
+ */
+export function createSettled(ports: {
+  readonly joinedAt: TrustPorts["joinedAt"];
+  readonly get: TrustPorts["store"]["get"];
+  readonly now?: () => Date;
+}) {
+  const { joinedAt, get, now = () => new Date() } = ports;
+  return async (did: Did): Promise<boolean> => {
+    const joined = await joinedAt(did);
+    if (joined === null || now().getTime() - joined.getTime() < PROBATION_MS) return false;
+    const state = (await get(did))?.state;
+    return state !== "held" && state !== "restricted";
+  };
+}
+
 export type Trust = ReturnType<typeof createTrust>;

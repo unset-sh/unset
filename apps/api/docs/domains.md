@@ -562,7 +562,10 @@ the upload for one uploaded here, so few reads need the worker. Avatars that do 
 API process, each account has one of them, and one waits at most 5 seconds. The turn goes to the account that used the
 least of the worker's time lately, half of it forgotten every 10 minutes, and a full line sends away the one that used
 the most (`libs/image-worker/worker-line.ts`). So accounts that keep the worker busy wait behind the others, on
-whatever servers they are. It does not help against somebody who uses a new account for every picture. The worker's two places are for uploads
+whatever servers they are. Accounts that are not settled share the turns as one: those that joined unset less than seven
+days ago or never, those a report or a moderator holds, and communities. Settled members have the other half, and either
+side uses what the other leaves free. So many new accounts slow each other's pictures down, honest new members' among
+them, and hardly the settled members'. The worker's two places are for uploads
 alone. It converts an avatar only while no upload is there, and stops it for the first that comes
 (apps/image-worker/docs/design.md). Without a turn the read answers 503 and the page shows the generated avatar; nothing
 keeps that answer, so the next view asks again. A file the worker failed on is left alone for a minute. Every read still

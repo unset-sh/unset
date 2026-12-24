@@ -288,6 +288,7 @@ const EVENTS = [
   "notification.settings_watch_failed",
   "notification.names_unread",
   "image.verdict_cache_failed",
+  "image.line_standing_unread",
   "image.screen_later_failed",
   "image.hashes_failed",
   "evidence.handle_failed",
