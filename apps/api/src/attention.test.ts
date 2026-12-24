@@ -7,7 +7,7 @@ const WELL = {
   ...{ status: "ok", certDaysLeft: 60, queueAway: 0, jobsExhausted: 0, pagesOldestS: 0, graphOldestS: 0 },
   ...{ grantsOverdue: 0, leftoversOverdue: 0 },
 };
-const READS = { status: "ok", indexReader: 1, indexSilentS: 3, indexFailing: 0 };
+const READS = { status: "ok", indexReader: 1, indexSilentS: 3, indexFailing: 0, indexBehindS: 0 };
 const [ONE, TWO, READER] = ["api:api:1", "api:api:2", "indexer:indexer:1"].map(askedIn) as [Asked, Asked, Asked];
 const READING_API = askedIn("api:reading-api:2");
 const names = (body: Record<string, unknown>, status = 200) => [...signsIn({ status, body }).keys()];
@@ -15,7 +15,7 @@ const names = (body: Record<string, unknown>, status = 200) => [...signsIn({ sta
 describe("signs", () => {
   test("a_healthy_api_and_a_healthy_indexer_need_nobody", () => {
     expect(names(WELL)).toEqual([]);
-    expect(names({ status: "ok", indexReader: 1, indexSilentS: 3, indexFailing: 0, indexWaiting: 500 })).toEqual([]);
+    expect(names({ ...READS, indexWaiting: 500 })).toEqual([]);
   });
 
   test.each([
@@ -28,6 +28,7 @@ describe("signs", () => {
     ["leftoversOverdue", 0, 1],
     ["indexSilentS", 899, 900],
     ["indexFailing", 0, 1],
+    ["indexBehindS", 899, 900],
     ["certDaysLeft", 22, 21],
   ])("%s is fine at %d and a sign at %d", (name, fine, wrong) => {
     expect(names({ ...WELL, [name]: fine })).toEqual([]);
@@ -49,7 +50,8 @@ describe("signs", () => {
     expect(said(WELL, "api")).toEqual([]);
     expect(said(READS, "indexer")).toEqual([]);
     expect(said(without, "api")).toEqual([["numbers", "numbers: graphOldestS not in the health answer"]]);
-    expect(said({ ...READS, indexFailing: undefined }, "indexer").map(([name]) => name)).toEqual(["numbers"]);
+    for (const gone of ["indexFailing", "indexBehindS"])
+      expect(said({ ...READS, [gone]: undefined }, "indexer").map(([name]) => name)).toEqual(["numbers"]);
     // Nobody counts the jobs of a queue that is away.
     expect(said({ ...WELL, queueAway: 1, jobsExhausted: undefined }, "api").map(([name]) => name)).toEqual([
       "queueAway",
@@ -110,7 +112,7 @@ describe("copies in other pods", () => {
   });
 
   test("where_the_api_reads_the_public_records_one_of_its_copies_must", async () => {
-    const waits = { ...WELL, indexReader: 0, indexSilentS: 0, indexFailing: 0 };
+    const waits = { ...WELL, indexReader: 0, indexSilentS: 0, indexFailing: 0, indexBehindS: 0 };
     const told = (one: Record<string, unknown>, two: Record<string, unknown>) =>
       lastingAt(
         [READING_API],
@@ -125,8 +127,13 @@ describe("copies in other pods", () => {
     expect(await told(waits, { ...WELL, ...READS, indexSilentS: 900 })).toEqual([
       "api: indexSilentS: 900, the reader of public records has not answered for 15 minutes",
     ]);
+    expect(await told(waits, { ...WELL, ...READS, indexWaiting: 7_000, indexBehindS: 1_200 })).toEqual([
+      "api: indexBehindS: 1200, the public records that wait to be read have not become fewer for 15 minutes",
+    ]);
     // One that was given neither Tap nor its password says nothing of the index.
-    expect((await told(WELL, { ...WELL, ...READS })).join()).toContain("indexSilentS, indexFailing not in the health");
+    expect((await told(WELL, { ...WELL, ...READS })).join()).toContain(
+      "indexSilentS, indexFailing, indexBehindS not in the health",
+    );
   });
 
   test("an_indexer_that_only_waits_for_its_turn_is_a_sign", async () => {

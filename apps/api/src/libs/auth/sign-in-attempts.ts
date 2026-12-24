@@ -78,12 +78,12 @@ export function createSignInAttempts({ db }: AuthDatabase): SignInAttempts {
     const [row] = await tx
       .select({ value: verification.value })
       .from(verification)
-      .where(and(eq(verification.identifier, key), gt(verification.expiresAt, sql`now()`)));
+      .where(and(eq(verification.identifier, key), gt(verification.expiresAt, sql`clock_timestamp()`)));
     return row === undefined ? undefined : (JSON.parse(row.value) as Open);
   };
   const write = async (tx: Tx, key: string, open: Open): Promise<void> => {
     await tx.delete(verification).where(eq(verification.identifier, key));
-    const expiresAt = sql`now() + make_interval(secs => ${KEPT_S}::int)`;
+    const expiresAt = sql`clock_timestamp() + make_interval(secs => ${KEPT_S}::int)`;
     await tx.insert(verification).values({ identifier: key, value: JSON.stringify(open), expiresAt });
   };
   const locked = <T>(key: string, work: (tx: Tx) => Promise<T>): Promise<T> =>
@@ -95,13 +95,11 @@ export function createSignInAttempts({ db }: AuthDatabase): SignInAttempts {
   const inUse = async (tx: Tx, id: string): Promise<string | undefined> => {
     // One statement, so a first use at this moment comes before it and is seen, or after it and finds no session.
     await tx.delete(session).where(and(eq(session.id, id), eq(session.arrived, false)));
-    const [live] = await tx
-      .select({ did: session.did })
-      .from(session)
-      .where(and(eq(session.id, id), gt(session.expiresAt, sql`now()`)));
+    const [live] = await tx.select({ did: session.did }).from(session).where(lasting(id));
     return live?.did;
   };
-  const lasting = (id: string) => and(eq(session.id, id), gt(session.expiresAt, sql`now()`));
+  // The clock, not `now()`, which is when the transaction began: it may have waited for the browser's turn since.
+  const lasting = (id: string) => and(eq(session.id, id), gt(session.expiresAt, sql`clock_timestamp()`));
   /**
    * Marks the session `id`, made for the browser `key` and not used yet, as used, and says whose it is. The hour it has
    * for that (`KEPT_S`) counts from its own beginning, as in the hourly pass (session-sweep.ts): what is known of the
@@ -110,7 +108,7 @@ export function createSignInAttempts({ db }: AuthDatabase): SignInAttempts {
   const markUsed = async (tx: Tx, id: string, key: string): Promise<string | undefined> => {
     // Its time stays: that it arrived is no renewal, and a question that counts as no use can be the first.
     const used = { arrived: true, browser: null, updatedAt: sql`${session.updatedAt}` };
-    const inTime = gt(session.createdAt, sql`now() - make_interval(secs => ${KEPT_S}::int)`);
+    const inTime = gt(session.createdAt, sql`clock_timestamp() - make_interval(secs => ${KEPT_S}::int)`);
     const here = and(lasting(id), eq(session.arrived, false), eq(session.browser, key), inTime);
     const [marked] = await tx.update(session).set(used).where(here).returning({ did: session.did });
     return marked?.did;

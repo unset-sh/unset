@@ -155,8 +155,7 @@ export const ERROR_MESSAGES: Record<PublicCode, string> = {
   "security.locked": "Too many codes didn't work. Try again in 15 minutes, or tomorrow if it says this again.",
   "security.busy": "That's a lot of security changes in a short time. Wait a minute, then try again.",
   "security.too_soon": "A code was just sent. Check your email, or ask for a new one in a minute.",
-  "security.daily_limit":
-    "This address has had five codes today, so no more are sent until tomorrow. Use the newest code, or another way to confirm.",
+  "security.daily_limit": "No more codes are sent until tomorrow. Use the newest one, or another way to confirm.",
   "security.already_set": "You already have an authenticator app. Remove it first to connect another.",
   "security.method_missing": "That way to confirm isn't set up on your account.",
   "security.mail_unavailable": "unset can't send email right now. Use another way to confirm.",
@@ -212,6 +211,8 @@ export const ERROR_MESSAGES: Record<PublicCode, string> = {
   "account.not_needed": "You can delete your account now, below. No request is needed.",
   "account.no_request": "That deletion request is no longer pending.",
   "account.deletion_begun": "Deleting your unset account has already begun, so the request can no longer be cancelled.",
+  "account.deletion_changed":
+    "Deleting your unset account has gone on since you opened this page, and this page now shows how far. Nothing was deleted just now. Read it again, then confirm if you still want to.",
   "account.records_failed":
     "Not everything unset saved in your account could be deleted. Your unset account is still here, and only you can finish this. Try again.",
   "account.records_refused":

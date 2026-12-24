@@ -979,7 +979,10 @@ dc exec postgres psql -U postgres -d unset -c \
 
 The indexer's own answer says how far the index of public records is behind. `indexWaiting` counts the events Tap holds:
 those the index has not taken, and commits kept back of repos Tap is reading. It rises while someone's repo is read and
-falls again; act when it has only grown for 15 minutes, as public pages are then old. `indexFailing` counts events that
+falls again. **`indexBehindS` is the number to act on:** for how many seconds more than a hundred have waited without
+becoming fewer by a tenth, or Tap has not said how many wait. The reader counts once a minute by itself, and a new reader
+starts at 0. Above 900, 15 minutes, public pages are old: look at the indexer's log (the API's where that reads) and at
+Tap's (`dc logs tap`). `indexFailing` counts events that
 could not be stored, which Tap sends again, and `indexSilentS` the seconds since Tap last answered. `indexReader` is 1 in
 the process that reads. `indexWaiting` stays out while another process reads and when Tap does not say within half a
 second. None turns the check unhealthy.
@@ -1032,7 +1035,7 @@ Coolify tells the first failure, then at most one a day while it goes on, so a s
 the next day's message; the task's page lists each run. After more than a day of failures it switches the task off and
 says so: turn it on again once the cause is gone.
 
-Not covered: `indexWaiting`, which has to be compared over 15 minutes; web's certificate and the image worker's, which
+Not covered: web's certificate and the image worker's, which
 only their logs tell of; and the nightly backup, which runs on the VM outside Coolify. For the backup, look at
 `systemctl status unset-backup` until it has a way to reach a person.
 

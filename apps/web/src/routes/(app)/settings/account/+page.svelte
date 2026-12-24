@@ -9,6 +9,7 @@
   // the step shows as plain forms.
   import { onMount } from "svelte";
   import { enhance } from "$app/forms";
+  import { refreshAll } from "$app/navigation";
   import type { SubmitFunction } from "$app/forms";
   import ConfirmDialog from "#lib/components/confirm/confirm-dialog.svelte";
   import { focusReturn } from "#lib/components/confirm/focus-return.ts";
@@ -92,7 +93,14 @@
     return async ({ result, update }) => {
       if (result.type !== "failure" || result.data?.["stepUp"] !== true || stepping) {
         stepping = false;
-        return update();
+        await update();
+        if (result.type === "failure" && result.data?.["changed"] === true) {
+          // What the member chose and typed was for what the page said before.
+          typed = "";
+          clearRecords = leaveRest = false;
+          await refreshAll();
+        }
+        return;
       }
       stepping = true;
       const problem = (await confirmDialog?.ask("any", "account_deletion")) ?? null;
@@ -291,6 +299,9 @@
         bind:this={deleteForm}
         use:enhance={deleting}
       >
+        {#if data.deletion !== null}
+          <input type="hidden" name="begun" value={begun ? "yes" : "no"} />
+        {/if}
         {#if begun}
           <div class="flex items-start gap-3 rounded-lg border p-3">
             <Checkbox id="delete-records" name="records" value="keep" bind:checked={leaveRest} class="mt-0.5" />

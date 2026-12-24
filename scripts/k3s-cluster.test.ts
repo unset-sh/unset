@@ -419,6 +419,18 @@ test.each([
   },
 );
 
+test("a rollback to a release that lets any sign-in go on with a deletion that has begun is refused, and nothing stops", async () => {
+  // It has every migration that kept a release out before, and not the one of the deletions.
+  git("mv", join(MIGRATIONS, `${SCHEMA}_x`), join(MIGRATIONS, "20261223175205_x"));
+  const { code, err } = await deployBeside(LOCKS, undefined, undefined, {
+    FAKE_IDS: kept({ unset: SCHEMA }),
+    FAKE_NAMESPACE: "yes",
+  });
+  expect(code).not.toBe(0);
+  expect(err).toContain(`Nothing was changed: the database has migration ${SCHEMA}`);
+  expect([at("delete deployment/api"), at("applied:"), at("delete job")]).toEqual([-1, -1, -1]);
+});
+
 test.each([
   { where: "a database that has never had the schema", ids: kept({ unset: SCHEMA }, "next") },
   { where: "a cluster that kept none", ids: kept({}) },

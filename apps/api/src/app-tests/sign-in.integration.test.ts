@@ -148,6 +148,8 @@ const forgotten: Did[] = [];
 const recordsCleared: Did[] = [];
 /** How a clean-up ends that stops before it asks for anything to go, as when their PDS cannot be reached. */
 let stopsFirst: "session_ended" | "refused" | "failed" | undefined;
+/** Runs once a deletion has the account's turn, before it puts on record that it has begun. */
+let beforeItBegins: () => Promise<void> = () => Promise.resolve();
 /** How their PDS clears them. */
 let clearing = async (
   _leaving?: () => Promise<void>,
@@ -370,10 +372,12 @@ beforeAll(async () => {
             () => work(new AbortController().signal),
             { keepAlive: true },
           ),
+        aloneWithWays: (_userId, work) => work(),
         leaving: (did) => erasedMembers.leaving(did),
       }),
       clearRecords: async (did, _stop, leaving, starting) => {
         if (stopsFirst !== undefined) return stopsFirst;
+        await beforeItBegins();
         try {
           await starting?.();
         } catch {
@@ -2314,6 +2318,28 @@ describe("deleting the account", () => {
       expect(recordsCleared).toEqual([DID_C]);
       expect(await remove(await signIn(DID_C))).toEqual([204]);
       expect(recordsCleared).toEqual([DID_C]);
+    });
+
+    test("a second deletion that would leave the records stops when the first took some and did not finish", async () => {
+      const [reached, released] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+      const [phone, laptop] = [await signIn(DID_C), await signIn(DID_C)];
+      beforeItBegins = async () => {
+        reached.resolve();
+        await released.promise;
+      };
+      clearing = async () => "failed";
+      const removing = remove(phone, "?records=delete");
+      await reached.promise;
+      const asked = Promise.withResolvers<void>();
+      askedForTurn = asked.resolve;
+      const second = remove(laptop, "?begun=no");
+      await asked.promise;
+      askedForTurn = () => undefined;
+      beforeItBegins = () => Promise.resolve();
+      released.resolve();
+      expect(await removing).toEqual([503, "records_failed"]);
+      expect(await second).toEqual([409, "deletion_changed"]);
+      expect(await whoami(laptop)).toBe(DID_C);
     });
 
     test("a sign-in and a second deletion wait: only the account there was is deleted, and the next sign-in makes a new one", async () => {

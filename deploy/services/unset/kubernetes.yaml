@@ -79,11 +79,12 @@ metadata:
   # (apps/api/docs/domains.md, Account erasure).
   # `schema` is the number of the last migration that an API from before it cannot run on: a deployment stops those before
   # it migrates, and goes back to none of them. The next migration like that puts its number here. 20261223175205 took a
-  # foreign key they sign browsers out by.
+  # foreign key they sign browsers out by, and from 20261224082000 on a deletion that has begun says what it takes to go on,
+  # which they do not read.
   # The last is where its plugins come from and whether an operator approves them; one from before approvals has none.
   annotations:
     unset.sh/member-locks: leases-wide-keys-page-look-inbox-choices-notice-events-plugin-leases-sign-in-leases-first-use-deletion-begun
-    unset.sh/schema: "20261223175205"
+    unset.sh/schema: "20261224082000"
     unset.sh/plugin-source: approved-with-store
 spec:
   replicas: 2

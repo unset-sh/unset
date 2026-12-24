@@ -47,11 +47,18 @@ export type PasskeysPort = {
   readonly stepUp: (headers: Headers, options?: StepUpOptions) => Promise<StepUp>;
   /**
    * The check an action that cannot be undone makes: a confirmation from the last five minutes or, for a member with
-   * no way to confirm, a sign-in from the last ten. However long ago the session started. With a `purpose` only a
-   * confirmation made for that counts. Null when it passes.
+   * no way to confirm, a sign-in from the last ten. However long ago the session started. Null when it passes.
    */
-  gate(headers: Headers, purpose?: ConfirmedFor): Promise<"no_session" | "sign_in_again" | "passkey_required" | null>;
-  takeStepUp(headers: Headers, purpose?: ConfirmedFor): Promise<"no_session" | "passkey_required" | null>;
+  gate(headers: Headers): Promise<"no_session" | "sign_in_again" | "passkey_required" | null>;
+  /**
+   * `gate` for an action that uses the confirmation up, in one step: no change to the member's ways to confirm comes
+   * between the check and the taking. One that is refused uses up nothing. With a `purpose` only a confirmation made for
+   * that counts.
+   */
+  takeStepUp(
+    headers: Headers,
+    purpose?: ConfirmedFor,
+  ): Promise<"no_session" | "sign_in_again" | "passkey_required" | null>;
   /** Starts an assertion with one of the caller's own passkeys; it must verify its user. */
   startAssertion(
     headers: Headers,

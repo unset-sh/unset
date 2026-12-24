@@ -1,12 +1,15 @@
 // What a member is told when a way to confirm is added, removed or replaced (confirmations.ts, passkeys.ts): a notice
 // in every browser but the one that did it, one signed in later too, and a mail to the address that was proven before
 // the change, so whoever takes the address away does not also silence it. The change is made by then: what cannot be
-// told is logged and undoes nothing.
+// told is logged and undoes nothing. New backup codes count as such a change: they open what a passkey opens.
+import { randomUUID } from "node:crypto";
 import type { SendMail } from "../../modules/security/confirmation/contracts.ts";
 import type { Logger } from "../../shared/log/index.ts";
 import { type Notification, notify } from "../../shared/notifications.ts";
 
 const MAIL_DEADLINE_MS = 10_000;
+/** How long to wait before each further try of an inbox write that failed; the member waits for these. */
+const INBOX_RETRIES_MS = [100, 400];
 
 /** What changed, as the notice's topic carries it; web has the words (lib/notifications/reasons.ts). */
 export type FactorChange =
@@ -14,6 +17,7 @@ export type FactorChange =
   | "passkey_removed"
   | "authenticator_added"
   | "authenticator_removed"
+  | "backup_codes_replaced"
   | "email_added"
   | "email_changed"
   | "email_removed";
@@ -23,6 +27,7 @@ const SAYS: Readonly<Record<FactorChange, string>> = {
   passkey_removed: "A passkey was removed from your unset account.",
   authenticator_added: "An authenticator app was connected to your unset account.",
   authenticator_removed: "The authenticator app was removed from your unset account.",
+  backup_codes_replaced: "The backup codes of your unset account were replaced. The old ones no longer work.",
   email_added: "An email for codes was added to your unset account.",
   email_changed: "The email for codes on your unset account was changed. This address no longer gets them.",
   email_removed: "This address was removed from your unset account. It no longer gets codes.",
@@ -49,10 +54,21 @@ export type FactorNoticeOptions = {
 
 export function createFactorNotices({ insert, sendMail, webOrigin, log }: FactorNoticeOptions): TellOfChange {
   async function inbox({ userId, sessionId, change }: ChangedFactor) {
-    const kept = await notify(
-      { insert: (notification) => insert(userId, notification) },
-      { reason: "security_changed", topic: change, requesterSessionId: sessionId },
-    ).catch(() => ({ ok: false }));
+    // One key for every try: a write that failed after Postgres took it is not listed twice.
+    const notice = {
+      reason: "security_changed",
+      topic: change,
+      requesterSessionId: sessionId,
+      dedupeKey: randomUUID(),
+    } as const;
+    const send = () =>
+      notify({ insert: (notification) => insert(userId, notification) }, notice).catch(() => ({ ok: false }));
+    let kept = await send();
+    for (const pause of INBOX_RETRIES_MS) {
+      if (kept.ok) return;
+      await Bun.sleep(pause);
+      kept = await send();
+    }
     if (!kept.ok) log.warn("account.security_notice_failed", { kind: change });
   }
   async function mail({ change, email }: ChangedFactor) {

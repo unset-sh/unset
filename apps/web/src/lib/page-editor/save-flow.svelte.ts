@@ -63,7 +63,7 @@ export class SaveFlow {
   #taken: EditorView["data"]["cards"] | null = null;
   #cards = $derived.by(() => this.#view().data.cards.filter((card) => !this.#gone.has(card.rkey)));
   /** What Save sends now, in the order the page shows the cards. */
-  changed = $derived.by(() => toSend(this.#board.documents, this.#cards, this.#out));
+  changed = $derived.by(() => toSend(this.#board.documents, this.#out));
   /** The keys of the new cards a save without an answer may have made. */
   #made = $derived(new SvelteSet([...this.#out.values()].flatMap((entry) => ("key" in entry && entry.key) || [])));
   /**
@@ -78,7 +78,7 @@ export class SaveFlow {
   });
   /** A draft holds an edit, or was put back while a save that changed it is not known to have failed. */
   dirty = $derived.by(() => this.#unsettled || this.#board.documents.some(this.#waiting));
-  /** Something the member did is waiting to be saved; a page read out of display order alone is not that. */
+  /** Something the member did is waiting to be saved, and can be. */
   unsaved = $derived.by(() => this.dirty && (this.changed.length > 0 || this.#unsettled));
   // Why the last save was not saved, from the action's answer; Discard and an answer that never reached it write them
   // too.

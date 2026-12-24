@@ -18,7 +18,10 @@ import { session } from "@unset-sh/db/auth-schema";
 /** How long a session keeps the address it signed in from. */
 const ADDRESS_KEPT = "30 days";
 
-/** Grants found without a session that end per run; the rest wait for the next, so one run stays within its deadline. */
+/**
+ * Grants without a session that end per run, so one run stays within its deadline. The rest wait for the next, those of
+ * sessions deleted in this run too: from then on they are among the unused ones, an hour after they were last stored.
+ */
 const GRANTS_PER_RUN = 50;
 
 /** Longer than a sign-in takes from storing its grant to making its session. */
@@ -64,7 +67,7 @@ export function createSessionSweep(
     const inUse = await signedIn();
     const lastGone = [...new Set(deleted.map((row) => row.did))].filter((did) => !inUse.has(did));
     const others = (await unused()).filter((did) => !lastGone.includes(did));
-    for (const stored of [...lastGone, ...others.slice(0, Math.max(0, GRANTS_PER_RUN - lastGone.length))]) {
+    for (const stored of [...lastGone, ...others].slice(0, GRANTS_PER_RUN)) {
       if (signal.aborted) break;
       const did = parseDid(stored);
       if (did === null) continue;

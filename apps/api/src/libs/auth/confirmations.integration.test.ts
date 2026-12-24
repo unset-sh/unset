@@ -89,6 +89,10 @@ afterAll(async () => {
   await postgres?.stop();
 });
 
+/** Without the member's lock: one confirmation is spent once even then. */
+const take = (auth: ReturnType<typeof createAuth>) =>
+  takeConfirmation(auth, { alone: (_member, work) => work(), tell: () => Promise.resolve() }, headers);
+
 async function race(
   left: ReturnType<typeof createAuth>,
   right: ReturnType<typeof createAuth>,
@@ -96,7 +100,7 @@ async function race(
 ) {
   for (let round = 0; round < ROUNDS; round++) {
     await confirm(method);
-    const results = await Promise.all([takeConfirmation(left, headers), takeConfirmation(right, headers)]);
+    const results = await Promise.all([take(left), take(right)]);
     expect(results.filter((result) => result === null)).toHaveLength(1);
     expect(results.filter((result) => result === "passkey_required")).toHaveLength(1);
   }
@@ -120,6 +124,6 @@ test("two simultaneous requests on two replicas spend a code confirmation once",
 
 test("a spent confirmation is not there for the next request", async () => {
   await confirm("passkey");
-  expect(await takeConfirmation(first, headers)).toBeNull();
-  expect(await takeConfirmation(second, headers)).toBe("passkey_required");
+  expect(await take(first)).toBeNull();
+  expect(await take(second)).toBe("passkey_required");
 });

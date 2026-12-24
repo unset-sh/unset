@@ -102,6 +102,7 @@ function world(
   };
   const requests = createDeletionRequests(auth, {
     alone,
+    aloneWithWays: (_userId, work) => work(),
     leaving: async () => false,
     announce: async (userId, sessionId) => {
       await options.beforeAnnounced?.();
@@ -443,7 +444,9 @@ describe("a deletion that has begun with a request", () => {
     expect(await requests.deleteWith(h, again)).toEqual({ ok: false, reason: "sign_in_again" });
     signIn("s3");
     expect(await requests.request(h)).toEqual({ ok: false, reason: "not_needed" });
-    expect(await requests.deleteWith(h, again)).toMatchObject({ ok: true, result: [true, value] });
+    const [, ...begun] = value.split(" ");
+    const wentOn = [new Date(until.getTime() - 60_000).toISOString(), ...begun].join(" ");
+    expect(await requests.deleteWith(h, again)).toMatchObject({ ok: true, result: [true, wentOn] });
     after(60);
     signIn("s4");
     expect(await requests.deleteWith(h, again)).toEqual({ ok: false, reason: "none" });

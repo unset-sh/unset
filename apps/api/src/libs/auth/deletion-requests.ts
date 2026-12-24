@@ -20,7 +20,7 @@ import {
 import { type Did, parseDid } from "../../shared/identity/index.ts";
 import type { SendMail } from "../../modules/security/confirmation/contracts.ts";
 import { type Auth, deletionRequestKey, FIRST_PASSKEY_SIGN_IN_S, readSession } from "./better-auth.ts";
-import { actionGate } from "./confirmations.ts";
+import { actionGate, type MethodChanges } from "./confirmations.ts";
 
 const MAIL_DEADLINE_MS = 10_000;
 
@@ -39,6 +39,11 @@ export type DeletionRequestOptions = {
    * that no longer holds.
    */
   readonly alone: <T>(userId: string, work: (lost: AbortSignal) => Promise<T>) => Promise<T>;
+  /**
+   * Runs `work` while none of `userId`'s ways to confirm changes (`FactorChanges.alone`): for a few statements only,
+   * never while the member's own server is asked. Where it comes among the locks: libs/postgres/lock.ts.
+   */
+  readonly aloneWithWays: MethodChanges;
   /** Whether `did`'s account is erased or being erased (erased-members.ts). */
   readonly leaving: (did: Did) => Promise<boolean>;
   readonly now?: () => Date;
@@ -53,7 +58,7 @@ const valueOf = (at: Date) => `${at.toISOString()} ${crypto.randomUUID()}`;
 export const NEVER = new Date("9999-12-31T00:00:00Z");
 
 /**
- * A row after `commit`: the request's time and id, `begun`, when, and how it is now. That is the ways to confirm the
+ * A row after `commit`: the request's time, or that of the last try a sign-in let go on (`goOn`), its id, `begun`, when, and how it is now. That is the ways to confirm the
  * member had (`waysOf`) when it began with the request, `confirmed` when it takes a confirmation to go on, and `asked`
  * when the time and id are of a new request, made since because they cannot confirm.
  */
@@ -68,6 +73,7 @@ type Kept = {
   readonly begun: { readonly at: Date; readonly ways: string | null } | null;
 };
 
+// The parts go by their place. Whatever needs one more gives them names first, as JSON.
 const keptOf = (row: Row): Kept => {
   const [at = "", id = at, state, begunAt = at, how = CONFIRMED] = row.value.split(" ");
   const requestedAt = new Date(at);
@@ -87,7 +93,16 @@ const when = (at: Date) => `${at.toISOString().slice(0, 16).replace("T", " ")} U
 
 export function createDeletionRequests(
   auth: Auth,
-  { announce, sendMail, mailFailed, warningOwed, alone, leaving, now = () => new Date() }: DeletionRequestOptions,
+  {
+    announce,
+    sendMail,
+    mailFailed,
+    warningOwed,
+    alone,
+    aloneWithWays,
+    leaving,
+    now = () => new Date(),
+  }: DeletionRequestOptions,
 ): DeletionRequestsPort & {
   /**
    * Sends the warning of the request `userId` still has waiting once more; `failed` when nothing was sent, so it can be
@@ -142,6 +157,8 @@ export function createDeletionRequests(
     return (await adapter.deleteMany({ model: "verification", where: exactly(userId, row) })) > 0;
   }
 
+  const hasBegun = async (userId: string) => (read(await pending(userId))?.begun ?? null) !== null;
+
   /** Keeps `row` for a member who has none; false when there is one. A lapsed one goes first, as it holds the name. */
   async function keep(userId: string, row: { readonly value: string; readonly expiresAt: Date }): Promise<boolean> {
     const context = await auth.$context;
@@ -191,8 +208,25 @@ export function createDeletionRequests(
     // One that goes on has used its request already.
     if (keptOf(row).request === null) return { request: row.value };
     const [at = "", id = at] = row.value.split(" ");
-    const value = begunValue(`${at} ${id}`, now(), await waysOf(userId));
-    return (await replace(userId, row, value)) ? { request: value } : null;
+    return aloneWithWays(userId, async () => {
+      const value = begunValue(`${at} ${id}`, now(), await waysOf(userId));
+      return (await replace(userId, row, value)) ? { request: value } : null;
+    });
+  }
+
+  /**
+   * Lets a deletion that has begun go on after a sign-in alone. While no way to confirm can change, it decides whether
+   * that is enough and writes down, as the row's time, that this try goes on: a change made after that comes too
+   * late for this try, one before it is seen. The row as it is then, or why not.
+   */
+  async function goOn(found: Found, row: Row, { id, begun }: Kept): Promise<Row | "none" | "sign_in_again"> {
+    const userId = found.user.id;
+    return aloneWithWays(userId, async () => {
+      if (begun === null || begun.ways === null || (await signInUntil(userId, begun)) === null) return "none";
+      if (!signedInLately(found)) return "sign_in_again";
+      const value = begunValue(`${now().toISOString()} ${id}`, begun.at, begun.ways);
+      return (await replace(userId, row, value)) ? { value, expiresAt: NEVER } : "none";
+    });
   }
 
   /** The same for a deletion the member confirmed, which needs no request and uses up one that waits. */
@@ -320,14 +354,21 @@ export function createDeletionRequests(
         const row = await pending(userId);
         const kept = read(row);
         if (row === null || kept === null) return { ok: false, reason: "none" } as const;
+        let used = row;
         if (kept.request === null) {
-          // One that has begun lets nobody through but for as long as this says.
-          if ((await signInUntil(userId, kept.begun)) === null) return { ok: false, reason: "none" } as const;
+          const going = await goOn(found, row, kept);
+          if (typeof going === "string") return { ok: false, reason: going } as const;
+          used = going;
         } else if (now().getTime() < kept.request.deletableFrom.getTime()) {
           return { ok: false, reason: "waiting" } as const;
-        }
-        if (!signedInLately(found)) return { ok: false, reason: "sign_in_again" } as const;
-        const claim = { begun: kept.begun !== null, request: row.value, lost, commit: () => commit(userId, row) };
+        } else if (!signedInLately(found)) return { ok: false, reason: "sign_in_again" } as const;
+        const claim = {
+          begun: kept.begun !== null,
+          begunSince: () => hasBegun(userId),
+          request: used.value,
+          lost,
+          commit: () => commit(userId, used),
+        };
         return { ok: true, email: emailOf(found), result: await work(claim) } as const;
       });
     },
@@ -336,8 +377,11 @@ export function createDeletionRequests(
       const found = await sessionOf(headers);
       if (found === null) return "no_session";
       const userId = found.user.id;
-      const begun = (read(await pending(userId))?.begun ?? null) !== null;
-      return { begun, commit: () => commitConfirmed(userId) };
+      return {
+        begun: await hasBegun(userId),
+        begunSince: () => hasBegun(userId),
+        commit: () => commitConfirmed(userId),
+      };
     },
 
     async tellDeleted(email, finished) {

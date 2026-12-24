@@ -21,6 +21,7 @@ const LABEL = `sh.unset.test=${PROJECT}`;
 const COLLECTION = "sh.unset.graph.follow";
 const FULL = 2; // https://sqlite.org/pragma.html#pragma_synchronous
 const secrets = mkdtempSync(join(tmpdir(), "unset-atproto-"));
+const stack = await Bun.file(join(import.meta.dir, "compose.yaml")).text();
 // `extends` reads all of staging's file, so each setting it requires needs some value, used here or not.
 const staging = await Bun.file(join(import.meta.dir, "../../environments/staging/compose.coolify.yaml")).text();
 const required = [...staging.matchAll(/\$\{([A-Z_]+):\?/g)].map(([, name]) => [name, "unused"]);
@@ -188,18 +189,14 @@ const sqliteMode = (step: "watch" | "read") =>
 const SQLITE_MODE = await Bun.file(join(import.meta.dir, "sqlite-mode.ts")).text();
 
 beforeAll(() => {
-  const files = {
+  const known: Record<string, string> = {
     "pds-admin-password": adminPassword.pds,
-    "pds-jwt-secret": newSecret(),
-    "pds-plc-rotation-key": newSecret(),
-    "pg-backend-auth-password": newSecret(),
-    "pg-backend-password": newSecret(),
-    "pg-door-password": newSecret(),
-    "pg-indexer-password": newSecret(),
-    "pg-migrator-password": newSecret(),
     "tap-admin-password": adminPassword.tap,
   };
-  for (const [name, value] of Object.entries(files)) {
+  // Every secret the stack names, so one that staging's migrations or services come to need has a file here too.
+  const files = [...stack.matchAll(/\$\{ATPROTO_SECRETS_DIR[^}]*\}\/([a-z0-9-]+)"/g)].map(([, name = ""]) => name);
+  for (const name of files) {
+    const value = known[name] ?? newSecret();
     // Tap's ends as a Windows editor saves it, so Tap, its health check and the indexer must read it alike.
     writeFileSync(join(secrets, name), `${value}${name === "tap-admin-password" ? "\r\n" : "\n"}`);
     chmodSync(join(secrets, name), 0o644); // each container reads it as its own user

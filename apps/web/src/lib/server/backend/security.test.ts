@@ -460,15 +460,20 @@ describe("backend security", () => {
       ok: false,
       code: "security.passkey_required",
     });
-    for (const records of [undefined, "delete", "keep"] as const) {
+    for (const [query, sent] of [
+      [undefined, ""],
+      [{ records: "delete" }, "?records=delete"],
+      [{ records: "keep", begun: "yes" }, "?records=keep&begun=yes"],
+      [{ begun: "no" }, "?begun=no"],
+    ] as const) {
       const deleted = over(204);
-      expect(await deleted.accounts.deleteAccount(TOKEN, signal, records)).toEqual({
+      expect(await deleted.accounts.deleteAccount(TOKEN, signal, query)).toEqual({
         ok: true,
         finished: true,
         recordsLeft: false,
       });
       expect(deleted.seen[0]).toMatchObject({
-        url: `http://backend.internal:3000/me/account${records === undefined ? "" : `?records=${records}`}`,
+        url: `http://backend.internal:3000/me/account${sent}`,
         method: "DELETE",
         body: undefined,
         signal,

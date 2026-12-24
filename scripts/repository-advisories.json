@@ -205,7 +205,7 @@
     },
     {
       "repository": "restic/restic",
-      "image": "restic/restic"
+      "image": "ghcr.io/restic/restic"
     }
   ],
   "elsewhere": [

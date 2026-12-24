@@ -61,6 +61,8 @@
         "src/libs/auth/cli-config.ts",
         // scripts/egress-socket-check.sh runs it on Linux in a container.
         "src/libs/egress/test-socket.ts",
+        // Started by apps/web/e2e/built-web/passkeys.e2e.ts.
+        "src/wiring/test-factor-member.ts",
       ],
     },
     "apps/chat": {

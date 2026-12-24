@@ -6,7 +6,7 @@ import { closed } from "../../shared/http/schema.ts";
 /**
  * No session (401); the origin gate, a denial, a session older than a day, no passkey confirmed in the last five
  * minutes, or a PDS that does not let this sign-in delete the records there (403); no decision, records on the member's PDS that could not all be deleted, or an erasure that did
- * not finish (503), each of which may be tried again.
+ * not finish (503); each but a deletion that is not as the caller said (409) of which may be tried again.
  */
 export const DeleteRefused = {
   401: Problem(401, ["no_session", "session_ended"]),
@@ -18,6 +18,7 @@ export const DeleteRefused = {
     "deletion_waiting",
     "records_refused",
   ]),
+  409: Problem(409, ["deletion_changed"]),
   503: Problem(503, ["authorization_unavailable", "failed", "records_failed"]),
 } as const;
 

@@ -293,7 +293,7 @@ export function createAuth(options: AuthOptions) {
         registration: { extensions: registrationExtensions, supportedAlgorithmIDs: PASSKEY_ALGORITHMS },
         authentication: {
           // Runs once the assertion verified, before the plugin would sign in. The credential must be the caller's
-          // own (the plugin checks only that it exists); then the assertion is kept against the caller's session.
+          // own (the plugin checks only that it exists). passkeys.ts then keeps the confirmation, once.
           afterVerification: async ({ ctx, verification }) => {
             const current = await getSessionFromCtx(ctx);
             if (current === null)
@@ -305,11 +305,6 @@ export function createAuth(options: AuthOptions) {
             if (used?.userId !== current.user.id) {
               throw new APIError("FORBIDDEN", { message: "Not the caller's passkey", code: "PASSKEY_NOT_OWNED" });
             }
-            await keepVerification(ctx.context.internalAdapter, {
-              identifier: stepUpKey(current.session.id),
-              value: confirmedBy(current.user.id, "passkey"),
-              expiresAt: new Date(Date.now() + STEP_UP_S * 1000),
-            });
           },
         },
       }),
