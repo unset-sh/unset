@@ -3,7 +3,7 @@
 import { describe, expect, test } from "bun:test";
 import type { Did } from "../../shared/identity/index.ts";
 import { createGraph, type Graph, type GraphPorts } from "./graph.ts";
-import { A, B, inboxOf, world } from "./test-world.ts";
+import { A, B, inboxOf, underWay, world } from "./test-world.ts";
 
 type World = ReturnType<typeof world>;
 const FOLLOW = "sh.unset.graph.follow";
@@ -187,7 +187,7 @@ describe.each([
     expect(listed(w, A, "friends")).toEqual([]);
     expect(listed(w, B, "friends")).toEqual([]);
     expect(w.own.get(`${B} ${FRIEND} ${A}`)).not.toMatchObject({ state: "accepted" });
-    expect([...w.own.keys()].filter((key) => key.startsWith(`${A} sh.unset.graph.delivery`))).toEqual([]);
+    expect(underWay(w.own, A)).toEqual([]);
   }
 
   /** A yes of A's to B that the graph job has to finish. */

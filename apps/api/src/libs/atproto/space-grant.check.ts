@@ -11,6 +11,8 @@ import { PAGE_COLLECTION } from "../../shared/documents/visibility.ts";
 import { AUDIENCE_SPACES } from "../../shared/records/audience.ts";
 import type { Did } from "../../shared/identity/index.ts";
 import type { Logger } from "../../shared/log/index.ts";
+import { createGraph } from "../../modules/graph/graph.ts";
+import { world } from "../../modules/graph/test-world.ts";
 import { agentOf, newAccount, type TestAccount } from "./accounts.check.ts";
 import { agree, issuer, toPds } from "./browser-sign-in.check.ts";
 import { didDocument } from "./identity.fake.ts";
@@ -29,10 +31,12 @@ import {
   createMemberRecordsCleanup,
   createPrivateRecords,
   createSpaceCardRepo,
+  newRecordKey,
 } from "./pds/space-repo.ts";
 import { context } from "./pds/space-client.ts";
 
 const REDIRECT = "http://127.0.0.1:8080/auth/callback";
+type Graph = ReturnType<typeof createGraph>;
 const KEY = "3jzfcijpj2z2a";
 const FENCE_COLLECTION = "sh.unset.fence";
 const TYPES = [PRIVATE_SPACE, ...Object.values(AUDIENCE_SPACES)] as const;
@@ -544,6 +548,46 @@ describe("deleting what a member wrote, with the grant a sign-in gives", () => {
         for (const collection of stays) await written(m.did, collection, own);
         expect(await cleaned(m)).toEqual({ left: stays.length });
         expect(await held(m.did, own)).toEqual(stays.map((collection) => `${collection}/${KEY}`).sort());
+      },
+      SLOW,
+    );
+
+    test.each([
+      ["was accepted", (graph: Graph, me: Did, other: Did) => graph.answer(me, other, true)],
+      ["was declined", (graph: Graph, me: Did, other: Did) => graph.answer(me, other, false)],
+      [
+        "ended",
+        async (graph: Graph, me: Did, other: Did) => {
+          expect(await graph.answer(me, other, true)).toMatchObject({ ok: true });
+          return graph.end(me, other, "friend");
+        },
+      ],
+    ] as const)(
+      "in another person's inbox, where what says that a friendship %s goes all the same",
+      async (_what, act) => {
+        const m = await signedIn(SCOPE);
+        const { did: other } = await newAccount();
+        // The member's own records and what they leave in the inbox are on their server; the other person's are in memory.
+        const w = world();
+        w.localMembers.add(m.did).add(other);
+        const graph = createGraph({
+          ...w.ports,
+          newKey: newRecordKey,
+          foreign: createForeignSpaceWrites(m.pdsCall),
+          own: createFencedRecords(m.pdsCall),
+        });
+        const inbox = inboxOf(other);
+        w.spaces.set(`${inboxOf(m.did)} ${other} sh.unset.graph.friendRequest self`, {
+          $type: "sh.unset.graph.friendRequest",
+          subject: m.did,
+          createdAt: AT,
+          requestId: KEY,
+        });
+        expect(await act(graph, m.did, other)).toMatchObject({ ok: true });
+        expect((await held(m.did, inbox)).filter((at) => at.startsWith(NOTICE)).length).toBeGreaterThan(0);
+        await written(m.did, "com.example.note", inbox);
+        expect(await cleaned(m)).toEqual({ left: 1 });
+        expect(await held(m.did, inbox)).toEqual([expect.stringMatching(/^com\.example\.note\//)]);
       },
       SLOW,
     );

@@ -188,6 +188,22 @@ export function createFriendships({
   }
 
   /**
+   * Takes delivery `key` to `other` out of the journal, and keeps whose inbox its notice went to. It was the only record of
+   * the notice's key, which is needed to delete it with what unset saved, also where another app left something in the same
+   * inbox (../account/erasure.ts). A yes that is given up may have been sent too, its answer lost. An open private space
+   * takes deletes alone: what would let someone in goes all the same.
+   */
+  async function deliveryOver(me: Did, other: Did, key: string, createdAt: string) {
+    const kept = await own.put(me, DELIVERY, key, {
+      $type: DELIVERY,
+      subject: other,
+      kind: "friend-notice",
+      createdAt,
+    });
+    return kept.ok || kept.failure !== "failed" ? kept : own.remove(me, DELIVERY, key);
+  }
+
+  /**
    * Tells `did` what `job` says of the requests it names, in the records other apps read. `notice` when it names none, or
    * those records are off: then a notice says it. `contradicted`: another response of the member's lies in the place of
    * this yes, or `did` withdrew the request. `unknown`: one of the two cannot be read now. It is looked at anew each
@@ -239,7 +255,7 @@ export function createFriendships({
     if (!kept.ok) return fail(kept.failure);
     const over = noted === undefined ? OK : await endFriend(me, did, noted);
     if (!over.ok) return over;
-    const removed = await own.remove(me, DELIVERY, key);
+    const removed = await deliveryOver(me, did, key, at);
     return fail(removed.ok ? "failed" : removed.failure);
   }
 
@@ -284,7 +300,7 @@ export function createFriendships({
           !sameAttempt(job.value, requestId)
         )
           continue;
-        const removed = await own.remove(me, DELIVERY, job.rkey);
+        const removed = await deliveryOver(me, did, job.rkey, at);
         if (!removed.ok) return { local: fail(removed.failure), delivered: false };
       }
     }
@@ -330,7 +346,7 @@ export function createFriendships({
         (field(current, "state") === "ended" && sameAttempt(current, requestId)) ||
         (held.value !== null && !sameAttempt(current, requestId) && field(current, "state") === "accepted")
       ) {
-        const removed = await own.remove(me, DELIVERY, key);
+        const removed = await deliveryOver(me, did, key, at);
         return { local: removed.ok ? OK : fail(removed.failure), delivered: false };
       }
       if (held.value !== null && !sameAttempt(current, requestId)) {
@@ -343,7 +359,7 @@ export function createFriendships({
               : undefined
             : await canonicalPending(me, did, current);
         if (candidate !== requestId) {
-          const removed = await own.remove(me, DELIVERY, key);
+          const removed = await deliveryOver(me, did, key, at);
           return { local: removed.ok ? OK : fail(removed.failure), delivered: false };
         }
       }
@@ -394,7 +410,7 @@ export function createFriendships({
     }
     // The journal is all that says that the request's notice is still there.
     if (!untold) return { local: OK, delivered: false };
-    const removed = await own.remove(me, DELIVERY, key);
+    const removed = await deliveryOver(me, did, key, at);
     if (!removed.ok) return { local: fail(removed.failure), delivered: false };
     if (kind === "friend-accepted") await tell(did, "friend_accepted", me, acceptanceEvent(me, did, requestId));
     return { local: OK, delivered: true };
@@ -903,7 +919,7 @@ export function createFriendships({
     if (!job.ok) return job;
     const said = await settle(me, job.key, job.value);
     if (!said.ok) return said;
-    const over = await own.remove(me, DELIVERY, approval.rkey);
+    const over = await deliveryOver(me, other, approval.rkey, now());
     return over.ok ? OK : fail(over.failure);
   }
 

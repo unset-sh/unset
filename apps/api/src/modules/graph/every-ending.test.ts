@@ -3,7 +3,7 @@
 import { describe, expect, test } from "bun:test";
 import type { Did } from "../../shared/identity/index.ts";
 import { createGraph } from "./graph.ts";
-import { A, B, C, inboxOf, world } from "./test-world.ts";
+import { A, B, C, inboxOf, underWay, world } from "./test-world.ts";
 import { ANSWER, BLOCK, DELIVERY, FOLLOW, FRIEND, NOTICE, type Failure } from "./types.ts";
 
 type World = ReturnType<typeof world>;
@@ -372,6 +372,18 @@ describe("a friendship someone ended with another app, which said so in a notice
     expect(friendsOf(w, B)).toEqual([A]);
   });
 
+  test("lets nobody back in where the member's own app took them off, and the notice cannot be read yet", async () => {
+    const w = await close();
+    await endedBy(w, B, A);
+    w.list(A, "sh.unset.space.friends").delete(B);
+    const back = unread(w, A, B);
+    await w.graph.reconcile(A);
+    expect(friendsOf(w, A)).toEqual([]);
+    back();
+    await visits(w);
+    expect(record(w, A, FRIEND, B)).toMatchObject({ state: "ended" });
+  });
+
   test.each([
     [A, B],
     [B, A],
@@ -390,5 +402,66 @@ describe("a friendship someone ended with another app, which said so in a notice
       await w.graph.reconcile(one);
       expect(friendsOf(w, one)).toEqual([two]);
     }
+  });
+});
+
+describe("whose inbox holds a friendship notice stays with the member's own records, by the notice's key", () => {
+  /** The keys of the notices `me` left for `other`, and of the deliveries that name `other`. */
+  const keys = (w: World, me: Did, other: Did) => {
+    const [notices, deliveries] = [`${inboxOf(other)} ${me} ${NOTICE} `, `${me} ${DELIVERY} `];
+    const after = (start: string) => (key: string) => (key.startsWith(start) ? [key.slice(start.length)] : []);
+    const named = [...w.own].filter(([, value]) => (value as { subject?: string }).subject === other);
+    return {
+      left: [...w.spaces.keys()].flatMap(after(notices)).toSorted(),
+      kept: named.flatMap(([key]) => after(deliveries)(key)).toSorted(),
+    };
+  };
+
+  test.each([
+    ["friend-accepted", (w: World) => w.graph.answer(A, B, true)],
+    ["friend-declined", (w: World) => w.graph.answer(A, B, false)],
+    [
+      "friend-ended",
+      async (w: World) => {
+        await w.graph.answer(A, B, true);
+        return w.graph.end(A, B, "friend");
+      },
+    ],
+  ] as const)("%s", async (kind, act) => {
+    const w = world();
+    await w.graph.ask(B, A, "friend");
+    expect(await act(w)).toMatchObject({ ok: true });
+    await visits(w);
+    const { left, kept } = keys(w, A, B);
+    expect(told(w, A, B)).toContain(kind);
+    expect(kept).toEqual(expect.arrayContaining(left));
+    // It has nothing left to do: a visit sends nothing again, and nothing else is kept with it.
+    expect(underWay(w.own, A)).toEqual([]);
+    for (const key of kept) {
+      const value = record(w, A, DELIVERY, key) as object;
+      expect(Object.keys(value).toSorted()).toEqual(["$type", "createdAt", "kind", "subject"]);
+    }
+  });
+
+  test("a yes that was sent, its answer lost, and is taken back", async () => {
+    const w = world();
+    await w.graph.ask(B, A, "friend");
+    const put = w.ports.foreign.put;
+    const graph = createGraph({
+      ...w.ports,
+      foreign: {
+        ...w.ports.foreign,
+        put: async (...asked) => {
+          await put(...asked);
+          return { ok: false, failure: "pds_unreachable" };
+        },
+      },
+    });
+    await graph.answer(A, B, true);
+    await w.graph.end(A, B, "friend");
+    await visits(w);
+    const { left, kept } = keys(w, A, B);
+    expect(left).toHaveLength(2);
+    expect(kept).toEqual(left);
   });
 });

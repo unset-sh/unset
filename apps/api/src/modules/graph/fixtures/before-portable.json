@@ -93,13 +93,19 @@
       "own.put [\"did:plc:bbbbbbbbbbbbbbbbbbbbbbbb\",\"sh.unset.graph.answer\",\"friend:did:plc:aaaaaaaaaaaaaaaaaaaaaaaa\",{\"$type\":\"sh.unset.graph.answer\",\"subject\":\"did:plc:aaaaaaaaaaaaaaaaaaaaaaaa\",\"kind\":\"friend\",\"answer\":\"approved\",\"createdAt\":\"2026-12-02T00:00:04Z\",\"requestId\":\"k0\"}]",
       "own.put [\"did:plc:bbbbbbbbbbbbbbbbbbbbbbbb\",\"sh.unset.graph.answer\",\"friend:did:plc:aaaaaaaaaaaaaaaaaaaaaaaa\",{\"$type\":\"sh.unset.graph.answer\",\"subject\":\"did:plc:aaaaaaaaaaaaaaaaaaaaaaaa\",\"kind\":\"friend\",\"answer\":\"approved\",\"createdAt\":\"2026-12-02T00:00:04Z\",\"requestId\":\"k0\"}]",
       "own.put [\"did:plc:bbbbbbbbbbbbbbbbbbbbbbbb\",\"sh.unset.graph.delivery\",\"k1\",{\"$type\":\"sh.unset.graph.delivery\",\"subject\":\"did:plc:aaaaaaaaaaaaaaaaaaaaaaaa\",\"kind\":\"friend-accepted\",\"createdAt\":\"2026-12-02T00:00:04Z\",\"requestId\":\"k0\",\"responseTo\":\"k0\",\"peerRequestId\":\"k0\"}]",
+      "own.put [\"did:plc:bbbbbbbbbbbbbbbbbbbbbbbb\",\"sh.unset.graph.delivery\",\"k1\",{\"$type\":\"sh.unset.graph.delivery\",\"subject\":\"did:plc:aaaaaaaaaaaaaaaaaaaaaaaa\",\"kind\":\"friend-notice\",\"createdAt\":\"2026-12-02T00:00:04Z\"}]",
       "own.put [\"did:plc:bbbbbbbbbbbbbbbbbbbbbbbb\",\"sh.unset.graph.friend\",\"did:plc:aaaaaaaaaaaaaaaaaaaaaaaa\",{\"$type\":\"sh.unset.graph.friend\",\"subject\":\"did:plc:aaaaaaaaaaaaaaaaaaaaaaaa\",\"state\":\"accepted\",\"createdAt\":\"2026-12-02T00:00:04Z\",\"requestId\":\"k0\",\"peerRequestId\":\"k0\"}]",
-      "own.remove [\"did:plc:bbbbbbbbbbbbbbbbbbbbbbbb\",\"sh.unset.graph.delivery\",\"k1\"]",
       "reader.list [\"did:plc:bbbbbbbbbbbbbbbbbbbbbbbb\",\"at:space/did:plc:bbbbbbbbbbbbbbbbbbbbbbbb/sh.unset.space.inbox/self\",\"did:plc:aaaaaaaaaaaaaaaaaaaaaaaa\",\"sh.unset.graph.notice\"]",
       "reader.read [\"did:plc:bbbbbbbbbbbbbbbbbbbbbbbb\",\"at:space/did:plc:bbbbbbbbbbbbbbbbbbbbbbbb/sh.unset.space.inbox/self\",\"did:plc:aaaaaaaaaaaaaaaaaaaaaaaa\",\"sh.unset.graph.friendRequest\",\"self\",null]"
     ],
     "stored": {
       "told": ["friend_accepted did:plc:bbbbbbbbbbbbbbbbbbbbbbbb -> did:plc:aaaaaaaaaaaaaaaaaaaaaaaa"],
+      "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb sh.unset.graph.delivery k1": {
+        "$type": "sh.unset.graph.delivery",
+        "subject": "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa",
+        "kind": "friend-notice",
+        "createdAt": "2026-12-02T00:00:04Z"
+      },
       "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb sh.unset.graph.answer friend:did:plc:aaaaaaaaaaaaaaaaaaaaaaaa": {
         "$type": "sh.unset.graph.answer",
         "subject": "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa",
@@ -246,9 +252,9 @@
       "own.list [\"did:plc:aaaaaaaaaaaaaaaaaaaaaaaa\",\"sh.unset.graph.delivery\"]",
       "own.list [\"did:plc:aaaaaaaaaaaaaaaaaaaaaaaa\",\"sh.unset.graph.delivery\"]",
       "own.put [\"did:plc:aaaaaaaaaaaaaaaaaaaaaaaa\",\"sh.unset.graph.delivery\",\"k2\",{\"$type\":\"sh.unset.graph.delivery\",\"subject\":\"did:plc:bbbbbbbbbbbbbbbbbbbbbbbb\",\"kind\":\"friend-ended\",\"createdAt\":\"2026-12-02T00:00:09Z\",\"requestId\":\"k0\",\"peerRequestId\":\"k0\"}]",
+      "own.put [\"did:plc:aaaaaaaaaaaaaaaaaaaaaaaa\",\"sh.unset.graph.delivery\",\"k2\",{\"$type\":\"sh.unset.graph.delivery\",\"subject\":\"did:plc:bbbbbbbbbbbbbbbbbbbbbbbb\",\"kind\":\"friend-notice\",\"createdAt\":\"2026-12-02T00:00:09Z\"}]",
       "own.put [\"did:plc:aaaaaaaaaaaaaaaaaaaaaaaa\",\"sh.unset.graph.friend\",\"did:plc:bbbbbbbbbbbbbbbbbbbbbbbb\",{\"$type\":\"sh.unset.graph.friend\",\"subject\":\"did:plc:bbbbbbbbbbbbbbbbbbbbbbbb\",\"state\":\"ended\",\"createdAt\":\"2026-12-02T00:00:09Z\",\"requestId\":\"k0\"}]",
       "own.refuseLate [\"did:plc:aaaaaaaaaaaaaaaaaaaaaaaa\"]",
-      "own.remove [\"did:plc:aaaaaaaaaaaaaaaaaaaaaaaa\",\"sh.unset.graph.delivery\",\"k2\"]",
       "reader.read [\"did:plc:aaaaaaaaaaaaaaaaaaaaaaaa\",\"at:space/did:plc:aaaaaaaaaaaaaaaaaaaaaaaa/sh.unset.space.inbox/self\",\"did:plc:bbbbbbbbbbbbbbbbbbbbbbbb\",\"sh.unset.graph.friendRequest\",\"self\",null]"
     ],
     "stored": {
@@ -260,6 +266,12 @@
         "requestId": "k0"
       },
       "at:space/did:plc:bbbbbbbbbbbbbbbbbbbbbbbb/sh.unset.space.inbox/self did:plc:aaaaaaaaaaaaaaaaaaaaaaaa sh.unset.graph.friendRequest self": null,
+      "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa sh.unset.graph.delivery k2": {
+        "$type": "sh.unset.graph.delivery",
+        "subject": "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb",
+        "kind": "friend-notice",
+        "createdAt": "2026-12-02T00:00:09Z"
+      },
       "at:space/did:plc:bbbbbbbbbbbbbbbbbbbbbbbb/sh.unset.space.inbox/self did:plc:aaaaaaaaaaaaaaaaaaaaaaaa sh.unset.graph.notice k2": {
         "$type": "sh.unset.graph.notice",
         "subject": "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb",
@@ -510,7 +522,7 @@
       "own.put [\"did:plc:bbbbbbbbbbbbbbbbbbbbbbbb\",\"sh.unset.graph.answer\",\"friend:did:plc:aaaaaaaaaaaaaaaaaaaaaaaa\",{\"$type\":\"sh.unset.graph.answer\",\"subject\":\"did:plc:aaaaaaaaaaaaaaaaaaaaaaaa\",\"kind\":\"friend\",\"answer\":\"denied\",\"createdAt\":\"2026-12-02T00:00:21Z\",\"requestId\":\"k3\"}]",
       "own.put [\"did:plc:bbbbbbbbbbbbbbbbbbbbbbbb\",\"sh.unset.graph.answer\",\"friend:did:plc:aaaaaaaaaaaaaaaaaaaaaaaa\",{\"$type\":\"sh.unset.graph.answer\",\"subject\":\"did:plc:aaaaaaaaaaaaaaaaaaaaaaaa\",\"kind\":\"friend\",\"answer\":\"denied\",\"createdAt\":\"2026-12-02T00:00:21Z\",\"requestId\":\"k3\"}]",
       "own.put [\"did:plc:bbbbbbbbbbbbbbbbbbbbbbbb\",\"sh.unset.graph.delivery\",\"k5\",{\"$type\":\"sh.unset.graph.delivery\",\"subject\":\"did:plc:aaaaaaaaaaaaaaaaaaaaaaaa\",\"kind\":\"friend-declined\",\"createdAt\":\"2026-12-02T00:00:21Z\",\"requestId\":\"k3\",\"responseTo\":\"k3\",\"peerRequestId\":\"k3\"}]",
-      "own.remove [\"did:plc:bbbbbbbbbbbbbbbbbbbbbbbb\",\"sh.unset.graph.delivery\",\"k5\"]",
+      "own.put [\"did:plc:bbbbbbbbbbbbbbbbbbbbbbbb\",\"sh.unset.graph.delivery\",\"k5\",{\"$type\":\"sh.unset.graph.delivery\",\"subject\":\"did:plc:aaaaaaaaaaaaaaaaaaaaaaaa\",\"kind\":\"friend-notice\",\"createdAt\":\"2026-12-02T00:00:21Z\"}]",
       "reader.list [\"did:plc:bbbbbbbbbbbbbbbbbbbbbbbb\",\"at:space/did:plc:bbbbbbbbbbbbbbbbbbbbbbbb/sh.unset.space.inbox/self\",\"did:plc:aaaaaaaaaaaaaaaaaaaaaaaa\",\"sh.unset.graph.notice\"]",
       "reader.read [\"did:plc:bbbbbbbbbbbbbbbbbbbbbbbb\",\"at:space/did:plc:bbbbbbbbbbbbbbbbbbbbbbbb/sh.unset.space.inbox/self\",\"did:plc:aaaaaaaaaaaaaaaaaaaaaaaa\",\"sh.unset.graph.friendRequest\",\"self\",null]"
     ],
@@ -527,6 +539,12 @@
         "friend_accepted did:plc:bbbbbbbbbbbbbbbbbbbbbbbb -> did:plc:aaaaaaaaaaaaaaaaaaaaaaaa",
         "friend_request did:plc:bbbbbbbbbbbbbbbbbbbbbbbb -> did:plc:aaaaaaaaaaaaaaaaaaaaaaaa"
       ],
+      "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb sh.unset.graph.delivery k5": {
+        "$type": "sh.unset.graph.delivery",
+        "subject": "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa",
+        "kind": "friend-notice",
+        "createdAt": "2026-12-02T00:00:21Z"
+      },
       "at:space/did:plc:aaaaaaaaaaaaaaaaaaaaaaaa/sh.unset.space.inbox/self did:plc:bbbbbbbbbbbbbbbbbbbbbbbb sh.unset.graph.notice k5": {
         "$type": "sh.unset.graph.notice",
         "subject": "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa",
@@ -667,11 +685,17 @@
       "own.put [\"did:plc:bbbbbbbbbbbbbbbbbbbbbbbb\",\"sh.unset.graph.answer\",\"friend:did:plc:cccccccccccccccccccccccc\",{\"$type\":\"sh.unset.graph.answer\",\"subject\":\"did:plc:cccccccccccccccccccccccc\",\"kind\":\"friend\",\"answer\":\"denied\",\"createdAt\":\"2026-12-02T00:00:32Z\"}]",
       "own.put [\"did:plc:bbbbbbbbbbbbbbbbbbbbbbbb\",\"sh.unset.graph.answer\",\"friend:did:plc:cccccccccccccccccccccccc\",{\"$type\":\"sh.unset.graph.answer\",\"subject\":\"did:plc:cccccccccccccccccccccccc\",\"kind\":\"friend\",\"answer\":\"denied\",\"createdAt\":\"2026-12-02T00:00:32Z\"}]",
       "own.put [\"did:plc:bbbbbbbbbbbbbbbbbbbbbbbb\",\"sh.unset.graph.delivery\",\"k6\",{\"$type\":\"sh.unset.graph.delivery\",\"subject\":\"did:plc:cccccccccccccccccccccccc\",\"kind\":\"friend-declined\",\"createdAt\":\"2026-12-02T00:00:32Z\"}]",
-      "own.remove [\"did:plc:bbbbbbbbbbbbbbbbbbbbbbbb\",\"sh.unset.graph.delivery\",\"k6\"]",
+      "own.put [\"did:plc:bbbbbbbbbbbbbbbbbbbbbbbb\",\"sh.unset.graph.delivery\",\"k6\",{\"$type\":\"sh.unset.graph.delivery\",\"subject\":\"did:plc:cccccccccccccccccccccccc\",\"kind\":\"friend-notice\",\"createdAt\":\"2026-12-02T00:00:32Z\"}]",
       "reader.list [\"did:plc:bbbbbbbbbbbbbbbbbbbbbbbb\",\"at:space/did:plc:bbbbbbbbbbbbbbbbbbbbbbbb/sh.unset.space.inbox/self\",\"did:plc:cccccccccccccccccccccccc\",\"sh.unset.graph.notice\"]",
       "reader.read [\"did:plc:bbbbbbbbbbbbbbbbbbbbbbbb\",\"at:space/did:plc:bbbbbbbbbbbbbbbbbbbbbbbb/sh.unset.space.inbox/self\",\"did:plc:cccccccccccccccccccccccc\",\"sh.unset.graph.friendRequest\",\"self\",null]"
     ],
     "stored": {
+      "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb sh.unset.graph.delivery k6": {
+        "$type": "sh.unset.graph.delivery",
+        "subject": "did:plc:cccccccccccccccccccccccc",
+        "kind": "friend-notice",
+        "createdAt": "2026-12-02T00:00:32Z"
+      },
       "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb sh.unset.graph.answer friend:did:plc:cccccccccccccccccccccccc": {
         "$type": "sh.unset.graph.answer",
         "subject": "did:plc:cccccccccccccccccccccccc",

@@ -3,6 +3,7 @@ import { recordCid } from "@unset-sh/lexicons";
 import type { Did } from "../../shared/identity/index.ts";
 import { type AccessEnded, type Closing, type Ended, GIVES_UP, type LeftAdmission, TO_TELL } from "./contracts.ts";
 import { createGraph, type GraphPorts, INBOX } from "./graph.ts";
+import { DELIVERY, isUnfinished } from "./types.ts";
 
 export const A = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
 export const B = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb" as Did;
@@ -293,3 +294,7 @@ export const inPages =
   };
 
 export const inboxOf = (did: Did) => `at:space/${did}/sh.unset.space.inbox/self`;
+
+/** The deliveries of `did`'s that still have something to do: the others only say whose inbox holds a notice. */
+export const underWay = (own: ReadonlyMap<string, unknown>, did: Did): readonly string[] =>
+  [...own].flatMap(([key, value]) => (key.startsWith(`${did} ${DELIVERY} `) && isUnfinished(value) ? [key] : []));

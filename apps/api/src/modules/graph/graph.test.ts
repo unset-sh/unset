@@ -6,7 +6,7 @@ import { changeTime, inChangeTime, untilStopped } from "../../shared/change-time
 import type { Did } from "../../shared/identity/index.ts";
 import { CHOSEN_LIMIT, createGraph, type Graph, type GraphPorts, UNREAD } from "./graph.ts";
 import friendshipFixtures from "./fixtures/friendship-v1.json";
-import { A, B, C, inboxOf, inPages, world } from "./test-world.ts";
+import { A, B, C, inboxOf, inPages, underWay, world } from "./test-world.ts";
 
 /** The friend request `from` left `to`, in the form this run of the cases writes, with its id: the old record or its key. */
 function requestLeft(spaces: ReadonlyMap<string, unknown>, from: Did, to: Did) {
@@ -467,7 +467,7 @@ describe("ending something with somebody whose server is slow", () => {
     await flaky.reconcile(A);
     expect(await flaky.side(A, B, "friend")).toEqual({ ok: true, value: "none" });
     expect([...list(A, "sh.unset.space.friends")]).toEqual([]);
-    expect([...own.keys()].filter((key) => key.startsWith(`${A} sh.unset.graph.delivery`))).toEqual([]);
+    expect(underWay(own, A)).toEqual([]);
     // Both requests are over for the other person too.
     const told = [...spaces].filter(([key]) => key.startsWith(`${inboxOf(B)} ${A} sh.unset.graph.notice`));
     expect(told.map(([, value]) => (value as { requestId: string }).requestId)).toContain("!");
@@ -2366,7 +2366,7 @@ describe("portable friendship lifecycle", () => {
     expect((await graph.end(A, B, "friend")).ok).toBe(true);
     expect(await graph.side(A, B, "friend")).toEqual({ ok: true, value: "none" });
     expect([...list(A, "sh.unset.space.friends")]).toEqual([]);
-    expect([...own.keys()].some((key) => key.startsWith(`${A} sh.unset.graph.delivery `))).toBe(true);
+    expect(underWay(own, A)).not.toEqual([]);
     ports.foreign.put = put;
     ports.foreign.remove = remove;
     // A new graph instance stands in for another client or a restarted worker.
@@ -2375,7 +2375,7 @@ describe("portable friendship lifecycle", () => {
     await restarted.reconcile(B);
     expect(await restarted.side(B, A, "friend")).toEqual({ ok: true, value: "none" });
     expect([...list(B, "sh.unset.space.friends")]).toEqual([]);
-    expect([...own.keys()].some((key) => key.startsWith(`${A} sh.unset.graph.delivery `))).toBe(false);
+    expect(underWay(own, A)).toEqual([]);
   });
 
   test("a delivery left in the journal puts the member on the worker's queue, and a delivered one does not", async () => {
@@ -2630,7 +2630,7 @@ describe("portable friendship lifecycle", () => {
     ports.foreign.put = async () => ({ ok: false, failure: "pds_unreachable" });
     ports.foreign.create = async () => ({ ok: false, failure: "pds_unreachable" });
     await graph.answer(B, A, true);
-    expect([...own.keys()].some((key) => key.startsWith(`${B} sh.unset.graph.delivery `))).toBe(true);
+    expect(underWay(own, B)).not.toEqual([]);
     Object.assign(ports.foreign, working);
     const restarted = createGraph(ports);
     await restarted.reconcile(B);
@@ -3147,7 +3147,7 @@ describe("bringing a relationship up to date from what the other account left", 
     await w.graph.reconcile(B);
     expect(admitted).toEqual([]);
     expect(await w.graph.side(B, A, "friend")).toEqual({ ok: true, value: "none" });
-    expect(w.own.has(`${B} sh.unset.graph.delivery j1`)).toBe(false);
+    expect(underWay(w.own, B)).toEqual([]);
   });
 
   test("a follow ended meanwhile is not made again by the acceptance that was read before", async () => {
@@ -3768,18 +3768,16 @@ describe("a visit to a member whose account is inactive", () => {
       const own = {
         ...kept,
         // An acceptance leaves the journal once it is said.
-        remove: async (...asked: Parameters<typeof kept.remove>) => {
-          if (list(A, FRIENDS).size === 1) inactive.add(A);
-          return kept.remove(...asked);
+        put: async (...asked: Parameters<typeof kept.put>) => {
+          if ((asked[3] as { kind?: unknown }).kind === "friend-notice" && list(A, FRIENDS).size === 1) inactive.add(A);
+          return kept.put(...asked);
         },
       };
       await createGraph({ ...w.ports, own }).reconcile(A);
       expect(list(A, FRIENDS).size).toBe(1);
       await graph.reconcile(A);
       expect(list(A, FRIENDS).size).toBe(1);
-      const left = [...w.own]
-        .filter(([key]) => key.startsWith(`${A} sh.unset.graph.delivery `))
-        .map(([, value]) => value);
+      const left = underWay(w.own, A).map((key) => w.own.get(key));
       expect(left).toHaveLength(1);
       expect(left).toMatchObject([{ kind: "friend-accepted" }]);
     });

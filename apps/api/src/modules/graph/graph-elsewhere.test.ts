@@ -2,7 +2,7 @@
 // other person's in a turn of its own.
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { createGraph, type GraphPorts } from "./graph.ts";
-import { A, B, ELSEWHERE, world } from "./test-world.ts";
+import { A, B, ELSEWHERE, underWay, world } from "./test-world.ts";
 
 beforeAll(() => {
   ELSEWHERE.on = true;
@@ -68,14 +68,14 @@ test.each([true, false])(
 );
 
 test("somebody who does not use unset is told in the turn after that a friendship is over", async () => {
-  const { graph, ports, spaces, localMembers } = world();
+  const { graph, own, spaces, localMembers } = world();
   await graph.ask(B, A, "friend");
   expect(await graph.answer(A, B, true)).toMatchObject({ ok: true });
   localMembers.delete(B);
   spaces.clear();
   expect(await graph.end(A, B, "friend")).toEqual({ ok: true, value: { waiting: false } });
   expect([...spaces.values()]).toMatchObject([{ kind: "friend-ended", subject: B }]);
-  expect(await ports.own.list(A, "sh.unset.graph.delivery")).toEqual({ ok: true, value: [] });
+  expect(underWay(own, A)).toEqual([]);
 });
 
 // A copy of its own: Bun loads a module once for all files of a run, and would leave these cases out.
