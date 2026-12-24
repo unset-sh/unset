@@ -9,5 +9,5 @@ test("every_public_route_is_on_the_reviewed_list", () => {
     .filter(([, access]) => access === "public")
     .map(([route]) => route)
     .sort();
-  expect(declared).toEqual(PUBLIC_ROUTES);
+  expect(declared).toEqual([...PUBLIC_ROUTES]);
 });
