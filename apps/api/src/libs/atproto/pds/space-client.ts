@@ -257,6 +257,9 @@ export const SPACE_POLICIES = {
 export type SpaceType = keyof typeof SPACE_POLICIES;
 export type ListedSpaceType = SpaceType | typeof PLUGIN_SPACE;
 
+/** Whom unset lets into a space of `type`. */
+const policyOf = (type: ListedSpaceType) => (type === PLUGIN_SPACE ? PERSONAL : SPACE_POLICIES[type]);
+
 /** Makes a space of the account's own; its address, as the PDS answers it. A policy may be the group host's own type. */
 export async function createSpace(
   client: Client,
@@ -329,8 +332,8 @@ const UNSAID = { publicRead: false, publicWrite: false, publishPolicy: false, pu
  * something `else`. A field that is not known here counts for nothing: what cannot safely be ignored comes as a policy of
  * another type (policy.js, `normalizePolicy`), and one of those may let in anyone. The owner alone is never too many.
  */
-function widerThanOurs(type: SpaceType, rules: Rules): "read" | "else" | undefined {
-  const ours: Rules = { ...UNSAID, ...SPACE_POLICIES[type] };
+function widerThanOurs(type: ListedSpaceType, rules: Rules): "read" | "else" | undefined {
+  const ours: Rules = { ...UNSAID, ...policyOf(type) };
   if (rules.$type === PERSONAL.$type) return undefined;
   if (rules.$type !== ours.$type || rules.publicRead === true || rules.publishMembers === true) return "read";
   return rules.publishPolicy === true || (rules.publicWrite === true && ours.publicWrite !== true) ? "else" : undefined;
@@ -341,8 +344,8 @@ function widerThanOurs(type: SpaceType, rules: Rules): "read" | "else" | undefin
  * nobody may write to, or a list of apps, which unset is never on, as it does not prove to a space host which app it is
  * (authorizeCredential in @atproto/pds 0.6.0 dist/space-policy/manager.js). Unset leaves such rules as they are.
  */
-export function narrowerThanOurs(type: SpaceType, rules: Rules): boolean {
-  const ours: Rules = SPACE_POLICIES[type];
+export function narrowerThanOurs(type: ListedSpaceType, rules: Rules): boolean {
+  const ours: Rules = policyOf(type);
   if (ours.$type === PERSONAL.$type) return false;
   return (
     rules.$type === PERSONAL.$type ||
@@ -364,8 +367,8 @@ async function rulesOf(client: Client, space: string): Promise<Rules> {
  * Takes back what `found` lets others do, and keeps whom it keeps out: an update replaces the policy whole, and one of the
  * same type leaves the list of people as it is. Whether that is so then, as the host says when asked again.
  */
-async function narrow(client: Client, space: string, type: SpaceType, found: Rules): Promise<boolean> {
-  const ours: Rules = SPACE_POLICIES[type];
+async function narrow(client: Client, space: string, type: ListedSpaceType, found: Rules): Promise<boolean> {
+  const ours: Rules = policyOf(type);
   const kept =
     found.$type !== ours.$type || ours.$type === PERSONAL.$type
       ? {}
@@ -390,13 +393,13 @@ async function narrow(client: Client, space: string, type: SpaceType, found: Rul
  * others, at any time, so it is asked before each write. shortcut: a change between this and the write is not seen until
  * the next one, as no write takes the rules it was sent under; upgrade when the space API has such a condition.
  */
-export async function underOurRules(client: Client, space: string, type: SpaceType): Promise<string> {
+export async function underOurRules(client: Client, space: string, type: ListedSpaceType): Promise<string> {
   await rulesKept(client, space, type);
   return space;
 }
 
 /** The rules of `space`, once `underOurRules` has nothing against them. */
-export async function rulesKept(client: Client, space: string, type: SpaceType): Promise<Rules> {
+export async function rulesKept(client: Client, space: string, type: ListedSpaceType): Promise<Rules> {
   const rules = await rulesOf(client, space);
   const wider = widerThanOurs(type, rules);
   if (wider === undefined) return rules;
@@ -411,7 +414,7 @@ export async function rulesKept(client: Client, space: string, type: SpaceType):
  * Throws when one of `others`, spaces of `type` that unset does not use, can be read by others and holds something of the
  * member's, so that they are told. Whose it is nobody can say, so it is never changed.
  */
-export async function othersClosed(client: Client, others: readonly string[], type: SpaceType): Promise<void> {
+export async function othersClosed(client: Client, others: readonly string[], type: ListedSpaceType): Promise<void> {
   for (const space of others)
     if (widerThanOurs(type, await rulesOf(client, space)) === "read" && (await holdsAnything(client, space)))
       throw new SpaceRulesError({ spaceType: type, open: true, correct: () => Promise.resolve(false) });

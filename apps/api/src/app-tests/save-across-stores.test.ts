@@ -20,9 +20,9 @@ const page = (cards: object[], more: object = {}) => ({
 const entry = (rkey: string, more: object = {}) => ({ uri: `at://${DID}/sh.unset.card/${rkey}`, ...more });
 
 /** A public page with one public card, and one for followers in the personal space with a copy in each space for them. */
-function world() {
+function world(visibility = "public") {
   const closed = entry(CLOSED, { visibility: "followers" });
-  const repo = pageStore(page([entry(OPEN)], { visibility: "public" }), { [OPEN]: card("old public") });
+  const repo = pageStore(page([entry(OPEN)], { visibility }), { [OPEN]: card("old public") });
   const own = pageStore(page([closed]), { [CLOSED]: card("old followers") });
   const copy = () => pageStore(page([closed], { visibility: "public" }), { [CLOSED]: card("old followers") });
   const spaces = { followers: copy(), friends: copy(), chosen: copy() };
@@ -93,11 +93,12 @@ function world() {
     copies,
     owed: () => owed !== null,
     stored: () => [repo.cards.get(OPEN), own.cards.get(CLOSED)].map(words),
-    save: async () => {
-      const documents = [
+    save: async (
+      documents: readonly object[] = [
         { rkey: OPEN, cid: "c", audience: "public", text: "new public" },
         { rkey: CLOSED, cid: "c", audience: "followers", text: "new followers" },
-      ];
+      ],
+    ) => {
       const response = await app.handle(
         new Request("http://backend/me/page/documents", {
           method: "PATCH",
@@ -183,4 +184,19 @@ test("when the new copies cannot be given, both cards are saved, nobody reads th
   expect(await w.copies.publish(DID)).toBe(true);
   expect(w.given()).toEqual(all("new followers"));
   expect(w.owed()).toBe(false);
+});
+
+test("a new card on a private page stays out of the repo when the page cannot be read at first", async () => {
+  const w = world("only-me");
+  const added = { rkey: "", cid: "", key: "3jzfcijpj2z2k", audience: "only-me", text: "For me alone" };
+  w.repo.controls.unreadPages = 1;
+  const { body } = await w.save([added]);
+  expect(body).toMatchObject({ saved: [], unsaved: [{ index: 0 }], stopped: "pds_unreachable" });
+  expect(w.repo.writes).toEqual([]);
+  expect(w.own.keys()).toEqual([CLOSED]);
+  expect(w.repo.controls.unreadPages).toBe(0);
+  // The page can be read again, and the same card goes to the member's own space.
+  expect((await w.save([added])).body).toMatchObject({ saved: [{ index: 0 }] });
+  expect(w.repo.writes).toEqual([]);
+  expect(w.own.keys()).toEqual([CLOSED, "3jzfcijpj2z2k"]);
 });
