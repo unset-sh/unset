@@ -13,6 +13,8 @@ const PLUGIN_UI = "a".repeat(64);
 export const ALERT = "0b9c4f9e-3a52-4d8e-9a7f-1c2d3e4f5a6b";
 export const blockedBy = ({ handle }: typeof ADA) => `blocked-by-${handle}`;
 
+export type Sender = { readonly source: string; readonly show: boolean; readonly badge: boolean };
+
 /** The site with both members, what they saved, and whether the API refuses to end a session or has lost its grants. */
 export async function startMembers() {
   const members = new Map<string, typeof ADA>();
@@ -24,6 +26,9 @@ export async function startMembers() {
     plugin: { html: "", served: 0, runs: 0 },
     /** What each member's page holds; the page itself is public. */
     cards: [] as OwnedCard[],
+    /** Whose notifications a member can choose about, and every list of changes that was sent. */
+    senders: [] as Sender[],
+    choices: [] as unknown[],
   };
   /** The session that asked to reconnect, by the nonce it did so with. */
   const reconnecting = new Map<string, string>();
@@ -71,6 +76,19 @@ export async function startMembers() {
         if (state.grantEnded) return problem(401, "session_ended");
         if (method !== "GET") saves.push({ by: member.handle, body: sent() });
         return json({ ...member, description: "", cid: CID });
+      }
+      if (path === "/me/notification-settings") {
+        if (method === "PATCH") {
+          const { changes } = JSON.parse(body.toString("utf8")) as { changes: Partial<Sender>[] };
+          state.choices.push(changes);
+          // As the API's schema has it (modules/preferences/notification-settings/model.ts).
+          if (changes.length > 100) return problem(422, "invalid_request");
+          state.senders = state.senders.map((sender) => {
+            const change = changes.find(({ source }) => source === sender.source);
+            return change === undefined ? sender : { ...sender, ...change, chosen: true };
+          });
+        }
+        return json({ data: state.senders });
       }
       if (path === "/me/page") return json({ visibility: "public" });
       if (path === "/me/style") return json({ accent: "default", typography: "default" });
