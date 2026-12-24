@@ -116,6 +116,15 @@ are open, and looks that nothing moves for a member who asked for less motion an
 card in the page editor. Its passkey test (`passkeys.e2e.ts`) also needs a Postgres (`PGHOST`, `PGUSER`, as the API's
 tests do): there Chromium's virtual authenticators answer the API's own passkey routes, not a stand-in.
 
+`bun run e2e:web-and-api` (`e2e/web-and-api/`, a third Playwright configuration, approved by Alex on 2026-12-24) builds
+web and runs ten journeys through the real web server and API, each in a real browser: sign-in, two accounts, two late
+answers, sign-out, a card made private, friends, two requests that cross, a report, a changed passkey, and a deletion
+that breaks off. `stack.ts` starts a Postgres, a Valkey, a PDS and an Ozone for them, on the images and digests the
+environments use, and removes all of it at the end, also when a journey fails. It needs Docker and the Chromium that
+Playwright installs, and makes no network. The accounts, passwords and certificate are made for one run, and no name
+outside it is found. A journey holds a call at a named point (`hold`) instead of waiting by the clock. It is for faults
+between the two servers: what one of them can show alone belongs in its own tests, and there are at most ten.
+
 `--project` picks one. Adding another Playwright suite needs Alex's approval. `.github/workflows/real-phones.yml` opens
 staging's signed-out pages nightly in Chrome on an Android emulator and Safari on an iOS Simulator
 (`apps/web/e2e/real-phones/`, run with `bun`, not `bun run e2e`); screenshots are its artifacts.

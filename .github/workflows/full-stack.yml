@@ -4,9 +4,9 @@ name: full-stack
 # (deploy/environments/chatbrowser), on the images the image-staging-*.yml runs pushed for this commit (built here
 # when dispatched on another branch, which has none), the browser tests of web alone (apps/web/e2e/built-web), and the
 # Synapse black-box suites, which ci.yml runs only when a change selects chat, the communities check on a group host of
-# its own, and what a member's spaces, sign-in and ended access rest on, on a PDS of its own. Alex chose to run it on
-# every push to
-# staging and nightly, never on a pull request or in the merge queue. It uses no secret: up.sh makes throwaway local
+# its own, what a member's spaces, sign-in and ended access rest on, on a PDS of its own, and ten journeys through web
+# and the API together (apps/web/e2e/web-and-api). Alex chose to
+# run it on every push to staging and nightly, never on a pull request or in the merge queue. It uses no secret: up.sh makes throwaway local
 # ones on the runner, which are never uploaded. The job summary counts each Playwright project's tests, and
 # non-chat-browser says whether the projects other than chat passed. The run still fails when anything does, chat
 # included.
@@ -213,6 +213,42 @@ jobs:
       - name: Stop Postgres and remove its volumes
         if: always()
         run: docker compose -p unset-communities down -v
+
+  # Ten journeys in a browser through the built web server and the API, on a Postgres, a Valkey, a PDS and an Ozone that
+  # the suite starts and removes itself.
+  web-and-api:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+          no-cache: true # never restore a runner from a cache another run wrote
+          token: "" # an exact version needs no API call, so the action gets no token
+      - name: Bun is the exact version .bun-version names
+        env:
+          BUN_VERSION_FILE: .bun-version
+        run: test "$(bun --version)" = "$(cat "$BUN_VERSION_FILE")"
+      - run: bun install --frozen-lockfile
+      - name: Install Chromium for Playwright
+        working-directory: apps/web
+        run: bunx playwright install --with-deps chromium
+      - name: Journeys through web and the API
+        working-directory: apps/web
+        run: bun run e2e:web-and-api
+      # Playwright's results and what each service said. Every account and secret in them was made for this run.
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: web-and-api-results
+          path: .agents/artifacts/web-and-api
+          retention-days: 7
+          if-no-files-found: ignore
 
   # What a member closes, ends or deletes, what a sign-in may do, what one visit reads, and a plugin's life, on the PDS unset runs (its public image, by the
   # digest in deploy/services/atproto/compose.yaml). Each check is a step, so the run names the one that failed.

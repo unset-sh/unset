@@ -4,7 +4,16 @@
 // passwords included, is made for one run and removed after it.
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash, generateKeyPairSync, randomBytes, X509Certificate } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -69,6 +78,8 @@ export default async function start(): Promise<() => void> {
   const run = randomBytes(4).toString("hex");
   const name = (part: string) => `unset-web-and-api-${part}-${run}`;
   const folder = mkdtempSync(join(tmpdir(), "web-and-api-"));
+  // Some of the images read it as a user of their own. What is in it is worth nothing after this run.
+  chmodSync(folder, 0o755);
   const started: string[] = [];
   const logs = join(ROOT, ".agents/artifacts/web-and-api/logs");
   mkdirSync(logs, { recursive: true });
