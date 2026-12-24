@@ -15,7 +15,7 @@ const RIDERS = "did:plc:cccccccccccccccccccccccc";
 const WALKERS = "did:plc:dddddddddddddddddddddddd";
 const ME = { did: "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa", token: "t" };
 
-const app = vi.hoisted(() => ({
+const app = vi.hoisted((): { accounts: Record<string, unknown>; page: { url: URL; data: object } } => ({
   accounts: {},
   page: { url: new URL("https://unset.test/"), data: { openedFor: "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" } },
 }));
