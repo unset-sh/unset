@@ -221,7 +221,8 @@
 <!-- Turning needs a script. Without one, the pictures from `start` on are in a disclosure over the card. -->
 {#snippet leftOut(start: number)}
   {#if count > start}
-    <noscript class="contents">
+    <!-- Only `noscript:`: a plain display class would show its source where scripts run. -->
+    <noscript class="noscript:contents">
       <details class="absolute inset-x-0 bottom-0 z-10 max-h-full overflow-auto bg-background text-sm">
         <summary class="cursor-pointer p-2">{count - start} more {count - start === 1 ? "picture" : "pictures"}</summary
         >

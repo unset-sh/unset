@@ -24,7 +24,9 @@ test.each([
   ["mosaic", ["Picture 3", "Picture 4"]],
   ["carousel", ["Picture 2", "Picture 3", "Picture 4"]],
 ] as const)("a %s has the pictures it leaves out in a disclosure that needs no script", (show, names) => {
-  const { without, names: found } = drawn(4, show);
+  const { body, without, names: found } = drawn(4, show);
+  // Any other display class would show the element's source where scripts run.
+  expect(body).toContain('<noscript class="noscript:contents">');
   expect(without).toMatch(new RegExp(`<details[^>]*><summary[^>]*>${names.length} more pictures</summary>`));
   expect(found).toEqual(names);
 });
