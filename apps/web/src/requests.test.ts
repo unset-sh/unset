@@ -195,6 +195,44 @@ describe("two members at the same time", () => {
   });
 });
 
+test("a form of over a mebibyte is read whole: the search settings with hundreds of long source names", async () => {
+  const names = (count: number, word: string) =>
+    Array.from({ length: count }, (_, index) => `${word}${String(index).padStart(3, "0")}${"界".repeat(94)}`);
+  const [chosen, gone] = [names(500, "src"), names(400, "old")];
+  special = ({ path }) => {
+    if (path === "/me/preferences") return json({});
+    if (path !== "/search/capabilities") return undefined;
+    const offered = { languages: [], language: false, safeSearch: true, freshness: true, paging: true };
+    return json({
+      ...{ categories: ["web", "news"], media: false, languages: [], freshness: ["anytime"], safeSearch: [1] },
+      defaultSafeSearch: 1,
+      engines: chosen.map((name) => ({
+        ...offered,
+        name,
+        categories: ["news"],
+        defaultEnabled: false,
+        available: true,
+      })),
+    });
+  };
+  const shown = { category: "web", language: "default", freshness: "anytime", safeSearch: "1" };
+  const fields = new URLSearchParams({ ...shown, sourcesPresent: "1" });
+  for (const [name, value] of Object.entries(shown)) fields.append(`${name}Was`, value);
+  for (const name of chosen) fields.append("enabledSources", name);
+  for (const name of gone) {
+    fields.append("removeUnavailable", name);
+    fields.append("enabledEnginesWas", name);
+  }
+  const body = fields.toString();
+  expect(body.length).toBeGreaterThan(1024 * 1024);
+  await web.call(`/settings/search?/save&member=${didOf("anna")}`, form(tokenOf("anna"), body));
+  const [saved] = asked("/me/preferences").filter(({ method }) => method === "PATCH");
+  expect(JSON.parse(saved?.body.toString("utf8") ?? "null")).toEqual({
+    searchEnabledEngines: chosen,
+    was: { searchEnabledEngines: gone },
+  });
+});
+
 describe("deadlines and callers who leave", () => {
   /** The API never answers `path`; `hungUp` counts the calls web gave up on. */
   function silent(path: string) {
