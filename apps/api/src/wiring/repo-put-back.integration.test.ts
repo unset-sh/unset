@@ -17,6 +17,8 @@ import { createPageChanges } from "../libs/postgres/page-changes.ts";
 import { createProfileLevels } from "../libs/postgres/authorizer.ts";
 import type { Pool } from "../libs/postgres/pool.ts";
 import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
+import { createProfiles } from "../modules/profile/operations.ts";
+import { personOf } from "../modules/search/people.ts";
 import { type CardMoves, setCardVisibility } from "../modules/page/card-visibility.ts";
 import { tryPage } from "../modules/page/page-job.ts";
 import { type DocumentWrite, IMAGE_COLLECTION } from "../shared/documents/page-commit.ts";
@@ -113,6 +115,18 @@ async function member() {
       typeof wirePageCards
     >[1],
   );
+  const ownProfile = createProfiles({
+    store: cards.profileStore,
+    handleOf: () => Promise.resolve(undefined),
+    now: () => NOW,
+    privateSpace: () => Promise.resolve({ ok: true }),
+    official: () => false,
+    pictures: {
+      draft: (_did, file) =>
+        Promise.resolve({ webp: new TextEncoder().encode(file), width: 1, height: 1, saved: () => Promise.resolve() }),
+      upload: (_did, webp) => Promise.resolve({ ok: true, file: blob(new TextDecoder().decode(webp)) }),
+    },
+  });
   const moves: CardMoves = {
     stores: cards.pageCards,
     files: {} as CardMoves["files"],
@@ -275,6 +289,19 @@ async function member() {
       if (!read.ok) return read.reason;
       return [read.visibility, ...read.cards.map((each) => ("text" in each ? each.text : each.kind))];
     },
+    /** The avatar as a visitor, people search and the member are given it. */
+    avatars: async () => {
+      const [seen, own, listed, mine] = [
+        await profiles.read(did),
+        await profiles.read(did, did),
+        await createAppviewIndex(pool).people(null, 10, []),
+        await ownProfile.get(did),
+      ];
+      const found = listed.map((each) => personOf(each, { status: "invalid" }).avatar);
+      if (!seen.ok || !own.ok || !mine.ok) throw new Error("no profile");
+      return [seen.profile.avatar, found[0], own.profile.avatar, mine.profile.avatar];
+    },
+    ownProfile,
     /** The keys of the library pictures a visitor is given in the cards. */
     pictures: async () => {
       const read = await profiles.read(did);
@@ -854,9 +881,15 @@ const PICTURE = "3jzfcijpj3z2a";
 const KEPT = "3jzfcijpj3z2b";
 const FILE = "bafkreihdwdcefgh4dqkjv67uzcmw7ojee6xedzdetojuzjevtenxquvyku";
 const KEPT_FILE = "bafkreigh2akiscaildcqabsyg3dfr6chu3fgpregiymsck7e7aqa4s52zy";
+const blob = (file: string) => ({
+  $type: "blob" as const,
+  ref: { $link: file },
+  mimeType: "image/webp",
+  size: 100,
+});
 const picture = (file: string) => ({
   $type: IMAGE_COLLECTION,
-  image: { $type: "blob", ref: { $link: file }, mimeType: "image/webp", size: 100 },
+  image: blob(file),
   aspectRatio: { width: 1, height: 1 },
   createdAt: NOW,
 });
@@ -920,6 +953,114 @@ test("another picture under the key of a deleted one is shown in a card seen as 
   await alice.everything(false);
   await alice.compared();
   expect(await alice.pictures()).toEqual([PICTURE, KEPT]);
+});
+
+/** A member who deleted the picture that was also their avatar, and what puts their repo back to before that. */
+async function withoutAvatar() {
+  const alice = await member();
+  await alice.elsewhere({ op: "create", collection: IMAGE_COLLECTION, rkey: PICTURE, record: picture(FILE) }, {
+    op: "update",
+    collection: PROFILE_COLLECTION,
+    rkey: "self",
+    record: { $type: PROFILE_COLLECTION, createdAt: NOW, displayName: "Alice", avatar: blob(FILE) },
+  } as unknown as DocumentWrite);
+  await alice.reported(PROFILE_COLLECTION, "self");
+  await alice.pass();
+  expect(await alice.avatars()).toEqual([FILE, FILE, FILE, FILE]);
+  const back = pds.keep(alice.did);
+  await alice.inTurn(() => holdPicture(alice.cards.narrowings, alice.did, FILE, [PICTURE]));
+  await alice.pass();
+  await alice.reported(PROFILE_COLLECTION, "self");
+  expect((await alice.row(pictureRow(FILE)))?.state).toBe("finished");
+  expect(await alice.avatars()).toEqual(NO_AVATAR);
+  /** A save in Unset, from a page opened just now, as the index hears of it. */
+  const edits = async (change: Parameters<typeof alice.ownProfile.edit>[1]) => {
+    const page = await alice.ownProfile.get(alice.did);
+    if (!page.ok) throw new Error(page.reason);
+    const before = await alice.rev();
+    const saved = await alice.inTurn(async () =>
+      (await alice.cards.mayWriteOther(alice.did))
+        ? alice.ownProfile.edit(alice.did, change, page.profile.cid)
+        : undefined,
+    );
+    if ((await alice.rev()) !== before) await alice.reported(PROFILE_COLLECTION, "self");
+    return saved;
+  };
+  return { alice, back, edits };
+}
+const NO_AVATAR = [undefined, undefined, undefined, undefined];
+/** A commit of another record, so that the repo goes on from its old state. */
+const goesOn = (alice: Member) =>
+  alice.elsewhere({ op: "create", collection: IMAGE_COLLECTION, rkey: KEPT, record: picture(KEPT_FILE) });
+
+test.each(["a comparison", "Tap, which read the repo afresh,", "nothing yet, as the index has lost the profile,"])(
+  "a deleted picture is not the avatar again when the repo was put back: found by %s",
+  async (found) => {
+    const { alice, back } = await withoutAvatar();
+    back();
+    await goesOn(alice);
+    if (found === "a comparison") await alice.compared();
+    else if (found.startsWith("Tap")) await alice.everything(false);
+    else {
+      await postgres.sql(
+        database,
+        `DELETE FROM appview.record WHERE did = '${alice.did}' AND collection = '${PROFILE_COLLECTION}'`,
+      );
+    }
+    expect(await alice.avatars()).toEqual(NO_AVATAR);
+    await alice.pass();
+    expect(await alice.avatars()).toEqual(NO_AVATAR);
+  },
+);
+
+test.each(["before the index has heard of it", "once the comparison has found it"])(
+  "a new name saved over an avatar that was put back does not bring it back: %s",
+  async (when) => {
+    const { alice, back, edits } = await withoutAvatar();
+    back();
+    if (when.startsWith("once")) {
+      await goesOn(alice);
+      await alice.compared();
+    }
+    expect(await edits({ displayName: "Alice again" })).toMatchObject({ ok: true });
+    expect(await alice.avatars()).toEqual(NO_AVATAR);
+    const stored = await alice.raw.listRecords(alice.did, PROFILE_COLLECTION);
+    expect(stored).toMatchObject({ ok: true, records: [{ value: { displayName: "Alice again" } }] });
+    expect(JSON.stringify(stored)).not.toContain(FILE);
+  },
+);
+
+test.each(["the repo as it is", "a repo that was put back"])(
+  "the same picture chosen again as the avatar is shown, over %s",
+  async (over) => {
+    const { alice, back, edits } = await withoutAvatar();
+    if (over !== "the repo as it is") {
+      back();
+      await goesOn(alice);
+      await alice.compared();
+      // Tap has read the repo anew, as the comparison asked for: what it sends from here on is as it happens.
+      await postgres.sql(database, `DELETE FROM appview.left_repo WHERE did = '${alice.did}'`);
+    }
+    expect(await edits({ avatar: FILE })).toMatchObject({ ok: true, profile: { avatar: FILE } });
+    expect(await alice.avatars()).toEqual([FILE, FILE, FILE, FILE]);
+    // It stays so, however often it is found again and whatever else is saved.
+    expect(await edits({ displayName: "Alice again" })).toMatchObject({ ok: true });
+    await alice.everything(false);
+    await alice.compared();
+    expect(await alice.avatars()).toEqual([FILE, FILE, FILE, FILE]);
+  },
+);
+
+test("a save right after the avatar was chosen again waits until the index has it", async () => {
+  const { alice } = await withoutAvatar();
+  const chooses = async (change: Parameters<typeof alice.ownProfile.edit>[1]) => {
+    const page = await alice.ownProfile.get(alice.did);
+    return alice.inTurn(() => alice.ownProfile.edit(alice.did, change, page.ok ? page.profile.cid : ""));
+  };
+  expect(await chooses({ avatar: FILE })).toMatchObject({ ok: true });
+  expect(await chooses({ displayName: "Alice again" })).toEqual({ ok: false, reason: "pds_unreachable" });
+  await alice.reported(PROFILE_COLLECTION, "self");
+  expect(await chooses({ displayName: "Alice again" })).toMatchObject({ ok: true, profile: { avatar: FILE } });
 });
 
 test("a page nobody has confirmed does not say who saw the page before a repo was put back", async () => {

@@ -8,6 +8,7 @@ import { type PublicRepos, readWithoutGrant } from "../libs/atproto/pds/page-sto
 import { createSpaceCardRepo, type SpaceType } from "../libs/atproto/pds/space-repo.ts";
 import { createPageChanges } from "../libs/postgres/page-changes.ts";
 import { createInactiveAccounts } from "../libs/postgres/inactive-accounts.ts";
+import { createAppviewIndex } from "../libs/postgres/appview-index.ts";
 import { createPageNarrowings, recordLevel } from "../libs/postgres/page-narrowings.ts";
 import { createPageUnpublished } from "../libs/postgres/page-unpublished.ts";
 import { createPageTurns } from "../libs/postgres/page-turns.ts";
@@ -16,6 +17,8 @@ import type { AuthzFacts } from "../shared/authz/index.ts";
 import type { Did } from "../shared/identity/index.ts";
 import { type CardMoves, pictureFiles } from "../modules/page/card-visibility.ts";
 import { confirmPage, finishPage, type PageFinished } from "../modules/page/finish-narrowings.ts";
+import { MAIN_PAGE } from "../shared/documents/visibility.ts";
+import { PROFILE_COLLECTION } from "../shared/records/profile.ts";
 import { AUDIENCE_SPACES } from "../shared/records/audience.ts";
 import { createLevelTurns, type LevelTimes } from "../modules/page/level-turns.ts";
 import { publishPage, withdrawAudience } from "../modules/page/audience-copies.ts";
@@ -23,10 +26,11 @@ import { recordedCopies } from "../modules/page/copies.ts";
 import { loosePictures, moveLoosePictures } from "../modules/page/loose-pictures.ts";
 import { createProfileVisibility } from "../modules/profile/operations.ts";
 import { createPageLease } from "../shared/documents/page-lease.ts";
+import { holds, isAvatarGone } from "../shared/documents/narrowing.ts";
 import { mayCommit } from "../shared/documents/put-back.ts";
-import { noted } from "../shared/documents/repo-head.ts";
+import { commitProfileAsIs, noted } from "../shared/documents/repo-head.ts";
 import type { PictureDeletion } from "../modules/page/picture-deletion.ts";
-import { dropAvatarIn } from "../modules/profile/operations.ts";
+import { dropAvatarIn, withoutGoneAvatar } from "../modules/profile/operations.ts";
 import { createProfileStore } from "../libs/atproto/pds/profile-store.ts";
 import type { Images } from "./images.ts";
 import type { Stores } from "./stores.ts";
@@ -132,6 +136,29 @@ export function wirePageCards(
     pageLease.held() && (await mayWriteOther(did))
       ? dropAvatarIn(profiles)(did, file)
       : { ok: false, reason: "pds_unreachable" };
+  const index = createAppviewIndex(pool);
+  /** Whether avatar `file`, in version `cid` of the profile on the member's PDS, is a picture they deleted. */
+  const avatarGone = async (did: Did, file: string, cid: string | null): Promise<"yes" | "no" | "untold"> => {
+    const over = (await narrowings.of(did)).filter((each) => !holds(each));
+    if (!isAvatarGone(over, file, null)) return "no";
+    const indexed = await index.read(did, PROFILE_COLLECTION, MAIN_PAGE, true);
+    if (indexed.state === "found" && indexed.cid === cid) return isAvatarGone(over, file, indexed) ? "yes" : "no";
+    // The index has another version: this one is old when it has everything up to it, or the repo is behind.
+    const head = await pageCards.public.latestCommit(did);
+    if (!head.ok || head.rev === undefined || indexed.state === "unavailable") return "untold";
+    const { repo } = await narrowings.known(did);
+    const old = repo !== null && (head.rev < repo.newest || (repo.reached !== null && head.rev <= repo.reached));
+    return old ? "yes" : "untold";
+  };
+  /** Commits the member's profile as it is, so that it is seen being written. */
+  const commitProfile = async (did: Did) => {
+    const head = await pageCards.public.latestCommit(did);
+    if (!head.ok) return head;
+    const done = await commitProfileAsIs(pageCards.public, did, head.cid);
+    if (done === undefined) return { ok: false, failure: "conflict" } as const;
+    if (done.ok) return done;
+    return { ok: false, failure: done.failure === "unconfirmed" ? "pds_unreachable" : done.failure } as const;
+  };
   const now = () => new Date().toISOString();
   const { active } = createInactiveAccounts(pool);
   const pages = createProfileVisibility({
@@ -200,6 +227,8 @@ export function wirePageCards(
     /** For the page's other records: a write goes only while the page's lease is held. */
     leasedCall: pdsCall,
     mayWriteOther,
+    /** The member's profile as they see and edit it. */
+    profileStore: withoutGoneAvatar(profiles, avatarGone, commitProfile),
     pageCards,
     pageChanges: createPageChanges(pool),
     dropAvatar,

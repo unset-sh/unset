@@ -43,30 +43,47 @@ export const BEHIND = "/behind";
  * certain has `@` and the public repo's revision from just before: a card seen being written after it may mean another
  * picture put under the same key, any other still means the one that is gone. One put there before the deletion was
  * over has its record's CID after a second `@`: a card that names that version means the new picture, whenever it is from.
+ * After a third are the CIDs of the records that were deleted, apart by commas.
  */
 const PICTURE = "/picture/";
 export const pictureRow = (file: string): string => `${PICTURE}${file}`;
-export const pictureFile = ({ card }: Narrowing): string | undefined =>
+export const pictureFile = ({ card }: Pick<Narrowing, "card">): string | undefined =>
   card.startsWith(PICTURE) ? card.slice(PICTURE.length) : undefined;
-/** Up to which revision a key means the deleted picture for certain, but for a card that names version `now`. */
-export type PictureEnd = { readonly rev: string; readonly now?: string | undefined };
-/** The keys of a picture's deletion, each with its end; undefined for one that still holds in any card. */
-export type PictureKeys = ReadonlyMap<string, PictureEnd | undefined>;
-export const pictureKeys = (row: Narrowing | undefined): PictureKeys =>
+/**
+ * What is known of a key of a deleted picture. `rev`: up to which revision of the public repo it means that picture for
+ * certain, but for a card that names version `now`; left out, it still does in any card. `was`: the versions of the
+ * picture's record that were deleted under it, as far as a store told them.
+ */
+export type PictureEnd = {
+  readonly rev?: string | undefined;
+  readonly now?: string | undefined;
+  readonly was?: readonly string[];
+};
+/** The keys of a picture's deletion, each with its end. */
+export type PictureKeys = ReadonlyMap<string, PictureEnd>;
+/** The deleted versions of both. */
+export const bothVersions = (a: PictureEnd | undefined, b: PictureEnd | undefined): PictureEnd => {
+  const was = [...new Set([...(a?.was ?? []), ...(b?.was ?? [])])];
+  return was.length === 0 ? {} : { was };
+};
+export const pictureKeys = (row: Pick<Narrowing, "card" | "sourceCid"> | undefined): PictureKeys =>
   new Map(
     row === undefined || pictureFile(row) === undefined
       ? []
       : (row.sourceCid ?? "").split(" ").flatMap((each) => {
-          const [key = "", rev, now] = each.split("@");
-          return key === "" ? [] : [[key, rev === undefined ? undefined : { rev, now }] as const];
+          const [key = "", rev = "", now = "", was = ""] = each.split("@");
+          const end = {
+            ...(rev === "" ? {} : { rev }),
+            ...(now === "" ? {} : { now }),
+            ...(was === "" ? {} : { was: was.split(",") }),
+          };
+          return key === "" ? [] : [[key, end] as const];
         }),
   );
-/** `keys` as a row's `sourceCid`, with `more` held at any revision. */
-export const withPictureKeys = (keys: PictureKeys, more: readonly string[] = []): string =>
-  [...new Map([...keys, ...more.map((key) => [key, undefined] as const)])]
-    .map(([key, end]) =>
-      [key, ...(end === undefined ? [] : [end.rev, ...(end.now === undefined ? [] : [end.now])])].join("@"),
-    )
+/** `keys` as a row's `sourceCid`, with `more`, each with its versions, held at any revision. */
+export const withPictureKeys = (keys: PictureKeys, more: ReadonlyMap<string, readonly string[]> = new Map()): string =>
+  [...new Map([...keys, ...[...more].map(([key, was]) => [key, bothVersions(keys.get(key), { was })] as const)])]
+    .map(([key, { rev = "", now = "", was = [] }]) => [key, rev, now, was.join(",")].join("@").replace(/@+$/, ""))
     .join(" ");
 
 /**
@@ -195,7 +212,7 @@ export type PublicKnown = {
 };
 
 /** Whether the change still holds outsiders to its level, whatever version they would read. */
-export const holds = (narrowing: Narrowing): boolean => narrowing.state !== "finished";
+export const holds = (narrowing: Pick<Narrowing, "state">): boolean => narrowing.state !== "finished";
 
 /** The card's deletion is done. The row stays, and only a card seen there since takes its place. */
 export const isDeletedForGood = (narrowing: Narrowing): boolean => narrowing.deletes === true && !holds(narrowing);
@@ -349,6 +366,27 @@ export function pageLimit(changes: readonly Narrowing[]): Visibility | undefined
   if (own === undefined || behind === undefined) return (own ?? behind)?.level;
   const later = own.rev !== null && behind.rev !== null && own.rev >= behind.rev;
   return later ? own.level : stricter(own.level, behind.level);
+}
+
+/**
+ * Whether the member deleted picture `file` since they chose it as their avatar. `had`: of the profile that names it, how
+ * the index has it, null when it has not got it. Once the deletion is over, only a profile that was seen being written
+ * after it chooses the picture again: a repo that was put back to an earlier state names it too (`isCurrent`). A row
+ * without an end is of a file that was in no library, so nothing was deleted.
+ */
+export function isAvatarGone(
+  changes: readonly Pick<Narrowing, "card" | "state" | "sourceCid">[],
+  file: string,
+  had: Had | null,
+): boolean {
+  const row = changes.find((each) => each.card === pictureRow(file));
+  if (row === undefined) return false;
+  if (holds(row)) return true;
+  const last = [...pictureKeys(row).values()]
+    .flatMap(({ rev }) => (rev === undefined ? [] : [rev]))
+    .toSorted()
+    .at(-1);
+  return last !== undefined && !(had?.live === true && had.since !== null && had.since > last);
 }
 
 type Read = (collection: string, rkey: string) => Promise<PublicRecordRead>;

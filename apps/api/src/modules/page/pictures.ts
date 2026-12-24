@@ -181,14 +181,14 @@ export type DeleteRefusal = "not_found" | "card_kept" | "conflict" | "unconfirme
  * swapped on the head read first: a change in between is a `conflict` and that store
  * is not written. shortcut: if the second store's commit fails after the first landed, the picture stays listed in
  * the second; deleting again finishes it. Upgrade when a space commit can join a repo commit. `note` is told the keys of
- * the picture's records before anything is written, and stops the deletion with false. `gone`: when it is in neither
+ * the picture's records, each with its versions, before anything is written, and stops the deletion with false. `gone`: when it is in neither
  * store any more.
  */
 export async function deletePicture(
   stores: Stores,
   did: Did,
   file: string,
-  note: (keys: readonly string[]) => Promise<boolean> = () => Promise.resolve(true),
+  note: (keys: ReadonlyMap<string, readonly string[]>) => Promise<boolean> = () => Promise.resolve(true),
 ): Promise<
   | { readonly ok: true; readonly gone: PictureGone }
   | Failed
@@ -210,7 +210,8 @@ export async function deletePicture(
   const versions = new Set(going.map(versionOf));
   const means = (use: (typeof going)[number]) => versions.has(versionOf(use));
   if (named.size === 0) return { ok: false, code: "not_found", gone: { rev: before.rev, others } };
-  if (!(await note([...named].map((uri) => uri.slice(imageUri(did, "").length)))))
+  const keys = Map.groupBy(going, ({ uri }) => uri.slice(imageUri(did, "").length));
+  if (!(await note(new Map([...keys].map(([key, uses]) => [key, [...new Set(uses.map(({ cid }) => cid))]])))))
     return { ok: false, code: "conflict" };
   let { rev } = before;
   const plans: { store: Store; head: string; writes: DocumentWrite[] }[] = [];

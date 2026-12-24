@@ -370,7 +370,7 @@ async function noteCopies(narrowings: Narrowings, did: Did, creates: readonly Do
     const file = write.op === "create" ? fileOf({ rkey: write.rkey, cid: "", value: write.record })?.file : undefined;
     const row = file === undefined ? undefined : heldFor(await narrowings.of(did), pictureRow(file));
     if (row !== undefined)
-      await narrowings.update(did, row, { sourceCid: withPictureKeys(pictureKeys(row), [write.rkey]) });
+      await narrowings.update(did, row, { sourceCid: withPictureKeys(pictureKeys(row), new Map([[write.rkey, []]])) });
   }
 }
 

@@ -5362,6 +5362,33 @@ describe("a picture deleted while the member's PDS is away", () => {
     }
   });
 
+  test.each([HOLDERS[1], HOLDERS[2]])(
+    "stays off the cards for %s when the member's spaces are put back to before that",
+    async (_who, level, viewer) => {
+      for (const named of ["named by the member's page", "found by the PDS alone"]) {
+        const w = await world(cardsAt(level));
+        const stores = [w.closed, ...Object.values(w.spaces)];
+        const before = stores.map((store) => structuredClone([...store.records]));
+        const back = () => {
+          for (const [place, store] of stores.entries())
+            for (const [path, record] of before[place] ?? []) store.put(path, record);
+        };
+        expect(await w.seen(viewer)).toEqual([OTHER, SECRET]);
+        if (named.startsWith("named")) await whileAway(w);
+        else expect((await w.ask(`/me/pictures/${FILE}`, "DELETE")).status).toBe(204);
+        await w.finish();
+        await settle(w);
+        expect([named, records(w), await deleting(w)]).toEqual([named, [], []]);
+        back();
+        expect([named, await w.seen(viewer), await w.pictures(viewer)]).toEqual([named, without, false]);
+        // Nor once the copies are made again from the card that is back.
+        expect((await setCard(w, level)).status).toBe(200);
+        await settle(w);
+        expect([named, await w.seen(viewer), await w.pictures(viewer)]).toEqual([named, without, false]);
+      }
+    },
+  );
+
   test("stays off its old card when another app replaced it and the index hears of that late", async () => {
     const w = await world(cardsAt());
     const key = `${IMAGE_COLLECTION}/pic`;

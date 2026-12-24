@@ -508,6 +508,7 @@ describe("publicMember", () => {
     const { read } = readOf(new Map<string, unknown>([[PROFILE, { displayName: "Ada" }]]));
     expect(await publicMember(DID, read)).toEqual({
       ok: true,
+      profileHad: null,
       profile: { displayName: "Ada" },
       cards: [],
       visibility: "public",

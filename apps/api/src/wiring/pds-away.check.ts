@@ -32,6 +32,8 @@ import { createPostgresAuthorizer, createProfileLevels, createStandings } from "
 import type { Pool } from "../libs/postgres/pool.ts";
 import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
 import { agentOf, identity, newAccount, PDS } from "../libs/atproto/accounts.check.ts";
+import { createProfiles } from "../modules/profile/operations.ts";
+import { createWebpUpload } from "../libs/atproto/pds/blob-upload.ts";
 import { createAudiencePages } from "../libs/atproto/audience-pages.ts";
 import { createCardRepo } from "../libs/atproto/pds/card-repo.ts";
 import { memberClient } from "../libs/atproto/pds/repo-client.ts";
@@ -149,14 +151,29 @@ async function world() {
   const lists = createMemberLists(pdsCall, silent);
   if (!(await lists.add(owner, "sh.unset.space.followers", [follower])).ok) throw new Error("no follower");
 
+  const atPds = async () => {
+    const found = await agentOf(owner).com.atproto.repo.getRecord({
+      repo: owner,
+      collection: PROFILE_COLLECTION,
+      rkey: "self",
+    });
+    // As it is sent: the client makes an object of each blob.
+    return { profile: JSON.parse(JSON.stringify(found.data.value)) as Json };
+  };
   /** What Tap would tell the indexer of the repo as it stands: each record there, and each of the two cards gone. */
-  const index = async () => {
+  const index = async (live = true) => {
     const now = await repo.latestCommit(owner);
     if (!now.ok) throw new Error(now.failure);
     const writer = await createIndexWriter(indexer).takeTurn(() => Promise.resolve(true));
     const page = await repo.loadPage(owner);
     if (!page.ok) throw new Error(page.failure);
-    const event = { id: 1, type: "record", did: owner, rev: now.rev ?? "" } as const;
+    const event = {
+      id: 1,
+      type: "record",
+      did: owner,
+      rev: now.rev ?? "",
+      ...(live ? {} : { reread: true as const }),
+    } as const;
     await writer.apply({
       ...event,
       collection: PAGE_COLLECTION,
@@ -166,7 +183,8 @@ async function world() {
           ? { action: "delete" }
           : { action: "update", cid: await repo.recordCid(page.value as Json), value: page.value as Json },
     });
-    for (const value of [PROFILE, STYLE])
+    const { profile } = await atPds();
+    for (const value of [profile as typeof PROFILE, STYLE])
       await writer.apply({
         ...event,
         collection: value.$type,
@@ -251,6 +269,23 @@ async function world() {
   );
   const synced = await api.levelTurns.run(owner, () => api.pages.sync(owner));
   if (!synced) throw new Error("no level");
+  const profiles = createProfiles({
+    store: api.profileStore,
+    handleOf: () => Promise.resolve(undefined),
+    now: () => NOW,
+    privateSpace: () => Promise.resolve({ ok: true }),
+    official: () => false,
+    pictures: {
+      draft: () =>
+        Promise.resolve({
+          webp: new Uint8Array(Buffer.from(WEBP, "base64")),
+          width: 1,
+          height: 1,
+          saved: () => Promise.resolve(),
+        }),
+      upload: createWebpUpload(pdsCall),
+    },
+  });
   const app = internalApi(
     testDeps({
       sessions: {
@@ -266,6 +301,8 @@ async function world() {
       shownLevel: (...asked) => publicProfiles.shownLevel(...asked),
       pages: api.pages,
       dropAvatar: api.dropAvatar,
+      // In the page's turn, as wiring/pages.ts has it.
+      profiles: { ...profiles, edit: (...edit) => api.pageLease.within(owner, () => profiles.edit(...edit)) },
       cards: api.pageCards.public,
       privateCards: api.pageCards.private,
       audiences: { ...api.copies, ...api.levelTurns },
@@ -293,7 +330,8 @@ async function world() {
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       }),
     );
-    return { status: response.status, body: (await response.json()) as Record<string, unknown> };
+    const text = await response.text();
+    return { status: response.status, body: (text === "" ? {} : JSON.parse(text)) as Record<string, unknown> };
   };
   /** The texts `viewer` is shown, or the status they get instead of a page. */
   const seen = async (viewer: Did | null) => {
@@ -326,6 +364,28 @@ async function world() {
         });
       await index();
     },
+    /** The member saves their profile from a page opened just now. */
+    editProfile: async (edit: object) => {
+      const { cid } = (await ask(owner, "/me/profile")).body;
+      const { status } = await ask(owner, "/me/profile", "PATCH", { ...edit, cid });
+      await index();
+      return status;
+    },
+    /** The profile is again as it was with `file` as the avatar, and Tap has read the repo afresh. */
+    putsAvatarBack: async (file: string) => {
+      const records = agentOf(owner).com.atproto.repo;
+      await records.uploadBlob(new Uint8Array(Buffer.from(WEBP, "base64")), { encoding: "image/webp" });
+      const avatar = { $type: "blob", ref: { $link: file }, mimeType: "image/webp", size: 44 };
+      const record = { ...PROFILE, avatar };
+      await records.putRecord({ repo: owner, collection: PROFILE_COLLECTION, rkey: "self", record, validate: false });
+      await index(false);
+    },
+    /** The avatar a visitor and the member are given, and whether the PDS has the file in the profile. */
+    avatar: async (file: string) => [
+      (await ask(null, `/users/${owner}/profile`)).body.avatar,
+      (await ask(owner, "/me/profile")).body.avatar,
+      JSON.stringify((await atPds()).profile).includes(file),
+    ],
     /** Whether the page answers everyone else, and says that it is kept from them. */
     restricted: () =>
       Promise.all(
@@ -485,4 +545,24 @@ test("a page whose record another app deleted is kept from everyone else at once
   expect(await w.restricted()).toEqual([true, true, true]);
   await w.elsewhere("writes the profile");
   expect(await w.restricted()).toEqual([true, true, true]);
+}, 120_000);
+
+test("a deleted picture that was the avatar stays away when the profile is as before, until it is chosen again", async () => {
+  const w = await world();
+  const file = await w.addPicture();
+  const DRAFT = "00000000-0000-4000-8000-000000000000";
+  expect(await w.editProfile({ avatar: DRAFT })).toBe(200);
+  expect(await w.avatar(file)).toEqual([file, file, true]);
+  expect((await w.removePicture(file)).status).toBe(204);
+  await w.work();
+  expect(await w.avatar(file)).toEqual([undefined, undefined, false]);
+  await w.putsAvatarBack(file);
+  expect(await w.avatar(file)).toEqual([undefined, undefined, true]);
+  expect(await w.editProfile({ displayName: "Alice" })).toBe(200);
+  expect(await w.avatar(file)).toEqual([undefined, undefined, false]);
+  await w.putsAvatarBack(file);
+  expect(await w.editProfile({ avatar: DRAFT })).toBe(200);
+  expect(await w.avatar(file)).toEqual([file, file, true]);
+  expect(await w.editProfile({ displayName: "Alice again" })).toBe(200);
+  expect(await w.avatar(file)).toEqual([file, file, true]);
 }, 120_000);

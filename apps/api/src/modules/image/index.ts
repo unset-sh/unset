@@ -7,7 +7,7 @@ import { authz, isActiveMember } from "../../shared/http/route-guards.ts";
 import type { Authorizer } from "../../shared/authz/index.ts";
 import { type Did, parseDid } from "../../shared/identity/index.ts";
 import { showsImage } from "../../shared/documents/public-page.ts";
-import { holds, type Narrowings, pictureFile } from "../../shared/documents/narrowing.ts";
+import { type Narrowings, pictureFile } from "../../shared/documents/narrowing.ts";
 import type { ImageUploads } from "./upload.ts";
 import { ALWAYS, problem } from "../../shared/http/problem.ts";
 import type { UploadPlaces } from "../../shared/http/upload-places.ts";
@@ -171,7 +171,7 @@ export function plugin({
       : { ok: false, reason: "unavailable" };
   };
   /**
-   * A member's avatar, and `not_found` for one they are deleting. What says so is asked before the file is read and
+   * A member's avatar, and `not_found` for one they deleted. What says so is asked before the file is read and
    * again after it, as is whether the account still stands: a deletion asked for meanwhile starts this over once.
    */
   const memberAvatar = async (
@@ -184,15 +184,15 @@ export function plugin({
       (await narrowings.of(owner).catch(() => null))?.filter((row) => pictureFile(row) !== undefined);
     const known = await deletions();
     if (known === undefined) return { ok: false, reason: "unavailable" };
-    const going = known.filter(holds).map(pictureFile);
-    if (cid !== undefined && going.includes(cid)) return { ok: false, reason: "not_found" };
     let named = cid;
-    if (cid === undefined && going.length > 0) {
-      // Read as anyone else is shown it: with no avatar while that picture is being deleted, and else the one named
-      // there. The server's own profile can name the deleted one before the index has heard of it.
+    if (known.some((row) => cid === undefined || pictureFile(row) === cid)) {
+      // Read as anyone else is shown it: with no avatar when that picture was deleted, unless it was chosen again since,
+      // and else the one named there. The server's own profile can still name the deleted one, or name it again after it
+      // was put back to an earlier state.
       const page = await publicProfiles.read(owner);
       if (!page.ok) return { ok: false, reason: "unavailable" };
-      if (page.profile.avatar === undefined) return { ok: false, reason: "not_found" };
+      const shown = page.profile.avatar;
+      if (shown === undefined || (cid !== undefined && shown !== cid)) return { ok: false, reason: "not_found" };
       named = page.profile.avatar;
     }
     const file = await libraryImages.readAvatar(owner, named);

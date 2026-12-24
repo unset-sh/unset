@@ -280,6 +280,11 @@ and our own saves all ask it:
   a look is under way.
 - A picture deleted here follows the same rule without a question: a card shows what is under its key again only in a version
   Tap saw being written after the deletion (`card-pictures.ts` `withoutGone`), or when it names the version put there since.
+- A deleted picture that was the avatar is not the avatar again without that proof. The member sees what others see, their
+  generated avatar. The next save of the profile in Unset leaves the picture out of it (`withoutGoneAvatar`), so a new name does not
+  bring it back. Choosing the same picture again commits the profile although nothing in it changed, since a server
+  makes no commit of a record it is given unchanged. A save that comes before the index has heard of that choice is
+  answered `pds_unreachable`.
 - What is asked is written in one step. A process that stops in the middle leaves nothing another one would carry out.
 
 What this does not do:
@@ -294,7 +299,11 @@ What this does not do:
   card they had closed and opened again in Unset, when the index is made anew.
 - On a database from before this rule nothing says which records were seen being written. A page or card that was closed
   here once and is public again is held as it was closed, and its member is asked once, by the page job right after.
-- If another app writes a restored page or card again, that is a new public version like any other.
+- An avatar chosen again while Tap is told to read that repo anew is not seen as it was written, so it is not shown. The
+  member sees that too, and choosing it once more shows it.
+- A card in a space that names an earlier version of a deleted picture's record, from before another app changed that
+  record, is not known to mean it.
+- If another app writes a restored page, card or profile again, that is a new public version like any other.
 
 #### More about unfinished changes
 
@@ -601,9 +610,17 @@ A finished row keeps each key with the public repo's revision from just before t
 still hold cards from then or earlier, which are shown without the picture. A later card with the same key means another
 picture, and shows it. If another app put a picture under the key before the deletion was over, the row also keeps the
 CID of that record (`key@rev@cid`): the index does not say how far it is in a repo, so a card from then or earlier shows
-the picture only when it names that version. `publishPage` leaves a picture that is still being deleted out of the audiences' copies, by the
+the picture only when it names that version. The CIDs of the deleted records are kept too (`key@rev@cid@cid,cid`): in a space
+nobody sees a card being written, and its revisions say nothing of the repo's. A card there is shown without the picture
+when it names one of those versions, whenever it is from, and also when the spaces were put back to an earlier state.
+Another version under the key is another picture. If no store told which version was deleted, only the one put there
+since is. `publishPage` leaves a picture that is still being deleted out of the audiences' copies, by the
 same rule as a read (`withoutGone`). The avatar's file is given only if no deletion began, and the account still stands,
 by the time it was read (`modules/image` `memberAvatar`).
+
+A deleted picture is nobody's avatar either (`narrowing.ts` `isAvatarGone`): not on a page or in people search, and its file
+is not given. That is so until the profile was seen being written after the deletion, which is how the member chooses the
+same picture again.
 
 ### Cards a page left out
 
