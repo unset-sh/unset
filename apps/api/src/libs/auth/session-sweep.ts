@@ -43,12 +43,8 @@ export function createSessionSweep(database: AuthDatabase, grant: Pick<Grant, "e
     return new Set(rows.map((row) => row.did));
   };
   /** Grants no live session names, the longest untried first. shortcut: reads every DID once a run; page it past ~100,000. */
-  const unused = async (): Promise<string[]> => {
-    const held = await grants.olderThan(NO_SESSION_AFTER_S);
-    if (held.length === 0) return [];
-    const inUse = await signedIn();
-    return held.filter((did) => !inUse.has(did));
-  };
+  const unused = async (inUse: ReadonlySet<string>): Promise<string[]> =>
+    (await grants.olderThan(NO_SESSION_AFTER_S)).filter((did) => !inUse.has(did));
   return async (options: { readonly signal?: AbortSignal } = {}): Promise<number> => {
     const signal = options.signal ?? AbortSignal.timeout(60_000);
     const neverUsed = and(
@@ -68,7 +64,7 @@ export function createSessionSweep(database: AuthDatabase, grant: Pick<Grant, "e
     const failed: unknown[] = [];
     const inUse = await signedIn();
     const lastGone = [...new Set(deleted.map((row) => row.did))].filter((did) => !inUse.has(did));
-    const others = (await unused()).filter((did) => !lastGone.includes(did));
+    const others = (await unused(inUse)).filter((did) => !lastGone.includes(did));
     const places = GRANTS_PER_RUN - Math.min(others.length, WAITING_PER_RUN);
     for (const stored of [...lastGone.slice(0, places), ...others].slice(0, GRANTS_PER_RUN)) {
       if (signal.aborted) break;
