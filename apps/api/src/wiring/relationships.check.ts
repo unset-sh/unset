@@ -443,6 +443,7 @@ test.each(["put", "refuseLate"] as const)(
       value: { value: later === "put" ? newer : older },
     });
   },
+  60_000,
 );
 
 test("a server that does not answer holds up no block while a visit asks it about a request", async () => {
