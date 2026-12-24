@@ -124,7 +124,8 @@
       {/if}
       {#if standing?.status === "member"}
         <IconButton
-          href="{resolve('/(app)/settings/notifications')}#community-{data.community.did}"
+          href="{resolve('/(app)/settings/notifications')}?at=community:{data.community.did}#community-{data.community
+            .did}"
           variant="ghost"
           icon="notifications"
           label="Notifications from {name}"

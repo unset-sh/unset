@@ -10,6 +10,47 @@ const MAX_SOURCES = 250;
 export const wasOf = (choice: { readonly show: boolean; readonly badge: boolean }): string =>
   `${choice.show ? 1 : 0}${choice.badge ? 1 : 0}`;
 
+/**
+ * Senders with boxes on one page at most, whose one form has to fit in what the route takes (lib/server/http/routes.ts,
+ * 32 KiB) with every box and reset ticked, and in the 100 changes the API takes at once.
+ */
+export const SENDERS_PER_PAGE = 100;
+
+/** Which part of a list too long for one page is drawn; `previous` and `next` are senders in the parts beside it. */
+export type Part = {
+  readonly from: number;
+  readonly to: number;
+  readonly total: number;
+  readonly previous: string | null;
+  readonly next: string | null;
+};
+
+/**
+ * The part of the senders that `at`, any sender in it, names: the first when it names none of them. Locked ones, which
+ * the form does not send, come with the first part. `part` is null when they all fit on one page.
+ */
+export function partOf<S extends { readonly source: string; readonly locked: boolean }>(
+  all: readonly S[],
+  at: string | null,
+): { readonly sources: S[]; readonly part: Part | null } {
+  const editable = all.filter(({ locked }) => !locked);
+  if (editable.length <= SENDERS_PER_PAGE) return { sources: [...all], part: null };
+  const found = editable.findIndex(({ source }) => source === at);
+  const start = found < 0 ? 0 : found - (found % SENDERS_PER_PAGE);
+  const end = Math.min(start + SENDERS_PER_PAGE, editable.length);
+  const first = start === 0;
+  return {
+    sources: [...(first ? all.filter(({ locked }) => locked) : []), ...editable.slice(start, end)],
+    part: {
+      from: start + 1,
+      to: end,
+      total: editable.length,
+      previous: first ? null : (editable[start - SENDERS_PER_PAGE]?.source ?? null),
+      next: editable[end]?.source ?? null,
+    },
+  };
+}
+
 /** The changes a posted form asks for, or null for a form this page did not draw. */
 export function changesOf(form: FormData): NotificationSourceChange[] | null {
   const sources = form.getAll("source");

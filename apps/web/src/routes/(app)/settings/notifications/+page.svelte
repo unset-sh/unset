@@ -1,20 +1,24 @@
 <script lang="ts">
   // One plain form: for each sender, whether its notifications show and whether they count on the bell. Works with no
-  // script; with script the save stays on the page. Security is always on and drawn locked.
+  // script; with script the save stays on the page. Security is always on and drawn locked. A list too long for one form
+  // comes in parts, and a save is of the part it is under.
   import { asOpened } from "#lib/shell/opened-for.ts";
   import { enhance } from "$app/forms";
   import { resolve } from "$app/paths";
+  import { page } from "$app/state";
   import * as Alert from "@unset-sh/ui/components/ui/alert/index.js";
   import { Button } from "@unset-sh/ui/components/ui/button/index.js";
   import * as Card from "@unset-sh/ui/components/ui/card/index.js";
   import * as Field from "@unset-sh/ui/components/ui/field/index.js";
   import { NativeCheckbox } from "@unset-sh/ui/components/native-checkbox/index.js";
   import { focus, keepFocus } from "#lib/components/keep-focus.ts";
+  import LeaveUnsaved from "#lib/components/confirm/leave-unsaved.svelte";
   import SignInAgain from "#lib/components/sign-in-again/sign-in-again.svelte";
   import { pending } from "#lib/components/pending.ts";
-  import { wasOf } from "#lib/notifications/settings-form.ts";
+  import { changesOf, wasOf } from "#lib/notifications/settings-form.ts";
   import type { NotificationSource } from "#lib/server/accounts/index.ts";
   import { settingsTitle } from "#lib/shell/settings.ts";
+  import { signOut } from "#lib/shell/unsaved.ts";
   import type { PageProps } from "./$types";
 
   let { data, form }: PageProps = $props();
@@ -28,6 +32,7 @@
   };
 
   const sources = $derived(form && "sources" in form && form.sources ? form.sources : data.sources);
+  const part = $derived(form && "part" in form && form.part !== undefined ? form.part : data.part);
   const core = $derived(
     (sources ?? []).filter(
       (source) => source.plugin === undefined && source.community === undefined && source.source !== "communities",
@@ -43,10 +48,25 @@
   const error = $derived(form && "error" in form ? form.error : null);
   const saved = $derived(form && "saved" in form && form.saved === true);
   const signInAgain = $derived(data.signInAgain || (form !== null && "signInAgain" in form && form.signInAgain));
+  const partHref = (at: string) => `${resolve("/(app)/settings/notifications")}?at=${encodeURIComponent(at)}`;
+  // The address as it is, also when `at` names no sender here: a save that lands on another one is a visit to that, which
+  // forgets the answer (SvelteKit client.js `is_current_location`).
+  const at = $derived(page.url.searchParams.get("at"));
+  const saveAction = $derived(`?/save${at === null ? "" : `&at=${encodeURIComponent(at)}`}#result`);
+
+  let settingsForm = $state<HTMLFormElement>();
+  /** Another part is another page, so what is ticked in this one and not saved would be lost on the way. */
+  const unsavedPart = () =>
+    part !== null &&
+    settingsForm !== undefined &&
+    !signOut.leaving &&
+    changesOf(new FormData(settingsForm))?.length !== 0;
   const idOf = (source: NotificationSource) => source.source.replace(":", "-");
 </script>
 
 <svelte:head><title>{settingsTitle("/(app)/settings/notifications")}</title></svelte:head>
+
+<LeaveUnsaved unsaved={unsavedPart} />
 
 {#snippet row(source: NotificationSource, label: string, hint: string)}
   {@const id = idOf(source)}
@@ -114,10 +134,11 @@
   </Alert.Root>
 {:else}
   <form
+    bind:this={settingsForm}
     {@attach pending}
     method="POST"
     autocomplete="off"
-    action={asOpened("?/save#result")}
+    action={asOpened(saveAction)}
     use:enhance={keepFocus}
     class="flex flex-col gap-6"
   >
@@ -129,69 +150,82 @@
         </Alert.Description>
       </Alert.Root>
     {/if}
-    <Card.Root role="region" aria-labelledby="core-title">
-      <Card.Header>
-        <Card.Title><h2 id="core-title">From unset</h2></Card.Title>
-        <Card.Description>
-          A sender you hide is never told. What it sends while hidden is not kept; what it sent before comes back when
-          you show it again.
-        </Card.Description>
-      </Card.Header>
-      <Card.Content>
-        <ul class="m-0 list-none p-0">
-          {#each core as source (source.source)}
-            {@const words = CORE[source.source] ?? { label: source.source, hint: "" }}
-            {@render row(source, words.label, words.hint)}
-          {/each}
-        </ul>
-      </Card.Content>
-    </Card.Root>
-
-    <Card.Root role="region" aria-labelledby="communities-title">
-      <Card.Header>
-        <Card.Title><h2 id="communities-title">Communities</h2></Card.Title>
-        <Card.Description>
-          Requests to join a community you run, and being let into one. A community you change here keeps its own
-          choice; the rest follow "All communities". Requests still show in the community's Activity.
-        </Card.Description>
-      </Card.Header>
-      <Card.Content>
-        <ul class="m-0 list-none p-0">
-          {#each communities as source (source.source)}
-            {#if source.community === undefined}
-              {@render row(source, "All communities", "Every community you're in that has no choice of its own.")}
-            {:else}
-              {@render row(
-                source,
-                source.community.displayName ?? source.community.handle,
-                `Notices from @${source.community.handle}.`,
-              )}
-            {/if}
-          {/each}
-        </ul>
-      </Card.Content>
-    </Card.Root>
-
-    <Card.Root role="region" aria-labelledby="plugins-title">
-      <Card.Header>
-        <Card.Title><h2 id="plugins-title">Plugins</h2></Card.Title>
-        <Card.Description>
-          Plugins you allowed to send you notifications. Hiding one here keeps its permission; to take the permission
-          away, open its permissions.
-        </Card.Description>
-      </Card.Header>
-      <Card.Content>
-        {#if plugins.length === 0}
-          <p class="text-sm text-muted-foreground">No plugin may send you notifications.</p>
-        {:else}
+    {#if part !== null}
+      <p>
+        Showing {part.from} to {part.to} of {part.total} senders. Save covers the ones on this page; save them before you
+        open another page.
+      </p>
+    {/if}
+    {#if core.length > 0}
+      <Card.Root role="region" aria-labelledby="core-title">
+        <Card.Header>
+          <Card.Title><h2 id="core-title">From unset</h2></Card.Title>
+          <Card.Description>
+            A sender you hide is never told. What it sends while hidden is not kept; what it sent before comes back when
+            you show it again.
+          </Card.Description>
+        </Card.Header>
+        <Card.Content>
           <ul class="m-0 list-none p-0">
-            {#each plugins as source (source.source)}
-              {@render row(source, source.plugin?.title ?? source.source, "Notices from this plugin.")}
+            {#each core as source (source.source)}
+              {@const words = CORE[source.source] ?? { label: source.source, hint: "" }}
+              {@render row(source, words.label, words.hint)}
             {/each}
           </ul>
-        {/if}
-      </Card.Content>
-    </Card.Root>
+        </Card.Content>
+      </Card.Root>
+    {/if}
+
+    {#if communities.length > 0}
+      <Card.Root role="region" aria-labelledby="communities-title">
+        <Card.Header>
+          <Card.Title><h2 id="communities-title">Communities</h2></Card.Title>
+          <Card.Description>
+            Requests to join a community you run, and being let into one. A community you change here keeps its own
+            choice; the rest follow "All communities". Requests still show in the community's Activity.
+          </Card.Description>
+        </Card.Header>
+        <Card.Content>
+          <ul class="m-0 list-none p-0">
+            {#each communities as source (source.source)}
+              {#if source.community === undefined}
+                {@render row(source, "All communities", "Every community you're in that has no choice of its own.")}
+              {:else}
+                {@render row(
+                  source,
+                  source.community.displayName ?? source.community.handle,
+                  `Notices from @${source.community.handle}.`,
+                )}
+              {/if}
+            {/each}
+          </ul>
+        </Card.Content>
+      </Card.Root>
+    {/if}
+
+    <!-- They come last, so one page has all there are, or says that there are none. -->
+    {#if plugins.length > 0 || part === null || part.next === null}
+      <Card.Root role="region" aria-labelledby="plugins-title">
+        <Card.Header>
+          <Card.Title><h2 id="plugins-title">Plugins</h2></Card.Title>
+          <Card.Description>
+            Plugins you allowed to send you notifications. Hiding one here keeps its permission; to take the permission
+            away, open its permissions.
+          </Card.Description>
+        </Card.Header>
+        <Card.Content>
+          {#if plugins.length === 0}
+            <p class="text-sm text-muted-foreground">No plugin may send you notifications.</p>
+          {:else}
+            <ul class="m-0 list-none p-0">
+              {#each plugins as source (source.source)}
+                {@render row(source, source.plugin?.title ?? source.source, "Notices from this plugin.")}
+              {/each}
+            </ul>
+          {/if}
+        </Card.Content>
+      </Card.Root>
+    {/if}
 
     <div class="flex flex-col gap-3">
       <Button type="submit" class="w-fit">Save notification settings</Button>
@@ -206,6 +240,16 @@
       {/if}
     </div>
   </form>
+  {#if part !== null}
+    <nav aria-label="Pages of senders" class="mt-6 flex flex-wrap items-center gap-3">
+      {#if part.previous !== null}
+        <Button href={partHref(part.previous)} variant="outline" rel="prev">Previous page</Button>
+      {/if}
+      {#if part.next !== null}
+        <Button href={partHref(part.next)} variant="outline" rel="next">Next page</Button>
+      {/if}
+    </nav>
+  {/if}
 {/if}
 {#if signInAgain}
   <SignInAgain />
