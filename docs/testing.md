@@ -87,7 +87,7 @@ when nothing in chat changed. A job of its own runs `bun run check:communities` 
 | `bun run check:plugins`                   | The Hello plugin's whole life, from approval to removal                                                                                                                                                     |
 
 It runs on every push to `staging`, nightly at 04:41 UTC and by hand (`workflow_dispatch`), never on pull requests,
-by Alex's decision.
+by Alex's decision. Its job `web-and-api` is the one that pull requests run as well, through `ci.yml`.
 
 The job summary has a table per Playwright project (passed, expected failures, failed, flaky, skipped, did not run)
 with the names of tests that failed, were flaky or did not run; `scripts/playwright-summary.ts` writes it from
@@ -124,6 +124,8 @@ environments use, and removes all of it at the end, also when a journey fails. I
 Playwright installs, and makes no network. The accounts, passwords and certificate are made for one run, and no name
 outside it is found. A journey holds a call at a named point (`hold`) instead of waiting by the clock. It is for faults
 between the two servers: what one of them can show alone belongs in its own tests, and there are at most ten.
+`.github/workflows/web-and-api.yml` runs it, for a pull request that changes web, the API or a service they run on
+(`ci` needs it then), and in the full-stack run.
 
 `--project` picks one. Adding another Playwright suite needs Alex's approval. `.github/workflows/real-phones.yml` opens
 staging's signed-out pages nightly in Chrome on an Android emulator and Safari on an iOS Simulator
@@ -222,7 +224,7 @@ changed files and prints the affected rows (`scripts/affected-workspaces.ts`), a
 request runs the Docker tests in `deploy/test` (`stack-tests`): for a change under `deploy/`, to the API or to the image
 worker. A staging push runs them in `health-stack`, which `ci` does not wait for. Both run the folders there in three jobs
 side by side; a new folder with tests has to be named in both, which the root `scripts/` tests check. The `ci` gate
-requires `changes`, `root`, `scan` and `traefik`, and `workspaces` and `stack-tests` where they were selected. A row first
+requires `changes`, `root`, `scan` and `traefik`, and `workspaces`, `stack-tests` and `web-and-api` where they were selected. A row first
 runs `generate` in the workspace's dependencies (`bun run --if-present --filter '<package name>^...' generate`), so it lists none. To match CI locally, start the same
 services and run that first:
 

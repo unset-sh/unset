@@ -339,7 +339,7 @@ describe("script output", () => {
 
   test("a change outside every workspace runs none, and says so", async () => {
     const result = await run([], "docs/testing.md\n");
-    expect(result.stdout).toBe("matrix=[]\nany=false\nstack=false\n");
+    expect(result.stdout).toBe("matrix=[]\nany=false\nstack=false\njourneys=false\n");
   });
 
   test("a bun.lock change, the CI entries, the shared job scripts and --all run every workspace", async () => {
@@ -353,7 +353,7 @@ describe("script output", () => {
 
   describe("the Docker stack tests", () => {
     const stack = async (event: string, args: string[], stdin: string) =>
-      (await run(args, stdin, inheritedEnv({ EVENT_NAME: event }))).stdout.split("\n").at(-2);
+      (await run(args, stdin, inheritedEnv({ EVENT_NAME: event }))).stdout.split("\n").at(-3);
 
     test.each([
       "deploy/services/traefik/compose.yaml",
@@ -380,6 +380,35 @@ describe("script output", () => {
 
     test("are not selected by a push, to main or to staging", async () => {
       expect(await stack("push", ["--all"], "")).toBe("stack=false");
+    });
+  });
+
+  describe("the journeys through web and the API", () => {
+    const journeys = async (event: string, args: string[], stdin: string) =>
+      (await run(args, stdin, inheritedEnv({ EVENT_NAME: event }))).stdout.split("\n").at(-2);
+
+    test.each([
+      "apps/web/src/app.css",
+      "apps/web/e2e/web-and-api/stack.ts",
+      "apps/api/src/main.ts",
+      "packages/authz/src/visibility.ts",
+      "deploy/services/ozone/compose.yaml",
+      "compose.yaml",
+      ".github/workflows/web-and-api.yml",
+    ])("run in a pull request that changes %s", async (file) => {
+      expect(await journeys("pull_request", [], `${file}\n`)).toBe("journeys=true");
+    });
+
+    test.each(["docs/testing.md", "apps/image-worker/src/main.ts", "deploy/test/edge/edge.test.ts"])(
+      "do not run in a pull request that changes %s",
+      async (file) => {
+        expect(await journeys("pull_request", [], `${file}\n`)).toBe("journeys=false");
+      },
+    );
+
+    test("run neither in the merge queue nor by ci.yml on a push", async () => {
+      expect(await journeys("merge_group", [], "apps/web/src/app.css\n")).toBe("journeys=false");
+      expect(await journeys("push", ["--all"], "")).toBe("journeys=false");
     });
   });
 
@@ -432,6 +461,8 @@ describe("the ci gate", () => {
       WORKSPACES_AFFECTED: "true",
       STACK: "success",
       STACK_AFFECTED: "true",
+      JOURNEYS: "success",
+      JOURNEYS_AFFECTED: "true",
     };
     const passed = await run(["--gate"], "", inheritedEnv(values));
     expect(passed.code).toBe(0);
@@ -455,10 +486,19 @@ describe("the ci gate", () => {
     const stack = await run(["--gate"], "", inheritedEnv({ ...values, STACK: "skipped" }));
     expect(stack.code).toBe(1);
     expect(stack.stderr).toContain("stack-tests skipped");
+    const journeys = await run(["--gate"], "", inheritedEnv({ ...values, JOURNEYS: "failure" }));
+    expect(journeys.code).toBe(1);
+    expect(journeys.stderr).toContain("web-and-api failure");
     const unselected = await run(
       ["--gate"],
       "",
-      inheritedEnv({ ...values, STACK: "skipped", STACK_AFFECTED: "false" }),
+      inheritedEnv({
+        ...values,
+        STACK: "skipped",
+        STACK_AFFECTED: "false",
+        JOURNEYS: "skipped",
+        JOURNEYS_AFFECTED: "false",
+      }),
     );
     expect(unselected.code).toBe(0);
   });
@@ -521,6 +561,8 @@ describe("ci.yml", () => {
       "WORKSPACES_AFFECTED",
       "STACK",
       "STACK_AFFECTED",
+      "JOURNEYS",
+      "JOURNEYS_AFFECTED",
     ]) {
       expect(jobBlock(yml, "ci")).toContain(`${key}:`);
     }
@@ -573,6 +615,21 @@ describe("ci.yml", () => {
       ]);
       expect(jobs.ci.needs).not.toContain("health-stack");
     });
+  });
+
+  test("the journeys are one workflow, which `ci` needs and full-stack.yml calls too", () => {
+    type Called = { uses?: string; if?: string; needs?: string[]; permissions: object };
+    const jobsOf = (file: string) =>
+      (Bun.YAML.parse(readFileSync(join(repo, ".github/workflows", file), "utf8")) as { jobs: Record<string, Called> })
+        .jobs;
+    const [ci, full] = [jobsOf("ci.yml"), jobsOf("full-stack.yml")];
+    for (const jobs of [ci, full])
+      expect(jobs["web-and-api"]).toMatchObject({
+        uses: "./.github/workflows/web-and-api.yml",
+        permissions: { contents: "read" },
+      });
+    expect(ci["web-and-api"]?.if).toBe("needs.changes.outputs.journeys == 'true'");
+    expect(ci["ci"]?.needs).toContain("web-and-api");
   });
 
   test("runs every Go module's tests, offline, in a Go image pinned by digest", () => {

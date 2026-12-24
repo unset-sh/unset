@@ -120,12 +120,17 @@ test("a deletion that broke off is finished by the member, and nothing of the pa
   await deleting.reached();
   killApi();
   await deleting.release();
+  await expect(tab.getByText("we can't tell yet whether it went through")).toBeVisible();
   await startApi();
 
-  // The process that is gone still has the member's sign-in in use, until its hold on it lapses by itself.
+  // The process that is gone keeps the member's turn at their server for 15 seconds at most. Until then the page says to
+  // try again.
   await expect(async () => {
     await tab.goto(`${ORIGIN}/settings/account`);
-    await expect(tab.getByRole("region", { name: "Deletion begun" })).toBeVisible({ timeout: 2000 });
+    const begun = tab.getByRole("region", { name: "Deletion begun" });
+    const again = tab.getByRole("main").getByRole("link", { name: "Try again" });
+    await expect(begun.or(again).first()).toBeVisible();
+    await expect(begun).toBeVisible({ timeout: 2000 });
     await expect(tab.getByLabel(/^To confirm, type/)).toBeVisible({ timeout: 2000 });
   }).toPass();
   await askToDelete(tab, account);
