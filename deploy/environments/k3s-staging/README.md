@@ -202,7 +202,8 @@ Some migrations take away what a running API relies on. The manifest has the num
 (`unset.sh/schema`), and when the running copies have another, or none, `deploy.sh` stops both before it migrates. The site is then away until
 the new copies are ready, and stays away if the migration fails: correct it and run it again. The first is
 `20261223175205`, which takes the foreign key that earlier copies sign browsers out by. Whoever adds such a migration
-puts its number in [kubernetes.yaml](../../services/unset/kubernetes.yaml), in the same commit.
+puts its number in [kubernetes.yaml](../../services/unset/kubernetes.yaml) and at the end of `schemas` in
+[restore.sh](restore.sh), in the same commit.
 
 The manifest also names where the API's plugins come from and that an operator approves them (`unset.sh/plugin-source`).
 When that name differs, in either direction, both copies are gone before the script changes a Secret, a setting or the
