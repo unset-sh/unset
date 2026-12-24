@@ -278,7 +278,9 @@ member removes the plugin or their account ends. With it on:
   and Settings offers to try again. Settings > Plugins lists them with a button to delete them, for a plugin that is
   gone from the catalogue and with the runner off too. Adding the plugin again asks whether it gets them back.
 - A deletion goes on for a minute at most, and is on record in `app.plugin_deletion` until nothing is left. Until then the plugin stores and reads nothing and
-  cannot be added, and Settings says that not all of it is deleted.
+  cannot be added, and Settings says that not all of it is deleted. That holds also when an erasure that stopped, or
+  another app, took the values or the whole space meanwhile: Settings still lists the deletion, and asking again makes
+  the fence anew, passes it and ends the deletion. A try ends only the deletion it began, never one begun after it.
 - Deleting the account takes a space's fence before its values. When that stops in between, the values left count as a
   deletion that is unfinished: they are in the export, no plugin reads or adds to them, and the next try of the erasure
   or the member's own button in Settings deletes them.

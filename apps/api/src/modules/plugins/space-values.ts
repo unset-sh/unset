@@ -46,9 +46,10 @@ export type PluginSpaces<Fence = unknown> = {
 
 /** Which plugins' values are being deleted (libs/postgres/plugin-deletions.ts): a stopped deletion shows nowhere else. */
 export type PluginDeletions = {
-  /** Throws when the account is gone or being erased. */
-  readonly begin: (who: AccountUser, key: string) => Promise<void>;
-  readonly end: (member: Did, key: string) => Promise<void>;
+  /** Answers which one it is, for its end. Throws when the account is gone or being erased. */
+  readonly begin: (who: AccountUser, key: string) => Promise<string>;
+  /** Leaves one that began after it on record. */
+  readonly end: (member: Did, key: string, begun: string) => Promise<void>;
   readonly keys: (member: Did) => Promise<ReadonlySet<string>>;
 };
 
@@ -214,10 +215,11 @@ export function createSpaceValues<Fence>({ spaces, deletions, installations, cou
           values: Object.fromEntries(held?.values ?? []),
         };
       };
-      // Those a plugin can have come first, so spaces of any other name never crowd one out.
-      const wanted = [...keys]
-        .sort((a, b) => Number(pluginOf(a) === null) - Number(pluginOf(b) === null))
-        .slice(0, MAX_KEPT_SPACES);
+      // A deletion on record may have no space left, and can be finished only from this list: those come first. Then
+      // those a plugin can have, so spaces of any other name never crowd one out.
+      const all = [...new Set([...deleting, ...keys])];
+      const rank = (key: string) => (deleting.has(key) ? 0 : pluginOf(key) === null ? 2 : 1);
+      const wanted = all.sort((a, b) => rank(a) - rank(b)).slice(0, MAX_KEPT_SPACES);
       const found: KeptValues[] = [];
       let bytes = 0;
       for (let from = 0; from < wanted.length && bytes <= MAX_KEPT_BYTES; from += READS_AT_ONCE) {
@@ -229,7 +231,7 @@ export function createSpaceValues<Fence>({ spaces, deletions, installations, cou
       return {
         // An emptied space stays, since deleting it would let a late write land in the next one of its name.
         kept: found.filter(({ values, deleting }) => deleting || Object.keys(values).length > 0),
-        more: found.length < keys.length,
+        more: found.length < all.length,
       };
     },
 
@@ -243,9 +245,10 @@ export function createSpaceValues<Fence>({ spaces, deletions, installations, cou
     },
 
     /**
-     * Deletes everything under one space key; `not_found` when the member has no such space. It is on record before the
-     * first delete and until nothing is left, and no plugin writes there meanwhile, so one that stopped half way is
-     * finished by asking again. Throws then, and once `goOn` says no, asked before it begins and before each batch.
+     * Deletes everything under one space key; `not_found` when the member has no such space and no deletion of it on
+     * record. It is on record before the first delete and until nothing is left, and no plugin writes there meanwhile, so
+     * one that stopped half way is finished by asking again, also when an erasure or another app took the rest since.
+     * Throws then, and once `goOn` says no, asked before it begins and before each batch.
      */
     delete: async (
       who: AccountUser,
@@ -253,20 +256,25 @@ export function createSpaceValues<Fence>({ spaces, deletions, installations, cou
       goOn: () => Promise<boolean> = within(DELETION_MS),
     ): Promise<"deleted" | "not_found"> => {
       const member = who.did;
-      if ((await spaces.read(member, key)) === null) return "not_found";
+      if ((await spaces.read(member, key)) === null && !(await isDeleting(member, key))) return "not_found";
       if (!(await goOn())) throw new Error("plugin space: no longer to be deleted");
-      await deletions.begin(who, key);
+      const begun = await deletions.begin(who, key);
       let passed = false;
       for (let attempt = 0; attempt < DELETION_TRIES; attempt += 1) {
         const held = await spaces.read(member, key);
-        if (held === null) throw new Error("plugin space: gone while its values were deleted");
         if (!(await goOn())) throw new Error("plugin space: not deleted in time");
+        // Emptied by something else. A new fence, passed as any other, shows that the data server takes writes and has
+        // nothing left, and refuses a first value that is still on its way.
+        if (held === null) {
+          await spaces.open(member, key);
+          continue;
+        }
         if (held.fence === null) {
           await spaces.refence(member, key);
           continue;
         }
         if (passed && held.values.size === 0) {
-          await deletions.end(member, key);
+          await deletions.end(member, key, begun);
           return "deleted";
         }
         // Passed even when nothing is there: a write under way may have read the fence before the deletion began.

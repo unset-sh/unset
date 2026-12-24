@@ -266,6 +266,89 @@ describe("a deletion", () => {
     expect(await store.read(ME, NOTES, "k")).toBeUndefined();
   });
 
+  describe("on record whose values and fence went another way", () => {
+    /** Stopped after it was on record, and emptied since: by an erasure that stopped later, or by another app. */
+    const emptied = async (how: "no fence" | "no space") => {
+      const setUp = setup();
+      await setUp.store.write(ME, NOTES, "k", { n: 1 }, always);
+      const under = await setUp.spaces.open(ME, NOTES_KEY);
+      const answers = [true, false];
+      const stopped = setUp.delete(asUser(ME), NOTES_KEY, () => Promise.resolve(answers.shift() === true));
+      expect(await stopped.catch(() => "threw")).toBe("threw");
+      if (how === "no space") setUp.held.clear();
+      else setUp.held.set(`${ME}/${NOTES_KEY}`, { fence: null, values: new Map() });
+      return { ...setUp, under };
+    };
+
+    test.each(["no fence", "no space"] as const)(
+      "is listed with %s left, and finished by asking again",
+      async (how) => {
+        const { held, kept, stateOf, marked, store, spaces, under, delete: remove } = await emptied(how);
+        expect(await stateOf(ME, NOTES)).toBe("deleting");
+        expect(await kept(ME)).toEqual({
+          kept: [{ key: NOTES_KEY, plugin: NOTES, deleting: true, installed: false, values: {} }],
+          more: false,
+        });
+        expect(await remove(asUser(ME), NOTES_KEY)).toBe("deleted");
+        expect(marked.size).toBe(0);
+        expect((await kept(ME)).kept).toEqual([]);
+        expect(await stateOf(ME, NOTES)).toBe("none");
+        const late = [{ op: "put", rkey: "k.late", value: { n: 1 }, held: false }] as const;
+        expect(await spaces.change(ME, NOTES_KEY, under.fence, late)).toBe("superseded");
+        expect(held.get(`${ME}/${NOTES_KEY}`)?.values.size).toBe(0);
+        expect(await store.write(ME, NOTES, "k2", { n: 2 }, always)).toBe("ok");
+      },
+    );
+
+    test("stays on record while the data server is away, or refuses the fence", async () => {
+      const { state, marked, spaces, delete: remove } = await emptied("no space");
+      state.away = true;
+      expect(await remove(asUser(ME), NOTES_KEY).catch(() => "threw")).toBe("threw");
+      state.away = false;
+      Object.assign(spaces, { open: () => Promise.reject(new Error("refused")) });
+      expect(await remove(asUser(ME), NOTES_KEY).catch(() => "threw")).toBe("threw");
+      expect(marked.size).toBe(1);
+    });
+
+    test("takes a value written after the fence was made anew, too", async () => {
+      const { held, marked, before, delete: remove } = await emptied("no space");
+      before(() => {
+        held.get(`${ME}/${NOTES_KEY}`)?.values.set("k.late", { n: 1 });
+        return Promise.resolve();
+      });
+      expect(await remove(asUser(ME), NOTES_KEY)).toBe("deleted");
+      expect(held.get(`${ME}/${NOTES_KEY}`)?.values.size).toBe(0);
+      expect(marked.size).toBe(0);
+    });
+
+    test("is listed before the spaces of a data server that has more than are read", async () => {
+      const { spaces, kept } = await emptied("no space");
+      for (let n = 0; n < MAX_KEPT_SPACES; n += 1) {
+        const key = `feed-${n}:did:web:example.com`;
+        const { fence } = await spaces.open(ME, key);
+        await spaces.change(ME, key, fence, [{ op: "put", rkey: "k.k", value: { n }, held: false }]);
+      }
+      const found = await kept(ME);
+      expect(found.kept[0]).toMatchObject({ key: NOTES_KEY, deleting: true });
+      expect(found.more).toBe(true);
+    });
+  });
+
+  test("does not end one that began after it", async () => {
+    const { store, marked, before, stateOf, delete: remove } = setup();
+    await store.write(ME, NOTES, "k", { n: 1 }, always);
+    before(async () => {
+      const answers = [true, false];
+      const newer = remove(asUser(ME), NOTES_KEY, () => Promise.resolve(answers.shift() === true));
+      expect(await newer.catch(() => "threw")).toBe("threw");
+    });
+    await remove(asUser(ME), NOTES_KEY);
+    expect(marked.size).toBe(1);
+    expect(await stateOf(ME, NOTES)).toBe("deleting");
+    expect(await remove(asUser(ME), NOTES_KEY)).toBe("deleted");
+    expect(await stateOf(ME, NOTES)).toBe("none");
+  });
+
   test("ends the fence of a space with nothing in it yet, so a first value under way does not arrive after it", async () => {
     const { spaces, delete: remove } = setup();
     const { fence } = await spaces.open(ME, NOTES_KEY);

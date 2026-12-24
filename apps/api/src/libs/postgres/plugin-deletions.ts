@@ -11,16 +11,27 @@ export function createPluginDeletions(pool: Pool): PluginDeletions {
   const db = createDb(pool);
   return {
     async begin({ did, userId }, space) {
-      const begun = await db.execute(sql`
-        INSERT INTO app.plugin_deletion (did, space)
+      // The time moves on even when the clock did not: it says which deletion it is.
+      const [begun] = await db.execute<{ version: string }>(sql`
+        INSERT INTO app.plugin_deletion AS held (did, space)
         SELECT ${did}::text, ${space}::text WHERE app.hold_account(${did}, ${userId}::uuid) = 'here'
-        ON CONFLICT (did, space) DO UPDATE SET started_at = excluded.started_at
-        RETURNING did`);
+        ON CONFLICT (did, space) DO UPDATE
+          SET started_at = greatest(excluded.started_at, held.started_at + interval '1 microsecond')
+        RETURNING extract(epoch FROM started_at)::text AS version`);
       // Nothing is deleted without its row, so a refused one must not look begun.
-      if (begun.length === 0) throw new StoreError("store.superseded");
+      if (begun === undefined) throw new StoreError("store.superseded");
+      return begun.version;
     },
-    async end(did, space) {
-      await db.delete(pluginDeletion).where(and(eq(pluginDeletion.did, did), eq(pluginDeletion.space, space)));
+    async end(did, space, begun) {
+      await db
+        .delete(pluginDeletion)
+        .where(
+          and(
+            eq(pluginDeletion.did, did),
+            eq(pluginDeletion.space, space),
+            sql`extract(epoch FROM ${pluginDeletion.startedAt})::text = ${begun}`,
+          ),
+        );
     },
     async keys(did) {
       const rows = await db

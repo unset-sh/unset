@@ -75,6 +75,9 @@ export function memorySpaces() {
     space === undefined || (space.fence === null && space.values.size === 0)
       ? null
       : { fence: space.fence, values: new Map(space.values) };
+  let made = 0;
+  /** Never one that was there before, as a real fence's key is not: no write under way names it. */
+  const newFence = () => (made += 1_000_000);
   const state = { away: false };
   const answer = async <T>(work: () => T): Promise<T> => {
     await Promise.resolve();
@@ -87,8 +90,10 @@ export function memorySpaces() {
     read: (member, key) => answer(() => copyOf(held.get(at(member, key)))),
     open: (member, key) =>
       answer(() => {
-        const space = held.get(at(member, key)) ?? { fence: 0, values: new Map<string, unknown>() };
-        if (space.fence === null) throw new Error("not all deleted");
+        const there = held.get(at(member, key));
+        if (there?.fence === null && there.values.size > 0) throw new Error("not all deleted");
+        const { fence, values } = there ?? { fence: null, values: new Map<string, unknown>() };
+        const space = { fence: fence ?? newFence(), values };
         held.set(at(member, key), space);
         return { fence: space.fence, values: new Map(space.values) };
       }),
@@ -106,8 +111,7 @@ export function memorySpaces() {
     refence: (member, key) =>
       answer(() => {
         const space = held.get(at(member, key));
-        // No write under way names it.
-        if (space?.fence === null) space.fence = 1_000_000;
+        if (space?.fence === null) space.fence = newFence();
       }),
   };
   return { spaces, held, state };
@@ -115,13 +119,21 @@ export function memorySpaces() {
 
 /** Which deletions are unfinished, kept in memory. */
 export function memoryDeletions() {
-  const marked = new Set<string>();
+  /** Which deletion is on record, by its member and space. */
+  const marked = new Map<string, string>();
   const deletions: PluginDeletions = {
-    begin: ({ did }, key) => Promise.resolve(void marked.add(`${did}/${key}`)),
-    end: (member, key) => Promise.resolve(void marked.delete(`${member}/${key}`)),
+    begin: ({ did }, key) => {
+      const begun = crypto.randomUUID();
+      marked.set(`${did}/${key}`, begun);
+      return Promise.resolve(begun);
+    },
+    end: (member, key, begun) => {
+      if (marked.get(`${member}/${key}`) === begun) marked.delete(`${member}/${key}`);
+      return Promise.resolve();
+    },
     keys: (member) =>
       Promise.resolve(
-        new Set([...marked].filter((k) => k.startsWith(`${member}/`)).map((k) => k.slice(member.length + 1))),
+        new Set([...marked.keys()].filter((k) => k.startsWith(`${member}/`)).map((k) => k.slice(member.length + 1))),
       ),
   };
   return { deletions, marked };
