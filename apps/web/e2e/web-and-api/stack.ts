@@ -11,8 +11,10 @@ import { join } from "node:path";
 const ROOT = join(import.meta.dirname, "..", "..", "..", "..");
 const HOST = "unset.test";
 export const ORIGIN = `https://${HOST}`;
-export const PDS_HOST = "pds.test";
-const OZONE_HOST = "ozone.unset.test";
+// The API looks up no name under .test, so what it looks up has names of ours. They exist in this stack alone: whatever
+// asks about another one, or for a TXT record, is told by edge.ts that there is none, and nothing goes out.
+export const PDS_HOST = "pds.e2e.unset.name";
+const OZONE_HOST = "ozone.e2e.unset.name";
 const OZONE_DID = `did:web:${OZONE_HOST}`;
 const COMMIT = "1".repeat(40);
 
@@ -68,7 +70,14 @@ export default async function start(): Promise<() => void> {
   const name = (part: string) => `unset-web-and-api-${part}-${run}`;
   const folder = mkdtempSync(join(tmpdir(), "web-and-api-"));
   const started: string[] = [];
+  const logs = join(ROOT, ".agents/artifacts/web-and-api/logs");
+  mkdirSync(logs, { recursive: true });
   const stop = () => {
+    // What each said, for a journey that fails. The next run writes over it.
+    for (const container of started) {
+      const { stdout, stderr } = spawnSync("docker", ["logs", container], { encoding: "utf8", maxBuffer: 1 << 28 });
+      writeFileSync(join(logs, `${container.split("-").at(-2) ?? container}.log`), `${stdout}${stderr}`);
+    }
     if (started.length > 0) docker(["rm", "--force", "--volumes", ...started]);
     rmSync(folder, { recursive: true, force: true });
   };
@@ -113,6 +122,7 @@ async function startIn(folder: string, name: (part: string) => string, started: 
       ...["--volume", `${folder}:/stack:ro`, ...checkout],
       ...[443, 9000, 2583, 3000].flatMap((port) => ["--publish", `127.0.0.1::${port}`]),
       ...[...hosts, "plc"].flatMap((host) => ["--add-host", `${host}:127.0.0.1`]),
+      ...["--dns", "127.0.0.1"],
       ...[bun, "/checkout/apps/web/e2e/web-and-api/edge.ts"],
     ],
     {},

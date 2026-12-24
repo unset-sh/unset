@@ -1,12 +1,13 @@
 // Run by Bun inside the stack's first container, whose network all the others share: the one https server behind every
 // name there (web, the PDS, Ozone, the PLC directory), a stand-in for that directory, and a port on which a test asks to
 // hold a call until it says so.
+import { createSocket } from "node:dgram";
 import { readFileSync } from "node:fs";
 import { createServer as createHttp, type IncomingMessage, request, type ServerResponse } from "node:http";
 import { createServer as createHttps } from "node:https";
 import type { Hold } from "./stack.ts";
 
-const HOSTS: Record<string, number> = { "unset.test": 3100, "ozone.unset.test": 3000, "plc.test": 2582 };
+const HOSTS: Record<string, number> = { "unset.test": 3100, "ozone.e2e.unset.name": 3000, "plc.test": 2582 };
 const PDS = 2583;
 
 type Held = Hold & { readonly reached: PromiseWithResolvers<void>; readonly go: PromiseWithResolvers<void> };
@@ -56,6 +57,15 @@ async function pass(req: IncomingMessage, res: ServerResponse) {
 }
 const tls = { key: readFileSync("/stack/key.pem"), cert: readFileSync("/stack/cert.pem") };
 createHttps(tls, (req, res) => void pass(req, res)).listen(443, "0.0.0.0");
+
+/** The only DNS server here: no name exists but those in the hosts file (RFC 1035 4.1.1: QR, RD and RA set, RCODE 3). */
+const dns = createSocket("udp4");
+dns.on("message", (question, { port, address }) => {
+  const answer = Buffer.from(question);
+  answer.writeUInt16BE(0x8183, 2);
+  dns.send(answer, port, address);
+});
+dns.bind(53, "0.0.0.0");
 
 const bodyOf = async (req: IncomingMessage) => {
   const chunks: Buffer[] = [];
