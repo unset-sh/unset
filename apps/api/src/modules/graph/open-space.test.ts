@@ -124,6 +124,20 @@ describe("while the member's private space is open to others", () => {
     expect([on(w, A, B), w.list(A, "barred").has(B)]).toEqual([[], true]);
   });
 
+  test("a no that crossed the member's yes takes the person off the friends with the member's next visit", async () => {
+    const w = world(true, true);
+    await w.graph.ask(A, B, "friend");
+    await w.graph.ask(B, A, "friend");
+    await Promise.all([w.graph.answer(A, B, true), w.graph.answer(B, A, false)]);
+    expect(on(w, A, B)).toEqual(["friends"]);
+    w.open.add(A);
+    await w.graph.reconcile(A);
+    expect(on(w, A, B)).toEqual([]);
+    w.open.delete(A);
+    await visits(w);
+    expect([on(w, A, B), on(w, B, A)]).toEqual([[], []]);
+  });
+
   test("a friend who ended it is off the member's list with the member's next visit", async () => {
     const w = await close();
     w.open.add(A);

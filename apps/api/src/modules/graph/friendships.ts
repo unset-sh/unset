@@ -436,7 +436,11 @@ export function createFriendships({
       // A yes that was said before the friendship was noted is taken back as well.
       [...(await restsOn(me, other, current)), ...requestsOf(accepting?.value)],
     );
-    if (!job.ok) return job;
+    if (!job.ok) {
+      // A private space that is open to others takes no record, and that keeps nobody on the list. Tried again either way.
+      await members.remove(me, FRIENDS, [other]);
+      return job;
+    }
     return settle(me, job.key, job.value);
   }
 
