@@ -74,7 +74,8 @@ export const actions = {
         stepUp: code === "security.passkey_required",
         // Asked beside the plugin, with the permissions as they were ticked.
         ...(code === "plugins.values_kept" ? { keptFor: name, ticked: operations } : {}),
-        changed: code === "plugins.removal_unfinished",
+        // Backend may have stored it, or switched the plugin off, before what follows was unavailable.
+        changed: code === "plugins.removal_unfinished" || code === "plugins.unavailable",
       });
     }
     return { done: form.get("adding") === "yes" ? "Added. Open it with its Open button." : "Permissions saved." };
@@ -88,7 +89,7 @@ export const actions = {
       const code = refusalCode(done, cookies);
       return fail(ERROR_CODES[code].status, {
         pluginError: messageOf(code),
-        changed: code === "plugins.not_removed",
+        changed: code === "plugins.not_removed" || code === "plugins.unavailable",
       });
     }
     return { done: "Removed." };

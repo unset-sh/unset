@@ -193,6 +193,58 @@ test("permissions saved from a page opened before the removal are refused, and t
   expect(screen.getByRole("button", { name: "Try removing Hello again" })).toBeInTheDocument();
 });
 
+describe("permissions that answer unavailable", () => {
+  const NOTIFY = "sh.unset.plugin.notify";
+  const allowing = (operations: string[]) => ({
+    ...held(true),
+    operations: [...hello.operations, { id: NOTIFY, consent: "Send you notices" }],
+    installation: { ...held(true).installation, operations },
+  });
+  const UNAVAILABLE = { ok: false, code: "plugins.unavailable" };
+  const box = () => screen.getByRole("checkbox", { name: "Send you notices" });
+
+  beforeEach(() => listed([allowing([READ, NOTIFY])]));
+
+  test("are shown as stored when only the clean-up after them failed, with the error, and are sent once", async () => {
+    await open();
+    accounts.installPlugin.mockImplementation(() => {
+      listed([allowing([READ])]);
+      return Promise.resolve(UNAVAILABLE);
+    });
+    await fireEvent.click(box());
+    await press("Save permissions");
+    await screen.findByText(messageOf("plugins.unavailable"));
+    expect(screen.getByText(/asks for 1 permission you have not allowed/)).toBeInTheDocument();
+    expect(box()).not.toBeChecked();
+    expect(accounts.installPlugin).toHaveBeenCalledOnce();
+  });
+
+  test("are not shown as stored when nothing was, and what the member ticked stays to be sent again", async () => {
+    await open();
+    accounts.installPlugin.mockResolvedValue(UNAVAILABLE);
+    await fireEvent.click(box());
+    await press("Save permissions");
+    await screen.findByText(messageOf("plugins.unavailable"));
+    expect(accounts.plugins).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText(/you have not allowed/)).not.toBeInTheDocument();
+    expect(box()).not.toBeChecked();
+    expect(accounts.installPlugin).toHaveBeenCalledOnce();
+  });
+});
+
+test("a removal that failed after the plugin was switched off shows it unfinished, with the error", async () => {
+  listed([held(true)]);
+  await open();
+  accounts.removePlugin.mockImplementation(() => {
+    listed([held(false)]);
+    return Promise.resolve({ ok: false, code: "plugins.unavailable" });
+  });
+  await press("Remove Hello");
+  await screen.findByText(messageOf("plugins.unavailable"));
+  expect(screen.getByRole("button", { name: "Try removing Hello again" })).toBeInTheDocument();
+  expect(accounts.removePlugin).toHaveBeenCalledOnce();
+});
+
 test("a plugin no longer offered is removed, or says that did not finish", async () => {
   const notes = { name: "notes", author: AUTHOR };
   listed([], [{ ...notes, enabled: true }]);
