@@ -864,6 +864,9 @@ holds the member's PDS sign-in can ask too, so the wait, the notice and the canc
 
 A member confirms with a passkey, an authenticator code, a backup code or a code sent to their security email.
 `libs/auth/confirmations.ts` keeps which one it was with the confirmation, for five minutes and for that session.
+Deleting the account and downloading its data use the confirmation up. Which rule holds, a confirmation or a sign-in
+within ten minutes for a member with no way to confirm, is then decided in the same step, under the lock that each
+change to the ways takes (`takeConfirmation`).
 
 | Action                                                                                  | What it takes                                                              |
 | --------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |

@@ -263,16 +263,23 @@ export async function endConfirmations(context: Context, userId: string, methods
     });
 }
 
+/**
+ * `actionGate` for what a confirmation opens once: which rule holds is decided, and the confirmation used up, alone for
+ * the member. So the way it was made with cannot go in between, which would leave neither rule asked. Only a confirmation
+ * that counts is used up. Null when the caller may go on.
+ */
 export async function takeConfirmation(
   auth: Auth,
+  changes: FactorChanges,
   headers: Headers,
-): Promise<"no_session" | "passkey_required" | null> {
-  const found = await readSession(auth, headers);
-  if (found === null) return "no_session";
-  const context = await auth.$context;
-  if (!(await hasMethod(context, found))) return null;
-  const kept = await context.internalAdapter.consumeVerificationValue(stepUpKey(found.session.id));
-  return freshFor(kept, found) ? null : "passkey_required";
+): Promise<Awaited<ReturnType<typeof actionGate>>> {
+  return aloneFor(auth, changes, headers, async (found) => {
+    const { state } = await confirmationState(auth, headers);
+    if (state === "passkey_missing") return signedInLately(found) ? null : "sign_in_again";
+    if (state !== "fresh") return state;
+    const taken = await (await auth.$context).internalAdapter.consumeVerificationValue(stepUpKey(found.session.id));
+    return freshFor(taken, found) ? null : "passkey_required";
+  });
 }
 
 /**

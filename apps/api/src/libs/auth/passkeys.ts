@@ -109,11 +109,11 @@ export function createPasskeys(auth: Auth, changes: FactorChanges): PasskeysPort
   };
 
   return {
-    // A fresh confirmation, not the session's age, is what deleting the account needs (accounts.ts); refused here,
-    // before records=delete clears the PDS.
     gate: (headers) => actionGate(auth, headers),
 
-    takeStepUp: (headers) => takeConfirmation(auth, headers),
+    // A fresh confirmation, not the session's age, is what deleting the account needs (accounts.ts); refused here,
+    // before records=delete clears the PDS.
+    takeStepUp: (headers) => takeConfirmation(auth, changes, headers),
 
     stepUp: async (headers, options) =>
       (await confirmationState(auth, headers, options?.passkeyOnly === true ? "passkey" : "any")).state,

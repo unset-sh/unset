@@ -118,6 +118,9 @@ export function createFactorApi(
       profiles: { get: () => Promise.resolve({ ok: false, reason: "pds_unreachable" }) },
       passkeys,
       confirmations,
+      // What asks for a confirmation and is no change to the ways to confirm: it does nothing here once it is let through.
+      accounts: { delete: () => Promise.resolve("ok") },
+      exportOf: () => Promise.resolve("no_session"),
       notifications: createNotifications(
         store,
         (headers) => sessions.viewer(headers),

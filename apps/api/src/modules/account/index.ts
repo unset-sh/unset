@@ -117,7 +117,7 @@ export type AccountDeps = {
   readonly sessions: Pick<SessionsPort, "current">;
   readonly accounts: AccountsPort;
   readonly clearRecords: MemberRecordsPort;
-  readonly passkeys: Pick<PasskeysPort, "gate" | "takeStepUp">;
+  readonly passkeys: Pick<PasskeysPort, "takeStepUp">;
   readonly authorizer: Authorizer;
   readonly exportOf: ExportPort;
   readonly deletionRequests: DeletionRequestsPort;
@@ -161,9 +161,6 @@ export function plugin({
         },
       },
       async ({ request, session, status }) => {
-        const gate = await passkeys.gate(request.headers);
-        if (gate === "no_session") return status(401, problem(401, gate));
-        if (gate !== null) return status(403, problem(403, gate));
         const taken = await passkeys.takeStepUp(request.headers);
         if (taken === "no_session") return status(401, problem(401, taken));
         if (taken !== null) return status(403, problem(403, taken));
@@ -217,8 +214,8 @@ export function plugin({
         },
       },
       async ({ request, query, status }) => {
-        const gate = await passkeys.gate(request.headers);
-        if (gate === "no_session") return status(401, problem(401, "no_session"));
+        const taken = await passkeys.takeStepUp(request.headers);
+        if (taken === "no_session") return status(401, problem(401, taken));
         const erase = (claim?: DeletionClaim) =>
           accounts.delete(request.headers, query.records === "delete" ? clearRecords : undefined, claim);
         const answer = (outcome: Awaited<ReturnType<typeof erase>>) => {
@@ -243,7 +240,7 @@ export function plugin({
               return unreachable(outcome);
           }
         };
-        if (gate === "passkey_required") {
+        if (taken === "passkey_required") {
           const waited = await deletionRequests.deleteWith(request.headers, erase);
           if (!waited.ok) {
             if (waited.reason === "no_session") return status(401, problem(401, "no_session"));
@@ -253,9 +250,6 @@ export function plugin({
           if (BEGUN.has(waited.result) && waited.email !== null) await deletionRequests.tellDeleted(waited.email);
           return answer(waited.result);
         }
-        if (gate !== null) return status(403, problem(403, gate));
-        const taken = await passkeys.takeStepUp(request.headers);
-        if (taken === "no_session") return status(401, problem(401, taken));
         if (taken !== null) return status(403, problem(403, taken));
         return answer(await erase());
       },

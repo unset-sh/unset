@@ -44,7 +44,11 @@ export type PasskeysPort = {
    * no way to confirm, a sign-in from the last ten. However long ago the session started. Null when it passes.
    */
   gate(headers: Headers): Promise<"no_session" | "sign_in_again" | "passkey_required" | null>;
-  takeStepUp(headers: Headers): Promise<"no_session" | "passkey_required" | null>;
+  /**
+   * `gate` for an action that uses the confirmation up, in one step: no change to the member's ways to confirm comes
+   * between the check and the taking. One that is refused uses up nothing.
+   */
+  takeStepUp(headers: Headers): Promise<"no_session" | "sign_in_again" | "passkey_required" | null>;
   /** Starts an assertion with one of the caller's own passkeys; it must verify its user. */
   startAssertion(
     headers: Headers,

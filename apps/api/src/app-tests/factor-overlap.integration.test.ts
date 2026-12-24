@@ -335,6 +335,29 @@ const cases: readonly Case[] = [
     leftFirst: [204, [403, "method_missing"], "0 passkeys, 0 apps, none"],
     rightFirst: [204, 204, "0 passkeys, 0 apps, none"],
   },
+  // The sign-in in the other browser is too long ago to do without a confirmation once no way to confirm is left.
+  ...(
+    [
+      ["deleting the account", "DELETE", "/me/account", 204],
+      // The test's API gathers nothing, which it answers as no session.
+      ["downloading everything", "GET", "/me/export", [401, "no_session"]],
+    ] as const
+  ).map(([what, method, path, passed]): Case => ({
+    what: `removing the last passkey, and ${what}, confirmed with it in another browser`,
+    ready: async () => {
+      const [own, other] = [await one.signIn(), await two.signIn(EARLIER)];
+      const passkey = await one.addPasskey(own);
+      await one.confirmByPasskey(own);
+      await two.confirmByPasskey(other);
+      return {
+        left: () => one.outcome(own, "DELETE", `/me/passkeys/${passkey}`),
+        right: () => two.outcome(other, method, path),
+        after: async () => expect(await confirmed(other)).toBe(false),
+      };
+    },
+    leftFirst: [204, [403, "sign_in_again"], "0 passkeys, 0 apps, none"],
+    rightFirst: [204, passed, "0 passkeys, 0 apps, none"],
+  })),
   {
     what: "removing the app and the passkey, each confirmed with itself: both stand, as they would one after the other",
     ready: async () => {
