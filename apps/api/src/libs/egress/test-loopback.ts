@@ -12,7 +12,7 @@ export const loopbackFetch = guardedFetch(
 );
 
 /**
- * For a check that sends thousands of requests: it keeps its connections and uses them again. The guard's own fetch makes
+ * For tests that send thousands of requests: it keeps its connections and uses them again. The guard's own fetch makes
  * one for each request, enough of them to use up every port macOS has. Unzipped, as a gate hands an answer on as it came.
  */
 export const keptLoopbackFetch = ((input: string | URL | Request, init?: RequestInit) => {

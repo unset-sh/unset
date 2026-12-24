@@ -7,7 +7,7 @@ import { createHash } from "node:crypto";
 import { recordCid } from "@unset-sh/lexicons";
 import type { Did } from "../../shared/identity/index.ts";
 import type { Logger } from "../../shared/log/index.ts";
-import { keptLoopbackFetch, loopbackFetch } from "../egress/test-loopback.ts";
+import { keptLoopbackFetch } from "../egress/test-loopback.ts";
 import { createPdsCall } from "./pds/pds-call.ts";
 import type { PdsCall } from "./pds/repo-record.ts";
 
@@ -105,6 +105,8 @@ function memoryPds() {
   const server = Bun.serve({
     port: 0,
     hostname: "127.0.0.1",
+    // Its callers keep their connections: one it closed for being idle could take the next request with it.
+    idleTimeout: 0,
     fetch: async (request) => {
       const url = new URL(request.url);
       const query = url.searchParams;
@@ -240,7 +242,7 @@ export async function startTestPds() {
         authorization: request.headers.get("authorization") ?? "",
       };
       const forward = () =>
-        (isFile(method) ? keptLoopbackFetch : loopbackFetch)(`${pds.url}${url.pathname}${url.search}`, {
+        keptLoopbackFetch(`${pds.url}${url.pathname}${url.search}`, {
           method: request.method,
           headers,
           ...(sent === undefined ? {} : { body: sent }),
@@ -305,7 +307,7 @@ export const callsTo = (
   pds: string,
   members: readonly PdsMember[],
   log: Logger,
-  send: typeof loopbackFetch = loopbackFetch,
+  send: typeof keptLoopbackFetch = keptLoopbackFetch,
 ): PdsCall =>
   createPdsCall({
     client: {
