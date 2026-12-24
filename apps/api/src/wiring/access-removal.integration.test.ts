@@ -17,6 +17,7 @@ import { createMemberExport } from "../libs/postgres/member-export.ts";
 import type { Pool } from "../libs/postgres/pool.ts";
 import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
 import { eraseRows } from "../libs/postgres/test-erasure.ts";
+import { createWaitingHosts } from "../shared/ingestion/waiting-hosts.ts";
 import { WEB_ORIGIN } from "../app-tests/test-deps/index.ts";
 import { silent as log } from "./test-member-grants.ts";
 import { removalApi } from "./test-removal-api.ts";
@@ -107,7 +108,7 @@ function startServers() {
     reader: over("reader", reader, (args) => (args.length > 2 ? args[2] : args[0])),
     ...(published === undefined ? {} : { published: over("published", published, first) }),
     ended: createAccessEnded(pool),
-    pending: createGraphDue(pool).changed,
+    pending: async (did) => void (await createGraphDue(pool).changed(did)),
     now: () => new Date().toISOString(),
     newKey: () => crypto.randomUUID(),
   };
@@ -1186,4 +1187,71 @@ describe("a notice that is refused for good", () => {
       unfinished: 0,
     });
   });
+});
+
+describe("something another app ends while a member's visits wait out a failure", () => {
+  /** `did`'s server was away for the last visits, so the next is an hour off, and is back by now. */
+  const waitingOut = async (did: Did) => {
+    const due = createGraphDue(pool);
+    await due.changed(did);
+    await sql("UPDATE app.graph_due SET tries = 7, attempts = 7");
+    const visit = await due.begin(did);
+    if (visit === null) throw new Error("the member is not due");
+    await due.failed(visit);
+    return due;
+  };
+  const friends = async () => {
+    const api = copy();
+    await befriend(api);
+    await visits(api);
+    await sql("DELETE FROM app.graph_due");
+    expect(await api.shown()).toEqual(["friends"]);
+    return api;
+  };
+
+  test("whoever is off the list is shown nothing with the next request, visit or not", async () => {
+    const api = await friends();
+    const due = await waitingOut(OWNER);
+    servers.world.list(OWNER, listOf("friends")).delete(READER);
+    expect(await due.due(10)).toEqual([]);
+    expect(await api.shown()).toEqual([]);
+    expect(await api.picture()).toBe(404);
+  });
+
+  test.each([
+    ["owner", OWNER, READER],
+    ["reader", READER, OWNER],
+  ] as const)(
+    "a friendship the %s ends by a notice alone lets in until the other's visit, which word from their host brings, and ends for both",
+    async (_who, ender, other) => {
+      const api = await friends();
+      const due = await waitingOut(other);
+      const ids = servers.world.own.get(`${ender} sh.unset.graph.friend ${other}`) as Record<string, string>;
+      const { requestId, peerRequestId } = ids;
+      const at = `at:space/${other}/sh.unset.space.inbox/self ${ender} sh.unset.graph.notice elsewhere`;
+      const createdAt = new Date().toISOString();
+      servers.world.spaces.set(at, {
+        $type: "sh.unset.graph.notice",
+        subject: other,
+        kind: "friend-ended",
+        createdAt,
+        requestId,
+        ...(peerRequestId === undefined ? {} : { peerRequestId }),
+      });
+      // The lists are what a space host goes by, and they still name both.
+      expect([await api.shown(), await api.picture()]).toEqual([["friends"], 200]);
+      const hosts = createWaitingHosts({ ...due, hostOf: async () => new URL("https://pds.test") });
+      expect(await due.changed(other)).toBe(false);
+      await hosts.told(other);
+      expect(await due.due(10)).toEqual([]);
+      await sql("UPDATE app.graph_due SET due_at = due_at - interval '1 minute'");
+      expect(await due.due(10)).toEqual([other]);
+      expect((await api.graph.reconcile(other)).ok).toBe(true);
+      expect([await api.shown(), await api.picture()]).toEqual([[], 404]);
+      await visits(api);
+      // The list of whoever ended it is for the app that wrote the notice to change; unset lets nobody in by it.
+      expect(servers.world.list(other, listOf("friends")).has(ender)).toBe(false);
+      expect([await api.shown(), await api.picture()]).toEqual([[], 404]);
+    },
+  );
 });

@@ -71,7 +71,7 @@ beforeEach(async () => {
   graph = createGraph({
     ...hosts.world.ports,
     ended: createAccessEnded(pool),
-    pending: due.changed,
+    pending: async (did) => void (await due.changed(did)),
     ahead: async (did) => {
       const asked = await due.ahead(did);
       return async () => void (asked === null || (await due.finished(asked)));

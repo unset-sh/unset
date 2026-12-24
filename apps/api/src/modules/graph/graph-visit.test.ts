@@ -60,6 +60,18 @@ describe("one visit of the graph job", () => {
     expect(ended).toEqual([{ tries: 3, delayMs: 30_000, place: "a2" }]);
   });
 
+  test("a host that answers after failures is told of, and no other", async () => {
+    const answeredAfter = async (tries: number, extra: Partial<GraphVisitPorts<Visit>> = {}) => {
+      const told: Did[] = [];
+      await visited({ tries }, { answered: async (did) => void told.push(did), ...extra });
+      return told;
+    };
+    expect(await answeredAfter(3)).toEqual([DID]);
+    expect(await answeredAfter(1)).toEqual([]);
+    expect(await answeredAfter(3, { reconcile: async () => ({ ok: false }) })).toEqual([]);
+    expect(await answeredAfter(3, { authorized: async () => false })).toEqual([]);
+  });
+
   test("a visit that throws failed, and keeps the place it began at", async () => {
     const reconcile = () => Promise.reject(new Error("private"));
     expect(await visited({ tries: 2, place: "b1" }, { reconcile })).toEqual({
