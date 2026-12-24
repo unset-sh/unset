@@ -4,6 +4,7 @@
 // take any of them through `PasskeysPort.stepUp`; changing the methods takes a mailed code only from a member with no
 // other. Codes go out by `SendMail`,
 // implemented by src/libs/mail/.
+import type { ConfirmedFor } from "../passkey/contracts.ts";
 
 /**
  * One plain address, `local@domain.example`: no white space, control character or sign that a mail reader takes for a
@@ -84,10 +85,15 @@ export type ConfirmationsPort = {
   sendCode(headers: Headers): Promise<"sent" | SendRefusal | "no_session" | "method_missing" | MailRefusal>;
   /**
    * Checks a code and keeps the confirmation against this session for five minutes, as a passkey assertion does.
-   * With `chatReset`, it also counts, once and for a minute, for that chat hop's reset ticket.
+   * With `chatReset`, it also counts, once and for a minute, for that chat hop's reset ticket; with a `purpose`, for that too.
    */
   confirm(
     headers: Headers,
-    answer: { readonly method: CodeMethod; readonly code: string; readonly chatReset?: string },
+    answer: {
+      readonly method: CodeMethod;
+      readonly code: string;
+      readonly chatReset?: string;
+      readonly purpose?: ConfirmedFor;
+    },
   ): Promise<"ok" | "no_session" | "method_missing" | CodeRefusal>;
 };

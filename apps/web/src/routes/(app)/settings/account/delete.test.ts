@@ -29,8 +29,8 @@ vi.mock("#lib/server/compose.ts", () => ({
     log: { info: () => undefined },
     accounts: {
       profile: async () => profile,
-      deleteAccount: async (token: string, _deadline: AbortSignal, records: boolean) => {
-        calls.push(records ? `delete ${token} with records` : `delete ${token}`);
+      deleteAccount: async (token: string, _deadline: AbortSignal, query: Record<string, string>) => {
+        calls.push(["delete", token, ...Object.entries(query).map((each) => each.join("="))].join(" "));
         return deleted;
       },
       cancelDeletion: async (token: string, id: string) => {
@@ -47,13 +47,17 @@ vi.mock("#lib/server/runtime.ts", () => ({ config: { UNSET_ENV: "test" } }));
 const { actions } = await import("./+page.server.ts");
 
 /** Runs the delete action with `confirm` typed; answers what it returned or threw, the cookies it dropped and headers. */
-async function run(confirm: string, records?: "delete") {
+async function run(confirm: string, records?: string, begun?: string) {
   const dropped: string[] = [];
   const headers: Record<string, string> = {};
   const event = {
     request: new Request("http://web/settings/account?/delete", {
       method: "POST",
-      body: new URLSearchParams({ confirm, ...(records === undefined ? {} : { records }) }),
+      body: new URLSearchParams({
+        confirm,
+        ...(records === undefined ? {} : { records }),
+        ...(begun === undefined ? {} : { begun }),
+      }),
     }),
     locals: { member: { did: DID, token: TOKEN }, deadline: AbortSignal.timeout(5_000) },
     cookies: { delete: (name: string) => dropped.push(name) },
@@ -100,7 +104,20 @@ describe("deleting the account", () => {
 
   test("asked to, it deletes what unset saved on the member's PDS too", async () => {
     expect(isRedirect((await run("alice.example.com", "delete")).outcome)).toBe(true);
-    expect(calls).toEqual([`delete ${TOKEN} with records`]);
+    expect(calls).toEqual([`delete ${TOKEN} records=delete`]);
+  });
+
+  test("it passes on that what is left stays, and nothing it does not know", async () => {
+    await run("alice.example.com", "keep");
+    await run("alice.example.com", "some");
+    expect(calls).toEqual([`delete ${TOKEN} records=keep`, `delete ${TOKEN}`]);
+  });
+
+  test("it passes on what the page said of a deletion that has begun, and nothing it does not know", async () => {
+    await run("alice.example.com", undefined, "no");
+    await run("alice.example.com", "keep", "yes");
+    await run("alice.example.com", undefined, "maybe");
+    expect(calls).toEqual([`delete ${TOKEN} begun=no`, `delete ${TOKEN} records=keep begun=yes`, `delete ${TOKEN}`]);
   });
 
   test("anything but the account's own handle deletes nothing", async () => {
@@ -108,7 +125,7 @@ describe("deleting the account", () => {
       const { outcome, dropped } = await run(typed);
       expect(isActionFailure(outcome) && [outcome.status, outcome.data]).toEqual([
         400,
-        { deleteError: messageOf("account.confirm_mismatch"), signInAgain: false, stepUp: false },
+        { deleteError: messageOf("account.confirm_mismatch"), signInAgain: false, stepUp: false, changed: false },
       ]);
       expect(dropped).toEqual([]);
     }
@@ -127,6 +144,7 @@ describe("deleting the account", () => {
       "account.delete_failed",
       "account.records_failed",
       "account.records_refused",
+      "account.deletion_changed",
       "account.unavailable",
       "security.passkey_required",
     ] as const) {
@@ -137,6 +155,7 @@ describe("deleting the account", () => {
         signInAgain: code === "account.sign_in_again" || code === "account.records_refused",
         // The page's script runs the passkey step on this one, then sends the form again.
         stepUp: code === "security.passkey_required",
+        changed: code === "account.deletion_changed",
       });
       expect(dropped).toEqual([]);
     }

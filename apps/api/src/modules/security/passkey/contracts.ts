@@ -37,6 +37,12 @@ export type StepUp = "fresh" | "no_session" | "passkey_missing" | "passkey_requi
  */
 export type StepUpOptions = { readonly passkeyOnly?: boolean };
 
+/**
+ * What a confirmation was asked for, where one made for something else must not do: the page that asked told the member
+ * so. Deleting the account can't be undone.
+ */
+export type ConfirmedFor = "account_deletion";
+
 export type PasskeysPort = {
   readonly stepUp: (headers: Headers, options?: StepUpOptions) => Promise<StepUp>;
   /**
@@ -44,7 +50,15 @@ export type PasskeysPort = {
    * no way to confirm, a sign-in from the last ten. However long ago the session started. Null when it passes.
    */
   gate(headers: Headers): Promise<"no_session" | "sign_in_again" | "passkey_required" | null>;
-  takeStepUp(headers: Headers): Promise<"no_session" | "passkey_required" | null>;
+  /**
+   * `gate` for an action that uses the confirmation up, in one step: no change to the member's ways to confirm comes
+   * between the check and the taking. One that is refused uses up nothing. With a `purpose` only a confirmation made for
+   * that counts.
+   */
+  takeStepUp(
+    headers: Headers,
+    purpose?: ConfirmedFor,
+  ): Promise<"no_session" | "sign_in_again" | "passkey_required" | null>;
   /** Starts an assertion with one of the caller's own passkeys; it must verify its user. */
   startAssertion(
     headers: Headers,
@@ -52,11 +66,16 @@ export type PasskeysPort = {
   /**
    * Verifies the answer and keeps it against this session for five minutes; no session is made. `ceremony_expired`
    * as for a registration; `refused`: it did not verify, or the passkey is not the caller's. With `chatReset`, it also
-   * counts, once and for a minute, for that chat hop's reset ticket (takeChatReset).
+   * counts, once and for a minute, for that chat hop's reset ticket (takeChatReset); with a `purpose`, for that too.
    */
   finishAssertion(
     headers: Headers,
-    answer: { readonly ceremony: string; readonly response: Record<string, unknown>; readonly chatReset?: string },
+    answer: {
+      readonly ceremony: string;
+      readonly response: Record<string, unknown>;
+      readonly chatReset?: string;
+      readonly purpose?: ConfirmedFor;
+    },
   ): Promise<"ok" | "no_session" | "ceremony_expired" | "refused">;
   /** Uses up this session's assertion made for the chat hop `state`'s reset: true when there was one, unexpired. */
   takeChatReset(headers: Headers, state: string): Promise<boolean>;

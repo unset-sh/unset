@@ -941,6 +941,114 @@ describe("clearing a member's records once their sign-in lock is lost", () => {
   });
 });
 
+describe("a clear-out that takes several tries, for a member with a long list of followers", () => {
+  const FOLLOWERS = Array.from(
+    { length: 60 },
+    (_, at) => `did:plc:${String.fromCharCode(98 + (at % 25)).repeat(23)}${"abc"[Math.floor(at / 25)]}`,
+  );
+  const own = (type: string) => `at:space/${DID}/${type}/self`;
+
+  /** Their PDS, whose follower list stays as it is, and any number of API copies; `stop(n)` ends a try at its nth inbox. */
+  function world() {
+    const notices = new Set(FOLLOWERS);
+    let deliveries: string[] = [];
+    let onClear = () => undefined as void;
+    let clears = 0;
+    const fetchHandler = async (path: string, init: RequestInit) => {
+      const url = new URL(path, "https://pds.example");
+      const query = (name: string) => url.searchParams.get(name) ?? "";
+      switch (url.pathname.slice("/xrpc/".length)) {
+        case "com.atproto.space.listSpaces":
+          return Response.json({ spaces: [{ space: own(query("spaceType")) }] });
+        case "com.atproto.memberspace.listMembers": {
+          const all = query("space") === own("sh.unset.space.followers") ? FOLLOWERS : [];
+          return Response.json({ members: all.map((did) => ({ did, read: true, write: false })) });
+        }
+        case "com.atproto.space.listRecords": {
+          const theirs =
+            query("space") === own("sh.unset.space.private") && query("collection") === "sh.unset.graph.delivery";
+          const value = (subject: string) => ({
+            $type: "sh.unset.graph.delivery",
+            subject,
+            kind: "friendEnded",
+            createdAt: "2026-12-05T12:00:00.000Z",
+          });
+          const records = theirs ? deliveries.map((did) => ({ rkey: did, cid: CID, value: value(did) })) : [];
+          return Response.json({ records });
+        }
+        case "com.atproto.space.clearRecords": {
+          clears += 1;
+          onClear();
+          notices.delete((JSON.parse(init.body as string) as { space: string }).space.split("/")[1] ?? "");
+          return Response.json({});
+        }
+        case "com.atproto.space.applyWrites":
+          deliveries = [];
+          return Response.json({ results: [] });
+        default:
+          return Response.json({ error: "MethodNotImplemented" }, { status: 501 });
+      }
+    };
+    const agent = {
+      fetchHandler,
+      com: { atproto: { repo: { describeRepo: async () => ({ data: { collections: [] } }) } } },
+    } as unknown as Agent;
+    const pdsCall = (async (
+      _ctx: unknown,
+      _did: unknown,
+      op: PdsOperation<unknown>,
+      { stop }: { stop: AbortSignal },
+    ) => {
+      const guarded = {
+        ...agent,
+        fetchHandler: (path: string, init: RequestInit) => {
+          stop.throwIfAborted();
+          return fetchHandler(path, init);
+        },
+      } as unknown as Agent;
+      return op(guarded, memberClient(guarded, DID)).then(
+        (value) => ({ kind: "ok", value }),
+        () => ({ kind: "unavailable" }),
+      );
+    }) as never;
+    return {
+      notices,
+      copy: () => createMemberRecordsCleanup(pdsCall),
+      /** A notice sent since: the inbox has it, and the delivery says so. */
+      notify: (did: string) => void (notices.add(did), deliveries.push(did)),
+      /** One try, out of time at its `inboxes`th inbox. */
+      async try(copy: ReturnType<typeof createMemberRecordsCleanup>, inboxes = Number.POSITIVE_INFINITY) {
+        const over = new AbortController();
+        clears = 0;
+        onClear = () => void (clears >= inboxes && over.abort());
+        return copy(DID, over.signal);
+      },
+    };
+  }
+
+  test("goes on where it was when two copies of the API take turns, each knowing only its own tries", async () => {
+    const w = world();
+    const copies = [w.copy(), w.copy()] as const;
+    const outcomes: unknown[] = [];
+    while (outcomes.at(-1) !== "ok" && outcomes.length < 20)
+      outcomes.push(await w.try(copies[outcomes.length % 2] ?? copies[0], 20));
+    expect(outcomes.at(-1)).toBe("ok");
+    expect(outcomes.length).toBeGreaterThan(2);
+    expect([...w.notices]).toEqual([]);
+  });
+
+  test("clears an inbox again that got a new notice since the earlier try", async () => {
+    const w = world();
+    const copy = w.copy();
+    expect(await w.try(copy, 40)).toBe("failed");
+    const [first = ""] = FOLLOWERS;
+    expect(w.notices.has(first)).toBe(false);
+    w.notify(first);
+    expect(await w.try(copy)).toBe("ok");
+    expect([...w.notices]).toEqual([]);
+  });
+});
+
 test("the erasure reaches every sh.unset record type the lexicons define", async () => {
   const lexicons = new URL("../../../../../../packages/lexicons/lexicons/", import.meta.url).pathname;
   const records: string[] = [];

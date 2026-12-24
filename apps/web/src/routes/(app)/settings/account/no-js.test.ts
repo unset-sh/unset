@@ -47,3 +47,10 @@ test("without script, the download's confirmation keeps asking through the code 
   expect(checked).not.toContain("Confirm it's you, then download your data again.");
   expect(checked.match(/id="confirm-plain-title"/g)).toHaveLength(1);
 });
+
+test("without script, only the code forms that deleting asks for confirm it", () => {
+  const props = { data: { ...askedToConfirm, exportError: null, exportStepUp: false }, form: { stepUp: true } };
+  const purpose = 'name="purpose" value="account_deletion"';
+  expect(render(Page, { props: props as unknown as Props }).body).toContain(purpose);
+  expect(render(Page, { props: { data: askedToConfirm, form: null } as unknown as Props }).body).not.toContain(purpose);
+});

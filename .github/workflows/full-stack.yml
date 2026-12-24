@@ -77,10 +77,19 @@ jobs:
         id: projects
         if: ${{ !cancelled() }}
         run: bun scripts/playwright-summary.ts "$RUNNER_TEMP/playwright.json" >> "$GITHUB_STEP_SUMMARY"
-      - name: Browser tests of the built web alone (two tabs, two accounts)
+      - name: Browser tests of the built web alone (two tabs, two accounts, passkeys)
         if: ${{ !cancelled() }}
         working-directory: apps/web
-        run: bun run prerequisites && bun run build && bun run e2e:built-web
+        env: # of the passkey test's own Postgres
+          PGHOST: 127.0.0.1
+          PGUSER: postgres
+          PGPASSWORD: local-only
+        run: |
+          docker compose -p unset-built-web up -d --wait postgres
+          bun run prerequisites && bun run build && bun run e2e:built-web
+      - name: Stop that Postgres and remove its volume
+        if: always()
+        run: docker compose -p unset-built-web down -v
       - name: Real-PDS checks (space copy, spaces, PDS contract, new card race, bookmarks)
         if: ${{ !cancelled() }}
         working-directory: deploy/environments/chatbrowser

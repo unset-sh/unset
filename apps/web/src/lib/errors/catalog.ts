@@ -215,6 +215,7 @@ export const ERROR_CODES = {
   "account.not_needed": { status: 403, public: true },
   "account.no_request": { status: 404, public: true },
   "account.deletion_begun": { status: 409, public: true },
+  "account.deletion_changed": { status: 409, public: true },
   "export.sign_in_again": { status: 403, public: true },
   "export.forbidden": { status: 403, public: true },
   "export.passkey_required": { status: 403, public: true },

@@ -23,7 +23,7 @@ e() { kubectl -n unset-edge "$@"; }
 stop() { echo "$*" >&2; exit 1; }
 claims="data-pds-0 data-group-host-0 data-rustfs-0"
 # Each migration that an earlier API cannot run on, oldest first: the value `unset.sh/schema` has had in the API's manifest.
-schemas="20261223175205"
+schemas="20261223175205 20261224082000"
 # Every CronJob of app/backup.yaml. All are paused from before anything is loaded until `open` has checked everything: a list of deleted
 # accounts that is read from a database half put back must never be the newest one.
 backups="databases pds group-host rustfs prune deletions"

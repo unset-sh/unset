@@ -21,6 +21,8 @@ export const LockNamespace = {
   preferences: 7,
   bookmarks: 8,
   erasure: 9,
+  // A deletion takes `deletionRequest`, then the account's turn with sign-ins (`erasure`), then this one. Who holds this
+  // one takes neither of the others.
   confirmationMethods: 10,
   pluginInstall: 11,
   deletionRequest: 12,
@@ -48,7 +50,10 @@ export function lockNumber(namespace: LockNamespace, key: string): string {
   return digest.readBigInt64BE(0).toString();
 }
 
-/** `lock.unavailable`: Postgres or its driver failed before the lock was held; the cause says how. */
+/**
+ * `lock.unavailable`: Postgres or its driver failed before the lock was held; the cause says how. Work that asks and
+ * finds its lock lost before it has written anything says the same (libs/auth/confirmations.ts).
+ */
 export type LockErrorCode = "lock.timeout" | "lock.unavailable";
 
 export class LockError extends Error {

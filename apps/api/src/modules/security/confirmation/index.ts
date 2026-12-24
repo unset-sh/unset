@@ -407,7 +407,7 @@ export function plugin({ sessions, confirmations, profiles, authorizer }: Confir
             "`authenticator`: the app's current code (the plugin's `auth.api.verifyTOTP`); `email`: the code from " +
             "`POST /me/confirmation-codes`; `backup`: one backup code, used up (`auth.api.verifyBackupCode`). Kept " +
             "against this session server-side, the same as a passkey assertion. `method_missing`: the member has no " +
-            `such method. \`chatReset\` as on \`POST /me/passkey-assertions\`. ${CODES}`,
+            `such method. \`chatReset\` and \`purpose\` as on \`POST /me/passkey-assertions\`. ${CODES}`,
           tags: ["confirmation"],
         },
       },

@@ -46,6 +46,45 @@ test("a restore ends every session, confirmation and agent's consent, keeps the 
   expect(await postgres.sql(database, "SELECT count(*) FROM app.chat_session_end")).toBe("1");
 });
 
+test("a restore keeps that a deletion has begun and what it left, and nothing that lets it go on", async () => {
+  const later = await postgres.migratedDatabase();
+  const there = adminConnection(later);
+  const [asked, begun, id] = [
+    "2026-12-01T10:00:00.000Z",
+    "2026-12-05T10:00:00.000Z",
+    "0f0e0d0c-0000-4000-8000-000000000001",
+  ];
+  const ways = "a".repeat(64);
+  try {
+    await there.unsafe(`INSERT INTO auth.verification (identifier, value, "expiresAt") VALUES
+      ('account-delete-request:waits', '${asked} ${id}', now() + interval '1 day'),
+      ('account-delete-request:signed-in', '${asked} ${id} begun ${begun} ${ways}', '9999-12-31'),
+      ('account-delete-request:asked-again', '${asked} ${id} begun ${begun} asked', '9999-12-31'),
+      ('account-delete-request:confirmed', '${asked} ${id} begun ${begun} confirmed', '9999-12-31'),
+      ('records-left:confirmed', 'left', '9999-12-31'),
+      ('passkey-step-up:s', 'u passkey for account_deletion', now() + interval '5 minutes'),
+      ('email-code:s', '{}', now() + interval '10 minutes'),
+      ('another begun row', '${asked} ${id} begun ${begun} ${ways}', '9999-12-31')`);
+    const kept = () =>
+      postgres.sql(
+        later,
+        `SELECT identifier, value, "expiresAt" > now() + interval '100 years' FROM auth.verification ORDER BY 1`,
+      );
+    const left = [
+      ...["asked-again", "confirmed", "signed-in"].map(
+        (user) => `account-delete-request:${user}|${asked} ${id} begun ${begun} confirmed|t`,
+      ),
+      "records-left:confirmed|left|t",
+    ].join("\n");
+    await endAccess(there);
+    expect(await kept()).toBe(left);
+    await endAccess(there);
+    expect(await kept()).toBe(left);
+  } finally {
+    await there.close();
+  }
+});
+
 test("a grant a restore ends waits, as it is stored, to be ended at the server that gave it", async () => {
   const jwe = `eyJhIjoxfQ..${"A".repeat(16)}.AAAA.${"A".repeat(22)}`;
   const group = `did:plc:${"g".repeat(24)}`;

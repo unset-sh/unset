@@ -172,12 +172,23 @@ describe("member rows", () => {
     expect(await countsOf(member)).toBe("0|0|0|0|2|0|0|0|0|0|0|0|0|0|0|0|0|0|0|0");
   });
 
+  test("every row Better Auth keeps under a user goes with the user, whatever table it is in", async () => {
+    // Told by the foreign keys: each table with a user's id has one to them that deletes its rows.
+    const kept = await admin(`
+      SELECT c.table_name FROM information_schema.columns c
+       WHERE c.table_schema = 'auth' AND c.column_name = 'userId' AND NOT EXISTS (
+         SELECT 1 FROM pg_constraint k JOIN pg_attribute a ON a.attrelid = k.conrelid AND a.attnum = ANY (k.conkey)
+          WHERE k.contype = 'f' AND k.confdeltype = 'c' AND a.attname = 'userId'
+            AND k.conrelid = format('auth.%I', c.table_name)::regclass AND k.confrelid = 'auth."user"'::regclass)`);
+    expect(kept).toBe("");
+  });
+
   test("every column in any schema that names a member is one erasure covers, or a named exception", async () => {
     const found = await admin(`
       SELECT c.table_schema || '.' || c.table_name || '.' || c.column_name
         FROM information_schema.columns c
        WHERE c.table_schema NOT IN ('pg_catalog', 'information_schema')
-         AND (c.domain_name = 'did' OR c.column_name IN ('did', 'user_id', 'session_id', 'userId'))
+         AND (c.domain_name = 'did' OR c.column_name IN ('did', 'user_id', 'session_id', 'userId', 'sessionId'))
        ORDER BY 1`);
     const covered = [
       "app.access_ended.actor",
@@ -218,9 +229,11 @@ describe("member rows", () => {
       "app.erasure_pending.user_id": "erasure's own record until the retry confirms it finished",
       "app.group_grant.group_did": "names a community, not a member",
       "auth.account.userId": "Better Auth's, cascaded when the user is deleted",
+      "auth.oauthAccessToken.sessionId": "a session's own, in a row that goes with the user",
       "auth.oauthAccessToken.userId": "Better Auth's, cascaded when the user is deleted",
       "auth.oauthClient.userId": "Better Auth's, cascaded when the user is deleted",
       "auth.oauthConsent.userId": "Better Auth's, cascaded when the user is deleted",
+      "auth.oauthRefreshToken.sessionId": "a session's own, in a row that goes with the user",
       "auth.oauthRefreshToken.userId": "Better Auth's, cascaded when the user is deleted",
       "auth.passkey.userId": "Better Auth's, cascaded when the user is deleted",
       "auth.session.did": "deleted as the erasure starts (createSessionsEnd)",

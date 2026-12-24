@@ -193,14 +193,17 @@ not read it, as with a look saved in the page (`page-look`,
 sender hidden in Postgres (`inbox-choices`,
 [0031](../../../docs/decisions/0031-the-inbox-reads-what-a-member-hides-from-postgres.md)) or an event a member was told
 of already or that was taken back (`notice-events`,
-[One event, one notice](../../../docs/protocol/notification-settings.md#one-event-one-notice)). Use this `deploy.sh` for going back too: that
+[One event, one notice](../../../docs/protocol/notification-settings.md#one-event-one-notice)), or lets through what
+the new ones refuse, as with a session whose browser did not use it within its hour (`first-use`) or a deletion that
+stopped part-way (`deletion-begun`). Use this `deploy.sh` for going back too: that
 commit's own does not stop them.
 
 Some migrations take away what a running API relies on. The manifest has the number of the last one like that
 (`unset.sh/schema`), and when the running copies have another, or none, `deploy.sh` stops both before it migrates. The site is then away until
 the new copies are ready, and stays away if the migration fails: correct it and run it again. The first is
 `20261223175205`, which takes the foreign key that earlier copies sign browsers out by. Whoever adds such a migration
-puts its number in [kubernetes.yaml](../../services/unset/kubernetes.yaml), in the same commit.
+puts its number in [kubernetes.yaml](../../services/unset/kubernetes.yaml) and at the end of `schemas` in
+[restore.sh](restore.sh), in the same commit.
 
 The manifest also names where the API's plugins come from and that an operator approves them (`unset.sh/plugin-source`).
 When that name differs, in either direction, both copies are gone before the script changes a Secret, a setting or the
@@ -379,6 +382,9 @@ What it ends, because the backup may hold one that was ended since: every sign-i
 PDS and agent's consent in the app; every session, app's grant and app password on the PDS and the group host; every
 plugin, until it is [approved again](#approve-a-plugin-or-switch-it-off). Members sign in again, with the same account, passkeys and second factor. The app
 still tells each server that the sign-ins it gave are over, for a day.
+
+Whose account deletion had begun without being finished still sees that, and confirms again to finish it. One that began
+after the backup, and had not come to what unset keeps itself, is not known any more: the member asks for it again.
 
 **Search is thin at first.** The public index is emptied of what the network can say again, so that nobody is shown who was
 suspended or closed since; who was closed at the backup stays so. Tap then reads every account afresh. Until it has, people
@@ -770,9 +776,10 @@ no longer in `local/releases/`, build it first with `./images.sh <earlier commit
 version can use the newer database. `deploy.sh` keeps
 the last migration that an earlier API cannot run on (`unset.sh/schema`) in the ConfigMap `ids`, as `SCHEMA.<database>`, and
 refuses a commit without it before anything stops. The first is `20261223175205`: it takes the foreign key from `auth.session`
-that an API from before it relies on to sign browsers out. The number is kept just before the migration, so it stays when that
+that an API from before it relies on to sign browsers out. From `20261224082000` on, a deletion that has begun says what it takes to
+go on; an API from before it lets any fresh sign-in finish one. The number is kept just before the migration, so it stays when that
 fails. To go back then, look first whether the database has it:
-`SELECT name FROM drizzle.__drizzle_migrations WHERE name LIKE '20261223175205%'`. Only if there is no row, take the key out of
+`SELECT name FROM drizzle.__drizzle_migrations WHERE name LIKE '<the number the refusal names>%'`. Only if there is no row, take the key out of
 `ids` and deploy the earlier commit. The queue Valkey does not go back below 9.2.2: an older one cannot read its file, and
 the API is not ready beside one that answers. Going back and forth between two commits with the same migrations has been tried here.
 What a restore was tried with is under [the backup](#the-backup).

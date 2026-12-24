@@ -1,5 +1,6 @@
 // Fakes for sign-in, accounts, passkeys, confirmations, agents, data export and deletion.
 import type { AccountsPort } from "../../modules/account/contracts.ts";
+import { confirmedClaim } from "../../modules/account/test-claim.ts";
 import type { ConfirmationsPort } from "../../modules/security/confirmation/contracts.ts";
 import type { PasskeysPort } from "../../modules/security/passkey/contracts.ts";
 import type { SessionsPort } from "../../modules/session/contracts.ts";
@@ -22,6 +23,7 @@ export const accountDefaults = {
     request: unused("deletionRequests.request"),
     cancel: unused("deletionRequests.cancel"),
     deleteWith: unused("deletionRequests.deleteWith"),
+    confirmed: () => Promise.resolve(confirmedClaim),
     tellDeleted: unused("deletionRequests.tellDeleted"),
   },
   agents: {

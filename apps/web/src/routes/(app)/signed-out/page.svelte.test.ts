@@ -44,3 +44,14 @@ test("records unset may not delete are named as staying, after a deletion only",
     unmount();
   }
 });
+
+test("after a deletion, however far it is, the page says nothing of records but that those left are the member's", () => {
+  for (const query of ["?deleted=1", "?deleted=soon"]) {
+    page.url = new URL(`https://unset.test/signed-out${query}`);
+    const { container, unmount } = render(Page);
+    expect(container, query).toHaveTextContent(
+      "Your account with your account provider still exists. Any records that remain there are under your control.",
+    );
+    unmount();
+  }
+});

@@ -218,6 +218,10 @@ const EVENTS = [
   // in how many places as count. No DID, collection or key.
   "account.records_left",
   "account.erasure_retry_failed",
+  // The hourly look for users without an atproto account (libs/auth/user-erasure.ts): how many it deleted, and a run
+  // that failed. More than none means that something wrote a user and their account apart. No DID or user id.
+  "account.accountless_deleted",
+  "account.accountless_sweep_failed",
   // The hourly removal of sign-ups that never agreed to the terms (libs/auth/user-erasure.ts): how many went, and a
   // run or one removal that failed (the step as reason). No DID or user id.
   "account.signup_abandoned",

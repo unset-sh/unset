@@ -168,6 +168,7 @@ export function wireAuth(
         // Outlasts what the sign-in's turn inside it may take, and its wait for it.
         { waitMs: 30_000, totalMs: 6 * 60_000 },
       ),
+    aloneWithWays: factorChanges.alone,
     leaving: (did) => erasedMembers.leaving(did),
   });
   const warnings = jobs?.start({

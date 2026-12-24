@@ -1,7 +1,8 @@
 <!--
   "Confirm it's you": the step a sensitive action asks for (`passkey_required`), by passkey, authenticator code, email
   code or backup code. A page calls `ask()` and sends its form again once it answers null; `ask("strong")` for an action a
-  code by email does not confirm offers none and says why. When only a passkey is left, or for `ask("passkey")`, the
+  code by email does not confirm offers none and says why. `ask("any", "account_deletion")` says that it is to delete the
+  account, which no other confirmation does. When only a passkey is left, or for `ask("passkey")`, the
   browser's prompt runs with no dialog; if the passkey is not used, the dialog asks again with a button that runs it. Focus returns as focus-return.ts describes, to what had it when `ask()` was called. The page's actions must include those in lib/server/passkey-check.ts.
 -->
 <script lang="ts">
@@ -32,6 +33,7 @@
 
   let open = $state(false);
   let accepts = $state<Accepts>("any");
+  let purpose = $state<"account_deletion" | null>(null);
   let mode = $state<"choose" | "passkey" | CodeMethod>("choose");
   let code = $state("");
   let problem = $state<string | null>(null);
@@ -48,15 +50,16 @@
   const notByEmail = $derived(accepts === "strong" && methods !== null && methods.email !== null);
 
   /** Null once this session is confirmed; otherwise the text the page shows. */
-  export async function ask(by: Accepts = "any"): Promise<string | null> {
+  export async function ask(by: Accepts = "any", to: "account_deletion" | null = null): Promise<string | null> {
     focus.from();
     accepts = by;
+    purpose = to;
     code = "";
     note = null;
     problem = null;
     mode = "choose";
     if (only) {
-      const missed = await confirmPasskey(chatReset);
+      const missed = await confirmPasskey({ chatReset, purpose });
       if (missed === null || !passkeysSupported()) return missed;
       problem = missed === PASSKEY_TEXT.cancelled ? null : missed;
       mode = "passkey";
@@ -73,7 +76,7 @@
 
   async function usePasskey() {
     busy = true;
-    problem = await confirmPasskey(chatReset);
+    problem = await confirmPasskey({ chatReset, purpose });
     busy = false;
     if (problem === null) finish(null);
   }
@@ -91,7 +94,7 @@
     event.preventDefault();
     if (mode === "choose" || mode === "passkey") return;
     busy = true;
-    problem = await confirmCode(mode, code, chatReset);
+    problem = await confirmCode(mode, code, { chatReset, purpose });
     busy = false;
     if (problem === null) finish(null);
   }
@@ -111,7 +114,12 @@
         {:else if mode === "backup"}
           Enter one of the backup codes you saved. Each one works once.
         {:else}
-          Choose how to confirm this action.
+          {purpose === "account_deletion"
+            ? "Choose how to confirm that you want to delete your unset account."
+            : "Choose how to confirm this action."}
+        {/if}
+        {#if purpose === "account_deletion" && mode !== "choose"}
+          This confirms that you want to delete your unset account.
         {/if}
         {#if notByEmail && (mode === "choose" || mode === "passkey")}
           A code by email isn't enough to change how you confirm it's you.

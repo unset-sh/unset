@@ -1,7 +1,7 @@
 // `bun packages/db/src/access-restore-cli.ts`: after a restore from a backup and before anything serves, ends every
 // sign-in and every access the database holds. The backup may hold a session its member has ended since, a confirmation
 // used since and an agent disconnected since, and nothing says which, so none is kept: members sign in again and connect
-// their agents again. Plugins have a step of their own (plugin-restore-cli.ts).
+// their agents again. That a member's deletion has begun is kept, and permits nothing. Plugins have a step of their own (plugin-restore-cli.ts).
 // It runs once with the `migrator` credentials, as the migrations do, and may run again.
 // Exit 0 done, 1 not done; a configuration problem exits 78 (bootOrExit).
 import type { SQL } from "bun";
@@ -11,7 +11,8 @@ import { connect } from "./migrate.ts";
 
 /**
  * What is emptied, what refers to another before it. A session's end is also queued for the chat door by the trigger on
- * `auth.session`. With `auth.verification` goes every sign-in under way.
+ * `auth.session`. With `auth.verification` goes every sign-in under way, code and confirmation, all but what
+ * `keepDeletions` keeps.
  */
 export const ENDED = [
   "auth.oauthAccessToken",
@@ -86,6 +87,25 @@ async function endElsewhere(tx: SQL): Promise<void> {
       SELECT pg_catalog.gen_random_uuid(), jwe, key, now() + interval '1 day' FROM app.group_grant WHERE jwe IS NOT NULL`;
 }
 
+/**
+ * Empties `auth.verification` but for two notes on a member's deletion, which are no proof of anything: that it has begun
+ * (apps/api libs/auth/deletion-requests.ts `begunValue`, better-auth.ts `deletionRequestKey`) and that records stayed on
+ * a server (`recordsLeftKey`). Without them a member whose records are half gone would hear of none of it. A begun one is
+ * written as `confirmed`, which takes a new confirmation to go on: whether its request was cancelled since, or the ways
+ * to confirm changed, the backup cannot say.
+ */
+async function keepDeletions(tx: SQL): Promise<void> {
+  await tx`
+    DELETE FROM auth.verification
+     WHERE NOT (starts_with(identifier, 'records-left:')
+       OR starts_with(identifier, 'account-delete-request:') AND split_part(value, ' ', 3) = 'begun')`;
+  await tx`
+    UPDATE auth.verification
+       SET value = concat_ws(' ', split_part(value, ' ', 1), split_part(value, ' ', 2), 'begun', split_part(value, ' ', 4),
+         'confirmed')
+     WHERE starts_with(identifier, 'account-delete-request:')`;
+}
+
 /** Does all of it or nothing. Answers how many sessions and how many agents' consents ended. */
 export const endAccess = (client: SQL): Promise<{ readonly sessions: number; readonly consents: number }> =>
   client.begin(async (tx) => {
@@ -94,6 +114,10 @@ export const endAccess = (client: SQL): Promise<{ readonly sessions: number; rea
     const ended = new Map<string, number>();
     for (const table of ENDED) {
       if (!there.has(table)) continue;
+      if (table === "auth.verification") {
+        await keepDeletions(tx);
+        continue;
+      }
       const { count } = (await tx`DELETE FROM ${tx(table)}`) as { count: number };
       ended.set(table, count);
     }

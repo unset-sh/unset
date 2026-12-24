@@ -1241,7 +1241,7 @@ const OPERATIONS: Parameters<typeof testDeps>[0] = {
     list: forSession({ ok: true, list: { entries: [], count: 0, next: null, waiting: false } }),
     markSeen: forSession({ ok: true }),
   },
-  deletionRequests: { ...testDeps().deletionRequests, current: forSession(null) },
+  deletionRequests: { ...testDeps().deletionRequests, current: forSession({ request: null, begun: null }) },
   exportOf: forMember("sign_in_again" as const),
 };
 

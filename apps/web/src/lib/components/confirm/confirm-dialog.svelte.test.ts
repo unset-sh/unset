@@ -4,6 +4,9 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vitest";
 import ConfirmDialog from "./confirm-dialog.svelte";
 
+// SvelteKit's own `deserialize` needs its started client, which a component test has not; what it answers is plain here.
+vi.mock("$app/forms", () => ({ deserialize: (text: string) => JSON.parse(text) as unknown }));
+
 const NOT_BY_EMAIL = "A code by email isn't enough";
 const everything = { passkeys: 1, authenticator: true, backupCodes: 3, email: "me@example.com" };
 const offered = () =>
@@ -50,4 +53,30 @@ test("with a passkey and an email, a change asks for the passkey at once, and sa
   expect(dialog).toHaveTextContent(NOT_BY_EMAIL);
   await userEvent.setup().keyboard("{Escape}");
   expect(await answer).toContain("Nothing was confirmed");
+});
+
+test("a confirmation to delete the account says so in each step, and to the API", async () => {
+  const sent: FormData[] = [];
+  vi.stubGlobal("fetch", async (_url: string, { body }: { body: FormData }) => {
+    sent.push(body);
+    return new Response(JSON.stringify({ type: "success", status: 200, data: { checked: true } }));
+  });
+  const user = userEvent.setup();
+  const view = render(ConfirmDialog, { props: { methods: everything } });
+  const answer = view.component.ask("any", "account_deletion");
+  const dialog = await screen.findByRole("dialog");
+  expect(dialog).toHaveTextContent("Choose how to confirm that you want to delete your unset account.");
+  await user.click(screen.getByRole("button", { name: "Use your authenticator app" }));
+  expect(dialog).toHaveTextContent("This confirms that you want to delete your unset account.");
+  await user.type(screen.getByRole("textbox"), "123456");
+  await user.click(screen.getByRole("button", { name: "Verify code" }));
+  expect(await answer).toBeNull();
+  // Another action asked for next is not taken for this one.
+  const other = view.component.ask();
+  await user.click(await screen.findByRole("button", { name: "Use your authenticator app" }));
+  expect(screen.getByRole("dialog")).not.toHaveTextContent("delete your unset account");
+  await user.type(screen.getByRole("textbox"), "123456");
+  await user.click(screen.getByRole("button", { name: "Verify code" }));
+  expect(await other).toBeNull();
+  expect(sent.map((form) => form.get("purpose"))).toEqual(["account_deletion", null]);
 });

@@ -54,6 +54,8 @@ export const AssertionAnswer = closed({
   ceremony: Ceremony,
   response: WebAuthnAnswer,
   chatReset: t.Optional(t.String({ pattern: DOOR_STATE.source })),
+  /** What it is made for, where a confirmation made for something else does not count. */
+  purpose: t.Optional(t.Literal("account_deletion")),
 });
 
 /** Refusals every passkey route shares: no session, not allowed, or no decision to be had. */

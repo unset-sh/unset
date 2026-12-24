@@ -297,7 +297,8 @@ export function plugin({ sessions, passkeys, profiles, authorizer }: PasskeyDeps
             "browser. `passkey_refused`: it did not verify, or the passkey is not the caller's. `ceremony_expired`: " +
             "the start was used already, ran out or never happened. `chatReset`, the chat door's one-time value " +
             'of a "Start setup again" hop: the assertion also counts, once and for a minute, for that hop\'s ' +
-            "`reset` ticket (`POST /me/chat/tickets`), and for no other.",
+            "`reset` ticket (`POST /me/chat/tickets`), and for no other. `purpose`: what it is made for; deleting the " +
+            "account takes only one made for `account_deletion`.",
           tags: ["passkey"],
         },
       },
