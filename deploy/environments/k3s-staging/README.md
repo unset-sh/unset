@@ -375,6 +375,9 @@ PDS and agent's consent in the app; every session, app's grant and app password 
 plugin, until it is [approved again](#approve-a-plugin-or-switch-it-off). Members sign in again, with the same account, passkeys and second factor. The app
 still tells each server that the sign-ins it gave are over, for a day.
 
+Whose account deletion had begun without being finished still sees that, and confirms again to finish it. One that began
+after the backup, and had not come to what unset keeps itself, is not known any more: the member asks for it again.
+
 **Search is thin at first.** The public index is emptied of what the network can say again, so that nobody is shown who was
 suspended or closed since; who was closed at the backup stays so. Tap then reads every account afresh. Until it has, people
 search finds only whom it has read, and counts and lists are short. A member's page opens as soon as its own record was read.
