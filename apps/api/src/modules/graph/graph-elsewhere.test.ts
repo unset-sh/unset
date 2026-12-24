@@ -1,5 +1,5 @@
-// Every case of graph.test.ts again, with everybody's data server counting as another than ours, so that a removal asks the
-// other person's in a turn of its own.
+// Every case of graph.test.ts and every-ending.test.ts again, with everybody's data server counting as another than ours,
+// so that a removal asks the other person's in a turn of its own.
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { createGraph, type GraphPorts } from "./graph.ts";
 import { A, B, ELSEWHERE, underWay, world } from "./test-world.ts";
@@ -79,5 +79,5 @@ test("somebody who does not use unset is told in the turn after that a friendshi
 });
 
 // A copy of its own: Bun loads a module once for all files of a run, and would leave these cases out.
-const cases: string = "./graph.test.ts?elsewhere";
-await import(cases);
+const cases = ["./graph.test.ts?elsewhere", "./every-ending.test.ts?elsewhere"];
+for (const each of cases) await import(each);
