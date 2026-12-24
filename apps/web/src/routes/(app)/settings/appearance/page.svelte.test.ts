@@ -48,7 +48,7 @@ test("a page look that failed to load says so with Try again", () => {
 
 const saved = { accent: "orange", typography: "default", cid: "opened" };
 const answered = (form: object, pageStyle: object = saved) =>
-  render(Page, { props: { data: { theme: "system", pageStyle }, form } as unknown as Props });
+  render(Page, { props: { data: { theme: "system", pageStyle, ownActor: "did:plc:anna" }, form } as unknown as Props });
 
 test("a saved look says so until the member changes a choice", async () => {
   answered({ styleSaved: saved });
@@ -145,6 +145,27 @@ test("a refused save says why on its own form and keeps what was chosen on both"
   server.answer({ type: "error", error: new Error("no network") });
   expect(await within(region("Your page's look")).findByText(/didn't go through/)).toBeInTheDocument();
   expect(screen.getByRole("radio", { name: "Violet" })).toBeChecked();
+});
+
+test("a member without a page is sent to a new tab for a first card, and the same choice is saved after it", async () => {
+  answered({});
+  await choose("Violet");
+  await saveLook();
+  server.answer({
+    type: "failure",
+    status: 409,
+    data: { styleError: "You don't have a page yet.", attempted: { accent: "violet" }, noPage: true },
+  });
+  const link = await within(region("Your page's look")).findByRole("link", { name: /Add a first card/ });
+  expect(link).toHaveAttribute("target", "_blank");
+  expect(link).toHaveAttribute("href", "/me/@did:plc:anna");
+  expect(screen.getByRole("radio", { name: "Violet" })).toBeChecked();
+  expect(said()).toEqual([]);
+  await saveLook();
+  expect(Object.fromEntries(server.sent.at(-1) as FormData)).toMatchObject({ accent: "violet", "was-cid": "opened" });
+  server.answer({ type: "success", data: { styleSaved: { accent: "violet", typography: "default", cid: "saved" } } });
+  await waitFor(() => expect(said()).toEqual(["Saved. Your page shows it now."]));
+  expect(screen.queryByRole("link", { name: /Add a first card/ })).toBeNull();
 });
 
 test("a conflict keeps the choice, names the newer version, and only a second save replaces it", async () => {

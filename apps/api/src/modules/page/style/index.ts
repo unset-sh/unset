@@ -55,18 +55,18 @@ export function plugin({ sessions, styles, authorizer }: StyleDeps) {
         detail: {
           summary: "Change the caller's look",
           description:
-            "Sets the fields given in the main page's `style` (with no page yet, in the earlier " +
-            "`sh.unset.actor.style/self`), keeps every other field of the look and of the page, and " +
+            "Sets the fields given in the main page's `style`, keeps every other field of the look and of the page, and " +
             "writes it back with a compare-and-swap. `cid` is the version the edit was chosen over: a look changed " +
-            "since answers `conflict` and writes nothing, unless it already holds the choice. With no page yet, a grant " +
-            "from before the style scope answers `scope_missing`.",
+            "since answers `conflict` and writes nothing, unless it already holds the choice. A caller without a page " +
+            "gets `no_page` and nothing is written: a first card makes their page, and the same edit is then saved.",
           tags: ["style"],
         },
       },
       async ({ session, body: { cid, ...edit }, status }) => {
         const result = await styles.edit(session.did, edit, cid);
         if (result.ok) return result.style;
-        if (result.reason === "conflict") return status(409, problem(409, "conflict"));
+        if (result.reason === "conflict" || result.reason === "no_page")
+          return status(409, problem(409, result.reason));
         return refuseStore(status, result.reason);
       },
     );

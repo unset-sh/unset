@@ -1,13 +1,13 @@
 // The member's chosen look: the `style` of their main page (sh.unset.actor.page/self), else the earlier record of its own
-// (sh.unset.actor.style/self). Both are public in their repo (decision 0032). Read leniently, so no look, no field or a
-// value this version does not know is the default look.
+// (sh.unset.actor.style/self), which is read and deleted here and never written. Both are public in their repo (decision
+// 0032). Read leniently, so no look, no field or a value this version does not know is the default look.
 import { recordCid, sh } from "@unset-sh/lexicons";
 import type { Did } from "../identity/index.ts";
 import { readLeniently } from "../records/lenient-record.ts";
 import type { PublicRecordRead } from "./public-page.ts";
 import type { StoreFailure } from "../store-failure.ts";
 import type { CardRepo } from "./card-repo.ts";
-import { createVersionedRecord, type RecordStore, sameFields } from "./record-store.ts";
+import { type createVersionedRecord, sameFields } from "./record-store.ts";
 import type { DocumentWrite } from "./page-commit.ts";
 import { MAIN_PAGE, PAGE_COLLECTION } from "./visibility.ts";
 
@@ -62,15 +62,10 @@ export async function publicStyle(
   }
 }
 
-/** The earlier record to write over `existing`: the edit applied, every other field kept unless it breaks the lexicon. */
-export function withStyle(edit: Partial<MemberStyle>, existing: unknown, now: string): Record<string, unknown> {
-  const kept: Record<string, unknown> = readLeniently(lexicon, STYLE_COLLECTION, existing) ?? {};
-  return { ...kept, ...edit, $type: STYLE_COLLECTION, createdAt: kept.createdAt ?? now };
-}
-
 /** The look to put in the page: the edit over `existing`, whose other fields are kept unless they break the lexicon. */
 function lookWith(edit: Partial<MemberStyle>, existing: unknown): StoredLook {
-  const { $type: _type, createdAt: _createdAt, ...kept } = withStyle({}, existing, "");
+  const read: Record<string, unknown> = readLeniently(lexicon, STYLE_COLLECTION, existing) ?? {};
+  const { $type: _type, createdAt: _createdAt, ...kept } = read;
   return { ...kept, ...edit };
 }
 
@@ -82,16 +77,13 @@ const TRIES = 3;
 
 /**
  * The caller's look, read from their main page's record, or from the earlier one while the page carries none. A save puts
- * it in the page and deletes the earlier record in the same commit, or it would show again once the page is deleted. The
- * caller holds the page's lease for an edit.
+ * it in the page and deletes the earlier record in the same commit, or it would show again once the page is deleted. A
+ * member without a page is refused (`no_page`): a look makes no page. The caller holds the page's lease for an edit.
  */
 export function createStyles(
   repo: Pick<CardRepo, "latestCommit" | "loadPage" | "applyWrites">,
-  store: RecordStore<StoredLook>,
-  now: () => string,
+  earlier: Pick<ReturnType<typeof createVersionedRecord<StoredLook>>, "load">,
 ) {
-  const earlier = createVersionedRecord(store);
-
   /** The member's page, and the look it carries with the look's own CID. */
   async function readPage(did: Did) {
     const page = await repo.loadPage(did);
@@ -127,7 +119,7 @@ export function createStyles(
       did: Did,
       edit: Partial<MemberStyle>,
       cid: string,
-    ): Promise<{ ok: true; style: OwnStyle } | { ok: false; reason: StoreFailure | "conflict" }> {
+    ): Promise<{ ok: true; style: OwnStyle } | { ok: false; reason: StoreFailure | "conflict" | "no_page" }> {
       const fields = Object.keys(edit);
       // A grant from before the look had a permission of its own may write the page and not delete that record.
       let mayDelete = true;
@@ -137,12 +129,7 @@ export function createStyles(
         if (!head.ok) return { ok: false, reason: head.failure };
         const read = await readPage(did);
         if (!read.ok) return read;
-        // A look alone makes no page: until the member has one it stays in the earlier record.
-        if (read.page === null) {
-          const saved = await earlier.save(did, { cid, fields }, (existing) => withStyle(edit, existing, now()));
-          if (!saved.ok) return { ok: false, reason: saved.failure };
-          return { ok: true, style: { ...readStyle(saved.value), cid: saved.cid } };
-        }
+        if (read.page === null) return { ok: false, reason: "no_page" };
         const before = await earlier.load(did);
         if (read.look === undefined && !before.ok) return { ok: false, reason: before.failure };
         const stored = read.look ?? (before.ok ? before : { value: null, cid: "" });

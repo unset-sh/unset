@@ -11,5 +11,5 @@ export type StylesPort = {
     edit: Partial<MemberStyle>,
     /** The version the edit was chosen over, as `get` answered it. */
     cid: string,
-  ): Promise<{ ok: true; style: OwnStyle } | { ok: false; reason: StoreFailure | "conflict" }>;
+  ): Promise<{ ok: true; style: OwnStyle } | { ok: false; reason: StoreFailure | "conflict" | "no_page" }>;
 };

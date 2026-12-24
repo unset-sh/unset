@@ -71,6 +71,7 @@ const STYLE = {
   forbidden: "profile.forbidden",
   invalid_request: "prefs.invalid",
   conflict: "style.conflict",
+  no_page: "style.no_page",
   pds_unreachable: "style.unavailable",
   failed: "style.unavailable",
   authorization_unavailable: "service.unavailable",

@@ -2,6 +2,7 @@
 import { describe, expect, test } from "bun:test";
 import type { Did } from "../../../shared/identity/index.ts";
 import { createStyles, DEFAULT_STYLE } from "../../../shared/documents/style.ts";
+import { createVersionedRecord } from "../../../shared/documents/record-store.ts";
 import { internalApi } from "../../../app.ts";
 import { testDeps, WEB_ORIGIN } from "../../../app-tests/test-deps/index.ts";
 import type { StylesPort } from "./contracts.ts";
@@ -25,32 +26,33 @@ function api(styles: StylesPort, signedIn = true, decision: "allow" | "deny" = "
   );
 }
 
-function stored(record: unknown) {
-  let value = record;
-  let cid = record === null ? null : "cid";
-  const noPage = {
-    latestCommit: async () => ({ ok: true, cid: "head" }) as const,
-    loadPage: async () => ({ ok: true, value: null }) as const,
-    applyWrites: async () => {
-      throw new Error("there is no page to write");
-    },
-  };
+/** A member's look in the page they have, or none and no page when `record` is null. */
+function stored(record: Record<string, unknown> | null) {
+  let page: Record<string, unknown> | null =
+    record === null ? null : { $type: "sh.unset.actor.page", cards: [], style: record };
   const styles = createStyles(
-    noPage,
     {
-      load: async () => ({ ok: true, value, cid }),
-      save: async (_did, build) => {
-        const built = build(value, cid);
-        if (!built.ok) return built;
-        value = built.record;
-        cid = `${cid ?? "cid"}+`;
-        return { ok: true, cid };
+      latestCommit: async () => ({ ok: true, cid: "head" }),
+      loadPage: async () => ({ ok: true, value: page }),
+      applyWrites: async (_did, [write]) => {
+        page = { ...write?.record };
+        return { ok: true, records: [] };
       },
     },
-    () => "2026-12-09T00:00:00.000Z",
+    createVersionedRecord({
+      load: async () => ({ ok: true, value: null, cid: null }),
+      save: async () => {
+        throw new Error("nothing writes the earlier record");
+      },
+    }),
   );
-  return { styles, value: () => value };
+  return { styles, value: () => page?.style, page: () => page };
 }
+
+const versionOf = async (app: ReturnType<typeof api>) => {
+  const read = await app.handle(new Request("http://backend/me/style"));
+  return ((await read.json()) as { cid: string }).cid;
+};
 
 describe("/me/style", () => {
   test("a member with no record reads the default look", async () => {
@@ -61,27 +63,36 @@ describe("/me/style", () => {
 
   test("a partial edit sets that field, keeps the other and answers the saved look", async () => {
     const { styles, value } = stored({ typography: "mono" });
-    const response = await api(styles).handle(patch({ accent: "violet", cid: "cid" }));
+    const app = api(styles);
+    const response = await app.handle(patch({ accent: "violet", cid: await versionOf(app) }));
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ accent: "violet", typography: "mono", cid: "cid+" });
+    expect(await response.json()).toEqual({ accent: "violet", typography: "mono", cid: await versionOf(app) });
     expect(value()).toMatchObject({ accent: "violet", typography: "mono" });
   });
 
+  test("a member without a page is told to make one first, and gets none", async () => {
+    const { styles, page } = stored(null);
+    const response = await api(styles).handle(patch({ accent: "violet", cid: "" }));
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ code: "no_page" });
+    expect(page()).toBeNull();
+  });
+
   test("a value outside the lists, an unknown field or an empty edit is refused", async () => {
-    const { styles, value } = stored(null);
+    const { styles, value } = stored({});
     for (const body of [{ accent: "teal" }, { typography: "comic" }, { colour: "blue" }, {}].map((edit) => ({
       ...edit,
       cid: "",
     })))
       expect((await api(styles).handle(patch(body))).status).toBe(422);
-    expect(value()).toBeNull();
+    expect(value()).toEqual({});
   });
 
   test("an edit names the version it was chosen over: without one it is refused, with an old one it conflicts", async () => {
     const { styles, value } = stored({ accent: "rose" });
     const app = api(styles);
     expect((await app.handle(patch({ accent: "blue" }))).status).toBe(422);
-    const { cid } = (await (await app.handle(new Request("http://backend/me/style"))).json()) as { cid: string };
+    const cid = await versionOf(app);
     expect((await app.handle(patch({ accent: "blue", cid }))).status).toBe(200);
     const late = await app.handle(patch({ accent: "green", cid }));
     expect(late.status).toBe(409);

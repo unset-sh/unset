@@ -90,6 +90,7 @@ describe("backend profile characterization", () => {
       [403, "scope_missing", "style.sign_in_again"],
       [403, "forbidden", "profile.forbidden"],
       [409, "conflict", "style.conflict"],
+      [409, "no_page", "style.no_page"],
       [422, "invalid_request", "prefs.invalid"],
       [502, "failed", "style.unavailable"],
       [503, "pds_unreachable", "style.unavailable"],

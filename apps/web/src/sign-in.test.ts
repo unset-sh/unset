@@ -2072,6 +2072,15 @@ describe("the app shell", () => {
       expect(away.body).toContain("could not be read or saved right now");
       expect(away.body).toMatch(checked("accent-orange"));
       expect(away.body).toMatch(/name="was-accent" value="default"/);
+      // They have no page to put it on: they are told what to do first, and the choice is still there to save after it.
+      state.styleRefusal = { status: 409, code: "no_page", reads: true };
+      const pageless = await browser.send("/settings/appearance", { form: chosen });
+      expect(pageless.status).toBe(409);
+      expect(pageless.body).toContain("Add a first card to your page in another tab, then save here again.");
+      expect(pageless.body).toMatch(checked("accent-orange"));
+      expect(pageless.body).toMatch(/name="was-accent" value="default"/);
+      expect(pageless.body).toContain("Add a first card (opens in a new tab)");
+      expect(pageless.body).not.toContain("Your page shows it now");
       // It changed elsewhere, and the store goes away before the page can read what it has now.
       state.styleRefusal = { status: 409, code: "conflict", reads: "dropped" };
       const unread = await browser.send("/settings/appearance", { form: chosen });

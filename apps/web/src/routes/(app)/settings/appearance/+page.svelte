@@ -35,9 +35,10 @@
     attempted?: Partial<PageStyle>;
     current?: OwnStyle;
     opened?: OwnStyle;
+    noPage?: boolean;
   };
   /** What a form says of its last save. A page that loaded with it moves focus there; one said in place does not. */
-  type Said = { error?: string; saved?: string; newer?: PageStyle | undefined; loaded?: boolean };
+  type Said = { error?: string; saved?: string; newer?: PageStyle | undefined; noPage?: boolean; loaded?: boolean };
   const NOT_THROUGH = "That didn't go through. Try again in a moment. Your choices are still here.";
 
   const themeSaid = (answer: Answer): Said =>
@@ -48,7 +49,7 @@
         : {};
   const lookSaid = (answer: Answer): Said =>
     answer.styleError !== undefined
-      ? { error: answer.styleError, newer: answer.current }
+      ? { error: answer.styleError, newer: answer.current, noPage: answer.noPage === true }
       : answer.styleSaved !== undefined
         ? { saved: answer.unchanged ? "No changes." : "Saved. Your page shows it now." }
         : {};
@@ -298,6 +299,11 @@
         {#if lookNote.error}<Alert.Root variant="destructive" tabindex={-1} {@attach lookNote.loaded && focus}
             ><Alert.Description>
               <p>{lookNote.error}</p>
+              {#if lookNote.noPage && data.ownActor}<p>
+                  <a href={resolve("/(app)/me/@[actor=actor]", { actor: data.ownActor })} target="_blank"
+                    >Add a first card (opens in a new tab)</a
+                  >
+                </p>{/if}
               {#if lookNote.newer}<p>
                   {`Your page now has the colour ${labelOf(ACCENTS, lookNote.newer.accent)} and the typeface ${labelOf(TYPOGRAPHY, lookNote.newer.typography)}.`}
                 </p>

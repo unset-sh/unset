@@ -19,8 +19,9 @@ The look is the `style` of the member's main page, `sh.unset.actor.page/self`
 - `typography` is one of `default`, `editorial`, `classic`, `mono` or `system`.
 
 The earlier place is a record of its own, `sh.unset.actor.style/self`
-(`packages/lexicons/lexicons/sh/unset/actor/style.json`), with the same two fields and `createdAt`. It counts only while
-the page carries no `style`: the two are never mixed. When the page cannot be read, the look is the default, since the
+(`packages/lexicons/lexicons/sh/unset/actor/style.json`), with the same two fields and `createdAt`. unset no longer
+writes one. One that is there counts while the page carries no `style`, or while there is no page: the two are never
+mixed. When the page cannot be read, the look is the default, since the
 earlier record may have been replaced ([decision 0032](../decisions/0032-a-look-is-part-of-its-page.md)).
 
 Each value is a name, never CSS: a reader maps it to its own checked colours and fonts. No look, a missing field or a
@@ -34,10 +35,16 @@ save's answer was lost and it is sent again. A card moved or a level chosen mean
 
 A look is saved in the page, with whatever the earlier record held of it. The same commit deletes that record, since
 it would show again once the page is deleted. A grant that may not delete it saves the look all the same, and leaves
-the record for a later save. The write takes the page's lease and swaps on the repo's head. A member who has no page
-yet keeps their look in the earlier record, since a look publishes no page. Writing that record needs the
-`repo:sh.unset.actor.style` OAuth scope, which is asked for but not required to sign in: a member who signed in before
-it was asked for is asked to sign in again then (`scope_missing`).
+the record for a later save. Sign-in asks for no more on that record than to delete it
+(`repo:sh.unset.actor.style?action=delete`). The write takes the page's lease and swaps on the repo's head.
+
+A member who has no page is refused with `no_page`, and nothing is written: a look alone would publish a page nobody
+asked for. Appearance then says to add a first card in another tab, and keeps the choice on the form to save after it. An
+earlier record they have stays as it is and still shows.
+
+What makes a page is its record, not its cards. Taking the last card off leaves the record with an empty list, so the look
+stays and can be changed. A page another app made, with no cards of ours or none at all, gets the `style` and nothing
+else: no level and no list of cards. A page that is deleted takes its look with it.
 
 ## Routes
 
