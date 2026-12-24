@@ -364,6 +364,7 @@ export function createFollows({
     access,
     relationship,
     tellTakenOff,
+    undeliverable,
     leaveFollowers,
     finishUnfollow,
     finishRemoveFollower,

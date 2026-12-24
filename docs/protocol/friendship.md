@@ -131,6 +131,15 @@ other person comes after it, and one that cannot be delivered is tried again. Fo
 that it is still being carried out while the other person's server is away. A member who lifts the block in that time ends
 the wait, and the notice is not sent.
 
+Only somebody who followed is told of a block, as one who was taken off the followers. That they followed is noted before
+they are off the list. Where neither the list nor their own record can be read, the block holds and stays unfinished until
+one of them says it, for a week at most. Nobody is told only because it is not known.
+
+**A friend who is missing from the list** is put back once it is known that neither of the two ended the friendship. A
+visit asks up to ten of them at once and holds nothing up while it waits. One whose server does not answer is asked again
+later, after half a minute at first and an hour at most, and stays off the list until then. All of it is read once more
+right before anyone is put back.
+
 ## Lifting a block
 
 Lifting a block removes the block and lets the person write to the inbox again. It does nothing else. No follower, friend

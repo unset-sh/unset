@@ -28,8 +28,8 @@ const OPEN: Policy = { $type: MEMBERS, publicRead: true };
 type Options = {
   /** The rules a space has that another app made or changed; any other has unset's. */
   readonly rules?: Readonly<Record<string, Policy>>;
-  /** What an `updateSpace` is answered with in place of being carried out. */
-  readonly update?: () => Response;
+  /** What an `updateSpace` is answered with in place of being carried out; undefined carries it out. */
+  readonly update?: (policy: Policy, set: (policy: Policy) => void) => Response | undefined;
   /** The collection of one record the member has in a space, by the space's address. */
   readonly holds?: Readonly<Record<string, string>>;
   /** Runs as a member is told of a space of theirs. */
@@ -81,8 +81,12 @@ function pds(
       case "/xrpc/com.atproto.space.getSpace":
         return Response.json({ space: body.space, policy: policyOf(body.space as string) });
       case "/xrpc/com.atproto.space.updateSpace":
-        if (update !== undefined) return update();
-        policies.set(body.space as string, body.policy as Policy);
+        {
+          const set = (policy: Policy) => void policies.set(body.space as string, policy);
+          const said = update?.(body.policy as Policy, set);
+          if (said !== undefined) return said;
+          set(body.policy as Policy);
+        }
         return Response.json({});
       case "/xrpc/com.atproto.memberspace.putMembers":
         return Response.json({});
@@ -314,6 +318,27 @@ describe("a space with other rules than unset gave it", () => {
     // The next one starts from what it is by then.
     expect((await member.lists.add(DID, FRIENDS, [])).ok).toBe(true);
     expect(member.policyOf(friends)).toMatchObject({ publicRead: false, allowedApps: rule.allowedApps });
+  });
+
+  // An update replaces the policy whole and takes no condition (@atproto/pds 0.6.0 dist/space-policy/manager.js).
+  const SOME_APPS = { $type: MEMBERS, allowedApps: ["https://other.example/client.json"] };
+  test("that another app limits as unset's update leaves is never more open than unset's own rules", async () => {
+    const update = (_policy: Policy, set: (policy: Policy) => void) => void set(SOME_APPS);
+    const member = pds([friends], undefined, { rules: { [friends]: OPEN }, update });
+    expect((await member.lists.add(DID, FRIENDS, [])).ok).toBe(true);
+    expect(member.policyOf(friends)).toEqual(pds([friends]).policyOf(friends));
+    expect(member.told).toEqual([`${FRIENDS} open`, `${FRIENDS} closed`]);
+  });
+
+  test("that another app limits right after unset's update keeps that", async () => {
+    const update = (policy: Policy, set: (policy: Policy) => void) => {
+      set(policy);
+      set(SOME_APPS);
+      return Response.json({});
+    };
+    const member = pds([friends], undefined, { rules: { [friends]: OPEN }, update });
+    expect((await member.lists.add(DID, FRIENDS, [])).ok).toBe(true);
+    expect(member.policyOf(friends)).toMatchObject(SOME_APPS);
   });
 
   test.each<[string, SpaceType, Policy, string[]]>([

@@ -20,7 +20,7 @@ import {
   STANDS,
   unnamed,
 } from "./ended.ts";
-import type { Acceptance, Friendships } from "./friendships.ts";
+import type { Acceptance, Friendships, Missing } from "./friendships.ts";
 import { type Away, awayFrom, type Stopped } from "./place.ts";
 import { NOTICE_MS } from "./follows.ts";
 import {
@@ -165,7 +165,7 @@ function newest<T extends Stored>(records: readonly T[], attempts: ReadonlySet<s
 export type Visit = Outcome<string | null> & { readonly place?: string; readonly againMs?: number };
 
 /** The same of the part that reads the inbox; `stopped` is where, when writers are left. */
-type Part = Outcome<string | null> & { readonly stopped?: Stopped };
+type Part = Outcome<string | null> & { readonly stopped?: Stopped; readonly missing?: readonly Missing[] };
 
 /** What `reconcile` sent before it reads the inbox. */
 type Sent = {
@@ -201,7 +201,7 @@ export function createInbox(
   friendships: Friendships,
   blocks: Blocks,
 ) {
-  const { hidden } = blocks;
+  const { everyBlocked, everyMuted } = blocks;
   const { readNotices, readRequest } = handshake;
   const { applyFriend, deliver, endBlocked, sendRequest } = friendships;
   /**
@@ -476,7 +476,7 @@ export function createInbox(
    * many accounts as they like, so it takes the writers it has time and room for and says where to go on.
    */
   async function fetchInbox(me: Did, space: string, from?: string, patience?: number): Promise<Outcome<Fetched>> {
-    const shut = await hidden(me);
+    const shut = await everyBlocked(me);
     if (!shut.ok) return shut;
     const until = Date.now() + READ_BUDGET_MS;
     const inbox = visit();
@@ -488,7 +488,7 @@ export function createInbox(
       if (!page.ok && batches.length > 0) break;
       if (!page.ok) return fail(page.reason === "unavailable" ? "pds_unreachable" : "failed");
       // A blocked account's records stay unread, written before the block or past a host that does not bar them.
-      const open = page.repos.filter((writer) => writer !== me && !shut.value.blocked.has(writer));
+      const open = page.repos.filter((writer) => writer !== me && !shut.value.has(writer));
       const writers = await Promise.all(open.map((writer) => readWriter(inbox, me, space, writer, patience)));
       batches.push({ from: cursor, names: page.repos, writers });
       cursor = page.cursor;
@@ -517,9 +517,11 @@ export function createInbox(
    * notices fail to settle is tried again later, and holds up nobody else.
    */
   async function settleInbox(me: Did, fetched: Fetched, away = awayFrom(me)): Promise<Outcome<Settled>> {
-    const shut = await hidden(me);
+    const [shut, quiet] = await Promise.all([everyBlocked(me), everyMuted(me)]);
     if (!shut.ok) return shut;
-    const { blocked, muted } = shut.value;
+    const blocked = shut.value;
+    // Unread, what others ended is taken in all the same, and the visit fails after that.
+    const muted = quiet.ok ? quiet.value : new Set<string>();
     const over = await ended.of(me);
     const prefs = await own.get(me, PREFERENCES_COLLECTION, PREFERENCES_KEY);
     if (!prefs.ok) return fail(prefs.failure);
@@ -647,6 +649,7 @@ export function createInbox(
         else unread = true;
       }
     }
+    if (!quiet.ok) return quiet;
     const asked = [...requests.values()].sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
     notices.sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
     const rest = cursor === undefined ? {} : { cursor };
@@ -659,10 +662,10 @@ export function createInbox(
    * keeps none of the others from being tried. Answers whether anything was repaired.
    */
   async function repairLists(me: Did): Promise<Outcome<boolean>> {
-    const shut = await hidden(me);
+    const shut = await everyBlocked(me);
     if (!shut.ok) return shut;
-    if (shut.value.blocked.size === 0) return { ok: true, value: false };
-    const { blocked } = shut.value;
+    const blocked = shut.value;
+    if (blocked.size === 0) return { ok: true, value: false };
     let moved = false;
     const repair = async (work: Promise<{ readonly ok: true } | ReturnType<typeof fail>>): Promise<Outcome> => {
       const done = await work;
@@ -827,14 +830,16 @@ export function createInbox(
     if (!mended.ok) return mended;
     const carried = sent.active ? await friendships.carryOver(me) : { ok: true as const, value: false };
     if (!carried.ok) return carried;
-    if (sent.pending || later) return fail("pds_unreachable");
-    if (sent.delivered || repaired.value || accepted.value.moved || mended.value || carried.value)
-      return { ok: true, value: null };
-    if (unread || sent.waits || accepted.value.waits) return { ok: true, value: UNREAD };
+    const { missing } = mended.value;
+    if (sent.pending || later) return { ...fail("pds_unreachable"), missing };
+    if (sent.delivered || repaired.value || accepted.value.moved || mended.value.moved || carried.value)
+      return { ok: true, value: null, missing };
+    if (unread || sent.waits || accepted.value.waits) return { ok: true, value: UNREAD, missing };
     const seen = [...settled.value.requests, ...settled.value.notices].map(
       (item) => `${item.did}:${item.kind}:${item.createdAt}`,
     );
-    return { ok: true, value: JSON.stringify([sent.waiting.map(({ other, request }) => `${other}:${request}`), seen]) };
+    const value = JSON.stringify([sent.waiting.map(({ other, request }) => `${other}:${request}`), seen]);
+    return { ok: true, value, missing };
   }
 
   /**
