@@ -33,16 +33,15 @@ export function failureOf(result: Exclude<PdsResult<unknown>, { kind: "ok" }>): 
 export function createRecordStore<R extends Readonly<Record<string, unknown>>>(
   pdsCall: PdsCall,
   at: RecordAddress,
-  operationMs = RECORD_OPERATION_MS,
 ): RecordStore<R> {
   return {
     async load(did) {
-      const result = await loadRecord(pdsCall, operationContext(operationMs), did, at);
+      const result = await loadRecord(pdsCall, operationContext(RECORD_OPERATION_MS), did, at);
       if (result.kind !== "ok") return { ok: false, failure: failureOf(result) };
       return { ok: true, value: result.value?.value ?? null, cid: result.value?.cid ?? null };
     },
     async save<E extends string>(did: Did, build: (existing: unknown, cid: string | null) => Built<R, E>) {
-      const result = await saveRecord<E>(pdsCall, operationContext(operationMs), did, at, build);
+      const result = await saveRecord<E>(pdsCall, operationContext(RECORD_OPERATION_MS), did, at, build);
       if (result.kind !== "ok") return { ok: false, failure: failureOf(result) };
       const outcome = result.value;
       if (outcome.kind === "conflict") return { ok: false, failure: "conflict" };
