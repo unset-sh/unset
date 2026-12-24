@@ -3,7 +3,10 @@
     "step": "A asks B",
     "answer": {
       "ok": true,
-      "value": "pending"
+      "value": {
+        "state": "pending",
+        "friendship": "mine:k0"
+      }
     },
     "calls": [
       "foreign.put [\"did:plc:aaaaaaaaaaaaaaaaaaaaaaaa\",\"at:space/did:plc:bbbbbbbbbbbbbbbbbbbbbbbb/sh.unset.space.inbox/self\",\"sh.unset.graph.friendRequest\",\"self\",{\"$type\":\"sh.unset.graph.friendRequest\",\"subject\":\"did:plc:bbbbbbbbbbbbbbbbbbbbbbbb\",\"requestId\":\"k0\",\"createdAt\":\"2026-12-02T00:00:00Z\"}]",
@@ -342,7 +345,10 @@
     "step": "A asks B again",
     "answer": {
       "ok": true,
-      "value": "pending"
+      "value": {
+        "state": "pending",
+        "friendship": "mine:k3"
+      }
     },
     "calls": [
       "foreign.put [\"did:plc:aaaaaaaaaaaaaaaaaaaaaaaa\",\"at:space/did:plc:bbbbbbbbbbbbbbbbbbbbbbbb/sh.unset.space.inbox/self\",\"sh.unset.graph.friendRequest\",\"self\",{\"$type\":\"sh.unset.graph.friendRequest\",\"subject\":\"did:plc:bbbbbbbbbbbbbbbbbbbbbbbb\",\"requestId\":\"k3\",\"createdAt\":\"2026-12-02T00:00:12Z\"}]",
@@ -385,7 +391,10 @@
     "step": "B asks A as well",
     "answer": {
       "ok": true,
-      "value": "pending"
+      "value": {
+        "state": "pending",
+        "friendship": "mine:k4"
+      }
     },
     "calls": [
       "foreign.put [\"did:plc:bbbbbbbbbbbbbbbbbbbbbbbb\",\"at:space/did:plc:aaaaaaaaaaaaaaaaaaaaaaaa/sh.unset.space.inbox/self\",\"sh.unset.graph.friendRequest\",\"self\",{\"$type\":\"sh.unset.graph.friendRequest\",\"subject\":\"did:plc:aaaaaaaaaaaaaaaaaaaaaaaa\",\"requestId\":\"k4\",\"createdAt\":\"2026-12-02T00:00:13Z\"}]",

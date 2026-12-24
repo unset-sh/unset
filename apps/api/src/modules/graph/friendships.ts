@@ -10,6 +10,7 @@ import {
   hasKey,
   isAmong,
   isAsSent,
+  isNamed,
   isOthers,
   keyOf,
   mineIn,
@@ -20,6 +21,7 @@ import {
   requestRef,
   requestsOf,
   resting,
+  nameIt,
 } from "./handshake.ts";
 import {
   CONFLICT,
@@ -32,6 +34,9 @@ import {
   isAnswered,
   isEndOf,
   isEnded,
+  fromTheirSide,
+  type Name,
+  nameIn,
   nameOnly,
   madeElsewhere,
   madeSince,
@@ -40,6 +45,7 @@ import {
   STANDS,
   nameOf,
   isSeen,
+  nameText,
 } from "./ended.ts";
 import { MEANT_PATIENCE_MS } from "./removals.ts";
 import { askElsewhere, isOwnPart } from "./own-part.ts";
@@ -69,6 +75,7 @@ import {
   spaceOf,
   version,
   withdrawn,
+  type Asked,
   type Kind,
   type Outcome,
   type Read,
@@ -78,6 +85,12 @@ import {
   type Changed,
   type Failure,
 } from "./types.ts";
+
+/** `record` of `me` as a page shows it: its state, with the name that ends exactly this one. */
+const asShown = (state: State, record: unknown, me: Did): Asked => ({
+  state,
+  friendship: nameText(nameIt(record, me)),
+});
 
 /** What `me` means by the friendship they were shown (`named`), or that there is nothing to record. */
 type Named = NonNullable<Seen> | "over" | "waits";
@@ -507,13 +520,13 @@ export function createFriendships({
    * `name`: all that is known of what the member meant. Where `record` is over or gone, an approval of another friendship
    * is not theirs to end. So the approvals go before the record: tried again, it would no longer say that they were meant.
    */
-  async function endEvery(me: Did, other: Did, record: unknown, name?: string): Promise<Outcome> {
+  async function endEvery(me: Did, other: Did, record: unknown, name?: Name): Promise<Outcome> {
     const listed = await own.list(me, DELIVERY);
     if (!listed.ok) return fail(listed.failure);
     const jobs = listed.value.filter(({ value }) => field(value, "subject") === other);
     const of = (kind: string) => jobs.filter(({ value }) => field(value, "kind") === kind);
     const over = record === undefined || field(record, "state") === "ended";
-    const isMeant = ({ value }: Job) => !over || name === undefined || ofAttempt(value, name);
+    const isMeant = ({ value }: Job) => !over || name === undefined || isNamed(value, name, me);
     const [approvals, ends] = [of("friend-accepted").filter(isMeant), of("friend-ended")];
     const ended = new Set([idOf(over ? (approvals[0]?.value ?? record) : record)]);
     for (const approval of approvals) {
@@ -566,13 +579,14 @@ export function createFriendships({
     // Taken first: what they end after their record was read is not in it.
     const watching = await watch(me, other);
     const held = await own.get(other, FRIEND, me);
-    const at = held.ok ? field(held.value?.value, "createdAt") : undefined;
-    if (!held.ok || typeof at !== "string" || !holdsAttempt(held.value?.value, request)) return null;
-    const noted = requestsOf(held.value?.value);
+    const record = held.ok ? held.value?.value : undefined;
+    const at = field(record, "createdAt");
+    if (typeof at !== "string" || field(record, "state") !== "accepted" || !ofAttempt(record, request)) return null;
+    const noted = requestsOf(record);
     const refs = mineIn(noted, me, other, request);
     // What they accepted, or were accepted for, is a request of their own under the same key.
     if (refs.length === 0 && hasKey(noted, request)) return null;
-    return { other, request, at, accepted: idOf(held.value?.value), refs, watching };
+    return { other, request, at, accepted: idOf(record), refs, watching };
   }
 
   /**
@@ -843,7 +857,7 @@ export function createFriendships({
   }
 
   /** Asks `other` to be friends; the friendship holds once they approve, and the member's side waits as pending. */
-  async function ask(me: Did, other: Did, { settles }: Watch): Promise<Outcome<State>> {
+  async function ask(me: Did, other: Did, { settles }: Watch): Promise<Outcome<Asked>> {
     const blocked = await hasBlocked(me, other);
     if (!blocked.ok) return fail(blocked.failure);
     if (blocked.value) return fail("blocked");
@@ -858,13 +872,13 @@ export function createFriendships({
     // `other` ended it, and the member's record does not say so yet: asking begins a new one, as after an ended one.
     const over = friendEndedBy(besides(await endings.between(me, other), settles), me, other, value);
     let state = over ? "ended" : field(value, "state");
-    if (state === "accepted") return { ok: true, value: "accepted" };
+    if (state === "accepted") return { ok: true, value: asShown("accepted", value, me) };
     if (state === "pending") {
       const request = idOf(value);
       const found = request === undefined ? null : await readAcceptance(me, other, request);
       const accepted = found === null ? { ok: true as const, value: false } : await applyAcceptance(me, found);
       if (!accepted.ok) return accepted;
-      if (accepted.value === true) return { ok: true, value: "accepted" };
+      if (accepted.value === true) return { ok: true, value: { state: "accepted" } };
       if (found !== null) {
         // Their yes may have been followed by a no, which ended this request: asking begins a new one then too.
         const after = await own.get(me, FRIEND, other);
@@ -900,7 +914,8 @@ export function createFriendships({
     const requestId = pending ? (idOf(value) ?? ports.newKey()) : ports.newKey();
     const createdAt =
       pending && typeof field(value, "createdAt") === "string" ? String(field(value, "createdAt")) : now();
-    const kept = await own.put(me, FRIEND, other, pendingRecord(requestId, createdAt));
+    const record = pendingRecord(requestId, createdAt);
+    const kept = await own.put(me, FRIEND, other, record);
     if (!kept.ok) return fail(kept.failure);
     const sent = await sendRequest(me, other, requestId, createdAt);
     if (!sent.ok) return sent;
@@ -908,7 +923,7 @@ export function createFriendships({
     const answer = pending ? await own.get(other, ANSWER, `friend:${me}`) : null;
     if (answer?.ok !== true || !isAnswered(answer.value?.value, { requestId, createdAt }, now()))
       await tell(other, "friend_request", me, requestEvent(other, me, requestId));
-    return { ok: true, value: "pending" };
+    return { ok: true, value: asShown("pending", record, me) };
   }
 
   /**
@@ -931,11 +946,13 @@ export function createFriendships({
     if (!held.ok) return fail(held.failure);
     const record = held.value?.value;
     const state = field(record, "state");
+    const name = nameOnly(ended.record);
     // A no is to the request, not to what the member has with them besides, such as a request of their own.
     if (declined && ended.record?.at === "" && state !== "ended" && !isSeen(record, ended.record)) return DONE;
+    // The member named the one they ended, unread, and it is not this one: that stays, and the visit lists them again.
+    if (!declined && name !== undefined && record !== undefined && state !== "ended" && !isNamed(record, name, me))
+      return DONE;
     if (state !== "ended" && madeElsewhere(record, ended)) {
-      // The member named the one they ended, unread, and it is not this one: that stays, and the visit lists them again.
-      if (!declined && ended.record?.at === "") return DONE;
       // Its record stays for the member to say, and nobody stays on the list for it: the other person may have written
       // the date or the id in it.
       const off = await takeOff(me, [FRIENDS], [other]);
@@ -943,7 +960,6 @@ export function createFriendships({
       await endings.update(ended, { state: "conflict", attempt: null });
       return CONFLICT;
     }
-    const name = nameOnly(ended.record);
     const done = await endEvery(me, other, record, name);
     if (!done.ok) return done;
     // An earlier try may have ended the record and got no further.
@@ -951,10 +967,10 @@ export function createFriendships({
     const event = requestEvent(other, me, idOf(record));
     if (asked && !(await askElsewhere(() => untell(other, me, event, ended.askedAt), true))) return fail("failed");
     // With the member's own record gone, the other person may still have the friendship.
-    const attempt = record === undefined ? name : idOf(record);
+    const attempt = record === undefined ? name?.id : idOf(record);
     if (attempt === undefined || !(await ports.isMember(other))) return DONE;
     const theirs = await askElsewhere(() => own.get(other, FRIEND, me), UNREACHED);
-    if (theirs.ok && !holdsAttempt(theirs.value?.value, attempt)) return DONE;
+    if (theirs.ok && !holds(theirs.value?.value, attempt, ended)) return DONE;
     // They accepted, so a request of their own that crossed this one is spent, and is not there to be answered later.
     const spent = await spend(me, other);
     if (!spent.ok) return spent;
@@ -1081,8 +1097,12 @@ export function createFriendships({
     return kept.ok ? OK : fail(kept.failure);
   }
 
-  const holdsAttempt = (record: unknown, attempt: string | null) =>
-    field(record, "state") === "accepted" && ofAttempt(record, attempt);
+  /** Whether the other person's `record` has the friendship `attempt` that `ended` is about, still accepted. */
+  const holds = (record: unknown, attempt: string, ended: Ended) => {
+    const name = nameOnly(ended.record);
+    const meant = name?.id === attempt ? fromTheirSide(name) : { id: attempt };
+    return field(record, "state") === "accepted" && isNamed(record, meant, ended.other);
+  };
 
   const see = async (me: Did, other: Did): Promise<Seen | undefined> => {
     const held = await own.get(me, FRIEND, other);
@@ -1091,7 +1111,7 @@ export function createFriendships({
 
   /**
    * What `me` ends by ending `friendship`, which they were shown: "over" when that is done already. Nothing when they have
-   * another one with `other` by now, which they have not seen. While their server is away, or their record is gone, only
+   * another one with `other` by now, which they have not seen, or do not say which one they mean. While their server is away, or their record is gone, only
    * the name is known, and `finishEnd` ends nothing else. It says less than an ending that is not finished yet, so it does
    * not take the place of one: "waits" when that one covers it.
    */
@@ -1100,8 +1120,10 @@ export function createFriendships({
     const reading = own.get(me, FRIEND, other).catch(() => undefined);
     const held = await within(reading, MEANT_PATIENCE_MS, undefined);
     const record = held?.ok === true ? held.value?.value : undefined;
-    const name = { at: "", id: friendship };
-    if (record !== undefined && !ofAttempt(record, friendship)) return CHANGED;
+    const shown = nameIn(friendship);
+    if (shown === undefined) return CHANGED;
+    const name = { at: "", ...shown };
+    if (record !== undefined && !isNamed(record, shown, me)) return CHANGED;
     if (record !== undefined && field(record, "state") !== "ended") return { ok: true, value: seenOf(record) ?? name };
     // ast-grep-ignore: no-silent-catch
     const rows = await endings.between(me, other).catch(() => undefined);
@@ -1115,16 +1137,18 @@ export function createFriendships({
     // The friendship shown is over, and what is left to do is what the earlier press began.
     if (record !== undefined)
       return { ok: true, value: (declined || nameOnly(meant) === undefined ? seenOf(record) : meant) ?? name };
-    // A no is to a request, and to no other friendship; nor does one name say anything of another.
-    if ((declined || nameOnly(meant) !== undefined) && meant?.id !== friendship) return UNREACHED;
+    // A no is to a request of theirs, and to no other friendship; nor does one name say anything of another.
+    const covers = meant?.id === shown.id && (declined ? shown.by !== "mine" : meant.by === shown.by);
+    if ((declined || nameOnly(meant) !== undefined) && !covers) return UNREACHED;
     return { ok: true, value: declined ? "waits" : (meant ?? "waits") };
   }
 
   /** Ends the side of the friend whose friendship someone else ended, for a notice that did not. */
-  async function settleEnd({ actor, other: me, attempt, askedAt }: Ended): Promise<Outcome<Finished>> {
+  async function settleEnd(ended: Ended): Promise<Outcome<Finished>> {
+    const { actor, other: me, attempt, askedAt } = ended;
     const held = await own.get(me, FRIEND, actor);
     if (!held.ok) return fail(held.failure);
-    if (attempt === null || !holdsAttempt(held.value?.value, attempt)) return DONE;
+    if (attempt === null || !holds(held.value?.value, attempt, ended)) return DONE;
     const applied = await applyFriend(me, actor, "friend-ended", askedAt, attempt);
     return applied.ok ? DONE : applied;
   }

@@ -60,7 +60,7 @@ export type Access = {
 };
 /** All one member keeps about another. */
 export type Relationship = Readonly<Record<Kind, State>> & {
-  /** Names the friendship, or the request that waits, so that ending it ends no other. The oldest records have no name. */
+  /** Names the friendship, or the request that waits, so that ending it ends no other (./ended.ts `Name`). */
   readonly friendship?: string;
   readonly blocked: boolean;
   readonly muted: boolean;
@@ -239,6 +239,9 @@ export const CHANGED = { ok: false, failure: "friendship_changed" } as const;
 export type Changed = (typeof CHANGED)["failure"];
 export type Outcome<T = undefined, F = Failure> =
   { readonly ok: true; readonly value: T } | { readonly ok: false; readonly failure: F };
+
+/** What asking came to. `friendship` names the request or the friendship that is there now, where that is known. */
+export type Asked = { readonly state: State; readonly friendship?: string };
 
 export const field = (value: unknown, key: string): unknown =>
   typeof value === "object" && value !== null ? (value as Record<string, unknown>)[key] : undefined;

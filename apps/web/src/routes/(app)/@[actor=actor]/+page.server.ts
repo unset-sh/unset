@@ -140,6 +140,9 @@ export const load: PageServerLoad = async ({ params, url, setHeaders, locals, de
   };
 };
 
+/** The longest name the API has for a friendship: an ID of 128 characters, and whose request it is. */
+const MAX_FRIENDSHIP = 135;
+
 /** Asks this member to accept a follow or a friendship, or withdraws or ends it; the page shows the new state. */
 async function relate({ request, locals, cookies, params }: Parameters<Actions[string]>[0], kind: "follow" | "friend") {
   const member = locals.member;
@@ -148,9 +151,12 @@ async function relate({ request, locals, cookies, params }: Parameters<Actions[s
   const did = form.get("did");
   if (typeof did !== "string" || !did.startsWith("did:")) return fail(400, { error: messageOf("http.bad_request") });
   const ask = form.get("ask") === "1";
-  // Which friendship the page showed: an old page ends no newer one. The oldest records have no name to send.
+  // Which friendship the page showed: an old page ends no newer one.
   const friendship = form.get("friendship") ?? undefined;
-  if (friendship !== undefined && (typeof friendship !== "string" || friendship === "" || friendship.length > 128))
+  if (
+    friendship !== undefined &&
+    (typeof friendship !== "string" || friendship === "" || friendship.length > MAX_FRIENDSHIP)
+  )
     return fail(400, { error: messageOf("http.bad_request") });
   if (kind === "friend" && ask) {
     const counted = await services().limiter.consume("friendAsk", { did: `${member.did} ${did}` });
@@ -161,12 +167,23 @@ async function relate({ request, locals, cookies, params }: Parameters<Actions[s
         kind,
       });
   }
+  // An old form that does not say it ends nothing: the page reads again what there is.
+  if (kind === "friend" && !ask && friendship === undefined) {
+    const changed = "graph.friendship_changed";
+    return fail(ERROR_CODES[changed].status, { error: messageOf(changed), kind });
+  }
   const done = await services().accounts.relate(member.token, did, kind, ask, locals.deadline, friendship);
   if (!done.ok) {
     const code = refusalCode(done, cookies);
     return fail(ERROR_CODES[code].status, { error: messageOf(code), kind });
   }
-  return { kind, state: done.state, waiting: done.waiting === true, actor: params.actor };
+  return {
+    kind,
+    state: done.state,
+    waiting: done.waiting === true,
+    friendship: done.friendship,
+    actor: params.actor,
+  };
 }
 
 /** The member, and the account a form names; a missing session goes to sign-in, a bad DID is a 400. */

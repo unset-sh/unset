@@ -55,6 +55,33 @@ test("a block the member's data server has not heard of says that it holds on un
   );
 });
 
+const cancelled = () =>
+  Object.fromEntries(
+    new FormData(
+      screen.getByRole("button", { name: "Friend request sent. Cancel it" }).closest("form") as HTMLFormElement,
+    ),
+  );
+
+test("a friend request just made is taken back by the name its answer gave, whatever the read says", () => {
+  const form = { kind: "friend", state: "pending", friendship: "mine:2", actor: "ada.example.com" };
+  const early = render(Page, { props: { data, form } as unknown as Props });
+  expect(cancelled()).toEqual({ did: DID, friendship: "mine:2" });
+  early.unmount();
+  const older = { ...data, relations: { ...data.relations, friend: "accepted", friendship: "mine:1" } };
+  render(Page, { props: { data: older, form } as unknown as Props });
+  expect(cancelled()).toEqual({ did: DID, friendship: "mine:2" });
+});
+
+test("an answer that names no friendship leaves it to the read which one there is", () => {
+  const form = { kind: "friend", state: "pending", actor: "ada.example.com" };
+  const unread = render(Page, { props: { data, form } as unknown as Props });
+  expect(screen.queryByRole("button", { name: "Friend request sent. Cancel it" })).toBeNull();
+  unread.unmount();
+  const read = { ...data, relations: { ...data.relations, friend: "pending", friendship: "mine:3" } };
+  render(Page, { props: { data: read, form } as unknown as Props });
+  expect(cancelled()).toEqual({ did: DID, friendship: "mine:3" });
+});
+
 test("a follow just made shows as Following though the relationship read has not caught up", () => {
   const followed = render(Page, {
     props: { data, form: { kind: "follow", state: "accepted", actor: "ada.example.com" } } as unknown as Props,

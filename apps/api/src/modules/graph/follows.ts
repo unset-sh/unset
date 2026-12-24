@@ -14,15 +14,16 @@ import {
   friendEndedBy,
   madeElsewhere,
   madeSince,
+  nameText,
   isEnded,
   isSeen,
   seenOf,
   STANDS,
   besides,
 } from "./ended.ts";
+import { nameIt } from "./handshake.ts";
 import { askElsewhere } from "./own-part.ts";
 import {
-  idOf,
   BLOCK,
   UNREACHED,
   FOLLOW,
@@ -250,7 +251,7 @@ export function createFollows({
     if (!held.ok) return fail(held.failure);
     const [follow = null, friend = null, block = null, mute = null] = held.value;
     const side = sideIn(ended, me, other, "friend", friend);
-    const friendship = side === "none" ? undefined : idOf(friend?.value);
+    const friendship = side === "none" ? undefined : nameText(nameIt(friend?.value, me));
     return {
       ok: true,
       value: {

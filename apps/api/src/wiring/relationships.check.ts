@@ -80,8 +80,15 @@ async function pair(portable = false, send = keptLoopbackFetch) {
     one,
     two,
     portably: () => copy(0, true),
-    set: (me: Did, what: "follow" | "friend" | "block", yes = true, api = one) =>
-      api.send(me, yes ? "PUT" : "DELETE", `/users/${other(me)}/${what}`),
+    set: async (me: Did, what: "follow" | "friend" | "block", yes = true, api = one) => {
+      const at = `/users/${other(me)}`;
+      if (yes || what !== "friend") return api.send(me, yes ? "PUT" : "DELETE", `${at}/${what}`);
+      // As its page does: by the name it shows.
+      const { friendship = "none" } = (await api.send(me, "GET", `${at}/relationship`)).body as {
+        friendship?: string;
+      };
+      return api.send(me, "DELETE", `${at}/friend?friendship=${encodeURIComponent(friendship)}`);
+    },
     answer: (me: Did, approve: boolean, api = one) =>
       api.send(me, "POST", "/me/inbox/answers", {
         did: other(me),
@@ -159,7 +166,10 @@ const PENDING = { ...NONE, friend: "pending" } as const;
 const visits = (p: Pair) => p.visit(p.ana, p.ben, p.ana, p.ben);
 /** Ben asks and Ana accepts. */
 const befriend = async (p: Pair) => {
-  expect((await p.set(p.ben, "friend")).body).toEqual({ state: "pending" });
+  expect((await p.set(p.ben, "friend")).body).toEqual({
+    state: "pending",
+    friendship: expect.stringMatching(/^mine:/),
+  });
   expect((await p.answer(p.ana, true)).status).toBe(200);
 };
 
@@ -364,7 +374,10 @@ test("what someone did while blocked lets them in nowhere after the unblock, unt
   await p.set(p.ana, "block");
   expect((await p.set(p.ana, "follow")).status).toBe(403);
   expect((await p.set(p.ben, "follow")).body).toEqual({ state: "accepted" });
-  expect((await p.set(p.ben, "friend")).body).toEqual({ state: "pending" });
+  expect((await p.set(p.ben, "friend")).body).toEqual({
+    state: "pending",
+    friendship: expect.stringMatching(/^mine:/),
+  });
   await visits(p);
   await p.set(p.ana, "block", false);
   const looks = { ana: NONE, ben: { ...PENDING, follow: "accepted" } } as const;

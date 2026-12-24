@@ -190,6 +190,8 @@ const state = freshState();
 const DRAFT_ID = "0b9c4f9e-3a52-4d8e-9a7f-1c2d3e4f5a6b";
 
 const json = (status: number, body: unknown) => ({ status, body, type: "application/json" });
+/** What the friendship with OTHER is called, as a page sends it back. */
+const FRIENDSHIP = "theirs:3lzy2ji4nxx2k";
 const problem = (status: number, code: string) => ({
   status,
   body: { type: "about:blank", title: "x", status, code },
@@ -386,11 +388,13 @@ function answer(
     return state.notificationsMissing ? problem(404, "not_found") : json(200, { requests: [], notices: [] });
   }
   if (method === "GET" && /^\/users\/did(?::|%3A)[^/]+\/relationship$/.test(path)) {
-    return json(200, { follow: "none", friend: state.friend, blocked: false, muted: false });
+    const named = state.friend === "none" ? {} : { friendship: FRIENDSHIP };
+    return json(200, { follow: "none", friend: state.friend, ...named, blocked: false, muted: false });
   }
   if (/^\/users\/did(?::|%3A)[^/]+\/friend$/.test(path) && (method === "PUT" || method === "DELETE")) {
+    if (method === "DELETE" && query.get("friendship") !== FRIENDSHIP) return problem(409, "friendship_changed");
     state.friend = method === "PUT" ? "pending" : "none";
-    return json(200, { state: state.friend });
+    return json(200, { state: state.friend, ...(method === "PUT" ? { friendship: FRIENDSHIP } : {}) });
   }
   if (path === "/me/bookmarks" && state.bookmarksRefuse === "failed") return problem(503, "failed");
   if (method === "GET" && path === "/me/bookmarks") {

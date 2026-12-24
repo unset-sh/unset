@@ -157,6 +157,22 @@ function copy(at: 0 | 1 = 0) {
   });
 }
 
+/** The name of the friendship on each member's page, as it was when they loaded it. */
+const onPage = new Map<Did, string>();
+beforeEach(() => onPage.clear());
+/** Loads `me`'s page with `other`. While their data server is away it shows no friendship, and the one before stays open. */
+const load = async (api: Copy, me: Did, other: Did) => {
+  const { body } = await api.send(me, "GET", `/users/${other}/relationship`);
+  const { friendship } = body as { friendship?: string };
+  if (friendship !== undefined) onPage.set(me, friendship);
+};
+/** Ends the friendship on the page `me` loaded before. Nothing is read for it: their data server may be away by now. */
+const unfriend = (api: Copy, me: Did, other: Did) => {
+  const friendship = onPage.get(me);
+  if (friendship === undefined) throw new Error("no page that shows a friendship was loaded");
+  return api.send(me, "DELETE", `/users/${other}/friend?friendship=${encodeURIComponent(friendship)}`);
+};
+
 type Copy = ReturnType<typeof copy>;
 type Ending = {
   readonly name: string;
@@ -196,15 +212,19 @@ const ENDINGS: readonly Ending[] = [
       // Someone who may not know yet that they were friends asks under the old request until its ending reaches them.
       await api.graph.reconcile(OWNER);
       await befriend(api);
+      await load(api, OWNER, READER);
     },
-    end: (api) => api.send(OWNER, "DELETE", `/users/${READER}/friend`),
+    end: (api) => unfriend(api, OWNER, READER),
   },
   {
     name: "a friendship the reader ends",
     audience: "friends",
     actor: READER,
-    letIn: (api) => befriend(api),
-    end: (api) => api.send(READER, "DELETE", `/users/${OWNER}/friend`),
+    letIn: async (api) => {
+      await befriend(api);
+      await load(api, READER, OWNER);
+    },
+    end: (api) => unfriend(api, READER, OWNER),
   },
   {
     name: "a block by the owner",
@@ -658,7 +678,7 @@ describe("blocks", () => {
     servers.ports.own.put = put;
     // The owner's block is not among their records yet, so what is asked meanwhile rests on the row.
     expect((await api.send(READER, "PUT", `/users/${OWNER}/follow`)).body).toEqual({ state: "accepted" });
-    expect((await api.send(READER, "PUT", `/users/${OWNER}/friend`)).body).toEqual({ state: "pending" });
+    expect((await api.send(READER, "PUT", `/users/${OWNER}/friend`)).body).toMatchObject({ state: "pending" });
     expect(await api.shown()).toEqual([]);
     expect((await api.send(READER, "GET", `/users/${OWNER}/relationship`)).body).toMatchObject({
       follow: "accepted",
@@ -935,7 +955,7 @@ describe("two members changing one list at once, each under their own lock", () 
     const held = servers.hold("members.remove", OWNER);
     const removing = ACTS.remove(one);
     await held.reached;
-    expect(await two.graph.ask(third, OWNER, "follow")).toEqual({ ok: true, value: "accepted" });
+    expect(await two.graph.ask(third, OWNER, "follow")).toEqual({ ok: true, value: { state: "accepted" } });
     held.release();
     await removing;
     expect([...servers.world.list(OWNER, listOf("followers"))]).toEqual([third]);

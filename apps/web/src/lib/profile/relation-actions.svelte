@@ -19,7 +19,10 @@
     name: string;
     follow: Relation;
     friend: Relation;
-    /** The friendship, or the request that waits: only that one is ended from here, however old the page is. */
+    /**
+     * The friendship, or the request that waits: only that one is ended from here, however old the page is. Without it
+     * nothing is ended.
+     */
     friendship?: string | undefined;
   };
   let { did, name, follow, friend, friendship }: Props = $props();
