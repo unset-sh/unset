@@ -4,8 +4,7 @@
 import { Elysia } from "elysia";
 import type { Authorizer } from "../../shared/authz/index.ts";
 import { authz } from "../../shared/http/route-guards.ts";
-import { ALWAYS, problem } from "../../shared/http/problem.ts";
-import { unreachable } from "../../utils/unreachable.ts";
+import { ALWAYS, problem, refuseStore } from "../../shared/http/problem.ts";
 import type { SessionsPort } from "../session/contracts.ts";
 import {
   BadBody,
@@ -54,19 +53,7 @@ export function plugin({ sessions, preferences, authorizer }: PreferencesDeps) {
       async ({ session, status }) => {
         const result = await preferences.get(session.did);
         if (result.ok) return result.preferences;
-        const { reason } = result;
-        switch (reason) {
-          case "session_ended":
-            return status(401, problem(401, reason));
-          case "scope_missing":
-            return status(403, problem(403, reason));
-          case "failed":
-            return status(502, problem(502, reason));
-          case "pds_unreachable":
-            return status(503, problem(503, reason));
-          default:
-            return unreachable(reason);
-        }
+        return refuseStore(status, result.reason);
       },
     )
     .patch(
@@ -91,19 +78,7 @@ export function plugin({ sessions, preferences, authorizer }: PreferencesDeps) {
         if (result.ok) return result.preferences;
         if (result.reason === "invalid_request") return status(422, problem(422, "invalid_request"));
         if (result.reason === "conflict") return status(409, problem(409, "conflict"));
-        const { reason } = result;
-        switch (reason) {
-          case "session_ended":
-            return status(401, problem(401, reason));
-          case "scope_missing":
-            return status(403, problem(403, reason));
-          case "failed":
-            return status(502, problem(502, reason));
-          case "pds_unreachable":
-            return status(503, problem(503, reason));
-          default:
-            return unreachable(reason);
-        }
+        return refuseStore(status, result.reason);
       },
     );
 }
