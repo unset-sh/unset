@@ -73,8 +73,8 @@ export async function addCard(tab: Page, { handle }: Account, words: string) {
   await tab.goto(`${ORIGIN}/me/@${handle}`);
   await tab.getByRole("button", { name: "Add a card" }).first().click();
   await tab.getByRole("dialog").getByRole("button", { name: /^Text/ }).click();
-  // The editor is in the new card, the last; a first page has an empty one of its own, which is not saved.
-  await tab.getByRole("article").getByRole("textbox").last().fill(words);
+  // An empty card, never one that has words already: the new one, or the one a first page starts with.
+  await tab.getByRole("article").getByRole("textbox").filter({ hasNotText: /\S/ }).last().fill(words);
   await tab.getByRole("button", { name: /^Save/ }).click();
   await expect(tab.getByText("Saved", { exact: true })).toBeVisible();
 }
