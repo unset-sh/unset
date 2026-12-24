@@ -460,6 +460,8 @@ describe("erasing what a member wrote", () => {
   type Behaviour = {
     /** Which records a cursor leads to: those after a key, as in the reference PDS, or those after a position. */
     readonly pages?: "key" | "position";
+    /** Answers a call about a space in the server's place, or keeps it waiting first. */
+    readonly instead?: (call: string, space: string) => Promise<Response | undefined>;
     /** Answers a delete with 200 and keeps the record. */
     readonly keeps?: boolean;
     /** Carries out each first delete of a record and drops the connection before the answer. */
@@ -529,6 +531,12 @@ describe("erasing what a member wrote", () => {
       const writes = (body.writes ?? []) as { collection: string; rkey: string }[];
       world.asked += 1;
       if (world.asked > world.calls) return Response.json({ error: "InternalServerError" }, { status: 500 });
+      const call = url.pathname.slice("/xrpc/com.atproto.".length);
+      const instead = await behaviour.instead?.(
+        call,
+        typeof body.space === "string" ? body.space : (query.get("space") ?? ""),
+      );
+      if (instead !== undefined) return instead;
       switch (url.pathname.slice("/xrpc/com.atproto.".length)) {
         case "space.listSpaces": {
           const space = [OWN, FOLLOWERS].find((each) => each.includes(`/${query.get("spaceType")}/`));
@@ -784,6 +792,91 @@ describe("erasing what a member wrote", () => {
     const leaving = () => Promise.reject(new Error("the database is away"));
     expect(await createMemberRecordsCleanup(pdsCall)(ME, undefined, leaving)).toBe("failed");
     expect(kept.get(`${OWN} sh.unset.graph.follow`)).toEqual([other]);
+  });
+
+  test.each([
+    ["InvalidRequest", 400, "failed"],
+    ["ScopeMissingError", 403, "refused"],
+  ] as const)("ends with a failure at one inbox (%s) once the others are done with", async (error, status, answer) => {
+    const [one, two] = PEOPLE as [string, string];
+    const [asked, open] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+    let failing = true;
+    const instead = async (_call: string, space: string) => {
+      if (failing && space.includes(one)) return Response.json({ error, message: error }, { status });
+      if (space.includes(two)) {
+        asked.resolve();
+        await open.promise;
+      }
+      return undefined;
+    };
+    const { world, pdsCall } = store(
+      { instead },
+      { [`${FOLLOWERS} members`]: [one, two], [noteTo(two)]: ["theirs"] },
+      [],
+    );
+    let [said, answered] = [0, false];
+    const leaving = async () => void (said += 1);
+    const erase = createMemberRecordsCleanup(pdsCall);
+    const trying = erase(ME, undefined, leaving).finally(() => (answered = true));
+    await asked.promise;
+    // Long enough for the failure of the other to be passed on.
+    await Bun.sleep(50);
+    expect(answered).toBe(false);
+    open.resolve();
+    expect(await trying).toBe(answer);
+    const sent = world.asked;
+    expect(said).toBe(1);
+    await Bun.sleep(50);
+    expect([world.asked, said]).toEqual([sent, 1]);
+    // Neither counts as cleared by a try that failed.
+    failing = false;
+    expect(await erase(ME)).toEqual({ left: 1 });
+  });
+
+  test("puts nothing on record once its turn is lost; the next try does", async () => {
+    const [other] = PEOPLE as [string];
+    /** Loses the turn while the server keeps its `nth` answer to `call` waiting; how often each was put on record. */
+    const lostAt = async (call: string, nth: number) => {
+      const [asked, open] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+      let calls = 0;
+      const instead = async (each: string) => {
+        if (each !== call || (calls += 1) !== nth) return undefined;
+        asked.resolve();
+        await open.promise;
+        return undefined;
+      };
+      const { pdsCall } = store({ instead }, { [`${FOLLOWERS} members`]: [other], [noteTo(other)]: ["theirs"] }, []);
+      const erase = createMemberRecordsCleanup(pdsCall);
+      const lost = new AbortController();
+      const said = { left: 0, begun: 0 };
+      const leaving = async () => void (said.left += 1);
+      const starting = async () => void (said.begun += 1);
+      const trying = erase(ME, lost.signal, leaving, starting);
+      await asked.promise;
+      lost.abort();
+      expect(await trying).toBe("failed");
+      open.resolve();
+      await Bun.sleep(50);
+      const late = { ...said };
+      expect(await erase(ME, undefined, leaving, starting)).toEqual({ left: 1 });
+      return { late, then: said };
+    };
+    let deletes = 0;
+    const count = async (call: string) => {
+      if (call === "space.deleteRecord") deletes += 1;
+      return undefined;
+    };
+    const counted = store({ instead: count }, { [`${FOLLOWERS} members`]: [other], [noteTo(other)]: ["theirs"] }, []);
+    expect(await createMemberRecordsCleanup(counted.pdsCall)(ME)).toEqual({ left: 1 });
+    expect(await lostAt("memberspace.listMembers", 1)).toEqual({
+      late: { left: 0, begun: 0 },
+      then: { left: 1, begun: 1 },
+    });
+    // The last delete at the inbox: what comes next is the note that something stays.
+    expect(await lostAt("space.deleteRecord", deletes)).toEqual({
+      late: { left: 0, begun: 1 },
+      then: { left: 1, begun: 2 },
+    });
   });
 
   test("says that it starts once, before the first delete, and deletes nothing when that could not be put on record", async () => {

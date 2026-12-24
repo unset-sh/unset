@@ -1043,13 +1043,11 @@ async function clearInboxes(client: Client, did: Did, before: Set<string>, keepi
     for (let at = 0; at < still.length; at += INBOXES_AT_ONCE) {
       const group = still.slice(at, at + INBOXES_AT_ONCE);
       await keeping.starting();
-      await Promise.all(
-        group.map(async (other) => {
-          if (await clearInbox(client, other as Did, keeping.asked, notices)) return;
-          await keeping.leaving();
-          keeping.left.add(other);
-        }),
-      );
+      await together(group, async (other) => {
+        if (await clearInbox(client, other as Did, keeping.asked, notices)) return;
+        await keeping.leaving();
+        keeping.left.add(other);
+      });
       for (const other of group) {
         cleared.add(other);
         before.add(other);
@@ -1083,6 +1081,15 @@ async function clearInboxes(client: Client, did: Did, before: Set<string>, keepi
         );
     }
   }
+}
+
+/**
+ * Does `work` for each at once, and ends when the last has, with the first failure if there was one: a try that has
+ * answered must not go on to start the deletion, or to delete, at an inbox that was slower than the one that failed.
+ */
+async function together<T>(each: readonly T[], work: (one: T) => Promise<void>): Promise<void> {
+  const all = each.map(work);
+  await Promise.all(all).finally(() => Promise.allSettled(all));
 }
 
 /** The collections of ours that still have a record of the member's in `space`, those we no longer have included. */
@@ -1139,14 +1146,22 @@ export function createMemberRecordsCleanup(
     const inboxes = new Set<string>();
     let recorded: Promise<void> | undefined;
     let begun: Promise<void> | undefined;
+    const ctx = context(timeoutMs);
+    const deadline = stop === undefined ? ctx.deadline : AbortSignal.any([ctx.deadline, stop]);
     const keeping: Keeping = {
       asked,
       left: inboxes,
-      leaving: () => (recorded ??= leaving()),
-      starting: () => (begun ??= starting()),
+      // Neither is a call to the PDS, which `stop` ends by itself; the try has answered by then, and what is put on
+      // record about a member could outlast them.
+      leaving: async () => {
+        deadline.throwIfAborted();
+        await (recorded ??= leaving());
+      },
+      starting: async () => {
+        deadline.throwIfAborted();
+        await (begun ??= starting());
+      },
     };
-    const ctx = context(timeoutMs);
-    const deadline = stop === undefined ? ctx.deadline : AbortSignal.any([ctx.deadline, stop]);
     const result = await pdsCall(
       { ...ctx, deadline },
       did,
