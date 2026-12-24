@@ -4,6 +4,7 @@
 import { expect, test } from "bun:test";
 import { buildAtprotoLoopbackClientMetadata, OAuthClient } from "@atproto/oauth-client";
 import { AUDIENCE_SPACES } from "../../shared/records/audience.ts";
+import { type CardPlace, type CardWrite, documentCommit } from "../../shared/documents/page-commit.ts";
 import type { Did } from "../../shared/identity/index.ts";
 import { identity, newAccount, pdsCall, type TestAccount } from "./accounts.check.ts";
 import { agree, issuer, toPds } from "./browser-sign-in.check.ts";
@@ -15,6 +16,7 @@ import { createPdsCall } from "./pds/pds-call.ts";
 import {
   createForeignSpaceWrites,
   createMemberLists,
+  createMemberRecordsCleanup,
   createSpaceCardRepo,
   createSpaceCheck,
   type SpaceType,
@@ -150,6 +152,52 @@ test("a private space made open by another app takes nothing, and the member is 
   expect(await strangerReads(owner.did, PRIVATE_SPACE)).toBe(false);
   expect(await unset.rules(PRIVATE_SPACE)).toMatchObject(OPEN);
   expect(unset.told).toEqual([`${PRIVATE_SPACE} open`]);
+}, 60_000);
+
+test("what is in an opened private space can be deleted there, and the account erased", async () => {
+  const owner = await newAccount();
+  const unset = await unsetFor(owner);
+  const repo = createSpaceCardRepo(unset.own, PRIVATE_SPACE);
+  const now = "2026-12-01T00:00:00.000Z";
+  const commit = async (cards: readonly CardWrite[], places: readonly CardPlace[] = []) => {
+    const head = await repo.latestCommit(owner.did);
+    const page = await repo.loadPage(owner.did);
+    if (!head.ok || !page.ok) throw new Error("the space could not be read");
+    const built = documentCommit({ did: owner.did, existingPage: page.value, cards, places, now });
+    if (!built.ok) throw new Error(built.code);
+    return repo.applyWrites(owner.did, built.writes, head.cid);
+  };
+  const cardsThere = async () => {
+    const listed = await repo.listRecords(owner.did, CARD);
+    return listed.ok ? listed.records.map(({ rkey }) => rkey).toSorted() : listed.failure;
+  };
+  const [one, two, three, four] = ["3jzfcijpj2z2a", "3jzfcijpj2z2b", "3jzfcijpj2z2c", "3jzfcijpj2z2d"] as const;
+  const all = [one, two, three, four];
+  const made = await commit(
+    all.map((rkey) => ({ op: "create", rkey, record: card })),
+    all.map((rkey) => ({ rkey })),
+  );
+  expect(made.ok).toBe(true);
+  const other = await appWith(owner, narrow(PRIVATE_SPACE, "update"));
+  const space = at(owner.did, PRIVATE_SPACE);
+  expect((await other.post("com.atproto.space.updateSpace", { space, policy: OPEN })).ok).toBe(true);
+
+  expect(await commit([{ op: "update", rkey: one, record: card }])).toEqual({ ok: false, failure: "failed" });
+  expect((await commit([{ op: "delete", rkey: one }])).ok).toBe(true);
+  expect(await cardsThere()).toEqual([two, three, four]);
+  expect(
+    (
+      await commit([
+        { op: "delete", rkey: two },
+        { op: "delete", rkey: three },
+      ])
+    ).ok,
+  ).toBe(true);
+  expect(await cardsThere()).toEqual([four]);
+  expect(await unset.rules(PRIVATE_SPACE)).toMatchObject(OPEN);
+  expect(await createMemberRecordsCleanup(unset.own)(owner.did)).toBe("ok");
+  expect(await cardsThere()).toEqual([]);
+  expect(await repo.loadPage(owner.did)).toEqual({ ok: true, value: null });
 }, 60_000);
 
 test("a private space is closed too by a grant that may change it", async () => {

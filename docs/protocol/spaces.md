@@ -63,10 +63,14 @@ nobody may write to. Writes go on. As it may keep out the people the space is fo
 unset itself can't read a space with an `allowedApps` list for anyone, since it does not prove to a space host which app
 it is.
 
-A batch that only deletes is never held up: it leaves less for others to read.
+A save that only takes away is never held up: it leaves less for others to read. That is one of deletes alone, or of deletes
+and the page record when it only loses entries: every entry left is as it was and in the same order, and so is every other
+field (`onlyLosesCards` in `shared/documents/page-commit.ts`). A save that also moves, changes or adds something waits.
+Erasing the account sends only deletes.
 
 **The private space can't be closed by unset today.** The permission set (`sh.unset.authSpaces`) lets unset make it, not
-change it. An open private space takes no more writes until its policy is right again, and the member is told. The host's
+change it. An open private space takes nothing new until its policy is right again, and the member is told. They can still
+delete what is in it. The host's
 account pages (`@atproto/pds` 0.6.0) can remove an app but not change a space, so only an app with that permission, or
 the host, can close it. Nobody is told when they do: unset then finds the space in order and saves again.
 

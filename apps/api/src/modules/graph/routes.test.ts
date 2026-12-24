@@ -122,8 +122,8 @@ describe("graph routes", () => {
         } as never,
       }),
     );
-    const answer = (kind: string) =>
-      app.handle(
+    const answer = (kind: string, to = app) =>
+      to.handle(
         new Request("http://backend/me/inbox/answers", {
           method: "POST",
           headers: { "content-type": "application/json" },
@@ -135,6 +135,12 @@ describe("graph routes", () => {
     expect(answered).toEqual([]);
     expect((await answer("friend")).status).toBe(200);
     expect(answered).toHaveLength(1);
+    const friends = { answer: async () => ({ ok: false, failure: "already_friends" }) } as never;
+    const late = await answer(
+      "friend",
+      internalApi(testDeps({ sessions: signedIn, authorizer: allowed, graph: friends })),
+    );
+    expect([late.status, ((await late.json()) as { code: string }).code]).toEqual([409, "already_friends"]);
   });
 
   test("the inbox answers one part, and the next for the cursor it gave", async () => {

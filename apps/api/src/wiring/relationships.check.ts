@@ -162,6 +162,51 @@ test("two requests that cross make one friendship, whoever answers, and nothing 
   expect(await p.state()).toEqual({ ana: NONE, ben: NONE });
 }, 300_000);
 
+test.each([
+  ["the records of before", false],
+  ["the records other apps read", true],
+])(
+  "once friends, neither has the other's crossed request left, and a late no says so, in %s",
+  async (_form, on) => {
+    for (const asksFirst of ["ana", "ben"] as const) {
+      const p = await pair(on);
+      const [first, second] = asksFirst === "ana" ? [p.ana, p.ben] : [p.ben, p.ana];
+      await p.set(first, "friend");
+      await p.set(second, "friend");
+      expect((await p.answer(p.ana, true)).status).toBe(200);
+      // Ben's page was drawn before that.
+      expect(await p.answer(p.ben, false)).toMatchObject({ status: 409, body: { code: "already_friends" } });
+      await visits(p);
+      expect(await p.state()).toEqual({ ana: FRIENDS, ben: FRIENDS });
+      for (const each of [p.ana, p.ben]) expect(await p.inbox(each)).toMatchObject({ requests: [] });
+      await p.set(p.ben, "friend", false);
+      await visits(p);
+      expect(await p.state()).toEqual({ ana: NONE, ben: NONE });
+      for (const each of [p.ana, p.ben]) expect(await p.inbox(each)).toMatchObject({ requests: [] });
+    }
+  },
+  300_000,
+);
+
+test.each([
+  ["the records of before", false],
+  ["the records other apps read", true],
+])(
+  "a yes and a no in the same moment leave both with the same, in %s",
+  async (_form, on) => {
+    const p = await pair(on);
+    await p.set(p.ana, "friend");
+    await p.set(p.ben, "friend");
+    const [, no] = await Promise.all([p.answer(p.ana, true), p.answer(p.ben, false, p.two)]);
+    await visits(p);
+    const now = await p.state();
+    expect(now).toEqual(now.ana.friends ? { ana: FRIENDS, ben: FRIENDS } : { ana: NONE, ben: NONE });
+    if (no.status !== 200) expect([no.status, now.ana.friends]).toEqual([409, true]);
+    for (const each of [p.ana, p.ben]) expect(await p.inbox(each)).toMatchObject({ requests: [] });
+  },
+  300_000,
+);
+
 test("of two crossed requests, one withdrawn before its acceptance was read leaves nothing of the other to accept", async () => {
   const p = await pair();
   await p.set(p.ana, "friend");

@@ -7,6 +7,7 @@ import type { Context, Watch } from "./context.ts";
 import type { LeftAdmission, Ended } from "./contracts.ts";
 import { type Ref, refOf } from "./handshake.ts";
 import {
+  friendStands,
   DONE,
   type Finished,
   followsSince,
@@ -15,6 +16,7 @@ import {
   lostFollowers,
   nameOf,
   ofAttempt,
+  settledBy,
   STANDS,
   unnamed,
 } from "./ended.ts";
@@ -610,6 +612,9 @@ export function createInbox(
       if (asked === undefined || withdrawn(left, me, asked.requestId)) return OK;
       const held = await own.get(me, FRIEND, writer);
       if (!held.ok) return fail(held.failure);
+      const mine = held.value?.value;
+      if (request.ok && !again && settledBy(mine, request.value) && friendStands(over, me, writer, mine))
+        return friendships.settleRequest(me, writer, request.value);
       const ended = held.value !== null && field(held.value.value, "state") === "ended";
       if (ended && sameAttempt(held.value?.value, asked.requestId)) return OK;
       const { requestId } = asked;
