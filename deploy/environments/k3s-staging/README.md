@@ -188,7 +188,9 @@ not read it, as with a look saved in the page (`page-look`,
 sender hidden in Postgres (`inbox-choices`,
 [0031](../../../docs/decisions/0031-the-inbox-reads-what-a-member-hides-from-postgres.md)) or an event a member was told
 of already or that was taken back (`notice-events`,
-[One event, one notice](../../../docs/protocol/notification-settings.md#one-event-one-notice)). Use this `deploy.sh` for going back too: that
+[One event, one notice](../../../docs/protocol/notification-settings.md#one-event-one-notice)), or lets through what
+the new ones refuse, as with a session whose browser did not use it within its hour (`first-use`) or a deletion that
+stopped part-way (`deletion-begun`). Use this `deploy.sh` for going back too: that
 commit's own does not stop them.
 
 Some migrations take away what a running API relies on. The manifest has the number of the last one like that

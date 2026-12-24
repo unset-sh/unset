@@ -360,6 +360,11 @@ test.each([
     mark: undefined,
   },
   {
+    how: "a release that counts a session's hour and what a stopped deletion takes",
+    live: "leases-wide-keys-page-look-inbox-choices-notice-events-plugin-leases-sign-in-leases",
+    mark: undefined,
+  },
+  {
     how: "a rollback to one from before them",
     live: LOCKS,
     mark: unmarked,
