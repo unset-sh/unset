@@ -548,7 +548,7 @@ sequenceDiagram
   Note over A: The request answers "try again", and the new session stays
 ```
 
-When nobody signed in meanwhile, the same delete removes the set and every session on it, and the member signs in again.
+When nobody signed in meanwhile, the same delete removes the set. The member's browsers stay signed in, and they reconnect.
 
 A version alone does not tell whose set it is. A restored session signs every request with the DPoP key it was restored
 with, while the library reads the stored token set anew for each one. Each sign-in makes a key of its own, and the PDS
@@ -1177,8 +1177,9 @@ Two more parts are off by default.
   limit. An account too large to list costs up to 200 requests for lists at each try, before the 25.
 - **The pass over everyone** has no pace but one account of a server at a time, so a server where many members are may refuse
   some of it for asking too often. Those are compared the next day.
-- **A page read from the PDS** says no revision. Whoever opens a page whose PDS answers from an old copy, and the page job,
-  take the level that copy has. What is above holds for the index alone.
+- **A page read from the PDS** says no revision. For a page the index does not have at all, whoever opens it takes the level
+  the PDS has, also from an old copy. The page job asks for the repo's revision first
+  ([permissions](domains.md)), and one that waits to be confirmed is read only from a PDS that is not behind.
 
 ## Chat media bucket (`libs/media-bucket`)
 

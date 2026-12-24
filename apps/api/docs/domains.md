@@ -26,6 +26,10 @@ read of Postgres (`libs/postgres/authorizer.ts`):
   `app.page_narrowing` only removes access ([how a level is written and closed](../../../docs/trust-boundaries.md#who-decides-who-may-read-a-page)).
 - **Writing a level:** take the page's lease and ask `readingNow` before reading the page. Fewer people is recorded before
   the page record is written, more people after it.
+- **A PDS in an older state than one known here** (`newestRevision`: the index's latest revision, or that of the account's
+  last delete), as after a restore, only takes away. The page job then lowers the recorded level or keeps it, shows no
+  card or copy to more people and ends no unfinished change. If that state had the page for more people, the job tries
+  again until the PDS has caught up, which the member's next write does. A plugin that asks for another member's profile goes by the recorded level alone.
 - **Whatever shows part of a page to someone other than its owner** asks `mayOpen` in `shared/authz/public-page.ts` first,
   a page for followers, friends or chosen people included. It also decides for people without an account here.
 - **Every permission is written out** in `shared/authz/test-permission-cases.ts`, allowed and denied.
@@ -327,6 +331,8 @@ makes the next (`libs/atproto/pds/space-fence.ts`,
 A delete, an edit or a layout that arrives after a later batch is refused whole, and the caller reads the page again.
 Before a card's other copy goes, the page of the copy that stays is written, which ends the fence every older batch was
 built on.
+Before copies for an audience are made, the turn ends the personal space's fence as well, unless its own save has just
+done so. A save that outlived its turn then cannot change the page after it was read.
 A change to one card that is answered `busy` has begun nothing, so a card the member wanted to close stays as visible as
 it was. Only the whole page's level holds before its turn (`level-turns.ts`). It also stops what has the turn: a save, a
 card being opened or a change to a picture asks before each write whether the member chose again who sees the page, and
@@ -392,7 +398,8 @@ published, and only after the change was recorded in `app.page_unpublished`:
 
 1. It lists the pictures and cards of the repo. A picture counts as shown when a card
    shows it at the version (CID) it has: an address in a text's words, code or links does not, nor does one the text no
-   longer shows. A card of a kind this version does not know, or a broken one, shows a picture whose address and
+   longer shows. `/images` goes by the same rule: nobody but the owner gets a picture from a text card that lists it
+   without showing it. A card of a kind this version does not know, or a broken one, shows a picture whose address and
    version it names; one that has only the picture's key may mean it, so the picture stays too, and counts as one that
    stays public (below). An address that names another account in full is not the member's picture. A list that does not say
    clearly that it ended, or a card that cannot be read, deletes nothing.
@@ -1067,6 +1074,18 @@ them (`?records=delete`); without it they stay, as the member's own.
 | `sh.unset.space.plugin`, one for each plugin                                  | `sh.unset.fence`                                                                                                                                                                                                                                              | Not exported (a count of changes)                                                     | With the records                                                                        |
 | Public repo                                                                   | `sh.unset.actor.page`, `sh.unset.actor.profile`, `sh.unset.actor.style`, `sh.unset.card`, `sh.unset.embed.image`, `sh.unset.gallery`, `sh.unset.graph.declaration`, `sh.unset.graph.follow`, `sh.unset.graph.friend`                                          | Not exported (the repo's own copy has them)                                           | With the records                                                                        |
 | A community's repo                                                            | `sh.unset.community.joinForm`                                                                                                                                                                                                                                 | Not exported (the community's, public)                                                | Not deleted: the community's. One in the member's own repo goes with the records        |
+
+### A space another app opened
+
+Every write to a space of the member's first asks their server who may read it, unless unset made the space in that same
+step or the write only takes away ([spaces](../../../docs/protocol/spaces.md#a-spaces-rules-are-read-before-each-write)).
+When it lets in more than unset's own rules, `pdsCall` tells the member (`wiring/space-notices.ts`), takes that back, and
+runs the operation once more from its start. When that is not possible the operation is refused with `failed` and
+`pds.space_open` is logged, without an account. The notice comes first: `insertState` says whether it was stored, an equal
+one is there, or neither, and in the last case nothing is changed.
+
+The graph job looks at all of a member's spaces on their first visit of a day (`onceADay` in `wiring/graph-job.ts`), in the
+member's turn and remembered in the process: a restart looks again.
 
 ## Data list
 

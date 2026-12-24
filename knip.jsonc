@@ -39,6 +39,8 @@
         "deploy/services/atproto/handle-dns.ts",
         // The K3s pods that may open no connection run it first, from a ConfigMap.
         "deploy/services/unset/await-policy.ts",
+        "deploy/environments/k3s-staging/backup/end-sessions.ts",
+        "deploy/environments/k3s-staging/backup/copy-sqlite.ts",
       ],
       // Stryker's "command" test runner is built into @stryker-mutator/core; Knip maps it to a separate package.
       "ignoreDependencies": ["@stryker-mutator/command-runner"],

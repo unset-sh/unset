@@ -53,14 +53,15 @@ export function createEvidenceStore(pool: Pool): EvidencePackages {
     },
     async takeUnreported(now, limit) {
       const rows = await db.execute<UnreportedMatch>(sql`
+        WITH due AS MATERIALIZED (
+          SELECT id FROM evidence.package
+           WHERE unreported IS NOT NULL AND report_next_at <= ${now}::timestamptz
+           ORDER BY report_next_at, id LIMIT ${limit} FOR UPDATE SKIP LOCKED)
         UPDATE evidence.package AS held
            SET report_tries = held.report_tries + 1,
                report_next_at = ${now}::timestamptz + least(
                  ${5 * MINUTE_MS} * power(2, least(held.report_tries, 20)), ${LONGEST_GAP_MS}) * interval '1 millisecond'
-          FROM (SELECT id FROM evidence.package
-                 WHERE unreported IS NOT NULL AND report_next_at <= ${now}::timestamptz
-                 ORDER BY report_next_at, id LIMIT ${limit}
-                 FOR UPDATE SKIP LOCKED) AS due
+          FROM due
          WHERE held.id = due.id
         RETURNING held.id, held.unreported`);
       return [...rows];

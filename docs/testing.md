@@ -70,20 +70,21 @@ coverage rounded down to 5%; raise one when the tests do. Generated lexicon code
 ## Full-stack run
 
 `.github/workflows/full-stack.yml` runs what the root suites cannot: web's Playwright projects (`chat`, `no-js`,
-`iphone`, `pixel`) and the real-PDS checks (space copy, spaces, PDS contract), against
+`iphone`, `pixel`) and the real-PDS checks (space copy, spaces, PDS contract, two creates at one key, bookmarks), against
 `deploy/environments/chatbrowser` on the images published for the commit (a run started by hand on another branch builds
 its own), and, in a second job, the Synapse suites (`./apps/chat-server-policy/test` and `./apps/chat/test`), so they run even
 when nothing in chat changed. A job of its own runs `bun run check:communities` on a real group host. The job `members` runs these on real PDS, each as a step of its own:
 
-| Command                                   | What it runs                                                                                            |
-| ----------------------------------------- | ------------------------------------------------------------------------------------------------------- |
-| `bun run with:pds bun run check:fence`    | The fence, moving a card (`card-move.check.ts`), what a sign-in may do, a second sign-in and page turns |
-| `bun run with:pds bun run check:pds-away` | Fewer people chosen, or a deletion, while the PDS is stopped                                            |
-| `bun run check:removals`                  | Ended access, with a PDS stopped or a process killed                                                    |
-| `bun run check:relationships`             | Friend requests, blocks and lost notices                                                                |
-| `bun run check:audiences`                 | Who may see what on a page                                                                              |
-| `bun run check:reports`                   | Reports in unset's own name, on a real Ozone                                                            |
-| `bun run check:page-reads`                | How often one visit asks a PDS and Postgres                                                             |
+| Command                                   | What it runs                                                                                                                        |
+| ----------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `bun run with:pds bun run check:fence`    | The fence, moving a card (`card-move.check.ts`), what a sign-in may do, a space another app opened, a second sign-in and page turns |
+| `bun run with:pds bun run check:pds-away` | Fewer people chosen, or a deletion, while the PDS is stopped                                                                        |
+| `bun run check:removals`                  | Ended access, with a PDS stopped or a process killed                                                                                |
+| `bun run check:relationships`             | Friend requests, blocks and lost notices                                                                                            |
+| `bun run check:audiences`                 | Who may see what on a page                                                                                                          |
+| `bun run check:reports`                   | Reports in unset's own name, on a real Ozone                                                                                        |
+| `bun run check:page-reads`                | How often one visit asks a PDS and Postgres                                                                                         |
+| `bun run check:plugins`                   | The Hello plugin's whole life, from approval to removal                                                                             |
 
 It runs on every push to `staging`, nightly at 04:41 UTC and by hand (`workflow_dispatch`), never on pull requests,
 by Alex's decision.
@@ -111,7 +112,8 @@ A failed run keeps the Playwright results and the stack's logs as the `full-stac
 
 `bun run e2e:built-web` (`e2e/built-web/`, a Playwright configuration of its own) needs no stack: it runs the built web
 server with a stand-in API, signs in as two accounts from two tabs of one browser, signs out in one tab while others
-are open, and looks that nothing moves for a member who asked for less motion.
+are open, and looks that nothing moves for a member who asked for less motion and that nothing lies over a button on a
+card in the page editor.
 
 `--project` picks one. Adding another Playwright suite needs Alex's approval. `.github/workflows/real-phones.yml` opens
 staging's signed-out pages nightly in Chrome on an Android emulator and Safari on an iOS Simulator

@@ -349,7 +349,8 @@ pull request.
 
 ## Signing in
 
-Web holds no grant and no account data. It keeps three cookies, all `__Host-`, `Secure` and `HttpOnly`:
+Web holds no grant and no account data. Every cookie it sets is `__Host-`, `Secure` and `HttpOnly`
+(`src/lib/server/sign-in/cookies.ts` lists them all). These three carry a sign-in:
 
 - `__Host-sid`: the signed session token backend issued, sent to backend as a bearer header on every call for the member.
 - `__Host-oauth_nonce`: for a day, the random value backend checks at the callback. The form gives it to a browser that
@@ -359,7 +360,11 @@ Web holds no grant and no account data. It keeps three cookies, all `__Host-`, `
 - `__Host-login_target`: for two minutes, where `/login/continue` sends the browser next. It is `SameSite=Strict`,
   so only our own sign-in form leads there.
 
-The callback clears neither of the last two. When its answer lands, the browser may hold those of a sign-in started since,
+Four more help it along: `__Host-login_attempt` for the [limit on tries](#what-every-request-gets), and for ten minutes each
+`__Host-login_next`, the page to come back to, `__Host-agent_request`, an agent's request, and `__Host-chat_return`, the
+chat hop.
+
+The callback clears neither the nonce nor the target. When its answer lands, the browser may hold those of a sign-in started since,
 in another tab, and an old, repeated or broken callback must not cancel that one. They expire by themselves, and backend
 takes each sign-in once.
 
@@ -395,7 +400,8 @@ the account remove it, with the nonce and all that waited for a sign-in to finis
 an agent's request, the chat hop). So does a refusal by a call the page makes when the session ends between the gate and
 that call.
 
-One browser has one session, so signing in as another account in one tab changes who every open tab sends its forms as.
+One browser has one session. While it is signed in, a sign-in as another account is refused (`login.other_account`): the
+member signs out first. A tab left open from before then sends its forms as whoever signed in after.
 Every post therefore names the member its page was drawn for (`src/lib/shell/opened-for.ts` `asOpened`). The gate
 compares the two before it counts the request, applies the setup gates or reads the body, and answers a mismatch or a
 missing name with 409 `account.changed`: nothing is sent to backend, and an editor keeps its words. The few posts taken

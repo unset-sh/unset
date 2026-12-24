@@ -1,6 +1,7 @@
 // Restore, classify, retry. The OAuth client and the session end are fakes; the XRPC client is
 // the real @atproto/api Agent over a fake fetchHandler, except where the test throws before any XRPC.
 
+import { spaceAnswer } from "../test-space-rules.ts";
 import { describe, expect, test } from "bun:test";
 import { AuthMethodUnsatisfiableError, TokenInvalidError, TokenRefreshError } from "@atproto/oauth-client";
 import { changeTime, eachInChangeTime, inChangeTime } from "../../../shared/change-time.ts";
@@ -558,6 +559,7 @@ describe("a call in a space", () => {
       fetch: async (url) => {
         const method = new URL(url, "https://pds.test").pathname.split(".").at(-1) ?? "";
         sent.push(method);
+        if (method === "getSpace") return spaceAnswer(`at:space/${DID}/${friends}/self`);
         return method === "listSpaces"
           ? Response.json({ spaces: [{ space: `at:space/${DID}/${friends}/self` }] })
           : Response.json({ error: "InternalServerError", message: "down" }, { status: 503 });

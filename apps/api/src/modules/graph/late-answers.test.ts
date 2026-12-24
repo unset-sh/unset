@@ -209,6 +209,54 @@ describe.each([
     });
   });
 
+  test("the other person hears no more of a no than of any other, unless they may have heard the yes", async () => {
+    /** What B, their app and unset's part for them can read: what is in their inbox, and what they were told. */
+    const hears = (w: World) => [
+      ...[...w.spaces]
+        .filter(([key]) => key.startsWith(`${inboxOf(B)} `))
+        .map(([key, value]) => [
+          key.split(" ").slice(1, 3).join(" "),
+          (value as { kind?: string; status?: string }).kind ?? (value as { status?: string }).status,
+        ]),
+      ...w.told,
+    ];
+    const quiet = await asked();
+    expect((await quiet.graph.answer(A, B, false)).ok).toBe(true);
+    await quiet.graph.reconcile(A);
+    let [unheard, heard] = [0, 0];
+    await afterEachFailure(asked, async (w) => {
+      const mayHaveHeard = accepted(w).length > 0;
+      expect((await w.graph.answer(A, B, false)).ok).toBe(true);
+      await w.graph.reconcile(A);
+      if (!mayHaveHeard) {
+        unheard += 1;
+        expect(hears(w)).toEqual(hears(quiet));
+        // Nor does the member's own record of them, which unset reads for them, say that anything ended.
+        expect(w.own.has(`${A} ${FRIEND} ${B}`)).toBe(false);
+        return;
+      }
+      heard += 1;
+      expect(w.own.get(`${A} ${FRIEND} ${B}`)).toMatchObject({ state: "ended" });
+      expect(hears(w)).toContainEqual(
+        portable ? [`${A} sh.unset.friendship.response`, "declined"] : [`${A} sh.unset.graph.notice`, "friend-ended"],
+      );
+    });
+    expect([unheard > 0, heard > 0]).toEqual([true, true]);
+  });
+
+  test("a no after the other person's visit took up a yes that failed ends it for both", async () => {
+    let tookUp = 0;
+    await afterEachFailure(asked, async (w) => {
+      await w.graph.reconcile(B);
+      if (listed(w, B, "friends").length > 0) tookUp += 1;
+      expect((await w.graph.answer(A, B, false)).ok).toBe(true);
+      await w.graph.reconcile(B);
+      await staysOut(w);
+      expect(accepted(w)).toEqual([]);
+    });
+    expect(tookUp).toBeGreaterThan(0);
+  });
+
   test("it leaves what an earlier end waits for, while that is there", async () => {
     await afterEachFailure(askedAnew, async (w) => {
       const elsewhere = () => (w.own.get(`${A} ${FRIEND} ${B}`) as { requestId?: string }).requestId === "elsewhere";

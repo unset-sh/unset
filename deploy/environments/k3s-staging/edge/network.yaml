@@ -7,8 +7,21 @@ spec:
   podSelector: {}
   policyTypes: [Ingress, Egress]
 ---
-# In: anything but pods on the public listener (the host firewall says which addresses get that far), and the pods that
-# use the PDS by name on the internal one. Out: the services it routes to.
+# In: anything but pods on the public listener (the host firewall says which addresses get that far). A rule of its own,
+# with a phase of its own, because a restore takes it away until everything has been checked (../restore.sh).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: traefik-public
+  labels: { unset.sh/phase: open }
+spec:
+  podSelector: { matchLabels: { app: traefik } }
+  policyTypes: [Ingress]
+  ingress:
+    - ports: [{ port: 8443 }]
+      from: [{ ipBlock: { cidr: 0.0.0.0/0, except: [10.42.0.0/16] } }]
+---
+# In: the pods that use the PDS by name on the internal listener. Out: the services it routes to.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -18,8 +31,6 @@ spec:
   podSelector: { matchLabels: { app: traefik } }
   policyTypes: [Ingress, Egress]
   ingress:
-    - ports: [{ port: 8443 }]
-      from: [{ ipBlock: { cidr: 0.0.0.0/0, except: [10.42.0.0/16] } }]
     - ports: [{ port: 8444 }]
       from:
         - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: unset } }

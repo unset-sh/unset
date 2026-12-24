@@ -1,4 +1,5 @@
 // Members' data servers in memory, answering the calls that follows, blocks, preferences and bookmarks make.
+import { spaceAnswer } from "../libs/atproto/test-space-rules.ts";
 import { recordCid } from "@unset-sh/lexicons";
 import type { Did } from "../shared/identity/index.ts";
 import { readPreferences } from "../shared/records/preferences.ts";
@@ -61,6 +62,8 @@ export function servers() {
         spaces.set(uri, space);
         return Response.json({ space: uri });
       }
+      case "com.atproto.space.getSpace":
+        return spaceAnswer(at);
       case "com.atproto.space.getRecord": {
         const value = space.records.get(key);
         return value === undefined ? refused("RecordNotFound") : Response.json({ value, cid: await recordCid(value) });

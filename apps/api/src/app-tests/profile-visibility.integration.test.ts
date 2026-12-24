@@ -100,6 +100,8 @@ function world(
         events.push("time asked");
         return NOW as ReadAt;
       },
+      newestRevision: async () => null,
+      narrowProfileVisibility: async () => true,
       recordProfileVisibility: async (_did, level) => {
         if (options.factFails?.(level) || factFailures < (options.factFailsTimes ?? 0)) {
           factFailures += 1;

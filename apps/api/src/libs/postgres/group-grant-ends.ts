@@ -157,11 +157,12 @@ export function createGroupGrantEnds<V, E>({
     },
     async takeLeaving(now, limit) {
       const rows = await db.execute<{ member: Did; group: Did; turn: string; overdue: boolean }>(sql`
+        WITH due AS MATERIALIZED (
+          SELECT key FROM app.group_grant WHERE leave_check_at <= ${now}::timestamptz
+           ORDER BY leave_check_at, key LIMIT ${limit} FOR UPDATE SKIP LOCKED)
         UPDATE app.group_grant AS held
            SET leave_check_at = ${now}::timestamptz + ${ASK_AGAIN_MS} * interval '1 millisecond'
-          FROM (SELECT key FROM app.group_grant WHERE leave_check_at <= ${now}::timestamptz
-                 ORDER BY leave_check_at, key LIMIT ${limit}
-                 FOR UPDATE SKIP LOCKED) AS due
+          FROM due
          WHERE held.key = due.key
         RETURNING held.member_did AS member, held.group_did AS "group", held.leave_check_at::text AS turn,
           held.leaving_since <= ${now}::timestamptz - ${LEAVING_KEPT_MS} * interval '1 millisecond' AS overdue`);
@@ -175,15 +176,16 @@ export function createGroupGrantEnds<V, E>({
     add: (grant, notBefore) => insert(db, grant, notBefore),
     async take(now, limit) {
       const rows = await db.execute<{ id: string; jwe: string | null; sealed_as: string | null }>(sql`
+        WITH due AS MATERIALIZED (
+          SELECT id FROM app.group_grant_end
+           WHERE next_at <= ${now}::timestamptz AND expires_at > ${now}::timestamptz
+           ORDER BY next_at, id LIMIT ${limit} FOR UPDATE SKIP LOCKED)
         UPDATE app.group_grant_end AS held
            SET attempts = held.attempts + 1,
              next_at = coalesce(
                ${now}::timestamptz + (${`{${GAPS_MS.join(",")}}`}::bigint[])[held.attempts + 1] * interval '1 millisecond',
                held.expires_at)
-          FROM (SELECT id FROM app.group_grant_end
-                 WHERE next_at <= ${now}::timestamptz AND expires_at > ${now}::timestamptz
-                 ORDER BY next_at, id LIMIT ${limit}
-                 FOR UPDATE SKIP LOCKED) AS due
+          FROM due
          WHERE held.id = due.id
         RETURNING held.id, held.jwe, held.sealed_as`);
       return Promise.all(rows.map(async ({ id, jwe, sealed_as }) => ({ id, ...(await open(id, jwe, sealed_as)) })));

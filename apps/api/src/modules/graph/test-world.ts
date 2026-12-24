@@ -27,6 +27,7 @@ export function world(chatKeeps = true, portable = PORTABLE.on) {
   const ended = Promise.resolve({ ok: false as const, failure: "session_ended" as const });
   const earlier = new Set<string>(); // members who have not agreed to the records other apps read
   const refused = new Set<string>(); // record keys no data server takes
+  const open = new Set<string>(); // members whose private space another app opened, which takes nothing new then
   const lacks = (did: string, collection: string) =>
     gone.has(did)
       ? ended
@@ -57,7 +58,8 @@ export function world(chatKeeps = true, portable = PORTABLE.on) {
             .filter(([k]) => k.startsWith(`${did} ${c} `))
             .map(([k, value]) => ({ rkey: k.split(" ")[2] as string, value })),
         ),
-      put: (did, c, r, v) => ok(own.set(`${did} ${c} ${r}`, v)),
+      put: (did, c, r, v) =>
+        open.has(did) ? Promise.resolve({ ok: false, failure: "failed" }) : ok(own.set(`${did} ${c} ${r}`, v)),
       remove: (did, c, r) => ok(own.delete(`${did} ${c} ${r}`)),
       refuseLate: (did) => (gone.has(did) ? ended : ok(undefined)),
     },
@@ -175,6 +177,7 @@ export function world(chatKeeps = true, portable = PORTABLE.on) {
     inactive,
     earlier,
     refused,
+    open,
     localMembers,
     discoveryFailures,
     pending,

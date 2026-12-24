@@ -222,7 +222,8 @@ export type GraphPorts = {
 export type Ahead = (did: Did) => Promise<() => Promise<void>>;
 
 /** `busy`: a turn did not come in time, so nothing was changed; for a block, that chat has yet to follow. */
-export type Failure = StoreFailure | "busy" | "inbox_missing" | "self" | "blocked" | "requests_closed" | "chosen_full";
+export type Failure =
+  StoreFailure | "busy" | "inbox_missing" | "self" | "blocked" | "requests_closed" | "chosen_full" | "already_friends";
 export type Outcome<T = undefined> =
   { readonly ok: true; readonly value: T } | { readonly ok: false; readonly failure: Failure };
 

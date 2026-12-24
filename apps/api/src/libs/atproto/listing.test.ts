@@ -1,5 +1,6 @@
 // How much of a server's answers one read takes. The servers here are hostile or very full; the calls, the session and
 // the readers are the real ones over a fake network.
+import { spaceAnswer } from "./test-space-rules.ts";
 import { describe, expect, test } from "bun:test";
 import { spacesOf } from "../../modules/account/export.ts";
 import { endedInMemory } from "../../modules/graph/test-world.ts";
@@ -45,6 +46,7 @@ function memberPds(pages: Pages, { callTimeoutMs, most = 300 }: { callTimeoutMs?
     if (method === "space.listSpaces") {
       return Response.json({ spaces: [{ space: `at:space/${ME}/${url.searchParams.get("spaceType")}/self` }] });
     }
+    if (method === "space.getSpace") return spaceAnswer(url.searchParams.get("space"));
     if (method === "space.getDelegationToken") return Response.json({ token: `delegation-${(tokens += 1)}` });
     if (LISTINGS.includes(method)) {
       asked.pages += 1;
@@ -536,6 +538,8 @@ describe("erasing what a member wrote", () => {
           }
           return Response.json({ spaces: space === undefined ? [] : [{ space }] });
         }
+        case "space.getSpace":
+          return spaceAnswer(url.searchParams.get("space"));
         case "memberspace.listMembers": {
           const { rkeys, ...rest } = page(`${query.get("space")} members`, query);
           const more = behaviour.deep?.("members") === true ? { note: DEEP } : {};
@@ -732,6 +736,33 @@ describe("erasing what a member wrote", () => {
   });
 
   const noteTo = (did: string) => noticesTo(did).replace("sh.unset.graph.notice", "com.example.note");
+
+  test("asks every inbox again once an erasure is over, also one that had to leave something", async () => {
+    const [follower, keeps] = PEOPLE as [string, string];
+    const more = { [`${FOLLOWERS} members`]: [follower, keeps], [noteTo(keeps)]: ["theirs"] };
+    const { kept, pdsCall } = store({}, more, []);
+    const erase = createMemberRecordsCleanup(pdsCall);
+    expect(await erase(ME)).toEqual({ left: 1 });
+    // The member came back, wrote to the same person, and erases again within the hour.
+    kept.set(noticesTo(follower), ["n2"]);
+    expect(await erase(ME)).toEqual({ left: 1 });
+    expect(kept.get(noticesTo(follower))).toBeUndefined();
+  });
+
+  test("asks an inbox again that a try cut short was done with, when the member wrote there since", async () => {
+    const people = PEOPLE.slice(0, 20);
+    const [first] = people as [string];
+    const { world, kept, pdsCall } = store({}, { [`${FOLLOWERS} members`]: people }, []);
+    const erase = createMemberRecordsCleanup(pdsCall);
+    world.calls = 40;
+    expect(await erase(ME)).toBe("failed");
+    expect(kept.get(noticesTo(first))).toBeUndefined();
+    kept.set(noticesTo(first), ["n2"]);
+    kept.set(`${OWN} sh.unset.graph.friend`, [first]);
+    world.calls = Number.POSITIVE_INFINITY;
+    expect(await erase(ME)).toBe("ok");
+    expect(kept.get(noticesTo(first))).toBeUndefined();
+  });
 
   test("says that an inbox keeps something before the record that names whose it is goes", async () => {
     const [other] = PEOPLE as [string];

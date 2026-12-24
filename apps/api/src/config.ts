@@ -400,6 +400,8 @@ export const backendConfig = defineEntrypointConfig("backend", {
   MODERATION_SERVICE_DID: optionalStr({ pattern: /^did:(?:plc:[a-z2-7]{24}|web:[a-z0-9.-]+)$/ }),
   /** The image's health probe: plain HTTP on 127.0.0.1 inside the container (server-kit `probeAnswer`). */
   PROBE_PORT: int({ min: 1024, max: 65535, default: 8081 }),
+  /** 0.0.0.0 lets other machines ask it, which only the cluster needs, where a network rule names the one that may. */
+  PROBE_HOST: oneOf(["127.0.0.1", "0.0.0.0"], { default: "127.0.0.1" }),
 });
 
 /** @public */
@@ -420,4 +422,6 @@ export const indexerConfig = defineEntrypointConfig("indexer", {
   ...indexerPoolFields,
   /** The image's health probe: plain HTTP on 127.0.0.1 inside the container (server-kit `probeAnswer`). */
   PROBE_PORT: int({ min: 1024, max: 65535, default: 8081 }),
+  /** 0.0.0.0 lets other machines ask it, which only the cluster needs, where a network rule names the one that may. */
+  PROBE_HOST: oneOf(["127.0.0.1", "0.0.0.0"], { default: "127.0.0.1" }),
 });

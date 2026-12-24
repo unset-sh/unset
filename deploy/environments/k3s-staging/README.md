@@ -17,7 +17,10 @@ private infrastructure repositories.
 - **No public address.** The names are in no public DNS, and the certificates come from the environment's own authority.
 - **No communities.** The group host runs, but it reads members' PDSs and the site at public addresses only. The API is not
   told of it until [the names have some](#before-the-names-are-public).
-- **No backup outside the cluster.** Losing the cluster loses its data.
+- **No backup outside the cluster.** The [nightly backup](#the-backup) stays on a volume in the same cluster. It helps
+  after a mistake, a bad upgrade or a damaged database. **It does not help when the cluster is lost: then its data and the
+  backup are both gone.** Where a copy outside goes is Alex's decision.
+- **Nobody is told when something is wrong.** A check that fails stays in the cluster [to be seen](#look-for-what-needs-someone).
 - **One copy of most services**, so [some node failures interrupt it](#when-a-node-stops).
 
 ## What runs where
@@ -90,14 +93,14 @@ It checks each address itself, and the rule refuses private ones once more. The 
 - **DNS.** The pods that look up names ask the cluster's DNS, which passes unknown names on to the network's resolver. A
   pod could send data out inside such questions. The plugin runner and the image worker cannot ask.
 - **Nodes.** Kubernetes does not promise that rules hold between a pod and [its own node](https://kubernetes.io/docs/concepts/services-networking/network-policies/#the-two-sorts-of-pod-isolation), and a node may always reach its pods. K3s does hold
-  a pod's connections to its node; the test shows it for the four pods below.
+  a pod's connections to its node; the test shows it for the pods below.
 - **The three databases** may open port 6443 at any address, because CloudNativePG asks the Kubernetes API at the nodes'.
 
 K3s also lets pings (ICMP echo requests) through before it looks at any rule. No rule can close that, so every pod's
 `net.ipv4.ping_group_range` names a group range that is empty: a process there gets no ping socket.
 
 Kubernetes starts a new pod about 0.2 s before K3s applies its rules, and a connection opened in that gap stays open.
-Four pods therefore start with an init container (`await-policy.ts`) that tries the node's kubelet and the Kubernetes API
+Five pods therefore start with an init container (`await-policy.ts`) that tries the node's kubelet and the Kubernetes API
 until both refuse, which takes about two seconds: the plugin runner and the image worker, which handle what strangers
 wrote, SearXNG, which fetches pictures from any site, and the PDS and Ozone, whose own guards are off (below). If the rules never arrive, the pod stays at `Init:0/1`. The other pods
 have the gap.
@@ -126,9 +129,11 @@ scan findings accepted for it, and for the edge's port 443, with their reasons a
 | `builder/`, `images.sh`                       | Builds the images of a commit inside the cluster and serves them there                             |
 | `secrets.sh`                                  | Makes the missing secrets, by way of a private temporary folder on your machine                    |
 | `deploy.sh`                                   | Applies everything in dependency order; the migration finishes before the API starts               |
-| `compare-openfga.sh`                          | Whether OpenFGA and Postgres hold the same, asked just before OpenFGA leaves                       |
 | `index-in-api/`                               | The API reads the public records and no indexer runs; one line in `app/kustomization.yaml` adds it |
 | `mail/`, `mail-relay.ts`                      | Mail to the outside: added to `app/` only while its Secret exists                                  |
+| `backup/`, `app/backup.yaml`                  | [The backup](#the-backup): what is saved each night, and how it is put back                        |
+| `restore.sh`                                  | Puts a backup set back, with the site closed ([how](#restore-from-the-backup))                     |
+| `app/attention.yaml`                          | Asks every ten minutes whether [somebody has to act](#look-for-what-needs-someone)                 |
 | `cluster.sh`, `release.sh`                    | Shared: the one cluster the scripts may touch, and what a complete release is                      |
 | `network-test.sh`, `network-control.yaml`     | Shows from the running pods which paths are open and which are refused; `paths.sh` does the asking |
 | `public-egress.yaml`, `public-egress-test.sh` | Not applied: a way to the internet for four services, and the check of it                          |
@@ -274,6 +279,176 @@ a report as a member and as a visitor, and asks Ozone whether each arrived. Of t
 It leaves the member, a second account and three reports behind. Set `BROWSER` to a Chromium when Playwright has none.
 Many runs close together meet the app's own sign-in limit and the edge's limit on reports, which each node counts alone,
 and more than two pictures at once are told to try again.
+
+### Look for what needs someone
+
+```sh
+./cluster.sh kubectl -n unset get cronjobs -o custom-columns=NAME:.metadata.name,LAST:.status.lastScheduleTime,LAST_GOOD:.status.lastSuccessfulTime
+./cluster.sh kubectl -n unset get jobs --field-selector status.successful=0
+```
+
+`attention` asks each copy of the API, and of the indexer where one runs, every ten minutes, whether somebody has to act,
+and whether one of them [reads the public records](#who-reads-the-public-records)
+([the signs](../staging/README.md#health-metrics-and-alerts)). When a sign lasts over three minutes the Job fails, and
+`./cluster.sh kubectl -n unset logs job/<name>` says which. The last three failed Jobs of each kind stay, so an old one can
+be there after all is well again: compare `LAST_GOOD` with `LAST`. It does not cover how many records wait to
+be read, the certificates of web and the image worker, or the backup, whose own Jobs show here.
+
+## The backup
+
+Each night at 03:00 UTC, with the images and rules of [Compose's backup](../staging/backup/README.md): restic, encrypted,
+into a store of its own. At 04:30 the night's four snapshots are named together as one **set**, if all four were saved
+within an hour of each other, that night. 7 daily and 4 weekly sets are kept, and the store is checked. That Job fails, and stays to
+be seen, when the newest set is older than 26 hours or the store's volume is 70% full.
+
+| Saved                                      | Holds                                                               |
+| ------------------------------------------ | ------------------------------------------------------------------- |
+| `backup-databases`                         | the app's Postgres with its roles, the PLC directory's and Ozone's  |
+| `backup-pds`                               | accounts, repositories, their signing keys and pictures             |
+| `backup-group-host`                        | the communities' repositories, pictures and signing keys            |
+| `backup-rustfs`                            | plugin packages and what plugins stored                             |
+| Not saved: Tap, the queue Valkey, registry | read again from the PDS, short-lived, and built again from a commit |
+| **Not saved: the Secret `material`**       | the keys below, which must be kept outside the cluster by a person  |
+
+**Without `material` (namespace `unset-keys`) a backup is of little use on another cluster.** `backup_password` opens the
+backup itself. `seal_keyring` opens the members' stored sign-ins, `pds_plc_rotation_key` changes the accounts' identities, and
+`ozone_signing_key` and `service_signing_key` are who the services are. The backup does not hold them, so that a copy of
+it alone opens nothing.
+
+Compose pauses the containers while it copies. Kubernetes cannot, so each SQLite file is copied in one read
+transaction while its service runs, and pictures are saved after the databases that name them. Each database is whole,
+but the targets are not of one moment: a restore can show a post in one that another has not heard of. A picture deleted
+while the copy runs can be missing from it although its post is there: a reader sees the post without the picture.
+
+**Where it goes** is the one setting `RESTIC_REPOSITORY` in `app/backup.env`. For a store outside: put its address there and
+its key into `material` as `backup_writer_access_key` and `backup_writer_secret_key`, and give the pods `backup`,
+`backup-databases` and `backup-deletions` a way to it in `app/network.yaml`, which has none.
+
+Run one by hand with `./cluster.sh kubectl -n unset create job <name> --from=cronjob/backup-pds`.
+
+### Accounts deleted after the backup
+
+A restore brings back who was deleted after it was made. `backup-deletions` saves the list of accounts deleted in the
+last six weeks: their DIDs and nothing else. A restore takes that list once more after
+everything that writes has stopped, and queues each of them for deletion again before the API starts. The edge stays
+closed until the last of them is deleted. A list says how many it holds, so an empty one is not a missing one. **The hourly
+run is off (`suspend: true`) until Alex decides.** It is for a database that is lost: then no last list can be taken, and
+who left since the newest list comes back. A list goes back six weeks, so an older set is refused.
+
+Single things a member deleted, such as a post, a picture or what a plugin stored, come back too, and nothing deletes them again.
+
+### Restore from the backup
+
+It drops everything written since the backup, so it needs Alex's decision. It always takes a whole set. Nothing is served
+until deletions, sessions and rights are settled, and whatever fails or cannot be read stops it with the site closed.
+
+1. `./restore.sh start r1`, or `./restore.sh start r1 2026-12-24` for the last set of that day. `r1` is a name you choose. It
+   closes the edge, stops everything that writes, waits for running backups, takes the last list of deleted accounts, and
+   loads the set into new databases and volumes beside the old ones. Only when every row count matches does it switch.
+2. `./deploy.sh <commit>`. It starts everything on what was restored. The edge stays closed.
+3. `./restore.sh open`. It opens the edge once no deletion is due, no earlier session is left, the API's keys open every
+   sealed value and [the health look](#look-for-what-needs-someone) was once without a finding. When it says what is still
+   wrong, wait or put that right, and run it again. **From the moment it opens there is no way back.**
+4. When you are sure, delete what was replaced. `open` prints the names. **It still holds members who have left since.**
+
+- **It broke off while loading:** nothing was switched. Start again with another name.
+- **It broke off after "Switches":** run the same `start` again.
+- **You want the old state back,** at any time before `open` has passed its checks: `./restore.sh back`, then steps 2 and 3.
+- **It broke off while opening:** run `open` again. Nothing else is allowed then, since members may be back.
+- **It says "a restore is under way":** each step allows only some commands ([`restore-state.sh`](restore-state.sh)).
+  `deploy.sh` asks there too. An older commit's own `deploy.sh` does not, so do not run one during a restore.
+- **It says that the keys do not open everything:** put the keys of the backup's day into `seal_keyring` beside today's, deploy,
+  and run `open` again. If they are gone, `RESTORE_WITHOUT_KEYS=yes ./restore.sh open`: what stays closed is lost.
+- **It says that a deployment or a restore runs,** after one was cut off: delete the ConfigMap `deploy-lock` as it says.
+- **The database is lost:** `./restore.sh start-lost r1` in place of `start`. Only you can say so: a new, empty database looks
+  whole too. It asks what stands there now for nothing, and takes the newest list that is younger than the backup and names
+  somebody, or none, and says which. Who left after that comes back, and who closed their page since has it open again.
+- **On a new cluster** deploy first, so that there is something to restore beside, and then `start-lost`.
+
+Use the same checkout and the same `local/` as the last deployment: `restore.sh` applies the manifests that one wrote there.
+Nobody starts a backup by hand until the edge is open.
+
+What it ends, because the backup may hold one that was ended since: every sign-in and every one under way, open confirmation, stored sign-in at a
+PDS and agent's consent in the app; every session, app's grant and app password on the PDS and the group host; every
+plugin, until it is [approved again](#approve-a-plugin-or-switch-it-off). Members sign in again, with the same account, passkeys and second factor. The app
+still tells each server that the sign-ins it gave are over, for a day.
+
+**Search is thin at first.** The public index is emptied of what the network can say again, so that nobody is shown who was
+suspended or closed since; who was closed at the backup stays so. Tap then reads every account afresh. Until it has, people
+search finds only whom it has read, and counts and lists are short. A member's page opens as soon as its own record was read.
+How long that takes depends on the number of accounts and was not measured on a real site. In the first two minutes the
+health answer says `"indexWaiting":0` although nothing was read yet. After that, Tap is through when it keeps saying so and
+people search finds members again. Only the copy that reads says it, one of the API or the indexer:
+
+```sh
+for pod in $(./cluster.sh kubectl -n unset get pods -l 'app in (api, indexer)' -o name); do
+  ./cluster.sh kubectl -n unset exec "$pod" -- bun --no-env-file -e \
+    'console.log(await (await fetch("http://127.0.0.1:8081/health")).text())'
+done
+```
+
+**A page can stay closed until its member writes again.** Where a member deleted a record between the night's copies of the
+PDS and of the database, the restored PDS is older than what the app knows, and an older state never opens a page.
+
+The edge may open before that.
+
+**Who sees a page.** The PDS comes back with each page at the level it had at the backup. The database that is replaced
+still knows what members chose since, so every page that is not public there, or not confirmed yet, stays closed until its
+member chooses again,
+and a card they closed in the app since stays hidden in its older versions. Every other page is shown only once its record
+has been read again. **If that database is lost, those choices are lost with it:** a page that was public at the backup is
+public again. Tell all members before you open the edge, by e-mail or wherever they can read it: "We had to restore a backup of <time>. What
+you changed since is gone. Please look at who can see your profile and each card, before anything else. If you let search
+engines or AI search show your page, please choose that again."
+
+**Search engines and AI search** get only the pages that were open to them both at the backup and in the database that is
+replaced. If that is lost, it is off for everybody.
+
+**What it cannot settle.** These are as they were at the backup, and nobody can tell from it what changed since:
+
+- On the PDS: passwords, e-mail addresses and the second factor by e-mail. Somebody who changed a password because it
+  was known to another has the old one again. Tell the members to change it.
+- In the app: a passkey or second factor removed since is back.
+- For members on this PDS: a block, an unfollow and anything deleted since are undone. So is a level chosen in another app,
+  and the PDS gives a page's old public record to whoever asks it directly, or shows it in another app, until its member
+  chooses again.
+- An account deleted on the PDS alone, and what moderators decided since: takedowns must be made again.
+- Somebody who deleted their account and signed up again under the same DID is deleted again.
+- On the group host: who was let in or put out of a community since, and which apps are told of changes in a space. A pass
+  for a space that it gave out after the backup goes on until it runs out.
+- An access token that the PDS gave out before goes on until it runs out, two hours at most. The edge is closed meanwhile
+  for as long as the restore takes, not longer.
+
+**Limits.**
+
+- The backup's store is in the same cluster, and traffic to it inside the cluster is not encrypted. It is lost with the cluster until there is a
+  place outside.
+- The key that saves can also delete. One that cannot delete could still write over what is there, so two keys would
+  protect little; only a store with versions of its own would.
+- A failed Job is seen by whoever looks. Nothing sends it anywhere.
+- The four targets are copied one after the other, not in one moment.
+- Whoever can write to the store can write a set or a list: neither is signed.
+- The levels of a page that no database knows are read from its record, which on another PDS may be older than the member thinks.
+
+#### What has been tried
+
+- **In Docker, all of it,** restic included: `bun run check:k3s-backup`, from the repository
+  root, with made-up members and a PDS that goes on writing. Run it after a change to the backup.
+- **On this cluster, `restore.sh` and `deploy.sh` whole, but without restic,** whose image no node had: on 23 December 2026 in
+  namespaces of its own, with a plain copy in restic's place, six made-up members, and the real API, web, indexer, Tap and PDS.
+  - It was killed while loading, while switching, on the way back, and at `opening`, both after a restore and after a way
+    back. Each time `deploy.sh` and every other step were refused and the edge stayed closed. The first needs a new name;
+    the others went on with the same command.
+  - The API deleted by itself the account that had left after the backup.
+  - Nobody was signed in afterwards, in the app or on the PDS, whose sessions of before were refused.
+  - A page closed after the backup was public on the restored PDS and stayed closed to visitors. The other pages opened once
+    Tap had read them, about a minute and a half after the indexer started.
+  - `back` brought the state of before, and `open` opened it.
+  - `start-lost` restored and switched with the old database still there, and turned search engines off for everybody.
+  - On 24 December once more through to `open`, with the API as the reader ([index-in-api](index-in-api/)) and two copies of
+    it: one read and the other waited, the index was filled again within a minute of the deploy, and no indexer ran.
+- **Not tried:** restic's own steps and the store on this cluster, a community on the restored group host, a grant ended at a
+  real server, `start-lost` through to `open` or with a database that is really gone, and any amount of data like a real site's.
 
 ## Open it
 
@@ -493,7 +668,7 @@ While the PDS is away nobody can sign in. While the queue is away the site works
 **What is lost.** With one node: nothing that was written, as long as the other two are healthy. The cache Valkey and
 Mailpit's mail live in memory and always start empty. With two nodes, the cluster itself stops. Every volume has the
 reclaim policy `Delete`: removing a claim, the namespace or the CloudNativePG `Cluster` removes the data and all its
-copies. Copies are no backup, and [there is none](#what-does-not-work-yet).
+copies, the backup's volume among them. Copies are no backup, and [the one there is](#the-backup) is in this cluster too.
 
 ## Recover
 
@@ -590,8 +765,8 @@ that an API from before it relies on to sign browsers out. The number is kept ju
 fails. To go back then, look first whether the database has it:
 `SELECT name FROM drizzle.__drizzle_migrations WHERE name LIKE '20261223175205%'`. Only if there is no row, take the key out of
 `ids` and deploy the earlier commit. The queue Valkey does not go back below 9.2.2: an older one cannot read its file, and
-the API is not ready beside one that answers. Going back and forth between two commits with the same migrations has been tried here; a
-restore has not.
+the API is not ready beside one that answers. Going back and forth between two commits with the same migrations has been tried here.
+What a restore was tried with is under [the backup](#the-backup).
 
 An approval does not go back with the commit: a plugin whose older version is in the older image stays off until that
 version is approved again. A commit from before approvals does not ask for one, so `deploy.sh` gives it no plugins at all:
@@ -604,63 +779,15 @@ The Secrets are the exception: `deploy.sh` makes them with this checkout's `secr
 `pg_plugin_operator_password`. A commit without the migration `lock_rights` refuses an empty one, so `deploy.sh` stops at
 its migration. To go back to one, check it out and run its own `deploy.sh`.
 
-Of the commits that still run OpenFGA, `deploy.sh` takes one alone: see [Take OpenFGA away](#take-openfga-away). It
-refuses one that runs a plugin worker, before it changes anything. To go back to one, check it out and run its own `deploy.sh`,
-which brings back the worker's keys. Stop the API first, as that script does not:
-`./cluster.sh kubectl -n unset delete deployment/api --cascade=foreground --wait`. The first deployment without the worker removes it and
-its Secret, and drops the events that still waited in its stream. A cluster that had one keeps the worker's user in
-`valkey-queue.conf` and its keys in `material`. When you will not go back, delete `valkey-queue.conf`,
-`plugin-worker.crt`, `plugin-worker.key`, `plugin_worker_signing_key`, `plugin_worker_public_key` and
-`valkey_queue_worker_password` from `material`, run `deploy.sh`, and restart `valkey-queue`.
+`deploy.sh` refuses a commit that still runs OpenFGA or a plugin worker, before it changes anything. A cluster that had a
+worker keeps its user in `valkey-queue.conf` and its keys in `material`: delete `valkey-queue.conf`, `plugin-worker.crt`,
+`plugin-worker.key`, `plugin_worker_signing_key`, `plugin_worker_public_key` and `valkey_queue_worker_password` there, run
+`deploy.sh`, and restart `valkey-queue`.
 
-## Take OpenFGA away
+## What OpenFGA left
 
-Postgres decides every permission, and no release this folder deploys has OpenFGA. The first deployment on a cluster that
-still runs it goes in this order. Write down what the comparisons print, with the date and the commit.
-
-1. Compare for a day with `AUTHZ_MODE=compare`, then deploy that release with `AUTHZ_MODE=postgres`, both with its own scripts.
-   [Steps 1 and 2 of the staging page](../staging/README.md#take-openfga-away) say when to go on. The log is
-   `./cluster.sh kubectl -n unset logs -l app=api --prefix=false --tail=-1`. It goes with the pods, so read it first.
-2. Compare once more with nothing changing, and switch only if both hold the same. Do not leave this out: step 1 shows only
-   what somebody asked for.
-
-   ```sh
-   ./compare-openfga.sh && ./deploy.sh
-   ```
-
-   `compare-openfga.sh` stops web, and the indexer where one runs, waits until the API has finished every page change and deletion, stops the
-   API, and runs the comparison of the release that is running as a Job, with the API's own image, settings, Secrets and network rules. However it
-   ends, it starts everything again. The site is away for about a minute, or up to 20 when somebody has just deleted their
-   account. It exits 0 only for `{"missing":{},"extra":{}}`. Anything else stops the switch:
-
-   | It says                                    | What to do                                                                          |
-   | ------------------------------------------ | ----------------------------------------------------------------------------------- |
-   | `Do not switch: they differ`, with numbers | Explain every row in both directions with step 4 of that page, then run it again    |
-   | `deletions are still pending`              | Run it again later                                                                  |
-   | `Could not compare`                        | Read the error it prints; OpenFGA or Postgres did not answer, or a setting is wrong |
-
-   Its two queries run in the primary's `postgres` container. If rows remain that you have explained and accept, write that
-   down and run `./deploy.sh` alone.
-
-3. `./deploy.sh` changes nothing while `openfga_release` at its top is empty, or while an API copy runs that does
-   not let Postgres decide. The earlier copies keep
-   their way to OpenFGA, and what they read as they start, until the last one has ended, so sign-ins and changes of a
-   plugin's rights go on working. Only then does the script remove OpenFGA's pods, service, network rules and
-   Secrets. If it is cut off, OpenFGA stays; run it again. It keeps the `openfga` database and its role, the
-   values in `material` and the ids in `ids`: going back needs all of them.
-
-**To go back,** run `./deploy.sh <commit>` with the one commit that `openfga_release` in the script names. It refuses every
-other release with OpenFGA, and this one too if its settings do not say `AUTHZ_MODE=postgres`. That release's own scripts then
-make the Secrets again from `material`, start OpenFGA on its old database and bring back its API. This script stops the
-running API first, because the two take turns in different ways, so the site answers with errors until those scripts are done.
-It holds the deployment lock from before that until they are done, and has their `deploy.sh` run without taking its own.
-That release asks nobody which plugins are approved, so it is given none and offers none.
-[The staging page](../staging/README.md#take-openfga-away) says why `compare` and `openfga` stay forbidden, and which one
-question that release still puts to OpenFGA. A cluster first made without OpenFGA has no such database, so it cannot go back.
-
-**When you will not go back,** drop the database and the role, then delete what only OpenFGA used. Set the date for that at
-the switch: until then the database keeps the DIDs of members who delete their account
-([step 6 of the staging page](../staging/README.md#take-openfga-away)).
+Postgres decides every permission. A new cluster never had OpenFGA. One that did still has its database, with the DIDs of
+members who have deleted their account since, and its keys. Drop the database and the role, then delete what only OpenFGA used:
 
 ```sh
 ./cluster.sh kubectl -n unset exec <the primary> -c postgres -- psql -c "DROP DATABASE openfga" -c "DROP ROLE openfga"

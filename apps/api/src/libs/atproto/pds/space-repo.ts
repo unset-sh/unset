@@ -10,7 +10,7 @@ import { blobCid, recordCid, sh } from "@unset-sh/lexicons";
 import { community } from "@unset-sh/lexicons/community";
 import { stripMetadata } from "@unset-sh/picture-metadata";
 import { isRecordFile, parseImageRecord } from "../../../shared/records/image.ts";
-import { IMAGE_COLLECTION } from "../../../shared/documents/page-commit.ts";
+import { IMAGE_COLLECTION, onlyLosesCards } from "../../../shared/documents/page-commit.ts";
 import { type GonePictures, withoutPicturesIn } from "../../../shared/documents/card-pictures.ts";
 import {
   type CardLoad,
@@ -54,6 +54,8 @@ import {
   isRecordVersion,
   latestRev,
   type ListedSpaceType,
+  narrowerThanOurs,
+  othersClosed,
   publicRecords,
   putMembers,
   createRecord,
@@ -62,8 +64,11 @@ import {
   readRecord,
   recordIn,
   removeMembers,
+  rulesKept,
   SPACE_POLICIES,
   spaceMembers,
+  underOurRules,
+  usedOf,
   spaceRecords,
   type SpaceType,
   UNCHECKED,
@@ -109,6 +114,22 @@ const headOf = (rev: string, { begun, newest = "" }: Fence): string => [rev, beg
 function readHead(head: string): { readonly rev: string; readonly fence: Fence } {
   const [rev = "none", begun, newest] = head.split(" ");
   return { rev, fence: { begun: begun === "begun", newest: newest === "" ? undefined : newest } };
+}
+
+const isPageUpdate = (write: DocumentWrite) => write.op === "update" && write.collection === PAGE_COLLECTION;
+
+/**
+ * Whether `writes`, deletes and updates of the page, leave nothing in `space` that is not there now. Such a save is never
+ * held up by who may read the space: it leaves less for them. The page is read before the space's rev is compared, so it
+ * is the one the save was built on.
+ */
+async function takesAway(client: Client, space: string, writes: readonly DocumentWrite[]): Promise<boolean> {
+  for (const write of writes) {
+    if (write.op === "delete") continue;
+    const stored = await recordIn(client, space, { collection: write.collection, rkey: write.rkey });
+    if (stored === null || !onlyLosesCards(stored.value, write.record)) return false;
+  }
+  return true;
 }
 
 /** A grant that may not write the fence saves nothing here: `scope_missing`, until the member signs in again. */
@@ -164,6 +185,20 @@ export function createSpaceCardRepo(
       );
       return result.kind === "ok" ? { ok: true, rev: result.value } : { ok: false, failure: failureOf(result) };
     },
+    async refuseLate(did) {
+      const result = await pdsCall(
+        context(),
+        did,
+        async (_agent, client) => {
+          const space = await spaceOfMember(client, did);
+          if (space === undefined) return;
+          await applyWrites(client, space, passFence(await readFence(client, space)).writes.map(spaceWrite));
+        },
+        { idempotent: false },
+      );
+      // A sign-in that may not end a fence writes no copy either: the batch to an audience's space ends that one's.
+      return result.kind === "ok" || failureOf(result) === "scope_missing";
+    },
     asOne: (reads) => together.run(new Map(), reads),
     async loadPage(did, until) {
       const result = await ask(did, (client) => read(client, did, PAGE_COLLECTION, MAIN_PAGE), until);
@@ -211,7 +246,15 @@ export function createSpaceCardRepo(
         context(),
         did,
         async (_agent, client) => {
-          const space = await spaceFor(did, () => ensureSpace(client, did, type));
+          const mayTakeAway = writes.every((write) => write.op === "delete" || isPageUpdate(write));
+          const known = mayTakeAway ? await spaceOfMember(client, did) : remembered()?.get(`${type} ${did}`);
+          // One an earlier read of this turn found was not asked for its rules.
+          const space =
+            known === undefined
+              ? await spaceFor(did, () => ensureSpace(client, did, type))
+              : mayTakeAway && (await takesAway(client, known, writes))
+                ? known
+                : await underOurRules(client, known, type);
           if ((await revOf(client, space)) !== rev) return { kind: "conflict" as const };
           return { kind: "saved" as const, records: await send(client, space, [...writes, ...pass.writes]) };
         },
@@ -223,8 +266,10 @@ export function createSpaceCardRepo(
       // A refused fence: a later batch landed since the read, so what these writes were built from is gone.
       if (result.kind === "rejected" && REFUSED_FENCE.has(result.xrpcError)) return { ok: false, failure: "conflict" };
       const lost = result.kind === "ok" || (result.kind === "transient" && result.code === "pds_unavailable");
-      if (!lost) return { ok: false, failure: failureOf(result) };
-      if (!(await landed(did, pass.key))) return { ok: false, failure: "unconfirmed" };
+      // Our PDS sends a 429 before it writes; a proxy or another PDS may send one after (pds-errors.ts WROTE_NOTHING).
+      const limited = result.kind === "transient" && result.code === "pds_rate_limited";
+      if (!lost && !limited) return { ok: false, failure: failureOf(result) };
+      if (!(await landed(did, pass.key))) return { ok: false, failure: limited ? failureOf(result) : "unconfirmed" };
       const kept = writes.filter((write) => write.op !== "delete");
       return {
         ok: true,
@@ -615,6 +660,33 @@ export function createSpaceFinder(pdsCall: PdsCall) {
     return result.kind === "ok" && result.value.length < 2 ? result.value[0] : null;
   };
 }
+
+/**
+ * Looks at the rules of each space `did` has, also for a member who writes nothing. One unset uses that others can read is
+ * put right, and the member is told of each (pds-call.ts); one it uses that keeps out who it is for is only told of, with
+ * `limited`. False when one of them could not be asked now.
+ */
+export const createSpaceCheck =
+  (pdsCall: PdsCall, limited: (did: Did, type: SpaceType) => Promise<void>) =>
+  async (did: Did): Promise<boolean> => {
+    let asked = true;
+    const look = async <T>(op: (client: Client) => Promise<T>): Promise<T | undefined> => {
+      const result = await pdsCall(context(), did, (_agent, client) => op(client), { idempotent: true });
+      if (result.kind === "transient") asked = false;
+      return result.kind === "ok" ? result.value : undefined;
+    };
+    for (const type of Object.keys(SPACE_POLICIES) as SpaceType[]) {
+      const all = (await look((client) => allSpaces(client, did, type))) ?? [];
+      const used = usedOf(did, type, all);
+      if (used === undefined) continue;
+      const narrower = await look(async (client) => narrowerThanOurs(type, await rulesKept(client, used, type)));
+      if (narrower === true) await limited(did, type);
+      // Last, so that the newest thing the member reads of these spaces is that one is open.
+      const others = all.filter((space) => space !== used);
+      if (others.length > 0) await look((client) => othersClosed(client, others, type));
+    }
+    return asked;
+  };
 
 export function createPrivateRecords(pdsCall: PdsCall) {
   const done = <T>(result: PdsResult<T>) =>
@@ -1145,10 +1217,10 @@ export function createMemberRecordsCleanup(
       { idempotent: true, timeoutMs, stop: deadline },
     );
     if (result.kind === "ok") {
-      const left = result.value + inboxes.size;
-      if (left > 0) return { left };
+      // Over, whatever had to stay: the member may come back, write to the same people and erase again.
       earlier.delete(did);
-      return "ok";
+      const left = result.value + inboxes.size;
+      return left > 0 ? { left } : "ok";
     }
     if (result.kind === "auth_dead") return "session_ended";
     return result.kind === "scope_missing" ? "refused" : "failed";

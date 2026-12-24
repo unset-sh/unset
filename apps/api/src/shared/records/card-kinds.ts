@@ -3,7 +3,7 @@
 // with nothing to show is hidden, as sh.unset.card says.
 import { SURFACES, type Surface } from "@unset-sh/card-grid";
 import { sh } from "@unset-sh/lexicons";
-import { type ImageUse, imageUses, parseDocument } from "./document.ts";
+import { type ImageUse, imageUses, markdownImageDestinations, parseDocument } from "./document.ts";
 
 /** The string literals of a lexicon string type, without its open `UnknownString` member. */
 export type KnownValues<T> = T extends string ? (string extends T ? never : T) : never;
@@ -221,7 +221,12 @@ function bodyOf(record: CardRecord, keepEmpty: boolean): CardBody | "hidden" | "
     const parsed = parseDocument(content);
     if (!parsed.ok || empty(parsed.document.text.trim() === "")) return "hidden";
     const { text, images } = parsed.document;
-    return { kind: "text", ...styled, text, ...(images === undefined ? {} : { images: [...images] }) };
+    const words = { kind: "text", ...styled, text } as const;
+    if (images === undefined) return words;
+    // One the document lists and its words do not show is no picture of the card (card-pictures.ts `shownImages`). The
+    // owner's editor has it, for a save to take away.
+    const shown = keepEmpty ? undefined : new Set(markdownImageDestinations(text));
+    return { ...words, images: images.filter(({ image }) => shown?.has(image.uri) ?? true) };
   }
   if (sh.unset.card.pictures.$isTypeOf(content)) {
     const images = imageUses(content.images);
