@@ -136,7 +136,8 @@ To be decided with this record, before the lexicons are published. Each has our 
    response that is there with the asker's sign-in, and waits while it cannot); a refusal is
    written over the other, also over a refusal of the first. _Recommendation:_ keep the request's key, and make two rules, as
    unset does: readers compare the address and not only the key, and a response about the other request of the same key means
-   that it is not known what was said to this one, so nobody is let in by it. A key made from the address would rule it out, but a person looking at the records
+   that it is not known what was said to this one, so nobody is let in by it. Still open is what happens to two who are friends
+   already, where the replaced response had ended it: today they stay friends. A key made from the address would rule it out, but a person looking at the records
    could no longer see which belong together.
 2. **How long a refusal is kept.** The other person may be away for months, and a refusal they never read is a friendship
    that goes on for them. _Recommendation:_ no time limit: it stays until its writer deletes their account. It is one
