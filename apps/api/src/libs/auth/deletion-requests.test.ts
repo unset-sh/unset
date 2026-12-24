@@ -115,7 +115,7 @@ function world(
       return mail;
     },
     mailFailed: (warning, result) => void unsent.push(`${warning} ${result}`),
-    warningOwed: (userId) => void owed.push(userId),
+    warningOwed: (warning) => void owed.push(warning),
     now,
   });
   return {
@@ -228,22 +228,50 @@ describe("asking to delete without a confirmation", () => {
   test("a warning that was not sent is owed, and the same one is sent again while the request waits", async () => {
     const { requests, sent, owed, mailWorks } = world({ email: "me@example.com", mail: "failed" });
     await requests.request(h);
-    expect(owed).toEqual(["u1"]);
-    expect(await requests.warnAgain("u1", new AbortController().signal)).toBe("failed");
+    const [warning = ""] = owed;
+    expect(await requests.warnAgain(warning, new AbortController().signal)).toBe("failed");
     mailWorks();
-    expect(await requests.warnAgain("u1", new AbortController().signal)).toBe("done");
+    expect(await requests.warnAgain(warning, new AbortController().signal)).toBe("done");
     expect(sent).toHaveLength(3);
     expect(sent[2]).toEqual(sent[0]);
-    expect(owed).toEqual(["u1"]);
+    expect(owed).toEqual([warning]);
+  });
+
+  test("what is owed for a cancelled request says nothing of the next one, which has its own", async () => {
+    for (const next of ["sent", "failed"] as const) {
+      const { requests, sent, owed, mailWorks } = world({ email: "me@example.com", mail: "failed" });
+      await requests.request(h);
+      await cancelNow(requests);
+      if (next === "sent") mailWorks();
+      await requests.request(h);
+      expect(new Set(owed).size).toBe(next === "sent" ? 1 : 2);
+      mailWorks();
+      sent.length = 0;
+      expect(await requests.warnAgain(owed[0] ?? "", new AbortController().signal)).toBe("done");
+      expect(sent).toEqual([]);
+      if (next === "sent") continue;
+      expect(await requests.warnAgain(owed[1] ?? "", new AbortController().signal)).toBe("done");
+      expect(sent).toHaveLength(1);
+    }
+  });
+
+  test("one queued before warnings named their request warns of none", async () => {
+    const { requests, sent } = world({ email: "me@example.com" });
+    await requests.request(h);
+    sent.length = 0;
+    for (const queued of ["u1", "u1 ", ""])
+      expect(await requests.warnAgain(queued, new AbortController().signal)).toBe("done");
+    expect(sent).toEqual([]);
   });
 
   test("a warning is not repeated for a request that is over, or once more when it may have arrived", async () => {
-    const { requests, sent, after } = world({ email: "me@example.com", mail: "unanswered" });
-    const again = () => requests.warnAgain("u1", new AbortController().signal);
+    const { requests, sent, owed, after } = world({ email: "me@example.com", mail: "unanswered" });
+    const again = () => requests.warnAgain(owed.at(-1) ?? "", new AbortController().signal);
     await requests.request(h);
     expect(await again()).toBe("done");
     expect(sent).toHaveLength(2);
-    expect(await requests.warnAgain("u2", new AbortController().signal)).toBe("done");
+    expect(await requests.warnAgain(owed[0]?.replace("u1", "u2") ?? "", new AbortController().signal)).toBe("done");
+    expect(sent).toHaveLength(2);
     await cancelNow(requests);
     expect(await again()).toBe("done");
     await requests.request(h);

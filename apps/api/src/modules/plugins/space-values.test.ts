@@ -203,6 +203,12 @@ describe("what is kept", () => {
       expect(reading.all).toHaveLength(4);
     });
 
+    test("that memory is counted in bytes, not in characters", async () => {
+      const { kept, reading } = listed(many(ours, 50), { text: "界".repeat(1.5 * 1024 * 1024) });
+      expect(await kept(ME)).toMatchObject({ more: true, kept: { length: 4 } });
+      expect(reading.all).toHaveLength(4);
+    });
+
     test("it throws, and answers no part, when they are not read in time", async () => {
       const { kept, reading } = listed(many(ours, 50));
       const clock = spyOn(performance, "now").mockImplementation(() => reading.all.length * 2_000);

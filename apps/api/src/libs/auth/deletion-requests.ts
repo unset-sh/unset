@@ -32,8 +32,8 @@ export type DeletionRequestOptions = {
   readonly sendMail: SendMail | undefined;
   /** Hears that a warning was refused or never answered, by which one it was. */
   readonly mailFailed: (warning: Warning, result: "failed" | "unanswered") => void;
-  /** Has `warnAgain` asked for `userId`, whose request was made and whose warning may not have gone out. */
-  readonly warningOwed: (userId: string) => void;
+  /** Has `warnAgain` asked for `warning`, that of a request that was made: it may not have gone out. */
+  readonly warningOwed: (warning: string) => void;
   /**
    * Runs `work` while no other deletion or cancel for `userId` runs (a per-member advisory lock); its `lost` aborts when
    * that no longer holds.
@@ -105,10 +105,10 @@ export function createDeletionRequests(
   }: DeletionRequestOptions,
 ): DeletionRequestsPort & {
   /**
-   * Sends the warning of the request `userId` still has waiting once more; `failed` when nothing was sent, so it can be
-   * tried again. One nobody knows about is not, or a slow mail server would send it each time.
+   * Sends `warning` once more while its request waits, and none for a later one; `failed` when nothing was sent, so it can
+   * be tried again. One nobody knows about is not, or a slow mail server would send it each time.
    */
-  readonly warnAgain: (userId: string, signal: AbortSignal) => Promise<"done" | "failed">;
+  readonly warnAgain: (warning: string, signal: AbortSignal) => Promise<"done" | "failed">;
 } {
   const sessionOf = (headers: Headers) => readSession(auth, headers);
   type Found = NonNullable<Awaited<ReturnType<typeof sessionOf>>>;
@@ -316,13 +316,14 @@ export function createDeletionRequests(
         throw error;
       }
       const email = emailOf(found);
-      if (email !== null && (await warn(email, request)) !== "sent") warningOwed(userId);
+      if (email !== null && (await warn(email, request)) !== "sent") warningOwed(`${userId} ${request.id}`);
       return { ok: true, created: true, request };
     },
 
-    async warnAgain(userId, signal) {
-      const request = read(await pending(userId))?.request;
-      if (!request) return "done";
+    async warnAgain(warning, signal) {
+      const [userId = "", id = ""] = warning.split(" ");
+      const request = id === "" ? undefined : read(await pending(userId))?.request;
+      if (request?.id !== id) return "done";
       const user = await (await auth.$context).internalAdapter.findUserById(userId);
       const email = user === null ? null : emailOf({ user });
       return email !== null && (await warn(email, request, signal)) === "failed" ? "failed" : "done";

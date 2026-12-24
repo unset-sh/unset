@@ -154,7 +154,7 @@ export function wireAuth(
     mailFailed: (warning, result) => log.warn("account.deletion_mail_failed", { kind: warning, reason: result }),
     // One the queue does not take is not sent again; that it failed is logged by now.
     // ast-grep-ignore: no-silent-catch
-    warningOwed: (userId) => void warnings?.enqueue(userId).catch(() => undefined),
+    warningOwed: (warning) => void warnings?.enqueue(warning).catch(() => undefined),
     // A lease, as the whole deletion runs inside and waits for the member's server. Its own statements on the request
     // refuse what comes late, and the sign-in's lock inside it keeps the account to one deletion.
     alone: (userId, work) =>
@@ -174,8 +174,9 @@ export function wireAuth(
     timeoutMs: 20_000,
     // Some four hours, of the three days the member has to answer the warning.
     attempts: 15,
-    run: async (userId, signal) => {
-      if ((await deletionRequests.warnAgain(userId, signal)) === "failed") throw new Error("deletion_warning.not_sent");
+    run: async (warning, signal) => {
+      if ((await deletionRequests.warnAgain(warning, signal)) === "failed")
+        throw new Error("deletion_warning.not_sent");
     },
   });
   return {
