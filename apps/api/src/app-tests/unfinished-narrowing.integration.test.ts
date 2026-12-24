@@ -4729,6 +4729,17 @@ describe("when a process loses the page's lease and another takes it", () => {
       most: nobody,
     },
   ];
+  /**
+   * Whether `ask` went through, asked again while it is answered 503. On a busy machine the page's turn may not come in
+   * time, or be lost: the member is then told that it was not saved, and asks again. What was answered 200 has to hold.
+   */
+  const askedUntilDone = async (ask: () => Promise<{ status: number }>) => {
+    for (let tries = 0; tries < 5; tries += 1) {
+      const { status } = await ask();
+      if (status !== 503) return status === 200;
+    }
+    return false;
+  };
   // An open's delete of the private copy, sent before the lock was lost, is the one write nothing refuses: see below.
   const pairsAt = (place: Place) => PAIRS.filter(({ first }) => place !== "a write to a space" || first !== openCard);
   const PLACES: readonly Place[] = [
@@ -4751,7 +4762,7 @@ describe("when a process loses the page's lease and another takes it", () => {
           const stopped = first(w).catch(() => undefined);
           if (!(await Promise.race([stop.reached.then(() => true), stopped.then(() => false)]))) break;
           await w.cutLock();
-          const done = (await second(w)).status === 200;
+          const done = await askedUntilDone(() => second(w));
           if (finished) await settle(w);
           stop.resume();
           await stopped;
