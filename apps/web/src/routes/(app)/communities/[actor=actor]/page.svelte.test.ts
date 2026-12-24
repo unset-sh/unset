@@ -318,6 +318,16 @@ test("the Public tab's editor names its tab when it saves, as the others do", ()
   ).toBeInTheDocument();
 });
 
+test.each([
+  ["open", "Anyone with this link can join."],
+  ["approval", "Anyone with this link can ask to join."],
+  ["invite", "This link shows people the community. They can join only when invited."],
+  [undefined, "This link shows people the community."],
+])("the invite link promises what a community that is %s keeps", (joinPolicy, said) => {
+  member({ status: "member", tabs: ["public", "members"], admits: false, joinPolicy });
+  expect(screen.getByRole("region", { name: "Invite people" })).toHaveTextContent(new RegExp(`Invite people ${said} `));
+});
+
 test("the invite link is the page's own address, whatever the visit carried, and forms keep the tab", () => {
   state.url = new URL("https://unset.test/communities/riders.c.unset.test?tab=members&/join");
   const { container } = page(
@@ -339,7 +349,9 @@ test("the invite link is the page's own address, whatever the visit carried, and
   );
   expect(container.querySelector('[value$="/join"], [action$="/join"], [href$="/join"]')).toBeNull();
   expect(
-    container.querySelector('form[action="/communities/riders.c.unset.test?tab=members&/leave"]'),
+    container.querySelector(
+      `form[action="/communities/riders.c.unset.test?tab=members&community=${GROUP.did}&/leave"]`,
+    ),
   ).toBeInTheDocument();
 });
 

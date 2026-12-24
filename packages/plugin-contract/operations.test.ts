@@ -32,6 +32,8 @@ test("a call's input is checked against its lexicon", () => {
   expect(parseInput("sh.unset.plugin.notify", notice)).toEqual(notice);
   for (const bad of [{ href: "javascript:x()" }, { href: "a b" }, { dedupeKey: "" }, { topic: "a\tb" }])
     expect(parseInput("sh.unset.plugin.notify", { text: "x", ...bad })).toBeNull();
+  for (const text of ["", "One\ntwo", "One\r\ntwo", "a\tb"])
+    expect(parseInput("sh.unset.plugin.notify", { text })).toBeNull();
 });
 
 test("every call answers a JSON object, an empty one when it has nothing to say, and an event answers nothing", () => {

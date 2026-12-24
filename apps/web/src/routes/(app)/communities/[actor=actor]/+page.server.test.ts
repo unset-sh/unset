@@ -236,15 +236,16 @@ test("joining and leaving go to the API as the member, and a refusal shows on th
     ok: true,
     standing: { status: "member", tabs: ["public", "members"], admits: false },
   });
-  expect(await join(event("riders.c.unset.test", MEMBER))).toEqual({
+  const opened = `?community=${GROUP.did}`;
+  expect(await join(event("riders.c.unset.test", MEMBER, opened))).toEqual({
     changed: "join",
   });
-  expect(accounts.communityStanding).toHaveBeenCalledWith("t", "riders.c.unset.test", "join", expect.anything());
+  expect(accounts.communityStanding).toHaveBeenCalledWith("t", GROUP.did, "join", expect.anything());
   accounts.leaveCommunity.mockResolvedValue({
     ok: false,
     code: "community.last_admin",
   });
-  expect(await leave(event("riders.c.unset.test", MEMBER))).toMatchObject({
+  expect(await leave(event("riders.c.unset.test", MEMBER, opened))).toMatchObject({
     status: 409,
     data: { error: expect.stringContaining("only admin") as unknown },
   });

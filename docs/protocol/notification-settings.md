@@ -28,6 +28,11 @@ The list is built from what can send, not written by hand:
   Its page links to the plugin's permissions, where the grant itself is taken away. Hiding a plugin doesn't change
   its grant.
 
+Up to a hundred senders with boxes are one page and one form. A longer list comes in pages of a hundred, in the same
+order (`?at=<sender>` opens the page with that sender), and a save is of the page it is under. A hundred is what the API
+takes in one save, and with every box ticked and the longest names it stays within the 32 KiB the route takes. Opening
+another page with a choice not yet saved asks first; without scripts the page says to save before.
+
 ## The record
 
 The member's choices are the `notifications` section of their one `sh.unset.preferences` record, with the key `self`

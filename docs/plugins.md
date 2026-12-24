@@ -95,7 +95,9 @@ Each has a `key` (`[a-z][a-zA-Z0-9]{0,39}`), a `label`, an optional `description
 The backend reads them with `core.call("sh.unset.plugin.settings.read", {})`, which answers `{ values }` with every key
 filled in: a toggle the member never set is `false`, text is `""`, a choice is its first entry. Options live with the
 plugin's storage and count toward its size limit. A form saves only to the installation it was opened with: once the
-plugin was added again or its permissions changed, it is refused and nothing is saved. `packages/plugin-contract/settings.ts` is the rule.
+plugin was added again or its permissions changed, it is refused and nothing is saved. One form takes 16 KiB: sixteen
+texts of 200 characters fit in any script, sixteen of 500 may not, and then the member is told that it is too large and
+nothing is saved. `packages/plugin-contract/settings.ts` is the rule.
 
 ## The backend
 
@@ -144,7 +146,7 @@ await core.call("sh.unset.plugin.notify", {
 });
 ```
 
-`href` is 1 to 200 of `A-Za-z0-9-._~/?=&%`, `dedupeKey` 1 to 64 of `A-Za-z0-9-._:`; anything else answers `invalid`. Every
+`text` and `topic` are one line each and not empty, `href` is 1 to 200 of `A-Za-z0-9-._~/?=&%`, `dedupeKey` 1 to 64 of `A-Za-z0-9-._:`; anything else answers `invalid`. Every
 notice opens your page; read `location.hash` in `ui.html` to go to the place. Replacing a notice still counts toward
 the hourly limit, which is per plugin whatever the topic.
 

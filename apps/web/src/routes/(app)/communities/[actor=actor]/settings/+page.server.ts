@@ -5,18 +5,20 @@ import { error, fail, redirect } from "@sveltejs/kit";
 import { ERROR_CODES, messageOf, withErrorParam } from "#lib/errors/index.ts";
 import { services } from "#lib/server/compose.ts";
 import { only } from "#lib/server/only.ts";
+import { openedCommunity, openedElsewhere } from "#lib/server/opened-community.ts";
 import { refusalCode } from "#lib/server/route.ts";
 import type { JoinForm } from "#lib/server/accounts/index.ts";
 import { joinPolicyOf } from "../../join-policy.ts";
 import type { Actions, PageServerLoad } from "./$types";
 
-export const load: PageServerLoad = async ({ params, locals, cookies }) => {
+export const load: PageServerLoad = async ({ params, url, locals, cookies }) => {
   const member = locals.member;
   if (member === undefined) redirect(303, withErrorParam("/login", "login.session_ended"));
   const accounts = services().accounts;
   const read = await accounts.community(params.actor, locals.deadline);
   if (!read.ok) error(read.code === "http.not_found" ? 404 : 503, read.code);
   const did = read.community.did;
+  if (openedElsewhere(url, did)) return { moved: true as const };
   const [standing, form] = await Promise.all([
     accounts.communityStanding(member.token, did, "read", locals.deadline),
     accounts.communityJoinForm(did, locals.deadline),
@@ -28,7 +30,8 @@ export const load: PageServerLoad = async ({ params, locals, cookies }) => {
   if (!avatar.ok) error(ERROR_CODES[refusalCode(avatar, cookies)].status, messageOf(avatar.code));
   return {
     community: only(read.community, "did", "handle", "about"),
-    joinPolicy: standing.standing.joinPolicy ?? "open",
+    /** Null while the host does not say, which is not a choice to show or save. */
+    joinPolicy: standing.standing.joinPolicy ?? null,
     form: only(form.form, "rules", "questions"),
     // One read gives the picture shown and its version, so a change is never made over a picture the page did not show.
     avatar: { file: avatar.avatar, cid: avatar.cid },
@@ -54,25 +57,35 @@ function postedForm(data: FormData): JoinForm {
 }
 
 export const actions = {
-  joinForm: async ({ params, request, locals, cookies }) => {
+  joinForm: async ({ params, request, locals, cookies, url }) => {
     const member = locals.member;
     if (member === undefined) redirect(303, withErrorParam("/login", "login.session_ended"));
     const form = postedForm(await request.formData());
-    const done = await services().accounts.saveCommunityJoinForm(member.token, params.actor, form, locals.deadline);
+    const opened = await openedCommunity({ params, locals, url });
+    if (!opened.ok) {
+      const moved = opened.code === "community.moved";
+      return fail(ERROR_CODES[opened.code].status, { form, moved, formError: messageOf(opened.code) });
+    }
+    const done = await services().accounts.saveCommunityJoinForm(member.token, opened.did, form, locals.deadline);
     if (!done.ok) {
       const code = refusalCode(done, cookies);
       return fail(ERROR_CODES[code].status, { form, formError: messageOf(code) });
     }
     return { formSaved: true };
   },
-  joinPolicy: async ({ params, request, locals, cookies }) => {
+  joinPolicy: async ({ params, request, locals, cookies, url }) => {
     const member = locals.member;
     if (member === undefined) redirect(303, withErrorParam("/login", "login.session_ended"));
     const joinPolicy = joinPolicyOf((await request.formData()).get("joinPolicy") ?? "");
     if (joinPolicy === null) return fail(400, { error: "Choose how people join." });
+    const opened = await openedCommunity({ params, locals, url });
+    if (!opened.ok) {
+      const moved = opened.code === "community.moved";
+      return fail(ERROR_CODES[opened.code].status, { moved, error: messageOf(opened.code) });
+    }
     const done = await services().accounts.setCommunityJoinPolicy(
       member.token,
-      params.actor,
+      opened.did,
       joinPolicy,
       locals.deadline,
     );

@@ -4,7 +4,7 @@
   (POST /me/images) and sets it as the avatar (POST /me/avatar); the old avatar stays until a save succeeds. Needs script.
   A profile, or community, changed elsewhere since the page read it (`version`) is shown first, and only the next save changes it.
   Given `picture` (a library image's URL), it opens the editor on that picture instead of a file. Given `community` (its
-  handle and name), it changes that community's avatar (POST /communities/<handle>/avatar) instead of the member's.
+  DID, handle and name), it changes that community's avatar (POST /communities/<handle>/avatar) instead of the member's.
 -->
 <script lang="ts">
   import { asOpened } from "#lib/shell/opened-for.ts";
@@ -33,12 +33,12 @@
      */
     version?: string | undefined;
     picture?: string;
-    community?: { readonly handle: string; readonly name: string };
+    community?: { readonly did: string; readonly handle: string; readonly name: string };
   } = $props();
   const endpoint = $derived(
     community === undefined
       ? resolve("/(app)/me/avatar")
-      : resolve("/(app)/communities/[actor=actor]/avatar", { actor: community.handle }),
+      : `${resolve("/(app)/communities/[actor=actor]/avatar", { actor: community.handle })}?community=${community.did}`,
   );
   const whose = $derived(community === undefined ? "your" : `${community.name}'s`);
 

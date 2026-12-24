@@ -1,5 +1,6 @@
 // Two members of the stand-in API and their private lists, and how a tab signs in and out as them.
 import type { Page } from "@playwright/test";
+import type { Setting } from "@unset-sh/plugin-contract";
 import type { OwnedCard } from "../../src/lib/card-board/cards.ts";
 import { json, ORIGIN, problem } from "../../src/test/built-web.ts";
 import { LEGAL, SIGN_IN_HOST, startSite } from "./site.ts";
@@ -13,6 +14,8 @@ const PLUGIN_UI = "a".repeat(64);
 export const ALERT = "0b9c4f9e-3a52-4d8e-9a7f-1c2d3e4f5a6b";
 export const blockedBy = ({ handle }: typeof ADA) => `blocked-by-${handle}`;
 
+export type Sender = { readonly source: string; readonly show: boolean; readonly badge: boolean };
+
 /** The site with both members, what they saved, and whether the API refuses to end a session or has lost its grants. */
 export async function startMembers() {
   const members = new Map<string, typeof ADA>();
@@ -21,9 +24,12 @@ export async function startMembers() {
     failSignOut: false,
     grantEnded: false,
     setupDone: false,
-    plugin: { html: "", served: 0, runs: 0 },
+    plugin: { html: "", served: 0, runs: 0, settings: [] as Setting[], values: {} as Record<string, unknown> },
     /** What each member's page holds; the page itself is public. */
     cards: [] as OwnedCard[],
+    /** Whose notifications a member can choose about, and every list of changes that was sent. */
+    senders: [] as Sender[],
+    choices: [] as unknown[],
   };
   /** The session that asked to reconnect, by the nonce it did so with. */
   const reconnecting = new Map<string, string>();
@@ -71,6 +77,19 @@ export async function startMembers() {
         if (state.grantEnded) return problem(401, "session_ended");
         if (method !== "GET") saves.push({ by: member.handle, body: sent() });
         return json({ ...member, description: "", cid: CID });
+      }
+      if (path === "/me/notification-settings") {
+        if (method === "PATCH") {
+          const { changes } = JSON.parse(body.toString("utf8")) as { changes: Partial<Sender>[] };
+          state.choices.push(changes);
+          // As the API's schema has it (modules/preferences/notification-settings/model.ts).
+          if (changes.length > 100) return problem(422, "invalid_request");
+          state.senders = state.senders.map((sender) => {
+            const change = changes.find(({ source }) => source === sender.source);
+            return change === undefined ? sender : { ...sender, ...change, chosen: true };
+          });
+        }
+        return json({ data: state.senders });
       }
       if (path === "/me/page") return json({ visibility: "public" });
       if (path === "/me/style") return json({ accent: "default", typography: "default" });
@@ -122,7 +141,12 @@ export async function startMembers() {
         state.plugin.served += 1;
         return json({ html: state.plugin.html, hash: PLUGIN_UI });
       }
-      if (path === "/me/plugins/hello/settings") return json({ settings: [], values: {}, version: "1" });
+      if (path === "/me/plugins/hello/settings") {
+        const { settings, values } = state.plugin;
+        if (method === "GET") return json({ settings, values, version: "1" });
+        state.plugin.values = (JSON.parse(body.toString("utf8")) as { values: Record<string, unknown> }).values;
+        return { status: 204 };
+      }
       if (path === "/me/plugins/hello/invoke") {
         state.plugin.runs += 1;
         return json({ ok: true, value: "ran" });
