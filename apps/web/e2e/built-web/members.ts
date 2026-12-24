@@ -48,6 +48,11 @@ export async function startMembers() {
         members.set(sessionToken, member);
         return json({ sessionToken, expiresAt: later() });
       }
+      // The page of Ben as anyone reads it.
+      if (/^\/users\/[^/]+\/profile$/.test(path)) {
+        const style = { accent: "default", typography: "default" };
+        return json({ ...BEN, visibility: "public", style, cards: state.cards, search: { indexable: false } });
+      }
       const member = members.get(token ?? "");
       if (member === undefined) return problem(401, "no_session");
       if (path === "/auth/sign-out") {
