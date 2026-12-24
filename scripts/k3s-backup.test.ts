@@ -51,8 +51,9 @@ async function run(name: string, list: Snapshot[], env: Record<string, string> =
       { mode: 0o755 },
     );
   }
+  // In one pass: on Linux this test's own folder is in /tmp too.
   const here = (text: string) =>
-    text.replaceAll("/backup/", `${dir}/`).replaceAll("/tmp/", `${dir}/`).replaceAll("/volume", `${dir}/volume`);
+    text.replaceAll(/\/(?:backup|tmp)\/|\/volume/g, (path) => (path === "/volume" ? `${dir}/volume` : `${dir}/`));
   for (const each of ["set.sh", name]) writeFileSync(join(dir, each), here(readFileSync(join(scripts, each), "utf8")));
   const child = Bun.spawn(["/bin/sh", join(dir, name)], {
     env: { PATH: `${join(dir, "bin")}:${process.env["PATH"]}`, ...env },
