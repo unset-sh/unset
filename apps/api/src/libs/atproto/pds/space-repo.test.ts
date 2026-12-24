@@ -49,6 +49,8 @@ function pds() {
     beforeFence: false,
     /** Whether the answer to a batch that landed gets back; a status is what comes in its place. */
     answers: true as true | number,
+    /** Whether that answer names no version: `results` is optional (com.atproto.space.applyWrites). */
+    unnamed: false,
     /** The status a batch is refused with before it is written. */
     refuses: undefined as number | undefined,
     /** What it says in place of its usual answer to a method, for each page asked of it. */
@@ -124,7 +126,8 @@ function pds() {
         }
         state.records = next;
         state.rev += 1;
-        return state.answers === true ? json({ results }) : json({ error: "Unanswered" }, state.answers);
+        if (state.answers === true) return json(state.unnamed ? {} : { results });
+        return json({ error: "Unanswered" }, state.answers);
       }
       default:
         return json({ error: "MethodNotImplemented" }, 501);
@@ -1092,6 +1095,15 @@ describe("a member's records that a later turn may overtake", () => {
     return { ...w, own, fence, there: () => w.state.records.get(`${BLOCK}/${OTHER}`) };
   };
   const block = (n: number) => ({ $type: BLOCK, n });
+
+  test("are answered by their version, the very first too, when the server's answer names none", async () => {
+    const { own, state, there } = setUp();
+    state.unnamed = true;
+    for (const n of [1, 2]) {
+      expect(await own.put(DID, BLOCK, OTHER, block(n))).toEqual({ ok: true, value: await recordCid(block(n)) });
+      expect(there()).toEqual(block(n));
+    }
+  });
 
   test("are made, changed and removed, and each time the fence is ended", async () => {
     const { own, state, fence, there } = setUp();

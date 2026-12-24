@@ -92,7 +92,9 @@ What stays open:
 - From another app's change to the next write or the next daily look. A member whose permission for unset has ended is not
   looked at until they sign in again.
 - Between reading the policy and the write itself: no space write takes a condition on the policy. Nor does the update that
-  closes a space, so rules another app sets in the moment between the last look and that update are written over.
+  closes a space: it replaces the whole policy. So limits another app sets between the last look and that update, two
+  requests in a row, are replaced by the ones unset read. Nothing then says that they were there. The space is never left
+  more open than the table says.
 - **Somebody else's inbox.** A host tells a space's policy only to its owner, so a sender can't know whether an inbox can
   be read by others, and a request or an answer may go into one that can. The recipient's own next write there or daily look closes it.
 - A credential the host gave out while a space was open works until it expires. What was read stays read, so what was in
