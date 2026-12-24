@@ -1,4 +1,5 @@
-// What each route asks of its caller. A route added without a policy, or with another one than is written here, fails;
+// What each route asks of its caller. Only this list says which action that is: app.test.ts takes it from the route
+// itself, so a route that names the wrong one passes there and fails here. A route added without a policy, or with another one than is written here, fails;
 // so does one removed and left here. The public ones are listed in test-deps/public-routes.ts. That a route asks what it
 // declares is proved in app.test.ts, and what each answer does in profile-permissions.integration.test.ts.
 import { expect, test } from "bun:test";

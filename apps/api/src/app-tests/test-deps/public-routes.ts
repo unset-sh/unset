@@ -1,4 +1,5 @@
-// The routes anyone may call without a session. A new one is reviewed before it stands here.
+// The routes anyone may call without a session. A public route that is not named here
+// fails public-routes.test.ts, so opening one shows in the change as a line here. No check asks who agreed to it.
 export const PUBLIC_ROUTES: readonly string[] = [
   "GET /.well-known/oauth-authorization-server/api/auth",
   "GET /.well-known/oauth-protected-resource",

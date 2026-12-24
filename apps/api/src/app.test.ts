@@ -8,6 +8,7 @@ import { internalApi } from "./app.ts";
 import { createServer } from "./serve.ts";
 import { testDeps, WEB_ORIGIN } from "./app-tests/test-deps/index.ts";
 import { PUBLIC_ROUTES } from "./app-tests/test-deps/public-routes.ts";
+import { unusedCalls } from "./app-tests/test-deps/unused.ts";
 import { NONCE, problemOf, post } from "./app-tests/test-deps/requests.ts";
 import { sampleOf } from "./app-tests/test-deps/route-samples.ts";
 
@@ -277,19 +278,22 @@ describe("route access", () => {
   });
 
   const signedIn = { current: async () => ({ did: ME, expiresAt: new Date() }) };
-  /** The refusal `route` answers in `app`, and the one its guard gives. */
+  /** The refusal `route` answers in `app` and the operations it called, and the refusal its guard gives, with none. */
   const refusalOf = async (app: ReturnType<typeof internalApi>, route: string) => {
+    unusedCalls.length = 0;
     const response = await call(app, route);
-    return { route, type: response.headers.get("content-type"), body: await response.text() };
+    const type = response.headers.get("content-type");
+    return { route, type, body: await response.text(), called: [...unusedCalls] };
   };
   const refusal = (route: string, status: number, title: string, code: string) => ({
     route,
     type: "application/problem+json",
     body: JSON.stringify({ type: "about:blank", title, status, code }),
+    called: [],
   });
 
   // In the walks below testDeps leaves every operation unset, so a handler that is reached throws and the answer would
-  // be 500. A route whose sample its schema refuses answers 422, so a new one cannot pass unasked.
+  // be 500. One called before the guard is noted, also where its error is caught. A route whose sample its schema refuses answers 422, so a new one cannot pass unasked.
   test("without a session every route but the public ones named is 401, and the authorizer is never asked", async () => {
     const asked: string[] = [];
     const app = internalApi(
