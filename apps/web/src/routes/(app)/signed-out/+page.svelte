@@ -35,17 +35,17 @@
       {#if deleted}
         <Card.Title>{@render heading("Your unset account was deleted")}</Card.Title>
         <Card.Description>
-          unset has deleted what it kept about you and can no longer use your account. Your main account and its records
-          are still with your account provider, where you can delete them too. Within 24 hours unset also gives up its
-          access to the communities you joined through it.
+          unset has deleted what it kept about you and can no longer use your account. Your account with your account
+          provider still exists. Any records that remain there are under your control. Within 24 hours unset also gives
+          up its access to the communities you joined through it.
         </Card.Description>
       {:else if deleting}
         <Card.Title>{@render heading("Your unset account is being deleted")}</Card.Title>
         <Card.Description>
           You are signed out everywhere. Part of it could not be deleted just now; unset finishes that by itself, and
           there is nothing left for you to do. You can't sign in to unset with this account until it has. Its access to
-          the communities you joined through it is given up within 24 hours. Your main account and its records are still
-          with your account provider.
+          the communities you joined through it is given up within 24 hours. Your account with your account provider
+          still exists. Any records that remain there are under your control.
         </Card.Description>
       {:else}
         <Card.Title>{@render heading("You are signed out of unset")}</Card.Title>
