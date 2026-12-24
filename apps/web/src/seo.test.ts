@@ -6,6 +6,8 @@ import { createServer as createHttpServer, request as httpRequest, type Server }
 import { createServer } from "node:net";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { HEADLINE, SEARCH_DESCRIPTION, SENTENCE } from "#lib/homepage-text.ts";
+import { readPage } from "./read-page.ts";
 
 const WEB = join(import.meta.dirname, "..");
 const HOST = "unset.test";
@@ -25,7 +27,7 @@ const backendState = {
 let backend: Server;
 let backendUrl = "";
 
-/** The API's answers for the two reads search makes (apps/api modules/discoverability and modules/profile). */
+/** The API's answers for the two reads search makes (apps/api modules/profile/discoverability and modules/profile). */
 function backendAnswer(path: string, query: URLSearchParams): { status: number; body: unknown } {
   if (path === "/discoverable-profiles") {
     if (backendState.listingBroken) {
@@ -203,17 +205,18 @@ describe.each(["off", "on"] as const)("search listing %s", (listing) => {
     expect(answer.status).toBe(200);
     expect(answer.headers["content-type"]).toContain("text/html");
     const html = answer.body.toString();
-    expect([...html.matchAll(/<main(?:\s|>)/g)]).toHaveLength(1);
-    expect([...html.matchAll(/<h1(?:\s|>)/g)]).toHaveLength(1);
-    expect(html).toContain("Your corner");
-    expect(html).toContain("of the internet.");
-    expect(html).toMatch(/href="[./]*login"/);
+    const page = readPage(html, `${ORIGIN}/`);
+    expect(page.getAllByRole("main")).toHaveLength(1);
+    expect(page.getAllByRole("heading", { level: 1 })).toHaveLength(1);
+    expect(page.getByRole("heading", { level: 1, name: HEADLINE })).toBeDefined();
+    expect(page.leadsTo("Sign in")).toBe(`${ORIGIN}/login`);
     const titles = [...html.matchAll(/<title>([^<]*)<\/title>/g)];
     expect(titles).toHaveLength(1);
     const title = titles[0]?.[1];
-    expect(title).toBe("unset — Your page, projects and links");
+    expect(title).toBe(`unset — ${HEADLINE}`);
     const description = meta(html, "description");
-    expect(description).toContain("AT Protocol");
+    expect(description).toBe(SEARCH_DESCRIPTION);
+    expect(page.getByText(SENTENCE)).toBeDefined();
     const canonical = tags(html, "link").filter((tag) => tag.rel === "canonical");
     expect(canonical).toHaveLength(1);
     expect(canonical[0]?.href).toBe(`${ORIGIN}/`);
@@ -225,7 +228,7 @@ describe.each(["off", "on"] as const)("search listing %s", (listing) => {
       "og:site_name": "unset",
       "og:type": "website",
       "og:title": title,
-      "og:description": description,
+      "og:description": SENTENCE,
       "og:url": `${ORIGIN}/`,
       "og:image": IMAGE,
       "og:image:width": "1200",
@@ -235,7 +238,7 @@ describe.each(["off", "on"] as const)("search listing %s", (listing) => {
     for (const [name, value] of Object.entries({
       "twitter:card": "summary_large_image",
       "twitter:title": title,
-      "twitter:description": description,
+      "twitter:description": SENTENCE,
       "twitter:image": IMAGE,
     }))
       expect(meta(html, name)).toBe(value);

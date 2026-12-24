@@ -21,7 +21,6 @@ export function readiness(ready: boolean | (() => Promise<boolean>)): Fakes {
   return {
     db: { ready: answer },
     authDatabase: { ready: up },
-    openfga: { authorizer: { ready: up } },
     valkey: { ready: up },
   };
 }
@@ -39,12 +38,6 @@ export function testClients(fakes: Fakes = {}): Clients {
   const clients = {
     db: absent("db"),
     authDatabase: absent("authDatabase"),
-    openfga: absent("openfga"),
-    openfgaSeed: {
-      url: "http://openfga.test",
-      storeId: "test",
-      modelId: "test",
-    },
     valkey: absent("valkey"),
     ...fakes,
   };

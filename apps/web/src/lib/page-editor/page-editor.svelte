@@ -3,7 +3,9 @@
   form that posts to the target's save action. The page draws its header, and its audience preview when it has one.
 -->
 <script lang="ts">
-  import { tick, type Snippet } from "svelte";
+  import { isVisibility } from "@unset-sh/authz/visibility";
+  import { naming } from "#lib/shell/opened-for.ts";
+  import { tick, type Snippet, untrack } from "svelte";
   import { SvelteMap } from "svelte/reactivity";
   import { enhance } from "$app/forms";
   import { resolve } from "$app/paths";
@@ -17,16 +19,19 @@
   import { setLibraries } from "#lib/image-library/libraries.ts";
   import { ItemForms } from "#lib/page-editor/item-forms.svelte.ts";
   import { cardTextRefusal, MAX_TEXT_GRAPHEMES } from "#lib/page-editor/limits.ts";
+  import { Press } from "#lib/page-editor/press.ts";
   import { SaveFlow, saveKeys } from "#lib/page-editor/save-flow.svelte.ts";
   import type { EditorTarget } from "#lib/page-editor/target.ts";
   import type { EditorView } from "#lib/page-editor/view.ts";
   import CodeDialog from "../components/cards/code-dialog.svelte";
   import AddCardDialog from "./add-card-dialog.svelte";
   import DiscardDialog from "./discard-dialog.svelte";
+  import type { Draft } from "./drafts.ts";
   import EditorBoard from "./editor-board.svelte";
   import EditorSaveBar from "./editor-save-bar.svelte";
   import MarkdownDialog from "./markdown-dialog.svelte";
   import SaveFields from "./save-fields.svelte";
+  import UnfinishedNotice from "./unfinished-notice.svelte";
 
   let {
     data,
@@ -45,11 +50,25 @@
     publicLink: Snippet;
   } = $props();
   const view = () => ({ data, form });
+  // Once: the root layout, or the page, may be read again for another member while the words here stay.
+  const member = untrack(() => target.member);
   setLibraries(() => target.libraries);
 
-  const board = new BoardState(() => data.cards);
+  const press = new Press();
+  const board = new BoardState(
+    () => data.cards,
+    () => (isVisibility(data.pageLevel) ? data.pageLevel : null),
+    press,
+  );
   const dialogs = new EditorDialogs(board);
   const drag = new BoardDrag(board);
+  const left = $derived(board.picturesLeft(data));
+  /** From the notice, whose button goes with it: the next card takes the focus. */
+  async function deleteAgain(draft: Draft) {
+    const next = board.remove(draft);
+    await tick();
+    document.getElementById(next)?.focus();
+  }
   // Discarding unsaved words asks first; the "Nothing to save" notice has no words to lose and discards at once.
   let confirmingDiscard = $state(false);
   const discardFocus = focusReturn();
@@ -58,14 +77,15 @@
     board,
     () => confirmingDiscard || add.adding || dialogs.editingMarkdown || dialogs.editingCode,
     (from, to) => target.keepsEditor(from, to),
+    press,
   );
-  const forms = new ItemForms(board, () => (flow.showNotice ? flow.barHeight + 20 : 0));
+  const forms = new ItemForms(board, () => (flow.barShown ? flow.barHeight : 0), member);
   const add = new AddFlow(view, board, drag, forms, dialogs);
   const keys = new BoardKeys(view, board, drag, dialogs);
 
   /** Puts the page back as it opened: saved cards as they were, and every card not saved yet gone. */
   function discard() {
-    const kept = draftsAfterDiscard($state.snapshot(board.documents));
+    const kept = draftsAfterDiscard($state.snapshot(board.documents), data.cards);
     board.documents = kept.length > 0 ? kept : [board.added([])];
     board.undoable = null;
     forms.openItem = null;
@@ -87,7 +107,8 @@
 
 <form
   method="POST"
-  action={target.action}
+  autocomplete="off"
+  action={naming(target.action, member)}
   class="flex flex-col gap-4"
   bind:this={flow.saveForm}
   use:enhance={flow.save}
@@ -96,18 +117,38 @@
   {#if data.asPublic && target.viewAs}
     {@render preview?.()}
   {:else}
-    <SaveFields changed={flow.changed} />
+    <SaveFields
+      changed={flow.changed}
+      audienceOf={target.cardPrivacy ? flow.audienceOf : undefined}
+      firstPage={data.noPage === true}
+    />
     <p class="sr-only" role="status">{board.announcement}</p>
     <p class="sr-only" role="status">{flow.noticeText}</p>
-    <EditorBoard {data} {target} {board} {drag} {forms} {dialogs} addFlow={add} {flow} {keys} />
+    {#if target.cardPrivacy}
+      <UnfinishedNotice
+        drafts={board.documents}
+        versions={data.versions ?? []}
+        picturesPublic={left.picturesPublic === true}
+        picturesStay={left.picturesStay}
+        picturesRetried={left.picturesRetried === true}
+        owner={target.owner}
+        {member}
+        announce={board.announce}
+        onleft={board.keepPicturesLeft}
+        ondelete={deleteAgain}
+      />
+    {/if}
+    <EditorBoard {data} {target} {member} {board} {drag} {forms} {dialogs} addFlow={add} {flow} {keys} />
   {/if}
-  {#if flow.showNotice}
+  {#if flow.barShown}
     <EditorSaveBar
       status={{
         tooLarge: flow.tooLarge,
         sessionEnded: flow.sessionEnded,
+        reconnect: flow.reconnect,
         signInAgain: flow.signInAgain,
-        saveIncomplete: flow.saveIncomplete,
+        saveIncomplete: flow.offersRetry,
+        undeleted: flow.undeleted,
         canUndo: board.canUndo,
         unsaved: flow.unsaved,
         dirty: flow.dirty,
@@ -133,6 +174,11 @@
 
 <svelte:document onpointerdown={keys.deselectOutside} />
 <svelte:window
+  onpointerdowncapture={press.start}
+  onmousedowncapture={press.start}
+  onpointerupcapture={press.lift}
+  onmouseupcapture={press.end}
+  onpointercancelcapture={press.end}
   onfocusin={flow.revealFocus}
   onclickcapture={keys.inertLink}
   onauxclickcapture={keys.inertLink}

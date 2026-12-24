@@ -20,7 +20,7 @@ plain S3 settings, so moving the backups somewhere else changes configuration on
 
 | Volume             | Kind  | Holds                                                        |
 | ------------------ | ----- | ------------------------------------------------------------ |
-| `postgres-data`    | pg    | databases `unset` and `openfga`                              |
+| `postgres-data`    | pg    | database `unset`                                             |
 | `synapse-data`     | pg    | Synapse's database                                           |
 | `plc-data`         | pg    | the test PLC directory (groups' DID histories)               |
 | `ozone-data`       | pg    | Ozone's database                                             |
@@ -28,6 +28,10 @@ plain S3 settings, so moving the backups somewhere else changes configuration on
 | `group-host-data`  | files | every group's database, blobs and signing keys               |
 | `rustfs-data`      | files | the app's objects (chat media, plugin packages, caches)      |
 | `personas-*-state` | files | each tester's sign-in, passkeys, browser profiles and memory |
+
+The list is for the release in this commit. While a release with OpenFGA still runs on staging, keep the `targets`
+already in `/opt/unset-backup/`: this one leaves out the `openfga` database, and going back to that release needs it.
+Copy this one after the first deploy without OpenFGA.
 
 A run makes one snapshot tagged `nightly`, with host `unset-staging`. Dumps sit under `/data/dumps` and each `files`
 volume under `/data/<name>`. Then the run keeps 7 daily and 4 weekly snapshots (about 5 weeks) and prunes the rest.
@@ -88,7 +92,7 @@ First run and drill on VM646: 2026-12-14, snapshot `c82da23c` (35 MiB), `drill p
 
 ## The restore drill
 
-`restore-drill.sh` uses the same settings. It restores the latest snapshot into a scratch directory beside
+`restore-drill.sh` uses the same settings. It restores the latest snapshot, or the one it is given the id of, into a scratch directory beside
 `BACKUP_DIR`. Then it:
 
 - starts a scratch Postgres (staging's pinned image) with `--network none`;
@@ -97,7 +101,8 @@ First run and drill on VM646: 2026-12-14, snapshot `c82da23c` (35 MiB), `drill p
 - runs `PRAGMA integrity_check` on every restored `.sqlite` file with staging's pinned Bun image, also with no network;
 - checks that each `files` target restored as many files as `restic ls` lists for it.
 
-At the end it removes the scratch container and directory and prints `drill passed`. It changes nothing in the
+At the end it removes the scratch container and directory, adds the snapshot's full id, the time and what it read back to
+`drills` beside `BACKUP_DIR`, and prints `drill passed`. The [staging reset](../reset/README.md) asks for that line. It changes nothing in the
 running stack. Run it after the first backup and after any change to the targets or the store.
 
 ## Restore
@@ -107,9 +112,19 @@ A restore puts data back as it was at the snapshot, which drops every write made
 1. List snapshots: `restic snapshots`, with the same repository, keys and password as the scripts use.
 2. Restore one into a directory: `restic restore <id> --target <dir>`.
 3. Stop the services that use the volume. Load a dump into a fresh database with
-   `pg_restore --clean --if-exists -d <db>`, or copy a `files` volume back with its ownership kept.
+   `pg_restore --clean --if-exists -d <db>`, or copy a `files` volume back with its ownership kept. The dump leaves out
+   who may enter the database: running the app's migrations (step 5) sets that for its processes, and a login given to a
+   person has to be let in again by hand.
 4. A restore also brings back members erased after the snapshot. Before restoring, save the DIDs in
    `app.erased_member`, then erase those members again once the restore is done.
+5. After loading the app's database and running its migrations, and before the API starts, run
+   `bun packages/db/src/access-restore-cli.ts` and then `bun packages/db/src/plugin-restore-cli.ts` with the
+   migrator's credentials, as the migrations are. The first ends every sign-in and agent's access, which may have ended
+   since the backup. Between them run `bun packages/db/src/level-restore-cli.ts <the database in use before>`, or with `none` if
+   that is lost: a page its member closed since the backup then stays closed until they choose again. Every plugin is then off for everyone: the backup may hold an
+   approval withdrawn since, and permissions members have taken back since. Approve each plugin that may still run again
+   ([how](../../../../docs/plugins.md#approving-a-plugin-and-switching-it-off-for-everyone)), and only from today's
+   knowledge of it, not from the backup's rows. Its members then have to accept it again.
 
 **Open item (Alex, 2026-12-14):** a restore must never quietly bring back what someone deleted after the snapshot.
 Erased accounts are the clearest case, but deleted pictures, records, chat history and plugin data are the same

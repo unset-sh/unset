@@ -2,7 +2,7 @@
 // inside the stack (POST /predict). Words never leave unset. A model reads a few hundred tokens at a time, so the
 // words are split into pieces, sent in batches, and each label keeps its highest score across the pieces.
 import type { Fetch } from "../egress/index.ts";
-import type { Score, TextClassifier } from "../../domains/text-safety/screen.ts";
+import type { Score, TextClassifier } from "../../shared/text-safety/screen.ts";
 
 /** Short enough to stay under a 512-token model in any script, CJK included. */
 const CHUNK_CHARS = 400;

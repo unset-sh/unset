@@ -1,19 +1,18 @@
 // Reads what an article's page says about itself (Open Graph, Twitter and plain HTML tags) for a card the member is
 // filling in, through the egress guard: the page under the link-page policy, its picture under picture-source, both
 // https to public addresses only, under a deadline and byte caps. Bun's HTMLRewriter reads the tags.
-import type { LinkPreviewPort, LinkPreviewRead } from "../../modules/link-previews/contracts.ts";
-import { type NetGuard, NetGuardError, linkPage, pictureSource } from "../egress/index.ts";
+import type { LinkPreviewPort, LinkPreviewRead } from "../../modules/page/link-previews/contracts.ts";
+import { isUnreachable, linkPage, mediaType, type NetGuard, NetGuardError, pictureSource } from "../egress/index.ts";
 
 const REDIRECTS = 3;
 const PAGE_TYPES = ["text/html", "application/xhtml+xml"];
 const PICTURE_TYPES = ["image/jpeg", "image/jpg", "image/png", "image/webp", "image/avif"];
-const UNAVAILABLE = new Set([
-  "egress.dns_failed",
-  "egress.dns_timeout",
-  "egress.connect",
-  "egress.tls",
-  "egress.timeout",
-]);
+
+/**
+ * The most of one tag's text that is read, in code units as the page wrote it. The longest that is shown is a picture's
+ * description of 2,000 characters, each of which a page may write as a reference such as `&#x1F600;`.
+ */
+export const MAX_TAG_TEXT = 20_000;
 
 /** The tags a page names its title, description, day and picture with, as found, before any is chosen. */
 export type PageTags = {
@@ -39,13 +38,15 @@ export function decodeEntities(text: string): string {
   });
 }
 
-const tidy = (text: string): string => decodeEntities(text).replace(/\s+/g, " ").trim();
+const tidy = (text: string): string =>
+  decodeEntities(text.trimStart().slice(0, MAX_TAG_TEXT)).replace(/\s+/g, " ").trim();
 
 /** The meta tags and title of `html`, keys lowercased; the first of each wins, as browsers and unfurlers read them. */
 export async function pageTags(html: string): Promise<PageTags> {
   const meta = new Map<string, string>();
   let title = "";
   let inTitle = true;
+  let named = false;
   await new HTMLRewriter()
     .on("meta", {
       element(element) {
@@ -61,8 +62,11 @@ export async function pageTags(html: string): Promise<PageTags> {
     })
     .on("title", {
       text(chunk) {
-        if (inTitle) title += chunk.text;
-        if (chunk.lastInTextNode && title.trim() !== "") inTitle = false;
+        if (!inTitle) return;
+        // Blank text before the first word is left out, or a page of blank titles would fill it.
+        if (title.length < MAX_TAG_TEXT) title += (named ? chunk.text : chunk.text.trimStart()).slice(0, MAX_TAG_TEXT);
+        named ||= chunk.text.trim() !== "";
+        if (chunk.lastInTextNode && named) inTitle = false;
       },
     })
     .transform(new Response(html))
@@ -110,13 +114,9 @@ function decoderOf(contentType: string, bytes: Uint8Array): TextDecoder {
   }
 }
 
-const header = (headers: Record<string, string | string[]>, name: string): string => {
-  const value = headers[name];
-  return Array.isArray(value) ? (value[0] ?? "") : (value ?? "");
-};
-
 export function createLinkPreview(options: {
   readonly guard: NetGuard;
+  /** For the page and its picture together. */
   readonly timeoutMs: number;
   readonly pageBytes: number;
   readonly pictureBytes: number;
@@ -125,21 +125,22 @@ export function createLinkPreview(options: {
     if (!(error instanceof NetGuardError)) throw error;
     return {
       ok: false,
-      reason: UNAVAILABLE.has(error.code) ? "unavailable" : "unreadable",
+      reason: isUnreachable(error) ? "unavailable" : "unreadable",
     };
   };
 
-  async function picture(url: string) {
+  async function picture(url: string, signal: AbortSignal, timeoutMs: number) {
     try {
       const response = await options.guard.request(pictureSource, {
         url,
         headers: { accept: PICTURE_TYPES.join(", ") },
         accept: PICTURE_TYPES,
-        timeoutMs: options.timeoutMs,
+        timeoutMs,
         maxBytes: options.pictureBytes,
+        signal,
         redirects: REDIRECTS,
       });
-      const type = header(response.headers, "content-type").split(";")[0]?.trim().toLowerCase() ?? "";
+      const type = mediaType(response.headers.get("content-type"));
       if (response.status !== 200 || response.body.byteLength === 0 || !PICTURE_TYPES.includes(type)) return undefined;
       return {
         type: type === "image/jpg" ? "image/jpeg" : type,
@@ -151,7 +152,8 @@ export function createLinkPreview(options: {
     }
   }
 
-  return async (uri) => {
+  return async (uri, signal) => {
+    const end = performance.now() + options.timeoutMs;
     try {
       const response = await options.guard.request(linkPage, {
         url: uri,
@@ -159,6 +161,7 @@ export function createLinkPreview(options: {
         accept: PAGE_TYPES,
         timeoutMs: options.timeoutMs,
         maxBytes: options.pageBytes,
+        signal,
         redirects: REDIRECTS,
       });
       if (response.status !== 200)
@@ -166,9 +169,12 @@ export function createLinkPreview(options: {
           ok: false,
           reason: response.status >= 500 ? "unavailable" : "unreadable",
         };
-      const html = decoderOf(header(response.headers, "content-type"), response.body).decode(response.body);
+      const html = decoderOf(response.headers.get("content-type") ?? "", response.body).decode(response.body);
       const { picture: address, pictureAlt, ...found } = previewOf(await pageTags(html), uri);
-      const drawn = address === undefined ? undefined : await picture(address);
+      const drawn =
+        address === undefined
+          ? undefined
+          : await picture(address, signal, Math.max(1, Math.ceil(end - performance.now())));
       const withAlt = drawn === undefined || pictureAlt === undefined ? drawn : { ...drawn, alt: pictureAlt };
       return {
         ok: true,

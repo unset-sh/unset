@@ -6,6 +6,7 @@
   so it works without script and a link alone can never load it. With never, only the link to the site and the setting show.
 -->
 <script lang="ts">
+  import { asOpened } from "#lib/shell/opened-for.ts";
   import type { Snippet } from "svelte";
   import { page } from "$app/state";
   import { resolve } from "$app/paths";
@@ -59,7 +60,7 @@
     {/if}
     <div class="flex flex-wrap items-center gap-2">
       {#if choice !== "never"}
-        <form method="POST" action={outsideAction(page.url.search)} onsubmit={load}>
+        <form method="POST" autocomplete="off" action={asOpened(outsideAction(page.url.search))} onsubmit={load}>
           <input type="hidden" name="address" value={address} />
           <Button type="submit">Load</Button>
         </form>

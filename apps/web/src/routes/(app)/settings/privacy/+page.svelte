@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { asOpened } from "#lib/shell/opened-for.ts";
   import OfficialBadge from "#lib/profile/official-badge.svelte";
   import { settingsTitle } from "#lib/shell/settings.ts";
   import { pending } from "#lib/components/pending.ts";
@@ -17,11 +18,18 @@
   import * as NativeRadioGroup from "@unset-sh/ui/components/native-radio-group/index.js";
   import MemberAvatar from "#lib/components/avatar/member-avatar.svelte";
   import { LABELS } from "#lib/image-library/sensitive.ts";
+  import { picturesLeft } from "#lib/page-editor/pictures-public.ts";
+  import { PUT_BACK_TITLE } from "#lib/page-editor/put-back.ts";
+  import { pageNotYet } from "#lib/page-editor/still-moving.ts";
   import { SEARCH_TEXT_LIMITS } from "#lib/profile/search-choices.ts";
   import type { Attachment } from "svelte/attachments";
   import type { PageProps } from "./$types";
 
   let { data, form }: PageProps = $props();
+  const notYet = $derived(pageNotYet(data.visibility, data.moving, data.undecided));
+  const savedNotYet = $derived(
+    form && "saved" in form && form.saved ? pageNotYet(form.saved, form.finishing, form.undecided) : "",
+  );
   const FRIEND_REQUESTS = [
     { value: "anyone", label: "Anyone" },
     { value: "followers", label: "People who follow you" },
@@ -88,8 +96,28 @@
     </Card.Header>
     <Card.Content>
       {#if current !== null}
-        <form {@attach pending} method="POST" action="?/visibility#result" id="privacy-form" class="grid gap-4">
+        <form
+          {@attach pending}
+          method="POST"
+          autocomplete="off"
+          action={asOpened("?/visibility#result")}
+          id="privacy-form"
+          class="grid gap-4"
+        >
           <AudienceFields {current} lists={data.lists} listsError={data.listsError} />
+          {#if data.reopened && !(form && "saved" in form)}
+            <Alert.Root role="status">
+              <Alert.Title>Save who can see your page again</Alert.Title>
+              <Alert.Description>
+                {#if data.putBack}
+                  {PUT_BACK_TITLE}. Some things you had closed may be there again.
+                {:else}
+                  It was opened to more people outside unset, or a change here didn't finish.
+                {/if} Until you save your choice, unset keeps to the one shown here.
+              </Alert.Description>
+            </Alert.Root>
+          {/if}
+          {#if notYet !== "" && !(form && "saved" in form)}<p role="status">{notYet}</p>{/if}
           {#if error !== null}<Alert.Root
               id={searchPosted ? undefined : "result"}
               variant="destructive"
@@ -99,11 +127,25 @@
               ><Alert.Description>{error}</Alert.Description></Alert.Root
             >{/if}
           {#if form && "saved" in form && form.saved}<p id="result" role="status" tabindex="-1" {@attach focus}>
-              Saved.{#if form.unmoved}
-                {form.unmoved === 1 ? "One card" : `${form.unmoved} cards`} could not be moved yet. Save again to retry.
+              {#if savedNotYet !== ""}
+                {form.saved === "public" ? "Saved. " : ""}{savedNotYet}
+              {:else if form.unmoved}
+                Saved. {form.unmoved === 1 ? "One card is" : `${form.unmoved} cards are`} still being moved. If a card needs
+                a choice from you, the editor asks you.
+              {:else if form.late}
+                Saved. Cards for followers, friends or close friends may take a little longer to reach them. You don't
+                have to do anything.
+              {:else}
+                Saved.
               {/if}
+              {picturesLeft(form)}
             </p>{/if}
         </form>
+      {:else if form && "error" in form && form.error}
+        <!-- The choice was refused, and what is set could not be read after it. -->
+        <Alert.Root id="result" variant="destructive" role="alert" tabindex={-1} {@attach focus}
+          ><Alert.Description>{form.error}</Alert.Description></Alert.Root
+        >
       {:else}
         <LoadProblem title="Who can see your page couldn't be loaded" />
       {/if}
@@ -136,7 +178,7 @@
                   >{person.name}<OfficialBadge did={person.did} />{#if person.handle && person.name !== person.handle}
                     <span class="text-muted-foreground"> @{person.handle}</span>{/if}</span
                 >
-                <form {@attach pending} method="POST" action="?/removeChosen#result">
+                <form {@attach pending} method="POST" autocomplete="off" action={asOpened("?/removeChosen#result")}>
                   <input type="hidden" name="did" value={person.did} />
                   <Button type="submit" variant="ghost" size="sm" aria-label="Remove {person.name}">Remove</Button>
                 </form>
@@ -144,7 +186,13 @@
             {/each}
           </ul>
         {/if}
-        <form {@attach pending} method="POST" action="?/addChosen#result" class="flex flex-wrap items-end gap-2">
+        <form
+          {@attach pending}
+          method="POST"
+          autocomplete="off"
+          action={asOpened("?/addChosen#result")}
+          class="flex flex-wrap items-end gap-2"
+        >
           <div class="grid min-w-0 flex-1 gap-1">
             <Label for="chosen-actor">Add someone by handle</Label>
             <Input
@@ -166,7 +214,7 @@
         >
       {/if}
       {#if form && "chosenSaved" in form && form.chosenSaved}<p id="result" role="status" tabindex="-1" {@attach focus}>
-          Saved.
+          {form.chosenWaiting ? "They can't see it any more. We're still telling your data server." : "Saved."}
         </p>{/if}
     </Card.Content>
   </Card.Root>
@@ -179,7 +227,14 @@
       {#if data.connections === null}
         <LoadProblem title="Your connection choices couldn't be loaded" />
       {:else}
-        <form {@attach pending} method="POST" action="?/connections#result" id="connections-form" class="grid gap-6">
+        <form
+          {@attach pending}
+          method="POST"
+          autocomplete="off"
+          action={asOpened("?/connections#result")}
+          id="connections-form"
+          class="grid gap-6"
+        >
           <input type="hidden" name="friendRequestsWas" value={data.connections.friendRequests} />
           <input type="hidden" name="followerCountWas" value={data.connections.followerCount} />
           <fieldset class="m-0 grid gap-3 border-0 p-0">
@@ -239,7 +294,14 @@
       {#if data.externalContent === null}
         <LoadProblem title="Your outside content choice couldn't be loaded" />
       {:else}
-        <form {@attach pending} method="POST" action="?/external#result" id="external-form" class="grid gap-6">
+        <form
+          {@attach pending}
+          method="POST"
+          autocomplete="off"
+          action={asOpened("?/external#result")}
+          id="external-form"
+          class="grid gap-6"
+        >
           <input type="hidden" name="externalContentWas" value={data.externalContent} />
           <fieldset class="m-0 grid gap-3 border-0 p-0">
             <legend class="mb-3 text-sm font-medium">Load content from other sites</legend>
@@ -288,7 +350,14 @@
       {#if data.sensitivePictures === null}
         <p role="status" class="text-muted-foreground text-sm">{data.listsError}</p>
       {:else}
-        <form {@attach pending} method="POST" action="?/pictures#result" id="pictures-form" class="grid gap-6">
+        <form
+          {@attach pending}
+          method="POST"
+          autocomplete="off"
+          action={asOpened("?/pictures#result")}
+          id="pictures-form"
+          class="grid gap-6"
+        >
           {#each LABELS as kind (kind.key)}
             <input type="hidden" name="{kind.key}Was" value={data.sensitivePictures[kind.key]} />
             <fieldset class="m-0 grid gap-3 border-0 p-0">
@@ -348,7 +417,7 @@
             unset is not listed in search yet, so these do nothing for now. Your choices are kept for when it is.
           </p>
         {/if}
-        <form {@attach pending} method="POST" action="?/search#result" id="search-form">
+        <form {@attach pending} method="POST" autocomplete="off" action={asOpened("?/search#result")} id="search-form">
           <fieldset disabled={!searchOpen} aria-describedby={searchOpen ? "search-limits" : "search-closed"}>
             <Field.Group>
               <Field.Field orientation="horizontal">

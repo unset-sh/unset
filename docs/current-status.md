@@ -4,6 +4,9 @@ This inventory describes the source implementation, not a production availabilit
 
 unset is early, and the first layer is where the work is. What the code does now:
 
+- **A public homepage** for signed-out visitors: what unset is, with placeholder wording, and a link to sign in. It
+  has no form. Creating a new account works only where the API has a sign-up server (`SIGN_UP_SERVER`); without one,
+  sign-up is closed and people sign in with an account they already have.
 - **Sign-in with any AT Protocol account.** The member's own server asks for their password; unset never sees it.
   The server holds the OAuth grant and a Better Auth session. A first sign-in walks through setup: terms, profile,
   privacy, a way to confirm the account (a passkey, an authenticator app or a security email) and chat.
@@ -12,7 +15,7 @@ unset is early, and the first layer is where the work is. What the code does now
   description) is public; private parts live in AT Protocol spaces with an audience: followers, friends, people the
   member chooses, or only them. Explore lists members' public pages, and signed-out visitors can browse it.
 - **Pictures:** a private gallery at `/me/pictures`. Metadata is stripped on the device before upload, an isolated
-  worker re-encodes each picture to WebP, and a PDQ hash check against a known-abuse list runs before it is kept. A
+  worker re-encodes each upload to WebP, and a PDQ hash check against a known-abuse list runs before it is kept. A
   picture takes the audience of whatever embeds it.
 - **People:** follow anyone, friend requests the other person accepts, block, mute, a message-request inbox and a
   badge for official accounts.
@@ -25,17 +28,35 @@ unset is early, and the first layer is where the work is. What the code does now
   lists, and limits for new accounts.
 - **Settings** for profile, privacy, appearance, accessibility, notifications, search, blocked accounts, security
   (passkeys, authenticator, signed-in browsers, message history) and the account, including export and deletion.
-- **Plugins:** Core runs a plugin's backend in its own workerd isolate (`apps/plugin-runner`), and the plugin
-  reaches only what the member granted. The Hello plugin is the first one; see [plugin guide](plugins.md).
+- **Plugins:** Core runs each call of a plugin's backend in a workerd process of its own (`apps/plugin-runner`), and
+  the plugin reaches only what the member granted. The Hello plugin is the first one; see [plugin guide](plugins.md).
 - **Agents:** an MCP server at `/mcp`. The member allows each agent once through OAuth; there is one read tool for
   now. See [agent guide](agents.md).
 - **Communities** on Atmosphere Groups (`org.atgrp.*`): the API and screens for founding, joining and managing
-  members are written, and the group host runs on staging. Founding a community still needs invite codes and
-  `FOUNDER_ISSUERS`, which staging does not set yet, so communities are not usable.
-- **Underneath:** `may()` in `packages/authz` decides what OpenFGA holds: a member's own resources, a profile's public,
-  signed-in and owner-only levels, and what each plugin was granted. It refuses when OpenFGA cannot answer. Audiences
-  (followers, friends, people chosen) and blocks are decided by the member's PDS spaces and the graph domain, and a
-  profile read combines them with `may()`; they stay out of OpenFGA, which fills gaps only, so there is no third copy to
-  keep in step. An AppView index of public records is fed by Tap; the `sh.unset.*` lexicons are not yet published.
+  members are written, and the group host runs on staging, where a member can found one
+  ([what is not verified yet](protocol/community.md#not-yet-verified)). The K3s staging has none until its names are public.
+- **Underneath:** `may()` in the API decides who may do what with a member's own resources, a profile at its
+  public, signed-in and owner-only levels, and what each plugin was granted. It answers from Postgres and refuses when
+  Postgres cannot answer. Audiences
+  (followers, friends, people chosen) and blocks are decided by the member's PDS spaces and the graph module, and a
+  profile read combines them with `may()`, so there is no third copy to keep in step. An AppView index of public records is fed by Tap; the `sh.unset.*` lexicons are not yet published.
 
 Everything else in [the roadmap](roadmap.md) is not built yet.
+
+## Rules that are changing
+
+An approved refactor replaces some of the rules this repository works by. **What binds today is the "Today" column.**
+It stays the rule, with its tests, until the row in the last column has landed and passed its checks. A rule marked
+"until N34" anywhere in this repository means this table. "After" is the direction, not permission to build it: start a
+row only when Alex has authorized it. A proposed decision record describes "After"; it doesn't change what binds today.
+
+The pull request that completes a row removes its line here and its markers (`git grep -n "until N34"`). Chat, MAS and
+chat keys are not part of the refactor.
+
+| Subject                  | Today                                                                                                                                                                                                                   | After                                                                                                                                                                   | Ends with                                             |
+| ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------- |
+| Public records           | Through `libs/tap`: on Compose the indexer process reads Tap, on the K3s staging the API ([one setting](../deploy/environments/k3s-staging/README.md#who-reads-the-public-records)). Real members need a decision first | One consumer in the API everywhere, with takeover ([0013](decisions/0013-background-work-runs-inside-the-api.md))                                                       | N34                                                   |
+| Plugin packages and data | Both stagings: approved packages in the image, Core 3, values in the member's Space. The package store and the `plugin-data` bucket are still in the code, behind `PLUGIN_SOURCE` and `PLUGIN_VALUES`                   | Approved packages bundled by hash, Core 3, values in the member's Space, consent in Postgres ([0014](decisions/0014-plugins-are-approved-packages-run-in-isolation.md)) | N47, which activates N44, N45 and N46 together        |
+| Membership               | Signing in needs a PDS with Spaces. A member whose PDS loses them can't sign in again, to export or delete either                                                                                                       | They can still recover, export and delete their account ([Spaces](protocol/spaces.md#spaces-and-membership))                                                            | N33                                                   |
+| Traces                   | None are exported; Traefik makes a request ID                                                                                                                                                                           | SvelteKit starts trusted traces; the request ID stays ([0019](decisions/0019-sveltekit-starts-trusted-traces.md))                                                       | L3, a launch gate outside the refactor                |
+| Hosting                  | Docker Compose, deployed by Coolify; a K3s staging for the refactor is being built beside it                                                                                                                            | K3s, Longhorn and CloudNativePG ([0016](decisions/0016-outside-services-one-folder-each.md))                                                                            | L3 for production, a launch gate outside the refactor |

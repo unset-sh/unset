@@ -1,8 +1,8 @@
 // The account page's list of what deletion removes and what stays, held to what the erasure removes
-// (domains/account/erasure.ts) and to the data export's sections (domains/account/held.ts).
+// (modules/account/erasure.ts) and to the data export's sections (modules/account/held.ts).
 import { expect, test } from "bun:test";
-import type { ErasureStep } from "../../domains/account/erasure.ts";
-import { HELD } from "../../domains/account/held.ts";
+import type { ErasureStep } from "./erasure.ts";
+import { HELD } from "./held.ts";
 import { DELETION_LIST } from "./contracts.ts";
 
 type Listed = keyof typeof DELETION_LIST.deleted;
@@ -12,7 +12,18 @@ const ERASED_BY = {
   chat: ["chat", "chatServer"],
   groups: ["communities"],
   plugins: ["plugins"],
-  rows: ["account", "signIns", "passkeys", "agentConsents", "notifications", "searchAndAi", "newMemberLimits"],
+  rows: [
+    "account",
+    "signIns",
+    "passkeys",
+    "agentConsents",
+    "notifications",
+    "notificationEvents",
+    "notificationSettings",
+    "searchAndAi",
+    "newMemberLimits",
+    "removals",
+  ],
   grant: ["grant"],
   facts: [],
 } as const satisfies Record<ErasureStep, readonly Listed[]>;

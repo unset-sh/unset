@@ -14,7 +14,7 @@ params:
 `apps/web` in [unset-sh/unset](https://github.com/unset-sh/unset) is Unset's SvelteKit application: routes, server
 rendering, layouts, screens, web sessions and the web image build.
 
-The running app serves sign-in, the app shell, settings, logout and health. The browser talks only to this process.
+The browser talks only to this process, and to the chat page on its own origin.
 This process calls the server's internal API and holds no account record of its own. How the process starts, which
 settings it reads, and what it does with a request is in [Running the web server](running.md). How the owner edits
 their profile card board is in [Editing your profile page](profile-editor.md).
@@ -38,11 +38,12 @@ the internal API through Eden Treaty, against the type the server generates.
 ## What it uses
 
 SvelteKit 3 on Svelte 5, Vite 8 and Tailwind 4. Configuration is the `sveltekit()` plugin in `vite.config.ts`.
-The production process is adapter-node's handler, started by `server.ts` on Bun 1.4.5.
+The production process is adapter-node's handler, started by `server.ts` on Bun.
 
 - `@unset-sh/brand` tokens, fonts and assets, from the workspace package.
-- `apps/api`'s internal API. Protocol records reach web through it; web does not import `@unset-sh/lexicons`.
-- How the stack runs is in this repository's [deploy/](https://github.com/unset-sh/unset/blob/staging/deploy/README.md). Each environment is a folder under `deploy/environments/<env>/`. The one in the tree is `local`.
+- `apps/api`'s internal API. Protocol records reach web through it; web takes only the crop
+  rules from `@unset-sh/lexicons`.
+- How the stack runs is in this repository's [deploy/](https://github.com/unset-sh/unset/blob/staging/deploy/README.md). Each environment is a folder under `deploy/environments/<env>/`.
 
 The [folder README](https://github.com/unset-sh/unset/blob/staging/apps/web/README.md) has the commands. This section
 is `apps/web/docs/site/` in unset-sh/unset; edit it there.

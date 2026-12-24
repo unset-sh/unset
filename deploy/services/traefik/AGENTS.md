@@ -19,7 +19,7 @@ Use official documentation for the pinned Traefik version; no dedicated Traefik 
 - Trust forwarded headers only when network controls identify the exclusive proxy and it replaces incoming claims. Broad private CIDRs and Docker Desktop loopback relays are not proxy identity.
 - Resolve staging's Pangolin certificate-verification prerequisite before opening traffic; custom SNI alone is insufficient. Follow the [staging routing guide](../../environments/staging/traefik/README.md).
 - Traefik alone makes the request id (`extension/src/github.com/unset-sh/requestid`): a new random UUID on every request, replacing anything a client sent. Keep it first on every public router, and run `go test ./...` in its folder after a change.
-- The optional Docker Desktop host-proxy example is unverified and not portable production guidance. Preserve secure cookies/TLS and the intended host-listener boundary.
+- Preserve secure cookies/TLS and the intended host-listener boundary.
 
 ## Completion checks
 

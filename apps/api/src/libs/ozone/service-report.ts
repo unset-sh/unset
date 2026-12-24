@@ -3,10 +3,12 @@
 // records unset as the reporter; a member's own report goes through their PDS instead (libs/atproto/pds/report.ts).
 import type { ServiceIdentity } from "../atproto/service-identity.ts";
 import type { Fetch } from "../egress/index.ts";
-import { fitComment, type ServiceReportPort, subjectRef } from "../../domains/moderation/report.ts";
+import { fitComment, type ServiceReportPort, subjectRef } from "../../shared/reports/report.ts";
 
 const CREATE_REPORT = "com.atproto.moderation.createReport";
 const AUTH_TTL_S = 60;
+/** Ozone will not take this report. A 401 refuses unset itself and a 429 is about the moment: neither is about it. */
+const REFUSED = new Set([400, 403, 413]);
 
 /** `ServiceReportPort` against Ozone at `origin`, whose service DID is `moderationDid`. */
 export function createServiceReports(options: {
@@ -15,14 +17,14 @@ export function createServiceReports(options: {
   readonly identity: ServiceIdentity;
   readonly fetch: Fetch;
 }): NonNullable<ServiceReportPort> {
-  return async ({ subject, reasonType, comment, automated }) => {
+  return async ({ subject, reasonType, comment, automated, again = false }) => {
     const body = {
       reasonType,
       subject: subjectRef(subject),
       ...(comment === undefined || comment === "" ? {} : { reason: fitComment(comment) }),
       modTool: {
         name: "unset",
-        ...(automated ? { meta: { isAutomated: true } } : {}),
+        ...(automated ? { meta: { isAutomated: true, ...(again ? { sentAgain: true } : {}) } } : {}),
       },
     };
     try {
@@ -41,7 +43,7 @@ export function createServiceReports(options: {
       });
       await response.body?.cancel();
       if (response.ok) return "filed";
-      return response.status >= 500 ? "unavailable" : "refused";
+      return REFUSED.has(response.status) ? "refused" : "unavailable";
     } catch {
       return "unavailable";
     }

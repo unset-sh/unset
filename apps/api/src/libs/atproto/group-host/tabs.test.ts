@@ -1,10 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import { type Did, parseDid } from "../../../domains/identity/index.ts";
-import { CARD_COLLECTION } from "../../../domains/page/public-page.ts";
-import { PAGE_COLLECTION } from "../../../domains/page/visibility.ts";
+import { type Did, parseDid } from "../../../shared/identity/index.ts";
+import { CARD_COLLECTION } from "../../../shared/documents/public-page.ts";
+import { PAGE_COLLECTION } from "../../../shared/documents/visibility.ts";
 import type { PdsCall } from "../pds/repo-record.ts";
 import type { ServiceIdentity } from "../service-identity.ts";
-import { createCommunityTabs, GET_SPACE_BLOB, LIST_RECORDS, tabSpace } from "./tabs.ts";
+import { LIST_RECORDS } from "./space-index.ts";
+import { createCommunityTabs, GET_SPACE_BLOB, tabSpace } from "./tabs.ts";
 
 const HOST = "did:web:groups.unset.test";
 const ME = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;
@@ -21,7 +22,7 @@ const page = { $type: PAGE_COLLECTION, cards: [{ uri: NOTE }] };
 const note = (text: string) => ({ $type: CARD_COLLECTION, content: { $type: "sh.unset.md.defs#document", text } });
 
 /** `ungranted`: the methods the member's sign-in holds no rpc scope for, which their PDS will not sign. */
-function tabs(host: (query: URLSearchParams) => Response, ungranted: readonly string[] = []) {
+function tabs(host: (query: URLSearchParams) => Response | Promise<Response>, ungranted: readonly string[] = []) {
   const asked: { auth: string | null; query: URLSearchParams }[] = [];
   const signed: string[] = [];
   const pdsCall = (async (_ctx, did, op) => {
@@ -39,7 +40,7 @@ function tabs(host: (query: URLSearchParams) => Response, ungranted: readonly st
         },
       },
     };
-    const value = await op(agent as never);
+    const value = await op(agent as never, undefined as never);
     return refused ? { kind: "scope_missing" } : { kind: "ok", value };
   }) as PdsCall;
   const identity = {
@@ -95,6 +96,18 @@ describe("a community's tabs", () => {
     expect(asked[0]?.query.get("space")).toBe(`at:space/${GROUP}/sh.unset.community/members`);
   });
 
+  test.each([
+    ["taken off the community", { error: "NotAuthorized" }, 401, "forbidden"],
+    ["left without an answer", {}, 502, "host_unreachable"],
+  ] as const)("a member %s between the page and its cards gets neither", async (_how, body, status, failure) => {
+    const { read } = tabs((query) =>
+      query.get("collection") === PAGE_COLLECTION
+        ? Response.json({ records: [inSpace("members", GROUP, PAGE_COLLECTION, "self", page)] })
+        : Response.json(body, { status }),
+    );
+    expect(await read(GROUP, { tab: "members", member: ME })).toEqual({ ok: false, failure });
+  });
+
   test("a tab whose space was never made is empty, and a host that is down is unreachable", async () => {
     expect(
       await tabs(() => Response.json({ error: "NotFound" }, { status: 400 })).read(GROUP, { tab: "public" }),
@@ -105,6 +118,57 @@ describe("a community's tabs", () => {
     });
   });
 
+  test("the page and the cards are asked for side by side, and neither is shown without the other", async () => {
+    const both = Promise.withResolvers<void>();
+    const answers = (failing?: string) => async (query: URLSearchParams) => {
+      const collection = query.get("collection");
+      if (collection === CARD_COLLECTION) both.resolve();
+      // The page is answered only once the cards are asked for too.
+      else await both.promise;
+      if (collection === failing) return new Response("", { status: 503 });
+      const [rkey, value] = collection === PAGE_COLLECTION ? ["self", page] : ["3jzfcijpj2z2a", note("Welcome.")];
+      return Response.json({ records: [inSpace("public", GROUP, collection ?? "", rkey, value)] });
+    };
+    expect(await tabs(answers()).read(GROUP, { tab: "public" })).toMatchObject({
+      ok: true,
+      value: [{ text: "Welcome." }],
+    });
+    for (const failing of [PAGE_COLLECTION, CARD_COLLECTION])
+      expect(await tabs(answers(failing)).read(GROUP, { tab: "public" })).toEqual({
+        ok: false,
+        failure: "host_unreachable",
+      });
+  });
+
+  test.each([
+    ["a later page of its first list", (query: URLSearchParams) => query.has("cursor")],
+    ["a list after its first", (query: URLSearchParams) => query.get("collection") === CARD_COLLECTION],
+  ])("a space that goes at %s fails the tab, and is not an empty one", async (_when, gone) => {
+    const { read } = tabs((query) =>
+      gone(query)
+        ? Response.json({ error: "NotFound" }, { status: 400 })
+        : Response.json({
+            records: [inSpace("public", GROUP, PAGE_COLLECTION, "self", page)],
+            ...(gone(new URLSearchParams("cursor=next")) ? { cursor: "next" } : {}),
+          }),
+    );
+    expect(await read(GROUP, { tab: "public" })).toEqual({ ok: false, failure: "failed" });
+  });
+
+  test("a list the host never ends fails the tab: it is not shown, or saved over, as if that were all", async () => {
+    let page_ = 0;
+    const { read } = tabs((query) => {
+      const collection = query.get("collection") ?? "";
+      if (collection === PAGE_COLLECTION)
+        return Response.json({ records: [inSpace("public", GROUP, PAGE_COLLECTION, "self", page)] });
+      page_ += 1;
+      const records = [inSpace("public", GROUP, collection, "3jzfcijpj2z2a", note("Welcome."))];
+      return Response.json({ records, cursor: `page-${page_}` });
+    });
+    expect(await read(GROUP, { tab: "public" })).toEqual({ ok: false, failure: "failed" });
+    expect(page_).toBeGreaterThan(1);
+  });
+
   test("Members asks a member signed in before unset read tab pictures to sign in again", async () => {
     const empty = () => Response.json({ records: [] });
     expect(await tabs(empty, [GET_SPACE_BLOB]).read(GROUP, { tab: "members", member: ME })).toEqual({
@@ -113,5 +177,35 @@ describe("a community's tabs", () => {
     });
     expect(await tabs(empty).read(GROUP, { tab: "members", member: ME })).toEqual({ ok: true, value: [] });
     expect(await tabs(empty, [GET_SPACE_BLOB]).read(GROUP, { tab: "public" })).toEqual({ ok: true, value: [] });
+  });
+
+  /** A tab's page as another app wrote it, with one card named `level`, beside one that names none. */
+  const written = (more: object, entry: object) => (query: URLSearchParams) => {
+    const other = `at://${GROUP}/${CARD_COLLECTION}/3jzfcijpj2z2b`;
+    const stored = { ...page, ...more, cards: [{ uri: NOTE, ...entry }, { uri: other }] };
+    const records =
+      query.get("collection") === PAGE_COLLECTION
+        ? [inSpace("public", GROUP, PAGE_COLLECTION, "self", stored)]
+        : [
+            inSpace("public", GROUP, CARD_COLLECTION, "3jzfcijpj2z2a", note("Marked.")),
+            inSpace("public", GROUP, CARD_COLLECTION, "3jzfcijpj2z2b", note("Plain.")),
+          ];
+    return Response.json({ records });
+  };
+  const shown = async (host: Parameters<typeof tabs>[0]) => {
+    const read = await tabs(host).read(GROUP, { tab: "public" });
+    return read.ok ? read.value.map((card) => card.kind === "text" && card.text) : read.failure;
+  };
+
+  test.each(["only-me", "followers", "a-level-of-tomorrow", 7])(
+    "a card another app marked %p is not shown, and a page marked so shows none",
+    async (visibility) => {
+      expect(await shown(written({}, { visibility }))).toEqual(["Plain."]);
+      expect(await shown(written({ visibility }, {}))).toEqual([]);
+    },
+  );
+
+  test("a card and a page marked public are shown", async () => {
+    expect(await shown(written({ visibility: "public" }, { visibility: "public" }))).toEqual(["Marked.", "Plain."]);
   });
 });

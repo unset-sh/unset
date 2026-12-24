@@ -1,0 +1,70 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "81d27fd2-8147-4659-94bf-65b479fdb786",
+  "prevIds": [
+    "0bc6a104-996e-45fa-80b5-aa2dd47ad855"
+  ],
+  "footprints": [
+    {
+      "statementType": "create_table",
+      "statementTarget": [
+        "table",
+        "app",
+        "plugin_restore"
+      ],
+      "writes": [
+        "s|tbl|app.plugin_restore",
+        "n|tbl|app.plugin_restore",
+        "e|tbl|app.plugin_restore",
+        "n|rel|app.plugin_restore",
+        "n|type|app.plugin_restore",
+        "n|rel|app.plugin_restore_pkey"
+      ],
+      "reads": [
+        "n|sch|app"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "name": "plugin_restore",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "plugin_restore",
+        "name": "at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "plugin_restore",
+        "name": "plugin_restore_pkey",
+        "columns": [
+          "at"
+        ],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    }
+  ]
+}

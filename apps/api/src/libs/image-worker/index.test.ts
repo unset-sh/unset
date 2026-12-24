@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { MAX_WEBP_BYTES } from "../../domains/image/upload.ts";
+import { LARGEST_PICTURE_BYTES } from "@unset-sh/server-kit";
 import { createImageConverter } from "./index.ts";
 
 const webp = new Uint8Array([...new TextEncoder().encode("RIFF"), 4, 0, 0, 0, ...new TextEncoder().encode("WEBP")]);
@@ -25,8 +25,33 @@ describe("image worker client", () => {
       new Response(webp, { headers: { "image-width": "640", "image-height": "480", ...hashed } }),
       (given) => (init = given),
     );
-    expect(result).toEqual({ ok: true, image: { webp, width: 640, height: 480 }, pdq: { hash: HASH, quality: 87 } });
+    expect(result).toEqual({ ok: true, image: { webp, width: 640, height: 480 }, pdqs: [{ hash: HASH, quality: 87 }] });
     expect((init as RequestInit & { tls?: unknown }).tls).toEqual({ cert: "C", key: "K", ca: "A" });
+  });
+
+  test("a_picture_with_transparency_has_four_hashes_each_with_its_quality", async () => {
+    const sized = { "image-width": "1", "image-height": "1" };
+    const other = "cd".repeat(32);
+    const ask = (hashes: string, qualities: string) =>
+      convert(new Response(webp, { headers: { ...sized, "picture-pdq": hashes, "picture-pdq-quality": qualities } }));
+    expect(await ask(`${HASH} ${other} ${HASH} ${other}`, "0 87 100 50")).toMatchObject({
+      pdqs: [
+        { hash: HASH, quality: 0 },
+        { hash: other, quality: 87 },
+        { hash: HASH, quality: 100 },
+        { hash: other, quality: 50 },
+      ],
+    });
+    for (const [hashes, qualities] of [
+      [`${HASH} ${other}`, "87"],
+      [HASH, "87 1"],
+      [`${HASH} `, "87 1"],
+      // Without one of the four, nobody would know how the picture looks on that background.
+      [`${HASH} ${other} ${HASH}`, "1 1 1"],
+      [Array.from({ length: 5 }, () => HASH).join(" "), "1 1 1 1 1"],
+    ] as const) {
+      expect(await ask(hashes, qualities)).toEqual({ ok: false, code: "unavailable" });
+    }
   });
 
   test("the_worker_refusals_map_to_codes", async () => {
@@ -69,7 +94,7 @@ describe("image worker client", () => {
     });
     const sized = { "image-width": "1", "image-height": "1", ...hashed };
     expect(await convert(new Response(endless, { headers: sized }))).toEqual({ ok: false, code: "unavailable" });
-    expect(pulled * 64 * 1024).toBeLessThan(MAX_WEBP_BYTES + 2 * 64 * 1024);
+    expect(pulled * 64 * 1024).toBeLessThan(LARGEST_PICTURE_BYTES + 2 * 64 * 1024);
   });
 
   test("a_worker_that_cannot_be_reached_is_unavailable", async () => {

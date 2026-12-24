@@ -112,6 +112,48 @@ test("finds the app images", () => {
   expect(apps).toContain("chat-server-policy");
 });
 
+describe("the Bun version", () => {
+  /** Every Bun image `text` names, pinned or not; the image's Docker Hub page is a link, not an image. */
+  const bunImages = (text: string) => text.match(/(?<!hub\.docker\.com\/r\/)\boven\/bun\b[\w.:@-]*/g) ?? [];
+  // Prose, the package lists of Renovate and the advisory check, the runner's test of a refused image, and this file's
+  // own patterns run nothing.
+  const elsewhere = [
+    ".agents/vendor",
+    "*.md",
+    ".github/renovate.json",
+    "scripts/repository-advisories.json",
+    "apps/plugin-runner/src/sandbox.test.ts",
+    "scripts/dockerfiles.test.ts",
+  ];
+  const files = Bun.spawnSync(["git", "grep", "-lF", "oven/bun", "--", ".", ...elsewhere.map((path) => `:!${path}`)], {
+    cwd: ROOT,
+  })
+    .stdout.toString()
+    .split("\n")
+    .filter((line) => line !== "");
+
+  test("is .bun-version's in every image the repository names, with one digest per variant", () => {
+    const images = files.flatMap((file) => bunImages(readFileSync(join(ROOT, file), "utf8")));
+    const pin = new RegExp(`^oven/bun:${RegExp.escape(bunVersion)}-(distroless|slim)@sha256:[0-9a-f]{64}$`);
+    expect(images.filter((image) => !pin.test(image))).toEqual([]);
+    const variants = ["distroless", "slim"].map((variant) => `oven/bun:${bunVersion}-${variant}`);
+    expect([...new Set(images)].map((image) => image.split("@")[0]).sort()).toEqual(variants);
+  });
+
+  test("is looked for in images without a digest or tag too", () => {
+    const pinned = `oven/bun:1.5.0-slim@sha256:${"0".repeat(64)}`;
+    const text = `# https://hub.docker.com/r/oven/bun\nFROM ${pinned} AS deps\nimage: "oven/bun:1.5.0-slim"\nFROM oven/bun\n`;
+    expect(bunImages(text)).toEqual([pinned, "oven/bun:1.5.0-slim", "oven/bun"]);
+  });
+
+  test("is the one @types/bun describes", () => {
+    const { workspaces } = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")) as {
+      workspaces: { catalog: Record<string, string> };
+    };
+    expect(workspaces.catalog["@types/bun"]).toBe(bunVersion);
+  });
+});
+
 describe.each(apps)("apps/%s/Dockerfile", (app) => {
   const dir = join(ROOT, "apps", app);
   const instructions = instructionsOf(readFileSync(join(dir, "Dockerfile"), "utf8"));
@@ -176,6 +218,54 @@ describe.each(installing)("apps/%s/Dockerfile's frozen install", (app) => {
   });
 });
 
+test("the API's image takes no peer packages, which would bring test runners and build tools", () => {
+  const dockerfile = readFileSync(join(ROOT, "apps/api/Dockerfile"), "utf8");
+  const installs = dockerfile.split("\n").filter((line) => /^RUN bun install .*--filter @unset-sh\/api$/.test(line));
+  expect(installs).toHaveLength(1);
+  expect(installs[0]).toContain("--production --omit=peer ");
+});
+
+// Elysia, for one, goes on without exact-mirror and only warns, so a missing peer would not stop the server.
+test("the API installs every peer its packages cannot do without", () => {
+  type Needs = Record<"dependencies" | "peerDependencies", Record<string, string> | undefined>;
+  type Entry = Needs & { optionalPeers?: string[] };
+  const lock = Bun.JSONC.parse(readFileSync(join(ROOT, "bun.lock"), "utf8")) as {
+    workspaces: Record<string, Needs & { name: string }>;
+    packages: Record<string, [string, string?, Entry?]>;
+  };
+  const workspaces = new Map(Object.values(lock.workspaces).map((workspace) => [workspace.name, workspace]));
+  const installed = new Set<string>();
+  const peers = new Set<string>();
+  const add = (name: string) => {
+    if (installed.has(name)) return;
+    installed.add(name);
+    const entry: Entry | undefined = workspaces.get(name) ?? lock.packages[name]?.[2];
+    for (const needed of Object.keys(entry?.dependencies ?? {})) add(needed);
+    for (const peer of Object.keys(entry?.peerDependencies ?? {})) {
+      if (!entry?.optionalPeers?.includes(peer)) peers.add(peer);
+    }
+  };
+  add("@unset-sh/api");
+  expect(peers).toContain("typebox");
+  // Types alone, which nothing reads at run time.
+  expect([...peers].filter((peer) => !installed.has(peer))).toEqual(["openapi-types"]);
+});
+
+/** Every test, check run by hand, fake, fixture and helper of theirs, by the names they follow. */
+const testFiles = ["apps", "packages"]
+  .flatMap((folder) => [...new Bun.Glob(`${folder}/*/src/**/*.ts`).scanSync({ cwd: ROOT, dot: true })])
+  .filter((path) => /(\.(test|check|fake|fixture)|-fixtures)\.ts$|\/(test|fake)-[^/]*\.ts$/.test(path));
+
+test.each(installing)("%s's build context holds no test, check, fake or fixture", (app) => {
+  const ignore = readFileSync(join(ROOT, "apps", app, "Dockerfile.dockerignore"), "utf8")
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => line !== "" && !line.startsWith("#"));
+  expect(testFiles).toContain("packages/server-kit/src/test-net.ts");
+  expect(testFiles.filter((path) => inContext(ignore, path))).toEqual([]);
+  expect(inContext(ignore, "packages/server-kit/src/load.ts")).toBe(true);
+});
+
 /** Every file or folder brand's build reads (packages/brand/scripts/build.mjs): its sources, and each hashed input. */
 const brandInputs = (() => {
   const brand = join(ROOT, "packages", "brand");
@@ -202,7 +292,7 @@ const brandBuilders = apps
   .sort();
 
 test("finds the images that build brand", () => {
-  expect(brandBuilders).toEqual(["api", "chat-door", "web"]);
+  expect(brandBuilders).toEqual(["chat-door", "web"]);
   expect(brandInputs.length).toBeGreaterThan(6);
 });
 

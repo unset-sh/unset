@@ -38,13 +38,15 @@ export const actions = {
       const done = await services().accounts.report(member.token, subject, reason, words, locals.deadline);
       if (!done.ok) {
         const code = refusalCode(done, cookies);
-        return fail(ERROR_CODES[code].status, { error: messageOf(code) });
+        return fail(ERROR_CODES[code].status, { error: messageOf(code), refused: code === "report.refused" });
       }
       return { reported: true, childSafety: reason === "child_safety" };
     }
     const address = typeof contact === "string" ? contact.trim() : "";
     if (address !== "" && (address.length > MAX_CONTACT || !EMAIL.test(address)))
       return fail(400, { error: "Enter an email address like you@example.com, or leave it empty." });
+    if (!(await services().limiter.consume("visitorReport", { ip: locals.clientIp })).ok)
+      return fail(429, { error: messageOf("http.rate_limited") });
     const done = await services().accounts.visitorReport(
       {
         subject,
@@ -56,7 +58,7 @@ export const actions = {
     );
     if (!done.ok) {
       const code = refusalCode(done, cookies);
-      return fail(ERROR_CODES[code].status, { error: messageOf(code) });
+      return fail(ERROR_CODES[code].status, { error: messageOf(code), refused: code === "report.refused" });
     }
     return { reported: true, childSafety: reason === "child_safety" };
   },

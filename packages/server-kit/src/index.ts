@@ -52,14 +52,18 @@ export {
   requestIdOf,
   withRequestId,
 } from "./request-id.ts";
+export { LARGEST_PICTURE_BYTES } from "./picture-size.ts";
 export { onProcessEvents, type ProcessLog, type ProcessOptions, type Stop } from "./process.ts";
 export { scrub } from "./scrub.ts";
 export {
+  NO_BODY_BYTES,
+  askProbe,
   CERT_WARN_DAYS,
   certificateDaysLeft,
   type Heartbeat,
   heartbeat,
+  type ProbeAnswer,
   probeAnswer,
   watchCertificate,
 } from "./probe.ts";
-export { BodyTooLargeError, type Message, readCapped, untilAbort } from "./read-capped.ts";
+export { BodyTooLargeError, MAX_REQUEST_BODY_BYTES, type Message, readCapped, untilAbort } from "./read-capped.ts";

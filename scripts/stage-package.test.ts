@@ -31,6 +31,12 @@ test("a package without publishConfig.exports is refused", () => {
   expect(() => stagedManifest({ name: "@unset-sh/x" })).toThrow("publishConfig.exports");
 });
 
+test("a dependency from the catalog is named by the catalog's version, and one the catalog lacks is refused", () => {
+  const manifest = { dependencies: { shared: "catalog:" }, publishConfig: { exports: {} } };
+  expect(stagedManifest(manifest, new Map(), { shared: "1.2.3" })).toMatchObject({ dependencies: { shared: "1.2.3" } });
+  expect(() => stagedManifest(manifest)).toThrow("not in the catalog");
+});
+
 test("a workspace dependency with no sibling is refused", () => {
   expect(() =>
     stagedManifest({ dependencies: { "@unset-sh/z": "workspace:*" }, publishConfig: { exports: {} } }),

@@ -261,6 +261,12 @@ html.style-vega[data-recipes="true"] [data-sonner-toast][data-styled="true"] [da
  [data-recipes="true"] [data-card-board][data-editing] [data-board-actions] {opacity:1;pointer-events:auto}
  [data-recipes="true"] [data-board-handle]:not([data-corner="se"]) {display:none!important}
 }
+/* What stands in a card's top-end corner keeps clear of the actions button: code's copy button, and on touch the first row of link icons. */
+[data-recipes="true"] [data-card-board][data-editing] [data-code-header] {padding-inline-end:2.75rem}
+@media(pointer:coarse) {
+ [data-recipes="true"] [data-card-board][data-editing] [data-code-header] {padding-inline-end:3.25rem}
+ [data-recipes="true"] [data-card-board][data-editing] [data-slot="card-content"]:first-child > [data-link-icons] {margin-block-start:.5rem}
+}
 /* The add tile (data-board-add), last in the grid: a dashed outline filling its cell. The consumer sets its span. */
 [data-recipes="true"] [data-board-add] {display:flex;align-items:center;justify-content:center;gap:.5rem;width:100%;height:100%;min-height:var(--target-large);border:2px dashed var(--line-strong);border-radius:var(--radius-xl);background:transparent;color:var(--foreground);font-weight:var(--font-weight-semibold)}
 [data-recipes="true"] [data-board-add]:hover {border-color:var(--foreground);background:var(--interaction-surface)}
@@ -304,8 +310,8 @@ html.style-vega[data-recipes="true"] [data-sonner-toast][data-styled="true"] [da
 [data-generated-avatar] [data-part="accent"] {fill:var(--link)}
 [data-generated-avatar][data-corner="small"] {border-radius:3px}
 [data-generated-avatar][data-corner="large"] {border-radius:var(--radius-xl)}
-[data-generated-avatar] [data-variant="circle"], .rounded-full > [data-generated-avatar] [data-variant="square"] {display:none}
-.rounded-full > [data-generated-avatar] {border-radius:50%} .rounded-full > [data-generated-avatar] [data-variant="circle"] {display:inline}
+[data-generated-avatar] [data-variant="circle"], :is(.rounded-full,.rounded-full > [data-avatar]) > [data-generated-avatar] [data-variant="square"] {display:none}
+:is(.rounded-full,.rounded-full > [data-avatar]) > [data-generated-avatar] {border-radius:50%} :is(.rounded-full,.rounded-full > [data-avatar]) > [data-generated-avatar] [data-variant="circle"] {display:inline}
 /* Forced colours: the ground and glyphs take system colours, whatever the ink (hence the [data-ink] selector). */
 @media(forced-colors:active){[data-generated-avatar]:is([data-ink],:not([data-ink])) {background:Canvas;fill:CanvasText} [data-generated-avatar] [data-part] {fill:GrayText}}
 
@@ -352,6 +358,9 @@ html.style-vega[data-recipes="true"] [data-sonner-toast][data-styled="true"] [da
 [data-recipes="true"] [data-picture] > [data-caption] {position:absolute;inset-inline:.375rem;inset-block-end:.375rem;display:grid;font-size:.6875rem;line-height:1rem;text-align:center;color:var(--muted-foreground)}
 [data-recipes="true"] [data-picture] > [data-caption] > * {overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 [data-recipes="true"] [data-picture]:has(> [data-caption]) > svg {margin-block-end:1.5rem}
+/* Above the carousel's controls, where a card one row tall has no room for the icon too. */
+[data-recipes="true"] [data-pictures]:has(> [data-carousel-controls]) [data-picture] > [data-caption] {inset-block-end:3.6rem}
+[data-recipes="true"] [data-pictures]:has(> [data-carousel-controls]) [data-picture]:has(> [data-caption]) > svg {display:none}
 [data-recipes="true"] [data-pictures][data-layout="edit"] [data-role="missing-alt"] {inset-inline-start:.25rem;inset-block-start:.25rem;max-width:calc(100% - .5rem);padding:0 .3rem;font-size:.625rem;line-height:1rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 [data-recipes="true"] [data-pictures][data-layout="edit"] > [data-role="add-item"] {flex-direction:column;gap:.25rem;min-height:0;padding:.5rem;font-size:.75rem;line-height:1rem;text-align:center;overflow:hidden;overflow-wrap:anywhere}
 /* A picture field in an item's form: its current picture is one row (data-picture-now) of tile, description and Remove. */
@@ -363,20 +372,27 @@ html.style-vega[data-recipes="true"] [data-sonner-toast][data-styled="true"] [da
 [data-recipes="true"] [data-picture-now] > :nth-child(2):has(> span) {display:grid}
 [data-recipes="true"] [data-picture-now] > :nth-child(2) > span {overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 [data-recipes="true"] [data-more] {background:var(--foreground);color:var(--background);font-weight:var(--font-weight-bold);font-size:1.25rem;font-variant-numeric:tabular-nums}
-[data-recipes="true"] [data-carousel-controls] {position:absolute;inset:auto .6rem .6rem;display:flex;align-items:center;justify-content:space-between;gap:.4rem;pointer-events:none}
+/* The controls stop short of the card's bottom-end corner, where a round button or the editor's resize corner reaches
+   in by its own size less the .5rem it hangs over the edge; a card too narrow for one row puts the count above. */
+[data-recipes="true"] [data-carousel-controls] {position:absolute;inset:auto calc(var(--control-height-small) - .25rem) .6rem .6rem;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.4rem;pointer-events:none}
+@media(pointer:coarse) {[data-recipes="true"] [data-carousel-controls] {inset-inline-end:calc(var(--target-large) - .25rem)}}
 [data-recipes="true"] [data-carousel-controls] > * {pointer-events:auto}
-[data-recipes="true"] [data-carousel-controls] [data-slot="button"] {background:var(--background)}
+/* An outline button here lies on a picture of any colour, so it brings the page's ground and the 3:1 control edge. */
+[data-recipes="true"] [data-carousel-controls] .cn-button.cn-button-variant-outline.cn-button-variant-outline {background-color:var(--background);border-color:var(--input)}
+[data-recipes="true"] [data-carousel-controls] .cn-button.cn-button-variant-outline.cn-button-variant-outline:hover {background-color:var(--accent)}
 [data-recipes="true"] [data-carousel-arrows] {display:flex;gap:.25rem}
 [data-recipes="true"] [data-carousel-count] {font:var(--font-weight-medium) .75rem var(--font-mono);font-variant-numeric:tabular-nums;background:var(--background);color:var(--foreground);padding:.25rem .5rem;border-radius:var(--radius-sm)}
 /* Links: data-link-list rows (icon, label, data-arrow) or data-link-icons icon-only tiles; in the editor items may be buttons. */
-[data-recipes="true"] [data-link-list] {list-style:none;margin:0;padding:0;display:flex;flex-direction:column;flex:1;min-height:0;overflow:auto}
+[data-recipes="true"] [data-link-list] {container-type:inline-size;list-style:none;margin:0;padding:0;display:flex;flex-direction:column;flex:1;min-height:0;overflow:auto}
 [data-recipes="true"] [data-link-list] :is(a,button) {display:flex;align-items:center;gap:.7rem;min-height:2.75rem;padding:.55rem .25rem;border-bottom:1px solid var(--line);color:var(--foreground);text-decoration:none;font-size:.95rem}
-/* A long label ends in an ellipsis, and the icon and arrow keep their size. */
-[data-recipes="true"] [data-link-list] :is(a,button) > span {min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* A long label wraps, and the icon and arrow keep their size. */
+[data-recipes="true"] [data-link-list] :is(a,button) > span {min-width:0;overflow-wrap:break-word}
 [data-recipes="true"] [data-link-list] :is(a,button) > svg {flex-shrink:0}
 [data-recipes="true"] [data-link-list] li:last-child :is(a,button) {border-bottom:0}
 [data-recipes="true"] [data-link-list] :is(a,button):hover span {text-decoration:underline;text-underline-offset:3px}
 [data-recipes="true"] [data-link-list] [data-arrow] {margin-left:auto;color:var(--muted-foreground)}
+/* In a card one column wide the label takes the arrow's room, so ordinary words fit whole. */
+@container (width < 11rem) {[data-recipes="true"] [data-link-list] [data-arrow] {display:none}}
 [data-recipes="true"] [data-link-icons] {list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.5rem;align-content:start}
 [data-recipes="true"] [data-link-icons] :is(a,button) {display:grid;place-items:center;height:2.75rem;border:1px solid var(--line);border-radius:var(--radius-sm);background:var(--surface-raised);color:var(--foreground)}
 [data-recipes="true"] [data-link-icons] :is(a,button):hover {border-color:var(--line-strong)}

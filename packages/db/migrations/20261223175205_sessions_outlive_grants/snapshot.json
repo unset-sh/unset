@@ -1,0 +1,36 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "65c1a284-3cd9-4325-b6ae-d1182d9dc365",
+  "prevIds": [
+    "298981ba-8960-4ad1-8a7a-3900beb8d477"
+  ],
+  "footprints": [
+    {
+      "statementType": "drop_fk",
+      "statementTarget": [
+        "table",
+        "auth",
+        "session"
+      ],
+      "writes": [
+        "s|fk|auth.session.session_did_fkey",
+        "n|fk|auth.session.session_did_fkey",
+        "e|fk|auth.session.session_did_fkey",
+        "n|con|auth.session.session_did_fkey"
+      ],
+      "reads": [
+        "n|tbl|auth.session",
+        "n|sch|auth",
+        "e|col|auth.session.did"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "drop",
+      "key": "fks\u0000[\"auth\",\"session\",\"session_did_fkey\"]"
+    }
+  ]
+}

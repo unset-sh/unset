@@ -1,7 +1,9 @@
+import { only } from "#lib/server/only.ts";
 import { fail } from "@sveltejs/kit";
-import { AppError, ERROR_CODES } from "#lib/errors/index.ts";
+import { ERROR_CODES, isUnanswered, messageOf } from "#lib/errors/index.ts";
 import { searchSourceOverrides } from "#lib/search-sources.ts";
 import { isSearchCategory } from "#lib/search.ts";
+import type { Preferences } from "#lib/server/accounts/index.ts";
 import { services } from "#lib/server/compose.ts";
 import { memberOf, refusalCode } from "#lib/server/route.ts";
 import { filtersOf, searchCapabilities, searchPreferences, searchPreferencesMessage } from "#lib/server/search.ts";
@@ -12,11 +14,58 @@ export const load: PageServerLoad = async ({ locals, cookies }) => {
   const member = memberOf(locals);
   const preferences = await searchPreferences(member, locals.deadline, cookies);
   if (!preferences.ok) return { preferences: null, capabilities: null };
+  const saved = only(
+    preferences.preferences,
+    "searchCategory",
+    "searchLanguage",
+    "searchFreshness",
+    "searchSafeSearch",
+    "searchEnabledEngines",
+    "searchDisabledEngines",
+  );
   const capabilities = await searchCapabilities(member, locals.deadline, cookies);
-  if (!capabilities.ok || capabilities.categories.length === 0)
-    return { preferences: preferences.preferences, capabilities: null };
-  return { preferences: preferences.preferences, capabilities };
+  if (!capabilities.ok || capabilities.categories.length === 0) return { preferences: saved, capabilities: null };
+  return { preferences: saved, capabilities };
 };
+
+type SearchPreferences = Pick<
+  Preferences,
+  | "searchCategory"
+  | "searchLanguage"
+  | "searchFreshness"
+  | "searchSafeSearch"
+  | "searchEnabledEngines"
+  | "searchDisabledEngines"
+>;
+
+/** The defaults the page showed, from its hidden fields; null when one is missing. The API checks each value. */
+function shownIn(form: FormData): SearchPreferences | null {
+  const [category, language, freshness, safeSearch] = ["category", "language", "freshness", "safeSearch"].map((name) =>
+    single(form, `${name}Was`),
+  );
+  if (!category || !language || !freshness || !safeSearch) return null;
+  const names = (field: string) => form.getAll(field).filter((value): value is string => typeof value === "string");
+  return {
+    searchCategory: category as SearchPreferences["searchCategory"],
+    searchLanguage: language,
+    searchFreshness: freshness as SearchPreferences["searchFreshness"],
+    searchSafeSearch: Number(safeSearch) as SearchPreferences["searchSafeSearch"],
+    searchEnabledEngines: names("enabledEnginesWas"),
+    searchDisabledEngines: names("disabledEnginesWas"),
+  };
+}
+
+const sameNames = (one: unknown, other: unknown) =>
+  JSON.stringify(Array.isArray(one) ? one.toSorted() : one) ===
+  JSON.stringify(Array.isArray(other) ? other.toSorted() : other);
+
+/** Only what differs from what the page showed, and what it showed for that. */
+function changedFrom(shown: SearchPreferences, asked: SearchPreferences) {
+  const keys = (Object.keys(asked) as (keyof SearchPreferences)[]).filter((key) => !sameNames(asked[key], shown[key]));
+  return keys.length === 0 ? null : { ...only(asked, ...keys), was: only(shown, ...keys) };
+}
+
+const STALE_PAGE = "Your search settings could not be read. Reload settings and try again.";
 
 export const actions = {
   save: async ({ request, locals, cookies }) => {
@@ -35,12 +84,11 @@ export const actions = {
       return fail(503, { values, error: "Search options could not be loaded. Your edits are kept; try again." });
     if (!isSearchCategory(values.category) || !capabilities.categories.includes(values.category))
       return fail(400, { values, error: "Choose an available category." });
-    const previous = await searchPreferences(member, locals.deadline, cookies);
-    if (!previous.ok) return fail(503, { values, error: searchPreferencesMessage(previous.code) });
-    const unavailable = [
-      ...previous.preferences.searchEnabledEngines,
-      ...previous.preferences.searchDisabledEngines,
-    ].filter((name) => !capabilities.engines.some((engine) => engine.name === name && engine.available));
+    const shown = shownIn(form);
+    if (shown === null) return fail(400, { values, error: STALE_PAGE });
+    const unavailable = [...shown.searchEnabledEngines, ...shown.searchDisabledEngines].filter(
+      (name) => !capabilities.engines.some((engine) => engine.name === name && engine.available),
+    );
     if (
       single(form, "sourcesPresent") !== "1" ||
       values.enabledSources.length > 500 ||
@@ -58,12 +106,7 @@ export const actions = {
         values,
         error: "Choose sources from the current catalog. Reload settings if the catalog has changed.",
       });
-    const sourceOverrides = searchSourceOverrides(
-      capabilities,
-      values.enabledSources,
-      previous.preferences,
-      values.removeUnavailable,
-    );
+    const sourceOverrides = searchSourceOverrides(capabilities, values.enabledSources, shown, values.removeUnavailable);
     const url = new URL("https://unset.invalid");
     url.search = new URLSearchParams({
       category: values.category,
@@ -83,18 +126,16 @@ export const actions = {
     // Keeping a category intentionally off is valid; its next search has a recoverable no-sources state.
     const parsed = filtersOf(url, capabilities, selectedForCategory.length ? values.category : undefined);
     if (!parsed.ok) return fail(400, { values, error: parsed.message });
+    const edit = changedFrom(shown, {
+      searchCategory: values.category,
+      searchLanguage: parsed.filters.language,
+      searchFreshness: parsed.filters.freshness,
+      searchSafeSearch: parsed.filters.safeSearch,
+      ...sourceOverrides,
+    });
+    if (edit === null) return { saved: true };
     try {
-      const saved = await services().accounts.setPreferences(
-        member.token,
-        {
-          searchCategory: values.category,
-          searchLanguage: parsed.filters.language,
-          searchFreshness: parsed.filters.freshness,
-          searchSafeSearch: parsed.filters.safeSearch,
-          ...sourceOverrides,
-        },
-        locals.deadline,
-      );
+      const saved = await services().accounts.setPreferences(member.token, edit, locals.deadline);
       if (!saved.ok)
         return fail(ERROR_CODES[saved.code].status, {
           values,
@@ -102,7 +143,8 @@ export const actions = {
         });
       return { saved: true };
     } catch (cause) {
-      if (!(cause instanceof AppError) || cause.code !== "service.unavailable") throw cause;
+      if (!isUnanswered(cause)) throw cause;
+      if (cause.code === "http.outcome_unknown") return fail(503, { values, error: messageOf(cause.code) });
       return fail(503, { values, error: "Your search settings could not be saved. Your edits are kept; try again." });
     }
   },
@@ -117,16 +159,21 @@ export const actions = {
       enabledSources: form.getAll("enabledSources").filter((value): value is string => typeof value === "string"),
       removeUnavailable: form.getAll("removeUnavailable").filter((value): value is string => typeof value === "string"),
     };
+    const was = shownIn(form);
+    if (was === null) return fail(400, { values, error: STALE_PAGE });
     try {
       const saved = await services().accounts.setPreferences(
         member.token,
         {
-          searchCategory: "web",
-          searchLanguage: "default",
-          searchFreshness: "anytime",
-          searchSafeSearch: 1,
-          searchEnabledEngines: [],
-          searchDisabledEngines: [],
+          reset: [
+            "searchCategory",
+            "searchLanguage",
+            "searchFreshness",
+            "searchSafeSearch",
+            "searchEnabledEngines",
+            "searchDisabledEngines",
+          ],
+          was,
         },
         locals.deadline,
       );
@@ -137,7 +184,8 @@ export const actions = {
         });
       return { restored: true };
     } catch (cause) {
-      if (!(cause instanceof AppError) || cause.code !== "service.unavailable") throw cause;
+      if (!isUnanswered(cause)) throw cause;
+      if (cause.code === "http.outcome_unknown") return fail(503, { values, error: messageOf(cause.code) });
       return fail(503, {
         values,
         error: "Your search defaults could not be restored. Your edits are kept; try again.",

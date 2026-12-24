@@ -1,9 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { type Did, parseDid } from "../../domains/identity/index.ts";
-import { DEFAULT_STYLE } from "../../domains/profile/style.ts";
-import { internalApi } from "../../server/http/internal-api.ts";
-import { testDeps } from "../../server/http/test-deps/index.ts";
-import { PICTURE, requestBody, problemOf } from "../../server/http/test-deps/requests.ts";
+import { type Did, parseDid } from "../../shared/identity/index.ts";
+import { pictureRow } from "../../shared/documents/narrowing.ts";
+import { DEFAULT_STYLE } from "../../shared/documents/style.ts";
+import { internalApi } from "../../app.ts";
+import { testDeps } from "../../app-tests/test-deps/index.ts";
+import { PICTURE, requestBody, problemOf } from "../../app-tests/test-deps/requests.ts";
 
 describe("a picture upload", () => {
   const ME = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;
@@ -46,17 +47,21 @@ describe("a picture upload", () => {
     expect(seen).toEqual([{ did: ME, bytes: [...PICTURE] }]);
   });
 
-  test("a_new_member_past_today_s_uploads_is_refused_before_reading_and_a_busy_worker_gives_the_upload_back", async () => {
+  test("a_new_member_past_today_s_uploads_is_refused_before_reading_and_an_upload_that_made_no_draft_gives_back_what_it_was_charged", async () => {
     const refunded: string[] = [];
-    const app = (answer: "ok" | "limited" | "unavailable", code?: "busy" | "refused") =>
+    let spentFor: Date | undefined;
+    const app = (
+      answer: "charged" | "ok" | "limited" | "unavailable",
+      code?: "busy" | "refused" | "too_many" | "unavailable",
+    ) =>
       internalApi(
         testDeps({
           sessions: signedIn,
           authorizer: allowed,
           trust: {
             ...testDeps().trust,
-            allow: async () => answer,
-            refund: async (_did, action) => void refunded.push(action),
+            allow: async (_did, _action, at) => ((spentFor = at), answer),
+            refund: async (_did, action, at) => void refunded.push(at === spentFor ? action : "another moment"),
           },
           images: {
             open: true,
@@ -68,10 +73,19 @@ describe("a picture upload", () => {
     expect([limited.status, await codeOf(limited)]).toEqual([429, "new_member_limit"]);
     const unknown = await upload(app("unavailable"));
     expect([unknown.status, await codeOf(unknown)]).toEqual([503, "trust_unavailable"]);
-    expect((await upload(app("ok", "refused"))).status).toBe(422);
-    expect(refunded).toEqual([]);
+    expect((await upload(app("charged", "refused"))).status).toBe(422);
+    // Not limited, so not charged: giving one back would undo an earlier upload's.
     expect((await upload(app("ok", "busy"))).status).toBe(503);
-    expect(refunded).toEqual(["upload"]);
+    expect(refunded).toEqual([]);
+    for (const [code, status] of [
+      ["busy", 503],
+      ["unavailable", 503],
+      ["too_many", 429],
+    ] as const) {
+      refunded.length = 0;
+      expect((await upload(app("charged", code))).status).toBe(status);
+      expect([code, ...refunded]).toEqual([code, "upload"]);
+    }
   });
 
   test("a_deployment_that_takes_no_uploads_refuses_before_reading_the_picture", async () => {
@@ -158,10 +172,31 @@ describe("a library image", () => {
   const read = (app: ReturnType<typeof internalApi>, path = `/users/${DID}/images/${RKEY}/${VERSION}`) =>
     app.handle(new Request(`http://backend${path}`));
 
+  /** The owner's public page, with one card that shows the picture. */
+  const shown = {
+    sessions: { current: async () => null },
+    authorizer: { may: async () => "allow" as const },
+    publicProfiles: {
+      read: async () => ({
+        ok: true as const,
+        profile: { did: DID, handle: "owner.test" },
+        cards: [
+          {
+            type: "image",
+            image: { image: { uri: `at://${DID}/sh.unset.embed.image/${RKEY}`, cid: VERSION }, alt: "" },
+          },
+        ] as never,
+        visibility: "public" as const,
+        style: DEFAULT_STYLE,
+      }),
+    },
+  };
+
   test("answers_the_file_bytes_for_its_address_with_no_session", async () => {
     const asked: string[][] = [];
     const app = internalApi(
       testDeps({
+        ...shown,
         libraryImages: {
           read: async (did, rkey, cid) => {
             asked.push([did, rkey, cid]);
@@ -177,6 +212,17 @@ describe("a library image", () => {
     expect(asked).toEqual([[DID, RKEY, VERSION]]);
   });
 
+  test("a_public_page_closed_to_visitors_gives_them_no_picture_either", async () => {
+    for (const [decision, status] of [
+      ["deny", 404],
+      ["unavailable", 503],
+    ] as const) {
+      const authorizer = { may: async () => decision };
+      const libraryImages = { read: () => Promise.reject(new Error("read all the same")) };
+      expect((await read(internalApi(testDeps({ ...shown, authorizer, libraryImages })))).status).toBe(status);
+    }
+  });
+
   test("each_failure_is_its_status_and_code", async () => {
     const cases = [
       ["not_found", 404, "not_found"],
@@ -186,8 +232,8 @@ describe("a library image", () => {
     for (const [reason, status, code] of cases) {
       const app = internalApi(
         testDeps({
+          ...shown,
           libraryImages: { read: async () => ({ ok: false, reason }) },
-          sessions: { current: async () => null },
         }),
       );
       const response = await read(app);
@@ -216,9 +262,11 @@ describe("a library image", () => {
 
   test("a_picture_outside_the_repo_is_shown_only_through_a_card_the_caller_is_shown_that_names_it", async () => {
     const OTHER = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb";
+    const sourceUri = `at://${DID}/sh.unset.card/${RKEY}`;
     const card = (cid: string) =>
       ({
         type: "image",
+        sourceUri,
         image: {
           image: { uri: `at://${DID}/sh.unset.embed.image/${RKEY}`, cid },
           alt: "",
@@ -228,12 +276,15 @@ describe("a library image", () => {
     const base = testDeps();
     const app = ({
       viewer,
+      page = "allow",
       decision = "allow",
       blocked = false,
       privateCards = [card(VERSION)],
       followerCards = null,
     }: {
       viewer: string | null;
+      /** Whether the caller may read the page at all, and `decision`, its cards for signed-in members. */
+      page?: "allow" | "deny" | "unavailable";
       decision?: "allow" | "deny";
       blocked?: boolean | null;
       privateCards?: never[];
@@ -271,7 +322,11 @@ describe("a library image", () => {
             }),
           },
           privatePages: {
-            read: async () => ({ ok: true, cards: privateCards }),
+            read: async (_owner, keep) => {
+              const level = followerCards === null ? "signed-in" : "followers";
+              const ref = { uri: sourceUri, rkey: RKEY, visibility: level };
+              return { ok: true, cards: keep(ref) ? privateCards : [], listed: [ref] };
+            },
           },
           audiencePages: {
             read: async (_viewer, _owner, audience) =>
@@ -282,12 +337,17 @@ describe("a library image", () => {
           sessions: {
             current: async () => (viewer === null ? null : { did: viewer, expiresAt: new Date() }) as never,
           },
-          authorizer: { may: async () => decision },
+          authorizer: { may: async (_who, action) => (action === "read" ? page : decision) },
         }),
       );
     expect((await read(app({ viewer: null }))).status).toBe(404);
     expect((await read(app({ viewer: OTHER, decision: "deny" }))).status).toBe(404);
     expect((await read(app({ viewer: OTHER, privateCards: [card("bafyother")] }))).status).toBe(404);
+    for (const [page, status] of [
+      ["deny", 404],
+      ["unavailable", 503],
+    ] as const)
+      expect((await read(app({ viewer: OTHER, page, followerCards: [card(VERSION)] }))).status).toBe(status);
     expect((await read(app({ viewer: OTHER, blocked: true }))).status).toBe(404);
     expect((await read(app({ viewer: OTHER, blocked: null }))).status).toBe(404);
     expect(asked).toEqual([]);
@@ -306,6 +366,162 @@ describe("a library image", () => {
     ).toBe(200);
     expect((await read(app({ viewer: DID, decision: "deny", privateCards: [] }))).status).toBe(200);
     expect(asked).toEqual([DID, DID, DID]);
+  });
+
+  test("a_private_picture_that_cannot_be_read_now_is_said_only_to_those_who_may_have_it", async () => {
+    const OTHER = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb";
+    const asked: string[] = [];
+    const { graph } = testDeps();
+    const app = (viewer: string | null, decision: "allow" | "deny" = "allow") =>
+      internalApi(
+        testDeps({
+          graph: {
+            ...graph,
+            safety: async () => ({ ok: true, value: { blocked: false, muted: false } }),
+          },
+          libraryImages: { read: async () => ({ ok: false, reason: "not_found" }) },
+          privateImages: {
+            read: async (_owner, _rkey, _cid, viewer) => {
+              asked.push(viewer);
+              return { ok: false, reason: "unavailable" };
+            },
+          },
+          publicProfiles: {
+            read: async () => ({ ...(await shown.publicProfiles.read()), cards: [] }),
+          },
+          privatePages: {
+            read: async () => ({ ok: true, cards: (await shown.publicProfiles.read()).cards, listed: [] }),
+          },
+          sessions: {
+            current: async () => (viewer === null ? null : { did: viewer, expiresAt: new Date() }) as never,
+          },
+          authorizer: { may: async (_who, action) => (action === "read" ? "allow" : decision) },
+        }),
+      );
+    expect((await read(app(DID))).status).toBe(503);
+    expect((await read(app(OTHER))).status).toBe(503);
+    expect((await read(app(OTHER, "deny"))).status).toBe(404);
+    expect((await read(app(null))).status).toBe(404);
+    expect(asked).toEqual([DID, OTHER]);
+  });
+
+  test.each(["public", "private"] as const)(
+    "a_%s_picture_that_does_not_come_is_not_said_once_its_card_closed_meanwhile",
+    async (store) => {
+      const OTHER = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb";
+      const answers = async (closes: boolean) => {
+        let closed = false;
+        const away = async () => {
+          closed = closes;
+          return { ok: false as const, reason: "unavailable" as const };
+        };
+        const cards = (await shown.publicProfiles.read()).cards;
+        const open = (where: "public" | "private") => (where === store && !closed ? cards : []);
+        const close = { version: "1", card: "a", level: "only-me", state: "moving", at: "" };
+        return (
+          await read(
+            internalApi(
+              testDeps({
+                graph: {
+                  ...testDeps().graph,
+                  safety: async () => ({ ok: true, value: { blocked: false, muted: false } }),
+                },
+                libraryImages: { read: away },
+                privateImages: { read: away },
+                publicProfiles: {
+                  read: async () => ({
+                    ...(await shown.publicProfiles.read()),
+                    cards: open("public"),
+                    changes: new Set(closed ? ["1"] : []),
+                  }),
+                },
+                privatePages: { read: async () => ({ ok: true, cards: open("private"), listed: [] }) },
+                narrowings: {
+                  ...testDeps().narrowings,
+                  of: async () => (closed ? [close as never] : []),
+                  lastLook: async () => ({ changes: closed ? ["1"] : [], owner: "member", reader: "member" }),
+                },
+                sessions: { current: async () => ({ did: OTHER, expiresAt: new Date() }) as never },
+                authorizer: { may: async () => "allow" },
+              }),
+            ),
+          )
+        ).status;
+      };
+      expect(await answers(false)).toBe(503);
+      expect(await answers(true)).toBe(404);
+    },
+  );
+
+  test("a_picture_of_a_member's_space_or_a_community_that_comes_after_its_time_is_not_given", async () => {
+    const OTHER = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb";
+    const late = async () => {
+      await Bun.sleep(300);
+      return { ok: true as const, bytes: FILE };
+    };
+    const cards = (await shown.publicProfiles.read()).cards;
+    const statusOf = async (known: "known" | "unknown") => {
+      const began = performance.now();
+      const response = await read(
+        internalApi(
+          testDeps({
+            readMs: 100,
+            graph: {
+              ...testDeps().graph,
+              safety: async () => ({ ok: true, value: { blocked: false, muted: false } }),
+            },
+            members: { ...testDeps().members, standing: async () => known },
+            privateImages: { read: late },
+            communityImages: late,
+            publicProfiles: { read: async () => ({ ...(await shown.publicProfiles.read()), cards: [] }) },
+            privatePages: { read: async () => ({ ok: true, cards, listed: [] }) },
+            sessions: { current: async () => ({ did: OTHER, expiresAt: new Date() }) as never },
+            authorizer: { may: async () => "allow" },
+          }),
+        ),
+      );
+      expect(performance.now() - began).toBeLessThan(250);
+      return response.status;
+    };
+    expect([await statusOf("known"), await statusOf("unknown")]).toEqual([503, 503]);
+  });
+
+  test("a_picture_is_read_from_the_store_of_the_card_that_shows_it_and_from_no_other", async () => {
+    const OTHER = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb";
+    const stores = async (viewer: string, where: "public" | "private", holds: "public" | "private") => {
+      const asked: string[] = [];
+      const answer = (store: "public" | "private") => async () => {
+        asked.push(store);
+        return store === holds
+          ? { ok: true as const, bytes: FILE }
+          : { ok: false as const, reason: "not_found" as const };
+      };
+      const cards = (await shown.publicProfiles.read()).cards;
+      const app = internalApi(
+        testDeps({
+          graph: {
+            ...testDeps().graph,
+            safety: async () => ({ ok: true, value: { blocked: false, muted: false } }),
+          },
+          libraryImages: { read: answer("public") },
+          privateImages: { read: answer("private") },
+          publicProfiles: {
+            read: async () => ({ ...(await shown.publicProfiles.read()), cards: where === "public" ? cards : [] }),
+          },
+          privatePages: { read: async () => ({ ok: true, cards: where === "private" ? cards : [], listed: [] }) },
+          sessions: { current: async () => ({ did: viewer, expiresAt: new Date() }) as never },
+          authorizer: { may: async () => "allow" },
+        }),
+      );
+      return [(await read(app)).status, ...asked];
+    };
+    expect(await stores(OTHER, "public", "public")).toEqual([200, "public"]);
+    expect(await stores(OTHER, "private", "private")).toEqual([200, "private"]);
+    // The same address in the other store is another record, whoever may read that one.
+    expect(await stores(OTHER, "private", "public")).toEqual([404, "private"]);
+    expect(await stores(OTHER, "public", "private")).toEqual([404, "public"]);
+    // The owner's library shows pictures no card does, from both.
+    expect(await stores(DID, "private", "private")).toEqual([200, "public", "private"]);
   });
 
   test("an_avatar_is_read_by_owner_did_and_blob_cid", async () => {
@@ -331,12 +547,59 @@ describe("a library image", () => {
     expect((await read(app, `/users/alice.example.com/avatar`)).status).toBe(422);
   });
 
+  test.each(["conflict", "finished"] as const)(
+    "a_deleted_picture_is_no_avatar_unless_the_profile_names_it: %s",
+    async (state) => {
+      const [DELETED, NAMED] = ["bafkreideleted", "bafkreinamed"];
+      /** Whether anyone gets the avatar while the server still has `onServer` and the profile names `named`. */
+      const avatar = async (onServer: string, asked?: string, named: string | undefined = NAMED) => {
+        const app = internalApi(
+          testDeps({
+            narrowings: {
+              ...testDeps().narrowings,
+              of: async () => [
+                {
+                  card: pictureRow(DELETED),
+                  level: "only-me",
+                  ownLevel: null,
+                  withPage: false,
+                  version: "1",
+                  state,
+                  sourceCid: "3jzfcijpj2z2c@3jzfcijpj2z2a",
+                  rev: null,
+                  deletes: true,
+                },
+              ],
+            },
+            publicProfiles: {
+              read: async () =>
+                ({ ok: true, profile: { did: DID, avatar: named }, cards: [], visibility: "public" }) as never,
+            },
+            libraryImages: {
+              readAvatar: async (_did, cid) =>
+                cid === undefined || cid === onServer ? { ok: true, bytes: FILE } : { ok: false, reason: "not_found" },
+            },
+          }),
+        );
+        return (await read(app, `/users/${DID}/avatar${asked === undefined ? "" : `?cid=${asked}`}`)).status;
+      };
+      // The index has not heard yet that the profile named the deleted one since.
+      expect(await avatar(DELETED)).toBe(404);
+      expect(await avatar(NAMED)).toBe(200);
+      // Named by the address of an earlier time, it is no more there.
+      expect(await avatar(DELETED, DELETED)).toBe(404);
+      expect(await avatar(NAMED, NAMED)).toBe(200);
+      // Chosen again since, it is the avatar.
+      if (state === "finished") expect(await avatar(DELETED, DELETED, DELETED)).toBe(200);
+    },
+  );
+
   test("an_account_unset_does_not_know_is_not_found_and_nothing_is_fetched", async () => {
     const fetched: string[] = [];
-    const app = (known: () => Promise<boolean>) =>
+    const app = (standing: () => Promise<"known" | "hidden" | "unknown">) =>
       internalApi(
         testDeps({
-          members: { has: async () => false, known },
+          members: { has: async () => false, standing },
           sessions: { current: async () => null },
           libraryImages: {
             read: async (did) => {
@@ -352,7 +615,7 @@ describe("a library image", () => {
       );
     for (const path of [`/users/${DID}/images/${RKEY}/${VERSION}`, `/users/${DID}/avatar`]) {
       const unknown = await read(
-        app(async () => false),
+        app(async () => "unknown"),
         path,
       );
       expect(unknown.status).toBe(404);
@@ -367,11 +630,46 @@ describe("a library image", () => {
     expect(fetched).toEqual([]);
   });
 
+  test("a_hidden_member's_pictures_reach_only_the_member_and_are_never_asked_of_a_community", async () => {
+    const OTHER = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb" as Did;
+    const asked: string[] = [];
+    const community = async () => {
+      asked.push("community");
+      return { ok: true as const, bytes: FILE };
+    };
+    const app = (viewer: Did | null) =>
+      internalApi(
+        testDeps({
+          members: { has: async () => true, standing: async () => "hidden" },
+          sessions: { current: async () => (viewer === null ? null : { did: viewer, expiresAt: new Date() }) },
+          communityImages: community,
+          communityAvatars: community,
+          libraryImages: {
+            read: async () => {
+              asked.push("library");
+              return { ok: true, bytes: FILE };
+            },
+            readAvatar: async () => {
+              asked.push("avatar");
+              return { ok: true, bytes: FILE };
+            },
+          },
+        }),
+      );
+    for (const viewer of [null, OTHER])
+      for (const path of [`/users/${DID}/images/${RKEY}/${VERSION}`, `/users/${DID}/avatar`])
+        expect((await read(app(viewer), path)).status).toBe(404);
+    expect(asked).toEqual([]);
+    expect((await read(app(DID as Did))).status).toBe(200);
+    expect((await read(app(DID as Did), `/users/${DID}/avatar`)).status).toBe(200);
+    expect(asked).toEqual(["library", "avatar"]);
+  });
+
   test("a_did_unset_does_not_know_has_its_avatar_asked_of_the_group_host_as_a_community", async () => {
     const asked: unknown[][] = [];
     const app = internalApi(
       testDeps({
-        members: { has: async () => false, known: async () => false },
+        members: { has: async () => false, standing: async () => "unknown" },
         sessions: { current: async () => null },
         communityAvatars: async (...args) => {
           asked.push(args);
@@ -385,28 +683,27 @@ describe("a library image", () => {
     expect(asked).toEqual([[DID, VERSION]]);
   });
 
-  test("a_did_unset_does_not_know_is_asked_of_the_group_host_as_a_community_with_the_viewer", async () => {
+  test("a_did_unset_does_not_know_is_asked_of_the_group_host_as_a_community_with_an_active_viewer", async () => {
     const VIEWER = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb";
-    const asked: unknown[][] = [];
-    const app = (viewer: string | null) =>
-      internalApi(
+    const answers = async (viewer: string | null, active: "allow" | "deny" | "unavailable") => {
+      const asked: unknown[][] = [];
+      const app = internalApi(
         testDeps({
-          members: { has: async () => false, known: async () => false },
+          members: { has: async () => false, standing: async () => "unknown" },
           sessions: { current: async () => (viewer === null ? null : { did: viewer as Did, expiresAt: new Date() }) },
+          authorizer: { may: async () => active },
           communityImages: async (...args) => {
-            asked.push(args);
+            asked.push(args.slice(0, 4));
             return args[3] === undefined ? { ok: false, reason: "not_found" } : { ok: true, bytes: FILE };
           },
         }),
       );
-    const visitor = await read(app(null));
-    expect(visitor.status).toBe(404);
-    const member = await read(app(VIEWER));
-    expect(member.status).toBe(200);
-    expect(new Uint8Array(await member.arrayBuffer())).toEqual(FILE);
-    expect(asked).toEqual([
-      [DID, RKEY, VERSION, undefined],
-      [DID, RKEY, VERSION, VIEWER],
-    ]);
+      return [(await read(app)).status, ...asked];
+    };
+    expect(await answers(null, "allow")).toEqual([404, [DID, RKEY, VERSION, undefined]]);
+    expect(await answers(VIEWER, "allow")).toEqual([200, [DID, RKEY, VERSION, VIEWER]]);
+    // Someone whose account is inactive is a visitor to it, and while that cannot be told nothing is asked.
+    expect(await answers(VIEWER, "deny")).toEqual([404, [DID, RKEY, VERSION, undefined]]);
+    expect(await answers(VIEWER, "unavailable")).toEqual([503]);
   });
 });

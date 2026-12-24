@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, jest, test } from "bun:test";
 import { X509Certificate } from "node:crypto";
-import { CERT_WARN_DAYS, certificateDaysLeft, heartbeat, probeAnswer, watchCertificate } from "./index.ts";
+import { askProbe, CERT_WARN_DAYS, certificateDaysLeft, heartbeat, probeAnswer, watchCertificate } from "./index.ts";
 import { testPki } from "./test-pki.ts";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -17,6 +17,21 @@ beforeAll(() => {
 
 afterAll(() => pki.remove());
 
+describe("askProbe", () => {
+  test("hands_on_what_the_probe_says_also_when_it_cannot_serve", async () => {
+    const answer = probeAnswer(
+      () => Promise.resolve(false),
+      undefined,
+      () => Promise.resolve({ queueAway: 1 }),
+    );
+    const probe = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: answer });
+    const port = Number(probe.port);
+    expect(await askProbe(port)).toEqual({ status: 503, body: { status: "unavailable", queueAway: 1 } });
+    await probe.stop(true);
+    expect(await askProbe(port)).toBeUndefined();
+  });
+});
+
 describe("probeAnswer", () => {
   const at = (path: string, method = "GET") => new Request(`http://127.0.0.1${path}`, { method });
 
@@ -31,6 +46,17 @@ describe("probeAnswer", () => {
     expect((await answer(at("/health", "POST"))).status).toBe(404);
     expect((await answer(at("/me/session"))).status).toBe(404);
     expect((await answer(at("/health?x=1"))).status).toBe(503);
+  });
+
+  test("a_process_that_cannot_serve_is_still_alive", async () => {
+    let asked = 0;
+    const answer = probeAnswer(() => {
+      asked += 1;
+      return Promise.reject(new Error("store down"));
+    }, "not a certificate");
+    const live = await answer(at("/health/live"));
+    expect([live.status, await live.json(), asked]).toEqual([200, { status: "ok" }, 0]);
+    expect((await answer(at("/health/live", "POST"))).status).toBe(404);
   });
 
   test("a_ready_that_throws_counts_as_down", async () => {
@@ -53,6 +79,32 @@ describe("probeAnswer", () => {
     });
     expect(await (await probeAnswer(() => Promise.resolve(true))(at("/health"))).json()).toEqual({ status: "ok" });
   });
+
+  test("shows_counts_that_never_change_the_status", async () => {
+    const shown = probeAnswer(
+      () => Promise.resolve(true),
+      undefined,
+      () => Promise.resolve({ waiting: 3 }),
+    );
+    const answer = await shown(at("/health"));
+    expect([answer.status, await answer.json()]).toEqual([200, { status: "ok", waiting: 3 }]);
+    const failing = probeAnswer(
+      () => Promise.resolve(true),
+      undefined,
+      () => Promise.reject(new Error("queue down")),
+    );
+    const without = await failing(at("/health"));
+    expect([without.status, await without.json()]).toEqual([200, { status: "ok" }]);
+  });
+
+  test("answers_without_counts_that_take_over_a_second", async () => {
+    const answer = probeAnswer(
+      () => Promise.resolve(true),
+      undefined,
+      () => new Promise(() => undefined),
+    );
+    expect(await (await answer(at("/health"))).json()).toEqual({ status: "ok" });
+  }, 3_000);
 });
 
 describe("heartbeat", () => {

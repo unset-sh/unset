@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { CARD_TYPES, type CardRules } from "@unset-sh/card-grid";
+import { arrangeAlone } from "@unset-sh/card-grid/arrange";
 import { arrange, type CardLayout, inDisplayOrder } from "./layout.ts";
 import { type Columns, pack } from "./packing.ts";
 
@@ -66,14 +67,18 @@ describe("pack", () => {
     expect(packed(rows, 2).map(([name]) => name)).toEqual(["a", "b", "c"]);
   });
 
-  test("fills a hole with the first later card that fits it, and shows cards top row first", () => {
-    // On three columns the intro takes the first three cells of its rows; links fits beside nothing and goes below,
-    // the one-cell contact card fills the hole beside it, and both stretch into what is left of their rows.
-    expect(packed(page, 3).slice(0, 3)).toEqual([
-      ["intro", { x: 0, y: 0, w: 3, h: 2 }],
-      ["links", { x: 0, y: 2, w: 1, h: 3 }],
-      ["contact", { x: 1, y: 2, w: 2, h: 1 }],
-    ]);
+  test("keeps the desktop's order at every width: a card that does not fit wraps, and no later card goes ahead of it", () => {
+    for (const columns of [5, 3, 2] as const)
+      expect(
+        packed(page, columns).map(([name]) => name),
+        `${columns}`,
+      ).toEqual(["intro", "links", "contact", "more", "wide"]);
+    const gap = [card("wide", text, 0, 0, 4, 1), card("wider", text, 0, 1, 4, 1), card("small", contact, 4, 1, 1, 1)];
+    for (const columns of [5, 3, 2] as const)
+      expect(
+        packed(gap, columns).map(([name]) => name),
+        `${columns}`,
+      ).toEqual(["wide", "wider", "small"]);
   });
 
   test("a card is cut to the board: a phone shows at most two columns and two rows of it", () => {
@@ -156,4 +161,22 @@ describe("pack a filtered desktop board", () => {
     ]);
     expect(packed([], 5)).toEqual([]);
   });
+});
+
+test("a page is drawn alike from the stored places and from those the API sends a reader", () => {
+  const kinds = Object.values(CARD_TYPES);
+  // A small generator with a fixed seed, so a failure repeats.
+  let seed = 11;
+  const next = (below: number) => (seed = (seed * 48_271) % 2_147_483_647) % below;
+  for (let made = 0; made < 300; made += 1) {
+    const stored = Array.from({ length: 1 + next(12) }, (_, at) =>
+      card(`${at}`, kinds[next(kinds.length)] as CardRules, next(5), next(14), 1 + next(5), 1 + next(4)),
+    );
+    const sent = arrangeAlone(
+      stored,
+      (each) => each.layout,
+      (each) => each.rules,
+    ).map(({ item, place }) => ({ ...item, layout: place }));
+    for (const columns of [5, 3, 2] as const) expect(packed(sent, columns)).toEqual(packed(stored, columns));
+  }
 });

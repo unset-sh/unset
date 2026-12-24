@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { asOpened } from "#lib/shell/opened-for.ts";
   import OfficialBadge from "#lib/profile/official-badge.svelte";
   import { settingsTitle } from "#lib/shell/settings.ts";
   // Settings › Blocked and muted: the accounts the member blocked or muted, each with a plain form to lift it, so it
@@ -45,11 +46,11 @@
                   class="flex min-w-0 flex-col"
                 >
                   <span dir="auto" class="truncate">{name}<OfficialBadge did={person.did} /></span>
-                  {#if person.handle && hasName(person)}
-                    <span class="text-muted-foreground truncate text-sm">@{person.handle}</span>
+                  {#if (person.handle ?? person.lastHandle) && hasName(person)}
+                    <span class="text-muted-foreground truncate text-sm">@{person.handle ?? person.lastHandle}</span>
                   {/if}
                 </a>
-                <form method="POST" action="?/lift" use:enhance={keepFocus}>
+                <form method="POST" autocomplete="off" action={asOpened("?/lift")} use:enhance={keepFocus}>
                   <input type="hidden" name="did" value={person.did} />
                   <input type="hidden" name="which" value={section.which} />
                   <input type="hidden" name="name" value={name} />

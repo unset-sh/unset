@@ -14,28 +14,30 @@ export function slice(bytes: Uint8Array, start: number, end: number): Uint8Array
   return bytes.subarray(start, end);
 }
 
-const view = (bytes: Uint8Array) => new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-
 /** Big-endian 16 and 32 bit reads (JPEG, PNG, ISOBMFF), and little-endian ones (WebP's RIFF). */
 export function u16(bytes: Uint8Array, at: number, little = false): number {
   if (at < 0 || at + 2 > bytes.byteLength) throw new Malformed();
-  return view(bytes).getUint16(at, little);
+  const [first, second] = [bytes[at] as number, bytes[at + 1] as number];
+  return little ? first | (second << 8) : (first << 8) | second;
 }
 export function u32(bytes: Uint8Array, at: number, little = false): number {
   if (at < 0 || at + 4 > bytes.byteLength) throw new Malformed();
-  return view(bytes).getUint32(at, little);
+  const [low, high] = little ? [at, at + 2] : [at + 2, at];
+  return u16(bytes, high, little) * 0x10000 + u16(bytes, low, little);
 }
 /** A 64 bit size, refused past what a file in memory can have. */
 export function u64(bytes: Uint8Array, at: number): number {
   if (at < 0 || at + 8 > bytes.byteLength) throw new Malformed();
-  const size = view(bytes).getBigUint64(at);
-  if (size > BigInt(Number.MAX_SAFE_INTEGER)) throw new Malformed();
-  return Number(size);
+  const size = u32(bytes, at) * 0x100000000 + u32(bytes, at + 4);
+  if (!Number.isSafeInteger(size)) throw new Malformed();
+  return size;
 }
 
 /** The four ASCII letters at `at` (a chunk or box type). */
 export function fourcc(bytes: Uint8Array, at: number): string {
-  return String.fromCharCode(...slice(bytes, at, at + 4));
+  if (at < 0 || at + 4 > bytes.byteLength) throw new Malformed();
+  const [a, b, c, d] = [bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]] as [number, number, number, number];
+  return String.fromCharCode(a, b, c, d);
 }
 
 /** Whether `bytes` holds `ascii` at `at`. */
@@ -67,4 +69,55 @@ export function le32(value: number): Uint8Array {
 }
 export function ascii(text: string): Uint8Array {
   return Uint8Array.from(text, (char) => char.charCodeAt(0));
+}
+
+/** The most a stripped picture gains on the original: its orientation, in a block of its own. */
+const ADDED = 64;
+
+/**
+ * A stripped copy as it is written. A walker appends each part it keeps at once, so a file of millions of tiny parts
+ * takes no more memory than its own size.
+ */
+export class Copy {
+  readonly #original: Uint8Array;
+  readonly #out: Uint8Array<ArrayBuffer>;
+  #length = 0;
+
+  constructor(original: Uint8Array) {
+    this.#original = original;
+    this.#out = new Uint8Array(original.byteLength + ADDED);
+  }
+  get length(): number {
+    return this.#length;
+  }
+  /** Copies the original's bytes from `start` to `end`. */
+  keep(start: number, end: number): void {
+    if (start < 0 || end < start || end > this.#original.byteLength) throw new Malformed();
+    // A view for each of millions of parts of a few bytes would itself take more memory than the file.
+    if (end - start > 64) return this.append(this.#original.subarray(start, end));
+    for (let at = start; at < end; at++) this.byte(this.#original[at] as number);
+  }
+  byte(value: number): void {
+    this.#out[this.#length++] = value;
+  }
+  at(at: number): number | undefined {
+    return at < this.#length ? this.#out[at] : undefined;
+  }
+  replace(at: number, value: number): void {
+    this.#out[at] = value;
+  }
+  append(part: Uint8Array): void {
+    this.#out.set(part, this.#length);
+    this.#length += part.byteLength;
+  }
+  /** Puts `part` at `at`, moving what follows. */
+  insert(at: number, part: Uint8Array): void {
+    this.#out.copyWithin(at + part.byteLength, at, this.#length);
+    this.#out.set(part, at);
+    this.#length += part.byteLength;
+  }
+  /** What was written: a view, since a copy would hold a large picture's memory twice. */
+  done(): Uint8Array<ArrayBuffer> {
+    return this.#out.subarray(0, this.#length);
+  }
 }

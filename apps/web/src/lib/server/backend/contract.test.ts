@@ -1,37 +1,128 @@
-// Web reads the server's internal API type from the workspace, so its type check fails when a route's problem codes
-// change without backend/accounts.ts mapping them. What stays to check here: the type holds for one exact Elysia
-// version, and web's tsconfig points the type's Elysia imports at web's own copy, so both must be that version.
-import { readFileSync, realpathSync } from "node:fs";
-import { join } from "node:path";
-import { describe, expect, test } from "vitest";
+// Web's backend client, compiled as a consumer that has only what the API publishes: its manifest and the one
+// declaration that `exports` names, none of its sources. Calls that match the routes compile and wrong ones are
+// refused, with both TypeScript versions web installs: 6 (editors, lint) and 7 (svelte-check).
+import { spawnSync } from "node:child_process";
+import {
+  cpSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { afterAll, beforeAll, describe, expect, test } from "vitest";
 
 const WEB = join(import.meta.dirname, "..", "..", "..", "..");
-const SERVER = join(WEB, "..", "api");
-const read = (file: string) => readFileSync(file, "utf8");
-const json = <T>(file: string) => JSON.parse(read(file)) as T;
-const version = (app: string) => json<{ version: string }>(join(app, "node_modules/elysia/package.json")).version;
+const API = join(WEB, "..", "api");
 
-describe("the server's internal API type", () => {
-  const server = json<{ exports: Record<string, unknown> }>(join(SERVER, "package.json"));
-  const types = read(join(SERVER, "internal/app.d.ts"));
-  const generatedFor = /It holds for elysia (\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?) exactly\./.exec(types)?.[1];
+const CLIENT = `import { createBackendClient } from "./client.ts";
+const { api } = createBackendClient({ url: "http://backend" });
+`;
 
-  test("the_server_exports_only_the_type_so_web_never_loads_its_code", () => {
-    expect(server.exports).toEqual({ "./app": { types: "./internal/app.d.ts" } });
-    expect(realpathSync(join(WEB, "node_modules/@unset-sh/api"))).toBe(realpathSync(SERVER));
-  });
+const GOOD = `${CLIENT}
+type IsAny<T> = 0 extends 1 & T ? true : false;
+const read = await api.me.profile.get();
+export const dataIsAny: IsAny<typeof read.data> = false;
+if (read.error?.status === 401) {
+  const code: "no_session" | "session_ended" = read.error.value.code;
+  console.log(code);
+}
+if (read.data) {
+  const did: string = read.data.did;
+  console.log(did);
+}
+const saved = await api.me.profile.patch({ displayName: "Alice", cid: "" });
+if (saved.error?.status === 409) {
+  const code: "conflict" = saved.error.value.code;
+  console.log(code);
+}
+`;
 
-  test("web_and_the_server_install_exactly_the_elysia_the_type_was_generated_for", () => {
-    expect(generatedFor).toBeDefined();
-    expect(version(WEB)).toBe(generatedFor);
-    expect(version(SERVER)).toBe(generatedFor);
-  });
+/** Each wrong call, and the TypeScript error that refuses it. */
+const BAD = {
+  "wrong-path": [`await api.me.nowhere.get();`, "TS2339"],
+  "wrong-method": [`await api.me.profile.put({});`, "TS2339"],
+  "wrong-body-field": [`await api.me.profile.patch({ displayTitle: "x", cid: "" });`, "TS2353"],
+  "wrong-body-type": [`await api.me.profile.patch({ displayName: 1, cid: "" });`, "TS2322"],
+  "profile-edit-without-its-version": [
+    `const edit: Parameters<typeof api.me.profile.patch>[0] = { displayName: "Alice" };\nawait api.me.profile.patch(edit);`,
+    "TS2741",
+  ],
+  "look-edit-without-its-version": [
+    `const edit: Parameters<typeof api.me.style.patch>[0] = { accent: "blue" };\nawait api.me.style.patch(edit);`,
+    "TS2741",
+  ],
+  "undeclared-status": [
+    `const r = await api.me.profile.get();\nif (r.error?.status === 418) console.log(r);`,
+    "TS2367",
+  ],
+  "undeclared-code": [
+    `const r = await api.me.profile.patch({ cid: "" });\nif (r.error?.status === 409 && r.error.value.code === "gone") console.log(r);`,
+    "TS2367",
+  ],
+  "wrong-answer-type": [
+    `const r = await api.me.profile.get();\nif (r.data) { const did: number = r.data.did; console.log(did); }`,
+    "TS2322",
+  ],
+} as const;
 
-  test("web_resolves_the_type's_elysia_to_its_own_copy", () => {
-    const tsconfig = json<{ compilerOptions: { paths: Record<string, string[]> } }>(join(WEB, "tsconfig.json"));
-    expect(tsconfig.compilerOptions.paths).toMatchObject({
-      elysia: ["./node_modules/elysia"],
-      "elysia/types": ["./node_modules/elysia/dist/types.d.ts"],
-    });
+let consumer: string;
+
+beforeAll(() => {
+  consumer = realpathSync(mkdtempSync(join(tmpdir(), "api-consumer-")));
+  const modules = join(consumer, "node_modules");
+  for (const name of ["elysia", "@elysia/eden", "@unset-sh/server-kit", "@types/bun"]) {
+    mkdirSync(dirname(join(modules, name)), { recursive: true });
+    symlinkSync(join(WEB, "node_modules", name), join(modules, name));
+  }
+  const published = join(modules, "@unset-sh/api");
+  const manifest = JSON.parse(readFileSync(join(API, "package.json"), "utf8")) as {
+    exports: { "./app": { types: string } };
+  };
+  const declaration = manifest.exports["./app"].types;
+  mkdirSync(dirname(join(published, declaration)), { recursive: true });
+  cpSync(join(API, "package.json"), join(published, "package.json"));
+  cpSync(join(API, declaration), join(published, declaration));
+
+  cpSync(join(import.meta.dirname, "client.ts"), join(consumer, "client.ts"));
+  writeFileSync(join(consumer, "good.ts"), GOOD);
+  for (const [name, [call]] of Object.entries(BAD)) writeFileSync(join(consumer, `${name}.ts`), `${CLIENT}${call}\n`);
+  writeFileSync(
+    join(consumer, "tsconfig.json"),
+    JSON.stringify({ extends: join(WEB, "../../tsconfig.base.json"), include: ["*.ts"] }),
+  );
+});
+
+afterAll(() => rmSync(consumer, { recursive: true, force: true }));
+
+describe("the API's published type", () => {
+  test.each([
+    ["TypeScript 6", "typescript"],
+    ["TypeScript 7", "@typescript/native"],
+  ])(
+    "accepts right calls and refuses each wrong one with %s",
+    (_version, compiler) => {
+      const tsc = join(WEB, "node_modules", compiler, "bin/tsc");
+      const { stdout } = spawnSync(process.execPath, [tsc, "-p", consumer, "--pretty", "false"], {
+        cwd: consumer,
+        encoding: "utf8",
+      });
+      const refused = [...stdout.matchAll(/^(\S+)\.ts\(\d+,\d+\): error (TS\d+)/gm)].map((m) => [m[1], m[2]]);
+      const expected = Object.entries(BAD).map(([name, [, error]]) => [name, error]);
+      expect(refused.sort(), stdout).toEqual(expected.sort());
+    },
+    60_000,
+  );
+
+  test("gives web nothing to load at run time", () => {
+    const { resolve } = createRequire(join(WEB, "package.json"));
+    for (const name of ["@unset-sh/api/app", "@unset-sh/api", "@unset-sh/api/src/main.ts"]) {
+      expect(() => resolve(name), name).toThrow(expect.objectContaining({ code: "ERR_PACKAGE_PATH_NOT_EXPORTED" }));
+    }
   });
 });

@@ -4,13 +4,16 @@
 // (#lib/server/seo.ts `isSearchVisible`, hooks.server.ts).
 import { error, fail, redirect } from "@sveltejs/kit";
 import { resolve } from "$app/paths";
-import { AppError, ERROR_CODES, messageOf, withErrorParam } from "#lib/errors/index.ts";
+import { ERROR_CODES, type ErrorCode, isUnanswered, messageOf, withErrorParam } from "#lib/errors/index.ts";
 import { services } from "#lib/server/compose.ts";
+import { againIn } from "#lib/again-in.ts";
+import { extrasDeadline } from "#lib/server/extras.ts";
+import { only } from "#lib/server/only.ts";
 import { refusalCode } from "#lib/server/route.ts";
 import { config } from "#lib/server/runtime.ts";
 import { publicPageSeo } from "#lib/server/seo.ts";
-import { bookmarkAction, bookmarkOf, cardBookmarksOf } from "#lib/server/bookmarks.ts";
-import { pageSubject } from "#lib/bookmarks/subject.ts";
+import { bookmarkAction, pageBookmarksOf } from "#lib/server/bookmarks.ts";
+import { cardSubject, pageSubject } from "#lib/bookmarks/subject.ts";
 import { OUTSIDE_DEFAULT } from "#lib/outside-content/choice.ts";
 import { SENSITIVE_DEFAULT } from "#lib/image-library/sensitive.ts";
 import { outsideAction, viewerChoicesOf } from "#lib/server/outside-content.ts";
@@ -18,6 +21,7 @@ import type { Actions, PageServerLoad } from "./$types";
 import { profileName, profilePath } from "#lib/profile/path.ts";
 import { isReportReason } from "#lib/profile/report.ts";
 
+const SIGN_IN_HELPS: ReadonlySet<ErrorCode> = new Set(["login.reconnect", "graph.sign_in_again"]);
 const FALLBACK_DESCRIPTION = "A page on unset.";
 
 export const load: PageServerLoad = async ({ params, url, setHeaders, locals, depends }) => {
@@ -44,41 +48,85 @@ export const load: PageServerLoad = async ({ params, url, setHeaders, locals, de
   // The viewer's follow and friendship with this member, for the header's actions; none signed out or on their own.
   const member = locals.member;
   const others = member?.did !== read.profile.did;
-  const [relations, choices, bookmark, cardBookmarks] = await Promise.all([
+  const deadline = extrasDeadline(locals.deadline);
+  const own = !others;
+  const cards = read.cards.flatMap((card) => cardSubject(read.profile.did, card) ?? []);
+  // As the viewer reads the page now: in its owner's space when it is shared, so its bookmark means that copy.
+  const pageAddress = read.address ?? pageSubject(read.profile.did);
+  // A bookmark opened from the member's list, by its key: the address says too much for a link.
+  const opening = url.searchParams.get("bookmark");
+  const [relations, choices, bookmarks] = await Promise.all([
     member === undefined || member.did === read.profile.did
       ? null
-      : // No answer leaves the actions out, never the page.
+      : // Without an answer the page is shown without its cards: only this says whether the viewer blocked its owner.
         services()
-          .accounts.relationship(member.token, read.profile.did, locals.deadline)
+          .accounts.relationship(member.token, read.profile.did, deadline)
           .catch(() => null),
     // When another site's player in an embed card loads, and how a labelled card's pictures show, for this viewer.
     read.cards.some((card) => card.kind === "embed" || ("labels" in card && card.labels !== undefined))
-      ? viewerChoicesOf(member, locals.deadline)
+      ? viewerChoicesOf(member, deadline)
       : { externalContent: OUTSIDE_DEFAULT, sensitivePictures: SENSITIVE_DEFAULT },
-    others ? bookmarkOf(member, pageSubject(read.profile.did), locals.deadline) : null,
-    others && read.cards.some((card) => card.rkey !== undefined)
-      ? cardBookmarksOf(member, read.profile.did, locals.deadline)
-      : null,
+    own && opening === null
+      ? null
+      : pageBookmarksOf(member, read.profile.did, [pageAddress, ...cards], opening, deadline),
   ]);
+  // Exactly the address that was saved, so one moved to other readers, or made public, is gone like a deleted one.
+  const blocked = relations?.ok === true && relations.blocked;
+  const relationsUnread = member !== undefined && others && relations?.ok !== true;
+  const hidden = blocked || relationsUnread;
+  const shown = hidden ? [] : [...cards, read.address];
+  // What tells of the cards goes with them: their addresses, and that some have labels or players.
+  const seen = hidden
+    ? {
+        cards: [],
+        pageAddress: pageSubject(read.profile.did),
+        bookmarks: null,
+        externalContent: OUTSIDE_DEFAULT,
+        sensitivePictures: SENSITIVE_DEFAULT,
+      }
+    : {
+        cards: read.cards,
+        pageAddress,
+        /** The viewer's bookmark buttons for this page and its cards, by what each saves; null shows none. */
+        bookmarks: own ? null : (bookmarks?.states ?? null),
+        externalContent: choices.externalContent,
+        sensitivePictures: choices.sensitivePictures,
+      };
   locals.searchVisible = indexable;
   return {
-    profile: read.profile,
+    profile: only(read.profile, "did", "handle", "lastHandle", "displayName", "description", "avatar", "newMember"),
     name,
-    cards: read.cards,
+    ...seen,
     /** The member's look, drawn even when the page keeps its cards from this viewer. */
     style: read.style,
     restricted: read.restricted === true,
     unpublished: read.unpublished === true,
-    own: member?.did === read.profile.did,
+    own,
+    /** How many of the member's own cards could not be shown; the API says it to them alone. */
+    leftOut: read.leftOut ?? 0,
     signedIn: locals.member !== undefined,
-    bookmark,
-    /** The viewer's bookmarks of this page's public cards, card key to bookmark key; null shows no card buttons. */
-    cardBookmarks,
-    externalContent: choices.externalContent,
-    sensitivePictures: choices.sensitivePictures,
+    /** The member opened a bookmark, and their bookmarks could not be read to say what it names. */
+    openedUnread: opening !== null && member !== undefined && bookmarks === null,
+    /** The member opened a bookmark, and what it names is not on the page they are shown now. */
+    openedGone:
+      !relationsUnread &&
+      opening !== null &&
+      bookmarks !== null &&
+      (bookmarks.opened === null || !shown.includes(bookmarks.opened)),
     relations: relations?.ok
-      ? { follow: relations.follow, friend: relations.friend, blocked: relations.blocked, muted: relations.muted }
+      ? {
+          follow: relations.follow,
+          friend: relations.friend,
+          friendship: relations.friendship,
+          blocked: relations.blocked,
+          muted: relations.muted,
+        }
       : null,
+    /** The viewer's side could not be read, so neither can whether they blocked this member. */
+    relationsUnread,
+    /** What helps, when that is to sign in again and not to wait. */
+    relationsProblem:
+      relations?.ok === false && SIGN_IN_HELPS.has(relations.code) ? messageOf(relations.code) : undefined,
     seo: publicPageSeo(
       {
         path,
@@ -92,6 +140,9 @@ export const load: PageServerLoad = async ({ params, url, setHeaders, locals, de
   };
 };
 
+/** The longest name the API has for a friendship: an ID of 128 characters, and whose request it is. */
+const MAX_FRIENDSHIP = 135;
+
 /** Asks this member to accept a follow or a friendship, or withdraws or ends it; the page shows the new state. */
 async function relate({ request, locals, cookies, params }: Parameters<Actions[string]>[0], kind: "follow" | "friend") {
   const member = locals.member;
@@ -100,14 +151,39 @@ async function relate({ request, locals, cookies, params }: Parameters<Actions[s
   const did = form.get("did");
   if (typeof did !== "string" || !did.startsWith("did:")) return fail(400, { error: messageOf("http.bad_request") });
   const ask = form.get("ask") === "1";
-  if (kind === "friend" && ask && !(await services().limiter.consume("friendAsk", { did: `${member.did} ${did}` })).ok)
-    return fail(429, { error: messageOf("http.rate_limited"), kind });
-  const done = await services().accounts.relate(member.token, did, kind, ask, locals.deadline);
+  // Which friendship the page showed: an old page ends no newer one.
+  const friendship = form.get("friendship") ?? undefined;
+  if (
+    friendship !== undefined &&
+    (typeof friendship !== "string" || friendship === "" || friendship.length > MAX_FRIENDSHIP)
+  )
+    return fail(400, { error: messageOf("http.bad_request") });
+  if (kind === "friend" && ask) {
+    const counted = await services().limiter.consume("friendAsk", { did: `${member.did} ${did}` });
+    // Hours, not the moment that other limits last.
+    if (!counted.ok)
+      return fail(429, {
+        error: `You've sent this person as many requests as you can for now. You can send another ${againIn(counted.retryAfterS)}.`,
+        kind,
+      });
+  }
+  // An old form that does not say it ends nothing: the page reads again what there is.
+  if (kind === "friend" && !ask && friendship === undefined) {
+    const changed = "graph.friendship_changed";
+    return fail(ERROR_CODES[changed].status, { error: messageOf(changed), kind });
+  }
+  const done = await services().accounts.relate(member.token, did, kind, ask, locals.deadline, friendship);
   if (!done.ok) {
     const code = refusalCode(done, cookies);
     return fail(ERROR_CODES[code].status, { error: messageOf(code), kind });
   }
-  return { kind, state: done.state, actor: params.actor };
+  return {
+    kind,
+    state: done.state,
+    waiting: done.waiting === true,
+    friendship: done.friendship,
+    actor: params.actor,
+  };
 }
 
 /** The member, and the account a form names; a missing session goes to sign-in, a bad DID is a 400. */
@@ -129,7 +205,7 @@ async function protect(event: Parameters<Actions[string]>[0], which: "block" | "
     const code = refusalCode(done, event.cookies);
     return fail(ERROR_CODES[code].status, { error: messageOf(code), kind: which });
   }
-  return { kind: which, on: done.on };
+  return { kind: which, on: done.on, waiting: done.waiting === true };
 }
 
 /** Reports this member to unset's moderators. */
@@ -149,7 +225,11 @@ async function report(event: Parameters<Actions[string]>[0]) {
   );
   if (!done.ok) {
     const code = refusalCode(done, event.cookies);
-    return fail(ERROR_CODES[code].status, { error: messageOf(code), kind: "report" });
+    return fail(ERROR_CODES[code].status, {
+      error: messageOf(code),
+      kind: "report",
+      refused: code === "report.refused",
+    });
   }
   return { kind: "report", reported: true };
 }
@@ -159,7 +239,7 @@ async function answering<T>(kind: string, run: () => Promise<T>) {
   try {
     return await run();
   } catch (cause) {
-    if (!(cause instanceof AppError) || cause.code !== "service.unavailable") throw cause;
+    if (!isUnanswered(cause)) throw cause;
     return fail(cause.status, { error: messageOf(cause.code), kind });
   }
 }

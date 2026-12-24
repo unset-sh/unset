@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 # Runs only during the official Postgres image's initialization of an empty volume.
-# The role matches the migrator contract in apps/api/src/libs/postgres/test-database.ts.
+# The role matches the migrator contract in packages/db/src/test-database.ts.
 # The password is read from the secret file inside this process. It is not a process argument or an
 # environment variable, and SQL receives only the SCRAM verifier from scram_verifier below.
 set -euo pipefail
 
 # scram-verifier-begin
-# Same block in both Postgres init scripts (10-openfga.sh and init-app.sh). The role-password test compares them.
-# The init image does not run the API, so this repeats scramVerifier() in
-# apps/api/src/libs/postgres/roles.ts. Format it emits, which PostgreSQL stores as-is
+# packages/db/src/roles.test.ts runs this block.
+# The init image does not run packages/db, so this repeats scramVerifier() in
+# packages/db/src/roles.ts. Format it emits, which PostgreSQL stores as-is
 # (https://www.postgresql.org/docs/18/sql-createrole.html, PASSWORD; RFC 5802 section 3, RFC 7677):
 #   SCRAM-SHA-256$<iterations>:<salt>$<StoredKey>:<ServerKey>
 # Init passes only the secret file: 16 random salt bytes and PostgreSQL 18's default 4096 iterations.
@@ -23,7 +23,7 @@ use warnings;
 use Digest::SHA qw(hmac_sha256 sha256);
 use MIME::Base64 qw(decode_base64 encode_base64);
 
-# scramVerifier() in apps/api/src/libs/postgres/roles.ts. The password is read from the
+# scramVerifier() in packages/db/src/roles.ts. The password is read from the
 # file named by argv; it is never printed and never itself an argument.
 my ($path, $salt_b64, $iterations) = @ARGV;
 die "secret unreadable\n" unless defined $path && $path ne "";
@@ -72,7 +72,7 @@ my $salted = pbkdf2_hmac_sha256($password, $salt, $iterations, 32);
 my $stored = sha256(hmac_sha256("Client Key", $salted));
 my $server = hmac_sha256("Server Key", $salted);
 my $verifier = "SCRAM-SHA-256\$$iterations:" . encode_base64($salt, "") . "\$" . encode_base64($stored, "") . ":" . encode_base64($server, "");
-# VERIFIER in apps/api/src/libs/postgres/roles.ts.
+# VERIFIER in packages/db/src/roles.ts.
 die "bad verifier\n" unless $verifier =~ m{\ASCRAM-SHA-256\$\d+:[A-Za-z0-9+/]+={0,2}\$[A-Za-z0-9+/]{43}=:[A-Za-z0-9+/]{43}=\z};
 print $verifier, "\n";
 PERL
@@ -99,6 +99,28 @@ main() {
   }
   psql -X -v ON_ERROR_STOP=1 --username postgres --dbname postgres <<SQL
 CREATE ROLE migrator LOGIN NOSUPERUSER NOCREATEDB CREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD '${verifier}';
+-- Every login may take any advisory lock and store large objects until the superuser takes that back, which counts for one database and those
+-- made from it. So it is done in the template first, and no other login enters the server's own databases
+-- (packages/db/src/public-rights.ts, which has a test on this text).
+\connect template1
+REVOKE EXECUTE ON FUNCTION pg_advisory_lock(bigint), pg_advisory_lock(integer, integer),
+  pg_advisory_lock_shared(bigint), pg_advisory_lock_shared(integer, integer), pg_advisory_xact_lock(bigint),
+  pg_advisory_xact_lock(integer, integer), pg_advisory_xact_lock_shared(bigint),
+  pg_advisory_xact_lock_shared(integer, integer), pg_try_advisory_lock(bigint),
+  pg_try_advisory_lock(integer, integer), pg_try_advisory_lock_shared(bigint),
+  pg_try_advisory_lock_shared(integer, integer), pg_try_advisory_xact_lock(bigint),
+  pg_try_advisory_xact_lock(integer, integer), pg_try_advisory_xact_lock_shared(bigint),
+  pg_try_advisory_xact_lock_shared(integer, integer) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION pg_try_advisory_lock(bigint), pg_advisory_xact_lock(bigint),
+  pg_advisory_xact_lock(integer, integer), pg_advisory_xact_lock_shared(integer, integer),
+  pg_try_advisory_xact_lock(bigint) TO migrator WITH GRANT OPTION;
+REVOKE EXECUTE ON FUNCTION lo_close(integer), lo_creat(integer), lo_create(oid), lo_from_bytea(oid, bytea),
+  lo_get(oid), lo_get(oid, bigint, integer), lo_lseek(integer, integer, integer),
+  lo_lseek64(integer, bigint, integer), lo_open(oid, integer), lo_put(oid, bigint, bytea), lo_tell(integer),
+  lo_tell64(integer), lo_truncate(integer, integer), lo_truncate64(integer, bigint), lo_unlink(oid),
+  loread(integer, integer), lowrite(integer, bytea) FROM PUBLIC;
+REVOKE CONNECT ON DATABASE postgres, template1 FROM PUBLIC;
+\connect postgres
 CREATE DATABASE unset OWNER migrator;
 REVOKE ALL ON DATABASE unset FROM PUBLIC;
 SQL

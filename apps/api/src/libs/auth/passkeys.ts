@@ -4,20 +4,26 @@
 // removing do not, so this file compares the session's start with `SESSION_FRESH_AGE_S` before calling them. A
 // `SESSION_NOT_FRESH` from the plugin is `sign_in_again`, not `not_found`.
 // The step-up: a passkey assertion through the plugin's own authentication routes, kept against the caller's session
-// by the hooks in better-auth.ts, which also stop the plugin from signing in. Adding a passkey when the member has
-// one, and removing one, need such a confirmation from the last five minutes, and renaming one a passkey's; the first
-// needs a ten-minute sign-in.
-// No WebAuthn is verified here; no Better Auth type leaves this file.
+// by the hooks in better-auth.ts, which also stop the plugin from signing in. Adding or removing a passkey needs what
+// `factorGate` asks for (confirmations.ts), and renaming one a passkey's confirmation.
+// No WebAuthn is verified here, only an attestation with certificates refused (attestation.ts); no Better Auth type
+// leaves this file.
 import { getAuthenticatorName } from "@better-auth/passkey";
 import { APIError } from "better-auth/api";
-import type { PasskeySummary, PasskeysPort } from "../../modules/passkey/contracts.ts";
-import { chatResetKey, SESSION_FRESH_AGE_S, type Auth } from "./better-auth.ts";
+import type { PasskeySummary, PasskeysPort } from "../../modules/security/passkey/contracts.ts";
+import { StoreError } from "../../shared/store-error.ts";
+import { bearsNoCertificate } from "./attestation.ts";
+import { asCaller, readSession, SESSION_FRESH_AGE_S, type Auth } from "./better-auth.ts";
 import {
-  changeGate,
+  actionGate,
+  aloneFor,
   confirmationState,
+  type FactorChanges,
+  factorGate,
   gatedChange,
+  endConfirmations,
   keepConfirmation,
-  type MethodChanges,
+  takeChatReset,
   takeConfirmation,
 } from "./confirmations.ts";
 
@@ -61,7 +67,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 /** Cookie-octet (RFC 6265): the set the passkey model's `ceremony` pattern requires, checked again where the Cookie header is written. */
 const COOKIE_OCTET = /^[\u0021\u0023-\u002B\u002D-\u003A\u003C-\u005B\u005D-\u007E]{1,512}$/;
 
-export function createPasskeys(auth: Auth, alone: MethodChanges): PasskeysPort {
+export function createPasskeys(auth: Auth, changes: FactorChanges): PasskeysPort {
   /** The challenge cookie's full name, with the prefix Better Auth gives it on an https origin. */
   const cookieName = auth.$context.then((context) => context.createAuthCookie(CHALLENGE_COOKIE).name);
 
@@ -70,7 +76,7 @@ export function createPasskeys(auth: Auth, alone: MethodChanges): PasskeysPort {
    * makes. `absent` when there is no session; the plugin is still asked, and its refusal stays `not_found`.
    */
   const freshness = async (headers: Headers): Promise<"fresh" | "stale" | "absent"> => {
-    const found = await auth.api.getSession({ headers, query: { disableCookieCache: true } });
+    const found = await readSession(auth, headers);
     if (found === null) return "absent";
     const createdAt = new Date(found.session.createdAt).getTime();
     if (Date.now() - createdAt >= SESSION_FRESH_AGE_S * 1000) return "stale";
@@ -104,72 +110,77 @@ export function createPasskeys(auth: Auth, alone: MethodChanges): PasskeysPort {
   };
 
   return {
+    gate: (headers) => actionGate(auth, headers),
+
     // A fresh confirmation, not the session's age, is what deleting the account needs (accounts.ts); refused here,
     // before records=delete clears the PDS.
-    gate: (headers) => changeGate(auth, headers),
+    takeStepUp: (headers, purpose) => takeConfirmation(auth, changes, headers, purpose),
 
-    takeStepUp: (headers) => takeConfirmation(auth, headers),
-
-    stepUp: async (headers, options) => (await confirmationState(auth, headers, options?.passkeyOnly === true)).state,
+    stepUp: async (headers, options) =>
+      (await confirmationState(auth, headers, options?.passkeyOnly === true ? "passkey" : "any")).state,
 
     // The plugin's options carry only the session's own credentials (`allowCredentials`) and the configured
     // `userVerification: "required"`. Without a passkey they would invite any discoverable one, so that is refused.
     async startAssertion(headers) {
-      const found = await auth.api.getSession({ headers, query: { disableCookieCache: true } });
+      const found = await readSession(auth, headers);
       if (found === null) return { ok: false, reason: "no_session" };
-      if (((await auth.api.listPasskeys({ headers })) as Stored[]).length === 0) {
+      if (((await asCaller(auth, headers, () => auth.api.listPasskeys({ headers }))) as Stored[]).length === 0) {
         return { ok: false, reason: "passkey_missing" };
       }
       const { headers: answer, response } = await auth.api.generatePasskeyAuthenticationOptions({
         headers,
         returnHeaders: true,
       });
+      // The plugin names none when its own read of the session failed, and these would invite any passkey.
+      if (!response.allowCredentials?.length) throw new StoreError("store.unavailable");
       return { ok: true, assertion: { options: { ...response }, ceremony: await ceremonyOf(answer) } };
     },
 
     // The plugin consumes the challenge once, checks origin, host, user verification and counter, then calls
-    // better-auth.ts's `afterVerification`, which checks the owner and keeps the assertion. Its sign-in is stopped
+    // better-auth.ts's `afterVerification`, which checks the owner. Its sign-in is stopped
     // there, so UNABLE_TO_CREATE_SESSION is the success; an answer with a session means a sign-in happened and is thrown on.
-    async finishAssertion(headers, { ceremony, response, chatReset }) {
+    // Alone for the member, so that a passkey removed at the same moment leaves no confirmation behind.
+    async finishAssertion(headers, { ceremony, response, chatReset, purpose }) {
       if (!COOKIE_OCTET.test(ceremony)) return "refused";
-      try {
-        await auth.api.verifyPasskeyAuthentication({
-          headers: await withCeremony(headers, ceremony),
-          // The plugin checks the shape (@simplewebauthn/server `verifyAuthenticationResponse`); a bad one is refused.
-          body: { response: response as unknown as AssertionResponse },
-        });
-      } catch (error) {
-        const code = refusal(error);
-        // better-auth.ts's `afterVerification` already kept the confirmation; the chat reset is kept here.
-        if (code === "UNABLE_TO_CREATE_SESSION") {
-          if (chatReset !== undefined) {
-            const found = await auth.api.getSession({ headers, query: { disableCookieCache: true } });
-            if (found === null) return "no_session";
-            await keepConfirmation(await auth.$context, found, chatReset, "passkey");
+      return aloneFor(auth, changes, headers, async (found) => {
+        try {
+          await asCaller(auth, headers, async () =>
+            auth.api.verifyPasskeyAuthentication({
+              headers: await withCeremony(headers, ceremony),
+              // The plugin checks the shape (@simplewebauthn/server `verifyAuthenticationResponse`); a bad one is refused.
+              body: { response: response as unknown as AssertionResponse },
+            }),
+          );
+        } catch (error) {
+          const code = refusal(error);
+          if (code === "UNABLE_TO_CREATE_SESSION") {
+            const context = await auth.$context;
+            const where = [
+              { field: "credentialID", value: String(response["id"]) },
+              { field: "userId", value: found.user.id },
+            ];
+            const used = await context.adapter.findOne<{ id: string }>({ model: "passkey", where });
+            if (used === null) return "refused";
+            await keepConfirmation(context, found, { method: "passkey", id: used.id }, { chatReset, purpose });
+            return "ok";
           }
-          return "ok";
+          if (code === "SESSION_REQUIRED") return "no_session";
+          if (code === "CHALLENGE_NOT_FOUND") return "ceremony_expired";
+          if (code === "PASSKEY_NOT_FOUND" || code === "PASSKEY_NOT_OWNED" || code === "AUTHENTICATION_FAILED") {
+            return "refused";
+          }
+          throw error;
         }
-        if (code === "SESSION_REQUIRED") return "no_session";
-        if (code === "CHALLENGE_NOT_FOUND") return "ceremony_expired";
-        if (code === "PASSKEY_NOT_FOUND" || code === "PASSKEY_NOT_OWNED" || code === "AUTHENTICATION_FAILED") {
-          return "refused";
-        }
-        throw error;
-      }
-      throw new Error("passkey: an assertion made a session");
+        throw new Error("passkey: an assertion made a session");
+      });
     },
 
     // Consumed whatever it holds, so a wrong state also spends it; Better Auth drops an expired one as none.
-    async takeChatReset(headers, state) {
-      const found = await auth.api.getSession({ headers, query: { disableCookieCache: true } });
-      if (found === null) return false;
-      const kept = await (await auth.$context).internalAdapter.consumeVerificationValue(chatResetKey(found.session.id));
-      return kept !== null && kept.value === state;
-    },
+    takeChatReset: (headers, state) => takeChatReset(auth, headers, state),
 
     async list(headers) {
       try {
-        const passkeys = (await auth.api.listPasskeys({ headers })) as Stored[];
+        const passkeys = (await asCaller(auth, headers, () => auth.api.listPasskeys({ headers }))) as Stored[];
         return { ok: true, passkeys: passkeys.map(summary) };
       } catch (error) {
         if (isSession(refusal(error))) return { ok: false, reason: "no_session" };
@@ -178,14 +189,16 @@ export function createPasskeys(auth: Auth, alone: MethodChanges): PasskeysPort {
     },
 
     async startRegistration(headers, userName) {
-      const gate = await changeGate(auth, headers);
+      const gate = await factorGate(auth, headers);
       if (gate !== null) return { ok: false, reason: gate };
       try {
-        const { headers: answer, response } = await auth.api.generatePasskeyRegistrationOptions({
-          headers,
-          query: userName === undefined ? {} : { name: userName },
-          returnHeaders: true,
-        });
+        const { headers: answer, response } = await asCaller(auth, headers, () =>
+          auth.api.generatePasskeyRegistrationOptions({
+            headers,
+            query: userName === undefined ? {} : { name: userName },
+            returnHeaders: true,
+          }),
+        );
         // The plugin sets the challenge's id as a signed cookie; web keeps it and sends it back (finishRegistration).
         const ceremony = await ceremonyOf(answer);
         // The plugin names the account by the member's email in `displayName`, here the placeholder `.invalid` address.
@@ -201,19 +214,19 @@ export function createPasskeys(auth: Auth, alone: MethodChanges): PasskeysPort {
     },
 
     async finishRegistration(headers, { ceremony, response, name }) {
-      if (!COOKIE_OCTET.test(ceremony)) return { ok: false, reason: "refused" };
+      if (!COOKIE_OCTET.test(ceremony) || !bearsNoCertificate(response)) return { ok: false, reason: "refused" };
       try {
         // Checked again here, alone for the member: this is the write, and a passkey may have been added since the start.
-        const added = await gatedChange(
-          auth,
-          alone,
-          headers,
-          async () =>
-            (await auth.api.verifyPasskeyRegistration({
+        const added = await gatedChange(auth, changes, headers, async (_found, made) => {
+          const passkey = (await asCaller(auth, headers, async () =>
+            auth.api.verifyPasskeyRegistration({
               headers: await withCeremony(headers, ceremony),
               body: { response, ...(name === undefined ? {} : { name }) },
-            })) as Stored,
-        );
+            }),
+          )) as Stored;
+          made("passkey_added");
+          return passkey;
+        });
         if (typeof added === "string") return { ok: false, reason: added };
         return { ok: true, passkey: summary(added) };
       } catch (error) {
@@ -231,16 +244,23 @@ export function createPasskeys(auth: Auth, alone: MethodChanges): PasskeysPort {
     // Update and delete do not apply `freshSessionMiddleware`, so a stale session is refused here, before the plugin.
     // The plugin's UNAUTHORIZED is a passkey of another member (`requireResourceOwnership`,
     // `forbiddenStatus: "UNAUTHORIZED"`): not found, as one that does not exist. `SESSION_NOT_FRESH` is not that.
-    // A name is what the member trusts when they pick a passkey, so only a passkey assertion may change one.
+    // A name is what the member trusts when they pick a passkey, so only a passkey assertion may change one. Alone for the
+    // member, so that a passkey removed at the same moment has confirmed no new name.
     async rename(headers, id, name) {
       if ((await freshness(headers)) === "stale") return { ok: false, reason: "sign_in_again" };
       if (!UUID.test(id)) return { ok: false, reason: "not_found" };
-      const { state } = await confirmationState(auth, headers, true);
-      if (state === "passkey_missing") return { ok: false, reason: "not_found" };
-      if (state === "passkey_required") return { ok: false, reason: state };
       try {
-        const { passkey } = (await auth.api.updatePasskey({ headers, body: { id, name } })) as { passkey: Stored };
-        return { ok: true, passkey: summary(passkey) };
+        const renamed = await aloneFor(auth, changes, headers, async () => {
+          const { state } = await confirmationState(auth, headers, "passkey");
+          if (state !== "fresh") return state;
+          const { passkey } = (await asCaller(auth, headers, () =>
+            auth.api.updatePasskey({ headers, body: { id, name } }),
+          )) as { passkey: Stored };
+          return passkey;
+        });
+        if (renamed === "passkey_required") return { ok: false, reason: renamed };
+        if (typeof renamed === "string") return { ok: false, reason: "not_found" };
+        return { ok: true, passkey: summary(renamed) };
       } catch (error) {
         const reason = refused(error);
         if (reason !== null) return { ok: false, reason };
@@ -251,13 +271,19 @@ export function createPasskeys(auth: Auth, alone: MethodChanges): PasskeysPort {
     async remove(headers, id) {
       if ((await freshness(headers)) === "stale") return "sign_in_again";
       if (!UUID.test(id)) return "not_found";
-      const { state } = await confirmationState(auth, headers);
-      // With no way to confirm, the member has no passkey with the id; without a session the plugin refuses below.
+      // With no passkey the member has none with the id, and there is nothing to confirm.
+      const { state } = await confirmationState(auth, headers, "passkey");
       if (state === "passkey_missing") return "not_found";
-      if (state === "passkey_required") return state;
       try {
-        await auth.api.deletePasskey({ headers, body: { id } });
-        return "ok";
+        const result = await gatedChange(auth, changes, headers, async ({ user }, made) => {
+          const own = (await asCaller(auth, headers, () => auth.api.listPasskeys({ headers }))) as Stored[];
+          if (!own.some((passkey) => passkey.id === id.toLowerCase())) return "not_found" as const;
+          await endConfirmations(await auth.$context, user.id, ["passkey"]);
+          await asCaller(auth, headers, () => auth.api.deletePasskey({ headers, body: { id } }));
+          made("passkey_removed");
+          return "ok" as const;
+        });
+        return result === "no_session" ? "not_found" : result;
       } catch (error) {
         const reason = refused(error);
         if (reason !== null) return reason;

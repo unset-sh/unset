@@ -1,8 +1,10 @@
 // A Bun SQL pool for one Postgres login: Bun.sql, every option set, so Bun never falls back to a PG*
-// environment variable. Queries are tagged templates, which bind each value as a parameter; Bun sends parameters as
-// text, so a query casts where the column needs a type.
+// environment variable. Queries go through Drizzle (packages/db `createDb`), which binds each value as a parameter; Bun
+// sends parameters as text, so a raw query casts where the column needs a type.
 import { SQL } from "bun";
+import { type Logger, warnSparingly } from "../../shared/log/index.ts";
 import type { Connection } from "./config.ts";
+import { observed } from "./refusals.ts";
 
 export type Pool = SQL;
 
@@ -15,10 +17,13 @@ export type PoolOptions = {
   readonly connectTimeoutS: number;
   /** Runtime parameters set at connect, such as `search_path`. */
   readonly settings?: Readonly<Record<string, string>>;
+  /** Told of each statement Postgres refuses, since its own log may leave them out. */
+  readonly log: Pick<Logger, "warn">;
 };
 
 export function createPool(options: PoolOptions): Pool {
-  return new SQL({
+  const warn = warnSparingly(options.log);
+  const pool = new SQL({
     adapter: "postgres",
     ...options.connection,
     max: options.max,
@@ -27,13 +32,40 @@ export function createPool(options: PoolOptions): Pool {
     maxLifetime: 0,
     connection: { ...options.settings, application_name: options.service },
   });
+  return observed(pool, ({ sqlstate, constraint }) =>
+    warn("database.refused", { sqlstate, ...(constraint === undefined ? {} : { constraint }) }),
+  );
 }
 
+/** Bun lets whoever was refused a connection wait for one of the pool's others, so only the time tells. */
+const IN_FULL_MS = 4_000;
+
 /**
- * The Postgres SQLSTATE of a driver error, never its message (which can quote row values). Bun.sql puts the server's
- * code in `errno` and its own `ERR_POSTGRES_*` name in `code` (docs/runtime/sql.mdx, "Error Handling").
+ * Says, once, whether every connection `pools` may have can be opened together: all are, and given back. A login or a
+ * server that is full refuses some, while a query on one that is open already would still be answered. Asked again only
+ * until it has succeeded, and by one caller at a time.
  */
-export function sqlstateOf(error: unknown): string | undefined {
-  const errno = error instanceof SQL.PostgresError ? (error as { errno?: unknown }).errno : undefined;
-  return typeof errno === "string" && /^[0-9A-Z]{5}$/.test(errno) ? errno : undefined;
+export function opensInFull(pools: readonly Pool[]): () => Promise<void> {
+  let opened: Promise<void> | undefined;
+  const open = async () => {
+    const asked = pools.flatMap((pool) => Array.from({ length: pool.options.max ?? 1 }, () => pool.reserve()));
+    const late = Promise.withResolvers<never>();
+    const timer = setTimeout(() => late.reject(new Error("connections refused")), IN_FULL_MS);
+    try {
+      await Promise.race([Promise.all(asked), late.promise]);
+    } finally {
+      clearTimeout(timer);
+      // Those still waiting get one of the others now, and give it back too. One that failed has none.
+      // ast-grep-ignore: no-silent-catch
+      for (const each of asked) void each.then((connection) => connection.release()).catch(() => undefined);
+    }
+  };
+  return () =>
+    (opened ??= open().catch((error: unknown) => {
+      opened = undefined;
+      throw error;
+    }));
 }
+
+/** How a pool is asked, for the adapters that hold no table of the app's own (libs/auth, libs/tap). */
+export { createDb, type Db, ping, sqlstateOf } from "@unset-sh/db";

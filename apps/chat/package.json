@@ -11,6 +11,7 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
+    "compile": "bun run build",
     "typecheck": "svelte-check --tsgo --tsconfig ./tsconfig.json --threshold warning --fail-on-warnings",
     "boundaries": "bun --bun depcruise --config .dependency-cruiser.cjs src scripts test",
     "test": "bun test --randomize --coverage --coverage-reporter=text --coverage-reporter=lcov src scripts",

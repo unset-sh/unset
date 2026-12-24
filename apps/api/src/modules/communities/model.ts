@@ -1,9 +1,10 @@
 // The community routes' request and response schemas.
 import { t } from "elysia";
-import { Problem } from "../../server/http/problem.ts";
-import { cardSchema } from "../../server/http/card-schema.ts";
-import { closed, Layout } from "../../server/http/schema.ts";
-import { ROLE_TABS, TAB_NAMES } from "../../domains/communities/tabs.ts";
+import { Problem } from "../../shared/http/problem.ts";
+import { cardSchema } from "../../shared/http/card-schema.ts";
+import { CidOrNew } from "../../shared/http/document-schema.ts";
+import { closed, HandleNames, Layout } from "../../shared/http/schema.ts";
+import { ROLE_TABS, TAB_NAMES } from "./tabs.ts";
 import { LISTED_ANSWER } from "./contracts.ts";
 
 const JoinPolicyField = t.UnionEnum(["open", "approval", "invite"]);
@@ -28,7 +29,7 @@ export const HandleDomainBody = closed({ domain: t.String() });
 export const FoundedBody = closed({ did: t.String(), handle: t.String() });
 
 export const FoundRefused = {
-  400: Problem(400, ["invalid_request", "name_reserved"]),
+  400: Problem(400, ["invalid_request", "name_reserved", "content_refused"]),
   401: Problem(401, ["no_session", "session_ended"]),
   403: Problem(403, ["untrusted_origin", "forbidden", "scope_missing", "not_allowed", "new_member_limit"]),
   409: Problem(409, ["handle_taken"]),
@@ -76,6 +77,8 @@ export const MyCommunitiesBody = closed({
       displayName: t.Optional(t.String()),
     }),
   ),
+  /** They are in more than the thousand listed. */
+  more: t.Optional(t.Literal(true)),
 });
 
 export const MyCommunitiesRefused = {
@@ -96,7 +99,7 @@ export const StandingBody = closed({
     t.Array(
       closed({
         did: t.String(),
-        handle: t.Optional(t.String()),
+        ...HandleNames,
         createdAt: t.String(),
         /** What they wrote with the request: each join form question with its answer. */
         message: t.Optional(t.String()),
@@ -104,6 +107,8 @@ export const StandingBody = closed({
       { maxItems: 100 },
     ),
   ),
+  /** A hundred are listed, so older ones may wait behind them. */
+  moreRequests: t.Optional(t.Literal(true)),
 });
 
 /** A change to a community's settings: how people join (org.atgrp.config). */
@@ -121,17 +126,27 @@ export const StandingRefused = {
   404: Problem(404, ["not_found"]),
   409: Problem(409, ["join_closed", "last_admin"]),
   502: Problem(502, ["failed"]),
-  503: Problem(503, ["host_unreachable", "communities_unavailable"]),
+  503: Problem(503, ["authorization_unavailable", "host_unreachable", "communities_unavailable"]),
 } as const;
+/** Another save of the tab may keep its turn too. */
+export const TabSaveBusy = Problem(503, [
+  "authorization_unavailable",
+  "host_unreachable",
+  "communities_unavailable",
+  "busy",
+]);
+
+export const MembersQuery = t.Object({ cursor: t.Optional(t.String({ minLength: 1, maxLength: 2200 })) });
 
 export const MembersBody = closed({
   data: t.Array(
     closed({
       did: t.String(),
-      handle: t.Optional(t.String()),
+      ...HandleNames,
       roles: t.Array(t.String()),
     }),
   ),
+  cursor: t.Optional(t.String()),
 });
 
 export const ActivityQuery = t.Object({ cursor: t.Optional(t.String({ minLength: 1, maxLength: 2200 })) });
@@ -142,13 +157,15 @@ export const ActivityBody = closed({
     closed({
       kind: t.Union([t.Literal("joined"), t.Literal("asked")]),
       did: t.String(),
-      handle: t.Optional(t.String()),
+      ...HandleNames,
       at: t.String(),
       message: t.Optional(t.String()),
     }),
     { maxItems: 50 },
   ),
   cursor: t.Optional(t.String()),
+  /** Set when the host holds, or may hold, older joins or requests than these entries were made from. */
+  limited: t.Optional(t.Literal(true)),
 });
 
 /** A community tab's cards, in page order, each with its layout there. Text is the document source, not HTML. */
@@ -162,11 +179,18 @@ export const PublicTabRefused = {
   503: Problem(503, ["host_unreachable", "communities_unavailable"]),
 } as const;
 
-/** The community's new avatar: a picture draft of the caller's (POST /me/images). */
-export const CommunityAvatarBody = closed({ draft: t.String({ format: "uuid" }) });
+/** A community's avatar as its admins change it: its file's CID, and the version of the about record that holds it. */
+export const CommunityAvatarRead = closed({ cid: t.String(), avatar: t.Optional(t.String()) });
+
+/** The community's new avatar: a picture draft of the caller's (POST /me/images), chosen over the version `cid`. */
+export const CommunityAvatarBody = closed({ draft: t.String({ format: "uuid" }), cid: CidOrNew });
+
+/** The version an avatar is taken away from; one left out is a conflict. */
+export const CommunityAvatarVersion = t.Object({ cid: t.Optional(CidOrNew) });
 
 export const CommunityAvatarRefused = {
   404: Problem(404, ["image_draft_missing"]),
+  409: Problem(409, ["conflict"]),
   429: Problem(429, ["image_limit"]),
   503: Problem(503, ["drafts_unavailable"]),
 } as const;
@@ -211,10 +235,16 @@ export const JoinFormBody = closed({
   questions: t.Array(t.String({ maxLength: 1200 }), { maxItems: 20 }),
 });
 
-/** Answers to the join form's questions, in order, sent with a request to join. */
-export const JoinBody = t.Optional(closed({ answers: t.Array(t.String({ maxLength: 2500 }), { maxItems: 5 }) }));
+/** The join form's questions as the caller was shown them, and an answer to each in order, sent with a request to join. */
+export const JoinBody = t.Optional(
+  closed({
+    questions: t.Array(t.String({ maxLength: 1200 }), { maxItems: 5 }),
+    answers: t.Array(t.String({ maxLength: 2500 }), { maxItems: 5 }),
+  }),
+);
 
 export const JoinRefused = {
   ...StandingRefused,
-  400: Problem(400, ["invalid_request", "answers_needed"]),
+  400: Problem(400, ["invalid_request", "answers_needed", "content_refused"]),
+  409: Problem(409, ["join_closed", "last_admin", "questions_changed"]),
 } as const;

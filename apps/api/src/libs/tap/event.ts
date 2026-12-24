@@ -1,9 +1,16 @@
 // One message from Tap's channel: a record write or an account's identity, numbered so it can be
 // acknowledged. Tap checked the repo's signatures and structure; this checks the message's size and shape and each
 // record against its lexicon before anything reaches the index, so a message the index cannot hold is refused, never
-// half written. A write refused by its lexicon still drops the record's earlier copy, so nothing stale stays; the main
-// page is stored as the repo holds it instead, since a missing page reads as public and its visibility must apply.
-import { fromJson, recordSchema } from "@unset-sh/lexicons";
+// half written. A refused write still drops the record's earlier copy, so nothing stale stays; the main page is stored
+// as the repo holds it instead, since a missing page reads as public and its visibility must apply. Of a main page
+// nested too deep to handle, or with text Postgres cannot hold, only the plain fields that can be stored are kept, its
+// visibility among them: the depth is checked before the parse, and what lies below those fields is never parsed. A
+// visibility that cannot be kept, or a main page that cannot be read at all, becomes a level nobody knows, which is the
+// owner's alone, as without any the page would be public.
+import { fromJson } from "@unset-sh/lexicons";
+import { parseDid } from "../../shared/identity/index.ts";
+import { cutBelow, nestedTooDeep } from "../../utils/json-depth.ts";
+import { PUBLIC_RECORDS } from "./public-records.ts";
 
 export type TapEvent =
   | {
@@ -13,6 +20,13 @@ export type TapEvent =
       readonly collection: string;
       readonly rkey: string;
       readonly rev: string;
+      /**
+       * Tap did not say that it saw this written. Its `live` is true for the writes of a commit it took from the network
+       * (indigo 4f47add43060 cmd/tap/event_manager.go AddCommit), false for a repo it reads as a whole (resyncer.go
+       * doResync), and the same when it sends an event again (event_manager.go loadEventPage). Bluesky's own client has it
+       * as a required boolean (atproto packages/tap/src/types.ts).
+       */
+      readonly reread?: true;
       readonly write:
         | { readonly action: "create" | "update"; readonly cid: string; readonly value: object }
         | {
@@ -24,11 +38,12 @@ export type TapEvent =
       readonly type: "identity";
       readonly did: string;
       readonly handle: string | null;
+      /** Tap has not looked up the handle yet, so what is known of it stays. Null alone says that there is none. */
+      readonly handleUnknown?: true;
       readonly active: boolean;
       readonly status: string;
     };
 
-const DID = /^did:(plc:[a-z2-7]{24}|web:[a-z0-9.-]{1,253})$/;
 /** Only unset's own collections are indexed; Tap is filtered to them too (TAP_COLLECTION_FILTERS). */
 const COLLECTION = /^sh\.unset(\.[a-zA-Z][a-zA-Z0-9]{0,62}){1,8}$/;
 const RKEY = /^[A-Za-z0-9._:~-]{1,512}$/;
@@ -36,17 +51,41 @@ const TID = /^[234567abcdefghij][234567abcdefghijklmnopqrstuvwxyz]{12}$/;
 const CID = /^b[a-z2-7]{50,100}$/;
 /** The largest message parsed: a record is at most 1 MiB of CBOR in a repo, and its JSON (base64 bytes) plus Tap's envelope a little more. */
 export const MAX_MESSAGE_BYTES = 3 << 19;
-/** Tap writes `id` first (its Go struct's first field), so an oversized message can still be acked unparsed. */
+/**
+ * What stands before a record in Tap's message. Go writes a struct's fields in their order (indigo cmd/tap/types.go at
+ * 4f47add4, MarshallableEvt and RecordEvt), so a message too large to parse still says which record it is about, and can
+ * be acked. What a value here could not hold as it is, none of the patterns below allows.
+ */
 const LEADING_ID = /^\{"id":([0-9]{1,15}),/;
-const MAIN_PAGE = "sh.unset.actor.page";
+const LEADING_KEY =
+  /^\{"id":[0-9]{1,15},"type":"record","record":\{"live":(true|false),"did":"([^"\\]+)","rev":"([^"\\]+)","collection":"([^"\\]+)","rkey":"([^"\\]+)","action":"(?:create|update)","record":\{/;
+/** Longer than all of that can be: the longest DID, collection and record key together. */
+const LEADING_LENGTH = 4096;
+export const isMainPage = (collection: string, rkey: string) => collection === "sh.unset.actor.page" && rkey === "self";
+/** The levels down to a record's own fields: the message, Tap's envelope and the record. */
+const RECORD_LEVELS = 3;
+
+/** Whether `value` is a repo's revision, a TID (atproto.com/specs/tid). */
+export const isRevision = (value: unknown): value is string => typeof value === "string" && TID.test(value);
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 const str = (value: unknown, pattern: RegExp) => typeof value === "string" && pattern.test(value);
+const isDid = (value: unknown) => typeof value === "string" && parseDid(value) !== null;
 
-/** Whether `value` is a valid record of `collection`; a collection with no lexicon, or a value it cannot read, is not. */
+/**
+ * Whether Postgres takes all text in `value`: it refuses NUL and, in jsonb, half of a surrogate pair
+ * (postgresql.org/docs/18/datatype-json.html), and JSON can say both.
+ */
+function isStorable(value: unknown): boolean {
+  if (typeof value === "string") return value.isWellFormed() && !value.includes("\0");
+  if (typeof value !== "object" || value === null) return true;
+  return Object.entries(value).every(([name, field]) => isStorable(name) && isStorable(field));
+}
+
+/** Whether `value` is a valid record of `collection`; one that is not public, or a value it cannot read, is not. */
 function matchesLexicon(collection: string, value: object): boolean {
-  const lexicon = recordSchema(collection);
+  const lexicon = PUBLIC_RECORDS.get(collection);
   if (lexicon === undefined) return false;
   try {
     return lexicon.$safeParse(fromJson(value)).success;
@@ -55,17 +94,71 @@ function matchesLexicon(collection: string, value: object): boolean {
   }
 }
 
+type RecordWrite = Extract<TapEvent, { type: "record" }>["write"];
+
+/**
+ * The plain fields of a main page that can be stored. A visibility that cannot be is kept as "", which names no level:
+ * left out, the page would read as one that has none.
+ */
+function plainFields(page: object): object {
+  const plain = Object.fromEntries(
+    Object.entries(page).filter((field) => typeof field[1] !== "object" && isStorable(field)),
+  );
+  return "visibility" in page && !("visibility" in plain) ? { ...plain, visibility: "" } : plain;
+}
+
+/**
+ * What the index holds of a record's version: nothing when its type is not public, its lexicon refuses it or Postgres
+ * cannot hold its text, except of a main page (above).
+ */
+export function asIndexed(collection: string, rkey: string, write: RecordWrite): RecordWrite {
+  if (write.action === "delete") return write;
+  if (isMainPage(collection, rkey))
+    return isStorable(write.value) ? write : { ...write, value: plainFields(write.value) };
+  return isStorable(write.value) && matchesLexicon(collection, write.value) ? write : { action: "delete" };
+}
+
+type RecordKey = Pick<Extract<TapEvent, { type: "record" }>, "did" | "collection" | "rkey" | "rev">;
+
+/** The record `r` names, when each part has the form the index holds. */
+function keyOf(r: Record<string, unknown>): RecordKey | undefined {
+  const { did, collection, rkey, rev } = r;
+  return isDid(did) && str(collection, COLLECTION) && str(rkey, RKEY) && str(rev, TID)
+    ? ({ did, collection, rkey, rev } as RecordKey)
+    : undefined;
+}
+
+/**
+ * What stands in for a version nobody could read: no record, or a main page only its owner may see. It has no CID, so
+ * the next comparison with the PDS replaces it.
+ */
+const unread = ({ collection, rkey }: RecordKey): RecordWrite =>
+  isMainPage(collection, rkey) ? { action: "update", cid: "", value: { visibility: "" } } : { action: "delete" };
+
+const notLive = (live: boolean) => (live ? {} : { reread: true as const });
+
+/** Why a message too large to parse was refused, with what its beginning says. */
+function tooLarge(raw: string): { ok: false; id?: number; reason: string; instead?: TapEvent } {
+  const head = raw.slice(0, LEADING_LENGTH);
+  const id = Number(LEADING_ID.exec(head)?.[1]);
+  if (!Number.isSafeInteger(id)) return { ok: false, reason: "too_large" };
+  const [, live, did, rev, collection, rkey] = LEADING_KEY.exec(head) ?? [];
+  const key = keyOf({ did, collection, rkey, rev });
+  const refused = { ok: false as const, id, reason: "too_large" };
+  return key === undefined
+    ? refused
+    : { ...refused, instead: { id, type: "record", ...key, ...notLive(live === "true"), write: unread(key) } };
+}
+
 /** The event in `raw`, or why it was refused. `id` is returned whenever it could be read, so the caller can still ack. */
 export function parseEvent(
   raw: string,
 ): { ok: true; event: TapEvent } | { ok: false; id?: number; reason: string; instead?: TapEvent } {
-  if (raw.length > MAX_MESSAGE_BYTES || Buffer.byteLength(raw, "utf8") > MAX_MESSAGE_BYTES) {
-    const id = Number(LEADING_ID.exec(raw)?.[1]);
-    return Number.isSafeInteger(id) ? { ok: false, id, reason: "too_large" } : { ok: false, reason: "too_large" };
-  }
+  if (raw.length > MAX_MESSAGE_BYTES || Buffer.byteLength(raw, "utf8") > MAX_MESSAGE_BYTES) return tooLarge(raw);
+  const tooDeep = nestedTooDeep(new TextEncoder().encode(raw));
   let message: unknown;
   try {
-    message = JSON.parse(raw);
+    message = JSON.parse(tooDeep ? cutBelow(raw, RECORD_LEVELS) : raw);
   } catch {
     return { ok: false, reason: "not_json" };
   }
@@ -74,33 +167,52 @@ export function parseEvent(
   const refuse = (reason: string) => ({ ok: false as const, id, reason });
   if (message.type === "record") {
     const r = message.record;
-    if (!isObject(r) || !str(r.did, DID) || !str(r.collection, COLLECTION) || !str(r.rkey, RKEY) || !str(r.rev, TID))
-      return refuse("bad_record");
-    const at = { id, type: "record" as const, did: r.did as string, collection: r.collection as string };
-    const key = { rkey: r.rkey as string, rev: r.rev as string };
-    if (r.action === "delete") return { ok: true, event: { ...at, ...key, write: { action: "delete" } } };
-    if ((r.action !== "create" && r.action !== "update") || !str(r.cid, CID) || !isObject(r.record))
-      return refuse("bad_write");
-    if (r.record.$type !== r.collection) return refuse("type_mismatch");
-    const write = {
-      action: r.action === "create" ? ("create" as const) : ("update" as const),
-      cid: r.cid as string,
-      value: r.record,
-    };
-    if (!matchesLexicon(r.collection as string, r.record)) {
-      const mainPage = r.collection === MAIN_PAGE && r.rkey === "self";
-      return { ...refuse("lexicon"), instead: { ...at, ...key, write: mainPage ? write : { action: "delete" } } };
+    const key = isObject(r) ? keyOf(r) : undefined;
+    if (!isObject(r) || key === undefined) return refuse("bad_record");
+    const at = { id, type: "record" as const, ...key, ...notLive(r.live === true) };
+    /** Refuses the write and puts `write` in place of what the index had. */
+    const instead = (reason: string, write: RecordWrite) => ({ ...refuse(reason), instead: { ...at, write } });
+    if (r.action === "delete") return { ok: true, event: { ...at, write: { action: "delete" } } };
+    // Tap names no record when it could not read the block it verified (firehose.go, resyncer.go).
+    const action: "create" | "update" | undefined =
+      r.action === "create" || r.action === "update" ? r.action : undefined;
+    if (action === undefined || !str(r.cid, CID) || !isObject(r.record)) return instead("bad_write", unread(key));
+    const write = { action, cid: r.cid as string, value: r.record };
+    if (tooDeep || !isStorable(r.record)) {
+      const kept = isMainPage(key.collection, key.rkey) ? { ...write, value: plainFields(r.record) } : unread(key);
+      return instead(tooDeep ? "too_deep" : "bad_text", kept);
     }
-    return { ok: true, event: { ...at, ...key, write } };
+    if (r.record.$type !== key.collection)
+      return instead("type_mismatch", isMainPage(key.collection, key.rkey) ? write : unread(key));
+    if (!matchesLexicon(key.collection, r.record))
+      return instead("lexicon", asIndexed(key.collection, key.rkey, write));
+    return { ok: true, event: { ...at, write } };
   }
   if (message.type === "identity") {
     const i = message.identity;
-    if (!isObject(i) || !str(i.did, DID) || typeof i.is_active !== "boolean" || typeof i.status !== "string")
+    if (
+      !isObject(i) ||
+      !isDid(i.did) ||
+      typeof i.is_active !== "boolean" ||
+      typeof i.status !== "string" ||
+      !isStorable(i.status)
+    )
       return refuse("bad_identity");
-    const handle = typeof i.handle === "string" && i.handle.length <= 253 ? i.handle : null;
+    // Tap verifies a handle in both directions and says `handle.invalid`, or nothing yet, for one that does not hold.
+    const verified = typeof i.handle === "string" && i.handle !== "" && i.handle !== "handle.invalid";
+    const handle = verified && (i.handle as string).length <= 253 && isStorable(i.handle) ? (i.handle as string) : null;
+    const unknown = i.handle === "" ? { handleUnknown: true as const } : {};
     return {
       ok: true,
-      event: { id, type: "identity", did: i.did as string, handle, active: i.is_active, status: i.status.slice(0, 64) },
+      event: {
+        id,
+        type: "identity",
+        did: i.did as string,
+        handle,
+        ...unknown,
+        active: i.is_active,
+        status: i.status.slice(0, 64),
+      },
     };
   }
   return refuse("unknown_type");

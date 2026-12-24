@@ -1,6 +1,7 @@
 // GET and POST /settings/security: passkeys, chat passkeys on unset.cc, signed-in browsers and connected apps. Backend
 // does every check; this page carries WebAuthn's JSON. A second passkey, a rename or a removal first asks for a
-// confirmation (`passkey_required`, a passkey alone for a rename); the first passkey needs a recent sign-in
+// confirmation (`passkey_required`, a passkey alone for a rename; `strong_confirmation_required`, any but a code by
+// email, once the member has a passkey or an authenticator app); the first passkey needs a recent sign-in
 // (`sign_in_again`). This browser signs out at /logout so the AT Protocol grant ends with the account's last session.
 import { type Cookies, type RequestEvent, fail } from "@sveltejs/kit";
 import { messageOf } from "#lib/errors/index.ts";
@@ -12,7 +13,9 @@ import {
   emailRemove,
   emailStart,
   emailVerify,
+  stepUpFor,
 } from "#lib/server/confirm-methods.ts";
+import { only } from "#lib/server/only.ts";
 import { codeCheck, confirmCodeSend, confirmMethods, passkeyCheck, passkeyOptions } from "#lib/server/passkey-check.ts";
 import { ERROR_CODES } from "#lib/errors/index.ts";
 import type { Refusal } from "#lib/server/accounts/index.ts";
@@ -27,7 +30,7 @@ const refused = (refusal: Refusal, cookies: Cookies) =>
     error: shown(refusal, cookies),
     signInAgain: refusal.code === "security.sign_in_again",
     // The page's script runs the passkey step (#lib/passkey/confirm.ts), then sends the same form again.
-    stepUp: refusal.code === "security.passkey_required",
+    ...stepUpFor(refusal.code),
   });
 
 /** A name as backend takes it: 1 to 64 characters, not only spaces. */
@@ -61,10 +64,14 @@ export const load: PageServerLoad = async ({ locals, cookies }) => {
   // Signing in again is the one refusal Try again cannot fix, so it keeps its own words and its Sign out button.
   const deviceSignInAgain = !browsers.ok && browsers.code === "devices.sign_in_again";
   return {
-    passkeys: read.ok ? read.passkeys : null,
+    passkeys: read.ok ? read.passkeys.map((each) => only(each, "id", "name", "provider", "synced", "createdAt")) : null,
     chatPasskeys: chat.ok ? chat.passkeys : null,
-    devices: browsers.ok ? browsers.devices : null,
-    agents: apps.ok ? apps.agents : null,
+    devices: browsers.ok
+      ? browsers.devices.map((each) => only(each, "id", "current", "label", "createdAt", "lastActiveAt", "address"))
+      : null,
+    agents: apps.ok
+      ? apps.agents.map((each) => only(each, "clientId", "name", "scopes", "connectedAt", "lastUsedAt"))
+      : null,
     devicesError: deviceSignInAgain ? messageOf("devices.sign_in_again") : null,
     deviceSignInAgain,
     confirm,

@@ -1,39 +1,22 @@
-// Each member's notification settings as the API and the graph worker both read them: the record in their private
-// space, delivery's copy in the cache Valkey (or this process without one), and one change at a time per member.
+// Each member's notification settings as every copy of the API reads them: their section of the member's preferences
+// record, and what was last read of it in Postgres.
 import { PRIVATE_SPACE } from "../libs/atproto/oauth/scopes.ts";
-import { createPrivateRecord } from "../libs/atproto/pds/space-repo.ts";
-import type { createSpaceReader } from "../libs/atproto/space-reader.ts";
-import type { PdsCall } from "../libs/atproto/pds/repo-record.ts";
-import { type LockPool, LockNamespace, withAdvisoryLock } from "../libs/postgres/lock.ts";
-import type { ValkeyOptions } from "../libs/valkey/client.ts";
-import { createLocalSettingsCache, createSettingsCache } from "../libs/valkey/notification-settings.ts";
-import {
-  createNotificationSettings,
-  SETTINGS_COLLECTION,
-  SETTINGS_KEY,
-  type SettingsCache,
-} from "../domains/notifications/settings.ts";
+import type { SpaceReads } from "../libs/atproto/space-reader.ts";
+import type { ChoicesStore } from "../modules/preferences/notification-settings/contracts.ts";
+import { createNotificationSettings } from "../modules/preferences/notification-settings/settings.ts";
 import { type Logger, warnOnFailure } from "../shared/log/index.ts";
-
-/** The cache is a copy of the record: a failed write is passed over by the domain, and logged here. */
-const warnedCache = (log: Logger, cache: SettingsCache): SettingsCache => ({
-  ...cache,
-  put: warnOnFailure(log, "notification.settings_cache_failed", cache.put),
-  fill: warnOnFailure(log, "notification.settings_cache_failed", cache.fill),
-  drop: warnOnFailure(log, "notification.settings_cache_failed", cache.drop),
-});
+import type { PreferencesRecord } from "./preferences-record.ts";
 
 export const memberNotificationSettings = (
-  pdsCall: PdsCall,
-  valkey: ValkeyOptions | undefined,
-  lock: LockPool,
-  spaces: Pick<ReturnType<typeof createSpaceReader>, "watch">,
+  record: PreferencesRecord,
+  choices: ChoicesStore,
+  log: Logger,
+  spaces: Pick<SpaceReads, "watch">,
 ) =>
   createNotificationSettings({
-    store: createPrivateRecord(pdsCall, SETTINGS_COLLECTION, SETTINGS_KEY),
-    cache: warnedCache(lock.log, valkey === undefined ? createLocalSettingsCache() : createSettingsCache(valkey)),
-    serialize: (did, work) => withAdvisoryLock(lock, LockNamespace.notificationSettings, did, work),
-    watch: warnOnFailure(lock.log, "notification.settings_watch_failed", async (did) => {
+    ...record,
+    choices,
+    watch: warnOnFailure(log, "notification.settings_watch_failed", async (did) => {
       await spaces.watch(did, `at:space/${did}/${PRIVATE_SPACE}/self`);
     }),
     now: () => new Date().toISOString(),

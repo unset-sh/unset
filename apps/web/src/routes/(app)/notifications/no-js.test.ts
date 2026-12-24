@@ -57,7 +57,7 @@ test("with no script, Dismiss all is a link to a plain confirmation form on the 
   at.url = new URL("https://unset.test/notifications?select=1&confirm=dismiss-all");
   const { body } = render(Page, { props });
   at.url = new URL("https://unset.test/notifications");
-  expect(body).toMatch(/<form method="POST" action="\?\/dismissAll&amp;[^"]*"[^>]*>/);
+  expect(body).toMatch(/<form method="POST"[^>]* action="\?\/dismissAll&amp;[^"]*"[^>]*>/);
   expect(body).toContain('name="upTo" value="a"');
   expect(body).toMatch(/<a[^>]*href="\/notifications\?select=1"[^>]*>(<!---->)?Keep notifications/);
 });
@@ -81,9 +81,24 @@ test("a friend-request notification leads to its pending request, so it can be a
 });
 
 test("without script, the reloaded page says how the answer went though the request has left the list", () => {
-  const form = { answered: { did: DID, kind: "friend", approved: true } };
+  const form = { answered: { did: DID, approved: true } };
   const { body } = render(Page, {
     props: { data: { ...data, requests: [], request: null }, form } as unknown as Props,
   });
   expect(body).toContain("Request accepted.");
+  const kept = { answered: { did: DID, approved: false, waiting: true } };
+  const declined = render(Page, {
+    props: { data: { ...data, requests: [], request: null }, form: kept } as unknown as Props,
+  });
+  expect(declined.body).toContain("Request declined. They aren't told. We're still telling your data server.");
+});
+
+test("without script, a no to a friend says so once the request has left the list", () => {
+  const form = { answered: { did: DID, approved: false, friends: true } };
+  const { body } = render(Page, {
+    props: { data: { ...data, requests: [], request: null }, form } as unknown as Props,
+  });
+  expect(body).toContain("You are friends already.");
+  expect(body).not.toContain("Request declined");
+  expect(body).toContain(`/@${DID}?confirm=unfriend`);
 });

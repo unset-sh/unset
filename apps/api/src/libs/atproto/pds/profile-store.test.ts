@@ -1,19 +1,20 @@
 // The profile operations over the PDS adapter, end to end below the HTTP layer: the domain's createProfiles over
-// createProfileStore and createPictureUpload over the real pdsCall and @atproto/api Agent, against an in-memory repo
+// createProfileStore and createWebpUpload over the real pdsCall and @atproto/api Agent, against an in-memory repo
 // that keeps one record and enforces swapRecord the way a PDS does (com.atproto.repo.putRecord; InvalidSwap when the
 // CID moved), and answers com.atproto.repo.uploadBlob with a blob reference to the bytes it was sent.
 import { describe, expect, test } from "bun:test";
 import { TokenRefreshError } from "@atproto/oauth-client";
-import type { Did } from "../../../domains/identity/index.ts";
-import type { AvatarSkip } from "../../../domains/profile/generated-avatar.ts";
-import { createProfiles } from "../../../domains/profile/operations.ts";
+import type { Did } from "../../../shared/identity/index.ts";
+import { createProfiles } from "../../../modules/profile/operations.ts";
 import type { Logger } from "../../../shared/log/index.ts";
-import { createPictureUpload, createWebpUpload } from "./blob-upload.ts";
+import { createWebpUpload } from "./blob-upload.ts";
 import { createPdsCall } from "./pds-call.ts";
 import { createProfileStore } from "./profile-store.ts";
 
 const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
 const NOW = "2026-11-24T02:00:00.000Z";
+/** The version of the record, whichever it is; the version tests name theirs. */
+const VERSION = expect.any(String) as string;
 const log: Logger = { info: () => undefined, warn: () => undefined, error: () => undefined, logError: () => undefined };
 
 /** Valid dag-cbor CIDs (sha256 of "r0".."r3"), one per revision of the record. */
@@ -26,7 +27,7 @@ const CIDS = [
 
 type Repo = { value: Record<string, unknown> | null; cid: number };
 
-/** Valid raw-codec CIDs (sha256 of "p1".."p5"): the four drawn pictures in upload order, then a chosen picture. */
+/** Valid raw-codec CIDs (sha256 of "p1".."p5"): the four pictures of a stored generated avatar, then a chosen picture. */
 const BLOB_CIDS = [
   "bafkreihwivi7zvxqpar4xb4xdt5zcrdeexnbqkdlhky67e26bs6xu2pwri",
   "bafkreibzi3fgj73y3e6kmeequq34xnvt2lfa2sepl6om6mczmcbwrmtwsm",
@@ -35,19 +36,13 @@ const BLOB_CIDS = [
   "bafkreictnq2rvyk6l5pd3q33zro6vcvwihtq7qcddieiuhlijlxs5pz6lm",
 ];
 const DRAFT = "6f1c9a2e-0b3d-4c5e-8f7a-1b2c3d4e5f60";
-const PNGS = {
-  circleDark: new Uint8Array([1]),
-  circleLight: new Uint8Array([2]),
-  squareDark: new Uint8Array([3]),
-  squareLight: new Uint8Array([4]),
-};
 const blobJson = (n: number) => ({
   $type: "blob",
   ref: { $link: BLOB_CIDS[n] },
   mimeType: "image/png",
   size: 1,
 });
-/** The generated avatar the four uploads make. A record holding it already is not given another. */
+/** The generated avatar older profiles hold, with its dark circle as their `avatar`. */
 const GENERATED = {
   scheme: "ascii-framed-v1",
   circleDark: blobJson(0),
@@ -60,7 +55,6 @@ function world(options: { restore?: () => never; answer?: (path: string) => Resp
   const repo: Repo = { value: null, cid: 0 };
   const puts: Record<string, unknown>[] = [];
   const uploads: { type: string | null; bytes: number[] }[] = [];
-  const skipped: AvatarSkip[] = [];
   const ended: Did[] = [];
   const cidOf = (n: number) => CIDS[n % CIDS.length] as string;
   const { pdsCall } = createPdsCall({
@@ -101,45 +95,62 @@ function world(options: { restore?: () => never; answer?: (path: string) => Resp
         };
       },
     },
-    endSessions: async (did) => {
+    attempt: (use) => use(),
+    forgetGrant: async (did) => {
       ended.push(did);
     },
-    tokenSetRemains: async () => true,
+    tokenSetRemains: async () => ended.length === 0,
     log,
   });
+  const savedDrafts: string[] = [];
   const profiles = createProfiles({
     store: createProfileStore(pdsCall),
     handleOf: async () => options.handle,
     now: () => NOW,
+    // The gate in front of a first profile is wiring/profile-setup.integration.test.ts's.
+    privateSpace: () => Promise.resolve({ ok: true }),
     official: () => false,
-    avatar: { draw: async () => PNGS, upload: createPictureUpload(pdsCall), skipped: (reason) => skipped.push(reason) },
     // The one draft there is: a WebP whose only byte uploads as BLOB_CIDS[4].
     pictures: {
-      draft: async (_did, id) => (id === DRAFT ? { webp: new Uint8Array([5]), width: 1, height: 1 } : undefined),
+      draft: async (_did, id) =>
+        id === DRAFT
+          ? { webp: new Uint8Array([5]), width: 1, height: 1, saved: async () => void savedDrafts.push(id) }
+          : undefined,
       upload: createWebpUpload(pdsCall),
     },
   });
-  return { repo, puts, uploads, skipped, ended, profiles };
+  const version = () => (repo.value === null ? "" : cidOf(repo.cid));
+  /** An edit from a page opened just now, unless `cid` names the version of an older one. */
+  const edit = (change: Parameters<typeof profiles.edit>[1], cid = version()) => profiles.edit(DID, change, cid);
+  return { repo, puts, uploads, ended, profiles, version, edit, savedDrafts };
 }
 
 describe("choosing an avatar", () => {
-  test("a picture draft becomes the avatar in every frame, and null goes back to the generated one", async () => {
+  test("a picture draft becomes the avatar, and null leaves the record with no picture", async () => {
     const w = world();
-    await w.profiles.edit(DID, { displayName: "Alice" });
-    const chosen = await w.profiles.edit(DID, { avatar: DRAFT });
-    expect(chosen).toEqual({ ok: true, profile: { did: DID, displayName: "Alice", avatar: BLOB_CIDS[4] as string } });
-    expect(w.uploads.at(-1)).toEqual({ type: "image/webp", bytes: [5] });
-    expect(w.repo.value).toMatchObject({ generatedAvatar: GENERATED, avatar: { ref: { $link: BLOB_CIDS[4] } } });
-    expect(await w.profiles.edit(DID, { avatar: null })).toEqual({
+    await w.edit({ displayName: "Alice" });
+    const first = w.repo.value;
+    expect((await w.edit({ avatar: DRAFT }, "")).ok).toBe(false);
+    expect(w.savedDrafts).toEqual([]);
+    w.uploads.splice(0);
+    const chosen = await w.edit({ avatar: DRAFT });
+    expect(w.savedDrafts).toEqual([DRAFT]);
+    expect(chosen).toEqual({
       ok: true,
-      profile: { did: DID, displayName: "Alice" },
+      profile: { did: DID, cid: VERSION, displayName: "Alice", avatar: BLOB_CIDS[4] as string },
     });
-    expect(w.repo.value).toMatchObject({ avatar: GENERATED.circleDark });
+    expect(w.uploads).toEqual([{ type: "image/webp", bytes: [5] }]);
+    expect(w.repo.value).toEqual({ ...first, avatar: { ...blobJson(4), mimeType: "image/webp" } });
+    expect(await w.edit({ avatar: null })).toEqual({
+      ok: true,
+      profile: { did: DID, cid: VERSION, displayName: "Alice" },
+    });
+    expect(w.repo.value).toEqual(first);
   });
 
   test("a draft that expired or is someone else's is refused and nothing is written", async () => {
     const w = world();
-    expect(await w.profiles.edit(DID, { avatar: "00000000-0000-4000-8000-000000000000" })).toEqual({
+    expect(await w.edit({ avatar: "00000000-0000-4000-8000-000000000000" })).toEqual({
       ok: false,
       reason: "avatar_refused",
       code: "image_draft_missing",
@@ -148,19 +159,80 @@ describe("choosing an avatar", () => {
   });
 });
 
+describe("a profile that holds a generated avatar", () => {
+  const OLD = {
+    $type: "sh.unset.actor.profile",
+    displayName: "Alice",
+    generatedAvatar: GENERATED,
+    avatar: GENERATED.circleDark,
+    createdAt: NOW,
+  };
+
+  test("is read as one with no chosen picture", async () => {
+    const w = world();
+    w.repo.value = OLD;
+    expect(await w.profiles.get(DID)).toEqual({
+      ok: true,
+      profile: { did: DID, cid: VERSION, displayName: "Alice" },
+    });
+  });
+
+  test("keeps every picture when its text is edited, and uploads nothing", async () => {
+    const w = world();
+    w.repo.value = OLD;
+    expect(await w.edit({ displayName: "Alice B.", description: "Designer" })).toEqual({
+      ok: true,
+      profile: { did: DID, cid: VERSION, displayName: "Alice B.", description: "Designer" },
+    });
+    expect(w.repo.value).toEqual({ ...OLD, displayName: "Alice B.", description: "Designer" });
+    expect(w.uploads).toEqual([]);
+  });
+
+  test("keeps it beside a chosen picture, and shows its dark circle to other apps again once that is removed", async () => {
+    const w = world();
+    w.repo.value = OLD;
+    expect(await w.edit({ avatar: DRAFT })).toMatchObject({ ok: true, profile: { avatar: BLOB_CIDS[4] } });
+    expect(w.repo.value).toEqual({ ...OLD, avatar: { ...blobJson(4), mimeType: "image/webp" } });
+    expect(await w.edit({ avatar: null })).toEqual({
+      ok: true,
+      profile: { did: DID, cid: VERSION, displayName: "Alice" },
+    });
+    expect(w.repo.value).toEqual(OLD);
+  });
+
+  test("broken by another client is kept as it is, and gives no picture back", async () => {
+    for (const broken of [null, "gone", {}, { circleDark: 7 }]) {
+      const w = world();
+      w.repo.value = { ...OLD, generatedAvatar: broken, avatar: { ...blobJson(4), mimeType: "image/webp" } };
+      expect(await w.edit({ avatar: null })).toEqual({
+        ok: true,
+        profile: { did: DID, cid: VERSION, displayName: "Alice" },
+      });
+      const { avatar: _avatar, ...rest } = OLD;
+      expect(w.repo.value).toEqual({ ...rest, generatedAvatar: broken });
+    }
+  });
+});
+
 describe("reading the profile", () => {
   test("a member with no record yet has a profile with no name", async () => {
     const { profiles } = world({ handle: "alice.example.com" });
-    expect(await profiles.get(DID)).toEqual({ ok: true, profile: { did: DID, handle: "alice.example.com" } });
+    expect(await profiles.get(DID)).toEqual({
+      ok: true,
+      profile: { did: DID, cid: VERSION, handle: "alice.example.com" },
+    });
   });
 
   test("the stored name shows; an unverified handle is left out", async () => {
     const w = world();
     w.repo.value = { $type: "sh.unset.actor.profile", displayName: "Alice", createdAt: NOW };
-    expect(await w.profiles.get(DID)).toEqual({ ok: true, profile: { did: DID, displayName: "Alice" } });
+    expect(await w.profiles.get(DID)).toEqual({
+      ok: true,
+      profile: { did: DID, cid: VERSION, displayName: "Alice" },
+    });
   });
 
-  test("a dead grant ends the sessions and answers session_ended", async () => {
+  test("a dead grant is forgotten and answers session_ended", async () => {
     const w = world({
       restore: () => {
         throw new TokenRefreshError(DID, "The session was deleted");
@@ -191,11 +263,11 @@ describe("reading the profile", () => {
 });
 
 describe("editing the profile", () => {
-  test("a first profile is created with the name and createdAt, swapping on no record", async () => {
+  test("a first profile is created with the name and createdAt and no picture, swapping on no record", async () => {
     const w = world();
-    expect(await w.profiles.edit(DID, { displayName: " Alice " })).toEqual({
+    expect(await w.edit({ displayName: " Alice " })).toEqual({
       ok: true,
-      profile: { did: DID, displayName: "Alice" },
+      profile: { did: DID, cid: VERSION, displayName: "Alice" },
     });
     expect(w.puts).toHaveLength(1);
     expect(w.puts[0]).toMatchObject({
@@ -207,52 +279,9 @@ describe("editing the profile", () => {
     expect(w.repo.value).toEqual({
       $type: "sh.unset.actor.profile",
       displayName: "Alice",
-      generatedAvatar: GENERATED,
-      avatar: GENERATED.circleDark,
       createdAt: NOW,
     });
-    expect(w.uploads).toEqual([1, 2, 3, 4].map((byte) => ({ type: "image/png", bytes: [byte] })));
-    expect(w.skipped).toEqual([]);
-  });
-
-  test("the record holding the avatar is read back as JSON and edited again without new uploads", async () => {
-    const w = world();
-    await w.profiles.edit(DID, { displayName: "Alice" });
-    const first = w.repo.value;
-    expect(await w.profiles.edit(DID, { description: "Designer" })).toEqual({
-      ok: true,
-      profile: { did: DID, displayName: "Alice", description: "Designer" },
-    });
-    expect(w.uploads).toHaveLength(4);
-    expect(w.repo.value).toEqual({ ...first, description: "Designer" });
-  });
-
-  test("a grant without the blob scope saves the edit without the avatar, and ends nothing", async () => {
-    const w = world({
-      answer: (path) =>
-        path === "/xrpc/com.atproto.repo.uploadBlob"
-          ? Response.json(
-              { error: "ScopeMissingError", message: 'Missing required scope "blob:image/png"' },
-              { status: 403 },
-            )
-          : null,
-    });
-    expect(await w.profiles.edit(DID, { displayName: "Alice" })).toEqual({
-      ok: true,
-      profile: { did: DID, displayName: "Alice" },
-    });
-    expect(w.repo.value).toEqual({ $type: "sh.unset.actor.profile", displayName: "Alice", createdAt: NOW });
-    expect(w.skipped).toEqual(["scope_missing"]);
-    expect(w.ended).toEqual([]);
-  });
-
-  test("an upload the PDS cannot take saves the edit without the avatar", async () => {
-    const w = world({
-      answer: (path) => (path === "/xrpc/com.atproto.repo.uploadBlob" ? new Response("down", { status: 502 }) : null),
-    });
-    expect((await w.profiles.edit(DID, { displayName: "Alice" })).ok).toBe(true);
-    expect(w.repo.value).toEqual({ $type: "sh.unset.actor.profile", displayName: "Alice", createdAt: NOW });
-    expect(w.skipped).toEqual(["pds_unreachable"]);
+    expect(w.uploads).toEqual([]);
   });
 
   test("an update keeps every other field, and an empty name removes it", async () => {
@@ -265,7 +294,7 @@ describe("editing the profile", () => {
       generatedAvatar: GENERATED,
       createdAt: "2026-10-01T00:00:00.000Z",
     };
-    await w.profiles.edit(DID, { displayName: "New" });
+    await w.edit({ displayName: "New" });
     expect(w.repo.value).toEqual({
       $type: "sh.unset.actor.profile",
       displayName: "New",
@@ -274,9 +303,9 @@ describe("editing the profile", () => {
       generatedAvatar: GENERATED,
       createdAt: "2026-10-01T00:00:00.000Z",
     });
-    expect(await w.profiles.edit(DID, { displayName: "" })).toEqual({
+    expect(await w.edit({ displayName: "" })).toEqual({
       ok: true,
-      profile: { did: DID, description: "Designer" },
+      profile: { did: DID, cid: VERSION, description: "Designer" },
     });
     expect(w.repo.value).not.toHaveProperty("displayName");
   });
@@ -289,9 +318,9 @@ describe("editing the profile", () => {
       generatedAvatar: GENERATED,
       createdAt: NOW,
     };
-    expect(await w.profiles.edit(DID, { description: "  Designer\nand writer \n" })).toEqual({
+    expect(await w.edit({ description: "  Designer\nand writer \n" })).toEqual({
       ok: true,
-      profile: { did: DID, displayName: "Alice", description: "Designer\nand writer" },
+      profile: { did: DID, cid: VERSION, displayName: "Alice", description: "Designer\nand writer" },
     });
     expect(w.repo.value).toEqual({
       $type: "sh.unset.actor.profile",
@@ -312,7 +341,7 @@ describe("editing the profile", () => {
     });
     const original = { $type: "sh.unset.actor.profile", displayName: "Old", createdAt: NOW };
     w.repo.value = original;
-    expect(await w.profiles.edit(DID, { displayName: "New" })).toEqual({ ok: false, reason: "conflict" });
+    expect(await w.edit({ displayName: "New" })).toEqual({ ok: false, reason: "conflict" });
     expect(w.repo.value).toEqual(original);
   });
 
@@ -320,19 +349,61 @@ describe("editing the profile", () => {
     const w = world();
     w.repo.value = { $type: "sh.unset.actor.profile", displayName: "Old", createdAt: NOW };
     w.repo.cid = 3;
-    await w.profiles.edit(DID, { displayName: "New" });
+    await w.edit({ displayName: "New" });
     expect(w.puts[0]?.swapRecord).toBe(CIDS[3]);
+  });
+
+  test("the later of two tabs opened on one profile is a conflict in any field, the avatar too, and writes nothing", async () => {
+    for (const first of [null, { $type: "sh.unset.actor.profile", displayName: "Old", createdAt: NOW }]) {
+      const w = world();
+      w.repo.value = first;
+      const read = await w.profiles.get(DID);
+      if (!read.ok) throw new Error(read.reason);
+      const { cid: opened } = read.profile;
+      const saved = await w.edit({ displayName: "First" }, opened);
+      if (!saved.ok) throw new Error(saved.reason);
+      for (const later of [{ displayName: "Second" }, { description: "Second" }, { avatar: DRAFT }])
+        expect(await w.edit(later, opened)).toEqual({ ok: false, reason: "conflict" });
+      expect(w.puts).toHaveLength(1);
+      // The version a save answers is the one to edit next.
+      expect(await w.edit({ displayName: "Second" }, saved.profile.cid)).toMatchObject({ ok: true });
+    }
+  });
+
+  test("a profile another app wrote since the page was opened is kept, whatever it changed", async () => {
+    const w = world();
+    await w.edit({ displayName: "Alice" });
+    const opened = w.version();
+    const theirs = { ...w.repo.value, pronouns: "they/them" };
+    w.repo.value = theirs;
+    w.repo.cid += 1;
+    for (const change of [{ displayName: "Bea" }, { avatar: DRAFT }])
+      expect(await w.edit(change, opened)).toEqual({ ok: false, reason: "conflict" });
+    expect(w.repo.value).toEqual(theirs);
+  });
+
+  test("an edit sent again after its answer was lost is saved already, not a conflict", async () => {
+    const w = world();
+    await w.edit({ displayName: "Alice", description: "Old" });
+    for (const change of [{ displayName: "Bea", description: "" }, { avatar: DRAFT }, { avatar: null }]) {
+      const opened = w.version();
+      const saved = await w.edit(change, opened);
+      const writes = w.puts.length;
+      expect(saved.ok).toBe(true);
+      expect(await w.edit(change, opened)).toEqual(saved);
+      expect(w.puts).toHaveLength(writes);
+    }
   });
 
   test("a refused field never reaches the PDS, and the refusal names it", async () => {
     const w = world();
-    expect(await w.profiles.edit(DID, { displayName: "a‮b" })).toEqual({
+    expect(await w.edit({ displayName: "a‮b" })).toEqual({
       ok: false,
       reason: "field_refused",
       field: "displayName",
       code: "text_invalid",
     });
-    expect(await w.profiles.edit(DID, { displayName: "Alice", description: "a".repeat(257) })).toEqual({
+    expect(await w.edit({ displayName: "Alice", description: "a".repeat(257) })).toEqual({
       ok: false,
       reason: "field_refused",
       field: "description",
@@ -352,9 +423,9 @@ describe("editing the profile", () => {
       size: 10,
     };
     w.repo.value = { $type: "sh.unset.actor.profile", avatar, generatedAvatar: GENERATED, createdAt: NOW };
-    expect(await w.profiles.edit(DID, { displayName: "Alice" })).toEqual({
+    expect(await w.edit({ displayName: "Alice" })).toEqual({
       ok: true,
-      profile: { did: DID, displayName: "Alice", avatar: avatar.ref.$link },
+      profile: { did: DID, cid: VERSION, displayName: "Alice", avatar: avatar.ref.$link },
     });
     expect(w.repo.value).toEqual({
       $type: "sh.unset.actor.profile",
@@ -368,7 +439,7 @@ describe("editing the profile", () => {
   test("a stored record another client broke keeps the broken field and saves the edited one", async () => {
     const w = world();
     w.repo.value = { $type: "sh.unset.actor.profile", description: 7, createdAt: NOW };
-    expect(await w.profiles.edit(DID, { displayName: "Alice" })).toMatchObject({
+    expect(await w.edit({ displayName: "Alice" })).toMatchObject({
       ok: true,
       profile: { displayName: "Alice" },
     });

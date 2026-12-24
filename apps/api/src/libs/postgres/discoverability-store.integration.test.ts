@@ -2,10 +2,12 @@
 // Postgres, connected as `backend`: no row is all off, all off deletes the row, the listing reads only who opted in,
 // and the table's own checks hold the limits the domain checks first.
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import type { Did } from "../../domains/identity/index.ts";
-import { DISCOVERABILITY_OFF } from "../../domains/profile/discoverability.ts";
+import type { Did } from "../../shared/identity/index.ts";
+import { asUser } from "../../shared/identity/test-user.ts";
+import { DISCOVERABILITY_OFF } from "../../modules/profile/discoverability/discoverability.ts";
 import { createDiscoverabilityStore } from "./discoverability-store.ts";
 import type { Pool } from "./pool.ts";
+import { signUpAs } from "./test-account.ts";
 import { startTestPostgres, type TestPostgres } from "./test-database.ts";
 
 let postgres: TestPostgres;
@@ -32,14 +34,15 @@ describe("discoverability store", () => {
   test("no row is all off, a save is read back, and all off deletes the row", async () => {
     const store = createDiscoverabilityStore(backend);
     const did = newDid();
+    await signUpAs((sql) => postgres.sql(database, sql), asUser(did));
     expect(await store.get(did)).toEqual(DISCOVERABILITY_OFF);
     const chosen = { searchEngines: true, aiSearch: false, title: "Ann — notes", description: "" };
-    await store.save(did, chosen);
+    await store.save(asUser(did), chosen);
     expect(await store.get(did)).toEqual(chosen);
     expect(await postgres.sql(database, `SELECT search_description IS NULL FROM app.discoverability`)).toContain("t");
-    await store.save(did, { ...chosen, searchEngines: false, aiSearch: true, title: "", description: "A bio" });
+    await store.save(asUser(did), { ...chosen, searchEngines: false, aiSearch: true, title: "", description: "A bio" });
     expect(await store.get(did)).toEqual({ searchEngines: false, aiSearch: true, title: "", description: "A bio" });
-    await store.save(did, DISCOVERABILITY_OFF);
+    await store.save(asUser(did), DISCOVERABILITY_OFF);
     expect(await rows(did)).toBe("0");
     expect(await store.get(did)).toEqual(DISCOVERABILITY_OFF);
   });
@@ -47,9 +50,10 @@ describe("discoverability store", () => {
   test("the listing names only members who turned that kind on, in DID order, capped", async () => {
     const store = createDiscoverabilityStore(backend);
     const [a, b, c] = [newDid(), newDid(), newDid()];
-    await store.save(a, { searchEngines: true, aiSearch: true, title: "", description: "" });
-    await store.save(b, { searchEngines: false, aiSearch: false, title: "Kept for later", description: "" });
-    await store.save(c, { searchEngines: true, aiSearch: false, title: "", description: "" });
+    await signUpAs((sql) => postgres.sql(database, sql), asUser(a), asUser(b), asUser(c));
+    await store.save(asUser(a), { searchEngines: true, aiSearch: true, title: "", description: "" });
+    await store.save(asUser(b), { searchEngines: false, aiSearch: false, title: "Kept for later", description: "" });
+    await store.save(asUser(c), { searchEngines: true, aiSearch: false, title: "", description: "" });
     const engines = await store.optedIn("search-engines", 100);
     expect(engines.filter((did) => [a, b, c].includes(did))).toEqual([a, c].toSorted());
     expect((await store.optedIn("ai-search", 100)).filter((did) => [a, b, c].includes(did))).toEqual([a]);

@@ -1,6 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { checkRules, defineConfig, type Fields, oneOf, type Schema } from "@unset-sh/server-kit";
-import { readVariables } from "../config/env-vars.ts";
+import { defineConfig, loadConfig, oneOf } from "@unset-sh/server-kit";
 import { hostAllowed, httpKitConfig, loopbackAlias } from "./config.ts";
 
 const ENV = {
@@ -11,8 +10,6 @@ const ENV = {
   TRUSTED_PROXY_HEADER: "x-forwarded-for",
   TRUSTED_PROXY_CIDRS: "10.0.0.0/8,fd00::/8",
 };
-const loadConfig = <F extends Fields>(schema: Schema<F>, env: Record<string, string>) =>
-  checkRules(schema, readVariables(schema.fields, env));
 const load = (env: Record<string, string>) => loadConfig(defineConfig({ ...httpKitConfig }), env);
 /** With UNSET_ENV in the schema, as an entrypoint's schema has it. */
 const loadWithEnv = (env: Record<string, string>) =>
@@ -34,7 +31,7 @@ describe("httpKitConfig", () => {
     expect(load(ENV)).toEqual({
       ORIGIN: "https://unset.sh",
       HTTP_ALLOWED_HOSTS: ["unset.sh", ".0x40.me"],
-      SHUTDOWN_GRACE_MS: 10000,
+      SHUTDOWN_GRACE_MS: 20000,
       REQUEST_DEADLINE_MS: 30000,
       TRUSTED_PROXY_MODE: "header",
       TRUSTED_PROXY_HEADER: "x-forwarded-for",

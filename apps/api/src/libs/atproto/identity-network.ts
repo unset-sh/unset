@@ -1,23 +1,30 @@
-// The identity domain's network contract on net-guard: did:plc documents under the fixed `plc` policy (or `localPlc`),
-// did:web documents and handle domains under `atproto`, TXT through net-guard's c-ares lookup. Each
-// net-guard code becomes one of the domain's three failures; any other error is a programming error and is thrown.
-import type { FetchRequest, HttpOutcome, IdentityNetwork, TxtOutcome } from "../../domains/identity/index.ts";
+// How identities are asked for: DID documents and `.well-known/atproto-did` over the egress guard, `_atproto` TXT
+// records over its DNS lookup. did:plc documents go under the fixed `plc` policy (or `localPlc`), every other host
+// under `atproto`.
 import { ConfigError } from "@unset-sh/server-kit";
 import {
   atproto,
+  type Fetch,
+  guardedFetch,
   LOCAL_PLC_ORIGIN,
   localPlc,
   type NetGuard,
-  type NetGuardCode,
   NetGuardError,
   plc,
   resolveTxt,
   type TxtOptions,
 } from "../egress/index.ts";
+import { boundAtprotoFetch } from "./bounded-fetch.ts";
+
+export type IdentityNetwork = {
+  readonly fetch: Fetch;
+  /** Each TXT record of `name`, or null when it has none; throws a NetGuardError when that could not be told. */
+  readonly txt: (name: string) => Promise<readonly string[] | null>;
+};
 
 export type IdentityNetworkOptions = {
   readonly guard: NetGuard;
-  /** PLC_URL: the one origin `plc` requests may reach; its host must be one net-guard's `plc` policy allows. */
+  /** PLC_URL: the PLC directory; its host must be one the guard's `plc` policy allows. */
   readonly plcUrl: URL;
   /** INTERNAL_HOSTS, the guard's own: a PLC_URL host listed there is the local stack's PLC directory. */
   readonly internalHosts?: readonly string[];
@@ -29,89 +36,41 @@ export type IdentityNetworkOptions = {
   readonly createResolver?: TxtOptions["createResolver"];
 };
 
-type Failure = Exclude<HttpOutcome["kind"], "response">;
-
-/** Every code, so a new one fails the typecheck until it is placed. */
-const FAILURE: Record<NetGuardCode, Failure> = {
-  "egress.dns_failed": "unavailable",
-  "egress.dns_timeout": "unavailable",
-  "egress.connect": "unavailable",
-  "egress.tls": "unavailable",
-  "egress.timeout": "unavailable",
-  "egress.dns_no_record": "no_such_host",
-  "egress.scheme": "refused",
-  "egress.port": "refused",
-  "egress.host_not_allowed": "refused",
-  "egress.internal_name": "refused",
-  "egress.private_address": "refused",
-  "egress.too_large": "refused",
-  "egress.redirect": "refused",
-  "egress.encoding": "refused",
-  "egress.content_type": "refused",
-};
-
-/** The largest body the domain may ask for: a DID document. */
+/** The largest DID document read, and far more than a well-known handle needs. */
 const MAX_BYTES = 64 * 1024;
 
 /**
- * The domain cannot widen its own egress: `plc` reaches only PLC_URL's origin, `public` only https URLs
- * without userinfo. Anything else is refused before any network use.
- */
-function allowed(url: URL, target: FetchRequest["target"], plcUrl: URL): boolean {
-  if (target === "plc") return url.origin === plcUrl.origin;
-  return url.protocol === "https:" && url.username === "" && url.password === "";
-}
-
-function failure(error: unknown): Failure {
-  if (error instanceof NetGuardError) return FAILURE[error.code];
-  throw error;
-}
-
-/**
- * Throws (a configuration error) unless PLC_URL is https on a host net-guard's `plc` policy allows, on one of the
+ * Throws (a configuration error) unless PLC_URL is https on a host the guard's `plc` policy allows, on one of the
  * guard's internal hosts (the local stack's PLC directory, under the `atproto` policy that honours them), or exactly
  * the in-stack directory's origin (staging's test PLC, under `localPlc`).
  */
 export function createIdentityNetwork(options: IdentityNetworkOptions): IdentityNetwork {
-  const { plcUrl } = options;
+  const { guard, plcUrl } = options;
   const inStack = plcUrl.origin === LOCAL_PLC_ORIGIN;
   const local = plcUrl.protocol === "https:" && (options.internalHosts ?? []).includes(plcUrl.hostname);
-  const plcPolicy = inStack ? localPlc : local ? atproto : plc;
   const fixed = plc.kind === "fixed" && plcUrl.protocol === "https:" && plc.hosts.includes(plcUrl.hostname);
   if (!inStack && !local && !fixed) {
     // A configuration mistake, so the server exits 78 with config.invalid like any other bad key.
     throw new ConfigError([{ key: "PLC_URL", reason: "invalid" }]);
   }
+  const limits = { timeoutMs: options.httpTimeoutMs, maxBytes: MAX_BYTES };
+  const directory = guardedFetch(guard, inStack ? localPlc : local ? atproto : plc, limits);
+  const anyHost = guardedFetch(guard, atproto, limits);
   return {
-    async get(url: URL, request: FetchRequest): Promise<HttpOutcome> {
-      if (!allowed(url, request.target, plcUrl)) return { kind: "refused" };
-      try {
-        const maxBytes = Math.min(request.maxBytes, MAX_BYTES);
-        const response = await options.guard.request(request.target === "plc" ? plcPolicy : atproto, {
-          url: url.href,
-          method: "GET",
-          headers: { accept: request.accept },
-          timeoutMs: options.httpTimeoutMs,
-          maxBytes,
-        });
-        // DID documents ask for at most 64 KiB and well-known handles for less, both under the 1 MiB atproto
-        // response cap. Drop a larger body here so the domain never parses it.
-        if (response.body.byteLength > maxBytes) return { kind: "refused" };
-        return { kind: "response", status: response.status, body: response.body };
-      } catch (error) {
-        return { kind: failure(error) };
-      }
-    },
-    async txt(name: string): Promise<TxtOutcome> {
+    fetch: boundAtprotoFetch((input, init) => {
+      const { origin } = new URL(input instanceof Request ? input.url : input);
+      return (origin === plcUrl.origin ? directory : anyHost)(input, init);
+    }),
+    async txt(name) {
       try {
         const records = await resolveTxt(name, {
           timeoutMs: options.dnsTimeoutMs,
           ...(options.createResolver ? { createResolver: options.createResolver } : {}),
         });
-        return { kind: "records", records: records.map((chunks) => chunks.join("")) };
+        return records.map((chunks) => chunks.join(""));
       } catch (error) {
-        const kind = failure(error);
-        return kind === "no_such_host" ? { kind: "no_record" } : { kind: "unavailable" };
+        if (error instanceof NetGuardError && error.code === "egress.dns_no_record") return null;
+        throw error;
       }
     },
   };

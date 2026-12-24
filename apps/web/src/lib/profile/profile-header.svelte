@@ -16,6 +16,7 @@
   let {
     name,
     handle,
+    lastHandle,
     did,
     description,
     editHref,
@@ -23,6 +24,7 @@
     ownPage,
     origin,
     avatar,
+    version,
     actions,
     shared = true,
     viewingAs,
@@ -30,6 +32,8 @@
   }: {
     name: string;
     handle?: string | undefined;
+    /** What `handle` was, while it can't be checked: shown, never linked. */
+    lastHandle?: string | undefined;
     did: string;
     description?: string | undefined;
     editHref?: string | undefined;
@@ -41,6 +45,8 @@
     origin?: string;
     /** The CID of the picture the member chose as their avatar; absent shows the generated one. */
     avatar?: string | undefined;
+    /** On the member's own page: the version of the profile shown, which a new avatar is saved over. */
+    version?: string | undefined;
     /** A visitor's actions (follow, friendship, message, share, more), at the far end of the header. */
     actions?: Snippet;
     /** False when the member's page is not shown to everyone: the copied address then says it adds no one. */
@@ -53,6 +59,8 @@
 
   // The public page's address names the handle, as profilePath (routes/(app)/@[actor=actor]/path.ts) does.
   const publicActor = $derived(handle && handle !== "handle.invalid" ? handle : did);
+
+  const shownHandle = $derived(handle ?? lastHandle);
 
   const panelId = $props.id();
   const titleId = `${panelId}-title`;
@@ -101,7 +109,9 @@
       </h1>
       {#if origin !== undefined}
         <p data-profile-handle class="flex items-center gap-1">
-          <a href={resolve("/(app)/@[actor=actor]", { actor: publicActor })}>{new URL(origin).host}/@{publicActor}</a>
+          <a data-role="text-link" href={resolve("/(app)/@[actor=actor]", { actor: publicActor })}
+            >{new URL(origin).host}/@{publicActor}</a
+          >
           <CodeBlock.CopyButton
             type="button"
             value={new URL(`/@${publicActor}`, origin).href}
@@ -113,8 +123,8 @@
             Only your page's audience can open this link. Sharing it adds no one.
           </p>
         {/if}
-      {:else if handle}
-        <p data-profile-handle>@{handle}</p>
+      {:else if shownHandle}
+        <p data-profile-handle>@{shownHandle}</p>
       {/if}
     </div>
     {#if ownPage}
@@ -197,13 +207,13 @@
       </div>
     </div>
     {#if editHref !== undefined}
-      <AvatarPicker chosen={avatar !== undefined} />
+      <AvatarPicker chosen={avatar !== undefined} {version} />
     {/if}
     <dl class="m-0 text-sm">
-      {#if handle}
+      {#if shownHandle}
         <div class={row}>
           <dt class={term}>Handle</dt>
-          <dd class="m-0 min-w-0 font-mono [overflow-wrap:anywhere]">{handle}</dd>
+          <dd class="m-0 min-w-0 font-mono [overflow-wrap:anywhere]">{shownHandle}</dd>
         </div>
       {/if}
     </dl>

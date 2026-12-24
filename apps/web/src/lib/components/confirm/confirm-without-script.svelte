@@ -2,26 +2,29 @@
   "Confirm it's you" as plain forms, for a browser without script: codes posted to the page's confirmCodeSend and
   codeCheck actions (lib/server/passkey-check.ts). A passkey needs script, so it is only named. `answer` is the page's
   `form` after one of those actions or the one that asked (`stepUp`). `query` rides along on both posts, so a page that
-  asked through its address still asks after them.
+  asked through its address still asks after them. `purpose`: what alone it confirms, sent with the code.
 -->
 <script lang="ts">
+  import { asOpened } from "#lib/shell/opened-for.ts";
   import * as Alert from "@unset-sh/ui/components/ui/alert/index.js";
   import { Button } from "@unset-sh/ui/components/ui/button/index.js";
   import * as Field from "@unset-sh/ui/components/ui/field/index.js";
   import { Input } from "@unset-sh/ui/components/ui/input/index.js";
-  import type { CodeMethod, ConfirmMethods } from "#lib/passkey/confirm.ts";
+  import type { CodeMethod, ConfirmFor, ConfirmMethods } from "#lib/passkey/confirm.ts";
 
   let {
     methods,
     answer,
     then,
     query = "",
+    purpose = null,
   }: {
     methods: ConfirmMethods | null;
     answer: { sent?: boolean; checked?: boolean; error?: string } | null;
     /** What the member does once confirmed, as the page says it. */
     then: string;
     query?: string;
+    purpose?: ConfirmFor["purpose"];
   } = $props();
   const kept = $derived(query === "" ? "" : `&${query}`);
 
@@ -58,13 +61,19 @@
       </p>
     {/if}
     {#if methods?.email}
-      <form method="POST" action="?/confirmCodeSend{kept}">
+      <form method="POST" autocomplete="off" action={asOpened(`?/confirmCodeSend${kept}`)}>
         <Button type="submit" variant="outline">Email me a code</Button>
       </form>
     {/if}
     {#each ways as method (method)}
-      <form method="POST" action="?/codeCheck{kept}" class="flex flex-col gap-2 sm:flex-row sm:items-end">
+      <form
+        method="POST"
+        autocomplete="off"
+        action={asOpened(`?/codeCheck${kept}`)}
+        class="flex flex-col gap-2 sm:flex-row sm:items-end"
+      >
         <input type="hidden" name="method" value={method} />
+        {#if purpose !== null}<input type="hidden" name="purpose" value={purpose} />{/if}
         <Field.Field class="grow">
           <Field.Label for="confirm-plain-{method}">{LABELS[method]}</Field.Label>
           <Input

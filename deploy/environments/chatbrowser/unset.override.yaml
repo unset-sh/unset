@@ -27,7 +27,12 @@ services:
       PG_USER: migrator
       PG_PASSWORD_FILE: /run/secrets/pg_migrator_password
     secrets:
-      [pg_migrator_password, pg_backend_password, pg_backend_auth_password, pg_door_password, pg_indexer_password]
+      - pg_migrator_password
+      - pg_backend_password
+      - pg_backend_auth_password
+      - pg_door_password
+      - pg_indexer_password
+      - pg_plugin_operator_password
     tmpfs: !reset []
     networks: [data]
     depends_on: { postgres: { condition: service_healthy } }
@@ -36,7 +41,6 @@ services:
     image: unset-chatbrowser-api:dev
     env_file:
       - ../../environments/chatbrowser/secrets/chat.env
-      - ../../environments/chatbrowser/secrets/openfga.env
     environment:
       <<: [*dev, *postgres]
       UNSET_SERVICE: backend
@@ -49,8 +53,6 @@ services:
       SEAL_KEYRING_FILE: /run/secrets/seal_keyring
       WEB_ORIGIN: https://local.unset.sh
       ATPROTO_OAUTH_KEYSET_FILE: /run/secrets/atproto_oauth_keyset
-      OPENFGA_URL: http://openfga:8080
-      OPENFGA_KEY_FILE: /run/secrets/openfga_key
       PLC_URL: https://plc.local.unset.sh/
       MODERATION_SERVICE_DID: did:web:ozone.local.unset.sh
       OZONE_URL: http://ozone:3000
@@ -66,9 +68,8 @@ services:
       CHAT_MEDIA_ACCESS_KEY_FILE: /run/secrets/synapse_media_deleter_access_key
       CHAT_MEDIA_SECRET_KEY_FILE: /run/secrets/synapse_media_deleter_secret_key
       # Each run's members take tester-01 to -03 from the last run's (apps/web/e2e/members.ts).
-      HANDLE_VERIFY_TTL_S: "1"
-      HANDLE_INVALID_TTL_S: "1"
-      DID_DOC_CACHE_TTL_S: "1"
+      IDENTITY_CACHE_TTL_S: "1"
+      IDENTITY_ABSENT_TTL_S: "1"
       INTERNAL_TLS_CERT_FILE: /run/secrets/api_tls_cert
       INTERNAL_TLS_KEY_FILE: /run/secrets/api_tls_key
       INTERNAL_TLS_CLIENT_CA_FILE: /run/secrets/internal_ca
@@ -92,7 +93,6 @@ services:
       - better_auth_secret
       - seal_keyring
       - atproto_oauth_keyset
-      - openfga_key
       - pds_ca_cert
       - chat_ticket_signing_key
       - chat_erase_signing_key
@@ -101,7 +101,6 @@ services:
     networks: [app, data, pds, chat, media-delete, images]
     depends_on:
       migrate: { condition: service_completed_successfully }
-      openfga: { condition: service_healthy }
 
   web:
     image: unset-chatbrowser-web:dev
@@ -155,7 +154,5 @@ services:
     depends_on: { api: { condition: service_healthy } }
 
   # Staging's processes, not run here.
-  graph-worker: !reset null
-  plugin-worker: !reset null
   plugin-runner: !reset null
   indexer: !reset null

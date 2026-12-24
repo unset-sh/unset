@@ -1,7 +1,9 @@
 // Outbound mail over SMTP (nodemailer): `secure` opens TLS before the greeting and `requireTLS` forces STARTTLS. The
 // server is a fixed host from config, never from a request.
 import { createTransport } from "nodemailer";
-import type { SendMail } from "../../modules/confirmation/contracts.ts";
+import { MAIL_ADDRESS, type SendMail } from "../../modules/security/confirmation/contracts.ts";
+
+const ADDRESS = new RegExp(MAIL_ADDRESS);
 
 /** Where mail goes: an SMTP URL's parts. `tls: "none"` only for a dev catcher such as Mailpit. */
 export type MailServer = {
@@ -34,6 +36,16 @@ export function parseSmtpUrl(raw: string, devCatcher = false): MailServer | null
   }
 }
 
+/**
+ * Whether an error of nodemailer's proves that nothing was sent: the server replied with a refusal (`responseCode`), or
+ * no connection was made. Any other error can come after the message went out (nodemailer 10.6.11,
+ * dist/esm/smtp-connection/index.js: a connection lost while waiting for the last reply is `ECONNECTION`, `CONN`).
+ */
+function nothingSent(error: unknown): boolean {
+  const { responseCode, syscall, code } = error as { responseCode?: number; syscall?: string; code?: string };
+  return responseCode !== undefined || syscall === "connect" || code === "EDNS";
+}
+
 export function createSmtpMailer(options: {
   readonly server: MailServer;
   readonly from: string;
@@ -58,12 +70,20 @@ export function createSmtpMailer(options: {
     logger: false,
   });
   // The deadline is the send's own signal, which closes the connection on abort, so a send reported failed stops.
-  return async (mail, deadline) => {
+  // The recipient goes in as an object, which nodemailer takes as one address and does not parse.
+  return async ({ to, subject, text }, deadline) => {
+    if (!ADDRESS.test(to)) return "failed";
     try {
-      const info = await transport.sendMail({ from: options.from, ...mail, signal: deadline });
+      const info = await transport.sendMail({
+        from: options.from,
+        to: { name: "", address: to },
+        subject,
+        text,
+        signal: deadline,
+      });
       return info.accepted.length > 0 && info.rejected.length === 0 ? "sent" : "failed";
-    } catch {
-      return "failed";
+    } catch (error) {
+      return nothingSent(error) ? "failed" : "unanswered";
     }
   };
 }

@@ -2,6 +2,8 @@
   // Setup › Confirmations: add an unset passkey, used to confirm sensitive actions. The browser's own prompt runs it
   // (the same steps as Settings › Security); cancelling there keeps the member on this page with a note and focus on
   // it. "Use another method" offers an authenticator app or an email code instead (/setup/confirm).
+  import { asOpened } from "#lib/shell/opened-for.ts";
+  import SignInAgain from "#lib/components/sign-in-again/sign-in-again.svelte";
   import SetupPage from "#lib/setup/setup-page.svelte";
   import * as Alert from "@unset-sh/ui/components/ui/alert/index.js";
   import { Button } from "@unset-sh/ui/components/ui/button/index.js";
@@ -85,14 +87,15 @@
       <Alert.Description>{error}</Alert.Description>
     </Alert.Root>
   {/if}
-  <form method="POST" action="?/add" bind:this={addForm} use:enhance={finished} hidden>
+  {#if form?.signInAgain}<SignInAgain />{/if}
+  <form method="POST" autocomplete="off" action={asOpened("?/add")} bind:this={addForm} use:enhance={finished} hidden>
     <input type="hidden" name="response" bind:this={answer} />
   </form>
   {#snippet actions()}
     {#if data.added}
       <Button href={data.next} class="h-12">Continue</Button>
     {:else}
-      <form method="POST" action="?/start" use:enhance={starting} class="grid">
+      <form method="POST" autocomplete="off" action={asOpened("?/start")} use:enhance={starting} class="grid">
         <Button type="submit" class="h-12" disabled={!supported || busy}>Add an unset passkey</Button>
       </form>
     {/if}

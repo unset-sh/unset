@@ -7,8 +7,12 @@ import { createAgentLane } from "./lane.ts";
 const allow: Limiter = { consume: async () => ({ ok: true }), sweep: () => undefined };
 const deny: Limiter = { consume: async () => ({ ok: false, retryAfterS: 7 }), sweep: () => undefined };
 
-function lane(limiter = allow, forward = async (request: Request) => new Response(`passed ${request.method}`)) {
-  return createAgentLane({ forward, limiter, clientIp: () => null, deadlineMs: 1_000 });
+function lane(
+  limiter = allow,
+  forward = async (request: Request) => new Response(`passed ${request.method}`),
+  deadlineMs = 1_000,
+) {
+  return createAgentLane({ forward, limiter, clientIp: () => null, deadlineMs });
 }
 
 const REQ_ID = "6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b";
@@ -45,6 +49,31 @@ describe("the agents' lane", () => {
     const answer = await lane(deny)(call("/mcp", { method: "POST", body: "{}" }), undefined, REQ_ID);
     expect(answer.status).toBe(429);
     expect(answer.headers.get("retry-after")).toBe("7");
+  });
+
+  test("a space host's notices never spend what agents may ask, nor the other way round", async () => {
+    const asked: string[] = [];
+    const counting: Limiter = {
+      consume: async (policy) => {
+        asked.push(policy);
+        return { ok: true };
+      },
+      sweep: () => undefined,
+    };
+    for (const path of [
+      "/xrpc/com.atproto.space.notifySpaceUpdate",
+      "/xrpc/com.atproto.space.confirmRegistration",
+      "/mcp",
+      "/api/auth/oauth2/token",
+    ])
+      await lane(counting)(call(path, { method: "POST", body: "{}" }), undefined, REQ_ID);
+    expect(asked).toEqual(["spaceNotices", "spaceNotices", "agents", "agentClients"]);
+  });
+
+  test("the deadline counts from the address limit, so a limiter that never answers holds no agent", async () => {
+    const silent: Limiter = { consume: () => new Promise(() => undefined), sweep: () => undefined };
+    const answer = await lane(silent, undefined, 20)(call("/mcp", { method: "POST", body: "{}" }), undefined, REQ_ID);
+    expect(answer.status).toBe(503);
   });
 
   test("a backend that cannot be reached is unavailable", async () => {

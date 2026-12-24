@@ -18,6 +18,9 @@ export type Problem = {
 const CONFLICT_WORDS =
   "This card changed somewhere else since you opened it. Copy your words, reload the page, then add them to the new version.";
 const CONFLICT = "This card changed somewhere else since you opened it. Reload the page, then make your change again.";
+/** For every conflict while the page itself is missing, deleted or never made: reloading does not help then. */
+const PAGE_GONE =
+  "Your page isn't there: open Settings › Privacy in another tab, choose who can see your page, then save here again.";
 
 const REASONS: Readonly<Record<string, string>> = {
   document_empty: "An empty card isn't saved. Write something in it, or delete it.",
@@ -39,6 +42,9 @@ const REASONS: Readonly<Record<string, string>> = {
     "This picture couldn't be stored: the community has added as many pictures as it can today, or the file is too large. Try again tomorrow, or remove it.",
   image_draft_missing:
     "A picture you added here has expired: pictures not saved within a day are dropped. Remove it, add it again, then save.",
+  // The editor says who could read it (`widenedReason`) once it has read the page's level.
+  audience_widened:
+    "More people could read this card now than when you opened the page, so it wasn't saved. Copy your words, reload the page, then save again.",
   page_full: "Your page is full. Delete a card to make room, then save again.",
   surface_invalid: "This card doesn't come in that style. Pick another style from its menu, then save again.",
   layout_invalid: "This card can't be that size. Pick another size from its menu, then save again.",
@@ -49,6 +55,25 @@ const OTHER = "This card couldn't be saved. Reload the page and try again.";
 
 /** What to tell the member about a refusal `code`; `words` when the card sent words, which they may want to keep. */
 export const reasonOf = (code: string, words: boolean): string => REASONS[code] ?? (words ? OTHER_WORDS : OTHER);
+
+const OPEN_TO: Readonly<Record<string, readonly [string, string]>> = {
+  public: ["public", "anyone could read it"],
+  "signed-in": ["open to everyone signed in", "they could read it"],
+  followers: ["open to your followers", "they could read it"],
+  friends: ["open to your friends", "they could read it"],
+  chosen: ["open to your close friends", "they could read it"],
+};
+
+/**
+ * Why a card was not saved that `level` lets more people read than the editor showed: the page was opened up since
+ * (`byPage`), or the card itself.
+ */
+export function widenedReason(level: string, byPage: boolean): string {
+  const [open, reader] = OPEN_TO[level] ?? [];
+  if (open === undefined || reader === undefined) return reasonOf("audience_widened", true);
+  const what = byPage ? `Your page is ${open} now` : `This card would be ${open} now`;
+  return `${what}, so this wasn't saved: ${reader}. To save it all the same, press Save again.`;
+}
 
 const PLACES: Readonly<Record<string, string>> = { items: "Item", buttons: "Button", images: "Picture" };
 const PARTS: Readonly<Record<string, string>> = { uri: "address", address: "email address", alt: "description" };
@@ -65,8 +90,15 @@ export function placeOf(field: string | undefined): string | undefined {
   return part === undefined ? place : `${place}, ${PARTS[part] ?? part}`;
 }
 
-/** The cards a save left unwritten, by draft id; an answer's index names the card at that place in `sent`. */
-export function problemsOf(save: SaveAnswer, sent: ReadonlyMap<string, Sent>): Map<string, Problem> {
+/**
+ * The cards a save left unwritten, by draft id; an answer's index names the card at that place in `sent`. `pageGone`: the
+ * member's page is missing.
+ */
+export function problemsOf(
+  save: SaveAnswer,
+  sent: ReadonlyMap<string, Sent>,
+  pageGone: boolean = false,
+): Map<string, Problem> {
   const entries = [...sent.values()];
   const problems = new Map<string, Problem>();
   const note = (index: number, reason: (words: boolean) => string, field?: string) => {
@@ -81,7 +113,16 @@ export function problemsOf(save: SaveAnswer, sent: ReadonlyMap<string, Sent>): M
       );
     } else problems.set(entry.id, { reason: reason(false) });
   };
-  for (const { index } of save.conflicts) note(index, (words) => (words ? CONFLICT_WORDS : CONFLICT));
+  for (const { index } of save.conflicts)
+    note(index, (words) => (pageGone ? PAGE_GONE : words ? CONFLICT_WORDS : CONFLICT));
   for (const { index, code, field } of save.refused) note(index, (words) => reasonOf(code, words), field);
   return problems;
+}
+
+/** What the save bar says of the cards a save should have deleted and did not; empty when there are none. */
+export function undeletedText(undeleted: readonly { readonly again: boolean }[] = []): string {
+  if (undeleted.length === 0) return "";
+  return undeleted.every(({ again }) => again)
+    ? "unset shows what you deleted to nobody else. Your account provider hasn't deleted it yet, so unset keeps trying."
+    : "unset shows what you deleted to nobody else, but your account provider refused to delete it. Save to delete it again, or discard your changes to choose who sees it.";
 }

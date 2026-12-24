@@ -1,6 +1,7 @@
 <script lang="ts">
   // Settings › Security › Message history: deleting the old messages kept for old recovery keys. A plain form; on
   // `stepUp` the page runs the passkey step before sending it once more, asking again with a button if it was not used.
+  import { asOpened } from "#lib/shell/opened-for.ts";
   import { enhance } from "$app/forms";
   import type { SubmitFunction } from "$app/forms";
   import ConfirmDialog from "#lib/components/confirm/confirm-dialog.svelte";
@@ -30,7 +31,7 @@
         return update();
       }
       stepping = true;
-      const problem = (await confirmDialog?.ask(true)) ?? null;
+      const problem = (await confirmDialog?.ask("passkey")) ?? null;
       if (problem !== null) {
         prompt = problem;
         stepping = false;
@@ -76,7 +77,13 @@
     {#if form?.deleted}
       <Button variant="outline" href="/settings/security">Back to Security</Button>
     {:else}
-      <form method="POST" action="?/delete" bind:this={deleteForm} use:enhance={deleting}>
+      <form
+        method="POST"
+        autocomplete="off"
+        action={asOpened("?/delete")}
+        bind:this={deleteForm}
+        use:enhance={deleting}
+      >
         <Button type="submit" variant="destructive" disabled={sending}
           ><Icon name="delete" size={16} />Delete message history</Button
         >

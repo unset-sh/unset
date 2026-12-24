@@ -195,7 +195,7 @@ redeemed, cancelled or lapses, so a replacement session can only prove the same 
 
 - An in-app notice to the member's other sessions, as a new sign-in gets (`olderSessionsOnly`,
   `apps/api/src/modules/notifications/service.ts:79`), under a new security reason members cannot turn off
-  (`SECURITY_REASONS`, `apps/api/src/domains/notifications/settings.ts:27`): when the recovery key is used, when an
+  (`SECURITY_REASONS`, `apps/api/src/modules/preferences/notification-settings/settings.ts:27`): when the recovery key is used, when an
   email code is sent, when a wait starts and when a passkey is added through recovery.
 - A mail to the proven security email, if the member has one, for the same events.
 - A mail to the PDS address only inside the single read that sends the code.
@@ -227,7 +227,7 @@ it.
   without mail.
 - Mail goes through the provider-neutral `SendMail` seam (`apps/api/src/adapters/mail/index.ts:39`). This record
   names no provider.
-- The head comments of `apps/api/src/adapters/atproto/pds/email-check.ts` and `apps/api/src/domains/identity/email.ts`
+- The head comments of `apps/api/src/adapters/atproto/pds/email-check.ts` and `apps/api/src/shared/identity/email.ts`
   link here.
 - A new deploy secret: the pepper, with its own file and versions, beside Better Auth's.
 - Rolling back: reverting this record changes no data. Reverting the build removes the pages, the recovery-key rows
@@ -272,3 +272,10 @@ Alex, 2026-12-15, on a voice call:
 A PDS-independent way back appears, such as a member's own recovery key kept in a vault space, or atproto offers an
 account-recovery flow apps can use. Also when the 72-hour wait is softened (answer 3): a shorter wait supersedes this
 record.
+
+## Note, 2026-12-23
+
+The rule for changing two-factor settings is built, with its notices. They go to every session but the acting one, later
+ones included, rather than to older sessions only: an owner whose browsers were ended first, and who signs in again
+afterwards, would never see a notice kept to older sessions. The recovery key and the way back through a mailed code are
+not built yet.

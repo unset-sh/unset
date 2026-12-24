@@ -8,14 +8,17 @@ import type { EndpointRouteId, PageRouteId } from "$app/types";
 import type { RoutePolicy } from "./policy.ts";
 
 export const ROUTES: Readonly<Record<PageRouteId | EndpointRouteId, RoutePolicy>> = Object.freeze({
-  // The welcome page is public, and reads the session only to offer a signed-in member their home instead of Sign in
-  // and Preview the early app. The app shell starts at /home.
+  // The welcome page is public, and reads the session only to give a signed-in member their own welcome page instead of
+  // the visitor's. The app shell starts at /home. Its one form is the member page's Appearance buttons.
   "/": {
     group: "app",
     limit: "default",
     maxBody: 1024,
     search: true,
     session: "optional",
+    takesAnyMember: {
+      theme: "kept in this browser alone",
+    },
   },
   // A public profile: anyone may read it, and a member sees it inside their own shell, so the page reads the session.
   // It may be indexed when its load says so: the member's page is public and they let search engines list it.
@@ -27,8 +30,6 @@ export const ROUTES: Readonly<Record<PageRouteId | EndpointRouteId, RoutePolicy>
     // Follow and friend forms, and a report whose 2000 characters of details take up to 9 bytes each URL-encoded.
     writeLimit: "profile",
     maxBody: 20_480,
-    // A visitor's copy may be a minute behind a visibility or audience change.
-    visitorCacheSeconds: 60,
   },
   // Communities: a member's own, as the group host lists them for them; a visitor reads what communities are.
   "/(app)/communities": {
@@ -37,7 +38,7 @@ export const ROUTES: Readonly<Record<PageRouteId | EndpointRouteId, RoutePolicy>
     session: "optional",
   },
   // A community as anyone sees it: signed-out visitors too, and a member inside their own shell, where its join and
-  // leave forms post back here, its bookmark form an at:// address and a key, and an admin's page editor a save of up to
+  // leave forms post back here, its bookmark form an address and a key, and an admin's page editor a save of up to
   // MAX_SAVE_BYTES (#lib/page-editor/limits.ts).
   "/(app)/communities/[actor=actor]": {
     group: "app",
@@ -46,20 +47,21 @@ export const ROUTES: Readonly<Record<PageRouteId | EndpointRouteId, RoutePolicy>
     writeLimit: "profile",
     maxBody: 64 * 1024,
   },
-  // Choosing a community's avatar: a small form POST (a picture draft's id, or none to take it away) from its settings
-  // page. It writes the community's about record as the group, so it counts against the profile limit, as a save does.
+  // Choosing a community's avatar: a small form POST (a picture draft's id, or none to take it away, and the version it
+  // was chosen over) from its settings page. It writes the community's about record as the group, so it counts against
+  // the profile limit, as a save does.
   "/(app)/communities/[actor=actor]/avatar": {
     group: "static",
     limit: "default",
     writeLimit: "profile",
-    maxBody: 256,
+    maxBody: 1024,
     session: "required",
   },
-  // A community's request form: up to five answers of up to 250 characters, URL-encoded.
+  // A community's request form: up to five questions of up to 1200 bytes and answers of up to 250 characters, multipart.
   "/(app)/communities/[actor=actor]/join": {
     group: "app",
     limit: "default",
-    writeLimit: "communities",
+    writeLimit: "communityJoins",
     session: "required",
     maxBody: 16_384,
   },
@@ -69,7 +71,7 @@ export const ROUTES: Readonly<Record<PageRouteId | EndpointRouteId, RoutePolicy>
   "/(app)/communities/[actor=actor]/settings": {
     group: "app",
     limit: "default",
-    writeLimit: "communities",
+    writeLimit: "communitySettings",
     session: "required",
     maxBody: 64 * 1024,
   },
@@ -94,7 +96,18 @@ export const ROUTES: Readonly<Record<PageRouteId | EndpointRouteId, RoutePolicy>
   // member their own controls, so the gate sends it private and never stored (hooks.server.ts withGroupHeaders). Its forms
   // hide the passkey reminder or the "Get started" card, or take or end a break; each only sets a cookie in this browser,
   // and only "Take a break" has a field, the number of days.
-  "/(app)/home": { group: "app", limit: "default", maxBody: 1024, session: "optional" },
+  "/(app)/home": {
+    group: "app",
+    limit: "default",
+    maxBody: 1024,
+    session: "optional",
+    takesAnyMember: {
+      hidePasskey: "kept in this browser alone",
+      hideStarters: "kept in this browser alone",
+      takeBreak: "kept in this browser alone",
+      endBreak: "kept in this browser alone",
+    },
+  },
   // The member's own page. The shell's client runs here so the markdown editor can mount. A visitor goes to sign in.
   "/(app)/me/@[actor=actor]": {
     group: "app",
@@ -103,21 +116,23 @@ export const ROUTES: Readonly<Record<PageRouteId | EndpointRouteId, RoutePolicy>
     maxBody: MAX_SAVE_BYTES,
     session: "required",
   },
-  // Choosing the avatar: a small form POST (a picture draft's id, or none to go back to the generated avatar) from the
-  // member's own pages. It writes their profile record, so it counts against the profile limit, as a save does.
+  // Choosing the avatar: a small form POST (a picture draft's id, or none to go back to the generated avatar, and the
+  // version it was chosen over) from the member's own pages. It writes their profile record, so it counts against the
+  // profile limit, as a save does.
   "/(app)/me/avatar": {
     group: "static",
     limit: "default",
     writeLimit: "profile",
-    maxBody: 256,
+    maxBody: 1024,
     session: "required",
   },
-  // The member's bookmarks. Removing one writes to their PDS; its form is one record key.
+  // The member's bookmarks. Removing one writes to their PDS; its form is the address it names, up
+  // to 8,192 bytes from another app and three times that URL-encoded.
   "/(app)/me/bookmarks": {
     group: "app",
     limit: "default",
     writeLimit: "profile",
-    maxBody: 1024,
+    maxBody: 32 * 1024,
     session: "required",
   },
   // Choosing who sees one card, from the editor's card menu: a small form POST that may move the card between the
@@ -186,7 +201,14 @@ export const ROUTES: Readonly<Record<PageRouteId | EndpointRouteId, RoutePolicy>
     group: "static",
     limit: "default",
     session: "required",
-    pluginFrame: true,
+    pluginFrame: "page",
+  },
+  // Our page around that one, which lets it navigate nowhere else.
+  "/(app)/plugins/[name]/wrapper/[ui]": {
+    group: "static",
+    limit: "default",
+    session: "required",
+    pluginFrame: "wrapper",
   },
   // Web search results for a member: each search reaches SearXNG through the API, under the search limit.
   "/(app)/search": { group: "app", limit: "search", session: "required" },
@@ -198,15 +220,21 @@ export const ROUTES: Readonly<Record<PageRouteId | EndpointRouteId, RoutePolicy>
   "/(app)/settings": { group: "app", limit: "default", session: "required" },
   // The member's accessibility choices. A save only sets a cookie in this browser, so it counts against the default
   // limit; its form is a few short fields.
-  "/(app)/settings/accessibility": { group: "app", limit: "default", maxBody: 1024, session: "required" },
-  // The member's account. The only post is the typed confirmation, well under 1 kB. `onboarding`: a member whose email
-  // is unconfirmed can still delete their account. The deadline outlasts backend's PDS cleanup (60 s) and the erasure
+  "/(app)/settings/accessibility": {
+    group: "app",
+    limit: "default",
+    maxBody: 1024,
+    session: "required",
+    takesAnyMember: { default: "kept in this browser alone" },
+  },
+  // The member's account. The biggest post is a passkey's answer, as on /settings/security. `onboarding`: a member whose
+  // email is unconfirmed can still delete their account. The deadline outlasts backend's PDS cleanup (60 s) and the erasure
   // after it, so the page never reports a failure for a deletion backend then finishes.
   "/(app)/settings/account": {
     group: "app",
     limit: "default",
     writeLimit: "codes",
-    maxBody: 1024,
+    maxBody: 8192,
     deadlineMs: 90_000,
     session: "onboarding",
   },
@@ -254,12 +282,13 @@ export const ROUTES: Readonly<Record<PageRouteId | EndpointRouteId, RoutePolicy>
     session: "required",
   },
   // The member's own profile. A save writes to their PDS, so it counts against the profile limit, per member too.
-  // The largest form the lexicon allows: 640 + 2560 UTF-8 bytes, each sent as up to %XX, so 9,600 bytes plus field names.
+  // The fields take more than the lexicon does (lib/profile-limits.ts), so the page can say what is too long: 640 + 2560
+  // UTF-16 units, each sent as up to nine characters (three %XX), so 28,800 bytes plus field names.
   "/(app)/settings/profile": {
     group: "app",
     limit: "default",
     writeLimit: "profile",
-    maxBody: 12_288,
+    maxBody: 32_768,
     session: "required",
   },
   // Up to 500 source choices and 1,000 unavailable override removals, each at most 100 characters.
@@ -293,15 +322,21 @@ export const ROUTES: Readonly<Record<PageRouteId | EndpointRouteId, RoutePolicy>
   },
   // Deleting the old messages chat key resets kept. The biggest post is the passkey step's answer, form-encoded: an
   // AuthenticationResponseJSON with its chat-less fields, well under the Security page's 8 kB.
-  "/(app)/settings/security/message-history": { group: "app", limit: "default", maxBody: 8192, session: "required" },
+  "/(app)/settings/security/message-history": {
+    group: "app",
+    limit: "default",
+    maxBody: 8192,
+    session: "required",
+  },
   // Anyone may read it. Like every page in the shell it runs the shell's script (group `app`) and reads the session, so
   // the shell shows the right controls.
   "/(app)/signed-out": { group: "app", limit: "default", session: "optional" },
+  "/.well-known/atproto-did": { group: "static", limit: "default" },
   "/.well-known/did.json": { group: "static", limit: "default" },
   "/.well-known/webauthn": { group: "static", limit: "default" },
   // An agent sends the member's browser here to start connecting (docs/agents.md). It reads the session, so the
   // authorization server knows who is asking, and answers only with a redirect.
-  "/api/auth/oauth2/authorize": { group: "static", limit: "default", session: "optional" },
+  "/api/auth/oauth2/authorize": { group: "static", limit: "agentClients", session: "optional" },
   // A GET that changes state, bound to the browser by its nonce cookie, not by the Origin check; at the sign-in limit.
   // Backend's redirect URI (WEB_ORIGIN/auth/callback). The answer is a redirect and runs no script.
   "/auth/callback": { group: "public", limit: "login" },
@@ -317,12 +352,23 @@ export const ROUTES: Readonly<Record<PageRouteId | EndpointRouteId, RoutePolicy>
     maxBody: 8192,
     session: "optional",
     framable: true,
+    takesAnyMember: {
+      passkeyOptions: "asks the signed-in member to confirm, for chat",
+      passkeyCheck: "asks the signed-in member to confirm, for chat",
+      confirmCodeSend: "asks the signed-in member to confirm, for chat",
+      codeCheck: "asks the signed-in member to confirm, for chat",
+    },
   },
   // The chat door's sign-in hop: GET only, answered with a redirect and no page. A visitor is not refused here: the tab
   // goes to sign in with its way back kept, and the chat box's frame, which cannot show the sign-in page, is told why.
   "/chat/sign-in": { group: "public", limit: "default", session: "optional" },
   // A browser's error report (hooks.client.ts): a small form body, no session, at the client error limit.
-  "/client-errors": { group: "static", limit: "clientErrors", maxBody: MAX_REPORT_BYTES },
+  "/client-errors": {
+    group: "static",
+    limit: "clientErrors",
+    maxBody: MAX_REPORT_BYTES,
+    takesAnyMember: { default: "names no account" },
+  },
   // The consent page an agent's authorization sends the member to. No script: a form with two buttons. Answering counts
   // against the security limits, as it changes what may read the member's account.
   "/connect": {
@@ -348,6 +394,9 @@ export const ROUTES: Readonly<Record<PageRouteId | EndpointRouteId, RoutePolicy>
     writeLimit: "login",
     maxBody: 2048,
     session: "optional",
+    takesAnyMember: {
+      default: "signs in, as nobody yet",
+    },
   },
   // POST only, from our own form (SvelteKit's Origin check). It reads the session it replaces, and counts per member, as
   // the sign-in limit's key cookie expires sooner than a session.
@@ -361,6 +410,15 @@ export const ROUTES: Readonly<Record<PageRouteId | EndpointRouteId, RoutePolicy>
   // Reads this browser's own Strict cookie, so it is private and never stored. No script: a meta refresh and a link.
   // The load sets the private cache header, because a public group does not.
   "/login/continue": { group: "public", limit: "default" },
+  // A signed-in member whose own server ended unset's access starts a new grant here. It asks nothing of that server
+  // before the press. `onboarding`: the email gate would send them to a check that needs the grant.
+  "/login/reconnect": {
+    group: "public",
+    limit: "default",
+    writeLimit: "signInAgain",
+    maxBody: 1024,
+    session: "onboarding",
+  },
   // "Create an account" on the sign-in form: a POST at the sign-in limit, like the form's own.
   "/login/create": {
     group: "public",
@@ -368,17 +426,28 @@ export const ROUTES: Readonly<Record<PageRouteId | EndpointRouteId, RoutePolicy>
     writeLimit: "login",
     maxBody: 256,
     session: "optional",
+    takesAnyMember: {
+      default: "signs in, as nobody yet",
+    },
   },
   // POST only, from our own form: SvelteKit's Origin check, so neither a link nor another site signs a member out.
   // The answer is a redirect and runs no script.
-  "/logout": { group: "public", limit: "default", maxBody: 1024 },
+  "/logout": {
+    group: "public",
+    limit: "default",
+    maxBody: 1024,
+    takesAnyMember: { default: "ends this browser's session, whoever's it is" },
+  },
   "/oauth-client-metadata.json": { group: "static", limit: "default" },
-  // The report form anyone can use, signed in or not: reads at the page limit, a report at the visitor report limit. A
-  // report's 1500 characters of details take up to 9 bytes each URL-encoded, with a contact address beside them.
+  // An open window asking whether its member is still signed in; the answer has no body.
+  "/session": { group: "static", limit: "default", session: "optional", sessionCheck: true },
+  // The report form anyone can use, signed in or not: reads at the page limit, a report at the report limit. A visitor's
+  // counts against `visitorReport` too, in the action, which knows whose it is. A report's 1500 characters of details
+  // take up to 9 bytes each URL-encoded, with a contact address beside them.
   "/report": {
     group: "public",
     limit: "default",
-    writeLimit: "visitorReport",
+    writeLimit: "report",
     maxBody: 16_384,
     session: "optional",
   },
@@ -431,13 +500,12 @@ export const ROUTES: Readonly<Record<PageRouteId | EndpointRouteId, RoutePolicy>
     session: "required",
   },
   // The member's own profile. A save writes to their PDS, so it counts against the profile limit, per member too.
-  // The largest form the lexicon allows: a name of 640 UTF-8 bytes and a description of 2560, each byte sent as up to
-  // three characters (%XX) in application/x-www-form-urlencoded, so 9,600 bytes plus the field names.
+  // The same form as /settings/profile, so the same size.
   "/setup/profile": {
     group: "app",
     limit: "default",
     writeLimit: "profile",
-    maxBody: 12_288,
+    maxBody: 32_768,
     session: "required",
   },
   // A way to confirm besides a passkey (Setup › Confirmations); the biggest post is an email address or a code.

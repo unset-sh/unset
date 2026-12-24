@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
-import type { Accounts } from "../accounts/index.ts";
-import { TOKEN, deadline, over, problem, respondWith } from "./accounts-test-fixtures.ts";
+import type { Accounts } from "./accounts.ts";
+import { TOKEN, deadline, over, problem, respondWith, unreachable } from "./accounts-test-fixtures.ts";
 
 const STATE = "s".repeat(43);
 const PASSKEY = "AAAAAAAAAAAAAAAAAAAAAA";
@@ -47,7 +47,7 @@ describe("backend chat characterization", () => {
       over(503, problem(503, "made_up")).accounts.chatTicket(TOKEN, STATE, { stepUp: false }, deadline()),
     ).rejects.toThrow("service.unavailable");
     const failed = respondWith(() => {
-      throw new TypeError("synthetic backend unavailable");
+      throw unreachable();
     }).accounts;
     await expect(failed.chatTicket(TOKEN, STATE, { stepUp: false }, deadline())).rejects.toThrow("service.unavailable");
   });
@@ -91,7 +91,7 @@ describe("backend chat characterization", () => {
     ).accounts;
     expect(await malformed.chatCount(TOKEN, deadline())).toBeNull();
     const failed = respondWith(() => {
-      throw new TypeError("synthetic backend unavailable");
+      throw unreachable();
     }).accounts;
     expect(await failed.chatCount(TOKEN, deadline())).toBeNull();
   });
@@ -122,7 +122,7 @@ describe("backend chat characterization", () => {
     ).accounts;
     expect(await malformed.chatSetup(TOKEN, deadline())).toBeNull();
     const failed = respondWith(() => {
-      throw new TypeError("synthetic backend unavailable");
+      throw unreachable();
     }).accounts;
     expect(await failed.chatSetup(TOKEN, deadline())).toBeNull();
   });
@@ -176,7 +176,7 @@ describe("backend chat characterization", () => {
     expect(await ended.removeChatPasskey(TOKEN, PASSKEY, deadline())).toEqual(expected);
     expect(await ended.deleteChatHistory(TOKEN, deadline())).toEqual(expected);
     const failed = respondWith(() => {
-      throw new TypeError("synthetic backend unavailable");
+      throw unreachable();
     }).accounts;
     await expect(failed.chatPasskeys(TOKEN, deadline())).rejects.toThrow("service.unavailable");
     await expect(failed.removeChatPasskey(TOKEN, PASSKEY, deadline())).rejects.toThrow("service.unavailable");

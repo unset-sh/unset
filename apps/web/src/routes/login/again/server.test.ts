@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { POST } from "./+server.ts";
+import { AppError } from "#lib/errors/index.ts";
 import { ROUTES } from "#lib/server/http/routes.ts";
 
 const { startSignIn, signOut } = vi.hoisted(() => ({ startSignIn: vi.fn(), signOut: vi.fn() }));
@@ -39,15 +40,14 @@ describe("POST /login/again", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     startSignIn.mockResolvedValue({ ok: true, url: AUTHORIZE });
-    signOut.mockResolvedValue("ok");
   });
 
-  test("starts a sign-in for the member's own DID, ends this session and comes back to the page", async () => {
+  test("starts a sign-in for the member's own DID, keeps this session and comes back to the page", async () => {
     const { run, set, deleted } = event(MEMBER);
     expect(await thrown(run)).toMatchObject({ status: 303, location: "/login/continue" });
-    expect(startSignIn).toHaveBeenCalledWith(MEMBER.did, expect.any(String), expect.anything());
-    expect(signOut).toHaveBeenCalledWith(MEMBER.token, expect.anything());
-    expect(deleted).toContain("__Host-sid");
+    expect(startSignIn).toHaveBeenCalledWith(MEMBER.did, expect.any(String), expect.anything(), MEMBER.token);
+    expect(signOut).not.toHaveBeenCalled();
+    expect(deleted).toEqual([]);
     expect(set.get("__Host-login_next")).toBe("/settings/notifications");
   });
 
@@ -65,10 +65,10 @@ describe("POST /login/again", () => {
     expect(deleted).not.toContain("__Host-sid");
   });
 
-  test("a session that can't be ended keeps its cookie and sends no browser on", async () => {
-    signOut.mockResolvedValue({ ok: false, code: "logout.failed" });
+  test("a backend that is down keeps the session and says so", async () => {
+    startSignIn.mockRejectedValue(new AppError("service.unavailable"));
     const { run, set, deleted } = event(MEMBER);
-    expect(await thrown(run)).toMatchObject({ status: 503 });
+    expect(await thrown(run)).toMatchObject({ status: 303, location: "/login?error=service.unavailable" });
     expect(deleted).not.toContain("__Host-sid");
     expect(set.size).toBe(0);
   });

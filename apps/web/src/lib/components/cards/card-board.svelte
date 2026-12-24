@@ -11,6 +11,7 @@
   import { COLUMNS, inDisplayOrder, type Placed, type Shown } from "#lib/card-board/layout.ts";
   import { pack } from "#lib/card-board/packing.ts";
   import { cellClasses } from "#lib/card-board/placement.ts";
+  import { sharePageWork } from "#lib/components/markdown-body/page-work.ts";
   import BoardCell from "./board-cell.svelte";
 
   let {
@@ -42,6 +43,7 @@
     add?: Snippet<[string]>;
   } = $props();
 
+  sharePageWork();
   const helpId = $props.id();
   const ordered = $derived(inDisplayOrder(placed));
   const desktop = $derived(editing ? ordered : pack(ordered, COLUMNS, rulesOf));

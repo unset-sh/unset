@@ -1,0 +1,5 @@
+{
+  "ghcr.io/unset-sh/staging/plc@sha256:75ae531fbbe6992fe974bc0f6bcade7a07f81490db8ace043b8c294f1ceb5e3a": "c9d675633fdc041edb0700ffc3138c027b053f94",
+  "ghcr.io/unset-sh/staging/plugin-hello@sha256:f50d35d605c5621d66a61b33c3a6a82e8b5adc139d5b63c853255a32ff3197ca": "96a2660ac1d5c359bafef10469506ae701a9a8b0",
+  "ghcr.io/unset-sh/staging/plugin-runner@sha256:55accf981cbddc20809a6dec54d2f73f62152eb9f91087180a4a051f5bc488d9": "8053a4277094d7f6eb11a692f95992682604a760"
+}

@@ -164,7 +164,8 @@ in the client. Installation alone does not prove either.
 
 - `svelte-code-writer` and the Svelte specialist need the official Svelte CLI/MCP
   for their required analysis. That runtime is installed in the optional web profile.
-- `openfga` uses the installed `fga` CLI for mandatory model validation/testing.
+- `openfga`, the `fga` CLI and its wrapper (`tools/fga/`) are still installed and have no work here: Postgres decides
+  permissions ([who may do what](../apps/api/docs/domains.md#who-may-do-what)).
 - `playwright-cli` has its CLI and browser runtime installed; optional PR attachment
   examples also require a newer `gh` than the locally audited 2.92.0.
 - Docker execution needs Docker/Compose. The separately authorized local fixtures and homelab deployments are recorded
@@ -174,8 +175,8 @@ in the client. Installation alone does not prove either.
 - `shadcn-svelte` needs its CLI for registry and component commands. Its upstream
   files and tool declarations are preserved; the pinned CLI is installed under `tools/`.
 - AT Protocol skills include upstream monorepo paths and sibling references.
-  Follow `packages/lexicons/AGENTS.md` for current Bun commands, committed output
-  and package boundaries; installing client guidance does not migrate the API.
+  Follow `packages/lexicons/AGENTS.md` for current Bun commands, generated output
+  and package boundaries.
 - Microsoft TypeScript guidance preserves the existing TypeScript 6 compiler API
   and TypeScript 7 checker split. Setup, upgrades and project-reference migrations
   require a matching task; the skill installation does not change compiler versions.
@@ -214,7 +215,7 @@ assert a redistribution licence. The separate framework's MIT licence is not
 assigned to these files.
 
 The skill targets v2 release candidates, but its metadata and version reference
-retain an older beta.32 source baseline. Keep the installed Elysia `2.0.0-rc.6`,
+retain an older beta.32 source baseline. Keep the installed Elysia `2.0.0-rc.10`,
 Eden `2.0.0-rc.1` and OpenAPI `2.0.0-rc.1` versions and existing authentication,
 authorization and API contracts. Consult the relevant local references. The
 vendored skill is the guide. The preview index lives at

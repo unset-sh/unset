@@ -2,13 +2,13 @@
 // caller's count of conversations with new messages. The door asks the contact and partner-name questions with a
 // signed envelope and gets the same answers as the member its browser signed in as.
 import { Elysia, t } from "elysia";
-import type { Authorizer } from "../../domains/authz/index.ts";
+import type { Authorizer } from "../../shared/authz/index.ts";
 import { chatReportComment } from "../../domains/chat/report.ts";
 import { parseDoorState } from "../../domains/chat/ticket.ts";
-import type { Failure } from "../../domains/graph/graph.ts";
-import { type Did, parseDid } from "../../domains/identity/index.ts";
-import { authz } from "../../server/http/route-guards.ts";
-import { ALWAYS, problem, UNTRUSTED_ORIGIN } from "../../server/http/problem.ts";
+import type { Failure } from "../graph/contracts.ts";
+import { type Did, parseDid } from "../../shared/identity/index.ts";
+import { authz } from "../../shared/http/route-guards.ts";
+import { ALWAYS, problem, UNTRUSTED_ORIGIN } from "../../shared/http/problem.ts";
 import type { SessionsPort } from "../session/contracts.ts";
 import {
   ActorDidParam,
@@ -42,6 +42,7 @@ import {
   DoorSpaceCopy,
   SpaceCopyFileBody,
   SpaceCopySaved,
+  SpaceCopyUnavailable,
   SpaceCopyStatus,
   Ticket,
   TicketForbidden,
@@ -50,7 +51,7 @@ import {
 } from "./model.ts";
 import type { GraphPort } from "../graph/contracts.ts";
 import type { ReportPort } from "../reports/contracts.ts";
-import type { TrustPort } from "../trust/contracts.ts";
+import type { TrustPort } from "../account/trust/contracts.ts";
 import type { ChatPort } from "./contracts.ts";
 
 export type ChatDeps = {
@@ -70,7 +71,9 @@ const FAILURE_STATUS = {
   requests_closed: 403,
   inbox_missing: 409,
   chosen_full: 409,
+  already_friends: 409,
   failed: 502,
+  busy: 503,
   pds_unreachable: 503,
 } as const satisfies Record<Failure, number>;
 
@@ -112,7 +115,7 @@ export function plugin({ sessions, chat, authorizer, graph, report, trust }: Cha
     .post(
       "/me/chat/tickets",
       {
-        caller: true,
+        caller: { whileInactive: "chat" },
         parse: "json",
         body: TicketRequest,
         response: {
@@ -162,7 +165,7 @@ export function plugin({ sessions, chat, authorizer, graph, report, trust }: Cha
       "/users/:actor/chat-contact",
       {
         // A session to ask as, though any member's contact is answered alike.
-        caller: true,
+        caller: { whileInactive: "chat" },
         params: ActorDidParam,
         response: {
           200: Contact,
@@ -518,7 +521,7 @@ export function plugin({ sessions, chat, authorizer, graph, report, trust }: Cha
         response: {
           200: SpaceCopySaved,
           401: DoorRefused,
-          503: ChatServerUnavailable,
+          503: SpaceCopyUnavailable,
           ...ALWAYS,
         },
         detail: {
@@ -529,7 +532,7 @@ export function plugin({ sessions, chat, authorizer, graph, report, trust }: Cha
             "it holds. It is uploaded to their PDS as a blob and named by their `sh.unset.chat.keyBackup` record, " +
             "replacing the last one, with their own grant. A session that began before the member last deleted their " +
             "chat history, or an erased account, is `door_refused`. Their PDS refusing or not answering is " +
-            "`chat_unavailable`.",
+            "`chat_unavailable`, and too many copies on their way at once is `busy`.",
           tags: ["chat"],
         },
       },
@@ -572,7 +575,7 @@ export function plugin({ sessions, chat, authorizer, graph, report, trust }: Cha
     .get(
       "/me/chat/setup",
       {
-        caller: true,
+        caller: { whileInactive: "chat" },
         response: {
           200: SetupState,
           401: NoSession,
@@ -593,7 +596,7 @@ export function plugin({ sessions, chat, authorizer, graph, report, trust }: Cha
     .get(
       "/me/chat/passkeys",
       {
-        caller: true,
+        caller: { whileInactive: "chat" },
         response: {
           200: ChatPasskeys,
           401: NoSession,
@@ -618,7 +621,7 @@ export function plugin({ sessions, chat, authorizer, graph, report, trust }: Cha
     .delete(
       "/me/chat/passkeys/:id",
       {
-        caller: true,
+        caller: { whileInactive: "chat" },
         params: ChatPasskeyIdParam,
         response: {
           204: t.Undefined(),
@@ -650,7 +653,7 @@ export function plugin({ sessions, chat, authorizer, graph, report, trust }: Cha
     .delete(
       "/me/chat/history",
       {
-        caller: true,
+        caller: { whileInactive: "chat" },
         response: {
           204: t.Undefined(),
           401: NoSession,
@@ -684,7 +687,7 @@ export function plugin({ sessions, chat, authorizer, graph, report, trust }: Cha
     .get(
       "/me/chat/count",
       {
-        caller: true,
+        caller: { whileInactive: "chat" },
         response: {
           200: Count,
           401: NoSession,

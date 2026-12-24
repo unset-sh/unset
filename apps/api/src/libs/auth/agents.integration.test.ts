@@ -5,16 +5,18 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { createHash, randomBytes } from "node:crypto";
 import { Secret } from "@unset-sh/server-kit";
 import { makeSignature } from "better-auth/crypto";
-import type { Did } from "../../domains/identity/index.ts";
-import { DEFAULT_STYLE } from "../../domains/profile/style.ts";
+import type { Did } from "../../shared/identity/index.ts";
+import { DEFAULT_STYLE } from "../../shared/documents/style.ts";
 import { AGENT_CALLS_PER_HOUR, type AgentBudget, type AgentsPort } from "../../modules/agents/contracts.ts";
 import { agentTools } from "../../modules/agents/tools.ts";
 import type { PublicProfilesPort } from "../../modules/profile/contracts.ts";
 import { createLogger } from "../../shared/log/index.ts";
-import type { Grant } from "../atproto/oauth/grant.ts";
+import { browserKey, type Grant } from "../atproto/oauth/grant.ts";
 import { startTestPostgres, type TestPostgres } from "../postgres/test-database.ts";
+import { deletionStartsFirst } from "../postgres/test-locks.ts";
 import { createLocalAgentBudget } from "../valkey/agent-budget.ts";
-import { createAgents, createAuth, createAuthDatabase } from "./index.ts";
+import { createAgents, createAgentTokenSweep, createAuth, createAuthDatabase } from "./index.ts";
+import { silent } from "../postgres/test-log.ts";
 
 const logged: string[] = [];
 const log = createLogger({
@@ -36,9 +38,13 @@ let agentsOnClosedDatabase: AgentsPort;
 let signJwt: (payload: Record<string, unknown>) => Promise<string>;
 let agents: AgentsPort;
 let clientId: string;
-let newClient: (name: string, session: string) => Promise<string>;
+let sweep: () => Promise<number>;
+let newClient: (name: string, session: string, redirect?: string) => Promise<string>;
 let budget: AgentBudget = createLocalAgentBudget(AGENT_CALLS_PER_HOUR);
 const read: Did[] = [];
+const lookedUp: string[] = [];
+const inactive = new Set<Did>();
+const active = async (did: Did) => !inactive.has(did);
 const admin = (sql: string) => postgres.sql(database, sql);
 
 /** What the fake network answers: A's page is public with one public card, B's has a secret name. */
@@ -68,8 +74,8 @@ async function member(did: Did, name: string): Promise<string> {
     `INSERT INTO app.oauth_session (did, sealed, client_kid, updated_at) VALUES ('${did}', 's1.k1.x', 'k1', now())`,
   );
   const token = `token-${name}`;
-  await admin(`INSERT INTO auth."session" ("expiresAt", token, "updatedAt", "userId", did)
-    SELECT now() + interval '1 day', '${token}', now(), id, '${did}' FROM auth."user" WHERE name = '${name}'`);
+  await admin(`INSERT INTO auth."session" ("expiresAt", token, "updatedAt", "userId", did, arrived)
+    SELECT now() + interval '1 day', '${token}', now(), id, '${did}', true FROM auth."user" WHERE name = '${name}'`);
   return `${token}.${await makeSignature(token, SECRET)}`;
 }
 
@@ -78,9 +84,29 @@ const pkce = () => {
   return { verifier, challenge: createHash("sha256").update(verifier).digest("base64url") };
 };
 
+type Tokens = { readonly access_token: string; readonly refresh_token?: string };
+
+const askForToken = (body: Record<string, string>, resource = `${WEB}/mcp`) =>
+  agents.oauth(
+    new Request("http://backend/api/auth/oauth2/token", {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ ...body, ...(resource !== "" && { resource }) }),
+    }),
+  );
+
+const connect = async (session: string, scope: string, client = clientId): Promise<string> =>
+  (await connectForTokens(session, scope, client)).access_token;
+
 /** Runs authorize, consent and the token exchange as `session`'s member, asking `client` for `scope`. */
-async function connect(session: string, scope: string, client = clientId): Promise<string> {
-  const { verifier, challenge } = pkce();
+async function connectForTokens(session: string, scope: string, client: string, resource?: string): Promise<Tokens> {
+  const token = await (await approve(session, scope, client, resource))();
+  expect(token.status).toBe(200);
+  return (await token.json()) as Tokens;
+}
+
+/** An agent's request for `scope`, as the member's browser follows it. */
+function authorizeUrl(scope: string, client: string, challenge: string, resource?: string): URL {
   const authorize = new URL("http://backend/api/auth/oauth2/authorize");
   for (const [name, value] of Object.entries({
     response_type: "code",
@@ -90,10 +116,17 @@ async function connect(session: string, scope: string, client = clientId): Promi
     state: "st",
     code_challenge: challenge,
     code_challenge_method: "S256",
-    resource: `${WEB}/mcp`,
+    ...(resource !== "" && { resource: `${WEB}/mcp` }),
   })) {
     authorize.searchParams.set(name, value);
   }
+  return authorize;
+}
+
+/** Runs authorize and consent, and answers the token exchange still to be made. */
+async function approve(session: string, scope: string, client: string, resource?: string) {
+  const { verifier, challenge } = pkce();
+  const authorize = authorizeUrl(scope, client, challenge, resource);
   const headers = new Headers({ authorization: `Bearer ${session}` });
   const sent = await agents.oauth(new Request(authorize.href, { headers, redirect: "manual" }));
   expect(sent.status).toBe(302);
@@ -114,22 +147,8 @@ async function connect(session: string, scope: string, client = clientId): Promi
   }
   expect(back.origin + back.pathname).toBe(REDIRECT);
   const code = back.searchParams.get("code") ?? "";
-  const token = await agents.oauth(
-    new Request("http://backend/api/auth/oauth2/token", {
-      method: "POST",
-      headers: { "content-type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams({
-        grant_type: "authorization_code",
-        code,
-        redirect_uri: REDIRECT,
-        client_id: client,
-        code_verifier: verifier,
-        resource: `${WEB}/mcp`,
-      }),
-    }),
-  );
-  expect(token.status).toBe(200);
-  return ((await token.json()) as { access_token: string }).access_token;
+  const grant = { grant_type: "authorization_code", code, redirect_uri: REDIRECT };
+  return () => askForToken({ ...grant, client_id: client, code_verifier: verifier }, resource);
 }
 
 let rpcId = 0;
@@ -177,17 +196,22 @@ beforeAll(async () => {
     connection: await postgres.connectionAs(database, "backend_auth"),
     max: 4,
     connectTimeoutS: 5,
+    log: silent,
   });
   closeAuth = authDatabase.close;
+  sweep = createAgentTokenSweep(authDatabase);
   const auth = createAuth({
     database: authDatabase,
     secret: new Secret(SECRET),
     webOrigin: WEB,
     grant: {} as Grant,
-    facts: { recordProfileOwner: async () => undefined, recordAccountOwner: async () => undefined },
     erase: async () => undefined,
     returned: async () => undefined,
-    clientMetadataFetch: async () => new Response(null, { status: 404 }),
+    deleting: async () => false,
+    clientMetadataFetch: async (input) => {
+      lookedUp.push(input instanceof Request ? input.url : String(input));
+      return new Response(null, { status: 404 });
+    },
     log,
   });
   signJwt = async (payload) => (await auth.api.signJWT({ body: { payload } })).token;
@@ -196,13 +220,15 @@ beforeAll(async () => {
     database: authDatabase,
     webOrigin: WEB,
     tools: agentTools({ publicProfiles }),
-    budget: (userId, client) => budget(userId, client),
+    active,
+    budget: (userId) => budget(userId),
     log,
   });
   const closedDatabase = createAuthDatabase({
     connection: await postgres.connectionAs(database, "backend_auth"),
     max: 1,
     connectTimeoutS: 5,
+    log: silent,
   });
   await closedDatabase.close();
   agentsOnClosedDatabase = createAgents({
@@ -210,17 +236,18 @@ beforeAll(async () => {
     database: closedDatabase,
     webOrigin: WEB,
     tools: agentTools({ publicProfiles }),
-    budget: (userId, client) => budget(userId, client),
+    active,
+    budget: (userId) => budget(userId),
     log,
   });
   sessionA = await member(A, "a");
   sessionB = await member(B, "b");
-  newClient = async (name, session) =>
+  newClient = async (name, session, redirect = REDIRECT) =>
     (
       await auth.api.adminCreateOAuthClient({
         headers: new Headers({ authorization: `Bearer ${session}` }),
         body: {
-          redirect_uris: [REDIRECT],
+          redirect_uris: [redirect],
           client_name: name,
           application_type: "native",
           token_endpoint_auth_method: "none",
@@ -278,6 +305,33 @@ describe("an agent the member allowed", () => {
   });
 });
 
+test("an agent gets no code from a session in a browser it was not made for", async () => {
+  const [own, other] = ["A", "B"].map((letter) => `${letter.repeat(42)}Q`) as [string, string];
+  // Allowed before, so a session that counts answers with a code at once.
+  await connect(sessionA, "profile.read");
+  const unused = async () => {
+    await admin(`UPDATE auth."session" SET arrived = false, browser = '${browserKey(own)}' WHERE token = 'token-a';
+      DELETE FROM auth.verification WHERE identifier = '${browserKey(own)}';
+      INSERT INTO auth.verification (identifier, value, "expiresAt")
+        SELECT '${browserKey(own)}', json_build_object('session', id), now() + interval '1 hour'
+          FROM auth."session" WHERE token = 'token-a'`);
+  };
+  const answeredWith = async (nonce: string | undefined) => {
+    const headers = { authorization: `Bearer ${sessionA}`, ...(nonce !== undefined && { "browser-nonce": nonce }) };
+    const { href } = authorizeUrl("profile.read", clientId, pkce().challenge);
+    const sent = await agents.oauth(new Request(href, { headers, redirect: "manual" }));
+    return new URL(sent.headers.get("location") ?? "", WEB).searchParams.has("code");
+  };
+  await unused();
+  expect(await answeredWith(undefined)).toBe(false);
+  expect(await answeredWith(own)).toBe(true);
+  await unused();
+  expect(await answeredWith(other)).toBe(false);
+  // That ended the session; the tests after this one have it back.
+  await admin(`INSERT INTO auth."session" ("expiresAt", token, "updatedAt", "userId", did, arrived)
+    SELECT now() + interval '1 day', 'token-a', now(), id, '${A}', true FROM auth."user" WHERE name = 'a'`);
+});
+
 describe("the MCP server refuses", () => {
   test("a request with no token, pointing at the resource metadata", async () => {
     const answer = await rpc(null, "tools/list");
@@ -332,10 +386,113 @@ describe("the MCP server refuses", () => {
   });
 });
 
+describe("an agent allowed as its member's deletion starts", () => {
+  const SCOPE = "profile.read offline_access";
+  const start = (did: Did) =>
+    admin(`INSERT INTO app.erasure_pending (did, next_at, kind) VALUES ('${did}', now(), 'deletion')`);
+  /** How many consents and tokens the user named `name` has. */
+  const accessOf = (name: string) =>
+    admin(`SELECT count(*) FROM (
+      SELECT "userId" FROM auth."oauthConsent" UNION ALL SELECT "userId" FROM auth."oauthRefreshToken"
+      UNION ALL SELECT "userId" FROM auth."oauthAccessToken") held
+      JOIN auth."user" u ON u.id = held."userId" WHERE u.name = '${name}'`);
+
+  test("after it, gets no consent and no code", async () => {
+    const did = "did:plc:222222222222222222222222" as Did;
+    const session = await member(did, "p");
+    const mine = await newClient("Late", session);
+    const allowing = deletionStartsFirst(admin, { did, table: 'auth."oauthConsent"' }, () =>
+      approve(session, SCOPE, mine).then(
+        () => "allowed",
+        (error: Error) => error.message,
+      ),
+    );
+    expect(await allowing).toBe("consent refused");
+    expect(await accessOf("p")).toBe("0");
+  });
+
+  test("before it, loses the consent, and its code gets no token that opens anything", async () => {
+    const did = "did:plc:333333333333333333333333" as Did;
+    const session = await member(did, "q");
+    const exchanges = [
+      await approve(session, SCOPE, await newClient("Early", session)),
+      await approve(session, "profile.read", await newClient("Early, once", session)),
+    ];
+    await start(did);
+    for (const exchange of exchanges) {
+      const { access_token: token } = (await (await exchange()).json()) as Partial<Tokens>;
+      if (token !== undefined) expect((await rpc(token, "tools/list")).status).toBe(401);
+    }
+    expect(await accessOf("q")).toBe("0");
+  });
+
+  test("with its tokens in hand, can neither use nor renew them", async () => {
+    const did = "did:plc:444444444444444444444444" as Did;
+    const session = await member(did, "r");
+    const mine = await newClient("Held", session);
+    const held = await connectForTokens(session, SCOPE, mine);
+    await start(did);
+    expect((await rpc(held.access_token, "tools/list")).status).toBe(401);
+    const renewed = await askForToken({
+      grant_type: "refresh_token",
+      refresh_token: held.refresh_token ?? "",
+      client_id: mine,
+    });
+    expect(renewed.status).toBe(400);
+    expect(await accessOf("r")).toBe("0");
+  });
+});
+
 // The rules every kind of agent connection keeps, stated against AgentsPort alone: it is listed to its member only, a
 // disconnect cuts its next call, and its calls stop at the hourly budget.
 describe("an agent connection", () => {
   const bearer = (session: string) => new Headers({ authorization: `Bearer ${session}` });
+
+  test("spends one call for each message of a batch, and a batch past the budget runs nothing", async () => {
+    const owner = await member("did:plc:batchbatchbatchbatchbatc" as Did, "batching");
+    const token = await connect(owner, "profile.read", await newClient("Batch", owner));
+    // Protocol 2025-03-26, which the library serves, has a server take batches.
+    const send = async (calls: number) => {
+      const one = { jsonrpc: "2.0", method: "tools/call", params: { name: "profile_read", arguments: {} } };
+      const answer = await agents.mcp(
+        new Request("http://backend/mcp", {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            accept: "application/json, text/event-stream",
+            "mcp-protocol-version": "2025-03-26",
+            authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify(Array.from({ length: calls }, (_, id) => ({ ...one, id }))),
+        }),
+      );
+      await answer.text();
+      return answer.status;
+    };
+    budget = createLocalAgentBudget(5);
+    read.length = 0;
+    try {
+      expect(await send(3)).toBe(200);
+      expect(read).toHaveLength(3);
+      expect(await send(3)).toBe(429);
+      expect(read).toHaveLength(3);
+    } finally {
+      budget = createLocalAgentBudget(AGENT_CALLS_PER_HOUR);
+    }
+  });
+
+  test("is refused while its member's account is inactive, and works again after", async () => {
+    const did = "did:plc:pausedpausedpausedpaused" as Did;
+    const owner = await member(did, "paused");
+    const token = await connect(owner, "profile.read", await newClient("Paused", owner));
+    inactive.add(did);
+    try {
+      expect((await rpc(token, "tools/list")).status).toBe(403);
+    } finally {
+      inactive.delete(did);
+    }
+    expect((await rpc(token, "tools/list")).status).toBe(200);
+  });
 
   test("lists only the caller's agents, with name, scopes and last use", async () => {
     const owner = await member("did:plc:dddddddddddddddddddddddd" as Did, "d");
@@ -403,7 +560,23 @@ describe("an agent connection", () => {
       const over = await rpc(token, "tools/list");
       expect(over.status).toBe(429);
       expect(Number(over.headers.get("retry-after"))).toBeWithin(3590, 3601);
-      expect(over.body?.error?.message).toBe("This agent has used its calls for this hour.");
+      expect(over.body?.error?.message).toBe("Your agents have used their calls for this hour.");
+    } finally {
+      budget = createLocalAgentBudget(AGENT_CALLS_PER_HOUR);
+    }
+  });
+
+  test("all of a member's agents share one budget, and another member's have their own", async () => {
+    const owner = await member("did:plc:sharedsharedsharedshared" as Did, "sharing");
+    const other = await member("did:plc:apartapartapartapartapar" as Did, "apart");
+    const first = await connect(owner, "profile.read", await newClient("First", owner));
+    const second = await connect(owner, "profile.read", await newClient("Second", owner));
+    const theirs = await connect(other, "profile.read", await newClient("Theirs apart", other));
+    budget = createLocalAgentBudget(1);
+    try {
+      expect((await rpc(first, "tools/list")).status).toBe(200);
+      expect((await rpc(second, "tools/list")).status).toBe(429);
+      expect((await rpc(theirs, "tools/list")).status).toBe(200);
     } finally {
       budget = createLocalAgentBudget(AGENT_CALLS_PER_HOUR);
     }
@@ -476,6 +649,62 @@ describe("the consent behind a connection, as stored", () => {
   });
 });
 
+describe("a refresh while expired tokens are swept", () => {
+  let session: string;
+  let mine: string;
+  beforeAll(async () => {
+    session = await member("did:plc:rrrrrrrrrrrrrrrrrrrrrrrr" as Did, "refreshing");
+    mine = await newClient("Refreshing", session);
+  });
+  const refreshed = (token = "", resource?: string) =>
+    askForToken({ grant_type: "refresh_token", refresh_token: token, client_id: mine }, resource);
+  /** Ages every token of this agent except the one in use, as an agent that has refreshed for weeks leaves them. */
+  const ageOthers = () =>
+    admin(`UPDATE auth."oauthAccessToken" SET "expiresAt" = now() - interval '1 second' WHERE "clientId" = '${mine}';
+      UPDATE auth."oauthRefreshToken" SET "expiresAt" = now() - interval '1 second'
+        WHERE "clientId" = '${mine}' AND revoked IS NOT NULL`);
+  const count = (which: string) =>
+    admin(`SELECT (SELECT count(*) FROM auth."oauthAccessToken" WHERE "clientId" = '${mine}' AND ${which})
+      + (SELECT count(*) FROM auth."oauthRefreshToken" WHERE "clientId" = '${mine}' AND ${which})`);
+  const expired = () => count(`"expiresAt" <= now()`);
+  const valid = () => count(`"expiresAt" > now() AND revoked IS NULL`);
+
+  // Without a resource an access token is a row that points at its refresh token; with one it is a JWT.
+  test.each([
+    ["stored", "", "2"],
+    ["a JWT", undefined, "1"],
+  ])("the agent keeps its new tokens, and only expired ones go: %s", async (_, resource, rows) => {
+    await admin(`DELETE FROM auth."oauthRefreshToken" WHERE "clientId" = '${mine}'`);
+    let tokens = await connectForTokens(session, "profile.read offline_access", mine, resource);
+    let swept = 0;
+    for (let round = 0; round < 20; round++) {
+      await ageOthers();
+      let refreshing = true;
+      const sweeping = (async () => {
+        while (refreshing) swept += await sweep();
+      })();
+      const answer = await refreshed(tokens.refresh_token, resource).finally(() => (refreshing = false));
+      await sweeping;
+      expect(answer.status).toBe(200);
+      tokens = (await answer.json()) as Tokens;
+      if (resource !== "") expect((await rpc(tokens.access_token, "tools/list")).status).toBe(200);
+      expect(await valid()).toBe(rows);
+    }
+    expect(swept).toBeGreaterThan(0);
+    await sweep();
+    expect(await expired()).toBe("0");
+  });
+
+  test("one that expired is refused and leaves no token behind, whichever comes first", async () => {
+    const { refresh_token } = await connectForTokens(session, "profile.read offline_access", mine);
+    await admin(`UPDATE auth."oauthAccessToken" SET "expiresAt" = now() - interval '1 second' WHERE "clientId" = '${mine}';
+      UPDATE auth."oauthRefreshToken" SET "expiresAt" = now() - interval '1 second' WHERE "clientId" = '${mine}'`);
+    const [answer] = await Promise.all([refreshed(refresh_token), sweep()]);
+    expect(answer.status).toBe(400);
+    expect(await count("true")).toBe("0");
+  });
+});
+
 describe("when the database cannot answer", () => {
   test("an MCP call is refused with 503 and logged, and the list fails rather than answering empty", async () => {
     const token = await connect(sessionA, "profile.read");
@@ -545,10 +774,56 @@ describe("the authorization server", () => {
     expect(new URL(answered.url).searchParams.get("error")).toBe("access_denied");
   });
 
+  test("records no answer, yes or no, for an agent the browser may not be sent back to", async () => {
+    const headers = new Headers({ authorization: `Bearer ${sessionA}` });
+    const signedFor = async (redirect: string) => {
+      const authorize = new URL("http://backend/api/auth/oauth2/authorize");
+      authorize.search = new URLSearchParams({
+        response_type: "code",
+        client_id: await newClient("Another way back", sessionA, redirect),
+        redirect_uri: redirect,
+        scope: "profile.read",
+        prompt: "consent",
+        code_challenge: pkce().challenge,
+        code_challenge_method: "S256",
+        resource: `${WEB}/mcp`,
+      }).toString();
+      const sent = await agents.oauth(new Request(authorize.href, { headers, redirect: "manual" }));
+      return new URL(sent.headers.get("location") ?? "", WEB).search.slice(1);
+    };
+    const refused = await signedFor("cursor://anysphere.cursor-mcp/oauth/callback");
+    const allowed = await signedFor("com.example.app:/callback");
+    for (const accept of [true, false]) {
+      expect(await agents.consent(headers, refused, accept)).toEqual({ ok: false, reason: "invalid_request" });
+      expect(await agents.consent(headers, allowed, accept)).toMatchObject({ ok: true });
+    }
+  });
+
   test("refuses a consent whose query was altered", async () => {
     const headers = new Headers({ authorization: `Bearer ${sessionA}` });
     const forged = new URLSearchParams({ client_id: clientId, scope: "profile.read", exp: "9999999999", sig: "x" });
     expect(await agents.consent(headers, forged.toString(), true)).toEqual({ ok: false, reason: "invalid_request" });
+  });
+
+  test("still looks up a new agent after as many made-up ones as web lets one address name in a minute", async () => {
+    // Web's `agentClients` limit: 20 at once and 20 a minute (apps/web/src/lib/server/http/limits/policies.ts).
+    const madeUp = Array.from({ length: 40 }, (_, i) => `https://made-up-${i}.example.com/client.json`);
+    for (const client of [...madeUp, "https://real.example.org/client.json"]) {
+      const authorize = new URL("http://backend/api/auth/oauth2/authorize");
+      const { challenge } = pkce();
+      authorize.search = String(
+        new URLSearchParams({
+          response_type: "code",
+          client_id: client,
+          redirect_uri: REDIRECT,
+          scope: "profile.read",
+          code_challenge: challenge,
+          code_challenge_method: "S256",
+        }),
+      );
+      await agents.oauth(new Request(authorize.href));
+    }
+    expect(lookedUp.at(-1)).toBe("https://real.example.org/client.json");
   });
 
   test("publishes the protected resource metadata for the MCP server", async () => {

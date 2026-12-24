@@ -20,7 +20,7 @@ const copy = async (name: string) => {
 test("accepts the sample plugin", async () => {
   const result = await checkPlugin(hello);
   expect(result.ok).toBe(true);
-  if (result.ok) expect(result.summary).toContain("2.2.0");
+  if (result.ok) expect(result.summary).toContain("3.0.0");
 });
 
 test("refuses a folder without a manifest", async () => {
@@ -42,5 +42,18 @@ test("lists files the manifest names that are missing", async () => {
   expect(await checkPlugin(folder)).toEqual({
     ok: false,
     problems: ["backend.js is named in the manifest but missing", "ui.html is named in the manifest but missing"],
+  });
+});
+
+test.each([
+  ["WebRTC", "<script>new window.webkitRTCPeerConnection({})</script>"],
+  ["a preconnect", '<link rel="PRECONNECT" href="https://example.com">'],
+  ["a DNS prefetch", "<script>link.rel = 'dns-prefetch'</script>"],
+])("refuses a page with %s, which no policy of its frame stops", async (what, markup) => {
+  const folder = await copy(what.replaceAll(" ", "-"));
+  await writeFile(join(folder, "ui.html"), `<!doctype html>${markup}`);
+  expect(await checkPlugin(folder)).toEqual({
+    ok: false,
+    problems: [`ui.html has ${what}: a plugin's page may reach no network`],
   });
 });

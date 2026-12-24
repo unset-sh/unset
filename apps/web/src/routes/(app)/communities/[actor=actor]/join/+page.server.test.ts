@@ -22,16 +22,18 @@ const visit = (member: typeof ME | null = ME) =>
   Promise.resolve(
     load({
       params: { actor: GROUP.handle },
+      url: new URL(`https://unset.test/communities/${GROUP.handle}/join`),
       locals: { deadline: AbortSignal.timeout(5000), member: member ?? undefined },
       cookies,
     } as never),
   ).catch((cause: unknown) => cause);
 const send = (answers: string[], member: typeof ME | null = ME) => {
-  const body = new URLSearchParams();
+  const body = new URLSearchParams(FORM.questions.map((question) => ["question", question]));
   for (const answer of answers) body.append("answer", answer);
   return Promise.resolve(
     actions.default?.({
       params: { actor: GROUP.handle },
+      url: new URL(`https://unset.test/communities/${GROUP.handle}/join?community=${GROUP.did}`),
       request: new Request(`https://unset.test/communities/${GROUP.handle}/join`, { method: "POST", body }),
       locals: { deadline: AbortSignal.timeout(5000), member: member ?? undefined },
       cookies,
@@ -69,11 +71,21 @@ test("a visitor signs in first; one already in, waiting, or at a community that 
 test("sending the answers asks to join and goes back to the community; a refusal keeps what they wrote", async () => {
   accounts.askToJoinCommunity.mockResolvedValue({ ok: true, standing: { status: "pending", admits: false } });
   expect(await send(["Fun", "Hills"])).toMatchObject({ status: 303, location: `/communities/${GROUP.handle}` });
-  expect(accounts.askToJoinCommunity.mock.calls[0]?.slice(0, 3)).toEqual(["t", GROUP.handle, ["Fun", "Hills"]]);
+  expect(accounts.askToJoinCommunity.mock.calls[0]?.slice(0, 3)).toEqual([
+    "t",
+    GROUP.did,
+    { questions: FORM.questions, answers: ["Fun", "Hills"] },
+  ]);
   accounts.askToJoinCommunity.mockResolvedValue({ ok: false, code: "community.answers_needed" });
   expect(await send(["Fun", ""])).toMatchObject({
     status: 400,
-    data: { answers: ["Fun", ""], error: expect.stringContaining("Answer each question") as unknown },
+    data: {
+      written: [
+        { question: "Why join?", answer: "Fun" },
+        { question: "Where do you ride?", answer: "" },
+      ],
+      error: expect.stringContaining("Answer each question") as unknown,
+    },
   });
   expect(isRedirect(await send(["Fun"], null))).toBe(true);
 });

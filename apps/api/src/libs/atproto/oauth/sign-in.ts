@@ -1,13 +1,14 @@
 // Starting and completing a sign-in at the account's authorization server. The library's `authorize` resolves the
 // handle, stores its state with our appState in the sealed state store, pushes the request (PAR) and returns the URL
 // the browser goes to; its errors become the few outcomes the sign-in page tells apart. The library's `callback`
-// spends its stored state (single use), checks `iss` against that state's issuer, exchanges the code, checks that the
-// token's `sub` is a DID whose PDS this issuer serves, and stores the token set; this returns what the callback route checks.
-import { OAuthCallbackError, OAuthResolverError, OAuthResponseError } from "@atproto/oauth-client";
-import { type Did, IdentityError, parseDid } from "../../../domains/identity/index.ts";
+// spends its stored state (single use), checks `iss` against that state's issuer, exchanges the code, and checks that
+// the grant holds `atproto` and that the token's `sub` is a DID whose PDS this issuer serves.
+import { OAuthCallbackError, OAuthResponseError } from "@atproto/oauth-client";
+import { type Did, type IdentityError, identityErrorIn, parseDid } from "../../../shared/identity/index.ts";
 import type { Logger } from "../../../shared/log/index.ts";
-import { NetGuardError } from "../../egress/index.ts";
-import type { createOAuthClient } from "./oauth-client.ts";
+import { isUnreachable, NetGuardError } from "../../egress/index.ts";
+import type { createOAuthClient, NewGrant } from "./oauth-client.ts";
+import { withRevokeTimeout } from "./revoke-timeout.ts";
 import { SCOPE } from "./scopes.ts";
 
 type Client = Awaited<ReturnType<typeof createOAuthClient>>["client"];
@@ -27,19 +28,7 @@ export type AuthorizeOptions = {
 };
 
 const AUTHORIZE_TIMEOUT_MS = 10_000;
-/** net-guard codes that mean the server could not be reached, as opposed to being refused. */
-const UNREACHABLE: ReadonlySet<string> = new Set([
-  "egress.dns_failed",
-  "egress.dns_no_record",
-  "egress.dns_timeout",
-  "egress.connect",
-  "egress.tls",
-  "egress.timeout",
-]);
-/** The library's message when the DID document does not claim the handle it was given; the error class is not exported. */
-const NOT_CLAIMED = "does not include the handle";
-/** The library's prefix for every failure of the identity step. */
-const IDENTITY_STEP = "Failed to resolve identity";
+const END_REFUSED_MS = 5_000;
 
 /** `input` is a handle, or the sign-up server's URL for a new account; the library also takes a DID. */
 export async function authorize(
@@ -87,23 +76,23 @@ function failure(error: unknown, log: Logger): AuthorizeResult {
 }
 
 function reasonOf(error: unknown): AuthorizeFailure {
-  const chain = causes(error);
-  if (chain.some((cause) => cause instanceof IdentityError && cause.kind === "unavailable")) {
-    return "identity_unavailable";
-  }
-  if (error instanceof OAuthResolverError && error.message.startsWith(IDENTITY_STEP)) {
-    return chain.some((cause) => cause instanceof Error && cause.message.includes(NOT_CLAIMED))
-      ? "handle_unverified"
-      : "handle_not_found";
-  }
-  return unreachable(chain) ? "pds_unreachable" : "failed";
+  const identity = identityErrorIn(error);
+  if (identity !== undefined) return identityReason(identity);
+  return unreachable(error) ? "pds_unreachable" : "failed";
 }
 
-/** The server could not be reached or failed itself, as opposed to refusing. */
-const unreachable = (chain: readonly unknown[]): boolean =>
-  chain.some(
+/** What the sign-in page is told of an identity that does not resolve. */
+export function identityReason({ kind }: IdentityError): AuthorizeFailure {
+  if (kind === "unavailable") return "identity_unavailable";
+  return kind === "unverified" ? "handle_unverified" : "handle_not_found";
+}
+
+/** The server could not be reached or failed itself, as opposed to refusing; a host with no address is one of them. */
+const unreachable = (error: unknown): boolean =>
+  isUnreachable(error) ||
+  causes(error).some(
     (cause) =>
-      (cause instanceof NetGuardError && UNREACHABLE.has(cause.code)) ||
+      (cause instanceof NetGuardError && cause.code === "egress.dns_no_record") ||
       (cause instanceof DOMException && (cause.name === "TimeoutError" || cause.name === "AbortError")) ||
       (cause instanceof OAuthResponseError && cause.status >= 500),
   );
@@ -111,15 +100,9 @@ const unreachable = (chain: readonly unknown[]): boolean =>
 export type CallbackFailure = "consent_denied" | "expired" | "pds_unreachable" | "failed";
 export type CompletedSignIn = {
   readonly ok: true;
-  /** The account the server vouched for: the token's `sub`, checked by the library against its DID document. */
   readonly did: Did;
-  readonly issuer: string;
-  /** Exactly what `authorize` was given; the callback route parses it. */
-  readonly appState: string;
-  /** The scope the server granted, for grantCovers. */
-  readonly scope: string;
-  /** Revokes this grant and drops its token set; errors are swallowed only after being logged. */
-  readonly revoke: () => Promise<void>;
+  /** Not stored yet: the caller accepts it, or ends it. */
+  readonly grant: NewGrant;
 };
 /**
  * The server could not answer a prompt=none request without a page. It names a reason (login_required,
@@ -145,13 +128,13 @@ const NEEDS_A_PAGE: ReadonlySet<string> = new Set([
 
 /** `query` is the callback URL's whole query, passed to the library as it came. */
 export async function completeAuthorization(
-  client: Pick<Client, "callback">,
+  exchange: (query: URLSearchParams) => Promise<NewGrant>,
   query: URLSearchParams,
   log: Logger,
 ): Promise<CallbackResult> {
-  let completed: Awaited<ReturnType<Client["callback"]>>;
+  let grant: NewGrant;
   try {
-    completed = await client.callback(query);
+    grant = await exchange(query);
   } catch (error) {
     // The library's callback spends stored state, then attaches its appState to error responses, access_denied
     // included; the callback query never supplies this value.
@@ -167,27 +150,20 @@ export async function completeAuthorization(
     if (reason === "failed") log.warn("oauth.callback_failed", { kind: kindOf(error) });
     return { ok: false, reason };
   }
-  const { session, state } = completed;
-  const revoke = () =>
-    session.signOut().catch((error: unknown) => log.warn("oauth.callback_failed", { kind: kindOf(error) }));
-  const did = parseDid(session.did);
-  let scope: string;
-  try {
-    // Read from the set just stored, never refreshed (`false`): a sign-in never leaves without knowing its grant.
-    scope = (await session.getTokenInfo(false)).scope;
-  } catch (error) {
-    log.warn("oauth.callback_failed", { kind: kindOf(error) });
-    await revoke();
+  const did = parseDid(grant.did);
+  if (did === null) {
+    log.warn("oauth.callback_failed", { kind: "bad_sub" });
+    await endNewGrant(grant, log);
     return { ok: false, reason: "failed" };
   }
-  // Every refusal after the library stored the set revokes it, so no grant outlives a failed sign-in.
-  if (state === null || did === null) {
-    log.warn("oauth.callback_failed", { kind: state === null ? "no_app_state" : "bad_sub" });
-    await revoke();
-    return { ok: false, reason: "failed" };
-  }
-  return { ok: true, did, issuer: session.serverMetadata.issuer, appState: state, scope, revoke };
+  return { ok: true, did, grant };
 }
+
+/** Ends a grant that was refused. A failure is logged only: the server ends an unused grant by itself in time. */
+export const endNewGrant = (grant: NewGrant, log: Logger): Promise<void> =>
+  withRevokeTimeout(grant.end(), AbortSignal.timeout(END_REFUSED_MS)).catch((error: unknown) =>
+    log.warn("oauth.revoke_failed", { kind: kindOf(error) }),
+  );
 
 function callbackReason(error: unknown): Exclude<CallbackFailure, "consent_denied"> {
   if (error instanceof OAuthCallbackError) {
@@ -195,7 +171,9 @@ function callbackReason(error: unknown): Exclude<CallbackFailure, "consent_denie
     // attach; every later failure carries ours.
     if (error.state === undefined) return "expired";
   }
-  return unreachable(causes(error)) ? "pds_unreachable" : "failed";
+  // The check of the token's `sub` asks for the identity afresh: one that could not be asked refused nobody.
+  if (identityErrorIn(error)?.kind === "unavailable") return "pds_unreachable";
+  return unreachable(error) ? "pds_unreachable" : "failed";
 }
 
 /** The error and its causes, outermost first; a short bounded walk, since a cause chain is the library's to build. */

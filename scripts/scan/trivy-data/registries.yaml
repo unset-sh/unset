@@ -1,0 +1,5 @@
+# Whose images Kubernetes manifests may name (Trivy's KSV-0125, which knows only the large clouds by itself): the part of
+# an image's name before the first slash. That is a registry, or a publisher on Docker Hub. `unset` is our own images,
+# which a deployment takes from the cluster's registry by digest.
+ksv0125:
+  trusted_registries: [ghcr.io, axllent, moby, oven, rustfs, searxng, unset, valkey]

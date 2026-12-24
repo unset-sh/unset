@@ -1,0 +1,181 @@
+// One browser through GET /auth/callback, its cookies kept between requests as a browser keeps them. Backend stands in:
+// it takes only the last sign-in a nonce started, as the real one does (apps/api, one-sign-in-per-browser).
+import { beforeEach, describe, expect, test, vi } from "vitest";
+import { GET } from "./+server.ts";
+import { POST as startAgain } from "../../login/again/+server.ts";
+
+const { completeSignIn, startSignIn, signOut } = vi.hoisted(() => ({
+  completeSignIn: vi.fn(),
+  startSignIn: vi.fn(),
+  signOut: vi.fn(),
+}));
+vi.mock("#lib/server/runtime.ts", () => ({ config: { UNSET_ENV: "test" } }));
+vi.mock("#lib/server/compose.ts", () => ({
+  services: () => ({
+    accounts: { completeSignIn, startSignIn, signOut },
+    log: { info: () => {}, warn: () => {} },
+  }),
+}));
+
+const SESSION = "__Host-sid";
+const deadline = AbortSignal.timeout(60_000);
+
+/** A browser with a sign-in started for `did` by `start`, and the server's answer for it brought back by `answer`. */
+function browser() {
+  const jar = new Map<string, string>();
+  const cookies = {
+    set: (name: string, value: string) => void jar.set(name, value),
+    delete: (name: string) => void jar.delete(name),
+  };
+  /** The nonce each state was started with: what backend seals in it. */
+  const started = new Map<string, string>();
+  /** The last sign-in each nonce started, the only one that can finish. */
+  const open = new Map<string, string>();
+  startSignIn.mockImplementation((did: string, nonce: string) => {
+    started.set(did, nonce);
+    open.set(nonce, did);
+    spent.delete(did);
+    return Promise.resolve({ ok: true, url: "https://pds.example/oauth/authorize?request_uri=urn%3Aexample" });
+  });
+  const spent = new Set<string>();
+  /** Set, an answer waits for it once backend has taken its state. */
+  const gate = { wait: Promise.resolve() };
+  completeSignIn.mockImplementation(async (query: string, nonce: string, { held }: { held: string | null }) => {
+    const did = new URLSearchParams(query).get("state") ?? "";
+    // As backend: a state that is spent or unknown is gone, so nothing can say whose it was.
+    if (spent.has(did) || !started.has(did)) return { ok: false, code: "login.expired" };
+    if (started.get(did) !== nonce) return { ok: false, code: "login.state_mismatch" };
+    spent.add(did);
+    await gate.wait;
+    if (held !== null && held.startsWith("session-of-") && held !== `session-of-${did}`)
+      return { ok: false, code: "login.other_account" };
+    if (open.get(nonce) !== did) return { ok: false, code: "login.replaced" };
+    return { ok: true, token: `session-of-${did}`, expiresAt: "2030-01-01T00:00:00.000Z" };
+  });
+  const landed = async (run: unknown) => {
+    try {
+      await run;
+    } catch (caught) {
+      return (caught as { location: string }).location;
+    }
+    throw new Error("expected a redirect");
+  };
+  const request = (path: string, init: RequestInit = {}) =>
+    new Request(`https://unset.example${path}`, {
+      ...init,
+      headers: { cookie: [...jar].map(([name, value]) => `${name}=${value}`).join("; ") },
+    });
+  const callback = (query: string) =>
+    landed(GET({ request: request(`/auth/callback${query}`), cookies, locals: { deadline } } as never));
+  return {
+    jar,
+    gate,
+    start: (did: string) =>
+      landed(
+        startAgain({
+          request: request("/login/again", { method: "POST", body: new URLSearchParams() }),
+          cookies,
+          locals: { member: { did, token: "unused" }, deadline },
+        } as never),
+      ),
+    answer: (did: string) => callback(`?code=c&state=${did}`),
+    callback,
+  };
+}
+
+describe("GET /auth/callback", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    signOut.mockResolvedValue("ok");
+  });
+
+  test("two tabs, two accounts, answers the other way round: the later start wins and the late answer touches nothing", async () => {
+    const { jar, start, answer } = browser();
+    await start("first");
+    await start("second");
+    expect(await answer("second")).toBe("/setup/continue");
+    expect(jar.get(SESSION)).toBe("session-of-second");
+    expect(await answer("first")).toBe("/login?error=login.other_account");
+    expect(jar.get(SESSION)).toBe("session-of-second");
+    expect(signOut).not.toHaveBeenCalled();
+  });
+
+  test("the overtaken tab answering first is refused, and the other one still signs in", async () => {
+    const { jar, start, answer } = browser();
+    await start("first");
+    await start("second");
+    expect(await answer("first")).toBe("/login?error=login.replaced");
+    expect(jar.has(SESSION)).toBe(false);
+    expect(await answer("second")).toBe("/setup/continue");
+    expect(jar.get(SESSION)).toBe("session-of-second");
+  });
+
+  test.each([
+    ["one that was used before", "?code=c&state=used"],
+    ["one nobody started", "?code=c&state=unknown"],
+    ["one without a query", ""],
+    ["one with an oversized query", `?state=${"x".repeat(5_000)}`],
+  ])("an answer that is not the waiting sign-in's leaves it waiting: %s", async (_name, query) => {
+    const { jar, start, answer, callback } = browser();
+    await start("used");
+    await answer("used");
+    await start("waiting");
+    expect(await callback(query)).toBe("/login?error=login.expired");
+    expect(jar.get(SESSION)).toBe("session-of-used");
+    jar.delete(SESSION);
+    expect(await answer("waiting")).toBe("/setup/continue");
+    expect(jar.get(SESSION)).toBe("session-of-waiting");
+  });
+
+  test("the same answer twice at once signs in once, and the sign-in started since is then another account's", async () => {
+    const { jar, start, answer } = browser();
+    await start("first");
+    expect((await Promise.all([answer("first"), answer("first")])).sort()).toEqual([
+      "/login?error=login.expired",
+      "/setup/continue",
+    ]);
+    await start("second");
+    expect(await answer("second")).toBe("/login?error=login.other_account");
+    expect(jar.get(SESSION)).toBe("session-of-first");
+  });
+
+  test("an answer under way as another account's sign-in starts is refused, however late, and touches nothing", async () => {
+    const { jar, gate, start, answer } = browser();
+    await start("first");
+    const go = Promise.withResolvers<void>();
+    gate.wait = go.promise;
+    const late = answer("first");
+    gate.wait = Promise.resolve();
+    await start("second");
+    expect(await answer("second")).toBe("/setup/continue");
+    go.resolve();
+    expect(await late).toBe("/login?error=login.replaced");
+    expect(jar.get(SESSION)).toBe("session-of-second");
+    expect(signOut).not.toHaveBeenCalled();
+  });
+
+  test("every start of this browser names it by the same nonce, and tells backend of the session it has", async () => {
+    const { jar, start } = browser();
+    jar.set(SESSION, "session-before");
+    await start("first");
+    await start("second");
+    const [[, first], [, second, , held]] = startSignIn.mock.calls as [string[], string[]];
+    expect(second).toBe(first);
+    expect(held).toBe("unused");
+  });
+
+  test("signing in again: a refusal keeps the session, a new sign-in replaces and ends it", async () => {
+    const { jar, start, answer } = browser();
+    jar.set(SESSION, "session-before");
+    await start("member");
+    completeSignIn.mockResolvedValueOnce({ ok: false, code: "login.consent_denied" });
+    expect(await answer("member")).toBe("/login?error=login.consent_denied");
+    expect(jar.get(SESSION)).toBe("session-before");
+    expect(signOut).not.toHaveBeenCalled();
+
+    await start("member");
+    expect(await answer("member")).toBe("/setup/continue");
+    expect(jar.get(SESSION)).toBe("session-of-member");
+    expect(signOut).toHaveBeenCalledWith("session-before", jar.get("__Host-oauth_nonce"), expect.anything());
+  });
+});

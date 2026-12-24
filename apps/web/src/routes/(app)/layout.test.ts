@@ -9,13 +9,15 @@ vi.mock("#lib/server/compose.ts", () => ({
 }));
 
 const pending = {
+  id: "r1",
   requestedAt: "2026-12-14T23:00:00.000Z",
   deletableFrom: "2026-12-17T23:00:00.000Z",
   expiresAt: "2026-12-24T23:00:00.000Z",
 };
-const state = (request: typeof pending | null) => ({
+const begun = { at: "2026-12-14T23:00:00.000Z", signInUntil: null };
+const state = (request: typeof pending | null, begunOne: typeof begun | null = null) => ({
   ok: true,
-  state: { request, waitS: 259200, windowS: 604800, deleted: [], kept: [] },
+  state: { request, begun: begunOne, waitS: 259200, windowS: 604800, deleted: [], kept: [] },
 });
 
 test("the shell's load depends on the bell and chat count, never the address", async () => {
@@ -34,7 +36,11 @@ test("the shell's load depends on the bell and chat count, never the address", a
   const data = await load(event);
   expect(depends).toHaveBeenCalledWith("app:bell", "app:chat-count");
   expect(notifications).toHaveBeenCalledWith("t", expect.anything(), 5);
-  expect(data).toMatchObject({ ownActor: "did:plc:alice", bell: { state: "ready", count: 0 }, deletionRequest: null });
+  expect(data).toMatchObject({
+    ownActor: "did:plc:alice",
+    bell: { state: "ready", count: 0 },
+    deletion: { request: null },
+  });
 });
 
 test("a pending deletion request reaches every page, and one that cannot be read says so", async () => {
@@ -46,9 +52,11 @@ test("a pending deletion request reaches every page, and one that cannot be read
     locals: { member: { token: "t", did: "did:plc:alice" }, deadline: AbortSignal.timeout(5000) },
   } as unknown as Parameters<typeof load>[0];
   deletionState.mockResolvedValue(state(pending));
-  expect(await load(event)).toMatchObject({ deletionRequest: pending });
+  expect(await load(event)).toMatchObject({ deletion: { request: pending, begun: null } });
+  deletionState.mockResolvedValue(state(null, begun));
+  expect(await load(event)).toMatchObject({ deletion: { request: null, begun } });
   deletionState.mockResolvedValue({ ok: false, code: "api.unavailable" });
-  expect(await load(event)).toMatchObject({ deletionRequest: "unavailable" });
+  expect(await load(event)).toMatchObject({ deletion: "unavailable" });
   deletionState.mockRejectedValue(new Error("backend down"));
-  expect(await load(event)).toMatchObject({ deletionRequest: "unavailable" });
+  expect(await load(event)).toMatchObject({ deletion: "unavailable" });
 });

@@ -5,13 +5,20 @@
 Brand is no longer published (Alex, 2026-12-02): `packages/brand` is the source of truth and the
 workspace apps read it directly. These are the changes since v0.1.1, gathered from the retired changesets.
 
+- New identity from the 2026-12-18 brand kit: F2 (lockup) and 07 (mark) replace the three-ring mark, with the wordmark alone as a third file, each in on-light (`#202020`) and on-dark (`#eeeeee`) versions. The favicon is one leaf pair from 07, the app and apple-touch icons are 07, and the link card shows F2. The `unset-mark-*` files and the `mark.*` geometry tokens are gone.
+- Colours from the same kit: the cool Graphite greys become pure neutrals (canvas `#fcfcfc` / `#191919`, text `#202020` / `#eeeeee`), and links, visited links, the focus ring and the text selection take the text colour instead of Pacific and lavender. Inline links keep their underline. Success, warning and danger are unchanged.
 - Component polish rules: distinct pressed states, raised Light tabs, Pacific selection and carets, and readable description measures. The app-chrome, view-switch and font-weight rules are documented.
 - Icons `user-star`, `users-plus` and `users-check` (Tabler) for the profile follow and friendship controls.
 - Icon `saved-filled` (Tabler 3.52.0 `bookmark-filled`), the filled state of `saved` for a bookmark that is set.
 - Member page look (sh.unset.actor.style): five page accents (`--page-accent-blue`, `violet`, `rose`, `orange`, `green`), each checked at 4.5:1 on every surface and under the primary foreground, and serif and system face stacks (`--font-page-serif`, `--font-page-system`) from the device, with `data-page-accent` and `data-page-type` recipes.
 - Card board: the actions button shows while its cell is hovered or holds focus, and on every cell on a touch screen, so a mouse user no longer needs a right-click to find Size, Style and Delete.
 - Projects: in a container narrower than two items (a phone), the projects stack and scroll down instead of sitting in a sideways row where only the first showed.
-- Links: a long label in a link row ends in an ellipsis instead of clipping, and its icon and arrow no longer shrink away.
+- Links: a long label in a link row wraps instead of being cut off, and its icon and arrow no longer shrink away. In a list under 11rem wide (a card one column wide) the arrow is left out, so ordinary words fit whole.
+- Pictures: the carousel's arrows have the page's ground and a 3:1 edge, so they show on a picture of any colour, and the controls stay clear of a button on the card's bottom-end corner.
+- Card board: while editing, a code card's copy button and, on touch, a card's first row of link icons keep clear of the
+  actions button.
+- Pictures: a new picture's file name and size stand above the carousel's controls instead of under "Add picture", in place of the icon.
+- The generated avatar takes the circle through a frame marked `data-avatar`, which lays a photo over it.
 - The generated avatar's glyphs can no longer be selected, so they stay out of copied text.
 - Add `NativeCheckbox` and `NativeRadioGroup` (gallery `src/lib/components/native-checkbox/` and `native-radio-group/`): shadcn-svelte's Checkbox and RadioGroup, with the same props, look and check icon, drawn on native inputs so forms work with no script. A checked native input keeps the primary fill (`extensions.css`).
 - Add `NativePopover` (gallery `src/lib/components/native-popover/`), the one popover that opens with no script: the HTML popover attribute styled as shadcn-svelte's PopoverContent, for visitors who run no JavaScript. Bits UI's Popover needs script.

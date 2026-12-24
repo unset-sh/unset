@@ -3,7 +3,7 @@ import type { ChatAccount, ChatAccountStore } from "../../domains/chat/account.t
 import { newLocalpart } from "../../domains/chat/account.ts";
 import type { SpaceCopyOp } from "../../domains/chat/door-ask.ts";
 import { sessionRef } from "../../domains/chat/ticket.ts";
-import { parseDid } from "../../domains/identity/index.ts";
+import { parseDid } from "../../shared/identity/index.ts";
 import { createChat } from "./service.ts";
 import type { SpaceCopyPort } from "./contracts.ts";
 

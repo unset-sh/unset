@@ -2,6 +2,7 @@
   // Your pictures, newest first with the avatar first. A picture is private until a card uses it. Adding sends the file to
   // POST /me/images first; with script off a plain form posts there and comes back with ?added or ?error. A tile opens
   // its picture via ?open=<file>. Delete always asks first.
+  import { asOpened } from "#lib/shell/opened-for.ts";
   import { tick } from "svelte";
   import { enhance } from "$app/forms";
   import { messageOf, readErrorParam } from "#lib/errors/index.ts";
@@ -31,10 +32,16 @@
       ? ""
       : resolve("/images/[did]/[rkey]/[cid]", { did: data.did, rkey: record.rkey, cid: record.cid });
   };
-  /** Private while no record of it is in the public repo. */
   const isAvatar = (picture: Picture) => data.avatar !== null && picture.file === data.avatar;
   const unused = (picture: Picture) => picture.uses.length === 0 && !isAvatar(picture);
-  const isPrivate = (picture: Picture) => picture.records.every((record) => record.store === "private");
+  /** Whether the API found that nothing public names its file. Without that the page does not call it private. */
+  const isPrivate = (picture: Picture) => picture.private === true;
+  /** Nothing public shows it, and it is still in the public repo: the page job tries again, unless the picture `stays`. */
+  const leftPublic = (picture: Picture) =>
+    picture.deleting === undefined &&
+    !isAvatar(picture) &&
+    picture.records.some((record) => record.store === "public") &&
+    picture.uses.every((use) => use.store === "private");
   const day = (iso: string) => new Date(iso).toLocaleDateString("en", { dateStyle: "medium", timeZone: "UTC" });
   const KINDS: Record<string, string> = {
     pictures: "Pictures card",
@@ -47,6 +54,23 @@
     [isAvatar(picture) && "your avatar", picture.uses.length > 0 && `on ${cards(picture.uses.length)}`]
       .filter(Boolean)
       .join(", ") || "not used";
+
+  type Held = { readonly again: boolean; readonly reason: string };
+  /** What became of a deletion that is not done: hidden already, and what happens next. */
+  function heldText({ again, reason }: Held): string {
+    const hidden = "unset shows this picture to nobody else.";
+    if (reason === "card_kept")
+      return `${hidden} A card's text points at it in a way unset can't remove, so it shows that card to nobody else either. Edit the card's text, then delete the picture again.`;
+    if (reason === "page_gone")
+      return `${hidden} Your page isn't there, so unset can't delete it yet. Open Settings › Privacy and choose who can see your page: unset then deletes the picture.`;
+    if (reason === "scope_missing")
+      return `${hidden} To delete it, unset needs a fresh sign-in. Sign in again, then delete it again.`;
+    if (reason === "session_ended")
+      return `${hidden} unset is no longer connected to your account's server, so it deletes the picture after you reconnect.`;
+    return again
+      ? `${hidden} Your account provider hasn't deleted it yet, so unset keeps trying.`
+      : `${hidden} Your account provider refused to delete it. Delete it again, or show it again.`;
+  }
 
   const PAGE_SIZE = 60;
   const MAX_SHOWN = 6000;
@@ -106,7 +130,7 @@
     if (file === undefined || adding !== null) return;
     adding = file.name;
     addFailure = null;
-    const answer = await uploadPicture(file, resolve("/(app)/me/images"));
+    const answer = await uploadPicture(file, asOpened(resolve("/(app)/me/images")));
     if (answer.ok) {
       draft = answer.draft;
       await tick();
@@ -120,6 +144,13 @@
   const tile =
     "focus-visible:ring-ring relative block aspect-square overflow-hidden rounded-lg bg-muted outline-none focus-visible:ring-2 focus-visible:ring-offset-2";
 </script>
+
+{#snippet keep(file: string)}
+  <form method="POST" autocomplete="off" action={asOpened("?/keep")} use:enhance class="mt-2">
+    <input type="hidden" name="file" value={file} />
+    <Button type="submit" variant="outline" size="sm">Show it again</Button>
+  </form>
+{/snippet}
 
 <svelte:head><title>Your pictures · unset</title></svelte:head>
 
@@ -151,7 +182,8 @@
       <form
         bind:this={addForm}
         method="POST"
-        action="?/add"
+        autocomplete="off"
+        action={asOpened("?/add")}
         hidden
         use:enhance={() =>
           async ({ update }) => {
@@ -167,7 +199,8 @@
       <noscript>
         <form
           method="POST"
-          action="{resolve('/(app)/me/images')}?then=pictures"
+          autocomplete="off"
+          action={asOpened(`${resolve("/(app)/me/images")}?then=pictures`)}
           enctype="multipart/form-data"
           class="flex flex-wrap items-center gap-2"
         >
@@ -196,6 +229,18 @@
     <LoadProblem title="Your pictures couldn't be loaded" />
   {/if}
   {#if form !== null && "deleted" in form}<p role="status">The picture is deleted, and gone from every card.</p>{/if}
+  {#if form !== null && "kept" in form}<p role="status">
+      The picture is kept, and back on the cards that hold it.
+    </p>{/if}
+  {#if form !== null && "held" in form && form.held !== undefined}
+    <Alert.Root role="status">
+      <Alert.Title>Picture not deleted yet</Alert.Title>
+      <Alert.Description>
+        <p>{heldText(form.held)}</p>
+        {@render keep(form.file)}
+      </Alert.Description>
+    </Alert.Root>
+  {/if}
 
   <div class="grid gap-6 {panelOpen ? 'lg:grid-cols-[minmax(0,1fr)_22rem]' : ''}">
     {#if panelOpen}
@@ -249,7 +294,7 @@
             {/if}
           </div>
           <div class="flex flex-col gap-2">
-            <AvatarPicker chosen={data.avatar !== null} picture={fileOf(selected)} />
+            <AvatarPicker chosen={data.avatar !== null} version={data.profileCid} picture={fileOf(selected)} />
             <IconButton
               href={fileOf(selected)}
               download="picture-{selected.createdAt.slice(0, 10)}.webp"
@@ -258,8 +303,54 @@
               label="Download this picture"
             />
           </div>
-          <form method="POST" action="?/delete" use:enhance class="flex flex-col gap-3 border-t pt-4">
+          {#if selected.deleting !== undefined && !(form !== null && "held" in form)}
+            <Alert.Root>
+              <Alert.Title>Not deleted yet</Alert.Title>
+              <Alert.Description>
+                <p>
+                  unset shows this picture to nobody else.
+                  {selected.deleting === "again"
+                    ? "Your account provider hasn't deleted it yet, so unset keeps trying."
+                    : "It could not be deleted, and unset stopped trying. Delete it again, or show it again."}
+                </p>
+                {@render keep(selected.file)}
+              </Alert.Description>
+            </Alert.Root>
+          {/if}
+          {#if leftPublic(selected)}
+            <Alert.Root>
+              {#if selected.stays === "read"}
+                <Alert.Title>Stays public</Alert.Title>
+                <Alert.Description>
+                  Another app added this picture. It is larger than unset can move, or in a form it can't read, so unset
+                  can't make it private, and anyone can still open it outside unset. If you don't want that, delete it.
+                </Alert.Description>
+              {:else if selected.stays === "retried"}
+                <Alert.Title>Not private yet</Alert.Title>
+                <Alert.Description>
+                  This picture is still public. The last time unset could read it, it couldn't move it. We'll keep
+                  trying.
+                </Alert.Description>
+              {:else}
+                <Alert.Title>Not private yet</Alert.Title>
+                <Alert.Description>
+                  unset finds no public card that shows this picture, but its file is still public in your account.
+                  unset makes it private as soon as it can. If you don't need the picture any more, you can delete it.
+                </Alert.Description>
+              {/if}
+            </Alert.Root>
+          {/if}
+          <form
+            method="POST"
+            autocomplete="off"
+            action={asOpened("?/delete")}
+            use:enhance
+            class="flex flex-col gap-3 border-t pt-4"
+          >
             <input type="hidden" name="file" value={selected.file} />
+            {#each selected.records as record (`${record.store}:${record.rkey}`)}
+              <input type="hidden" name="record" value={record.rkey} />
+            {/each}
             {#if confirming}
               <input type="hidden" name="confirm" value="yes" />
               <Alert.Root variant="destructive">
@@ -307,7 +398,7 @@
           <p class="text-sm text-muted-foreground">
             Your avatar is part of your public page. Choose another, or go back to your generated one.
           </p>
-          <AvatarPicker chosen={data.avatar !== null} />
+          <AvatarPicker chosen={data.avatar !== null} version={data.profileCid} />
         {/if}
       </section>
     {/if}
@@ -356,11 +447,14 @@
                 class="size-full object-cover"
               />
               <span class="sr-only">
-                Picture added {day(picture.createdAt)}, {usage(picture)}{isPrivate(picture) ? ", private" : ""}
+                Picture added {day(picture.createdAt)}, {usage(picture)}{isPrivate(picture)
+                  ? ", private"
+                  : ""}{picture.deleting === undefined ? "" : ", not deleted yet"}
               </span>
               <span class="pointer-events-none absolute inset-x-1 bottom-1 flex gap-1" aria-hidden="true">
                 {#if isPrivate(picture)}<Badge variant="secondary"><Icon name="private" size={16} /></Badge>{/if}
-                {#if unused(picture)}<Badge variant="secondary">Not used</Badge>{/if}
+                {#if picture.deleting !== undefined}<Badge variant="secondary">Not deleted yet</Badge>
+                {:else if unused(picture)}<Badge variant="secondary">Not used</Badge>{/if}
               </span>
             </a>
           </li>

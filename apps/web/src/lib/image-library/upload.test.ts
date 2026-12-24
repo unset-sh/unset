@@ -43,16 +43,31 @@ describe("an upload's answer", () => {
       "picture.too_many",
       "picture.busy",
       "picture.crowded",
+      "picture.too_slow",
       "picture.unavailable",
     ] as const) {
-      expect(await uploadedOf(plain(400, code), file)).toEqual({ ok: false, message: messageOf(code), signIn: false });
+      expect(await uploadedOf(plain(400, code), file)).toEqual({
+        ok: false,
+        message: messageOf(code),
+        signIn: false,
+        reconnect: false,
+      });
     }
   });
 
   test("a sign-in that ended, or a redirect to sign in, asks the member to sign in again", async () => {
-    const ended = { ok: false, message: messageOf("login.session_ended"), signIn: true };
+    const ended = { ok: false, message: messageOf("login.session_ended"), signIn: true, reconnect: false };
     expect(await uploadedOf(plain(401, "login.session_ended"), file)).toEqual(ended);
     expect(await uploadedOf(new Response(null, { status: 303, headers: { location: "/login" } }), file)).toEqual(ended);
+  });
+
+  test("a grant that ended asks the member to reconnect, not to sign in", async () => {
+    expect(await uploadedOf(plain(401, "login.reconnect"), file)).toEqual({
+      ok: false,
+      message: messageOf("login.reconnect"),
+      signIn: false,
+      reconnect: true,
+    });
   });
 
   test("the gate's own refusals read as the picture's, and anything unknown is unavailable", async () => {
@@ -62,7 +77,7 @@ describe("an upload's answer", () => {
     expect(await uploadedOf(plain(429, "http.rate_limited"), file)).toMatchObject({
       message: messageOf("http.rate_limited"),
     });
-    const unavailable = { ok: false, message: messageOf("picture.unavailable"), signIn: false };
+    const unavailable = { ok: false, message: messageOf("picture.unavailable"), signIn: false, reconnect: false };
     expect(await uploadedOf(plain(500, "<html>"), file)).toEqual(unavailable);
     expect(await uploadedOf(Response.json({ width: 1 }, { status: 201 }), file)).toEqual(unavailable);
     expect(await uploadedOf(Response.json({ id: DRAFT }, { status: 201 }), file)).toEqual(unavailable);

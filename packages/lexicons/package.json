@@ -7,26 +7,35 @@
       "types": "./types/index.d.ts",
       "default": "./src/index.ts"
     },
+    "./atproto": {
+      "types": "./types/atproto.d.ts",
+      "default": "./src/atproto.ts"
+    },
+    "./community": {
+      "types": "./types/community.d.ts",
+      "default": "./src/community.ts"
+    },
     "./crop": {
       "types": "./src/crop.ts",
       "default": "./src/crop.ts"
     }
   },
   "scripts": {
-    "build": "bun run generate && rm -rf dist && tsc -p tsconfig.build.json && bun ../../scripts/stage-package.ts",
+    "build": "bun run --filter '@unset-sh/lexicons...' compile",
+    "compile": "bun run generate && rm -rf dist && tsc -p tsconfig.build.json && bun ../../scripts/stage-package.ts",
     "pack:check": "bun run build && cd dist && bun pm pack --dry-run",
     "check": "bun run generate && tsc -p .",
-    "generate": "lex build --lexicons lexicons --out src/gen --clear --pretty --lib @atproto/lex-schema --import-ext .ts --file-ext .ts --no-default-export && bun scripts/sort-exports.ts && rm -rf types && tsc -p tsconfig.types.json",
+    "generate": "lex build --lexicons lexicons --out src/gen --clear --pretty --lib @atproto/lex-schema --import-ext .ts --file-ext .ts --no-default-export && bun scripts/sort-generated.ts && rm -rf types && tsc -p tsconfig.types.json",
     "publish-network": "bun scripts/publish-network.ts"
   },
   "dependencies": {
-    "@atproto/lex-cbor": "0.1.11",
-    "@atproto/lex-data": "0.1.11",
-    "@atproto/lex-json": "0.1.11",
-    "@atproto/lex-schema": "0.4.0"
+    "@atproto/lex-cbor": "0.1.13",
+    "@atproto/lex-data": "0.1.13",
+    "@atproto/lex-json": "0.2.1",
+    "@atproto/lex-schema": "catalog:"
   },
   "devDependencies": {
-    "@atproto/lex": "0.8.0",
+    "@atproto/lex": "0.8.4",
     "@types/bun": "catalog:",
     "typescript": "catalog:"
   },
@@ -43,6 +52,14 @@
       ".": {
         "types": "./index.d.ts",
         "default": "./index.js"
+      },
+      "./atproto": {
+        "types": "./atproto.d.ts",
+        "default": "./atproto.js"
+      },
+      "./community": {
+        "types": "./community.d.ts",
+        "default": "./community.js"
       },
       "./crop": {
         "types": "./crop.d.ts",

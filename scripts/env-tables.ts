@@ -1,10 +1,9 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { declarations, type Declaration } from "@unset-sh/server-kit";
-import { backendConfig, indexerConfig as apiIndexerConfig, pluginWorkerConfig } from "../apps/api/src/config.ts";
+import { backendConfig, indexerConfig } from "../apps/api/src/config.ts";
 import { configSchema as chatDoorConfig } from "../apps/chat-door/src/config.ts";
 import { configSchema as imageWorkerConfig } from "../apps/image-worker/src/listen.ts";
-import { configSchema as indexerConfig } from "../apps/indexer/src/config.ts";
 import { configSchema as personasConfig } from "../apps/personas/src/config.ts";
 import { configSchema as pluginRunnerConfig } from "../apps/plugin-runner/src/config.ts";
 import { schema as webConfig } from "../apps/web/src/lib/server/config/web.ts";
@@ -14,12 +13,10 @@ type Section = { title: string; rows: readonly Declaration[] };
 export const apps: Readonly<Record<string, readonly Section[]>> = {
   api: [
     { title: "Backend", rows: declarations(backendConfig) },
-    { title: "Plugin worker", rows: declarations(pluginWorkerConfig) },
-    { title: "Indexer", rows: declarations(apiIndexerConfig) },
+    { title: "Indexer", rows: declarations(indexerConfig) },
   ],
   "chat-door": [{ title: "Chat door", rows: declarations(chatDoorConfig) }],
   "image-worker": [{ title: "Image worker", rows: declarations(imageWorkerConfig) }],
-  indexer: [{ title: "Indexer", rows: declarations(indexerConfig) }],
   personas: [{ title: "Personas", rows: declarations(personasConfig) }],
   "plugin-runner": [{ title: "Plugin runner", rows: declarations(pluginRunnerConfig) }],
   web: [{ title: "Web", rows: declarations(webConfig) }],

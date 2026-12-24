@@ -12,6 +12,8 @@ export const ERROR_CODES = {
   "http.misdirected": { status: 421, public: true },
   "http.rate_limited": { status: 429, public: true },
   "http.deadline": { status: 503, public: true },
+  "http.outcome_unknown": { status: 503, public: true },
+  "http.page_outdated": { status: 409, public: true },
   "csrf.denied": { status: 403, public: true },
   "login.attempt_missing": { status: 403, public: true },
   "internal.error": { status: 500, public: true },
@@ -29,19 +31,35 @@ export const ERROR_CODES = {
   "login.state_mismatch": { status: 400, public: true },
   "login.consent_denied": { status: 403, public: true },
   "login.scope_insufficient": { status: 403, public: true },
+  "login.spaces_unsupported": { status: 403, public: true },
   "login.account_mismatch": { status: 403, public: true },
+  "login.deleting": { status: 403, public: true },
+  /** The browser is signed in as someone else, who signs out first (routes/login shows how). */
+  "login.other_account": { status: 403, public: true },
+  /** The browser was signed in, in another tab, while this start was on its way. */
+  "login.already_signed_in": { status: 403, public: true },
+  /** The browser started another sign-in after this one, which only that one can finish. */
+  "login.replaced": { status: 403, public: true },
   "login.session_ended": { status: 401, public: true },
+  "login.unfinished": { status: 401, public: true },
+  /** Signed in here, but the member's own server ended unset's access (routes/login/reconnect). */
+  "login.reconnect": { status: 401, public: true },
   "logout.failed": { status: 503, public: true },
   /** The member's sign-in server did not answer whether their email is confirmed (POST /me/email/check). */
   "email.unavailable": { status: 503, public: true },
   "prefs.invalid": { status: 400, public: true },
+  /** The same choice was changed elsewhere while this one was saved (PATCH /me/preferences `conflict`). */
+  "prefs.conflict": { status: 409, public: true },
   "profile.invalid": { status: 400, public: true },
   "profile.too_long": { status: 400, public: true },
+  /** The automatic text checks refused what was written, on a profile, in search or in a community; it does not say why. */
+  "profile.text_refused": { status: 400, public: true },
   "profile.name_reserved": { status: 400, public: true },
   "profile.conflict": { status: 409, public: true },
+  "profile.page_gone": { status: 409, public: true },
   "profile.forbidden": { status: 403, public: true },
   "profile.pds_unavailable": { status: 503, public: true },
-  /** The member signed in before the page could ask for pictures (POST /me/page/documents `scope_missing`). */
+  /** The member signed in before the page could ask for pictures, or may not read their private cards (/me/page/documents `scope_missing`). */
   "profile.sign_in_again": { status: 403, public: true },
   // Adding a picture (POST /me/images).
   "picture.off": { status: 403, public: true },
@@ -51,19 +69,22 @@ export const ERROR_CODES = {
   "picture.animated": { status: 422, public: true },
   "picture.unreadable": { status: 422, public: true },
   "picture.too_detailed": { status: 422, public: true },
-  /** The picture check (backend domains/image/upload.ts PictureCheck) refused it. */
+  /** The picture check (backend modules/image/upload.ts PictureCheck) refused it. */
   "picture.refused": { status: 422, public: true },
   "picture.too_many": { status: 429, public: true },
   "picture.new_member_limit": { status: 429, public: true },
   "picture.busy": { status: 503, public: true },
-  /** Web holds as many pictures as it takes at once (images/limits.ts MAX_IN_FLIGHT), none of them this member's. */
+  /** Web holds as many pictures as it takes at once (images/limits.ts MAX_IN_FLIGHT), and none made room in time. */
   "picture.crowded": { status: 503, public: true },
+  /** The picture came too slowly while someone waited for its place (images/upload-places.ts). */
+  "picture.too_slow": { status: 503, public: true },
   "picture.unavailable": { status: 503, public: true },
   // The member's pictures page (/me/pictures).
   "pictures.unavailable": { status: 503, public: true },
   "pictures.not_found": { status: 404, public: true },
   "pictures.changed": { status: 409, public: true },
-  "pictures.in_text": { status: 409, public: true },
+  /** Another change to the same page, a community's tab included, kept its turn (the page's lease in the API); nothing was changed. */
+  "page.busy": { status: 503, public: true },
   // Who sees the profile (Settings › Privacy).
   "privacy.conflict": { status: 409, public: true },
   "privacy.unavailable": { status: 503, public: true },
@@ -77,21 +98,27 @@ export const ERROR_CODES = {
   // Search and AI (Settings › Privacy).
   "discoverability.unavailable": { status: 503, public: true },
   // Follow and friend requests, and the inbox they arrive in.
+  "graph.sign_in_again": { status: 403, public: true },
   "graph.inbox_missing": { status: 409, public: true },
   "graph.blocked": { status: 403, public: true },
   "graph.requests_closed": { status: 403, public: true },
   "graph.new_member_limit": { status: 429, public: true },
   "graph.chosen_full": { status: 409, public: true },
+  "graph.already_friends": { status: 409, public: true },
+  "graph.friendship_changed": { status: 409, public: true },
   "graph.unavailable": { status: 503, public: true },
   // Bookmarks: pages, communities and cards a member saved.
   "bookmarks.full": { status: 409, public: true },
+  "bookmarks.changed": { status: 409, public: true },
   "bookmarks.unavailable": { status: 503, public: true },
   // Reading an article's page for its card.
   "link.unreadable": { status: 422, public: true },
   "link.unavailable": { status: 503, public: true },
+  "link.busy": { status: 503, public: true },
   // Reporting an account to unset's moderators.
   "report.sign_in_again": { status: 403, public: true },
   "report.unavailable": { status: 503, public: true },
+  "report.refused": { status: 422, public: true },
   // Founding a community.
   "community.handle_taken": { status: 409, public: true },
   "community.name_reserved": { status: 400, public: true },
@@ -110,11 +137,13 @@ export const ERROR_CODES = {
   "community.not_an_editor": { status: 403, public: true },
   "community.settings_forbidden": { status: 403, public: true },
   "community.answers_needed": { status: 400, public: true },
+  "community.questions_changed": { status: 409, public: true },
   "community.join_form_invalid": { status: 400, public: true },
   "community.request_gone": { status: 403, public: true },
   "community.card_invalid": { status: 400, public: true },
   "community.picture_limit": { status: 429, public: true },
   "community.changed": { status: 409, public: true },
+  "community.moved": { status: 409, public: true },
   "community.unreachable": { status: 503, public: true },
   // Passkeys and security keys (Settings › Security).
   "security.sign_in_again": { status: 403, public: true },
@@ -126,6 +155,8 @@ export const ERROR_CODES = {
   "security.unavailable": { status: 503, public: true },
   /** Adding, renaming, removing a passkey or opening chat needs a confirmation from the last five minutes. */
   "security.passkey_required": { status: 403, public: true },
+  /** Changing the ways to confirm, for a member who has a passkey or an authenticator app: a mailed code does not count. */
+  "security.strong_confirmation_required": { status: 403, public: true },
   /** Renaming a passkey needs one of the member's passkeys; a code does not count. */
   "security.rename_needs_passkey": { status: 403, public: true },
   "security.passkey_missing": { status: 403, public: true },
@@ -156,7 +187,11 @@ export const ERROR_CODES = {
   // Plugins (Settings › Plugins and a plugin's own page).
   "plugins.not_found": { status: 404, public: true },
   "plugins.not_requested": { status: 400, public: true },
+  "plugins.switched_off": { status: 409, public: true },
   "plugins.author_changed": { status: 409, public: true },
+  "plugins.values_kept": { status: 409, public: true },
+  "plugins.stored_unavailable": { status: 503, public: true },
+  "plugins.removal_unfinished": { status: 409, public: true },
   "plugins.forbidden": { status: 403, public: true },
   "plugins.unavailable": { status: 503, public: true },
   "agents.expired": { status: 400, public: true },
@@ -166,19 +201,25 @@ export const ERROR_CODES = {
   "plugins.not_removed": { status: 503, public: true },
   "plugins.sign_in_again": { status: 403, public: true },
   "plugins.setting_invalid": { status: 400, public: true },
+  "plugins.changed": { status: 409, public: true },
+  "plugins.settings_changed": { status: 409, public: true },
   "plugins.settings_full": { status: 400, public: true },
   "plugins.settings_unavailable": { status: 503, public: true },
   // Deleting the unset.sh account (Settings › Account).
+  "account.changed": { status: 409, public: true },
   "account.confirm_mismatch": { status: 400, public: true },
   "account.sign_in_again": { status: 403, public: true },
   "account.forbidden": { status: 403, public: true },
   "account.unavailable": { status: 503, public: true },
   "account.delete_failed": { status: 503, public: true },
   "account.records_failed": { status: 503, public: true },
+  "account.records_refused": { status: 403, public: true },
   "account.deletion_waiting": { status: 403, public: true },
   "account.request_sign_in_again": { status: 403, public: true },
   "account.not_needed": { status: 403, public: true },
   "account.no_request": { status: 404, public: true },
+  "account.deletion_begun": { status: 409, public: true },
+  "account.deletion_changed": { status: 409, public: true },
   "export.sign_in_again": { status: 403, public: true },
   "export.forbidden": { status: 403, public: true },
   "export.passkey_required": { status: 403, public: true },
@@ -187,6 +228,7 @@ export const ERROR_CODES = {
   "notifications.forbidden": { status: 403, public: true },
   "notifications.unavailable": { status: 503, public: true },
   "notifications.settings_conflict": { status: 409, public: true },
+  "notifications.settings_full": { status: 422, public: true },
   "notifications.renew_sign_in": { status: 403, public: true },
   // Web search (SearXNG through the API).
   "search.unavailable": { status: 503, public: true },

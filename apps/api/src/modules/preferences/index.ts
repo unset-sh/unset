@@ -2,12 +2,20 @@
 // their follows and friendships also go public. Stored in their private space, where only they and the apps they
 // allow read them; each route asks the authorizer about the caller's profile first.
 import { Elysia } from "elysia";
-import type { Authorizer } from "../../domains/authz/index.ts";
-import { authz } from "../../server/http/route-guards.ts";
-import { ALWAYS, problem } from "../../server/http/problem.ts";
-import { unreachable } from "../../shared/unreachable.ts";
+import type { Authorizer } from "../../shared/authz/index.ts";
+import { authz } from "../../shared/http/route-guards.ts";
+import { ALWAYS, problem } from "../../shared/http/problem.ts";
+import { unreachable } from "../../utils/unreachable.ts";
 import type { SessionsPort } from "../session/contracts.ts";
-import { BadBody, PreferencesBody, PreferencesEditBody, PreferencesFailed, PreferencesRefused } from "./model.ts";
+import {
+  BadBody,
+  PreferencesBody,
+  PreferencesConflict,
+  PreferencesEditBody,
+  PreferencesFailed,
+  PreferencesNotNow,
+  PreferencesRefused,
+} from "./model.ts";
 import type { PreferencesPort } from "./contracts.ts";
 
 export type PreferencesDeps = {
@@ -30,12 +38,12 @@ export function plugin({ sessions, preferences, authorizer }: PreferencesDeps) {
     .get(
       "/me/preferences",
       {
-        authz: { resource: "profile", action: "read" },
+        authz: { resource: "profile", action: "read", whileInactive: "own account" },
         response: responses,
         detail: {
           summary: "The caller's preferences",
           description:
-            "Read from the caller's `sh.unset.actor.preferences/self` in their private space. No record, or no " +
+            "Read from the caller's `sh.unset.preferences/self` in their private space. No record, or no " +
             "field, means the lexicon's default: anyone may send a friend request, the " +
             "follower count is shown to the member alone, and follows and friendships stay private. " +
             "Search defaults are Web, instance language, Anytime and Moderate. Malformed present SafeSearch values read as Strict. " +
@@ -67,11 +75,13 @@ export function plugin({ sessions, preferences, authorizer }: PreferencesDeps) {
         authz: { resource: "profile", action: "update" },
         parse: "json",
         body: PreferencesEditBody,
-        response: { ...responses, 400: BadBody },
+        response: { ...responses, 503: PreferencesNotNow, 400: BadBody, 409: PreferencesConflict },
         detail: {
           summary: "Change the caller's preferences",
           description:
-            "Sets the fields given and keeps the rest, including fields this version does not manage. Answers " +
+            "Sets the preferences given and keeps the rest, including what this version does not manage. `reset` takes the " +
+            "caller's own choice away, so the default applies again. `was` is what the caller was shown for those: a " +
+            "choice made since then stays, and the answer is conflict. Too many large edits at once is `busy`. Answers " +
             "every normalized preference. Search settings share the private preference record; no search history is stored.",
           tags: ["preferences"],
         },
@@ -80,6 +90,7 @@ export function plugin({ sessions, preferences, authorizer }: PreferencesDeps) {
         const result = await preferences.edit(session.did, body);
         if (result.ok) return result.preferences;
         if (result.reason === "invalid_request") return status(422, problem(422, "invalid_request"));
+        if (result.reason === "conflict") return status(409, problem(409, "conflict"));
         const { reason } = result;
         switch (reason) {
           case "session_ended":

@@ -1,7 +1,7 @@
 // What a member is told when their chat key is reset or their history deleted: always the inbox, and an email only to
 // an address proven a day before, since one a stolen session just added would carry the only warning to the thief.
-import type { Did } from "../identity/index.ts";
-import { type Notification, notify } from "../notifications/notifications.ts";
+import type { Did } from "../../shared/identity/index.ts";
+import { type Notification, notify } from "../../shared/notifications.ts";
 
 /** What the chat tells a member's notification inbox (domains/notifications REASONS), with the time as its topic. */
 export type ChatNotice = "chat_key_reset" | "chat_history_deleted";
@@ -13,7 +13,7 @@ export type ChatNoticePorts = {
   readonly insert: (userId: string, notification: Notification) => Promise<void>;
   readonly provenEmail: (userId: string, provenBy: Date) => Promise<string | null>;
   /** Absent when no mail server is set up. */
-  readonly email?: (to: string, notice: ChatNotice, topic: string) => Promise<"sent" | "failed">;
+  readonly email?: (to: string, notice: ChatNotice, topic: string) => Promise<"sent" | "failed" | "unanswered">;
   readonly emailFailed: (notice: ChatNotice) => void;
   readonly now: () => number;
 };

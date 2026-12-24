@@ -52,8 +52,17 @@ function box1d(
 
 const windowFor = (dimension: number) => Math.trunc((dimension + WINDOW_DIVISOR - 1) / WINDOW_DIVISOR);
 
-/** The hash of `pixels`, `channels` bytes per pixel (RGB first), row by row. */
-export function pdq(pixels: Uint8Array, width: number, height: number, channels: number): PdqHash {
+/**
+ * The hash of `pixels`, `channels` bytes per pixel (RGB first), row by row. A hash does not depend on contrast, but its
+ * quality does: `stretched` gives the quality the picture has with its contrast stretched to the full range.
+ */
+export function pdq(
+  pixels: Uint8Array,
+  width: number,
+  height: number,
+  channels: number,
+  { stretched = false } = {},
+): PdqHash {
   if (width < 1 || height < 1 || channels < 3 || pixels.byteLength < width * height * channels) {
     throw new RangeError("pdq: pixels do not fill the picture");
   }
@@ -71,7 +80,14 @@ export function pdq(pixels: Uint8Array, width: number, height: number, channels:
     const row = Math.trunc(((i + 0.5) * height) / SIDE);
     for (let j = 0; j < SIDE; j++) small[i * SIDE + j] = a[row * width + Math.trunc(((j + 0.5) * width) / SIDE)] ?? 0;
   }
-  return { hash: bits(dct(small)), quality: quality(small) };
+  return { hash: bits(dct(small)), quality: quality(stretched ? stretch(small) : small) };
+}
+
+/** `small` over the full range of luma; one with less than two of its 256 levels between dark and light stays as it is. */
+function stretch(small: Float64Array): Float64Array {
+  const dark = small.reduce((a, b) => Math.min(a, b));
+  const range = small.reduce((a, b) => Math.max(a, b)) - dark;
+  return range < 2 ? small : small.map((luma) => ((luma - dark) * 255) / range);
 }
 
 function quality(small: Float64Array): number {

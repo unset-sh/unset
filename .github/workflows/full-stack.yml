@@ -1,10 +1,15 @@
 name: full-stack
 
 # The browser suites (chat, no-js with axe, iphone, pixel) and the real-PDS checks against the whole chatbrowser stack
-# (deploy/environments/chatbrowser), built from this commit, and the Synapse black-box suites, which ci.yml runs only
-# when a change selects chat. Alex chose to run it on every push to staging and nightly, never on
-# a pull request or in the merge queue. It uses no secret: up.sh makes throwaway local ones on the runner, which are
-# never uploaded.
+# (deploy/environments/chatbrowser), on the images the image-staging-*.yml runs pushed for this commit (built here
+# when dispatched on another branch, which has none), the browser tests of web alone (apps/web/e2e/built-web), and the
+# Synapse black-box suites, which ci.yml runs only when a change selects chat, the communities check on a group host of
+# its own, what a member's spaces, sign-in and ended access rest on, on a PDS of its own, and ten journeys through web
+# and the API together (apps/web/e2e/web-and-api). Alex chose to
+# run it on every push to staging and nightly, never on a pull request or in the merge queue. It uses no secret: up.sh makes throwaway local
+# ones on the runner, which are never uploaded. The job summary counts each Playwright project's tests, and
+# non-chat-browser says whether the projects other than chat passed. The run still fails when anything does, chat
+# included.
 
 on:
   push:
@@ -25,8 +30,13 @@ jobs:
     timeout-minutes: 60
     permissions:
       contents: read
+      actions: read # find the image runs of this commit
+      packages: read # pull their images
+      attestations: read # and check where they were built
     env:
       UNSET_COMMIT: ${{ github.sha }}
+    outputs:
+      non-chat: ${{ steps.projects.outputs.non-chat }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -44,12 +54,43 @@ jobs:
       - name: Install Chromium and WebKit for Playwright
         working-directory: apps/web
         run: bunx playwright install --with-deps chromium webkit
-      - name: Build and start the chatbrowser stack
+      - name: Fetch the images published for this commit
+        if: github.ref == 'refs/heads/staging'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          ACTOR: ${{ github.actor }}
+        run: |
+          bash .github/scripts/staging-published-images.sh "$GITHUB_SHA" api=unset-chatbrowser-api:dev web=unset-chatbrowser-web:dev \
+            chat-door=unset-chatbrowser-door:dev image-worker=unset-chatbrowser-image-worker:dev \
+            chat-server-policy=unset-chatbrowser-synapse:dev
+          echo "CHATBROWSER_BUILD=0" >> "$GITHUB_ENV"
+      - name: Start the chatbrowser stack
         run: deploy/environments/chatbrowser/up.sh
       - name: Browser suites (chat, no-js, iphone, pixel)
         working-directory: apps/web
-        run: bun run e2e
-      - name: Real-PDS checks (space copy, spaces, PDS contract)
+        env:
+          PLAYWRIGHT_JSON_OUTPUT_FILE: ${{ runner.temp }}/playwright.json
+        # dot is Playwright's default in CI; json is what the next step reads.
+        run: bun run e2e --reporter=dot,json
+      - name: Results per browser project
+        id: projects
+        if: ${{ !cancelled() }}
+        run: bun scripts/playwright-summary.ts "$RUNNER_TEMP/playwright.json" >> "$GITHUB_STEP_SUMMARY"
+      - name: Browser tests of the built web alone (two tabs, two accounts, passkeys)
+        if: ${{ !cancelled() }}
+        working-directory: apps/web
+        env: # of the passkey test's own Postgres
+          PGHOST: 127.0.0.1
+          PGUSER: postgres
+          PGPASSWORD: local-only
+        run: |
+          docker compose -p unset-built-web up -d --wait postgres
+          bun run prerequisites && bun run build && bun run e2e:built-web
+      - name: Stop that Postgres and remove its volume
+        if: always()
+        run: docker compose -p unset-built-web down -v
+      - name: Real-PDS checks (space copy, spaces, PDS contract, new card race, bookmarks)
         if: ${{ !cancelled() }}
         working-directory: deploy/environments/chatbrowser
         run: |
@@ -58,7 +99,9 @@ jobs:
             -w /app pds-setup test ./deploy/environments/chatbrowser/space-copy.check.ts
           docker compose -p chatbrowser run --rm -T --entrypoint bun \
             -w /app pds-setup test ./apps/api/src/libs/atproto/spaces.check.ts \
-              ./apps/api/src/libs/atproto/pds-contract.check.ts
+              ./apps/api/src/libs/atproto/space-reader.check.ts \
+              ./apps/api/src/libs/atproto/pds-contract.check.ts ./apps/api/src/libs/atproto/new-card-race.check.ts \
+              ./apps/api/src/wiring/bookmarks.check.ts
       - name: Service logs on failure
         if: failure()
         working-directory: deploy/environments/chatbrowser
@@ -72,6 +115,7 @@ jobs:
             .agents/artifacts/private-chat/browser/results
             .agents/artifacts/phone/results
             .agents/artifacts/no-js/results
+            .agents/artifacts/built-web/results
             ${{ runner.temp }}/chatbrowser.log
           retention-days: 7
           if-no-files-found: ignore
@@ -79,6 +123,24 @@ jobs:
         if: always()
         working-directory: deploy/environments/chatbrowser
         run: docker compose -p chatbrowser down -v
+
+  # The browser projects other than chat as their own result, so a failing chat test does not hide them. No output
+  # (no report, or the job stopped early) fails it.
+  non-chat-browser:
+    needs: full-stack
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Browser projects other than chat passed
+        env:
+          NON_CHAT: ${{ needs.full-stack.outputs.non-chat }}
+        run: |
+          if [ "$NON_CHAT" != success ]; then
+            echo "::error::Browser projects other than chat: ${NON_CHAT:-no result}. See the full-stack job summary."
+            exit 1
+          fi
 
   chat-synapse:
     runs-on: ubuntu-24.04
@@ -118,3 +180,137 @@ jobs:
         run: |
           docker compose -f apps/chat-server-policy/test/compose.yaml down -v
           docker compose -p unset-fulltest --profile chat down -v
+
+  # Where a person's rights in a community end, on the group host unset runs (its public image, by digest).
+  communities:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+          no-cache: true # never restore a runner from a cache another run wrote
+          token: "" # an exact version needs no API call, so the action gets no token
+      - name: Bun is the exact version .bun-version names
+        env:
+          BUN_VERSION_FILE: .bun-version
+        run: test "$(bun --version)" = "$(cat "$BUN_VERSION_FILE")"
+      - run: bun install --frozen-lockfile
+      - run: bun run generate # the lexicons' code, which the API imports
+      - name: Start Postgres
+        run: docker compose -p unset-communities up -d --wait postgres
+      - name: Communities on a real group host
+        env:
+          PGHOST: 127.0.0.1
+          PGUSER: postgres
+          PGPASSWORD: local-only
+        run: bun run check:communities
+      - name: Stop Postgres and remove its volumes
+        if: always()
+        run: docker compose -p unset-communities down -v
+
+  # Ten journeys in a browser through web and the API together. A pull request runs them too (ci.yml).
+  web-and-api:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/web-and-api.yml
+
+  # What a member closes, ends or deletes, what a sign-in may do, what one visit reads, and a plugin's life, on the PDS unset runs (its public image, by the
+  # digest in deploy/services/atproto/compose.yaml). Each check is a step, so the run names the one that failed.
+  members:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+          no-cache: true # never restore a runner from a cache another run wrote
+          token: "" # an exact version needs no API call, so the action gets no token
+      - name: Bun is the exact version .bun-version names
+        env:
+          BUN_VERSION_FILE: .bun-version
+        run: test "$(bun --version)" = "$(cat "$BUN_VERSION_FILE")"
+      - run: bun install --frozen-lockfile
+      - run: bun run generate # the lexicons' code, which the API imports
+      - name: Start Postgres and Valkey
+        id: postgres
+        run: docker compose -p unset-members up -d --wait postgres valkey
+      - name: Spaces, what a sign-in may do, and a second sign-in
+        if: ${{ !cancelled() && steps.postgres.outcome == 'success' }}
+        timeout-minutes: 15
+        env:
+          PGHOST: 127.0.0.1
+          PGUSER: postgres
+          PGPASSWORD: local-only
+        run: bun run with:pds bun run check:fence
+      - name: Fewer people chosen while the PDS is stopped
+        if: ${{ !cancelled() && steps.postgres.outcome == 'success' }}
+        timeout-minutes: 10
+        env:
+          PGHOST: 127.0.0.1
+          PGUSER: postgres
+          PGPASSWORD: local-only
+        run: bun run with:pds bun run check:pds-away
+      - name: Ended access, with a PDS stopped or a process killed
+        if: ${{ !cancelled() && steps.postgres.outcome == 'success' }}
+        timeout-minutes: 10
+        env:
+          PGHOST: 127.0.0.1
+          PGUSER: postgres
+          PGPASSWORD: local-only
+        run: bun run check:removals
+      - name: Friend requests, blocks and lost notices
+        if: ${{ !cancelled() && steps.postgres.outcome == 'success' }}
+        timeout-minutes: 10
+        env:
+          PGHOST: 127.0.0.1
+          PGUSER: postgres
+          PGPASSWORD: local-only
+        run: bun run with:pds bun run check:relationships
+      - name: Who may see what on a page
+        if: ${{ !cancelled() && steps.postgres.outcome == 'success' }}
+        timeout-minutes: 10
+        env:
+          PGHOST: 127.0.0.1
+          PGUSER: postgres
+          PGPASSWORD: local-only
+        run: bun run check:audiences
+      - name: Reports in unset's own name, on a real Ozone
+        if: ${{ !cancelled() && steps.postgres.outcome == 'success' }}
+        timeout-minutes: 10
+        env:
+          PGHOST: 127.0.0.1
+          PGUSER: postgres
+          PGPASSWORD: local-only
+        run: bun run check:reports
+      - name: How often one visit asks a PDS and Postgres
+        if: ${{ !cancelled() && steps.postgres.outcome == 'success' }}
+        timeout-minutes: 10
+        env:
+          PGHOST: 127.0.0.1
+          PGUSER: postgres
+          PGPASSWORD: local-only
+        run: bun run check:page-reads
+      - name: A plugin's life, from its approval to its values' deletion
+        if: ${{ !cancelled() && steps.postgres.outcome == 'success' }}
+        timeout-minutes: 10
+        env:
+          PGHOST: 127.0.0.1
+          PGUSER: postgres
+          PGPASSWORD: local-only
+          VALKEY_URL: redis://127.0.0.1:6379
+          VALKEY_PASSWORD: local-only-valkey-password-for-tests
+        run: bun run check:plugins
+      - name: Stop Postgres and Valkey and remove their volumes
+        if: always()
+        run: docker compose -p unset-members down -v

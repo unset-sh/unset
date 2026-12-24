@@ -20,6 +20,9 @@ activate cloud tools or claim a complete AWS framework assessment.
 - Establish the requested outcome, affected workflow and the few quality requirements that drive the
   decision. Use stated targets or measurements; label missing latency, scale, availability, recovery or
   cost targets as unknown. Do not invent enterprise requirements for a homelab deployment.
+- For a rule marked "until N34" or similar, use the
+  [table of changing rules](../../../docs/current-status.md#rules-that-are-changing): judge a change against what binds
+  today and against its approved target, and don't report the gap between them as a defect.
 - Distinguish **observed implementation**, **accepted direction**, **rejected/superseded options** and
   **unresolved choices**. Attach evidence to each decision status. A deployed dependency is not proof of
   a final provider decision; an absent implementation is not proof that an option was rejected.
@@ -38,10 +41,10 @@ does not establish independence.
 For the affected portion of Unset, inspect:
 
 - SvelteKit route/SSR/device responsibilities, the web backend adapter and its generated Eden contract;
-  Elysia modules, domain ports and composition; where vendor types, errors or policy cross those seams.
+  Elysia modules, their services and composition; where vendor types, errors or policy cross those seams.
   Use [web](../../../apps/web/AGENTS.md) and [API](../../../apps/api/AGENTS.md) guidance to judge the boundary.
 - Each fact's authoritative source, permitted writer, readers, public/private classification and derived
-  copies. Trace Drizzle/Postgres writes, OpenFGA decisions/projections, PDS records and object storage
+  copies. Trace Drizzle/Postgres writes, permission decisions (`may()`), PDS records and object storage
   separately when relevant. Check ordering, concurrent changes, idempotency and recovery; a compensating
   write may overwrite a newer legitimate change. Use [database](../../../packages/db/AGENTS.md) and
   [authorization](../../../packages/authz/AGENTS.md) guidance.

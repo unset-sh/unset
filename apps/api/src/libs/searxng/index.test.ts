@@ -8,6 +8,13 @@ const answer =
     new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 
 describe("SearXNG web search", () => {
+  test("a title that never ends its markup is read as fast as any other of its length", () => {
+    const began = performance.now();
+    const results = resultsOf({ results: [{ title: `Bun ${"<".repeat(80_000)}`, url: "https://bun.sh/" }] });
+    expect(performance.now() - began).toBeLessThan(500);
+    expect(results?.[0]?.title).toStartWith("Bun <");
+  });
+
   test("keeps http(s) results only, cut to the schema's lengths, at most 10", () => {
     const results = resultsOf({
       results: [
@@ -423,7 +430,7 @@ describe("SearXNG search filters", () => {
       { engines: [" brave"] },
       { engines: ["brave\n"] },
       { engines: ["b".repeat(101)] },
-      { engines: Array.from({ length: 501 }, (_, index) => `engine${index}`) },
+      { engines: Array.from({ length: 13 }, (_, index) => `engine${index}`) },
       { language: "en&engines=evil" },
     ]) {
       expect(await search("garden", 1, "web", filters as never)).toEqual({ ok: false, reason: "unavailable" });

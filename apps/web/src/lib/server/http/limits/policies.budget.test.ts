@@ -6,7 +6,14 @@ import { describe, expect, test } from "vitest";
 import { createClientIpResolver, createRateLimiter, type PolicyName } from "../index.ts";
 import { policiesFor } from "./policies.ts";
 
-type Request = { at: number; policy: PolicyName; address: string; did?: string; client?: string | null };
+type Request = {
+  at: number;
+  policy: PolicyName;
+  address: string;
+  did?: string;
+  client?: string | null;
+  cost?: number;
+};
 
 /** How many of `requests` (in time order) the web process refuses in `mode`. */
 function refused(mode: "header" | "socket", requests: readonly Request[]): number {
@@ -30,11 +37,16 @@ function refused(mode: "header" | "socket", requests: readonly Request[]): numbe
     clock = request.at;
     const ip = clientIp(new Headers(), request.address);
     // Socket-mode sign-in has no address key. A request that names no client shares the one missing-key bucket.
-    const byIp = limiter.consume(request.policy, {
-      ip,
-      ...(mode === "socket" && request.policy === "login" ? { client: request.client ?? null } : {}),
-    });
-    const byDid = byIp.ok && request.did !== undefined ? limiter.consume(request.policy, { did: request.did }) : byIp;
+    const byIp = limiter.consume(
+      request.policy,
+      {
+        ip,
+        ...(mode === "socket" && request.policy === "login" ? { client: request.client ?? null } : {}),
+      },
+      request.cost,
+    );
+    const byDid =
+      byIp.ok && request.did !== undefined ? limiter.consume(request.policy, { did: request.did }, request.cost) : byIp;
     if (!byIp.ok || !byDid.ok) count += 1;
   }
   return count;
@@ -72,6 +84,17 @@ describe("one member", () => {
     expect(refused("socket", paced(21, 0, search))).toBe(1);
   });
 
+  test("twenty_web_searches_a_minute_with_the_six_usual_sources_pass_and_ten_with_twelve", () => {
+    const search =
+      (cost: number) =>
+      (at: number): Request => ({ at, policy: "searchSources", address: EDGE, did: member(1), cost });
+    expect(refused("socket", paced(20, 0, search(6)))).toBe(0);
+    expect(refused("socket", paced(21, 0, search(6)))).toBe(1);
+    expect(refused("socket", paced(10, 0, search(12)))).toBe(0);
+    expect(refused("socket", paced(11, 0, search(12)))).toBe(1);
+    expect(refused("socket", paced(40, 6000, search(12)))).toBe(0);
+  });
+
   test("asking_one_member_again_after_a_decline_passes_once_then_waits_twelve_hours_other_members_stay_free", () => {
     const pair = (other: number) => `${member(1)} ${member(other)}`;
     const ask = (at: number, other = 2): Request => ({ at, policy: "friendAsk", address: EDGE, did: pair(other) });
@@ -98,6 +121,14 @@ describe("one member", () => {
     expect(refused("socket", paced(6, 0, found))).toBe(1);
   });
 
+  test("join_requests_and_settings_edits_spend_neither_foundings_nor_each_other", () => {
+    const five = (policy: string) => paced(5, 0, (at): Request => ({ at, policy, address: EDGE, did: member(1) }));
+    const all = [...five("communities"), ...five("communityJoins"), ...five("communitySettings")];
+    expect(refused("socket", all)).toBe(0);
+    for (const policy of ["communities", "communityJoins", "communitySettings"])
+      expect(refused("socket", [...all, { at: 0, policy, address: EDGE, did: member(1) }])).toBe(1);
+  });
+
   test("signing_out_eleven_browsers_at_once_passes_and_leaves_codes_free", () => {
     const change = (at: number): Request => ({ at, policy: "security", address: EDGE, did: member(1) });
     const code = (at: number): Request => ({ at, policy: "codes", address: EDGE, did: member(1) });
@@ -120,6 +151,18 @@ describe("the whole site behind the edge", () => {
     Array.from({ length: members }, (_, n) =>
       paced(seconds / 2, 2000, (at) => ({ at, policy: "default", address: EDGE }), (n * 2000) / members),
     ).flat();
+
+  test("many_members_searching_at_once_ask_engines_no_more_than_thirty_times_a_second", () => {
+    const flood = paced(600, 100, (at): Request => ({
+      at,
+      policy: "searchSources",
+      address: EDGE,
+      did: member(at / 100),
+      cost: 12,
+    }));
+    // A minute of ten searches a second: 300 sources at once and 30 a second allow 174 searches of twelve.
+    expect(600 - refused("socket", flood)).toBeLessThan(176);
+  });
 
   test("a_thousand_members_each_clicking_every_two_seconds_for_five_minutes_pass", () => {
     expect(refused("socket", browsing(1000, 300))).toBe(0);

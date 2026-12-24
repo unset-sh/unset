@@ -80,7 +80,7 @@
   {#if form?.hidden === "passkey"}
     <p role="status" class="text-sm text-muted-foreground">
       We won’t remind you again in this browser. You can add a passkey any time in
-      <a href={resolve("/(app)/settings/security")}>Settings › Security</a>.
+      <a class="underline" href={resolve("/(app)/settings/security")}>Settings › Security</a>.
     </p>
   {/if}
   {#if shown !== null}
@@ -93,7 +93,7 @@
       <Card.Footer class="flex flex-wrap items-center gap-2">
         <Button href={resolve(card.route)}>{card.action}</Button>
         {#if shown === "passkey"}
-          <form method="POST" action="?/hidePasskey">
+          <form method="POST" autocomplete="off" action="?/hidePasskey">
             <Button type="submit" variant="ghost">Don’t remind me</Button>
           </form>
         {/if}
@@ -155,7 +155,7 @@
           </ul>
         </Card.Content>
         <Card.Footer>
-          <form method="POST" action="?/hideStarters">
+          <form method="POST" autocomplete="off" action="?/hideStarters">
             <Button type="submit" variant="ghost">Hide this</Button>
           </form>
         </Card.Footer>
@@ -189,7 +189,7 @@
             {/each}
           </ul>
           {#if news.more}
-            <a class="self-start" href={resolve("/(app)/notifications")}>See everything new →</a>
+            <a data-role="text-link" class="self-start" href={resolve("/(app)/notifications")}>See everything new →</a>
           {/if}
         {/if}
       </section>
@@ -204,7 +204,7 @@
           >
         </Card.Header>
         <Card.Footer>
-          <form method="POST" action="?/endBreak">
+          <form method="POST" autocomplete="off" action="?/endBreak">
             <Button type="submit" variant="outline">End the break</Button>
           </form>
         </Card.Footer>
@@ -212,7 +212,7 @@
     {:else}
       <details class="group self-start">
         <summary class="min-h-11 cursor-pointer py-2 text-sm text-muted-foreground">Take a break</summary>
-        <form method="POST" action="?/takeBreak" class="flex flex-wrap items-center gap-2 pt-2">
+        <form method="POST" autocomplete="off" action="?/takeBreak" class="flex flex-wrap items-center gap-2 pt-2">
           <p id="break-hint" class="w-full text-sm text-muted-foreground">
             Hide counts and news in this browser for a while. You can come back early any time.
           </p>
@@ -250,7 +250,7 @@
           >See your page as others do, or make a few changes.</Card.Content
         >
         <Card.Footer>
-          <a href={resolve("/(app)/@[actor=actor]", { actor })}>Open page →</a>
+          <a data-role="text-link" href={resolve("/(app)/@[actor=actor]", { actor })}>Open page →</a>
         </Card.Footer>
       </Card.Root>
     </section>
@@ -275,7 +275,7 @@
     </section>
     <section aria-labelledby="find-new" class="flex flex-col gap-3">
       <h2 id="find-new" class="text-lg font-medium">Find something new</h2>
-      <a class="self-start" href={resolve("/(app)/explore")}>Explore →</a>
+      <a data-role="text-link" class="self-start" href={resolve("/(app)/explore")}>Explore →</a>
     </section>
   </div>
 {:else}

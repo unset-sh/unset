@@ -2,12 +2,12 @@
 // Drizzle adapter writes through, for Better Auth's own tables only. Backend's own tables use the other pools. It logs
 // in as `backend_auth`, whose search_path is empty (migration 0002), so it sets `auth` for its own sessions; the schema
 // (@unset-sh/db/auth-schema) qualifies the tables with `auth` as well.
-import { drizzle } from "drizzle-orm/bun-sql";
+import type { Logger } from "../../shared/log/index.ts";
 import type { Connection } from "../postgres/config.ts";
-import { createPool } from "../postgres/pool.ts";
+import { createDb, createPool, type Db, opensInFull, ping } from "../postgres/pool.ts";
 
 export type AuthDatabase = {
-  readonly db: ReturnType<typeof drizzle>;
+  readonly db: Db;
   /** Whether a connection can be had and answers now; never throws. */
   readonly ready: () => Promise<boolean>;
   readonly close: () => Promise<void>;
@@ -17,6 +17,7 @@ export type AuthDatabaseOptions = {
   readonly connection: Connection;
   readonly max: number;
   readonly connectTimeoutS: number;
+  readonly log: Pick<Logger, "warn">;
 };
 
 export function createAuthDatabase(options: AuthDatabaseOptions): AuthDatabase {
@@ -25,14 +26,18 @@ export function createAuthDatabase(options: AuthDatabaseOptions): AuthDatabase {
     service: "backend-auth",
     max: options.max,
     connectTimeoutS: options.connectTimeoutS,
+    log: options.log,
     // UTC as well as the role's own setting (migration 20261130032811); a session left in another zone shifts decoded times.
     settings: { search_path: "auth", TimeZone: "UTC" },
   });
+  const inFull = opensInFull([pool]);
   return {
-    db: drizzle({ client: pool }),
+    db: createDb(pool),
+    // As the main database's (libs/postgres/create.ts).
     ready: async () => {
       try {
-        await pool`SELECT 1`;
+        await inFull();
+        await ping(pool);
         return true;
       } catch {
         return false;

@@ -11,7 +11,7 @@ services:
     pids_limit: 64
     logging: *logging
 
-  # The plugin event stream and run tokens, kept across restarts in an append-only file (deploy/services/valkey).
+  # The background jobs' queue, kept across restarts in an append-only file (deploy/services/valkey).
   valkey-queue:
     restart: unless-stopped
     mem_limit: 256m

@@ -1,15 +1,46 @@
-// The public profile reader against a fake PLC directory: a DID the directory does not know is not_found, an outage is not.
+// The public profile reader over the shared identity resolver and a fake network: an account that is not there is
+// not_found, one that could not be asked for is not.
 import { describe, expect, test } from "bun:test";
-import type { Did } from "../../domains/identity/index.ts";
+import type { Did } from "../../shared/identity/index.ts";
+import { NetGuardError } from "../egress/index.ts";
 import type { Fetch } from "../egress/library-fetch.ts";
-import { DEFAULT_STYLE } from "../../domains/profile/style.ts";
+import { DEFAULT_STYLE } from "../../shared/documents/style.ts";
+import type { AppviewIndex, Standing } from "../postgres/appview-index.ts";
+import { didDocument, identityOver } from "./identity.fake.ts";
 import { createPublicProfiles } from "./public-profile.ts";
 
 const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
 
+const DOC = didDocument(DID, "https://pds.test");
+
+/** An index holding `records` by collection, for an account at `standing`. */
+const indexOf = (records: Record<string, unknown>, standing: Standing): AppviewIndex => {
+  const read: AppviewIndex["read"] = async (_did, collection) =>
+    collection in records
+      ? {
+          state: "found",
+          since: "3n3pfgfshrz2d",
+          live: true,
+          cid: "bafy",
+          rev: "3n3pfgfshrz2d",
+          value: records[collection],
+        }
+      : { state: "missing" };
+  return {
+    read,
+    readAll: (did, collection, rkeys) => Promise.all(rkeys.map((rkey) => read(did, collection, rkey))),
+    // Through `read` as it is then, so a test that says how a record reads says it here too.
+    async open(did, rkey, collections) {
+      return { standing, records: await Promise.all(collections.map((each) => this.read(did, each, rkey))) };
+    },
+    standing: async () => standing,
+    people: async () => [],
+  };
+};
+
 const profiles = (plc: () => Response) => {
   const fetch: Fetch = async () => plc();
-  return createPublicProfiles({ fetch, plcUrl: new URL("https://plc.test"), dnsTimeoutMs: 100 });
+  return createPublicProfiles({ fetch, identity: identityOver({ fetch }) });
 };
 
 describe("a DID the directory does not resolve", () => {
@@ -34,63 +65,186 @@ describe("a DID the directory does not resolve", () => {
 });
 
 describe("a member who deleted their unset.sh account", () => {
-  const didDoc = {
-    "@context": ["https://www.w3.org/ns/did/v1"],
-    id: DID,
-    alsoKnownAs: [],
-    service: [{ id: "#atproto_pds", type: "AtprotoPersonalDataServer", serviceEndpoint: "https://pds.test" }],
-  };
-  const reader = (erased: () => Promise<boolean>) => {
+  const reader = (standing: Standing) => {
     const asked: string[] = [];
     const fetch: Fetch = async (input) => {
       const url = new URL(input instanceof Request ? input.url : String(input));
       asked.push(url.host);
-      return url.host === "plc.test" ? Response.json(didDoc) : new Response("", { status: 500 });
+      return url.host === "plc.test" ? Response.json(DOC) : new Response("", { status: 500 });
     };
-    const index = { read: async () => undefined, erased, people: async () => [] };
+    const index = indexOf({}, standing);
     return {
       asked,
-      profiles: createPublicProfiles({ fetch, plcUrl: new URL("https://plc.test"), dnsTimeoutMs: 100, index }),
+      profiles: createPublicProfiles({ fetch, identity: identityOver({ fetch }), index }),
     };
   };
 
   test("has no page, and their PDS is not asked", async () => {
-    const { asked, profiles } = reader(async () => true);
-    const kept = reader(async () => false);
+    const { asked, profiles } = reader("erased");
+    const kept = reader("active");
     await kept.profiles.read(DID);
     expect(kept.asked).toContain("pds.test");
     expect(await profiles.read(DID)).toEqual({ ok: false, reason: "not_found" });
+    expect(await profiles.read(DID, DID)).toEqual({ ok: false, reason: "not_found" });
     expect(await profiles.pageVisibility(DID)).toBeUndefined();
     expect(asked).not.toContain("pds.test");
   });
 
   test("is unavailable when the database cannot tell", async () => {
-    const { profiles } = reader(() => Promise.reject(new Error("down")));
+    const { profiles, asked } = reader("unavailable");
     expect(await profiles.read(DID)).toEqual({ ok: false, reason: "unavailable" });
+    expect(await profiles.pageVisibility(DID)).toBeUndefined();
+    expect(asked).not.toContain("pds.test");
+  });
+});
+
+describe("an account its host does not serve", () => {
+  const records = {
+    "sh.unset.actor.profile": { displayName: "Ada" },
+    "sh.unset.actor.page": { cards: [], visibility: "public" },
+  };
+  /** The PDS still serves every record; `says` is its getRepoStatus answer. */
+  const reader = (index: AppviewIndex, says: () => Response = () => Response.json({ did: DID, active: true })) => {
+    const asked: string[] = [];
+    const fetch: Fetch = async (input) => {
+      const url = new URL(input instanceof Request ? input.url : String(input));
+      if (url.host === "plc.test") return Response.json(DOC);
+      const method = url.pathname.slice("/xrpc/".length);
+      asked.push(method);
+      if (method === "com.atproto.sync.getRepoStatus") return says();
+      const collection = url.searchParams.get("collection") as keyof typeof records;
+      return collection in records
+        ? Response.json({ uri: `at://${DID}/${collection}/self`, value: records[collection] })
+        : Response.json({ error: "RecordNotFound" }, { status: 400 });
+    };
+    return {
+      asked,
+      profiles: createPublicProfiles({ fetch, identity: identityOver({ fetch }), index }),
+    };
+  };
+
+  test("has no page and no level, and its PDS is not asked for its records", async () => {
+    const { asked, profiles } = reader(indexOf(records, "inactive"));
+    expect(await profiles.read(DID)).toEqual({ ok: false, reason: "not_found" });
+    expect(await profiles.read(DID, "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb" as Did)).toMatchObject({ ok: false });
+    expect(await profiles.pageVisibility(DID)).toBeUndefined();
+    expect(asked).toEqual([]);
+  });
+
+  test("still shows its owner their own page, from their PDS", async () => {
+    const { profiles } = reader(indexOf(records, "inactive"));
+    expect(await profiles.read(DID, DID)).toMatchObject({ ok: true, profile: { displayName: "Ada" } });
+  });
+
+  test("is hidden when the status lands between the first check and a record's read", async () => {
+    const index: AppviewIndex = {
+      ...indexOf(records, "active"),
+      read: async (_did, collection) =>
+        collection === "sh.unset.actor.page"
+          ? { state: "hidden" }
+          : {
+              state: "found",
+              since: "3n3pfgfshrz2d",
+              live: true,
+              cid: "bafy",
+              rev: "3n3pfgfshrz2d",
+              value: records["sh.unset.actor.profile"],
+            },
+    };
+    const { profiles } = reader(index);
+    expect(await profiles.read(DID)).toEqual({ ok: false, reason: "not_found" });
+    expect(await profiles.pageVisibility(DID)).toBeUndefined();
+  });
+
+  test("a record the index cannot answer for is not read from the PDS instead", async () => {
+    const { asked, profiles } = reader({ ...indexOf({}, "active"), read: async () => ({ state: "unavailable" }) });
+    expect(await profiles.read(DID)).toEqual({ ok: false, reason: "unavailable" });
+    expect(await profiles.pageVisibility(DID)).toBeUndefined();
+    expect(asked).toEqual([]);
+  });
+
+  test("with no recorded status, is read from its PDS only once that says it is active", async () => {
+    const active = reader(indexOf({}, "unrecorded"));
+    expect(await active.profiles.read(DID)).toMatchObject({ ok: true, profile: { displayName: "Ada" } });
+    expect(await active.profiles.pageVisibility(DID)).toBe("public");
+    expect(active.asked.filter((method) => method === "com.atproto.sync.getRepoStatus")).toHaveLength(2);
+    const down = () => new Response("", { status: 503 });
+    const suspended = () => Response.json({ did: DID, active: false, status: "suspended" });
+    const unknown = () => Response.json({ error: "RepoNotFound" }, { status: 400 });
+    for (const [says, reason] of [
+      [suspended, "not_found"],
+      [unknown, "not_found"],
+      [down, "unavailable"],
+    ] as const) {
+      const { asked, profiles } = reader(indexOf({}, "unrecorded"), says);
+      expect(await profiles.read(DID)).toEqual({ ok: false, reason });
+      expect(await profiles.pageVisibility(DID)).toBeUndefined();
+      expect(asked).not.toContain("com.atproto.repo.getRecord");
+    }
+  });
+});
+
+describe("a page the index has and nobody has confirmed", () => {
+  const SINCE = "3n3pfgfshrz2e";
+  /** The PDS has a profile, `page`, and its repo at `rev`. */
+  const reader = (page: unknown, rev: string | null) => {
+    const fetch: Fetch = async (input) => {
+      const url = new URL(input instanceof Request ? input.url : String(input));
+      if (url.host === "plc.test") return Response.json(DOC);
+      if (url.pathname.endsWith("getLatestCommit"))
+        return rev === null
+          ? new Response("", { status: 503 })
+          : Response.json({ cid: "bafyreig5deljnyk6f3rjgqinajcuyx4umgrcjhponvl4oxzgj2xlqorxqi", rev });
+      const collection = url.searchParams.get("collection");
+      const value = collection === "sh.unset.actor.page" ? page : undefined;
+      return value === undefined
+        ? Response.json({ error: "RecordNotFound", message: "no record" }, { status: 400 })
+        : Response.json({ uri: `at://${DID}/${collection}/self`, value });
+    };
+    const index: AppviewIndex = {
+      ...indexOf({}, "active"),
+      read: async (_did, collection) =>
+        collection === "sh.unset.actor.profile"
+          ? { state: "found", since: SINCE, live: true, cid: "bafy", rev: SINCE, value: { displayName: "Ada" } }
+          : {
+              state: "missing",
+              ...(collection === "sh.unset.actor.page" ? { known: { newest: SINCE, reached: SINCE } } : {}),
+            },
+    };
+    return createPublicProfiles({ fetch, identity: identityOver({ fetch }), index });
+  };
+  const older = "3n3pfgfshrz2d";
+
+  test.each([
+    { has: "none", page: undefined },
+    { has: "one for everyone", page: { cards: [], visibility: "public" } },
+  ])("is not open by an older state of the PDS, which has $has", async ({ page }) => {
+    for (const rev of [older, null]) {
+      const profiles = reader(page, rev);
+      expect(await profiles.read(DID)).toEqual({ ok: false, reason: "unavailable" });
+      expect(await profiles.pageVisibility(DID)).toBeUndefined();
+      expect(await profiles.shownLevel(DID, "")).toBeUndefined();
+    }
+  });
+
+  test("is as the PDS has it once that is not behind, and to its owner always", async () => {
+    expect(await reader(undefined, SINCE).read(DID)).toMatchObject({ ok: true, visibility: "public", noPage: true });
+    const closed = { cards: [], visibility: "owner-only" };
+    expect(await reader(closed, SINCE).pageVisibility(DID)).toBe("owner-only");
+    expect(await reader(closed, older).read(DID, DID)).toMatchObject({ ok: true, visibility: "owner-only" });
   });
 });
 
 describe("the member's look", () => {
-  const didDoc = {
-    "@context": ["https://www.w3.org/ns/did/v1"],
-    id: DID,
-    alsoKnownAs: [],
-    service: [{ id: "#atproto_pds", type: "AtprotoPersonalDataServer", serviceEndpoint: "https://pds.test" }],
-  };
   /** The index holds `indexed`; the PDS answers each getRecord with `pds(collection)`. */
   const reader = (indexed: Record<string, unknown>, pds: (collection: string) => Response) => {
     const fetch: Fetch = async (input) => {
       const url = new URL(input instanceof Request ? input.url : String(input));
-      if (url.host === "plc.test") return Response.json(didDoc);
+      if (url.host === "plc.test") return Response.json(DOC);
       return pds(url.searchParams.get("collection") ?? "");
     };
-    const index = {
-      read: async (_did: string, collection: string) =>
-        collection in indexed ? { ok: true as const, value: indexed[collection] } : undefined,
-      erased: async () => false,
-      people: async () => [],
-    };
-    return createPublicProfiles({ fetch, plcUrl: new URL("https://plc.test"), dnsTimeoutMs: 100, index });
+    const index = indexOf(indexed, "active");
+    return createPublicProfiles({ fetch, identity: identityOver({ fetch }), index });
   };
   const page = { "sh.unset.actor.profile": { displayName: "Ada" }, "sh.unset.actor.page": { cards: [] } };
   const record = (value: unknown) =>
@@ -115,6 +269,19 @@ describe("the member's look", () => {
     expect(read).toMatchObject({ ok: true, style: { accent: "default", typography: "editorial" } });
   });
 
+  test("is the page's own when it carries one, and the page is asked for once", async () => {
+    const asked: string[] = [];
+    const own = { cards: [], style: { accent: "blue" } };
+    const read = await reader({ "sh.unset.actor.style": { accent: "rose" } }, (collection) => {
+      asked.push(collection);
+      return collection === "sh.unset.actor.page"
+        ? Response.json({ uri: `at://${DID}/${collection}/self`, value: own })
+        : missing();
+    }).read(DID);
+    expect(read).toMatchObject({ ok: true, style: { accent: "blue", typography: "default" } });
+    expect(asked.filter((collection) => collection === "sh.unset.actor.page")).toHaveLength(1);
+  });
+
   test("is the default look when it cannot be read, and the page still answers", async () => {
     for (const pds of [() => new Response("", { status: 500 }), missing]) {
       const read = await reader(page, pds).read(DID);
@@ -128,21 +295,122 @@ describe("the member's look", () => {
   });
 });
 
+describe("the member's picture", () => {
+  const blob = (link: string) => ({ $type: "blob", ref: { $link: link }, mimeType: "image/png", size: 10 });
+  const generatedAvatar = { scheme: "ascii-framed-v1", circleDark: blob("bafkreicircle") };
+  const read = (avatar: unknown) => {
+    const fetch: Fetch = async (input) =>
+      new URL(input instanceof Request ? input.url : String(input)).host === "plc.test"
+        ? Response.json(DOC)
+        : Response.json({ error: "RecordNotFound", message: "no record" }, { status: 400 });
+    const records = {
+      "sh.unset.actor.profile": { displayName: "Ada", generatedAvatar, avatar },
+      "sh.unset.actor.page": { cards: [], visibility: "public" },
+    };
+    const index = indexOf(records, "active");
+    return createPublicProfiles({ fetch, identity: identityOver({ fetch }), index }).read(DID);
+  };
+
+  test("is named when they chose it, and not when it is a stored generated avatar", async () => {
+    expect(await read(blob("bafkreichosen"))).toMatchObject({ ok: true, profile: { avatar: "bafkreichosen" } });
+    const old = await read(blob("bafkreicircle"));
+    expect(old).toMatchObject({ ok: true, profile: { displayName: "Ada" } });
+    expect(old).not.toHaveProperty("profile.avatar");
+  });
+});
+
 describe("a handle", () => {
-  test("is resolved once and then answered from memory", async () => {
-    const asked: string[] = [];
+  const HANDLE = "alice.unset.sh";
+  /** Reads `actor`, whose document names HANDLE, with DNS answering `txt`. */
+  const read = (actor: string, txt: () => Promise<readonly string[] | null>) => reader(txt).read(actor);
+  const reader = (txt: () => Promise<readonly string[] | null>, now: () => number = Date.now) => {
     const fetch: Fetch = async (input) => {
       const url = new URL(input instanceof Request ? input.url : String(input));
-      asked.push(url.host);
-      return url.pathname === "/.well-known/atproto-did"
-        ? new Response(DID)
-        : url.host === "plc.test"
-          ? new Response("", { status: 404 })
-          : new Response("", { status: 500 });
+      return url.host === "plc.test"
+        ? Response.json(didDocument(DID, "https://pds.test", [HANDLE]))
+        : new Response("", { status: 404 });
     };
-    const profiles = createPublicProfiles({ fetch, plcUrl: new URL("https://plc.test"), dnsTimeoutMs: 100 });
-    await profiles.read("alice.example.com");
-    await profiles.read("alice.example.com");
-    expect(asked.filter((host) => host === "alice.example.com")).toEqual(["alice.example.com"]);
+    const page = { "sh.unset.actor.profile": { displayName: "Ada" }, "sh.unset.actor.page": { cards: [] } };
+    const index = indexOf(page, "active");
+    return createPublicProfiles({ fetch, identity: identityOver({ fetch, txt }, { now }), index });
+  };
+  const silent = () => Promise.reject(new NetGuardError("egress.dns_timeout"));
+
+  test("both sides agree on names the page", async () => {
+    const found = await read(HANDLE, async () => [`did=${DID}`]);
+    expect(found).toMatchObject({ ok: true, profile: { did: DID, handle: HANDLE } });
+  });
+
+  test("that leads elsewhere is shown as invalid, and one nobody could check is left out", async () => {
+    const page = await read(DID, async () => ["did=did:plc:bbbbbbbbbbbbbbbbbbbbbbbb"]);
+    expect(page).toMatchObject({ ok: true, profile: { handle: "handle.invalid" } });
+    const during = await read(DID, silent);
+    expect(during).toMatchObject({ ok: true, profile: { displayName: "Ada" } });
+    expect(during.ok && "handle" in during.profile).toBe(false);
+  });
+
+  test("that was checked before an outage is told apart from one that is", async () => {
+    let clock = Date.now();
+    let isDown = false;
+    const profiles = reader(
+      () => (isDown ? silent() : Promise.resolve([`did=${DID}`])),
+      () => clock,
+    );
+    await profiles.read(DID);
+    isDown = true;
+    clock += 10 * 60_000;
+    const during = await profiles.read(DID);
+    expect(during).toMatchObject({ ok: true, profile: { lastHandle: HANDLE } });
+    expect(during.ok && "handle" in during.profile).toBe(false);
+  });
+
+  test("that names nobody has no page, and during an outage the page is unavailable", async () => {
+    expect(await read(HANDLE, async () => null)).toEqual({ ok: false, reason: "not_found" });
+    expect(await read(HANDLE, silent)).toEqual({ ok: false, reason: "unavailable" });
+  });
+});
+
+describe("a member's display name alone", () => {
+  const NAMED = {
+    "sh.unset.actor.profile": { displayName: " Ada " },
+    "sh.unset.actor.page": { visibility: "only-me" },
+  };
+  const asked = async (standing: Standing, records: Record<string, unknown> = NAMED) => {
+    const reads: string[] = [];
+    const index = indexOf(records, standing);
+    const read: AppviewIndex["read"] = (did, collection, rkey) => {
+      reads.push(collection);
+      return index.read(did, collection, rkey);
+    };
+    const pds: string[] = [];
+    const made = createPublicProfiles({
+      fetch: async (input: unknown) => {
+        pds.push(String(input));
+        return Response.json({ error: "RecordNotFound" }, { status: 400 });
+      },
+      identity: {
+        resolve: () => Promise.reject(new Error("not asked for")),
+        pdsOf: async () => new URL("https://pds.test"),
+      },
+      index: { ...index, read },
+      narrowings: { of: () => Promise.reject(new Error("not asked for")) },
+    });
+    return { name: await made.displayName(DID), reads, pds };
+  };
+
+  test("takes the profile record and nothing else of the page", async () => {
+    expect(await asked("active")).toEqual({ name: "Ada", reads: ["sh.unset.actor.profile"], pds: [] });
+  });
+
+  test.each(["erased", "inactive", "unavailable"] as const)(
+    "is not told of an account that is %s",
+    async (standing) => {
+      expect(await asked(standing)).toEqual({ name: undefined, reads: [], pds: [] });
+    },
+  );
+
+  test("is none when there is none", async () => {
+    expect((await asked("active", { "sh.unset.actor.profile": { displayName: "  " } })).name).toBeUndefined();
+    expect((await asked("active", {})).name).toBeUndefined();
   });
 });

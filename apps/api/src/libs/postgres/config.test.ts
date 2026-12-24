@@ -1,14 +1,12 @@
-// The Postgres connection settings, read through the migrate CLI schema, and the sslmode mapping, the
-// pool fields and the private CA file.
+// The Postgres connection settings, the sslmode mapping, the pool fields and the private CA file.
 import { describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ConfigError, defineConfig, loadConfig } from "@unset-sh/server-kit";
 import { connectionOf, poolFields, postgresFields } from "./config.ts";
-import { migrateConfig } from "./migrate-cli.ts";
 
-const passwordFile = join(mkdtempSync(join(tmpdir(), "unset-migrate-cli-")), "pg_migrator_password");
+const passwordFile = join(mkdtempSync(join(tmpdir(), "unset-pg-config-")), "pg_migrator_password");
 writeFileSync(passwordFile, "a-test-password-of-enough-bytes\n");
 
 const env = (overrides: Record<string, string> = {}) => ({
@@ -21,40 +19,6 @@ const env = (overrides: Record<string, string> = {}) => ({
   PG_SSLMODE: "disable",
   ...overrides,
 });
-const load = (overrides?: Record<string, string>) =>
-  loadConfig(migrateConfig, env(overrides), { onUnknownKeys: () => undefined });
-
-describe("migrate CLI config", () => {
-  test("migrate_config_reads_the_password_file", () => {
-    const cfg = load();
-    expect(cfg.PG_PORT).toBe(5432);
-    expect(String(cfg.PG_PASSWORD)).toBe("[secret]");
-    expect(connectionOf(cfg)).toEqual({
-      hostname: "postgres",
-      port: 5432,
-      database: "unset",
-      username: "migrator",
-      password: "a-test-password-of-enough-bytes",
-      tls: false,
-    });
-  });
-
-  test("migrate_config_plain_tcp_only_inside_compose", () => {
-    expect(() => load({ PG_HOST: "db.example.org" })).toThrow(ConfigError);
-    expect(connectionOf(load({ PG_HOST: "db.example.org", PG_SSLMODE: "verify-full" })).tls).toEqual({
-      rejectUnauthorized: true,
-    });
-    expect(() => load({ PG_HOST: "db.example.org", PG_SSLMODE: "require" })).toThrow(ConfigError);
-  });
-
-  test("migrate_config_refuses_bad_values", () => {
-    expect(() => load({ PG_USER: "Migrator; DROP" })).toThrow(ConfigError);
-    expect(() => load({ PG_HOST: "postgres:5432" })).toThrow(ConfigError);
-    expect(() => load({ PG_SSLMODE: "prefer" })).toThrow(ConfigError);
-    expect(() => load({ PG_PASSWORD_FILE: join(tmpdir(), "no-such-unset-secret") })).toThrow(ConfigError);
-  });
-});
-
 const poolConfig = defineConfig({ ...postgresFields, ...poolFields });
 const loadPool = (overrides: Record<string, string> = {}) =>
   loadConfig(poolConfig, env({ PG_POOL_MAX: "10", ...overrides }), { onUnknownKeys: () => undefined });
@@ -71,7 +35,15 @@ describe("pool config", () => {
   });
 
   test("sslmode_disable_refused_for_dotted_or_ip_host", () => {
-    for (const host of ["db.example.org", "10.0.0.5", "203.0.113.7", "postgres.internal", "db.local", "1postgres"]) {
+    for (const host of [
+      "db.example.org",
+      "10.0.0.5",
+      "203.0.113.7",
+      "postgres.internal",
+      "db.local",
+      "1postgres",
+      "localhost",
+    ]) {
       expect(() => loadPool({ PG_HOST: host })).toThrow(ConfigError);
     }
     expect(loadPool({ PG_HOST: "postgres" }).PG_SSLMODE).toBe("disable");

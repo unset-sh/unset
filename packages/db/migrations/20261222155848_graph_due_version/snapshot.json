@@ -1,0 +1,81 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "e541e0da-2593-4cf0-b669-3ed4f9dc6617",
+  "prevIds": [
+    "58d693e4-780f-4f9b-bd95-f6e324fe45ba"
+  ],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "app",
+        "graph_due",
+        "version"
+      ],
+      "writes": [
+        "s|col|app.graph_due.version",
+        "n|col|app.graph_due.version",
+        "e|col|app.graph_due.version"
+      ],
+      "reads": [
+        "n|tbl|app.graph_due",
+        "n|sch|app"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "app",
+        "graph_due",
+        "tries"
+      ],
+      "writes": [
+        "s|col|app.graph_due.tries",
+        "n|col|app.graph_due.tries",
+        "e|col|app.graph_due.tries"
+      ],
+      "reads": [
+        "n|tbl|app.graph_due",
+        "n|sch|app"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "graph_due",
+        "name": "version",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "pg_catalog.gen_random_uuid()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "graph_due",
+        "name": "tries",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "0",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    }
+  ]
+}

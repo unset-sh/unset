@@ -26,7 +26,9 @@ space and role records unset first drew up.
 
 unset holds no group's password or keys. To write as a group it holds an OAuth grant the group host issued when a
 member approved unset for that group; the host checks that member's roles at every write, under the group's write
-lock, and ends the grant when they leave or lose the role. No copy of the roles is kept in OpenFGA.
+lock, and ends the grant when they leave or are put out; unset ends its own copy when they leave. unset.sh keeps no copy
+of the roles. The host is not believed about who a group is: its DID document and handle are checked as anyone's are
+(`apps/api/docs/libs.md`, "Whether a community is the host's").
 
 ## Records
 
@@ -39,7 +41,7 @@ unset's own, only for pages: a community has three pages, its Public, Members an
 `sh.unset.actor.page/self` and `sh.unset.card` records (card URIs `at://<group>/sh.unset.card/<rkey>`) in a space of
 type `sh.unset.community` under the group: skey `public`, whose `org.atgrp.policy` is `publicRead`; skey `members`;
 and skey `admins`. Tabs nest by role: one ordered list of roles, lowest first (`member`, `admin`, in
-`apps/api/src/domains/communities/tabs.ts`), names the lowest role that reads each tab, and every role above it reads
+`apps/api/src/modules/communities/tabs.ts`), names the lowest role that reads each tab, and every role above it reads
 it too, so a new role such as a moderator is one entry there. Each space is made with `createSpace` on its first save,
 under a policy built from that list that also gives the editing role (`admin`) its write permissions there. Only records the group itself wrote there count.
 
@@ -48,18 +50,24 @@ under a policy built from that list that also gives the editing role (`admin`) i
 - Founding: unset calls the host's `provisionGroup` for the signed-in person (unset's client is in the host's
   `PROVISIONING_CLIENTS`), which makes the group with them as founder and admin and signs unset in to it at once.
   Then unset ends the host-level founder status its admission gave (`removeFounder`, as one of the host's
-  `HOST_ADMINS`), so a member starts groups only through unset; the group and their admin role stay.
+  `HOST_ADMINS`), so a member starts groups through unset; the group and their admin role stay. A job ends it later when
+  the host did not answer. As an operator unset is shown no more of a closed community than any stranger.
 - Joining: `org.atgrp.config.joinPolicy` is `open`, `approval` or `invite`. The founder picks one on the founding
   form (open unless they choose), and `provisionGroup` writes it. An admin changes it on the community's settings page
   (`PATCH /communities/:actor`): unset writes the config record in the meta space as the group, with a token from
   `getGroupAuth` for the meta space, which the host gives only to roles that may write it. A person asks with
-  `org.atgrp.requestJoin`, sent through their own PDS (`atproto-proxy` to the host's `#atgrp` service), then writes
-  their `org.atgrp.confirmation`. Admins see and turn down requests with `listJoinRequests` and `denyJoinRequest`, and
+  `org.atgrp.requestJoin`, signed for by their own PDS. unset does not write their `org.atgrp.confirmation` yet; membership does not depend
+  on it. Admins see and turn down requests with `listJoinRequests` and `denyJoinRequest`, and
   let someone in by writing their membership.
 - Asking to join: a community that approves members keeps a join form, `sh.unset.community.joinForm/self` in its
   Public space (anyone reads it): up to 10 rules and 5 questions. Admins save it on the settings page as the group; a
-  Public space made before join forms first gets the tabs' current policy (`updateSpace`), which lets admins write the
-  collection there. The request form at `/communities/<handle>/join` shows the rules and asks the questions; the
+  Public space whose policy does not give that write refuses it ([Saving a tab](#saving-a-tab)). Someone
+  who asks to join is told to try again while the host does not say how the community lets people in, so its questions
+  are never skipped. The community page offers Join only when the host says the community is open, and the settings
+  page shows no choice of how people join while the host does not say, so none is saved by accident. The host says it only to those who may read the meta space, so nobody asks through unset to join a
+  community that keeps its meta space to members. The request form at `/communities/<handle>/join` shows the rules and asks the questions; the
+  request names the community and the questions that page showed: if the handle leads to another community by then, or the
+  form asks other questions, nothing is sent and the answers stay on the page. The
   answers go in `requestJoin`'s `message`, each question on its line with the answer below, which the host keeps
   private to the asker and those who admit, and admins see it beside each request. AG's own `org.atgrp.rule` sits in
   the members space, which people asking to join cannot read, so it is not used for this.
@@ -81,7 +89,10 @@ web, `GET /users/:actor/images/...` on the API), for a DID that is not a member'
 in the tab's space by its URI and has the host serve its file (`org.atgrp.internal.getSpaceBlob`,
 `libs/atproto/group-host/tab-images.ts`), trying each tab widest first: Public as unset, for anyone; Members, then
 Admins, with service auth the viewer's PDS signs, so the host decides, and web keeps that answer in the viewer's private
-cache only. A card on one tab may show a picture kept on a wider one, which every reader of that tab can also read. A
+cache only. A card on one tab may show a picture kept on a wider one, which every reader of that tab can also read.
+The picture is given only when a card on a tab the viewer reads shows it to them, asked before its file is fetched and
+again before it is given, or when their roles write the tab it is
+on as the group ([0030](../decisions/0030-a-card-keeps-the-store-it-came-from.md)). A
 member who signed in before this asked for `getSpaceBlob` is answered `scope_missing` for the Members and Admins tabs and their editors, and the page asks them to
 sign in again, rather than showing the tab with its pictures missing.
 
@@ -89,8 +100,16 @@ sign in again, rather than showing the tab with its pictures missing.
 
 The group host makes each group's writes one at a time and checks each against the roles as they stand. The public repo
 honours `swapRecord` and `swapCommit`, so a page saved over a version someone else changed is refused (`InvalidSwap`)
-and the editor reloads. Space writes take no swap; a members-only page is compared by CID before it is written, and two
-saves racing within that gap can both land.
+and the editor reloads. Space writes take no swap, and the host has no other condition a write can name.
+
+unset therefore makes the saves of a tab one after another, across its processes, and reads the tab at the start of each.
+Of two admins who change the same card, the second is told so, nothing of it is written, and their words stay in the
+editor. Another app does not take part in that turn. What it writes between unset's read and unset's write is
+overwritten, and nobody is told:
+
+- a card both changed keeps the later text;
+- a card the other app added is still there, but the page unset writes no longer lists it;
+- the same holds the other way round, for what unset wrote and the other app did not read.
 
 ## Running the host
 
@@ -100,7 +119,17 @@ handles under `.c.staging.unset.name` (`.c.unset.name` in production), beside me
 relies on: `PROVISIONING_CLIENTS` (unset's OAuth client id), `PLC_URL` (on staging, its own PLC directory behind a fall-through to `plc.directory`, so groups' DIDs stay out of the public one; the PDS keeps the public directory), and `INVITE_REQUIRED` left on,
 with unset's members becoming founders through `FOUNDER_ISSUERS` (unset's DID).
 
+## Running the check
+
+`bun run check:communities` runs [`community-rights.check.ts`](../../apps/api/src/wiring/community-rights.check.ts)
+against the group host image staging pins, which it starts in Docker and removes, with the Postgres that `PGHOST` and
+`PGPORT` name. It changes roles, policies and requests the way another app would while unset's own routes are in use, and
+pauses the host. It fails, rather than skips, without either.
+
 ## Not yet verified
+
+That a member's grant from a real sign-in covers these calls, and that another app reads the
+policies unset changes as unset does: `check:communities` signs for its members itself.
 
 That our PDS image lets members make an `org.atgrp.inbox`, and that its `getServiceAuth` honours the `rpc:` scopes
 above for the host's `org.atgrp.*` methods.
@@ -120,25 +149,30 @@ leads. That page shows what the host shows anyone who is not a member: unset ask
 itself, so a community whose meta space is public shows its name and description, and one whose meta is members-only
 shows only its handle.
 
-Members join and leave from the community's page, and `/communities` lists theirs. Each of those calls is the member's
-own: their PDS signs service auth for that one method (`getActorGroups`, `getGroup`, `listMembers`, `requestJoin`,
-`leaveGroup`, `cancelJoinRequest`, `denyJoinRequest`), sent straight to the host, which needs no `atproto-proxy` for
-it; the member's grant asks for those `rpc:` scopes, so a member signed in earlier signs in again once. Communities are
-founded open to anyone who asks to join. In one that approves members, an admin sees the requests waiting (`getGroup`
-gives them to a role that may `admit`), turns one down with `denyJoinRequest`, and lets one in by writing their
-`org.atgrp.membership` (role `member`) in the members space as the group, with a group token; the host has no approve
-method. A member sees the member list, as the host lets members read the members space, and an invite link, which is
-the page's own address. The founding form shows the whole handle as it is typed, with the host's handle domain
-(`GET /communities/handle-domain`, from its `describeServer`).
+Members join and leave from the community's page, and `/communities` lists theirs, up to a thousand, and says so when
+there are more. Each of those calls is the member's own: their PDS signs service auth for that one method
+(`getActorGroups`, `getGroup`, `listMembers`, `requestJoin`, `leaveGroup`, `cancelJoinRequest`, `denyJoinRequest`), sent
+straight to the host, which needs no `atproto-proxy` for it; the member's grant asks for those `rpc:` scopes, so a
+member signed in earlier signs in again once. Communities are founded open to anyone who asks to join. In one that
+approves members, an admin sees the requests waiting (`getGroup` gives them to a role that may `admit`), turns one down
+with `denyJoinRequest`, and lets one in by writing their `org.atgrp.membership` (role `member`) in the members space as
+the group, with a group token; the host has no approve method. A member sees the member list, as the host lets members
+read the members space, a hundred to a page with a link to the next, and an invite link, which is the page's own
+address. Whether someone is an admin comes from their own standing (`getGroup` as them), never from where they come in
+that list. The host gives the newest hundred requests waiting with `getGroup`; with a hundred there, the page says older
+ones may come up as these are answered. Reading further needs `org.atgrp.listJoinRequests`, which the member's grant
+does not ask for. The founding form shows the whole handle as it is typed, with the host's handle domain (`GET
+/communities/handle-domain`, from its `describeServer`).
 
 When a request waits on an admin, unset tells each member who holds its grant on the group and whom the host still lets
 admit (`getGroup` as them), one inbox entry per community a day (`community_join_request`). Letting someone in tells
-them (`community_accepted`). Both name the community by its handle and open its page. Admins who never approved unset
+them (`community_accepted`). Both name the community by the handle it had then and open its page by its DID, as a handle can become another's. Admins who never approved unset
 for the group are not told yet.
 
 A community's Activity tab (`?tab=activity`, `GET /communities/:actor/activity`) shows members what happened, newest
 first, fifty at a time: who joined, from the `org.atgrp.membership` records in its members space (read as the member
-with `listSpaceRecords`, so only those the host lets read it see it), and, to whoever may admit, the requests waiting.
+with `listSpaceRecords`, so only those the host lets read it see it; the newest five thousand), and, to whoever may admit,
+the newest hundred requests waiting. When there are or may be older ones, the answer says `limited` and the page says so.
 Nothing is stored for it: the group host's own records are the history. Turned-down requests and people who left are
 not shown, because the host keeps no record of them; keeping one needs an admin-only space and a lexicon of our own.
 
@@ -153,18 +187,45 @@ save takes. unset asks `org.atgrp.internal.getGroupAuth` with the admin's servic
 for that one token, and writes as the group with the 15-minute token the host answers, scoped to what the admin's roles
 may write there. The first save makes the space, under a policy that gives `admin` the page and card writes there, and
 gives read to each role that reads the tab; a fresh token then holds those writes. A member the host gives no write there is
-`forbidden`. Reads for the editor come from the space index, as the admin.
+`forbidden`. Reads for the editor come from the space index, as the admin. One save of a tab runs at a time, under a
+lock named by the group and the tab: the host takes no swap, so each save reads the tab after the one before it is
+written, and two admins' new cards both stay on its page. The lock stays held while its process sleeps, so a late write
+never goes over a newer save ([0026](../decisions/0026-long-work-holds-a-lease.md)). A save asks whether it still holds it
+as each write leaves for the host (a picture, the space and the cards), also when the write is sent again with
+a new nonce. So one that lost it with its connection writes nothing more and reports its cards as unsaved. Only a write already sent can still land.
 
 A picture on a tab starts as the admin's own upload (`POST /me/images`: stripped on the device, re-encoded to WebP by the
 image worker and scanned), then goes to the host as the group with `com.atproto.repo.uploadBlob`, and an
 `sh.unset.embed.image` record in the tab's space holds it. The host keeps a blob only while a record references it and
 sweeps uploads no record took within a day, so unset deletes no community files itself. The host's limit of 1000
-uploads a day per group, and its size limit, come back as `image_limit`. A space made before pictures has its policy
-updated to the image collection on the first save that needs it.
+uploads a day per group, and its size limit, come back as `image_limit`.
+
+### Saving a tab
+
+A community's admins may change who reads or writes a tab with any app that manages groups, and unset never changes that
+back: it writes a tab's policy once, when it makes the space (`libs/atproto/group-host/tab-policy.ts`). The host's
+`com.atproto.space.updateSpace` replaces the whole policy and takes no version, so a later write by unset could undo a
+change an admin had just made. When the host refuses a save under the policy as it is, the save is refused. That includes
+a space unset made before tabs held pictures or a join form: an admin adds those writes with an app that manages groups.
+
+### When the host answers late, short or not at all
+
+One answer to a member has ten seconds, their PDS's signature and every page of a list included; after that it is
+`host_unreachable`. A list that is missing, holds an entry unset cannot read, repeats a cursor or holds one that is no text
+is a failure, never the end of the list or a shorter one. The host's `NotFound` means a tab whose space was never made only
+as the first answer of a read; later it means that the space went meanwhile, and fails the read. Read as the end,
+it would show a tab without some of its cards, and save the page over without them
+(`libs/atproto/group-host/space-index.ts`). The activity is refused whole when the host does not say who is asking to
+join.
 
 On the community's page, an admin sees "Edit page" (`?edit`), which opens the same card editor as a member's own page
 (`apps/web/src/lib/page-editor/`, target `communityTarget`): every kind of card, pictures included, with layout, sizes and
-styles, saved to the tab's `?/save` action. The tab is the audience, so cards have no audience of their own. The editor
+styles, saved to the tab's `?/save` action. The tab is the audience, so cards have no audience of their own. A level another
+app wrote on a tab's page or on one of its cards still counts, as the lexicon asks: unless it is `public`, readers are not
+shown that page or card, and only the editor lists it (`libs/atproto/group-host/tabs.ts`). Each editor belongs
+to one community and one tab: going to another, once the warning about unsaved changes is accepted, opens a new editor
+without the words left behind. Every save names its tab, the Public one too. One that names none, or a tab there is not,
+is refused rather than taken for the Public tab, though a visit with such an address still shows that tab. The editor
 needs JavaScript and says so without it.
 
 The editor's picture chooser offers the admin's own pictures and the tab's (`GET
@@ -173,7 +234,11 @@ of the tab's is uploaded again as a new draft, so a picture moves between tabs o
 
 The avatar is changed on the community's settings page, cropped as a member's own is. The admin's picture draft is
 uploaded as the group, and the about record (`org.atgrp.about`) in the meta space holds it, written with the admin's
-as-group token (`PUT` and `DELETE /communities/<actor>/avatar`). It is served from unset's origin like a member's
+as-group token (`PUT` and `DELETE /communities/<actor>/avatar`). The settings page reads the avatar with the record's CID
+(`GET` on the same address), and a change names it: when another admin, or another app, changed the record since, nothing
+is written and the page shows the community as it is now. The host takes no swap here either, so a change reads the
+record and writes it inside one turn, under a lock named by the group. The rest of the record is written back as it was
+read. The avatar is served from unset's origin like a member's
 (`/avatars/<group DID>`): the CID getGroup gives, read from the meta space with `getSpaceBlob` as unset, so only while
 the meta space is one anyone may read.
 

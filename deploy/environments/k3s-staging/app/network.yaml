@@ -1,0 +1,825 @@
+# Who may talk to whom, both ends of every connection. Nothing else passes, and Smokescreen alone reaches the internet,
+# for search: the PLC directory, the PDS and the mail catcher are all in the cluster. Compose's networks, and what each became:
+#   data         one rule per client of postgres, valkey and valkey-queue
+#   app          web to api:8080
+#   plugins      api to plugin-runner:8080, which itself can open no connection
+#   images       api to image-worker:8090, which itself can open no connection
+#   plugin-store api and two Jobs to rustfs
+#   index, pds   indexer to tap; tap, handle-dns, a Job and the edge to pds
+#   web-edge     the edge alone to web
+#   pds-api      api, pds, tap and ozone to the edge's internal listener
+#   moderation   api, pds and the edge to ozone, and ozone to pds and plc
+#   groups       the edge to group-host and its console, the console to group-host, and that to plc
+#   search       api to searxng:8080
+#   searxng-proxy, smokescreen-egress  searxng to smokescreen:4750, which opens ports 80 and 443 of public addresses
+#   mail         api and pds to mailpit:1025 (../mail/ opens its way to a provider)
+#   egress       none
+# Beside those: the backup's pods to the databases and to its store, and `attention` to the health answers of api and indexer.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny
+  labels: { unset.sh/phase: config }
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: api
+  labels: { unset.sh/phase: config }
+spec:
+  podSelector: { matchLabels: { app: api } }
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - ports: [{ port: 8080 }]
+      from:
+        - podSelector: { matchLabels: { app: web } }
+    - ports: [{ port: 8081 }]
+      from:
+        - podSelector: { matchLabels: { app: attention } }
+  egress:
+    - ports: [{ port: 5432 }]
+      to: [{ podSelector: { matchLabels: { cnpg.io/cluster: postgres } } }]
+    - ports: [{ port: 6379 }]
+      to: [{ podSelector: { matchLabels: { app: valkey } } }]
+    - ports: [{ port: 6379 }]
+      to: [{ podSelector: { matchLabels: { app: valkey-queue } } }]
+    - ports: [{ port: 9000 }]
+      to: [{ podSelector: { matchLabels: { app: rustfs } } }]
+    - ports: [{ port: 2582 }]
+      to: [{ podSelector: { matchLabels: { app: plc } } }]
+    - ports: [{ port: 8080 }]
+      to: [{ podSelector: { matchLabels: { app: plugin-runner } } }]
+    - ports: [{ port: 8090 }]
+      to: [{ podSelector: { matchLabels: { app: image-worker } } }]
+    - ports: [{ port: 3000 }]
+      to: [{ podSelector: { matchLabels: { app: ozone } } }]
+    - ports: [{ port: 8080 }]
+      to: [{ podSelector: { matchLabels: { app: searxng } } }]
+    - ports: [{ port: 1025 }]
+      to: [{ podSelector: { matchLabels: { app: mailpit } } }]
+    - ports: [{ port: 8444 }]
+      to:
+        [
+          {
+            namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: unset-edge } },
+            podSelector: { matchLabels: { app: traefik } },
+          },
+        ]
+    - ports: [{ port: 53, protocol: UDP }, { port: 53 }]
+      to:
+        [
+          {
+            namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: kube-system } },
+            podSelector: { matchLabels: { k8s-app: kube-dns } },
+          },
+        ]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: handle-dns
+  labels: { unset.sh/phase: config }
+spec:
+  podSelector: { matchLabels: { app: handle-dns } }
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - ports: [{ port: 5353, protocol: UDP }]
+      from:
+        [
+          {
+            namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: kube-system } },
+            podSelector: { matchLabels: { k8s-app: kube-dns } },
+          },
+        ]
+  egress:
+    - ports: [{ port: 2583 }]
+      to: [{ podSelector: { matchLabels: { app: pds } } }]
+    - ports: [{ port: 53, protocol: UDP }, { port: 53 }]
+      to:
+        [
+          {
+            namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: kube-system } },
+            podSelector: { matchLabels: { k8s-app: kube-dns } },
+          },
+        ]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: image-worker
+  labels: { unset.sh/phase: config }
+spec:
+  podSelector: { matchLabels: { app: image-worker } }
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - ports: [{ port: 8090 }]
+      from:
+        - podSelector: { matchLabels: { app: api } }
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: indexer
+  labels: { unset.sh/phase: config }
+spec:
+  podSelector: { matchLabels: { app: indexer } }
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - ports: [{ port: 8081 }]
+      from:
+        - podSelector: { matchLabels: { app: attention } }
+  egress:
+    - ports: [{ port: 5432 }]
+      to: [{ podSelector: { matchLabels: { cnpg.io/cluster: postgres } } }]
+    - ports: [{ port: 2480 }]
+      to: [{ podSelector: { matchLabels: { app: tap } } }]
+    - ports: [{ port: 53, protocol: UDP }, { port: 53 }]
+      to:
+        [
+          {
+            namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: kube-system } },
+            podSelector: { matchLabels: { k8s-app: kube-dns } },
+          },
+        ]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: mailpit
+  labels: { unset.sh/phase: config }
+spec:
+  podSelector: { matchLabels: { app: mailpit } }
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - ports: [{ port: 1025 }]
+      from:
+        - podSelector: { matchLabels: { app: pds } }
+        - podSelector: { matchLabels: { app: api } }
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: migrate
+  labels: { unset.sh/phase: config }
+spec:
+  podSelector: { matchLabels: { app: migrate } }
+  policyTypes: [Ingress, Egress]
+  egress:
+    - ports: [{ port: 5432 }]
+      to: [{ podSelector: { matchLabels: { cnpg.io/cluster: postgres } } }]
+    - ports: [{ port: 53, protocol: UDP }, { port: 53 }]
+      to:
+        [
+          {
+            namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: kube-system } },
+            podSelector: { matchLabels: { k8s-app: kube-dns } },
+          },
+        ]
+---
+# It reads members' PDSs and the site at public addresses only, by a guard of its own, so communities wait for the day
+# the names have some (public-egress.yaml).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: group-host
+  labels: { unset.sh/phase: config }
+spec:
+  podSelector: { matchLabels: { app: group-host } }
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - ports: [{ port: 2600 }]
+      from: [{ podSelector: { matchLabels: { app: group-host-console } } }]
+    - ports: [{ port: 2600 }]
+      from:
+        [
+          {
+            namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: unset-edge } },
+            podSelector: { matchLabels: { app: traefik } },
+          },
+        ]
+  egress:
+    - ports: [{ port: 2582 }]
+      to: [{ podSelector: { matchLabels: { app: plc } } }]
+    - ports: [{ port: 53, protocol: UDP }, { port: 53 }]
+      to:
+        [
+          {
+            namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: kube-system } },
+            podSelector: { matchLabels: { k8s-app: kube-dns } },
+          },
+        ]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: group-host-console
+  labels: { unset.sh/phase: config }
+spec:
+  podSelector: { matchLabels: { app: group-host-console } }
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - ports: [{ port: 2601 }]
+      from:
+        [
+          {
+            namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: unset-edge } },
+            podSelector: { matchLabels: { app: traefik } },
+          },
+        ]
+  egress:
+    - ports: [{ port: 2600 }]
+      to: [{ podSelector: { matchLabels: { app: group-host } } }]
+    - ports: [{ port: 53, protocol: UDP }, { port: 53 }]
+      to:
+        [
+          {
+            namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: kube-system } },
+            podSelector: { matchLabels: { k8s-app: kube-dns } },
+          },
+        ]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: ozone
+  labels: { unset.sh/phase: config }
+spec:
+  podSelector: { matchLabels: { app: ozone } }
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - ports: [{ port: 3000 }]
+      from:
+        - podSelector: { matchLabels: { app: api } }
+        - podSelector: { matchLabels: { app: pds } }
+    - ports: [{ port: 3000 }]
+      from:
+        [
+          {
+            namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: unset-edge } },
+            podSelector: { matchLabels: { app: traefik } },
+          },
+        ]
+  egress:
+    - ports: [{ port: 5432 }]
+      to: [{ podSelector: { matchLabels: { cnpg.io/cluster: ozone-db } } }]
+    - ports: [{ port: 2583 }]
+      to: [{ podSelector: { matchLabels: { app: pds } } }]
+    - ports: [{ port: 2582 }]
+      to: [{ podSelector: { matchLabels: { app: plc } } }]
+    - ports: [{ port: 8444 }]
+      to:
+        [
+          {
+            namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: unset-edge } },
+            podSelector: { matchLabels: { app: traefik } },
+          },
+        ]
+    - ports: [{ port: 53, protocol: UDP }, { port: 53 }]
+      to:
+        [
+          {
+            namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: kube-system } },
+            podSelector: { matchLabels: { k8s-app: kube-dns } },
+          },
+        ]
+---
+# Also the operator, the other instances, and the Kubernetes API, which its instance manager reports to.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: ozone-db
+  labels: { unset.sh/phase: config }
+spec:
+  podSelector: { matchLabels: { cnpg.io/cluster: ozone-db } }
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - ports: [{ port: 5432 }]
+      from:
+        - podSelector: { matchLabels: { app: ozone } }
+        - podSelector: { matchLabels: { app: backup-databases } }
+    - ports: [{ port: 5432 }, { port: 8000 }]
+      from:
+        - podSelector: { matchLabels: { cnpg.io/cluster: ozone-db } }
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: cnpg-system } }
+  egress:
+    - ports: [{ port: 5432 }, { port: 8000 }]
+      to: [{ podSelector: { matchLabels: { cnpg.io/cluster: ozone-db } } }]
+    - ports: [{ port: 6443 }]
+    - ports: [{ port: 53, protocol: UDP }, { port: 53 }]
+      to:
+        [
+          {
+            namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: kube-system } },
+            podSelector: { matchLabels: { k8s-app: kube-dns } },
+          },
+        ]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: pds
+  labels: { unset.sh/phase: config }
+spec:
+  podSelector: { matchLabels: { app: pds } }
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - ports: [{ port: 2583 }]
+      from:
+        - podSelector: { matchLabels: { app: tap } }
+        - podSelector: { matchLabels: { app: handle-dns } }
+        - podSelector: { matchLabels: { app: pds-setup } }
+        - podSelector: { matchLabels: { app: ozone } }
+    - ports: [{ port: 2583 }]
+      from:
+        [
+          {
+            namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: unset-edge } },
+            podSelector: { matchLabels: { app: traefik } },
+          },
+        ]
+  egress:
+    - ports: [{ port: 1025 }]
+      to: [{ podSelector: { matchLabels: { app: mailpit } } }]
+    - ports: [{ port: 3000 }]
+      to: [{ podSelector: { matchLabels: { app: ozone } } }]
+    - ports: [{ port: 8444 }]
+      to:
+        [
+          {
+            namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: unset-edge } },
+            podSelector: { matchLabels: { app: traefik } },
+          },
+        ]
+    - ports: [{ port: 53, protocol: UDP }, { port: 53 }]
+      to:
+        [
+          {
+            namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: kube-system } },
+            podSelector: { matchLabels: { k8s-app: kube-dns } },
+          },
+        ]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: pds-setup
+  labels: { unset.sh/phase: config }
+spec:
+  podSelector: { matchLabels: { app: pds-setup } }
+  policyTypes: [Ingress, Egress]
+  egress:
+    - ports: [{ port: 2583 }]
+      to: [{ podSelector: { matchLabels: { app: pds } } }]
+    - ports: [{ port: 53, protocol: UDP }, { port: 53 }]
+      to:
+        [
+          {
+            namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: kube-system } },
+            podSelector: { matchLabels: { k8s-app: kube-dns } },
+          },
+        ]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: plc
+  labels: { unset.sh/phase: config }
+spec:
+  podSelector: { matchLabels: { app: plc } }
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - ports: [{ port: 2582 }]
+      from:
+        - podSelector: { matchLabels: { app: api } }
+        - podSelector: { matchLabels: { app: tap } }
+        - podSelector: { matchLabels: { app: ozone } }
+        - podSelector: { matchLabels: { app: group-host } }
+    - ports: [{ port: 2582 }]
+      from:
+        [
+          {
+            namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: unset-edge } },
+            podSelector: { matchLabels: { app: traefik } },
+          },
+        ]
+  egress:
+    - ports: [{ port: 5432 }]
+      to: [{ podSelector: { matchLabels: { cnpg.io/cluster: plc-db } } }]
+    - ports: [{ port: 53, protocol: UDP }, { port: 53 }]
+      to:
+        [
+          {
+            namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: kube-system } },
+            podSelector: { matchLabels: { k8s-app: kube-dns } },
+          },
+        ]
+---
+# Also the operator, the other instances, and the Kubernetes API, which its instance manager reports to.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: plc-db
+  labels: { unset.sh/phase: config }
+spec:
+  podSelector: { matchLabels: { cnpg.io/cluster: plc-db } }
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - ports: [{ port: 5432 }]
+      from:
+        - podSelector: { matchLabels: { app: plc } }
+        - podSelector: { matchLabels: { app: backup-databases } }
+    - ports: [{ port: 5432 }, { port: 8000 }]
+      from:
+        - podSelector: { matchLabels: { cnpg.io/cluster: plc-db } }
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: cnpg-system } }
+  egress:
+    - ports: [{ port: 5432 }, { port: 8000 }]
+      to: [{ podSelector: { matchLabels: { cnpg.io/cluster: plc-db } } }]
+    - ports: [{ port: 6443 }]
+    - ports: [{ port: 53, protocol: UDP }, { port: 53 }]
+      to:
+        [
+          {
+            namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: kube-system } },
+            podSelector: { matchLabels: { k8s-app: kube-dns } },
+          },
+        ]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: plugin-hello
+  labels: { unset.sh/phase: config }
+spec:
+  podSelector: { matchLabels: { app: plugin-hello } }
+  policyTypes: [Ingress, Egress]
+  egress:
+    - ports: [{ port: 9000 }]
+      to: [{ podSelector: { matchLabels: { app: rustfs } } }]
+    - ports: [{ port: 53, protocol: UDP }, { port: 53 }]
+      to:
+        [
+          {
+            namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: kube-system } },
+            podSelector: { matchLabels: { k8s-app: kube-dns } },
+          },
+        ]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: plugin-runner
+  labels: { unset.sh/phase: config }
+spec:
+  podSelector: { matchLabels: { app: plugin-runner } }
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - ports: [{ port: 8080 }]
+      from:
+        - podSelector: { matchLabels: { app: api } }
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: plugin-store-account
+  labels: { unset.sh/phase: config }
+spec:
+  podSelector: { matchLabels: { app: plugin-store-account } }
+  policyTypes: [Ingress, Egress]
+  egress:
+    - ports: [{ port: 9000 }]
+      to: [{ podSelector: { matchLabels: { app: rustfs } } }]
+    - ports: [{ port: 53, protocol: UDP }, { port: 53 }]
+      to:
+        [
+          {
+            namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: kube-system } },
+            podSelector: { matchLabels: { k8s-app: kube-dns } },
+          },
+        ]
+---
+# Also the operator, the other instances, and the Kubernetes API, which its instance manager reports to.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: postgres
+  labels: { unset.sh/phase: config }
+spec:
+  podSelector: { matchLabels: { cnpg.io/cluster: postgres } }
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - ports: [{ port: 5432 }]
+      from:
+        - podSelector: { matchLabels: { app: api } }
+        - podSelector: { matchLabels: { app: indexer } }
+        - podSelector: { matchLabels: { app: migrate } }
+        - podSelector: { matchLabels: { app: backup-databases } }
+        - podSelector: { matchLabels: { app: backup-deletions } }
+    - ports: [{ port: 5432 }, { port: 8000 }]
+      from:
+        - podSelector: { matchLabels: { cnpg.io/cluster: postgres } }
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: cnpg-system } }
+  egress:
+    - ports: [{ port: 5432 }, { port: 8000 }]
+      to: [{ podSelector: { matchLabels: { cnpg.io/cluster: postgres } } }]
+    - ports: [{ port: 6443 }]
+    - ports: [{ port: 53, protocol: UDP }, { port: 53 }]
+      to:
+        [
+          {
+            namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: kube-system } },
+            podSelector: { matchLabels: { k8s-app: kube-dns } },
+          },
+        ]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: rustfs
+  labels: { unset.sh/phase: config }
+spec:
+  podSelector: { matchLabels: { app: rustfs } }
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - ports: [{ port: 9000 }]
+      from:
+        - podSelector: { matchLabels: { app: api } }
+        - podSelector: { matchLabels: { app: plugin-store-account } }
+        - podSelector: { matchLabels: { app: plugin-hello } }
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: searxng
+  labels: { unset.sh/phase: config }
+spec:
+  podSelector: { matchLabels: { app: searxng } }
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - ports: [{ port: 8080 }]
+      from:
+        - podSelector: { matchLabels: { app: api } }
+  egress:
+    - ports: [{ port: 4750 }]
+      to: [{ podSelector: { matchLabels: { app: smokescreen } } }]
+    - ports: [{ port: 53, protocol: UDP }, { port: 53 }]
+      to:
+        [
+          {
+            namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: kube-system } },
+            podSelector: { matchLabels: { k8s-app: kube-dns } },
+          },
+        ]
+---
+# Search engines and the pictures of results. The blocks left out are private, shared, local, multicast or reserved, so
+# no pod, node or neighbour is reached through it even if Smokescreen's own check failed. The pod network is IPv4 only.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: smokescreen
+  labels: { unset.sh/phase: config }
+spec:
+  podSelector: { matchLabels: { app: smokescreen } }
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - ports: [{ port: 4750 }]
+      from:
+        - podSelector: { matchLabels: { app: searxng } }
+  egress:
+    - ports: [{ port: 80 }, { port: 443 }]
+      to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              - 0.0.0.0/8
+              - 10.0.0.0/8
+              - 100.64.0.0/10
+              - 127.0.0.0/8
+              - 169.254.0.0/16
+              - 172.16.0.0/12
+              - 192.0.0.0/24
+              - 192.168.0.0/16
+              - 198.18.0.0/15
+              - 224.0.0.0/3
+    - ports: [{ port: 53, protocol: UDP }, { port: 53 }]
+      to:
+        [
+          {
+            namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: kube-system } },
+            podSelector: { matchLabels: { k8s-app: kube-dns } },
+          },
+        ]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: tap
+  labels: { unset.sh/phase: config }
+spec:
+  podSelector: { matchLabels: { app: tap } }
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - ports: [{ port: 2480 }]
+      from:
+        - podSelector: { matchLabels: { app: indexer } }
+  egress:
+    - ports: [{ port: 2582 }]
+      to: [{ podSelector: { matchLabels: { app: plc } } }]
+    - ports: [{ port: 2583 }]
+      to: [{ podSelector: { matchLabels: { app: pds } } }]
+    - ports: [{ port: 8444 }]
+      to:
+        [
+          {
+            namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: unset-edge } },
+            podSelector: { matchLabels: { app: traefik } },
+          },
+        ]
+    - ports: [{ port: 53, protocol: UDP }, { port: 53 }]
+      to:
+        [
+          {
+            namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: kube-system } },
+            podSelector: { matchLabels: { k8s-app: kube-dns } },
+          },
+        ]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: valkey
+  labels: { unset.sh/phase: config }
+spec:
+  podSelector: { matchLabels: { app: valkey } }
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - ports: [{ port: 6379 }]
+      from:
+        - podSelector: { matchLabels: { app: api } }
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: valkey-queue
+  labels: { unset.sh/phase: config }
+spec:
+  podSelector: { matchLabels: { app: valkey-queue } }
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - ports: [{ port: 6379 }]
+      from:
+        - podSelector: { matchLabels: { app: api } }
+        - podSelector: { matchLabels: { app: web } }
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: web
+  labels: { unset.sh/phase: config }
+spec:
+  podSelector: { matchLabels: { app: web } }
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - ports: [{ port: 3000 }]
+      from:
+        [
+          {
+            namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: unset-edge } },
+            podSelector: { matchLabels: { app: traefik } },
+          },
+        ]
+  egress:
+    - ports: [{ port: 6379 }]
+      to: [{ podSelector: { matchLabels: { app: valkey-queue } } }]
+    - ports: [{ port: 8080 }]
+      to: [{ podSelector: { matchLabels: { app: api } } }]
+    - ports: [{ port: 53, protocol: UDP }, { port: 53 }]
+      to:
+        [
+          {
+            namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: kube-system } },
+            podSelector: { matchLabels: { k8s-app: kube-dns } },
+          },
+        ]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: attention
+  labels: { unset.sh/phase: config }
+spec:
+  podSelector: { matchLabels: { app: attention } }
+  policyTypes: [Ingress, Egress]
+  egress:
+    - ports: [{ port: 8081 }]
+      to: [{ podSelector: { matchLabels: { app: api } } }]
+    - ports: [{ port: 8081 }]
+      to: [{ podSelector: { matchLabels: { app: indexer } } }]
+    - ports: [{ port: 53, protocol: UDP }, { port: 53 }]
+      to:
+        [
+          {
+            namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: kube-system } },
+            podSelector: { matchLabels: { k8s-app: kube-dns } },
+          },
+        ]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: backup
+  labels: { unset.sh/phase: config }
+spec:
+  podSelector:
+    {
+      matchExpressions:
+        [
+          {
+            key: app,
+            operator: In,
+            values: [backup-store, backup-pds, backup-group-host, backup-rustfs, backup-prune],
+          },
+        ],
+    }
+  policyTypes: [Ingress, Egress]
+  egress:
+    - ports: [{ port: 9000 }]
+      to: [{ podSelector: { matchLabels: { app: rustfs-backup } } }]
+    - ports: [{ port: 53, protocol: UDP }, { port: 53 }]
+      to:
+        [
+          {
+            namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: kube-system } },
+            podSelector: { matchLabels: { k8s-app: kube-dns } },
+          },
+        ]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: backup-databases
+  labels: { unset.sh/phase: config }
+spec:
+  podSelector: { matchLabels: { app: backup-databases } }
+  policyTypes: [Ingress, Egress]
+  egress:
+    - ports: [{ port: 5432 }]
+      to: [{ podSelector: { matchLabels: { cnpg.io/cluster: postgres } } }]
+    - ports: [{ port: 5432 }]
+      to: [{ podSelector: { matchLabels: { cnpg.io/cluster: plc-db } } }]
+    - ports: [{ port: 5432 }]
+      to: [{ podSelector: { matchLabels: { cnpg.io/cluster: ozone-db } } }]
+    - ports: [{ port: 9000 }]
+      to: [{ podSelector: { matchLabels: { app: rustfs-backup } } }]
+    - ports: [{ port: 53, protocol: UDP }, { port: 53 }]
+      to:
+        [
+          {
+            namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: kube-system } },
+            podSelector: { matchLabels: { k8s-app: kube-dns } },
+          },
+        ]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: backup-deletions
+  labels: { unset.sh/phase: config }
+spec:
+  podSelector: { matchLabels: { app: backup-deletions } }
+  policyTypes: [Ingress, Egress]
+  egress:
+    - ports: [{ port: 5432 }]
+      to: [{ podSelector: { matchLabels: { cnpg.io/cluster: postgres } } }]
+    - ports: [{ port: 9000 }]
+      to: [{ podSelector: { matchLabels: { app: rustfs-backup } } }]
+    - ports: [{ port: 53, protocol: UDP }, { port: 53 }]
+      to:
+        [
+          {
+            namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: kube-system } },
+            podSelector: { matchLabels: { k8s-app: kube-dns } },
+          },
+        ]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: rustfs-backup
+  labels: { unset.sh/phase: config }
+spec:
+  podSelector: { matchLabels: { app: rustfs-backup } }
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - ports: [{ port: 9000 }]
+      from:
+        - podSelector: { matchLabels: { app: backup-store } }
+        - podSelector: { matchLabels: { app: backup-pds } }
+        - podSelector: { matchLabels: { app: backup-group-host } }
+        - podSelector: { matchLabels: { app: backup-rustfs } }
+        - podSelector: { matchLabels: { app: backup-prune } }
+        - podSelector: { matchLabels: { app: backup-databases } }
+        - podSelector: { matchLabels: { app: backup-deletions } }

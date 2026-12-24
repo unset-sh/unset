@@ -101,11 +101,8 @@ describe("limits and early refusals", () => {
 
   test("request_body_capped_with_event", async () => {
     const { guard, events } = publicGuard();
-    async function* big() {
-      yield new Uint8Array(1 << 20);
-      yield new Uint8Array(1);
-    }
-    expect(await codeOf(guard.request(plc, { url: URL_PLC, method: "POST", body: big() }))).toBe("egress.too_large");
+    const big = new Blob([new Uint8Array((1 << 20) + 1)]).stream();
+    expect(await codeOf(guard.request(plc, { url: URL_PLC, method: "POST", body: big }))).toBe("egress.too_large");
     expect(events.at(-1)).toMatchObject({ dep: "plc", code: "egress.too_large" });
   });
 

@@ -21,7 +21,7 @@ test('the complete asset inventory is pinned', () => {
 test('original fonts, marks and licences retain their exact bytes, apart from decision 0005', () => {
   const old = readJson('provenance/design-sheet-0.1.0.json');
   const redrawn = new Set(readJson('provenance/assets.json').files.filter(f => f.origin.includes('decision 0005')).map(f => f.path));
-  const gone = /^(logo\/unset-mark-on-|icons\/unset-(favicon-|icon-|app-icon|apple-touch|favicon\.svg))/;
+  const gone = /^(logo\/unset-mark-|icons\/unset-(favicon-|icon-|app-icon|apple-touch|favicon\.svg))/;
   for (const asset of old.files.filter(f => /^(fonts|logo|icons)\//.test(f.path) && !gone.test(f.path) && !redrawn.has(f.path))) {
     assert.equal(sha256(asset.path), asset.sha256, asset.path);
   }

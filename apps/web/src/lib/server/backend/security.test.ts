@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { deadline, over, problem, respondWith, TOKEN } from "./accounts-test-fixtures.ts";
+import { deadline, over, problem, respondWith, TOKEN, unreachable } from "./accounts-test-fixtures.ts";
 
 const ID = "00000000-0000-4000-8000-000000000001";
 const PASSKEY = {
@@ -256,6 +256,10 @@ describe("backend security", () => {
       ok: false,
       code: "security.passkey_required",
     });
+    const strong = problem(403, "strong_confirmation_required");
+    const refused = { ok: false, code: "security.strong_confirmation_required" };
+    expect(await over(403, strong).accounts.newBackupCodes(TOKEN, deadline())).toEqual(refused);
+    expect(await over(403, strong).accounts.removePasskey(TOKEN, ID, deadline())).toEqual(refused);
   });
 
   test("start_security_email_sends_the_address_and_distinguishes_mail_failures", async () => {
@@ -396,7 +400,7 @@ describe("backend security", () => {
 
   test("each_passkey_and_confirmation_operation_throws_when_fetch_fails", async () => {
     const { accounts } = respondWith(() => {
-      throw new TypeError("synthetic backend unavailable");
+      throw unreachable();
     });
     const signal = deadline();
     const answer = { ceremony: CEREMONY.ceremony, response: RESPONSE };
@@ -456,11 +460,20 @@ describe("backend security", () => {
       ok: false,
       code: "security.passkey_required",
     });
-    for (const records of [false, true]) {
+    for (const [query, sent] of [
+      [undefined, ""],
+      [{ records: "delete" }, "?records=delete"],
+      [{ records: "keep", begun: "yes" }, "?records=keep&begun=yes"],
+      [{ begun: "no" }, "?begun=no"],
+    ] as const) {
       const deleted = over(204);
-      expect(await deleted.accounts.deleteAccount(TOKEN, signal, records)).toEqual({ ok: true });
+      expect(await deleted.accounts.deleteAccount(TOKEN, signal, query)).toEqual({
+        ok: true,
+        finished: true,
+        recordsLeft: false,
+      });
       expect(deleted.seen[0]).toMatchObject({
-        url: `http://backend.internal:3000/me/account${records ? "?records=delete" : ""}`,
+        url: `http://backend.internal:3000/me/account${sent}`,
         method: "DELETE",
         body: undefined,
         signal,
@@ -474,11 +487,11 @@ describe("backend security", () => {
       expect(request.headers.has("cookie")).toBe(false);
     }
     const { accounts } = respondWith(() => {
-      throw new TypeError("synthetic backend unavailable");
+      throw unreachable();
     });
     await expect(accounts.devices(TOKEN, signal)).rejects.toThrow("service.unavailable");
     await expect(accounts.endDevice(TOKEN, ID, signal)).rejects.toThrow("service.unavailable");
     await expect(accounts.endOtherDevices(TOKEN, signal)).rejects.toThrow("service.unavailable");
-    await expect(accounts.deleteAccount(TOKEN, signal, false)).rejects.toThrow("service.unavailable");
+    await expect(accounts.deleteAccount(TOKEN, signal)).rejects.toThrow("service.unavailable");
   });
 });

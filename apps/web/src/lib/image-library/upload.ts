@@ -18,15 +18,16 @@ export type UploadedFile = {
   readonly height: number;
 };
 
-/** A picture added, or why not: what to tell the member, and whether signing in again is the way on. */
+/** A picture added, or why not: what to tell the member, and whether signing in again or reconnecting is the way on. */
 export type Uploaded =
   | ({ readonly ok: true; readonly draft: string } & UploadedFile)
-  | { readonly ok: false; readonly message: string; readonly signIn: boolean };
+  | { readonly ok: false; readonly message: string; readonly signIn: boolean; readonly reconnect: boolean };
 
 const refused = (code: ErrorCode): Uploaded => ({
   ok: false,
   message: messageOf(code),
   signIn: code === "login.session_ended",
+  reconnect: code === "login.reconnect",
 });
 
 /** The gate's codes that say the same as a picture's own. */
@@ -34,6 +35,7 @@ const AS_PICTURE: Partial<Record<ErrorCode, ErrorCode>> = {
   "http.payload_too_large": "picture.too_large",
   "service.unavailable": "picture.unavailable",
   "http.deadline": "picture.unavailable",
+  "http.outcome_unknown": "picture.unavailable",
   "internal.error": "picture.unavailable",
 };
 

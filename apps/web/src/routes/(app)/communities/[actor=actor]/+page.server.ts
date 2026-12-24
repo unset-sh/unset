@@ -5,14 +5,26 @@
 import { error, fail, redirect } from "@sveltejs/kit";
 import { resolve } from "$app/paths";
 import { ERROR_CODES, messageOf, withErrorParam } from "#lib/errors/index.ts";
+import type { Accounts } from "#lib/server/backend/accounts.ts";
 import { services } from "#lib/server/compose.ts";
+import { only } from "#lib/server/only.ts";
+import { openedCommunity } from "#lib/server/opened-community.ts";
 import { savePage, type SaveCodes } from "#lib/server/page-save.ts";
 import { refusalCode } from "#lib/server/route.ts";
 import { bookmarkAction, bookmarkOf } from "#lib/server/bookmarks.ts";
 import { pageSubject } from "#lib/bookmarks/subject.ts";
 import { outsideAction, viewerChoicesOf } from "#lib/server/outside-content.ts";
-import { tabOf as cardTabOf, type CommunityTab } from "#lib/community-tabs.ts";
+import { COMMUNITY_TABS, tabOf as cardTabOf, type CommunityTab } from "#lib/community-tabs.ts";
 import type { Actions, PageServerLoad } from "./$types";
+
+type Standing = Extract<Awaited<ReturnType<Accounts["communityStanding"]>>, { ok: true }>["standing"];
+/** Where the viewer stands, and for one who admits people, who waits. */
+const standingOf = ({ requests, ...standing }: Standing) => ({
+  ...only(standing, "status", "tabs", "joinPolicy", "memberCount", "admits", "moreRequests"),
+  ...(requests === undefined
+    ? {}
+    : { requests: requests.map((each) => only(each, "did", "handle", "lastHandle", "message")) }),
+});
 
 export const load: PageServerLoad = async ({ params, url, locals, setHeaders, cookies }) => {
   const read = await services().accounts.community(params.actor, locals.deadline);
@@ -36,30 +48,42 @@ export const load: PageServerLoad = async ({ params, url, locals, setHeaders, co
   const tab = tabOf(url, shown);
   const editing = url.searchParams.has("edit") && member !== undefined && isMember && tab !== "activity";
   const cursor = url.searchParams.get("cursor") ?? undefined;
+  const membersFrom = url.searchParams.get("members") ?? undefined;
   const [cards, members, owned, activity] = await Promise.all([
     tab === "public"
       ? accounts.communityTab(did, { tab: "public" }, locals.deadline)
       : tab !== "activity" && member !== undefined && isMember
         ? accounts.communityTab(did, { tab, token: member.token }, locals.deadline)
         : null,
-    member !== undefined && isMember ? accounts.communityMembers(member.token, did, locals.deadline) : null,
+    member !== undefined && isMember
+      ? accounts.communityMembers(member.token, did, membersFrom, locals.deadline)
+      : null,
     editing ? accounts.communityTabCards(member.token, did, tab, locals.deadline) : null,
     tab === "activity" && member !== undefined && isMember
       ? accounts.communityActivity(member.token, did, cursor, locals.deadline)
       : null,
   ]);
   return {
-    community: read.community,
+    community: only(read.community, "did", "handle", "about"),
     self: member?.did ?? null,
     tab,
     /** Null on a role tab for anyone not in the community, who is told so, or when the tab failed to load. */
     cards: cards?.ok === true ? cards.cards : null,
     tabProblem: cards !== null && !cards.ok ? messageOf(refusalCode(cards, cookies)) : null,
-    standing: standing?.ok ? standing.standing : null,
+    standing: standing?.ok ? standingOf(standing.standing) : null,
     /** The Activity tab's page for a member; null elsewhere, for anyone not in, or when it failed to load. */
-    activity: activity?.ok ? { entries: activity.entries, cursor: activity.cursor ?? null } : null,
+    activity: activity?.ok
+      ? {
+          entries: activity.entries.map((entry) => only(entry, "kind", "did", "handle", "lastHandle", "at", "message")),
+          cursor: activity.cursor ?? null,
+          limited: activity.limited === true,
+        }
+      : null,
     activityProblem: activity !== null && !activity.ok,
-    members: members?.ok ? members.members : null,
+    members: members?.ok ? members.members.map((each) => only(each, "did", "handle", "lastHandle", "roles")) : null,
+    /** Where the next hundred members start, and whether others come before these. */
+    membersNext: members?.ok ? (members.cursor ?? null) : null,
+    membersEarlier: membersFrom !== undefined,
     /** The tab's cards with their keys, while an admin edits it (?edit); null otherwise. */
     editing: owned?.ok ? owned.cards : null,
     editProblem: owned != null && !owned.ok ? messageOf(refusalCode(owned, cookies)) : null,
@@ -82,14 +106,19 @@ const tabOf = (url: URL, shown: readonly CommunityTab[]): Tab => {
 };
 
 /** Joins the community, leaves it, or withdraws the ask; the page then shows where the member stands. */
-async function change({ params, locals, cookies }: Parameters<Actions[string]>[0], to: "join" | "leave" | "withdraw") {
+async function change(
+  { params, locals, cookies, url }: Parameters<Actions[string]>[0],
+  to: "join" | "leave" | "withdraw",
+) {
   const member = locals.member;
   if (member === undefined) redirect(303, withErrorParam("/login", "login.session_ended"));
+  const opened = await openedCommunity({ params, locals, url });
+  if (!opened.ok) return fail(ERROR_CODES[opened.code].status, { error: messageOf(opened.code) });
   const accounts = services().accounts;
   const done =
     to === "join"
-      ? await accounts.communityStanding(member.token, params.actor, "join", locals.deadline)
-      : await accounts.leaveCommunity(member.token, params.actor, locals.deadline);
+      ? await accounts.communityStanding(member.token, opened.did, "join", locals.deadline)
+      : await accounts.leaveCommunity(member.token, opened.did, locals.deadline);
   if (!done.ok) {
     const code = refusalCode(done, cookies);
     return fail(ERROR_CODES[code].status, { error: messageOf(code) });
@@ -98,19 +127,15 @@ async function change({ params, locals, cookies }: Parameters<Actions[string]>[0
 }
 
 /** Lets in, or turns down, someone who asked to join; the API refuses anyone whose roles do not admit people. */
-async function answer({ params, locals, cookies, request }: Parameters<Actions[string]>[0], admit: boolean) {
+async function answer({ params, locals, cookies, request, url }: Parameters<Actions[string]>[0], admit: boolean) {
   const member = locals.member;
   if (member === undefined) redirect(303, withErrorParam("/login", "login.session_ended"));
   const did = (await request.formData()).get("did");
   const requester = typeof did === "string" ? did : "";
   if (!requester.startsWith("did:")) return fail(400, { error: messageOf("community.request_gone") });
-  const done = await services().accounts.answerJoinRequest(
-    member.token,
-    params.actor,
-    requester,
-    admit,
-    locals.deadline,
-  );
+  const opened = await openedCommunity({ params, locals, url });
+  if (!opened.ok) return fail(ERROR_CODES[opened.code].status, { error: messageOf(opened.code) });
+  const done = await services().accounts.answerJoinRequest(member.token, opened.did, requester, admit, locals.deadline);
   if (!done.ok) {
     const code = refusalCode(done, cookies);
     return fail(ERROR_CODES[code].status, { error: messageOf(code) });
@@ -124,13 +149,21 @@ const TAB_CODES: SaveCodes = {
   unreachable: "community.unreachable",
 };
 
-/** Saves the tab the editor shows (?tab), as the group; the API refuses anyone the host lets write nothing there. */
+/**
+ * Saves the tab the editor shows (?tab), as the group; the API refuses anyone the host lets write nothing there. A
+ * save that names no tab there is, as an editor opened before the Public tab was named, is not taken for any.
+ */
 async function saveTab({ params, locals, request, url }: Parameters<Actions[string]>[0]) {
   const member = locals.member;
   if (member === undefined) redirect(303, withErrorParam("/login", "login.session_ended"));
-  const tab = cardTabOf(url.searchParams.get("tab"));
+  const asked = url.searchParams.get("tab");
+  const tab = COMMUNITY_TABS.find((each) => each === asked);
+  if (tab === undefined)
+    return fail(ERROR_CODES["community.changed"].status, { error: messageOf("community.changed"), save: null });
+  const opened = await openedCommunity({ params, locals, url });
+  if (!opened.ok) return fail(ERROR_CODES[opened.code].status, { error: messageOf(opened.code), save: null });
   return savePage(request, TAB_CODES, (documents) =>
-    services().accounts.saveCommunityTab(member.token, params.actor, tab, documents, locals.deadline),
+    services().accounts.saveCommunityTab(member.token, opened.did, tab, documents, locals.deadline),
   );
 }
 

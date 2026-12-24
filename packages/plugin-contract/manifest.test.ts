@@ -6,7 +6,7 @@ const valid: Manifest = {
   name: "notes",
   version: "1.2.3",
   author: "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa",
-  core: "^2.0.0",
+  core: "^3.0.0",
   title: "Notes",
   description: "Keeps notes.",
   operations: ["sh.unset.plugin.profile.read"],
@@ -20,6 +20,9 @@ test("a manifest names an exact version, its author, the Core it runs on, known 
   expect(parseManifest({ ...valid, $type: undefined })).toMatchObject({ refused: "$type" });
   expect(parseManifest({ ...valid, version: "^1.2.3" })).toMatchObject({ refused: "version" });
   expect(parseManifest({ ...valid, author: "alice" })).toMatchObject({ refused: "author" });
+  // Neither fits the record key its stored values are kept under.
+  for (const author of ["did:web:localhost%3A3000", `did:web:${"a".repeat(441)}`])
+    expect(parseManifest({ ...valid, author })).toMatchObject({ refused: "author" });
   expect(parseManifest({ ...valid, core: "^1.0.0" })).toMatchObject({ refused: "core" });
   expect(parseManifest({ ...valid, core: "not a range" })).toMatchObject({ refused: "core" });
   expect(parseManifest({ ...valid, operations: ["sh.unset.account.delete"] })).toMatchObject({ refused: "operations" });
@@ -32,13 +35,16 @@ test("a manifest names an exact version, its author, the Core it runs on, known 
 });
 
 test("the core range takes in this Core's version", () => {
-  for (const core of ["2", "^2.0.0", ">=2.0.0 <3.0.0", "2.x"])
+  for (const core of ["3", "^3.0.0", ">=3.0.0 <4.0.0", "3.x"])
     expect(parseManifest({ ...valid, core })).toEqual({ ...valid, core });
 });
 
-test("an operation named twice is granted once", () => {
-  const twice = ["sh.unset.plugin.profile.read", "sh.unset.plugin.profile.read"] as const;
-  expect(parseManifest({ ...valid, operations: twice })).toEqual(valid);
+test("an operation named twice is refused, and the refusal says where", () => {
+  const twice = ["sh.unset.plugin.profile.read", "sh.unset.plugin.notify", "sh.unset.plugin.profile.read"];
+  expect(parseManifest({ ...valid, operations: twice })).toEqual({
+    refused: "operations[2]",
+    why: "sh.unset.plugin.profile.read is already named: each operation once.",
+  });
 });
 
 test("a refusal says what the field must be", () => {
@@ -57,7 +63,7 @@ test("a refusal says what the field must be", () => {
 test("a field Core does not read is refused by name", () => {
   expect(parseManifest({ ...valid, operation: ["sh.unset.plugin.notify"] })).toEqual({
     refused: "operation",
-    why: 'Core 2.4.0 reads no manifest field "operation".',
+    why: 'Core 3.0.0 reads no manifest field "operation".',
   });
 });
 

@@ -1,7 +1,7 @@
 // Agents reach a member's data through Unset's MCP server, with an OAuth access token the member allowed. Each tool
 // names the one scope it needs, so a token reaches only the tools its scopes list, and each tool decides what the
 // member's data shows to it: the first reads only what anyone can see.
-import type { Did } from "../../domains/identity/index.ts";
+import type { Did } from "../../shared/identity/index.ts";
 
 /** The scopes an agent may ask for, one per kind of access. A later tool that reads more asks a new scope. */
 export const AGENT_SCOPES = ["profile.read"] as const;
@@ -10,13 +10,12 @@ export type AgentScope = (typeof AGENT_SCOPES)[number];
 export const CONSENT_SCOPES = ["offline_access", ...AGENT_SCOPES] as const;
 export type ConsentScope = (typeof CONSENT_SCOPES)[number];
 
-/** How many MCP calls one agent connection (a member and a client) may make in an hour. */
+/** How many MCP calls all of one member's agents together may make in an hour. */
 export const AGENT_CALLS_PER_HOUR = 300;
 
-/** Spends one call of a connection's hourly budget; over it, how many seconds until the window ends. */
+/** Spends one call of a member's hourly budget; over it, how many seconds until the window ends. */
 export type AgentBudget = (
   userId: string,
-  clientId: string,
 ) => Promise<{ readonly ok: true } | { readonly ok: false; readonly retryAfterS: number }>;
 
 /** What a tool answers: data an agent may read, or a refusal it may show the member. */

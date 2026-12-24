@@ -1,5 +1,5 @@
 // A member's chat account: an opaque Matrix localpart kept in a DID-to-localpart row (lifecycle in docs/domains.md).
-import type { Did } from "../identity/index.ts";
+import type { Did } from "../../shared/identity/index.ts";
 
 export { LOCALPART } from "@unset-sh/chat-envelope";
 
@@ -128,8 +128,16 @@ export type ChatServer = {
    * Lets the member's next invite to `friend`, in the next ten minutes, join them at once (the module's friend grant).
    */
   befriend(localpart: Localpart, friend: Localpart): Promise<boolean>;
-  /** Adds `others` to the member's ignored users (`on`) or takes them off; true once the homeserver kept it. */
-  ignore(localpart: Localpart, others: readonly Localpart[], on: boolean): Promise<boolean>;
+  /**
+   * Adds `others` to the member's ignored users (`on`) or takes them off; true once the homeserver kept it. `may` is
+   * asked once it is this change's turn: nothing is changed when it says no.
+   */
+  ignore(
+    localpart: Localpart,
+    others: readonly Localpart[],
+    on: boolean,
+    may?: () => Promise<boolean>,
+  ): Promise<boolean>;
   /**
    * The member's uploads: `media` named (unknown ids left out), or a batch of their oldest for "all", each with its
    * media-bucket key. "not_yours" for another member's id; null when unanswered.
@@ -152,7 +160,7 @@ export const IGNORED_TYPE = "m.ignored_user_list";
 
 /**
  * Keeps blocks on the chat side: `me` ignores `other` there. Does nothing without chat or a chat account; false when
- * the homeserver did not keep it.
+ * the homeserver did not keep it, or `may`, asked right before the change, said no.
  */
 export function createChatBlocks(
   store: Pick<ChatAccountStore, "find">,
@@ -163,10 +171,10 @@ export function createChatBlocks(
     return row === null || row.state === "deleted" ? null : row.localpart;
   };
   return {
-    async keep(me: Did, other: Did, on: boolean): Promise<boolean> {
+    async keep(me: Did, other: Did, on: boolean, may?: () => Promise<boolean>): Promise<boolean> {
       if (server === undefined) return true;
       const [mine, theirs] = await Promise.all([open(me), open(other)]);
-      return mine === null || theirs === null || server.ignore(mine, [theirs], on);
+      return mine === null || theirs === null || server.ignore(mine, [theirs], on, may);
     },
     /**
      * Re-adds every member `me` blocked to their ignored users, for a block whose chat step failed or predates chat.

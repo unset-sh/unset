@@ -6,7 +6,7 @@ services:
   # Unset's own moderation service (deploy/services/ozone): the moderators' queue for members' reports, and the labels
   # the picture check reads. Its identity is did:web:ozone.staging.unset.ac, whose DID document (labeler key and
   # endpoint) Ozone serves itself, so it needs no PLC account. Members' PDSes reach it at that public name through
-  # Traefik's pdssecure listener (traefik/pds.yaml); the API and graph worker read labels on `moderation`. Moderators
+  # Traefik's pdssecure listener (traefik/pds.yaml); the API reads labels on `moderation`. Moderators
   # sign in to its web UI with their own staging account, if its DID is in OZONE_ADMIN_DIDS.
   # shortcut: no Bluesky app view here, so the PDS stands in for it and Ozone's record and profile views fail, as in
   # the local stack.
@@ -27,6 +27,9 @@ services:
       OZONE_APPVIEW_URL: http://pds:2583
       OZONE_APPVIEW_DID: did:web:staging.unset.ac
       LOG_ENABLED: "true"
+      # At `info` it logs each request's URL and headers, which name members and their addresses (@atproto/ozone 0.10.9
+      # dist/logger.js).
+      LOG_LEVEL: warn
     depends_on: !override
       ozone-db: { condition: service_healthy }
       pds: { condition: service_healthy }
@@ -39,6 +42,8 @@ services:
   ozone-db:
     profiles: !reset []
     restart: unless-stopped
+    # No row's key in the log, as ./postgres.override.yaml.
+    command: [postgres, -c, log_error_verbosity=terse, -c, "log_line_prefix=%m [%p] %e "]
     mem_limit: 512m
     cpus: 0.5
     pids_limit: 256

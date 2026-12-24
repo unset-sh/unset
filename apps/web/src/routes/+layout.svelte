@@ -5,10 +5,18 @@
   import Seo from "#lib/components/seo.svelte";
   import { page } from "$app/state";
   import { setPageActions } from "#lib/shell/commands.ts";
+  import { tellOpened } from "#lib/shell/every-tab.ts";
+  import { openFor } from "#lib/shell/opened-for.ts";
+  import OtherAccountNotice from "#lib/shell/other-account-notice.svelte";
+  import SignOutQuestion from "#lib/shell/sign-out-question.svelte";
   import { mirrorPopoverState } from "#lib/shell/popover-expanded.ts";
+  import { onMount, untrack } from "svelte";
   import type { LayoutProps } from "./$types";
 
-  let { children }: LayoutProps = $props();
+  let { data, children }: LayoutProps = $props();
+
+  openFor(untrack(() => data.openedFor));
+  onMount(tellOpened);
 
   setPageActions();
 
@@ -21,4 +29,6 @@
 </svelte:head>
 <Seo seo={page.status === 200 ? page.data.seo : undefined} sharing={page.data.sharing} />
 
+<OtherAccountNotice />
+{#if data.openedFor !== null}<SignOutQuestion />{/if}
 {@render children()}

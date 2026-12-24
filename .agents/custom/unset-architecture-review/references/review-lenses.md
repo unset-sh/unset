@@ -3,14 +3,14 @@
 Read the relevant rows when a proposal crosses application, data or operational boundaries. These are
 Unset-specific questions, not a checklist that every code change must satisfy.
 
-| Lens                   | Questions that change an Unset decision                                                                                                                                                                                                                                                |
-| ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Operational excellence | Who owns the app, migration, protocol component and deployment? Can a failed workflow be diagnosed without recording tokens, private messages or unnecessary identifiers? Does a release have a clear verification and recovery path?                                                  |
-| Security               | Where do identity and object authorization occur? What happens when OpenFGA or an upstream identity service cannot answer? Could SSR, caches, public records, images, telemetry or a developer tool cross a private-data boundary?                                                     |
-| Reliability            | Which writes belong to one transaction, and which span Postgres, OpenFGA, PDS or blob storage? What happens on timeout, duplicate delivery, reordering or a later failure? Are recovery and backup claims demonstrated, and is an unrelated capability isolated from provider failure? |
-| Performance efficiency | What measured workflow is slow or constrained? Check queries, indexes, connection pools, network fan-out, pagination and rendering before adding a cache, queue or service. Retain the intentional runtime/compiler arrangement unless evidence justifies a change.                    |
-| Cost optimization      | Count operator time, upgrades, migrations, storage, backups and coordination alongside hardware or service fees. Does the proposal reduce a real cost compared with the current implementation and a supported framework integration?                                                  |
-| Sustainability         | On the selected hosts, consider CPU/GPU use, idle processes, retained data and repeated work. Prefer justified capacity and bounded concurrency; spare RAM or a running container does not prove thermal, recovery or throughput headroom.                                             |
+| Lens                   | Questions that change an Unset decision                                                                                                                                                                                                                                       |
+| ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Operational excellence | Who owns the app, migration, protocol component and deployment? Can a failed workflow be diagnosed without recording tokens, private messages or unnecessary identifiers? Does a release have a clear verification and recovery path?                                         |
+| Security               | Where do identity and object authorization occur? What happens when Postgres or an upstream identity service cannot answer? Could SSR, caches, public records, images, telemetry or a developer tool cross a private-data boundary?                                           |
+| Reliability            | Which writes belong to one transaction, and which span Postgres, PDS or blob storage? What happens on timeout, duplicate delivery, reordering or a later failure? Are recovery and backup claims demonstrated, and is an unrelated capability isolated from provider failure? |
+| Performance efficiency | What measured workflow is slow or constrained? Check queries, indexes, connection pools, network fan-out, pagination and rendering before adding a cache, queue or service. Retain the intentional runtime/compiler arrangement unless evidence justifies a change.           |
+| Cost optimization      | Count operator time, upgrades, migrations, storage, backups and coordination alongside hardware or service fees. Does the proposal reduce a real cost compared with the current implementation and a supported framework integration?                                         |
+| Sustainability         | On the selected hosts, consider CPU/GPU use, idle processes, retained data and repeated work. Prefer justified capacity and bounded concurrency; spare RAM or a running container does not prove thermal, recovery or throughput headroom.                                    |
 
 Apply capacity measurements, representative tests, reproducible experiments and deliberate evolution in
 proportion to the decision. A realistic homelab test can be useful without pretending to reproduce unlimited
@@ -26,8 +26,9 @@ cloud scale. Failure exercises and live measurements are separate authorized wor
   A name alone does not establish a runtime violation. Likewise, inspect installed Elysia/Drizzle capabilities
   before borrowing examples from a newer skill or release candidate.
 - **Process boundaries:** the monorepo does not combine database roles, credentials or independently privileged
-  processes. A worker directory or extra provider layer needs an actual responsibility; consult the current
-  API housekeeping exception rather than prescribing a new service for every recurring task.
+  processes. A worker directory or extra provider layer needs an actual responsibility; background work
+  moves into the API ([0013](../../../../docs/decisions/0013-background-work-runs-inside-the-api.md)), so don't prescribe a
+  new service or a timer for a recurring task: it is a BullMQ job.
 
 ## Verified prior review
 

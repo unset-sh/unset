@@ -7,17 +7,10 @@ const manifest = parseManifest(await Bun.file(new URL("manifest.json", import.me
 if ("refused" in manifest) throw new Error(`manifest refused: ${manifest.refused}`);
 
 test("greets the member by name and counts the greetings", async () => {
-  const fake = fakeCore({ manifest });
-  expect(await backend({}, fake.core)).toEqual({ greeting: "Hello, Ada!", times: 1, lastHourly: null });
+  const fake = fakeCore({ manifest, granted: manifest.operations });
+  expect(await backend({}, fake.core)).toEqual({ greeting: "Hello, Ada!", times: 1 });
   expect(await backend({}, fake.core)).toMatchObject({ times: 2 });
   expect(fake.stored.get("greetings")).toEqual({ times: 2 });
-});
-
-test("notes the hour it ran, and shows it on the next greeting", async () => {
-  const fake = fakeCore({ manifest });
-  const at = "2026-12-09T03:00:00.000Z";
-  expect(await backend({ $type: "sh.unset.plugin.event.hourly", at }, fake.core)).toEqual({ saved: true });
-  expect(await backend({}, fake.core)).toMatchObject({ lastHourly: at });
 });
 
 test("says why when the member did not grant reading their profile", async () => {
@@ -26,15 +19,35 @@ test("says why when the member did not grant reading their profile", async () =>
 });
 
 test("sends a notice on request", async () => {
-  const fake = fakeCore({ manifest });
+  const fake = fakeCore({ manifest, granted: manifest.operations });
   expect(await backend({ action: "notice" }, fake.core)).toEqual({ notice: "sent" });
   expect(fake.notices).toEqual([{ text: "Hello from the Hello plugin." }]);
 });
 
-test("saves a place in its page to the member's bookmarks on request", async () => {
-  const fake = fakeCore({ manifest });
+test("saves the member's own page to the member's bookmarks on request", async () => {
+  const fake = fakeCore({ manifest, granted: manifest.operations });
   expect(await backend({ action: "bookmark" }, fake.core)).toEqual({ bookmark: "saved" });
-  expect([...fake.bookmarks.values()]).toMatchObject([{ href: "greeting" }]);
+  expect([...fake.bookmarks]).toEqual(["at://did:plc:aaaaaaaaaaaaaaaaaaaaaaaa/sh.unset.actor.page/self"]);
   const refused = fakeCore({ manifest, granted: [] });
   expect(await backend({ action: "bookmark" }, refused.core)).toEqual({ bookmark: null, refused: "denied" });
+});
+
+test("tells the member that their profile has changed only when they set it to", async () => {
+  const changed = { $type: "sh.unset.plugin.event.profileChanged", at: "2026-12-08T01:02:03.000Z" };
+  const off = fakeCore({ manifest, granted: manifest.operations });
+  expect(await backend(changed, off.core)).toEqual({ told: false });
+  expect(off.notices).toEqual([]);
+  const on = fakeCore({ manifest, granted: manifest.operations, settings: { tell: true } });
+  expect(await backend(changed, on.core)).toEqual({ told: true });
+  expect(on.notices).toEqual([{ text: "Your profile has changed." }]);
+});
+
+test("gets the member's last name when several saves arrive as one event", async () => {
+  const profile = { did: "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa", displayName: "Ada" };
+  const fake = fakeCore({ manifest, granted: manifest.operations, settings: { tell: true }, profile });
+  for (const name of ["Grace", "Edith"]) profile.displayName = name;
+  const changed = { $type: "sh.unset.plugin.event.profileChanged", at: "2026-12-08T01:02:03.000Z" };
+  expect(await backend(changed, fake.core)).toEqual({ told: true });
+  expect(fake.notices).toHaveLength(1);
+  expect(await backend({}, fake.core)).toMatchObject({ greeting: "Hello, Edith!" });
 });

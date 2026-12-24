@@ -1,7 +1,8 @@
-// What the preferences routes call: the caller's sh.unset.actor.preferences record in their private space
-// (domains/profile/preferences.ts), for their own DID only. No Elysia here.
-import type { Did } from "../../domains/identity/index.ts";
-import type { Preferences, PreferencesEdit } from "../../domains/profile/preferences.ts";
+// What the preferences routes call: the caller's sh.unset.preferences record in their private space
+// (modules/preferences/preferences.ts), for their own DID only. No Elysia here.
+import type { Did } from "../../shared/identity/index.ts";
+import type { Preferences } from "../../shared/records/preferences.ts";
+import type { PreferencesEdit } from "./preferences.ts";
 
 type Failure = "session_ended" | "scope_missing" | "pds_unreachable" | "failed";
 
@@ -10,5 +11,5 @@ export type PreferencesPort = {
   edit(
     did: Did,
     edit: PreferencesEdit,
-  ): Promise<{ ok: true; preferences: Preferences } | { ok: false; reason: Failure | "invalid_request" }>;
+  ): Promise<{ ok: true; preferences: Preferences } | { ok: false; reason: Failure | "invalid_request" | "conflict" }>;
 };

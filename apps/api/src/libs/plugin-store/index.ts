@@ -4,7 +4,7 @@
 // by, so what runs is what PLUGIN_PACKAGES pinned. Bun's S3Client only signs (presign); each request goes through the
 // egress guard's fetch, held to the store's one origin.
 import { S3Client } from "bun";
-import { HASH, type PackageStore } from "../../domains/plugins/index.ts";
+import { HASH, type PackageStore } from "../../modules/plugins/broker.ts";
 import type { Fetch } from "../egress/index.ts";
 import { readCapped, type Secret } from "@unset-sh/server-kit";
 

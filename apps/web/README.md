@@ -6,6 +6,10 @@ Unset's SvelteKit application: routes, server rendering, screens, web sessions a
 It keeps the session cookie and calls [the API](../api) over the internal API. What each route and screen does is in
 [docs/README.md](../../docs/README.md).
 
+A signed-out visitor at `/` sees a short public page with a sign-in link and no form; a member sees their own welcome
+page. The visitor's words are a placeholder in `src/lib/homepage-text.ts`. See
+[the app shell](docs/site/running.md#the-app-shell).
+
 ## Responsibility
 
 Keep the complete web application together. Routes decode a web request and present the result. Authoritative
@@ -22,12 +26,12 @@ operations stay in `apps/api`.
 
 Browser code and server rendering do not import the server's database drivers or domain modules. Server rendering
 calls the internal API through Eden Treaty over mutual TLS, forwarding the member's session, against the type
-`@unset-sh/api/app` (the generated, uncommitted `apps/api/internal/app.d.ts`). Eden, Elysia and that type are imported
+`@unset-sh/api/app` (compiled from the API's routes by `bun run generate`, not committed). Eden, Elysia and that type are imported
 only from `src/lib/server/backend/`.
 
 ## What it is built with
 
-SvelteKit 3.2.0 on Svelte 5.57.3 and Vite 8. Configuration lives in `vite.config.ts`, passed to `sveltekit()`.
+SvelteKit 3.5.3 on Svelte 5.59.2 and Vite 8. Configuration lives in `vite.config.ts`, passed to `sveltekit()`.
 Shared modules are imported as `#lib`. Tailwind 4 and brand's stylesheets come from `@unset-sh/ui/theme.css`, imported first in `src/app.css`.
 The production entry is `server.ts`: adapter-node's custom server around the build's handler, owning only what no hook
 can do (settings check, the headers every file carries, the host check, agents' calls, listen and drain). Settings and the request path are in [docs/site/running.md](docs/site/running.md).
@@ -55,11 +59,13 @@ Source layout and rules:
 From the repository root, `bun install`. Then, in this folder:
 
 ```sh
-bun run check   # svelte-check on TypeScript 7 (--tsgo), dependency-cruiser boundaries, vite build
-bun run test    # Vitest under Bun (the root's bun test skips apps/web)
+bun run check   # prepare, svelte-check on TypeScript 7 (--tsgo), dependency-cruiser boundaries, vite build
+bun run test    # prepare, vite build, Vitest on Node with coverage (the root's bun test skips apps/web)
 bun run dev     # Vite's dev server
 bun run start   # bun server.ts, after bun run build
 ```
+
+`check` and `test` first generate what web depends on, so they work on a clean checkout ([Testing](../../docs/testing.md)).
 
 `bun run e2e` runs Playwright (`e2e/`) against `deploy/environments/chatbrowser` after its `up.sh`; see
 [Testing](../../docs/testing.md#web-end-to-end-projects). Gate tests need the build. Valkey tests need their disposable
@@ -73,8 +79,8 @@ The image is built from the repository root, and it needs no package token:
 docker build -f apps/web/Dockerfile .
 ```
 
-Read [CLAUDE.md](CLAUDE.md) before changing a boundary. The root [README](../../README.md) lists the rest of the
-workspace.
+Read [AGENTS.md](AGENTS.md) before changing a boundary. [How Unset fits together](../../docs/README.md) lists the rest of
+the workspace.
 
 ## Licence
 

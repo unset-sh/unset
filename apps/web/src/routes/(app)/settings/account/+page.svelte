@@ -1,4 +1,7 @@
 <script lang="ts">
+  import SignOutNote from "#lib/shell/sign-out-note.svelte";
+  import { asOpened } from "#lib/shell/opened-for.ts";
+  import { SHELL_TEXT } from "#lib/shell/nav.ts";
   import { settingsTitle } from "#lib/shell/settings.ts";
   // Settings › Account: the member's identity, a link to their sign-in server, signing out and deleting the unset.sh
   // account. Both are plain forms; with script, Delete stays off until the typed handle (or DID) matches and asks once
@@ -6,6 +9,7 @@
   // the step shows as plain forms.
   import { onMount } from "svelte";
   import { enhance } from "$app/forms";
+  import { refreshAll } from "$app/navigation";
   import type { SubmitFunction } from "$app/forms";
   import ConfirmDialog from "#lib/components/confirm/confirm-dialog.svelte";
   import { focusReturn } from "#lib/components/confirm/focus-return.ts";
@@ -35,6 +39,10 @@
   let deleteForm = $state<HTMLFormElement>();
   let typed = $state("");
   let clearRecords = $state(false);
+  /** One that has begun takes what unset saved too; leaving the rest is the member's own choice. */
+  let leaveRest = $state(false);
+  const begun = $derived(data.deletion !== null && data.deletion.begun !== null);
+  const recordsGo = $derived(begun ? !leaveRest : clearRecords);
   let asking = $state(false);
   const askFocus = focusReturn();
   let sure = false;
@@ -85,10 +93,17 @@
     return async ({ result, update }) => {
       if (result.type !== "failure" || result.data?.["stepUp"] !== true || stepping) {
         stepping = false;
-        return update();
+        await update();
+        if (result.type === "failure" && result.data?.["changed"] === true) {
+          // What the member chose and typed was for what the page said before.
+          typed = "";
+          clearRecords = leaveRest = false;
+          await refreshAll();
+        }
+        return;
       }
       stepping = true;
-      const problem = (await confirmDialog?.ask()) ?? null;
+      const problem = (await confirmDialog?.ask("any", "account_deletion")) ?? null;
       if (problem !== null) {
         prompt = problem;
         stepping = false;
@@ -225,8 +240,8 @@
 <Card.Root>
   <Card.Header><Card.Title><h2>Sign out</h2></Card.Title></Card.Header>
   <Card.Content>
-    <form method="POST" action="/logout" class={action}>
-      <p class="m-0 text-sm text-muted-foreground">Signs this browser out of unset.</p>
+    <form method="POST" autocomplete="off" action={asOpened("/logout")} class={action}>
+      <SignOutNote />
       <Button type="submit" variant="outline" class="shrink-0"><Icon name="signout" size={16} />Sign out</Button>
     </form>
   </Card.Content>
@@ -273,19 +288,44 @@
           methods={data.confirm}
           answer={plainConfirm}
           then="Type your handle below and delete your account."
+          purpose="account_deletion"
         />
       {/if}
-      <form method="POST" action="?/delete" class="flex flex-col gap-4" bind:this={deleteForm} use:enhance={deleting}>
-        <div class="flex items-start gap-3 rounded-lg border p-3">
-          <Checkbox id="delete-records" name="records" value="delete" bind:checked={clearRecords} class="mt-0.5" />
-          <div class="flex flex-col gap-1">
-            <Label for="delete-records">Also delete what unset saved in your account</Label>
-            <p class="m-0 text-sm text-muted-foreground">
-              Your page, cards, pictures, follows and friends, public and private. Your main account and what other apps
-              saved stay.
-            </p>
+      <form
+        method="POST"
+        autocomplete="off"
+        action={asOpened("?/delete")}
+        class="flex flex-col gap-4"
+        bind:this={deleteForm}
+        use:enhance={deleting}
+      >
+        {#if data.deletion !== null}
+          <input type="hidden" name="begun" value={begun ? "yes" : "no"} />
+        {/if}
+        {#if begun}
+          <div class="flex items-start gap-3 rounded-lg border p-3">
+            <Checkbox id="delete-records" name="records" value="keep" bind:checked={leaveRest} class="mt-0.5" />
+            <div class="flex flex-col gap-1">
+              <Label for="delete-records">Leave the rest of what unset saved in my account</Label>
+              <p class="m-0 text-sm text-muted-foreground">
+                You asked to delete your page, cards, pictures, follows and friends too, and unset goes on with that. If
+                you choose this, those not deleted yet stay in your account, public ones for everyone to see, and unset
+                can't delete them later.
+              </p>
+            </div>
           </div>
-        </div>
+        {:else}
+          <div class="flex items-start gap-3 rounded-lg border p-3">
+            <Checkbox id="delete-records" name="records" value="delete" bind:checked={clearRecords} class="mt-0.5" />
+            <div class="flex flex-col gap-1">
+              <Label for="delete-records">Also delete what unset saved in your account</Label>
+              <p class="m-0 text-sm text-muted-foreground">
+                Your page, cards, pictures, follows and friends, public and private. A notice to someone you no longer
+                follow, or who no longer follows you, may stay. So do your main account and what other apps saved.
+              </p>
+            </div>
+          </div>
+        {/if}
         <Field.Field data-invalid={deleteError !== null ? true : undefined}>
           <Field.Label for="delete-confirm">
             To confirm, type <code class="font-mono [overflow-wrap:anywhere]">{confirmation}</code>
@@ -320,8 +360,9 @@
         <DeletionRequest deletion={data.deletion} {canConfirm} now={data.now} error={requestError} />
       {/if}
       {#if form?.signInAgain}
-        <form method="POST" action="/logout">
+        <form method="POST" autocomplete="off" action={asOpened("/logout")}>
           <Button type="submit" variant="outline"><Icon name="signout" size={16} />Sign out to sign in again</Button>
+          <SignOutNote />
         </form>
       {/if}
     {/if}
@@ -333,9 +374,14 @@
     <AlertDialog.Header>
       <AlertDialog.Title>Delete your unset account for good?</AlertDialog.Title>
       <AlertDialog.Description>
-        {clearRecords
-          ? "Your unset account goes, and so does everything unset saved in your account: your page, cards and pictures. Nobody can bring them back."
-          : "Your unset account goes. Your page, cards and pictures stay with your account provider."}
+        {recordsGo
+          ? "Your unset account goes, and so do your page, cards, pictures, follows and friends in your account. Nobody can bring them back."
+          : begun
+            ? "Your unset account goes. What isn't deleted yet of your page, cards, pictures, follows and friends stays with your account provider."
+            : data.deletion === null
+              ? "Your unset account goes. Your page, cards and pictures stay with your account provider, unless deleting them has already begun."
+              : "Your unset account goes. Your page, cards and pictures stay with your account provider."}
+        {SHELL_TEXT.signOutNote}
       </AlertDialog.Description>
     </AlertDialog.Header>
     <AlertDialog.Footer>

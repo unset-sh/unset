@@ -5,6 +5,7 @@ import { services } from "#lib/server/compose.ts";
 import { profileName, profilePath } from "#lib/profile/path.ts";
 import type { Actions, PageServerLoad } from "./$types";
 import { ownsPage } from "./actor.ts";
+import { only } from "#lib/server/only.ts";
 import { savePage, type SaveCodes } from "#lib/server/page-save.ts";
 import { memberOf } from "#lib/server/route.ts";
 import { viewerChoicesOf } from "#lib/server/outside-content.ts";
@@ -24,10 +25,11 @@ export const load: PageServerLoad = async ({ params, url, locals }) => {
   const member = memberOf(locals);
   const asPublic = url.searchParams.get("view") === "public";
   // None of these needs another's answer; only the owner check and the redirect need the profile.
+  // A preview shows what others read, so it never asks for the owner's own cards.
   const [read, page, own, look, { sensitivePictures }] = await Promise.all([
     services().accounts.profile(member.token, locals.deadline),
     services().accounts.visibility(member.token, locals.deadline),
-    services().accounts.ownCards(member.token, locals.deadline),
+    asPublic ? null : services().accounts.ownCards(member.token, locals.deadline),
     services().accounts.style(member.token, locals.deadline),
     viewerChoicesOf(member, locals.deadline),
   ]);
@@ -41,7 +43,7 @@ export const load: PageServerLoad = async ({ params, url, locals }) => {
       asPublic,
       previewAs: null,
       restricted: false,
-      pageLevel: "public" as const,
+      pageLevel: null,
       style,
       sensitivePictures,
     };
@@ -49,8 +51,9 @@ export const load: PageServerLoad = async ({ params, url, locals }) => {
   // The address names the handle when it has one; the session's DID is what ownsPage checked it against.
   const path = `/me${profilePath(read.profile)}`;
   if (url.pathname !== path) redirect(303, `${path}${url.search}`);
-  const pageLevel = page.ok ? page.visibility : "public";
-  if (asPublic) {
+  // Null when it could not be read: the editor says so, and never takes the page for a public one.
+  const pageLevel = page.ok ? page.visibility : null;
+  if (own === null) {
     // "Preview as": the API works out what that audience reads, by the rule it publishes with; a signed-out visitor
     // (the default) is the public read itself, never the owner's own.
     const wanted = url.searchParams.get("as");
@@ -74,7 +77,7 @@ export const load: PageServerLoad = async ({ params, url, locals }) => {
       };
     }
     return {
-      profile: shown.profile,
+      profile: only(shown.profile, "did", "handle", "lastHandle", "displayName", "description", "avatar", "newMember"),
       name: profileName(shown.profile),
       cards: [],
       publicCards: shown.cards,
@@ -87,9 +90,17 @@ export const load: PageServerLoad = async ({ params, url, locals }) => {
     };
   }
   return {
-    profile: read.profile,
+    profile: only(read.profile, "did", "cid", "handle", "displayName", "description", "avatar"),
     name: profileName(read.profile),
     cards: own.ok ? own.cards : null,
+    // This sign-in may not read the member's private cards, so there is no whole page to edit.
+    signInAgain: !own.ok && own.code === "profile.sign_in_again",
+    versions: own.ok ? (own.versions ?? []) : [],
+    noPage: own.ok && own.noPage === true,
+    pageGone: own.ok && own.pageGone === true,
+    picturesPublic: own.ok && own.picturesPublic === true,
+    picturesStay: own.ok ? own.picturesStay : undefined,
+    picturesRetried: own.ok && own.picturesRetried === true,
     publicCards: [],
     asPublic: false,
     previewAs: null,
@@ -103,8 +114,8 @@ export const load: PageServerLoad = async ({ params, url, locals }) => {
 export const actions = {
   save: async ({ request, locals }) => {
     const member = memberOf(locals);
-    return savePage(request, PROFILE_CODES, (documents) =>
-      services().accounts.saveDocuments(member.token, documents, locals.deadline),
+    return savePage(request, PROFILE_CODES, (documents, firstPage) =>
+      services().accounts.saveDocuments(member.token, documents, locals.deadline, firstPage),
     );
   },
 } satisfies Actions;

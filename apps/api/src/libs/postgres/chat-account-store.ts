@@ -12,7 +12,7 @@ import type {
   Localpart,
   PendingChatAccounts,
 } from "../../domains/chat/account.ts";
-import type { Did } from "../../domains/identity/index.ts";
+import type { Did } from "../../shared/identity/index.ts";
 import type { Pool } from "./pool.ts";
 
 type Row = { localpart: string; state: string };

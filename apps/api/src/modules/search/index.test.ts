@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { type Did, parseDid } from "../../domains/identity/index.ts";
-import { internalApi } from "../../server/http/internal-api.ts";
-import { testDeps } from "../../server/http/test-deps/index.ts";
-import { problemOf } from "../../server/http/test-deps/requests.ts";
+import { type Did, parseDid } from "../../shared/identity/index.ts";
+import { internalApi } from "../../app.ts";
+import { testDeps } from "../../app-tests/test-deps/index.ts";
+import { problemOf } from "../../app-tests/test-deps/requests.ts";
 
 const SEARCH_CAPS = {
   categories: ["web", "images", "videos", "news"] as const,
@@ -39,6 +39,8 @@ const SEARCH_CAPS = {
 
 describe("people search", () => {
   const ME = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;
+  /** The caller is an active member. */
+  const active = { may: async () => "allow" as const };
   const signedIn = {
     current: async () => ({ did: ME, expiresAt: new Date() }),
   };
@@ -73,6 +75,7 @@ describe("people search", () => {
     const app = internalApi(
       testDeps({
         sessions: signedIn,
+        authorizer: active,
         graph: hiding(),
         searchPeople: async (words) => {
           asked.push(words);
@@ -156,6 +159,7 @@ describe("people search", () => {
     const app = internalApi(
       testDeps({
         sessions: signedIn,
+        authorizer: active,
         graph: hiding(),
         searchPeople: async () => {
           throw new Error("down");
@@ -173,6 +177,7 @@ describe("people search", () => {
         internalApi(
           testDeps({
             sessions: signedIn,
+            authorizer: active,
             graph,
             searchPeople: async (_, excluded) => ({
               people: [ADA, BEA].filter((person) => !excluded.includes(person.did)),
@@ -200,6 +205,7 @@ describe("people search", () => {
         internalApi(
           testDeps({
             sessions: signedIn,
+            authorizer: active,
             graph,
             searchPeople: async () => ({ people: [ADA, BEA], more: true }),
           }),
@@ -214,6 +220,8 @@ describe("people search", () => {
 
 describe("web search", () => {
   const ME = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;
+  /** The caller is an active member. */
+  const active = { may: async () => "allow" as const };
   const signedIn = {
     current: async () => ({ did: ME, expiresAt: new Date() }),
   };
@@ -231,6 +239,7 @@ describe("web search", () => {
     const app = internalApi(
       testDeps({
         sessions: signedIn,
+        authorizer: active,
         searchCapabilities: async () => SEARCH_CAPS,
         searchWeb: async (query) => {
           asked.push(query);
@@ -254,6 +263,7 @@ describe("web search", () => {
     const app = internalApi(
       testDeps({
         sessions: signedIn,
+        authorizer: active,
         searchCapabilities: async () => SEARCH_CAPS,
         searchWeb: async () => ({ ok: true, results: [pictured, RESULT], partial: false }),
       }),
@@ -279,6 +289,7 @@ describe("web search", () => {
     const app = internalApi(
       testDeps({
         sessions: signedIn,
+        authorizer: active,
         searchCapabilities: async () => SEARCH_CAPS,
         searchWeb: async () => ({ ok: false, reason: "unavailable" }),
       }),
@@ -292,6 +303,7 @@ describe("web search", () => {
     const app = internalApi(
       testDeps({
         sessions: signedIn,
+        authorizer: active,
         searchCapabilities: async () => SEARCH_CAPS,
         searchWeb: async (query, page, category) => {
           asked.push([query, page, category]);
@@ -312,6 +324,8 @@ describe("web search", () => {
 });
 
 describe("search capabilities and media", () => {
+  /** The caller is an active member. */
+  const active = { may: async () => "allow" as const };
   const signedIn = {
     current: async () => ({
       did: parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did,
@@ -344,6 +358,7 @@ describe("search capabilities and media", () => {
     const app = internalApi(
       testDeps({
         sessions: signedIn,
+        authorizer: active,
         searchCapabilities: async () => ({
           ...SEARCH_CAPS,
           categories: ["web", "images"],
@@ -364,6 +379,7 @@ describe("search capabilities and media", () => {
       const app = internalApi(
         testDeps({
           sessions: signedIn,
+          authorizer: active,
           searchCapabilities: async () => SEARCH_CAPS,
           searchMedia: async (asked) => {
             expect(asked).toBe(path);
@@ -385,6 +401,8 @@ describe("search capabilities and media", () => {
 });
 
 describe("search filter validation", () => {
+  /** The caller is an active member. */
+  const active = { may: async () => "allow" as const };
   const signedIn = {
     current: async () => ({
       did: parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did,
@@ -396,6 +414,7 @@ describe("search filter validation", () => {
     const app = internalApi(
       testDeps({
         sessions: signedIn,
+        authorizer: active,
         searchCapabilities: async () => SEARCH_CAPS,
         searchWeb: async (...args) => {
           asked.push(args);
@@ -429,6 +448,7 @@ describe("search filter validation", () => {
     const app = internalApi(
       testDeps({
         sessions: signedIn,
+        authorizer: active,
         searchCapabilities: async () => SEARCH_CAPS,
         searchWeb: async (...args) => {
           asked.push(args);
@@ -482,6 +502,7 @@ describe("search filter validation", () => {
     const app = internalApi(
       testDeps({
         sessions: signedIn,
+        authorizer: active,
         searchCapabilities: async () => capabilities,
         searchWeb: async (...args) => {
           asked.push(args);
@@ -521,6 +542,7 @@ describe("search filter validation", () => {
     const app = internalApi(
       testDeps({
         sessions: signedIn,
+        authorizer: active,
         searchCapabilities: async () => ({
           ...SEARCH_CAPS,
           categories: ["web", "map"],
@@ -562,11 +584,51 @@ describe("search filter validation", () => {
     expect((await request("category=map&engines=map%20opt-in")).status).toBe(200);
     expect(asked[1]).toEqual(["garden", 1, "map", { engines: ["map opt-in"] }]);
   });
+  test("one search asks at most twelve sources, chosen or by default", async () => {
+    const asked: (readonly string[] | undefined)[] = [];
+    const sources = (count: number, defaultEnabled: boolean) =>
+      Array.from({ length: count }, (_, i) => ({
+        name: `${defaultEnabled ? "default" : "extra"} ${i}`,
+        defaultEnabled,
+        available: true,
+        paging: true,
+        categories: ["web"] as const,
+        languages: [],
+        language: false,
+        freshness: false,
+        safeSearch: false,
+      }));
+    const over = (defaults: number) =>
+      internalApi(
+        testDeps({
+          sessions: signedIn,
+          authorizer: active,
+          searchCapabilities: async () => ({
+            ...SEARCH_CAPS,
+            engines: [...sources(defaults, true), ...sources(60, false)],
+          }),
+          searchWeb: async (...args) => {
+            asked.push(args[3]?.engines);
+            return { ok: true, results: [], partial: false };
+          },
+        }),
+      );
+    const extras = (count: number) =>
+      new URLSearchParams({ q: "garden", engines: Array.from({ length: count }, (_, i) => `extra ${i}`).join(",") });
+    const app = over(3);
+    expect((await app.handle(new Request(`http://backend/search/web?${extras(13).toString()}`))).status).toBe(422);
+    expect(asked).toEqual([]);
+    expect((await app.handle(new Request(`http://backend/search/web?${extras(12).toString()}`))).status).toBe(200);
+    expect(asked[0]).toHaveLength(12);
+    expect((await over(13).handle(new Request("http://backend/search/web?q=garden"))).status).toBe(200);
+    expect(asked[1]).toHaveLength(12);
+  });
   test("unavailable capabilities fail recoverably before search", async () => {
     let calls = 0;
     const app = internalApi(
       testDeps({
         sessions: signedIn,
+        authorizer: active,
         searchCapabilities: async () => ({ ...SEARCH_CAPS, categories: [] }),
         searchWeb: async () => {
           calls++;

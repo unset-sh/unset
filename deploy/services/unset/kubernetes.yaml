@@ -1,0 +1,591 @@
+# Unset's own deployables on K3s (compose.yaml says what each one is). Images are named `unset/<name>` and the
+# environment pins each to a digest. Settings come from the environment's ConfigMaps, secrets from one Secret per
+# workload. The kubelet asks the API image's probe inside the container. PROBE_HOST opens it to other pods as well, and
+# the environment's network rules let in `attention` alone (docs/decisions/0036).
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: migrate
+  namespace: unset
+  labels: { unset.sh/phase: migrate }
+spec:
+  backoffLimit: 4
+  template:
+    metadata:
+      labels: { app: migrate }
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        {
+          runAsNonRoot: true,
+          runAsUser: 65532,
+          runAsGroup: 65532,
+          fsGroup: 65532,
+          seccompProfile: { type: RuntimeDefault },
+          sysctls: [{ name: net.ipv4.ping_group_range, value: "1 0" }],
+        }
+      containers:
+        - name: migrate
+          image: unset/api:release
+          securityContext:
+            { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+          args: [/app/packages/db/src/migrate-cli.ts]
+          envFrom: [{ configMapRef: { name: release } }, { configMapRef: { name: postgres-client } }]
+          env:
+            - { name: PG_USER, value: migrator }
+            - { name: PG_PASSWORD_FILE, value: /run/secrets/pg_migrator_password }
+          resources: { requests: { cpu: 100m, memory: 128Mi }, limits: { cpu: 500m, memory: 512Mi } }
+          volumeMounts: [{ name: secrets, mountPath: /run/secrets, readOnly: true }, { name: tmp, mountPath: /tmp }]
+      volumes:
+        - { name: secrets, secret: { secretName: migrate, defaultMode: 0440 } }
+        - { name: tmp, emptyDir: { sizeLimit: 64Mi } }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: api
+  namespace: unset
+  labels: { unset.sh/phase: app }
+spec:
+  selector: { app: api }
+  ports: [{ name: https, port: 8080 }]
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: api
+  namespace: unset
+  labels: { unset.sh/phase: app }
+spec:
+  minAvailable: 1
+  selector: { matchLabels: { app: api } }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: api
+  namespace: unset
+  labels: { unset.sh/phase: app }
+  # How its copies keep out of each other's work on one member. Copies that differ in it must not run together, so a
+  # deployment that changes it stops the old ones first (deploy.sh). Change it with the locks (docs/decisions/0026), and
+  # when a copy would save something where the others no longer read it: `page-look` is a look saved in the page (0032), and
+  # `inbox-choices` a sender hidden in Postgres, which an older copy still lists (0031), and `notice-events` what a member
+  # was told of, which an older copy tells of again (docs/protocol/notification-settings.md). `plugin-leases` and
+  # `sign-in-leases`: plugin installs and requests to delete the account, and sign-ins and erasures, take leases, where an
+  # older copy takes locks (0026). `first-use` is a session's hour until its browser uses it, which an older copy does not
+  # count, and `deletion-begun` what a deletion that stopped takes to go on, where an older copy takes any sign-in
+  # (apps/api/docs/domains.md, Account erasure).
+  # `schema` is the number of the last migration that an API from before it cannot run on: a deployment stops those before
+  # it migrates, their indexer too, and goes back to none of them. The next migration like that puts its number here.
+  # 20261223175205 took a foreign key they sign browsers out by, and from 20261224082000 on a deletion that has begun says
+  # what it takes to go on, which they do not read. After 20261224084000 they would leave the proof that a member wants one
+  # version of a card on another.
+  # The last is where its plugins come from and whether an operator approves them; one from before approvals has none.
+  annotations:
+    unset.sh/member-locks: leases-wide-keys-page-look-inbox-choices-notice-events-plugin-leases-sign-in-leases-first-use-deletion-begun
+    unset.sh/schema: "20261224084000"
+    unset.sh/plugin-source: approved-with-store
+spec:
+  replicas: 2
+  # The `backend` role may hold 112 connections, enough for four copies: two new ones and two that are still stopping,
+  # which Kubernetes does not count. So there is no surge. A new one counts as available only after longer than
+  # terminationGracePeriodSeconds, which the preStop hook is part of, so that seldom more than three are there at once.
+  minReadySeconds: 50
+  strategy: { rollingUpdate: { maxSurge: 0, maxUnavailable: 1 } }
+  selector: { matchLabels: { app: api } }
+  template:
+    metadata:
+      labels: { app: api }
+    spec:
+      terminationGracePeriodSeconds: 45
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        {
+          runAsNonRoot: true,
+          runAsUser: 65532,
+          runAsGroup: 65532,
+          fsGroup: 65532,
+          seccompProfile: { type: RuntimeDefault },
+          sysctls: [{ name: net.ipv4.ping_group_range, value: "1 0" }],
+        }
+      topologySpreadConstraints:
+        - {
+            maxSkew: 1,
+            topologyKey: kubernetes.io/hostname,
+            whenUnsatisfiable: ScheduleAnyway,
+            labelSelector: { matchLabels: { app: api } },
+          }
+      containers:
+        - name: api
+          image: unset/api:release
+          securityContext:
+            { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+          envFrom:
+            [
+              { configMapRef: { name: release } },
+              { configMapRef: { name: postgres-client } },
+              { configMapRef: { name: api } },
+            ]
+          env: [{ name: UNSET_SERVICE, value: backend }, { name: PROBE_HOST, value: 0.0.0.0 }]
+          ports: [{ containerPort: 8080 }]
+          readinessProbe:
+            exec:
+              {
+                command:
+                  [
+                    bun,
+                    --no-env-file,
+                    -e,
+                    "fetch('http://127.0.0.1:8081/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))",
+                  ],
+              }
+            timeoutSeconds: 5
+          # Health also fails while Valkey or Postgres is away, which a restart cannot mend: that is readiness alone.
+          livenessProbe: { tcpSocket: { port: 8080 }, periodSeconds: 20, failureThreshold: 6 }
+          startupProbe: { tcpSocket: { port: 8080 }, periodSeconds: 3, failureThreshold: 40 }
+          # Requests still arrive for a moment after the pod is marked for removal.
+          lifecycle: { preStop: { sleep: { seconds: 5 } } }
+          resources: { requests: { cpu: 200m, memory: 256Mi }, limits: { cpu: "1", memory: 1Gi } }
+          volumeMounts:
+            - { name: secrets, mountPath: /run/secrets, readOnly: true }
+            - { name: hashes, mountPath: /config, readOnly: true }
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - { name: secrets, secret: { secretName: api, defaultMode: 0440 } }
+        - { name: hashes, configMap: { name: picture-hash-list } }
+        - { name: tmp, emptyDir: { sizeLimit: 256Mi } }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: indexer
+  namespace: unset
+  labels: { unset.sh/phase: app }
+spec:
+  # The one consumer of Tap's channel: the old one is gone before a new one starts.
+  replicas: 1
+  strategy: { type: Recreate }
+  selector: { matchLabels: { app: indexer } }
+  template:
+    metadata:
+      labels: { app: indexer }
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        {
+          runAsNonRoot: true,
+          runAsUser: 65532,
+          runAsGroup: 65532,
+          fsGroup: 65532,
+          seccompProfile: { type: RuntimeDefault },
+          sysctls: [{ name: net.ipv4.ping_group_range, value: "1 0" }],
+        }
+      containers:
+        - name: indexer
+          image: unset/api:release
+          securityContext:
+            { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+          args: [src/indexer.ts]
+          envFrom: [{ configMapRef: { name: release } }, { configMapRef: { name: postgres-client } }]
+          env:
+            - { name: UNSET_SERVICE, value: indexer }
+            - { name: PROBE_HOST, value: 0.0.0.0 }
+            - { name: LISTEN_PORT, value: "8080" }
+            - { name: PG_USER, value: indexer }
+            - { name: PG_PASSWORD_FILE, value: /run/secrets/pg_indexer_password }
+            - { name: TAP_URL, value: "http://tap:2480" }
+            # Whether members are real, by the API's own settings: the database's rights are checked by it.
+            - { name: WEB_ORIGIN, valueFrom: { configMapKeyRef: { name: api, key: WEB_ORIGIN } } }
+            - { name: PICTURE_CHECK, valueFrom: { configMapKeyRef: { name: api, key: PICTURE_CHECK, optional: true } } }
+            - { name: TAP_ADMIN_PASSWORD_FILE, value: /run/secrets/tap_admin_password }
+          readinessProbe:
+            exec:
+              {
+                command:
+                  [
+                    bun,
+                    --no-env-file,
+                    -e,
+                    "fetch('http://127.0.0.1:8081/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))",
+                  ],
+              }
+            timeoutSeconds: 5
+            periodSeconds: 15
+          # Whether it runs, and nothing else: a restart brings back no dependency that is away.
+          livenessProbe:
+            exec:
+              {
+                command:
+                  [
+                    bun,
+                    --no-env-file,
+                    -e,
+                    "fetch('http://127.0.0.1:8081/health/live').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))",
+                  ],
+              }
+            timeoutSeconds: 5
+            periodSeconds: 60
+            failureThreshold: 5
+          resources: { requests: { cpu: 50m, memory: 128Mi }, limits: { cpu: 500m, memory: 256Mi } }
+          volumeMounts: [{ name: secrets, mountPath: /run/secrets, readOnly: true }, { name: tmp, mountPath: /tmp }]
+      volumes:
+        - { name: secrets, secret: { secretName: indexer, defaultMode: 0440 } }
+        - { name: tmp, emptyDir: { sizeLimit: 64Mi } }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: plugin-runner
+  namespace: unset
+  labels: { unset.sh/phase: app }
+spec:
+  selector: { app: plugin-runner }
+  ports: [{ port: 8080 }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: plugin-runner
+  namespace: unset
+  labels: { unset.sh/phase: app }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: plugin-runner } }
+  template:
+    metadata:
+      labels: { app: plugin-runner }
+    spec:
+      terminationGracePeriodSeconds: 45
+      # Its users are other users on the node, so code that broke out of workerd and the container is nobody there.
+      # Plugins that Unset did not write also need gVisor (apps/plugin-runner/docs/isolation.md), which no node has.
+      hostUsers: false
+      # It opens no connection, so it gets no DNS.
+      dnsPolicy: None
+      dnsConfig: { nameservers: [127.0.0.1] }
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        {
+          runAsNonRoot: true,
+          runAsUser: 65532,
+          runAsGroup: 65532,
+          fsGroup: 65532,
+          seccompProfile: { type: RuntimeDefault },
+          sysctls: [{ name: net.ipv4.ping_group_range, value: "1 0" }],
+        }
+      initContainers:
+        # Its own node's kubelet, and the Kubernetes API of any node: neither may be reached once the rules hold.
+        - name: await-policy
+          image: unset/plugin-runner:release
+          args: [/etc/await-policy/await-policy.ts]
+          env:
+            - { name: NODE, valueFrom: { fieldRef: { fieldPath: status.hostIP } } }
+            - { name: FORBIDDEN, value: "$(NODE):10250 $(KUBERNETES_SERVICE_HOST):443" }
+          securityContext:
+            { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+          resources: { requests: { cpu: 50m, memory: 64Mi }, limits: { cpu: 500m, memory: 128Mi } }
+          volumeMounts: [{ name: await-policy, mountPath: /etc/await-policy, readOnly: true }]
+      containers:
+        - name: plugin-runner
+          image: unset/plugin-runner:release
+          securityContext:
+            { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+          envFrom: [{ configMapRef: { name: release } }]
+          env:
+            - { name: UNSET_SERVICE, value: plugin-runner }
+            - { name: LISTEN_PORT, value: "8080" }
+          ports: [{ containerPort: 8080 }]
+          readinessProbe: { httpGet: { path: /health, port: 8080 } }
+          # Whether it runs, and nothing else: while it finishes its last runs it is not ready, but needs no restart.
+          livenessProbe: { httpGet: { path: /health/live, port: 8080 }, periodSeconds: 20, failureThreshold: 6 }
+          # Requests still arrive for a moment after the pod is marked for removal.
+          lifecycle: { preStop: { sleep: { seconds: 5 } } }
+          resources: { requests: { cpu: 50m, memory: 128Mi }, limits: { cpu: 500m, memory: 512Mi } }
+          volumeMounts: [{ name: tmp, mountPath: /tmp }]
+      volumes:
+        - { name: tmp, emptyDir: { sizeLimit: 128Mi } }
+        - { name: await-policy, configMap: { name: await-policy } }
+---
+# Publishes the Hello plugin's package into the store; the API still checks every file against PLUGIN_PACKAGES.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: plugin-hello
+  namespace: unset
+  labels: { unset.sh/phase: plugin-hello }
+spec:
+  backoffLimit: 4
+  template:
+    metadata:
+      labels: { app: plugin-hello }
+    spec:
+      restartPolicy: OnFailure
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        {
+          runAsNonRoot: true,
+          runAsUser: 65534,
+          runAsGroup: 65534,
+          fsGroup: 65534,
+          seccompProfile: { type: RuntimeDefault },
+          sysctls: [{ name: net.ipv4.ping_group_range, value: "1 0" }],
+        }
+      containers:
+        - name: publish
+          image: unset/plugin-hello:release
+          securityContext:
+            { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+          command: [/usr/local/bin/bun, /etc/plugin-store/publish.ts, /plugin]
+          env:
+            - { name: PLUGIN_STORE_URL, value: "http://rustfs:9000" }
+            - { name: PLUGIN_STORE_ACCESS_KEY_FILE, value: /run/secrets/plugin_packages_publisher_access_key }
+            - { name: PLUGIN_STORE_SECRET_KEY_FILE, value: /run/secrets/plugin_packages_publisher_secret_key }
+          resources: { requests: { cpu: 50m, memory: 64Mi }, limits: { cpu: 250m, memory: 128Mi } }
+          volumeMounts:
+            - { name: secrets, mountPath: /run/secrets, readOnly: true }
+            - { name: publish, mountPath: /etc/plugin-store, readOnly: true }
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - { name: secrets, secret: { secretName: plugin-hello, defaultMode: 0440 } }
+        - { name: publish, configMap: { name: plugin-publish } }
+        - { name: tmp, emptyDir: { sizeLimit: 16Mi } }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: image-worker
+  namespace: unset
+  labels: { unset.sh/phase: app }
+spec:
+  selector: { app: image-worker }
+  ports: [{ port: 8090 }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: image-worker
+  namespace: unset
+  labels: { unset.sh/phase: app }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: image-worker } }
+  template:
+    metadata:
+      labels: { app: image-worker }
+    spec:
+      terminationGracePeriodSeconds: 45
+      # It reads what strangers upload: whoever broke out of it is nobody on the node.
+      hostUsers: false
+      # It opens no connection, so it gets no DNS.
+      dnsPolicy: None
+      dnsConfig: { nameservers: [127.0.0.1] }
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        {
+          runAsNonRoot: true,
+          runAsUser: 65532,
+          runAsGroup: 65532,
+          fsGroup: 65532,
+          seccompProfile: { type: RuntimeDefault },
+          sysctls: [{ name: net.ipv4.ping_group_range, value: "1 0" }],
+        }
+      initContainers:
+        # Its own node's kubelet, and the Kubernetes API of any node: neither may be reached once the rules hold.
+        - name: await-policy
+          image: unset/image-worker:release
+          args: [/etc/await-policy/await-policy.ts]
+          env:
+            - { name: NODE, valueFrom: { fieldRef: { fieldPath: status.hostIP } } }
+            - { name: FORBIDDEN, value: "$(NODE):10250 $(KUBERNETES_SERVICE_HOST):443" }
+          securityContext:
+            { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+          resources: { requests: { cpu: 50m, memory: 64Mi }, limits: { cpu: 500m, memory: 128Mi } }
+          volumeMounts: [{ name: await-policy, mountPath: /etc/await-policy, readOnly: true }]
+      containers:
+        - name: image-worker
+          image: unset/image-worker:release
+          securityContext:
+            { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+          envFrom: [{ configMapRef: { name: release } }]
+          env:
+            - { name: UNSET_SERVICE, value: image-worker }
+            - { name: LISTEN_PORT, value: "8090" }
+            - { name: INTERNAL_TLS_CERT_FILE, value: /run/secrets/image-worker.crt }
+            - { name: INTERNAL_TLS_KEY_FILE, value: /run/secrets/image-worker.key }
+            - { name: INTERNAL_TLS_CLIENT_CA_FILE, value: /run/secrets/server-ca.crt }
+          ports: [{ containerPort: 8090 }]
+          readinessProbe:
+            exec:
+              {
+                command:
+                  [
+                    bun,
+                    --no-env-file,
+                    -e,
+                    "fetch('http://127.0.0.1:8091/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))",
+                  ],
+              }
+            timeoutSeconds: 5
+            periodSeconds: 15
+          # Whether it runs, and nothing else: a restart brings back no dependency that is away.
+          livenessProbe:
+            exec:
+              {
+                command:
+                  [
+                    bun,
+                    --no-env-file,
+                    -e,
+                    "fetch('http://127.0.0.1:8091/health/live').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))",
+                  ],
+              }
+            timeoutSeconds: 5
+            periodSeconds: 60
+            failureThreshold: 5
+          # Requests still arrive for a moment after the pod is marked for removal.
+          lifecycle: { preStop: { sleep: { seconds: 5 } } }
+          resources: { requests: { cpu: 50m, memory: 128Mi }, limits: { cpu: 500m, memory: 1Gi } }
+          volumeMounts: [{ name: secrets, mountPath: /run/secrets, readOnly: true }, { name: tmp, mountPath: /tmp }]
+      volumes:
+        - { name: secrets, secret: { secretName: image-worker, defaultMode: 0440 } }
+        # In memory, and counted in the 1 GiB above, as in Compose. Kubernetes gives a container no swap.
+        - { name: tmp, emptyDir: { medium: Memory, sizeLimit: 64Mi } }
+        - { name: await-policy, configMap: { name: await-policy } }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: web
+  namespace: unset
+  labels: { unset.sh/phase: app }
+spec:
+  selector: { app: web }
+  # Each edge pod stays with one copy of web. A copy keeps a session's answer for ten seconds (session-cache.ts), so a
+  # member who just accepted the terms on one was sent back to them by the other.
+  sessionAffinity: ClientIP
+  ports: [{ port: 3000 }]
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: web
+  namespace: unset
+  labels: { unset.sh/phase: app }
+spec:
+  minAvailable: 1
+  selector: { matchLabels: { app: web } }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: web
+  namespace: unset
+  labels: { unset.sh/phase: app }
+spec:
+  replicas: 2
+  selector: { matchLabels: { app: web } }
+  template:
+    metadata:
+      labels: { app: web }
+    spec:
+      terminationGracePeriodSeconds: 45
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        {
+          runAsNonRoot: true,
+          runAsUser: 65532,
+          runAsGroup: 65532,
+          fsGroup: 65532,
+          seccompProfile: { type: RuntimeDefault },
+          sysctls: [{ name: net.ipv4.ping_group_range, value: "1 0" }],
+        }
+      topologySpreadConstraints:
+        - {
+            maxSkew: 1,
+            topologyKey: kubernetes.io/hostname,
+            whenUnsatisfiable: ScheduleAnyway,
+            labelSelector: { matchLabels: { app: web } },
+          }
+      containers:
+        - name: web
+          image: unset/web:release
+          securityContext:
+            { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+          envFrom: [{ configMapRef: { name: release } }, { configMapRef: { name: web } }]
+          ports: [{ containerPort: 3000 }]
+          readinessProbe: { httpGet: { path: /health, port: 3000 }, timeoutSeconds: 3 }
+          livenessProbe: { tcpSocket: { port: 3000 }, periodSeconds: 20, failureThreshold: 6 }
+          lifecycle: { preStop: { sleep: { seconds: 5 } } }
+          resources: { requests: { cpu: 200m, memory: 192Mi }, limits: { cpu: "1", memory: 768Mi } }
+          volumeMounts: [{ name: secrets, mountPath: /run/secrets, readOnly: true }, { name: tmp, mountPath: /tmp }]
+      volumes:
+        - { name: secrets, secret: { secretName: web, defaultMode: 0440 } }
+        - { name: tmp, emptyDir: { sizeLimit: 64Mi } }
+---
+# Keeps the release's images on every node. A pod that moves then starts without the registry, which has one copy and may
+# be on the very node that went away. An image counts as used while a pod has a container of it, a finished one included,
+# so the kubelet does not delete it to make room.
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: images
+  namespace: unset
+  labels: { unset.sh/phase: app }
+spec:
+  selector: { matchLabels: { app: images } }
+  updateStrategy: { rollingUpdate: { maxUnavailable: 100% } }
+  template:
+    metadata:
+      labels: { app: images }
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        {
+          runAsNonRoot: true,
+          runAsUser: 65532,
+          runAsGroup: 65532,
+          fsGroup: 65532,
+          seccompProfile: { type: RuntimeDefault },
+          sysctls: [{ name: net.ipv4.ping_group_range, value: "1 0" }],
+        }
+      initContainers:
+        - name: image-worker
+          image: unset/image-worker:release
+          command: [bun, --version]
+          securityContext:
+            { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+          resources: { requests: { cpu: 10m, memory: 32Mi }, limits: { cpu: 500m, memory: 128Mi } }
+        - name: plugin-runner
+          image: unset/plugin-runner:release
+          command: [bun, --version]
+          securityContext:
+            { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+          resources: { requests: { cpu: 10m, memory: 32Mi }, limits: { cpu: 500m, memory: 128Mi } }
+        - name: plc
+          image: unset/plc:release
+          command: [node, --version]
+          securityContext:
+            { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+          resources: { requests: { cpu: 10m, memory: 32Mi }, limits: { cpu: 500m, memory: 128Mi } }
+        - name: web
+          image: unset/web:release
+          command: [bun, --version]
+          securityContext:
+            { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+          resources: { requests: { cpu: 10m, memory: 32Mi }, limits: { cpu: 500m, memory: 128Mi } }
+      containers:
+        - name: api
+          image: unset/api:release
+          command:
+            [bun, --no-env-file, -e, "process.on('SIGTERM', () => process.exit()); setInterval(() => {}, 3_600_000)"]
+          securityContext:
+            { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+          resources: { requests: { cpu: 10m, memory: 48Mi }, limits: { cpu: 100m, memory: 128Mi } }

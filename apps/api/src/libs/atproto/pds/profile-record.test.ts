@@ -2,7 +2,7 @@
 // fetchHandler, so the request it sends and the error it parses are the library's own.
 
 import { expect, test } from "bun:test";
-import type { Did } from "../../../domains/identity/index.ts";
+import type { Did } from "../../../shared/identity/index.ts";
 import type { Logger } from "../../../shared/log/index.ts";
 import { createPdsCall } from "./pds-call.ts";
 import { loadProfileRecord, saveProfileRecord } from "./profile-record.ts";
@@ -23,7 +23,8 @@ function load(answer: (url: URL) => Response) {
         },
       }),
     },
-    endSessions: async () => undefined,
+    attempt: (use) => use(),
+    forgetGrant: async () => undefined,
     tokenSetRemains: async () => true,
     log,
   });
@@ -71,7 +72,8 @@ function save(answer: (url: URL, body: unknown) => Response) {
         },
       }),
     },
-    endSessions: async () => undefined,
+    attempt: (use) => use(),
+    forgetGrant: async () => undefined,
     tokenSetRemains: async () => true,
     log,
   });
@@ -96,7 +98,7 @@ test("an update swaps on the stored record's CID", async () => {
       ? Response.json({ uri: `at://${DID}/sh.unset.actor.profile/self`, cid: CID, value: STORED })
       : PUT_OK(),
   );
-  expect(await result).toEqual({ kind: "ok", value: { kind: "saved" } });
+  expect(await result).toEqual({ kind: "ok", value: { kind: "saved", cid: CID } });
   expect(seen).toEqual([STORED]);
   expect(calls[1]?.url.pathname).toBe("/xrpc/com.atproto.repo.putRecord");
   expect(calls[1]?.body).toEqual({
@@ -114,7 +116,7 @@ test("a first profile is written only if none exists yet", async () => {
       ? Response.json({ error: "RecordNotFound", message: "none" }, { status: 400 })
       : PUT_OK(),
   );
-  expect(await result).toEqual({ kind: "ok", value: { kind: "saved" } });
+  expect(await result).toEqual({ kind: "ok", value: { kind: "saved", cid: CID } });
   expect(seen).toEqual([null]);
   // A null swap tells the PDS the record must not exist, so a profile another save created meanwhile is a conflict.
   expect(calls[1]?.body).toHaveProperty("swapRecord", null);
@@ -140,7 +142,8 @@ test("a refused build writes nothing", async () => {
         },
       }),
     },
-    endSessions: async () => undefined,
+    attempt: (use) => use(),
+    forgetGrant: async () => undefined,
     tokenSetRemains: async () => true,
     log,
   });

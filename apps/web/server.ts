@@ -5,11 +5,16 @@
 import { randomUUID } from "node:crypto";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { once } from "node:events";
-import { AGENT_MAX_BODY, AGENT_PATHS, type AgentLane } from "./src/lib/server/agents/paths.ts";
+import { AGENT_BODY_MS, AGENT_PATHS, type AgentLane, MCP_PATH } from "./src/lib/server/agents/paths.ts";
 import { BODY_CAP } from "./src/lib/server/http/body-cap.ts";
-import { ConfigError, exitOnConfigError, hstsHeader, onProcessEvents } from "@unset-sh/server-kit";
-import { readVariables } from "./src/lib/server/config/env-vars.ts";
-import { schema, webConfig } from "./src/lib/server/config/web.ts";
+import {
+  bootOrExit,
+  exitOnConfigError,
+  hstsHeader,
+  MAX_REQUEST_BODY_BYTES,
+  onProcessEvents,
+} from "@unset-sh/server-kit";
+import { schema } from "./src/lib/server/config/web.ts";
 import { STATIC_CSP } from "./src/lib/server/http/csp.ts";
 import {
   createEdgeRequestId,
@@ -19,11 +24,12 @@ import {
   loopbackAlias,
   SECURITY_HEADERS,
 } from "./src/lib/server/http/index.ts";
-import { createLogger, methodField } from "./src/lib/server/log/index.ts";
+import { CALLER_GONE, createLogger, methodField } from "./src/lib/server/log/index.ts";
 import { NOTE_KEY, type ProcessNote } from "./src/lib/server/note.ts";
 import { DEFAULT_SHARE_IMAGE_PATH } from "./src/lib/server/seo.ts";
 
-const config = settingsOrExit();
+// The settings src/env.ts declares to SvelteKit too, read before its handler loads; refused, the process exits 78.
+const config = bootOrExit(schema);
 const log = createLogger({
   service: "web",
   commit: config.UNSET_COMMIT,
@@ -33,17 +39,12 @@ const log = createLogger({
 // Installed first: without it the runtime prints a raw error past the scrubbing logger, and a library message can
 // carry a DID or handle. A rejection drains as SIGTERM does, then exits 1.
 onProcessEvents(log, () => stopServing(), { graceMs: config.SHUTDOWN_GRACE_MS + HOOK_TIMEOUT_MS + 1_000 });
-/** The settings src/env.ts declares, read before the handler checks them too; refused, the process exits 78. */
-function settingsOrExit() {
-  try {
-    return webConfig(readVariables(schema.fields, process.env));
-  } catch (error) {
-    if (error instanceof ConfigError) return exitOnConfigError(error);
-    process.stderr.write(`${JSON.stringify({ event: "config.load_failed" })}\n`);
-    return process.exit(1);
-  }
-}
-
+/** How long a request's line and headers may take. */
+const HEAD_MS = 10_000;
+/** How often the connections are looked at for that. */
+const LOOK_MS = 2_000;
+/** How long the rest of a body may still arrive once its request was answered. */
+const REST_MS = 5_000;
 /** The path SvelteKit's build stylesheet is served at, kept only in the form the build writes it. */
 const BUILD_STYLESHEET = /^_app\/immutable\/assets\/[\w.-]+\.css$/;
 
@@ -109,37 +110,82 @@ function hostOf(req: IncomingMessage): string | undefined {
   return new URL(`http://${raw}`).hostname.toLowerCase();
 }
 
+/** How much of a refused body is still read, and for how long, before the connection closes. */
+const REFUSED_BODY_BYTES = 4 * 1024 * 1024;
+const REFUSED_BODY_MS = 5_000;
+
 /**
- * An agent's protocol call (src/lib/server/agents/lane.ts), outside SvelteKit: the body is read up to AGENT_MAX_BODY,
- * and the answer streams back, as an MCP answer may be an event stream.
+ * Answers `status`, then reads on for a while and throws it away: a connection closed on a caller who is still sending
+ * loses them the answer.
+ */
+async function refuseBody(req: IncomingMessage, res: ServerResponse, status: 403 | 413, code: string): Promise<void> {
+  res.writeHead(status, { "content-type": "text/plain; charset=utf-8", connection: "close" });
+  res.write(`${code}\n`);
+  await new Promise<void>((done) => {
+    let left = REFUSED_BODY_BYTES;
+    const late = setTimeout(done, REFUSED_BODY_MS);
+    req.on("data", (chunk: Buffer) => (left -= chunk.length) < 0 && done());
+    for (const over of ["end", "error", "close"]) req.once(over, done);
+    req.resume();
+    res.once("close", () => clearTimeout(late));
+  });
+  res.end();
+}
+
+/**
+ * An agent's protocol call (src/lib/server/agents/lane.ts), outside SvelteKit: the body is read up to
+ * MAX_REQUEST_BODY_BYTES and for AGENT_BODY_MS, and the answer streams back, as an MCP answer may be an event stream.
  */
 async function agentCall(req: IncomingMessage, res: ServerResponse, lane: AgentLane, reqId: string): Promise<void> {
+  // A page of another site, or one that rebinds its name to ours: MCP 2025-11-25, basic/transports, Security Warning.
+  if (pathOf(req) === MCP_PATH && req.headers.origin !== undefined && req.headers.origin !== config.ORIGIN)
+    return refuseBody(req, res, 403, "http.forbidden_origin");
   const chunks: Buffer[] = [];
   let size = 0;
-  for await (const chunk of req as AsyncIterable<Buffer>) {
-    size += chunk.length;
-    if (size > AGENT_MAX_BODY) {
-      res
-        .writeHead(413, { "content-type": "text/plain; charset=utf-8", connection: "close" })
-        .end("http.payload_too_large\n");
+  const late = Promise.withResolvers<"late">();
+  const timer = setTimeout(() => late.resolve("late"), AGENT_BODY_MS);
+  res.once("close", () => clearTimeout(timer));
+  // Leaving this loop keeps the request open, which its default would close.
+  const parts = (req.iterator({ destroyOnReturn: false }) as AsyncIterable<Buffer>)[Symbol.asyncIterator]();
+  for (;;) {
+    const part = await Promise.race([parts.next(), late.promise]);
+    if (part === "late") {
+      res.writeHead(408, { "content-type": "text/plain; charset=utf-8", connection: "close" });
+      res.end("http.request_timeout\n");
       return;
+    }
+    if (part.done === true) break;
+    const chunk = part.value;
+    size += chunk.length;
+    if (size > MAX_REQUEST_BODY_BYTES) {
+      await parts.return?.();
+      return refuseBody(req, res, 413, "http.payload_too_large");
     }
     chunks.push(chunk);
   }
+  clearTimeout(timer);
   const headers = new Headers();
   for (const [name, value] of Object.entries(req.headers)) {
     for (const one of Array.isArray(value) ? value : value === undefined ? [] : [value]) headers.append(name, one);
   }
   const method = req.method ?? "GET";
   const body = method === "GET" || method === "HEAD" ? undefined : Buffer.concat(chunks);
+  // An agent that leaves stops its call to the API.
+  const left = new AbortController();
+  res.once("close", () => left.abort());
   const answer = await lane(
-    new Request(new URL(req.url ?? "/", config.ORIGIN), { method, headers, ...(body ? { body } : {}) }),
+    new Request(new URL(req.url ?? "/", config.ORIGIN), {
+      method,
+      headers,
+      signal: left.signal,
+      ...(body ? { body } : {}),
+    }),
     req.socket.remoteAddress,
     reqId,
   );
+  if (res.destroyed) return;
   res.writeHead(answer.status, Object.fromEntries(answer.headers));
   const reader = answer.body?.getReader();
-  res.once("close", () => void reader?.cancel().catch(() => undefined));
   for (let part = await reader?.read(); part !== undefined && !part.done; part = await reader?.read()) {
     if (!res.write(part.value)) await Promise.race([once(res, "drain"), once(res, "close")]);
     if (res.destroyed) return;
@@ -160,7 +206,7 @@ function logLine(req: IncomingMessage, res: ServerResponse, route: string, start
   log.info("http.request", {
     route,
     ...methodField(req.method),
-    status: res.statusCode,
+    status: res.headersSent ? res.statusCode : CALLER_GONE,
     ms: Math.round(performance.now() - started),
     reqId,
   });
@@ -188,6 +234,11 @@ function refusedBeforeHook(req: IncomingMessage, res: ServerResponse): void {
 function serve(req: IncomingMessage, res: ServerResponse): void {
   inFlight += 1;
   res.once("close", () => (inFlight -= 1));
+  // SvelteKit reads on after an answer given before the whole body was here: a refusal, or the route's deadline. It
+  // keeps the connection for the next request, and a body that never ends would keep it for minutes.
+  res.once("finish", () => {
+    if (!req.complete) setTimeout(() => req.complete || req.socket.destroy(), REST_MS).unref();
+  });
   for (const [name, value] of Object.entries(BASE_HEADERS)) res.setHeader(name, value);
   if (!isProbe(req)) {
     const host = hostOf(req);
@@ -213,13 +264,19 @@ function serve(req: IncomingMessage, res: ServerResponse): void {
   ) {
     res.setHeader("x-robots-tag", "index, follow, max-image-preview:large");
   }
-  const lane = note.agentLane;
-  if (lane !== undefined && AGENT_PATHS.has(pathOf(req))) {
+  if (AGENT_PATHS.has(pathOf(req))) {
     const reqId = answered(req, res, pathOf(req));
-    void agentCall(req, res, lane, reqId).catch((error: unknown) => {
+    // Never on to SvelteKit: its answer there would be a page, or its Origin check's refusal.
+    if (note.agentLane === undefined) {
+      res.writeHead(503, { "content-type": "text/plain; charset=utf-8" }).end("service.unavailable\n");
+      return;
+    }
+    void agentCall(req, res, note.agentLane, reqId).catch((error: unknown) => {
+      if (res.destroyed) return; // the agent left, which ends its call
       log.logError(error);
-      if (!res.headersSent) res.writeHead(500, { "content-type": "text/plain; charset=utf-8" });
-      res.end();
+      // Cut off, so the agent does not take the part it has for the whole answer.
+      if (res.headersSent) return void res.destroy();
+      res.writeHead(500, { "content-type": "text/plain; charset=utf-8" }).end();
     });
     return;
   }
@@ -227,7 +284,8 @@ function serve(req: IncomingMessage, res: ServerResponse): void {
   handler(req, res, () => res.writeHead(404).end("http.not_found\n"));
 }
 
-const server = createServer(serve);
+// Bun ends a connection whose headers take longer when it next looks (node:http; a minute and 30 s by default).
+const server = createServer({ headersTimeout: HEAD_MS, connectionsCheckingInterval: LOOK_MS }, serve);
 server.once("error", () => {
   log.error("http.listen_failed", { kind: "listen" });
   process.exit(1);

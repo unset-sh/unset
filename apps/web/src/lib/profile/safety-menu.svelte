@@ -4,6 +4,7 @@
   open ConfirmAction's `?confirm=` question in place; with script they open dialogs.
 -->
 <script lang="ts">
+  import { asOpened } from "#lib/shell/opened-for.ts";
   import { enhance, type SubmitFunction } from "$app/forms";
   import { page } from "$app/state";
   import { Icon } from "@unset-sh/ui/components/icon/index.js";
@@ -24,7 +25,16 @@
     blocked,
     muted,
     reportError,
-  }: { did: string; name: string; blocked: boolean; muted: boolean; reportError?: string | undefined } = $props();
+    reportRefused = false,
+  }: {
+    did: string;
+    name: string;
+    blocked: boolean;
+    muted: boolean;
+    reportError?: string | undefined;
+    /** The moderation service will not take the report, so sending it again is not offered. */
+    reportRefused?: boolean;
+  } = $props();
 
   const menuId = $props.id();
   let menu = $state<HTMLElement | null>(null);
@@ -68,13 +78,13 @@
   class="w-56 max-w-[calc(100vw-2rem)] gap-0 p-1 [position-anchor:--safety-more] [position-area:bottom_span-left]"
 >
   {#if blocked}
-    <form method="POST" action="?/block" use:enhance={closingMenu}>
+    <form method="POST" autocomplete="off" action={asOpened("?/block")} use:enhance={closingMenu}>
       <input type="hidden" name="did" value={did} />
       <input type="hidden" name="on" value="0" />
       <Button type="submit" variant="ghost" class={item}><Icon name="tabler:user-x" size={16} />Unblock</Button>
     </form>
   {:else}
-    <form method="POST" action="?/mute" use:enhance={closingMenu}>
+    <form method="POST" autocomplete="off" action={asOpened("?/mute")} use:enhance={closingMenu}>
       <input type="hidden" name="did" value={did} />
       <input type="hidden" name="on" value={muted ? "0" : "1"} />
       <Button type="submit" variant="ghost" class={item}>
@@ -104,7 +114,7 @@
 <ConfirmAction
   bind:this={blocking}
   key="block"
-  action="?/block"
+  action={asOpened("?/block")}
   title="Block {name}?"
   description="You stop following each other and stop being friends, and they can't send you requests or see your pages for followers, friends or close friends. You won't see them on unset. They aren't told. Your public page stays public."
   confirmLabel="Block"
@@ -118,7 +128,7 @@
 {#if reportInline}
   <div class="order-last flex basis-full justify-end" data-confirm-inline>
     <Card.Root class="w-full max-w-md" role="region" aria-labelledby="report-inline-title">
-      <form method="POST" action="?/report" class="contents">
+      <form method="POST" autocomplete="off" action={asOpened("?/report")} class="contents">
         <Card.Header>
           <Card.Title id="report-inline-title">Report {name}</Card.Title>
           <Card.Description
@@ -127,7 +137,7 @@
         </Card.Header>
         <Card.Content class="flex flex-col gap-4">{@render reportFields("report-inline")}</Card.Content>
         <Card.Footer class="flex flex-wrap gap-2">
-          <Button type="submit">Send report</Button>
+          {#if !reportRefused}<Button type="submit">Send report</Button>{/if}
           <Button href={withoutConfirm(page.url)} variant="outline">Cancel</Button>
         </Card.Footer>
       </form>
@@ -139,7 +149,8 @@
   <Dialog.Content class="sm:max-w-md" onCloseAutoFocus={reportFocus.restore}>
     <form
       method="POST"
-      action="?/report"
+      autocomplete="off"
+      action={asOpened("?/report")}
       class="flex flex-col gap-4"
       use:enhance={({ cancel }) => {
         if (sending) return cancel();
@@ -162,7 +173,7 @@
         <Dialog.Close>
           {#snippet child({ props })}<Button {...props} type="button" variant="outline">Cancel</Button>{/snippet}
         </Dialog.Close>
-        <Button type="submit" aria-disabled={sending}>Send report</Button>
+        {#if !reportRefused}<Button type="submit" aria-disabled={sending}>Send report</Button>{/if}
       </Dialog.Footer>
     </form>
   </Dialog.Content>

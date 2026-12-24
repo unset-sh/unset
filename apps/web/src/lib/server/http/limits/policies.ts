@@ -29,6 +29,18 @@ export const policies = definePolicies({
     { capacity: 120, refillPerSec: 2, scope: "ip" },
     { capacity: 3_000, refillPerSec: 50, scope: "global" },
   ],
+  // The agent calls that look an agent up by the address it names (authorize, token, revoke), which anyone may send. The
+  // authorization server fetches at most 120 such addresses a minute for everybody, made-up ones too, so one address
+  // gets 20 at once and 20 a minute of the three together. Members of one hosted agent share its address.
+  agentClients: [
+    { capacity: 20, refillPerSec: 20 / 60, scope: "ip" },
+    { capacity: 3_000, refillPerSec: 50, scope: "global" },
+  ],
+  // What a space host tells of its members' spaces (agents/lane.ts). One address speaks for every member of that host and
+  // sends each change once, so one refused here is not heard of until the daily sweep: 600 at once and 50 a second. Web
+  // cannot tell a host's word from a stranger's, so its own ceiling is as wide as the pages', and the narrow one is in
+  // the API, behind the token (apps/api/src/shared/ingestion/notice-limit.ts).
+  spaceNotices: [{ capacity: 600, refillPerSec: 50, scope: "ip" }, SITE_CEILING],
   login: [{ capacity: 10, refillPerSec: 10 / 60, scope: "ip" }],
   // "Sign in again" (routes/login/again): a signed-in member starts a new authorization at their account's server. The
   // page limits, and 5 at once and 10 an hour for one member; the session names them, so no sign-in key is needed.
@@ -49,9 +61,17 @@ export const policies = definePolicies({
   // Founding a community makes a group and a did:plc on the host, which limits founding per address, and every
   // founding reaches it from unset's one address: 5 at once and 5 a day for one member, so one cannot spend it for all.
   communities: [PAGE_IP, SITE_CEILING, { capacity: 5, refillPerSec: 5 / 86_400, scope: "did" }],
-  // A report a signed-out visitor sends (routes/report), which unset files with its moderators in its own name: 5 at once
+  // Asking to join a community with its form, and changing a community's settings: each as many as founding, counted
+  // apart, so neither spends a member's foundings nor the other.
+  communityJoins: [PAGE_IP, SITE_CEILING, { capacity: 5, refillPerSec: 5 / 86_400, scope: "did" }],
+  communitySettings: [PAGE_IP, SITE_CEILING, { capacity: 5, refillPerSec: 5 / 86_400, scope: "did" }],
+  // A report from the form anyone can use (routes/report): the page limits, and for a member, whose report goes through
+  // their own server, 30 at once and 30 a minute, in their own bucket so it never spends their saves.
+  report: [PAGE_IP, SITE_CEILING, { capacity: 30, refillPerSec: 30 / 60, scope: "did" }],
+  // Beside that, a report a signed-out visitor sends, which unset files with its moderators in its own name: 5 at once
   // and 10 an hour for one address, and 60 at once and one every 10 s for the whole site, so a flood never buries
-  // Ozone's queue. In socket mode the edge holds the per-address part (deploy/environments/staging/traefik/web.yaml).
+  // Ozone's queue. A member's report never counts here, so visitors cannot use it up for them. In socket mode the edge
+  // holds the per-address part (deploy/environments/staging/traefik/web.yaml).
   visitorReport: [
     { capacity: 5, refillPerSec: 10 / 3600, scope: "ip" },
     { capacity: 60, refillPerSec: 1 / 10, scope: "global" },
@@ -70,6 +90,13 @@ export const policies = definePolicies({
     PAGE_IP,
     { capacity: 300, refillPerSec: 5, scope: "global" },
     { capacity: 20, refillPerSec: 20 / 60, scope: "did" },
+  ],
+  // What those searches ask upstream, each worth the sources it asks (MAX_SEARCH_SOURCES at most): 120 at once and 120 a
+  // minute for one member, which is 20 searches of the web's six usual sources or 10 of twelve. The site's 30 a second
+  // stay under Smokescreen's 50 requests a second (deploy/services/smokescreen), as some sources take two.
+  searchSources: [
+    { capacity: 300, refillPerSec: 30, scope: "global" },
+    { capacity: 120, refillPerSec: 120 / 60, scope: "did" },
   ],
 });
 

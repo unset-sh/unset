@@ -1,23 +1,31 @@
 // The account routes' answers: the data export's body and each route's refusals.
 import { t } from "elysia";
-import { Problem } from "../../server/http/problem.ts";
-import { closed } from "../../server/http/schema.ts";
+import { Problem } from "../../shared/http/problem.ts";
+import { closed } from "../../shared/http/schema.ts";
 
 /**
- * No session (401); the origin gate, a denial, a session older than a day, or no passkey confirmed in the last five
- * minutes (403); no decision, records on the member's PDS that could not all be deleted, or an erasure that did
- * not finish (503), each of which may be tried again.
+ * No session (401); the origin gate, a denial, a session older than a day, no passkey confirmed in the last five
+ * minutes, or a PDS that does not let this sign-in delete the records there (403); no decision, records on the member's PDS that could not all be deleted, or an erasure that did
+ * not finish (503); each but a deletion that is not as the caller said (409) of which may be tried again.
  */
 export const DeleteRefused = {
-  401: Problem(401, ["no_session"]),
-  403: Problem(403, ["untrusted_origin", "forbidden", "sign_in_again", "passkey_required", "deletion_waiting"]),
+  401: Problem(401, ["no_session", "session_ended"]),
+  403: Problem(403, [
+    "untrusted_origin",
+    "forbidden",
+    "sign_in_again",
+    "passkey_required",
+    "deletion_waiting",
+    "records_refused",
+  ]),
+  409: Problem(409, ["deletion_changed"]),
   503: Problem(503, ["authorization_unavailable", "failed", "records_failed"]),
 } as const;
 
 const date = t.String({ format: "date-time" });
 const maybe = t.Nullable;
 
-/** Everything unset.sh keeps about the caller (domains/account/export.ts); never a token, secret or key. */
+/** Everything unset.sh keeps about the caller (modules/account/export.ts); never a token, secret or key. */
 export const ExportBody = closed({
   account: closed({
     did: t.String(),
@@ -50,6 +58,8 @@ export const ExportBody = closed({
       seenAt: maybe(date),
     }),
   ),
+  notificationEvents: t.Array(closed({ reason: t.String(), handledAt: date })),
+  notificationSettings: t.Array(closed({ sender: t.String(), show: t.Boolean(), badge: t.Boolean() })),
   searchAndAi: maybe(
     closed({
       searchEngines: t.Boolean(),
@@ -62,6 +72,7 @@ export const ExportBody = closed({
   newMemberLimits: maybe(closed({ state: t.String(), liftsAt: date })),
   chat: maybe(closed({ state: t.String(), setup: t.String(), historyDeletedAt: maybe(date), keyResetAt: maybe(date) })),
   communities: t.Array(closed({ group: t.String(), since: date })),
+  removals: t.Array(closed({ ended: t.String(), with: t.String(), askedAt: date })),
   plugins: t.Array(
     closed({
       name: t.String(),
@@ -111,17 +122,19 @@ export const ExportRefused = {
 } as const;
 
 const DeletionTimes = {
+  id: t.String(),
   requestedAt: date,
   deletableFrom: date,
   expiresAt: date,
 };
 
-/** A pending deletion request's times. */
+/** A pending deletion request: its id, which a cancel names, and its times. */
 export const DeletionRequestBody = closed(DeletionTimes);
 
-/** The caller's pending request, if any, how long a new one would wait and stay usable, and what deletion removes. */
+/** The caller's pending request, if any, their deletion that has begun and is not over, how long a new one would wait and stay usable, and what deletion removes. */
 export const DeletionStateBody = closed({
   request: maybe(closed(DeletionTimes)),
+  begun: maybe(closed({ at: date, signInUntil: maybe(date) })),
   waitS: t.Integer({ minimum: 1 }),
   windowS: t.Integer({ minimum: 1 }),
   deleted: t.Array(t.String()),
@@ -143,5 +156,6 @@ export const DeletionCancelRefused = {
   401: Problem(401, ["no_session"]),
   403: Problem(403, ["untrusted_origin", "forbidden"]),
   404: Problem(404, ["not_found"]),
+  409: Problem(409, ["deletion_begun"]),
   503: Problem(503, ["authorization_unavailable"]),
 } as const;

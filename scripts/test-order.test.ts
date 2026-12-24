@@ -19,12 +19,14 @@ test("bun test runs in random order from the root", () => {
 });
 
 test("a workspace script that runs bun test from its own folder asks for random order", () => {
-  const fixed = workspaces.flatMap((folder) =>
-    scriptsOf(folder)
-      .filter(([, command]) => /\bbun test\b/.test(command) && !command.includes("--randomize"))
-      .map(([name]) => `${folder} ${name}`),
+  const runsBunTest = (command: string) => /\bbun test\b/.test(command);
+  const inFixedOrder = (command: string) => runsBunTest(command) && !command.includes("--randomize");
+  const scripts = workspaces.flatMap((folder) =>
+    scriptsOf(folder).map(([name, command]) => ({ name: `${folder} ${name}`, command })),
   );
-  expect(fixed).toEqual([]);
+  expect(scripts.some(({ command }) => runsBunTest(command))).toBe(true);
+  expect(scripts.filter(({ command }) => inFixedOrder(command)).map(({ name }) => name)).toEqual([]);
+  expect(["bun test src", "bun test --randomize src", "vitest run"].filter(inFixedOrder)).toEqual(["bun test src"]);
 });
 
 test("a workspace that runs Vitest shuffles its tests", () => {

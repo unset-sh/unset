@@ -8,8 +8,8 @@ import { bucketKey, pseudonymOf, type RateLimiter, type RateSubject, type RateVe
 /** One shared bucket: `capacity` at once, refilled at `refillPerSec`, under a key that names no one. */
 export type SharedBucket = Readonly<{ key: string; capacity: number; refillPerSec: number }>;
 
-/** The store every copy of web shares. `take` takes one token from each bucket, or none when any is empty, and rejects when it cannot answer. */
-export type SharedBuckets = { take(buckets: readonly SharedBucket[]): Promise<RateVerdict> };
+/** The store every copy of web shares. `take` takes `cost` tokens, or answers how long until there are as many; it rejects when it cannot answer. */
+export type SharedBuckets = { take(bucket: SharedBucket, cost: number): Promise<RateVerdict> };
 
 export type LimiterOptions = {
   /** The whole table in process memory: the limit while the store is down, and every limit when there is none. */
@@ -34,9 +34,23 @@ export function ceilingsOf(table: PolicyTable): PolicyTable {
   return definePolicies(Object.fromEntries(kept));
 }
 
+/**
+ * A request counts against one shared bucket: its address or sign-in key, or its member. The store takes from one at a
+ * time, so a policy that names two for the same request is a mistake and stops the start.
+ */
+function requireOneShared(table: PolicyTable): void {
+  for (const [name, policy] of Object.entries(table)) {
+    const members = policy.filter((entry) => entry.scope === "did").length;
+    const visitors = policy.filter((entry) => entry.scope === "ip" || entry.scope === "client").length;
+    if (members > 1 || visitors > 1)
+      throw new Error(`rate-limit policy ${name} has two shared buckets for one request`);
+  }
+}
+
 /** The limiter the gate uses: the process's own without a store; with one, every copy derives the same daily salt from the shared key. */
 export function createLimiter(table: PolicyTable, options: LimiterOptions) {
   const policies = definePolicies(table);
+  requireOneShared(policies);
   const withCeilings = ceilingsOf(policies);
   const now = options.now ?? Date.now;
   let day = Number.NaN;
@@ -51,33 +65,35 @@ export function createLimiter(table: PolicyTable, options: LimiterOptions) {
     return salt;
   };
 
-  function sharedBuckets(policy: PolicyName, subject: RateSubject, key: Uint8Array): SharedBucket[] {
+  /** The shared bucket this request counts against, or none when the policy has no entry for its subject. */
+  function sharedBucket(policy: PolicyName, subject: RateSubject, key: Uint8Array): SharedBucket | undefined {
     const daySalt = saltFor(key);
-    return (policies[policy] ?? []).flatMap((entry, i) => {
-      if (entry.scope === "global") return [];
+    for (const [i, entry] of (policies[policy] ?? []).entries()) {
+      if (entry.scope === "global") continue;
       const found = bucketKey(`rl:${policy}#${i}:`, entry, subject, (text) => pseudonymOf(daySalt, text));
-      return found ? [{ key: found.key, capacity: found.capacity, refillPerSec: entry.refillPerSec }] : [];
-    });
+      if (found) return { key: found.key, capacity: found.capacity, refillPerSec: entry.refillPerSec };
+    }
+    return undefined;
   }
 
-  const ceilings = (policy: PolicyName, subject: RateSubject): RateVerdict =>
-    Object.hasOwn(withCeilings, policy) ? options.ceilings.consume(policy, subject) : { ok: true };
+  const ceilings = (policy: PolicyName, subject: RateSubject, cost: number): RateVerdict =>
+    Object.hasOwn(withCeilings, policy) ? options.ceilings.consume(policy, subject, cost) : { ok: true };
 
   return {
-    /** One request by `subject` under `policy`. An unknown policy name is a bug and throws. */
-    async consume(policy: PolicyName, subject: RateSubject): Promise<RateVerdict> {
+    /** One request by `subject` under `policy`, worth `cost` tokens. An unknown policy name is a bug and throws. */
+    async consume(policy: PolicyName, subject: RateSubject, cost = 1): Promise<RateVerdict> {
       if (!Object.hasOwn(policies, policy)) throw new Error(`unknown rate-limit policy: ${policy}`);
       const { shared } = options;
-      if (shared === undefined) return options.local.consume(policy, subject);
-      const buckets = sharedBuckets(policy, subject, shared.key);
+      if (shared === undefined) return options.local.consume(policy, subject, cost);
+      const bucket = sharedBucket(policy, subject, shared.key);
       let verdict: RateVerdict;
       try {
-        verdict = buckets.length === 0 ? { ok: true } : await shared.buckets.take(buckets);
+        verdict = bucket === undefined ? { ok: true } : await shared.buckets.take(bucket, cost);
       } catch {
         options.onSharedDown();
-        return options.local.consume(policy, subject);
+        return options.local.consume(policy, subject, cost);
       }
-      return verdict.ok ? ceilings(policy, subject) : verdict;
+      return verdict.ok ? ceilings(policy, subject, cost) : verdict;
     },
     /** Sweeps the process's own buckets; the store expires its own. */
     sweep(): void {

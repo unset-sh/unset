@@ -111,7 +111,7 @@ describe("request body caps", () => {
 
   test("caps.blob_upload: uploadBlob alone carries 5 MiB; any other atproto call keeps 1 MiB", async () => {
     expect(atprotoBlobUpload).toEqual({ name: "atproto-upload", kind: "public", requestBytes: 5 * MiB });
-    const fetch = libraryFetch(guardOn(https.port), new URL("https://plc.directory/"));
+    const fetch = libraryFetch(guardOn(https.port));
     const post = async (path: string, bytes: number, method = "POST") => {
       try {
         const res = await fetch(`https://bsky.social${path}`, { method, body: new Uint8Array(bytes) });
@@ -128,8 +128,8 @@ describe("request body caps", () => {
     expect(await post(`/x${UPLOAD}`, MiB + 1)).toBe("egress.too_large");
   });
 
-  test("caps.space_blob: only the key copy's getBlob answers up to 5 MiB; a picture's and any other keep 1 MiB", async () => {
-    const fetch = libraryFetch(guardOn(https.port), new URL("https://plc.directory/"));
+  test("caps.space_blob: a getBlob answers up to the largest picture, the key copy's up to 5 MiB, and any other keeps 1 MiB", async () => {
+    const fetch = libraryFetch(guardOn(https.port));
     const get = async (path: string, bytes: number, keyCopy = false) => {
       try {
         const headers = keyCopy ? { [KEY_COPY_READ]: "1" } : undefined;
@@ -142,9 +142,14 @@ describe("request body caps", () => {
     const BLOB = "/xrpc/com.atproto.space.getBlob";
     expect(await get(BLOB, 5 * MiB, true)).toBe("read");
     expect(await get(BLOB, 5 * MiB + 1, true)).toBe("egress.too_large");
-    expect(await get(BLOB, MiB)).toBe("read");
-    expect(await get(BLOB, MiB + 1)).toBe("egress.too_large");
-    expect(await get("/xrpc/com.atproto.space.getRecord", MiB + 1, true)).toBe("egress.too_large");
+    // 1,500,000 bytes, and 16 KiB for what a server's compression may add to it.
+    expect(await get(BLOB, 1_500_000 + 16 * 1024)).toBe("read");
+    expect(await get(BLOB, 1_500_000 + 16 * 1024 + 1)).toBe("egress.too_large");
+    for (const other of ["space.getRecord", "space.listRecords", "repo.getRecord", "sync.getBlob"])
+      for (const keyCopy of [false, true])
+        expect(await get(`/xrpc/com.atproto.${other}`, MiB + 1, keyCopy)).toBe("egress.too_large");
+    expect(await get(`${BLOB}/extra`, MiB + 1)).toBe("egress.too_large");
+    expect(await get(`/x${BLOB}`, MiB + 1)).toBe("egress.too_large");
     expect(seenKeyCopyHeader).toBe(false);
   });
 

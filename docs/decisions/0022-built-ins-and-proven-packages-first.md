@@ -1,6 +1,6 @@
 # 0022. Built-ins and proven packages come before our own code
 
-Status: proposed. Date: 2026-12-15.
+Status: proposed. Date: 2026-12-15, corrected 2026-12-23.
 
 ## Context
 
@@ -46,8 +46,19 @@ than the problem needs, or when the code is unset's own product logic. The autho
 candidates were checked and why each did not fit. An exception that will last, or that others will copy, gets its own
 record.
 
-The SSRF guard is such an exception. No proven guard works with Bun's fetch, so the guard stays ours and Ky sits on
-top of it.
+Three such exceptions stand. The SSRF guard stays ours, because no proven guard works with Bun's fetch: every call to an
+outside address goes through one guarded fetch, with no HTTP client on top. The structured JSON logger in
+`packages/server-kit` stays ours too, because deciding which events and fields are safe to log is unset's own rule.
+
+The third ends once it can. A small client of ours (`apps/api/src/libs/tap/consume.ts`) reads public records from Tap in
+place of the official `@atproto/tap`, until that one passes two cases. Version 0.4.29 fails both:
+
+1. Tap sends a change of an account's status with an empty handle when it does not know the handle. The client must
+   confirm it or hand it to us. The official one can do neither, so Tap holds back every later change of that account.
+2. The client must connect again after Tap closes the connection in the ordinary way, or answers 401 or 503. The
+   official one stops for good.
+
+We try each new version against both, and take it when it passes.
 
 ## Consequences
 
@@ -70,20 +81,27 @@ A package adopted under this rule is abandoned, or costs more work than the code
 
 ## Examples
 
-Choices made on 2026-12-15 that already follow this order:
+Choices that follow this order (2026-12-15, corrected 2026-12-23). A row can be a target:
+[what binds today](../current-status.md#rules-that-are-changing) says when each one lands.
 
 | Need                          | Choice                           | Step                  |
 | ----------------------------- | -------------------------------- | --------------------- |
 | Small helpers                 | Built-ins first, then es-toolkit | 1, then 2             |
-| HTTP client                   | Ky, on top of our guarded fetch  | 2                     |
+| HTTP client                   | Bun's fetch behind our guard     | 1                     |
+| Ordinary Valkey access        | Bun's built-in Redis client      | 1                     |
+| Background jobs               | BullMQ (ioredis only for it)     | 2                     |
 | JWTs and keys                 | jose                             | 2                     |
 | atproto handle and DID lookup | @atproto-labs/identity-resolver  | 2                     |
-| atproto repo sync             | @atproto/tap                     | 2                     |
-| Logging                       | Pino                             | 2                     |
+| Public records from Tap       | Our own small client, for now    | 3, recorded exception |
+| Logging                       | server-kit's structured logger   | 3, recorded exception |
 | SSRF guard                    | Our own                          | 3, recorded exception |
+
+Ky and Hatchet are options in the [toolbox](../toolbox.md), not choices: nothing needs them today.
 
 ## Sources
 
+- [Bun's Redis client](https://bun.com/docs/runtime/redis) and
+  [BullMQ connections](https://docs.bullmq.io/guide/connections)
 - Repo template and folder rules: `docs/decisions/template.md` and `docs/decisions/README.md`
 - Release-age check: `bunfig.toml` and `scripts/release-age.ts`
 - [SvelteKit configuration: csp](https://svelte.dev/docs/kit/configuration#csp)

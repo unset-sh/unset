@@ -1,53 +1,33 @@
-import { isRedirect } from "@sveltejs/kit";
-import { beforeEach, expect, test, vi } from "vitest";
-import { bookmarkAction, cardBookmarksOf } from "./bookmarks.ts";
+import { expect, test, vi } from "vitest";
+import { pageBookmarksOf } from "./bookmarks.ts";
 
-const accounts = vi.hoisted(() => ({ addBookmark: vi.fn(), removeBookmark: vi.fn(), bookmarks: vi.fn() }));
+const accounts = vi.hoisted(() => ({ bookmarks: vi.fn() }));
 vi.mock("#lib/server/compose.ts", () => ({ services: () => ({ accounts }) }));
 
-const SUBJECT = "at://did:plc:bbbbbbbbbbbbbbbbbbbbbbbb/sh.unset.actor.page/self";
-const event = (body: Record<string, string>, member?: { did: string; token: string }) =>
-  ({
-    request: new Request("https://unset.test/@bea", { method: "POST", body: new URLSearchParams(body) }),
-    locals: { member, deadline: AbortSignal.timeout(5000) },
-    cookies: { delete: () => undefined, set: () => undefined },
-  }) as never;
-const MEMBER = { did: "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa", token: "t" };
+const OWNER = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb";
+const VIEWER = { did: "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa", token: "t" } as Parameters<typeof pageBookmarksOf>[0];
+const PAGE = `at://${OWNER}/sh.unset.actor.page/self`;
+const CARD = `at://${OWNER}/sh.unset.card/3lzy2ji4nxx2k`;
+const SHARED = `at:space/${OWNER}/sh.unset.space.friends/self/${OWNER}/sh.unset.card/3lzy2ji4nxx2m`;
+const entry = (key: string, subject: string) => ({ key, subject, records: [{ key, version: `v${key}` }] });
+const read = (subjects: readonly string[], key: string | null = null, viewer = VIEWER) =>
+  pageBookmarksOf(viewer, OWNER, subjects, key, AbortSignal.timeout(5000));
 
-beforeEach(() => {
-  accounts.addBookmark.mockReset();
-  accounts.removeBookmark.mockReset();
-});
-
-test("a signed-out visitor is sent to sign in and nothing is saved", async () => {
-  const thrown = await bookmarkAction(event({ subject: SUBJECT })).catch((cause: unknown) => cause);
-  expect(isRedirect(thrown) && thrown.location).toMatch(/^\/login/);
-  expect(accounts.addBookmark).not.toHaveBeenCalled();
-});
-
-test("saves without a key, removes with one, and passes a refusal on", async () => {
-  accounts.addBookmark.mockResolvedValue({ ok: true, key: "k".repeat(32) });
-  expect(await bookmarkAction(event({ subject: SUBJECT }, MEMBER))).toEqual({
-    kind: "bookmark",
-    subject: SUBJECT,
-    bookmarked: "k".repeat(32),
+test("one read says whether the page and each of its cards is saved, and names nothing the page does not show", async () => {
+  accounts.bookmarks.mockResolvedValueOnce({ ok: true, bookmarks: [entry("p", PAGE), entry("s", SHARED)] });
+  const found = await read([PAGE, CARD]);
+  expect(found?.states).toEqual({
+    [PAGE]: { saved: true, key: expect.any(String) as string, records: [{ key: "p", version: "vp" }] },
+    [CARD]: { saved: false, key: expect.any(String) as string, records: [] },
   });
-  accounts.removeBookmark.mockResolvedValue({ ok: true });
-  expect(await bookmarkAction(event({ subject: SUBJECT, key: "k".repeat(32) }, MEMBER))).toEqual({
-    kind: "bookmark",
-    subject: SUBJECT,
-    bookmarked: "",
-  });
-  accounts.addBookmark.mockResolvedValue({ ok: false, code: "bookmarks.full" });
-  expect(await bookmarkAction(event({ subject: SUBJECT }, MEMBER))).toMatchObject({ status: 409 });
+  expect(JSON.stringify(found)).not.toContain("at:space/");
+  expect(accounts.bookmarks).toHaveBeenCalledTimes(1);
 });
 
-test("the cards saved from a page come back by card key, and none signed out or on failure", async () => {
-  accounts.bookmarks.mockResolvedValue({ ok: true, bookmarks: [{ rkey: "3lzy", key: "k".repeat(32) }] });
-  const owner = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb";
-  expect(await cardBookmarksOf(MEMBER as never, owner, AbortSignal.timeout(5000))).toEqual({ "3lzy": "k".repeat(32) });
-  expect(accounts.bookmarks).toHaveBeenCalledWith("t", { owner }, expect.anything());
-  expect(await cardBookmarksOf(undefined, owner, AbortSignal.timeout(5000))).toBeNull();
-  accounts.bookmarks.mockRejectedValue(new Error("down"));
-  expect(await cardBookmarksOf(MEMBER as never, owner, AbortSignal.timeout(5000))).toBeNull();
+test("bookmarks that cannot be read, and a visitor's, show no buttons", async () => {
+  accounts.bookmarks.mockResolvedValueOnce({ ok: false, code: "bookmarks.unavailable" });
+  expect(await read([PAGE])).toBeNull();
+  accounts.bookmarks.mockRejectedValueOnce(new Error("away"));
+  expect(await read([PAGE])).toBeNull();
+  expect(await read([PAGE], null, undefined)).toEqual(null);
 });

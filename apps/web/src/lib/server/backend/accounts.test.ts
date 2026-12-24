@@ -4,8 +4,9 @@
 import type { treaty } from "@elysia/eden";
 import { describe, expect, test } from "vitest";
 import { AppError } from "../../errors/index.ts";
-import { createBackendAccounts } from "./accounts.ts";
-import type { App } from "@unset-sh/api/app";
+import { type Accounts, createBackendAccounts } from "./accounts.ts";
+import type { ServerApp } from "./client.ts";
+import { unreachable } from "./accounts-test-fixtures.ts";
 
 const NONCE = `${"A".repeat(42)}Q`;
 const TOKEN = "s".repeat(32);
@@ -13,12 +14,14 @@ const EXPIRES_AT = new Date(Date.now() + 3 * 86_400_000).toISOString();
 
 /** True only for `any`: the server's type must never degrade to it here, or Eden checks nothing. */
 type IsAny<T> = 0 extends 1 & T ? true : false;
-type Api = ReturnType<typeof treaty<App>>;
+type Api = ReturnType<typeof treaty<ServerApp>>;
 const typed: [
   IsAny<Api>,
   IsAny<Api["me"]["profile"]["get"]>,
   IsAny<Awaited<ReturnType<Api["me"]["profile"]["get"]>>["data"]>,
-] = [false, false, false];
+  IsAny<Extract<Awaited<ReturnType<Accounts["profile"]>>, { ok: true }>["profile"]>,
+  IsAny<Parameters<Accounts["editProfile"]>[1]>,
+] = [false, false, false, false, false];
 
 type Seen = { url: string; method: string; headers: Headers; body: unknown; signal: AbortSignal | null | undefined };
 
@@ -97,7 +100,7 @@ describe("backend accounts", () => {
   });
 
   test("the_api_type_is_not_any", () => {
-    expect(typed).toEqual([false, false, false]);
+    expect(typed).toEqual([false, false, false, false, false]);
   });
 
   test("start_sends_the_handle_and_nonce_and_returns_the_url", async () => {
@@ -123,6 +126,7 @@ describe("backend accounts", () => {
       [503, "identity_unavailable", "login.identity_unavailable"],
       [503, "pds_unreachable", "login.pds_unreachable"],
       [502, "failed", "login.failed"],
+      [400, "already_signed_in", "login.already_signed_in"],
     ] as const) {
       const { accounts } = over(status, problem(status, code));
       expect(await accounts.startSignIn("alice.example.com", NONCE, deadline())).toEqual({ ok: false, code: expected });
@@ -135,7 +139,7 @@ describe("backend accounts", () => {
       await accounts.completeSignIn(
         "code=c&state=s&iss=x",
         NONCE,
-        { userAgent: "Firefox/140.0", address: null },
+        { userAgent: "Firefox/140.0", address: null, held: null },
         deadline(),
       ),
     ).toEqual({
@@ -151,12 +155,15 @@ describe("backend accounts", () => {
       [400, "expired", "login.expired"],
       [400, "state_mismatch", "login.state_mismatch"],
       [400, "account_mismatch", "login.account_mismatch"],
+      [400, "other_account", "login.other_account"],
       [400, "scope_missing", "login.scope_insufficient"],
       [503, "pds_unreachable", "login.pds_unreachable"],
       [502, "failed", "login.failed"],
     ] as const) {
       const refused = over(status, problem(status, code)).accounts;
-      expect(await refused.completeSignIn("code=c", NONCE, { userAgent: null, address: null }, deadline())).toEqual({
+      expect(
+        await refused.completeSignIn("code=c", NONCE, { userAgent: null, address: null, held: null }, deadline()),
+      ).toEqual({
         ok: false,
         code: expected,
       });
@@ -167,12 +174,14 @@ describe("backend accounts", () => {
     for (const token of ["", "é", "a b", "a\r\nb", "a\n", "a\r", "a\u2028", "a;b", "a=b", "=", "a".repeat(1025)]) {
       const { accounts } = over(200, { sessionToken: token, expiresAt: EXPIRES_AT });
       await expect(
-        accounts.completeSignIn("code=c", NONCE, { userAgent: null, address: null }, deadline()),
+        accounts.completeSignIn("code=c", NONCE, { userAgent: null, address: null, held: null }, deadline()),
       ).rejects.toThrow("service.unavailable");
     }
     for (const token of ["opaque-token._~+/==", "/".repeat(1024)]) {
       const { accounts } = over(200, { sessionToken: token, expiresAt: EXPIRES_AT });
-      expect(await accounts.completeSignIn("code=c", NONCE, { userAgent: null, address: null }, deadline())).toEqual({
+      expect(
+        await accounts.completeSignIn("code=c", NONCE, { userAgent: null, address: null, held: null }, deadline()),
+      ).toEqual({
         ok: true,
         token,
         expiresAt: EXPIRES_AT,
@@ -194,10 +203,10 @@ describe("backend accounts", () => {
     ]) {
       const callback = over(200, { sessionToken: TOKEN, expiresAt }).accounts;
       await expect(
-        callback.completeSignIn("code=c", NONCE, { userAgent: null, address: null }, deadline()),
+        callback.completeSignIn("code=c", NONCE, { userAgent: null, address: null, held: null }, deadline()),
       ).rejects.toThrow("service.unavailable");
       const current = over(200, { did: "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa", expiresAt, email: "confirmed" }).accounts;
-      await expect(current.memberOf(TOKEN, deadline())).rejects.toThrow("service.unavailable");
+      await expect(current.memberOf(TOKEN, null, deadline())).rejects.toThrow("service.unavailable");
     }
   });
 
@@ -232,13 +241,28 @@ describe("backend accounts", () => {
       [403, "passkey_required", "security.passkey_required"],
       [403, "sign_in_again", "plugins.sign_in_again"],
       [409, "author_changed", "plugins.author_changed"],
+      [409, "switched_off", "plugins.switched_off"],
+      [409, "removal_unfinished", "plugins.removal_unfinished"],
     ] as const) {
       const refused = over(status, problem(status, code)).accounts;
-      expect(await refused.installPlugin(TOKEN, "hello", [], "did:web:unset.sh", deadline())).toEqual({
+      expect(await refused.installPlugin(TOKEN, "hello", [], "did:web:unset.sh", {}, deadline())).toEqual({
         ok: false,
         code: expected,
       });
     }
+  });
+
+  test("options_are_saved_to_the_installation_they_were_read_from", async () => {
+    const saved = over(204);
+    expect(await saved.accounts.savePluginSettings(TOKEN, "hello", "7", { digest: true }, deadline())).toEqual({
+      ok: true,
+    });
+    expect(saved.seen[0]?.body).toEqual({ version: "7", values: { digest: true } });
+    const refused = over(409, problem(409, "installation_changed")).accounts;
+    expect(await refused.savePluginSettings(TOKEN, "hello", "7", {}, deadline())).toEqual({
+      ok: false,
+      code: "plugins.settings_changed",
+    });
   });
 
   test("chat_history_is_deleted_and_each_refusal_maps", async () => {
@@ -301,14 +325,34 @@ describe("backend accounts", () => {
 
   test("delete_account_sends_the_session_and_maps_every_refusal", async () => {
     const deleted = over(204);
-    expect(await deleted.accounts.deleteAccount(TOKEN, deadline(), false)).toEqual({ ok: true });
+    expect(await deleted.accounts.deleteAccount(TOKEN, deadline())).toEqual({
+      ok: true,
+      finished: true,
+      recordsLeft: false,
+    });
+    expect(await over(202).accounts.deleteAccount(TOKEN, deadline())).toEqual({
+      ok: true,
+      finished: false,
+      recordsLeft: false,
+    });
+    for (const [status, finished] of [
+      [200, true],
+      [202, false],
+    ] as const) {
+      const { accounts } = over(status, { finished, recordsLeft: true });
+      expect(await accounts.deleteAccount(TOKEN, deadline(), { records: "delete" })).toEqual({
+        ok: true,
+        finished,
+        recordsLeft: true,
+      });
+    }
     expect([deleted.seen[0]?.method, deleted.seen[0]?.url, deleted.seen[0]?.headers.get("authorization")]).toEqual([
       "DELETE",
       "http://backend.internal:3000/me/account",
       `Bearer ${TOKEN}`,
     ]);
     const withRecords = over(204);
-    await withRecords.accounts.deleteAccount(TOKEN, deadline(), true);
+    await withRecords.accounts.deleteAccount(TOKEN, deadline(), { records: "delete" });
     expect(withRecords.seen[0]?.url).toBe("http://backend.internal:3000/me/account?records=delete");
     for (const [status, code, expected] of [
       [403, "sign_in_again", "account.sign_in_again"],
@@ -317,21 +361,23 @@ describe("backend accounts", () => {
       [503, "authorization_unavailable", "account.unavailable"],
       [503, "failed", "account.delete_failed"],
       [503, "records_failed", "account.records_failed"],
+      [403, "records_refused", "account.records_refused"],
+      [409, "deletion_changed", "account.deletion_changed"],
       [422, "invalid_request", "account.unavailable"],
     ] as const) {
       const refused = over(status, problem(status, code)).accounts;
-      expect(await refused.deleteAccount(TOKEN, deadline(), false)).toEqual({ ok: false, code: expected });
+      expect(await refused.deleteAccount(TOKEN, deadline())).toEqual({ ok: false, code: expected });
     }
-    expect(await over(401, problem(401, "no_session")).accounts.deleteAccount(TOKEN, deadline(), false)).toEqual({
+    expect(await over(401, problem(401, "no_session")).accounts.deleteAccount(TOKEN, deadline())).toEqual({
       ok: false,
       code: "login.session_ended",
       sessionEnded: true,
     });
     // A code outside the route's contract, or no answer at all, is unavailable.
-    await expect(
-      over(403, problem(403, "untrusted_origin")).accounts.deleteAccount(TOKEN, deadline(), false),
-    ).rejects.toThrow("service.unavailable");
-    await expect(over(500).accounts.deleteAccount(TOKEN, deadline(), false)).rejects.toThrow("service.unavailable");
+    await expect(over(403, problem(403, "untrusted_origin")).accounts.deleteAccount(TOKEN, deadline())).rejects.toThrow(
+      "service.unavailable",
+    );
+    await expect(over(500).accounts.deleteAccount(TOKEN, deadline())).rejects.toThrow("service.unavailable");
   });
 
   test("notifications_reads_the_inbox_and_marks_and_dismisses_by_id", async () => {
@@ -343,11 +389,20 @@ describe("backend accounts", () => {
       sentAt: "2026-11-28T06:30:25.000Z",
       seen: false,
     };
-    const listed = over(200, { data: [entry], count: 1, cursor: entry.id });
+    // Whom an entry is about has to reach the page: it opens and matches entries by these.
+    const about = { ...entry, plugin: null, place: null };
+    const friend = {
+      ...about,
+      reason: "friend_request",
+      topic: "ada.example.com",
+      member: `did:plc:${"a".repeat(24)}`,
+    };
+    const joined = { ...about, reason: "community_accepted", topic: "riders", community: `did:plc:${"c".repeat(24)}` };
+    const listed = over(200, { data: [entry, friend, joined], count: 1, cursor: entry.id });
     const signal = deadline();
     expect(await listed.accounts.notifications(TOKEN, signal, 5)).toEqual({
       ok: true,
-      list: { entries: [entry], count: 1, more: true },
+      list: { entries: [entry, friend, joined], count: 1, more: true, heldBack: false },
     });
     expect([listed.seen[0]?.method, listed.seen[0]?.url, listed.seen[0]?.headers.get("authorization")]).toEqual([
       "GET",
@@ -358,7 +413,7 @@ describe("backend accounts", () => {
     expect(listed.seen[0]?.signal).toBe(signal);
     expect(await over(200, { data: [], count: 0 }).accounts.notifications(TOKEN, deadline(), 50)).toEqual({
       ok: true,
-      list: { entries: [], count: 0, more: false },
+      list: { entries: [], count: 0, more: false, heldBack: false },
     });
     const calls = [
       [
@@ -392,24 +447,24 @@ describe("backend accounts", () => {
   });
 
   test.each([
-    ["list", (a: ReturnType<typeof createBackendAccounts>, signal: AbortSignal) => a.notifications(TOKEN, signal, 5)],
+    ["list", (a: Accounts, signal: AbortSignal) => a.notifications(TOKEN, signal, 5)],
     [
       "seen",
-      (a: ReturnType<typeof createBackendAccounts>, signal: AbortSignal) =>
+      (a: Accounts, signal: AbortSignal) =>
         a.markNotificationsSeen(TOKEN, signal, "00000000-0000-4000-8000-000000000001"),
     ],
     [
       "dismissals_by_id",
-      (a: ReturnType<typeof createBackendAccounts>, signal: AbortSignal) =>
+      (a: Accounts, signal: AbortSignal) =>
         a.dismissNotifications(TOKEN, signal, ["00000000-0000-4000-8000-000000000001"]),
     ],
     [
       "dismissals_up_to",
-      (a: ReturnType<typeof createBackendAccounts>, signal: AbortSignal) =>
+      (a: Accounts, signal: AbortSignal) =>
         a.dismissNotificationsUpTo(TOKEN, signal, "00000000-0000-4000-8000-000000000001"),
     ],
   ] as const)("notification_%s_transport_failure_is_unavailable", async (_operation, run) => {
-    const fetcher = Object.assign(async () => Promise.reject(new TypeError("synthetic backend unavailable")), {
+    const fetcher = Object.assign(async () => Promise.reject(unreachable()), {
       preconnect: fetch.preconnect,
     });
     const accounts = createBackendAccounts({ url: "http://backend.internal:3000", fetcher });
@@ -564,7 +619,7 @@ describe("backend accounts", () => {
   test("calls_for_a_member_send_the_token_as_a_bearer_and_no_cookie", async () => {
     const session = { did: "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa", expiresAt: EXPIRES_AT, email: "unconfirmed" };
     const { accounts, seen } = over(200, session);
-    expect(await accounts.memberOf(TOKEN, deadline())).toEqual(session);
+    expect(await accounts.memberOf(TOKEN, null, deadline())).toEqual(session);
     expect(seen[0]?.url).toBe("http://backend.internal:3000/me/session");
     expect(seen[0]?.headers.get("authorization")).toBe(`Bearer ${TOKEN}`);
     expect(seen[0]?.headers.has("cookie")).toBe(false);
@@ -573,16 +628,18 @@ describe("backend accounts", () => {
   test("member_of_carries_the_email_status_and_refuses_one_outside_the_contract", async () => {
     const did = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
     for (const email of ["confirmed", "unconfirmed", "unknown"]) {
-      expect(await over(200, { did, expiresAt: EXPIRES_AT, email }).accounts.memberOf(TOKEN, deadline())).toEqual({
-        did,
-        expiresAt: EXPIRES_AT,
-        email,
-      });
+      expect(await over(200, { did, expiresAt: EXPIRES_AT, email }).accounts.memberOf(TOKEN, null, deadline())).toEqual(
+        {
+          did,
+          expiresAt: EXPIRES_AT,
+          email,
+        },
+      );
     }
     // An older backend without the field, or a value it does not declare: unavailable, never a guess.
     for (const email of [undefined, "verified", true]) {
       await expect(
-        over(200, { did, expiresAt: EXPIRES_AT, email }).accounts.memberOf(TOKEN, deadline()),
+        over(200, { did, expiresAt: EXPIRES_AT, email }).accounts.memberOf(TOKEN, null, deadline()),
       ).rejects.toThrow("service.unavailable");
     }
   });
@@ -616,16 +673,16 @@ describe("backend accounts", () => {
   });
 
   test("member_of_is_null_for_no_session_and_throws_when_backend_cannot_say", async () => {
-    expect(await over(401, problem(401, "no_session")).accounts.memberOf(TOKEN, deadline())).toBeNull();
-    await expect(over(500, problem(500, "failed")).accounts.memberOf(TOKEN, deadline())).rejects.toThrow(
+    expect(await over(401, problem(401, "no_session")).accounts.memberOf(TOKEN, null, deadline())).toBeNull();
+    await expect(over(500, problem(500, "failed")).accounts.memberOf(TOKEN, null, deadline())).rejects.toThrow(
       "service.unavailable",
     );
   });
 
   test("sign_out_tells_ended_from_failed", async () => {
-    expect(await over(204).accounts.signOut(TOKEN, deadline())).toBe("ok");
-    expect(await over(401, problem(401, "no_session")).accounts.signOut(TOKEN, deadline())).toBe("ended");
-    expect(await over(503, problem(503, "failed")).accounts.signOut(TOKEN, deadline())).toEqual({
+    expect(await over(204).accounts.signOut(TOKEN, null, deadline())).toBe("ok");
+    expect(await over(401, problem(401, "no_session")).accounts.signOut(TOKEN, null, deadline())).toBe("ended");
+    expect(await over(503, problem(503, "failed")).accounts.signOut(TOKEN, null, deadline())).toEqual({
       ok: false,
       code: "logout.failed",
     });
@@ -639,7 +696,7 @@ describe("backend accounts", () => {
   test("profile_refusals_say_when_the_session_is_gone", async () => {
     for (const [status, code, expected] of [
       [401, "no_session", { ok: false, code: "login.session_ended", sessionEnded: true }],
-      [401, "session_ended", { ok: false, code: "login.session_ended", sessionEnded: true }],
+      [401, "session_ended", { ok: false, code: "login.reconnect" }],
       [403, "scope_missing", { ok: false, code: "login.scope_insufficient" }],
       [403, "forbidden", { ok: false, code: "profile.forbidden" }],
       [502, "failed", { ok: false, code: "profile.pds_unavailable" }],
@@ -653,7 +710,7 @@ describe("backend accounts", () => {
   test("edit_profile_sends_a_patch_and_maps_each_refusal", async () => {
     const profile = { did: "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa", displayName: "Alice", description: "Designer" };
     const { accounts, seen } = over(200, profile);
-    const edit = { displayName: "Alice", description: "Designer" };
+    const edit = { displayName: "Alice", description: "Designer", cid: "cid" };
     expect(await accounts.editProfile(TOKEN, edit, deadline())).toEqual({ ok: true, profile });
     expect(seen[0]).toMatchObject({ method: "PATCH", body: edit });
     for (const [status, code, expected] of [
@@ -665,7 +722,7 @@ describe("backend accounts", () => {
       [503, "authorization_unavailable", "service.unavailable"],
     ] as const) {
       const refused = over(status, problem(status, code)).accounts;
-      expect(await refused.editProfile(TOKEN, { displayName: "Alice" }, deadline())).toEqual({
+      expect(await refused.editProfile(TOKEN, { displayName: "Alice", cid: "" }, deadline())).toEqual({
         ok: false,
         code: expected,
       });
@@ -674,13 +731,13 @@ describe("backend accounts", () => {
 
   test("a_refused_field_is_named_only_when_it_is_one_the_profile_has", async () => {
     const named = (field: unknown) => over(400, { ...problem(400, "text_too_long"), field }).accounts;
-    expect(await named("description").editProfile(TOKEN, { description: "x" }, deadline())).toEqual({
+    expect(await named("description").editProfile(TOKEN, { description: "x", cid: "" }, deadline())).toEqual({
       ok: false,
       code: "profile.too_long",
       field: "description",
     });
     for (const field of ["handle", "__proto__", 7]) {
-      expect(await named(field).editProfile(TOKEN, { description: "x" }, deadline())).toEqual({
+      expect(await named(field).editProfile(TOKEN, { description: "x", cid: "" }, deadline())).toEqual({
         ok: false,
         code: "profile.too_long",
       });
@@ -699,7 +756,7 @@ describe("backend accounts", () => {
     });
     expect(seen[0]).toMatchObject({ method: "PATCH", body: { visibility: "owner-only" } });
     for (const [status, code, expected] of [
-      [401, "session_ended", { ok: false, code: "login.session_ended", sessionEnded: true }],
+      [401, "session_ended", { ok: false, code: "login.reconnect" }],
       [409, "conflict", { ok: false, code: "privacy.conflict" }],
       [503, "authorization_unavailable", { ok: false, code: "privacy.unavailable" }],
       [503, "pds_unreachable", { ok: false, code: "privacy.unavailable" }],
@@ -725,13 +782,13 @@ describe("backend accounts", () => {
   test("a_backend_that_does_not_answer_is_unavailable_with_its_cause_unsent", async () => {
     const down = createBackendAccounts({
       url: "http://backend.internal:3000",
-      fetcher: (async () => Promise.reject(new TypeError("connect ECONNREFUSED"))) as unknown as typeof fetch,
+      fetcher: (async () => Promise.reject(unreachable())) as unknown as typeof fetch,
     });
     const refused = down.startSignIn("alice.example.com", NONCE, deadline());
     await expect(refused).rejects.toThrow(AppError);
     await expect(refused).rejects.toThrow("service.unavailable");
-    await expect(down.memberOf(TOKEN, deadline())).rejects.toThrow("service.unavailable");
-    expect(await down.signOut(TOKEN, deadline())).toEqual({ ok: false, code: "logout.failed" });
+    await expect(down.memberOf(TOKEN, null, deadline())).rejects.toThrow("service.unavailable");
+    await expect(down.signOut(TOKEN, null, deadline())).rejects.toThrow("service.unavailable");
   });
 
   test("malformed_json_is_unavailable_without_exposing_the_parser_error", async () => {
@@ -762,6 +819,46 @@ describe("backend accounts", () => {
     expect(received).toBe(signal);
   });
 
+  test("a_success_without_the_answer_it_promises_is_unavailable", async () => {
+    for (const body of [undefined, null, "a page of a proxy"]) {
+      const { accounts } = over(body === undefined ? 204 : 200, body);
+      await expect(accounts.profile(TOKEN, deadline())).rejects.toMatchObject({ code: "service.unavailable" });
+      await expect(accounts.passkeys(TOKEN, deadline())).rejects.toMatchObject({ code: "service.unavailable" });
+      await expect(accounts.listedMembers("search-engines", deadline())).rejects.toMatchObject({
+        code: "service.unavailable",
+      });
+    }
+  });
+
+  test.each([
+    ["read", "service.unavailable", (a: Accounts, signal: AbortSignal) => a.profile(TOKEN, signal)],
+    [
+      "write",
+      "http.outcome_unknown",
+      (a: Accounts, signal: AbortSignal) => a.addBookmark(TOKEN, { subject: "at://did:plc:a/b/c", key: "k" }, signal),
+    ],
+  ] as const)("a_%s_left_while_backend_is_silent_stops_once_and_has_no_known_outcome", async (_kind, code, run) => {
+    const leaving = new AbortController();
+    const asked: string[] = [];
+    let stopped = 0;
+    const fetcher = Object.assign(
+      (_input: RequestInfo | URL, init?: RequestInit) =>
+        new Promise<Response>((_answer, lost) => {
+          asked.push(init?.method ?? "GET");
+          init?.signal?.addEventListener("abort", () => {
+            stopped += 1;
+            lost(init.signal?.reason as Error);
+          });
+          leaving.abort();
+        }),
+      { preconnect: fetch.preconnect },
+    );
+    const outcome = run(createBackendAccounts({ url: "http://backend.internal:3000", fetcher }), leaving.signal);
+    // Thrown, never a refusal: a refusal says the write did not happen, and nobody knows that here.
+    await expect(outcome).rejects.toMatchObject({ code });
+    expect({ asked: asked.length, stopped }).toEqual({ asked: 1, stopped: 1 });
+  });
+
   test("eden_and_raw_upload_share_the_supplied_tls_and_keep_their_request_options", async () => {
     const tls = { cert: "synthetic-cert", key: "synthetic-key", ca: "synthetic-ca" };
     const draft = { id: "0b9c4f9e-3a52-4d8e-9a7f-1c2d3e4f5a6b", width: 2560, height: 1440 };
@@ -786,7 +883,7 @@ describe("backend accounts", () => {
     const notificationSignal = deadline();
     expect(await accounts.notifications(TOKEN, notificationSignal, 5)).toEqual({
       ok: true,
-      list: { entries: [], count: 0, more: false },
+      list: { entries: [], count: 0, more: false, heldBack: false },
     });
     const bytes = new Blob([new Uint8Array([0xff, 0xd8, 0xff, 0xe0])], { type: "image/jpeg" });
     const uploadSignal = deadline();
@@ -831,7 +928,7 @@ describe("backend accounts", () => {
   test("each_picture_refusal_is_mapped_and_an_answer_outside_the_contract_is_unavailable", async () => {
     for (const [status, code, mapped] of [
       [401, "no_session", { ok: false, code: "login.session_ended", sessionEnded: true }],
-      [401, "session_ended", { ok: false, code: "login.session_ended", sessionEnded: true }],
+      [401, "session_ended", { ok: false, code: "login.reconnect" }],
       [403, "forbidden", { ok: false, code: "picture.forbidden" }],
       [403, "uploads_off", { ok: false, code: "picture.off" }],
       [413, "too_large", { ok: false, code: "picture.too_large" }],

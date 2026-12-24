@@ -27,7 +27,7 @@ for Ansible, OpenTofu, Podman and service-specific gaps; installed guidance does
 
 - Keep reusable definitions in `services/<group>/compose.yaml`, selection/wiring in `environments/<env>/` (an `include` per group plus that environment's override file), and any adopted runtime-specific file beside its group. The [deployment README](README.md) says what each folder is and how to add a service. Preserve reviewed provenance for copies from the old deployment repository.
 - Root `compose.yaml` supplies disposable test dependencies. It is separate from deployed environments.
-- Docker is current local/test runtime; checked-in staging also uses Docker Engine/Compose. Podman remains the intended direction, with Compose `include` (which the environments use under Docker) unverified. Quadlet, Ansible and OpenTofu are not implemented here; before adopting one, read "Adopting Podman, Quadlet, Ansible or OpenTofu" in the [deployment README](README.md).
+- Docker is current local/test runtime; checked-in staging also uses Docker Engine/Compose. A K3s staging for the refactor is being built beside it, and production moves to K3s later ([0016](../docs/decisions/0016-outside-services-one-folder-each.md)); Compose stays supported until its replacement has passed. Podman, Quadlet, Ansible and OpenTofu are not implemented here; the private infrastructure repositories make and set up the K3s machines with the last two. Before adopting one, read "Adopting Podman, Quadlet, Ansible or OpenTofu" in the [deployment README](README.md).
 
 ## Operations and trust
 

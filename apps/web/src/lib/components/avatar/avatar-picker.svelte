@@ -2,10 +2,12 @@
   Change the member's avatar: Choose picture opens a dialog with a round live preview, moved by dragging or the arrow
   keys and zoomed by a slider. Save cuts the square in the browser (crop.ts cropFile), sends it as a picture draft
   (POST /me/images) and sets it as the avatar (POST /me/avatar); the old avatar stays until a save succeeds. Needs script.
+  A profile, or community, changed elsewhere since the page read it (`version`) is shown first, and only the next save changes it.
   Given `picture` (a library image's URL), it opens the editor on that picture instead of a file. Given `community` (its
-  handle and name), it changes that community's avatar (POST /communities/<handle>/avatar) instead of the member's.
+  DID, handle and name), it changes that community's avatar (POST /communities/<handle>/avatar) instead of the member's.
 -->
 <script lang="ts">
+  import { asOpened } from "#lib/shell/opened-for.ts";
   import { tick } from "svelte";
   import type { Attachment } from "svelte/attachments";
   import { refreshAll } from "$app/navigation";
@@ -20,13 +22,23 @@
   /** `chosen`: whether a picture of its own is the avatar now, so going back is offered. */
   let {
     chosen,
+    version,
     picture,
     community,
-  }: { chosen: boolean; picture?: string; community?: { readonly handle: string; readonly name: string } } = $props();
+  }: {
+    chosen: boolean;
+    /**
+     * The version this page shows of the record holding the avatar, the member's profile or the community's about;
+     * absent when it could not be read.
+     */
+    version?: string | undefined;
+    picture?: string;
+    community?: { readonly did: string; readonly handle: string; readonly name: string };
+  } = $props();
   const endpoint = $derived(
     community === undefined
       ? resolve("/(app)/me/avatar")
-      : resolve("/(app)/communities/[actor=actor]/avatar", { actor: community.handle }),
+      : `${resolve("/(app)/communities/[actor=actor]/avatar", { actor: community.handle })}?community=${community.did}`,
   );
   const whose = $derived(community === undefined ? "your" : `${community.name}'s`);
 
@@ -48,12 +60,15 @@
   /** The picture being edited, its size, a small copy to draw, and the square chosen on it. */
   let editing = $state<{ file: File; pixels: Pixels; preview: ImageBitmap } | null>(null);
   let crop = $state<Crop | undefined>(undefined);
+  /** The version the picture being edited is chosen over: the page's when editing starts, or once it showed a conflict. */
+  let over: string | undefined;
   const zoom = $derived(editing === null || crop === undefined ? 1 : zoomOf(crop, editing.pixels));
 
-  async function choose(draft: string | null): Promise<boolean> {
+  async function choose(draft: string | null, cid: string | undefined): Promise<boolean> {
     const body = new FormData();
     if (draft !== null) body.append("draft", draft);
-    const response = await fetch(endpoint, { method: "POST", body, redirect: "manual" }).catch(() => null);
+    if (cid !== undefined) body.append("cid", cid);
+    const response = await fetch(asOpened(endpoint), { method: "POST", body, redirect: "manual" }).catch(() => null);
     if (response?.status === 204) {
       status =
         community === undefined
@@ -73,6 +88,16 @@
         : response.type === "opaqueredirect"
           ? "login.session_ended"
           : (await response.text().catch(() => "")).trim();
+    if (code === "profile.conflict") {
+      await refreshAll();
+      status =
+        community === undefined
+          ? "Your profile changed somewhere else, so your avatar was not saved. This page shows your profile as it is now. Try again to change your avatar."
+          : `${community.name} changed somewhere else, so its avatar was not saved. This page shows it as it is now. Try again to change its avatar.`;
+      await tick();
+      over = version;
+      return false;
+    }
     status = messageOf(isErrorCode(code) ? code : "picture.unavailable");
     return false;
   }
@@ -81,12 +106,14 @@
   async function picked() {
     const file = input?.files?.[0];
     if (input !== undefined) input.value = "";
+    if (editing === null) over = version;
     if (file !== undefined) await edit(file);
   }
 
   /** Opens the editor on the library picture `picture` names, fetched as the WebP file it is. */
   async function fetched() {
     if (picture === undefined) return;
+    over = version;
     status = "Opening the picture…";
     const response = await fetch(picture).catch(() => null);
     const blob = response?.ok === true ? await response.blob().catch(() => null) : null;
@@ -231,9 +258,9 @@
       return;
     }
     status = `Saving ${whose} avatar…`;
-    const uploaded = await uploadPicture(square, resolve("/(app)/me/images"));
+    const uploaded = await uploadPicture(square, asOpened(resolve("/(app)/me/images")));
     if (!uploaded.ok) status = uploaded.message;
-    else if (await choose(uploaded.draft)) {
+    else if (await choose(uploaded.draft, over)) {
       stop();
       await tick();
       chooser?.focus();
@@ -244,7 +271,7 @@
   async function reset() {
     busy = true;
     try {
-      await choose(null);
+      await choose(null, version);
     } finally {
       busy = false;
     }

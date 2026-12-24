@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { TOKEN, deadline, over, problem, respondWith } from "./accounts-test-fixtures.ts";
+import { TOKEN, deadline, over, problem, respondWith, unreachable } from "./accounts-test-fixtures.ts";
 
 const DID = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb";
 const DRAFT = "0193b2a8-0000-7000-8000-000000000001";
@@ -57,7 +57,7 @@ describe("backend profile characterization", () => {
       ),
     ).toEqual({ ok: false, code: "privacy.unavailable" });
     const failed = respondWith(() => {
-      throw new TypeError("synthetic backend unavailable");
+      throw unreachable();
     }).accounts;
     await expect(failed.preferences(TOKEN, deadline())).rejects.toThrow("service.unavailable");
     await expect(failed.setPreferences(TOKEN, { publicFollows: true }, deadline())).rejects.toThrow(
@@ -74,16 +74,19 @@ describe("backend profile characterization", () => {
     expect(seen[0]?.signal).toBe(signal);
   });
 
-  test("setStyle sends only the edited field and keeps the saved look", async () => {
+  test("setStyle sends only the edited field, over the version it was chosen on, and keeps the saved look", async () => {
     const { accounts, seen } = over(200, STYLE);
-    expect(await accounts.setStyle(TOKEN, { accent: "blue" }, deadline())).toEqual({ ok: true, style: STYLE });
+    expect(await accounts.setStyle(TOKEN, { accent: "blue", cid: "cid" }, deadline())).toEqual({
+      ok: true,
+      style: STYLE,
+    });
     expect(seen[0]).toMatchObject({ url: "http://backend.internal:3000/me/style", method: "PATCH" });
-    expect(seen[0]?.body).toEqual({ accent: "blue" });
+    expect(seen[0]?.body).toEqual({ accent: "blue", cid: "cid" });
   });
 
   test("style refusals map to codes a page can show", async () => {
     for (const [status, code, expected] of [
-      [401, "session_ended", "login.session_ended"],
+      [401, "session_ended", "login.reconnect"],
       [403, "scope_missing", "style.sign_in_again"],
       [403, "forbidden", "profile.forbidden"],
       [409, "conflict", "style.conflict"],
@@ -94,13 +97,13 @@ describe("backend profile characterization", () => {
     ] as const) {
       const refused = await over(status, problem(status, code)).accounts.setStyle(
         TOKEN,
-        { accent: "blue" },
+        { accent: "blue", cid: "cid" },
         deadline(),
       );
       expect(refused).toMatchObject({ ok: false, code: expected });
     }
     const failed = respondWith(() => {
-      throw new TypeError("synthetic backend unavailable");
+      throw unreachable();
     }).accounts;
     await expect(failed.style(TOKEN, deadline())).rejects.toThrow("service.unavailable");
   });
@@ -153,14 +156,23 @@ describe("backend profile characterization", () => {
     }
   });
 
+  test("a level saved with its audience copies late keeps saying so", async () => {
+    const saved = over(200, { visibility: "public", late: true });
+    expect(await saved.accounts.setVisibility(TOKEN, "public", deadline())).toEqual({
+      ok: true,
+      visibility: "public",
+      late: true,
+    });
+  });
+
   test("editProfile preserves an avatar draft and explicit removal", async () => {
     for (const avatar of [DRAFT, null]) {
       const profile = { did: DID };
       const { accounts, seen } = over(200, profile);
       const signal = deadline();
-      expect(await accounts.editProfile(TOKEN, { avatar }, signal)).toEqual({ ok: true, profile });
+      expect(await accounts.editProfile(TOKEN, { avatar, cid: "cid" }, signal)).toEqual({ ok: true, profile });
       expect(seen[0]).toMatchObject({ url: "http://backend.internal:3000/me/profile", method: "PATCH" });
-      expect(seen[0]?.body).toEqual({ avatar });
+      expect(seen[0]?.body).toEqual({ avatar, cid: "cid" });
       expect(seen[0]?.headers.get("authorization")).toBe(`Bearer ${TOKEN}`);
       expect(seen[0]?.headers.has("cookie")).toBe(false);
       expect(seen[0]?.signal).toBe(signal);
@@ -173,7 +185,10 @@ describe("backend profile characterization", () => {
       { code: "image_too_large", expected: "picture.too_large" },
     ]) {
       const { accounts } = over(400, { ...problem(400, code), field: "avatar" });
-      expect(await accounts.editProfile(TOKEN, { avatar: DRAFT }, deadline())).toEqual({ ok: false, code: expected });
+      expect(await accounts.editProfile(TOKEN, { avatar: DRAFT, cid: "" }, deadline())).toEqual({
+        ok: false,
+        code: expected,
+      });
     }
   });
 
@@ -194,10 +209,12 @@ describe("backend profile characterization", () => {
 
   test("profile reads, mutations and public listings throw on failed fetches", async () => {
     const { accounts } = respondWith(() => {
-      throw new TypeError("synthetic backend unavailable");
+      throw unreachable();
     });
     await expect(accounts.profile(TOKEN, deadline())).rejects.toThrow("service.unavailable");
-    await expect(accounts.editProfile(TOKEN, { avatar: null }, deadline())).rejects.toThrow("service.unavailable");
+    await expect(accounts.editProfile(TOKEN, { avatar: null, cid: "" }, deadline())).rejects.toThrow(
+      "service.unavailable",
+    );
     await expect(accounts.listedMembers("ai-search", deadline())).rejects.toThrow("service.unavailable");
   });
 });

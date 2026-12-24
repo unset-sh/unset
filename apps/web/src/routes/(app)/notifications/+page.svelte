@@ -1,9 +1,10 @@
 <!--
-  The notifications page. Rows and filters are links, so both work with no script. Pending follow and friend requests
+  The notifications page. Rows and filters are links, so both work with no script. Pending friend requests
   are rows too, answered in their detail. Unread is what was new when this visit opened the page; its link carries
   when the oldest was sent (`u`), so a reload or a dismissal keeps listing them.
 -->
 <script lang="ts">
+  import { asOpened } from "#lib/shell/opened-for.ts";
   import OfficialBadge from "#lib/profile/official-badge.svelte";
   import NewMemberTag from "#lib/profile/new-member-tag.svelte";
   import { untrack } from "svelte";
@@ -12,7 +13,7 @@
   import { page } from "$app/state";
   import ConfirmAction from "#lib/components/confirm/confirm-action.svelte";
   import { confirmHref } from "#lib/components/confirm/confirm-href.ts";
-  import { hasName, profileName } from "#lib/profile/path.ts";
+  import { actorName, hasName, profilePath } from "#lib/profile/path.ts";
   import { staticRoute } from "#lib/static-route.ts";
   import { Icon } from "@unset-sh/ui/components/icon/index.js";
   import * as Alert from "@unset-sh/ui/components/ui/alert/index.js";
@@ -64,14 +65,10 @@
     requests: requests.length,
   });
   const chosen = $derived(inbox?.entries.find((entry) => entry.id === data.chosen) ?? null);
-  /** The notification each kind of pending request comes with, so its detail can lead to the answer. */
-  const REQUEST_REASONS = { follow: "follow_request", friend: "friend_request" } as const;
   const chosenRequest = $derived(requests.find((request) => `${request.kind}:${request.did}` === data.request) ?? null);
   const open = $derived(chosen !== null || chosenRequest !== null);
   // A failed answer to the request on screen is shown beside it, not again at the top.
-  const answerFailed = $derived(
-    !!form && "did" in form && "kind" in form && form.did === chosenRequest?.did && form.kind === chosenRequest?.kind,
-  );
+  const answerFailed = $derived(!!form && "did" in form && form.did === chosenRequest?.did);
   const newest = $derived(entries[0]);
   let now = $state(Date.now());
   $effect(() => {
@@ -79,14 +76,21 @@
     return () => clearInterval(tick);
   });
 
-  const REQUESTS_PROBLEM = "Your follow and friend requests couldn't be loaded";
+  const STILL_TELLING = "We're still telling your data server.";
+  const STILL_FRIENDS = "Declining a request doesn't end a friendship, so nothing was changed.";
+  const REQUESTS_PROBLEM = "Your friend requests couldn't be loaded";
 
-  /** The query of a link that keeps the filter (and selection mode) and adds `extra`: "f=unread&n=…". */
+  /** Whether requests are left that this part of the inbox does not list. */
+  const moreRequests = $derived((data.nextPart ?? null) !== null);
+  const NO_REQUESTS = $derived(moreRequests ? "No requests found so far" : "No pending requests");
+
+  /** The query of a link that keeps the filter (selection mode, part of the inbox) and adds `extra`: "f=unread&n=…". */
   const queryOf = (extra: Record<string, string>, keep = true) => {
     const kept: Record<string, string> = {
       ...(since !== null ? { u: since } : {}),
       ...(keep && filter !== "all" ? { f: filter } : {}),
       ...(keep && data.selecting ? { select: "1" } : {}),
+      ...(keep && data.part ? { more: data.part } : {}),
       ...extra,
     };
     const query = Object.entries(kept)
@@ -97,8 +101,6 @@
 
   /** Where a dismissal returns: this filter, and for Unread, the visit's start. */
   const returnQuery = $derived(queryOf(filter === "all" ? {} : { f: filter }, false));
-
-  const nameOf = (request: { did: string; displayName?: string; handle?: string }) => profileName(request);
 
   /** An answer is on its way: the buttons say so to a screen reader. */
   let answering = $state(false);
@@ -167,9 +169,16 @@
 <!-- Without script the answer reloads the page, where the request is no longer listed: the outcome shows here. -->
 {#if form && "answered" in form && form.answered && chosenRequest === null}
   <Alert.Root class="mb-4" role="status">
-    <Alert.Description
-      >{form.answered.approved ? "Request accepted." : "Request declined. They aren't told."}</Alert.Description
-    >
+    <Alert.Description>
+      {#if "friends" in form.answered}
+        You are friends already. {STILL_FRIENDS}
+        {@render endFriendship(form.answered.did)}
+      {:else}
+        {form.answered.approved
+          ? "Request accepted."
+          : `Request declined. They aren't told.${form.answered.waiting ? ` ${STILL_TELLING}` : ""}`}
+      {/if}
+    </Alert.Description>
   </Alert.Root>
 {/if}
 
@@ -182,14 +191,26 @@
   />
 {/if}
 
+{#if inbox?.heldBack}
+  <Alert.Root class="mb-4" role="status">
+    <Alert.Title>Some notifications are waiting</Alert.Title>
+    <Alert.Description>
+      <p>We couldn't read which senders you hide, so we're holding the rest back. Security notices always show.</p>
+      <a href={resolve("/(app)/settings/notifications")} class="underline underline-offset-4"
+        >Check notification settings</a
+      >
+    </Alert.Description>
+  </Alert.Root>
+{/if}
+
 {#if inbox === null && listedRequests.length === 0}
   {#if filter === "requests" && data.requests !== null}
-    <p class="text-sm text-muted-foreground">No pending requests.</p>
+    <p class="text-sm text-muted-foreground">{NO_REQUESTS}.</p>
   {/if}
 {:else if shown.length === 0 && listedRequests.length === 0}
   {#if filter === "unread"}
     <section class="max-w-md rounded-lg border p-5">
-      <h2 class="text-lg font-medium">You’re all caught up</h2>
+      <h2 class="text-lg font-medium">{inbox?.heldBack ? "Nothing to list yet" : "You’re all caught up"}</h2>
       <p class="mt-2 text-sm text-muted-foreground">
         No unread notifications. You can still find read notifications in All.
       </p>
@@ -201,7 +222,7 @@
     <LoadProblem title={REQUESTS_PROBLEM} />
   {:else if filter === "requests"}
     <section class="max-w-md rounded-lg border p-5">
-      <h2 class="text-lg font-medium">No pending requests</h2>
+      <h2 class="text-lg font-medium">{NO_REQUESTS}</h2>
       <p class="mt-2 text-sm text-muted-foreground">
         When someone asks to follow you or to be friends, you answer them here.
       </p>
@@ -224,7 +245,7 @@
     </section>
   {:else}
     <section class="max-w-md rounded-lg border p-5">
-      <h2 class="text-lg font-medium">No notifications yet</h2>
+      <h2 class="text-lg font-medium">{inbox?.heldBack ? "Nothing to list yet" : "No notifications yet"}</h2>
       <p class="mt-2 text-sm text-muted-foreground">
         Friend requests, answers to yours and account alerts show up here.
       </p>
@@ -240,7 +261,8 @@
       {/if}
       <form
         method="POST"
-        action="?/dismissSelected&{returnQuery}"
+        autocomplete="off"
+        action={asOpened(`?/dismissSelected&${returnQuery}`)}
         class="flex flex-col gap-2"
         onchange={(event) => (selected = event.currentTarget.querySelectorAll("input[name=id]:checked").length)}
       >
@@ -256,22 +278,16 @@
               >
                 <Icon name="tabler:users-plus" size={20} class="mt-0.5 shrink-0" />
                 <span class="min-w-0">
-                  <span class="block truncate font-medium"
-                    ><span dir="auto">{nameOf(request)}</span><OfficialBadge did={request.did} /><NewMemberTag
+                  <span class="block font-medium [overflow-wrap:anywhere]"
+                    ><span dir="auto">{actorName(request)}</span><OfficialBadge did={request.did} /><NewMemberTag
                       show={request.newMember === true}
                     />
-                    {request.kind === "follow" ? "wants to follow you" : "wants to be friends"}</span
+                    wants to be friends</span
                   >
                   <span class="block text-xs text-muted-foreground"
                     >{#if request.handle && hasName(request)}@{request.handle} ·
-                    {/if}{request.kind === "follow" ? "Follow request" : "Friend request"} · {agoText(
-                      request.createdAt,
-                      now,
-                    )}</span
+                    {/if}Friend request · {agoText(request.createdAt, now)}</span
                   >
-                  {#if request.description}
-                    <span class="mt-0.5 block truncate text-sm text-muted-foreground">{request.description}</span>
-                  {/if}
                 </span>
               </a>
             </li>
@@ -291,7 +307,7 @@
               >
                 <Icon name={entry.icon} size={20} class="mt-0.5 shrink-0" />
                 <span class="min-w-0">
-                  <span class="block truncate {entry.seen ? '' : 'font-medium'}">{entry.title}</span>
+                  <span class="block [overflow-wrap:anywhere] {entry.seen ? '' : 'font-medium'}">{entry.title}</span>
                   <span class="block text-xs text-muted-foreground">
                     {#if !entry.seen}<span class="text-foreground">Unread</span> ·{/if}
                     <time datetime={entry.sentAt} title={timeText(entry.sentAt)}>{agoText(entry.sentAt, now)}</time>
@@ -346,13 +362,22 @@
   </div>
 {/if}
 
+{#if moreRequests && !open && (filter === "all" || filter === "requests" || filter === "people")}
+  <p class="mt-4 text-sm text-muted-foreground">
+    Your inbox is long, so its requests are read a part at a time.
+    <a data-role="text-link" href={resolve(`/(app)/notifications?${queryOf({ more: data.nextPart ?? "" })}`)}
+      >Show more requests</a
+    >
+  </p>
+{/if}
+
 {#if newest !== undefined}
   <ConfirmAction
     bind:this={dismissAll}
     key="dismiss-all"
-    action="?/dismissAll&{returnQuery}"
+    action={asOpened(`?/dismissAll&${returnQuery}`)}
     title="Dismiss all notifications?"
-    description="This permanently removes all notifications, including older ones not shown. It cannot be undone. Pending friend requests are not answered by dismissal."
+    description="This permanently removes all notifications, including older ones not shown. It cannot be undone. Security notices stay in your other browsers. Pending friend requests are not answered by dismissal."
     confirmLabel="Dismiss all"
     cancelLabel="Keep notifications"
   >
@@ -369,12 +394,15 @@
 {#snippet detail(entry: NotificationView)}
   {@render back()}
   <h2 id="notification-detail-title" class="flex items-center gap-2 text-xl font-medium">
-    <Icon name={entry.icon} size={20} />{entry.title}
+    <Icon name={entry.icon} size={20} class="shrink-0" /><span class="min-w-0 [overflow-wrap:anywhere]"
+      >{entry.title}</span
+    >
   </h2>
-  <time class="text-sm text-muted-foreground" datetime={entry.sentAt} title={timeText(entry.sentAt)}
-    >{agoText(entry.sentAt, now)}</time
-  >
-  <p class="mt-3 text-sm">{entry.body}</p>
+  <p class="text-sm [overflow-wrap:anywhere] text-muted-foreground">
+    {#if entry.handle !== undefined}@{entry.handle} ·{/if}
+    <time datetime={entry.sentAt} title={timeText(entry.sentAt)}>{agoText(entry.sentAt, now)}</time>
+  </p>
+  <p class="mt-3 text-sm [overflow-wrap:anywhere]">{entry.body}</p>
   <div class="mt-4 flex flex-wrap items-center gap-2">
     {#if entry.plugin !== undefined}
       <Button
@@ -399,81 +427,92 @@
     {:else if entry.href !== "/(app)/notifications"}
       <Button href={resolve(...staticRoute(entry.href))} size="sm">{entry.action}</Button>
     {:else}
-      {@const pending = requests.filter((request) => REQUEST_REASONS[request.kind] === entry.reason)}
+      {@const pending = entry.reason === "friend_request" ? requests : []}
       {@const only = pending.length === 1 ? pending[0] : undefined}
       {#if pending.length > 0}
         <Button
           href={resolve(
-            `/(app)/notifications?${queryOf(only ? { r: `${only.kind}:${only.did}` } : { f: "requests" }, false)}`,
+            `/(app)/notifications?${queryOf({ ...(only ? { r: `${only.kind}:${only.did}` } : { f: "requests" }), ...(data.part ? { more: data.part } : {}) }, false)}`,
           )}
           size="sm">{entry.action}</Button
         >
-      {:else if entry.reason === "follow_request" || entry.reason === "friend_request"}
+      {:else if entry.reason === "friend_request"}
         <p class="text-sm text-muted-foreground">This request has been answered or withdrawn.</p>
       {/if}
     {/if}
-    <form method="POST" action="?/dismiss&{returnQuery}">
-      <input type="hidden" name="id" value={entry.id} />
-      <Button type="submit" variant="ghost" size="sm">Dismiss notification</Button>
-    </form>
+    {#if entry.own}
+      <p class="text-sm text-muted-foreground">
+        This was asked for in this browser, so it can't be dismissed here. It goes after 30 days.
+      </p>
+    {:else}
+      <form method="POST" autocomplete="off" action={asOpened(`?/dismiss&${returnQuery}`)}>
+        <input type="hidden" name="id" value={entry.id} />
+        <Button type="submit" variant="ghost" size="sm">Dismiss notification</Button>
+      </form>
+    {/if}
   </div>
 {/snippet}
 
+<!-- Leads to the question on their profile, which asks before it ends anything, with or without script. -->
+{#snippet endFriendship(actor: string)}
+  <a data-role="text-link" href="{resolve('/(app)/@[actor=actor]', { actor })}?confirm=unfriend">End the friendship</a>
+{/snippet}
+
 {#snippet requestDetail(request: NonNullable<typeof chosenRequest>)}
-  {@const name = nameOf(request)}
-  {@const answered =
-    form && "answered" in form && form.answered?.did === request.did && form.answered.kind === request.kind
-      ? form.answered
-      : null}
+  {@const name = actorName(request)}
+  {@const answered = form && "answered" in form && form.answered?.did === request.did ? form.answered : null}
   {@render back()}
-  <p class="font-mono text-xs tracking-wider text-muted-foreground uppercase">
-    {request.kind === "follow" ? "Follow request" : "Friend request"}
-  </p>
+  <p class="font-mono text-xs tracking-wider text-muted-foreground uppercase">Friend request</p>
   <div class="mt-3 flex items-center gap-3">
-    <MemberAvatar did={request.did} size={40} avatar={request.avatar ?? null} />
+    <MemberAvatar did={request.did} size={40} avatar={null} />
     <h2 id="notification-detail-title" class="text-xl font-medium [overflow-wrap:anywhere]">
       <span dir="auto">{name}</span><OfficialBadge did={request.did} size={20} /><NewMemberTag
         show={request.newMember === true}
       />
-      {request.kind === "follow" ? "wants to follow you" : "wants to be friends"}
+      wants to be friends
     </h2>
   </div>
   <p class="mt-2 text-sm text-muted-foreground">
     {#if request.handle && hasName(request)}@{request.handle} ·{/if}
     <time datetime={request.createdAt} title={timeText(request.createdAt)}>{agoText(request.createdAt, now)}</time>
   </p>
-  {#if request.description}<p dir="auto" class="mt-3">{request.description}</p>{/if}
-  <a class="mt-3 inline-block text-sm" href={resolve("/(app)/@[actor=actor]", { actor: request.handle ?? request.did })}
-    >View page →</a
+  <a
+    data-role="text-link"
+    class="mt-3 inline-block text-sm"
+    href={resolve("/(app)/@[actor=actor]", { actor: profilePath(request).slice(2) })}>View page →</a
   >
   <!-- Always on the page, so a change of its text is read out; a region inserted already filled often is not. -->
   <div role="status">
-    {#if answered !== null}
+    {#if answered !== null && "friends" in answered}
+      <p class="mt-4 font-medium">You are friends already</p>
+      <p class="mt-1 text-sm text-muted-foreground">
+        {STILL_FRIENDS}
+        {@render endFriendship(profilePath(request).slice(2))}
+      </p>
+    {:else if answered !== null}
       <p class="mt-4 font-medium">{answered.approved ? "Request accepted" : "Request declined"}</p>
       <p class="mt-1 text-sm text-muted-foreground">
         {answered.approved
-          ? request.kind === "friend"
-            ? `You and ${name} are now friends. You can each see public, follower and friend content.`
-            : `${name} now follows you and sees your public and follower content.`
-          : `${name} isn't told you declined.`}
+          ? `You and ${name} are now friends. You can each see public, follower and friend content.`
+          : `${name} isn't told you declined.${answered.waiting ? ` ${STILL_TELLING}` : ""}`}
       </p>
     {/if}
   </div>
   {#if answered === null}
     <p class="mt-4 text-sm text-muted-foreground">
-      {request.kind === "friend"
-        ? "Accepting lets you each see content shared with friends, plus public and follower content. Close-friend content stays separate."
-        : "Accepting lets them see your public and follower content."}
+      Accepting lets you each see content shared with friends, plus public and follower content. Close-friend content
+      stays separate.
     </p>
     {#if answerFailed}
       <p role="alert" class="mt-3 text-sm text-destructive">
-        Couldn’t answer the request. {name}’s request is still pending. Try again.
+        Couldn’t answer the request. It may be gone by now: reload the page to see, then try again.
       </p>
     {/if}
     <!-- The answer stays in place: the status line reads it out, so the list is not reloaded under it. -->
     <form
       method="POST"
-      action="?/answer"
+      autocomplete="off"
+      action={asOpened("?/answer")}
       class="mt-4 flex flex-wrap gap-2"
       use:enhance={({ formElement }) => {
         answering = true;

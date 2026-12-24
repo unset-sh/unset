@@ -1,4 +1,4 @@
-import type { Person } from "../../domains/profile/people.ts";
+import type { Person } from "./people.ts";
 
 // What the web-search route calls (docs/roadmap.md "Search and discovery"): one search of the wider web. The
 // provider behind it is SearXNG today (libs/searxng); a paid search API could replace it behind the same port.
@@ -7,8 +7,13 @@ import type { Person } from "../../domains/profile/people.ts";
 export const MAX_QUERY = 256;
 /** At most this many results come back. */
 export const MAX_RESULTS = 10;
-/** A temporary selection of search sources, using their advertised names. */
+/** The most sources the catalog lists. */
 export const MAX_SEARCH_ENGINES = 500;
+/**
+ * The most sources one search asks: as many as the largest category asks by default ("other"). SearXNG holds it for the
+ * ones a query names (deploy/services/searxng/extension/unset_engine_limit.py), and web counts by it.
+ */
+export const MAX_ENGINES_ASKED = 12;
 export const MAX_SEARCH_ENGINE_NAME = 100;
 export const SEARCH_CATEGORIES = [
   "web",
@@ -35,12 +40,12 @@ export type SearchFilters = {
   readonly safeSearch?: SafeSearch;
   readonly engines?: readonly string[];
 };
-/** Shared boundary check; membership in the current category is checked against capabilities by the route. */
+/** A temporary selection of search sources, using their advertised names. Shared boundary check; membership in the current category is checked against capabilities by the route. */
 export function isSearchEngineSelection(value: unknown): value is readonly string[] {
   return (
     Array.isArray(value) &&
     value.length > 0 &&
-    value.length <= MAX_SEARCH_ENGINES &&
+    value.length <= MAX_ENGINES_ASKED &&
     value.every(
       (name: unknown) =>
         typeof name === "string" &&
@@ -125,7 +130,7 @@ export const MAX_PEOPLE_PAGE = 50;
 export type PeopleOrder = "updated" | "joined";
 
 /**
- * Members with an unset profile (domains/profile/people.ts) whose handle, name or description holds `words`, or every
+ * Members with an unset profile (modules/search/people.ts) whose handle, name or description holds `words`, or every
  * one when it is null, in `order`, leaving out the DIDs in `excluded`: page `page` of MAX_PEOPLE, and whether another
  * follows. Throws when the index cannot answer.
  */

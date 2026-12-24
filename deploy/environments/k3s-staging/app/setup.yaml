@@ -1,0 +1,51 @@
+# deploy.sh runs this: the PDS account that publishes the lexicons. It prints one id, which deploy.sh keeps in a
+# ConfigMap. Like every Job here it tries again in the same pod: K3s opens a new pod's network rules just after it
+# starts, so a first call can be refused.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: pds-setup
+  namespace: unset
+  labels: { unset.sh/phase: pds-setup }
+spec:
+  backoffLimit: 4
+  template:
+    metadata:
+      labels: { app: pds-setup }
+    spec:
+      restartPolicy: OnFailure
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        {
+          runAsNonRoot: true,
+          runAsUser: 65532,
+          runAsGroup: 65532,
+          fsGroup: 65532,
+          seccompProfile: { type: RuntimeDefault },
+          sysctls: [{ name: net.ipv4.ping_group_range, value: "1 0" }],
+        }
+      containers:
+        - name: setup
+          image: unset/api:release
+          securityContext:
+            { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+          args: [/setup/pds-accounts.ts]
+          env:
+            - { name: PDS_URL, value: "http://pds:2583" }
+            - { name: LEXICON_HANDLE, value: lexicons.k3s.unset.name }
+            # From the second run on, the account the first one made.
+            - name: LEXICON_DID
+              valueFrom: { configMapKeyRef: { name: pds-lexicon, key: PDS_LEXICON_AUTHORITY_DID, optional: true } }
+          resources: { requests: { cpu: 50m, memory: 64Mi }, limits: { cpu: 500m, memory: 256Mi } }
+          volumeMounts:
+            - { name: secrets, mountPath: /run/secrets, readOnly: true }
+            - { name: files, mountPath: /setup, readOnly: true }
+            - { name: lexicons, mountPath: /lexicons/sh/unset, readOnly: true }
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - { name: secrets, secret: { secretName: pds-setup, defaultMode: 0440 } }
+        - { name: files, configMap: { name: pds-setup } }
+        # Made by deploy.sh from the deployed commit's packages/lexicons/lexicons.
+        - { name: lexicons, configMap: { name: lexicons } }
+        - { name: tmp, emptyDir: { sizeLimit: 16Mi } }

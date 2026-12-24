@@ -5,6 +5,6 @@
 export declare const manifest:
   | {
       readonly nodes?: readonly (() => Promise<{ readonly stylesheets?: unknown }>)[];
-      readonly routes?: readonly { readonly id: string }[];
+      readonly routes?: readonly { readonly id: string; readonly pattern: RegExp }[];
     }
   | undefined;

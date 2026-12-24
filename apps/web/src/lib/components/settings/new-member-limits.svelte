@@ -21,7 +21,7 @@
       return "Your account was reported, so the limits stay until you meet the ways below. Your page no longer counts as one.";
     return liftsOn === null
       ? "New accounts start with a few limits, to keep spam away."
-      : `New accounts start with a few limits, to keep spam away. They lift by themselves on ${liftsOn}.`;
+      : `New accounts start with a few limits, to keep spam away. They lift by themselves on ${liftsOn}, unless your account is reported.`;
   });
   const allowances = $derived([
     { label: "Follows today", ...trust.today.follow },
@@ -62,7 +62,11 @@
       <h3 class={term}>Until then</h3>
       <ul class="mt-1 list-disc ps-5">
         {#each allowances as allowance (allowance.label)}
-          <li>{allowance.label}: {allowance.used} of {allowance.limit}</li>
+          <li>
+            {allowance.label}: {allowance.used === null
+              ? `unknown right now (up to ${allowance.limit} a day)`
+              : `${allowance.used} of ${allowance.limit}`}
+          </li>
         {/each}
         <li>New conversations only with people who follow you</li>
         <li>No founding a community</li>

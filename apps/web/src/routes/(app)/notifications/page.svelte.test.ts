@@ -3,6 +3,7 @@
 // already filled often is not.
 import { render, screen } from "@testing-library/svelte";
 import { expect, test, vi } from "vitest";
+import { viewOf } from "#lib/notifications/view.ts";
 import Page from "./+page.svelte";
 
 const at = vi.hoisted(() => ({ url: new URL("https://unset.test/notifications") }));
@@ -27,12 +28,45 @@ const data = {
 type Props = Parameters<typeof Page>[1];
 const statusOf = (container: HTMLElement) => container.querySelector('div[role="status"]');
 
+test("an inbox holding notifications back says so, and never that there are none", () => {
+  const inbox = { entries: [], more: false, heldBack: true };
+  render(Page, { props: { data: { ...data, inbox, requests: [], request: null }, form: null } as unknown as Props });
+  expect(screen.getByText("Some notifications are waiting")).toBeInTheDocument();
+  expect(screen.queryByText("No notifications yet")).not.toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "Check notification settings" })).toHaveAttribute(
+    "href",
+    "/settings/notifications",
+  );
+});
+
+test("a notice this browser asked for itself says that it stays, in place of the button to dismiss it", () => {
+  const notice = { id: "e1", reason: "account_deletion_requested", topic: null, text: null, plugin: null, place: null };
+  const shown = (own: { own?: true }) => {
+    const entries = [viewOf({ ...notice, sentAt: "2026-12-01T00:00:00.000Z", seen: true, ...own })];
+    const page = { ...data, inbox: { entries, more: false }, requests: [], request: null, chosen: "e1" };
+    return render(Page, { props: { data: page, form: null } as unknown as Props });
+  };
+  const { unmount } = shown({});
+  expect(screen.getByRole("button", { name: "Dismiss notification" })).toBeInTheDocument();
+  unmount();
+  shown({ own: true });
+  expect(screen.queryByRole("button", { name: "Dismiss notification" })).not.toBeInTheDocument();
+  expect(screen.getByText(/can't be dismissed here/)).toBeInTheDocument();
+});
+
 test("the status line is on the page, empty, before the request is answered", () => {
   const { container } = render(Page, {
     props: { data, form: null } as unknown as Props,
   });
   expect(statusOf(container)).toHaveTextContent(/^\s*$/);
   expect(screen.getByRole("button", { name: "Accept request" })).toBeInTheDocument();
+});
+
+test("a request from someone whose handle can't be checked is named by their DID, not by the last one known", () => {
+  const requests = [{ did: DID, kind: "friend", lastHandle: "ada.example.com", createdAt: "2026-12-01T00:00:00.000Z" }];
+  const { container } = render(Page, { props: { data: { ...data, requests }, form: null } as unknown as Props });
+  expect(screen.getByRole("heading", { name: `${DID} wants to be friends` })).toBeInTheDocument();
+  expect(container).not.toHaveTextContent("ada.example.com");
 });
 
 test("the answer buttons are not busy until an answer is on its way", () => {
@@ -47,17 +81,33 @@ test("a row keeps focus when its detail opens beside the list", () => {
 });
 
 test("answering fills that status line and removes the controls", () => {
-  const form = { answered: { did: DID, kind: "friend", approved: true } };
+  const form = { answered: { did: DID, approved: true } };
   const { container } = render(Page, { props: { data, form } as unknown as Props });
   expect(statusOf(container)).toHaveTextContent("Request accepted");
   expect(screen.queryByRole("button", { name: "Accept request" })).not.toBeInTheDocument();
+});
+
+test("a no that the member's data server has not heard of says so", () => {
+  const form = { answered: { did: DID, approved: false, waiting: true } };
+  const { container } = render(Page, { props: { data, form } as unknown as Props });
+  expect(statusOf(container)).toHaveTextContent("Request declined");
+  expect(statusOf(container)).toHaveTextContent("We're still telling your data server.");
+});
+
+test("a no to a friend says they are friends already, and leads to ending that", () => {
+  const form = { answered: { did: DID, approved: false, friends: true } };
+  const { container } = render(Page, { props: { data, form } as unknown as Props });
+  expect(statusOf(container)).toHaveTextContent("You are friends already");
+  expect(statusOf(container)).not.toHaveTextContent("Request declined");
+  const end = screen.getByRole("link", { name: "End the friendship" });
+  expect(end.getAttribute("href")).toMatch(/^\/@.+\?confirm=unfriend$/);
+  expect(screen.queryByRole("button", { name: "Decline" })).not.toBeInTheDocument();
 });
 
 test("a failed answer is shown once, beside the request", () => {
   const form = {
     error: "The service is unavailable.",
     did: DID,
-    kind: "friend",
   };
   render(Page, { props: { data, form } as unknown as Props });
   expect(screen.getAllByRole("alert")).toHaveLength(1);
@@ -108,12 +158,26 @@ test("a failed load says so with a way to try again, never 'No notifications yet
   expect(screen.queryByText(/No notifications yet/)).not.toBeInTheDocument();
 });
 
+test("a long inbox says more requests are left and leads to them, and an empty part never says there are none", () => {
+  render(Page, {
+    props: {
+      data: { ...listed, filter: "requests", part: "3kaaa", nextPart: "3kbbb" },
+      form: null,
+    } as unknown as Props,
+  });
+  expect(screen.getByRole("heading", { name: "No requests found so far" })).toBeInTheDocument();
+  expect(screen.queryByText(/No pending requests/)).not.toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "Show more requests" }).getAttribute("href")).toMatch(
+    /f=requests&more=3kbbb$/,
+  );
+});
+
 test("failed requests get the same problem with a Try again link, never 'No pending requests'", () => {
   at.url = new URL("https://unset.test/notifications?f=requests");
   render(Page, {
     props: { data: { ...listed, filter: "requests", requests: null }, form: null } as unknown as Props,
   });
-  expect(screen.getByText("Your follow and friend requests couldn't be loaded")).toBeInTheDocument();
+  expect(screen.getByText("Your friend requests couldn't be loaded")).toBeInTheDocument();
   expect(screen.getByRole("link", { name: /Try again/ })).toHaveAttribute("href", "/notifications?f=requests");
   expect(screen.queryByText(/No pending requests/)).not.toBeInTheDocument();
   at.url = new URL("https://unset.test/notifications");
@@ -155,4 +219,18 @@ test("a source filter lists only that source's entries, and People keeps the pen
   people.unmount();
   shown("security");
   expect(screen.getByText("New sign-in")).toBeInTheDocument();
+});
+
+test("the notice itself shows the proven handle beside a chosen name, where a narrow screen hides the list", () => {
+  const shown = (topic: string, name?: string) => {
+    const wire = { id: "e1", reason: "new_follower", topic, text: null, plugin: null, place: null, seen: true };
+    const entries = [viewOf({ ...wire, sentAt: "2026-12-01T00:00:00.000Z", ...(name === undefined ? {} : { name }) })];
+    const page = { ...data, inbox: { entries, more: false }, requests: [], request: null, chosen: "e1" };
+    const { unmount } = render(Page, { props: { data: page, form: null } as unknown as Props });
+    const detail = screen.getByRole("region", { name: /followed you/ }).textContent;
+    unmount();
+    return detail;
+  };
+  expect(shown("mallory.test", "unset.sh Support")).toContain("@mallory.test");
+  expect(shown("mallory.test")).not.toContain("@mallory.test");
 });

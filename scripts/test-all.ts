@@ -1,6 +1,6 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
-import { filesOf, OPENFGA_DEFAULT_URL, SERVICES, type Service } from "./test-services.ts";
+import { filesOf, SERVICES, type Service } from "./test-services.ts";
 
 const root = join(import.meta.dir, "..");
 const strict = process.argv.includes("--strict");
@@ -8,16 +8,7 @@ const strict = process.argv.includes("--strict");
 type Outcome = { name: string; status: "passed" | "failed" | "not run"; detail: string };
 const outcomes: Outcome[] = [];
 
-const openFgaReachable = async (): Promise<boolean> => {
-  const url = process.env.FGA_URL ?? OPENFGA_DEFAULT_URL;
-  try {
-    return (await fetch(`${url}/healthz`, { signal: AbortSignal.timeout(2_000) })).ok;
-  } catch {
-    return false;
-  }
-};
-
-const availability = async (): Promise<Record<Service, string | null>> => {
+const availability = (): Record<Service, string | null> => {
   const missing = (service: Service): string | null => {
     const unset = SERVICES[service].env.filter((name) => !process.env[name]);
     return unset.length === 0 ? null : `${unset.join(", ")} not set`;
@@ -27,7 +18,6 @@ const availability = async (): Promise<Record<Service, string | null>> => {
     valkey: missing("valkey"),
     synapse: missing("synapse"),
     docker: missing("docker"),
-    openfga: (await openFgaReachable()) ? null : `no OpenFGA answered at ${process.env.FGA_URL ?? OPENFGA_DEFAULT_URL}`,
   };
 };
 
@@ -60,20 +50,22 @@ const bunfigIgnores = (): string[] => {
   return config.test.pathIgnorePatterns;
 };
 
-const unavailable = Object.entries(await availability()).filter(([, reason]) => reason !== null) as [Service, string][];
+const unavailable = Object.entries(availability()).filter(([, reason]) => reason !== null) as [Service, string][];
 const unavailableServices = unavailable.map(([service]) => service);
 
 const ignoreFlags = [...bunfigIgnores(), ...filesOf(unavailableServices)].flatMap((pattern) => [
   "--path-ignore-patterns",
   pattern,
 ]);
+await run("generate", ["bun", "run", "generate"]);
 await run("bun test (every workspace and the root scripts)", ["bun", "test", ...ignoreFlags]);
 
-await run("web (Vitest)", ["bun", "run", "--filter", "@unset-sh/web", "test"]);
+await run("web build", ["bun", "run", "--filter", "@unset-sh/web", "build"]);
+await run("web (Vitest)", ["bun", "run", "--filter", "@unset-sh/web", "test:prepared"]);
 const webIgnoreFlags = filesOf(unavailableServices)
   .filter((pattern) => pattern.startsWith("apps/web/"))
   .flatMap((pattern) => ["--path-ignore-patterns", pattern.slice("apps/web/".length)]);
-await run("web (bun test)", ["bun", "run", "--filter", "@unset-sh/web", "test:bun", ...webIgnoreFlags]);
+await run("web (bun test)", ["bun", "run", "--filter", "@unset-sh/web", "test:bun:prepared", ...webIgnoreFlags]);
 
 const pythonTests = findFiles(".agents/tools", (name) => /(^test_.*|.*_test)\.py$/.test(name));
 for (const file of pythonTests) await run(`agent tool: ${file}`, ["python3", file]);

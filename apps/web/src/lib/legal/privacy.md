@@ -1,5 +1,5 @@
 ---
-version: 2026-12-14
+version: 2026-12-23
 ---
 
 # Who we are
@@ -58,16 +58,16 @@ All our cookies are our own. None of them tracks you across sites or serves adve
 
 Needed for the site to work:
 
-| Cookie                 | What it does                                             | How long                |
-| ---------------------- | -------------------------------------------------------- | ----------------------- |
-| `__Host-sid`           | Keeps you signed in                                      | Until your session ends |
-| `__Host-oauth_nonce`   | Ties a sign-in to this browser                           | 10 minutes              |
-| `__Host-login_attempt` | Counts sign-in attempts from this browser, naming no one | 1 day                   |
-| `__Host-login_target`  | Holds the sign-in server's address for the next step     | 2 minutes               |
-| `__Host-passkey`       | Holds a passkey setup that this browser started          | 5 minutes               |
-| `__Host-chat_return`   | Brings you back to chat after signing in                 | 10 minutes              |
-| `__Host-login_next`    | Brings you back to the page you were on after signing in | 10 minutes              |
-| `__Host-agent_request` | Holds an agent's request while you sign in to allow it   | 10 minutes              |
+| Cookie                 | What it does                                             | How long                        |
+| ---------------------- | -------------------------------------------------------- | ------------------------------- |
+| `__Host-sid`           | Keeps you signed in                                      | 400 days, or until you sign out |
+| `__Host-oauth_nonce`   | Ties a sign-in to this browser                           | 1 day                           |
+| `__Host-login_attempt` | Counts sign-in attempts from this browser, naming no one | 1 day                           |
+| `__Host-login_target`  | Holds the sign-in server's address for the next step     | 2 minutes                       |
+| `__Host-passkey`       | Holds a passkey setup that this browser started          | 5 minutes                       |
+| `__Host-chat_return`   | Brings you back to chat after signing in                 | 10 minutes                      |
+| `__Host-login_next`    | Brings you back to the page you were on after signing in | 10 minutes                      |
+| `__Host-agent_request` | Holds an agent's request while you sign in to allow it   | 10 minutes                      |
 
 Remembering a choice you made:
 
@@ -119,27 +119,32 @@ You can download your messages from the chat page (Download my messages). Your b
 
 # How long we keep it
 
-| What                                                    | How long                                                                  |
-| ------------------------------------------------------- | ------------------------------------------------------------------------- |
-| Account, handle, passkeys and email confirmation answer | Until you delete your unset.sh account                                    |
-| Sessions and their browser and system name              | Until you sign out, or 7 days without use                                 |
-| The IP address a sign-in came from                      | 30 days, or until that session ends if sooner                             |
-| Authenticator secret, backup codes and sign-in email    | Until you remove them or delete your unset.sh account                     |
-| Email codes                                             | 10 minutes                                                                |
-| A new picture not yet saved                             | 1 day                                                                     |
-| Our copy of your public records                         | Until you change or delete them, or delete your unset.sh account          |
-| New member state                                        | Until you delete your unset.sh account                                    |
-| New member daily counts                                 | 2 days                                                                    |
-| Plugin data                                             | Until you remove the plugin or delete your unset.sh account               |
-| Sealed sign-in tokens                                   | Until your last session ends or you delete your account                   |
-| Notifications                                           | 30 days                                                                   |
-| Chat account                                            | Until you delete your unset.sh account                                    |
-| Chat sessions                                           | 24 hours from sign-in                                                     |
-| Encrypted chat history                                  | Until you delete it                                                       |
-| Agents you allowed and what each may read               | Until you delete your unset.sh account                                    |
-| Your access to communities                              | Until you delete your unset.sh account                                    |
-| Search and AI choices                                   | Until you turn them all off or delete your account                        |
-| Rate-limit counters                                     | A day at most, under a keyed hash that changes every day and names no one |
+| What                                                               | How long                                                                         |
+| ------------------------------------------------------------------ | -------------------------------------------------------------------------------- |
+| Account, handle, passkeys and email confirmation answer            | Until you delete your unset.sh account                                           |
+| Sessions and their browser and system name                         | Until you sign out, or 7 days without use                                        |
+| The IP address a sign-in came from                                 | 30 days, or until that session ends if sooner                                    |
+| Authenticator secret, backup codes and sign-in email               | Until you remove them or delete your unset.sh account                            |
+| Email codes                                                        | 10 minutes                                                                       |
+| A new picture not yet saved                                        | 1 day                                                                            |
+| Our copy of your public records                                    | Until you change or delete them, or delete your unset.sh account                 |
+| New member state                                                   | Until you delete your unset.sh account                                           |
+| New member daily counts                                            | 2 days                                                                           |
+| Plugin data                                                        | Until you remove the plugin or delete your unset.sh account                      |
+| Sealed sign-in tokens                                              | Until your last session ends or you delete your account                          |
+| Notifications                                                      | 30 days                                                                          |
+| Which events you were notified of, so none is repeated             | 30 days                                                                          |
+| Which senders' notifications you hide or keep off the bell         | Until you delete your unset.sh account                                           |
+| Chat account                                                       | Until you delete your unset.sh account                                           |
+| Chat sessions                                                      | 24 hours from sign-in                                                            |
+| Encrypted chat history                                             | Until you delete it                                                              |
+| Agents you allowed and what each may read                          | Until you delete your unset.sh account                                           |
+| Your access to communities                                         | Until you delete your unset.sh account                                           |
+| People you removed or blocked, while your server is away           | Until your sign-in server has them, or you delete your unset.sh account          |
+| Someone being added to your followers, friends or people you chose | Until your sign-in server's list is checked, or you delete your unset.sh account |
+| Search and AI choices                                              | Until you turn them all off or delete your account                               |
+| A note that work on your account is under way                      | 1 to 2 hours                                                                     |
+| Rate-limit counters                                                | A day at most, under a keyed hash that changes every day and names no one        |
 
 Server logs and request logs hold no IP address or account identifier, and are kept about 30 days. When a page fails in your browser, your browser tells our server which page it was and what kind of error it hit, and we log that; it carries no error text, web address or account identifier. We do not record your clicks. If we ever count how the site is used, it will be only as totals, or with your opt-in. We keep encrypted backups of our servers for about 5 weeks, so anything deleted is gone from them within that time.
 
@@ -147,7 +152,7 @@ Server logs and request logs hold no IP address or account identifier, and are k
 
 Under Settings › Account you can download a copy of your public records, and a copy of everything unset.sh itself keeps about you, including your sign-ins and the IP address each came from. Secrets such as sign-in tokens and your authenticator secret are left out of it. Before each download of that copy we ask you to confirm it's you, with a passkey or a code, so someone holding only your signed-in browser cannot take it. If you have no way to confirm yet, you need to have signed in within the last ten minutes instead. You can ask for a copy of the information we hold, for a correction, or for erasure. Raise it with us first, at {{privacyContact}}. You can complain to the [Office of the Privacy Commissioner of Canada](https://www.priv.gc.ca/en/report-a-concern/) and to [Quebec's Commission d'accès à l'information](https://www.cai.gouv.qc.ca/english/).
 
-You can delete your unset.sh account yourself under Settings › Account. It takes effect at once: we delete what is listed above, including our copy of your public records, so people search and Explore stop listing you and we stop showing your page, and every plugin's data for you; we end our access to your AT Protocol account and to communities through it, and close your chat account. We keep no saved copy of your pictures; a picture you uploaded but never saved expires within a day. Your AT Protocol account stays on your sign-in server. When you delete your unset.sh account you can choose to also delete what unset.sh saved in it (your page, cards, pictures, follows and friends, public and private); we delete those records first, and if that does not finish we delete nothing and you can try again. Otherwise your records stay on your sign-in server until you delete them there; what other apps saved always stays.
+You can delete your unset.sh account yourself under Settings › Account. It takes effect at once: we delete what is listed above, including our copy of your public records, so people search and Explore stop listing you and we stop showing your page, and every plugin's data for you; we end our access to your AT Protocol account and to communities through it, and close your chat account. If someone removed or blocked you and their sign-in server has not taken that yet, we keep that note, with your account identifier, until it has or they delete their account, so that coming back does not let you in again. We keep no saved copy of your pictures; a picture you uploaded but never saved expires within a day. Your AT Protocol account stays on your sign-in server. When you delete your unset.sh account you can choose to also delete what unset.sh saved in it (your page, cards, pictures, follows and friends, public and private); we delete those records first, and if that does not finish we delete nothing and you can try again. Otherwise your records stay on your sign-in server until you delete them there; what other apps saved always stays.
 
 # Federation
 
@@ -170,3 +175,8 @@ Privacy: {{privacyContact}}. Support: {{supportContact}}. See also [our domains]
 - 2026-12-14: Added the agents you allow and your access to communities to what we hold and how long we keep it. Not reviewed by a lawyer.
 - 2026-12-14: Downloading everything unset.sh keeps about you now asks you to confirm it's you each time. Not reviewed by a lawyer.
 - 2026-12-14: Added the error reports your browser sends when a page fails. Not reviewed by a lawyer.
+- 2026-12-22: Added the short-lived note that work on your account is under way, such as saving your page. Not reviewed by a lawyer.
+- 2026-12-22: Added our copy of which notifications you hide, which we keep so that they stay hidden while your server is away. Not reviewed by a lawyer.
+- 2026-12-23: Added what we keep after you delete your account when someone had removed or blocked you and their sign-in server has not taken it yet. Not reviewed by a lawyer.
+- 2026-12-23: Added the 30-day note of which events you were notified of, so that none is repeated. Not reviewed by a lawyer.
+- 2026-12-23: The cookie that keeps you signed in now stays for up to 400 days. After 7 days without use you are still signed out. The one that ties a sign-in to this browser stays for a day. Not reviewed by a lawyer.

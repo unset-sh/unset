@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { type Did, parseDid } from "../../domains/identity/index.ts";
-import { type NotificationId, PAGE_LIMIT } from "../../domains/notifications/notifications.ts";
-import { internalApi } from "../../server/http/internal-api.ts";
-import { testDeps } from "../../server/http/test-deps/index.ts";
-import { problemOf } from "../../server/http/test-deps/requests.ts";
+import { type Did, parseDid } from "../../shared/identity/index.ts";
+import { type NotificationId, PAGE_LIMIT } from "../../shared/notifications.ts";
+import { internalApi } from "../../app.ts";
+import { testDeps } from "../../app-tests/test-deps/index.ts";
+import { problemOf } from "../../app-tests/test-deps/requests.ts";
 
 describe("the caller's notification inbox", () => {
   const ME = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;
@@ -13,6 +13,7 @@ describe("the caller's notification inbox", () => {
   const allowed = { may: async () => "allow" as const };
   const FIRST = "00000000-0000-4000-8000-000000000001" as NotificationId;
   const SECOND = "00000000-0000-4000-8000-000000000002" as NotificationId;
+  const NEXT = `1766000000000000_${SECOND}`;
   const SENT = new Date("2026-11-28T06:30:25.000Z");
   const routes = [
     ["GET", "/me/notifications", undefined, "read_notifications"],
@@ -78,22 +79,39 @@ describe("the caller's notification inbox", () => {
     const entries = [
       {
         id: FIRST,
-        reason: "sign_in",
-        topic: null,
+        reason: "friend_request",
+        topic: "ada.unset.sh",
+        about: parseDid(`did:plc:${"a".repeat(24)}`) as Did,
         text: null,
         plugin: null,
         place: null,
         sentAt: SENT,
+        own: false,
         seen: false,
       },
       {
         id: SECOND,
-        reason: "sign_in",
-        topic: null,
+        reason: "community_accepted",
+        topic: "riders.c.unset.test",
+        about: null,
+        community: parseDid(`did:plc:${"g".repeat(24)}`) as Did,
         text: null,
         plugin: null,
         place: null,
         sentAt: SENT,
+        own: false,
+        seen: true,
+      },
+      {
+        id: SECOND,
+        reason: "account_deletion_requested",
+        topic: null,
+        about: null,
+        text: null,
+        plugin: null,
+        place: null,
+        sentAt: SENT,
+        own: true,
         seen: true,
       },
     ] as const;
@@ -106,7 +124,7 @@ describe("the caller's notification inbox", () => {
           notifications: {
             list: async (_headers, limit) => {
               limits.push(limit);
-              return { ok: true, list: { entries, count: 1, more } };
+              return { ok: true, list: { entries, count: 1, next: more ? NEXT : null, waiting: false } };
             },
           },
         }),
@@ -114,19 +132,21 @@ describe("the caller's notification inbox", () => {
       const response = await send(app, "GET", "/me/notifications?limit=2");
       expect(response.status).toBe(200);
       expect(await response.json()).toEqual({
-        data: entries.map((entry) => ({
+        data: entries.map(({ about, own, ...entry }) => ({
           ...entry,
+          ...(own ? { own } : {}),
+          ...(about === null ? {} : { member: about }),
           sentAt: SENT.toISOString(),
         })),
         count: 1,
-        ...(more ? { cursor: SECOND } : {}),
+        ...(more ? { cursor: NEXT } : {}),
       });
       expect((await send(app, "GET", "/me/notifications")).status).toBe(200);
       expect(limits).toEqual([2, PAGE_LIMIT]);
     }
   });
 
-  test("the cursor is passed back to the inbox, and one that is not a UUID never reaches it", async () => {
+  test("the cursor is passed back to the inbox, and one of another shape never reaches it", async () => {
     const afters: (string | undefined)[] = [];
     const app = internalApi(
       testDeps({
@@ -135,14 +155,15 @@ describe("the caller's notification inbox", () => {
         notifications: {
           list: async (_headers, _limit, after) => {
             afters.push(after);
-            return { ok: true, list: { entries: [], count: 0, more: false } };
+            return { ok: true, list: { entries: [], count: 0, next: null, waiting: false } };
           },
         },
       }),
     );
-    expect((await send(app, "GET", `/me/notifications?cursor=${SECOND}`)).status).toBe(200);
-    expect((await send(app, "GET", "/me/notifications?cursor=nope")).status).toBe(422);
-    expect(afters).toEqual([SECOND]);
+    expect((await send(app, "GET", `/me/notifications?cursor=${NEXT}`)).status).toBe(200);
+    for (const other of ["nope", SECOND, `-1_${SECOND}`, `${"9".repeat(18)}_${SECOND}`])
+      expect((await send(app, "GET", `/me/notifications?cursor=${other}`)).status).toBe(422);
+    expect(afters).toEqual([NEXT]);
   });
 
   test("a limit outside 1 to the page size never reaches the inbox", async () => {

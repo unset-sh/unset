@@ -1,4 +1,4 @@
-export type Service = "postgres" | "valkey" | "openfga" | "synapse" | "docker";
+export type Service = "postgres" | "valkey" | "synapse" | "docker";
 
 export type ServiceInfo = {
   readonly files: readonly string[];
@@ -11,17 +11,33 @@ export const SERVICES: Record<Service, ServiceInfo> = {
     env: ["PGHOST", "PGUSER"],
     start: "docker compose up -d postgres",
     files: [
+      "apps/api/src/libs/atproto/pds/card-delete.integration.test.ts",
       "apps/api/src/main.test.ts",
       "apps/api/src/libs/auth/*.integration.test.ts",
       "apps/api/src/libs/postgres/*.integration.test.ts",
-      "apps/api/src/libs/postgres/migrate.test.ts",
-      "apps/api/src/libs/postgres/roles.test.ts",
+      "apps/api/src/libs/plugin-sandbox/runner.integration.test.ts",
       "apps/api/src/libs/postgres/schema.test.ts",
-      "apps/api/src/server/http/chat-contact.integration.test.ts",
-      "apps/api/src/server/http/sign-in.integration.test.ts",
+      "apps/api/src/libs/valkey/jobs.integration.test.ts",
+      "apps/api/src/wiring/access-removal.integration.test.ts",
+      "apps/api/src/app-tests/account-leaving.integration.test.ts",
+      "apps/api/src/app-tests/card-visibility.integration.test.ts",
+      "apps/api/src/app-tests/chat-contact.integration.test.ts",
+      "apps/api/src/app-tests/factor-*.integration.test.ts",
+      "apps/api/src/app-tests/plugin-permissions.integration.test.ts",
+      "apps/api/src/app-tests/plugin-sdk.integration.test.ts",
+      "apps/api/src/app-tests/profile-permissions.integration.test.ts",
+      "apps/api/src/app-tests/profile-visibility.integration.test.ts",
+      "apps/api/src/app-tests/security-email.integration.test.ts",
+      "apps/api/src/app-tests/sign-in-routes.integration.test.ts",
+      "apps/api/src/app-tests/sign-in.integration.test.ts",
+      "apps/api/src/app-tests/unfinished-narrowing.integration.test.ts",
+      "apps/api/src/app-tests/uploads.integration.test.ts",
+      "apps/api/src/wiring/*.integration.test.ts",
       "apps/chat-door/test/*.integration.test.ts",
       "apps/chat/test/passkey-unlock.test.ts",
-      "apps/indexer/src/store.integration.test.ts",
+      "packages/db/src/migrate.test.ts",
+      "packages/db/src/roles.test.ts",
+      "packages/db/src/*.integration.test.ts",
     ],
   },
   valkey: {
@@ -30,18 +46,13 @@ export const SERVICES: Record<Service, ServiceInfo> = {
     files: [
       "apps/api/src/main.test.ts",
       "apps/api/src/libs/valkey/*.test.ts",
+      "apps/api/src/wiring/cleanup.integration.test.ts",
+      "apps/api/src/wiring/{graph,page}-job.integration.test.ts",
+      "apps/api/src/wiring/group-grant-ends.integration.test.ts",
+      "apps/api/src/wiring/page-pictures.integration.test.ts",
+      "apps/api/src/wiring/plugin-{events,leftovers}.integration.test.ts",
+      "apps/api/src/app-tests/uploads.integration.test.ts",
       "apps/web/src/lib/server/valkey/buckets.bun.test.ts",
-    ],
-  },
-  openfga: {
-    env: [],
-    start: "docker compose up -d openfga",
-    files: [
-      "apps/api/src/main.test.ts",
-      "apps/api/src/libs/openfga/authz.integration.test.ts",
-      "apps/api/src/libs/plugin-sandbox/runner.integration.test.ts",
-      "packages/authz/src/openfga/model.test.ts",
-      "packages/authz/src/openfga/openfga.test.ts",
     ],
   },
   synapse: {
@@ -52,12 +63,17 @@ export const SERVICES: Record<Service, ServiceInfo> = {
   },
   docker: {
     env: ["HEALTH_STACK"],
-    start: "HEALTH_STACK=1 (the test starts deploy/test/health/compose.yaml itself; it needs only Docker)",
-    files: ["deploy/test/health/health.test.ts"],
+    start: "HEALTH_STACK=1 (each test starts the compose.yaml beside it itself; it needs only Docker)",
+    files: [
+      "deploy/test/health/health.test.ts",
+      "deploy/test/atproto/atproto.test.ts",
+      "deploy/test/edge/edge.test.ts",
+      "deploy/test/image-worker/converter.test.ts",
+      "deploy/test/image-worker/image-worker.test.ts",
+      "deploy/test/image-worker/uploads.test.ts",
+    ],
   },
 };
-
-export const OPENFGA_DEFAULT_URL = "http://127.0.0.1:8080";
 
 export const filesOf = (services: readonly Service[]): string[] =>
   services.flatMap((service) => [...SERVICES[service].files]);

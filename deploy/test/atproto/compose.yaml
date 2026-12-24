@@ -1,0 +1,116 @@
+# The stack for atproto.test.ts: staging's own PDS, Tap, migrations and indexer, taken from its flattened file, so their
+# images, entrypoints, settings, secrets and network names are the deployed ones. Only what a closed test needs differs:
+# plc.ts stands in for plc.directory, the PDS runs in development mode to accept its plain-http address, logs stay in
+# Docker, and the API image is built here. No network has a route out and no port is published. `smokescreen-egress`
+# stands for the internet: it has a range Smokescreen takes as public (203.0.113.0/24, RFC 5737, given to nobody). The test makes the
+# secrets, owns the lifecycle and removes the volumes. After changing the API, rebuild its image first:
+#   docker compose -f deploy/test/health/compose.yaml build indexer
+#   HEALTH_STACK=1 bun test ./deploy/test/atproto --timeout 900000
+name: unset-atproto
+x-logging: !override &logging
+  driver: json-file
+x-api: &api
+  build: { context: ../../.., dockerfile: apps/api/Dockerfile }
+  image: ${HEALTH_API_IMAGE:-unset-health-api:test}
+  platform: !reset null
+  logging: *logging
+x-probe: &probe
+  image: oven/bun:1.5.0-slim@sha256:87bb0c95059d336a4f0eeb75385e4035a6027e7323ac0d91587c2fa83e44123d
+  command: ["-e", "setInterval(() => {}, 60_000)"]
+  init: true
+
+services:
+  plc:
+    image: oven/bun:1.5.0-slim@sha256:87bb0c95059d336a4f0eeb75385e4035a6027e7323ac0d91587c2fa83e44123d
+    command: ["/plc.ts"]
+    volumes: ["./plc.ts:/plc.ts:ro"]
+    networks:
+      pds-egress:
+      smokescreen-egress: { aliases: [plc.outside.test] }
+
+  pds:
+    extends: { file: ../../environments/staging/compose.coolify.yaml, service: pds }
+    environment:
+      PDS_DEV_MODE: "true"
+      PDS_DID_PLC_URL: http://plc:2582
+    logging: *logging
+    networks:
+      smokescreen-egress: { aliases: [pds.outside.test] }
+
+  tap-data-owner:
+    extends: { file: ../../environments/staging/compose.coolify.yaml, service: tap-data-owner }
+    logging: *logging
+
+  tap:
+    extends: { file: ../../environments/staging/compose.coolify.yaml, service: tap }
+    environment:
+      TAP_PLC_URL: http://plc.outside.test:2582
+    logging: *logging
+
+  smokescreen-tap:
+    extends: { file: ../../environments/staging/compose.coolify.yaml, service: smokescreen-tap }
+    logging: *logging
+
+  listener:
+    <<: *probe
+    command: ["/listener.ts"]
+    environment: { INTERNAL: "10.250.39.106:8080" }
+    volumes: ["./listener.ts:/listener.ts:ro"]
+    networks:
+      tap-egress: { ipv4_address: 10.250.39.106 }
+      smokescreen-egress: { ipv4_address: 203.0.113.10 }
+
+  postgres:
+    image: postgres:18@sha256:f5cbc081c25690710f3fc6f4c61a7565382bae01ca0d0f2028a53d7926b85a20
+    environment:
+      POSTGRES_PASSWORD_FILE: /run/secrets/pg_migrator_password
+    secrets: [pg_migrator_password]
+    volumes:
+      - ../../environments/staging/postgres/init-app.sh:/docker-entrypoint-initdb.d/20-app.sh:ro
+    healthcheck:
+      # Over TCP: the init scripts run on a server that listens on the socket alone.
+      test: ["CMD", "pg_isready", "-U", "postgres", "-h", "127.0.0.1"]
+      interval: 2s
+      retries: 30
+    networks: [data]
+
+  migrate:
+    <<: *api
+    extends: { file: ../../environments/staging/compose.coolify.yaml, service: migrate }
+
+  indexer:
+    <<: *api
+    extends: { file: ../../environments/staging/compose.coolify.yaml, service: indexer }
+
+  # One idle container for each place a request may come from: beside the indexer, beside Traefik and Ozone, and on a
+  # network neither service joins.
+  probe-index: { <<: *probe, networks: [index] }
+  probe-pds: { <<: *probe, networks: [pds] }
+  probe-outside: { <<: *probe, networks: [outside] }
+
+# Fixed ranges, as staging names its own: Docker's default address pools are few and may be used up.
+networks:
+  data: { internal: true, ipam: { config: [{ subnet: 10.250.39.0/28 }] } }
+  index: { internal: true, ipam: { config: [{ subnet: 10.250.39.16/28 }] } }
+  outside: { internal: true, ipam: { config: [{ subnet: 10.250.39.32/28 }] } }
+  pds: { internal: true, ipam: { config: [{ subnet: 10.250.39.48/28 }] } }
+  pds-egress: { internal: true, ipam: { config: [{ subnet: 10.250.39.64/28 }] } }
+  pds-tap: { internal: true, ipam: { config: [{ subnet: 10.250.39.80/28 }] } }
+  smokescreen-egress: { internal: true, ipam: { config: [{ subnet: 203.0.113.0/28 }] } }
+  tap-egress: { internal: true, ipam: { config: [{ subnet: 10.250.39.96/28 }] } }
+
+volumes:
+  pds-data:
+  tap-data:
+
+secrets:
+  pds_admin_password: { file: "${ATPROTO_SECRETS_DIR:?set by atproto.test.ts}/pds-admin-password" }
+  pds_jwt_secret: { file: "${ATPROTO_SECRETS_DIR}/pds-jwt-secret" }
+  pds_plc_rotation_key: { file: "${ATPROTO_SECRETS_DIR}/pds-plc-rotation-key" }
+  pg_backend_auth_password: { file: "${ATPROTO_SECRETS_DIR}/pg-backend-auth-password" }
+  pg_backend_password: { file: "${ATPROTO_SECRETS_DIR}/pg-backend-password" }
+  pg_door_password: { file: "${ATPROTO_SECRETS_DIR}/pg-door-password" }
+  pg_indexer_password: { file: "${ATPROTO_SECRETS_DIR}/pg-indexer-password" }
+  pg_migrator_password: { file: "${ATPROTO_SECRETS_DIR}/pg-migrator-password" }
+  pg_plugin_operator_password: { file: "${ATPROTO_SECRETS_DIR}/pg-plugin-operator-password" }
+  tap_admin_password: { file: "${ATPROTO_SECRETS_DIR}/tap-admin-password" }

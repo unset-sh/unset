@@ -1,5 +1,6 @@
 // Egress policies. A policy names which hosts a request may reach; every
 // outbound request names one. There is no model-provider policy: moderation is local.
+import { LARGEST_PICTURE_BYTES } from "@unset-sh/server-kit";
 
 /**
  * The largest request body a policy sends when it names none: 1 MiB. A policy may name more for its own calls, up to
@@ -35,7 +36,7 @@ export const plc: Policy = {
   hosts: ["plc.directory"],
 };
 
-/** Bluesky's public AppView, for an account's public history elsewhere on the network (domains/trust). */
+/** Bluesky's public AppView, for an account's public history elsewhere on the network (shared/trust.ts). */
 export const networkHistory: Policy = {
   name: "network-history",
   kind: "fixed",
@@ -61,6 +62,13 @@ export const pictureSource: Policy = { name: "picture-source", kind: "public" };
 export const PICTURE_HOP_BYTES = 5 * 1024 * 1024;
 
 /**
+ * What a picture's read may answer: the largest one, and 16 KiB for what a server's compression may add to a file that
+ * does not get smaller. The guard counts the bytes as they arrive and again as they unpack; whether the file itself is
+ * within the limit is checked where it is used (shared/records/image.ts `isRecordFile`).
+ */
+export const PICTURE_READ_BYTES = LARGEST_PICTURE_BYTES + 16 * 1024;
+
+/**
  * A member's picture to their PDS (`com.atproto.repo.uploadBlob`): the atproto policy with a body of up to 5 MiB.
  * libraryFetch picks it for that one call only.
  */
@@ -71,8 +79,10 @@ export const atprotoBlobUpload: Policy = {
 };
 
 /** True when `origin` is exactly the serialised origin of an http or https URL (no path, case or default port). */
-const isHttpOrigin = (origin: string): boolean =>
-  URL.canParse(origin) && ["http:", "https:"].includes(new URL(origin).protocol) && new URL(origin).origin === origin;
+function isHttpOrigin(origin: string): boolean {
+  const url = URL.parse(origin);
+  return url !== null && ["http:", "https:"].includes(url.protocol) && url.origin === origin;
+}
 
 const validCap = (bytes: number): boolean => Number.isInteger(bytes) && bytes > 0 && bytes <= REQUEST_BODY_CEILING;
 
@@ -88,8 +98,8 @@ export function requestCap(policy: Policy): number {
  * request cap that is not a whole number of bytes up to REQUEST_BODY_CEILING.
  */
 export function internalPolicy(name: string, origins: readonly string[], requestBytes?: number): Policy {
-  const bad = origins.filter((origin) => !isHttpOrigin(origin));
-  if (origins.length === 0 || bad.length > 0) throw new TypeError("internal policy origins must be http(s) origins");
+  if (origins.length === 0 || !origins.every(isHttpOrigin))
+    throw new TypeError("internal policy origins must be http(s) origins");
   if (requestBytes === undefined) return { name, kind: "internal", origins: [...origins] };
   if (!validCap(requestBytes)) throw new RangeError("requestBytes must be an integer in (0, 66 MiB]");
   return { name, kind: "internal", origins: [...origins], requestBytes };

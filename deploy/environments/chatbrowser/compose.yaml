@@ -1,13 +1,12 @@
 # The chat browser test's stack (apps/web/e2e): unset.sh and unset.cc on two sites over HTTPS, so the box's
 # Partitioned and __Host- cookies, the frame and WebAuthn behave as deployed. Local only, never shared.
 #   web on https://local.unset.sh, the chat door and the chat page on https://local.unset.cc with /_matrix/client/*
-#   (no /login) sent to Synapse, a PDS and PLC directory for sign-in, Ozone taking members' reports, the API, Postgres,
-#   OpenFGA and Valkey, the image worker that converts uploaded pictures, and RustFS holding Synapse's media.
+#   (no /login) sent to Synapse, a PDS and PLC directory for sign-in, Ozone taking members' reports, the API, Postgres
+#   and Valkey, the image worker that converts uploaded pictures, and RustFS holding Synapse's media.
 # The edge publishes one port, 127.0.0.1:8446; the names resolve only inside the stack and in the test's browser
 # (Chromium --host-resolver-rules). Its certificate comes from the CA that new-secrets.sh makes, which only the test's browser trusts.
-# Bring it up with ./up.sh (secrets, the five images from this checkout, the OpenFGA store and model, the PDS's lexicon
-# account), then run the tests from apps/web: `bun run e2e` (the chat test and the no-JavaScript test). They make their
-# own members on the PDS each run.
+# Bring it up with ./up.sh (secrets, the five images from this checkout, the PDS's lexicon account), then run the tests
+# from apps/web: `bun run e2e` (the chat test and the no-JavaScript test). They make their own members on the PDS each run.
 name: chatbrowser
 
 include:
@@ -15,7 +14,6 @@ include:
   - path: [../../services/matrix/compose.yaml, ./matrix.override.yaml]
   - path: [../../services/postgres/compose.yaml, ./postgres.override.yaml]
   - path: [../../services/valkey/compose.yaml, ./valkey.override.yaml]
-  - path: [../../services/openfga/compose.yaml, ./openfga.override.yaml]
   - path: [../../services/rustfs/compose.yaml, ./rustfs.override.yaml]
   - path: [../../services/ozone/compose.yaml, ./ozone.override.yaml]
   - path: [../../services/unset/compose.yaml, ./unset.override.yaml]
@@ -24,7 +22,7 @@ services:
   # The one published port. Inside the stack it holds the names the API and the PDS fetch (the PDS reads web's OAuth
   # client metadata), on 443 so the API's egress rules hold unchanged.
   edge:
-    image: traefik@sha256:8771d62653c04d3de87c50268eae1a37506c4b3e70fa7a16cd2bfb5e45c38ee3
+    image: traefik@sha256:b6dce0b5902ca369f049d44a97f4932856472682764e2572f760694a9e61c968
     command:
       - traefik
       - --entrypoints.websecure.address=:443
@@ -89,7 +87,11 @@ networks:
   synapse-db: { internal: true }
   synapse-media: { internal: true }
   media-delete: { internal: true }
-  images: { internal: true }
+  # `isolated` (Docker Engine 28) gives the network no address of the Docker host: with `internal` alone, a decoder exploit
+  # still reaches what the host listens on. A stack from before this line needs `docker compose -p chatbrowser down` once.
+  images:
+    internal: true
+    driver_opts: { com.docker.network.bridge.gateway_mode_ipv4: isolated }
   chat:
     internal: true
     # As on staging: Synapse pushes only to the door's 10.250.38.19, so Docker hands out dynamic addresses from ip_range only.
@@ -109,9 +111,6 @@ configs:
 
 secrets:
   postgres_password: { file: ./secrets/postgres-password }
-  openfga_db_password: { file: ./secrets/openfga-db-password }
-  openfga_config: { file: ./secrets/openfga-config.yaml }
-  openfga_key: { file: ./secrets/openfga-key }
   valkey_config: { file: ./secrets/valkey.conf }
   valkey_password: { file: ./secrets/valkey-password }
   rate_limit_key: { file: ./secrets/rate-limit-key }
@@ -143,6 +142,8 @@ secrets:
   pg_backend_auth_password: { file: secrets/pg-backend-auth-password }
   pg_door_password: { file: secrets/pg-door-password }
   pg_indexer_password: { file: secrets/pg-indexer-password }
+  # Empty: nobody logs in as `plugin_operator` here.
+  pg_plugin_operator_password: { file: /dev/null }
   better_auth_secret: { file: secrets/better-auth-secret }
   seal_keyring: { file: secrets/seal-keyring.json }
   door_seal_keyring: { file: secrets/door-seal-keyring.json }

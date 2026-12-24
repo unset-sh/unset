@@ -1,0 +1,25 @@
+id: listener-names-body-cap
+language: TypeScript
+severity: error
+message: This listener names no body cap, so it takes Bun's default of 128 MiB. Set maxRequestBodySize.
+note: >-
+  A listener that reads no body takes server-kit's NO_BODY_BYTES. One whose cap is set elsewhere says where, above
+  `// ast-grep-ignore: listener-names-body-cap`.
+rule:
+  pattern: Bun.serve($OPTIONS)
+  not:
+    has:
+      stopBy: end
+      kind: pair
+      has:
+        field: key
+        regex: ^maxRequestBodySize$
+files:
+  - apps/*/src/**/*.ts
+  - packages/*/src/**/*.ts
+ignores:
+  - "**/*.test.ts"
+  - "**/test-*.ts"
+  - "**/node_modules/**"
+  # Chat keeps its files until it is released for change; its health listener on loopback reads no body.
+  - apps/chat-door/**

@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { lockedPackages } from "./release-age.ts";
 import { decide, formatDecision, interpretAudit, loadBaseline } from "./audit-advisories.ts";
 
 const repo = join(import.meta.dirname, "..");
@@ -40,7 +41,7 @@ describe("advisory baseline", () => {
       );
     }
     expect(byId.get("GHSA-2g4f-4pwh-qvx6")?.dependencyPath).toContain("workspace:@unset-sh/brand > ajv@8.17.1");
-    expect(byId.get("GHSA-238p-pmpm-9mq7")?.dependencyPath).toContain("katex@0.19.1");
+    expect(byId.get("GHSA-238p-pmpm-9mq7")?.dependencyPath).toContain("svelte-streamdown@5.1.1 > katex@0.16.47");
     expect(byId.get("GHSA-67mh-4wv8-2f99")?.dependencyPath).toContain("esbuild@0.18.20");
     expect(byId.get("GHSA-g3hv-75wg-m249")?.dependencyPath).toContain("minimatch@10.2.6");
     expect(byId.get("GHSA-c859-jr93-m5j4")?.reason).toContain("Neither parent calls escape()");
@@ -56,6 +57,18 @@ describe("advisory baseline", () => {
     // The 2026-11-27 report predates GHSA-c859-jr93-m5j4 (published 2026-12-01).
     expect(decision.absent).toEqual(["GHSA-238p-pmpm-9mq7", "GHSA-67mh-4wv8-2f99", "GHSA-c859-jr93-m5j4"]);
     expect(formatDecision(decision)).toContain("3 baseline advisories not in this report");
+  });
+
+  test("each entry names every version of its package that bun.lock holds", () => {
+    const { registry } = lockedPackages(readFileSync(join(repo, "bun.lock"), "utf8"));
+    const unnamed = loadBaseline(baselineText).exceptions.flatMap((entry) =>
+      registry
+        .filter(
+          ({ name, version }) => name === entry.package && !`${entry.dependencyPath} ${entry.reason}`.includes(version),
+        )
+        .map(({ name, version }) => `${entry.advisory}: ${name} ${version}`),
+    );
+    expect(unnamed).toEqual([]);
   });
 
   test("a triaged advisory that disappears still passes", () => {

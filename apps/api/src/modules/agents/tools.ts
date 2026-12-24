@@ -1,10 +1,12 @@
 // The tools Unset's MCP server offers. A tool reads for the member who allowed the agent and never for anyone else.
 import { audienceIncludes } from "@unset-sh/authz/visibility";
-import { presentCards } from "../../domains/page/public-page.ts";
+import { placedAlone, presentCards } from "../../shared/documents/public-page.ts";
 import type { PublicProfilesPort } from "../profile/contracts.ts";
 import type { AgentTool } from "./contracts.ts";
 
 export type AgentToolDeps = { readonly publicProfiles: Pick<PublicProfilesPort, "read"> };
+
+const handleOf = ({ handle }: { readonly handle?: string }) => (handle === undefined ? {} : { handle });
 
 export function agentTools({ publicProfiles }: AgentToolDeps): readonly AgentTool[] {
   return [
@@ -21,21 +23,21 @@ export function agentTools({ publicProfiles }: AgentToolDeps): readonly AgentToo
         const result = await publicProfiles.read(member);
         if (!result.ok) {
           if (result.reason === "no_records") {
-            return { ok: true, value: { did: result.did, handle: result.handle, cards: [] } };
+            return { ok: true, value: { did: result.did, ...handleOf(result), cards: [] } };
           }
           return { ok: false, message: result.reason === "not_found" ? "No profile yet." : "Try again later." };
         }
         const { profile, visibility } = result;
         const shown = {
           did: profile.did,
-          handle: profile.handle,
+          ...handleOf(profile),
           ...(profile.displayName === undefined ? {} : { displayName: profile.displayName }),
           ...(profile.description === undefined ? {} : { description: profile.description }),
           ...(profile.avatar === undefined ? {} : { avatar: profile.avatar }),
         };
         if (!audienceIncludes("public", visibility))
           return { ok: true, value: { ...shown, cards: [], restricted: true } };
-        return { ok: true, value: { ...shown, cards: presentCards(result.cards) } };
+        return { ok: true, value: { ...shown, cards: presentCards(placedAlone(result.cards)) } };
       },
     },
   ];

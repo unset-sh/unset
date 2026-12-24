@@ -4,6 +4,7 @@
   Plain forms posting to the page, so they work with or without script.
 -->
 <script lang="ts">
+  import { asOpened } from "#lib/shell/opened-for.ts";
   import { enhance } from "$app/forms";
   import { invalidate } from "$app/navigation";
   import { page } from "$app/state";
@@ -13,7 +14,18 @@
   import type { SubmitFunction } from "$app/forms";
 
   type Relation = "none" | "pending" | "accepted";
-  let { did, name, follow, friend }: { did: string; name: string; follow: Relation; friend: Relation } = $props();
+  type Props = {
+    did: string;
+    name: string;
+    follow: Relation;
+    friend: Relation;
+    /**
+     * The friendship, or the request that waits: only that one is ended from here, however old the page is. Without it
+     * nothing is ended.
+     */
+    friendship?: string | undefined;
+  };
+  let { did, name, follow, friend, friendship }: Props = $props();
   let ending = $state<ReturnType<typeof ConfirmAction>>();
 
   // The page redraws a moment after a press, with nothing to hear: the button says it is busy meanwhile, and a status
@@ -30,7 +42,8 @@
       return async ({ result, update }) => {
         // Only the page's own load reruns (it declares app:relations), not the shell's bell, counts and setup.
         await update({ refreshAll: false });
-        if (result.type === "success") await invalidate("app:relations");
+        // Refused, what the page shows may be old, as after `friendship_changed`.
+        if (result.type === "success" || result.type === "failure") await invalidate("app:relations");
         await restore();
         busy = null;
         if (result.type === "success") said = text;
@@ -42,9 +55,19 @@
     friend === "none" ? `Friend request sent to ${name}.` : `Friend request to ${name} withdrawn.`;
 </script>
 
+{#snippet shown()}
+  {#if friendship !== undefined}<input type="hidden" name="friendship" value={friendship} />{/if}
+{/snippet}
+
 <div role="status" class="sr-only">{said}</div>
 
-<form method="POST" action="?/follow" use:enhance={sending("follow", followDone)} class="contents">
+<form
+  method="POST"
+  autocomplete="off"
+  action={asOpened("?/follow")}
+  use:enhance={sending("follow", followDone)}
+  class="contents"
+>
   <input type="hidden" name="did" value={did} />
   {#if follow === "none"}
     <input type="hidden" name="ask" value="1" />
@@ -68,7 +91,13 @@
 </form>
 <!-- One box for the friendship, so ending it leaves focus on the Add friend button that takes its place. -->
 <div class="contents">
-  <form method="POST" action="?/friend" use:enhance={sending("friend", friendDone)} class="contents">
+  <form
+    method="POST"
+    autocomplete="off"
+    action={asOpened("?/friend")}
+    use:enhance={sending("friend", friendDone)}
+    class="contents"
+  >
     <input type="hidden" name="did" value={did} />
     {#if friend === "none"}
       <input type="hidden" name="ask" value="1" />
@@ -80,6 +109,7 @@
         aria-busy={busy === "friend"}
       />
     {:else if friend === "pending"}
+      {@render shown()}
       <IconButton
         type="submit"
         icon="tabler:clock"
@@ -110,12 +140,12 @@
     <ConfirmAction
       bind:this={ending}
       key="unfriend"
-      action="?/friend"
+      action={asOpened("?/friend")}
       title="End your friendship with {name}?"
       description="You stop seeing what each of you shares with friends. Following stays as it is. They get a notification, and either of you can ask again later."
       confirmLabel="End friendship"
     >
-      {#snippet fields()}<input type="hidden" name="did" value={did} />{/snippet}
+      {#snippet fields()}<input type="hidden" name="did" value={did} />{@render shown()}{/snippet}
     </ConfirmAction>
   {/if}
 </div>

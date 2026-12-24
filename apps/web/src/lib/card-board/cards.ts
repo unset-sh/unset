@@ -52,7 +52,13 @@ export type ProjectItem = {
 
 /** A card's body by kind. `show` is absent for the kind's default. */
 export type CardBody =
-  | { readonly kind: "text"; readonly surface?: Surface; readonly text: string }
+  | {
+      readonly kind: "text";
+      readonly surface?: Surface;
+      readonly text: string;
+      /** The pictures the text shows, each with the version its address means. */
+      readonly images?: readonly ImageUse[];
+    }
   | {
       readonly kind: "pictures";
       readonly surface: FramedSurface;
@@ -103,8 +109,15 @@ export type CardBody =
     }
   | { readonly kind: "embed"; readonly surface: FramedSurface; readonly uri: string; readonly title?: string };
 
-/** One card on a public page, with its place on the grid when it has one, and its record key when public (to bookmark it). */
-export type PublicCard = CardBody & { readonly layout?: CardLayout; readonly rkey?: string };
+/**
+ * One card on a page, with its place on the grid when it has one. To bookmark it: a public card's record key, or the
+ * address of one shared with followers, friends or chosen people.
+ */
+export type PublicCard = CardBody & {
+  readonly layout?: CardLayout;
+  readonly rkey?: string;
+  readonly address?: string;
+};
 
 /** The card of one kind. */
 export type CardOf<K extends CardKind> = Extract<PublicCard, { readonly kind: K }>;
@@ -129,6 +142,12 @@ export type OwnedCard = OwnedBody & {
   readonly layout?: CardLayout;
   /** The card's own level; absent follows the page. A card that is not public is kept in the member's space. */
   readonly visibility?: "public" | "followers" | "friends" | "chosen" | "only-me" | "signed-in" | "owner-only";
+  /** A change to fewer people, already in effect: still being written, or waiting for the member's choice. */
+  readonly unfinished?: "moving" | "conflict";
+  /** That change is a deletion: still tried (`moving`), or refused (`conflict`). */
+  readonly deleting?: true;
+  /** The choice is about a version that is back, as the member's server was put back to an earlier state. */
+  readonly putBack?: true;
 };
 
 /** Whether `kind` is one the owner's read may send: a kind the board knows, or "unknown". */

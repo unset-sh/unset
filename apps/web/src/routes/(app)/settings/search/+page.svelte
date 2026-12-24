@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { asOpened } from "#lib/shell/opened-for.ts";
   import { settingsTitle } from "#lib/shell/settings.ts";
   import { pending } from "#lib/components/pending.ts";
   import { resolve } from "$app/paths";
@@ -12,6 +13,7 @@
   import { Button } from "@unset-sh/ui/components/ui/button/index.js";
   import { effectiveSearchSources } from "#lib/search-sources.ts";
   import {
+    MAX_SEARCH_SOURCES,
     SEARCH_CATEGORIES,
     SEARCH_FRESHNESS,
     SEARCH_SAFE_SEARCH,
@@ -79,8 +81,21 @@
         ><Alert.Description>{error}</Alert.Description></Alert.Root
       >{/if}
     {#if values}
-      <form {@attach pending} method="POST" action="?/save" class="grid gap-5">
+      <form {@attach pending} method="POST" autocomplete="off" action={asOpened("?/save")} class="grid gap-5">
         <input type="hidden" name="sourcesPresent" value="1" />
+        {#if data.preferences}
+          <!-- What this page shows, so a save says what it changes and stops at a choice made since. -->
+          <input type="hidden" name="categoryWas" value={data.preferences.searchCategory} />
+          <input type="hidden" name="languageWas" value={data.preferences.searchLanguage} />
+          <input type="hidden" name="freshnessWas" value={data.preferences.searchFreshness} />
+          <input type="hidden" name="safeSearchWas" value={data.preferences.searchSafeSearch} />
+          {#each data.preferences.searchEnabledEngines as name (name)}
+            <input type="hidden" name="enabledEnginesWas" value={name} />
+          {/each}
+          {#each data.preferences.searchDisabledEngines as name (name)}
+            <input type="hidden" name="disabledEnginesWas" value={name} />
+          {/each}
+        {/if}
         <Field.Group>
           <Field.Field>
             <Field.Label for="default-category">Default category</Field.Label>
@@ -139,9 +154,9 @@
           <Field.Set>
             <Field.Legend>Search sources</Field.Legend>
             <Field.Description
-              >Choose the sources used for new searches. This is the catalog loaded by this instance; sources that need
-              missing credentials or failed to load are not listed. Temporary choices on the search page do not change
-              these defaults.</Field.Description
+              >Choose the sources used for new searches. One search asks up to {MAX_SEARCH_SOURCES} in its category, the first
+              ones chosen here. This is the catalog loaded by this instance; sources that need missing credentials or failed
+              to load are not listed. Temporary choices on the search page do not change these defaults.</Field.Description
             >
             <Field.Field
               ><Field.Label for="find-search-source">Find a source</Field.Label><Input
@@ -241,13 +256,13 @@
           </Field.Set>
         </Field.Group>
         <div class="flex flex-wrap gap-2">
-          <Button type="submit">Save</Button><Button type="submit" formaction="?/restore" variant="outline"
+          <Button type="submit">Save</Button><Button type="submit" formaction={asOpened("?/restore")} variant="outline"
             >Restore defaults</Button
           >
         </div>
         <p class="text-sm text-muted-foreground">
-          Restore defaults saves Web, the instance language, Anytime, Moderate SafeSearch and the instance’s default
-          source choices. Temporary search filters do not change these settings.
+          Restore defaults goes back to Web, the instance language, Anytime, Moderate SafeSearch and the instance’s
+          default source choices. Temporary search filters do not change these settings.
         </p>
       </form>
     {:else}

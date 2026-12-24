@@ -1,7 +1,7 @@
 // The chat sign-in ticket unset.sh hands the door on unset.cc: single use (jti), 60 seconds, audience chat-door, naming
 // the member, their localpart, a one-way session reference and the door's one-time value. Signed with Ed25519 by the
 // adapter.
-import type { Did } from "../identity/index.ts";
+import type { Did } from "../../shared/identity/index.ts";
 import type { Localpart } from "./account.ts";
 
 export const TICKET_AUDIENCE = "chat-door";

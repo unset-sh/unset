@@ -4,7 +4,7 @@
   import { type CardSize, type Surface } from "@unset-sh/card-grid";
   import type { ItemContent } from "#lib/card-board/content.ts";
   import type { Gesture } from "#lib/card-board/drag.ts";
-  import { COLUMNS, type Move, type Shown } from "#lib/card-board/layout.ts";
+  import { COLUMNS, type Move, type Placed, type Shown } from "#lib/card-board/layout.ts";
   import BoardHandles from "./board-handles.svelte";
   import CardBoard from "../components/cards/card-board.svelte";
   import {
@@ -39,6 +39,7 @@
   let {
     data,
     target,
+    member,
     board,
     drag,
     forms,
@@ -49,6 +50,8 @@
   }: {
     data: EditorView["data"];
     target: EditorTarget;
+    /** Whom the editor was opened by; all it sends names them. */
+    member: string | null;
     board: BoardState;
     drag: BoardDrag;
     forms: ItemForms;
@@ -58,12 +61,21 @@
     keys: BoardKeys;
   } = $props();
 
+  /** The size the member gave the card at `index` of the board, which a narrower screen may show smaller or stretched. */
+  const chosenSize = (index: number): CardSize => (board.placed[index] as Placed<Draft>).place;
+  const inWords = ({ w, h }: CardSize) => `${w} wide, ${h} tall`;
+  function sizeInWords({ index, place }: Shown<Draft>): string {
+    const chosen = inWords(chosenSize(index));
+    const shown = inWords(place);
+    return chosen === shown ? chosen : `${chosen}, shown ${shown} on this screen`;
+  }
+
   /** A card as its menus see it: the cell's right-click menu and its More button show the same rows. */
-  function actionsOf({ item: draft, index, place, columns }: Shown<Draft>): CardActions {
+  function actionsOf({ item: draft, index, columns }: Shown<Draft>): CardActions {
     const name = nameAt(draft, index);
     return {
       rules: rulesOf(draft),
-      size: place,
+      size: chosenSize(index),
       surface: draft.surface,
       across: columns === COLUMNS,
       canMove: (how: Move) => draftsAfterMove(board.documents, draft.id, how) !== null,
@@ -90,7 +102,8 @@
               level: draft.visibility ?? null,
               page: data.pageLevel,
               disabled: flow.changed.some((entry) => entry.id === draft.id),
-              onprivacy: (level: CardPrivacy | null) => void setPrivacy(draft, level, name, board.announce),
+              onprivacy: (level: CardPrivacy | null) =>
+                void setPrivacy(member, draft, level, name, board.announce, board.keepPicturesLeft),
             },
           }),
       // Only a text card has words to open as Markdown.
@@ -122,9 +135,9 @@
   {rulesOf}
   keyOf={(draft: Draft) => draft.id}
   editing
-  help="Select a card, then press Alt and an arrow to move it, Shift and an arrow to resize it, Enter to write in a text card, edit a code card or reach a card's links, buttons, skills, projects, pictures or article title, and Escape to come back, or Delete to delete it. Shift F10 or its actions button opens its menu. Press N to add a card, Control or Command Z to undo, and question mark for every shortcut."
-  labelOf={({ item, position, count, place }: Shown<Draft>) =>
-    `${cardName(item.card.kind)}, ${position + 1} of ${count}, ${place.w} wide, ${place.h} tall${board.problemOf(item) === undefined ? "" : ", not saved"}`}
+  help="Select a card, then press Alt and up or down to move it earlier or later, Alt and left or right to move it across, Shift and an arrow to resize it, Enter to write in a text card, edit a code card or reach a card's links, buttons, skills, projects, pictures or article title, and Escape to come back, or Delete to delete it. Shift F10 or its actions button opens its menu. Press N to add a card, Control or Command Z to undo, and question mark for every shortcut."
+  labelOf={(entry: Shown<Draft>) =>
+    `${cardName(entry.item.card.kind)}, ${entry.position + 1} of ${entry.count}, ${sizeInWords(entry)}${board.problemOf(entry.item) === undefined ? "" : ", not saved"}`}
   attributesOf={(entry: Shown<Draft>) => {
     const { item: draft, index, columns } = entry;
     return {
@@ -165,9 +178,11 @@
       />
     {/if}
     {#if draft.visibility != null && draft.visibility !== data.pageLevel}
-      <!-- A card seen by other people than its page says so where the member sees it. -->
-      <Badge variant="secondary" class="absolute end-2 top-2 z-10" data-card-audience
-        >{levelName(draft.visibility)}</Badge
+      <!-- A card seen by other people than its page says so on its top edge, where it lies over none of the card's buttons. -->
+      <Badge
+        variant="secondary"
+        class="pointer-events-none absolute start-4 -top-2.5 z-10 pointer-coarse:-top-3.5"
+        data-card-audience>{levelName(draft.visibility)}</Badge
       >
     {/if}
     <CardMenu label={name} groups={menuGroups(actions)} cell={actions.cell} afterClose={actions.closeFocus}>

@@ -3,7 +3,7 @@ import { REASON_SCREENS } from "./reasons.ts";
 
 describe("notification reasons", () => {
   test("the sign-in alert and the follow and friendship pointers are the inbox this app sends", () => {
-    // The API's domains/notifications REASONS less RETIRED_REASONS, which it never lists.
+    // The API's shared/notifications.ts REASONS less RETIRED_REASONS, which it never lists.
     expect(Object.keys(REASON_SCREENS)).toEqual([
       "sign_in",
       "follow_request",
@@ -17,6 +17,10 @@ describe("notification reasons", () => {
       "community_join_request",
       "community_accepted",
       "account_deletion_requested",
+      "space_open",
+      "space_closed",
+      "space_limited",
+      "security_changed",
     ]);
     expect(REASON_SCREENS.sign_in.href).toBe("/(app)/settings/security");
     expect(REASON_SCREENS.follow_request.href).toBe("/(app)/notifications");

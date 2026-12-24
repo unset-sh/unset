@@ -4,16 +4,26 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./access-restore": "./src/access-restore-cli.ts",
+    "./auth-schema": "./src/auth-schema.ts",
+    "./level-restore": "./src/level-restore-cli.ts",
+    "./migrate": "./src/migrate.ts",
+    "./migrate-cli": "./src/migrate-cli.ts",
+    "./migrate-log": "./src/migrate-log.ts",
+    "./plugin-restore": "./src/plugin-restore-cli.ts",
+    "./plugin-switch": "./src/plugin-switch-cli.ts",
     "./schema": "./src/schema.ts",
-    "./migrations-dir": "./src/migrations-dir.ts",
-    "./auth-schema": "./src/auth-schema.ts"
+    "./schema-state": "./src/schema-state.ts",
+    "./test-database": "./src/test-database.ts"
   },
   "scripts": {
     "check": "tsc -p .",
+    "migrate": "bun src/migrate-cli.ts",
     "db:generate": "bun --bun x drizzle-kit generate",
     "db:check": "bun scripts/migrations-check.ts"
   },
   "dependencies": {
+    "@unset-sh/server-kit": "workspace:*",
     "drizzle-orm": "catalog:"
   },
   "devDependencies": {

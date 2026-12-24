@@ -26,7 +26,7 @@
     </p>
     <button type="button" id="hello">Say hello</button>
     <button type="button" id="notice">Send me a notice</button>
-    <button type="button" id="bookmark">Bookmark this page</button>
+    <button type="button" id="bookmark">Bookmark my page</button>
     <p id="answer" role="status" aria-live="polite"></p>
     <script>
       // The page runs in a sandboxed frame with no origin and no network; Core answers over the port the page around
@@ -61,11 +61,8 @@
         const parts = [value.greeting];
         if (value.times) parts.push(`Greetings so far: ${value.times}.`);
         else if (value.refused) parts.push(`Storage refused: ${value.refused}.`);
-        if (value.lastHourly) parts.push(`Last hourly run: ${new Date(value.lastHourly).toLocaleString()}.`);
         return parts.join(" ");
       };
-      // A bookmark of this page opens it at #greeting, on the greeting button.
-      if (location.hash === "#greeting") document.getElementById("hello").focus();
       core.then((port) => {
         port.onmessage = (event) => {
           if (event.data?.type !== "result" || event.data.id !== asked) return;

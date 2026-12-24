@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
-import type { Accounts } from "../accounts/index.ts";
-import { deadline, over, problem, respondWith, TOKEN } from "./accounts-test-fixtures.ts";
+import type { Accounts } from "./accounts.ts";
+import { deadline, over, problem, respondWith, TOKEN, unreachable } from "./accounts-test-fixtures.ts";
 
 const searches = [
   {
@@ -69,7 +69,7 @@ describe("backend search", () => {
 
   test.each(searches)("$name_search_throws_when_the_transport_fails", async ({ run }) => {
     const { accounts } = respondWith(() => {
-      throw new TypeError("synthetic backend unavailable");
+      throw unreachable();
     });
     await expect(run(accounts, deadline())).rejects.toThrow("service.unavailable");
   });

@@ -1,12 +1,12 @@
 import { describe, expect, test } from "bun:test";
-import type { EmailCheck } from "../../domains/identity/email.ts";
-import { type Did, parseDid } from "../../domains/identity/index.ts";
+import type { EmailCheck } from "../../shared/identity/email.ts";
+import { type Did, parseDid } from "../../shared/identity/index.ts";
 import { createLogger } from "../../shared/log/index.ts";
-import { internalApi } from "../../server/http/internal-api.ts";
-import { createServer } from "../../server/http/serve.ts";
-import { testDeps } from "../../server/http/test-deps/index.ts";
+import { internalApi } from "../../app.ts";
+import { createServer } from "../../serve.ts";
+import { testDeps } from "../../app-tests/test-deps/index.ts";
 import type { OAuthClientMetadata } from "./contracts.ts";
-import { get, problemOf } from "../../server/http/test-deps/requests.ts";
+import { get, problemOf } from "../../app-tests/test-deps/requests.ts";
 
 describe("OAuth client discovery", () => {
   const publicKey = {
@@ -44,12 +44,20 @@ describe("OAuth client discovery", () => {
     const document = {
       "@context": ["https://www.w3.org/ns/did/v1", "https://w3id.org/security/multikey/v1"],
       id: "did:web:unset.test",
+      alsoKnownAs: ["at://unset.test"],
       verificationMethod: [
         {
           id: "did:web:unset.test#atproto",
           type: "Multikey" as const,
           controller: "did:web:unset.test",
           publicKeyMultibase: "zQ3shokFTS3brHcDQrn82RUDfCZESWL1ZdCEJwekUDPQiYBme",
+        },
+      ],
+      service: [
+        {
+          id: "#atproto_pds" as const,
+          type: "AtprotoPersonalDataServer" as const,
+          serviceEndpoint: "https://pds.unset.test",
         },
       ],
     };
@@ -253,12 +261,13 @@ describe("the caller's email confirmation", () => {
     }
   });
 
-  test("a grant found revoked, or a session gone between the reads, is no session", async () => {
-    for (const check of [{ status: "ended", asked: "ended" } as const, null]) {
-      const response = await read(withEmail(check).app);
-      expect(response.status).toBe(401);
-      expect(((await problemOf(response)) as { code: string }).code).toBe("no_session");
-    }
+  test("a session gone between the reads is no session; one whose grant is gone is still a session", async () => {
+    const response = await read(withEmail(null).app);
+    expect(response.status).toBe(401);
+    expect(((await problemOf(response)) as { code: string }).code).toBe("no_session");
+    const disconnected = await read(withEmail({ status: "confirmed", asked: "ended" }).app);
+    expect(disconnected.status).toBe(200);
+    expect(await disconnected.json()).toMatchObject({ did: ME, email: "confirmed" });
   });
 
   test("a check asks the PDS now and answers the status; the caller's own, so the authorizer is not asked", async () => {
@@ -283,9 +292,11 @@ describe("the caller's email confirmation", () => {
     expect(((await problemOf(response)) as { code: string }).code).toBe("pds_unreachable");
   });
 
-  test("a check without a session, or on a revoked grant, is 401", async () => {
-    expect((await recheck(withEmail({ status: "ended", asked: "ended" }).app)).status).toBe(401);
-    expect((await recheck(withEmail(null).app)).status).toBe(401);
+  test("a check without a session, or without a grant, is 401, and says which", async () => {
+    const codeOf = async (response: Response) => [response.status, ((await response.json()) as { code: string }).code];
+    const disconnected = withEmail({ status: "confirmed", asked: "ended" }).app;
+    expect(await codeOf(await recheck(disconnected))).toEqual([401, "session_ended"]);
+    expect(await codeOf(await recheck(withEmail(null).app))).toEqual([401, "no_session"]);
     const anonymous = internalApi(testDeps({ sessions: { current: async () => null } }));
     expect((await recheck(anonymous)).status).toBe(401);
   });

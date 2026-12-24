@@ -1,50 +1,67 @@
 // Plugins run in the plugin runner, from packages in RustFS read with the API's read-only key; all of it or none. Their
-// stored values sit in the same RustFS behind the API's own key to bucket plugin-data, their events on the queue
-// Valkey, and the runner's calls to Core arrive on their own listener.
-import { type Did, parseDid } from "../domains/identity/index.ts";
+// stored values sit in the same RustFS behind the API's own key to bucket plugin-data.
+import { type Did, parseDid } from "../shared/identity/index.ts";
+import { ASKS_FOR_PLUGIN_SPACES } from "../libs/atproto/oauth/scopes.ts";
+import { createPluginSpaces } from "../libs/atproto/pds/plugin-spaces.ts";
 import { guardedFetch, internalPolicy } from "../libs/egress/index.ts";
 import { createPluginData, pluginDataPolicy } from "../libs/plugin-data/index.ts";
+import { APPROVED_PLUGINS, readPluginBundle } from "../libs/plugin-bundle/index.ts";
 import { createPluginRunner } from "../libs/plugin-sandbox/index.ts";
-import { createWorkerEnvelopeReader, workerKeys } from "../libs/plugin-worker/envelope.ts";
 import { createPluginCatalog } from "../libs/plugin-store/catalog.ts";
 import { createPackageStore, MAX_FILE as MAX_PACKAGE_FILE } from "../libs/plugin-store/index.ts";
 import { LockNamespace, withAdvisoryLock } from "../libs/postgres/lock.ts";
+import { createPluginDeletions } from "../libs/postgres/plugin-deletions.ts";
 import { createPluginInstallations } from "../libs/postgres/plugin-installations.ts";
-import { createPluginEvents } from "../libs/valkey/plugin-events.ts";
+import { createPluginSwitch } from "../libs/postgres/plugin-switch.ts";
+import { leaseOn } from "../libs/postgres/work-lease.ts";
 import { createNoticeLimit } from "../libs/valkey/plugin-notices.ts";
-import { createPluginRuns } from "../libs/valkey/plugin-runs.ts";
-import { createWorkerTokenStore } from "../libs/valkey/worker-tokens.ts";
-import { pluginSource } from "../domains/notifications/settings.ts";
-import { type MemberEvent, type PluginEvent, raiseFor, schedule } from "../domains/plugins/events.ts";
-import { createPlugins, MAX_DATA_BYTES, NOTICES_PER_HOUR, PLUGIN_RUN_TIMEOUT_MS } from "../domains/plugins/index.ts";
-import { createWorkerSessions } from "../domains/plugins/worker-session.ts";
-import { createNotificationSettingsService } from "../modules/notification-settings/service.ts";
-import { pluginNotices } from "../server/jobs/plugin-notices.ts";
-import { servePluginCalls } from "../server/http/serve.ts";
+import { createRunSlots } from "../libs/valkey/plugin-run-slots.ts";
+import type { EventName } from "@unset-sh/plugin-contract";
+import {
+  createPlugins,
+  createPluginsWhenOff,
+  MAX_DATA_BYTES,
+  NOTICES_PER_HOUR,
+  PLUGIN_RUN_TIMEOUT_MS,
+} from "../modules/plugins/broker.ts";
+import { createConsentUpkeep } from "../modules/plugins/consents.ts";
+import { createSpaceValues, VALUE_WRITES_PER_HOUR } from "../modules/plugins/space-values.ts";
+import { createStoredValues } from "../modules/plugins/stored.ts";
+import { createNotificationSettingsService } from "../modules/preferences/notification-settings/service.ts";
+import { pluginBookmarks } from "./plugin-bookmarks.ts";
+import { pluginNotices } from "./plugin-notices.ts";
 import type { Bookmarks } from "../modules/bookmarks/service.ts";
 import type { Communities } from "./communities.ts";
 import type { GraphWiring } from "./graph.ts";
+import type { JobsWiring } from "./jobs.ts";
+import { wirePluginEvents } from "./plugin-events.ts";
 import type { Stores } from "./stores.ts";
 
-export async function wirePlugins(
+/** How long one install or removal may keep its installation's others waiting, however slow the member's data server is. */
+const INSTALL_MS = 60_000;
+
+export function wirePlugins(
   stores: Stores,
   { graph, notificationSettings }: GraphWiring,
   bookmarks: Bookmarks,
   { communityMembership }: Communities,
+  jobs: JobsWiring,
+  // Only a check says otherwise: that sign-in already asks for the spaces, and where another image's packages are.
+  { asksForSpaces = ASKS_FOR_PLUGIN_SPACES, approvedPlugins = APPROVED_PLUGINS } = {},
 ) {
   const {
     config,
     log,
     guard,
     pool,
+    pdsCall,
+    ownStoreLockPool,
     lockPool,
-    pluginInstallLockPool,
     queueValkey,
     authorizer,
-    pluginProjection,
+    publicPages,
     publicProfiles,
-    handles,
-    tls,
+    identity,
   } = stores;
   const pluginStore =
     config.PLUGIN_STORE_URL && config.PLUGIN_STORE_ACCESS_KEY && config.PLUGIN_STORE_SECRET_KEY
@@ -70,40 +87,70 @@ export async function wirePlugins(
           }),
         })
       : undefined;
-  const noticeLimit = queueValkey === undefined ? undefined : createNoticeLimit(queueValkey, NOTICES_PER_HOUR);
   const pluginInstallations = createPluginInstallations(pool);
+  // Built wherever sign-in asks for the spaces, whatever PLUGIN_VALUES says: values already there are still listed,
+  // exported and deleted.
+  const valueLimits = queueValkey && {
+    plugins: createNoticeLimit(queueValkey, VALUE_WRITES_PER_HOUR.plugins, "plugin-values"),
+    member: createNoticeLimit(queueValkey, VALUE_WRITES_PER_HOUR.member, "plugin-values"),
+  };
+  const spaceValues = asksForSpaces
+    ? createSpaceValues({
+        spaces: createPluginSpaces(pdsCall),
+        deletions: createPluginDeletions(pool),
+        installations: pluginInstallations,
+        // One count for all of a member's plugins, as the limit is the account's, and one for the options they choose.
+        countWrite: async (member, writer) =>
+          (await valueLimits?.[writer](member, writer === "plugins" ? "all" : "options")) ?? false,
+      })
+    : undefined;
+  const noticeLimit = queueValkey === undefined ? undefined : createNoticeLimit(queueValkey, NOTICES_PER_HOUR);
+  // The bundle is in the image, so it is offered with no package store; plugins still need the store's RustFS for values.
+  const offered =
+    config.PLUGIN_SOURCE === "bundle"
+      ? readPluginBundle(approvedPlugins, log)
+      : pluginStore && {
+          catalog: createPluginCatalog(pluginStore, config.PLUGIN_PACKAGES, log),
+          packages: pluginStore,
+        };
+  // Read, merge and write of one member's values hold this lock, so API replicas never lose each other's writes.
+  const serialize = <T>(key: string, work: () => Promise<T>): Promise<T> =>
+    withAdvisoryLock({ pool: ownStoreLockPool, log }, LockNamespace.pluginData, key, work);
+  // A lease, as it waits for the member's data server: the installation's version, the fence and the stored copy's version
+  // each refuse a write that comes after it was lost.
+  const serializeInstall = leaseOn({ pool: lockPool, log }, LockNamespace.pluginInstall, {
+    waitMs: 10_000,
+    totalMs: INSTALL_MS,
+  });
   const plugins =
-    config.PLUGIN_RUNNER_URL === undefined || pluginStore === undefined
+    config.PLUGIN_RUNNER_URL === undefined || offered === undefined || pluginData === undefined
       ? undefined
       : createPlugins({
-          catalog: createPluginCatalog(pluginStore, config.PLUGIN_PACKAGES, log),
+          ...offered,
           log,
-          packages: pluginStore,
           store: pluginInstallations,
-          projection: pluginProjection,
+          switches: createPluginSwitch(pool, { approvalRequired: config.PLUGIN_SOURCE === "bundle" }),
           runner: createPluginRunner({
             url: config.PLUGIN_RUNNER_URL,
             timeoutMs: PLUGIN_RUN_TIMEOUT_MS,
+            onCall: (fields) => log.info("plugin.call", fields),
           }),
           authorizer,
           blockedBy: async (owner, viewer) => {
             const read = await graph.safety(owner, viewer).catch(() => null);
             return read?.ok !== true || read.value.blocked;
           },
-          ...(pluginData === undefined ? {} : { data: pluginData }),
-          // Read, merge and write of one member's values hold this lock, so API replicas never lose each other's writes.
-          serialize: (key, work) => withAdvisoryLock({ pool: lockPool, log }, LockNamespace.pluginData, key, work),
-          serializeInstall: (key, work) =>
-            withAdvisoryLock({ pool: pluginInstallLockPool, log }, LockNamespace.pluginInstall, key, work, {
-              keepAlive: true,
-            }),
-          // With Valkey, run tokens are shared by every API process whose broker a run's calls may reach.
-          ...(queueValkey === undefined ? {} : { runs: createPluginRuns(queueValkey) }),
-          onRollbackFailed: () => log.error("plugin.install_rollback_failed"),
+          mayOpen: (owner) => publicPages.mayOpen(owner),
+          data: pluginData,
+          inSpaces: config.PLUGIN_VALUES === "space" ? spaceValues : undefined,
+          serialize,
+          serializeInstall,
+          // With Valkey, a member's places are counted across every API process.
+          ...(queueValkey === undefined ? {} : { slots: createRunSlots(queueValkey) }),
           handleOf: async (author) => {
             const did = parseDid(author);
             if (did === null) return null;
-            const verdict = await handles.verifyHandle(did);
+            const verdict = await identity.handleOf(did);
             return verdict.status === "verified" ? verdict.handle : null;
           },
           core: {
@@ -115,98 +162,59 @@ export async function wirePlugins(
               return {
                 did,
                 ...(displayName === undefined || displayName === null ? {} : { displayName }),
-                ...(handle === "handle.invalid" ? {} : { handle }),
+                ...(handle === undefined || handle === "handle.invalid" ? {} : { handle }),
               };
             },
             notify: pluginNotices({
               memberUser: stores.memberUser,
               store: stores.notificationStore,
               ...(noticeLimit === undefined ? {} : { limit: noticeLimit }),
-              choose: notificationSettings.choose,
+              wants: notificationSettings.wants,
             }),
-            saveBookmark: async (member, plugin, target) => {
-              const saved = await bookmarks.saveFor(member, plugin, target);
-              if (saved.ok) return saved.value;
-              if (saved.failure === "invalid" || saved.failure === "rate_limited") return saved.failure;
-              if (saved.failure === "bookmarks_full") return "full";
-              throw new Error(`bookmark not saved: ${saved.failure}`);
-            },
-            listBookmarks: async (member, plugin) => {
-              const held = await bookmarks.listFor(member, plugin);
-              if (!held.ok) throw new Error(`bookmarks not read: ${held.failure}`);
-              return held.value.map(({ key, createdAt, subject, place }) => ({
-                key,
-                createdAt,
-                ...(subject === undefined ? { href: place.href } : { subject: subject.uri }),
-              }));
-            },
-            removeBookmark: async (member, plugin, key) => {
-              const removed = await bookmarks.removeFor(member, plugin, key);
-              if (removed.ok) return "removed";
-              if (removed.failure === "not_found") return "not_found";
-              throw new Error(`bookmark not removed: ${removed.failure}`);
-            },
-            clearBookmarkPlaces: async (member, plugin) => {
-              const cleared = await bookmarks.clearPlaces(member, plugin);
-              if (!cleared.ok) throw new Error(`bookmark places not removed: ${cleared.failure}`);
-            },
+            saveBookmark: pluginBookmarks(bookmarks),
           },
         });
-  // The events about a member that Core raises for their plugins, on the plugin worker's queue. A raise that fails is
-  // logged and dropped: the member's own action has already succeeded.
-  const pluginEvents =
-    plugins === undefined || queueValkey === undefined ? undefined : createPluginEvents(queueValkey, { log });
-  const raisePluginEvent = (did: Did, event: MemberEvent, input: object, key: string): void => {
-    if (pluginEvents === undefined) return;
-    raiseFor({ installations: pluginInstallations, queue: pluginEvents }, did, event, input, key).catch(() =>
-      log.warn("plugin.event_raise_failed"),
-    );
-  };
-  // The plugin worker's routes (modules/plugin-worker): its sessions and the events and runs it asks for.
-  const workerKeyMap =
-    config.PLUGIN_WORKER_PUBLIC_KEY === undefined ? undefined : await workerKeys(config.PLUGIN_WORKER_PUBLIC_KEY);
-  const pluginWorker =
-    plugins === undefined || queueValkey === undefined || pluginEvents === undefined || workerKeyMap === undefined
+  const events =
+    plugins === undefined || jobs === undefined
       ? undefined
-      : {
-          ...createWorkerSessions({
-            read: createWorkerEnvelopeReader({ keys: workerKeyMap }),
-            store: createWorkerTokenStore(queueValkey),
-          }),
-          schedule: () => schedule({ installations: pluginInstallations, queue: pluginEvents }),
-          held: (id: string) => pluginEvents.held(id),
-          runEvent: ({ did, plugin, event, input }: PluginEvent) => plugins.runEvent(did, plugin, event, input),
-        };
-  // The runner's calls to Core, admitted by run token on their own listener.
-  const pluginCalls = plugins === undefined ? undefined : servePluginCalls(plugins, config.PLUGIN_CALLS_PORT, log, tls);
+      : wirePluginEvents({ log, installations: pluginInstallations, plugins }, jobs);
+  const raisePluginEvent = (did: Did, event: EventName, at: Date): void => events?.raise(did, event, at);
   return {
     plugins,
+    /** Settles members' consents with the plugins Core offers; undefined where none are named. */
+    settleConsents:
+      offered &&
+      createConsentUpkeep(
+        () => offered.catalog.approved(),
+        pluginInstallations,
+        // Where sign-in asks for no plugin space, nothing was written to one.
+        async (did, plugin) => spaceValues?.endWrites(did, plugin),
+      ),
+    /** What plugins stored, whether or not they can run. */
+    storedValues: createStoredValues({
+      store: pluginInstallations,
+      catalog: offered?.catalog,
+      data: pluginData,
+      serialize,
+    }),
+    /** What plugins stored in members' own data servers; undefined while sign-in does not ask for those spaces. */
+    spaceValues,
     raisePluginEvent,
-    pluginCalls,
+    /** Resolves once the events raised so far are in the queue or given up. */
+    pluginEventsRaised: async () => events?.raised(),
     routes: {
-      // Removing a plugin also drops its notification settings entry; a failure leaves an entry nothing reads.
-      plugins:
-        plugins === undefined
-          ? undefined
-          : {
-              ...plugins,
-              async remove(did: Did, name: string) {
-                const removed = await plugins.remove(did, name);
-                if (removed === "removed") {
-                  const forgot = await notificationSettings.forget(did, pluginSource(name)).catch(() => null);
-                  if (forgot?.ok !== true) log.warn("notification.settings_forget_failed");
-                }
-                return removed;
-              },
-            },
-      pluginWorker,
+      spaceValues,
+      valuesStay: config.PLUGIN_VALUES === "space",
+      pluginsWhenOff: createPluginsWhenOff({ store: pluginInstallations }),
+      // What the member chose for a removed plugin stays, for when they install it again.
+      plugins,
       // The senders a member can choose for: their enabled plugins that notify, and the communities they are in.
       notificationSettings: createNotificationSettingsService(
         notificationSettings,
         async (did) =>
           plugins === undefined
             ? []
-            : (await plugins.list(did))
+            : (await plugins.list(did)).offered
                 .filter(
                   (plugin) =>
                     plugin.installation?.enabled === true &&
@@ -216,11 +224,11 @@ export async function wirePlugins(
         async (did) => {
           if (communityMembership === undefined) return [];
           const listed = await communityMembership.communitiesOf(did);
-          return listed.ok ? listed.value : null;
+          return listed.ok ? listed.value.communities : null;
         },
       ),
     },
   };
 }
 
-export type PluginWiring = Awaited<ReturnType<typeof wirePlugins>>;
+export type PluginWiring = ReturnType<typeof wirePlugins>;

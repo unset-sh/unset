@@ -24,7 +24,10 @@ const page = (community: object, more: object = {}) =>
         editing: null,
         editProblem: null,
         standing: null,
+        bookmark: null,
         members: null,
+        membersNext: null,
+        membersEarlier: false,
         problem: null,
         shell: { signedIn: false },
         ...more,
@@ -46,8 +49,9 @@ test("an admin is offered editing, and editing opens the shared editor, saving t
     {
       shell: { signedIn: true },
       self: ME,
-      standing: { status: "member", tabs: ["public", "members"], admits: true },
-      members: [{ did: ME, roles: ["admin"] }],
+      standing: { status: "member", tabs: ["public", "members", "admins"], admits: true },
+      // The hundred shown need not hold them.
+      members: [{ did: "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb", roles: ["member"] }],
     },
   );
   expect(admin).toContain("Edit page");
@@ -58,7 +62,9 @@ test("an admin is offered editing, and editing opens the shared editor, saving t
     editing: [{ kind: "text", text: "Rules: be kind.", rkey: "r", cid: "c" }],
   });
   expect(editing).toContain("Text card, 1 of 1");
-  expect(editing).toContain('action="/communities/riders.c.unset.test?tab=members&amp;edit&amp;/save"');
+  expect(editing).toContain(
+    'action="/communities/riders.c.unset.test?tab=members&amp;edit&amp;community=did:plc:cccccccccccccccccccccccc&amp;/save"',
+  );
   expect(editing).toContain("data-card-board");
   expect(editing).toContain("Editing this page needs JavaScript");
   expect(editing).not.toContain("New text card");

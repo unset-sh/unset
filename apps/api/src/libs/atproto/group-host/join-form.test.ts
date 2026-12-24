@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { type Did, parseDid } from "../../../domains/identity/index.ts";
+import { type Did, parseDid } from "../../../shared/identity/index.ts";
 import type { ServiceIdentity } from "../service-identity.ts";
 import type { ActAsGroup } from "./as-group.ts";
 import { createJoinForms } from "./join-form.ts";
-import { tabPolicy } from "./tab-store.ts";
+import { tabPolicy } from "./tab-policy.ts";
 import { tabSpace } from "./tabs.ts";
 
 const ME = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;
@@ -39,7 +39,7 @@ function host(answer: (token: number, nsid: string) => Response = () => Response
       value: {
         fetchHandler: async (path: string, init: RequestInit) => {
           const nsid = path.replace("/xrpc/", "");
-          calls.push([token, nsid, JSON.parse(init.body as string)]);
+          calls.push([token, nsid, init.body === undefined ? undefined : JSON.parse(init.body as string)]);
           return answer(token, nsid);
         },
       },
@@ -91,22 +91,7 @@ describe("a community's join form on the group host", () => {
     });
   });
 
-  test("a Public space made before join forms gets the policy that allows one, then the save is tried again", async () => {
-    const { asGroup, calls } = host((token, nsid) =>
-      token === 1 && nsid === "com.atproto.space.putRecord"
-        ? Response.json({ error: "InsufficientScope" }, { status: 403 })
-        : Response.json({}),
-    );
-    expect(await forms(index(undefined), asGroup).write(ME, GROUP, RECORD)).toEqual({ ok: true, value: null });
-    expect(calls.map(([token, nsid]) => [token, nsid])).toEqual([
-      [1, "com.atproto.space.putRecord"],
-      [1, "com.atproto.space.updateSpace"],
-      [2, "com.atproto.space.putRecord"],
-    ]);
-    expect(calls[1]?.[2]).toEqual({ space: SPACE, policy: tabPolicy(GROUP, "public") });
-  });
-
-  test("a member whose roles may not write there, or change the space, is forbidden", async () => {
+  test("a member whose roles may not write there is forbidden, and the policy is left alone", async () => {
     expect(
       await forms(index(undefined), async () => ({ ok: false, failure: "forbidden" })).write(ME, GROUP, RECORD),
     ).toEqual({
@@ -118,7 +103,7 @@ describe("a community's join form on the group host", () => {
       ok: false,
       failure: "forbidden",
     });
-    expect(calls.map(([, nsid]) => nsid)).toEqual(["com.atproto.space.putRecord", "com.atproto.space.updateSpace"]);
+    expect(calls.map(([, nsid]) => nsid)).toEqual(["com.atproto.space.putRecord"]);
     const down = host(() => Response.json({}, { status: 503 }));
     expect(await forms(index(undefined), down.asGroup).write(ME, GROUP, RECORD)).toEqual({
       ok: false,

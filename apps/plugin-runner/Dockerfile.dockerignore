@@ -8,7 +8,6 @@
 !apps/chat/package.json
 !apps/chat-door/package.json
 !apps/image-worker/package.json
-!apps/indexer/package.json
 !apps/personas/package.json
 !packages/plugins/hello/package.json
 !apps/plugin-runner/package.json
@@ -29,7 +28,12 @@
 !packages/ui/package.json
 !apps/plugin-runner/src/
 !packages/server-kit/src/
-apps/plugin-runner/src/**/*.test.ts
 apps/plugin-runner/src/fixtures/
+# Tests, checks run by hand (docs/testing.md), fakes, fixtures and their helpers, in every folder above.
 **/*.test.ts
-packages/server-kit/src/test-pki.ts
+**/*.check.ts
+**/*.fake.ts
+**/*.fixture.ts
+**/*-fixtures.ts
+**/test-*.ts
+**/fake-*.ts

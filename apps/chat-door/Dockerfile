@@ -1,10 +1,10 @@
 # The chat door's image (src/main.ts): unset.cc's public door. Built from the repository root, so the workspace's one
 # lockfile applies:
 #   docker build -f apps/chat-door/Dockerfile .
-# The context is limited by Dockerfile.dockerignore beside this file. Both stages use the official Bun 1.4.5 images
+# The context is limited by Dockerfile.dockerignore beside this file. Both stages use the official Bun 1.5.0 images
 # (.bun-version), pinned by the same multi-arch index digests as apps/api/Dockerfile.
 # The chat page (apps/chat) is built in its own stage, and only its dist/ reaches the image (src/page.ts reads it).
-FROM oven/bun:1.4.5-slim@sha256:b780593f3e10918cbdaec3d5a08d52224b9198069a65eb47812085c2ec007643 AS deps
+FROM oven/bun:1.5.0-slim@sha256:87bb0c95059d336a4f0eeb75385e4035a6027e7323ac0d91587c2fa83e44123d AS deps
 WORKDIR /app
 COPY package.json bun.lock bunfig.toml ./
 # Every workspace's manifest, so the frozen lockfile matches; only the door's production tree is installed.
@@ -12,7 +12,6 @@ COPY apps/api/package.json apps/api/
 COPY apps/chat/package.json apps/chat/
 COPY apps/chat-door/package.json apps/chat-door/
 COPY apps/image-worker/package.json apps/image-worker/
-COPY apps/indexer/package.json apps/indexer/
 COPY apps/personas/package.json apps/personas/
 COPY packages/plugins/hello/package.json packages/plugins/hello/
 COPY apps/plugin-runner/package.json apps/plugin-runner/
@@ -36,7 +35,7 @@ RUN bun install --frozen-lockfile --ignore-scripts --production --filter @unset-
 # The page's build: its full tree (Vite and its plugins are dev dependencies), brand's styles built from its sources,
 # its fonts and icons, and
 # @unset-sh/ui's components, packaged to the dist/ its exports name.
-FROM oven/bun:1.4.5-slim@sha256:b780593f3e10918cbdaec3d5a08d52224b9198069a65eb47812085c2ec007643 AS page
+FROM oven/bun:1.5.0-slim@sha256:87bb0c95059d336a4f0eeb75385e4035a6027e7323ac0d91587c2fa83e44123d AS page
 WORKDIR /app
 COPY --from=deps /app/package.json /app/bun.lock /app/bunfig.toml ./
 COPY --from=deps /app/apps apps
@@ -61,7 +60,7 @@ COPY apps/chat/index.html apps/chat/vite.config.ts apps/chat/
 COPY apps/chat/src apps/chat/src
 RUN cd apps/chat && bun run build
 
-FROM oven/bun:1.4.5-distroless@sha256:3a210956422ad81cf7532e1fc1f2eb9275d6ef4c2337a9d25d530f798e80726a AS runtime
+FROM oven/bun:1.5.0-distroless@sha256:68cb4fac8a13b70a8f4921ef471fef7978959debf5b7381210665a873b354df2 AS runtime
 LABEL org.opencontainers.image.source="https://github.com/unset-sh/unset"
 LABEL org.opencontainers.image.licenses="AGPL-3.0-only"
 ENV NODE_ENV=production

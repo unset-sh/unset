@@ -1,38 +1,85 @@
 // The private-space CardRepo over a fake PDS that answers com.atproto.space.* as the PDS does: the space is made on the
 // first write, a stale rev is a conflict, and a card that is not there is not_found.
+import { spaceAnswer } from "../test-space-rules.ts";
 import { describe, expect, test } from "bun:test";
 import type { Agent } from "@atproto/api";
-import type { Did } from "../../../domains/identity/index.ts";
+import { recordCid } from "@unset-sh/lexicons";
+import type { Did } from "../../../shared/identity/index.ts";
 import { KEY_COPY_READ } from "../../egress/library-fetch.ts";
 import { SCOPE, SPACES_SCOPE } from "../oauth/scopes.ts";
 import {
   createChatKeyCopies,
   createMemberLists,
   createPrivateImages,
+  createPrivatePages,
+  createPrivateRecord,
+  createFencedRecords,
   createPrivateRecords,
   createMemberRecordsCleanup,
   createSpaceCardRepo,
+  spaceWrite,
   UNSET_RECORD_COLLECTIONS,
 } from "./space-repo.ts";
-import type { PdsResult } from "./pds-call.ts";
-import type { PdsCall } from "./repo-record.ts";
+import type { CardRepo } from "../../../shared/documents/card-repo.ts";
+import { SpaceRulesError } from "./pds-errors.ts";
+import { type DocumentWrite, documentCommit } from "../../../shared/documents/page-commit.ts";
+import { applyWrites, context } from "./space-client.ts";
+import { createPdsCall, type PdsResult } from "./pds-call.ts";
+import { memberClient } from "./repo-client.ts";
+import type { PdsCall, PdsOperation } from "./repo-record.ts";
 
 const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
 const SPACE = `at:space/${DID}/sh.unset.space.private/3n3nuu23k2l2d`;
+const CID = "bafyreig5deljnyk6f3rjgqinajcuyx4umgrcjhponvl4oxzgj2xlqorxqi";
+
+/** The revision of a space after `count` batches. */
+const revision = (count: number) => `3n3nuu23k2l${"234567ab"[count >> 3]}${"234567ab"[count % 8]}`;
 
 function pds() {
-  const state = { space: null as string | null, rev: 0, records: new Map<string, unknown>(), created: 0 };
+  const state = {
+    space: null as string | null,
+    rev: 0,
+    records: new Map<string, unknown>(),
+    created: 0,
+    /** How often the member's spaces were asked for. */
+    looked: 0,
+    /** Awaited before a batch arrives. */
+    arrives: undefined as (() => Promise<void>) | undefined,
+    /** Whether the sign-in is older than the fence. */
+    beforeFence: false,
+    /** Whether the answer to a batch that landed gets back; a status is what comes in its place. */
+    answers: true as true | number,
+    /** Whether that answer names no version: `results` is optional (com.atproto.space.applyWrites). */
+    unnamed: false,
+    /** The status a batch is refused with before it is written. */
+    refuses: undefined as number | undefined,
+    /** What it says in place of its usual answer to a method, for each page asked of it. */
+    says: new Map<string, (cursor: string | null) => unknown>(),
+    puts: 0,
+    /** Whether another app let everyone read the space. */
+    open: false,
+  };
   const json = (body: unknown, status = 200) => Response.json(body, { status });
   const fetchHandler = async (path: string, init: RequestInit) => {
     const url = new URL(path, "https://pds.example");
     const nsid = url.pathname.slice("/xrpc/".length);
     const body = init.body === undefined ? {} : (JSON.parse(init.body as string) as Record<string, unknown>);
+    const said = state.says.get(nsid.slice("com.atproto.space.".length));
+    if (said !== undefined) return json(said(url.searchParams.get("cursor")));
     switch (nsid) {
+      case "com.atproto.space.putRecord":
+        state.puts += 1;
+        return json({ uri: `${SPACE}/x`, cid: CID });
       case "com.atproto.space.listSpaces":
+        state.looked += 1;
         // An OAuth grant for one space type lists only that type's spaces of its own authority.
         if (url.searchParams.get("spaceType") !== "sh.unset.space.private" || url.searchParams.get("spaceDid") !== DID)
           return json({ error: "ScopeMissingError", message: "Missing required scope" }, 403);
         return json({ spaces: state.space === null ? [] : [{ space: state.space }] });
+      case "com.atproto.space.getSpace":
+        return state.open
+          ? json({ space: SPACE, policy: { $type: "com.atproto.memberspace.policy", publicRead: true } })
+          : spaceAnswer(url.searchParams.get("space"));
       case "com.atproto.space.createSpace":
         state.created += 1;
         state.space = SPACE;
@@ -40,74 +87,373 @@ function pds() {
       case "com.atproto.space.getLatestCommit":
         return state.rev === 0
           ? json({ error: "RepoNotFound", message: "no repo" }, 400)
-          : json({ commit: { rev: `rev${state.rev}` } });
+          : json({ commit: { rev: revision(state.rev) } });
       case "com.atproto.space.getRecord": {
         const key = `${url.searchParams.get("collection")}/${url.searchParams.get("rkey")}`;
         const value = state.records.get(key);
         return value === undefined
           ? json({ error: "RecordNotFound", message: "no record" }, 400)
-          : json({ value, cid: "bafyreicid" });
+          : json({ value, cid: await recordCid(value) });
+      }
+      case "com.atproto.space.listRecords": {
+        const collection = `${url.searchParams.get("collection")}/`;
+        const keys = [...state.records.keys()].filter((key) => key.startsWith(collection));
+        return json({ records: keys.map((key) => ({ rkey: key.slice(collection.length), cid: CID })) });
       }
       case "com.atproto.space.applyWrites": {
-        state.rev += 1;
+        await state.arrives?.();
+        if (state.refuses !== undefined) return json({ error: "Refused" }, state.refuses);
+        // All or nothing, by what is there on arrival (@atproto/pds 0.6.0, actor-store/space).
         const writes = body.writes as { $type: string; collection: string; rkey: string; value?: unknown }[];
-        return json({
-          results: writes.map((write) => {
-            const key = `${write.collection}/${write.rkey}`;
-            if (write.$type.endsWith("#delete")) {
-              state.records.delete(key);
-              return {};
-            }
-            state.records.set(key, write.value);
-            return { uri: `${SPACE}/${DID}/${key}`, cid: "bafyreicid" };
-          }),
-        });
+        if (state.beforeFence && writes.some((write) => write.collection === "sh.unset.fence"))
+          return json({ error: "ScopeMissingError", message: "Missing required scope" }, 403);
+        const cids = await Promise.all(
+          writes.map((write) => (write.value === undefined ? "" : recordCid(write.value))),
+        );
+        const next = new Map(state.records);
+        const results: { uri?: string; cid?: string }[] = [];
+        for (const [at, write] of writes.entries()) {
+          const [key, creates] = [`${write.collection}/${write.rkey}`, write.$type.endsWith("#create")];
+          if (next.has(key) === creates)
+            return json({ error: creates ? "RecordAlreadyExists" : "RecordNotFound", message: key }, 400);
+          if (write.$type.endsWith("#delete")) {
+            next.delete(key);
+            results.push({});
+            continue;
+          }
+          next.set(key, write.value);
+          results.push({ uri: `${SPACE}/${DID}/${key}`, cid: cids[at] ?? "" });
+        }
+        state.records = next;
+        state.rev += 1;
+        if (state.answers === true) return json(state.unnamed ? {} : { results });
+        return json({ error: "Unanswered" }, state.answers);
       }
       default:
         return json({ error: "MethodNotImplemented" }, 501);
     }
   };
   const agent = { fetchHandler } as unknown as Agent;
-  const pdsCall = (async (_ctx: unknown, _did: unknown, op: (agent: Agent) => Promise<unknown>) => ({
-    kind: "ok",
-    value: await op(agent),
-  })) as never;
-  return { state, repo: createSpaceCardRepo(pdsCall) };
+  const pdsCall = (async (_ctx, _did, op) => {
+    try {
+      return { kind: "ok", value: await op(agent, memberClient(agent, DID)) };
+    } catch (error) {
+      if (error instanceof SpaceRulesError) return { kind: "rejected", xrpcError: error.name, status: 403 };
+      const { status, error: xrpcError } = error as { status: number; error: string };
+      if (xrpcError === "ScopeMissingError") return { kind: "scope_missing" };
+      if (status === 429) return { kind: "transient", code: "pds_rate_limited" };
+      return status === 400 ? { kind: "rejected", xrpcError, status } : { kind: "transient", code: "pds_unavailable" };
+    }
+  }) as PdsCall;
+  /** What an image from before the fence sends: its own writes and nothing else. */
+  const older = (writes: Parameters<CardRepo["applyWrites"]>[1]) =>
+    pdsCall(context(), DID, (_agent, client) => applyWrites(client, SPACE, writes.map(spaceWrite)), {
+      idempotent: false,
+    });
+  const repo = createSpaceCardRepo(pdsCall);
+  return {
+    state,
+    repo,
+    /** The same repo, which keeps the space's address in `turn`. */
+    inTurn: (turn: Map<string, string>) => createSpaceCardRepo(pdsCall, undefined, () => turn),
+    older,
+    pdsCall,
+    preferences: createPrivateRecord(pdsCall, "sh.unset.preferences", "self"),
+  };
 }
 
 const card = { $type: "sh.unset.card", content: { $type: "sh.unset.md.defs#document", text: "Members only." } };
 
+const [CARD, KEY] = ["sh.unset.card", "3jzfcijpj2z2a"] as const;
+const withText = (text: string) => ({ ...card, content: { ...card.content, text } });
+const headOf = async (repo: CardRepo): Promise<string> => {
+  const head = await repo.latestCommit(DID);
+  if (!head.ok) throw new Error(head.failure);
+  return head.cid;
+};
+const create = (repo: CardRepo, head: string, rkey: string = KEY) =>
+  repo.applyWrites(DID, [{ op: "create", collection: CARD, rkey, record: card }], head);
+const update = (repo: CardRepo, head: string, text: string) =>
+  repo.applyWrites(DID, [{ op: "update", collection: CARD, rkey: KEY, record: withText(text) }], head);
+const remove = (repo: CardRepo, head: string) =>
+  repo.applyWrites(DID, [{ op: "delete", collection: CARD, rkey: KEY }], head);
+
 describe("a member's private space", () => {
   test("the first write makes the space, and the card reads back from it", async () => {
     const { state, repo } = pds();
-    expect(await repo.latestCommit(DID)).toEqual({ ok: true, cid: "none" });
+    expect(await repo.latestCommit(DID)).toMatchObject({ ok: true });
     expect(await repo.loadCard(DID, "3jzfcijpj2z2a")).toEqual({ ok: false, failure: "not_found" });
-    const saved = await repo.applyWrites(
-      DID,
-      [{ op: "create", collection: "sh.unset.card", rkey: "3jzfcijpj2z2a", record: card }],
-      "none",
-    );
-    expect(saved).toEqual({ ok: true, records: [{ rkey: "3jzfcijpj2z2a", cid: "bafyreicid" }] });
+    const cid = await recordCid(card);
+    expect(await create(repo, await headOf(repo))).toEqual({ ok: true, records: [{ rkey: KEY, cid }] });
     expect(state.created).toBe(1);
-    expect(await repo.loadCard(DID, "3jzfcijpj2z2a")).toEqual({ ok: true, value: card, cid: "bafyreicid" });
+    expect(await repo.loadCard(DID, KEY)).toMatchObject({ ok: true, value: card });
   });
 
   test("a write built on an older rev is a conflict and writes nothing", async () => {
     const { state, repo } = pds();
-    await repo.applyWrites(
-      DID,
-      [{ op: "create", collection: "sh.unset.card", rkey: "3jzfcijpj2z2a", record: card }],
-      "none",
-    );
-    expect(
-      await repo.applyWrites(DID, [{ op: "delete", collection: "sh.unset.card", rkey: "3jzfcijpj2z2a" }], "none"),
-    ).toEqual({
-      ok: false,
-      failure: "conflict",
-    });
-    expect(state.records.size).toBe(1);
+    const before = await headOf(repo);
+    await create(repo, before);
+    expect(await remove(repo, before)).toEqual({ ok: false, failure: "conflict" });
+    expect(await repo.loadCard(DID, KEY)).toMatchObject({ ok: true });
     expect(state.created).toBe(1);
   });
+
+  test("is asked for until it is there, and then once in a turn, by whatever the turn does", async () => {
+    const { state, inTurn } = pds();
+    const repo = inTurn(new Map());
+    await repo.loadPage(DID);
+    await create(repo, await headOf(repo));
+    // The page and the head found none, and the first write looks once more before it makes one.
+    expect([state.looked, state.created]).toEqual([3, 1]);
+    await update(repo, await headOf(repo), "second");
+    expect(await repo.loadCard(DID, KEY)).toMatchObject({ ok: true, value: withText("second") });
+    expect(await repo.listRecords(DID, CARD)).toMatchObject({ ok: true });
+    expect(state.looked).toBe(3);
+    await inTurn(new Map()).loadCard(DID, KEY);
+    expect(state.looked).toBe(4);
+  });
+
+  test("is asked for each time outside a turn, and another member's is never taken for it", async () => {
+    const { state, repo, inTurn } = pds();
+    await create(repo, await headOf(repo));
+    const before = state.looked;
+    await repo.loadCard(DID, KEY);
+    await repo.loadCard(DID, KEY);
+    expect(state.looked).toBe(before + 2);
+    const turn = new Map<string, string>();
+    await inTurn(turn).loadCard(DID, KEY);
+    expect([...turn]).toEqual([[`sh.unset.space.private ${DID}`, SPACE]]);
+    await inTurn(turn).loadCard("did:plc:cccccccccccccccccccccccc" as Did, KEY);
+    expect(state.looked).toBe(before + 4);
+  });
+});
+
+describe("a member's private page", () => {
+  const [OTHER, PAGE] = ["3jzfcijpj2z2b", "sh.unset.actor.page/self"];
+  const pageOf = (...cards: (readonly [rkey: string, visibility: string])[]) => ({
+    $type: "sh.unset.actor.page",
+    cards: cards.map(([rkey, visibility]) => ({ uri: `at://${DID}/${CARD}/${rkey}`, visibility })),
+  });
+  /** Reads the page with what each try of the call finds; a record that is an error cannot be read then. */
+  const read = async (...tries: Record<string, unknown>[]) => {
+    const { state, pdsCall } = pds();
+    state.space = SPACE;
+    const again = (async (...asked: Parameters<PdsCall>) => {
+      let last: PdsResult<unknown> | undefined;
+      for (const records of tries) {
+        state.records = new (class extends Map<string, unknown> {
+          override get(key: string) {
+            const value = super.get(key);
+            if (value instanceof Error) throw value;
+            return value;
+          }
+        })(Object.entries(records));
+        last = await pdsCall(...asked);
+      }
+      return last;
+    }) as PdsCall;
+    const result = await createPrivatePages(again).read(DID, ({ visibility }) => visibility !== "only-me");
+    return { ok: result.ok, listed: result.listed?.map(({ rkey, visibility }) => [rkey, visibility]) ?? null };
+  };
+  const away = new Error("connection closed");
+  const both = pageOf([KEY, "only-me"], [OTHER, "friends"]);
+
+  test("names every card it lists, also those not asked for, and when one of them cannot be read", async () => {
+    const listed = [
+      [KEY, "only-me"],
+      [OTHER, "friends"],
+    ];
+    expect(await read({ [PAGE]: both, [`${CARD}/${OTHER}`]: card })).toEqual({ ok: true, listed });
+    expect(await read({ [PAGE]: both, [`${CARD}/${OTHER}`]: away })).toEqual({ ok: false, listed });
+  });
+
+  test("names what its last read said when the call is made again, and nothing when it was never read", async () => {
+    const first = { [PAGE]: both, [`${CARD}/${OTHER}`]: away };
+    expect(await read(first, { [PAGE]: away })).toMatchObject({
+      ok: false,
+      listed: [[KEY, "only-me"], expect.anything()],
+    });
+    expect(await read(first, { [PAGE]: pageOf([OTHER, "chosen"]), [`${CARD}/${OTHER}`]: away })).toEqual({
+      ok: false,
+      listed: [[OTHER, "chosen"]],
+    });
+    expect(await read(first, { [PAGE]: pageOf() })).toEqual({ ok: true, listed: [] });
+    expect(await read({ [PAGE]: away })).toEqual({ ok: false, listed: null });
+  });
+});
+
+describe("an answer that leaves out what a save is checked by", () => {
+  const value = { $type: "sh.unset.preferences" };
+  test.each([
+    ["no version", { value }],
+    ["a version that is none", { value, cid: "bafyreicid" }],
+    ["no record", { cid: CID }],
+  ])("a record with %s is an error, never one that is absent", async (_what, answer) => {
+    const { state, repo, preferences } = pds();
+    await create(repo, await headOf(repo));
+    state.says.set("getRecord", () => answer);
+    expect(await repo.loadCard(DID, KEY)).toEqual({ ok: false, failure: "pds_unreachable" });
+    expect((await repo.loadPage(DID)).ok).toBe(false);
+    expect((await preferences.load(DID)).ok).toBe(false);
+    expect((await preferences.saveOver(DID, value, null)).ok).toBe(false);
+    expect(state.puts).toBe(0);
+  });
+
+  test("a record the PDS says is not there is still absent, and saved", async () => {
+    const { state, repo, preferences } = pds();
+    await create(repo, await headOf(repo));
+    expect(await preferences.saveOver(DID, value, null)).toEqual({ ok: true });
+    expect(state.puts).toBe(1);
+  });
+
+  test.each([
+    ["nothing", {}],
+    ["no revision", { commit: {} }],
+    ["a revision that is none", { commit: { rev: "none" } }],
+  ])("a latest commit of %s is an error, and nothing is written over it", async (_what, answer) => {
+    const { state, repo } = pds();
+    const first = await headOf(repo);
+    await create(repo, first);
+    const batches = state.rev;
+    state.says.set("getLatestCommit", () => answer);
+    expect(await repo.latestCommit(DID)).toEqual({ ok: false, failure: "pds_unreachable" });
+    expect(await create(repo, first, "3jzfcijpj2z2b")).toMatchObject({ ok: false });
+    expect(state.rev).toBe(batches);
+  });
+
+  test.each([
+    ["no list", {}],
+    ["an entry that is nothing", { records: [null] }],
+    ["an entry without a key", { records: [{ cid: CID }] }],
+    ["an entry without a version", { records: [{ rkey: "first" }] }],
+    ["a cursor that is a number", { records: [{ rkey: "first", cid: CID }], cursor: 1 }],
+  ])("a fence listed with %s is an error, never a space without one", async (_what, answer) => {
+    const { state, repo } = pds();
+    await create(repo, await headOf(repo));
+    state.says.set("listRecords", () => answer);
+    expect(await repo.latestCommit(DID)).toEqual({ ok: false, failure: "pds_unreachable" });
+  });
+
+  test("a fence listed over two pages is read to its end", async () => {
+    const { state, repo } = pds();
+    await create(repo, await headOf(repo));
+    const newest = "3n3nuu23k2l2z";
+    state.says.set("listRecords", (cursor) =>
+      cursor === null
+        ? { records: [{ rkey: "first", cid: CID }], cursor: "first" }
+        : { records: [{ rkey: newest, cid: CID }] },
+    );
+    expect(await headOf(repo)).toContain(newest);
+  });
+});
+
+describe("a batch to the private space that arrives after another one", () => {
+  /** `batch` sent now, and arriving once `meanwhile` is over. */
+  const late = async (w: ReturnType<typeof pds>, batch: () => Promise<unknown>, meanwhile: () => Promise<unknown>) => {
+    const [sent, go] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+    w.state.arrives = async () => {
+      w.state.arrives = undefined;
+      sent.resolve();
+      await go.promise;
+    };
+    const answer = batch();
+    await sent.promise;
+    await meanwhile();
+    go.resolve();
+    return answer;
+  };
+
+  test("is a conflict, and the card written meanwhile stays", async () => {
+    const w = pds();
+    await create(w.repo, await headOf(w.repo));
+    const head = await headOf(w.repo);
+    const answer = await late(
+      w,
+      () => remove(w.repo, head),
+      async () => expect(await update(w.repo, await headOf(w.repo), "newer")).toMatchObject({ ok: true }),
+    );
+    expect(answer).toEqual({ ok: false, failure: "conflict" });
+    expect(await w.repo.loadCard(DID, KEY)).toMatchObject({ value: { content: { text: "newer" } } });
+  });
+
+  test("is a conflict too when it was the space's very first, however many came after", async () => {
+    const w = pds();
+    const head = await headOf(w.repo);
+    const other = "3jzfcijpj2z2b";
+    const answer = await late(
+      w,
+      () => create(w.repo, head, other),
+      async () => {
+        await create(w.repo, await headOf(w.repo));
+        for (const text of ["one", "two"]) await update(w.repo, await headOf(w.repo), text);
+      },
+    );
+    expect(answer).toEqual({ ok: false, failure: "conflict" });
+    expect(await w.repo.loadCard(DID, other)).toEqual({ ok: false, failure: "not_found" });
+  });
+
+  test("lets one of twenty first ones through", async () => {
+    const { repo } = pds();
+    const head = await headOf(repo);
+    const keys = Array.from({ length: 20 }, (_, at) => `3jzfcijpj2z${String(at + 2).padStart(2, "2")}`);
+    const answers = await Promise.all(keys.map((key) => create(repo, head, key)));
+    expect(answers.filter((each) => each.ok)).toHaveLength(1);
+    expect(answers.filter((each) => !each.ok && each.failure === "conflict")).toHaveLength(19);
+  });
+});
+
+test("a batch whose answer is lost is saved when it landed, and unconfirmed when nothing shows that it did", async () => {
+  const { state, repo } = pds();
+  state.answers = 503;
+  expect(await create(repo, await headOf(repo))).toEqual({
+    ok: true,
+    records: [{ rkey: KEY, cid: await recordCid(card) }],
+  });
+  state.arrives = () => Promise.reject(Object.assign(new Error("timed out"), { status: 503 }));
+  expect(await update(repo, await headOf(repo), "newer")).toEqual({ ok: false, failure: "unconfirmed" });
+  expect(await repo.loadCard(DID, KEY)).toMatchObject({ value: card });
+});
+
+test("a batch answered with a 429 is saved when it landed all the same, and otherwise not", async () => {
+  const { state, repo } = pds();
+  state.answers = 429;
+  expect(await create(repo, await headOf(repo))).toEqual({
+    ok: true,
+    records: [{ rkey: KEY, cid: await recordCid(card) }],
+  });
+  state.refuses = 429;
+  expect(await update(repo, await headOf(repo), "newer")).toEqual({ ok: false, failure: "pds_unreachable" });
+  expect(await repo.loadCard(DID, KEY)).toMatchObject({ value: card });
+});
+
+test("an older image, which knows no fence, and this one both write to the same space", async () => {
+  const w = pds();
+  await create(w.repo, await headOf(w.repo));
+  await w.older([{ op: "update", collection: CARD, rkey: KEY, record: withText("older image") }]);
+  expect(await w.repo.loadCard(DID, KEY)).toMatchObject({ value: { content: { text: "older image" } } });
+  expect(await update(w.repo, await headOf(w.repo), "this image")).toMatchObject({ ok: true });
+  await w.older([{ op: "delete", collection: CARD, rkey: KEY }]);
+  expect(await w.repo.loadCard(DID, KEY)).toEqual({ ok: false, failure: "not_found" });
+  expect(await create(w.repo, await headOf(w.repo))).toMatchObject({ ok: true });
+});
+
+test("a sign-in that may not write the fence saves nothing and is told so, until the member signs in again", async () => {
+  const w = pds();
+  await create(w.repo, await headOf(w.repo));
+  w.state.beforeFence = true;
+  expect(await update(w.repo, await headOf(w.repo), "newer")).toEqual({ ok: false, failure: "scope_missing" });
+  expect(await w.repo.loadCard(DID, KEY)).toMatchObject({ value: card });
+  w.state.beforeFence = false;
+  expect(await update(w.repo, await headOf(w.repo), "newest")).toMatchObject({ ok: true });
+});
+
+test("a sign-in that may not end the fence refuses no late batch, and does not say that it did", async () => {
+  const w = pds();
+  await create(w.repo, await headOf(w.repo));
+  w.state.beforeFence = true;
+  expect(await w.repo.refuseLate(DID)).toBe(false);
+  w.state.beforeFence = false;
+  expect(await w.repo.refuseLate(DID)).toBe(true);
 });
 
 describe("a library image in a member's private space", () => {
@@ -129,7 +475,7 @@ describe("a library image in a member's private space", () => {
         case "com.atproto.space.listSpaces":
           return Promise.resolve(Response.json({ spaces: [{ space: SPACE }] }));
         case "com.atproto.space.getRecord":
-          return Promise.resolve(Response.json({ value: image, cid: "bafyreicid" }));
+          return Promise.resolve(Response.json({ value: image, cid: CID }));
         case "com.atproto.space.getBlob":
           return Promise.resolve(new Response(WEBP));
         default:
@@ -137,17 +483,74 @@ describe("a library image in a member's private space", () => {
       }
     };
     const agent = { fetchHandler } as unknown as Agent;
-    const pdsCall = (async (_ctx: unknown, _did: unknown, op: (agent: Agent) => Promise<unknown>) => ({
+    const pdsCall = (async (_ctx: unknown, _did: unknown, op: PdsOperation<unknown>) => ({
       kind: "ok",
-      value: await op(agent),
+      value: await op(agent, memberClient(agent, DID)),
     })) as never;
 
-    const result = await createPrivateImages(pdsCall).read(DID, "3jzfcijpj2z2i", "bafyreicid");
+    const result = await createPrivateImages(pdsCall).read(DID, "3jzfcijpj2z2i", CID);
     expect(result).toEqual({ ok: true, bytes: expect.any(Uint8Array) as Uint8Array, pixels: { width: 1, height: 1 } });
     const served = new TextDecoder().decode(result.ok ? result.bytes : undefined);
     expect(served).toStartWith("RIFF");
     expect(served).toContain("pixels");
     expect(served).not.toContain("Jane");
+  });
+
+  describe("one that is not there is told from one that cannot be read", () => {
+    type Answers = Partial<Record<"listSpaces" | "getRecord" | "getBlob", () => Response>>;
+    const error = (name: string, status: number) => () => Response.json({ error: name, message: name }, { status });
+    const read = async (answers: Answers, ended?: Exclude<PdsResult<never>, { kind: "ok" }>) => {
+      const image = {
+        $type: "sh.unset.embed.image",
+        image: { $type: "blob", ref: { $link: await cidOf(WEBP) }, mimeType: "image/webp", size: WEBP.length },
+        aspectRatio: { width: 1, height: 1 },
+        createdAt: "2026-12-01T12:00:00.000Z",
+      };
+      const usual = {
+        listSpaces: () => Response.json({ spaces: [{ space: SPACE }] }),
+        getRecord: () => Response.json({ value: image, cid: CID }),
+        getBlob: () => new Response(WEBP),
+      };
+      const agent = {
+        fetchHandler: async (path: string) => {
+          const method = new URL(path, "https://pds.example").pathname.slice("/xrpc/com.atproto.space.".length);
+          return { ...usual, ...answers }[method as keyof typeof usual]();
+        },
+      } as unknown as Agent;
+      const pdsCall = (async (_ctx: unknown, _did: unknown, op: PdsOperation<unknown>) => {
+        if (ended !== undefined) return ended;
+        try {
+          return { kind: "ok", value: await op(agent, memberClient(agent, DID)) };
+        } catch {
+          return { kind: "transient", code: "pds_unavailable" };
+        }
+      }) as never;
+      return createPrivateImages(pdsCall).read(DID, "3jzfcijpj2z2i", CID);
+    };
+
+    test.each<[string, Answers]>([
+      ["no space", { listSpaces: () => Response.json({ spaces: [] }) }],
+      ["no record", { getRecord: error("RecordNotFound", 400) }],
+      ["another version of it", { getRecord: () => Response.json({ value: {}, cid: `${CID.slice(0, -1)}a` }) }],
+      ["no file", { getBlob: error("BlobNotFound", 400) }],
+    ])("%s is not found", async (_what, answers) => {
+      expect(await read(answers)).toEqual({ ok: false, reason: "not_found" });
+    });
+
+    test.each<[string, Answers]>([
+      ["its space", { listSpaces: error("InternalServerError", 500) }],
+      ["its record", { getRecord: error("UpstreamFailure", 502) }],
+      ["its file, from a PDS that is down", { getBlob: error("BlobNotFound", 503) }],
+      ["its file, from a busy PDS", { getBlob: error("RateLimitExceeded", 429) }],
+      ["its file, refused for another reason", { getBlob: error("InvalidToken", 401) }],
+    ])("%s unread is unavailable", async (_what, answers) => {
+      expect(await read(answers)).toEqual({ ok: false, reason: "unavailable" });
+    });
+
+    test("an owner whose sign-in ended or does not answer leaves it unavailable", async () => {
+      expect(await read({}, { kind: "auth_dead" } as never)).toEqual({ ok: false, reason: "unavailable" });
+      expect(await read({}, { kind: "transient" } as never)).toEqual({ ok: false, reason: "unavailable" });
+    });
   });
 });
 
@@ -205,6 +608,8 @@ describe("a member's chat key copy in their private space", () => {
         }
         case "com.atproto.space.listSpaces":
           return json({ spaces: state.space === null ? [] : [{ space: state.space }] });
+        case "com.atproto.space.getSpace":
+          return spaceAnswer(url.searchParams.get("space"));
         case "com.atproto.space.createSpace":
           if (state.refuseSpace) return json({ error: "InvalidRequest", message: "space-write-day" }, 400);
           state.space = SPACE;
@@ -212,11 +617,11 @@ describe("a member's chat key copy in their private space", () => {
         case "com.atproto.space.putRecord":
           if (state.refusePut) return json({ error: "InvalidRequest", message: "refused" }, 400);
           state.record = (JSON.parse(init.body as string) as { record: Record<string, unknown> }).record;
-          return json({ uri: `${SPACE}/x`, cid: "bafyreicid" });
+          return json({ uri: `${SPACE}/x`, cid: CID });
         case "com.atproto.space.getRecord":
           return state.record === null
             ? json({ error: "RecordNotFound", message: "no record" }, 400)
-            : json({ value: state.record, cid: "bafyreicid" });
+            : json({ value: state.record, cid: CID });
         case "com.atproto.space.getBlob": {
           if (new Headers(init.headers).has(KEY_COPY_READ)) state.keyCopyReads += 1;
           const bytes = state.blobs.get(url.searchParams.get("cid") ?? "");
@@ -236,7 +641,7 @@ describe("a member's chat key copy in their private space", () => {
       state.retryable.push(opts.idempotent);
       if (failure !== undefined) return failure;
       try {
-        return { kind: "ok", value: await op(agent) };
+        return { kind: "ok", value: await op(agent, memberClient(agent, DID)) };
       } catch {
         return { kind: "rejected", xrpcError: "InvalidRequest", status: 400 };
       }
@@ -338,6 +743,7 @@ describe("a member's chat key copy in their private space", () => {
     expect(await copies.save(DID, next, 2, NOW)).toBe(false);
     expect(state.requests).toEqual([
       "com.atproto.space.listSpaces",
+      "com.atproto.space.getSpace",
       "com.atproto.repo.uploadBlob",
       "com.atproto.space.putRecord",
     ]);
@@ -353,6 +759,7 @@ describe("erasing a member's records", () => {
     const CAT = "did:plc:cccccccccccccccccccccccc";
     const GONE = "did:plc:dddddddddddddddddddddddd";
     const PENDING = "did:plc:eeeeeeeeeeeeeeeeeeeeeeee";
+    const ODD = "did:plc:gggggggggggggggggggggggg";
     const inbox = (did: string) => `at:space/${did}/sh.unset.space.inbox/self`;
     const own = (type: string) => `at:space/${DID}/${type}/self`;
     // What the member wrote, by space and collection.
@@ -363,8 +770,26 @@ describe("erasing a member's records", () => {
       [`${inbox(BOB)} sh.unset.graph.notice`, ["3n1", "3n2"]],
       [`${inbox(CAT)} sh.unset.graph.notice`, ["3n3"]],
       [`${inbox(PENDING)} sh.unset.graph.notice`, ["3n4"]],
+      // A delivery off its lexicon still says whom it went to; one that names nobody is not the end of the erasure.
+      [`${inbox(ODD)} sh.unset.graph.notice`, ["3n5"]],
+      [`${own("sh.unset.space.private")} sh.unset.graph.delivery`, ["attempt", "off", "unreadable"]],
     ]);
-    const deleted: string[] = [];
+    const values: Record<string, unknown> = {
+      attempt: {
+        $type: "sh.unset.graph.delivery",
+        subject: PENDING,
+        kind: "friendEnded",
+        createdAt: "2026-12-05T12:00:00.000Z",
+      },
+      off: JSON.parse(`{"__proto__": {}, "subject": "${ODD}"}`),
+      unreadable: JSON.parse('{"__proto__": {}}'),
+    };
+    const drop = (at: string, rkey: string) =>
+      written.set(
+        at,
+        (written.get(at) ?? []).filter((key) => key !== rkey),
+      );
+    const cleared: string[] = [];
     const json = (body: unknown, status = 200) => Response.json(body, { status });
     const fetchHandler = async (path: string, init: RequestInit) => {
       const url = new URL(path, "https://pds.example");
@@ -375,40 +800,32 @@ describe("erasing a member's records", () => {
           return json({ spaces: [{ space: own(query("spaceType")) }] });
         case "com.atproto.memberspace.listMembers":
           return json({
-            members: query("space") === own("sh.unset.space.followers") ? [{ did: CAT, read: true }] : [],
+            members: query("space") === own("sh.unset.space.followers") ? [{ did: CAT, read: true, write: false }] : [],
           });
         case "com.atproto.space.listRecords": {
-          if (query("space") === inbox(GONE)) return json({ error: "RepoNotFound", message: "gone" }, 400);
-          if (query("space") === own("sh.unset.space.private") && query("collection") === "sh.unset.graph.delivery")
-            return json({
-              records:
-                query("cursor") === ""
-                  ? [
-                      {
-                        rkey: "attempt",
-                        value: {
-                          $type: "sh.unset.graph.delivery",
-                          subject: PENDING,
-                          kind: "friendEnded",
-                          createdAt: "2026-12-05T12:00:00.000Z",
-                        },
-                      },
-                      // A record the data model cannot read is skipped, never the end of the erasure.
-                      { rkey: "unreadable", value: JSON.parse('{"__proto__": {}}') as unknown },
-                    ]
-                  : [],
-              cursor: "end",
-            });
+          // A sign-in may not list there (authSpaces.json: create, update and delete).
+          if (!query("space").includes(DID)) return json({ error: "InsufficientScope", message: "read_self" }, 403);
           const keys = written.get(`${query("space")} ${query("collection")}`) ?? [];
-          return json({ records: query("cursor") === "" ? keys.map((rkey) => ({ rkey })) : [], cursor: "end" });
+          return json({
+            records: query("cursor") === "" ? keys.map((rkey) => ({ rkey, cid: CID, value: values[rkey] })) : [],
+            cursor: "end",
+          });
         }
-        case "com.atproto.space.deleteRecord": {
-          const body = JSON.parse(init.body as string) as Record<string, string>;
-          deleted.push(`${body.space} ${body.collection}/${body.rkey}`);
+        case "com.atproto.space.clearRecords": {
+          const { space, repo } = JSON.parse(init.body as string) as Record<string, string>;
+          expect(repo).toBe(DID);
+          cleared.push(String(space));
+          for (const at of written.keys()) if (at.startsWith(`${space} `)) written.set(at, []);
           return json({});
         }
-        case "com.atproto.space.applyWrites":
+        case "com.atproto.space.applyWrites": {
+          const body = JSON.parse(init.body as string) as {
+            space: string;
+            writes: { collection: string; rkey: string }[];
+          };
+          for (const { collection, rkey } of body.writes) drop(`${body.space} ${collection}`, rkey);
           return json({ results: [] });
+        }
         default:
           return json({ error: "MethodNotImplemented" }, 501);
       }
@@ -417,20 +834,218 @@ describe("erasing a member's records", () => {
       fetchHandler,
       com: { atproto: { repo: { describeRepo: async () => ({ data: { collections: [] } }) } } },
     } as unknown as Agent;
-    const pdsCall = (async (_ctx: unknown, _did: unknown, op: (agent: Agent) => Promise<unknown>) => ({
+    const pdsCall = (async (_ctx: unknown, _did: unknown, op: PdsOperation<unknown>) => ({
       kind: "ok",
-      value: await op(agent),
+      value: await op(agent, memberClient(agent, DID)),
     })) as never;
     expect(await createMemberRecordsCleanup(pdsCall)(DID)).toBe("ok");
-    expect(deleted.sort()).toEqual(
-      [
-        `${inbox(BOB)} sh.unset.graph.followRequest/self`,
-        `${inbox(BOB)} sh.unset.graph.notice/3n1`,
-        `${inbox(BOB)} sh.unset.graph.notice/3n2`,
-        `${inbox(CAT)} sh.unset.graph.notice/3n3`,
-        `${inbox(PENDING)} sh.unset.graph.notice/3n4`,
-      ].sort(),
-    );
+    expect([...written.values()].flat()).toEqual([]);
+    expect(cleared.sort()).toEqual([BOB, CAT, GONE, PENDING, ODD].map(inbox).sort());
+  });
+});
+
+describe("clearing a member's records once their sign-in lock is lost", () => {
+  const BOB = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb";
+  const FILE_CID = "bafyreiclp443lavogvhj3d2ob2cxbfuscni2k5jk7bebjzg7khl3esabwq";
+  const PRIVATE = `at:space/${DID}/sh.unset.space.private/self`;
+  const INBOX = `at:space/${BOB}/sh.unset.space.inbox/self`;
+
+  /** Their PDS, behind the real pdsCall and XRPC client; `after` runs once it has answered a call. */
+  function world(after: (call: string) => void) {
+    const calls: string[] = [];
+    let notices = ["n1", "n2", "n3"];
+    let follows = [BOB];
+    let cards = Array.from({ length: 500 }, (_, at) => `card${at}`);
+    const answer = (nsid: string, url: URL, body: Record<string, unknown>): Record<string, unknown> => {
+      const query = (name: string) => url.searchParams.get(name);
+      const records = (keys: readonly string[]) => ({ records: keys.map((rkey) => ({ rkey, cid: CID })) });
+      switch (nsid) {
+        case "com.atproto.space.listSpaces":
+          return { spaces: query("spaceType") === "sh.unset.space.private" ? [{ space: PRIVATE }] : [] };
+        case "com.atproto.space.listRecords":
+          return records(query("collection") === "sh.unset.graph.follow" ? follows : []);
+        case "com.atproto.space.applyWrites":
+          follows = [];
+          return {};
+        case "com.atproto.space.clearRecords":
+          if (body.space === INBOX) notices = [];
+          return {};
+        case "com.atproto.repo.describeRepo":
+          return {
+            handle: "a.test",
+            did: DID,
+            didDoc: {},
+            collections: cards.length > 0 ? ["sh.unset.card"] : [],
+            handleIsCorrect: true,
+          };
+        case "com.atproto.repo.listRecords":
+          return {
+            records: cards.map((rkey) => ({ uri: `at://${DID}/sh.unset.card/${rkey}`, cid: FILE_CID, value: {} })),
+          };
+        case "com.atproto.repo.applyWrites": {
+          const gone = new Set((body.writes as { rkey: string }[]).map((write) => write.rkey));
+          cards = cards.filter((rkey) => !gone.has(rkey));
+          return {};
+        }
+        default:
+          return {};
+      }
+    };
+    const { pdsCall } = createPdsCall({
+      client: {
+        restore: async () => ({
+          async fetchHandler(path, init) {
+            const url = new URL(path, "https://pds.test");
+            const nsid = url.pathname.slice("/xrpc/".length);
+            calls.push(nsid);
+            const body = typeof init.body === "string" ? init.body : await new Response(init.body).text();
+            const response = Response.json(
+              answer(nsid, url, body === "" ? {} : (JSON.parse(body) as Record<string, unknown>)),
+            );
+            after(nsid);
+            return response;
+          },
+        }),
+      },
+      forgetGrant: async () => undefined,
+      tokenSetRemains: async () => true,
+      attempt: (use) => use(),
+      log: { info: () => undefined, warn: () => undefined, error: () => undefined, logError: () => undefined },
+    });
+    return { calls, left: () => ({ notices, cards: cards.length }), clear: createMemberRecordsCleanup(pdsCall) };
+  }
+
+  test("everything goes while it is held", async () => {
+    const w = world(() => undefined);
+    expect(await w.clear(DID, new AbortController().signal)).toBe("ok");
+    expect(w.left()).toEqual({ notices: [], cards: 0 });
+  });
+
+  test.each([
+    ["finding a space", "com.atproto.space.listSpaces", { notices: ["n1", "n2", "n3"], cards: 500 }],
+    ["listing whom they wrote to", "com.atproto.space.listRecords", { notices: ["n1", "n2", "n3"], cards: 500 }],
+    ["clearing an inbox", "com.atproto.space.clearRecords", { notices: [], cards: 500 }],
+    ["listing their repo", "com.atproto.repo.listRecords", { notices: [], cards: 500 }],
+    ["the first deletes in their repo", "com.atproto.repo.applyWrites", { notices: [], cards: 300 }],
+  ])("lost at %s, no further call reaches the PDS", async (_when, at, left) => {
+    const lost = new AbortController();
+    const w = world((call) => {
+      if (call === at) lost.abort();
+    });
+    expect(await w.clear(DID, lost.signal)).toBe("failed");
+    const sent = w.calls.length;
+    // Long enough for whatever was still running to send its next call.
+    await Bun.sleep(50);
+    expect(w.calls.slice(sent - 1)).toEqual([at]);
+    expect(w.left()).toEqual(left);
+  });
+});
+
+describe("a clear-out that takes several tries, for a member with a long list of followers", () => {
+  const FOLLOWERS = Array.from(
+    { length: 60 },
+    (_, at) => `did:plc:${String.fromCharCode(98 + (at % 25)).repeat(23)}${"abc"[Math.floor(at / 25)]}`,
+  );
+  const own = (type: string) => `at:space/${DID}/${type}/self`;
+
+  /** Their PDS, whose follower list stays as it is, and any number of API copies; `stop(n)` ends a try at its nth inbox. */
+  function world() {
+    const notices = new Set(FOLLOWERS);
+    let deliveries: string[] = [];
+    let onClear = () => undefined as void;
+    let clears = 0;
+    const fetchHandler = async (path: string, init: RequestInit) => {
+      const url = new URL(path, "https://pds.example");
+      const query = (name: string) => url.searchParams.get(name) ?? "";
+      switch (url.pathname.slice("/xrpc/".length)) {
+        case "com.atproto.space.listSpaces":
+          return Response.json({ spaces: [{ space: own(query("spaceType")) }] });
+        case "com.atproto.memberspace.listMembers": {
+          const all = query("space") === own("sh.unset.space.followers") ? FOLLOWERS : [];
+          return Response.json({ members: all.map((did) => ({ did, read: true, write: false })) });
+        }
+        case "com.atproto.space.listRecords": {
+          const theirs =
+            query("space") === own("sh.unset.space.private") && query("collection") === "sh.unset.graph.delivery";
+          const value = (subject: string) => ({
+            $type: "sh.unset.graph.delivery",
+            subject,
+            kind: "friendEnded",
+            createdAt: "2026-12-05T12:00:00.000Z",
+          });
+          const records = theirs ? deliveries.map((did) => ({ rkey: did, cid: CID, value: value(did) })) : [];
+          return Response.json({ records });
+        }
+        case "com.atproto.space.clearRecords": {
+          clears += 1;
+          onClear();
+          notices.delete((JSON.parse(init.body as string) as { space: string }).space.split("/")[1] ?? "");
+          return Response.json({});
+        }
+        case "com.atproto.space.applyWrites":
+          deliveries = [];
+          return Response.json({ results: [] });
+        default:
+          return Response.json({ error: "MethodNotImplemented" }, { status: 501 });
+      }
+    };
+    const agent = {
+      fetchHandler,
+      com: { atproto: { repo: { describeRepo: async () => ({ data: { collections: [] } }) } } },
+    } as unknown as Agent;
+    const pdsCall = (async (
+      _ctx: unknown,
+      _did: unknown,
+      op: PdsOperation<unknown>,
+      { stop }: { stop: AbortSignal },
+    ) => {
+      const guarded = {
+        ...agent,
+        fetchHandler: (path: string, init: RequestInit) => {
+          stop.throwIfAborted();
+          return fetchHandler(path, init);
+        },
+      } as unknown as Agent;
+      return op(guarded, memberClient(guarded, DID)).then(
+        (value) => ({ kind: "ok", value }),
+        () => ({ kind: "unavailable" }),
+      );
+    }) as never;
+    return {
+      notices,
+      copy: () => createMemberRecordsCleanup(pdsCall),
+      /** A notice sent since: the inbox has it, and the delivery says so. */
+      notify: (did: string) => void (notices.add(did), deliveries.push(did)),
+      /** One try, out of time at its `inboxes`th inbox. */
+      async try(copy: ReturnType<typeof createMemberRecordsCleanup>, inboxes = Number.POSITIVE_INFINITY) {
+        const over = new AbortController();
+        clears = 0;
+        onClear = () => void (clears >= inboxes && over.abort());
+        return copy(DID, over.signal);
+      },
+    };
+  }
+
+  test("goes on where it was when two copies of the API take turns, each knowing only its own tries", async () => {
+    const w = world();
+    const copies = [w.copy(), w.copy()] as const;
+    const outcomes: unknown[] = [];
+    while (outcomes.at(-1) !== "ok" && outcomes.length < 20)
+      outcomes.push(await w.try(copies[outcomes.length % 2] ?? copies[0], 20));
+    expect(outcomes.at(-1)).toBe("ok");
+    expect(outcomes.length).toBeGreaterThan(2);
+    expect([...w.notices]).toEqual([]);
+  });
+
+  test("clears an inbox again that got a new notice since the earlier try", async () => {
+    const w = world();
+    const copy = w.copy();
+    expect(await w.try(copy, 40)).toBe("failed");
+    const [first = ""] = FOLLOWERS;
+    expect(w.notices.has(first)).toBe(false);
+    w.notify(first);
+    expect(await w.try(copy)).toBe("ok");
+    expect([...w.notices]).toEqual([]);
   });
 });
 
@@ -442,6 +1057,8 @@ test("the erasure reaches every sh.unset record type the lexicons define", async
     if (lexicon.defs.main?.type === "record") records.push(lexicon.id);
   }
   expect(records.length).toBeGreaterThan(0);
+  // The one record unset writes that is not its own.
+  records.push("community.lexicon.bookmarks.bookmark");
   expect([...UNSET_RECORD_COLLECTIONS].sort()).toEqual(records.sort());
 });
 
@@ -451,35 +1068,38 @@ describe("friendship protocol provisioning", () => {
     const queries: string[] = [];
     const inbox = `at:space/${DID}/sh.unset.space.inbox/self`;
     const agent = {
-      fetchHandler: async (path: string) => {
+      fetchHandler: async (path: string, init: RequestInit) => {
         const url = new URL(path, "https://pds.test");
-        if (url.pathname.endsWith("listSpaces")) return Response.json({ spaces: [{ space: inbox }] });
+        if (url.pathname.endsWith("repo.putRecord")) {
+          if (failure !== undefined) return Response.json({ error: failure, message: failure }, { status: 403 });
+          publications.push(JSON.parse(init.body as string));
+          return Response.json({ uri: `at://${DID}/sh.unset.graph.declaration/self`, cid: CID });
+        }
+        if (url.pathname.endsWith("listSpaces"))
+          return Response.json({ spaces: [{ space: `at:space/${DID}/${url.searchParams.get("spaceType")}/self` }] });
+        if (url.pathname.endsWith("getSpace")) return spaceAnswer(url.searchParams.get("space"));
         const cursor = url.searchParams.get("cursor") ?? "";
         queries.push(cursor);
         return Response.json({
-          records: [{ rkey: cursor === "" ? "one" : "two", value: {} }],
+          records: [{ rkey: cursor === "" ? "one" : "two", cid: CID, value: {} }],
           ...(cursor === "" || repeat ? { cursor: "next" } : {}),
         });
       },
-      com: {
-        atproto: {
-          repo: {
-            putRecord: async (record: unknown) => {
-              if (failure !== undefined) throw Object.assign(new Error(failure), { error: failure, status: 403 });
-              publications.push(record);
-            },
-          },
-        },
-      },
     } as unknown as Agent;
-    const pdsCall = (async (_ctx: unknown, _did: unknown, op: (agent: Agent) => Promise<unknown>) => {
+    const pdsCall = (async (_ctx: unknown, _did: unknown, op: PdsOperation<unknown>) => {
       try {
-        return { kind: "ok", value: await op(agent) };
+        return { kind: "ok", value: await op(agent, memberClient(agent, DID)) };
       } catch {
         return { kind: "rejected" };
       }
     }) as never;
-    return { members: createMemberLists(pdsCall), own: createPrivateRecords(pdsCall), publications, queries, inbox };
+    return {
+      members: createMemberLists(pdsCall, { warn: () => undefined }),
+      own: createPrivateRecords(pdsCall),
+      publications,
+      queries,
+      inbox,
+    };
   }
   test("publishes an author-owned versioned declaration when ensuring an inbox", async () => {
     const { members, publications, inbox } = adapter();
@@ -504,8 +1124,8 @@ describe("friendship protocol provisioning", () => {
     expect(await good.own.list(DID, "sh.unset.graph.delivery")).toEqual({
       ok: true,
       value: [
-        { rkey: "one", value: {} },
-        { rkey: "two", value: {} },
+        { rkey: "one", cid: CID, value: {} },
+        { rkey: "two", cid: CID, value: {} },
       ],
     });
     expect(good.queries).toEqual(["", "next"]);
@@ -537,11 +1157,326 @@ test("the inbox's barred accounts are those listed with neither read nor write, 
     }
   };
   const agent = { fetchHandler } as unknown as Agent;
-  const pdsCall = (async (_ctx: unknown, _did: unknown, op: (agent: Agent) => Promise<unknown>) => ({
+  const pdsCall = (async (_ctx: unknown, _did: unknown, op: PdsOperation<unknown>) => ({
     kind: "ok",
-    value: await op(agent),
+    value: await op(agent, memberClient(agent, DID)),
   })) as never;
-  const members = createMemberLists(pdsCall);
+  const members = createMemberLists(pdsCall, { warn: () => undefined });
   expect(await members.barred(DID)).toEqual({ ok: true, value: [BOB] });
   expect(await members.list(DID, "sh.unset.space.followers")).toEqual({ ok: true, value: [CAT] });
+});
+
+test.each(["add", "remove"] as const)(
+  "a list says when `%s` took more than one request, as the first may still land",
+  async (change) => {
+    const listed = async (...statuses: number[]) => {
+      const fetchHandler = async (path: string) => {
+        const url = new URL(path, "https://pds.example");
+        if (url.pathname.endsWith("listSpaces"))
+          return Response.json({ spaces: [{ space: `at:space/${DID}/sh.unset.space.followers/self` }] });
+        if (url.pathname.endsWith("getSpace")) return spaceAnswer(url.searchParams.get("space"));
+        const status = statuses.shift() ?? 200;
+        return Response.json(status === 200 ? {} : { error: "UpstreamTimeout" }, { status });
+      };
+      const { pdsCall } = createPdsCall({
+        client: { restore: async () => ({ did: DID, fetchHandler }) },
+        attempt: (use) => use(),
+        forgetGrant: async () => undefined,
+        tokenSetRemains: async () => true,
+        log: { warn: () => undefined } as never,
+      });
+      return createMemberLists(pdsCall, { warn: () => undefined })[change](DID, "sh.unset.space.followers", [
+        "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb",
+      ]);
+    };
+    expect(await listed()).toEqual({ ok: true, value: { repeated: false } });
+    expect(await listed(504)).toEqual({ ok: true, value: { repeated: true } });
+  },
+);
+
+describe("a member's records that a later turn may overtake", () => {
+  const [BLOCK, FENCE, OTHER] = ["sh.unset.graph.block", "sh.unset.fence", "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb"];
+  const setUp = () => {
+    const w = pds();
+    const own = createFencedRecords(w.pdsCall);
+    const fence = () => [...w.state.records.keys()].filter((key) => key.startsWith(FENCE)).toSorted();
+    return { ...w, own, fence, there: () => w.state.records.get(`${BLOCK}/${OTHER}`) };
+  };
+  const block = (n: number) => ({ $type: BLOCK, n });
+
+  test("are answered by their version, the very first too, when the server's answer names none", async () => {
+    const { own, state, there } = setUp();
+    state.unnamed = true;
+    for (const n of [1, 2]) {
+      expect(await own.put(DID, BLOCK, OTHER, block(n))).toEqual({ ok: true, value: await recordCid(block(n)) });
+      expect(there()).toEqual(block(n));
+    }
+  });
+
+  test("are made, changed and removed, and each time the fence is ended", async () => {
+    const { own, state, fence, there } = setUp();
+    const fences = new Set<string>();
+    for (const n of [1, 2]) {
+      expect(await own.put(DID, BLOCK, OTHER, block(n))).toMatchObject({ ok: true });
+      expect(there()).toEqual(block(n));
+      fences.add(fence().join());
+    }
+    for (const _again of [1, 2]) {
+      expect(await own.remove(DID, BLOCK, OTHER)).toMatchObject({ ok: true });
+      expect(there()).toBeUndefined();
+      fences.add(fence().join());
+    }
+    expect(await own.refuseLate(DID)).toMatchObject({ ok: true });
+    fences.add(fence().join());
+    expect(fences.size).toBe(5);
+    expect(fence()).toHaveLength(2);
+    expect(state.created).toBe(1);
+  });
+
+  test.each(["put", "remove", "refuseLate"] as const)(
+    "are not touched by a removal on its way once a later %s landed",
+    async (later) => {
+      const { own, state, there } = setUp();
+      await own.put(DID, BLOCK, OTHER, block(1));
+      const [left, arrives] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+      state.arrives = async () => {
+        state.arrives = undefined;
+        left.resolve();
+        await arrives.promise;
+        // Its lease is gone by now, so nothing more of it leaves.
+        state.arrives = () => Promise.reject(new Error("write lease lost"));
+      };
+      const late = own.remove(DID, BLOCK, OTHER);
+      await left.promise;
+      if (later === "put") await own.put(DID, BLOCK, OTHER, block(2));
+      else if (later === "remove") await own.remove(DID, BLOCK, "someone-else");
+      else await own.refuseLate(DID);
+      arrives.resolve();
+      expect((await late).ok).toBe(false);
+      expect(there()).toEqual(block(later === "put" ? 2 : 1));
+    },
+  );
+
+  test("are removed in one version only, and not by a removal on its way once a later write landed", async () => {
+    const { own, state, there } = setUp();
+    const saved = await own.put(DID, BLOCK, OTHER, block(1));
+    if (!saved.ok) throw new Error(saved.failure);
+    expect(await own.removeVersion(DID, BLOCK, OTHER, await recordCid(block(9)))).toEqual({
+      ok: true,
+      value: "changed",
+    });
+    expect(there()).toEqual(block(1));
+    const [left, arrives] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+    state.arrives = async () => {
+      state.arrives = undefined;
+      left.resolve();
+      await arrives.promise;
+      state.arrives = () => Promise.reject(new Error("write lease lost"));
+    };
+    const late = own.removeVersion(DID, BLOCK, OTHER, saved.value);
+    await left.promise;
+    // Taken away and made again under the same key, as the same version.
+    await own.remove(DID, BLOCK, OTHER);
+    await own.put(DID, BLOCK, OTHER, block(1));
+    arrives.resolve();
+    expect((await late).ok).toBe(false);
+    expect(there()).toEqual(block(1));
+    state.arrives = undefined;
+    expect(await own.removeVersion(DID, BLOCK, OTHER, saved.value)).toEqual({ ok: true, value: "removed" });
+    expect(await own.removeVersion(DID, BLOCK, OTHER, saved.value)).toEqual({ ok: true, value: "removed" });
+    expect(there()).toBeUndefined();
+  });
+
+  test("are written all the same when a save of the page lands first, but not for ever", async () => {
+    const { own, state, there } = setUp();
+    let saves = 0;
+    const overtakenBy = (most: number) => async () => {
+      if (saves === most) return;
+      saves += 1;
+      for (const key of state.records.keys())
+        if (key.startsWith(FENCE) && !key.endsWith("/first")) state.records.delete(key);
+      state.records.set(`${FENCE}/3n3nuu23k2l2${saves}`, {});
+    };
+    await own.put(DID, BLOCK, OTHER, block(1));
+    state.arrives = overtakenBy(2);
+    expect(await own.put(DID, BLOCK, OTHER, block(2))).toMatchObject({ ok: true });
+    expect([saves, there()]).toEqual([2, block(2)]);
+    state.arrives = overtakenBy(100);
+    expect(await own.put(DID, BLOCK, OTHER, block(3))).toMatchObject({ ok: false });
+    expect(there()).toEqual(block(2));
+  });
+
+  test("are neither written nor removed by a sign-in that may not write the fence, which is told so", async () => {
+    const { own, state, there } = setUp();
+    await own.put(DID, BLOCK, OTHER, block(1));
+    state.beforeFence = true;
+    const refused = { ok: false, failure: "scope_missing" } as const;
+    expect(await own.put(DID, BLOCK, OTHER, block(2))).toEqual(refused);
+    expect(await own.remove(DID, BLOCK, OTHER)).toEqual(refused);
+    expect(await own.refuseLate(DID)).toEqual(refused);
+    expect([there(), state.puts]).toEqual([block(1), 0]);
+  });
+
+  test("need no space to have nothing on its way", async () => {
+    const { own, state } = setUp();
+    expect(await own.refuseLate(DID)).toMatchObject({ ok: true });
+    expect(await own.remove(DID, BLOCK, OTHER)).toMatchObject({ ok: true });
+    expect([state.created, state.rev]).toEqual([0, 0]);
+  });
+});
+
+describe("removing a private record as the version it was read at", () => {
+  const FOLLOW = "sh.unset.graph.follow";
+  async function held() {
+    const w = pds();
+    const own = createFencedRecords(w.pdsCall);
+    const saved = await own.put(DID, FOLLOW, "a", { $type: FOLLOW, subject: "a" });
+    if (!saved.ok) throw new Error(saved.failure);
+    return { own, state: w.state, version: saved.value, there: () => w.state.records.has(`${FOLLOW}/a`) };
+  }
+
+  test("deletes that version", async () => {
+    const { own, version, there } = await held();
+    expect(await own.removeVersion(DID, FOLLOW, "a", version)).toEqual({ ok: true, value: "removed" });
+    expect(there()).toBe(false);
+  });
+
+  test("leaves one written since, and has nothing to do for one that is gone", async () => {
+    const { own, state, version, there } = await held();
+    expect(await own.removeVersion(DID, FOLLOW, "a", "bafyother")).toEqual({ ok: true, value: "changed" });
+    expect(await own.removeVersion(DID, FOLLOW, "b", version)).toEqual({ ok: true, value: "removed" });
+    expect(there()).toBe(true);
+    state.space = null;
+    expect(await own.removeVersion(DID, FOLLOW, "a", version)).toEqual({ ok: true, value: "removed" });
+  });
+});
+
+describe("several of a member's private records at once", () => {
+  const BLOCK = "sh.unset.graph.block";
+  test("come from one look for the space, in the order asked, null where there is none", async () => {
+    const w = pds();
+    w.state.space = SPACE;
+    w.state.records.set(`${BLOCK}/a`, { subject: "a" });
+    let looks = 0;
+    w.state.says.set("listSpaces", () => ((looks += 1), { spaces: [{ space: SPACE }] }));
+    const read = await createPrivateRecords(w.pdsCall).getAll(DID, [
+      [BLOCK, "b"],
+      [BLOCK, "a"],
+    ]);
+    expect(read).toEqual({
+      ok: true,
+      value: [null, { value: { subject: "a" }, cid: await recordCid({ subject: "a" }) }],
+    } as never);
+    expect(looks).toBe(1);
+  });
+
+  test("are none for a member with no space, and none at all when one cannot be read", async () => {
+    const w = pds();
+    const own = createPrivateRecords(w.pdsCall);
+    expect(await own.getAll(DID, [[BLOCK, "a"]])).toEqual({ ok: true, value: [null] });
+    w.state.space = SPACE;
+    w.state.records.set(`${BLOCK}/a`, { subject: "a" });
+    w.state.says.set("getRecord", () => {
+      throw new Error("no answer");
+    });
+    expect((await own.getAll(DID, [[BLOCK, "a"]])).ok).toBe(false);
+  });
+});
+
+describe("in a private space another app opened", () => {
+  const [ONE, TWO, THREE] = ["3jzfcijpj2z2a", "3jzfcijpj2z2b", "3jzfcijpj2z2c"] as const;
+  const CARD = "sh.unset.card";
+  const PAGE = "sh.unset.actor.page";
+  const entry = (rkey: string, x = 0) => ({
+    uri: `at://${DID}/${CARD}/${rkey}`,
+    layout: { x, y: 0, w: 1, h: 1 },
+  });
+  const page = {
+    $type: PAGE,
+    visibility: "only-me",
+    title: "Mine",
+    cards: [entry(ONE), entry(TWO, 1), entry(THREE, 2)],
+    createdAt: "2026-12-01T00:00:00.000Z",
+  };
+  const text = (words: string) => ({ $type: CARD, content: { $type: "sh.unset.md.defs#document", text: words } });
+
+  async function opened(stored: unknown = page) {
+    const fake = pds();
+    fake.state.space = SPACE;
+    fake.state.rev = 1;
+    fake.state.records = new Map<string, unknown>([
+      [`${PAGE}/self`, stored],
+      ...[ONE, TWO, THREE].map((rkey) => [`${CARD}/${rkey}`, text(rkey)] as const),
+    ]);
+    fake.state.open = true;
+    const repo = createSpaceCardRepo(fake.pdsCall);
+    const save = async (writes: readonly DocumentWrite[]) => {
+      const head = await repo.latestCommit(DID);
+      if (!head.ok) throw new Error(head.failure);
+      return repo.applyWrites(DID, writes, head.cid);
+    };
+    const cards = () => [...fake.state.records.keys()].filter((key) => key.startsWith(CARD));
+    return { ...fake, save, cards };
+  }
+  /** What the editor's save of these deletes writes. */
+  const deleting = (rkeys: readonly string[], stored: unknown = page): readonly DocumentWrite[] => {
+    const cards = rkeys.map((rkey) => ({ op: "delete", rkey }) as const);
+    const commit = documentCommit({ did: DID, existingPage: stored, cards, places: [], now: page.createdAt });
+    if (!commit.ok) throw new Error(commit.code);
+    return commit.writes;
+  };
+
+  test("a card is deleted, and its entry on the page with it", async () => {
+    const { save, state, cards } = await opened();
+    expect((await save(deleting([TWO]))).ok).toBe(true);
+    expect(cards()).toEqual([`${CARD}/${ONE}`, `${CARD}/${THREE}`]);
+    expect(state.records.get(`${PAGE}/self`)).toEqual({ ...page, cards: [entry(ONE), entry(THREE, 2)] });
+  });
+
+  test("every card is deleted at once, also from a page with no date", async () => {
+    const { createdAt: _date, ...undated } = page;
+    for (const stored of [page, undated]) {
+      const { save, cards } = await opened(stored);
+      expect((await save(deleting([ONE, TWO, THREE], stored))).ok).toBe(true);
+      expect(cards()).toEqual([]);
+    }
+  });
+
+  const gone: DocumentWrite = { op: "delete", collection: CARD, rkey: ONE };
+  const left = [entry(TWO, 1), entry(THREE, 2)];
+  const pageOf = (change: object): DocumentWrite => ({
+    op: "update",
+    collection: PAGE,
+    rkey: "self",
+    record: { ...page, cards: left, ...change },
+  });
+  test.each<[string, readonly DocumentWrite[]]>([
+    ["moves another card", [gone, pageOf({ cards: [entry(TWO, 3), entry(THREE, 2)] })]],
+    ["changes the order", [gone, pageOf({ cards: left.toReversed() })]],
+    ["names a card twice", [gone, pageOf({ cards: [...left, entry(THREE, 2)] })]],
+    ["names another card", [gone, pageOf({ cards: [...left, entry("3jzfcijpj2z2d")] })]],
+    ["changes the page's title", [gone, pageOf({ title: "New" })]],
+    ["changes the page's date", [gone, pageOf({ createdAt: "2026-12-02T00:00:00.000Z" })]],
+    ["adds a field to the page", [gone, pageOf({ style: { accent: "blue" } })]],
+    [
+      "changes another card's text",
+      [gone, pageOf({}), { op: "update", collection: CARD, rkey: TWO, record: text("x") }],
+    ],
+    ["adds a card", [gone, pageOf({}), { op: "create", collection: CARD, rkey: "3jzfcijpj2z2d", record: text("x") }]],
+    ["only changes a card's text", [{ op: "update", collection: CARD, rkey: TWO, record: text("x") }]],
+  ])("a save that %s is not written", async (_what, writes) => {
+    const { save, state } = await opened();
+    const before = new Map(state.records);
+    expect(await save(writes)).toEqual({ ok: false, failure: "failed" });
+    expect(state.records).toEqual(before);
+  });
+
+  test("a delete built on a page that has changed since is a conflict", async () => {
+    const { save, state } = await opened();
+    const repoReads = state.records;
+    state.arrives = () => Promise.reject(new Error("nothing may be sent"));
+    state.says.set("getLatestCommit", () => ({ commit: { rev: revision((state.rev += 1)) } }));
+    expect(await save(deleting([ONE]))).toEqual({ ok: false, failure: "conflict" });
+    expect(state.records).toBe(repoReads);
+  });
 });

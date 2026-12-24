@@ -1,8 +1,9 @@
 <script lang="ts">
-  // Your bookmarks: pages, communities and cards you saved with the bookmark button, and what your plugins saved for
-  // you, newest first. Only you see this list, and nobody is told when you save their page. Each row links to what was
-  // saved (a place in a plugin's page opens that page there, like a notification) and has a plain form to remove it, so
-  // the page works with no script.
+  // Your bookmarks: pages, communities, cards and links you saved, or a plugin saved for you, newest first. Only you see
+  // this list, and nobody is told when you save their page. It does not say whether you can still see a card: opening one
+  // does, by its key, so its address is in no link. Each row has a plain form to remove it, so the page works with no
+  // script.
+  import { asOpened } from "#lib/shell/opened-for.ts";
   import { enhance } from "$app/forms";
   import { resolve } from "$app/paths";
   import * as Alert from "@unset-sh/ui/components/ui/alert/index.js";
@@ -13,6 +14,8 @@
   import { Icon } from "@unset-sh/ui/components/icon/index.js";
   import IconButton from "#lib/components/icon-button.svelte";
   import { focus, keepFocus } from "#lib/components/keep-focus.ts";
+  import { NEW_TAB_NOTE } from "#lib/components/cards/bodies.ts";
+  import { cardAnchor, recordField } from "#lib/bookmarks/subject.ts";
   import OfficialBadge from "#lib/profile/official-badge.svelte";
   import { profileName, profilePath } from "#lib/profile/path.ts";
   import type { PageProps } from "./$types";
@@ -20,23 +23,33 @@
   let { data, form }: PageProps = $props();
   type Bookmark = (typeof data.bookmarks)[number];
 
-  const nameOf = (bookmark: Bookmark) => {
-    if (bookmark.place !== undefined) return bookmark.place.plugin.title;
-    if (bookmark.kind === "record") return bookmark.subject ?? "";
-    return bookmark.owner === undefined || bookmark.did === undefined
-      ? "Something you saved"
+  const nameOf = (bookmark: Bookmark) =>
+    bookmark.owner === undefined || bookmark.did === undefined
+      ? bookmark.did === undefined || bookmark.kind === "record"
+        ? bookmark.subject
+        : "Something you saved"
       : profileName({ did: bookmark.did, ...bookmark.owner });
-  };
   const whatOf = (bookmark: Bookmark) => {
-    if (bookmark.place !== undefined) return `A place in ${bookmark.place.plugin.title}`;
+    if (bookmark.kind === "link") return "A link";
     if (bookmark.kind === "record") return "A record on the network";
-    if (bookmark.owner === undefined) return "No longer available";
-    if (bookmark.kind === "community") return `Community · @${bookmark.owner.handle}`;
-    if (bookmark.kind === "card") return `A card on @${bookmark.owner.handle}'s page`;
-    return `Page · @${bookmark.owner.handle}`;
+    if (bookmark.kind === "other") return "Saved by another app. unset can't open it.";
+    if (bookmark.owner === undefined || bookmark.did === undefined) return "No longer available";
+    const owner = profileName({
+      did: bookmark.did,
+      ...(bookmark.owner.handle === undefined ? {} : { handle: bookmark.owner.handle }),
+      ...(bookmark.owner.lastHandle === undefined ? {} : { lastHandle: bookmark.owner.lastHandle }),
+    });
+    if (bookmark.kind === "community") return `Community · ${owner}`;
+    if (bookmark.kind === "card") return `A card on ${owner}'s page`;
+    return `Page · ${owner}`;
   };
-  const fromOf = (bookmark: Bookmark) =>
-    bookmark.via === undefined || bookmark.place !== undefined ? "" : ` · Saved by ${bookmark.via.title}`;
+  /** The part of the owner's page a card or a protected page opens with: the page then says if it is not there now. */
+  const placeOf = (bookmark: Bookmark) =>
+    bookmark.kind === "card"
+      ? `?bookmark=${bookmark.key}#${cardAnchor(bookmark.subject)}`
+      : bookmark.protected
+        ? `?bookmark=${bookmark.key}`
+        : "";
   const savedOn = (iso: string) =>
     iso === "" ? "" : ` · Saved ${new Date(iso).toLocaleDateString("en", { dateStyle: "medium", timeZone: "UTC" })}`;
 </script>
@@ -47,8 +60,8 @@
   <header class="flex flex-col gap-1">
     <h1 class="text-2xl font-semibold">Bookmarks</h1>
     <p class="text-muted-foreground">
-      Pages and communities you saved to find again, and what your plugins saved for you. Only you see this list, and
-      nobody is told when you save their page.
+      Pages, communities and cards you saved to find again, and what your plugins saved for you. Only you see this list,
+      and nobody is told when you save their page.
     </p>
   </header>
 
@@ -74,7 +87,7 @@
         <li>
           <Item.Root variant="outline">
             {#if bookmark.did === undefined}
-              <Item.Media variant="icon"><Icon name="apps" /></Item.Media>
+              <Item.Media variant="icon"><Icon name="link" /></Item.Media>
             {:else}
               <Item.Media>
                 <MemberAvatar did={bookmark.did} size={40} avatar={bookmark.owner?.avatar ?? null} />
@@ -82,13 +95,13 @@
             {/if}
             <Item.Content class="min-w-0">
               <Item.Title class="min-w-0">
-                {#if bookmark.place !== undefined}
+                {#if bookmark.kind === "link"}
+                  <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- another site's address -->
                   <a
-                    href="{resolve('/(app)/plugins/[name]', { name: bookmark.place.plugin.name })}?{new URLSearchParams(
-                      {
-                        at: bookmark.place.href,
-                      },
-                    )}"
+                    href={bookmark.subject}
+                    rel="external noopener noreferrer nofollow ugc"
+                    target="_blank"
+                    aria-describedby={NEW_TAB_NOTE}
                     class="truncate">{name}</a
                   >
                 {:else if bookmark.kind === "record"}
@@ -98,38 +111,37 @@
                   <span class="text-muted-foreground truncate">{name}</span>
                 {:else if bookmark.kind === "community"}
                   <a
-                    href={resolve("/(app)/communities/[actor=actor]", { actor: bookmark.owner.handle })}
+                    href={resolve("/(app)/communities/[actor=actor]", { actor: bookmark.owner.handle ?? bookmark.did })}
                     class="truncate">{name}</a
                   >
                 {:else}
                   <a
                     href="{resolve('/(app)/@[actor=actor]', {
                       actor: profilePath({ did: bookmark.did, ...bookmark.owner }).slice(2),
-                    })}{bookmark.kind === 'card' ? `#card-${bookmark.rkey}` : ''}"
+                    })}{placeOf(bookmark)}"
                     class="truncate">{name}</a
                   ><OfficialBadge did={bookmark.did} />
                 {/if}
               </Item.Title>
               <Item.Description>
-                {whatOf(bookmark)}{fromOf(bookmark)}{savedOn(bookmark.createdAt)}
+                {whatOf(bookmark)}{savedOn(bookmark.createdAt)}
               </Item.Description>
             </Item.Content>
             <Item.Actions>
               <form
                 method="POST"
-                action={data.cursor === null ? "?/remove" : `?/remove&cursor=${data.cursor}`}
+                autocomplete="off"
+                action={asOpened(data.cursor === null ? "?/remove" : `?/remove&cursor=${data.cursor}`)}
                 use:enhance={keepFocus}
               >
-                <input type="hidden" name="key" value={bookmark.key} />
+                {#each bookmark.records as record (record.key)}
+                  <input type="hidden" name="record" value={recordField(record)} />
+                {/each}
                 <IconButton
                   type="submit"
                   variant="ghost"
                   icon="delete"
-                  label="Remove {bookmark.kind === 'card'
-                    ? `the card on ${name}'s page`
-                    : bookmark.place !== undefined
-                      ? `the place in ${name}`
-                      : name} from your bookmarks"
+                  label="Remove {bookmark.kind === 'card' ? `the card on ${name}'s page` : name} from your bookmarks"
                 />
               </form>
             </Item.Actions>
@@ -145,3 +157,4 @@
     </nav>
   {/if}
 </div>
+<p id={NEW_TAB_NOTE} class="sr-only">Opens in a new tab.</p>

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { asOpened } from "#lib/shell/opened-for.ts";
   import { resolve } from "$app/paths";
   import { page } from "$app/state";
   import { CARD_TYPES } from "@unset-sh/card-grid";
@@ -11,6 +12,7 @@
   import { NEW_TAB_NOTE } from "#lib/components/cards/bodies.ts";
   import { cardName } from "#lib/components/cards/registry.ts";
   import { pending } from "#lib/components/pending.ts";
+  import { actorName, profileName } from "#lib/profile/path.ts";
   import ProfileHeader from "#lib/profile/profile-header.svelte";
   import ShareButton from "#lib/profile/share-button.svelte";
   import IconButton from "#lib/components/icon-button.svelte";
@@ -53,7 +55,11 @@
   const here = $derived(tabs.find((each) => each.tab === data.tab)?.href ?? page.url.pathname);
   /** Keeps the tab across a form post or edit, so a no-JS answer lands where it was asked. */
   const withQuery = (key: string) => `${here}${here.includes("?") ? "&" : "?"}${key}`;
+  /** A form's action, naming the community this page shows: the action takes it for no other. */
+  const ofCommunity = (action: string) => withQuery(`community=${data.community.did}&${action}`);
   const editHref = $derived(withQuery("edit"));
+  /** Every save names its tab, the Public one too, and the community: the action takes neither for another. */
+  const saveAction = $derived(`${page.url.pathname}?tab=${cardTab}&edit&community=${data.community.did}&/save`);
   /** The tab's cards as this editing visit last read them: a reload that fails while it goes on keeps the drafts. */
   let lastRead: { where: string; cards: NonNullable<typeof data.editing> } | null = null;
   const where = $derived(`${data.community.did} ${data.tab}`);
@@ -65,9 +71,12 @@
   /** The page's own address, without the tab, an edit or a form action a visit happened to carry. */
   const link = $derived(`${page.url.origin}${page.url.pathname}`);
   /** Admins edit; the group host decides for certain when they save. */
-  const admin = $derived(data.members?.some((each) => each.did === data.self && each.roles.includes("admin")) === true);
-  /** The host refuses to let a group's last admin go; say so rather than offer it. */
-  const onlyAdmin = $derived(admin && data.members?.filter((each) => each.roles.includes("admin")).length === 1);
+  const admin = $derived(standing?.tabs.includes("admins") === true);
+  const allMembers = $derived(data.membersNext === null && !data.membersEarlier);
+  /** The host refuses to let a group's last admin go; say so rather than offer it, when everyone in it is listed. */
+  const onlyAdmin = $derived(
+    admin && allMembers && data.members?.filter((each) => each.roles.includes("admin")).length === 1,
+  );
   const answered = $derived(
     form && "answered" in form ? (form.answered === "admitted" ? "They're in." : "Request declined.") : "",
   );
@@ -90,15 +99,15 @@
       {#if data.shell.signedIn && standing?.status === "member"}
         <Badge variant="secondary">Member</Badge>
       {:else if data.shell.signedIn && standing?.status === "pending"}
-        <form {@attach pending} method="POST" action={withQuery("/withdraw")}>
+        <form {@attach pending} method="POST" autocomplete="off" action={asOpened(ofCommunity("/withdraw"))}>
           <Button type="submit" size="sm" variant="outline">Withdraw request</Button>
         </form>
       {:else if data.shell.signedIn && standing?.joinPolicy === "approval"}
         <Button href={resolve("/(app)/communities/[actor=actor]/join", { actor: data.community.handle })} size="sm"
           >Ask to join</Button
         >
-      {:else if data.shell.signedIn && standing !== null && standing.joinPolicy !== "invite"}
-        <form {@attach pending} method="POST" action={withQuery("/join")}>
+      {:else if data.shell.signedIn && standing?.joinPolicy === "open"}
+        <form {@attach pending} method="POST" autocomplete="off" action={asOpened(ofCommunity("/join"))}>
           <Button type="submit" size="sm">Join</Button>
         </form>
       {/if}
@@ -117,14 +126,15 @@
       {/if}
       {#if standing?.status === "member"}
         <IconButton
-          href="{resolve('/(app)/settings/notifications')}#community-{data.community.did}"
+          href="{resolve('/(app)/settings/notifications')}?at=community:{data.community.did}#community-{data.community
+            .did}"
           variant="ghost"
           icon="notifications"
           label="Notifications from {name}"
         />
       {/if}
       {#if data.bookmark !== null}
-        <BookmarkButton subject={pageSubject(data.community.did)} saved={data.bookmark} {name} />
+        <BookmarkButton subject={pageSubject(data.community.did)} bookmark={data.bookmark} {name} />
       {/if}
       <ShareButton url={link} {name} />
     {/snippet}
@@ -134,12 +144,16 @@
   {/if}
   {#if !data.shell.signedIn}
     <p class="text-sm text-muted-foreground">
-      <a href="{resolve('/login')}?next={encodeURIComponent(here)}">Sign in to join {name}</a>.
+      <a data-role="text-link" href="{resolve('/login')}?next={encodeURIComponent(here)}">Sign in to join {name}</a>.
     </p>
   {:else if standing?.status === "pending"}
     <p class="text-sm text-muted-foreground">Your request to join is waiting for an admin.</p>
   {:else if standing?.joinPolicy === "invite" && standing.status === "none"}
     <p class="text-sm text-muted-foreground">This community takes new members by invitation only.</p>
+  {:else if standing?.status === "none" && standing.joinPolicy === undefined}
+    <p class="text-sm text-muted-foreground">
+      unset can't tell how this community takes new members, so you can't join it here right now.
+    </p>
   {/if}
   <p role="status" class="text-sm">{said}</p>
   {#if form && "error" in form && !("save" in form)}
@@ -171,10 +185,10 @@
       {:else}
         <ol class="m-0 flex list-none flex-col gap-3 p-0">
           {#each data.activity.entries as entry (`${entry.kind} ${entry.did} ${entry.at}`)}
-            {@const who = entry.handle ?? entry.did}
             <li class="flex flex-col gap-1 border-b pb-3 last:border-b-0">
               <span>
-                <a class="underline" href={resolve("/(app)/@[actor=actor]", { actor: who })}>@{who}</a>
+                <a class="underline" href={resolve("/(app)/@[actor=actor]", { actor: entry.did })}>{actorName(entry)}</a
+                >
                 {entry.kind === "joined" ? "joined" : "asked to join"}
                 <span class="text-sm text-muted-foreground">· <time datetime={entry.at}>{when(entry.at)}</time></span>
               </span>
@@ -192,34 +206,40 @@
             class="self-start">Older</Button
           >
         {/if}
+        {#if data.activity.limited}
+          <p class="text-sm text-muted-foreground">Some older activity may not be shown.</p>
+        {/if}
       {/if}
     {:else if data.editProblem !== null && editing === null && !data.signInAgain}
       <LoadProblem title="This page's cards couldn't be loaded for editing" />
     {/if}
     {#if editing !== null}
       <noscript><p class="text-sm">Editing this page needs JavaScript. Turn it on to change these cards.</p></noscript>
-      <PageEditor
-        data={{ cards: editing, asPublic: false, profile: data.community, pageLevel: cardTab }}
-        form={form !== null && "save" in form ? form : null}
-        target={communityTarget(data.community.did, `${editHref}&/save`, data.community.handle, cardTab)}
-      >
-        {#snippet header()}
-          <p class="text-sm text-muted-foreground">
-            {data.tab === "public"
-              ? "Anyone can see these cards."
-              : data.tab === "admins"
-                ? "Only admins can see these cards."
-                : "Only members can see these cards."}
-          </p>
-        {/snippet}
-        {#snippet publicLink()}
-          <a
-            href="{resolve('/(app)/communities/[actor=actor]', {
-              actor: data.community.handle,
-            })}{data.tab === 'public' ? '' : `?tab=${data.tab}`}">{page.url.host}{here}</a
-          >
-        {/snippet}
-      </PageEditor>
+      <!-- One editor for one tab of one community: another's never opens with these cards' unsaved words. -->
+      {#key where}
+        <PageEditor
+          data={{ cards: editing, asPublic: false, profile: data.community, pageLevel: cardTab }}
+          form={form !== null && "save" in form ? form : null}
+          target={communityTarget(data.community.did, data.self, saveAction, data.community.handle, cardTab)}
+        >
+          {#snippet header()}
+            <p class="text-sm text-muted-foreground">
+              {data.tab === "public"
+                ? "Anyone can see these cards."
+                : data.tab === "admins"
+                  ? "Only admins can see these cards."
+                  : "Only members can see these cards."}
+            </p>
+          {/snippet}
+          {#snippet publicLink()}
+            <a
+              href="{resolve('/(app)/communities/[actor=actor]', {
+                actor: data.community.handle,
+              })}{data.tab === 'public' ? '' : `?tab=${data.tab}`}">{page.url.host}{here}</a
+            >
+          {/snippet}
+        </PageEditor>
+      {/key}
     {:else if data.signInAgain}
       <Alert.Root>
         <Alert.Title>Sign in again to see this page</Alert.Title>
@@ -267,27 +287,33 @@
         {:else}
           <ul class="flex flex-col gap-2">
             {#each requests as request (request.did)}
-              {@const who = request.handle ?? request.did}
+              {@const who = actorName(request)}
               <li class="flex flex-wrap items-center justify-between gap-3">
                 <span class="flex min-w-0 flex-col gap-1">
-                  <a class="truncate underline" href={resolve("/(app)/@[actor=actor]", { actor: who })}>@{who}</a>
+                  <a class="truncate underline" href={resolve("/(app)/@[actor=actor]", { actor: request.did })}>{who}</a
+                  >
                   {#if request.message !== undefined}
                     <span class="text-sm whitespace-pre-line text-muted-foreground">{request.message}</span>
                   {/if}
                 </span>
                 <span class="flex gap-2">
-                  <form {@attach pending} method="POST" action={withQuery("/admit")}>
+                  <form {@attach pending} method="POST" autocomplete="off" action={asOpened(ofCommunity("/admit"))}>
                     <input type="hidden" name="did" value={request.did} />
-                    <Button type="submit" size="sm" aria-label="Let @{who} in">Let in</Button>
+                    <Button type="submit" size="sm" aria-label="Let {who} in">Let in</Button>
                   </form>
-                  <form {@attach pending} method="POST" action={withQuery("/decline")}>
+                  <form {@attach pending} method="POST" autocomplete="off" action={asOpened(ofCommunity("/decline"))}>
                     <input type="hidden" name="did" value={request.did} />
-                    <Button type="submit" size="sm" variant="outline" aria-label="Decline @{who}">Decline</Button>
+                    <Button type="submit" size="sm" variant="outline" aria-label="Decline {who}">Decline</Button>
                   </form>
                 </span>
               </li>
             {/each}
           </ul>
+          {#if standing.moreRequests}
+            <p class="text-sm text-muted-foreground">
+              These are the newest {requests.length}. Older ones, if there are any, appear as you answer these.
+            </p>
+          {/if}
         {/if}
       </Card.Content>
     </Card.Root>
@@ -300,7 +326,11 @@
         <Card.Description>
           {standing.joinPolicy === "open"
             ? "Anyone with this link can join."
-            : "Anyone with this link can ask to join."}
+            : standing.joinPolicy === "approval"
+              ? "Anyone with this link can ask to join."
+              : standing.joinPolicy === "invite"
+                ? "This link shows people the community. They can join only when invited."
+                : "This link shows people the community."}
         </Card.Description>
       </Card.Header>
       <Card.Content class="flex items-center gap-2">
@@ -317,15 +347,25 @@
           <ul class="flex flex-col gap-2">
             {#each data.members as member (member.did)}
               <li class="flex items-center justify-between gap-3">
-                <a
-                  class="truncate underline"
-                  href={resolve("/(app)/@[actor=actor]", { actor: member.handle ?? member.did })}
-                  >@{member.handle ?? member.did}</a
+                <a class="truncate underline" href={resolve("/(app)/@[actor=actor]", { actor: member.did })}
+                  >{profileName(member)}</a
                 >
                 {#if member.roles.includes("admin")}<Badge variant="outline">Admin</Badge>{/if}
               </li>
             {/each}
           </ul>
+          {#if !allMembers}
+            <nav aria-label="Pages of members" class="flex gap-2 pt-4">
+              {#if data.membersEarlier}
+                <Button href={here} variant="outline" size="sm">First members</Button>
+              {/if}
+              {#if data.membersNext !== null}
+                <Button href={withQuery(`members=${encodeURIComponent(data.membersNext)}`)} variant="outline" size="sm"
+                  >More members</Button
+                >
+              {/if}
+            </nav>
+          {/if}
         </Card.Content>
       </Card.Root>
     {:else}
@@ -334,7 +374,13 @@
     {#if onlyAdmin}
       <p class="text-sm text-muted-foreground">You're its only admin, so you can't leave yet.</p>
     {:else}
-      <form {@attach pending} method="POST" action={withQuery("/leave")} class="self-start">
+      <form
+        {@attach pending}
+        method="POST"
+        autocomplete="off"
+        action={asOpened(ofCommunity("/leave"))}
+        class="self-start"
+      >
         <Button type="submit" variant="outline" size="sm">Leave {name}</Button>
       </form>
     {/if}

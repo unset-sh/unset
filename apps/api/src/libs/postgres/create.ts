@@ -2,39 +2,51 @@
 import { ping } from "@unset-sh/db";
 import type { BackendConfig } from "../../config.ts";
 import { connectionOf } from "./config.ts";
+import type { Logger } from "../../shared/log/index.ts";
 import type { PostgresConfig } from "@unset-sh/server-kit";
-import { createPool, type Pool } from "./pool.ts";
+import { createPool, opensInFull, type Pool } from "./pool.ts";
 
 type PoolConfig = PostgresConfig & Pick<BackendConfig, "PG_POOL_MAX" | "LOCK_POOL_MAX" | "PG_CONNECT_TIMEOUT_S">;
 
-/** The main pool, the OAuth lock pool and one small pool for each lock taken while another pool's lock is held. */
-export function createDatabase(config: PoolConfig) {
+/**
+ * The main pool, the pool that leases are asked for on, and small pools for work that holds a connection with its lock
+ * (docs/decisions/0026 says which does). Such work may wait on other servers and take another lock, so a lock taken
+ * inside another never shares its pool.
+ */
+export function createDatabase(config: PoolConfig, log: Pick<Logger, "warn">) {
   const connection = connectionOf(config);
   const pool = (service: string, max: number) =>
-    createPool({ connection, service, max, connectTimeoutS: config.PG_CONNECT_TIMEOUT_S });
+    createPool({ connection, service, max, connectTimeoutS: config.PG_CONNECT_TIMEOUT_S, log });
   const main = pool("backend", config.PG_POOL_MAX);
   const pools = {
     pool: main,
+    // Short queries only (work-lease.ts), so any number of members can hold a lease at once. Nothing may keep one of its
+    // connections: every page save and token read waits behind it.
     lockPool: pool("backend-lock", config.LOCK_POOL_MAX),
-    // Graph and notification-settings writes may restore OAuth while holding their lock.
-    graphLockPool: pool("graph-lock", 2),
-    // Bookmark writes call the PDS, which may take the OAuth lock from lockPool, while holding their member lock.
-    bookmarkLockPool: pool("bookmark-lock", 2),
-    // unset's grants on communities are revoked while an erasure holds the member's OAuth lock from lockPool.
-    groupLockPool: pool("group-lock", 2),
-    // A plugin removal takes its pluginData lock from lockPool while holding its install lock.
-    pluginInstallLockPool: pool("plugin-install-lock", 2),
-    // The erasure lock is taken while a sign-in or the erasure retry holds the account's OAuth lock from lockPool.
-    erasureLockPool: pool("erasure-lock", 2),
-    // A request-path deletion holds its member lock across the PDS calls, which may take the OAuth lock from lockPool.
-    deletionLockPool: pool("deletion-lock", 2),
+    // Whom a member follows, admits or blocks. Who may have how many places of this pool and the next one, so that slow
+    // servers leave some: wiring/member-turns.ts. A block takes the chat lock inside it, and a notice the preferences one.
+    graphLockPool: pool("graph-lock", 3),
+    // Other work on a member's server, which takes no lock inside its own: bookmarks, community tabs, preferences, pages
+    // whose writes carry no fence. And the graph job, which visits two members at once and leaves
+    // the last place: its notices read preferences there.
+    memberServerLockPool: pool("member-server-lock", 4),
+    // In our own stores only, so soon over: what plugins keep, and a member's ways to confirm.
+    ownStoreLockPool: pool("own-store-lock", 2),
+    // Held across calls to the chat server.
+    chatLockPool: pool("chat-lock", 1),
   } satisfies Record<string, Pool>;
-  /** Whether the main pool can run a query now; never throws. */
+  const inFull = opensInFull(Object.values(pools));
+  /**
+   * Whether the main pool can run a query now; never throws. Not before every pool could be opened in full once: beside
+   * copies that still hold their connections, a new one waits until they are gone.
+   */
   const ready = () =>
-    ping(main).then(
-      () => true,
-      () => false,
-    );
+    inFull()
+      .then(() => ping(main))
+      .then(
+        () => true,
+        () => false,
+      );
   return { ...pools, ready };
 }
 

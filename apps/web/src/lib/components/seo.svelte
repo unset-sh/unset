@@ -3,7 +3,7 @@
 
   let { seo, sharing }: { seo?: PageSeo | undefined; sharing?: SharingCard | undefined } = $props();
 
-  const card = $derived(seo ?? sharing);
+  const card = $derived(seo ? { ...seo, description: seo.sharingDescription } : sharing);
 </script>
 
 <svelte:head>

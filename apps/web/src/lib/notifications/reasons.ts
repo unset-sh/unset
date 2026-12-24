@@ -8,6 +8,8 @@ export type ReasonScreen = {
   readonly title: string;
   /** The title when the entry names its topic: `{topic}` stands for it. */
   readonly topicTitle?: string;
+  /** Titles by topic, for a reason whose topic is a code of the API's; one not here keeps `title`. */
+  readonly titles?: Readonly<Record<string, string>>;
   /** The body when the entry names its topic. */
   readonly topicBody?: string;
   readonly hint: string;
@@ -28,13 +30,14 @@ export const REASON_SCREENS = {
     href: "/(app)/settings/security",
   },
   // Follows and friendships: a pointer to the request or notice in the member's inbox, which Notifications reads.
+  // follow_request and follow_accepted are no longer sent; entries from before follows needed no answer still show.
   follow_request: {
     title: "New follow request",
-    topicTitle: "{topic} wants to follow you",
-    hint: "Accept or decline it under Requests.",
-    body: "Someone asked to follow you. Accept to let them see what you share with your followers, or decline.",
-    topicBody: "{topic} asked to follow you. Accept to let them see what you share with your followers, or decline.",
-    action: "Answer requests",
+    topicTitle: "{topic} wanted to follow you",
+    hint: "Follows no longer need an answer.",
+    body: "Someone asked to follow you. Follows no longer need an answer: anyone may follow you.",
+    topicBody: "{topic} asked to follow you. Follows no longer need an answer: anyone may follow you.",
+    action: "Open Notifications",
     icon: "tabler:user-plus",
     href: "/(app)/notifications",
   },
@@ -133,6 +136,59 @@ export const REASON_SCREENS = {
     action: "Review the request",
     icon: "warning",
     href: "/(app)/settings/account",
+  },
+  // A space of the member's that another app opened. The topic is what is in it.
+  space_open: {
+    title: "Others can read something you didn't make public",
+    topicTitle: "Others can read {topic}",
+    hint: "Another app changed who can read it. Treat it as public.",
+    body: "Another app you gave access to your account changed who can read something you keep there. Treat what is in it as public. unset saves nothing new there while others can read it, but you can still delete. Where unset can close it, it does, and you get a second notice. If none comes, only an app allowed to change this can close it, such as the one that opened it, or the service that hosts your account. Once it's closed, take that app's access away there.",
+    topicBody:
+      "Another app you gave access to your account changed who can read {topic}. Treat what is in it as public. unset saves nothing new there while others can read it, but you can still delete. Where unset can close it, it does, and you get a second notice. If none comes, only an app allowed to change this can close it, such as the one that opened it, or the service that hosts your account. Once it's closed, take that app's access away there.",
+    action: "Open Security",
+    icon: "warning",
+    href: "/(app)/settings/security",
+  },
+  space_closed: {
+    title: "Something others could read is closed again",
+    topicTitle: "Closed again: {topic}",
+    hint: "Others may have read what was in it before.",
+    body: "unset closed something another app had opened to others. Someone may have read or copied what was in it before. If you don't know the app that did it, take its access away where your account is hosted.",
+    topicBody:
+      "unset closed {topic}, which another app had opened to others. Someone may have read or copied what was in it before. If you don't know the app that did it, take its access away where your account is hosted.",
+    action: "Open Security",
+    icon: "warning",
+    href: "/(app)/settings/security",
+  },
+  space_limited: {
+    title: "Another app limits something you share",
+    topicTitle: "Another app limits {topic}",
+    hint: "It may not reach the people it's for.",
+    body: "Another app you gave access to your account limits who can use something you share. unset left that as it is, so it may not reach the people it's for. To lift the limit, use that app, or ask the service that hosts your account.",
+    topicBody:
+      "Another app you gave access to your account limits {topic}. unset left that as it is, so it may not reach the people it's for. To lift the limit, use that app, or ask the service that hosts your account.",
+    action: "Open Security",
+    icon: "warning",
+    href: "/(app)/settings/security",
+  },
+  // The topic is what changed (the API's libs/auth/factor-notices.ts `FactorChange`).
+  security_changed: {
+    title: "A way to confirm it's you was changed",
+    titles: {
+      passkey_added: "A passkey was added to your account",
+      passkey_removed: "A passkey was removed from your account",
+      authenticator_added: "An authenticator app was connected to your account",
+      authenticator_removed: "The authenticator app was removed from your account",
+      backup_codes_replaced: "Your backup codes were replaced",
+      email_added: "An email for codes was added to your account",
+      email_changed: "Your email for codes was changed",
+      email_removed: "Your email for codes was removed",
+    },
+    hint: "Not you? Check your ways to confirm in Security.",
+    body: "A browser signed in to your account did this. If it was you, there is nothing to do. If not, sign that browser out in Security, then check your ways to confirm there.",
+    action: "Review Security",
+    icon: "tabler:key",
+    href: "/(app)/settings/security",
   },
 } as const satisfies Record<string, ReasonScreen>;
 

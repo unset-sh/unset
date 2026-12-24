@@ -6,12 +6,13 @@ import { Secret } from "@unset-sh/server-kit";
 import { symmetricDecrypt, symmetricEncrypt } from "better-auth/crypto";
 import { startTestPostgres, type TestPostgres } from "../postgres/test-database.ts";
 import { createLogger } from "../../shared/log/index.ts";
-import type { Did } from "../../domains/identity/index.ts";
+import type { Did } from "../../shared/identity/index.ts";
 import type { Grant } from "../atproto/oauth/grant.ts";
 import { placeholderEmail } from "./atproto-plugin.ts";
 import type { AuthOptions } from "./better-auth.ts";
 import { createAuth, createAuthDatabase } from "./index.ts";
 import { parseAuthSecrets } from "./secrets.ts";
+import { silent } from "../postgres/test-log.ts";
 
 const log = createLogger({ service: "backend", commit: "0".repeat(40), env: "test", write: () => undefined });
 const SINGLE = "s".repeat(48);
@@ -30,6 +31,7 @@ beforeAll(async () => {
     connection: await postgres.connectionAs(name, "backend_auth"),
     max: 2,
     connectTimeoutS: 5,
+    log: silent,
   });
   closeAuth = database.close;
 });
@@ -45,9 +47,9 @@ const authWith = (keys: Pick<AuthOptions, "secret" | "secrets">) =>
     ...keys,
     webOrigin: "https://web.test",
     grant: {} as Grant,
-    facts: { recordProfileOwner: async () => undefined, recordAccountOwner: async () => undefined },
     erase: async () => undefined,
     returned: async () => undefined,
+    deleting: async () => false,
     clientMetadataFetch: async () => new Response(null, { status: 404 }),
     log,
   });

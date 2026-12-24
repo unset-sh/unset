@@ -1,71 +1,59 @@
 // The member's cards, over their OAuth session. A save is one applyWrites of the records that changed, swapped on the
 // repo commit.
-import { lexToJson } from "@atproto/api";
 import { TID } from "@atproto/common-web";
 import { recordCid } from "@unset-sh/lexicons";
 import { createWebpUpload } from "./blob-upload.ts";
-import { MAIN_PAGE_ADDRESS } from "./page-store.ts";
-import { type CardLoad, type CardRepo, type ListedRecord, MAX_LISTED } from "../../../domains/page/card-repo.ts";
-import { CARD_COLLECTION } from "../../../domains/page/public-page.ts";
-import type { StoreFailure } from "../../../domains/profile/store.ts";
-import type { PdsContext, PdsResult } from "./pds-call.ts";
+import {
+  type CardLoad,
+  type CardRepo,
+  type ListedRecord,
+  type ReadUntil,
+} from "../../../shared/documents/card-repo.ts";
+import { CARD_COLLECTION } from "../../../shared/documents/public-page.ts";
+import { MAIN_PAGE, PAGE_COLLECTION } from "../../../shared/documents/visibility.ts";
+import type { PdsContext } from "./pds-call.ts";
+import { failureOf } from "./record-store.ts";
 import { applyRecordWrites, latestCommit, loadRecord, type PdsCall } from "./repo-record.ts";
+import { publicRecords } from "./space-client.ts";
+import { forReads } from "./view-reads.ts";
 
-function context(): PdsContext {
-  return { memo: new Map(), deadline: AbortSignal.timeout(15_000), deadlineAt: performance.now() + 15_000 };
-}
-
-function failureOf(result: Exclude<PdsResult<unknown>, { kind: "ok" }>): StoreFailure {
-  switch (result.kind) {
-    case "transient":
-      return "pds_unreachable";
-    case "auth_dead":
-      return "session_ended";
-    case "scope_missing":
-      return "scope_missing";
-    case "rejected":
-      return "failed";
-  }
+function context(until?: ReadUntil): PdsContext {
+  return {
+    memo: new Map(),
+    deadline: until?.deadline ?? AbortSignal.timeout(15_000),
+    deadlineAt: until?.deadlineAt ?? performance.now() + 15_000,
+  };
 }
 
 export function createCardRepo(pdsCall: PdsCall): CardRepo {
+  const readCall = forReads(pdsCall);
   return {
     async latestCommit(did) {
-      const result = await latestCommit(pdsCall, context(), did);
+      const result = await latestCommit(readCall, context(), did);
       if (result.kind !== "ok") return { ok: false, failure: failureOf(result) };
-      return { ok: true, cid: result.value };
+      return { ok: true, ...result.value };
     },
-    async loadPage(did) {
-      const result = await loadRecord(pdsCall, context(), did, MAIN_PAGE_ADDRESS);
+    async loadPage(did, until) {
+      const result = await loadRecord(readCall, context(until), did, {
+        collection: PAGE_COLLECTION,
+        rkey: MAIN_PAGE,
+      });
       if (result.kind !== "ok") return { ok: false, failure: failureOf(result) };
-      return { ok: true, value: result.value === null ? null : result.value.value };
+      return { ok: true, value: result.value?.value ?? null, cid: result.value?.cid ?? null };
     },
     async loadCard(did, rkey): Promise<CardLoad> {
-      const result = await loadRecord(pdsCall, context(), did, { collection: CARD_COLLECTION, rkey });
+      const result = await loadRecord(readCall, context(), did, { collection: CARD_COLLECTION, rkey });
       if (result.kind !== "ok") return { ok: false, failure: failureOf(result) };
       if (result.value === null) return { ok: false, failure: "not_found" };
       return { ok: true, value: result.value.value, cid: result.value.cid };
     },
-    async listRecords(did, collection) {
-      const result = await pdsCall(
-        context(),
+    async listRecords(did, collection, until, clearEnd) {
+      const result = await readCall(
+        context(until),
         did,
-        async (agent) => {
+        async (_agent, client) => {
           const records: ListedRecord[] = [];
-          let cursor: string | undefined;
-          do {
-            const { data } = await agent.com.atproto.repo.listRecords({
-              repo: did,
-              collection,
-              limit: 100,
-              ...(cursor === undefined ? {} : { cursor }),
-            });
-            for (const record of data.records) {
-              const rkey = record.uri.split("/").pop() ?? "";
-              records.push({ rkey, cid: record.cid, value: lexToJson(record.value) });
-            }
-            cursor = data.records.length === 0 ? undefined : data.cursor;
-          } while (cursor !== undefined && records.length < MAX_LISTED);
+          for await (const page of publicRecords(client, collection, undefined, clearEnd)) records.push(...page);
           return records;
         },
         { idempotent: true },
@@ -81,9 +69,9 @@ export function createCardRepo(pdsCall: PdsCall): CardRepo {
     recordCid,
     async applyWrites(did, writes, swapCommit) {
       const result = await applyRecordWrites(pdsCall, context(), did, writes, swapCommit);
-      // A timeout or a server error may come after the commit landed. A 429 or the session lock timing out does not.
-      if (result.kind === "transient" && result.code === "pds_unavailable")
+      if (result.kind === "transient" && result.wroteNothing === undefined)
         return { ok: false, failure: "unconfirmed" };
+      if (result.kind === "transient" && result.wroteNothing === "refused") return { ok: false, failure: "failed" };
       if (result.kind !== "ok") return { ok: false, failure: failureOf(result) };
       if (result.value.kind !== "saved") return { ok: false, failure: result.value.kind };
       return { ok: true, records: result.value.records };

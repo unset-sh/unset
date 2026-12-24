@@ -1,0 +1,21 @@
+{
+  "lexicon": 1,
+  "id": "sh.unset.plugin.value",
+  "defs": {
+    "main": {
+      "type": "record",
+      "key": "any",
+      "description": "One value a plugin stored for the account, in the plugin's space (sh.unset.space.plugin). The record key is `k.` and the key the plugin gave it, or `settings` for the options the account chose for the plugin.",
+      "record": {
+        "type": "object",
+        "required": ["value"],
+        "properties": {
+          "value": {
+            "type": "unknown",
+            "description": "The value, an object, as the plugin gave it."
+          }
+        }
+      }
+    }
+  }
+}

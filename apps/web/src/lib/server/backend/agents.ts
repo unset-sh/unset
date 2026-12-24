@@ -2,9 +2,8 @@
 // member's session, and the cookie-less protocol calls web passes on unchanged.
 import { requestIdHeaders } from "@unset-sh/server-kit";
 import type { ErrorCode } from "../../errors/index.ts";
-import type { Accounts, ConnectedAgent } from "../accounts/index.ts";
 import type { Api, BackendClient } from "./client.ts";
-import { call, type CodesOf, mapped } from "./responses.ts";
+import { answer, call, type CodesOf, refusal } from "./responses.ts";
 
 type Codes = CodesOf<
   | Api["me"]["agent-requests"]["get"]
@@ -43,58 +42,51 @@ const kept = (from: Headers, names: readonly string[]): Headers => {
   return headers;
 };
 
-type Methods = "agentRequest" | "agentConsent" | "agentAuthorize" | "agents" | "disconnectAgent";
-
-export function createAgents({ api, as, fetcher, url }: BackendClient): Pick<Accounts, Methods> {
+export function createAgents({ api, as, fetcher, url }: BackendClient) {
   return {
-    agentRequest: (token, deadline, oauthQuery) =>
-      call(async () => {
-        const result = await api.me["agent-requests"].get({
-          query: { oauth_query: oauthQuery },
-          ...as(token, deadline),
-        });
-        if (result.error) return mapped(result.error, AGENTS);
-        const { client, scopes, returnTo } = result.data;
-        return { ok: true, request: { client, scopes, returnTo } };
-      }),
+    /** The agent and scopes the authorization server's signed `oauthQuery` asks the member to allow. */
+    agentRequest: (token: string, deadline: AbortSignal, oauthQuery: string) =>
+      answer(
+        () => api.me["agent-requests"].get({ query: { oauth_query: oauthQuery }, ...as(token, deadline) }),
+        AGENTS,
+        ({ client, scopes, returnTo }) => ({ request: { client, scopes, returnTo } }),
+      ),
 
-    agentConsent: (token, deadline, oauthQuery, accept) =>
-      call(async () => {
-        const result = await api.me["agent-consents"].post({ oauth_query: oauthQuery, accept }, as(token, deadline));
-        if (result.error) return mapped(result.error, AGENTS);
-        return { ok: true, url: result.data.url };
-      }),
+    /** The agents that can act for the member, newest first. */
+    agents: (token: string, deadline: AbortSignal) =>
+      answer(
+        () => api.me.agents.get(as(token, deadline)),
+        AGENTS,
+        (data) => ({ agents: data.data }),
+      ),
 
-    agents: (token, deadline) =>
-      call(async () => {
-        const result = await api.me.agents.get(as(token, deadline));
-        if (result.error) return mapped(result.error, AGENTS);
-        return {
-          ok: true,
-          agents: result.data.data.map((agent): ConnectedAgent => ({ ...agent })),
-        };
-      }),
-
-    disconnectAgent: (token, clientId, deadline) =>
-      call(async () => {
-        const result = await api.me.agents({ clientId }).delete(undefined, as(token, deadline));
-        if (result.error) return mapped(result.error, AGENTS);
-        return { ok: true };
-      }),
-
-    agentAuthorize: (token, deadline, search) =>
+    /** The authorization server's next address for an agent's authorize `search`, as the member if signed in. */
+    agentAuthorize: (token: string | undefined, deadline: AbortSignal, search: string) =>
       call(async () => {
         const headers: Record<string, string> = token === undefined ? {} : { authorization: `Bearer ${token}` };
-        const answer = await fetcher(`${url}/api/auth/oauth2/authorize${search}`, {
+        const response = await fetcher(`${url}/api/auth/oauth2/authorize${search}`, {
           headers,
           redirect: "manual",
           signal: deadline,
         });
-        const location = answer.headers.get("location");
-        await answer.body?.cancel();
-        if (answer.status >= 300 && answer.status < 400 && location !== null) return { ok: true, location };
-        return { ok: false, code: "agents.expired" };
+        const location = response.headers.get("location");
+        await response.body?.cancel();
+        if (response.status >= 300 && response.status < 400 && location !== null)
+          return { ok: true as const, location };
+        return refusal("agents.expired");
       }),
+
+    /** Records the member's answer; `url` returns their browser to the agent. */
+    agentConsent: (token: string, deadline: AbortSignal, oauthQuery: string, accept: boolean) =>
+      answer(
+        () => api.me["agent-consents"].post({ oauth_query: oauthQuery, accept }, as(token, deadline)),
+        AGENTS,
+        (data) => ({ url: data.url }),
+      ),
+
+    /** Cuts one agent off at once: its consent and every token it holds. */
+    disconnectAgent: (token: string, clientId: string, deadline: AbortSignal) =>
+      answer(() => api.me.agents({ clientId }).delete(undefined, as(token, deadline)), AGENTS),
   };
 }
 

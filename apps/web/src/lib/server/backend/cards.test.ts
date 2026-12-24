@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
-import type { Accounts, DocumentDraft, DocumentSave } from "../accounts/index.ts";
-import { deadline, over, problem, respondWith, TOKEN } from "./accounts-test-fixtures.ts";
+import type { DocumentDraft, DocumentSave } from "../accounts/index.ts";
+import type { Accounts } from "./accounts.ts";
+import { deadline, over, problem, respondWith, TOKEN, unreachable } from "./accounts-test-fixtures.ts";
 
 const RKEY = "3jzfcijpj2z2a";
 const DRAFT_ID = "0b9c4f9e-3a52-4d8e-9a7f-1c2d3e4f5a6b";
@@ -30,7 +31,7 @@ describe("backend cards", () => {
   test.each([
     [409, "conflict", { ok: false, code: "profile.conflict" }],
     [404, "not_found", { ok: false, code: "profile.conflict" }],
-    [401, "session_ended", { ok: false, code: "login.session_ended", sessionEnded: true }],
+    [401, "session_ended", { ok: false, code: "login.reconnect" }],
     [503, "authorization_unavailable", { ok: false, code: "service.unavailable" }],
   ] as const)("card_visibility_preserves_%s_%s", async (status, code, expected) => {
     expect(
@@ -49,6 +50,7 @@ describe("backend cards", () => {
       {
         rkey: RKEY,
         cid: "bafyold",
+        audience: "friends",
         text: "Updated words",
         layout: { x: 0, y: 0, w: 2, h: 1 },
         surface: "plain",
@@ -134,11 +136,20 @@ describe("backend cards", () => {
   });
 
   test.each([
-    [401, "session_ended", { ok: false, code: "login.session_ended", sessionEnded: true }],
+    [401, "session_ended", { ok: false, code: "login.reconnect" }],
     [400, "invalid_request", { ok: false, code: "profile.invalid" }],
     [503, "pds_unreachable", { ok: false, code: "profile.pds_unavailable" }],
   ] as const)("document_save_preserves_%s_%s", async (status, code, expected) => {
     expect(await over(status, problem(status, code)).accounts.saveDocuments(TOKEN, [], deadline())).toEqual(expected);
+  });
+
+  test("a_first_page_is_told_apart_by_the_read_and_named_by_the_save", async () => {
+    const read = { cards: [], noPage: true };
+    expect(await over(200, read).accounts.ownCards(TOKEN, deadline())).toEqual({ ok: true, ...read });
+    const save = { saved: [], deleted: [], conflicts: [], refused: [], unsaved: [] };
+    const { accounts, seen } = over(200, save);
+    await accounts.saveDocuments(TOKEN, [], deadline(), true);
+    expect(seen[0]?.body).toStrictEqual({ documents: [], firstPage: true });
   });
 
   test("own_cards_keeps_its_bodyless_authenticated_request_and_ordinary_refusal", async () => {
@@ -174,7 +185,7 @@ describe("backend cards", () => {
     },
   ])("$name_throws_when_the_transport_fails", async ({ run }) => {
     const { accounts } = respondWith(() => {
-      throw new TypeError("synthetic backend unavailable");
+      throw unreachable();
     });
     await expect(run(accounts, deadline())).rejects.toThrow("service.unavailable");
   });

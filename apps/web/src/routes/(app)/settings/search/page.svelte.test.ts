@@ -19,6 +19,7 @@ test("search options that failed to load say so with Try again", () => {
     searchLanguage: "default",
     searchFreshness: "any",
     searchSafeSearch: 1,
+    searchEnabledEngines: [],
     searchDisabledEngines: [],
   };
   render(Page, {
@@ -33,6 +34,7 @@ test("a catalog that fails to reload after Restore defaults still says so", () =
     searchLanguage: "default",
     searchFreshness: "any",
     searchSafeSearch: 1,
+    searchEnabledEngines: [],
     searchDisabledEngines: [],
   };
   render(Page, {

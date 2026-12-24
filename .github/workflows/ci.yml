@@ -37,6 +37,10 @@ jobs:
       # The affected workspaces' rows of .github/ci-workspaces.json, as ci-check.yml inputs, and whether there are any.
       matrix: ${{ steps.affected.outputs.matrix }}
       any: ${{ steps.affected.outputs.any }}
+      # Whether this is a pull request that has to run the Docker stack tests (stack-tests).
+      stack: ${{ steps.affected.outputs.stack }}
+      # Whether this is a pull request that has to run the browser journeys through web and the API (web-and-api).
+      journeys: ${{ steps.affected.outputs.journeys }}
     steps:
       # pull_request checks out the merge commit, merge_group the queue entry's commit
       # (actions/checkout v7.0.1). fetch-depth 0 keeps the base commit, which the default depth of 1 does not.
@@ -78,7 +82,7 @@ jobs:
     with:
       install: true
       # The repository-wide half of `bun run check` (package.json). The other half, each workspace's check and tests,
-      # runs in the workspaces matrix, and a bare root `bun test` would need Postgres, OpenFGA, Valkey and Synapse,
+      # runs in the workspaces matrix, and a bare root `bun test` would need Postgres, Valkey and Synapse,
       # which this job lacks (docs/testing.md).
       command: bun run check:repo
 
@@ -108,6 +112,25 @@ jobs:
       - name: Gitleaks, OSV-Scanner, Trivy, Semgrep and ast-grep
         run: SCAN_TOOLS="$RUNNER_TEMP/scan" sh scripts/scan/scan.sh
 
+  # Traefik's own plugin (deploy/services/traefik), the repository's only Go: format, vet and tests. It has no dependency
+  # beyond Go's standard library, so the container needs no network.
+  traefik:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Test the plugin
+        env:
+          GO_IMAGE: golang:1.26.11-bookworm@sha256:ea47ee45f1284d60f9cc09cb2c3bb4f508c256b640bd8bb30342ff13d1adcb52
+          PLUGIN: deploy/services/traefik/extension/src/github.com/unset-sh/requestid
+        run: |
+          docker run --rm --network none -v "$PWD/$PLUGIN:/plugin:ro" -w /plugin -e GOTOOLCHAIN=local -e GOFLAGS=-buildvcs=false \
+            "$GO_IMAGE" sh -ec 'test -z "$(gofmt -l .)"; go vet ./...; go test ./...'
+
   # One job per affected workspace, from its entry in .github/ci-workspaces.json: the services it starts (an empty image
   # starts none), the packages it builds first, its command and its coverage floor.
   workspaces:
@@ -127,25 +150,100 @@ jobs:
       command: ${{ matrix['command'] }}
       timeout-minutes: ${{ matrix['timeout-minutes'] }}
       postgres-image: ${{ matrix['postgres-image'] }}
-      openfga-image: ${{ matrix['openfga-image'] }}
       valkey-image: ${{ matrix['valkey-image'] }}
 
-  # A staging push only: builds the API image and runs the indexer and plugin worker from it under Docker until their health checks
-  # turn unhealthy (deploy/test/health, about 10 minutes with the build). Not in `ci`'s needs, so it never gates a merge.
-  health-stack:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/staging'
-    uses: unset-sh/tooling/.github/workflows/ci-check.yml@4b9eef4f030e87d6407a214e165ad6c6bf3fb803
+  # Every test in deploy/test: the indexer until its health check turns unhealthy, staging's PDS and Tap closed off,
+  # Traefik in front of the PDS, and uploads through the image worker. The folders share nothing, and the first two mostly
+  # wait, so they run side by side. This job is the pull request's, when the change reaches deploy/, the API or the image
+  # worker (scripts/affected-workspaces.ts). No image is published for its commit, so it builds the API's.
+  stack-tests:
+    needs: changes
+    if: needs.changes.outputs.stack == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        folders: [health, atproto, edge image-worker]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
     permissions:
       contents: read
-      packages: read # install; bunfig names GITHUB_PACKAGES_TOKEN for the @unset-sh scope
-    with:
-      install: true
-      timeout-minutes: 40
-      command: HEALTH_STACK=1 bun test ./deploy/test/health --timeout 900000
+    env:
+      HEALTH_API_IMAGE: unset-health-api:checkout
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+          no-cache: true # never restore a runner from a cache another run wrote
+          token: "" # an exact version needs no API call, so the action gets no token
+      - name: Bun is the exact version .bun-version names
+        env:
+          BUN_VERSION_FILE: .bun-version
+        run: test "$(bun --version)" = "$(cat "$BUN_VERSION_FILE")"
+      - run: bun install --frozen-lockfile --ignore-scripts
+      - name: Build the API image
+        run: docker build --tag "$HEALTH_API_IMAGE" --file apps/api/Dockerfile .
+      - name: Docker stack tests
+        env:
+          FOLDERS: ${{ matrix.folders }}
+        run: bash .github/scripts/stack-tests.sh "$FOLDERS"
+
+  # Web and the API together in a browser, for a pull request that changes either or a service they run on. A staging push
+  # runs them in full-stack.yml.
+  web-and-api:
+    needs: changes
+    if: needs.changes.outputs.journeys == 'true'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/web-and-api.yml
+
+  # The same tests as stack-tests on a staging push, with the API image image-staging-api.yml published for this commit. Not in `ci`'s
+  # needs, so `ci` does not wait for it. Deploy to Staging needs this whole run to pass.
+  health-stack:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/staging'
+    strategy:
+      fail-fast: false
+      matrix:
+        folders: [health, atproto, edge image-worker]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      actions: read # find the image run of this commit
+      packages: read # pull its image
+      attestations: read # and check where it was built
+    env:
+      HEALTH_API_IMAGE: unset-health-api:published
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+          no-cache: true # never restore a runner from a cache another run wrote
+          token: "" # an exact version needs no API call, so the action gets no token
+      - name: Bun is the exact version .bun-version names
+        env:
+          BUN_VERSION_FILE: .bun-version
+        run: test "$(bun --version)" = "$(cat "$BUN_VERSION_FILE")"
+      - run: bun install --frozen-lockfile --ignore-scripts
+      - name: Fetch the API image published for this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          ACTOR: ${{ github.actor }}
+        run: bash .github/scripts/staging-published-images.sh "$GITHUB_SHA" "api=$HEALTH_API_IMAGE"
+      - name: Docker stack tests
+        env:
+          FOLDERS: ${{ matrix.folders }}
+        run: bash .github/scripts/stack-tests.sh "$FOLDERS"
 
   ci:
     name: ci
-    needs: [changes, root, scan, workspaces]
+    needs: [changes, root, scan, traefik, workspaces, stack-tests, web-and-api]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -169,6 +267,11 @@ jobs:
           CHANGES: ${{ needs.changes.result }}
           ROOT: ${{ needs.root.result }}
           SCAN: ${{ needs.scan.result }}
+          TRAEFIK: ${{ needs.traefik.result }}
           WORKSPACES: ${{ needs.workspaces.result }}
           WORKSPACES_AFFECTED: ${{ needs.changes.outputs.any }}
+          STACK: ${{ needs.stack-tests.result }}
+          STACK_AFFECTED: ${{ needs.changes.outputs.stack }}
+          JOURNEYS: ${{ needs.web-and-api.result }}
+          JOURNEYS_AFFECTED: ${{ needs.changes.outputs.journeys }}
         run: bun scripts/affected-workspaces.ts --gate

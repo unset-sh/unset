@@ -4,6 +4,7 @@
   secret and backup codes are shown only here, once.
 -->
 <script lang="ts">
+  import { asOpened } from "#lib/shell/opened-for.ts";
   import { Button } from "@unset-sh/ui/components/ui/button/index.js";
   import * as Alert from "@unset-sh/ui/components/ui/alert/index.js";
   import * as Card from "@unset-sh/ui/components/ui/card/index.js";
@@ -12,9 +13,10 @@
   import { enhance } from "$app/forms";
   import { onMount } from "svelte";
   import type { SubmitFunction } from "$app/forms";
-  import type { ConfirmMethods } from "#lib/passkey/confirm.ts";
+  import { type Accepts, acceptsOf, type ConfirmMethods } from "#lib/passkey/confirm.ts";
 
-  let { methods, ask }: { methods: ConfirmMethods | null; ask: () => Promise<string | null> } = $props();
+  let { methods, ask }: { methods: ConfirmMethods | null; ask: (accepts: Accepts) => Promise<string | null> } =
+    $props();
 
   let problem = $state<string | null>(null);
   let status = $state("");
@@ -39,7 +41,7 @@
         busy = false;
         if (result.type === "failure" && result.data?.["stepUp"] === true && !stepping) {
           stepping = true;
-          const asked = await ask();
+          const asked = await ask(acceptsOf(result.data));
           if (asked === null) return formElement.requestSubmit();
           problem = asked;
           stepping = false;
@@ -63,7 +65,8 @@
     <Card.Title><h2 id="methods-title">Other ways to confirm</h2></Card.Title>
     <Card.Description>
       unset asks you to confirm it's you before sensitive actions, like opening Messages on a new browser or deleting
-      your account. Besides a passkey, you can use an authenticator app or a code sent to an email address.
+      your account. Besides a passkey, you can use an authenticator app or a code sent to an email address. Once you
+      have a passkey or an authenticator app, changing these takes one of them or a backup code.
     </Card.Description>
   </Card.Header>
   <Card.Content class="grid gap-6">
@@ -101,7 +104,8 @@
                 <div class="flex flex-wrap gap-2">
                   <form
                     method="POST"
-                    action="?/backupNew"
+                    autocomplete="off"
+                    action={asOpened("?/backupNew")}
                     use:enhance={act((data) => ((codes = data["backupCodes"] as string[]), (replacing = false)))}
                   >
                     <Button type="submit" variant="destructive" disabled={busy}>Make new codes</Button>
@@ -120,7 +124,8 @@
               {/if}
               <form
                 method="POST"
-                action="?/authRemove"
+                autocomplete="off"
+                action={asOpened("?/authRemove")}
                 use:enhance={act(() => ((codes = null), (status = "Authenticator app removed.")))}
               >
                 <Button type="submit" variant="outline" disabled={busy}>Remove app</Button>
@@ -144,7 +149,8 @@
             </div>
             <form
               method="POST"
-              action="?/authFinish"
+              autocomplete="off"
+              action={asOpened("?/authFinish")}
               class="grid gap-2 sm:max-w-xs"
               use:enhance={act(() => ((started = null), (status = "Authenticator app connected.")))}
             >
@@ -165,7 +171,8 @@
             <p class="m-0 text-sm text-muted-foreground">Not set up. Use any app that shows six-digit codes.</p>
             <form
               method="POST"
-              action="?/authStart"
+              autocomplete="off"
+              action={asOpened("?/authStart")}
               use:enhance={act((data) => (started = data["authenticator"] as typeof started))}
             >
               <Button type="submit" variant="outline" disabled={busy}>Connect an authenticator app</Button>
@@ -179,7 +186,8 @@
             <p class="m-0 text-sm">Enter the security code unset sent to {pendingEmail}.</p>
             <form
               method="POST"
-              action="?/emailVerify"
+              autocomplete="off"
+              action={asOpened("?/emailVerify")}
               class="grid gap-2 sm:max-w-xs"
               use:enhance={act(() => ((pendingEmail = null), (status = "Email for codes saved.")))}
             >
@@ -198,7 +206,8 @@
             </form>
             <form
               method="POST"
-              action="?/emailStart"
+              autocomplete="off"
+              action={asOpened("?/emailStart")}
               use:enhance={act(() => (status = "New code sent. Use the newest code."))}
             >
               <input type="hidden" name="email" value={pendingEmail} />
@@ -211,7 +220,8 @@
             </p>
             <form
               method="POST"
-              action="?/emailStart"
+              autocomplete="off"
+              action={asOpened("?/emailStart")}
               class="flex flex-col gap-2 sm:flex-row sm:items-end"
               use:enhance={act((data) => (pendingEmail = data["emailSent"] as string))}
             >
@@ -223,7 +233,7 @@
                   id="security-email"
                   name="email"
                   type="email"
-                  autocomplete="email"
+                  autocomplete="off"
                   placeholder="you@example.com"
                   required
                 />
@@ -231,7 +241,12 @@
               <Button type="submit" variant="outline" disabled={busy}>Send a code</Button>
             </form>
             {#if methods.email !== null}
-              <form method="POST" action="?/emailRemove" use:enhance={act(() => (status = "Email for codes removed."))}>
+              <form
+                method="POST"
+                autocomplete="off"
+                action={asOpened("?/emailRemove")}
+                use:enhance={act(() => (status = "Email for codes removed."))}
+              >
                 <Button type="submit" variant="ghost" disabled={busy}>Stop sending codes by email</Button>
               </form>
             {/if}

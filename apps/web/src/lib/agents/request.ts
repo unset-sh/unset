@@ -1,4 +1,7 @@
 // How the consent page (routes/connect) words an agent's request.
+import { returnAddress } from "@unset-sh/server-kit/return-address";
+
+export { returnAddress };
 
 /** What each scope lets an agent do, as one plain sentence. */
 const SCOPE_SENTENCES: Readonly<Record<string, string>> = {
@@ -13,37 +16,6 @@ export function hostOf(address: string | undefined): string | null {
   if (address === undefined || !URL.canParse(address)) return null;
   const url = new URL(address);
   return url.protocol === "https:" || url.protocol === "http:" ? url.host : null;
-}
-
-const LOOPBACK = new Set(["127.0.0.1", "[::1]", "localhost"]);
-/** A native app's own scheme (RFC 8252 §7.1), such as `com.example.app:` or `vscode:`. */
-const APP_SCHEME = /^[a-z][a-z0-9+.-]*:$/;
-/** Schemes the browser itself acts on, or that open another app with arbitrary data (Android's `intent:`). */
-const BROWSER_SCHEMES = new Set([
-  "about:",
-  "blob:",
-  "data:",
-  "file:",
-  "filesystem:",
-  "ftp:",
-  "intent:",
-  "javascript:",
-  "vbscript:",
-  "view-source:",
-  "ws:",
-  "wss:",
-]);
-
-/** `address` when the browser may be sent there to return to the agent (https, http on this device only, or an app's own scheme), else null. */
-export function returnAddress(address: string): string | null {
-  if (!URL.canParse(address)) return null;
-  const url = new URL(address);
-  if (url.username !== "" || url.password !== "") return null;
-  const allowed =
-    url.protocol === "https:" ||
-    (url.protocol === "http:" && LOOPBACK.has(url.hostname)) ||
-    (url.protocol !== "http:" && APP_SCHEME.test(url.protocol) && !BROWSER_SCHEMES.has(url.protocol));
-  return allowed ? url.href : null;
 }
 
 /** Who the page says the browser goes back to: a host, or an app's scheme. */

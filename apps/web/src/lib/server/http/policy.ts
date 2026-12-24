@@ -25,20 +25,44 @@ export type RoutePolicy = Readonly<{
    * /setup/email. `onboarding`: as required, without the email gate. `optional`: anyone may see it. Absent: no read.
    */
   session?: "required" | "onboarding" | "optional";
+  /** The route only asks whether the member is signed in: backend is asked every time, and it counts as no use. */
+  sessionCheck?: true;
+  /**
+   * The route's posts that are taken for whoever is signed in, and why: each form action by name, `default` for a post
+   * without one. Every other post must name the member its window was opened for (#lib/shell/opened-for.ts `asOpened`),
+   * and is refused when the session is another's or it names none. src/posts.test.ts holds each
+   * route to its list.
+   */
+  takesAnyMember?: Readonly<Record<string, string>>;
   /** A page unset.sh's own chat box frame may show (`frame-ancestors 'self'`); every other page refuses any frame. */
   framable?: true;
-  /** A plugin's own UI page: served under PLUGIN_FRAME_CSP, a sandbox with no origin and no network, framed by this origin only. */
-  pluginFrame?: true;
-  /** Seconds a shared cache may keep an HTML 200 for a GET that sent no cookie at all; every other answer stays private. */
-  visitorCacheSeconds?: number;
+  /**
+   * `page`: a plugin's own UI page, served under PLUGIN_FRAME_CSP, a sandbox with no origin. `wrapper`: our page around
+   * it, under the policy its route names. Both are framed by this origin only.
+   */
+  pluginFrame?: "page" | "wrapper";
   /** /health only: no host check and no rate limit, so the container probe always reaches it. */
   probe?: true;
 }>;
 
-/** The policy this request counts against: its form action's, else the route's write policy, else `limit`. The action is the query's first key starting with `/`. */
+/** The member a POST's address says its window was opened for: its form action's value (`?/save=<did>`), else `member`. */
+export function openedForOf(url: URL): string | null {
+  const action = [...url.searchParams].find(([key]) => key.startsWith("/"));
+  return action === undefined || action[1] === "" ? url.searchParams.get("member") : action[1];
+}
+
+/** The form action a POST's address asks for, as SvelteKit reads it: the query's first key starting with `/`. */
+const actionOf = (url: URL): string | undefined =>
+  [...url.searchParams.keys()].find((key) => key.startsWith("/"))?.slice(1);
+
+/** Whether this request must come from a window of the member signed in: every POST its route does not list. */
+export const needsItsMember = (method: string, url: URL, policy: RoutePolicy): boolean =>
+  method === "POST" && !Object.hasOwn(policy.takesAnyMember ?? {}, actionOf(url) ?? "default");
+
+/** The policy this request counts against: its form action's, else the route's write policy, else `limit`. */
 export function limitFor(method: string, url: URL, policy: RoutePolicy): PolicyName {
   if (method !== "POST") return policy.limit;
-  const action = [...url.searchParams.keys()].find((key) => key.startsWith("/"))?.slice(1);
+  const action = actionOf(url);
   const limits = policy.actionLimits;
   const named =
     action !== undefined && limits !== undefined && Object.hasOwn(limits, action) ? limits[action] : undefined;

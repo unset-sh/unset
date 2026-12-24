@@ -1,10 +1,12 @@
 // The passkey step: before chat opens on a new browser, and before a passkey is added or removed, the API asks for an
 // assertion made in the last five minutes. These form actions carry WebAuthn's JSON between browser and API, keeping the
-// start's `ceremony` in the `__Host-passkey` cookie. They answer `fail()`, never a redirect, since the chat frame cannot follow one.
+// start's `ceremony` in the `__Host-passkey` cookie. `purpose` says what the page asked the member to confirm, where the
+// API takes no confirmation made for something else. They answer `fail()`, never a redirect, since the chat frame cannot follow one.
 import { type Action, type Cookies, fail } from "@sveltejs/kit";
 import { messageOf } from "../errors/index.ts";
 import type { CodeMethod, ConfirmMethods, Refusal } from "./accounts/index.ts";
 import { services } from "./compose.ts";
+import { only } from "./only.ts";
 import { CHAT_STATE, cookieValue, dropCookie, putCookie } from "./sign-in/cookies.ts";
 import { single } from "./sign-in/sign-in.ts";
 
@@ -21,6 +23,10 @@ function refused(refusal: Refusal, cookies: Cookies) {
   return fail(refusal.sessionEnded ? 401 : 400, { error: messageOf(refusal.code) });
 }
 const signedOut = () => fail(401, { error: messageOf("login.session_ended") });
+
+/** What the posted form asks to confirm, as the API names it; nothing for the rest. */
+const purposeOf = (form: FormData) =>
+  single(form, "purpose") === "account_deletion" ? ({ purpose: "account_deletion" } as const) : {};
 
 /** Starts the assertion: its options go to the page's `navigator.credentials.get`. */
 export const passkeyOptions = async ({ locals, cookies }: Parameters<Action>[0]) => {
@@ -46,7 +52,12 @@ export const checkPasskey = async ({ request, locals, cookies }: Parameters<Acti
   }
   const checked = await services().accounts.checkPasskey(
     locals.member.token,
-    { ceremony, response: response as Record<string, unknown>, ...(CHAT_STATE.test(chatReset) ? { chatReset } : {}) },
+    {
+      ceremony,
+      response: response as Record<string, unknown>,
+      ...(CHAT_STATE.test(chatReset) ? { chatReset } : {}),
+      ...purposeOf(form),
+    },
     locals.deadline,
   );
   return checked.ok ? { checked: true } : refused(checked, cookies);
@@ -60,7 +71,7 @@ export const passkeyCheck = (event: Parameters<Action>[0]) => checkPasskey(event
 export async function confirmMethods(locals: App.Locals): Promise<ConfirmMethods | null> {
   if (locals.member === undefined) return null;
   const read = await services().accounts.confirmMethods(locals.member.token, locals.deadline);
-  return read.ok ? read.methods : null;
+  return read.ok ? only(read.methods, "passkeys", "authenticator", "backupCodes", "email") : null;
 }
 
 /** Emails a confirmation code to the member's proven address. */
@@ -86,7 +97,7 @@ export const checkCode = async ({ request, locals, cookies }: Parameters<Action>
   }
   const checked = await services().accounts.checkCode(
     locals.member.token,
-    { method, code, ...(CHAT_STATE.test(chatReset) ? { chatReset } : {}) },
+    { method, code, ...(CHAT_STATE.test(chatReset) ? { chatReset } : {}), ...purposeOf(form) },
     locals.deadline,
   );
   return checked.ok ? { checked: true } : refused(checked, cookies);

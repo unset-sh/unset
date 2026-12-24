@@ -14,7 +14,9 @@ The editor is the page at `/me/@<actor>`, in
 `apps/web/src/routes/(app)/me/@[actor=actor]/+page.svelte`. A community's tabs use the same editor
 (`src/lib/page-editor/page-editor.svelte`); its target (`src/lib/page-editor/target.ts`) says where it saves,
 whose pictures it draws, which kinds it adds, and whether cards have their own audience or the page offers a
-preview. The member's page has everything on. A picture added on a community tab is the admin's own upload until the save
+preview. An editor belongs to one member's page, or to one tab of one community, and never takes its drafts to another.
+A tab's save names the community it was opened for, and is refused if the page's handle belongs to another one by then.
+The member's page has everything on. A picture added on a community tab is the admin's own upload until the save
 sends it to the community as the group.
 
 ## Edit mode and previews
@@ -25,9 +27,11 @@ pressed, stops it, and **View as**. A visitor's header has their follow, friends
 there instead. Brand's profile header recipe lays the row out. While editing, the header shows your page's public
 address (`/@your-handle`, with a button that copies it).
 
+The follow and the blocks of a signed-in visitor are read from their own data server. When it does not answer within 8 seconds, unset cannot tell whether they blocked the page's owner. The page then says so, sends no cards and leaves out every action that depends on it; sharing and reporting stay. Visitors who are signed out are not affected.
+
 - Your avatar opens the About panel. In edit mode it has **Change picture**, which makes a picture of yours your
   avatar in every frame, round or square, and **Use generated avatar** to go back. Settings › Profile has the same.
-- Each saved card's menu has **Who sees this**: Same as page, Everyone, Followers, Friends, Close friends, or Only me. A card cannot reach a wider audience than its page. Save a card's other changes before changing its audience.
+- Each saved card's menu has **Who sees this**: Same as page, Everyone, Followers, Friends, Close friends, or Only me. A card cannot reach a wider audience than its page. If unset cannot read your page's audience, the editor says so, and the menu offers only Same as page and Only me until you reload. Save a card's other changes before changing its audience.
 - **Editing** shows all your cards as drafts, including **Only me** cards. Nothing you change is stored until you save. Saved changes reach the card's audience without a separate publish step. The editor's address is `/me/@your-handle`; `/me/@<your DID>` goes there.
 - **View as** lets you choose Public, Follower, Friend, Close friend or Me. A banner names the audience and what it sees; each view shows the cards that audience may read, using saved content rather than unsaved drafts. **Exit preview** goes back to editing, where your drafts stayed.
 
@@ -53,9 +57,11 @@ The public-list settings are separate preferences about publishing your follow o
 
 ## How the cards arrange themselves
 
-The board has five columns on a desktop, three on a tablet and two on a phone. In the editor, your saved desktop positions remain in place. On a tablet or phone, cards pack into the available width and move only up or down while editing.
+The board has five columns on a desktop, three on a tablet and two on a phone. In the editor, your saved desktop positions remain in place. On a tablet or phone, cards pack into the available width in the same order and move only earlier or later while editing. A card may be shown smaller there than the size you chose; its name and its Size menu keep your size, and the name says how it is shown.
 
-Visitor views and audience previews pack the visible cards on desktop too. A hidden card reserves no space, and the remaining cards fill the first positions where their sizes fit. The packing respects each card kind's size limits, so some shapes can still leave small gaps. This display arrangement does not change the saved layout.
+The order never changes by itself. A resized card, and the cards after a deleted one, keep their places in the order: a card that no longer fits where it was takes the next free cells.
+
+Visitor views and audience previews pack the visible cards on desktop too. A hidden card reserves no space, and the remaining cards close up in the order of your page: one that does not fit beside the card before it starts further down, which can leave a gap. This display arrangement does not change the saved layout.
 
 ## Selecting a card
 
@@ -72,7 +78,8 @@ These keys work when focus is on the card itself, not on a field or button insid
 | Key                                     | What it does                                                                                                |
 | --------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
 | **N**                                   | Opens "Add a card". Works anywhere on the board except in a field or the words.                             |
-| **Alt + arrow**                         | Moves the card one step. On a tablet or phone only Up and Down work.                                        |
+| **Alt + Up / Down**                     | Moves the card one place earlier or later on the page.                                                      |
+| **Alt + Left / Right**                  | Moves the card one column across. Desktop board only.                                                       |
 | **Shift + Left / Right**                | Makes the card narrower or wider.                                                                           |
 | **Shift + Up / Down**                   | Makes the card shorter or taller.                                                                           |
 | **Enter**                               | Text card: writes in it. Code card: opens its form. Other cards: goes to the first item, or to its add row. |
@@ -98,9 +105,10 @@ spelling suggestions.
 - First row: the card's form or add row (for example "Add link", "Edit code…"). Text cards have **Edit as
   Markdown…** and **Import Markdown file…** instead. Both show the Markdown for review before it replaces the words.
   A file over 256 KB is refused.
-- **Move**: Move left, right, up and down, each with its shortcut. Left and right appear only on the desktop board. A
-  move that changes nothing is disabled.
-- **Size**: a grid of every size the card's kind allows (width × height).
+- **Move**: Move left, right, earlier and later, each with its shortcut. Earlier and later change places with the card
+  before or after it, so only the first and the last card have one of them disabled. Left and right appear only on the
+  desktop board, disabled where they change nothing.
+- **Size**: a grid of every size the card's kind allows (width × height), with the size you chose checked.
 - **Show**: only for cards that show their items in more than one way. Links: List or Icons. Projects: With
   descriptions or Titles only. Pictures: One picture, Carousel or Mosaic.
 - **Style**: Filled, Outlined or Plain, limited to the styles that kind of card offers.
@@ -109,7 +117,8 @@ spelling suggestions.
 - **Delete card**.
 
 Right-clicking an item inside a card (a link, a button, a skill, a project, a picture) puts that item's rows first:
-**Edit**, **Move up**, **Move down** and **Remove**.
+**Edit**, **Move up**, **Move down** and **Remove**. The form an item opens has a **Remove** button too, so removing one
+needs no right-click.
 
 ## Adding a card
 
@@ -124,7 +133,8 @@ says so ("Links, 1 wide, 2 tall added. Not saved yet."). Focus then goes where y
 - **Article**: the article form opens, because an article needs an address and a title before it can be saved. Pasting
   an https address, or leaving the field after typing one, fills the title, description, published date and cover from
   the page: web's `POST /me/link-previews` asks backend, which reads the page and its `og:image` through the egress guard,
-  and the picture is then added as an ordinary upload. Only empty fields, or ones the last fill wrote, change.
+  and the picture is then added as an ordinary upload. Only empty fields, or ones the last fill wrote, change. While the
+  API reads as many pages as it can, or another one for the same member, the form says so (`link.busy`).
   Closing the form without them (Cancel, Escape or a click outside) takes the card away again, and focus goes back
   to the add tile.
 
@@ -154,10 +164,10 @@ can move, resize or delete it, but not change what it holds.
 ### Editing pictures
 
 A pictures card is drawn in the editor as readers see it: one picture, a carousel or a mosaic. Each picture it shows is
-a button: click it, or press Enter or Space, to edit its description, or right-click it (Shift+F10) to move or remove
-it. A picture with no description says "No description". The pictures the display leaves out stay in reach: a carousel,
+a button: click it, or press Enter or Space, to edit its description or take it off the card with **Remove picture**, or
+right-click it (Shift+F10) to move or remove it. A removed picture stays in your library. A picture with no description says "No description". The pictures the display leaves out stay in reach: a carousel,
 or one picture of several, keeps its count and arrows, and a mosaic's **+N** tile turns its second tile to the next
-picture. A picture you add, move or keep after a removal is turned to, so it shows. While the card is selected, its
+picture. Readers have the same arrows and the same **+N**. A picture you add, move or keep after a removal is turned to, so it shows. While the card is selected, its
 **Add picture** button sits along the bottom with the arrows.
 
 ### Adding pictures
@@ -171,8 +181,8 @@ picture and asks you to remove it and add it again.
 - Use a still JPEG, PNG, WebP or AVIF, up to 30 MB, at most 12,000 pixels on a side and 70 million in all. Each
   refusal says what to change: too large, not a picture, a moving picture, damaged, too detailed to store, 50
   pictures already added today, or another picture still being added.
-- Pictures can be added on local, `.test` and staging deployments only. Elsewhere the field says "Pictures can't be
-  added here yet."
+- Pictures can be added where the API has a picture check: its Ozone, or none on a deployment whose accounts are all
+  test accounts. Elsewhere the field says "Pictures can't be added here yet."
 - A new picture can't be shown until it is saved: the page allows images from its own address only, so it shows its
   file name and size, marked "not saved yet". Once saved, the picture is drawn, in the editor too once the page has
   the saved card, and its form shows its description (or "No description"), marked "Saved". In a project's or
@@ -189,6 +199,10 @@ Removing an item or a card can be undone from the save bar until your next chang
 Changes appear in a bar at the bottom of the window. It always stays in view, and the page leaves room under it.
 
 - **Save** (or Ctrl+S) writes every changed card in one request. Only one save runs at a time.
+- Words you put back after a save bring their picture back too, as the one you had. If it was deleted, or another
+  app has put a different picture in its place, the card is refused, and the message says to remove it.
+- A picture no public card shows any more is made private. While that has not worked yet, a notice above the board says
+  that it can still be opened outside unset.
 - **Discard** asks first, then puts the page back as it was when you opened it: cards you added go too.
 - **Undo** brings back the last deleted card or item. It has no time limit, and stops when you make another change or
   a save goes through.
@@ -201,8 +215,11 @@ A save can fail or finish only partly. Your unsaved changes stay on the page.
 - **Refused.** A card the API wouldn't write is named in the bar with the reason, for example an address that
   doesn't start with `https://`, a text that is too long, or a full page (100 cards at most). Fix what it says and
   save again. The wording is in `src/lib/page-editor/refusals.ts`.
-- **Conflict.** The card changed somewhere else since you opened it. Copy your words, reload the page, then make the
-  change again on the new version.
+- **Conflict.** The card changed somewhere else since you opened it, or was moved there and here. Copy your words, reload
+  the page, then make the change again on the new version. What you typed stays in the editor until you do.
+- **More people could read it now.** Your page, or the card, was opened up in another window after you wrote the words.
+  Nothing of that card is saved, and its message says who could read it. Press **Save** again to save it for them. A
+  page made for fewer people since stops nothing.
 - **Signed out.** The bar links to sign-in. Your words are still on the page.
 - **Sign in again for pictures.** Your sign-in is older than picture saving. The bar links to sign-in.
 - **Save incomplete.** Some cards may already be saved while their audience copies still need updating. Choose **Retry** to finish, even if no cards remain marked as changed. The editor keeps saved card identities so the retry does not create those cards again.
@@ -217,31 +234,32 @@ A save can fail or finish only partly. Your unsaved changes stay on the page.
 
 ### Where the code is
 
-| Path                                                             | What it holds                                                                                                             |
-| ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| `src/routes/(app)/me/@[actor=actor]/+page.svelte`                | The member's page: wires the shared editor to the profile's data, save action and preview.                                |
-| `…/+page.server.ts`                                              | The load and the `save` action; the route's body limit is its row in `src/lib/server/http/routes.ts`.                     |
-| `src/lib/page-editor/`                                           | The shared editor's state: board, drag, keys, save flow, `drafts.ts`, `save-form.ts`, refusals, limits and selection.     |
-| `src/lib/card-board/`                                            | Pure board logic: `layout.ts`, `packing.ts`, `placement.ts`, `drag.ts`, and the `content.ts` entry point described below. |
-| `src/lib/image-library/upload.ts`, `src/routes/(app)/me/images/` | Adding a picture: the page's call and its messages, and web's `POST /me/images`, which sends the file on to the API.      |
-| `src/lib/image-library/library-image.ts`, `src/routes/images/`   | Drawing a saved picture: `drawingOf` gives a library image's `/images/<did>/<rkey>/<cid>` address, served by web.         |
-| `src/lib/page-editor/`                                           | The editor's board, menu and handles (`card-actions.ts` is the one list of menu rows), dialogs and save bar.              |
-| `src/lib/components/cards/`                                      | The read-only board (`card-board.svelte`) and each kind's body and form, shared by every page that shows cards.           |
-| `src/lib/components/markdown-editor/`                            | The text card's editor (Milkdown Crepe). `blocks.ts`: selecting a block by its box, Alt + Up/Down and adding a line.      |
+| Path                                                             | What it holds                                                                                                                                                                                                                  |
+| ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `src/routes/(app)/me/@[actor=actor]/+page.svelte`                | The member's page: wires the shared editor to the profile's data, save action and preview.                                                                                                                                     |
+| `…/+page.server.ts`                                              | The load and the `save` action; the route's body limit is its row in `src/lib/server/http/routes.ts`.                                                                                                                          |
+| `src/lib/page-editor/`                                           | The shared editor's state: board, drag, keys, save flow, `drafts.ts`, `save-form.ts`, refusals, limits and selection. Also its board, menu and handles (`card-actions.ts` is the one list of menu rows), dialogs and save bar. |
+| `src/lib/card-board/`                                            | Pure board logic: `layout.ts`, `packing.ts`, `placement.ts`, `drag.ts`, and the `content.ts` entry point described below.                                                                                                      |
+| `src/lib/image-library/upload.ts`, `src/routes/(app)/me/images/` | Adding a picture: the page's call and its messages, and web's `POST /me/images`, which sends the file on to the API.                                                                                                           |
+| `src/lib/image-library/library-image.ts`, `src/routes/images/`   | Drawing a saved picture: `drawingOf` gives a library image's `/images/<did>/<rkey>/<cid>` address, served by web.                                                                                                              |
+| `src/lib/components/cards/`                                      | The read-only board (`card-board.svelte`) and each kind's body and form, shared by every page that shows cards.                                                                                                                |
+| `src/lib/components/markdown-editor/`                            | The text card's editor (Milkdown Crepe). `blocks.ts`: selecting a block by its box, Alt + Up/Down and adding a line.                                                                                                           |
 
 ### Audience copies and recovery
 
 The shared `@unset-sh/authz/visibility` policy defines the audience order used by the editor, API and owner previews. **Close friends** keeps the stored identifier `chosen`. The API copies follower cards into follower, friend and chosen spaces, friend cards into friend and chosen spaces, and chosen cards into the chosen space. Public cards remain in the public repository; **Only me** cards are never copied to an audience space. Existing space membership still decides who may read each copy with their own credentials.
 
-In `apps/api/src/domains/profile/audience.ts`, withdrawal removes existing audience copies before a change can narrow access or remove content. If withdrawal fails, the canonical change does not run. Publication then reads the current canonical records and page visibility, removing forbidden copies before adding permitted ones. A later failure can leave fewer cards visible until retry. A document-save response retains saved keys and CIDs with `stopped: pds_unreachable`, which the editor presents as **Save incomplete**. A failed privacy change can already have changed the canonical record: reload its current state before retrying.
+In `apps/api/src/modules/page/audience-copies.ts`, withdrawal removes existing audience copies before a change can narrow access or remove content. If withdrawal fails, content is not changed. Publication then reads the current canonical records and page visibility, removing forbidden copies before adding permitted ones. A later failure can leave an audience without its cards, or with older words, until the page job publishes the page again, usually within a minute or two ([copies the audiences are owed](../../../api/docs/domains.md#copies-the-audiences-are-owed)). After a change to more people the API answers `late: true` then, and the privacy form and the editor say that the choice is saved and that some people get the cards a little later. A document-save response retains saved keys and CIDs with `stopped: pds_unreachable`, which the editor presents as **Save incomplete**.
 
-App saves and sign-in republication use the same per-owner PostgreSQL transaction lock, wired in `apps/api/src/wiring/page-cards.ts`. The lock disables its transaction's idle timeout while the operation runs and logs long holds. Detected lock loss prevents subsequent writes, but cannot cancel a PDS request already in flight. Writes from other apps also remain outside this lock, and space writes have no server-side compare-and-swap: these operations are not atomic across stores.
+A change to fewer people that fails part way, or is made while the member's PDS is away, is in effect all the same, and the API's page job finishes it ([how a card moves](../../../api/docs/domains.md#changes-to-fewer-people)). The editor marks such a card (`src/lib/page-editor/unfinished-notice.svelte`) and asks the member to choose only when the two copies differ, the card was opened again from outside unset, or its deletion was refused. A card that is still being moved is said to be, above the board and to a screen reader: its public copy may still be in the member's account, so nothing says that only its new readers see it (`src/lib/page-editor/still-moving.ts`). The notice goes with the next read of the page after the move, and Settings › Privacy says the same of the page. It also counts the cards that wait for the member's choice while the public repo still has a copy of them (`undecided` in the API's answer), and the notice of two versions says that others may still see the other one outside unset. unset shows a card to nobody else once its deletion was asked for. While a deletion is still tried the notice says so and offers **Show it again**; after a refusal it also offers **Delete it again**. The save bar says the same right after the save (`undeleted` in the answer). The pictures page (`/me/pictures`) does the same for a picture deleted there, and sends the keys of its records with the request, since the PDS that knows them may be away.
 
-Existing audience copies need republication after changing the audience policy. A save or sign-in retries from current canonical state; sign-in does not wait for this work. There is no persistent retry queue or automatic backfill for inactive owners. Verify their audience copies before declaring the new policy available for every account; this guide does not establish that a deployment or backfill has run.
+App saves, the page job and sign-in republication take turns on a member's page under one lease in PostgreSQL, wired in `apps/api/src/wiring/page-cards.ts` ([0026](../../../../docs/decisions/0026-long-work-holds-a-lease.md)). Each write asks first whether the lease is still held, which cannot cancel a PDS request already in flight. A late one is refused by the public repository's head, or by the fence in a space ([0024](../../../../docs/decisions/0024-a-fence-orders-writes-to-a-members-spaces.md)); a sign-in from before the fence also keeps the page's lock. Writes from other apps remain outside this lease, and these operations are not atomic across stores.
+
+Existing audience copies need republication after changing the audience policy. A save or sign-in retries from current canonical state; sign-in does not wait for this work. There is no automatic backfill for inactive owners. Verify their audience copies before declaring the new policy available for every account; this guide does not establish that a deployment or backfill has run.
 
 Within `src/lib/page-editor/`, `add-card-dialog.svelte` draws the card picker,
 `editor-card-body.svelte` chooses the editable body for each kind, and `editor-save-bar.svelte` draws save notices
-and controls. `editor-content-actions.ts` builds the content-specific menu actions. `src/lib/page-editor/` supplies their state
+and controls. `editor-content-actions.ts` builds the content-specific menu actions. The other files there supply their state
 and callbacks, including form submission, uploads and focus restoration.
 
 Card-content callers import from `content.ts`, which re-exports the types and helpers. `content-model.ts` owns
@@ -261,7 +279,9 @@ another client wrote to the PDS could name someone else's picture, and web keeps
 
 A picture with a crop draws only that window over its tile (`image-library/cropped-image.svelte`): an SVG whose
 viewBox is the window, since the CSP refuses a `style` attribute. A window that does not fit the file's pixel size
-(`crop.ts` `acceptedCrop`) is dropped once the file loads, and the whole picture covers the tile.
+(`crop.ts` `acceptedCrop`) is dropped once the file loads, and the whole picture covers the tile. `/images/` always
+answers the whole file to whoever may see the card, and the crop field tells the member so. An avatar is different: the
+browser cuts it before it is sent (`crop.ts` `cropFile`).
 
 When the route answers 404 or 503 the `<img>` is removed and the tile is the image again. `cards/picture-drawing.ts`
 notices the failure with an attachment rather than an `onerror` attribute: for an `onerror` on an `<img>`, Svelte's
@@ -279,7 +299,8 @@ since. The API refuses the whole save (422) for a value it does not know or a st
 
 `layout.ts` reads a page's places as `sh.unset.actor.page#gridPlace` describes: five columns, sizes clamped to the
 card's type limits, and a card that overlaps an earlier one takes the next free full-width row in reading order. A
-tablet and a phone pack the cards in the desktop's display order (`packing.ts`) and never store the result;
+move, a resize or a gap closing up never takes a card past another, apart from a drag and Alt + Left or Right, which
+choose a cell. A tablet and a phone pack the cards in the desktop's order (`packing.ts`) and never store the result;
 `placement.ts` holds the classes that place a cell in all three, which are classes rather than style attributes
 because the page's CSP refuses inline styles.
 
@@ -309,8 +330,11 @@ a request to brand (see the web instructions in `apps/web/AGENTS.md`).
 ### How a save maps to the API
 
 The page's `save` action reads one entry per card from parallel form fields (`op`, `rkey`, `cid`, `text`, `layout`,
-`surface`, `content`; `save-form.ts`) and sends them to `PATCH /me/page/documents` in reading order. `toSend` chooses
-the entry for each card:
+`surface`, `content`; `save-form.ts`) and sends them to `PATCH /me/page/documents` in reading order. When the page's load
+said that the member has no page yet (`noPage`), the form also holds `firstPage`, without which the API makes none. When
+it said that the page is missing though they had one or chose who sees it (`pageGone`), each conflict says that the page
+isn't there and to choose who sees it, which makes it; the drafts stay, so the choice is made in another tab.
+`toSend` chooses the entry for each card:
 
 | `op`      | When                                                         | Carries                                                    |
 | --------- | ------------------------------------------------------------ | ---------------------------------------------------------- |
@@ -321,12 +345,16 @@ the entry for each card:
 | `delete`  | A saved card was deleted.                                    | Nothing else.                                              |
 
 A new card has an empty `rkey` and `cid`, which tells the API to create it: an `edit` for a text card, a `content`
-entry with the card's layout and surface for any other kind. A new article goes only once its form has an address and
-a title.
+entry with the card's layout and surface for any other kind. Its `key` is the record key it is made with, a TID the
+editor chose when the card was added (`#lib/record-key.ts`); the field is empty on every other entry. A form without the field is from a page opened before an update: it is refused
+as a whole (`http.page_outdated`), and the words stay in the editor. An `edit` or `content`
+entry of the member's own page also names its `audience`: whom the editor showed as reading the card, by the card's own
+level and the page's, the stricter of the two. An entry that moves a saved card says in `from` where the card may be:
+where it opened, and where a save with no answer yet put it. A new article goes only once its form has an address and a
+title.
 
 The API takes one entry per card. An answer lists `conflicts` and `refused` entries by index, which `problemsOf` in
-`refusals.ts` maps back to the card. Its `saved` entries give each new card its `rkey` and `cid` by the same index;
-`draftsAfterSave` in `drafts.ts` takes them only when the card at that `rkey` holds what was sent.
+`refusals.ts` maps back to the card. Its `saved` entries give each new card its `rkey` and `cid` by the same index.
 
 An image use is either a library image already on the card (`{image: {uri, cid}, alt, crop?}`) or a picture added
 since (`{draft, alt, crop?}`), in a pictures card's `images`, a project's `image` or an article's `cover`. The save
@@ -342,21 +370,27 @@ on to the API's `POST /me/images` as `application/octet-stream` (`uploadImage` i
 composed into the accounts adapter by `accounts.ts`). Eden Treaty 2.0.0-rc.1 sends any object body as JSON, so that
 one call uses the shared `client.ts` fetch directly.
 Each refusal is a catalog code (`picture.*`), answered as plain text like the gate's own. See
-`apps/api/src/domains/page/own-documents.ts` and `save-content.ts`.
+`apps/api/src/shared/documents/own-documents.ts` and `save-content.ts`.
 
 The route's work is in `receive.ts`, with its numbers in `limits.ts`:
 
-- **One at a time.** Web holds one upload per member and four in all, claimed before the body is read. The member's
-  second is refused at once with `picture.busy`, and anyone's past the four with `picture.crowded` ("Pictures are busy
-  right now"), so web holds at most four pictures (about 120 MB) at a time. A claim lasts as long as its body can be in
-  memory: until the API answers, or, for a body past its deadline, until reading it stops, which the answer's
-  `connection: close` brings about. The file is passed on as it came, not copied.
+- **One at a time.** Web holds one upload per member and four in all, taken before the body is read
+  (`upload-places.ts`). The member's second, from another tab too, is refused at once with `picture.busy`. So web holds
+  at most four pictures (about 120 MB) at a time. A place lasts as long as its body can be in memory: until the API
+  answers, or, for a body that is refused while it still arrives, until it is cut off, a second after the answer. The
+  answer's `connection: close` alone does not end the read. The file is passed on as it came, not copied. A member who
+  leaves ends the call to the API too, so its places are free again.
+- **When all four are taken.** The next member waits in line for up to 10 seconds, and none of their picture is read
+  meanwhile. For each one in line, the upload that arrives slowest gives up its place, if it has had 5 seconds and came
+  in at under 64 kB a second over the last 5. Its sender gets `picture.too_slow` and can try again. A picture that has
+  arrived whole keeps its place. With nobody in line, a slow connection has the full time below. Whoever gets no place in
+  10 seconds, or finds 40 in line, gets `picture.crowded` ("Pictures are busy right now").
 - **Two deadlines.** Receiving the picture may take 66 seconds: a 30 MB picture and its envelope over an uplink of at
   least 4 Mbit/s, with 5 seconds to spare. A slower connection gets `http.deadline` for a full-size picture and can
   send a smaller one. The API then has 40 seconds from when the body has arrived, for its conversion (30 seconds by
-  default) and the internal transfer. The route's own deadline is the sum plus 5 seconds, 111 seconds. Bun's
-  `node:http` (1.4) sets no inactivity timeout on the server, and its request timeout, 5 minutes, is longer than the
-  route's 111 seconds, so a quiet 40 seconds while the API converts does not cut the connection.
+  default) and the internal transfer. The route's own deadline is both, the 10 seconds in line and 5
+  more: 121 seconds. Bun's `node:http` (1.4) sets no inactivity timeout on the server, and its request timeout, 5
+  minutes, is longer than the route's 121 seconds, so a quiet 40 seconds while the API converts does not cut the connection.
 - **Why an endpoint, not a form action.** The cards sit inside the page's save form, where another form can't nest,
   and an action on the owner page would share its policy, raising Save's 24 KB body limit to 30 MB. The gate answers
   its own refusals as plain text, which SvelteKit's `deserialize` can't read either way.
@@ -375,9 +409,9 @@ them, so it is not sent, and closing its form takes it away. A new pictures card
 
 - A saved card whose content and surface both changed goes as one `content` entry, since the API takes one entry per
   card (`card_repeated`).
-- When any card moved, or the drafts stand in another order than the page as it was read, every other saved card goes
-  as a `place`, since the page keeps the order of the cards a save names. A saved card's layout goes only when it
-  changed; a new card's always does.
+- When any card moved, every other saved card goes as a `place`, since the page keeps the order of the cards a save
+  names. A page stored in another order than the board shows, as after a change of who sees a card, is no change: it
+  sends nothing. A saved card's layout goes only when it changed; a new card's always does.
 - Empty words are never sent. Emptying a card does not delete it: it keeps its stored words and is still restyled and
   placed.
 
@@ -388,21 +422,65 @@ them, so it is not sent, and closing its form takes it away. A new pictures card
 - A saved draft takes the reloaded card's `cid` only when that card holds the words or content and surface that were
   sent. A card still on the opened CID was not written; one with other words was changed elsewhere, so the draft keeps
   its CID and its next save reports the conflict. Its layout is taken once the card sits where it was sent. The API
-  stores the text it is sent unchanged (`apps/api/src/domains/profile/save-document.ts`).
-- A new card takes the `rkey` that `saved` gives its entry, and only when the card there is a new one of its kind
-  holding what was sent: two new empty cards of one kind hold the same, so only the answer tells them apart. When the
-  answer names none (a conflict, or a commit that may have landed), a card that came back is taken only if it is the one
-  new card holding what the draft sent and that draft was the only sender of it; else the draft stays new, so its next
-  save never makes a second card from one draft.
+  stores the text it is sent unchanged (`apps/api/src/shared/documents/save-document.ts`).
+- A new card is found by its `key`, whether the answer names it, says it is a conflict or never came; two cards that
+  hold the same are never confused. The draft takes the card's `cid` only when the card is still as it was sent. One
+  changed in another window, or made by another app at that key, is not written over: the draft stays new, and each save
+  of it is a conflict the member is told about.
 - A confirmed create keeps the answer's `rkey` and `cid` even if the reload is missing or differs. Its fields stay
   dirty, so a retry updates that identity or conflicts instead of creating another card.
+
+- An edit made while the save is out stays. A draft put back to how it opened (an Undo, words typed back) holds no edit
+  of the card it opened, but it differs from what the save writes: `putBack` finds it, it counts as unsaved from then
+  on, and once the save lands it is an edit of the saved card. After a conflict it is kept over the other version, on
+  the CID it opened, so saving it reports the conflict again and overwrites nothing. A new card deleted while the save
+  made it is deleted by the next save, unless it was changed elsewhere since: then it stays on the page.
+- When the answer names a version the reload does not show (the page could not be read again), what was sent is taken as
+  opened under that version.
+- Undo of a change made since the submit stays on offer and undoes only that change. An Undo from before the submit goes
+  with the save.
+
+A save that gets no answer, or the server's own failure with no list of what was written, may have landed.
+`save-flow.svelte.ts` keeps what it sent until the page is next read, sends again whatever was put back since, and on
+that read takes what did land as opened. The next Save sends every card again, a new one under the same key. What the
+lost save wrote comes back as a conflict, and the page read with that answer shows it is the member's own: it is not
+reported, and Save goes on once by itself with what is left, now on the right `cid`. It does so only if nothing was
+changed since the press of Save. A new card deleted, or a new text card emptied, after a lost answer counts as unsaved
+until the page is read, and Save then deletes it if it was made.
+
+That one save without a press needs an answered save whose own page read succeeded and settled the lost one, with
+nothing changed since the press and nothing refused. After a page read that failed, nothing is sent: the words stay and
+Save is offered.
+
+#### Who a save is for
+
+`card-readers.svelte.ts` keeps, for each card, the fewest people the editor has shown as reading it since its unsaved
+words began, and the save names them (`audience`). A new read of the page moves that only to fewer people. It starts
+anew once the card holds nothing unsaved. The API answers `audience_widened` when more people would read the card now,
+and the editor then warns about that card and says who. The warning is about the card's readers, not its words, so
+typing on does not take it away, and it says nothing of any other card. Only a press of Save made while the save bar
+shows it names the wider level, for that card alone. Sign out's save is not that press: it sends nothing while a warning
+is shown. A page level that cannot be read counts as the member alone.
+
+What happens to one card, by what it is and what comes next (a page has one save out at a time):
+
+| The card is                 | Typing                            | Save                                  | The page is read                    | The page cannot be read |
+| --------------------------- | --------------------------------- | ------------------------------------- | ----------------------------------- | ----------------------- |
+| saved                       | unsaved, for the people shown now | –                                     | follows the page                    | stays                   |
+| unsaved                     | stays                             | sent, naming the fewest shown         | words stay; only fewer people count | stays                   |
+| sent                        | waits for its own Save            | ignored                               | waits for the answer                | waits                   |
+| without an answer           | goes with the next Save           | sent again, same key, same people     | settled: saved, or unsaved          | stays; nothing is sent  |
+| refused: more would read it | warning stays                     | sent for the people the warning names | warning names them anew, or goes    | stays; says to reload   |
+| in conflict                 | stays on the version it opened    | conflict again                        | stays                               | stays                   |
+
+An answer makes a sent card saved, or unsaved if it was typed on; refused; in conflict; or without an answer.
 
 A reload that is not a save's (a theme change, the way back from the public view) lets unedited drafts follow their
 card and adds cards no draft holds. Edited drafts, new cards and drafts whose card is missing stay as they are, so a
 reload never drops typed words; a page holding only empty new cards takes the reloaded cards instead.
 
 `saveBytes` measures the request body as SvelteKit's `enhance` sends it, `application/x-www-form-urlencoded`
-(`new URLSearchParams(form_data)`, SvelteKit 3.2.0 `src/runtime/app/forms/client.js`), which the gate checks against
+(`new URLSearchParams(form_data)`, SvelteKit 3.5.3 `src/runtime/app/forms/client.js`), which the gate checks against
 the route's `maxBody`.
 
 ### Tests

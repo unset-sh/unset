@@ -1,0 +1,25 @@
+# This environment's names, answered by the cluster's DNS for its pods only (K3s imports this ConfigMap,
+# https://docs.k3s.io/advanced#coredns-custom-configuration-imports). None of them exists in public DNS. The site, the
+# PDS, the PLC directory and communities are the edge's internal address; members' handles are the PDS's to answer
+# (handle-dns.ts).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: coredns-custom
+  namespace: kube-system
+  labels: { unset.sh/phase: config }
+data:
+  unset-k3s-staging.server: |
+    k3s.unset.sh:53 k3s.unset.ac:53 c.k3s.unset.name:53 {
+        errors
+        template IN A {
+            answer "{{ .Name }} 60 IN A 10.43.0.80"
+        }
+        template ANY ANY {
+            rcode NOERROR
+        }
+    }
+    k3s.unset.name:53 {
+        errors
+        forward . 10.43.0.81
+    }

@@ -1,7 +1,9 @@
 # Settings and the restic runner that backup.sh and restore-drill.sh share. Sourced, never run.
-RESTIC_IMAGE=restic/restic:0.20.0@sha256:93999df80d4ac6cb148e82d2ef1fe6a81996f17ff535e772723538211b31555a
+# Its signed build record names this digest, restic's release workflow and tag v0.20.0, and its amd64 program is the one in
+# the release that restic's own key signed (checked on 2026-12-24).
+RESTIC_IMAGE=ghcr.io/restic/restic:0.20.0@sha256:ccb3af1abb107769156f339823d746722eba67bed2d0590a775a566ae7fc2454
 POSTGRES_IMAGE=postgres:18@sha256:f5cbc081c25690710f3fc6f4c61a7565382bae01ca0d0f2028a53d7926b85a20
-BUN_IMAGE=oven/bun:1.4.5-slim@sha256:b780593f3e10918cbdaec3d5a08d52224b9198069a65eb47812085c2ec007643
+BUN_IMAGE=oven/bun:1.5.0-slim@sha256:87bb0c95059d336a4f0eeb75385e4035a6027e7323ac0d91587c2fa83e44123d
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 env_file=${BACKUP_ENV:-/etc/unset-backup/env}
@@ -30,8 +32,14 @@ flock -n 9 || { echo "unset-backup: another backup or drill is running" >&2; exi
 targets() { grep -Ev '^[[:space:]]*(#|$)' "$BACKUP_TARGETS"; }
 read_key() { local value; IFS= read -r value < "$1" || :; value=${value%$'\r'}; printf '%s' "$value"; }
 
-restic_env=$(mktemp)
-chmod 600 "$restic_env"
+# The store's keys go into a file only root reads, in memory where the machine has that, and the file goes on every exit
+# but a kill. What a killed run left goes here, at the next start: the lock says that no other run uses it.
+private=$state/private
+[[ $(stat -f -c %T /run 2> /dev/null) != tmpfs ]] || private=/run/unset-backup/$COMPOSE_PROJECT
+restic_env=$private/restic.env
+trap 'rm -f "$restic_env"' EXIT
+rm -rf "$private" "$state"/drill.*
+(umask 077 && mkdir -p "$private" && : > "$restic_env")
 {
   printf 'RESTIC_REPOSITORY=s3:%s/%s\n' "$BACKUP_S3_ENDPOINT" "$BACKUP_S3_BUCKET"
   printf 'RESTIC_PASSWORD_FILE=/run/restic/password\n'

@@ -2,13 +2,18 @@
 // plain form to unblock or unmute each. A session that has ended sends the member to sign in again.
 import { error, fail } from "@sveltejs/kit";
 import { ERROR_CODES, messageOf } from "#lib/errors/index.ts";
+import type { Accounts } from "#lib/server/backend/accounts.ts";
 import { services } from "#lib/server/compose.ts";
+import { only } from "#lib/server/only.ts";
 import { memberOf, refusalCode } from "#lib/server/route.ts";
 import type { Actions, PageServerLoad } from "./$types";
 
+type Hidden = Extract<Awaited<ReturnType<Accounts["hidden"]>>, { ok: true }>["blocked"][number];
+const nameOf = (person: Hidden) => only(person, "did", "handle", "lastHandle", "displayName");
+
 export const load: PageServerLoad = async ({ locals, cookies }) => {
   const read = await services().accounts.hidden(memberOf(locals).token, locals.deadline);
-  if (read.ok) return { blocked: read.blocked, muted: read.muted };
+  if (read.ok) return { blocked: read.blocked.map(nameOf), muted: read.muted.map(nameOf) };
   const code = refusalCode(read, cookies);
   error(ERROR_CODES[code].status, code);
 };

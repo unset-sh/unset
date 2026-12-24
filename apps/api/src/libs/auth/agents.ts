@@ -1,13 +1,15 @@
 // Agents over Better Auth's MCP plugin and the MCP server SDK. The authorization server's public paths reach
 // `auth.handler` only through modules/agents, which names each one; an MCP request runs once `requireMcpAuth` has
 // checked its token's signature, issuer, audience and expiry, and the member's consent still covers its scopes, so a
-// disconnect stops tokens already issued at once. Each agent connection then spends one call of its hourly budget.
+// disconnect stops tokens already issued at once. Each message it holds then spends one call of the member's
+// hourly budget.
 import { requireMcpAuth } from "@better-auth/mcp";
 import { createMcpHandler, McpServer } from "@modelcontextprotocol/server";
+import { returnAddress } from "@unset-sh/server-kit/return-address";
 import { APIError } from "better-auth/api";
 import { and, desc, eq, isNotNull, max, sql } from "drizzle-orm";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
-import { type Did, parseDid } from "../../domains/identity/index.ts";
+import { type Did, parseDid } from "../../shared/identity/index.ts";
 import {
   AGENT_SCOPES,
   CONSENT_SCOPES,
@@ -21,7 +23,7 @@ import {
 } from "../../modules/agents/contracts.ts";
 import type { Logger } from "../../shared/log/index.ts";
 import { PROVIDER_ID } from "./atproto-plugin.ts";
-import { agentResource, type Auth } from "./better-auth.ts";
+import { agentResource, type Auth, readSession } from "./better-auth.ts";
 import type { AuthDatabase } from "./database.ts";
 import * as schema from "@unset-sh/db/auth-schema";
 
@@ -31,7 +33,9 @@ export type AgentsOptions = {
   /** Web's origin: where agents reach these paths, so the plugin sees the URL they signed (DPoP `htu`). */
   readonly webOrigin: string;
   readonly tools: readonly AgentTool[];
-  /** Each agent connection's hourly MCP calls; a store that cannot answer refuses the call. */
+  /** Whether the member's account is active: while it is not, no agent acts for them. */
+  readonly active: (did: Did) => Promise<boolean>;
+  /** The hourly MCP calls of all a member's agents; a store that cannot answer refuses the call. */
   readonly budget: AgentBudget;
   readonly log: Logger;
 };
@@ -62,6 +66,19 @@ async function removeAccess(tx: Transaction, userId: string, clientId?: string):
 const refusal = (status: number, message: string, headers: Record<string, string> = {}): Response =>
   Response.json({ jsonrpc: "2.0", error: { code: -32001, message }, id: null }, { status, headers });
 
+/**
+ * How many JSON-RPC messages `request` holds. Protocol revision 2025-03-26, which the library still serves
+ * (`SUPPORTED_PROTOCOL_VERSIONS`, @modelcontextprotocol/core 2.4.0), has a server take a batch, and the library runs each
+ * message of one. https://modelcontextprotocol.io/specification/2025-03-26/basic#batching
+ */
+async function messagesIn(request: Request): Promise<number> {
+  const body: unknown = await request
+    .clone()
+    .json()
+    .catch(() => null);
+  return Array.isArray(body) ? body.length : 1;
+}
+
 /** The same request as web received it, at web's origin. */
 const atWebOrigin = (request: Request, webOrigin: string): Request => {
   const url = new URL(request.url);
@@ -72,7 +89,7 @@ export async function disconnectAllAgents(database: AuthDatabase, userId: string
   await database.db.transaction((tx) => removeAccess(tx, userId));
 }
 
-export function createAgents({ auth, database, webOrigin, tools, budget, log }: AgentsOptions): AgentsPort {
+export function createAgents({ auth, database, webOrigin, tools, active, budget, log }: AgentsOptions): AgentsPort {
   const { db } = database;
 
   /** The member behind a token's subject, or null once their account is gone. */
@@ -109,6 +126,7 @@ export function createAgents({ auth, database, webOrigin, tools, budget, log }: 
     const member = typeof sub === "string" ? await memberOf(sub) : null;
     if (typeof sub !== "string" || member === null) return refusal(401, "The member is gone.");
     if (!(await consented(sub, clientId, scopes, issuedAt))) return refusal(401, "The member disconnected this agent.");
+    if (!(await active(member))) return refusal(403, "The member's account is not active.");
     return { member, userId: sub };
   }
 
@@ -151,10 +169,7 @@ export function createAgents({ auth, database, webOrigin, tools, budget, log }: 
   );
 
   async function userOf(headers: Headers): Promise<string | null> {
-    const found = await auth.api.getSession({
-      headers,
-      query: { disableCookieCache: true },
-    });
+    const found = await readSession(auth, headers);
     return found?.user.id ?? null;
   }
 
@@ -177,6 +192,13 @@ export function createAgents({ auth, database, webOrigin, tools, budget, log }: 
     return newest;
   }
 
+  /** Spends a call for each of `messages`; past the budget none of them runs. */
+  async function spend(userId: string, messages: number) {
+    let spent = await budget(userId);
+    for (let next = 1; next < messages && spent.ok; next++) spent = await budget(userId);
+    return spent;
+  }
+
   const resource = agentResource(webOrigin);
   const verified = requireMcpAuth(
     auth,
@@ -190,13 +212,13 @@ export function createAgents({ auth, database, webOrigin, tools, budget, log }: 
       });
       if (found instanceof Response) return found;
       const { member, userId } = found;
-      const spent = await budget(userId, clientId).catch((error: unknown) => {
+      const spent = await spend(userId, await messagesIn(request)).catch((error: unknown) => {
         log.logError(error);
         return null;
       });
       if (spent === null) return refusal(503, "The agent's call budget cannot be checked right now.");
       if (!spent.ok) {
-        return refusal(429, "This agent has used its calls for this hour.", {
+        return refusal(429, "Your agents have used their calls for this hour.", {
           "retry-after": String(spent.retryAfterS),
         });
       }
@@ -219,7 +241,13 @@ export function createAgents({ auth, database, webOrigin, tools, budget, log }: 
   };
 
   return {
-    oauth: (request) => auth.handler(atWebOrigin(request, webOrigin)),
+    async oauth(request) {
+      const asked = atWebOrigin(request, webOrigin);
+      // Better Auth's own read of the session asks nothing about the browser, so a first use is settled before it.
+      const authorizes = new URL(asked.url).pathname.endsWith("/oauth2/authorize");
+      if (authorizes && (await userOf(asked.headers)) === null) asked.headers.delete("authorization");
+      return auth.handler(asked);
+    },
     mcp: (request) => verified(atWebOrigin(request, webOrigin)),
     async describe(headers, oauthQuery) {
       const query = new URLSearchParams(oauthQuery);
@@ -247,6 +275,10 @@ export function createAgents({ auth, database, webOrigin, tools, budget, log }: 
       }
     },
     async consent(headers, oauthQuery, accept) {
+      // The one address the answer goes to, and one the browser may be sent to. The call below checks the signature of this same text.
+      const [back, ...others] = new URLSearchParams(oauthQuery).getAll("redirect_uri");
+      if (back === undefined || others.length > 0 || returnAddress(back) === null)
+        return { ok: false, reason: "invalid_request" };
       try {
         const answer = await auth.api.oauth2Consent({
           headers,
@@ -254,6 +286,8 @@ export function createAgents({ auth, database, webOrigin, tools, budget, log }: 
         });
         return { ok: true, url: answer.url };
       } catch (error) {
+        // A deletion that started meanwhile ended the session, and the database refused the consent.
+        if ((await userOf(headers)) === null) return { ok: false, reason: "invalid_request" };
         return invalid(error);
       }
     },

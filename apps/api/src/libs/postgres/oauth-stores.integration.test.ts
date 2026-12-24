@@ -1,11 +1,15 @@
 // The OAuth client's state and session stores against real Postgres, connected
 // as `backend`. What they store is sealed, bound to its row, and read back only before it expires; a row that does not
 // open is deleted and reads as missing.
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import type { Did } from "../../shared/identity/index.ts";
 import type { LogEvent, LogFields, Logger } from "../../shared/log/index.ts";
-import { createSealer, parseKeyring } from "@unset-sh/seal";
+import { createJweSealer, parseKeyring } from "@unset-sh/seal";
 import { createOAuthSessionStore, createOAuthStateStore, oauthSessionExists } from "./oauth-stores.ts";
+import { createErasedMembers } from "./erased-members.ts";
 import type { Pool } from "./pool.ts";
+import { createReplacedGrantStore } from "./replaced-grants.ts";
+import { signedInAs, signUp } from "./test-account.ts";
 import { startTestPostgres, type TestPostgres } from "./test-database.ts";
 
 let postgres: TestPostgres;
@@ -21,7 +25,14 @@ afterAll(() => postgres.stop());
 
 const keyring = parseKeyring(JSON.stringify({ active: "k1", keys: { k1: Buffer.alloc(32, 7).toString("base64") } }));
 if (keyring === undefined) throw new Error("test keyring did not parse");
-const sealer = createSealer(keyring);
+const sealer = createJweSealer(keyring);
+
+const silent: Logger = {
+  info: () => undefined,
+  warn: () => undefined,
+  error: () => undefined,
+  logError: () => undefined,
+};
 
 const DID_A = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
 const DID_B = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb";
@@ -58,10 +69,10 @@ describe("oauth stores", () => {
     const verifier = "pkce-verifier-that-must-never-be-stored-in-clear";
     await state.set("state-1", { verifier });
     await session.set(DID_A, { authMethod: { method: "private_key_jwt", kid: "A" }, tokenSet: { a: verifier } });
-    const stateRow = await admin("SELECT sealed FROM app.oauth_state WHERE key = 'state-1'");
-    const sessionRow = await admin(`SELECT sealed FROM app.oauth_session WHERE did = '${DID_A}'`);
-    expect(stateRow).toStartWith("s1.k1.");
-    expect(sessionRow).toStartWith("s1.k1.");
+    const stateRow = await admin("SELECT sealed, jwe FROM app.oauth_state WHERE key = 'state-1'");
+    const sessionRow = await admin(`SELECT sealed, jwe FROM app.oauth_session WHERE did = '${DID_A}'`);
+    for (const row of [stateRow, sessionRow])
+      expect(row).toMatch(/^s1\.jwe\.[0-9a-f-]{36}\.x\.x\.x\|[\w-]+\.\.[\w.-]+$/);
     expect(stateRow).not.toContain(verifier);
     expect(sessionRow).not.toContain(verifier);
     expect(await state.get("state-1")).toEqual({ verifier });
@@ -74,12 +85,12 @@ describe("oauth stores", () => {
     await session.set(DID_B, { authMethod: { method: "private_key_jwt", kid: "A" }, tokenSet: { a: "b" } });
     // A dump edited to give B's token set to A, and A's to B: each value is bound to its own DID, so neither opens.
     await admin(
-      "UPDATE app.oauth_session s SET sealed = o.sealed FROM app.oauth_session o " +
+      "UPDATE app.oauth_session s SET jwe = o.jwe FROM app.oauth_session o " +
         `WHERE (s.did = '${DID_A}' AND o.did = '${DID_B}') OR (s.did = '${DID_B}' AND o.did = '${DID_A}')`,
     );
-    expect(await session.get(DID_A)).toBeUndefined();
-    expect(await session.get(DID_B)).toBeUndefined();
-    expect(await admin(`SELECT did FROM app.oauth_session WHERE did IN ('${DID_A}', '${DID_B}')`)).toBe("");
+    await expect(session.get(DID_A)).rejects.toMatchObject({ code: "store.unavailable" });
+    await expect(session.get(DID_B)).rejects.toMatchObject({ code: "store.unavailable" });
+    expect(await admin(`SELECT count(*) FROM app.oauth_session WHERE did IN ('${DID_A}', '${DID_B}')`)).toBe("2");
     expect(logged.filter((line) => line.event === "oauth.unseal_failed")).toEqual([
       { event: "oauth.unseal_failed", fields: { kind: "session" } },
       { event: "oauth.unseal_failed", fields: { kind: "session" } },
@@ -141,33 +152,44 @@ describe("oauth stores", () => {
     await state.del("sweep-blocked");
   });
 
-  test("stores_unseal_cleanup_spares_a_newer_value", async () => {
-    // Between this replica's read of a value that does not open and its cleanup, another replica
-    // stores a fresh token set for the same DID. The cleanup deletes only the ciphertext it read.
-    const { session } = setup();
-    await session.set(DID_B, { authMethod: { method: "private_key_jwt", kid: "A" }, tokenSet: { a: "b" } });
-    await session.set(DID_A, { authMethod: { method: "private_key_jwt", kid: "A" }, tokenSet: { a: "a" } });
-    await admin(
-      `UPDATE app.oauth_session SET sealed = (SELECT sealed FROM app.oauth_session WHERE did = '${DID_B}') ` +
-        `WHERE did = '${DID_A}'`,
-    );
-    const fresh: Saved = { authMethod: { method: "private_key_jwt", kid: "B" }, tokenSet: { a: "fresh" } };
-    // The same pool, except that just before its first DELETE runs, another replica stores a fresh token set.
-    let raced = false;
-    // The stores send Drizzle's compiled text through `unsafe` (db.ts `compile`), so that is the call intercepted.
-    const unsafe = (text: string, params: unknown[]) => {
-      if (raced || !text.trimStart().toLowerCase().startsWith("delete")) return backend.unsafe(text, params);
-      raced = true;
-      return session.set(DID_A, fresh).then(() => backend.unsafe(text, params));
+  test("of two takes at once, one gets the state and it is gone", async () => {
+    const [one, two] = [setup().state, setup().state];
+    await one.set("state-taken", { verifier: "v" });
+    const taken = await Promise.all([one.take("state-taken"), two.take("state-taken")]);
+    expect(taken.filter((value) => value !== undefined)).toEqual([{ verifier: "v" }]);
+    expect(await one.get("state-taken")).toBeUndefined();
+  });
+
+  test("a grant renewed after the key ring changed keeps what it holds, and no longer needs the old key", async () => {
+    const [old, fresh] = [Buffer.alloc(32, 1).toString("base64"), Buffer.alloc(32, 2).toString("base64")];
+    const under = (active: string, keys: Record<string, string>) => {
+      const ring = parseKeyring(JSON.stringify({ active, keys }));
+      if (ring === undefined) throw new Error("test keyring did not parse");
+      return createOAuthSessionStore<Saved & { dpopJwk: unknown }>({
+        pool: backend,
+        sealer: createJweSealer(ring),
+        log: silent,
+      });
     };
-    const racing = Object.assign((strings: TemplateStringsArray, ...values: unknown[]) => backend(strings, ...values), {
-      unsafe,
-      options: backend.options,
-    }) as unknown as Pool;
-    const slow = setup(racing).session;
-    expect(await slow.get(DID_A)).toBeUndefined();
-    expect(raced).toBe(true);
-    expect((await session.get(DID_A))?.tokenSet).toEqual({ a: "fresh" });
+    const did = "did:plc:gggggggggggggggggggggggg";
+    const dpopJwk = { kty: "EC", crv: "P-256", x: "x", y: "y", d: "d" };
+    await under("k1", { k1: old }).set(did, { authMethod: { method: "none" }, tokenSet: { a: "1" }, dpopJwk });
+
+    const both = under("k2", { k1: old, k2: fresh });
+    const read = await both.get(did);
+    if (read === undefined) throw new Error("the grant is gone");
+    await both.renew(did, [both.versionOf(read) ?? ""], { ...read, tokenSet: { a: "2" } });
+
+    expect(await under("k2", { k2: fresh }).get(did)).toMatchObject({ tokenSet: { a: "2" }, dpopJwk });
+  });
+
+  test("an expired state is not taken", async () => {
+    const { state } = setup();
+    await state.set("state-late", { verifier: "v" });
+    await admin("UPDATE app.oauth_state SET expires_at = now() - interval '1 second' WHERE key = 'state-late'");
+    expect(await state.take("state-late")).toBeUndefined();
+    // The tests of the sweep count every expired row there is.
+    await state.sweep();
   });
 
   test("stores_client_kid_recorded", async () => {
@@ -176,6 +198,114 @@ describe("oauth stores", () => {
     await session.set(DID_A, { authMethod: { method: "private_key_jwt", kid: "B" }, tokenSet: { a: "2" } });
     expect(await admin(`SELECT client_kid FROM app.oauth_session WHERE did = '${DID_A}'`)).toBe("B");
     expect((await session.get(DID_A))?.tokenSet).toEqual({ a: "2" });
+  });
+
+  test("a write or delete that names the versions it knows leaves alone a grant stored since", async () => {
+    const [mine, other] = [setup().session, setup().session];
+    const did = "did:plc:ffffffffffffffffffffffff";
+    const grant = (a: string): Saved => ({ authMethod: { method: "private_key_jwt", kid: "A" }, tokenSet: { a } });
+    const stored = async () => (await other.get(did))?.tokenSet.a;
+
+    await signUp(admin, did);
+    const admission = await signedInAs(admin, did);
+    // Nothing was stored when this sign-in looked, and another one came first.
+    await other.set(did, grant("first"));
+    await expect(mine.setOver(did, undefined, grant("late"), admission)).rejects.toMatchObject({
+      code: "store.superseded",
+    });
+    expect(await stored()).toBe("first");
+
+    const [first, read] = [await mine.replaceable(did), await mine.current(did)];
+    if (first === undefined || read === undefined) throw new Error("no grant stored");
+    await mine.setOver(did, first, grant("second"), admission);
+    expect(await stored()).toBe("second");
+
+    // What it read is gone by now: neither a sign-in, a renewal nor a delete may touch the grant that replaced it.
+    await expect(mine.setOver(did, first, grant("late"), admission)).rejects.toMatchObject({
+      code: "store.superseded",
+    });
+    await expect(mine.renew(did, [read], grant("late"))).rejects.toMatchObject({ code: "store.superseded" });
+    await mine.delKnown(did, [read]);
+    expect(await stored()).toBe("second");
+
+    const latest = await mine.current(did);
+    if (latest === undefined) throw new Error("no grant stored");
+    await mine.delKnown(did, [latest]);
+    expect(await stored()).toBeUndefined();
+    // A renewal brings nothing back after a sign-out.
+    await expect(mine.renew(did, [latest], grant("late"))).rejects.toMatchObject({ code: "store.superseded" });
+    expect(await stored()).toBeUndefined();
+  });
+
+  test("a replaced grant opens for the member it was, and not once its row names another", async () => {
+    const { session } = setup();
+    const [mine, other] = ["did:plc:kkkkkkkkkkkkkkkkkkkkkkkk", "did:plc:llllllllllllllllllllllll"] as Did[] as [
+      Did,
+      Did,
+    ];
+    const grant = (a: string): Saved => ({ authMethod: { method: "none" }, tokenSet: { a } });
+    await signUp(admin, mine);
+    const admission = await signedInAs(admin, mine);
+    await session.setOver(mine, undefined, grant("old"), admission);
+    await session.setOver(mine, await session.replaceable(mine), grant("new"), admission);
+    const replaced = createReplacedGrantStore<Saved>({ pool: backend, sealer, log: silent });
+    expect(await (await replaced.of(mine))[0]?.open()).toEqual(grant("old"));
+    await admin(`UPDATE app.replaced_grant SET did = '${other}' WHERE did = '${mine}'`);
+    const moved = (await replaced.of(other))[0];
+    if (moved === undefined) throw new Error("no replaced grant");
+    await expect(moved.open()).rejects.toMatchObject({ code: "store.unavailable" });
+    await replaced.ended(moved.id);
+  });
+
+  test("what an earlier release stored is not read: a started sign-in is over, a grant stays until a new one replaces it", async () => {
+    const { state, session } = setup();
+    const did = "did:plc:hhhhhhhhhhhhhhhhhhhhhhhh";
+    const grant: Saved = { authMethod: { method: "private_key_jwt", kid: "A" }, tokenSet: { a: "new" } };
+    await admin(
+      `INSERT INTO app.oauth_state (key, sealed, expires_at) VALUES ('state-s1', 's1.k1.x', now() + interval '5 minutes');
+       INSERT INTO app.oauth_session (did, sealed, client_kid, updated_at) VALUES ('${did}', 's1.k1.x', 'A', now())`,
+    );
+    expect(await state.get("state-s1")).toBeUndefined();
+    expect(await state.take("state-s1")).toBeUndefined();
+    await expect(session.get(did)).rejects.toMatchObject({ code: "store.old_format" });
+    expect(await session.current(did)).toBe("s1.k1.x");
+
+    await signUp(admin, did);
+    const admission = await signedInAs(admin, did);
+    const old = await session.replaceable(did);
+    expect(old).toEqual({ version: "s1.k1.x", value: undefined });
+    await session.setOver(did, old, grant, admission);
+    expect(await session.get(did)).toEqual(grant);
+    // Nothing to end at the member's server: what the old row held is not known.
+    expect(await admin(`SELECT count(*) FROM app.replaced_grant WHERE did = '${did}'`)).toBe("0");
+  });
+
+  test("a row an earlier release wrote over this one's is not read as the grant from before", async () => {
+    const { session } = setup();
+    const did = "did:plc:iiiiiiiiiiiiiiiiiiiiiiii";
+    await session.set(did, { authMethod: { method: "none" }, tokenSet: { a: "before" } });
+    await admin(`UPDATE app.oauth_session SET sealed = 's1.k1.x' WHERE did = '${did}'`);
+    await expect(session.get(did)).rejects.toMatchObject({ code: "store.old_format" });
+  });
+
+  test("a grant that does not open is handed over as it is stored, whether the key is missing or wrong, and stays until then", async () => {
+    const did = "did:plc:jjjjjjjjjjjjjjjjjjjjjjjj";
+    const { session } = setup();
+    await session.set(did, { authMethod: { method: "none" }, tokenSet: { a: "kept" } });
+    const jwe = await admin(`SELECT jwe FROM app.oauth_session WHERE did = '${did}'`);
+    for (const [kid, reason] of [
+      ["k1", "unreadable"],
+      ["k2", "key_missing"],
+    ] as const) {
+      const ring = parseKeyring(
+        JSON.stringify({ active: kid, keys: { [kid]: Buffer.alloc(32, 9).toString("base64") } }),
+      );
+      if (ring === undefined) throw new Error("test keyring did not parse");
+      const other = createOAuthSessionStore<Saved>({ pool: backend, sealer: createJweSealer(ring), log: silent });
+      expect(await other.replaceable(did)).toMatchObject({ value: undefined, unopened: { jwe, reason } });
+      await expect(other.get(did)).rejects.toMatchObject({ code: "store.unavailable" });
+    }
+    expect((await session.get(did))?.tokenSet).toEqual({ a: "kept" });
   });
 
   test("stores_del", async () => {
@@ -197,5 +327,104 @@ describe("oauth stores", () => {
     expect(await oauthSessionExists(backend, DID_A.replace(/a$/, "z"))).toBe(false);
     await session.del(did);
     expect(await oauthSessionExists(backend, did)).toBe(false);
+  });
+});
+
+describe("a sign-in's grant against its account's deletion", () => {
+  const DID = "did:plc:dddddddddddddddddddddddd" as Did;
+  const grant = (a: string): Saved => ({ authMethod: { method: "none" }, tokenSet: { a } });
+  const held = () =>
+    admin(`SELECT (SELECT count(*) FROM app.oauth_session WHERE did = '${DID}'),
+                  (SELECT count(*) FROM app.replaced_grant WHERE did = '${DID}')`);
+  /** Stores that work inside `tx`: a transaction of their own is this one. */
+  const within = (tx: Pool): Pool =>
+    new Proxy(tx, {
+      get: (target, key) =>
+        key === "begin"
+          ? (work: (sql: Pool) => Promise<unknown>) => work(target)
+          : (Reflect.get(target, key, target) as unknown),
+    });
+  const deletion = (pool: Pool) =>
+    createErasedMembers(pool, { pool, log: silent }, (_did, work) => work(new AbortController().signal)).begin(DID);
+  /** Until `work` is over, or waits for the member's lock. */
+  async function settledOrWaiting(work: Promise<unknown>) {
+    let over = false;
+    void work.catch(() => undefined).finally(() => (over = true));
+    while (!over && (await admin("SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted")) === "0")
+      await Bun.sleep(5);
+  }
+  /** The first grant of the account, or one in place of `old`. */
+  const CASES = ["the first grant", "a grant in place of another"] as const;
+
+  beforeEach(async () => {
+    await postgres.empty(database);
+    await signUp(admin, DID);
+  });
+
+  describe.each(CASES)("%s", (which) => {
+    const before = which === "the first grant" ? "0|0" : "1|0";
+    const after = which === "the first grant" ? "1|0" : "1|1";
+    async function signIn() {
+      const { session } = setup();
+      const admission = await signedInAs(admin, DID);
+      if (which === "a grant in place of another") await session.setOver(DID, undefined, grant("old"), admission);
+      const old = await session.replaceable(DID);
+      return (pool: Pool = backend) => setup(pool).session.setOver(DID, old, grant("new"), admission);
+    }
+
+    test("is refused once the deletion is on record", async () => {
+      const store = await signIn();
+      await deletion(backend);
+      await expect(store()).rejects.toMatchObject({ code: "store.superseded" });
+      expect(await held()).toBe(before);
+    });
+
+    test("is refused when the deletion is recorded while it waits", async () => {
+      const store = await signIn();
+      let stored: Promise<unknown> | undefined;
+      await backend.begin(async (tx) => {
+        await deletion(within(tx));
+        stored = store().then(
+          () => "stored",
+          (error: { code?: string }) => error.code,
+        );
+        await settledOrWaiting(stored);
+      });
+      expect(await stored).toBe("store.superseded");
+      expect(await held()).toBe(before);
+    });
+
+    test("lands before the deletion is on record, which then finds it", async () => {
+      const store = await signIn();
+      let deleted: Promise<unknown> | undefined;
+      await backend.begin(async (tx) => {
+        await store(within(tx));
+        deleted = deletion(backend);
+        await settledOrWaiting(deleted);
+        expect(await admin(`SELECT count(*) FROM app.erasure_pending`)).toBe("0");
+      });
+      await deleted;
+      expect(await held()).toBe(after);
+    });
+
+    test("is refused once the account is gone", async () => {
+      const store = await signIn();
+      await admin(`DELETE FROM auth."user"; INSERT INTO app.erased_member (did) VALUES ('${DID}')`);
+      await expect(store()).rejects.toMatchObject({ code: "store.superseded" });
+    });
+
+    test("is stored for someone who is back and has not agreed to the terms yet", async () => {
+      const store = await signIn();
+      await admin(`INSERT INTO app.erased_member (did) VALUES ('${DID}')`);
+      await store();
+      expect(await held()).toBe(after);
+    });
+
+    test("is stored for a sign-up that was queued as abandoned", async () => {
+      const store = await signIn();
+      await admin(`INSERT INTO app.erasure_pending (did, next_at, kind) VALUES ('${DID}', now(), 'abandoned')`);
+      await store();
+      expect(await held()).toBe(after);
+    });
   });
 });
