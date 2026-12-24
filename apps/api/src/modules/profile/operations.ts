@@ -1,5 +1,6 @@
 // The profile operations for the signed-in member: read their profile, edit its name and description, and choose who
 // sees it. The record lives in their repo behind the ProfileStore port (./store.ts).
+import { LARGEST_PICTURE_BYTES } from "@unset-sh/server-kit";
 import type { PageReconciled } from "./contracts.ts";
 import type { AuthzFacts, ReadAt } from "../../shared/authz/index.ts";
 import type { Did } from "../../shared/identity/index.ts";
@@ -7,13 +8,7 @@ import type { DraftPicture, DraftPictures } from "../../shared/documents/own-doc
 import type { CardRepo } from "../../shared/documents/card-repo.ts";
 import { lookAtRepo } from "../../shared/documents/put-back.ts";
 import { commitProfileAsIs } from "../../shared/documents/repo-head.ts";
-import {
-  type ProfileField,
-  type StoredBlob,
-  chosenAvatar,
-  MAX_AVATAR_BYTES,
-  readField,
-} from "../../shared/records/profile.ts";
+import { type ProfileField, type StoredBlob, chosenAvatar, readField } from "../../shared/records/profile.ts";
 import { type FieldRefusal, type ProfileRecord, parseEdit, withEdit, withAvatar } from "./profile.ts";
 import type { StoreFailure } from "../../shared/store-failure.ts";
 import { createVersionedRecord, type RecordStore } from "../../shared/documents/record-store.ts";
@@ -161,7 +156,7 @@ export function createProfiles(options: ProfilesOptions) {
         const file = await options.pictures.draft(did, raw.avatar);
         if (file === "unavailable") return { ok: false, reason: "avatar_refused", code: "drafts_unavailable" };
         if (file === undefined) return { ok: false, reason: "avatar_refused", code: "image_draft_missing" };
-        if (file.webp.byteLength > MAX_AVATAR_BYTES)
+        if (file.webp.byteLength > LARGEST_PICTURE_BYTES)
           return { ok: false, reason: "avatar_refused", code: "image_too_large" };
         const uploaded = await options.pictures.upload(did, file.webp);
         if (!uploaded.ok) return { ok: false, reason: uploaded.failure };

@@ -1,4 +1,4 @@
-import { describe, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { type HighlightedLine, LANGUAGES, languageOfFile, loadHighlighter } from "./highlighter.ts";
 
 describe("languageOfFile", () => {
@@ -25,6 +25,15 @@ describe("languageOfFile", () => {
 });
 
 describe("highlight", () => {
+  // Colouring stops by the clock: after the time it is given, and after 50 ms on one line. It stands still here, so what
+  // a test sees does not depend on how busy the machine is.
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date", "performance"] });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   const load = async (language: string) => {
     const highlighter = await loadHighlighter(language);
     if (highlighter === null) throw new Error(`no ${language}`);
@@ -47,10 +56,9 @@ describe("highlight", () => {
   test("leaves a line too long to colour quickly plain, and colours the others", async () => {
     const highlighter = await load("bash");
     const long = "`".repeat(900);
-    const began = performance.now();
     const { lines } = highlighter.highlight(["echo hi", ...Array<string>(11).fill(long), "echo hi"].join("\n"), 500);
-    expect(performance.now() - began).toBeLessThan(500);
-    expect(lines.slice(1, 12).map(textOf)).toEqual(Array(11).fill(long));
+    // As they came, and not as tokens: nothing looked at them.
+    expect(lines.slice(1, 12)).toEqual(Array(11).fill(long));
     expect([typeof lines[0], typeof lines[12]]).toEqual(["object", "object"]);
   });
 

@@ -4,8 +4,9 @@
 // (#lib/server/seo.ts `isSearchVisible`, hooks.server.ts).
 import { error, fail, redirect } from "@sveltejs/kit";
 import { resolve } from "$app/paths";
-import { ERROR_CODES, isUnanswered, messageOf, withErrorParam } from "#lib/errors/index.ts";
+import { ERROR_CODES, type ErrorCode, isUnanswered, messageOf, withErrorParam } from "#lib/errors/index.ts";
 import { services } from "#lib/server/compose.ts";
+import { againIn } from "#lib/again-in.ts";
 import { extrasDeadline } from "#lib/server/extras.ts";
 import { only } from "#lib/server/only.ts";
 import { refusalCode } from "#lib/server/route.ts";
@@ -20,6 +21,7 @@ import type { Actions, PageServerLoad } from "./$types";
 import { profileName, profilePath } from "#lib/profile/path.ts";
 import { isReportReason } from "#lib/profile/report.ts";
 
+const SIGN_IN_HELPS: ReadonlySet<ErrorCode> = new Set(["login.reconnect", "graph.sign_in_again"]);
 const FALLBACK_DESCRIPTION = "A page on unset.";
 
 export const load: PageServerLoad = async ({ params, url, setHeaders, locals, depends }) => {
@@ -56,7 +58,7 @@ export const load: PageServerLoad = async ({ params, url, setHeaders, locals, de
   const [relations, choices, bookmarks] = await Promise.all([
     member === undefined || member.did === read.profile.did
       ? null
-      : // No answer leaves the actions out, never the page.
+      : // Without an answer the page is shown without its cards: only this says whether the viewer blocked its owner.
         services()
           .accounts.relationship(member.token, read.profile.did, deadline)
           .catch(() => null),
@@ -70,12 +72,14 @@ export const load: PageServerLoad = async ({ params, url, setHeaders, locals, de
   ]);
   // Exactly the address that was saved, so one moved to other readers, or made public, is gone like a deleted one.
   const blocked = relations?.ok === true && relations.blocked;
-  const shown = blocked ? [] : [...cards, read.address];
+  const relationsUnread = member !== undefined && others && relations?.ok !== true;
+  const hidden = blocked || relationsUnread;
+  const shown = hidden ? [] : [...cards, read.address];
   locals.searchVisible = indexable;
   return {
     profile: only(read.profile, "did", "handle", "lastHandle", "displayName", "description", "avatar", "newMember"),
     name,
-    cards: read.cards,
+    cards: hidden ? [] : read.cards,
     /** The member's look, drawn even when the page keeps its cards from this viewer. */
     style: read.style,
     restricted: read.restricted === true,
@@ -91,12 +95,20 @@ export const load: PageServerLoad = async ({ params, url, setHeaders, locals, de
     openedUnread: opening !== null && member !== undefined && bookmarks === null,
     /** The member opened a bookmark, and what it names is not on the page they are shown now. */
     openedGone:
-      opening !== null && bookmarks !== null && (bookmarks.opened === null || !shown.includes(bookmarks.opened)),
+      !relationsUnread &&
+      opening !== null &&
+      bookmarks !== null &&
+      (bookmarks.opened === null || !shown.includes(bookmarks.opened)),
     externalContent: choices.externalContent,
     sensitivePictures: choices.sensitivePictures,
     relations: relations?.ok
       ? { follow: relations.follow, friend: relations.friend, blocked: relations.blocked, muted: relations.muted }
       : null,
+    /** The viewer's side could not be read, so neither can whether they blocked this member. */
+    relationsUnread,
+    /** What helps, when that is to sign in again and not to wait. */
+    relationsProblem:
+      relations?.ok === false && SIGN_IN_HELPS.has(relations.code) ? messageOf(relations.code) : undefined,
     seo: publicPageSeo(
       {
         path,
@@ -118,8 +130,12 @@ async function relate({ request, locals, cookies, params }: Parameters<Actions[s
   const did = form.get("did");
   if (typeof did !== "string" || !did.startsWith("did:")) return fail(400, { error: messageOf("http.bad_request") });
   const ask = form.get("ask") === "1";
-  if (kind === "friend" && ask && !(await services().limiter.consume("friendAsk", { did: `${member.did} ${did}` })).ok)
-    return fail(429, { error: messageOf("http.rate_limited"), kind });
+  if (kind === "friend" && ask) {
+    const counted = await services().limiter.consume("friendAsk", { did: `${member.did} ${did}` });
+    // Hours, not the moment that other limits last.
+    if (!counted.ok)
+      return fail(429, { error: `You asked them recently. You can ask again ${againIn(counted.retryAfterS)}.`, kind });
+  }
   const done = await services().accounts.relate(member.token, did, kind, ask, locals.deadline);
   if (!done.ok) {
     const code = refusalCode(done, cookies);

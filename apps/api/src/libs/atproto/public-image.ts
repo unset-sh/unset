@@ -3,10 +3,11 @@
 // (shared/records/image.ts isRecordFile), without its Exif or XMP: another app may have written the file with them.
 import { blobCid, bytesMatchCid } from "@unset-sh/lexicons";
 import { stripMetadata } from "@unset-sh/picture-metadata";
+import { LARGEST_PICTURE_BYTES } from "@unset-sh/server-kit";
 import { IMAGE_COLLECTION } from "../../shared/documents/page-commit.ts";
 import { isRecordFile, parseImageRecord } from "../../shared/records/image.ts";
 import type { FoundPictureScreen } from "../../modules/image/contracts.ts";
-import { chosenAvatar, MAX_AVATAR_BYTES, PROFILE_COLLECTION } from "../../shared/records/profile.ts";
+import { chosenAvatar, PROFILE_COLLECTION } from "../../shared/records/profile.ts";
 import { MAIN_PAGE } from "../../shared/documents/visibility.ts";
 import { parseDid } from "../../shared/identity/index.ts";
 import type { Fetch } from "../egress/library-fetch.ts";
@@ -17,7 +18,14 @@ import { type PublicReadFailure, readPublicBlob, readPublicRecord } from "./pds/
 
 export type PublicImageResult =
   | { readonly ok: true; readonly bytes: Uint8Array; readonly pixels?: { width: number; height: number } }
-  | PublicReadFailure;
+  | (PublicReadFailure & {
+      /**
+       * The server gave the very file the record's CID names, and it is none unset can keep: no WebP, or too large.
+       * Anything else is not known to be the file but may be the server's mistake, which it can put right: bytes the CID
+       * does not name, and an answer longer than the record can say (its lexicon ends at LARGEST_PICTURE_BYTES).
+       */
+      readonly unfit?: true;
+    });
 
 export type PublicImageOptions = {
   /** The guarded fetch for the record (bounded to 1 MiB here, as every atproto response). */
@@ -50,7 +58,10 @@ export function createPublicImages(options: PublicImageOptions) {
     did: string,
     rkey: string,
     cid: string,
-  ): Promise<(Extract<PublicImageResult, { ok: true }> & { readonly stored: Uint8Array }) | PublicReadFailure> => {
+  ): Promise<
+    | (Extract<PublicImageResult, { ok: true }> & { readonly stored: Uint8Array })
+    | Extract<PublicImageResult, { ok: false }>
+  > => {
     const service = await serviceOf(did);
     if (!(service instanceof URL)) return service;
     const stored = await readPublicRecord(fetch, service, did, IMAGE_COLLECTION, rkey, cid);
@@ -60,10 +71,11 @@ export function createPublicImages(options: PublicImageOptions) {
     if (!parsed.ok) return { ok: false, reason: "not_found" };
     const file = await readPublicBlob(fileFetch, service, did, blobCid(parsed.record.image));
     if (!file.ok) return file;
+    if (!(await bytesMatchCid(blobCid(parsed.record.image), file.bytes))) return { ok: false, reason: "failed" };
     const stripped = (await isRecordFile(parsed.record, file.bytes)) ? stripMetadata(file.bytes) : undefined;
     return stripped?.ok
       ? { ok: true, stored: file.bytes, bytes: stripped.bytes, pixels: parsed.record.aspectRatio }
-      : { ok: false, reason: "failed" };
+      : { ok: false, reason: "failed", unfit: true };
   };
 
   return {
@@ -97,7 +109,8 @@ export function createPublicImages(options: PublicImageOptions) {
       const file = await readPublicBlob(fileFetch, service, did, cid);
       if (!file.ok) return file;
       const { bytes } = file;
-      if (bytes.length > MAX_AVATAR_BYTES || !(await bytesMatchCid(cid, bytes))) return { ok: false, reason: "failed" };
+      if (bytes.length > LARGEST_PICTURE_BYTES || !(await bytesMatchCid(cid, bytes)))
+        return { ok: false, reason: "failed" };
       return options.avatar(bytes, parsed);
     },
   };

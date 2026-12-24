@@ -1,6 +1,8 @@
 // Library image records and the crop windows a use puts on them, against the generated sh.unset.embed lexicon code.
 import { describe, expect, test } from "bun:test";
-import { acceptedCrop, isRecordFile, MAX_FILE_BYTES, parseCrop, parseImageRecord } from "./image.ts";
+import { fromJson, sh } from "@unset-sh/lexicons";
+import { LARGEST_PICTURE_BYTES } from "@unset-sh/server-kit";
+import { acceptedCrop, isRecordFile, parseCrop, parseImageRecord } from "./image.ts";
 
 const CID = "bafkreibme22gw2h7y2h7tg2fhqotaqjucnbc24deqo72b6mkl2egezxhvy";
 const PIXELS = { width: 1920, height: 1080 };
@@ -135,6 +137,16 @@ describe("parseImageRecord", () => {
   });
 });
 
+test("the lexicons take a picture of the largest size unset makes, as a card's and as an avatar, and none larger", () => {
+  const sized = (size: number) => {
+    const { image, ...rest } = record({ mimeType: "image/webp", size });
+    const avatar = sh.unset.actor.profile.$safeParse(fromJson({ $type: "sh.unset.actor.profile", avatar: image }));
+    return [parseImageRecord({ image, ...rest }).ok, avatar.success];
+  };
+  expect(sized(LARGEST_PICTURE_BYTES)).toEqual([true, true]);
+  expect(sized(LARGEST_PICTURE_BYTES + 1)).toEqual([false, false]);
+});
+
 describe("isRecordFile", () => {
   const encode = (text: string) => new TextEncoder().encode(text);
   const WEBP = encode("RIFF\x08\x00\x00\x00WEBPVP8 ");
@@ -165,9 +177,16 @@ describe("isRecordFile", () => {
     expect(await isRecordFile(named(PNG_CID), PNG)).toBe(false);
   });
 
-  test("refuses_a_file_over_the_lexicon_size", async () => {
-    const large = new Uint8Array(MAX_FILE_BYTES + 1);
-    large.set(WEBP);
-    expect(await isRecordFile(named(WEBP_CID), large)).toBe(false);
+  test("takes_the_largest_picture_and_refuses_one_byte_more_whatever_its_cid", async () => {
+    // Their raw sha256 CIDs: WEBP and zeros up to the size.
+    const at = "bafkreiaclpwppkg4np6bbue75hglrdtmfravgebfwpdf3d73ttsndyk3ci";
+    const over = "bafkreihpkwanxb5jn34ghlp64twbe5vvrmcenk5ntz5tcfphtbefkuluye";
+    const sized = (size: number) => {
+      const file = new Uint8Array(size);
+      file.set(WEBP);
+      return file;
+    };
+    expect(await isRecordFile(named(at), sized(LARGEST_PICTURE_BYTES))).toBe(true);
+    expect(await isRecordFile(named(over), sized(LARGEST_PICTURE_BYTES + 1))).toBe(false);
   });
 });

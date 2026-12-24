@@ -682,12 +682,19 @@ describe("backup", () => {
     expect(named(policies, "rustfs-backup").egress).toBeUndefined();
   });
 
-  test("a restore waits for a person, and so does the list of deleted accounts", async () => {
+  test("the list of deleted accounts is saved every hour", () => {
+    const { schedule, timeZone, ...rest } = named(manifests, "backup-deletions") as Record<string, unknown>;
+    expect({ schedule, timeZone }).toEqual({ schedule: "15 * * * *", timeZone: "Etc/UTC" });
+    // Whether a backup is paused is restore.sh's and deploy.sh's to say.
+    for (const { spec } of manifests) expect(spec ?? {}).not.toHaveProperty("suspend");
+    expect(rest).toMatchObject({ concurrencyPolicy: "Forbid" });
+  });
+
+  test("a restore waits for a person", async () => {
     const restore = await read("deploy/environments/k3s-staging/backup/restore.yaml");
     expect(restore.every(({ metadata }) => !("labels" in metadata))).toBe(true);
     for (const path of new Glob("deploy/environments/k3s-staging/{*.sh,app/*.yaml}").scanSync(root))
       expect(await Bun.file(root + path).text(), path).not.toMatch(/apply.*restore\.yaml|- .*restore\.yaml/);
-    expect(named(manifests, "backup-deletions")).toMatchObject({ suspend: true });
   });
 });
 

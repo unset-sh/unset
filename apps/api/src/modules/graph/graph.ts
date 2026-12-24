@@ -20,7 +20,7 @@ import { createContext, type Watch } from "./context.ts";
 import type { EndedAction } from "./contracts.ts";
 import { DONE } from "./ended.ts";
 import { createFollows } from "./follows.ts";
-import { createFriendships } from "./friendships.ts";
+import { createFriendships, type Missing } from "./friendships.ts";
 import { createInbox, endingsIn, type Fetched, PAGE_PATIENCE_MS, SYNC_PATIENCE_MS, type Visit } from "./inbox.ts";
 import { readPlace } from "./place.ts";
 import { createPublisher } from "./publish.ts";
@@ -95,6 +95,7 @@ export function createGraph(ports: GraphPorts) {
     block: {
       off: blocks.shutOut,
       finish: blocks.finishBlock,
+      see: blocks.see,
       last: ({ actor, other }) => blocks.blockInChat(actor, other),
     },
   });
@@ -339,6 +340,7 @@ export function createGraph(ports: GraphPorts) {
       const fetched = active ? read : onlyEndings(me, read);
       const accepted = active && fetched.ok ? await inbox.fetchAcceptances(me, sent.value) : [];
       let next = from;
+      let missing: readonly Missing[] = [];
       let againMs: number | null = null;
       const settle = async (repaired: Outcome<boolean>): Promise<Outcome<string | null>> => {
         if (!sent.ok) return sent;
@@ -361,21 +363,34 @@ export function createGraph(ports: GraphPorts) {
               away,
             );
         next = visit.stopped;
+        if (still) missing = visit.missing ?? [];
         return visit;
       };
-      const result = await locked(async (): Promise<Outcome<string | null>> => {
+      const visited = await locked(async (): Promise<Outcome<string | null>> => {
         // Whatever else fails, or cannot be read, whom the member blocked is off their lists.
-        const visited = await settle(await inbox.repairLists(me).catch(() => fail("failed")));
+        const settledInbox = await settle(await inbox.repairLists(me).catch(() => fail("failed")));
         const over = await removals.settleAll(me, away);
         const lists = await inbox.settleAdmissions(me, away);
-        const failed = [visited, over, lists].find(({ ok }) => !ok);
+        const failed = [settledInbox, over, lists].find(({ ok }) => !ok);
         // Only now has everyone who may ask a follower's server had their turn; one that failed may not have come to it.
         if (failed === undefined && next === undefined) away.finished();
         if (lists.ok) againMs = lists.value;
-        const settled = failed !== undefined && !failed.ok ? failed : visited;
+        const settled = failed !== undefined && !failed.ok ? failed : settledInbox;
         const published = await publish(me, true);
         return settled.ok && !published.ok ? published : settled;
       })(me);
+      // The lock is free while other people's servers say whether they are friends still.
+      const found = await friendships.lookFor(me, missing, away);
+      const mended =
+        found.looks.length === 0
+          ? { ok: true as const, value: false }
+          : await locked(async () => {
+              const done = await friendships.putBack(me, found.looks);
+              const published = done.ok && done.value ? await publish(me, true) : OK;
+              return published.ok ? done : published;
+            })(me);
+      const more = mended.ok && (mended.value || found.more);
+      const result = !visited.ok ? visited : !mended.ok ? mended : more ? { ok: true as const, value: null } : visited;
       const all = result.ok && !removed.ok ? removed : result;
       const left = away.place(next);
       const times = [againMs, away.nextMs()].filter((ms) => ms !== null);

@@ -9,9 +9,6 @@ import type { FileHashes, PictureHashes } from "./contracts.ts";
 import { fileKey } from "./found-pictures.ts";
 import type { Pdq, PictureScreen, UploadContext } from "./safety.ts";
 
-/** sh.unset.embed.image `image.maxSize`: no draft is ever larger. */
-export const MAX_WEBP_BYTES = 1_500_000;
-
 /** A draft's identity in an image use: a random id, never derived from the member or the bytes. */
 export type DraftId = string;
 export type Draft = { readonly id: DraftId; readonly width: number; readonly height: number };

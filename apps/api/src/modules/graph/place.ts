@@ -56,6 +56,8 @@ export function awayFrom(me: Did, kept?: unknown, since = Date.now()) {
         waits.set(name, { tries, at: Date.now() + Math.min(LONGEST_WAIT_MS, FIRST_WAIT_MS * 2 ** (tries - 1)) });
       return answer;
     },
+    /** Whether the time to ask `who` again has not come. */
+    waits: (who: Did): boolean => until(waits.get(nameOf(who))?.at ?? 0) > 0,
     /** Whether `who` is asked again without anyone having to see to it. */
     has: (who: Did): boolean => waits.has(nameOf(who)) && !answered.has(nameOf(who)),
     /** The whole inbox was gone through, and every list and ending after it: whoever was to be asked all that time and was not has nothing left there. */

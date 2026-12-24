@@ -73,11 +73,11 @@ describe("a PDS's error in place of a file", () => {
   });
 
   test.each([
-    ["is nested too deep to walk", `,"more":${'{"a":'.repeat(150)}1${"}".repeat(150)}`],
-    ["is over 1 MiB, though a file may be", `,"more":"${"a".repeat(1024 * 1024)}"`],
-  ])("is refused when it %s", async (_what, more) => {
+    ["is nested too deep to walk", `,"more":${'{"a":'.repeat(150)}1${"}".repeat(150)}`, "failed"],
+    ["is over 1 MiB, though a file may be", `,"more":"${"a".repeat(1024 * 1024)}"`, "unavailable"],
+  ] as const)("is refused when it %s", async (_what, more, reason) => {
     const { images } = network({ file: missing(more) });
-    expect(await images.read(DID, RKEY, VERSION)).toEqual({ ok: false, reason: "failed" });
+    expect(await images.read(DID, RKEY, VERSION)).toEqual({ ok: false, reason });
   });
 });
 

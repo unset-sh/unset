@@ -1,6 +1,7 @@
 import { Elysia } from "elysia";
 import type { Did } from "../../identity/index.ts";
-import type { SpaceNotify } from "../space-notify.ts";
+import { createNoticeLimit } from "../notice-limit.ts";
+import type { SpaceNotify, Watched } from "../space-notify.ts";
 import { authz, type AuthzDeps } from "../../http/route-guards.ts";
 import { ALWAYS, problem } from "../../http/problem.ts";
 import { ConfirmAnswer, ConfirmBody, NotOurs, Unavailable, UpdateAnswer, UpdateBody } from "./model.ts";
@@ -8,11 +9,26 @@ import { ConfirmAnswer, ConfirmBody, NotOurs, Unavailable, UpdateAnswer, UpdateB
 export type SpaceSyncDeps = AuthzDeps & {
   readonly spaceNotify?: Pick<SpaceNotify, "owner">;
   readonly graphChanged: (did: Did) => Promise<void>;
+  /** As `graphChanged`, with a visit in a minute instead of now (../notice-limit.ts). */
+  readonly graphChangedLater: (did: Did) => Promise<void>;
   /** The member's private space changed, so their notification settings may have. */
   readonly settingsChanged: (did: Did) => Promise<void>;
 };
 
-export function plugin({ spaceNotify, graphChanged, settingsChanged, sessions, authorizer }: SpaceSyncDeps) {
+export function plugin({
+  spaceNotify,
+  graphChanged,
+  graphChangedLater,
+  settingsChanged,
+  sessions,
+  authorizer,
+}: SpaceSyncDeps) {
+  const atOnce = createNoticeLimit();
+  // The settings' copy is only marked as old, which asks no other server anything, so that is not put off.
+  const changedFor = ({ kind }: Watched, space: string) => {
+    if (kind === "private") return settingsChanged;
+    return atOnce(space) ? graphChanged : graphChangedLater;
+  };
   return new Elysia({ name: "space-sync" })
     .use(authz({ sessions, authorizer }))
     .post(
@@ -41,7 +57,7 @@ export function plugin({ spaceNotify, graphChanged, settingsChanged, sessions, a
         detail: {
           summary: "A member's space host says their inbox or private space changed",
           description:
-            "With a token unset issued for that space: an inbox's owner is visited by the graph job; " +
+            "With a token unset issued for that space: an inbox's owner is visited by the graph job, at once or, when told of often, within a minute; " +
             "a private space's owner has unset's copy of their notification settings dropped.",
           tags: ["graph"],
         },
@@ -49,8 +65,10 @@ export function plugin({ spaceNotify, graphChanged, settingsChanged, sessions, a
       async ({ body, status }) => {
         const watched = spaceNotify?.owner(body.space, body.token) ?? null;
         if (watched === null) return status(403, problem(403, "forbidden"));
-        const changed = watched.kind === "inbox" ? graphChanged : settingsChanged;
-        const queued = await changed(watched.owner).then(
+        const queued = await changedFor(
+          watched,
+          body.space,
+        )(watched.owner).then(
           () => true,
           () => false,
         );

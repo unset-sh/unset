@@ -85,13 +85,14 @@ export function createCards(client: BackendClient) {
      * of a kind web does not know as `unknown`. `versions`: the public copy of each card whose private one in `cards` differs from it.
      * `noPage`: the member has no page yet, which their first save says (`saveDocuments`). `pageGone`: it is missing though they had
      * one or chose who sees it.
-     * `picturesPublic`: pictures no public card shows any more can still be opened by anyone.
+     * `picturesPublic`: pictures no public card shows any more can still be opened by anyone. `picturesStay`: the server
+     * cannot make some of them private. `picturesRetried`: its last try could not read one of those.
      */
     ownCards: (token: string, deadline: AbortSignal) =>
       call(async () => {
         const result = await api.me.page.documents.get(as(token, deadline));
         if (result.error) return mapped(result.error, DOCUMENT);
-        const { cards, versions, noPage, pageGone, picturesPublic } = result.data;
+        const { cards, versions, noPage, pageGone, picturesPublic, picturesStay, picturesRetried } = result.data;
         mustBeEditable([...cards, ...(versions ?? [])]);
         return {
           ok: true as const,
@@ -100,6 +101,8 @@ export function createCards(client: BackendClient) {
           ...(noPage === undefined ? {} : { noPage }),
           ...(pageGone === undefined ? {} : { pageGone }),
           ...(picturesPublic === undefined ? {} : { picturesPublic }),
+          ...(picturesStay === undefined ? {} : { picturesStay }),
+          ...(picturesRetried === undefined ? {} : { picturesRetried }),
         };
       }),
 

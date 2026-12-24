@@ -15,6 +15,8 @@ export const NotificationEntry = closed({
   topic: t.Nullable(t.String({ minLength: 1, maxLength: MAX_ACCOUNT_NAME })),
   /** The member a follow or friend entry is about, to tell them by; absent for any other, and for an old entry. */
   member: t.Optional(t.String({ minLength: 1, maxLength: MAX_ACCOUNT_NAME })),
+  /** That member's display name, only beside the handle they have now; anyone may choose any, so it is shown with it. */
+  name: t.Optional(t.String({ minLength: 1 })),
   /** The community a community's entry is about, to open its page by; absent for any other, and for an old entry. */
   community: t.Optional(t.String({ minLength: 1, maxLength: MAX_ACCOUNT_NAME })),
   /** A plugin's notice's own text; null for every other reason. */

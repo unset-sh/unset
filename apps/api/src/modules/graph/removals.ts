@@ -158,10 +158,12 @@ export function createRemovals({ ended, now }: Context, finishers: Readonly<Reco
   ): Promise<Begun | null> {
     const askedAt = now();
     // Unread, only what is older than the ask counts as meant.
-    const see = async (action: EndedAction) =>
+    const see = async (action: EndedAction) => {
       // ast-grep-ignore: no-silent-catch
-      [action, known[action] ?? (await finishers[action].see?.(me, other).catch(() => undefined))] as const;
-    const meant = await within(Promise.all(actions.map(see)), MEANT_PATIENCE_MS, []);
+      const looking = async () => finishers[action].see?.(me, other).catch(() => undefined);
+      return [action, known[action] ?? (await within(looking(), MEANT_PATIENCE_MS, undefined))] as const;
+    };
+    const meant = await Promise.all(actions.map(see));
     const ask = { actor: me, other, actions, askedAt, records: Object.fromEntries(meant) };
     return ended.begin(since === undefined ? ask : { ...ask, since }).catch(() => null);
   }

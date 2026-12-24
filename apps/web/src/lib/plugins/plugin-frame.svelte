@@ -4,6 +4,7 @@
   // here once both have loaded. A page that loads itself again gets no second channel. The page around this one makes a
   // new component for another plugin, package or place, so a channel never outlives the document it was opened for.
   import { onMount, untrack } from "svelte";
+  import { on } from "svelte/events";
   import { openFrameChannel } from "./frame-channel.ts";
 
   let {
@@ -21,7 +22,6 @@
 
   // What this frame shows, whatever the page's data says later.
   const shown = untrack(() => opened);
-  let frame: HTMLIFrameElement | undefined = $state();
   let listening = $state(false);
   let port: MessagePort | undefined;
   onMount(() => {
@@ -29,16 +29,13 @@
     return () => port?.close();
   });
 
-  function connect() {
-    if (port !== undefined || !frame?.contentWindow) return;
-    port = openFrameChannel(frame.contentWindow, (input) => invoke(input, shown));
+  /** Listens for `load` from here, as the server would write an `onload` into the page, which its policy refuses. */
+  function connected(frame: HTMLIFrameElement) {
+    return on(frame, "load", () => {
+      if (port !== undefined || !frame.contentWindow) return;
+      port = openFrameChannel(frame.contentWindow, (input) => invoke(input, shown));
+    });
   }
 </script>
 
-<iframe
-  bind:this={frame}
-  {title}
-  src={listening ? src : undefined}
-  onload={connect}
-  class="h-96 w-full rounded-md border"
-></iframe>
+<iframe {title} src={listening ? src : undefined} {@attach connected} class="h-96 w-full rounded-md border"></iframe>

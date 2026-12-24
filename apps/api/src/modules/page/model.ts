@@ -3,7 +3,7 @@ import { t } from "elysia";
 import { VISIBILITIES } from "../../shared/documents/visibility.ts";
 import { Problem } from "../../shared/http/problem.ts";
 import { closed } from "../../shared/http/schema.ts";
-import { CardLevel, Cid, PicturesPublic, Rkey } from "../../shared/http/document-schema.ts";
+import { CardLevel, Cid, PicturesLeft, Rkey } from "../../shared/http/document-schema.ts";
 
 /** The levels sh.unset.actor.page `visibility` knows (packages/lexicons/lexicons/sh/unset/actor/page.json), earlier ones included. */
 const Level = t.UnionEnum(VISIBILITIES);
@@ -29,7 +29,7 @@ export const PageBody = closed({
   putBack: t.Optional(t.Literal(true)),
   /** After a change to more people that is saved: the copies for the audiences are not published yet; the server does it. */
   late: t.Optional(t.Literal(true)),
-  picturesPublic: PicturesPublic,
+  ...PicturesLeft,
   /** On a read: whether the member ever chose a level (setup asks until they have). */
   chosen: t.Optional(t.Boolean()),
 });
@@ -55,7 +55,7 @@ export const CardVisibilityAnswer = closed({
   unfinished: t.Optional(t.Literal("moving")),
   /** As PageBody's. */
   late: t.Optional(t.Literal(true)),
-  picturesPublic: PicturesPublic,
+  ...PicturesLeft,
 });
 export const CardMissing = Problem(404, ["not_found"]);
 
@@ -99,8 +99,15 @@ export const PicturesBody = closed({
       createdAt: t.String(),
       records: t.Array(closed({ store: Store, rkey: Rkey, cid: Cid }), { minItems: 1 }),
       uses: t.Array(closed({ store: Store, card: Rkey, kind: t.String({ maxLength: 64 }) })),
+      /** Only the space has it. Absent when a public record names its file too, or when that could not be told. */
+      private: t.Optional(t.Literal(true)),
       /** Deleted, and not gone yet: nobody else sees it. The server tries `again`, or `asks` the member. */
       deleting: t.Optional(t.UnionEnum(["again", "asks"])),
+      /**
+       * The server cannot make it private once no public card shows it: its file is none it can keep, as the last try
+       * `read` it. `retried`: that try could not read it, so this is what an earlier one saw.
+       */
+      stays: t.Optional(t.UnionEnum(["read", "retried"])),
     }),
   ),
 });

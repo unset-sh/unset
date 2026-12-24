@@ -102,9 +102,42 @@ test.each([
   expect(screen.queryAllByText(/its file is still public in your account/)).toHaveLength(says ? 1 : 0);
 });
 
+test.each([
+  ["said to be private", { private: true }, true],
+  // Its only library record is private, and the file is public all the same, or nobody could tell.
+  ["not said to be private", {}, false],
+])("a picture the server has %s shows and speaks that", (_what, more, says) => {
+  state.url = new URL(`https://unset.test/me/pictures?open=${FILE}`);
+  const pictures = [{ ...PICTURE, uses: [], records: [{ store: "private", rkey: "pic", cid: "bafyrecord" }], ...more }];
+  render(Page, { props: { data: { ...data, avatar: says ? null : FILE, pictures }, form: null } as unknown as Props });
+  expect(screen.queryAllByText("Private")).toHaveLength(says ? 1 : 0);
+  const tile = screen.getByRole("link", { name: /Picture added/ });
+  if (says) expect(tile).toHaveAccessibleName(/, private$/);
+  else expect(tile).not.toHaveAccessibleName(/private/);
+});
+
 test("the avatar is public anyway, so nothing is said of its picture", () => {
   state.url = new URL(`https://unset.test/me/pictures?open=${FILE}`);
   const pictures = [{ ...PICTURE, uses: [] }];
   render(Page, { props: { data: { ...data, avatar: FILE, pictures }, form: null } as unknown as Props });
   expect(screen.queryByText(/its file is still public in your account/)).toBeNull();
+});
+
+test("a picture unset cannot make private is said to stay public, with no promise", () => {
+  state.url = new URL(`https://unset.test/me/pictures?open=${FILE}`);
+  const pictures = [{ ...PICTURE, uses: [], stays: "read" }];
+  render(Page, { props: { data: { ...data, pictures }, form: null } as unknown as Props });
+  expect(screen.getByRole("alert")).toHaveTextContent(
+    /^\s*Stays public Another app added this picture\..*delete it\.\s*$/,
+  );
+  expect(screen.queryByText(/as soon as it can/)).toBeNull();
+});
+
+test("a picture the last try could not read is said to be tried again, and not to be deleted", () => {
+  state.url = new URL(`https://unset.test/me/pictures?open=${FILE}`);
+  const pictures = [{ ...PICTURE, uses: [], stays: "retried" }];
+  render(Page, { props: { data: { ...data, pictures }, form: null } as unknown as Props });
+  expect(screen.getByRole("alert")).toHaveTextContent(
+    /^\s*Not private yet This picture is still public\. The last time unset could read it, it couldn't move it\. We'll keep trying\.\s*$/,
+  );
 });

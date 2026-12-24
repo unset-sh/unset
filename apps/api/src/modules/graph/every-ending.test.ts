@@ -4,7 +4,7 @@ import { describe, expect, test } from "bun:test";
 import type { Did } from "../../shared/identity/index.ts";
 import { createGraph } from "./graph.ts";
 import { A, B, C, inboxOf, underWay, world } from "./test-world.ts";
-import { ANSWER, BLOCK, DELIVERY, FOLLOW, FRIEND, NOTICE, type Failure } from "./types.ts";
+import { ANSWER, BLOCK, DELIVERY, FOLLOW, FRIEND, MUTE, NOTICE, type Failure } from "./types.ts";
 
 type World = ReturnType<typeof world>;
 type Lists = World["ports"]["members"];
@@ -78,6 +78,25 @@ describe.each(["pds_unreachable", "failed"] as const)("a list that cannot be cha
     mend();
     await visits(w);
     expect(on(w, A, B)).toEqual([]);
+  });
+
+  test("whom another app blocked is off every list when the mutes cannot be read", async () => {
+    const w = await close();
+    w.own.set(`${A} ${BLOCK} ${B}`, { $type: BLOCK, subject: B, createdAt: "2026-12-02T01:00:00Z" });
+    breaks(w.ports.own, "list", (_did: Did, collection: string) => collection === MUTE, failure);
+    expect(await w.graph.reconcile(A)).toMatchObject({ ok: false });
+    expect([on(w, A, B), w.list(A, "barred").has(B)]).toEqual([[], true]);
+  });
+
+  test("an ending another person left is taken in when the mutes cannot be read", async () => {
+    const w = await close();
+    const { requestId } = record(w, B, FRIEND, A) as { requestId: string };
+    const about = { subject: A, kind: "friend-ended", createdAt: "2026-12-02T01:00:00Z", requestId };
+    w.spaces.set(`${inboxOf(A)} ${B} ${NOTICE} theirs`, { $type: NOTICE, ...about });
+    breaks(w.ports.own, "list", (_did: Did, collection: string) => collection === MUTE, failure);
+    await w.graph.reconcile(A);
+    expect(on(w, A, B)).not.toContain("friends");
+    expect(record(w, A, FRIEND, B)).toMatchObject({ state: "ended" });
   });
 
   test("a block takes the person off every list when the inbox takes no one more", async () => {
@@ -219,6 +238,49 @@ describe("a block whose notice does not arrive", () => {
     breaks(w.ports.members, "list", listOf(A, "followers"));
     await w.graph.block(A, B);
     expect(told(w, A, B)).toEqual([]);
+  });
+
+  /** Neither the list nor the other person's own record says whether they followed, until this is called. */
+  const unknown = (w: World) => {
+    const list = breaks(w.ports.members, "list", listOf(A, "followers"));
+    const follow = breaks(w.ports.own, "get", (did: Did, kind: string) => did === B && kind === FOLLOW);
+    return () => (list(), follow());
+  };
+
+  test("waits while nothing says whether they followed, and a follower is told once it does", async () => {
+    const w = await close();
+    const mend = unknown(w);
+    expect(await w.graph.block(A, B)).toEqual(WAITING);
+    await w.graph.reconcile(A);
+    expect(on(w, A, B)).toEqual([]);
+    expect(told(w, A, B)).not.toContain("follower-removed");
+    expect(await unfinished(w)).toContain("block");
+    mend();
+    await visits(w);
+    expect(await unfinished(w)).toEqual([]);
+    expect(told(w, A, B)).toContain("follower-removed");
+  });
+
+  test("waits while nothing says whether they followed, and nobody else is told once it does", async () => {
+    const w = world();
+    const mend = unknown(w);
+    expect(await w.graph.block(A, B)).toEqual(WAITING);
+    mend();
+    await visits(w);
+    expect([told(w, A, B), await unfinished(w)]).toEqual([[], []]);
+  });
+
+  test("is not forgotten when the process stops after the removal, and could not note it before", async () => {
+    const w = await close();
+    Object.assign(w.ports.ended, { tellLater: () => Promise.reject(new Error("no database")) });
+    // It takes them off the list, and nothing after that is carried out.
+    const stopped = breaks(w.ports.own, "put", (_did: Did, collection: string) => collection === BLOCK);
+    await w.graph.block(A, B);
+    expect(on(w, A, B)).toEqual([]);
+    expect(told(w, A, B)).not.toContain("follower-removed");
+    stopped();
+    await visits(w);
+    expect(told(w, A, B)).toContain("follower-removed");
   });
 });
 
@@ -463,4 +525,65 @@ describe("whose inbox holds a friendship notice stays with the member's own reco
     expect(left).toHaveLength(2);
     expect(kept).toEqual(left);
   });
+});
+
+describe("friends missing from the list whose servers do not answer", () => {
+  const some = (count: number) =>
+    Array.from("defghijklmnop".slice(0, count), (letter) => `did:plc:${letter.repeat(24)}` as Did);
+
+  /** A's friends, none of them on the list, and those of `away` with a server that never answers. */
+  async function without(all: readonly Did[], away: readonly Did[]) {
+    const w = world();
+    for (const other of all) {
+      await w.graph.ask(other, A, "friend");
+      await w.graph.answer(A, other, true);
+    }
+    await w.graph.reconcile(A);
+    w.list(A, "sh.unset.space.friends").clear();
+    const get = w.ports.own.get.bind(w.ports.own);
+    const silent = Promise.withResolvers<never>();
+    let looked = 0;
+    w.ports.own.get = (did, ...rest) => {
+      if (!away.includes(did)) return get(did, ...rest);
+      looked += 1;
+      return silent.promise;
+    };
+    return { w, looked: () => looked, friends: () => w.list(A, "sh.unset.space.friends") };
+  }
+
+  test("keep neither the other friends nor a removal waiting", async () => {
+    const away = some(5);
+    const elsewhere = `did:plc:${"z".repeat(24)}` as Did;
+    const { w, friends } = await without([...away, C, elsewhere, B], away);
+    const { requestId } = record(w, A, FRIEND, elsewhere) as { requestId: string };
+    const visit = w.graph.reconcile(A);
+    // Long enough for the visit to be waiting for them.
+    await Bun.sleep(100);
+    // Another app ends one just after it was looked at, and says so in a notice alone.
+    const about = { subject: A, kind: "friend-ended", createdAt: "2026-12-02T01:00:00Z", requestId };
+    w.spaces.set(`${inboxOf(A)} ${elsewhere} ${NOTICE} theirs`, { $type: NOTICE, ...about });
+    const since = performance.now();
+    expect(await w.graph.end(A, C, "friend")).toMatchObject({ ok: true });
+    expect(performance.now() - since).toBeLessThan(1_000);
+    await visit;
+    expect(performance.now() - since).toBeLessThan(8_000);
+    // Those ended meanwhile were looked at before that, and are not let in for it.
+    expect([...friends()]).toEqual([B]);
+  }, 60_000);
+
+  test("take turns: a visit asks a few, and the next one goes on with the others", async () => {
+    const away = some(13);
+    const { w, looked, friends } = await without([...away, B], away);
+    let place: string | undefined;
+    const asked: number[] = [];
+    for (let visits = 0; visits < 2; visits += 1) {
+      const before = looked();
+      const visit = await w.graph.reconcile(A, place);
+      place = "place" in visit ? visit.place : undefined;
+      asked.push(looked() - before);
+    }
+    expect(Math.max(...asked)).toBeLessThanOrEqual(10);
+    expect(asked.reduce((sum, each) => sum + each)).toBe(away.length);
+    expect([...friends()]).toEqual([B]);
+  }, 60_000);
 });

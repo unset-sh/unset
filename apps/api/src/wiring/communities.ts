@@ -19,14 +19,13 @@ import { createTabImages } from "../libs/atproto/group-host/tab-images.ts";
 import { createTabStore } from "../libs/atproto/group-host/tab-store.ts";
 import { createCommunityTabs } from "../libs/atproto/group-host/tabs.ts";
 import { serviceDid } from "../libs/atproto/service-identity.ts";
-import { atproto, guardedFetch, libraryFetch } from "../libs/egress/index.ts";
+import { atproto, guardedFetch, libraryFetch, PICTURE_READ_BYTES } from "../libs/egress/index.ts";
 import {
   type CommunityNoticeDeps,
   type CommunityNotices,
   createCommunityNotices,
 } from "../modules/communities/notices.ts";
 import { parseDid } from "../shared/identity/index.ts";
-import { MAX_FILE_BYTES } from "../shared/records/image.ts";
 import { checkedOnTab, checkedRead } from "../modules/image/served.ts";
 import { communitySource } from "../modules/preferences/notification-settings/settings.ts";
 import { IMAGE_COLLECTION } from "../shared/documents/page-commit.ts";
@@ -160,7 +159,7 @@ export function wireCommunities(
           pdsCall,
           asGroup: actAsGroup,
           fetch: hostFetch,
-          fileFetch: guardedFetch(guard, atproto, { timeoutMs: 10_000, maxBytes: MAX_FILE_BYTES }),
+          fileFetch: guardedFetch(guard, atproto, { timeoutMs: 10_000, maxBytes: PICTURE_READ_BYTES }),
         });
   const communityAvatars =
     config.GROUP_HOST_URL === undefined ||

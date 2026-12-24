@@ -36,7 +36,7 @@ const KUBECTL = `#!/usr/bin/env bash
 printf '%s \\n' "\${*//$'\\n'/ }" >> "$FAKE_LOG"
 case "$*" in
   *"get namespace kube-system"*) printf %s "$FAKE_UID" ;;
-  *"kustomize "*) for last; do :; done; [[ $last != */edge ]] || echo "unset.sh/phase: open"; [[ $last == */edge ]] || sed -nE 's/.*newName: ([^,]*), digest: "(.*)" .*/image: \\1@\\2/p' "$last/kustomization.yaml" | tee -a "$FAKE_LOG"; [[ $last == */edge ]] || grep -E "PG_DATABASE|PLUGIN_PACKAGES|components" "$last/kustomization.yaml" >> "$FAKE_LOG"; [[ $last == */edge ]] || grep -hE "member-locks|plugin-source|unset.sh/schema|phase: app" "$last/../../../../services/unset/kubernetes.yaml" || true ;;
+  *"kustomize "*) for last; do :; done; [[ $last != */edge ]] || echo "unset.sh/phase: open"; [[ $last == */edge ]] || sed -nE 's/.*newName: ([^,]*), digest: "(.*)" .*/image: \\1@\\2/p' "$last/kustomization.yaml" | tee -a "$FAKE_LOG"; [[ $last == */edge ]] || grep -E "PG_DATABASE|PLUGIN_PACKAGES|components|suspend" "$last/kustomization.yaml" >> "$FAKE_LOG"; [[ $last == */edge ]] || grep -hE "member-locks|plugin-source|unset.sh/schema|phase: app" "$last/../../../../services/unset/kubernetes.yaml" || true ;;
   *"get deployment/"*"spec.replicas"*) printf 2 ;;
   *"get deployment/api --ignore-not-found"*plugin-source*) [[ \${FAKE_PLUGINS:-} != unread ]] || exit 1; printf %s "\${FAKE_PLUGINS:-}" ;;
   *"get deployment/api --ignore-not-found"*"sh/schema"*) [[ \${FAKE_SCHEMA:-} != unread ]] || exit 1; printf %s "\${FAKE_SCHEMA:-}" ;;
@@ -264,6 +264,52 @@ test("a rollback applies the earlier commit's own manifests and images", async (
   expect(calls()).toContain(`image: localhost:30500/unset/api@sha256:${"1".padStart(64, "0")}`);
   await run(script("deploy.sh"));
   expect(calls().at(-1)).toBe("applied: later");
+});
+
+/** Makes `git archive` write its last padding, which `tar` does not wait for, a moment after the rest. */
+function lateArchive() {
+  const real = Bun.which("git") ?? "";
+  writeFileSync(
+    join(repo, "bin/git"),
+    `#!/usr/bin/env bash
+if [[ " $* " != *" archive "* ]]; then exec "${real}" "$@"; fi
+"${real}" "$@" && sleep 0.3 && dd if=/dev/zero bs=1024 count=256 2> /dev/null
+`,
+    { mode: 0o755 },
+  );
+}
+
+test("deploy.sh goes on when tar has all it needs before the archive is written to its end", async () => {
+  lateArchive();
+  expect(await deployBeside(LOCKS)).toMatchObject({ code: 0, err: "" });
+  expect(at("-l unset.sh/phase=app ")).toBeGreaterThan(-1);
+});
+
+test("deploy.sh applies nothing of an archive that breaks off", async () => {
+  writeFileSync(
+    join(repo, "bin/tar"),
+    '#!/usr/bin/env bash\nhead -c 100 > /dev/null; echo "tar: Truncated input" >&2; exit 1\n',
+    { mode: 0o755 },
+  );
+  const { code, err } = await deployBeside(LOCKS);
+  expect(code).not.toBe(0);
+  expect(err).toContain("Truncated input");
+  expect(calls().filter((call) => /apply|create|patch|delete/.test(call))).toEqual([]);
+});
+
+test("images.sh sends the builder a commit its tar has read to the end", async () => {
+  const kubectl = join(repo, "bin/kubectl");
+  // The builder's own command, on this machine, in a folder of this test and nowhere else.
+  const here =
+    'src=/var/lib/buildkit; own=${!#}; own=${own//$src/$FAKE_LOG.built}; [[ $own != *"$src"* ]] && bash -c "$own" || exit 1; sleep';
+  writeFileSync(
+    kubectl,
+    readFileSync(kubectl, "utf8").replace("cat > /dev/null; sleep", () => here),
+  );
+  mkdirSync(`${log}.built`);
+  lateArchive();
+  expect(await run(script("images.sh"))).toMatchObject({ code: 0 });
+  expect(existsSync(join(`${log}.built`, "src", API))).toBe(true);
 });
 
 test("a deployment that meets another's lock leaves what that one applies, and its lock, alone", async () => {
@@ -651,6 +697,24 @@ describe("while a restore is under way", () => {
     expect((await deploy({ FAKE_RESTORE: step })).err).not.toContain("a restore is under way");
     expect(applied().length).toBeGreaterThan(0);
     expect(applied().filter((call) => call.includes("phase=open"))).toEqual([]);
+  });
+
+  // restore.sh paused them by a patch. An apply that leaves the field out can start them all the same, and one that says
+  // `false` is refused: https://kubernetes.io/docs/reference/using-api/server-side-apply/#conflicts
+  test.each(["switched", "back"])("at %j what is applied keeps every backup paused", async (step) => {
+    expect((await deploy({ FAKE_RESTORE: step })).code).toBe(0);
+    const said = calls()
+      .slice(0, at("phase=app "))
+      .filter((call) => call.includes("suspend"));
+    expect(said.at(-1)).toContain("name: backup-.* }");
+    expect(said.at(-1)).toContain("suspend: true");
+  });
+
+  test("and without one no commit pauses a backup, nor does it start one that a person paused", async () => {
+    expect((await deploy({})).code).toBe(0);
+    const said = calls().filter((call) => call.includes("suspend"));
+    expect(said.at(-1)).toContain("suspend: null");
+    expect(said.filter((call) => !call.includes("suspend: null"))).toEqual([]);
   });
 
   test("nor while another deployment runs, whose lock stays", async () => {

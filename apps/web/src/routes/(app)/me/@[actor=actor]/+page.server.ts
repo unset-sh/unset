@@ -98,6 +98,8 @@ export const load: PageServerLoad = async ({ params, url, locals }) => {
     noPage: own.ok && own.noPage === true,
     pageGone: own.ok && own.pageGone === true,
     picturesPublic: own.ok && own.picturesPublic === true,
+    picturesStay: own.ok ? own.picturesStay : undefined,
+    picturesRetried: own.ok && own.picturesRetried === true,
     publicCards: [],
     asPublic: false,
     previewAs: null,

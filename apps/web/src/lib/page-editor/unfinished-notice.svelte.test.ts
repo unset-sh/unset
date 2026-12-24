@@ -26,11 +26,14 @@ let asked: { url: string; form: Record<string, unknown> }[] = [];
 const saved = () => Response.json({ cid: "bafykept", visibility: "friends" });
 let answer = saved;
 let said: string[] = [];
+/** What the editor was given to keep of pictures left public. */
+let left: object[] = [];
 let deleted: string[] = [];
 
 beforeEach(() => {
   asked = [];
   said = [];
+  left = [];
   deleted = [];
   answer = saved;
   vi.stubGlobal("fetch", async (url: string, init: { body: FormData }) => {
@@ -40,15 +43,24 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllGlobals());
 
-const show = (cards: readonly OwnedCard[], versions: readonly OwnedCard[], picturesPublic = false) =>
+const show = (
+  cards: readonly OwnedCard[],
+  versions: readonly OwnedCard[],
+  picturesPublic = false,
+  picturesStay?: "listed" | "unlisted" | "both",
+  picturesRetried = false,
+) =>
   render(UnfinishedNotice, {
     props: {
       drafts: cards.map(openedDraft),
       versions,
       picturesPublic,
+      picturesStay,
+      picturesRetried,
       owner: OWNER,
       member: OWNER,
       announce: (message: string) => said.push(message),
+      onleft: (answer: object) => left.push(answer),
       ondelete: (draft: Draft) => deleted.push(draft.rkey),
     },
   });
@@ -198,4 +210,44 @@ test("a server put back to an earlier state is told once, with the choice at eac
   const cards = screen.getAllByText(/You had closed or deleted it, and it is on your server again/);
   expect(cards).toHaveLength(2);
   expect(screen.queryByText(/another app|outside unset/)).toBeNull();
+});
+
+const PICTURES_STAY =
+  "Some pictures that another app added to your account stay public. They are larger than unset can move, or in a form it can't read, so anyone can still open them outside unset, though unset finds no public card that shows them.";
+
+test.each([
+  ["listed", "you can delete them in Your pictures."],
+  ["unlisted", "you can delete them with the app that added them."],
+  ["both", "you can delete some of them in Your pictures, and the others with the app that added them."],
+] as const)("pictures unset cannot make private are said to stay, why, and where to delete them: %s", (where, how) => {
+  const { unmount } = show([], [], false, where);
+  const says = (text: string) =>
+    expect(screen.getByRole("status")).toHaveTextContent(`Some pictures stay public ${PICTURES_STAY} ${text} ${how}`);
+  says("If you don't want that,");
+  unmount();
+  // The last try could not read one of them: only what is known is said, neither why nor who added it.
+  show([], [], false, where, true);
+  expect(screen.getByRole("status")).toHaveTextContent(
+    `Some pictures are still public Some of your pictures are still public, though unset finds no public card that shows them. The last time unset could read them, it couldn't move them. We'll keep trying. If you don't want to wait, ${how}`,
+  );
+});
+
+test("pictures that stay are told apart from those still being made private", () => {
+  show([], [], true, "listed");
+  expect(screen.getAllByRole("status").map((each) => each.textContent)).toEqual([
+    expect.stringContaining(PICTURES_LEFT),
+    expect.stringContaining(PICTURES_STAY),
+  ]);
+});
+
+test("a card made private whose picture stays public says so at once", async () => {
+  answer = () => Response.json({ cid: "bafykept", visibility: "only-me", picturesStay: "unlisted" });
+  show([{ ...MINE, visibility: "only-me" }], [THEIRS]);
+  await fireEvent.click(screen.getByRole("button", { name: "Keep this one" }));
+  await waitFor(() =>
+    expect(said).toEqual([
+      `Text card: set to only me. Saved. ${PICTURES_STAY} If you don't want that, you can delete them with the app that added them.`,
+    ]),
+  );
+  expect(left).toMatchObject([{ picturesStay: "unlisted" }]);
 });

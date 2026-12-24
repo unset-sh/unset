@@ -29,7 +29,12 @@ export type LibraryImagesPort = {
   ): Promise<
     /** `pixels`: the record's size, given for a library image (not the avatar). */
     | { readonly ok: true; readonly bytes: Uint8Array; readonly pixels?: Pixels }
-    | { readonly ok: false; readonly reason: "not_found" | "unavailable" | "failed" }
+    | {
+        readonly ok: false;
+        readonly reason: "not_found" | "unavailable" | "failed";
+        /** The very file its record names was read whole, and unset cannot keep it: another try finds the same. */
+        readonly unfit?: true;
+      }
   >;
   /**
    * The same file as the repo keeps it, its Exif and XMP included, for a move to the member's own space: only so has it
