@@ -40,8 +40,8 @@ export type SignInAttempts = {
   begin(nonce: string, held: string | undefined): Promise<Started | undefined>;
   /**
    * The first use of the session `id`, by a browser that sends `nonce` with it; undefined, it has none. Only the browser
-   * the session was made for, whose nonce is still the same, gets it, and only while its sign-in is known here
-   * (`KEPT_S`): later nobody can say what happened since. Any other nonce means that something happened in
+   * the session was made for, whose nonce is still the same, gets it, and only within an hour (`KEPT_S`) and while its
+   * sign-in is known here: later nobody can say what happened since. Any other nonce means that something happened in
    * between: the browser signed out, or another page's answer gave it a new one, under which it may have signed in. So the
    * session ends, and with it those of the present nonce, whose cookie it has just replaced. After its first use nothing
    * looks at the nonce again.
@@ -102,11 +102,16 @@ export function createSignInAttempts({ db }: AuthDatabase): SignInAttempts {
     return live?.did;
   };
   const lasting = (id: string) => and(eq(session.id, id), gt(session.expiresAt, sql`now()`));
-  /** Marks the session `id`, made for the browser `key` and not used yet, as used, and says whose it is. */
+  /**
+   * Marks the session `id`, made for the browser `key` and not used yet, as used, and says whose it is. The hour it has
+   * for that (`KEPT_S`) counts from its own beginning, as in the hourly pass (session-sweep.ts): what is known of the
+   * browser is kept longer each time it starts or ends something.
+   */
   const markUsed = async (tx: Tx, id: string, key: string): Promise<string | undefined> => {
     // Its time stays: that it arrived is no renewal, and a question that counts as no use can be the first.
     const used = { arrived: true, browser: null, updatedAt: sql`${session.updatedAt}` };
-    const here = and(lasting(id), eq(session.arrived, false), eq(session.browser, key));
+    const inTime = gt(session.createdAt, sql`now() - make_interval(secs => ${KEPT_S}::int)`);
+    const here = and(lasting(id), eq(session.arrived, false), eq(session.browser, key), inTime);
     const [marked] = await tx.update(session).set(used).where(here).returning({ did: session.did });
     return marked?.did;
   };

@@ -2,9 +2,10 @@
 // back, so each run deletes them all, with those no browser used in the hour it had for that (sign-in-attempts.ts
 // `KEPT_S`), and clears a live session's sign-in address 30 days after the sign-in. All are local and come first, so a
 // PDS that is away cannot hold them up.
-// Then it ends grants no live session names: the browsers of that account expired, a sign-out could not end the grant,
-// or a sign-in stopped between storing it and making the session. Such a grant can write to the member's repo for as
-// long as their PDS honours it. `endIfLast` counts again under the account's lock, so a sign-in meanwhile keeps it.
+// Then it ends grants no live session names, first those of the accounts whose sessions it deleted just now: with the
+// last one their grant goes at once, however lately it was renewed. The others are those whose sign-out could not end the
+// grant, or whose sign-in stopped between storing it and making the session. Such a grant can write to the member's repo
+// for as long as their PDS honours it. `endIfLast` counts again under the account's lock, so a sign-in meanwhile keeps it.
 import { and, eq, gt, lte, ne, or, sql } from "drizzle-orm";
 import { type Did, parseDid } from "../../shared/identity/index.ts";
 import type { Logger } from "../../shared/log/index.ts";
@@ -17,7 +18,7 @@ import { session } from "@unset-sh/db/auth-schema";
 /** How long a session keeps the address it signed in from. */
 const ADDRESS_KEPT = "30 days";
 
-/** Grants ended per run; the rest wait for the next run, so one run stays within its deadline. */
+/** Grants found without a session that end per run; the rest wait for the next, so one run stays within its deadline. */
 const GRANTS_PER_RUN = 50;
 
 /** Longer than a sign-in takes from storing its grant to making its session. */
@@ -32,12 +33,15 @@ export function createSessionSweep(
   const { db } = database;
   const live = sql`now()`;
   const checkGrants = createGrantChecks(grants, log);
+  const signedIn = async (): Promise<ReadonlySet<string>> => {
+    const rows = await db.selectDistinct({ did: session.did }).from(session).where(gt(session.expiresAt, live));
+    return new Set(rows.map((row) => row.did));
+  };
   /** Grants no live session names, the longest untried first. shortcut: reads every DID once a run; page it past ~100,000. */
   const unused = async (): Promise<string[]> => {
     const held = await grants.olderThan(NO_SESSION_AFTER_S);
     if (held.length === 0) return [];
-    const rows = await db.selectDistinct({ did: session.did }).from(session).where(gt(session.expiresAt, live));
-    const inUse = new Set(rows.map((row) => row.did));
+    const inUse = await signedIn();
     return held.filter((did) => !inUse.has(did));
   };
   return async (options: { readonly signal?: AbortSignal } = {}): Promise<number> => {
@@ -49,7 +53,7 @@ export function createSessionSweep(
     const deleted = await db
       .delete(session)
       .where(or(lte(session.expiresAt, live), neverUsed))
-      .returning({ id: session.id });
+      .returning({ did: session.did });
     const cleared = await db
       .update(session)
       .set({ ipAddress: "" })
@@ -57,7 +61,10 @@ export function createSessionSweep(
       .returning({ id: session.id });
     let ended = 0;
     const failed: unknown[] = [];
-    for (const stored of (await unused()).slice(0, GRANTS_PER_RUN)) {
+    const inUse = await signedIn();
+    const lastGone = [...new Set(deleted.map((row) => row.did))].filter((did) => !inUse.has(did));
+    const others = (await unused()).filter((did) => !lastGone.includes(did));
+    for (const stored of [...lastGone, ...others.slice(0, Math.max(0, GRANTS_PER_RUN - lastGone.length))]) {
       if (signal.aborted) break;
       const did = parseDid(stored);
       if (did === null) continue;

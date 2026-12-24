@@ -448,10 +448,33 @@ describe("two first visits, the second page's answer late, so the browser has ha
     await api.sweep();
     expect(await signedIn()).toEqual([ann, bob].toSorted());
     await anHourLater();
-    await sql(`UPDATE app.oauth_session SET updated_at = updated_at - interval '61 minutes'`);
+    // Her grant was renewed a moment ago, as the pass over plugins or invitations does.
     await api.sweep();
     expect(await signedIn()).toEqual([bob]);
     expect([await api.works(ann), await api.works(bob)]).toEqual(["auth_dead", "ok"]);
+  });
+
+  test("a member with another browser signed in keeps the grant when that pass ends a session", async () => {
+    const api = await replica();
+    expect(await api.whoIs(await signInAs(api, ann, LAST), LAST)).toBe(ann);
+    await signInAs(api, ann, FIRST);
+    await anHourLater();
+    await api.sweep();
+    expect(await signedIn()).toEqual([ann]);
+    expect(await api.works(ann)).toBe("ok");
+  });
+
+  test("a sign-in started again and again from a session no browser used does not keep that past its hour", async () => {
+    const api = await replica();
+    const anns = await signInAs(api, ann, FIRST);
+    const minutesLater = (minutes: number) =>
+      sql(`UPDATE auth.verification SET "expiresAt" = "expiresAt" - interval '${minutes} minutes';
+        UPDATE auth."session" SET "createdAt" = "createdAt" - interval '${minutes} minutes'`);
+    await minutesLater(40);
+    expect(await api.asks(ann, anns, FIRST)).toBe("started");
+    await minutesLater(40);
+    expect(await api.whoIs(anns, FIRST)).toBeNull();
+    expect(await signedIn()).toEqual([]);
   });
 
   test("a session no browser has used yet is not kept longer by requests that are refused", async () => {
