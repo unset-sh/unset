@@ -134,11 +134,11 @@ export function createReplacedGrantStore<V>(options: {
       await db.delete(replacedGrant).where(eq(replacedGrant.id, id));
     },
     async giveUp() {
-      const gone = await db
-        .delete(replacedGrant)
-        .where(lte(replacedGrant.replacedAt, over))
-        .returning({ id: replacedGrant.id });
-      return gone.length;
+      const gone = await compile<{ count: number }>(
+        pool,
+        db.delete(replacedGrant).where(lte(replacedGrant.replacedAt, over)),
+      );
+      return gone.count;
     },
     async unopened() {
       return db.$count(replacedGrant, isNotNull(replacedGrant.storedJwe));
