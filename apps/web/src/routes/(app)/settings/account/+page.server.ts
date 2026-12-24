@@ -1,7 +1,8 @@
 // GET /settings/account: the member's handle, DID, sign-in server and new-member limits. POST ?/delete: deletes the unset.sh account once
 // the member typed their handle (or DID); backend erases what unset.sh keeps and ends its grant. With `records=delete`
 // it first deletes what unset saved on their PDS, which only works while the grant lasts. One that began so and stopped
-// deletes the rest of it too, unless the form says `records=keep`. A member with a way to
+// deletes the rest of it too, unless the form says `records=keep`. A form from a page that said otherwise about that
+// (`begun`) deletes nothing: the page then says how it is and asks again. A member with a way to
 // confirm uses it first (`passkey_required`); without script the page shows the code forms. One who cannot use it
 // asks for deletion instead (?/requestDeletion), which can be used after its wait and cancelled (?/cancelDeletion).
 import { type Cookies, fail, redirect } from "@sveltejs/kit";
@@ -103,6 +104,7 @@ export const actions = {
         deleteError: messageOf(code),
         signInAgain: code === "account.sign_in_again" || code === "account.records_refused",
         stepUp: code === "security.passkey_required",
+        changed: code === "account.deletion_changed",
       });
     // Read again, so the confirmation is checked against the account this session belongs to.
     const account = await accountOf(member, locals, cookies);
@@ -114,7 +116,13 @@ export const actions = {
     const asked = single(form, "records");
     // Neither: the API keeps them, or goes on with a deletion that has begun, which takes them.
     const records = asked === "delete" || asked === "keep" ? asked : undefined;
-    const deleted = await services().accounts.deleteAccount(member.token, locals.deadline, records);
+    // What the page said when the form was sent; without it the page could not say.
+    const told = single(form, "begun");
+    const begun = told === "yes" || told === "no" ? told : undefined;
+    const deleted = await services().accounts.deleteAccount(member.token, locals.deadline, {
+      ...(records === undefined ? {} : { records }),
+      ...(begun === undefined ? {} : { begun }),
+    });
     if (!deleted.ok) return refused(refusalCode(deleted, cookies));
     services().log.info("auth.account_deleted", {});
     // As at sign-out: the browser clears this origin's storage and cache too (Clear-Site-Data).

@@ -882,7 +882,14 @@ The record of a beginning permits nothing by itself. Going on takes what every d
 request with its wait, which can be cancelled while the deletion stays begun. One that began with a request, by a member
 who could not confirm, also goes on after a fresh sign-in alone, for `SIGN_IN_FINISHES_S` (30 days) and only while the
 member's ways to confirm are exactly those of when it began: the row keeps a hash of the passkeys, the authenticator
-with its backup codes, and the security email. `begun.signInUntil` says until when, or null.
+with its backup codes, and the security email. `begun.signInUntil` says until when, or null. Whether that is so is
+decided under the lock of the ways to confirm, and the same step writes the time of this try into the row: a change of
+them comes before and is seen, or after and is too late for this try. The lock is not held while the member's server
+deletes the records.
+
+A caller says with `begun=yes` or `begun=no` what the member was told, and when that is not how it is nothing is deleted
+(`deletion_changed`): the page then says how it is and asks again. The same answer goes to a deletion that would leave
+the records and waited while another one took some of them.
 
 Asking sends
 `account_deletion_requested` to every session but the asking one, sessions signed in later included, and the asking

@@ -209,6 +209,8 @@ export const ERROR_MESSAGES: Record<PublicCode, string> = {
   "account.not_needed": "You can delete your account now, below. No request is needed.",
   "account.no_request": "That deletion request is no longer pending.",
   "account.deletion_begun": "Deleting your unset account has already begun, so the request can no longer be cancelled.",
+  "account.deletion_changed":
+    "Deleting your unset account has gone on since you opened this page, and this page now shows how far. Nothing was deleted just now. Read it again, then confirm if you still want to.",
   "account.records_failed":
     "Not everything unset saved in your account could be deleted. Your unset account is still here, and only you can finish this. Try again.",
   "account.records_refused":

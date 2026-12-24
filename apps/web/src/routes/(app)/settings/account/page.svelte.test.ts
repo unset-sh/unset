@@ -1,8 +1,35 @@
 import { fireEvent, render, screen, within } from "@testing-library/svelte";
-import { expect, test, vi } from "vitest";
+import { beforeEach, expect, test, vi } from "vitest";
 import Page from "./+page.svelte";
 
 vi.mock("$app/state", () => ({ page: { url: new URL("https://unset.test/settings/account") } }));
+
+/** Every answer of the server's to a form of this page is `answer`; `sent` is what the page sent. */
+const server = vi.hoisted(() => ({
+  sent: [] as FormData[],
+  answer: {},
+  refreshAll: vi.fn<() => Promise<void>>(),
+}));
+vi.mock("$app/navigation", () => ({ refreshAll: server.refreshAll }));
+vi.mock("$app/forms", () => ({
+  enhance: (form: HTMLFormElement, submit: import("$app/forms").SubmitFunction = () => undefined) => {
+    const send = async (event: SubmitEvent) => {
+      event.preventDefault();
+      const formData = new FormData(form);
+      let cancelled = false;
+      const done = await submit({ formData, cancel: () => (cancelled = true), submitter: event.submitter } as never);
+      if (cancelled) return;
+      server.sent.push(formData);
+      await done?.({ result: server.answer, update: () => Promise.resolve() } as never);
+    };
+    const listener = (event: SubmitEvent) => void send(event);
+    form.addEventListener("submit", listener);
+    return { destroy: () => form.removeEventListener("submit", listener) };
+  },
+}));
+beforeEach(() => {
+  server.sent = [];
+});
 
 type Props = Parameters<typeof Page>[1];
 const data = {
@@ -195,6 +222,46 @@ test("one that has begun takes the records too, unless the member chooses to lea
   expect(sent().get("records")).toBe("keep");
   expect(await dialogText()).toContain("What isn't deleted yet");
   expect(screen.getByText(/those not deleted yet stay in your account/)).toBeInTheDocument();
+});
+
+test("a page from before a deletion began says what it knew, is told how it is, and asks again", async () => {
+  const props = (begun: object | null) =>
+    ({
+      data: { ...data, account, confirm: methods, deletion: { ...deletion, begun } },
+      form: null,
+    }) as unknown as Props;
+  const view = render(Page, { props: props(null) });
+  server.answer = { type: "failure", status: 409, data: { changed: true, stepUp: false } };
+  server.refreshAll.mockImplementation(() =>
+    view.rerender(props({ at: "2026-12-14T22:59:00.000Z", signInUntil: null })),
+  );
+  const typed = () => screen.getByLabelText(/To confirm, type/);
+  const button = () => screen.getByRole("button", { name: "Delete my unset account" });
+  await fireEvent.input(typed(), { target: { value: account.handle } });
+  await fireEvent.click(button());
+  const dialog = await screen.findByRole("alertdialog");
+  expect(dialog).toHaveTextContent("Your page, cards and pictures stay with your account provider.");
+  await fireEvent.click(within(dialog).getByRole("button", { name: "Delete for good" }));
+  expect(await screen.findByRole("region", { name: "Deletion begun" })).toBeInTheDocument();
+  expect(server.sent.map((sent) => [...sent.keys(), sent.get("begun")])).toEqual([["begun", "confirm", "no"]]);
+  expect(typed()).toHaveValue("");
+  expect(button()).toBeDisabled();
+  await fireEvent.input(typed(), { target: { value: account.handle } });
+  await fireEvent.click(button());
+  const again = await screen.findByRole("alertdialog");
+  expect(again).toHaveTextContent("so do your page, cards, pictures, follows and friends");
+  await fireEvent.click(within(again).getByRole("button", { name: "Delete for good" }));
+  await vi.waitFor(() => expect(server.sent.map((sent) => sent.get("begun"))).toEqual(["no", "yes"]));
+});
+
+test("a page that could not read whether one has begun claims nothing about it", async () => {
+  const { container } = render(Page, {
+    props: { data: { ...data, account, confirm: methods }, form: null } as unknown as Props,
+  });
+  expect(container.querySelector('input[name="begun"]')).toBeNull();
+  await fireEvent.input(screen.getByLabelText(/To confirm, type/), { target: { value: account.handle } });
+  await fireEvent.click(screen.getByRole("button", { name: "Delete my unset account" }));
+  expect(await screen.findByRole("alertdialog")).toHaveTextContent("unless deleting them has already begun");
 });
 
 test("a member with no way to confirm is not offered a request: they can delete after signing in", () => {

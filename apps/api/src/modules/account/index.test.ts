@@ -199,6 +199,7 @@ describe("deleting the caller's account", () => {
                     ...taken,
                     result: await work({
                       begun: false,
+                      begunSince: async () => false,
                       request: "asked",
                       lost: new AbortController().signal,
                       commit: async () => ({ request: "asked" }),
@@ -214,6 +215,41 @@ describe("deleting the caller's account", () => {
       if (code !== undefined) expect(((await problemOf(response)) as { code: string }).code).toBe(code);
       expect(told).toEqual(taken.ok && taken.email !== null ? [`${taken.email} gone`] : []);
     }
+  });
+
+  test("one that is not as the member was told deletes nothing, however it was let through", async () => {
+    for (const [query, begun, status] of [
+      ["?begun=no", true, 409],
+      ["?begun=yes", false, 409],
+      ["?begun=no", false, 204],
+      ["?begun=yes&records=keep", true, 204],
+      ["", true, 204],
+    ] as const)
+      for (const confirmed of [true, false]) {
+        let deleted = 0;
+        const claim = { ...confirmedClaim, begun };
+        const app = internalApi(
+          testDeps({
+            sessions: signedIn,
+            authorizer: { may: async () => "allow" },
+            passkeys: { takeStepUp: async () => (confirmed ? null : "passkey_required") },
+            accounts: {
+              delete: async () => {
+                deleted += 1;
+                return "ok";
+              },
+            },
+            deletionRequests: {
+              ...testDeps().deletionRequests,
+              confirmed: async () => claim,
+              deleteWith: async (_headers, work) => ({ ok: true, email: null, result: await work(claim) }),
+            },
+          }),
+        );
+        const response = await remove(app, {}, query);
+        expect([query, response.status, deleted]).toEqual([query, status, status === 204 ? 1 : 0]);
+        if (status === 409) expect(((await problemOf(response)) as { code: string }).code).toBe("deletion_changed");
+      }
   });
 
   test("a deletion that began is told, and called over only when it is", async () => {
@@ -237,6 +273,7 @@ describe("deleting the caller's account", () => {
               email: "me@example.com",
               result: await work({
                 begun: false,
+                begunSince: async () => false,
                 request: "asked",
                 lost: new AbortController().signal,
                 commit: async () => ({ request: "asked" }),
@@ -304,6 +341,7 @@ describe("deleting the caller's account", () => {
               email: "me@example.com",
               result: await work({
                 begun: false,
+                begunSince: async () => false,
                 request: "asked",
                 lost: new AbortController().signal,
                 commit: async () => ({ request: "asked" }),

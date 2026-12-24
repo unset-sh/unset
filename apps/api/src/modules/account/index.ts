@@ -169,13 +169,17 @@ export function plugin({
       "/me/account",
       {
         authz: { resource: "account", action: "delete", whileInactive: "own account" },
-        query: t.Object({ records: t.Optional(t.Union([t.Literal("delete"), t.Literal("keep")])) }),
+        query: t.Object({
+          records: t.Optional(t.Union([t.Literal("delete"), t.Literal("keep")])),
+          begun: t.Optional(t.Union([t.Literal("yes"), t.Literal("no")])),
+        }),
         response: {
           200: t.Object({ finished: t.Literal(true), recordsLeft: t.Literal(true) }),
           202: t.Object({ finished: t.Literal(false), recordsLeft: t.Boolean() }),
           204: t.Undefined(),
           401: DeleteRefused[401],
           403: DeleteRefused[403],
+          409: DeleteRefused[409],
           503: DeleteRefused[503],
           ...ALWAYS,
         },
@@ -198,7 +202,9 @@ export function plugin({
             "`GET /me/account/deletion-request` says so until the member finishes it. Going on takes what every deletion " +
             "takes; for one that began with a request, a session signed in within ten minutes is enough for 30 days, " +
             "while the ways to confirm stay as they were. The next try deletes the records too unless it says " +
-            "`records=keep`, which leaves those that are still there. " +
+            "`records=keep`, which leaves those that are still there. `begun` says whether the member was told that a " +
+            "deletion has begun; when that is not so (any more), nothing is deleted: `deletion_changed`, and the member " +
+            "is told how it is and asked again. The same when one began while this waited for its turn. " +
             "With `records=delete`, what Unset wrote on the member's PDS is deleted first, while the grant still " +
             "allows it; when that does not finish, nothing on unset.sh is deleted: `records_failed`, which " +
             "may be tried again, or `records_refused` when the PDS does not let this sign-in delete them, which only " +
@@ -218,8 +224,10 @@ export function plugin({
         // One that has begun was to delete the records too, and goes on so unless the member now says otherwise.
         const withRecords = (claim: DeletionClaim) =>
           query.records === "delete" || (query.records === undefined && claim.begun);
-        const erase = (claim: DeletionClaim) =>
-          accounts.delete(request.headers, withRecords(claim) ? clearRecords : undefined, claim);
+        const erase = async (claim: DeletionClaim) => {
+          if (query.begun !== undefined && (query.begun === "yes") !== claim.begun) return "deletion_changed";
+          return accounts.delete(request.headers, withRecords(claim) ? clearRecords : undefined, claim);
+        };
         const answer = (outcome: Awaited<ReturnType<typeof erase>>) => {
           switch (outcome) {
             case "ok":
@@ -235,6 +243,8 @@ export function plugin({
               return status(401, problem(401, outcome));
             case "records_refused":
               return status(403, problem(403, outcome));
+            case "deletion_changed":
+              return status(409, problem(409, outcome));
             case "records_failed":
             case "failed":
               return status(503, problem(503, outcome));

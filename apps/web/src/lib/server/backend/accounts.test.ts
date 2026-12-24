@@ -340,7 +340,7 @@ describe("backend accounts", () => {
       [202, false],
     ] as const) {
       const { accounts } = over(status, { finished, recordsLeft: true });
-      expect(await accounts.deleteAccount(TOKEN, deadline(), "delete")).toEqual({
+      expect(await accounts.deleteAccount(TOKEN, deadline(), { records: "delete" })).toEqual({
         ok: true,
         finished,
         recordsLeft: true,
@@ -352,7 +352,7 @@ describe("backend accounts", () => {
       `Bearer ${TOKEN}`,
     ]);
     const withRecords = over(204);
-    await withRecords.accounts.deleteAccount(TOKEN, deadline(), "delete");
+    await withRecords.accounts.deleteAccount(TOKEN, deadline(), { records: "delete" });
     expect(withRecords.seen[0]?.url).toBe("http://backend.internal:3000/me/account?records=delete");
     for (const [status, code, expected] of [
       [403, "sign_in_again", "account.sign_in_again"],
@@ -362,6 +362,7 @@ describe("backend accounts", () => {
       [503, "failed", "account.delete_failed"],
       [503, "records_failed", "account.records_failed"],
       [403, "records_refused", "account.records_refused"],
+      [409, "deletion_changed", "account.deletion_changed"],
       [422, "invalid_request", "account.unavailable"],
     ] as const) {
       const refused = over(status, problem(status, code)).accounts;

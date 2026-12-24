@@ -41,6 +41,8 @@ export function createAccounts(
         // Another deletion may have had the account before this one's turn came.
         const member = await memberOf();
         if (member?.did !== asked.did) return "no_session";
+        // They were told that their records stay, and another deletion, which had the account until now, took some.
+        if (clearRecords === undefined && !claim.begun && (await claim.begunSince())) return "deletion_changed";
         const stop = claim.lost === undefined ? lost : AbortSignal.any([lost, claim.lost]);
         const held: { request: string | undefined; gone: boolean } = { request: claim.request, gone: false };
         // What goes from the member's server does not come back, so that it began is kept first, however it was asked

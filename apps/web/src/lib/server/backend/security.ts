@@ -86,12 +86,13 @@ const ACCOUNT_DELETE = {
   sign_in_again: "account.sign_in_again",
   passkey_required: "security.passkey_required",
   deletion_waiting: "account.deletion_waiting",
+  deletion_changed: "account.deletion_changed",
   authorization_unavailable: "account.unavailable",
   // A step of the erasure did not finish; trying again is safe.
   failed: "account.delete_failed",
   records_failed: "account.records_failed",
   records_refused: "account.records_refused",
-  // Web sends only the one `records` value the route takes, so it never gets this.
+  // Web sends only values the route takes, so it never gets this.
   invalid_request: "account.unavailable",
 } as const satisfies Record<AccountDeleteCodes, ErrorCode>;
 const DELETION_REQUEST = {
@@ -257,15 +258,20 @@ export function createSecurity(client: BackendClient) {
      * Deletes the member's unset.sh account and everything unset.sh keeps about them; their AT Protocol account stays on
      * their sign-in server. Refused with `account.sign_in_again` when the sign-in is more than a day old.
      * With `records: "delete"`, what unset wrote on the member's PDS goes first; if that fails, the account stays. A
-     * deletion that began so and stopped goes on so, unless `records` is "keep".
+     * deletion that began so and stopped goes on so, unless `records` is "keep". `begun`: whether the member was told that
+     * one has begun; when that is not so, nothing is deleted (`account.deletion_changed`).
      * `finished: false`: the member is signed out everywhere and the rest is deleted without them.
      * `recordsLeft`: some records stay on the member's PDS, or in others' spaces, that unset may not delete.
      */
-    deleteAccount: (token: string, deadline: AbortSignal, records?: "delete" | "keep") =>
+    deleteAccount: (
+      token: string,
+      deadline: AbortSignal,
+      query: { readonly records?: "delete" | "keep"; readonly begun?: "yes" | "no" } = {},
+    ) =>
       call(async () => {
         const result = await api.me.account.delete(undefined, {
           ...as(token, deadline),
-          query: records === undefined ? {} : { records },
+          query,
         });
         if (result.error) return mapped(result.error, ACCOUNT_DELETE);
         // A 204 has no body.

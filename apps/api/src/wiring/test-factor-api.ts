@@ -6,6 +6,7 @@ import { internalApi } from "../app.ts";
 import type { Grant } from "../libs/atproto/oauth/grant.ts";
 import { createCodeAttempts } from "../libs/auth/code-attempts.ts";
 import { createConfirmations } from "../libs/auth/confirmations.ts";
+import { createDeletionRequests } from "../libs/auth/deletion-requests.ts";
 import { createFactorNotices } from "../libs/auth/factor-notices.ts";
 import { createAuth, createAuthDatabase, createSessions } from "../libs/auth/index.ts";
 import { createPasskeys } from "../libs/auth/passkeys.ts";
@@ -111,6 +112,16 @@ export function createFactorApi(
   });
   const passkeys = createPasskeys(auth, changes);
   const confirmations = createConfirmations(auth, sendMail, createCodeAttempts(authDatabase), changes);
+  const deletionRequests = createDeletionRequests(auth, {
+    announce: () => Promise.resolve(),
+    sendMail,
+    mailFailed: () => undefined,
+    warningOwed: () => undefined,
+    alone: (member, work) =>
+      withAdvisoryLock({ pool, log }, LockNamespace.deletionRequest, member, () => work(new AbortController().signal)),
+    aloneWithWays: changes.alone,
+    leaving: () => Promise.resolve(false),
+  });
   const api = internalApi(
     testDeps({
       sessions: { current: () => Promise.resolve({ did: FACTOR_DID, expiresAt: new Date() }) },
@@ -119,7 +130,15 @@ export function createFactorApi(
       passkeys,
       confirmations,
       // What asks for a confirmation and is no change to the ways to confirm: it does nothing here once it is let through.
-      accounts: { delete: () => Promise.resolve("ok") },
+      // With the records to go too, a deletion begins and stops there.
+      accounts: {
+        delete: async (_headers, clear, claim) => {
+          if (clear === undefined) return "ok";
+          await claim.commit();
+          return "records_failed";
+        },
+      },
+      deletionRequests,
       exportOf: () => Promise.resolve("no_session"),
       notifications: createNotifications(
         store,
