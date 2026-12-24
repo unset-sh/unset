@@ -33,8 +33,15 @@ export const requestRef = async (asker: Did, asked: Did, id: string, createdAt: 
   uri: requestUri(asker, asked, id),
   cid: await recordCid(requestRecord(createdAt)),
 });
-/** A request's own key, which is the id of the friendship it asks for. */
+/**
+ * A request's own key, which is the id of the friendship it asks for. It is only its writer's: whoever was asked can ask
+ * back under the same one, on purpose (https://atproto.com/specs/tid promises no more either).
+ */
 export const keyOf = ({ uri }: Ref) => uri.slice(uri.lastIndexOf("/") + 1);
+/** Whether `refs` name another request under the key of `ref`, and not `ref` itself. */
+export const isOthers = (refs: readonly Ref[], ref: Ref): boolean =>
+  !isAmong(refs, ref) && refs.some((each) => keyOf(each) === keyOf(ref));
+export const isAmong = (refs: readonly Ref[], { uri }: Ref): boolean => refs.some((each) => each.uri === uri);
 
 /** The requests a member's own record of a friendship rests on. */
 export const requestsOf = (record: unknown): readonly Ref[] => {
@@ -55,8 +62,11 @@ export const mineIn = (refs: readonly Ref[], me: Did, other: Did, id: string | u
  * one noted there, or the one `me` waits on, which the record says all of. An acceptance of any other lets nobody in.
  */
 export async function isAsSent(ref: Ref, record: unknown, me: Did, other: Did): Promise<boolean> {
-  const id = keyOf(ref);
-  const sent = refTo(requestsOf(record), id) ?? (await requestRef(me, other, id, String(field(record, "createdAt"))));
+  const refs = requestsOf(record);
+  if (isOthers(refs, ref)) return false;
+  const sent =
+    refs.find(({ uri }) => uri === ref.uri) ??
+    (await requestRef(me, other, keyOf(ref), String(field(record, "createdAt"))));
   return ref.uri === sent.uri && ref.cid === sent.cid;
 }
 
@@ -223,7 +233,8 @@ export function createHandshake(ports: Pick<GraphPorts, "foreign" | "portable">)
 
   /**
    * Whether `writer` said no to one of `requests` in `owner`'s inbox, with any app; undefined when that cannot be read,
-   * which takes `owner`'s grant. A response that is not there is no refusal, and one counts by the address alone.
+   * which takes `owner`'s grant. A response that is not there is no refusal, and one counts by the address alone. One about
+   * a request of the same key by the other person took the place of whatever was said before: that is not known any more.
    */
   async function isRefused(
     reader: SpaceReading,
@@ -235,7 +246,8 @@ export function createHandshake(ports: Pick<GraphPorts, "foreign" | "portable">)
     const look = async (request: Ref): Promise<boolean | undefined> => {
       const there = await reader.read(owner, spaceOf(owner, INBOX), writer, RESPONSE, keyOf(request));
       if (!there.ok) return there.reason === "not_found" ? false : undefined;
-      return field(there.value, "status") === "declined" && field(field(there.value, "request"), "uri") === request.uri;
+      if (field(field(there.value, "request"), "uri") !== request.uri) return undefined;
+      return field(there.value, "status") === "declined";
     };
     const looks = await Promise.all(
       // One that throws could not be read either.
@@ -302,8 +314,11 @@ export function createHandshake(ports: Pick<GraphPorts, "foreign" | "portable">)
   };
 }
 
-/** That of `refs` which is the request `id`. */
-export const refTo = (refs: readonly Ref[], id: unknown) => refs.find((ref) => keyOf(ref) === id);
+/** Whether one of `refs` has the key `id`, whoever's request it is. */
+export const hasKey = (refs: readonly Ref[], id: unknown) => refs.some((ref) => keyOf(ref) === id);
+/** That of `refs` which is the request `id` of `asker`'s. */
+export const refTo = (refs: readonly Ref[], asker: Did, id: unknown) =>
+  refs.find((ref) => askedBy(ref, asker) && keyOf(ref) === id);
 /** Whether `me` made the request `ref` themselves. */
 export const askedBy = (ref: Ref, me: Did) => ref.uri.includes(`/self/${me}/`);
 export const refOf = (request: unknown): Ref | undefined => requestsOf({ requests: [field(request, "ref")] })[0];

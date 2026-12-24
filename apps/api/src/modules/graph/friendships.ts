@@ -7,7 +7,10 @@ import type { Context, Watch } from "./context.ts";
 import type { Ended, Seen } from "./contracts.ts";
 import {
   askedBy,
+  hasKey,
+  isAmong,
   isAsSent,
+  isOthers,
   keyOf,
   mineIn,
   LOOK_PATIENCE_MS,
@@ -227,7 +230,7 @@ export function createFriendships({
     at: string,
   ): Promise<Outcome<"said" | "notice" | "contradicted" | "unknown">> {
     const [kind, requests] = [field(job, "kind"), requestsOf(job)];
-    const answered = refTo(requests, field(job, "responseTo"));
+    const answered = refTo(requests, did, field(job, "responseTo"));
     const unnamed = kind === "friend-ended" ? requests.length === 0 : answered === undefined;
     if (unnamed || !handshake.portable) return { ok: true, value: "notice" };
     if (kind !== "friend-accepted") {
@@ -554,7 +557,10 @@ export function createFriendships({
     const held = await own.get(other, FRIEND, me);
     const at = held.ok ? field(held.value?.value, "createdAt") : undefined;
     if (!held.ok || typeof at !== "string" || !holdsAttempt(held.value?.value, request)) return null;
-    const refs = mineIn(requestsOf(held.value?.value), me, other, request);
+    const noted = requestsOf(held.value?.value);
+    const refs = mineIn(noted, me, other, request);
+    // What they accepted, or were accepted for, is a request of their own under the same key.
+    if (refs.length === 0 && hasKey(noted, request)) return null;
     return { other, request, at, accepted: idOf(held.value?.value), refs, watching };
   }
 
@@ -688,7 +694,8 @@ export function createFriendships({
   /**
    * What a response other apps read says of `me`'s record, as the notice it stands for: an acceptance of the request `me`
    * waits on names the friendship as both do where two requests crossed, and a no to it ends no friendship. Null when it
-   * accepts another version of the request than `me` sent. A no to one counts: it only ever takes access away.
+   * accepts another version of the request than `me` sent, and when it is about one under the same key that is not of this
+   * friendship. A no to any version counts: it only ever takes access away.
    */
   async function noticeOf(
     me: Did,
@@ -701,6 +708,8 @@ export function createFriendships({
     if (!held.ok) return fail(held.failure);
     const current = held.value?.value;
     if (kind === "friend-accepted" && !(await isAsSent(ref, current, me, other))) return { ok: true, value: null };
+    if (kind === "friend-ended" && isOthers(await handshake.restsOn(me, other, current), ref))
+      return { ok: true, value: null };
     const waits = field(current, "state") === "pending" && idOf(current) === id;
     if (!waits) return { ok: true, value: { kind, requestId: id } };
     if (kind === "friend-ended") return { ok: true, value: { kind: DECLINED, requestId: id } };
@@ -746,8 +755,8 @@ export function createFriendships({
     const record = held.value?.value;
     if (field(record, "state") !== "accepted" || !ofAttempt(record, id)) return { ok: true, value: false };
     const requests = requestsOf(record);
-    if (refTo(requests, id) !== undefined || (await endedMeanwhile(me, other, idOf(record))))
-      return { ok: true, value: true };
+    // One under the key of a request noted already is not accepted unasked, whoever's that is.
+    if (hasKey(requests, id) || (await endedMeanwhile(me, other, idOf(record)))) return { ok: true, value: true };
     const said = await handshake.accept(me, other, ref, now());
     // They stay friends by the earlier records, and it is carried over once the member has signed in again.
     if (!said.ok) return said.failure === "scope_missing" ? { ok: true, value: true } : said;
@@ -1226,7 +1235,7 @@ export function createFriendships({
     if (known) return;
     const held = await within(own.get(from, FRIEND, me), LOOK_PATIENCE_MS, UNREACHED);
     const record = held.ok ? held.value?.value : undefined;
-    const named = isEndOf(ending, record) || (id !== undefined && refTo(requestsOf(record), id) !== undefined);
+    const named = isEndOf(ending, record) || hasKey(requestsOf(record), id);
     if (held.ok && !(field(record, "state") === "accepted" && named)) return;
     // Unread, a record without an id is known by its date alone: what they made after `ending` is another one.
     const unread = id === undefined ? undefined : { at, id };
@@ -1308,7 +1317,7 @@ export function createFriendships({
         });
       // Of two requests that crossed they may have refused one while the member accepted the other. The no holds for both,
       // so that yes is taken back through the journal: by it they would become friends on their side alone.
-      const yes = requestsOf(current).some((ref) => askedBy(ref, from) && refTo(refs, keyOf(ref)) === undefined);
+      const yes = requestsOf(current).some((ref) => askedBy(ref, from) && !isAmong(refs, ref));
       if (kind === "friend-ended" && refs.length > 0 && field(current, "state") === "accepted" && yes) {
         const over = await endFriend(me, from, current);
         return over.ok ? { ok: true, value: true } : over;
@@ -1334,7 +1343,7 @@ export function createFriendships({
     if (blocked.value) return { ok: true, value: false };
     // Read again on each visit. Whoever is missing from the list is put back by `mendFriends`, which looks for a no first.
     const noted = requestsOf(current);
-    const known = refs.every((ref) => refTo(noted, keyOf(ref)) !== undefined);
+    const known = refs.every((ref) => isAmong(noted, ref));
     if (field(current, "state") === "accepted" && known) return { ok: true, value: true };
     // Either may have said no since with another app: whatever told of this yes, a notice or their own record, may be older.
     // The member's own no lies in the other inbox. While one of the two cannot be read, nobody is let in.

@@ -131,11 +131,12 @@ in the other person's space.
 To be decided with this record, before the lexicons are published. Each has our recommendation.
 
 1. **Two requests that crossed under the same key.** A response has its request's key, and one person's responses to both
-   requests lie in the same place. Keys are made from the time, so two alike are very unlikely, but another app may choose
-   one. The second response then finds the place taken. An acceptance is not written, so nobody is let in (unset reads the
+   requests lie in the same place. Keys are made from the time, so two alike are very unlikely, but whoever was asked can read the key
+   and choose the same one. The second response then finds the place taken. An acceptance is not written, so nobody is let in (unset reads the
    response that is there with the asker's sign-in, and waits while it cannot); a refusal is
-   written over the other. _Recommendation:_ keep the request's key, and make it a rule that readers compare the address
-   and not only the key, as unset does. A key made from the address would rule it out, but a person looking at the records
+   written over the other, also over a refusal of the first. _Recommendation:_ keep the request's key, and make two rules, as
+   unset does: readers compare the address and not only the key, and a response about the other request of the same key means
+   that it is not known what was said to this one, so nobody is let in by it. A key made from the address would rule it out, but a person looking at the records
    could no longer see which belong together.
 2. **How long a refusal is kept.** The other person may be away for months, and a refusal they never read is a friendship
    that goes on for them. _Recommendation:_ no time limit: it stays until its writer deletes their account. It is one
