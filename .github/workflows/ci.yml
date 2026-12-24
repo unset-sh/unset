@@ -39,6 +39,8 @@ jobs:
       any: ${{ steps.affected.outputs.any }}
       # Whether this is a pull request that has to run the Docker stack tests (stack-tests).
       stack: ${{ steps.affected.outputs.stack }}
+      # Whether this is a pull request that has to run the browser journeys through web and the API (web-and-api).
+      journeys: ${{ steps.affected.outputs.journeys }}
     steps:
       # pull_request checks out the merge commit, merge_group the queue entry's commit
       # (actions/checkout v7.0.1). fetch-depth 0 keeps the base commit, which the default depth of 1 does not.
@@ -188,7 +190,16 @@ jobs:
           FOLDERS: ${{ matrix.folders }}
         run: bash .github/scripts/stack-tests.sh "$FOLDERS"
 
-  # The same tests on a staging push, with the API image image-staging-api.yml published for this commit. Not in `ci`'s
+  # Web and the API together in a browser, for a pull request that changes either or a service they run on. A staging push
+  # runs them in full-stack.yml.
+  web-and-api:
+    needs: changes
+    if: needs.changes.outputs.journeys == 'true'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/web-and-api.yml
+
+  # The same tests as stack-tests on a staging push, with the API image image-staging-api.yml published for this commit. Not in `ci`'s
   # needs, so `ci` does not wait for it. Deploy to Staging needs this whole run to pass.
   health-stack:
     if: github.event_name == 'push' && github.ref == 'refs/heads/staging'
@@ -232,7 +243,7 @@ jobs:
 
   ci:
     name: ci
-    needs: [changes, root, scan, traefik, workspaces, stack-tests]
+    needs: [changes, root, scan, traefik, workspaces, stack-tests, web-and-api]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -261,4 +272,6 @@ jobs:
           WORKSPACES_AFFECTED: ${{ needs.changes.outputs.any }}
           STACK: ${{ needs.stack-tests.result }}
           STACK_AFFECTED: ${{ needs.changes.outputs.stack }}
+          JOURNEYS: ${{ needs.web-and-api.result }}
+          JOURNEYS_AFFECTED: ${{ needs.changes.outputs.journeys }}
         run: bun scripts/affected-workspaces.ts --gate

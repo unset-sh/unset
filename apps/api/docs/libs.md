@@ -521,6 +521,10 @@ takes its turn once however often the library asks. An `exclusive` scope's lease
 deletion holds an `exclusive` scope too, until its user is gone (`libs/auth/accounts.ts`), and stops before its next step
 when `lost` says the turn went ([decision 0026](../../../docs/decisions/0026-long-work-holds-a-lease.md)).
 
+A process that is killed keeps the account's turn for at most 15 seconds, the length of a lease, as nobody renews it.
+Whoever needs the turn meanwhile waits 10 seconds and then hears "try again" (503), which a page shows with a link to
+do so; the next try gets it.
+
 **The reads of one view of a page take one turn** (`atproto/oauth/view-session.ts`, `atproto/pds/view-reads.ts`): the one
 their session is restored under. Each read then uses the credentials that turn brought, once it has asked Postgres that
 their version is still the one stored. A sign-out, an erasure, a renewal or a sign-in elsewhere changes or
