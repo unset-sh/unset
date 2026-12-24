@@ -34,6 +34,7 @@ const GRAPH = {
   requests_closed: "graph.requests_closed",
   blocked: "graph.blocked",
   chosen_full: "graph.chosen_full",
+  already_friends: "graph.already_friends",
   new_member_limit: "graph.new_member_limit",
   trust_unavailable: "graph.unavailable",
   not_found: "http.not_found",

@@ -103,6 +103,7 @@ export const ERROR_CODES = {
   "graph.requests_closed": { status: 403, public: true },
   "graph.new_member_limit": { status: 429, public: true },
   "graph.chosen_full": { status: 409, public: true },
+  "graph.already_friends": { status: 409, public: true },
   "graph.unavailable": { status: 503, public: true },
   // Bookmarks: pages, communities and cards a member saved.
   "bookmarks.full": { status: 409, public: true },

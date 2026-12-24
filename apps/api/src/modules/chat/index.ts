@@ -71,6 +71,7 @@ const FAILURE_STATUS = {
   requests_closed: 403,
   inbox_missing: 409,
   chosen_full: 409,
+  already_friends: 409,
   failed: 502,
   busy: 503,
   pds_unreachable: 503,

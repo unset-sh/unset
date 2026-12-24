@@ -22,6 +22,7 @@ import {
   besides,
   followEndedBy,
   friendEndedBy,
+  friendStands,
   isAnswered,
   madeElsewhere,
   madeSince,
@@ -935,6 +936,31 @@ export function createFriendships({
     return applied.ok ? DONE : applied;
   }
 
+  /** Whether the two are friends by `me`'s own records. A yes of `me`'s still under way is `graph.ts`'s to take back. */
+  async function befriended(me: Did, other: Did): Promise<Outcome<boolean>> {
+    const held = await own.get(me, FRIEND, other);
+    if (!held.ok) return fail(held.failure);
+    // A no settles nothing, so what an earlier end still waits for counts.
+    const over = await endings.between(me, other);
+    return { ok: true, value: friendStands(over, me, other, held.value?.value) };
+  }
+
+  /** Takes a request `other` left for one that `me`'s friendship with them has answered, so it is not there again after. */
+  async function settleRequest(me: Did, other: Did, request: unknown): Promise<Outcome> {
+    const at = now();
+    const kept = await own.put(me, ANSWER, `friend:${other}`, {
+      $type: ANSWER,
+      subject: other,
+      kind: "friend",
+      answer: "approved",
+      createdAt: at,
+      ...version(nameOf(request)),
+    });
+    if (!kept.ok) return fail(kept.failure);
+    await untell(me, other, requestEvent(me, other, idOf(request)), at);
+    return OK;
+  }
+
   /**
    * Answers a friend request the member received. `sync` first brings their records up to date from the inbox. Answered,
    * the request is no longer waiting, so its pointer goes too; a new request from them is announced again.
@@ -951,6 +977,12 @@ export function createFriendships({
     if (!blocked.ok) return fail(blocked.failure);
     if (blocked.value) return fail("blocked");
     const synced = await sync(me, other);
+    if (!approved) {
+      // Their yes to the member's own request may have come after the page was drawn: a no is to a request, and ends no
+      // friendship. It is said even when their server is away, and the member's own records are not.
+      const friends = await befriended(me, other);
+      if (friends.ok && friends.value) return fail("already_friends");
+    }
     if (!synced.ok) return synced;
     // Before it is read: a request that comes later is not the one answered.
     const answeredAt = now();
@@ -1128,6 +1160,13 @@ export function createFriendships({
       // Before the member's own record says so, as a refusal is applied only once.
       if (refs.length > 0 && requestId !== undefined && field(current, "state") !== "ended")
         await endTheirs(from, me, requestId, at);
+      // Of two requests that crossed they may have refused one while the member accepted the other. The no holds for both,
+      // so that yes is taken back through the journal: by it they would become friends on their side alone.
+      const yes = requestsOf(current).some((ref) => askedBy(ref, from) && refTo(refs, keyOf(ref)) === undefined);
+      if (kind === "friend-ended" && refs.length > 0 && field(current, "state") === "accepted" && yes) {
+        const over = await endFriend(me, from, current);
+        return over.ok ? { ok: true, value: true } : over;
+      }
       const ended = await own.put(me, FRIEND, from, {
         $type: FRIEND,
         subject: from,
@@ -1205,6 +1244,7 @@ export function createFriendships({
     carryOver,
     sendRequest,
     approving,
+    settleRequest,
   };
 }
 

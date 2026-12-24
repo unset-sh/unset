@@ -94,6 +94,16 @@ test("a no that the member's data server has not heard of says so", () => {
   expect(statusOf(container)).toHaveTextContent("We're still telling your data server.");
 });
 
+test("a no to a friend says they are friends already, and leads to ending that", () => {
+  const form = { answered: { did: DID, approved: false, friends: true } };
+  const { container } = render(Page, { props: { data, form } as unknown as Props });
+  expect(statusOf(container)).toHaveTextContent("You are friends already");
+  expect(statusOf(container)).not.toHaveTextContent("Request declined");
+  const end = screen.getByRole("link", { name: "End the friendship" });
+  expect(end.getAttribute("href")).toMatch(/^\/@.+\?confirm=unfriend$/);
+  expect(screen.queryByRole("button", { name: "Decline" })).not.toBeInTheDocument();
+});
+
 test("a failed answer is shown once, beside the request", () => {
   const form = {
     error: "The service is unavailable.",
