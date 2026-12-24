@@ -242,6 +242,20 @@ test("a card deleted since is not shown from a server that is at an earlier stat
   expect(await visitorSees()).toEqual(["public", 1]);
 }, 30_000);
 
+test("a card or page the index has nothing of is not shown from a server that is behind the account's last delete", async () => {
+  // Another app deletes the card and leaves it on the page. The index keeps the revision, and no row of the card.
+  await send(GONE, { rev: NEXT, again: false, deleted: true });
+  expect(await rows()).toBe("");
+  [has, page, listed, revision] = [{ [GONE]: CID }, OTHER, listing(GONE), NOW];
+  expect(await visitorSees()).toBe("unavailable");
+  const { apply } = await createIndexWriter(indexer, { quietMs: 0 }).takeTurn(async () => true);
+  const write = { action: "create", cid: OTHER, value: listing(GONE) } as const;
+  await apply({ id: 1, type: "record", did: ADA, collection: PAGE_COLLECTION, rkey: "self", rev: LAST, write });
+  expect(await visitorSees()).toEqual(["public", 0]);
+  revision = LAST;
+  expect(await visitorSees()).toEqual(["public", 1]);
+}, 30_000);
+
 test("a page and a card the index never had stay closed by a finished change, from a server that is behind it", async () => {
   const finished = (card: string): Narrowing => ({
     card,
