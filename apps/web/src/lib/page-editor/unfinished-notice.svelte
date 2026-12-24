@@ -14,7 +14,7 @@
   import { levelName, PRIVACY_NAMES } from "./card-actions.ts";
   import { setPrivacy } from "./card-privacy.ts";
   import type { Draft } from "./drafts.ts";
-  import { PICTURES_PUBLIC, type PicturesStay, picturesStayText } from "./pictures-public.ts";
+  import { type PicturesLeft, PICTURES_PUBLIC, type PicturesStay, picturesStayText } from "./pictures-public.ts";
   import { CARD_MOVING, notOnlyYet } from "./still-moving.ts";
 
   let {
@@ -25,6 +25,7 @@
     owner,
     member,
     announce,
+    onleft,
     ondelete,
   }: {
     drafts: readonly Draft[];
@@ -38,6 +39,8 @@
     /** Whom the editor was opened by. */
     member: string | null;
     announce: (message: string) => unknown;
+    /** Keeps what a card's change left public. */
+    onleft: (answer: PicturesLeft) => unknown;
     /** Deletes the card with the next save. */
     ondelete: (draft: Draft) => unknown;
   } = $props();
@@ -58,7 +61,7 @@
 
   async function keep(draft: Draft, cid: string) {
     busy = true;
-    const done = await setPrivacy(member, draft, levelOf(draft), cardName(draft.card.kind), announce, cid);
+    const done = await setPrivacy(member, draft, levelOf(draft), cardName(draft.card.kind), announce, onleft, cid);
     if (done) await refreshAll();
     busy = false;
   }

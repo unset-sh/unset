@@ -26,11 +26,14 @@ let asked: { url: string; form: Record<string, unknown> }[] = [];
 const saved = () => Response.json({ cid: "bafykept", visibility: "friends" });
 let answer = saved;
 let said: string[] = [];
+/** What the editor was given to keep of pictures left public. */
+let left: object[] = [];
 let deleted: string[] = [];
 
 beforeEach(() => {
   asked = [];
   said = [];
+  left = [];
   deleted = [];
   answer = saved;
   vi.stubGlobal("fetch", async (url: string, init: { body: FormData }) => {
@@ -55,6 +58,7 @@ const show = (
       owner: OWNER,
       member: OWNER,
       announce: (message: string) => said.push(message),
+      onleft: (answer: object) => left.push(answer),
       ondelete: (draft: Draft) => deleted.push(draft.rkey),
     },
   });
@@ -223,4 +227,5 @@ test("a card made private whose picture stays public says so at once", async () 
       `Text card: set to only me. Saved. ${PICTURES_STAY} To take them away, delete them with that app.`,
     ]),
   );
+  expect(left).toMatchObject([{ picturesStay: "unlisted" }]);
 });

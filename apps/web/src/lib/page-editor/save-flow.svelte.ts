@@ -343,6 +343,7 @@ export class SaveFlow {
         await update({ reset: false, navigate: false });
         // A read that failed leaves the cards as they were, and settles nothing.
         const read = this.#view().data.cards !== before;
+        if (!read) board.keepPicturesLeft(this.#view().form?.save ?? {});
         // The server's own failure without a word on what was written: the store may still have taken the save.
         if (result.type === "failure" && result.status >= 500 && !this.#view().form?.save) {
           this.#unanswered = [...this.#unanswered, sent];

@@ -15,11 +15,14 @@ const TO_DELETE = {
 export const picturesStayText = (where: PicturesStay): string =>
   `Some pictures that another app added to your account stay public. They are larger than unset can move, or in a form it can't read, so anyone can still open them outside unset, though unset finds no public card that shows them. ${TO_DELETE[where]}`;
 
-/** Both, as an answer about the member's cards has them; empty when every picture without a public card is private. */
-export const picturesLeft = (answer: {
+/** What an answer about the member's cards says of pictures left public. */
+export type PicturesLeft = {
   readonly picturesPublic?: boolean;
   readonly picturesStay?: PicturesStay | undefined;
-}): string =>
+};
+
+/** Both, in words; empty when every picture without a public card is private. */
+export const picturesLeft = (answer: PicturesLeft): string =>
   [
     answer.picturesPublic === true ? PICTURES_PUBLIC : "",
     answer.picturesStay === undefined ? "" : picturesStayText(answer.picturesStay),

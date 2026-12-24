@@ -102,7 +102,8 @@
               level: draft.visibility ?? null,
               page: data.pageLevel,
               disabled: flow.changed.some((entry) => entry.id === draft.id),
-              onprivacy: (level: CardPrivacy | null) => void setPrivacy(member, draft, level, name, board.announce),
+              onprivacy: (level: CardPrivacy | null) =>
+                void setPrivacy(member, draft, level, name, board.announce, board.keepPicturesLeft),
             },
           }),
       // Only a text card has words to open as Markdown.

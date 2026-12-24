@@ -42,6 +42,7 @@ const dataNow = () => ({
   publicCards: [],
   noPage,
   pageGone,
+  ...left,
   asPublic: false,
   previewAs: null,
   restricted: false,
@@ -59,6 +60,8 @@ let noPage: boolean;
 /** Whether the page was deleted elsewhere: it takes no card. */
 let pageGone: boolean;
 let firstPages: boolean[];
+/** Pictures left public, as the store says it to each save and each read of the page. */
+let left: { picturesPublic?: true; picturesStay?: "listed" };
 let version: number;
 /**
  * What becomes of the next saves, in order: answered (the default); written with the answer lost; written once the
@@ -127,6 +130,7 @@ beforeEach(() => {
   noPage = true;
   pageGone = false;
   firstPages = [];
+  left = {};
   version = 1;
   fates = [];
   readable = true;
@@ -151,7 +155,7 @@ beforeEach(() => {
       return { result: { type: "error" }, update: () => Promise.resolve() };
     const conflicts = entries.map(({ rkey }, index) => ({ rkey, index }));
     const save = fate === "answer" ? written : { saved: [], deleted: [], conflicts, refused: [] };
-    const answer = { error: null, save: { unsaved: [], ...save } };
+    const answer = { error: null, save: { unsaved: [], ...save, ...left } };
     return {
       result: { type: "success" },
       update: () =>
@@ -780,3 +784,26 @@ test("while the page is missing the card says where to choose who sees it, and i
   await screen.findByText("Saved");
   expect(cards()).toEqual(["Clay"]);
 });
+
+test.each([
+  ["cannot make private", { picturesStay: "listed" }, "Some pictures stay public"],
+  ["still has to make private", { picturesPublic: true }, "Some pictures are still public"],
+] as const)(
+  "a deleted card's picture that unset %s is told of though the page cannot be read again, until it can",
+  async (_what, said, title) => {
+    await addSkills("Clay");
+    await pressSave();
+    await screen.findByText("Saved");
+    [left, readable] = [said, false];
+    await removeCard();
+    await pressSave();
+    expect(cards()).toEqual([]);
+    expect(await screen.findByText(title)).toBeVisible();
+    // Read again and failing still, the page says no more than before.
+    await view.rerender({ data: { ...dataNow(), cards: null } } as never);
+    expect(screen.getByText(title)).toBeVisible();
+    [left, readable] = [{}, true];
+    await view.rerender({ data: dataNow() } as never);
+    expect(screen.queryByText(title)).toBeNull();
+  },
+);
