@@ -42,7 +42,12 @@ source=$tree/deploy/environments/k3s-staging
 # The rendered environment: the commit's app/ with this deployment's image digests and ids, and its edge/.
 # It stays in this run's own folder, so another run cannot change what this one applies.
 render() {
-  local outside
+  local outside paused=null
+  # Whether the backups are paused is said here and in no manifest. During a restore they stay so: restore.sh paused them,
+  # and an apply without the field would start one whose field an earlier deployment set. Otherwise nothing is said, so one
+  # that a person paused stays paused, and an earlier commit that says `true` is no conflict
+  # (https://kubernetes.io/docs/reference/using-api/server-side-apply/#field-management).
+  if [[ ${restore_step:-none} != none ]]; then paused=true; fi
   read_kept
   # Whether mail goes to the outside too (secrets.sh, mail/).
   outside=$(k get secret mail-relay --ignore-not-found -o name) || { echo "Could not read whether mail goes out; stopped" >&2; exit 1; }
@@ -68,6 +73,8 @@ render() {
     if [[ -n $(id PG_DATABASE) ]]; then
       echo "  - { name: postgres-client, behavior: merge, literals: [PG_DATABASE=$(id PG_DATABASE)] }"
     fi
+    echo "patches:"
+    echo "  - { target: { kind: CronJob, name: backup-.* }, patch: \"{apiVersion: batch/v1, kind: CronJob, metadata: {name: any}, spec: {suspend: $paused}}\" }"
     echo "images:"
     for name in $release_images; do
       echo "  - { name: unset/$name, newName: localhost:30500/unset/$name, digest: \"$(release_digest "$commit" "$name")\" }"

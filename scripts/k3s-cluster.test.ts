@@ -36,7 +36,7 @@ const KUBECTL = `#!/usr/bin/env bash
 printf '%s \\n' "\${*//$'\\n'/ }" >> "$FAKE_LOG"
 case "$*" in
   *"get namespace kube-system"*) printf %s "$FAKE_UID" ;;
-  *"kustomize "*) for last; do :; done; [[ $last != */edge ]] || echo "unset.sh/phase: open"; [[ $last == */edge ]] || sed -nE 's/.*newName: ([^,]*), digest: "(.*)" .*/image: \\1@\\2/p' "$last/kustomization.yaml" | tee -a "$FAKE_LOG"; [[ $last == */edge ]] || grep -E "PG_DATABASE|PLUGIN_PACKAGES|components" "$last/kustomization.yaml" >> "$FAKE_LOG"; [[ $last == */edge ]] || grep -hE "member-locks|plugin-source|unset.sh/schema|phase: app" "$last/../../../../services/unset/kubernetes.yaml" || true ;;
+  *"kustomize "*) for last; do :; done; [[ $last != */edge ]] || echo "unset.sh/phase: open"; [[ $last == */edge ]] || sed -nE 's/.*newName: ([^,]*), digest: "(.*)" .*/image: \\1@\\2/p' "$last/kustomization.yaml" | tee -a "$FAKE_LOG"; [[ $last == */edge ]] || grep -E "PG_DATABASE|PLUGIN_PACKAGES|components|suspend" "$last/kustomization.yaml" >> "$FAKE_LOG"; [[ $last == */edge ]] || grep -hE "member-locks|plugin-source|unset.sh/schema|phase: app" "$last/../../../../services/unset/kubernetes.yaml" || true ;;
   *"get deployment/"*"spec.replicas"*) printf 2 ;;
   *"get deployment/api --ignore-not-found"*plugin-source*) [[ \${FAKE_PLUGINS:-} != unread ]] || exit 1; printf %s "\${FAKE_PLUGINS:-}" ;;
   *"get deployment/api --ignore-not-found"*"sh/schema"*) [[ \${FAKE_SCHEMA:-} != unread ]] || exit 1; printf %s "\${FAKE_SCHEMA:-}" ;;
@@ -651,6 +651,24 @@ describe("while a restore is under way", () => {
     expect((await deploy({ FAKE_RESTORE: step })).err).not.toContain("a restore is under way");
     expect(applied().length).toBeGreaterThan(0);
     expect(applied().filter((call) => call.includes("phase=open"))).toEqual([]);
+  });
+
+  // restore.sh paused them by a patch. An apply that leaves the field out can start them all the same, and one that says
+  // `false` is refused: https://kubernetes.io/docs/reference/using-api/server-side-apply/#conflicts
+  test.each(["switched", "back"])("at %j what is applied keeps every backup paused", async (step) => {
+    expect((await deploy({ FAKE_RESTORE: step })).code).toBe(0);
+    const said = calls()
+      .slice(0, at("phase=app "))
+      .filter((call) => call.includes("suspend"));
+    expect(said.at(-1)).toContain("name: backup-.* }");
+    expect(said.at(-1)).toContain("suspend: true");
+  });
+
+  test("and without one no commit pauses a backup, nor does it start one that a person paused", async () => {
+    expect((await deploy({})).code).toBe(0);
+    const said = calls().filter((call) => call.includes("suspend"));
+    expect(said.at(-1)).toContain("suspend: null");
+    expect(said.filter((call) => !call.includes("suspend: null"))).toEqual([]);
   });
 
   test("nor while another deployment runs, whose lock stays", async () => {
