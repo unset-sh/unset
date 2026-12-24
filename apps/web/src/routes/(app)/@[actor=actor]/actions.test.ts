@@ -122,7 +122,7 @@ describe("the viewer's bookmarks of someone's page", () => {
 
   beforeEach(() => {
     bookmarks.mockReset();
-    relationship.mockResolvedValue({ ok: false });
+    relationship.mockResolvedValue({ ok: true, blocked: false, muted: false, follow: "none", friend: "none" });
     page(CARDS);
   });
 

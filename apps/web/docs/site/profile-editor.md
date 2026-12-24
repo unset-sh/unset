@@ -27,6 +27,8 @@ pressed, stops it, and **View as**. A visitor's header has their follow, friends
 there instead. Brand's profile header recipe lays the row out. While editing, the header shows your page's public
 address (`/@your-handle`, with a button that copies it).
 
+The follow and the blocks of a signed-in visitor are read from their own data server. When it does not answer within 8 seconds, unset cannot tell whether they blocked the page's owner. The page then says so, sends no cards and leaves out every action that depends on it; sharing and reporting stay. Visitors who are signed out are not affected.
+
 - Your avatar opens the About panel. In edit mode it has **Change picture**, which makes a picture of yours your
   avatar in every frame, round or square, and **Use generated avatar** to go back. Settings › Profile has the same.
 - Each saved card's menu has **Who sees this**: Same as page, Everyone, Followers, Friends, Close friends, or Only me. A card cannot reach a wider audience than its page. If unset cannot read your page's audience, the editor says so, and the menu offers only Same as page and Only me until you reload. Save a card's other changes before changing its audience.
