@@ -339,7 +339,7 @@ describe("script output", () => {
 
   test("a change outside every workspace runs none, and says so", async () => {
     const result = await run([], "docs/testing.md\n");
-    expect(result.stdout).toBe("matrix=[]\nany=false\n");
+    expect(result.stdout).toBe("matrix=[]\nany=false\nstack=false\n");
   });
 
   test("a bun.lock change, the CI entries, the shared job scripts and --all run every workspace", async () => {
@@ -349,6 +349,29 @@ describe("script output", () => {
     expect(ids((await run([], "scripts/coverage-floor.ts\n")).stdout)).toEqual(every);
     expect(ids((await run([], "scripts/ci-workspaces.ts\n")).stdout)).toEqual(every);
     expect(ids((await run(["--all"], "")).stdout)).toEqual(every);
+  });
+
+  test.each([
+    "deploy/services/traefik/compose.yaml",
+    "deploy/test/edge/edge.test.ts",
+    "apps/api/Dockerfile",
+    "apps/image-worker/src/main.ts",
+    "packages/server-kit/src/load.ts",
+    "bun.lock",
+    ".github/workflows/ci.yml",
+  ])("%s runs the Docker stack tests", async (file) => {
+    expect((await run([], `${file}\n`)).stdout).toContain("\nstack=true\n");
+  });
+
+  test.each(["apps/web/src/app.css", "packages/brand/src/contract.json", "deployment.md"])(
+    "%s does not run the Docker stack tests",
+    async (file) => {
+      expect((await run([], `${file}\n`)).stdout).toContain("\nstack=false\n");
+    },
+  );
+
+  test("a push runs the Docker stack tests", async () => {
+    expect((await run(["--all"], "")).stdout).toContain("\nstack=true\n");
   });
 
   test("each row carries ci-check.yml's inputs, with an empty image for a service the workspace does not start", async () => {
@@ -398,6 +421,8 @@ describe("the ci gate", () => {
       TRAEFIK: "success",
       WORKSPACES: "success",
       WORKSPACES_AFFECTED: "true",
+      STACK: "success",
+      STACK_AFFECTED: "true",
     };
     const passed = await run(["--gate"], "", inheritedEnv(values));
     expect(passed.code).toBe(0);
@@ -418,6 +443,15 @@ describe("the ci gate", () => {
     const plugin = await run(["--gate"], "", inheritedEnv({ ...values, TRAEFIK: "failure" }));
     expect(plugin.code).toBe(1);
     expect(plugin.stderr).toContain("traefik failure");
+    const stack = await run(["--gate"], "", inheritedEnv({ ...values, STACK: "skipped" }));
+    expect(stack.code).toBe(1);
+    expect(stack.stderr).toContain("health-stack skipped");
+    const unselected = await run(
+      ["--gate"],
+      "",
+      inheritedEnv({ ...values, STACK: "skipped", STACK_AFFECTED: "false" }),
+    );
+    expect(unselected.code).toBe(0);
   });
 });
 
@@ -469,10 +503,37 @@ describe("ci.yml", () => {
     for (const input of ["command", "timeout-minutes", "postgres-image", "valkey-image"]) {
       expect(workspaces).toContain(`${input}: \${{ matrix['${input}'] }}`);
     }
-    for (const key of ["CHANGES", "ROOT", "SCAN", "TRAEFIK", "WORKSPACES", "WORKSPACES_AFFECTED"]) {
+    for (const key of [
+      "CHANGES",
+      "ROOT",
+      "SCAN",
+      "TRAEFIK",
+      "WORKSPACES",
+      "WORKSPACES_AFFECTED",
+      "STACK",
+      "STACK_AFFECTED",
+    ]) {
       expect(jobBlock(yml, "ci")).toContain(`${key}:`);
     }
     for (const workspace of loadWorkspaces(repo)) expect(yml).not.toContain(`\n  ${workspace.id}:\n`);
+  });
+
+  test("the Docker stack tests read only, and take the published image on a staging push alone", () => {
+    type Step = { name?: string; if?: string; run?: string; env?: Record<string, string> };
+    type Job = { if: string; needs: string[]; permissions: Record<string, string>; steps: Step[] };
+    const { jobs } = Bun.YAML.parse(yml) as { jobs: Record<string, Job> };
+    const job = jobs["health-stack"];
+    expect(job?.if).toBe("needs.changes.outputs.stack == 'true'");
+    expect(new Set(Object.values(job?.permissions ?? {}))).toEqual(new Set(["read"]));
+    const pushed = "github.event_name == 'push' && github.ref == 'refs/heads/staging'";
+    const step = (word: string) => job?.steps.find(({ run }) => run?.includes(word));
+    expect(step("staging-published-images.sh")?.if).toBe(pushed);
+    expect(step("docker build")?.if).toBe(`!(${pushed})`);
+    expect(job?.steps.filter(({ env }) => env?.["GH_TOKEN"] !== undefined)).toEqual([
+      step("staging-published-images.sh") as Step,
+    ]);
+    expect(step("bun test ./deploy/test")?.env).toEqual({ HEALTH_STACK: "1" });
+    expect(jobs["ci"]?.needs).toContain("health-stack");
   });
 
   test("runs every Go module's tests, offline, in a Go image pinned by digest", () => {

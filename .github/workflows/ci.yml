@@ -37,6 +37,8 @@ jobs:
       # The affected workspaces' rows of .github/ci-workspaces.json, as ci-check.yml inputs, and whether there are any.
       matrix: ${{ steps.affected.outputs.matrix }}
       any: ${{ steps.affected.outputs.any }}
+      # Whether the change reaches the Docker stack tests (health-stack).
+      stack: ${{ steps.affected.outputs.stack }}
     steps:
       # pull_request checks out the merge commit, merge_group the queue entry's commit
       # (actions/checkout v7.0.1). fetch-depth 0 keeps the base commit, which the default depth of 1 does not.
@@ -148,12 +150,13 @@ jobs:
       postgres-image: ${{ matrix['postgres-image'] }}
       valkey-image: ${{ matrix['valkey-image'] }}
 
-  # A staging push only: runs the indexer from the API image image-staging-api.yml pushed for this
-  # commit until its health check turns unhealthy (deploy/test/health), then staging's PDS and Tap closed off
-  # (deploy/test/atproto) and Traefik in front of the PDS (deploy/test/edge); about 20 minutes. Not in `ci`'s needs, so it
-  # never gates a merge. Deploy to Staging needs this whole run to pass.
+  # Every test in deploy/test: the indexer until its health check turns unhealthy, staging's PDS and Tap closed off,
+  # Traefik in front of the PDS, and uploads through the image worker; over 20 minutes. It runs when a change reaches
+  # deploy/, the API or the image worker (scripts/affected-workspaces.ts), and on every push. A staging push tests the API
+  # image image-staging-api.yml published for the commit. No other commit has one, so there the job builds it.
   health-stack:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/staging'
+    needs: changes
+    if: needs.changes.outputs.stack == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:
@@ -161,6 +164,8 @@ jobs:
       actions: read # find the image run of this commit
       packages: read # pull its image
       attestations: read # and check where it was built
+    env:
+      HEALTH_API_IMAGE: unset-health-api:tested
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -176,20 +181,32 @@ jobs:
         run: test "$(bun --version)" = "$(cat "$BUN_VERSION_FILE")"
       - run: bun install --frozen-lockfile --ignore-scripts
       - name: Fetch the API image published for this commit
+        if: github.event_name == 'push' && github.ref == 'refs/heads/staging'
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           ACTOR: ${{ github.actor }}
-        run: bash .github/scripts/staging-published-images.sh "$GITHUB_SHA" api=unset-health-api:published
-      - name: Health checks
+        run: bash .github/scripts/staging-published-images.sh "$GITHUB_SHA" "api=$HEALTH_API_IMAGE"
+      - name: Build the API image from the checkout
+        if: "!(github.event_name == 'push' && github.ref == 'refs/heads/staging')"
+        run: docker build --tag "$HEALTH_API_IMAGE" --file apps/api/Dockerfile .
+      - name: Docker stack tests, each file run and no test skipped
+        shell: bash # -o pipefail, so the tests' own failure is not lost behind tee
         env:
           HEALTH_STACK: "1"
-          HEALTH_API_IMAGE: unset-health-api:published
-        run: bun test ./deploy/test --timeout 900000
+        run: |
+          bun test ./deploy/test --timeout 900000 2>&1 | tee "$RUNNER_TEMP/stack.log"
+          files="$(find deploy/test -name '*.test.ts' | wc -l)"
+          grep -qE "Ran [0-9]+ tests across $files files" "$RUNNER_TEMP/stack.log" ||
+            { echo "::error::Not every one of the $files test files in deploy/test ran."; exit 1; }
+          if grep -E '^ *[0-9]+ (skip|todo)$|^\((skip|todo)\)' "$RUNNER_TEMP/stack.log"; then
+            echo "::error::A test in deploy/test was skipped."
+            exit 1
+          fi
 
   ci:
     name: ci
-    needs: [changes, root, scan, traefik, workspaces]
+    needs: [changes, root, scan, traefik, workspaces, health-stack]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -216,4 +233,6 @@ jobs:
           TRAEFIK: ${{ needs.traefik.result }}
           WORKSPACES: ${{ needs.workspaces.result }}
           WORKSPACES_AFFECTED: ${{ needs.changes.outputs.any }}
+          STACK: ${{ needs.health-stack.result }}
+          STACK_AFFECTED: ${{ needs.changes.outputs.stack }}
         run: bun scripts/affected-workspaces.ts --gate
