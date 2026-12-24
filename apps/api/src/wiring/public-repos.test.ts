@@ -51,7 +51,7 @@ test("a page is read, and one nested too deep is unread", async () => {
   const { page } = worker();
   const held = { uri: `at://${DID}/sh.unset.actor.page/self`, cid: CID, value: PAGE };
   answers(200, held, FLAT);
-  expect(await page()).toEqual({ ok: true, value: PAGE });
+  expect(await page()).toEqual({ ok: true, value: PAGE, cid: CID });
   answers(200, held, DEEP);
   expect(await page()).toEqual(unread);
 });

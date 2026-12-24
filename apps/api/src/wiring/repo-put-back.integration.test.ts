@@ -19,8 +19,9 @@ import type { Pool } from "../libs/postgres/pool.ts";
 import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
 import { type CardMoves, setCardVisibility } from "../modules/page/card-visibility.ts";
 import { tryPage } from "../modules/page/page-job.ts";
-import type { DocumentWrite } from "../shared/documents/page-commit.ts";
-import { BEHIND } from "../shared/documents/narrowing.ts";
+import { type DocumentWrite, IMAGE_COLLECTION } from "../shared/documents/page-commit.ts";
+import { holdPicture } from "../modules/page/picture-deletion.ts";
+import { BEHIND, pictureRow } from "../shared/documents/narrowing.ts";
 import { CARD_COLLECTION } from "../shared/documents/public-page.ts";
 import { PAGE_COLLECTION, type Visibility } from "../shared/documents/visibility.ts";
 import { createLogger } from "../shared/log/index.ts";
@@ -273,6 +274,12 @@ async function member() {
       const read = await profiles.read(did);
       if (!read.ok) return read.reason;
       return [read.visibility, ...read.cards.map((each) => ("text" in each ? each.text : each.kind))];
+    },
+    /** The keys of the library pictures a visitor is given in the cards. */
+    pictures: async () => {
+      const read = await profiles.read(did);
+      if (!read.ok) return read.reason;
+      return [...new Set(JSON.stringify(read.cards).match(/3jzfcijpj3[a-z0-9]{3}/g))];
     },
     row,
     recorded: () => postgres.sql(database, `SELECT visibility FROM app.profile_level WHERE did = '${did}'`),
@@ -841,4 +848,102 @@ test("a process that stops as it asks leaves no change that another one would ca
   await alice.pass();
   expect(await alice.row()).toMatchObject({ state: "conflict", putBack: true });
   expect((await alice.raw.loadCard(alice.did, KEY)).ok).toBe(true);
+});
+
+const PICTURE = "3jzfcijpj3z2a";
+const KEPT = "3jzfcijpj3z2b";
+const FILE = "bafkreihdwdcefgh4dqkjv67uzcmw7ojee6xedzdetojuzjevtenxquvyku";
+const KEPT_FILE = "bafkreigh2akiscaildcqabsyg3dfr6chu3fgpregiymsck7e7aqa4s52zy";
+const picture = (file: string) => ({
+  $type: IMAGE_COLLECTION,
+  image: { $type: "blob", ref: { $link: file }, mimeType: "image/webp", size: 100 },
+  aspectRatio: { width: 1, height: 1 },
+  createdAt: NOW,
+});
+
+/** A member whose card shows two pictures of their library, and what puts their repo back to that. */
+async function withPictures() {
+  const alice = await member();
+  const use = async (key: string, file: string) => ({
+    image: { uri: `at://${alice.did}/${IMAGE_COLLECTION}/${key}`, cid: await recordCid(picture(file)) },
+    alt: "",
+  });
+  const shows = async (...pictures: readonly (readonly [string, string])[]) => ({
+    $type: CARD_COLLECTION,
+    content: {
+      $type: "sh.unset.card.pictures",
+      images: await Promise.all(pictures.map(([key, file]) => use(key, file))),
+    },
+  });
+  await alice.elsewhere(
+    { op: "create", collection: IMAGE_COLLECTION, rkey: PICTURE, record: picture(FILE) },
+    { op: "create", collection: IMAGE_COLLECTION, rkey: KEPT, record: picture(KEPT_FILE) },
+    { op: "update", collection: CARD_COLLECTION, rkey: KEY, record: await shows([PICTURE, FILE], [KEPT, KEPT_FILE]) },
+  );
+  await alice.reported(CARD_COLLECTION, KEY);
+  expect(await alice.pictures()).toEqual([PICTURE, KEPT]);
+  const back = pds.keep(alice.did);
+  await alice.inTurn(() => holdPicture(alice.cards.narrowings, alice.did, FILE, [PICTURE]));
+  await alice.pass();
+  await alice.reported(CARD_COLLECTION, KEY);
+  expect((await alice.row(pictureRow(FILE)))?.state).toBe("finished");
+  expect(await alice.pictures()).toEqual([KEPT]);
+  return { alice, back, shows };
+}
+
+test.each(["a comparison", "Tap, which read the repo afresh,", "nothing yet, as the index has lost the card,"])(
+  "a picture deleted here is not shown again in a card that was put back: found by %s",
+  async (found) => {
+    const { alice, back } = await withPictures();
+    back();
+    await alice.savesProfile();
+    if (found === "a comparison") await alice.compared();
+    else if (found.startsWith("Tap")) await alice.everything(false);
+    else await postgres.sql(database, `DELETE FROM appview.record WHERE did = '${alice.did}' AND rkey = '${KEY}'`);
+    expect(await alice.pictures()).toEqual([KEPT]);
+    await alice.pass();
+    expect(await alice.pictures()).toEqual([KEPT]);
+  },
+);
+
+test("another picture under the key of a deleted one is shown in a card seen as it was written", async () => {
+  const { alice, shows } = await withPictures();
+  const other = "bafkreifzjut3te7nhyekklss27nh3k72ysco7y32koao5eei66wof36n5e";
+  await alice.elsewhere(
+    { op: "create", collection: IMAGE_COLLECTION, rkey: PICTURE, record: picture(other) },
+    { op: "update", collection: CARD_COLLECTION, rkey: KEY, record: await shows([PICTURE, other], [KEPT, KEPT_FILE]) },
+  );
+  await alice.reported(CARD_COLLECTION, KEY);
+  expect(await alice.pictures()).toEqual([PICTURE, KEPT]);
+  // It is the same version for as long as nothing else is written, however often it is found again.
+  await alice.savesProfile();
+  await alice.everything(false);
+  await alice.compared();
+  expect(await alice.pictures()).toEqual([PICTURE, KEPT]);
+});
+
+test("a page nobody has confirmed does not say who saw the page before a repo was put back", async () => {
+  const alice = await member();
+  const back = pds.keep(alice.did);
+  await alice.elsewhere({ op: "update", collection: PAGE_COLLECTION, rkey: "self", record: alice.page("only-me") });
+  await alice.reported(PAGE_COLLECTION, "self");
+  await alice.pass();
+  expect(await alice.recorded()).toBe("owner-only");
+  // The index lost its rows with a deletion of the account at its host, which was taken back.
+  const last = await alice.rev();
+  await postgres.sql(
+    database,
+    `DELETE FROM appview.record WHERE did = '${alice.did}';
+     INSERT INTO appview.deletion (did, rev) VALUES ('${alice.did}', '${last}')
+       ON CONFLICT (did) DO UPDATE SET rev = EXCLUDED.rev`,
+  );
+  back();
+  await alice.everything(false);
+  await alice.pass();
+  expect(await alice.row(BEHIND)).toMatchObject({ level: "owner-only" });
+  await alice.savesProfile();
+  await alice.everything(false);
+  await alice.compared();
+  await alice.pass();
+  expect([(await alice.visitor())[0], await alice.recorded()]).toEqual(["owner-only", "owner-only"]);
 });

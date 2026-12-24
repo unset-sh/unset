@@ -40,15 +40,15 @@ export const BEHIND = "/behind";
 /**
  * The `card` of the deletion of a picture is this and the picture's file (its blob CID). Its `sourceCid` holds the keys
  * of the library records with that file, apart by spaces. Nobody else is shown one of them in a card. A key deleted for
- * certain has `@` and the public repo's revision from just before: only a card from then or earlier still means the
- * picture that is gone, and a later one may mean another put under the same key. One put there before the deletion was
+ * certain has `@` and the public repo's revision from just before: a card seen being written after it may mean another
+ * picture put under the same key, any other still means the one that is gone. One put there before the deletion was
  * over has its record's CID after a second `@`: a card that names that version means the new picture, whenever it is from.
  */
 const PICTURE = "/picture/";
 export const pictureRow = (file: string): string => `${PICTURE}${file}`;
 export const pictureFile = ({ card }: Narrowing): string | undefined =>
   card.startsWith(PICTURE) ? card.slice(PICTURE.length) : undefined;
-/** The last revision at which a key means the deleted picture, but for a card that names version `now`. */
+/** Up to which revision a key means the deleted picture for certain, but for a card that names version `now`. */
 export type PictureEnd = { readonly rev: string; readonly now?: string | undefined };
 /** The keys of a picture's deletion, each with its end; undefined for one that still holds in any card. */
 export type PictureKeys = ReadonlyMap<string, PictureEnd | undefined>;
@@ -185,7 +185,10 @@ export type Indexed = Had & { readonly cid: string };
 export type PublicKnown = {
   /** Null when nothing is. */
   readonly repo: RepoKnown | null;
-  /** The page's level by the index, else the one recorded for the decision; null when none was ever read. */
+  /**
+   * The page's level by the index, else the one recorded for the decision; null when none was ever read. A page nobody has
+   * confirmed does not count for more people than the one recorded.
+   */
   readonly level: Visibility | null;
   /** The confirmed page, under WHOLE_PAGE, and cards of the index, by record key. */
   readonly indexed: ReadonlyMap<string, Indexed>;

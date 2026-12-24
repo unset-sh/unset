@@ -20,7 +20,7 @@ import {
   WHOLE_PAGE,
 } from "../../shared/documents/narrowing.ts";
 import { CARD_COLLECTION } from "../../shared/documents/public-page.ts";
-import { MAIN_PAGE, PAGE_COLLECTION, type Visibility } from "../../shared/documents/visibility.ts";
+import { authzLevel, MAIN_PAGE, narrows, PAGE_COLLECTION, type Visibility } from "../../shared/documents/visibility.ts";
 import type { Did } from "../../shared/identity/index.ts";
 import type { Standing } from "../../shared/authz/public-page.ts";
 import { holdingAccounts, isErased } from "./access-ended.ts";
@@ -247,12 +247,15 @@ export function createPageNarrowings(pool: Pool): Narrowings &
         reached: string | null;
         level: string | null;
         page: object | null;
+        confirmed: boolean | null;
         indexed: Record<string, Indexed>;
       }>(sql`
         SELECT ${newestOf(did)} AS newest, ${reachedOf(did)} AS reached,
           (SELECT visibility FROM app.profile_level WHERE did = ${did} AND read_at > '-infinity') AS level,
           (SELECT value FROM appview.record
             WHERE did = ${did} AND collection = ${PAGE_COLLECTION} AND rkey = ${MAIN_PAGE}) AS page,
+          (SELECT NOT unconfirmed FROM appview.record
+            WHERE did = ${did} AND collection = ${PAGE_COLLECTION} AND rkey = ${MAIN_PAGE}) AS confirmed,
           (SELECT coalesce(jsonb_object_agg(CASE WHEN r.collection = ${PAGE_COLLECTION} THEN ${WHOLE_PAGE} ELSE r.rkey END,
                     jsonb_build_object('cid', r.cid, 'since', r.since_rev, 'live', r.seen_live)), '{}')
              FROM appview.record r WHERE r.did = ${did} AND NOT r.unconfirmed
@@ -260,7 +263,11 @@ export function createPageNarrowings(pool: Pool): Narrowings &
           ) AS indexed`);
       if (row === undefined) throw new Error("postgres: nothing known");
       const recorded = row.level === null ? null : levelOf(row.level);
-      const level = row.page === null ? recorded : readVisibility(row.page);
+      const page = row.page === null ? null : readVisibility(row.page);
+      // One that may be deleted since is not believed where it says more people than were last known to see it.
+      const doubted =
+        row.confirmed === false && recorded !== null && page !== null && narrows(authzLevel(page), recorded);
+      const level = page === null || doubted ? recorded : page;
       return {
         repo: row.newest === null ? null : { newest: row.newest, reached: row.reached },
         level,
