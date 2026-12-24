@@ -391,6 +391,26 @@ test("how much Tap still holds is counted, and left out when Tap does not say", 
   }
 });
 
+test("how long what waits has not become fewer is told by the one that reads alone, also when nobody asks", async () => {
+  tap.holdBack(4_000);
+  const first = await start({ countEveryMs: 50 });
+  const { reader } = first;
+  await until(() => reader.reading() && tap.open() === 1);
+  const second = await start({ waitMs: 60_000 });
+  await Bun.sleep(1_200);
+  expect(await reader.counts()).toMatchObject({ indexWaiting: 4_000, indexBehindS: 1 });
+  expect(await second.reader.counts()).toMatchObject({ indexReader: 0, indexBehindS: 0 });
+  // It shrank for a while between two questions, which is what counts.
+  tap.holdBack(3_000);
+  await Bun.sleep(300);
+  tap.holdBack(3_900);
+  expect(await reader.counts()).toMatchObject({ indexWaiting: 3_900, indexBehindS: 0 });
+  // The next one counts from when its turn began, not from when it began to wait for it.
+  await first.stop();
+  await until(() => second.reader.reading());
+  expect(await second.reader.counts()).toMatchObject({ indexWaiting: 3_900, indexBehindS: 0 });
+});
+
 test("an account is compared though its event is sent again without a pause and fails each time, and that is one line", async () => {
   const warned: string[] = [];
   await start({

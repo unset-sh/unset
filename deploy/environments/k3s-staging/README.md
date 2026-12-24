@@ -289,8 +289,8 @@ and more than two pictures at once are told to try again.
 and whether one of them [reads the public records](#who-reads-the-public-records)
 ([the signs](../staging/README.md#health-metrics-and-alerts)). When a sign lasts over three minutes the Job fails, and
 `./cluster.sh kubectl -n unset logs job/<name>` says which. The last three failed Jobs of each kind stay, so an old one can
-be there after all is well again: compare `LAST_GOOD` with `LAST`. It does not cover how many records wait to
-be read, the certificates of web and the image worker, or the backup, whose own Jobs show here.
+be there after all is well again: compare `LAST_GOOD` with `LAST`. It does not cover
+the certificates of web and the image worker, or the backup, whose own Jobs show here.
 
 ## The backup
 
@@ -388,7 +388,8 @@ done
 **A page can stay closed until its member writes again.** Where a member deleted a record between the night's copies of the
 PDS and of the database, the restored PDS is older than what the app knows, and an older state never opens a page.
 
-The edge may open before that.
+The edge may open before that, but `restore.sh open` refuses while what waits has not become fewer for 15 minutes
+(`indexBehindS`), as it can while many accounts are read: wait and run it again.
 
 **Who sees a page.** The PDS comes back with each page at the level it had at the backup. The database that is replaced
 still knows what members chose since, so every page that is not public there, or not confirmed yet, stays closed until its
