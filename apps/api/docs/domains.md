@@ -205,15 +205,15 @@ It moves through these states:
 
 What a row in `app.page_narrowing` means to a reader who is not the owner, by its key (`card`) and state:
 
-| Key                                | State              | What it does                                                                                       |
-| ---------------------------------- | ------------------ | -------------------------------------------------------------------------------------------------- |
-| A card, or the whole page (empty)  | All but `finished` | Holds it to `level`, whatever version is read                                                      |
-| A card                             | `finished`         | Hides every version but the one opened here (`source_cid`) and one Tap saw written after `rev`     |
-| The whole page                     | `finished`         | Holds a page for more people than `level` to it, unless Tap saw that page written after `rev`      |
-| `BEHIND`                           | `finished`         | Nobody by itself. The repo was seen behind revision `rev`, when its page was at `level`            |
-| A deleted picture (`narrowing.ts`) | Any                | Hides the picture on every card; once `finished`, on versions up to the revision kept with its key |
-| `REOPENED`, `ENDED`                | `finished`         | Its version tells a reader on the way that something opened again, or ended                        |
-| `SENT`                             | `finished`         | Nothing. It names the repo head the last commit was built on, and no reader is given it            |
+| Key                                | State              | What it does                                                                                                              |
+| ---------------------------------- | ------------------ | ------------------------------------------------------------------------------------------------------------------------- |
+| A card, or the whole page (empty)  | All but `finished` | Holds it to `level`, whatever version is read                                                                             |
+| A card                             | `finished`         | Hides every version but the one opened here (`source_cid`) and one Tap saw written after `rev`                            |
+| The whole page                     | `finished`         | Holds a page for more people than `level` to it, unless Tap saw that page written after `rev`                             |
+| `BEHIND`                           | `finished`         | Nobody by itself. The repo was seen behind revision `rev`, when its page was at `level`                                   |
+| A deleted picture (`narrowing.ts`) | Any                | Hides the picture on every card; once `finished`, on versions not seen being written after the revision kept with its key |
+| `REOPENED`, `ENDED`                | `finished`         | Its version tells a reader on the way that something opened again, or ended                                               |
+| `SENT`                             | `finished`         | Nothing. It names the repo head the last commit was built on, and no reader is given it                                   |
 
 `rev` only goes up. When a change finishes, it is the repo's revision, or the latest one the index knew of that card, page
 or the account's last delete if that is later: a repo that was put back answers with an earlier one.
@@ -278,6 +278,8 @@ and our own saves all ask it:
 - What could not be looked at, or what the index has not got yet, is not called done: the page job tries again, as for
   anything else that is left. A card that a comparison confirms or puts right has the page looked at once more, also when
   a look is under way.
+- A picture deleted here follows the same rule without a question: a card shows what is under its key again only in a version
+  Tap saw being written after the deletion (`card-pictures.ts` `withoutGone`), or when it names the version put there since.
 - What is asked is written in one step. A process that stops in the middle leaves nothing another one would carry out.
 
 What this does not do:

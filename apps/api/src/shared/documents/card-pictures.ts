@@ -5,7 +5,7 @@ import { markdownImageDestinations, parseDocument, withoutMarkdownImages } from 
 import type { Did } from "../identity/index.ts";
 import { type Narrowing, type PictureEnd, pictureKeys } from "./narrowing.ts";
 import { IMAGE_COLLECTION } from "./page-commit.ts";
-import { CARD_COLLECTION, type PublicRecordRead } from "./public-page.ts";
+import { CARD_COLLECTION, type Had, type PublicRecordRead } from "./public-page.ts";
 
 export const imageUri = (did: Did, rkey: string) => `at://${did}/${IMAGE_COLLECTION}/${rkey}`;
 
@@ -167,15 +167,18 @@ export function gonePictures(did: Did, narrowings: readonly Narrowing[]): GonePi
 }
 
 /**
- * Card `value`, of the public repo's revision `rev` when the index knows it, as someone else may see it while `gone` are
- * being deleted, and once they are. Undefined when its text names one in a form not removed here.
+ * Card `value` as someone else may see it while `gone` are being deleted, and once they are. `had`: of the public repo's
+ * card, how the index has it, null when it has not got it; left out for a copy in a space, whose revisions are its own. A
+ * key means another picture by now only in a version that was seen being written since the deletion: a repo that was put
+ * back to an earlier state has the old card at a later revision (narrowing.ts `isCurrent`). Undefined when its text names
+ * one in a form not removed here.
  */
-export function withoutGone(value: unknown, gone: GonePictures, rev?: string): unknown {
+export function withoutGone(value: unknown, gone: GonePictures, had?: Had | null): unknown {
   if (!isObject(value)) return value;
   const named = namedImages(value.content);
   const means = (uri: string, end: PictureEnd | undefined): boolean => {
     if (end === undefined) return true;
-    if (rev === undefined || rev > end.rev) return false;
+    if (had === undefined || (had?.live === true && had.since !== null && had.since > end.rev)) return false;
     const uses = named.filter((use) => use.uri === uri);
     return end.now === undefined || uses.length === 0 || uses.some((use) => use.cid !== end.now);
   };
@@ -185,16 +188,17 @@ export function withoutGone(value: unknown, gone: GonePictures, rev?: string): u
   return content === undefined ? undefined : { ...value, content };
 }
 
-/** `read` with every card `withoutGone`; one that cannot be shown so is left out as a whole. */
+/** `read` with every card `withoutGone`; one that cannot be shown so is left out as a whole. `from`: what it reads. */
 export function withoutPicturesIn(
   gone: GonePictures | undefined,
   read: (collection: string, rkey: string) => Promise<PublicRecordRead>,
+  from: "public repo" | "space" = "space",
 ): typeof read {
   if (gone === undefined || gone.size === 0) return read;
   return async (collection, rkey) => {
     const found = await read(collection, rkey);
     if (!found.ok || collection !== CARD_COLLECTION) return found;
-    const value = withoutGone(found.value, gone, found.indexed?.rev);
+    const value = withoutGone(found.value, gone, from === "space" ? undefined : (found.indexed ?? null));
     return value === undefined ? { ok: false, reason: "not_found" } : { ...found, value };
   };
 }

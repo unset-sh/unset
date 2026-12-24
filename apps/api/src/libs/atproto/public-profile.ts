@@ -282,7 +282,7 @@ export function createPublicProfiles(options: PublicProfileOptions) {
       const [member, style] = await Promise.all([
         own
           ? publicMember(resolved.did, record, undefined, ahead)
-          : publicMember(resolved.did, withoutPicturesIn(gone, outside), forEveryone, ahead),
+          : publicMember(resolved.did, withoutPicturesIn(gone, outside, "public repo"), forEveryone, ahead),
         publicStyle(record),
       ]);
       if (records.hidden() && !own) return { ok: false, reason: "not_found" };
