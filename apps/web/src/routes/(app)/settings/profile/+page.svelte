@@ -19,6 +19,7 @@
   import type { Attachment } from "svelte/attachments";
   import { openedVersion } from "#lib/opened-version.svelte.ts";
   import NewerProfile from "#lib/profile/newer-profile.svelte";
+  import { sameWords } from "#lib/profile/opened-words.ts";
   import type { OpenedProfile } from "#lib/server/opened-profile.ts";
   import { untrack } from "svelte";
   import { resolve } from "$app/paths";
@@ -45,7 +46,7 @@
     read: () => data.profile,
     first: untrack(() => form?.current ?? form?.opened ?? null),
     unsaved: () => edited || form?.values !== undefined,
-    same: (one, other) => one.displayName === other.displayName && one.description === other.description,
+    same: sameWords,
   });
 
   let profileForm = $state<HTMLFormElement>();
