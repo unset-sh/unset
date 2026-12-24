@@ -557,6 +557,7 @@
       "own.get [\"did:plc:aaaaaaaaaaaaaaaaaaaaaaaa\",\"sh.unset.preferences\",\"self\"]",
       "own.get [\"did:plc:aaaaaaaaaaaaaaaaaaaaaaaa\",\"sh.unset.preferences\",\"self\"]",
       "own.get [\"did:plc:bbbbbbbbbbbbbbbbbbbbbbbb\",\"sh.unset.graph.friend\",\"did:plc:aaaaaaaaaaaaaaaaaaaaaaaa\"]",
+      "own.get [\"did:plc:bbbbbbbbbbbbbbbbbbbbbbbb\",\"sh.unset.graph.friend\",\"did:plc:aaaaaaaaaaaaaaaaaaaaaaaa\"]",
       "own.list [\"did:plc:aaaaaaaaaaaaaaaaaaaaaaaa\",\"sh.unset.graph.block\"]",
       "own.list [\"did:plc:aaaaaaaaaaaaaaaaaaaaaaaa\",\"sh.unset.graph.block\"]",
       "own.list [\"did:plc:aaaaaaaaaaaaaaaaaaaaaaaa\",\"sh.unset.graph.block\"]",
