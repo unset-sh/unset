@@ -80,6 +80,10 @@ writes in that member's own repository. The private `graph.friend` record is wha
 - **A record that is missing ends nothing.** A repository can lose records when it moves. Only a declined response ends
   a friendship.
 - **An acceptance counts only for the version that was sent.** A refusal counts for any version.
+- **A request is told apart by its whole address, not by its key.** Whoever was asked can ask back under the same key. Then one
+  person's responses to both lie in one place, and the later replaces the earlier. So a response about the one request says
+  that it is not known what was said to the other, and nobody is let in. Neither request is accepted or ended by an answer to the
+  other, unless the friendship notes both.
 - **A response is ignored** when its key is not the request's, when it names a request that is not between the two, when
   someone accepts their own request, or when its `status` is unknown.
 - **Only the newest request** someone left counts, in either form.
