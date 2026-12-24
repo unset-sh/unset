@@ -106,6 +106,7 @@ export const ERROR_MESSAGES: Record<PublicCode, string> = {
   "link.busy": "Too many pages are being read right now. Fill in the title yourself, or try again in a moment.",
   "report.sign_in_again": "To report, unset needs a fresh sign-in. Sign in again, then report.",
   "report.unavailable": "Your report could not be sent right now. Try again.",
+  "report.refused": "unset's moderation service did not accept this report, so it was not sent.",
   "community.handle_taken": "That address is taken. Choose another.",
   "community.name_reserved": "That name is kept for unset's own accounts. Choose another.",
   "community.not_allowed": "Communities can't be started from your account yet.",

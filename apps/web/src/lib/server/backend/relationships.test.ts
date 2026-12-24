@@ -262,6 +262,22 @@ describe("backend relationships characterization", () => {
     ).toEqual({ ok: false, code: "report.unavailable" });
   });
 
+  test("a refused report says so, and does not ask to try again", async () => {
+    const visitors = { subject: DID, reason: "spam" as const };
+    const answers = async (status: number, code: string) => [
+      await over(status, problem(status, code)).accounts.report(TOKEN, DID, "spam", undefined, deadline()),
+      await over(status, problem(status, code)).accounts.visitorReport(visitors, deadline()),
+    ];
+    const both = (code: string) => [
+      { ok: false, code },
+      { ok: false, code },
+    ];
+    expect(await answers(502, "failed")).toEqual(both("report.refused"));
+    expect(messageOf("report.refused")).not.toMatch(/again|later/i);
+    expect(await answers(503, "reports_unavailable")).toEqual(both("report.unavailable"));
+    expect(messageOf("report.unavailable")).toContain("Try again");
+  });
+
   test("GRAPH maps untrusted_origin while rejecting unknown refusal codes", async () => {
     expect(await over(403, problem(403, "untrusted_origin")).accounts.relationship(TOKEN, DID, deadline())).toEqual({
       ok: false,

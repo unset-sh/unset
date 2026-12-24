@@ -183,7 +183,11 @@ async function report(event: Parameters<Actions[string]>[0]) {
   );
   if (!done.ok) {
     const code = refusalCode(done, event.cookies);
-    return fail(ERROR_CODES[code].status, { error: messageOf(code), kind: "report" });
+    return fail(ERROR_CODES[code].status, {
+      error: messageOf(code),
+      kind: "report",
+      refused: code === "report.refused",
+    });
   }
   return { kind: "report", reported: true };
 }
