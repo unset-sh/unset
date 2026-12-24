@@ -12,17 +12,12 @@ import { isRefusal, notFound } from "./pds-errors.ts";
 
 export type PublicReadFailure = { readonly ok: false; readonly reason: "not_found" | "unavailable" | "failed" };
 export type PublicRecord = { readonly ok: true; readonly value: unknown; readonly cid?: string } | PublicReadFailure;
-/** `unfit`: the server gave a file longer than the cap of the fetch. */
-export type PublicBlob =
-  { readonly ok: true; readonly bytes: Uint8Array } | (PublicReadFailure & { readonly unfit?: true });
+export type PublicBlob = { readonly ok: true; readonly bytes: Uint8Array } | PublicReadFailure;
 
-/** An answer cut off as too long: whether it was the file asked for, or a failure, which says nothing of the file. */
-function tooLong(error: unknown): "file" | "failure" | undefined {
+/** An answer cut off as too long, by the guard or by bounded-fetch.ts. */
+function tooLong(error: unknown): boolean {
   const cause = error instanceof XrpcFetchError ? error.cause : undefined;
-  // boundFileFetch holds failures alone to a length of its own.
-  if (cause instanceof BodyTooLargeError) return "failure";
-  if (!(cause instanceof NetGuardError) || cause.code !== "egress.too_large") return undefined;
-  return cause.status !== undefined && cause.status < 300 ? "file" : "failure";
+  return cause instanceof BodyTooLargeError || (cause instanceof NetGuardError && cause.code === "egress.too_large");
 }
 
 /** What the guard or bounded-fetch.ts refused, so asking again changes nothing. */
@@ -84,15 +79,16 @@ export async function readLatestCommit(
   }
 }
 
-/** `com.atproto.sync.getBlob`: the file `cid` of `did`, unchecked, within the cap of `fetch`. */
+/**
+ * `com.atproto.sync.getBlob`: the file `cid` of `did`, unchecked, within the cap of `fetch`. A longer answer is not read
+ * to its end, so nobody knows whether it is the file: it is unavailable, and asked for again later.
+ */
 export async function readPublicBlob(fetch: Fetch, service: URL, did: string, cid: string): Promise<PublicBlob> {
   try {
     const { body } = await publicClient(fetch, service).getBlob(did as DidString, cid);
     return { ok: true, bytes: body };
   } catch (error: unknown) {
-    const cut = tooLong(error);
-    if (cut === "file") return { ok: false, reason: "failed", unfit: true };
-    if (cut === "failure") return { ok: false, reason: "unavailable" };
+    if (tooLong(error)) return { ok: false, reason: "unavailable" };
     return publicReadFailure(error, "BlobNotFound");
   }
 }

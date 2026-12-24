@@ -20,8 +20,9 @@ export type PublicImageResult =
   | { readonly ok: true; readonly bytes: Uint8Array; readonly pixels?: { width: number; height: number } }
   | (PublicReadFailure & {
       /**
-       * The server gave the file, and it is none unset can keep, whatever its record says: too large, or no WebP. Bytes
-       * the record's CID does not name are not the file but the server's mistake, which it can put right.
+       * The server gave the very file the record's CID names, and it is none unset can keep: no WebP, or too large.
+       * Anything else is not known to be the file but may be the server's mistake, which it can put right: bytes the CID
+       * does not name, and an answer longer than the record can say (its lexicon ends at LARGEST_PICTURE_BYTES).
        */
       readonly unfit?: true;
     });

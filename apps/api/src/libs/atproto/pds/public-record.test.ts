@@ -182,9 +182,9 @@ describe("a public file", () => {
     );
   });
 
-  test("over the cap of its fetch has failed", async () => {
+  test("over the cap of its fetch was not read to its end, so nobody knows that it is the file", async () => {
     send(new Uint8Array(FILE_CAP + 1));
-    expect(await file()).toEqual({ ok: false, reason: "failed", unfit: true });
+    expect(await file()).toEqual({ ok: false, reason: "unavailable" });
   });
 
   test.each([

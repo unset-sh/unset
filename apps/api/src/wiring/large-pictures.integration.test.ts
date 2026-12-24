@@ -316,14 +316,13 @@ test("a large picture on a card for friends is shown to a friend and to nobody e
 const NO_PICTURE = new TextEncoder().encode("GIF89a, or anything else");
 
 test.each([
-  ["larger than unset reads", webp(LARGEST_PICTURE_BYTES + 100_000), undefined, "unlisted"],
-  ["larger than unset reads, and called small in its record,", webp(LARGEST_PICTURE_BYTES + 100_000), 1_000, "listed"],
-  ["that is none, though its record says so,", NO_PICTURE, undefined, "listed"],
+  ["larger than unset reads", webp(LARGEST_PICTURE_BYTES + 100_000), "unlisted"],
+  ["that is none, though its record says so,", NO_PICTURE, "listed"],
 ] as const)(
   "a picture %s stays when its card is closed or deleted, and the member is told so and where to delete it",
-  async (_what, bytes, size, where) => {
+  async (_what, bytes, where) => {
     const told = { picturesPublic: undefined, picturesStay: where };
-    const closed = await world(bytes, size);
+    const closed = await world(bytes);
     expect(await closed.told()).toEqual(NOTHING);
     const answer = await closed.show("only-me");
     expect(answer).toMatchObject({ visibility: "only-me", picturesStay: where });
@@ -338,18 +337,19 @@ test.each([
     expect(await closed.show(null)).not.toHaveProperty("unfinished");
     expect(await closed.told()).toEqual(NOTHING);
 
-    const deleted = await world(bytes, size);
+    const deleted = await world(bytes);
     await deleted.remove();
     expect(await deleted.told()).toEqual(told);
   },
   60_000,
 );
 
+/** Longer than any picture, and not the file that was asked for. */
+const TOO_LONG = () => new Uint8Array(LARGEST_PICTURE_BYTES + 100_000);
+
 test.each([
-  [
-    "a failure longer than a picture",
-    () => new Response(new Uint8Array(LARGEST_PICTURE_BYTES + 100_000), { status: 503 }),
-  ],
+  ["something longer than a picture", () => new Response(TOO_LONG())],
+  ["a failure longer than a picture", () => new Response(TOO_LONG(), { status: 503 })],
   ["another site's page", () => new Response("<html>Sign in</html>", { headers: { "content-type": "text/html" } })],
   ["an address elsewhere", () => new Response(null, { status: 302, headers: { location: "https://example.com/" } })],
 ])(
@@ -371,6 +371,17 @@ test.each([
   },
   60_000,
 );
+
+test("a picture larger than its record says keeps its card moving, as unset cannot tell it from a wrong answer", async () => {
+  const bytes = webp(LARGEST_PICTURE_BYTES + 100_000);
+  const w = await world(bytes, 1_000);
+  expect(await w.show("only-me")).toMatchObject({ unfinished: "moving" });
+  await w.work();
+  // Nothing calls it private: the public card that shows it is still there, and so is its file.
+  expect(await w.show("only-me")).toMatchObject({ unfinished: "moving" });
+  expect(await w.fileIsPublic()).toBe(true);
+  expect(await w.told()).toEqual(NOTHING);
+}, 60_000);
 
 test("a picture unset cannot keep is said to be tried again while its server does not give it", async () => {
   const w = await world(NO_PICTURE);

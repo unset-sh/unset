@@ -440,11 +440,7 @@ async function guarded(
       }
     }
   } catch (error) {
-    const failure = egressError(error, signal);
-    // Whether the answer was a failure tells what being too large means for what was asked.
-    throw failure.code === "egress.too_large" && seen.status !== null
-      ? new NetGuardError(failure.code, seen.status)
-      : failure;
+    throw egressError(error, signal);
   } finally {
     deadline.clear();
   }

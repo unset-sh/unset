@@ -45,8 +45,9 @@ export type Stores = { readonly public: CardRepo; readonly private: CardRepo };
 
 /**
  * A picture's file, read from the store holding library image record `rkey` at `cid`: the very file the record names, or
- * undefined. `unfit`: the repo's server gave the file, and unset cannot keep it, whatever the record says of it: too large, or
- * no WebP. Any other answer, such as a page in its place, says nothing of the file. From the public repo it is the file as it is kept there, so that the space stores it under the same CID.
+ * undefined. `unfit`: the repo's server gave that file, and unset cannot keep it: too large, or no WebP. Any other
+ * answer, such as a page in its place or something too long to be the file, says nothing of it. From the public repo it
+ * is the file as it is kept there, so that the space stores it under the same CID.
  * From the space it comes without its metadata, which may say where a photo was taken: what is made public is that file.
  */
 export type PictureFiles = {
