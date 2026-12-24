@@ -5,6 +5,7 @@ import type { Setting } from "@unset-sh/plugin-contract";
 import { beforeEach, expect, test, vi } from "vitest";
 import { messageOf } from "#lib/errors/index.ts";
 import PluginSettingsForm from "#lib/plugins/plugin-settings-form.svelte";
+import { INSTALLATION_FIELD } from "#lib/plugins/settings-fields.ts";
 import { actions } from "./+page.server.ts";
 
 const { pluginSettings, savePluginSettings } = vi.hoisted(() => ({
@@ -35,13 +36,12 @@ const send = (form: HTMLFormElement) =>
     request: { formData: () => Promise.resolve(new FormData(form)) },
   } as unknown as Parameters<typeof actions.settings>[0]);
 
-/** Names the form has had for its own hidden field; a plugin may use them too. */
+/** Names a plugin may give a setting, and the form gave its own field once. */
 const OWN = ["version", "installation"];
 
-test("the form has no hidden field but those tried here", () => {
+test("the form's one field of its own is the installation's, a name no setting can have (settings-fields.bun.test.ts)", () => {
   const hidden = [...draw([], {}).querySelectorAll<HTMLInputElement>('input[type="hidden"]')];
-  expect(hidden.length).toBeGreaterThan(0);
-  expect(OWN).toEqual(expect.arrayContaining(hidden.map(({ name }) => name)));
+  expect(hidden.map(({ name }) => name)).toEqual([INSTALLATION_FIELD]);
 });
 
 test.each(OWN.flatMap((key) => [true, false].map((on) => [key, on] as const)))(
