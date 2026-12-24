@@ -38,7 +38,7 @@ const UNREPORTED_WARN_S = 60 * 60;
 const SESSION_END_KEEP_MS = 30 * 24 * 60 * 60 * 1000;
 
 export function wireHousekeeping(
-  { log, pool, authDatabase, stateStore, notificationStore, liveGrants, client, groupGrantEnds }: Stores,
+  { log, pool, authDatabase, stateStore, notificationStore, storedGrants, client, groupGrantEnds }: Stores,
   { evidenceStore, evidenceReports }: Uploads,
   { sessionEnds, sessionEndStore, chatAccountMaker }: ChatAccounts,
   { grant, eraseUser, erasedMembers }: AuthWiring,
@@ -152,7 +152,7 @@ export function wireHousekeeping(
       }),
     );
   // Each grant it ends is a revoke call to the member's PDS, so a run may take longer than a single statement.
-  const sessionSweep = createSessionSweep(authDatabase, grant, liveGrants);
+  const sessionSweep = createSessionSweep(authDatabase, grant, storedGrants);
   cleanups.push(
     startCleanup({
       // The chat devices of ended sessions are part of what a session leaves behind: the sweep sends the queued ones,

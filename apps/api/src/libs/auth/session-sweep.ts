@@ -28,14 +28,14 @@ const WAITING_PER_RUN = 10;
 const NO_SESSION_AFTER_S = 60 * 60;
 
 /** The stored grants, as the sweep looks for those to end. */
-export type LiveGrants = {
+export type StoredGrants = {
   /** The accounts whose grant was last stored more than `ageS` seconds ago, with a session or without, longest untried first. */
   readonly olderThan: (ageS: number) => Promise<readonly string[]>;
   /** Notes a try on `did`'s grant, which puts it behind the others. */
   readonly tried: (did: Did) => Promise<void>;
 };
 
-export function createSessionSweep(database: AuthDatabase, grant: Pick<Grant, "endIfLast">, grants: LiveGrants) {
+export function createSessionSweep(database: AuthDatabase, grant: Pick<Grant, "endIfLast">, grants: StoredGrants) {
   const { db } = database;
   const live = sql`now()`;
   const signedIn = async (): Promise<ReadonlySet<string>> => {

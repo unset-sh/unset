@@ -188,7 +188,7 @@ export async function createMemberGrants(options: MemberGrantsOptions) {
       clientFor({ ...grants, set: (group, value) => grants.set(group, value, renewals.storeUntil()) }),
     oauthClientMetadata,
     pdsCall,
-    liveGrants: {
+    storedGrants: {
       olderThan: (ageS: number) => grantsOlderThan(pool, ageS),
       tried: (did: string) => grantTried(pool, did),
     },

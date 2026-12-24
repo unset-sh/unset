@@ -7,10 +7,10 @@ import type { Pool } from "../postgres/pool.ts";
 import { startTestPostgres, type TestPostgres } from "../postgres/test-database.ts";
 import { createAuthDatabase } from "./database.ts";
 import { createLiveSessions } from "./live-sessions.ts";
-import { createSessionSweep, type LiveGrants } from "./session-sweep.ts";
+import { createSessionSweep, type StoredGrants } from "./session-sweep.ts";
 import { silent } from "../postgres/test-log.ts";
 
-const storedGrants: LiveGrants = {
+const storedGrants: StoredGrants = {
   olderThan: (ageS) => grantsOlderThan(backend, ageS),
   tried: (did) => grantTried(backend, did),
 };

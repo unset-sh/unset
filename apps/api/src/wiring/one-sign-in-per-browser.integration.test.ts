@@ -91,7 +91,7 @@ async function replica(deleting: () => Promise<void> = () => Promise.resolve()) 
       return (await sessions.current(headers))?.did ?? null;
     },
     /** The hourly pass over sessions and grants (housekeeping.ts). */
-    sweep: createSessionSweep(auth, grantOver(grants), grants.liveGrants),
+    sweep: createSessionSweep(auth, grantOver(grants), grants.storedGrants),
     endAs: async (token: string) => sessions.signOut(bearer(token)),
     /** As web signs a browser out: its open sign-ins end, then its session. */
     async signsOut(token: string, browser: string) {

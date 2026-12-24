@@ -123,7 +123,7 @@ async function replica(beforeStoring: () => Promise<void> = () => Promise.resolv
     /** The hourly pass over sessions and grants, for grants stored `2 hours` ago. */
     async sweep() {
       await sql("UPDATE app.oauth_session SET updated_at = now() - interval '2 hours'");
-      return createSessionSweep(auth, grant, grants.liveGrants)();
+      return createSessionSweep(auth, grant, grants.storedGrants)();
     },
     /** The hourly cleanup of grants that only wait for their end, as if `minutes` had passed. */
     async cleanUp(minutes = 2) {
