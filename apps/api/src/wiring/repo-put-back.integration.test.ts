@@ -11,6 +11,7 @@ import { loopbackFetch } from "../libs/egress/test-loopback.ts";
 import { createAppviewIndex } from "../libs/postgres/appview-index.ts";
 import { createIndexWriter } from "../libs/postgres/appview-ingest.ts";
 import { createComparisonDue } from "../libs/postgres/comparison-due.ts";
+import { createComparisonPass } from "../libs/postgres/comparison-pass.ts";
 import { createLeftRepos } from "../libs/postgres/left-repos.ts";
 import { createPageChanges } from "../libs/postgres/page-changes.ts";
 import { createProfileLevels } from "../libs/postgres/authorizer.ts";
@@ -210,6 +211,7 @@ async function member() {
       log,
       writer: createIndexWriter(indexerPool),
       due: createComparisonDue(indexerPool),
+      passes: createComparisonPass(indexerPool),
       left: createLeftRepos(indexerPool),
       isOurs: async () => true,
       publicRepos: { fetch: (input, init) => fetch(input, init), pdsOf: async () => new URL(pds.url) },
