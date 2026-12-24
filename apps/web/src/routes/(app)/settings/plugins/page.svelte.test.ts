@@ -43,6 +43,24 @@ test("a plugin switched off for everyone says so; it cannot be added, and an ins
   expect(screen.getByRole("button", { name: "Add Hello" })).toBeDisabled();
 });
 
+test.each([
+  ["its author changed", { authorChanged: true }],
+  ["the consent lapsed", { askAgain: true }],
+])("a plugin switched off for everyone after %s can be removed, but not added or narrowed", (_why, state) => {
+  const off = {
+    ...plugin,
+    switchedOff: true,
+    openable: false,
+    installation: { ...plugin.installation, ...state },
+  };
+  render(Page, {
+    props: { data: { stored: [], plugins: [off] } as never, params: {}, form: null },
+  });
+  expect(screen.getByText(/Hello is switched off for everyone right now/)).not.toHaveTextContent("take back");
+  expect(screen.getByRole("button", { name: "Add Hello" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Remove Hello" })).toBeEnabled();
+});
+
 test("an installed plugin that is no longer offered can be removed, and not added or opened", () => {
   const withdrawn = [{ name: "notes", author: "did:web:unset.sh", enabled: true }];
   render(Page, {

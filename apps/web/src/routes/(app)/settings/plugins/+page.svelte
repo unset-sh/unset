@@ -121,7 +121,7 @@
         <Button
           type="submit"
           name="adding"
-          disabled={plugin.switchedOff && !held}
+          disabled={plugin.switchedOff && !isAccepted(plugin)}
           value={isAccepted(plugin) ? "no" : "yes"}
           >{isAccepted(plugin) ? "Save permissions" : `Add ${plugin.title}`}</Button
         >
@@ -164,7 +164,7 @@
           <Alert.Root>
             <Alert.Description>
               {`${plugin.title} is switched off for everyone right now. It does nothing and can't be added.`}
-              {#if plugin.installation && !plugin.unfinished}You can still take back what it may do, or remove it.{/if}
+              {#if isAccepted(plugin)}You can still take back what it may do, or remove it.{/if}
             </Alert.Description>
           </Alert.Root>
         {/if}
