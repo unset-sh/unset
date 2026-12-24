@@ -112,6 +112,32 @@ describe("the index", () => {
     expect(await held()).toEqual([{ cid: "bafyother", unconfirmed: true }]);
   });
 
+  test("a version is there from the revision it came with, and what nobody confirmed was not there before", async () => {
+    const store = await createIndexWriter(db.indexer).takeTurn(async () => true);
+    const KEPT = "did:plc:nnnnnnnnnnnnnnnnnnnnnnnn";
+    const [first, second, deleted, third, fourth] = [
+      "3n3ntgxp46p2a",
+      "3n3ntgxp46p2b",
+      "3n3ntgxp46p2c",
+      "3n3ntgxp46p2d",
+      "3n3ntgxp46p2e",
+    ] as const;
+    const held = async (rev: string, write: object, reread = false) => {
+      await store.apply({ ...card(rev, ""), did: KEPT, reread, write } as TapEvent);
+      return (await db.owner`SELECT rev, since_rev, seen_live AS live FROM appview.record WHERE did = ${KEPT}`) as unknown[];
+    };
+    const is = (cid: string) => ({ action: "update", cid, value: {} });
+    expect(await held(first, is(CID))).toEqual([{ rev: first, since_rev: first, live: true }]);
+    // Read with the whole repo at a later revision, it is what was there all along.
+    expect(await held(second, is(CID), true)).toEqual([{ rev: second, since_rev: first, live: true }]);
+    expect(await held(deleted, { action: "delete" })).toEqual([]);
+    expect(await held(second, is(CID))).toEqual([{ rev: second, since_rev: null, live: false }]);
+    expect(await held(third, is(CID), true)).toEqual([{ rev: third, since_rev: third, live: false }]);
+    expect(await held(fourth, is("bafyother"), true)).toEqual([{ rev: fourth, since_rev: fourth, live: false }]);
+    // What was in doubt is in the queue the other tests here count.
+    await db.owner`DELETE FROM appview.page_change WHERE did = ${KEPT}`;
+  });
+
   test("a card of an account its host deleted is not shown when Tap repeats it", async () => {
     const CLOSED = "did:plc:kkkkkkkkkkkkkkkkkkkkkkkk";
     const store = await createIndexWriter(db.indexer).takeTurn(async () => true);
@@ -301,6 +327,8 @@ describe("the index", () => {
     await createIndexWriter(db.indexer).takeTurn(async () => true);
     expect(await handle(raw, first, (event) => logs.push(event))).toBeNull();
     expect(logs).toEqual(["store_failed"]);
+    // A card read with the whole repo has the page job look at its page.
+    expect(await db.owner`DELETE FROM appview.page_change RETURNING did`).toEqual([{ did: DID }]);
   });
 
   test("text Postgres cannot hold is told apart before it is stored: the old copy goes, a page's level applies", async () => {

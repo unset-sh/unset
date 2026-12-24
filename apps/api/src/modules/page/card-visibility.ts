@@ -672,8 +672,7 @@ export async function setCardVisibility(
   if (!narrowing && change !== undefined) {
     // The index may still hold another public version, or hear of one; that stays hidden.
     if (asked === "public") {
-      const upTo = keep === undefined ? open.rev : undefined;
-      await narrowings.clear(did, change, { upTo, opened: placed.cid ?? undefined });
+      await narrowings.clear(did, change, { upTo: open.rev, opened: placed.cid ?? undefined });
       change = undefined;
     } else change = await record({ level: asked });
   }

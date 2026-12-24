@@ -257,16 +257,15 @@ test("a card or page the index has nothing of is not shown from a server that is
 }, 30_000);
 
 test("a page and a card the index never had stay closed by a finished change until the member opened them since", async () => {
-  const finished = (card: string, ...opened: string[]): Narrowing => ({
+  const finished = (card: string, opened: string | null = null): Narrowing => ({
     card,
     level: "only-me",
     ownLevel: null,
     withPage: false,
     version: card,
     state: "finished",
-    sourceCid: null,
+    sourceCid: opened,
     rev: NEXT,
-    opened,
   });
   [has, page, listed] = [{ [KEPT]: CID }, OTHER, listing(KEPT)];
   revision = NOW;

@@ -75,16 +75,23 @@ export function uniqueCards(cards: readonly PublicCard[]): PublicCard[] {
     return true;
   });
 }
-/** `rev`: the repo revision the index has the record at; absent when the PDS itself was read. */
+/**
+ * What is known here of an account's public repo: the latest revision of it, and the one the index has reached, which has
+ * everything up to there. Null for an index that has nothing of it.
+ */
+export type RepoKnown = { readonly newest: string; readonly reached: string | null };
+/** How long the index has had a version without a break, null when that is not known, and whether Tap saw it written then. */
+export type Had = { readonly since: string | null; readonly live: boolean };
+
 export type PublicRecordRead =
   | {
       readonly ok: true;
       readonly value: unknown;
       /** Which version it is and where it was found, for `isCurrent` (narrowing.ts). */
       readonly cid?: string | undefined;
-      readonly indexed?: { readonly rev: string; readonly seen: boolean };
+      readonly indexed?: Had & { readonly rev: string };
       readonly head?: string | undefined;
-      readonly newest?: string | undefined;
+      readonly known?: RepoKnown | undefined;
     }
   | { readonly ok: false; readonly reason: "not_found" | "unavailable" | "failed" };
 

@@ -36,13 +36,17 @@ describe("the AppView index", () => {
     await indexAda();
     expect(await index.read(DID, "sh.unset.actor.profile", "self")).toEqual({
       state: "found",
-      seen: false,
+      since: null,
+      live: false,
       cid: "bafy",
       rev: "3n3pfgfshrz2d",
       value: { $type: "sh.unset.actor.profile", displayName: "Ada" },
     });
     // With the latest revision known of the repo: a PDS that is behind it cannot say that there is none.
-    expect(await index.read(DID, "sh.unset.actor.page", "self")).toEqual({ state: "missing", since: "3n3pfgfshrz2d" });
+    expect(await index.read(DID, "sh.unset.actor.page", "self")).toEqual({
+      state: "missing",
+      known: { newest: "3n3pfgfshrz2d", reached: "3n3pfgfshrz2d" },
+    });
     expect(await index.standing(DID)).toBe("unrecorded");
   });
 
@@ -56,9 +60,9 @@ describe("the AppView index", () => {
            VALUES ('${DID}', '${card}', '${key}', 'cid-${key}', '3n3pfgfshrz2d', '{"text":"${key}"}')`,
       );
     expect(await index.readAll(DID, card, ["a", "gone", "b"])).toEqual([
-      { state: "found", seen: false, cid: "cid-a", rev: "3n3pfgfshrz2d", value: { text: "a" } },
-      { state: "missing", since: "3n3pfgfshrz2d" },
-      { state: "found", seen: false, cid: "cid-b", rev: "3n3pfgfshrz2d", value: { text: "b" } },
+      { state: "found", since: null, live: false, cid: "cid-a", rev: "3n3pfgfshrz2d", value: { text: "a" } },
+      { state: "missing", known: { newest: "3n3pfgfshrz2d", reached: "3n3pfgfshrz2d" } },
+      { state: "found", since: null, live: false, cid: "cid-b", rev: "3n3pfgfshrz2d", value: { text: "b" } },
     ]);
     expect(await index.readAll(DID, profile, ["a", "self"])).toMatchObject([{ state: "missing" }, { state: "found" }]);
     await postgres.sql(
@@ -80,8 +84,8 @@ describe("the AppView index", () => {
     const open = () => index.open(DID, "self", [page, style, profile]);
     const records = [
       { state: "missing" },
-      { state: "found", seen: false, cid: "cid-style" },
-      { state: "found", seen: false, cid: "bafy" },
+      { state: "found", since: null, live: false, cid: "cid-style" },
+      { state: "found", since: null, live: false, cid: "bafy" },
     ];
     expect(await open()).toMatchObject({ standing: "unrecorded", records });
     await postgres.sql(database, `INSERT INTO appview.account (did, active, status) VALUES ('${DID}', true, 'active')`);
@@ -119,9 +123,19 @@ describe("the AppView index", () => {
     );
     // Its PDS answers for it only from the later of its own revision and the last delete on.
     const since = async () => [await index.read(DID, page, "self"), (await index.open(DID, "self", [page])).records[0]];
-    expect(await since()).toEqual(Array.from({ length: 2 }, () => ({ state: "missing", since: "3n3pfgfshrz2d" })));
+    expect(await since()).toEqual(
+      Array.from({ length: 2 }, () => ({
+        state: "missing",
+        known: { newest: "3n3pfgfshrz2d", reached: "3n3pfgfshrz2d" },
+      })),
+    );
     await postgres.sql(database, `INSERT INTO appview.deletion (did, rev) VALUES ('${DID}', '3n3pfgfshrz2f')`);
-    expect(await since()).toEqual(Array.from({ length: 2 }, () => ({ state: "missing", since: "3n3pfgfshrz2f" })));
+    expect(await since()).toEqual(
+      Array.from({ length: 2 }, () => ({
+        state: "missing",
+        known: { newest: "3n3pfgfshrz2f", reached: "3n3pfgfshrz2f" },
+      })),
+    );
     await postgres.sql(database, `DELETE FROM appview.deletion WHERE did = '${DID}'`);
     expect(await index.people("ada", 10, [])).toEqual([]);
     await mark(page, false);
@@ -216,7 +230,16 @@ describe("the AppView index", () => {
     await postgres.sql(database, `UPDATE app.page_narrowing SET state = 'finished', rev = '${closed}'`);
     expect(await found()).toBe(0);
     await postgres.sql(database, `UPDATE appview.record SET rev = '${after}' WHERE collection = 'sh.unset.actor.page'`);
+    // A later revision alone is no proof that they opened it: a repo that was put back has one too.
+    await postgres.sql(database, `UPDATE appview.record SET since_rev = '${after}'`);
+    expect(await found()).toBe(0);
+    await postgres.sql(database, `UPDATE appview.record SET seen_live = true`);
     expect(await found()).toBe(1);
+    // Nor is it for a page closed when its repo was seen behind.
+    await postgres.sql(database, `UPDATE app.page_narrowing SET card = '/behind'`);
+    expect(await found()).toBe(1);
+    await postgres.sql(database, `UPDATE appview.record SET seen_live = false`);
+    expect(await found()).toBe(0);
   });
 
   test("leaves out people whose main page only its owner may see", async () => {
@@ -321,7 +344,8 @@ describe("the AppView index", () => {
     expect(await index.standing(did)).toBe("unrecorded");
     expect(await index.read(did, "sh.unset.actor.profile", "self")).toEqual({
       state: "found",
-      seen: false,
+      since: null,
+      live: false,
       cid: "bafy",
       rev: "3n3pfgfshrz2d",
       value: {},

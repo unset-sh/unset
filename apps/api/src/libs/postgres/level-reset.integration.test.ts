@@ -13,6 +13,8 @@ import { startTestPostgres, type TestPostgres } from "./test-database.ts";
 
 const README = new URL("../../../../../deploy/environments/staging/README.md", import.meta.url);
 const NEWEST = "99999999999999_";
+/** The migration that makes `app.awaiting_agreement`. */
+const AGREEMENT = "20261224084000_proven_versions";
 const did = (name: string) => `did:plc:${name.padEnd(24, "2")}` as Did;
 const [open, unrecorded, erased, leftover, outsider] = ["open", "unrecorded", "erased", "leftover", "outsider"].map(
   did,
@@ -29,8 +31,8 @@ afterAll(async () => {
 });
 
 /**
- * A database migrated up to and including `last`, and how `migrator` connects to it. It also gets the view today's
- * `createStandings`, which this test looks through, reads; the reset itself does not use it.
+ * A database migrated up to and including `last`, and how `migrator` connects to it. It also gets the views today's
+ * `createStandings`, which this test looks through, reads; the reset itself uses neither.
  */
 async function databaseAt(last: string) {
   const dir = mkdtempSync(join(tmpdir(), "migrations-"));
@@ -48,6 +50,19 @@ async function databaseAt(last: string) {
     password: postgres.migratorPassword,
     tls: false as const,
   };
+  if (last < AGREEMENT) {
+    const steps = (await Bun.file(join(MIGRATIONS.dir, AGREEMENT, "migration.sql")).text()).split(
+      "--> statement-breakpoint",
+    );
+    const view = steps.filter((step) => step.includes("awaiting_agreement"));
+    if (view.length !== 2) throw new Error("the view and its grant are not where they were");
+    const migrator = new SQL({ adapter: "postgres", ...connection, max: 1 });
+    try {
+      for (const step of view) await migrator.unsafe(step);
+    } finally {
+      await migrator.close();
+    }
+  }
   return { name, connection };
 }
 
@@ -67,8 +82,8 @@ test.each([
   for (const member of [open, unrecorded, erased])
     await postgres.sql(
       name,
-      `WITH u AS (INSERT INTO auth."user" (name, email, "emailVerified")
-         VALUES ('', '${createHash("sha256").update(member).digest("hex")}@did.invalid', false) RETURNING id)
+      `WITH u AS (INSERT INTO auth."user" (name, email, "emailVerified", "legalAcceptedAt")
+         VALUES ('', '${createHash("sha256").update(member).digest("hex")}@did.invalid', false, now()) RETURNING id)
        INSERT INTO auth.account ("accountId", "providerId", "userId", "updatedAt")
          SELECT '${member}', 'atproto', id, now() FROM u`,
     );

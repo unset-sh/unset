@@ -96,7 +96,7 @@ describe("cumulative audience publication", () => {
         clear: () => Promise.reject(new Error("not used")),
         sending: () => Promise.resolve(),
         sentOn: () => Promise.resolve(undefined),
-        known: () => Promise.resolve({ newest: null, level: null, indexed: new Map() }),
+        known: () => Promise.resolve({ repo: null, level: null, indexed: new Map() }),
         behind: () => Promise.resolve(),
       },
       facts: {

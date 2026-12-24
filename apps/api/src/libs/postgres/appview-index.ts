@@ -5,9 +5,11 @@
 // Raw SQL: each read answers from several tables at once, which the builder has no FROM for.
 import { createDb } from "@unset-sh/db";
 import { sql } from "drizzle-orm";
+import { BEHIND, WHOLE_PAGE } from "../../shared/documents/narrowing.ts";
 import { SHARED_VISIBILITIES } from "@unset-sh/authz/visibility";
 import type { PersonCandidate } from "../../modules/search/people.ts";
-import { newestOf } from "./page-narrowings.ts";
+import type { RepoKnown } from "../../shared/documents/public-page.ts";
+import { newestOf, reachedOf } from "./page-narrowings.ts";
 import type { Pool } from "./pool.ts";
 
 /** A Lexicon `datetime` (RFC 3339 with a zone); Postgres still checks the date exists before it is read as one. */
@@ -19,13 +21,11 @@ export type IndexRead =
       readonly value: unknown;
       readonly cid: string;
       readonly rev: string;
-      readonly seen: boolean;
+      readonly since: string | null;
+      readonly live: boolean;
     }
-  /**
-   * Not indexed, for an account nothing hides, or indexed and confirmed by nobody. `since`: the latest revision known of
-   * the account's repo. A PDS that is at an earlier one does not know what became of it.
-   */
-  | { readonly state: "missing"; readonly since?: string }
+  /** Not indexed, for an account nothing hides, or indexed and confirmed by nobody. `known`: of the account's repo. */
+  | { readonly state: "missing"; readonly known?: RepoKnown }
   /** The account was erased from unset.sh or is being erased, or its host does not serve it. */
   | { readonly state: "hidden" }
   | { readonly state: "unavailable" };
@@ -49,19 +49,25 @@ type Row = {
   readonly cid: string;
   readonly rev: string;
   readonly since: string | null;
-  readonly seen: boolean;
+  readonly live: boolean;
+  readonly newest: string | null;
+  readonly reached: string | null;
 };
 /**
- * What a read gives of `r`, the row of `did` at the asked place if there is one. Without `since` for the `owner`, who sees
+ * What a read gives of `r`, the row of `did` at the asked place if there is one. Without `newest` for the `owner`, who sees
  * what their PDS has, however old, and also when nobody can tell what is unfinished.
  */
 const columnsOf = (
   did: string,
   owner: boolean,
 ) => sql`r.did IS NOT NULL AND NOT r.unconfirmed AS found, r.value, r.cid, r.rev,
-  r.written_rev IS NOT NULL AS seen, CASE WHEN r.did IS NULL OR r.unconfirmed THEN ${owner ? sql`NULL` : newestOf(did)} END AS since`;
-const readOf = ({ found, value, cid, rev, since, seen }: Row): IndexRead =>
-  found ? { state: "found", value, cid, rev, seen } : { state: "missing", ...(since === null ? {} : { since }) };
+  r.since_rev AS since, coalesce(r.seen_live, false) AS live,
+  CASE WHEN r.did IS NULL OR r.unconfirmed THEN ${owner ? sql`NULL` : newestOf(did)} END AS newest,
+  CASE WHEN r.did IS NULL OR r.unconfirmed THEN ${owner ? sql`NULL` : reachedOf(did)} END AS reached`;
+const readOf = ({ found, value, cid, rev, since, live, newest, reached }: Row): IndexRead =>
+  found
+    ? { state: "found", value, cid, rev, since, live }
+    : { state: "missing", ...(newest === null ? {} : { known: { newest, reached } }) };
 
 export function createAppviewIndex(pool: Pool) {
   const db = createDb(pool);
@@ -183,8 +189,11 @@ export function createAppviewIndex(pool: Pool) {
           AND (g.value->'visibility' IS NULL OR g.value->>'visibility' = ANY(${sql.param(SHARED_VISIBILITIES)}::text[]))
           AND NOT EXISTS (SELECT 1 FROM app.account_leaving e WHERE e.did = p.did)
           AND NOT EXISTS (SELECT 1 FROM app.page_narrowing n
-            WHERE n.did = p.did AND n.card = '' AND n.level <> ALL(${sql.param(SHARED_VISIBILITIES)}::text[])
-              AND (n.state <> 'finished' OR g.rev <= n.rev))
+            WHERE n.did = p.did AND n.level <> ALL(${sql.param(SHARED_VISIBILITIES)}::text[])
+              AND CASE n.card
+                WHEN ${WHOLE_PAGE} THEN n.state <> 'finished' OR (g.seen_live AND g.since_rev > n.rev) IS NOT TRUE
+                WHEN ${BEHIND} THEN (g.seen_live OR g.since_rev <= n.rev) IS NOT TRUE
+                ELSE false END)
           AND CASE WHEN EXISTS (SELECT 1 FROM app.member m WHERE m.did = p.did)
             THEN coalesce((SELECT l.verified FROM app.profile_level l WHERE l.did = p.did), g.did IS NULL)
             ELSE NOT EXISTS (SELECT 1 FROM app.profile_level l WHERE l.did = p.did) END

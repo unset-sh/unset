@@ -1,8 +1,8 @@
 // A member's public repo that is behind what is known of it here: their PDS was put back to an earlier state, or is only
 // slow. Either can bring back what was closed or deleted. Whether a version is the page or a card as it is now is told by
-// `isCurrent` (narrowing.ts) alone. This says it for the repo as it stands now, for the page job (`lookAtRepo`) and
-// before each commit (`beforeCommit`), which would make an old state the newest there is. A repo seen behind is marked
-// (BEHIND) before anything is sent to it. A version that may be from before stays as closed as it was, and once the index
+// `isCurrent` (narrowing.ts) alone, by what is proven to be wanted. This says it for the repo as it stands now, for the page
+// job (`lookAtRepo`) and before each commit (`beforeCommit`), which would make an old state the newest there is. A repo
+// seen behind is marked (BEHIND) before anything is sent to it. A version that may be from before stays as closed as it was, and once the index
 // shows that it is back for good its member is asked: the change is then in `conflict`, `putBack`.
 import type { Did } from "../identity/index.ts";
 import type { ApplyRecords, CardRepo } from "./card-repo.ts";
@@ -28,12 +28,17 @@ type Seen = { readonly known: PublicKnown; readonly changes: readonly Narrowing[
 /**
  * `current`: `page` is the page as it is now, or its member was asked. `older`: the repo is behind, so it can take away
  * and never opens. `unproven`: the page is open to more people than it was closed to, and nobody can say yet who opened it.
+ * `complete`: false when something could not be looked at, so that somebody has to look again.
  */
-export type Looked = { readonly page: unknown; readonly state: "current" | "older" | "unproven" };
+export type Looked = {
+  readonly page: unknown;
+  readonly state: "current" | "older" | "unproven";
+  readonly complete: boolean;
+};
 
 const markOf = (changes: readonly Narrowing[]) => changes.find((each) => each.card === BEHIND);
-const isBehind = ({ known: { newest }, head }: Seen): boolean =>
-  newest !== null && (head === undefined || head < newest);
+const isBehind = ({ known: { repo }, head }: Seen): boolean =>
+  repo !== null && (head === undefined || head < repo.newest);
 
 /** Whether a repo at revision `head` is behind what is known of it here. */
 export const isRepoBehind = async (
@@ -42,15 +47,20 @@ export const isRepoBehind = async (
   head: string | undefined,
 ): Promise<boolean> => isBehind({ known: await narrowings.known(did), changes: [], head });
 
-/** Marks the repo as behind the latest revision known, with the level its page was at then. */
+/**
+ * Marks the repo as behind the latest revision known, with the level its page is at. One that is marked keeps its revision:
+ * what came into the index since is not proven by that. Its level follows a page that is.
+ */
 async function mark(narrowings: Narrowings, did: Did, { known, changes }: Seen): Promise<readonly Narrowing[]> {
   const before = markOf(changes);
-  if (known.newest === null || before?.rev === known.newest) return changes;
+  if (known.repo === null) return changes;
   const page = known.indexed.get(WHOLE_PAGE);
   // The page the index has may be the old one already, from an earlier time the repo was behind.
   const told =
     before === undefined || (page !== undefined && isCurrent(changes, WHOLE_PAGE, { ...page, indexed: page }));
-  await narrowings.behind(did, { rev: known.newest, level: told ? (known.level ?? "public") : before.level });
+  const level = told ? (known.level ?? "public") : before.level;
+  if (before?.level === level) return changes;
+  await narrowings.behind(did, { rev: before?.rev ?? known.repo.newest, level });
   return narrowings.of(did);
 }
 
@@ -65,7 +75,7 @@ const indexedAs = (
 };
 
 const isCardCurrent = (seen: Seen, card: string, cid: string | null): boolean =>
-  isCurrent(seen.changes, card, { cid, indexed: indexedAs(seen, card, cid), head: seen.head }, seen.known.newest);
+  isCurrent(seen.changes, card, { cid, indexed: indexedAs(seen, card, cid), head: seen.head, known: seen.known.repo });
 
 /** Whether `page` lets in more people than it was closed to, with nothing that says the member opened it. */
 function opensUnproven(seen: Seen, page: { readonly value: unknown; readonly cid?: string | null }): boolean {
@@ -83,18 +93,17 @@ async function ask(
   card: string,
   cid: string | null,
 ) {
+  const row = seen.changes.find((each) => each.card === card);
+  const asks = { state: "conflict", sourceCid: cid, ...(cid === null ? {} : { putBack: true as const }) } as const;
+  if (row !== undefined)
+    return void (await narrowings.update(did, row, {
+      putBack: undefined,
+      ...asks,
+      deletes: undefined,
+      unsent: undefined,
+    }));
   const level = card === WHOLE_PAGE ? (pageLimit(seen.changes) ?? "only-me") : "only-me";
-  const row =
-    seen.changes.find((each) => each.card === card) ??
-    (await narrowings.begin(did, { card, level, ownLevel: null, withPage: false, sourceCid: cid }));
-  const putBack = cid === null ? undefined : true;
-  await narrowings.update(did, row, {
-    state: "conflict",
-    sourceCid: cid,
-    deletes: undefined,
-    unsent: undefined,
-    putBack,
-  });
+  await narrowings.begin(did, { card, level, ownLevel: null, withPage: false, ...asks });
 }
 
 /**
@@ -108,13 +117,13 @@ export async function lookAtRepo(
   // Known before the PDS is asked, and its revision before the page: the page is then no older than it.
   const known = await narrowings.known(did);
   const changes = await narrowings.of(did);
-  const commit = known.newest === null ? undefined : await repo.latestCommit(did);
+  const commit = known.repo === null ? undefined : await repo.latestCommit(did);
   let seen: Seen = { known, changes, head: commit?.ok === true ? commit.rev : undefined };
   const page = await repo.loadPage(did);
   if (!page.ok) return undefined;
   if (isBehind(seen)) {
     if (seen.head !== undefined) await mark(narrowings, did, seen);
-    return { page: page.value, state: "older" };
+    return { page: page.value, state: "older", complete: seen.head !== undefined };
   }
   // It is at that very revision, so it was only slow.
   if (seen.head !== undefined && markOf(changes)?.rev === seen.head) {
@@ -138,34 +147,40 @@ export async function lookAtRepo(
         sourceCid: cid,
       });
   }
-  await lookAtCards({ repo, narrowings }, did, seen, state !== "unproven");
-  return { page: page.value, state };
+  const complete = await lookAtCards({ repo, narrowings }, did, seen, state !== "unproven");
+  return { page: page.value, state, complete };
 }
 
-/** Asks about each card that is back. With a mark, every card is looked at, and none left in doubt ends it. */
+/**
+ * Asks about each card that is back. With a mark, every card is looked at, and none left in doubt ends it. False when one
+ * could not be looked at.
+ */
 async function lookAtCards(
   { repo, narrowings }: Look<Pick<CardRepo, "loadCard" | "listRecords">>,
   did: Did,
   seen: Seen,
   pageTold: boolean,
-): Promise<void> {
+): Promise<boolean> {
+  let complete = true;
   for (const { card, state } of seen.changes) {
     const indexed = card === WHOLE_PAGE || state !== "finished" ? undefined : seen.known.indexed.get(card);
     if (indexed === undefined || isCardCurrent(seen, card, indexed.cid)) continue;
     const there = await repo.loadCard(did, card);
-    if (there.ok && there.cid === indexed.cid) await ask({ narrowings }, did, seen, card, there.cid);
+    if (!there.ok) complete &&= there.failure === "not_found";
+    else if (there.cid === indexed.cid) await ask({ narrowings }, did, seen, card, there.cid);
   }
   const behind = markOf(seen.changes);
-  if (behind === undefined) return;
+  if (behind === undefined) return complete;
   const listed = await repo.listRecords(did, CARD_COLLECTION);
-  if (!listed.ok) return;
+  if (!listed.ok) return false;
   let doubts = pageTold ? 0 : 1;
   for (const { rkey, cid } of listed.records) {
     if (seen.changes.some((each) => each.card === rkey) || isCardCurrent(seen, rkey, cid)) continue;
     if (indexedAs(seen, rkey, cid) === undefined) doubts += 1;
     else await ask({ narrowings }, did, seen, rkey, cid);
   }
-  if (doubts === 0) await narrowings.behind(did, null);
+  if (doubts === 0 && complete) await narrowings.behind(did, null);
+  return complete;
 }
 
 /** The same before a write to the repo that is neither the page nor a card, as the profile's; false when it may not go. */
@@ -180,7 +195,8 @@ export const mayCommit = (look: Parameters<typeof beforeCommit>[0], did: Did): P
 /**
  * What a commit of `writes` would hide is put on record before it is sent: an old state of the repo, and an old version of
  * the page or a card it writes over. The answer, called with what was saved, records the new versions of cards the member
- * has open. Undefined when the repo's state cannot be told: then nothing may be sent. Caller holds the page's lease.
+ * has open, as opened at the revision the commit was built on: the commit itself is later, and seen as it is written.
+ * Undefined when the repo's state cannot be told: then nothing may be sent. Caller holds the page's lease.
  */
 export async function beforeCommit(
   { repo, narrowings }: Look<Pick<CardRepo, "latestCommit" | "loadPage" | "loadCard">>,
@@ -224,17 +240,15 @@ export async function beforeCommit(
       const cid = saved[at]?.cid;
       const write = written[at];
       if (cid === undefined || write === undefined) continue;
-      const level = "public" as const;
-      const held =
-        row ??
-        (await narrowings.begin(did, { card: write.rkey, level, ownLevel: null, withPage: false, sourceCid: cid }));
-      await narrowings.update(did, held, {
-        state: "finished",
-        sourceCid: cid,
-        rev: behind?.rev ?? null,
-        deletes: undefined,
-        unsent: undefined,
-      });
+      const rev =
+        [behind?.rev, seen.head]
+          .filter((each) => each != null)
+          .toSorted()
+          .at(-1) ?? null;
+      const opens = { state: "finished", sourceCid: cid, rev } as const;
+      if (row !== undefined) await narrowings.update(did, row, { ...opens, deletes: undefined, unsent: undefined });
+      else
+        await narrowings.begin(did, { card: write.rkey, level: "public", ownLevel: null, withPage: false, ...opens });
     }
   };
 }

@@ -236,7 +236,6 @@ function pageCardsOn(on: Pool, call: ReturnType<typeof callsTo>, levelTimes?: Le
       pdsCall: call,
       facts: {
         readingNow: () => createProfileLevels(pool).readingNow(),
-        newestRevision: (did: Did) => createProfileLevels(pool).newestRevision(did),
         narrowProfileVisibility: () => Promise.resolve(true),
         recordProfileVisibility: () => Promise.resolve(),
         ...facts,
@@ -915,7 +914,7 @@ const LATER = "3zzzzzzzzzz2z";
 const takenAsItIs = async (who: Member) => {
   const [rev, { did }] = [await who.rev(), who];
   await sql(`UPDATE appview.deletion SET rev = '${rev}' WHERE did = '${did}' AND rev > '${rev}';
-    UPDATE appview.record SET written_rev = NULL WHERE did = '${did}' AND written_rev > '${rev}';
+    UPDATE appview.record SET since_rev = '${rev}', seen_live = false WHERE did = '${did}' AND since_rev > '${rev}';
     UPDATE appview.record SET rev = '${rev}' WHERE did = '${did}' AND rev > '${rev}';
     UPDATE app.page_narrowing SET rev = '${rev}' WHERE did = '${did}' AND rev > '${rev}'`);
 };

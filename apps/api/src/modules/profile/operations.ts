@@ -275,9 +275,12 @@ export function createProfileVisibility(options: VisibilityOptions) {
     const level = held === undefined ? stored : stricter(stored, held.level);
     // Nobody can say yet whether the member opened it; others are shown it as it was closed (narrowing.ts `outsideRead`).
     if (looked.state === "unproven") return "kept";
-    if (looked.state === "current") return (await recorded(did, level, readAt)) ? "now" : "unread";
+    if (looked.state === "current") {
+      if (!(await recorded(did, level, readAt))) return "unread";
+      return looked.complete ? "now" : "partly";
+    }
     return facts.narrowProfileVisibility(did, authzLevel(level)).then(
-      (narrowed) => (narrowed ? "older" : "kept"),
+      (narrowed) => (narrowed && looked.complete ? "older" : "kept"),
       () => "unread",
     );
   }

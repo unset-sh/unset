@@ -1160,7 +1160,7 @@ Two more parts are off by default.
   BEGIN;
   SELECT appview.hold_records('<did>');
   UPDATE appview.deletion SET rev = '<rev>' WHERE did = '<did>' AND rev > '<rev>';
-  UPDATE appview.record SET written_rev = NULL WHERE did = '<did>' AND written_rev > '<rev>';
+  UPDATE appview.record SET since_rev = '<rev>', seen_live = false WHERE did = '<did>' AND since_rev > '<rev>';
   UPDATE appview.record SET rev = '<rev>' WHERE did = '<did>' AND rev > '<rev>';
   UPDATE app.page_narrowing SET rev = '<rev>' WHERE did = '<did>' AND rev > '<rev>';
   INSERT INTO appview.comparison_due (did, due_at) VALUES ('<did>', now())

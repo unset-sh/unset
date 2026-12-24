@@ -63,7 +63,9 @@ export async function finishPage(
   const whole = heldFor(moving, WHOLE_PAGE);
   const closed = whole !== undefined && (await pages.resume(did, whole));
   // A change that cannot be written still has its level recorded, held to it, from a page anyone can read.
-  const level = closed ? "now" : await pages.reconcile(did);
+  const reconciled = closed ? "now" : await pages.reconcile(did);
+  // The page is as it is now all the same; what could not be looked at is for the next try.
+  const level = reconciled === "partly" ? "now" : reconciled;
   // Only the page as it is now lets more people in: an older state may be from before the member closed it, or a card.
   const mayOpen = async () => level === "now" && (await active(did));
   const withdrawn: CardMoves = { ...moves, withdraw: () => Promise.resolve(true) };
@@ -107,7 +109,7 @@ export async function finishPage(
     ...(whole !== undefined && closed && unmoved === 0 ? [whole] : []),
   ]);
   const settled = await settle({ moves, pages }, did);
-  if (left + unmoved > 0 || !settled) return "cards";
+  if (left + unmoved > 0 || !settled || reconciled === "partly") return "cards";
   // Asked after the publication: what it could not take out of the repo is still on record.
   if (owes && (await owed(did))) return "pictures";
   return unopened > 0 ? "waits" : "done";
@@ -124,7 +126,7 @@ export async function confirmPage(
 ): Promise<"done" | "cards" | "waits" | "unread"> {
   const level = await pages.reconcile(did);
   if (level === "unread") return "unread";
-  if (level === "kept") return "cards";
+  if (level === "kept" || level === "partly") return "cards";
   const open = (await moves.narrowings.of(did)).some(({ state }) => state === "moving" || state === "settling");
   return open || (await owed(did)) ? "waits" : "done";
 }

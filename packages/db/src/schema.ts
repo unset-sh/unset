@@ -967,10 +967,12 @@ export const appviewRecord = appview.table(
     /** It may be deleted: Tap sent it after a newer delete (`deletion`), so nobody is shown it before its PDS was asked. */
     unconfirmed: boolean().notNull().default(false),
     /**
-     * The revision of the commit in which Tap saw this version written. Null for one it read with the whole repo: that can
-     * be older than its revision, as in a repo that was put back.
+     * The revision from which on this version is known to have been here without a break. `rev` moves on as its PDS is
+     * asked again; this does not. Null while it is unconfirmed.
      */
-    writtenRev: text("written_rev"),
+    sinceRev: text("since_rev"),
+    /** Tap saw it written at `since_rev`. A version only found in the repo can be an old one, as in one that was put back. */
+    seenLive: boolean("seen_live").notNull().default(false),
   },
   (table) => [
     primaryKey({

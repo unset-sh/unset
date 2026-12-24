@@ -138,7 +138,14 @@ function pds(credentials: Credentials, holding: Readonly<Record<string, unknown>
 const staleIndex: AppviewIndex = {
   read: async (_did, collection) =>
     collection in PUBLISHED
-      ? { state: "found", seen: true, cid: CID, rev: REV, value: PUBLISHED[collection as keyof typeof PUBLISHED] }
+      ? {
+          state: "found",
+          since: REV,
+          live: true,
+          cid: CID,
+          rev: REV,
+          value: PUBLISHED[collection as keyof typeof PUBLISHED],
+        }
       : { state: "missing" },
   readAll: (did, collection, rkeys) => Promise.all(rkeys.map((rkey) => staleIndex.read(did, collection, rkey))),
   open: async (did, rkey, collections) => ({
@@ -353,7 +360,8 @@ test("a card whose deletion was lost twice is shown again once the member choose
   await them.finish();
   expect(await them.showToEveryone()).toMatchObject({ ok: true });
   await them.finish();
-  expect([await them.change(), await them.shown()]).toEqual([undefined, 1]);
+  // What they opened stays on record: a later deletion ends that (docs/domains.md, "A repo put back to an earlier state").
+  expect([await them.change(), await them.shown()]).toEqual(["finished", 1]);
 });
 
 test("a deleted card that cannot be read for a while stays hidden, and the change ends once it can", async () => {

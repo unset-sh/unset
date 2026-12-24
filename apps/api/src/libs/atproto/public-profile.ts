@@ -17,6 +17,7 @@ import {
   cardRefs,
   forEveryone,
   type PublicCard,
+  type RepoKnown,
   publicMember,
   publicPage,
   type PublicRecordRead,
@@ -110,7 +111,7 @@ export function createPublicProfiles(options: PublicProfileOptions) {
     let status: ReturnType<typeof readHostStatus> | undefined;
     /** Asked for once a visit, and before the records it is for: they are never older than it. */
     let latest: ReturnType<typeof readLatestCommit> | undefined;
-    const fromPds = async (collection: string, rkey: string, since?: string): Promise<PublicRecordRead> => {
+    const fromPds = async (collection: string, rkey: string, known?: RepoKnown): Promise<PublicRecordRead> => {
       let host: URL;
       try {
         host = await service();
@@ -126,13 +127,13 @@ export function createPublicProfiles(options: PublicProfileOptions) {
         }
       }
       // Whether it is a page or card as it is now is told from the revision (narrowing.ts `isCurrent`).
-      if (since === undefined) return readPublicRecord(fetch, host, did, collection, rkey);
+      if (known === undefined) return readPublicRecord(fetch, host, did, collection, rkey);
       const head = (await (latest ??= readLatestCommit(fetch, host, did)))?.rev;
       const record = await readPublicRecord(fetch, host, did, collection, rkey);
-      if (record.ok) return { ...record, head, newest: since };
+      if (record.ok) return { ...record, head, known };
       // No page reads as a public one, so it is believed only from a PDS that is not behind.
       const noPage = collection === PAGE_COLLECTION && rkey === MAIN_PAGE && record.reason === "not_found";
-      return noPage && !isCurrent([], WHOLE_PAGE, { head }, since) ? { ok: false, reason: "unavailable" } : record;
+      return noPage && !isCurrent([], WHOLE_PAGE, { head, known }) ? { ok: false, reason: "unavailable" } : record;
     };
     const ahead = new Map<string, IndexRead>();
     /** Asks the index for the page's cards at once; `read` answers each from it, for this visit only. */
@@ -150,7 +151,7 @@ export function createPublicProfiles(options: PublicProfileOptions) {
         case "found":
           return { ok: true, value: indexed.value, cid: indexed.cid, indexed };
         case "missing":
-          return fromPds(collection, rkey, indexed.since);
+          return fromPds(collection, rkey, indexed.known);
         case "hidden":
           hidden = true;
           return { ok: false, reason: "not_found" };

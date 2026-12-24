@@ -245,24 +245,36 @@ and the space" in `page-job.integration.test.ts`.
 
 A member's PDS can be restored from a backup. What they closed or deleted since is then public in their repo again, and the
 next save, whoever's, gives the repo a later revision than any known here. So a later revision proves nothing.
-`narrowing.ts` `isCurrent` is the one rule, and the visitor's read, the page job and our own saves all ask it:
 
-1. Where something here says that a page or card was closed, narrowed or deleted, or the repo was seen behind what is known
-   here, a public version counts only with proof that it is not an old one. The member opened exactly this version (its CID)
-   in Unset, or Tap saw it being written after that. What nobody closed needs no proof, so an index made anew hides nothing
-   of it.
-2. A repo seen behind the latest revision known (`Narrowings.known`: the index, the last delete and the changes on record)
-   is marked before anything is sent to it (`BEHIND`). A version without proof stays as closed as it was. Once the index
-   shows that it is there for good, its change becomes `conflict` with `putBack`, and the member is asked once, at the
-   card or in Settings › Privacy.
-3. `put-back.ts` is where that is decided: `lookAtRepo` for the page job, `beforeCommit` for every commit.
+Others are shown only what is **proven to be wanted**: the member opened it in Unset, or Tap saw it being written after the
+last thing known against it. Everything else stays as closed as it was, and the member is asked once, at the card or in
+Settings › Privacy (`conflict` with `putBack`). `narrowing.ts` `isCurrent` is that rule, and the visitor's read, the page job
+and our own saves all ask it:
 
-"Saw it being written" is Tap's own word, its `live` flag, never a guess from the time. It is false for a repo Tap reads as a
-whole, and an event sent again keeps what it said at first (`libs/tap/event.ts` names the source). `appview.record.written_rev`
-holds that revision, and is empty for a version only found there.
+| What something here says                         | A public version counts                                                                      |
+| ------------------------------------------------ | -------------------------------------------------------------------------------------------- |
+| It is read from a repo behind what is known here | never; this comes first                                                                      |
+| Nothing about it                                 | always, so an index made anew hides nothing that nobody closed                               |
+| It was closed or deleted here, at revision R     | when Tap saw it written after R                                                              |
+| The member opened version V of it here, at R     | when it is V and has been there since R or before without a break, or as in the line above   |
+| The repo was seen behind revision R (`BEHIND`)   | when it has been there since R or before without a break, or when Tap saw it written after R |
 
-A PDS that was only slow costs no question. The mark ends when the repo is at the very revision known here, or once every
-card in it was looked at and none is in doubt.
+(One test for each line: `proven-version.test.ts`.)
+
+- **"Without a break"** is `appview.record.since_rev`: from which revision on the index has had this very version. It stays
+  while the version does, and a deletion or another version ends it, so what the member opened does not count for the
+  same version that comes back later. `rev` cannot say this, since a comparison moves it on. A version the index has not
+  got yet counts as long as the index has not come further than R; after that it would have it.
+- **"Saw it written"** is `seen_live`: Tap's own word, its `live` flag, never a guess from the time. It is false for a repo Tap reads as
+  a whole, for what a comparison corrects, and for a record its PDS only confirms. An event sent again keeps what it said at first
+  (`libs/tap/event.ts` names the source).
+- **R moves only by what the member does here.** A repo that is put back again while something in it is in doubt keeps its first
+  R. Only the level its page is held to follows a page that is proven.
+- A repo is marked as behind before anything is sent to it (`put-back.ts`: `lookAtRepo` for the page job, `beforeCommit` for every
+  commit). The mark ends when the repo is at the very revision R, so that a PDS that was only slow costs no question, or
+  once every card in it was looked at and none is in doubt.
+- What could not be looked at is not called done: the page job tries again, as for anything else that is left.
+- What is asked is written in one step. A process that stops in the middle leaves nothing another one would carry out.
 
 What this does not do:
 
@@ -272,7 +284,10 @@ What this does not do:
 - What only another app closed or deleted cannot be told once the repo has moved past the revision known here before
   anything here looked at it, if the index has no record of it any more.
 - A new version by another app of something closed here is hidden until Tap reports it, normally some seconds. If Tap
-  only finds it with the whole repo, after a gap or in an index made anew, the member is asked once.
+  only finds it with the whole repo, after a gap or in an index made anew, the member is asked once. So they are about a
+  card they had closed and opened again in Unset, when the index is made anew.
+- On a database from before this rule nothing says which records were seen being written. A page stays at the level it was
+  shown at on that day. A card that was closed once and is public again is hidden, and its member is asked once.
 - If another app writes a restored page or card again, that is a new public version like any other.
 
 #### More about unfinished changes

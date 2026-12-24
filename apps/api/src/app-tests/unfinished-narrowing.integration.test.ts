@@ -759,11 +759,11 @@ async function world(cards: readonly Card[], levels: Levels = memoryLevels()) {
       [...records].map(async ([path, { value, rev }]) => {
         const [collection, rkey] = path.split("/");
         const cid = await recordCid(value);
-        return `('${owner}', '${collection}', '${rkey}', '${cid}', '${rev}', '${JSON.stringify(value)}', '${rev}')`;
+        return `('${owner}', '${collection}', '${rkey}', '${cid}', '${rev}', '${JSON.stringify(value)}', '${rev}', true)`;
       }),
     );
     await sql(`DELETE FROM appview.record WHERE did = '${owner}';
-      INSERT INTO appview.record (did, collection, rkey, cid, rev, value, written_rev) VALUES ${rows.join(", ")}`);
+      INSERT INTO appview.record (did, collection, rkey, cid, rev, value, since_rev, seen_live) VALUES ${rows.join(", ")}`);
   };
   await sql(`INSERT INTO appview.account (did, handle, active, status, updated_at)
     VALUES ('${owner}', 'owner${members}.test', true, 'active', now())`);
@@ -4011,7 +4011,8 @@ describe("a deletion of a card that never was", () => {
     expect((await rows(w)).map(([, , state]) => state)).toEqual(["settling"]);
     // Whoever runs that server says that it was put back (docs/libs.md).
     await w.index();
-    await sql(`UPDATE app.page_narrowing SET rev = NULL WHERE did = '${w.owner}' AND rev = '3n3pzzzzzzzzz'`);
+    await sql(`UPDATE app.page_narrowing SET rev = (SELECT max(rev) FROM appview.record WHERE did = '${w.owner}')
+      WHERE did = '${w.owner}' AND rev = '3n3pzzzzzzzzz'`);
     await settle(w);
     expect(await w.everyone()).toEqual(onlyOther);
     expect((await rows(w)).map(([, , state]) => state)).toEqual(["finished"]);

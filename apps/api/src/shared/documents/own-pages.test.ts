@@ -19,7 +19,7 @@ const settled = {
     clear: () => Promise.reject(new Error("no change is unfinished")),
     sending: () => Promise.resolve(),
     sentOn: () => Promise.resolve(undefined),
-    known: () => Promise.resolve({ newest: null, level: null, indexed: new Map() }),
+    known: () => Promise.resolve({ repo: null, level: null, indexed: new Map() }),
     behind: () => Promise.resolve(),
   },
   moveInside: () => Promise.reject(new Error("no card has to move")),

@@ -40,7 +40,8 @@ for (let at = 0; at < 20; at += 1) {
   const user = randomUUID();
   const email = `${createHash("sha256").update(did).digest("hex")}@did.invalid`;
   process.stdout.write(`
-    INSERT INTO auth."user" (id, name, email, "emailVerified", "updatedAt") VALUES ('${user}', '', '${email}', false, now());
+    INSERT INTO auth."user" (id, name, email, "emailVerified", "updatedAt", "legalAcceptedAt")
+      VALUES ('${user}', '', '${email}', false, now(), now());
     INSERT INTO auth.account ("accountId", "providerId", "userId", "updatedAt") VALUES ('${did}', 'atproto', '${user}', now());
     INSERT INTO app.oauth_session (did, sealed, client_kid, updated_at) VALUES ('${did}', 's1.k1.x', 'k1', now());
     INSERT INTO auth.session ("expiresAt", token, "updatedAt", "userId", did, arrived)

@@ -39,7 +39,6 @@ type Row = {
   source_cid: string | null;
   rev: string | null;
   known?: string | null;
-  written?: string | null;
 };
 
 /** Another change was recorded meanwhile, so this one was not. */
@@ -86,15 +85,14 @@ const narrowingOf = (row: Row): Narrowing => ({
   rev: row.rev,
   ...(row.own_level === PUT_BACK ? { putBack: true as const } : {}),
   ...(row.known == null ? {} : { known: row.known }),
-  ...(row.state === "finished" && !row.card.startsWith("/")
-    ? { opened: [row.source_cid, row.written].filter((cid) => cid != null) }
-    : {}),
 });
 
-/** The latest revision of the public repo of `did` that anything here is known to be of; null for none. */
-export const newestOf = (did: string) => sql`greatest(
+/** The latest revision of the public repo of `did` that the index has anything of; null for none. */
+export const reachedOf = (did: string) => sql`greatest(
   (SELECT max(k.rev) FROM appview.record k WHERE k.did = ${did}),
-  (SELECT k.rev FROM appview.deletion k WHERE k.did = ${did}),
+  (SELECT k.rev FROM appview.deletion k WHERE k.did = ${did}))`;
+/** The same of anything here, a finished change included. */
+export const newestOf = (did: string) => sql`greatest(${reachedOf(did)},
   (SELECT max(k.rev) FROM app.page_narrowing k WHERE k.did = ${did}))`;
 /** The row of the index for what a row `n` is about, if it is about the page or a card. */
 const INDEXED = sql`appview.record r ON r.did = n.did
@@ -138,8 +136,7 @@ export function createPageNarrowings(pool: Pool): Narrowings &
       const rows = await db.execute<Row>(sql`
         SELECT n.card, n.level, n.own_level, n.with_page, n.version, n.state, n.source_cid, n.rev,
           CASE WHEN n.state = 'settling'
-            THEN greatest(r.rev, (SELECT d.rev FROM appview.deletion d WHERE d.did = n.did)) END AS known,
-          CASE WHEN n.state = 'finished' AND r.written_rev > n.rev THEN r.cid END AS written
+            THEN greatest(r.rev, (SELECT d.rev FROM appview.deletion d WHERE d.did = n.did)) END AS known
           FROM app.page_narrowing n LEFT JOIN ${INDEXED}
           WHERE n.did = ${did} AND n.card <> ${SENT}`);
       return rows.map(narrowingOf);
@@ -169,21 +166,22 @@ export function createPageNarrowings(pool: Pool): Narrowings &
         const [row] = await db.execute<Row>(sql`
           UPDATE app.page_narrowing
           SET level = ${ask.level}, own_level = ${ownLevelOf(ask)}, with_page = ${ask.withPage},
-            source_cid = ${ask.sourceCid}, version = pg_catalog.gen_random_uuid(), state = 'moving',
-            due_at = now() + ${FIRST_WAIT}::interval, attempts = 0
+            source_cid = ${ask.sourceCid}, version = pg_catalog.gen_random_uuid(), state = ${ask.state ?? "moving"},
+            rev = greatest(rev, ${ask.rev ?? null}), due_at = now() + ${FIRST_WAIT}::interval, attempts = 0
           WHERE did = ${did} AND card = ${ask.card} AND version = ${over}::uuid
           RETURNING card, level, own_level, with_page, version, state, source_cid, rev`);
         if (row === undefined) throw new NarrowingReplaced();
         return narrowingOf(row);
       }
       const [row] = await db.execute<Row>(sql`
-        INSERT INTO app.page_narrowing (did, card, level, own_level, with_page, source_cid, state, due_at)
+        INSERT INTO app.page_narrowing (did, card, level, own_level, with_page, source_cid, state, rev, due_at)
         SELECT ${did}::text, ${ask.card}::text, ${ask.level}::text, ${ownLevelOf(ask)}::text, ${ask.withPage}::boolean,
-               ${ask.sourceCid}::text, 'moving', now() + ${FIRST_WAIT}::interval
+               ${ask.sourceCid}::text, ${ask.state ?? "moving"}::text, ${ask.rev ?? null}::text, now() + ${FIRST_WAIT}::interval
          WHERE app.hold_account(${did}, ${askerOf(did)?.userId ?? null}::uuid) = 'here'
         ON CONFLICT (did, card) DO UPDATE
           SET level = EXCLUDED.level, own_level = EXCLUDED.own_level, with_page = EXCLUDED.with_page,
             source_cid = EXCLUDED.source_cid, version = pg_catalog.gen_random_uuid(), state = EXCLUDED.state,
+            rev = greatest(page_narrowing.rev, EXCLUDED.rev),
             due_at = EXCLUDED.due_at, attempts = 0
           WHERE ${over === undefined}
             AND NOT (page_narrowing.state = 'finished' AND page_narrowing.own_level IS NOT DISTINCT FROM ${DELETED}
@@ -246,23 +244,28 @@ export function createPageNarrowings(pool: Pool): Narrowings &
     async known(did) {
       const [row] = await db.execute<{
         newest: string | null;
+        reached: string | null;
         level: string | null;
         page: object | null;
         indexed: Record<string, Indexed>;
       }>(sql`
-        SELECT ${newestOf(did)} AS newest,
+        SELECT ${newestOf(did)} AS newest, ${reachedOf(did)} AS reached,
           (SELECT visibility FROM app.profile_level WHERE did = ${did} AND read_at > '-infinity') AS level,
           (SELECT jsonb_strip_nulls(jsonb_build_object('visibility', value->'visibility')) FROM appview.record
             WHERE did = ${did} AND collection = ${PAGE_COLLECTION} AND rkey = ${MAIN_PAGE}) AS page,
           (SELECT coalesce(jsonb_object_agg(CASE WHEN r.collection = ${PAGE_COLLECTION} THEN ${WHOLE_PAGE} ELSE r.rkey END,
-                    jsonb_build_object('cid', r.cid, 'rev', r.rev, 'seen', r.written_rev IS NOT NULL)), '{}')
+                    jsonb_build_object('cid', r.cid, 'since', r.since_rev, 'live', r.seen_live)), '{}')
              FROM appview.record r WHERE r.did = ${did} AND NOT r.unconfirmed
               AND (r.collection = ${CARD_COLLECTION} OR (r.collection = ${PAGE_COLLECTION} AND r.rkey = ${MAIN_PAGE}))
           ) AS indexed`);
       if (row === undefined) throw new Error("postgres: nothing known");
       const recorded = row.level === null ? null : levelOf(row.level);
       const level = row.page === null ? recorded : readVisibility(row.page);
-      return { newest: row.newest, level, indexed: new Map(Object.entries(row.indexed)) };
+      return {
+        repo: row.newest === null ? null : { newest: row.newest, reached: row.reached },
+        level,
+        indexed: new Map(Object.entries(row.indexed)),
+      };
     },
     async behind(did, at) {
       if (at === null)

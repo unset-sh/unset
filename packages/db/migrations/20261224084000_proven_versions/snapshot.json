@@ -1,0 +1,115 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "72de1604-9ece-45a1-8938-ebac33f4d3fe",
+  "prevIds": [
+    "6a849873-efee-41e2-93aa-cae4d8ff722a",
+    "a15faac1-2080-40c1-8885-89fc5ebbf2d6",
+    "8fdc009f-73e6-42d6-8bf1-3f4ef90b05d7"
+  ],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "appview",
+        "record",
+        "since_rev"
+      ],
+      "writes": [
+        "s|col|appview.record.since_rev",
+        "n|col|appview.record.since_rev",
+        "e|col|appview.record.since_rev"
+      ],
+      "reads": [
+        "n|tbl|appview.record",
+        "n|sch|appview"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "appview",
+        "record",
+        "seen_live"
+      ],
+      "writes": [
+        "s|col|appview.record.seen_live",
+        "n|col|appview.record.seen_live",
+        "e|col|appview.record.seen_live"
+      ],
+      "reads": [
+        "n|tbl|appview.record",
+        "n|sch|appview"
+      ]
+    },
+    {
+      "statementType": "create_view",
+      "statementTarget": [
+        "view",
+        "app",
+        "awaiting_agreement"
+      ],
+      "writes": [
+        "s|view|app.awaiting_agreement",
+        "n|view|app.awaiting_agreement",
+        "e|view|app.awaiting_agreement",
+        "n|rel|app.awaiting_agreement",
+        "n|type|app.awaiting_agreement"
+      ],
+      "reads": [
+        "n|sch|app"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "appview",
+        "table": "record",
+        "name": "since_rev",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "appview",
+        "table": "record",
+        "name": "seen_live",
+        "type": "boolean",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "false",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "name": "awaiting_agreement",
+        "definition": "\n  SELECT a.\"accountId\" AS did FROM auth.account a JOIN auth.\"user\" u ON u.id = a.\"userId\"\n   WHERE a.\"providerId\" = 'atproto' AND u.\"legalAcceptedAt\" IS NULL",
+        "with": null,
+        "withNoData": null,
+        "using": null,
+        "tablespace": null,
+        "materialized": false,
+        "entityType": "views"
+      }
+    }
+  ]
+}

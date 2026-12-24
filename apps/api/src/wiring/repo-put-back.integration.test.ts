@@ -7,6 +7,7 @@ import { createCardRepo } from "../libs/atproto/pds/card-repo.ts";
 import { createSpaceCardRepo } from "../libs/atproto/pds/space-repo.ts";
 import { createPublicProfiles } from "../libs/atproto/public-profile.ts";
 import { callsTo, type PdsMember, startTestPds, type TestPds } from "../libs/atproto/test-pds.ts";
+import { loopbackFetch } from "../libs/egress/test-loopback.ts";
 import { createAppviewIndex } from "../libs/postgres/appview-index.ts";
 import { createIndexWriter } from "../libs/postgres/appview-ingest.ts";
 import { createProfileLevels } from "../libs/postgres/authorizer.ts";
@@ -26,6 +27,13 @@ const KEY = "3jzfcijpj2z2a";
 const OTHER = "3jzfcijpj2z2b";
 const NOW = "2026-12-22T12:00:00.000Z";
 const card = (text: string) => ({ $type: CARD_COLLECTION, content: { $type: "sh.unset.md.defs#document", text } });
+
+/** What `fails` in a test, by the address it is asked at. */
+const ASKS = {
+  "the cards": (url: string) => url.includes("repo.listRecords") && url.includes(CARD_COLLECTION),
+  "one card": (url: string) => url.includes("repo.getRecord") && url.includes(KEY),
+  "the head": (url: string) => url.includes("sync.getLatestCommit"),
+};
 
 let postgres: TestPostgres;
 let database: string;
@@ -57,8 +65,17 @@ async function member() {
      INSERT INTO auth.account ("accountId", "providerId", "userId", "updatedAt") SELECT '${did}', 'atproto', id, now() FROM u;
      INSERT INTO appview.account (did, active, status) VALUES ('${did}', true, 'active')`,
   );
-  const call = callsTo(pds.url, [made], log);
-  const raw = createCardRepo(call);
+  const raw = createCardRepo(callsTo(pds.url, [made], log));
+  /** What the member's server does not answer the next time it is asked. */
+  const fails = new Set<keyof typeof ASKS>();
+  const call = callsTo(pds.url, [made], log, (input, init) => {
+    const what = [...fails].find((each) =>
+      ASKS[each](decodeURIComponent(input instanceof Request ? input.url : input.toString())),
+    );
+    if (what === undefined) return loopbackFetch(input, init);
+    fails.delete(what);
+    return Promise.resolve(Response.json({ error: "InternalServerError" }, { status: 503 }));
+  });
   const levels = createProfileLevels(pool);
   const profiles = createPublicProfiles({
     fetch: (input, init) => fetch(input, init),
@@ -168,6 +185,7 @@ async function member() {
     did,
     cards,
     raw,
+    fails,
     rev,
     page,
     reported,
@@ -323,7 +341,8 @@ test("only the version that was opened again is shown, whichever the index still
   await alice.everything(false);
   await alice.pass();
   expect(await alice.chooses("public", "choice")).toMatchObject({ ok: true });
-  expect((await alice.row())?.rev).toBe(kept as string);
+  // Proof is asked from the member's own opening on, which is never earlier than what they closed.
+  expect(((await alice.row())?.rev ?? "") > (kept as string)).toBe(true);
   expect(await alice.visitor()).toEqual(["public", "A"]);
   // Version B again: where it was, and as part of a whole repo at a later revision.
   await postgres.sql(database, `DELETE FROM appview.record WHERE did = '${alice.did}' AND rkey = '${KEY}'`);
@@ -332,9 +351,12 @@ test("only the version that was opened again is shown, whichever the index still
   expect(await alice.visitor()).toEqual(["public"]);
   await alice.reported(CARD_COLLECTION, KEY, false, { ...second, rev: await alice.rev() });
   expect(await alice.visitor()).toEqual(["public"]);
+  // Another version was known in between, so the one that was opened is only one that is back.
   await alice.savesProfile();
   await alice.reported(CARD_COLLECTION, KEY, false);
-  expect(await alice.visitor()).toEqual(["public", "A"]);
+  expect(await alice.visitor()).toEqual(["public"]);
+  await alice.pass();
+  expect(await alice.row()).toMatchObject({ state: "conflict", putBack: true });
 });
 
 test("another app's new version, seen as it was written, is shown", async () => {
@@ -490,4 +512,155 @@ test("the profile's own save here is no first commit that hides an old state", a
   expect(await alice.visitor()).toEqual(["only-me"]);
   await alice.pass();
   expect([await alice.recorded(), await alice.row("")]).toMatchObject(["owner-only", { putBack: true }]);
+});
+
+/** A visitor's page as a repo that was put back goes on, first unseen and then as Tap reads the whole of it. */
+const afterGoingOn = async (alice: Member) => {
+  const seen = [await alice.visitor()];
+  await alice.savesProfile();
+  seen.push(await alice.visitor());
+  await alice.everything(false);
+  seen.push(await alice.visitor());
+  await alice.pass();
+  seen.push(await alice.visitor());
+  return seen;
+};
+const NOTHING = [["public"], ["public"], ["public"], ["public"]];
+
+test.each(["deleted", "replaced"])(
+  "what was opened here is not proven any more once another app has %s it",
+  async (how) => {
+    const alice = await member();
+    await takesAway(alice, "closed");
+    expect(await alice.chooses("public")).toMatchObject({ ok: true });
+    await alice.everything(true);
+    await alice.settled();
+    expect(await alice.visitor()).toEqual(["public", "A"]);
+    const back = pds.keep(alice.did);
+    await alice.elsewhere(
+      how === "deleted"
+        ? { op: "delete", collection: CARD_COLLECTION, rkey: KEY }
+        : { op: "update", collection: CARD_COLLECTION, rkey: KEY, record: card("B") },
+    );
+    await alice.reported(CARD_COLLECTION, KEY);
+    if (how === "replaced") await alice.elsewhere({ op: "delete", collection: CARD_COLLECTION, rkey: KEY });
+    if (how === "replaced") await alice.reported(CARD_COLLECTION, KEY);
+    back();
+    expect(await afterGoingOn(alice)).toEqual(NOTHING);
+    expect(await alice.row()).toMatchObject({ state: "conflict", putBack: true });
+    // The member's word on what is there now counts again.
+    expect(await alice.chooses("public", "choice")).toMatchObject({ ok: true });
+    expect(await alice.visitor()).toEqual(["public", "A"]);
+  },
+);
+
+test("a second time the repo is put back approves nothing that came back the first time", async () => {
+  const alice = await member();
+  const back = pds.keep(alice.did);
+  await alice.elsewhere({ op: "delete", collection: CARD_COLLECTION, rkey: KEY });
+  await alice.reported(CARD_COLLECTION, KEY);
+  back();
+  await alice.pass();
+  const first = (await alice.row(BEHIND))?.rev;
+  expect(first).toBeString();
+  await alice.savesProfile();
+  await alice.everything(false);
+  // Before the job has looked, it is put back once more.
+  back();
+  await alice.pass();
+  expect((await alice.row(BEHIND))?.rev).toBe(first as string);
+  expect(await afterGoingOn(alice)).toEqual(NOTHING);
+  expect(await alice.row()).toMatchObject({ state: "conflict", putBack: true });
+});
+
+test("a page another app closed while the repo was marked is held to that when it is put back again", async () => {
+  const alice = await member();
+  const back = pds.keep(alice.did);
+  await alice.elsewhere({ op: "delete", collection: CARD_COLLECTION, rkey: KEY });
+  await alice.reported(CARD_COLLECTION, KEY);
+  back();
+  await alice.pass();
+  const first = await alice.row(BEHIND);
+  await alice.elsewhere({ op: "update", collection: PAGE_COLLECTION, rkey: "self", record: alice.page("only-me") });
+  await alice.reported(PAGE_COLLECTION, "self");
+  back();
+  await alice.pass();
+  // Only the level is the page's of now: what else came in since the first time is as unproven as before.
+  expect(await alice.row(BEHIND)).toMatchObject({ level: "only-me", rev: first?.rev });
+  await alice.savesProfile();
+  await alice.everything(false);
+  await alice.pass();
+  expect([await alice.visitor(), await alice.recorded()]).toEqual([["only-me"], "owner-only"]);
+});
+
+test("a card sent again after its deletion is not one that was there before, once its server confirms it", async () => {
+  const alice = await member();
+  const back = pds.keep(alice.did);
+  const old = { rev: await alice.rev(), value: card("A") };
+  await alice.elsewhere({ op: "delete", collection: CARD_COLLECTION, rkey: KEY });
+  await alice.reported(CARD_COLLECTION, KEY);
+  back();
+  await alice.pass();
+  await alice.savesProfile();
+  // Tap sends the old write again, as the live one it was; the PDS then says that the card is there.
+  await alice.reported(CARD_COLLECTION, KEY, true, old);
+  await postgres.sql(
+    database,
+    `SELECT appview.settle_unconfirmed('${alice.did}', (SELECT version FROM appview.comparison_due WHERE did = '${alice.did}'),
+       '${CARD_COLLECTION}', '${KEY}', '${old.rev}', '${await alice.rev()}', '${await recordCid(card("A"))}')`,
+  );
+  expect(await postgres.sql(database, `SELECT unconfirmed FROM appview.record WHERE rkey = '${KEY}'`)).toBe("f");
+  expect(await alice.visitor()).toEqual(["public"]);
+  await alice.pass();
+  expect(await alice.row()).toMatchObject({ state: "conflict", putBack: true });
+});
+
+test.each(["the cards", "one card", "the head"] as const)(
+  "a look that could not read %s is taken again, and the member is asked then",
+  async (what) => {
+    const alice = await member();
+    const back = pds.keep(alice.did);
+    if (what === "one card") await takesAway(alice, "closed");
+    else {
+      await alice.elsewhere({ op: "delete", collection: CARD_COLLECTION, rkey: KEY });
+      await alice.reported(CARD_COLLECTION, KEY);
+      back();
+      await alice.pass();
+    }
+    if (what === "one card") back();
+    await alice.savesProfile();
+    await alice.everything(false);
+    alice.fails.add(what);
+    expect(await alice.pass()).toBe("cards");
+    alice.fails.clear();
+    expect(await alice.visitor()).toEqual(["public"]);
+    await alice.pass();
+    expect(await alice.row()).toMatchObject({ state: "conflict", putBack: true });
+  },
+);
+
+test("a process that stops as it asks leaves no change that another one would carry out", async () => {
+  const alice = await member();
+  const back = pds.keep(alice.did);
+  await alice.elsewhere({ op: "delete", collection: CARD_COLLECTION, rkey: KEY });
+  await alice.reported(CARD_COLLECTION, KEY);
+  back();
+  await alice.pass();
+  await alice.savesProfile();
+  await alice.everything(false);
+  // Whatever it does to an existing row fails from here on: only what it wrote in one step is there.
+  await postgres.sql(
+    database,
+    `CREATE FUNCTION app.stops() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'stopped'; END $$;
+     CREATE TRIGGER stops BEFORE UPDATE ON app.page_narrowing FOR EACH ROW WHEN (OLD.card = '${KEY}') EXECUTE FUNCTION app.stops()`,
+  );
+  try {
+    await alice.pass().catch(() => undefined);
+  } finally {
+    await postgres.sql(database, `DROP TRIGGER stops ON app.page_narrowing; DROP FUNCTION app.stops()`);
+  }
+  expect((await alice.row())?.state).not.toBe("moving");
+  await alice.pass();
+  expect(await alice.row()).toMatchObject({ state: "conflict", putBack: true });
+  expect((await alice.raw.loadCard(alice.did, KEY)).ok).toBe(true);
 });

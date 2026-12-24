@@ -94,6 +94,9 @@ const beforeReadAnew = (did: string, rev: string) => sql`EXISTS (
   SELECT 1 FROM appview.left_repo l WHERE l.did = ${did} AND (l.added_at IS NULL
     OR l.added_at > to_timestamp(${revisionTime(rev)}::float8) - ${CLOCKS_APART}::interval))`;
 
+/** The version there stays, and nothing new was seen of it: it is there for as long as it was. */
+const STAYS = sql`r.cid = EXCLUDED.cid AND NOT r.unconfirmed AND NOT EXCLUDED.seen_live`;
+
 /**
  * Stores `event` unless the index has a newer revision. What may be deleted since is left unconfirmed, but for a record
  * that is here, confirmed and of the same content. With `known` its PDS has just said it: nothing is in doubt. Run it with the
@@ -102,7 +105,7 @@ const beforeReadAnew = (did: string, rev: string) => sql`EXISTS (
 async function writeRecord(db: Tx, event: RecordEvent, limit?: Limit, known = false): Promise<Written> {
   if (limit) await within(limit, db);
   const { did, collection, rkey, rev, write } = event;
-  const seen = known || event.reread === true ? null : rev;
+  const live = !known && event.reread !== true;
   const [row] =
     write.action === "delete"
       ? await db.execute<{ unconfirmed: boolean }>(sql`
@@ -110,14 +113,17 @@ async function writeRecord(db: Tx, event: RecordEvent, limit?: Limit, known = fa
           WHERE did = ${did} AND collection = ${collection} AND rkey = ${rkey} AND rev <= ${rev}
           RETURNING false AS unconfirmed`)
       : await db.execute<{ unconfirmed: boolean }>(sql`
-          INSERT INTO appview.record AS r (did, collection, rkey, cid, rev, value, indexed_at, unconfirmed, written_rev)
+          INSERT INTO appview.record AS r
+            (did, collection, rkey, cid, rev, value, indexed_at, unconfirmed, since_rev, seen_live)
           SELECT ${did}, ${collection}, ${rkey}, ${write.cid}, ${rev}, ${sql.param(write.value)}::jsonb, now(),
-            NOT ${known}::boolean AND (${deletedSince(did, rev)} OR ${beforeReadAnew(did, rev)}), ${seen}::text
+            doubt, CASE WHEN NOT doubt THEN ${rev} END, ${live}::boolean AND NOT doubt
+          FROM (SELECT NOT ${known}::boolean AND (${deletedSince(did, rev)} OR ${beforeReadAnew(did, rev)}) AS doubt) d
           WHERE app.hold_account(${did}) <> 'gone'
           ON CONFLICT (did, collection, rkey) DO UPDATE
             SET cid = EXCLUDED.cid, rev = EXCLUDED.rev, value = EXCLUDED.value, indexed_at = now(),
               unconfirmed = EXCLUDED.unconfirmed AND (r.unconfirmed OR r.cid <> EXCLUDED.cid),
-              written_rev = coalesce(EXCLUDED.written_rev, CASE WHEN r.cid = EXCLUDED.cid THEN r.written_rev END)
+              since_rev = CASE WHEN ${STAYS} THEN r.since_rev ELSE EXCLUDED.since_rev END,
+              seen_live = CASE WHEN ${STAYS} THEN r.seen_live ELSE EXCLUDED.seen_live END
             WHERE r.rev <= EXCLUDED.rev
           RETURNING r.unconfirmed`);
   if (row === undefined) return "nothing";
