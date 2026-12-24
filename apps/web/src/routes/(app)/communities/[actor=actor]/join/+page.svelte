@@ -28,6 +28,11 @@
     });
     return { answers, left };
   });
+  /** What is typed stays with its question of this community: neither another one's nor its equal's further down. */
+  const fieldKey = (question: string, index: number) => {
+    const equal = (data.form?.questions ?? []).slice(0, index).filter((each) => each === question).length;
+    return `${community?.did} ${equal} ${question}`;
+  };
   const toCopy = (from: typeof written) =>
     from.filter(({ answer }) => answer !== "").map(({ question, answer }) => ({ label: question, text: answer }));
 </script>
@@ -74,7 +79,7 @@
         {/if}
         {#if data.form.questions.length > 0}
           <Field.Group>
-            {#each data.form.questions as question, index (index)}
+            {#each data.form.questions as question, index (fieldKey(question, index))}
               <Field.Field>
                 <Field.Label for="answer-{index}">{question}</Field.Label>
                 <input type="hidden" name="question" value={question} />
