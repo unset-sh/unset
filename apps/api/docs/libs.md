@@ -795,7 +795,7 @@ flowchart TD
 - **What the index cannot vouch for is looked at once a day** (03:30 UTC) and at each start: a page the index does not
   have, one whose host does not serve the account, and one whose level its own record has not confirmed, which Postgres
   keeps closed to others until it was read. A change to any other page is found by the comparison of the index with each
-  PDS, once a day and whenever Tap was away (`wiring/index-comparison.ts`). When that cannot read a member's
+  PDS, once a day and after Tap's channel opened (`wiring/index-comparison.ts`). When that cannot read a member's
   repo, or finds it at an earlier revision than the page the index has, it queues their page here. An API that reads no Tap has no
   comparison and looks at every signed-in member's page. The same run logs `authz.levels`; its `unindexed` is how many
   members' pages the index does not have.
@@ -1148,7 +1148,19 @@ Two more parts are off by default.
   index has.
 - A job, `index-compare`, compares the index with members' PDSes (`wiring/index-comparison.ts`), as Tap never reports
   some deletes and cannot know what it lost while it was away. Everyone is compared at start and daily at
-  05:00 UTC, and where the API reads, also when it begins to and once Tap was silent for a minute. Every ten seconds it
+  05:00 UTC, and where the API reads, also after each time Tap's channel opened, however short it was away: Tap restarted
+  before it saved its first cursor never sends what was written meanwhile. Such a pass begins at once, but no sooner than 15 minutes after the last
+  pass ended, nor sooner than that one took, so these fill no more than half the time. One that has to wait is noted
+  in `appview.comparison_pass` and not forgotten, and any number of openings give one pass. So a deletion Tap lost when it went away a second time
+  can stay visible for that wait and the pass itself. `index.pass_done` says how long a pass took (`ms`) and how many
+  records were put right meanwhile (`count`). A pass ends once its last account was read; one whose server was still
+  busy with another account, or that another copy of the API was reading, can come after that.
+- What a pass costs: of a member at least 11 requests to the PDS (two for the revision, one for each of the nine public types, and
+  one more for each further 100 records) and three lookups of the DID that no cache answers, at plc.directory for a
+  `did:plc`. That is 11,000 requests and 3,000 lookups for 1,000 members, and 110,000 and 30,000 for 10,000. Estimated, not
+  measured: about 3 minutes for 1,000 and 27 minutes for 10,000, with two accounts at a time, 21 ms for the requests of
+  a small account at a PDS nearby and 100 ms for each lookup.
+- The job goes on between passes. Every ten seconds it
   takes 20 of the accounts due in `appview.comparison_due`, whichever process reads. One whose PDS does not answer is due again
   after a minute, then after twice as long each time, up to six hours. It removes and corrects rows no
   newer than what it read, and adds none. When the PDS has a record the index should have, Tap is told to read that repo

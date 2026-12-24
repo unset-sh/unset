@@ -1032,6 +1032,18 @@ export const appviewComparison = appview.table("comparison", {
 });
 
 /**
+ * When the last pass over everyone began and ended, what it put right, and since when another is wanted (apps/api
+ * comparison-pass.ts), so that passes keep apart whichever copy of the API does them. No DID.
+ */
+export const appviewComparisonPass = appview.table("comparison_pass", {
+  pass: text().primaryKey(),
+  wantedAt: timestamp("wanted_at", { withTimezone: true, mode: "date" }),
+  beganAt: timestamp("began_at", { withTimezone: true, mode: "date" }),
+  endedAt: timestamp("ended_at", { withTimezone: true, mode: "date" }),
+  corrected: integer().notNull().default(0),
+});
+
+/**
  * Accounts to be compared with their PDS out of turn (apps/api index-comparison.ts), as the index may hold something
  * they deleted: Tap sent an older write late, or read their repo afresh. `version` changes with each ask, so a comparison
  * ends only what it began after. The row goes with a comparison that went through.

@@ -428,7 +428,9 @@ plc.directory, which it reaches through it:
 The API can find both: with `PG_INDEXER_PASSWORD_FILE` it compares the index with the members' data servers at each start
 and daily, and an account at once whose repo Tap read afresh. It removes what was deleted and has Tap read a repo again
 of which something is missing ([libs](../../../apps/api/docs/libs.md)). These Compose files do not set it, so here nothing
-does yet. An older write that Tap sends after a newer delete needs no such setting: the API asks the member's data
+does yet. That includes a Tap that is restarted before it saved its first cursor, as a new or restored one is until the first
+write anyone makes: it reads on from now, so what was written while it was down is missing until that account's next
+write, and what was deleted then stays. An older write that Tap sends after a newer delete needs no such setting: the API asks the member's data
 server, and a card that may be deleted is not shown before that has answered.
 
 Complete these prerequisites:

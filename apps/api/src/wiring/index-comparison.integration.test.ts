@@ -6,6 +6,7 @@ import { createAppviewIndex } from "../libs/postgres/appview-index.ts";
 import { createIndexWriter } from "../libs/postgres/appview-ingest.ts";
 import type { PublicRepos } from "../libs/atproto/pds/page-store.ts";
 import { type ComparisonDue, createComparisonDue } from "../libs/postgres/comparison-due.ts";
+import { createComparisonPass, type ComparisonPass } from "../libs/postgres/comparison-pass.ts";
 import { createLeftRepos, type LeftRepos } from "../libs/postgres/left-repos.ts";
 import type { Pool } from "../libs/postgres/pool.ts";
 import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
@@ -33,18 +34,20 @@ let database: string;
 let pool: Pool;
 let repos: LeftRepos;
 let due: ComparisonDue;
+let passes: ComparisonPass;
 beforeAll(async () => {
   postgres = await startTestPostgres();
   database = await postgres.migratedDatabase();
   pool = await postgres.connectAs(database, "indexer", 2);
   repos = createLeftRepos(pool);
   due = createComparisonDue(pool);
+  passes = createComparisonPass(pool, 0);
 }, 60_000);
 afterAll(() => postgres?.stop());
 afterEach(() =>
   postgres.sql(
     database,
-    "DELETE FROM appview.record; DELETE FROM appview.account; DELETE FROM appview.comparison_due; DELETE FROM appview.deletion; DELETE FROM appview.left_repo",
+    "DELETE FROM appview.record; DELETE FROM appview.account; DELETE FROM appview.comparison_due; DELETE FROM appview.comparison; DELETE FROM appview.comparison_pass; DELETE FROM appview.deletion; DELETE FROM appview.left_repo",
   ),
 );
 
@@ -101,10 +104,16 @@ function logged() {
 test("a repo written to while it is read is read again, and its deleted card goes", async () => {
   const { lines, log } = logged();
   const { publicRepos } = pds({ revs: [NOW, NEXT] });
-  await createIndexComparison({ due, left: repos, doubt, isOurs, log, writer: await indexed(ADA), publicRepos })(
-    ADA,
-    new AbortController().signal,
-  );
+  await createIndexComparison({
+    due,
+    passes,
+    left: repos,
+    doubt,
+    isOurs,
+    log,
+    writer: await indexed(ADA),
+    publicRepos,
+  })(ADA, new AbortController().signal);
   expect(await left(ADA)).toBe(KEPT);
   expect(lines).toEqual([["index.corrected", { count: 1 }]]);
   expect(doubted).toEqual([]);
@@ -128,7 +137,7 @@ test.each([
       rev: OLD,
       write: { action: "create", cid: CID, value: PAGE },
     });
-    const deps = { due, left: repos, doubt, log: logged().log, writer, publicRepos: pds().publicRepos };
+    const deps = { due, passes, left: repos, doubt, log: logged().log, writer, publicRepos: pds().publicRepos };
     await createIndexComparison({ ...deps, isOurs: async () => ours })(ADA, new AbortController().signal);
     expect(await postgres.sql(database, "SELECT count(*) FROM appview.left_repo")).toBe(reads);
   },
@@ -148,6 +157,7 @@ test("an account whose last row goes as the process dies is still read again for
   const { publicRepos } = pds();
   const compare = createIndexComparison({
     due,
+    passes,
     left: repos,
     doubt,
     isOurs,
@@ -192,7 +202,17 @@ test.each([
     };
     const writer = createIndexWriter(pool);
     wireIndexComparison(
-      { due, left: repos, doubt, isOurs, log: logged().log, writer, publicRepos: pds().publicRepos, ownHosts: [] },
+      {
+        due,
+        passes,
+        left: repos,
+        doubt,
+        isOurs,
+        log: logged().log,
+        writer,
+        publicRepos: pds().publicRepos,
+        ownHosts: [],
+      },
       jobs as never,
     );
     const pass = async () => {
@@ -262,14 +282,63 @@ test("a run over everyone with the time for it asks for each once, and the next 
   };
   const writer = createIndexWriter(pool);
   wireIndexComparison(
-    { due, left: repos, doubt, isOurs, log: logged().log, writer, publicRepos: pds().publicRepos, ownHosts: [] },
+    {
+      due,
+      passes,
+      left: repos,
+      doubt,
+      isOurs,
+      log: logged().log,
+      writer,
+      publicRepos: pds().publicRepos,
+      ownHosts: [],
+    },
     jobs as never,
   );
   const signal = new AbortController().signal;
   await writer.reach(dids[119], { signal, until: performance.now() + 5_000 });
   await run?.("everyone", signal);
-  expect(asked).toEqual([...dids.slice(120), ...dids.slice(0, 120)]);
+  expect(asked).toEqual([...dids.slice(120), ...dids.slice(0, 120), expect.stringMatching(/^end [0-9]+$/) as string]);
   expect(await postgres.sql(database, "SELECT count(*) FROM appview.comparison")).toBe("0");
+});
+
+test("a run asked for that is cut off is gone on with, and the pass then ends", async () => {
+  const dids = Array.from({ length: 150 }, (_, at) => nth(at)).toSorted();
+  await postgres.sql(
+    database,
+    `INSERT INTO appview.record (did, collection, rkey, cid, rev, value)
+     SELECT did, '${CARD.$type}', '${KEPT}', '${CID}', '${OLD}', '{}' FROM unnest('{${dids.join(",")}}'::text[]) AS did`,
+  );
+  const asked: string[] = [];
+  const over = new AbortController();
+  let run: ((id: string, signal: AbortSignal) => Promise<void>) | undefined;
+  const jobs = {
+    start: (job: { run: typeof run }) => {
+      run = job.run;
+      return {
+        enqueue: async (id: string) => {
+          await Promise.resolve();
+          asked.push(id);
+          if (asked.length === 41) over.abort();
+        },
+      };
+    },
+  };
+  const { lines, log } = logged();
+  const writer = createIndexWriter(pool);
+  const { everyone } = wireIndexComparison(
+    { due, passes, left: repos, doubt, isOurs, log, writer, publicRepos: pds().publicRepos, ownHosts: [] },
+    jobs as never,
+  );
+  await everyone();
+  const [name = ""] = asked;
+  await expect(run?.(name, over.signal)).rejects.toThrow();
+  const signal = new AbortController().signal;
+  // As the queue tries it again: it goes on, and round to those it began with.
+  await run?.(name, signal);
+  expect(asked.slice(1, 151)).toEqual(dids);
+  await run?.(asked.at(-1) ?? "", signal);
+  expect(lines).toEqual([["index.pass_done", { ms: expect.any(Number) as number, count: 0 }]]);
 });
 
 test("a PDS that does not answer changes nothing, and nor does one nobody can find", async () => {
@@ -277,12 +346,18 @@ test("a PDS that does not answer changes nothing, and nor does one nobody can fi
   const writer = await indexed(ADA);
   const { publicRepos } = pds({ away: [ADA] });
   const signal = new AbortController().signal;
-  await createIndexComparison({ due, left: repos, doubt, isOurs, log, writer, publicRepos })(ADA, signal);
+  await createIndexComparison({ due, passes, left: repos, doubt, isOurs, log, writer, publicRepos })(ADA, signal);
   const pdsOf = () => Promise.reject(new Error("no such account"));
-  await createIndexComparison({ due, left: repos, doubt, isOurs, log, writer, publicRepos: { ...publicRepos, pdsOf } })(
-    ADA,
-    signal,
-  );
+  await createIndexComparison({
+    due,
+    passes,
+    left: repos,
+    doubt,
+    isOurs,
+    log,
+    writer,
+    publicRepos: { ...publicRepos, pdsOf },
+  })(ADA, signal);
   expect(await left(ADA)).toBe(`${KEPT},${GONE}`);
   const failed: [string, unknown] = ["index.compare_failed", { reason: "unavailable" }];
   expect(lines).toEqual([failed, failed]);
@@ -300,6 +375,7 @@ test("an account that moves while it is read, or whose PDS cannot be found again
   const pdsOf = () => (answers.shift() ?? (() => Promise.resolve(old)))();
   const compare = createIndexComparison({
     due,
+    passes,
     isOurs,
     left: repos,
     doubt,
@@ -335,6 +411,7 @@ test.each([
     await apply({ id: 1, type: "record", did: ADA, collection: PAGE_COLLECTION, rkey: "self", rev: page, write });
     await createIndexComparison({
       due,
+      passes,
       isOurs,
       left: repos,
       log: logged().log,
@@ -361,6 +438,7 @@ test("a search for the PDS that does not end is over with the time, before the r
           });
     const compare = createIndexComparison({
       due,
+      passes,
       isOurs,
       left: repos,
       doubt,
@@ -388,7 +466,7 @@ test("everyone is compared at start and whenever asked, but for accounts their h
   const jobs = createJobs({ valkey: { url, password, timeoutMs: 1_000 }, log, prefix: `test-${crypto.randomUUID()}` });
   try {
     const comparison = wireIndexComparison(
-      { due, left: repos, doubt, isOurs, log, writer, publicRepos, ownHosts: [] },
+      { due, passes, left: repos, doubt, isOurs, log, writer, publicRepos, ownHosts: [] },
       jobs,
     );
     const gone = async (did: Did) => {
@@ -403,7 +481,7 @@ test("everyone is compared at start and whenever asked, but for accounts their h
     await writer.askNow(ADA);
     expect(await gone(ADA)).toBe(KEPT);
     await indexed(ADA);
-    comparison.everyone();
+    await comparison.everyone();
     expect(await gone(ADA)).toBe(KEPT);
     expect(await jobs.exhausted()).toBe(0);
     expect(asked).not.toContain(CAT);
@@ -411,6 +489,120 @@ test("everyone is compared at start and whenever asked, but for accounts their h
     await jobs.stop();
   }
 }, 70_000);
+
+describe("passes over everyone that are asked for", () => {
+  /** A PDS that says when each comparison is under way, and answers its list only once `gate` is open. */
+  function held() {
+    const { publicRepos } = pds();
+    const gate = Promise.withResolvers<void>();
+    const compared: string[] = [];
+    let [now, most] = [0, 0];
+    // Each comparison lists the one type the index has of these accounts once.
+    const fetch: typeof publicRepos.fetch = async (input) => {
+      const { pathname, searchParams } = new URL(input instanceof Request ? input.url : input);
+      if (!pathname.endsWith("listRecords")) return publicRepos.fetch(input);
+      compared.push(searchParams.get("repo") ?? "");
+      most = Math.max(most, (now += 1));
+      await gate.promise;
+      now -= 1;
+      return publicRepos.fetch(input);
+    };
+    return { gate, compared, most: () => most, publicRepos: { ...publicRepos, fetch } };
+  }
+  /** Runs `work` beside a comparison that looks each second, whose passes are `apartMs` apart. */
+  async function beside(
+    apartMs: number,
+    work: (
+      at: ReturnType<typeof held> & ReturnType<typeof logged> & { everyone: () => Promise<void> },
+    ) => Promise<void>,
+  ) {
+    const [answers, notes] = [held(), logged()];
+    const writer = await indexed(ADA, BEA, CAT);
+    const jobs = createJobs({
+      valkey: { url: url as string, password: password as string, timeoutMs: 1_000 },
+      log: notes.log,
+      prefix: `test-${crypto.randomUUID()}`,
+    });
+    try {
+      const { everyone } = wireIndexComparison(
+        {
+          ...{ due, passes, left: repos, doubt, isOurs, writer, log: notes.log, publicRepos: answers.publicRepos },
+          ...{ passes: createComparisonPass(pool, apartMs), ownHosts: ["pds.example"] },
+          looks: { cron: "* * * * * *", apartMs: 500 },
+        },
+        jobs,
+      );
+      await work({ ...answers, ...notes, everyone });
+    } finally {
+      answers.gate.resolve();
+      await jobs.stop();
+    }
+  }
+  const until = async (done: () => boolean) => {
+    const deadline = performance.now() + 20_000;
+    while (!done()) {
+      if (performance.now() > deadline) throw new Error("it did not happen within 20 s");
+      await Bun.sleep(20);
+    }
+  };
+  const done = (lines: [string, unknown][]) => lines.filter(([event]) => event === "index.pass_done");
+  const ALL = [ADA, BEA, CAT];
+
+  test(
+    "however often during a pass, give one more after it, two accounts at a time",
+    () =>
+      beside(0, async ({ gate, compared, most, lines, everyone }) => {
+        await until(() => compared.length === 2);
+        for (let times = 0; times < 5; times += 1) await everyone();
+        await Bun.sleep(1_500);
+        expect(compared).toHaveLength(2);
+        gate.resolve();
+        await until(() => done(lines).length === 2);
+        await Bun.sleep(3_000);
+        expect(compared.toSorted()).toEqual([...ALL, ...ALL].toSorted());
+        expect(most()).toBe(2);
+      }),
+    60_000,
+  );
+
+  test(
+    "soon after one ended, wait, and are not forgotten; the log says what each pass came to",
+    () =>
+      beside(5_000, async ({ gate, compared, lines, everyone }) => {
+        gate.resolve();
+        await until(() => done(lines).length === 1);
+        const ended = performance.now();
+        expect(done(lines)).toEqual([["index.pass_done", { ms: expect.any(Number) as number, count: 3 }]]);
+        for (let times = 0; times < 5; times += 1) await everyone();
+        await Bun.sleep(3_000);
+        expect(compared).toHaveLength(3);
+        await until(() => done(lines).length === 2);
+        expect(performance.now() - ended).toBeGreaterThan(4_900);
+        await Bun.sleep(7_000);
+        expect(compared.toSorted()).toEqual([...ALL, ...ALL].toSorted());
+        expect(done(lines)[1]).toEqual(["index.pass_done", { ms: expect.any(Number) as number, count: 0 }]);
+      }),
+    60_000,
+  );
+
+  test(
+    "wait for as long as the last one took",
+    () =>
+      beside(0, async ({ gate, compared, lines, everyone }) => {
+        await until(() => compared.length === 2);
+        await Bun.sleep(4_000);
+        gate.resolve();
+        await until(() => done(lines).length === 1);
+        const ended = performance.now();
+        await everyone();
+        await Bun.sleep(2_500);
+        expect(compared).toHaveLength(3);
+        await until(() => compared.length > 3);
+        expect(performance.now() - ended).toBeGreaterThan(3_900);
+      }),
+    60_000,
+  );
+});
 
 test("a job left for a member who deleted their account asks nobody, and the queue forgets them", async () => {
   const { log } = logged();
@@ -435,7 +627,7 @@ test("a job left for a member who deleted their account asks nobody, and the que
     restoreEveryMs: 500,
   });
   try {
-    wireIndexComparison({ due, left: repos, doubt, isOurs, log, writer, publicRepos, ownHosts: [] }, jobs);
+    wireIndexComparison({ due, passes, left: repos, doubt, isOurs, log, writer, publicRepos, ownHosts: [] }, jobs);
     // The queue answers: the comparison of everyone at the start is over.
     await until(async () => (await left(BEA)) === KEPT);
     await postgres.sql(database, `INSERT INTO appview.comparison_due (did, due_at) VALUES ('${ADA}', now())`);
@@ -470,6 +662,7 @@ describe("an account with cards Tap sent after a newer delete", () => {
   const comparing = (publicRepos: PublicRepos) =>
     createIndexComparison({
       due,
+      passes,
       left: repos,
       doubt,
       isOurs,

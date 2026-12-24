@@ -1,8 +1,10 @@
 // Black-box checks of staging's PDS and Tap (compose.yaml here takes them from staging's flattened file), with Docker
 // and synthetic accounts: the PDS writes with SQLite's full synchronous mode, Tap answers nobody without its admin
 // password, neither is reachable from a network it does not serve, the indexer still reads Tap, and no acknowledged
-// record is lost when either is killed. A killed container keeps the kernel's page cache, so this does not show what
-// a power cut would do; the synchronous mode is the evidence for that. HEALTH_STACK=1 turns it on.
+// record is lost when either is killed, but for a Tap that has not saved its place yet. A killed container keeps the
+// kernel's page cache, so this does not show what a power cut would do; the synchronous mode is the evidence for that.
+// HEALTH_STACK=1 turns it on.
+import { Database } from "bun:sqlite";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -176,13 +178,93 @@ const missing = (wanted: readonly string[], found: readonly string[]) => {
   const have = new Set(found);
   return wanted.filter((uri) => !have.has(uri));
 };
+/** Asks Tap's administration API, as the indexer may. */
+function tapSays<T>(path: string): T {
+  const headers = { authorization: basic(adminPassword.tap) };
+  const answer = ask("probe-index", { url: `http://tap:2480${path}`, headers });
+  if (!("status" in answer) || answer.status !== 200)
+    throw new Error(`Tap answered ${path}: ${JSON.stringify(answer)}`);
+  return JSON.parse(answer.body) as T;
+}
+/** The newest revision of a repo as Tap has it and as the PDS has it. */
+function revisions({ did }: Account) {
+  const latest = ask("probe-pds", { url: `http://pds:2583/xrpc/com.atproto.sync.getLatestCommit?did=${did}` });
+  if (!("status" in latest) || latest.status !== 200) throw new Error(`getLatestCommit: ${JSON.stringify(latest)}`);
+  return { tap: tapSays<{ rev: string }>(`/info/${did}`).rev, pds: (JSON.parse(latest.body) as { rev: string }).rev };
+}
+/** How often each message is in the warnings and errors of Tap, or in what the indexer says of its channel. */
+function said(service: "tap" | "indexer") {
+  const times: Record<string, number> = {};
+  for (const line of compose("logs", "--no-color", "--no-log-prefix", service).split("\n")) {
+    const [, name] = (service === "tap" ? /"msg":"([^"]*)"/ : /"(index\.[a-z_]+)"/).exec(line) ?? [];
+    if (name !== undefined) times[name] = (times[name] ?? 0) + 1;
+  }
+  return times;
+}
+/** How far the records of `account` came, in counts and states alone: no record, key or DID. */
+function progress(account: Account, wanted: readonly string[]) {
+  const [onPds, inIndex] = [recordsOnPds(account), recordsInIndex(account)];
+  const { tap, pds } = revisions(account);
+  const { state, records } = tapSays<{ state: string; records: number }>(`/info/${account.did}`);
+  return {
+    acknowledged: wanted.length,
+    missingOnPds: missing(wanted, onPds).length,
+    missingInIndex: missing(wanted, inIndex).length,
+    tap: {
+      state,
+      records,
+      atRevisionOfPds: tap === pds,
+      // The sequence number of the last event the PDS sent since Tap started: 0 when it sent none.
+      lastEvent: tapSays<{ firehose?: number }>("/stats/cursors").firehose,
+      ...tapSays<object>("/stats/outbox-buffer"),
+      ...tapSays<object>("/stats/resync-buffer"),
+      said: said("tap"),
+    },
+    indexer: said("indexer"),
+  };
+}
 const indexed = (account: Account, wanted: readonly string[], withinMs = 120_000) =>
   until(
     "every acknowledged record in the index",
     () => (missing(wanted, recordsInIndex(account)).length === 0 ? true : undefined),
     withinMs,
-  );
+  ).catch((cause: unknown) => {
+    throw new Error(`records are missing in the index: ${JSON.stringify(progress(account, wanted))}`, { cause });
+  });
 const kill = (service: string) => run(["docker", "kill", "--signal", "KILL", container(service)]);
+
+function write(account: Account, count: number): string[] {
+  return Array.from({ length: count }, () => {
+    const record = { $type: COLLECTION, subject: account.did, createdAt: new Date().toISOString() };
+    const body = { repo: account.did, collection: COLLECTION, record };
+    return xrpc<{ uri: string }>("com.atproto.repo.createRecord", body, `Bearer ${account.accessJwt}`).uri;
+  });
+}
+
+/**
+ * The place in the PDS's events that Tap would go on from if it were killed now, or undefined when it has saved none
+ * (indigo 4f47add4 cmd/tap/firehose.go `RunCursorSaver`, once a second after the first event). Only its database says so.
+ */
+function savedCursor(): number | undefined {
+  const copy = mkdtempSync(join(tmpdir(), "unset-tap-"));
+  try {
+    run(["docker", "cp", `${container("tap")}:/data/.`, copy]);
+    const db = new Database(join(copy, "tap.db"));
+    try {
+      return db.query<{ cursor: number }, []>("SELECT cursor FROM firehose_cursors").get()?.cursor;
+    } finally {
+      db.close();
+    }
+  } finally {
+    rmSync(copy, { recursive: true, force: true });
+  }
+}
+/** Takes everything from Tap that it keeps, while it is down, so that it starts as a new one. */
+function emptyTap(): void {
+  const options = ["--rm", "--label", LABEL, "--network", "none", "--volumes-from", container("tap")];
+  const image = ["--entrypoint", "/bin/sh", inspect("tap", "{{.Config.Image}}")];
+  run(["docker", "run", ...options, "--user", inspect("tap", "{{.Config.User}}"), ...image, "-c", "rm /data/tap.db*"]);
+}
 
 const sqliteMode = (step: "watch" | "read") =>
   run(["docker", "exec", "-i", container("pds"), "node", "--input-type=module-typescript", "-", step], SQLITE_MODE);
@@ -359,6 +441,16 @@ describe("Tap", () => {
     const account = newAccount("resumed");
     const { acknowledged, finished } = startWriter(account);
     await until("20 acknowledged records", () => (acknowledged.length >= 20 ? true : undefined));
+    // Without one it would go on from now, which the next test is about.
+    await until("a cursor Tap saved", () => {
+      // Held still meanwhile, or the copy could be of two moments.
+      run(["docker", "pause", container("tap")]);
+      try {
+        return savedCursor();
+      } finally {
+        run(["docker", "unpause", container("tap")]);
+      }
+    });
     kill("tap");
     expect(inspect("tap", "{{.State.Running}}")).toBe("false");
     // Counted on the PDS, since the writer's output may lag: whatever is past this was written with Tap down.
@@ -372,6 +464,39 @@ describe("Tap", () => {
     expect(status("probe-index", { url: "http://tap:2480/stats/repo-count" })).toBe(401);
     await indexed(account, acknowledged);
   }, 240_000);
+
+  // Tap at 4f47add4 reads live events alone when it has no cursor (cmd/tap/firehose.go `GetCursor`), and leaves a repo it
+  // has read as it is (cmd/tap/crawler.go `EnumerateNetwork`). When this fails because the records arrive, Tap has
+  // changed, and what the guides and the API's comparison say of it can go.
+  test("killed before its first live event, misses what is written meanwhile until the account's next write", async () => {
+    const account = newAccount("uncursored");
+    const kept = write(account, 3);
+    await indexed(account, kept);
+    run(["docker", "stop", container("tap")]);
+    emptyTap();
+    // The PDS looks for new events once a second at the latest, so the last ones are not live any more by then.
+    await Bun.sleep(5_000);
+    compose("start", "tap");
+    await healthy("tap");
+    const info = { url: `http://tap:2480/info/${account.did}`, headers: { authorization: basic(adminPassword.tap) } };
+    await until("Tap has read the repo", () => {
+      // It does not know the repo at first.
+      const answer = ask("probe-index", info);
+      return "status" in answer && answer.status === 200 && answer.body.includes('"state":"active"') ? true : undefined;
+    });
+    kill("tap");
+    expect(savedCursor()).toBeUndefined();
+    const missed = write(account, 3);
+    await Bun.sleep(5_000);
+    compose("start", "tap");
+    await healthy("tap");
+    await Bun.sleep(30_000);
+
+    expect(missing(missed, recordsInIndex(account))).toEqual(missed);
+    const behind = revisions(account);
+    expect(behind.tap).not.toBe(behind.pds);
+    await indexed(account, [...kept, ...missed, ...write(account, 1)]);
+  }, 300_000);
 });
 
 describe("Tap's way out", () => {
@@ -420,12 +545,6 @@ describe("Tap's way out", () => {
 });
 
 describe("Tap while its proxy is away", () => {
-  const write = (account: Account, count: number) =>
-    Array.from({ length: count }, () => {
-      const record = { $type: COLLECTION, subject: account.did, createdAt: new Date().toISOString() };
-      const body = { repo: account.did, collection: COLLECTION, record };
-      return xrpc<{ uri: string }>("com.atproto.repo.createRecord", body, `Bearer ${account.accessJwt}`).uri;
-    });
   const stop = (service: string) => run(["docker", "stop", container(service)]);
   const start = (service: string) => run(["docker", "start", container(service)]);
   /** Tap waits one minute after a first failure and two after the next (cmd/tap/resyncer.go `handleResyncError`). */
@@ -447,20 +566,6 @@ describe("Tap while its proxy is away", () => {
     await indexed(known, ofKnown);
     await indexed(added, ofAdded, RETRIES);
   }, 600_000);
-
-  /** The newest revision of a repo as Tap has it and as the PDS has it. */
-  const revisions = ({ did }: Account) => {
-    const rev = (from: Place, request: Asked) => {
-      const answer = ask(from, request);
-      if (!("status" in answer) || answer.status !== 200) throw new Error(`${request.url}: ${JSON.stringify(answer)}`);
-      return (JSON.parse(answer.body) as { rev: string }).rev;
-    };
-    const headers = { authorization: basic(adminPassword.tap) };
-    return {
-      tap: rev("probe-index", { url: `http://tap:2480/info/${did}`, headers }),
-      pds: rev("probe-pds", { url: `http://pds:2583/xrpc/com.atproto.sync.getLatestCommit?did=${did}` }),
-    };
-  };
 
   // Tap at 4f47add4 drops a commit when it cannot look up the account's key, and moves on (cmd/tap/firehose.go
   // `ProcessCommit`). It keeps a key for a day, but only in memory. Its later resync sends what was added or changed and
