@@ -1,5 +1,5 @@
 # Whether somebody has to act (../../../../apps/api/src/attention.ts), asked every ten minutes of each copy of the API and
-# of the indexer, one that is not ready included. A sign leaves a failed Job, whose log says what it is (README, Check
+# of the indexer, or whether one of the API reads in its place (../index-in-api); one that is not ready is asked too. A sign leaves a failed Job, whose log says what it is (README, Check
 # it). Nothing tells a person of it yet: that channel is Alex's to choose.
 apiVersion: v1
 kind: Service

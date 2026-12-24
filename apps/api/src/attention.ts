@@ -4,7 +4,6 @@
 // It prints one line for each sign, with a number and nobody's name, and ends with 1 when there is one. On Kubernetes it
 // runs in a pod of its own, and ATTENTION_HOSTS names the services whose copies it asks there, each with what it is and
 // how many there should be: api-probe:api:2 (docs/decisions/0036).
-import { lookup } from "node:dns/promises";
 import {
   askProbe,
   bootOrExit,
@@ -15,6 +14,7 @@ import {
   type ProbeAnswer,
   str,
 } from "@unset-sh/server-kit";
+import { copiesOf } from "./libs/egress/index.ts";
 
 /** The number in the health answer, from what value somebody has to act, and what it means. */
 const SIGNS: readonly { readonly name: string; readonly from: number; readonly means: string }[] = [
@@ -34,10 +34,17 @@ const SIGNS: readonly { readonly name: string; readonly from: number; readonly m
 ];
 
 /** The numbers each kind of service always gives. One that is not there is a sign: nobody would see it go wrong. */
-const NEEDED = {
-  api: ["pagesOldestS", "graphOldestS", "jobsExhausted", "queueAway", "grantsOverdue", "leftoversOverdue"],
-  indexer: ["indexSilentS", "indexFailing"],
-} as const;
+const API = [
+  "pagesOldestS",
+  "graphOldestS",
+  "jobsExhausted",
+  "queueAway",
+  "grantsOverdue",
+  "leftoversOverdue",
+] as const;
+const INDEX = ["indexSilentS", "indexFailing"] as const;
+/** `reading-api` is an API that reads the public records in the indexer's place. */
+const NEEDED = { api: API, indexer: INDEX, "reading-api": [...API, ...INDEX] } as const;
 type Kind = keyof typeof NEEDED;
 
 /**
@@ -98,20 +105,13 @@ async function lastingOf(
   return [...(lasts.size > 0 ? lasts : last).values()];
 }
 
-/** The address of each copy of `service` that runs now; none when it has none. */
-const copiesOf = (service: string): Promise<string[]> =>
-  lookup(service, { all: true, family: 4 }).then(
-    (found) => found.map(({ address }) => address),
-    () => [],
-  );
-
 /** A service whose copies are asked: what it is, and how many there should be. */
 export type Asked = { readonly name: string; readonly kind: Kind; readonly copies: number };
-const ASKED = /^([a-z][a-z0-9-]*):(api|indexer):([1-9])$/;
+const ASKED = /^([a-z][a-z0-9-]*):(api|indexer|reading-api):([1-9])$/;
 export function askedIn(word: string): Asked {
   const [, name, kind, copies] = ASKED.exec(word) ?? [];
-  if (name === undefined || (kind !== "api" && kind !== "indexer"))
-    throw new Error("not <service>:<api|indexer>:<copies>");
+  if (name === undefined || (kind !== "api" && kind !== "indexer" && kind !== "reading-api"))
+    throw new Error("not <service>:<api|indexer|reading-api>:<copies>");
   return { name, kind, copies: Number(copies) };
 }
 
@@ -146,6 +146,15 @@ export async function lastingAt(
       const { length } = await copies(service);
       return new Map(length < wanted ? [["copies", `copies: ${String(length)} of ${String(wanted)} are there`]] : []);
     };
+    // One copy reads and the others wait. A waiting one has nothing to complain of, so none would when no copy reads.
+    const read = async () => {
+      const all = await Promise.all((await copies(service)).map(answerOf));
+      return new Map(
+        all.some((answer) => answer?.body["indexReader"] === 1)
+          ? []
+          : [["indexReader", "indexReader: 0, no copy reads the public records"]],
+      );
+    };
     // One that is not there yet, or no more, is looked for again each time.
     const anyCopy = async () => {
       const [found] = await copies(service);
@@ -153,7 +162,11 @@ export async function lastingAt(
     };
     const looks = first.length === 0 ? [anyCopy] : first.map((host) => () => answerOf(host));
     const found = (
-      await Promise.all([lastingOf(counted, pause), ...looks.map((look) => lasting(look, pause, kind))])
+      await Promise.all([
+        lastingOf(counted, pause),
+        ...(kind === "api" ? [] : [lastingOf(read, pause)]),
+        ...looks.map((look) => lasting(look, pause, kind)),
+      ])
     ).flat();
     return [...new Set(found)].map((sign) => `${service}: ${sign}`);
   });

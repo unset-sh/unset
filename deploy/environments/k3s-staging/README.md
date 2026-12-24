@@ -285,11 +285,12 @@ and more than two pictures at once are told to try again.
 ./cluster.sh kubectl -n unset get jobs --field-selector status.successful=0
 ```
 
-`attention` asks each copy of the API and the indexer, every ten minutes, whether somebody has to act
+`attention` asks each copy of the API, and of the indexer where one runs, every ten minutes, whether somebody has to act,
+and whether one of them [reads the public records](#who-reads-the-public-records)
 ([the signs](../staging/README.md#health-metrics-and-alerts)). When a sign lasts over three minutes the Job fails, and
 `./cluster.sh kubectl -n unset logs job/<name>` says which. The last three failed Jobs of each kind stay, so an old one can
-be there after all is well again: compare `LAST_GOOD` with `LAST`. It does not cover how many records wait for the
-indexer, the certificates of web and the image worker, or the backup, whose own Jobs show here.
+be there after all is well again: compare `LAST_GOOD` with `LAST`. It does not cover how many records wait to
+be read, the certificates of web and the image worker, or the backup, whose own Jobs show here.
 
 ## The backup
 
@@ -374,12 +375,18 @@ still tells each server that the sign-ins it gave are over, for a day.
 suspended or closed since; who was closed at the backup stays so. Tap then reads every account afresh. Until it has, people
 search finds only whom it has read, and counts and lists are short. A member's page opens as soon as its own record was read.
 How long that takes depends on the number of accounts and was not measured on a real site. In the first two minutes the
-indexer's health answer says `"indexWaiting":0` although nothing was read yet. After that, Tap is through when it keeps
-saying so (only the copy that reads says it) and people search finds members again:
+health answer says `"indexWaiting":0` although nothing was read yet. After that, Tap is through when it keeps saying so and
+people search finds members again. Only the copy that reads says it, one of the API or the indexer:
 
 ```sh
-./cluster.sh kubectl -n unset exec deployment/indexer -- bun -e 'console.log(await (await fetch("http://127.0.0.1:8081/health")).text())'
+for pod in $(./cluster.sh kubectl -n unset get pods -l 'app in (api, indexer)' -o name); do
+  ./cluster.sh kubectl -n unset exec "$pod" -- bun --no-env-file -e \
+    'console.log(await (await fetch("http://127.0.0.1:8081/health")).text())'
+done
 ```
+
+**A page can stay closed until its member writes again.** Where a member deleted a record between the night's copies of the
+PDS and of the database, the restored PDS is older than what the app knows, and an older state never opens a page.
 
 The edge may open before that.
 
@@ -436,6 +443,8 @@ replaced. If that is lost, it is off for everybody.
     Tap had read them, about a minute and a half after the indexer started.
   - `back` brought the state of before, and `open` opened it.
   - `start-lost` restored and switched with the old database still there, and turned search engines off for everybody.
+  - On 24 December once more through to `open`, with the API as the reader ([index-in-api](index-in-api/)) and two copies of
+    it: one read and the other waited, the index was filled again within a minute of the deploy, and no indexer ran.
 - **Not tried:** restic's own steps and the store on this cluster, a community on the restored group host, a grant ended at a
   real server, `start-lost` through to `open` or with a database that is really gone, and any amount of data like a real site's.
 
