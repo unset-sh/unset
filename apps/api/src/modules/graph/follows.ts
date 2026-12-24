@@ -22,6 +22,7 @@ import {
 } from "./ended.ts";
 import { askElsewhere } from "./own-part.ts";
 import {
+  idOf,
   BLOCK,
   UNREACHED,
   FOLLOW,
@@ -248,11 +249,14 @@ export function createFollows({
     ]);
     if (!held.ok) return fail(held.failure);
     const [follow = null, friend = null, block = null, mute = null] = held.value;
+    const side = sideIn(ended, me, other, "friend", friend);
+    const friendship = side === "none" ? undefined : idOf(friend?.value);
     return {
       ok: true,
       value: {
         follow: sideIn(ended, me, other, "follow", follow),
-        friend: sideIn(ended, me, other, "friend", friend),
+        friend: side,
+        ...(friendship === undefined ? {} : { friendship }),
         blocked: blockEnded(ended, me, other) || block !== null,
         muted: mute !== null,
       },

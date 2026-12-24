@@ -71,6 +71,7 @@
           name={data.name}
           follow={relation("follow", data.relations.follow)}
           friend={relation("friend", data.relations.friend)}
+          friendship={data.relations.friendship}
         />
       {/if}
       {#if message !== null && !blocked && !data.relationsUnread}

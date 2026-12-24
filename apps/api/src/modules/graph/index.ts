@@ -3,6 +3,7 @@
 import { Elysia } from "elysia";
 import type { Authorizer } from "../../shared/authz/index.ts";
 import { CHOSEN_LIMIT, type Failure, type Removed } from "./graph.ts";
+import type { Changed } from "./types.ts";
 import type { Did, HandleNames } from "../../shared/identity/index.ts";
 import { authz } from "../../shared/http/route-guards.ts";
 import { ALWAYS, Problem, problem } from "../../shared/http/problem.ts";
@@ -23,6 +24,7 @@ import {
   HiddenBody,
   InboxBody,
   InboxQuery,
+  EndQuery,
   KindParams,
   RelationshipBody,
   SafetyBody,
@@ -42,7 +44,7 @@ export type GraphDeps = {
 const refusals = { ...GraphRefused, ...ALWAYS, 400: GraphRefused[400] };
 
 /** The answer for a failure, by the one status each has. */
-function refusal<S extends (code: never, body: never) => unknown>(status: S, failure: Failure) {
+function refusal<S extends (code: never, body: never) => unknown>(status: S, failure: Failure | Changed) {
   const send = status as unknown as (code: number, body: unknown) => never;
   switch (failure) {
     case "self":
@@ -56,6 +58,7 @@ function refusal<S extends (code: never, body: never) => unknown>(status: S, fai
     case "inbox_missing":
     case "chosen_full":
     case "already_friends":
+    case "friendship_changed":
       return send(409, problem(409, failure));
     case "failed":
       return send(502, problem(502, failure));
@@ -227,17 +230,20 @@ export function plugin({ sessions, graph, publicProfiles, authorizer, trust }: G
       {
         authz: { resource: "profile", action: "update" },
         params: KindParams,
+        query: EndQuery,
         response: { 200: StateBody, ...refusals },
         detail: {
           summary: "Withdraw a request, unfollow, or end a friendship",
           description:
             "An accepted follow or friendship ends with a notice in the other account's inbox. Unfollowing holds from " +
-            'now on, as taking someone off "People I choose" does.',
+            'now on, as taking someone off "People I choose" does. `friendship`, as the relationship names it, keeps an ' +
+            "older page from ending a newer friendship: where the caller has another one with the account by now, " +
+            "nothing is done and the answer is `friendship_changed`. Without it, whichever there is ends.",
           tags: ["graph"],
         },
       },
-      async ({ session, params, status }) => {
-        const ended = await graph.end(session.did, params.actor as Did, params.kind);
+      async ({ session, params, query, status }) => {
+        const ended = await graph.end(session.did, params.actor as Did, params.kind, query.friendship);
         return ended.ok ? { state: "none" as const, ...waitingOf(ended.value) } : refusal(status, ended.failure);
       },
     )

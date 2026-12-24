@@ -39,6 +39,7 @@ import {
   nameOf,
   isSeen,
 } from "./ended.ts";
+import { MEANT_PATIENCE_MS } from "./removals.ts";
 import { askElsewhere, isOwnPart } from "./own-part.ts";
 import type { Away } from "./place.ts";
 import {
@@ -71,6 +72,9 @@ import {
   type Read,
   type State,
   isYesTo,
+  CHANGED,
+  type Changed,
+  type Failure,
 } from "./types.ts";
 
 const peerOf = (record: unknown) => {
@@ -916,6 +920,8 @@ export function createFriendships({
     // A no is to the request, not to what the member has with them besides, such as a request of their own.
     if (declined && ended.record?.at === "" && state !== "ended" && !isSeen(record, ended.record)) return DONE;
     if (state !== "ended" && madeElsewhere(record, ended)) {
+      // The member named the one they ended, unread, and it is not this one: that stays, and the visit lists them again.
+      if (!declined && ended.record?.at === "") return DONE;
       // Its record stays for the member to say, and nobody stays on the list for it: the other person may have written
       // the date or the id in it.
       const off = await takeOff(me, [FRIENDS], [other]);
@@ -1066,6 +1072,27 @@ export function createFriendships({
     const held = await own.get(me, FRIEND, other);
     return held.ok ? seenOf(held.value?.value) : undefined;
   };
+
+  /**
+   * What `me` ends by ending `friendship`, which they were shown: "over" when that is done already. Nothing when they have
+   * another one with `other` by now, which they have not seen. While their server is away it is taken for the one there is,
+   * and `finishEnd` looks again.
+   */
+  async function named(me: Did, other: Did, friendship: string): Promise<Outcome<Seen | "over", Failure | Changed>> {
+    // ast-grep-ignore: no-silent-catch
+    const reading = own.get(me, FRIEND, other).catch(() => undefined);
+    const held = await within(reading, MEANT_PATIENCE_MS, undefined);
+    if (held?.ok !== true) return { ok: true, value: { at: "", id: friendship } };
+    const record = held.value?.value;
+    if (record === undefined) return { ok: true, value: null };
+    if (!ofAttempt(record, friendship)) return CHANGED;
+    if (field(record, "state") !== "ended") return { ok: true, value: seenOf(record) };
+    // Settling, `me`'s side is done, and a yes under way by now is to a newer request.
+    const unfinished = (await endings.between(me, other)).some(
+      (each) => each.action === "end_friendship" && each.actor === me && each.state !== "settling",
+    );
+    return { ok: true, value: unfinished ? seenOf(record) : "over" };
+  }
 
   /** Ends the side of the friend whose friendship someone else ended, for a notice that did not. */
   async function settleEnd({ actor, other: me, attempt, askedAt }: Ended): Promise<Outcome<Finished>> {
@@ -1387,6 +1414,7 @@ export function createFriendships({
     unfriend,
     finishEnd,
     see,
+    named,
     settleEnd,
     answer,
     applyFriend,

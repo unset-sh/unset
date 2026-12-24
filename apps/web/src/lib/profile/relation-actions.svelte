@@ -14,7 +14,15 @@
   import type { SubmitFunction } from "$app/forms";
 
   type Relation = "none" | "pending" | "accepted";
-  let { did, name, follow, friend }: { did: string; name: string; follow: Relation; friend: Relation } = $props();
+  type Props = {
+    did: string;
+    name: string;
+    follow: Relation;
+    friend: Relation;
+    /** The friendship, or the request that waits: only that one is ended from here, however old the page is. */
+    friendship?: string | undefined;
+  };
+  let { did, name, follow, friend, friendship }: Props = $props();
   let ending = $state<ReturnType<typeof ConfirmAction>>();
 
   // The page redraws a moment after a press, with nothing to hear: the button says it is busy meanwhile, and a status
@@ -31,7 +39,8 @@
       return async ({ result, update }) => {
         // Only the page's own load reruns (it declares app:relations), not the shell's bell, counts and setup.
         await update({ refreshAll: false });
-        if (result.type === "success") await invalidate("app:relations");
+        // Refused, what the page shows may be old, as after `friendship_changed`.
+        if (result.type === "success" || result.type === "failure") await invalidate("app:relations");
         await restore();
         busy = null;
         if (result.type === "success") said = text;
@@ -42,6 +51,10 @@
   const friendDone = () =>
     friend === "none" ? `Friend request sent to ${name}.` : `Friend request to ${name} withdrawn.`;
 </script>
+
+{#snippet shown()}
+  {#if friendship !== undefined}<input type="hidden" name="friendship" value={friendship} />{/if}
+{/snippet}
 
 <div role="status" class="sr-only">{said}</div>
 
@@ -93,6 +106,7 @@
         aria-busy={busy === "friend"}
       />
     {:else if friend === "pending"}
+      {@render shown()}
       <IconButton
         type="submit"
         icon="tabler:clock"
@@ -128,7 +142,7 @@
       description="You stop seeing what each of you shares with friends. Following stays as it is. They get a notification, and either of you can ask again later."
       confirmLabel="End friendship"
     >
-      {#snippet fields()}<input type="hidden" name="did" value={did} />{/snippet}
+      {#snippet fields()}<input type="hidden" name="did" value={did} />{@render shown()}{/snippet}
     </ConfirmAction>
   {/if}
 </div>
