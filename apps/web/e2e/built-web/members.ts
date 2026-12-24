@@ -1,5 +1,6 @@
 // Two members of the stand-in API and their private lists, and how a tab signs in and out as them.
 import type { Page } from "@playwright/test";
+import type { Setting } from "@unset-sh/plugin-contract";
 import type { OwnedCard } from "../../src/lib/card-board/cards.ts";
 import { json, ORIGIN, problem } from "../../src/test/built-web.ts";
 import { LEGAL, SIGN_IN_HOST, startSite } from "./site.ts";
@@ -21,7 +22,7 @@ export async function startMembers() {
     failSignOut: false,
     grantEnded: false,
     setupDone: false,
-    plugin: { html: "", served: 0, runs: 0 },
+    plugin: { html: "", served: 0, runs: 0, settings: [] as Setting[], values: {} as Record<string, unknown> },
     /** What each member's page holds; the page itself is public. */
     cards: [] as OwnedCard[],
   };
@@ -122,7 +123,12 @@ export async function startMembers() {
         state.plugin.served += 1;
         return json({ html: state.plugin.html, hash: PLUGIN_UI });
       }
-      if (path === "/me/plugins/hello/settings") return json({ settings: [], values: {}, version: "1" });
+      if (path === "/me/plugins/hello/settings") {
+        const { settings, values } = state.plugin;
+        if (method === "GET") return json({ settings, values, version: "1" });
+        state.plugin.values = (JSON.parse(body.toString("utf8")) as { values: Record<string, unknown> }).values;
+        return { status: 204 };
+      }
       if (path === "/me/plugins/hello/invoke") {
         state.plugin.runs += 1;
         return json({ ok: true, value: "ran" });

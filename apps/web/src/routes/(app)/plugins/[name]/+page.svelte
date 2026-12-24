@@ -13,6 +13,11 @@
   import type { PageProps } from "./$types";
 
   let { data, form }: PageProps = $props();
+  /** Why the options were not saved; `error` is the gate's, which refused the form before the action, as too large. */
+  const settingsError = $derived.by(() => {
+    if (form === null) return null;
+    return ("settingsError" in form ? form.settingsError : "error" in form ? form.error : null) ?? null;
+  });
   /** Why the plugin shown runs no more: it is no longer the one installed. */
   let changed = $state<string>();
   /** The frame's address, without `opened`: another one is a new opening of a plugin's page. */
@@ -78,7 +83,7 @@
       values={data.values}
       version={data.version}
       saved={form !== null && "settingsSaved" in form}
-      error={(form !== null && "settingsError" in form ? form.settingsError : null) ?? null}
+      error={settingsError}
     />
   {/if}
   {#if changed !== undefined}

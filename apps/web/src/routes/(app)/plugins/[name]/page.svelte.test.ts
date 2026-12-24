@@ -67,7 +67,7 @@ test("the page draws the plugin's options from its manifest, with the member's v
     },
   });
   expect(withOptions.container.querySelector("form")).toHaveAttribute("action", "?/settings");
-  expect(withOptions.container.querySelector('input[name="version"]')).toHaveValue("7");
+  expect(withOptions.container.querySelector('input[name="installation"]')).toHaveValue("7");
   expect(screen.getByRole("checkbox", { name: "Daily digest" })).toBeChecked();
   expect(screen.getByText("One notice a day.")).toBeInTheDocument();
   expect(screen.getByRole("textbox", { name: "Greeting" })).toHaveValue("Hi");
