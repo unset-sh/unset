@@ -88,8 +88,9 @@ test("a refusal that asks to confirm shows the confirm step as plain forms, and 
       form: { checked: true },
     },
   });
+  // It follows a refused deletion of what a plugin stored as well as a refused permission.
   expect(
-    screen.getByText("Confirmed for the next five minutes. Then save the plugin's permissions again."),
+    screen.getByText("Confirmed for the next five minutes. Then repeat the action you chose."),
   ).toBeInTheDocument();
 });
 

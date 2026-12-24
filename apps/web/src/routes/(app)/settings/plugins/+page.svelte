@@ -278,11 +278,7 @@
       </section>
     {/if}
     {#if plainConfirm !== null}
-      <ConfirmWithoutScript
-        methods={data.confirm}
-        answer={plainConfirm}
-        then="Then save the plugin's permissions again."
-      />
+      <ConfirmWithoutScript methods={data.confirm} answer={plainConfirm} then="Then repeat the action you chose." />
     {/if}
     {#if pluginError !== null}<Alert.Root variant="destructive" tabindex={-1} {@attach focus}
         ><Alert.Description>{pluginError}</Alert.Description></Alert.Root
