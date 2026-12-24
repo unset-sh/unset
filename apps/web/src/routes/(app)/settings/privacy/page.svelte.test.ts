@@ -37,6 +37,22 @@ test("a refused save is the focus target too", () => {
   expect(refused).toHaveAttribute("tabindex", "-1");
 });
 
+test.each(["connections", "external", "pictures"])("the answer to a save of %s is said, and focused", (choice) => {
+  for (const [form, role, says] of [
+    [{ [`${choice}Error`]: "Try again." }, "alert", /^Try again\.$/],
+    [{ [`${choice}Saved`]: true }, "status", /^Saved\.$/],
+  ] as const) {
+    const { container, unmount } = draw(form);
+    const [answer, ...others] = container.querySelectorAll("#result");
+    expect(others).toEqual([]);
+    expect(answer).toHaveAttribute("role", role);
+    expect(answer).toHaveTextContent(says);
+    expect(answer).toHaveFocus();
+    expect(answer?.closest("form")).toHaveAttribute("id", `${choice}-form`);
+    unmount();
+  }
+});
+
 test("a choice refused while the page's level cannot be read says so, not that nothing was changed", () => {
   const props = { data: { ...data, visibility: null, error: "x" }, form: { error: "Not saved." } };
   const { container } = render(Page, { props: props as unknown as Props });

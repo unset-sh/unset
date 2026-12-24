@@ -83,6 +83,16 @@
   const chosenError = $derived(form && "chosenError" in form && form.chosenError ? form.chosenError : null);
 </script>
 
+<!-- What a save of the form above came to: why it was refused, or that it is saved. -->
+{#snippet result(refused: string | undefined, saved: boolean | undefined)}
+  {#if refused}
+    <Alert.Root id="result" variant="destructive" role="alert" tabindex={-1} {@attach focus}
+      ><Alert.Description>{refused}</Alert.Description></Alert.Root
+    >
+  {/if}
+  {#if saved}<p id="result" role="status" tabindex="-1" {@attach focus}>Saved.</p>{/if}
+{/snippet}
+
 <svelte:head><title>{settingsTitle("/(app)/settings/privacy")}</title></svelte:head>
 
 <div class="flex w-full flex-col gap-6">
@@ -259,19 +269,10 @@
               {/each}
             </NativeRadioGroup.Root>
           </fieldset>
-          {#if form && "connectionsError" in form && form.connectionsError}
-            <Alert.Root id="result" variant="destructive" role="alert" tabindex={-1} {@attach focus}
-              ><Alert.Description>{form.connectionsError}</Alert.Description></Alert.Root
-            >
-          {/if}
-          {#if form && "connectionsSaved" in form && form.connectionsSaved}<p
-              id="result"
-              role="status"
-              tabindex="-1"
-              {@attach focus}
-            >
-              Saved.
-            </p>{/if}
+          {@render result(
+            form && "connectionsError" in form ? form.connectionsError : undefined,
+            form && "connectionsSaved" in form ? form.connectionsSaved : undefined,
+          )}
         </form>
       {/if}
     </Card.Content>
@@ -318,19 +319,10 @@
               {/each}
             </NativeRadioGroup.Root>
           </fieldset>
-          {#if form && "externalError" in form && form.externalError}
-            <Alert.Root id="result" variant="destructive" role="alert" tabindex={-1} {@attach focus}
-              ><Alert.Description>{form.externalError}</Alert.Description></Alert.Root
-            >
-          {/if}
-          {#if form && "externalSaved" in form && form.externalSaved}<p
-              id="result"
-              role="status"
-              tabindex="-1"
-              {@attach focus}
-            >
-              Saved.
-            </p>{/if}
+          {@render result(
+            form && "externalError" in form ? form.externalError : undefined,
+            form && "externalSaved" in form ? form.externalSaved : undefined,
+          )}
         </form>
       {/if}
     </Card.Content>
@@ -376,19 +368,10 @@
               </NativeRadioGroup.Root>
             </fieldset>
           {/each}
-          {#if form && "picturesError" in form && form.picturesError}
-            <Alert.Root id="result" variant="destructive" role="alert" tabindex={-1} {@attach focus}
-              ><Alert.Description>{form.picturesError}</Alert.Description></Alert.Root
-            >
-          {/if}
-          {#if form && "picturesSaved" in form && form.picturesSaved}<p
-              id="result"
-              role="status"
-              tabindex="-1"
-              {@attach focus}
-            >
-              Saved.
-            </p>{/if}
+          {@render result(
+            form && "picturesError" in form ? form.picturesError : undefined,
+            form && "picturesSaved" in form ? form.picturesSaved : undefined,
+          )}
         </form>
       {/if}
     </Card.Content>
