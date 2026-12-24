@@ -152,7 +152,7 @@ export function createSecurity(client: BackendClient) {
         (data) => ({ data }),
       ),
 
-    /** The pending deletion request, how long a new one waits and stays usable, and what deletion removes and keeps. */
+    /** The pending deletion request, the deletion that has begun and is not over, how long a new one waits and stays usable, and what deletion removes and keeps. */
     deletionState: (token: string, deadline: AbortSignal) =>
       answer(
         () => api.me.account["deletion-request"].get(as(token, deadline)),
@@ -256,15 +256,16 @@ export function createSecurity(client: BackendClient) {
     /**
      * Deletes the member's unset.sh account and everything unset.sh keeps about them; their AT Protocol account stays on
      * their sign-in server. Refused with `account.sign_in_again` when the sign-in is more than a day old.
-     * With `records`, what unset wrote on the member's PDS goes first; if that fails, nothing is deleted.
+     * With `records: "delete"`, what unset wrote on the member's PDS goes first; if that fails, the account stays. A
+     * deletion that began so and stopped goes on so, unless `records` is "keep".
      * `finished: false`: the member is signed out everywhere and the rest is deleted without them.
      * `recordsLeft`: some records stay on the member's PDS, or in others' spaces, that unset may not delete.
      */
-    deleteAccount: (token: string, deadline: AbortSignal, records: boolean) =>
+    deleteAccount: (token: string, deadline: AbortSignal, records?: "delete" | "keep") =>
       call(async () => {
         const result = await api.me.account.delete(undefined, {
           ...as(token, deadline),
-          query: records ? { records: "delete" } : {},
+          query: records === undefined ? {} : { records },
         });
         if (result.error) return mapped(result.error, ACCOUNT_DELETE);
         // A 204 has no body.

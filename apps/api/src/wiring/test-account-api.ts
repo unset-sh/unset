@@ -1,6 +1,7 @@
 // Test support for account-leaving.integration.test.ts and sign-in-routes.integration.test.ts: one copy of the API as far as signing in and deleting an
 // account go, over real Postgres. It can stop dead after a step of a deletion, as a killed process does: that step is
 // done, nothing after it runs, and its connections and locks are gone. The systems outside unset stand in and outlive it.
+import { confirmedClaim } from "../modules/account/test-claim.ts";
 import { usedSessions } from "../libs/postgres/test-account.ts";
 import { Secret } from "@unset-sh/server-kit";
 import { createJweSealer, parseKeyring } from "@unset-sh/seal";
@@ -187,7 +188,7 @@ export async function startAccountApi(
     agree: (token: string) => sessions.acceptLegal(headersOf(token), { terms: "2026-12-01", privacy: "2026-12-01" }),
     signOut: (token: string) => sessions.signOut(headersOf(token)),
     /** Deletes the account of whoever holds `token`. */
-    deleteAccount: (token: string) => accounts.delete(headersOf(token), undefined),
+    deleteAccount: (token: string) => accounts.delete(headersOf(token), undefined, confirmedClaim),
     /** The sweep of sign-ups that never agreed to the terms. */
     sweepSignUps: createSignUpSweep({ database: authDatabase, erased, sweptFrom: new Date(0) }),
     /** The pass over unfinished deletions, as if 16 minutes had passed. */

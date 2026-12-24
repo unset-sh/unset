@@ -308,7 +308,8 @@ more, allowing an agent, and showing a community's waiting requests to who may a
   end one chat device when its browser logs out, because only the API's ticket can sign in on the homeserver to end it.
 - **Confirmation:** an authenticator app or email code counts five minutes for the session, exactly as a passkey
   assertion does (`POST /me/passkey-assertions`), for every action that asks for one (`passkey_required`): chat
-  tickets, ending other browsers, deleting the account. Two take less: renaming a passkey takes a passkey alone, and
+  tickets, ending other browsers. Deleting the account takes only one made with `purpose: account_deletion`, so that a
+  member who confirmed a download has not confirmed that. Two take less: renaming a passkey takes a passkey alone, and
   changing the ways to confirm takes any but an email code once the member has a passkey or an authenticator app
   (`strong_confirmation_required`; [domains.md](domains.md#ways-to-confirm)). Each route asks the authorizer first;
   `src/libs/auth/confirmations.ts` does the rest through Better Auth. Codes go only to one plain address

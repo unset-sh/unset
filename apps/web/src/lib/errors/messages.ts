@@ -209,11 +209,11 @@ export const ERROR_MESSAGES: Record<PublicCode, string> = {
     "To ask for deletion, sign out and sign in again, then come back within ten minutes.",
   "account.not_needed": "You can delete your account now, below. No request is needed.",
   "account.no_request": "That deletion request is no longer pending.",
-  "account.deletion_begun": "Your unset account is already being deleted, so the request can no longer be cancelled.",
+  "account.deletion_begun": "Deleting your unset account has already begun, so the request can no longer be cancelled.",
   "account.records_failed":
-    "Not everything unset saved in your account could be deleted. Your unset account is still here. Try again.",
+    "Not everything unset saved in your account could be deleted. Your unset account is still here, and only you can finish this. Try again.",
   "account.records_refused":
-    "Your account provider does not let unset delete everything it saved there. Your unset account is still here. Sign out and in again, which may give unset the permission it lacks. Or delete your unset account without that option: what unset saved then stays in your account.",
+    "Your account provider does not let unset delete everything it saved there. Your unset account is still here. Sign out and in again, which may give unset the permission it lacks. Or delete your unset account and leave what unset saved: it then stays in your account.",
   "account.delete_failed": "Your account could not be deleted just now. Try again.",
   "export.sign_in_again": "To download your data, sign out and sign in again, then download it straight away.",
   "export.forbidden": "Your account is not allowed to download its data.",

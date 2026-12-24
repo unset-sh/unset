@@ -38,6 +38,10 @@
   let deleteForm = $state<HTMLFormElement>();
   let typed = $state("");
   let clearRecords = $state(false);
+  /** One that has begun takes what unset saved too; leaving the rest is the member's own choice. */
+  let leaveRest = $state(false);
+  const begun = $derived(data.deletion !== null && data.deletion.begun !== null);
+  const recordsGo = $derived(begun ? !leaveRest : clearRecords);
   let asking = $state(false);
   const askFocus = focusReturn();
   let sure = false;
@@ -91,7 +95,7 @@
         return update();
       }
       stepping = true;
-      const problem = (await confirmDialog?.ask()) ?? null;
+      const problem = (await confirmDialog?.ask("any", "account_deletion")) ?? null;
       if (problem !== null) {
         prompt = problem;
         stepping = false;
@@ -276,6 +280,7 @@
           methods={data.confirm}
           answer={plainConfirm}
           then="Type your handle below and delete your account."
+          purpose="account_deletion"
         />
       {/if}
       <form
@@ -286,16 +291,30 @@
         bind:this={deleteForm}
         use:enhance={deleting}
       >
-        <div class="flex items-start gap-3 rounded-lg border p-3">
-          <Checkbox id="delete-records" name="records" value="delete" bind:checked={clearRecords} class="mt-0.5" />
-          <div class="flex flex-col gap-1">
-            <Label for="delete-records">Also delete what unset saved in your account</Label>
-            <p class="m-0 text-sm text-muted-foreground">
-              Your page, cards, pictures, follows and friends, public and private. A notice to someone you no longer
-              follow, or who no longer follows you, may stay. So do your main account and what other apps saved.
-            </p>
+        {#if begun}
+          <div class="flex items-start gap-3 rounded-lg border p-3">
+            <Checkbox id="delete-records" name="records" value="keep" bind:checked={leaveRest} class="mt-0.5" />
+            <div class="flex flex-col gap-1">
+              <Label for="delete-records">Leave the rest of what unset saved in my account</Label>
+              <p class="m-0 text-sm text-muted-foreground">
+                You asked to delete your page, cards, pictures, follows and friends too, and unset goes on with that. If
+                you choose this, those not deleted yet stay in your account, public ones for everyone to see, and unset
+                can't delete them later.
+              </p>
+            </div>
           </div>
-        </div>
+        {:else}
+          <div class="flex items-start gap-3 rounded-lg border p-3">
+            <Checkbox id="delete-records" name="records" value="delete" bind:checked={clearRecords} class="mt-0.5" />
+            <div class="flex flex-col gap-1">
+              <Label for="delete-records">Also delete what unset saved in your account</Label>
+              <p class="m-0 text-sm text-muted-foreground">
+                Your page, cards, pictures, follows and friends, public and private. A notice to someone you no longer
+                follow, or who no longer follows you, may stay. So do your main account and what other apps saved.
+              </p>
+            </div>
+          </div>
+        {/if}
         <Field.Field data-invalid={deleteError !== null ? true : undefined}>
           <Field.Label for="delete-confirm">
             To confirm, type <code class="font-mono [overflow-wrap:anywhere]">{confirmation}</code>
@@ -344,9 +363,13 @@
     <AlertDialog.Header>
       <AlertDialog.Title>Delete your unset account for good?</AlertDialog.Title>
       <AlertDialog.Description>
-        {clearRecords
+        {recordsGo
           ? "Your unset account goes, and so do your page, cards, pictures, follows and friends in your account. Nobody can bring them back."
-          : "Your unset account goes. Your page, cards and pictures stay with your account provider."}
+          : begun
+            ? "Your unset account goes. What isn't deleted yet of your page, cards, pictures, follows and friends stays with your account provider."
+            : data.deletion === null
+              ? "Your unset account goes. Your page, cards and pictures stay with your account provider, unless deleting them has already begun."
+              : "Your unset account goes. Your page, cards and pictures stay with your account provider."}
         {SHELL_TEXT.signOutNote}
       </AlertDialog.Description>
     </AlertDialog.Header>

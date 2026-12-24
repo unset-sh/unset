@@ -41,16 +41,16 @@ export function createAccounts(
         // Another deletion may have had the account before this one's turn came.
         const member = await memberOf();
         if (member?.did !== asked.did) return "no_session";
-        const stop = claim === undefined ? lost : AbortSignal.any([lost, claim.lost]);
-        const held: { request: string | undefined; gone: boolean } = { request: claim?.request, gone: false };
-        // What goes from the member's server does not come back, so from there on a cancel is told it is too late. A
-        // server that could not be reached deleted nothing, and the request lapses as before.
+        const stop = claim.lost === undefined ? lost : AbortSignal.any([lost, claim.lost]);
+        const held: { request: string | undefined; gone: boolean } = { request: claim.request, gone: false };
+        // What goes from the member's server does not come back, so that it began is kept first, however it was asked
+        // for: whoever signs in next is told, and a cancel hears that it is too late. A server that could not be reached
+        // deleted nothing, and nothing has begun.
         const starting = async () => {
-          if (claim === undefined) return;
           const begun = await claim.commit();
           held.gone = begun === null;
           if (begun === null) throw new Error("account: the deletion request is gone");
-          held.request = begun;
+          held.request = begun.request;
         };
         const { internalAdapter } = await auth.$context;
         const identifier = recordsLeftKey(member.userId);

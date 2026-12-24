@@ -1,7 +1,7 @@
 // Deletion requests over a stand-in Better Auth: the verification table as a map, a clock the test moves, and sessions
 // the test picks.
 import { describe, expect, test } from "bun:test";
-import { DELETE_WAIT_S, DELETE_WINDOW_S } from "../../modules/account/contracts.ts";
+import { DELETE_WAIT_S, DELETE_WINDOW_S, SIGN_IN_FINISHES_S } from "../../modules/account/contracts.ts";
 import type { Mail } from "../../modules/security/confirmation/contracts.ts";
 import { type Auth, deletionRequestKey } from "./better-auth.ts";
 import { createDeletionRequests } from "./deletion-requests.ts";
@@ -29,6 +29,7 @@ function world(
   const user: Record<string, unknown> = { id: "u1" };
   if (options.email) Object.assign(user, { securityEmail: options.email, securityEmailVerifiedAt: new Date() });
   let session: Session = { id: "s1", signedInAt: now() };
+  let passkeys = Array.from({ length: options.passkeys ?? 1 }, (_, at) => `k${at}`);
   const auth = {
     api: {
       getSession: () => ({
@@ -44,7 +45,8 @@ function world(
     $context: Promise.resolve({
       adapter: {
         findOne: () => null,
-        count: () => options.passkeys ?? 1,
+        findMany: () => passkeys.map((id) => ({ id })),
+        count: () => passkeys.length,
         deleteMany: ({ where }: { where: { field: string; value: unknown }[] }) => {
           const id = where.find((w) => w.field === "identifier")?.value as string;
           const row = kept.get(id);
@@ -124,6 +126,11 @@ function world(
     mailWorks: () => void (mail = "sent"),
     after: (seconds: number) => void (clock += seconds * 1000),
     signIn: (id: string) => void (session = { id, signedInAt: now() }),
+    /** The member's passkeys and security email from now on. */
+    ways: (keys: string[], email?: string) => {
+      passkeys = keys;
+      if (email !== undefined) Object.assign(user, { securityEmail: email, securityEmailVerifiedAt: now() });
+    },
     use: (other: Session) => void (session = other),
     as: (userId: string) => void (user.id = userId),
     announceWorks: () => void (announceFails = false),
@@ -136,10 +143,14 @@ type Requests = ReturnType<typeof world>["requests"];
 /** The id of the request pending now. */
 const pendingId = async (requests: Requests): Promise<string> => {
   const pending = await requests.current(h);
-  return pending === null || pending === "no_session" ? "none" : pending.id;
+  return pending === "no_session" ? "none" : (pending.request?.id ?? "none");
 };
 const cancelNow = async (requests: Requests) => requests.cancel(h, await pendingId(requests));
 const erase = async () => "erased";
+const waiting = async (requests: Requests) => {
+  const now = await requests.current(h);
+  return now === "no_session" ? now : now.request;
+};
 
 describe("asking to delete without a confirmation", () => {
   test("a deletion request needs a fresh sign-in", async () => {
@@ -168,7 +179,6 @@ describe("asking to delete without a confirmation", () => {
         requestedAt: START,
         deletableFrom: new Date(START.getTime() + DELETE_WAIT_S * 1000),
         expiresAt: new Date(START.getTime() + (DELETE_WAIT_S + DELETE_WINDOW_S) * 1000),
-        begun: false,
       },
     });
     expect(DELETE_WAIT_S).toBe(72 * HOUR_S);
@@ -208,7 +218,7 @@ describe("asking to delete without a confirmation", () => {
     await requests.request(h);
     const id = await pendingId(requests);
     as("u2");
-    expect(await requests.current(h)).toBeNull();
+    expect(await waiting(requests)).toBeNull();
     expect(await requests.cancel(h, id)).toBe("not_found");
     expect(kept.has(deletionRequestKey("u1"))).toBe(true);
   });
@@ -253,11 +263,14 @@ describe("asking to delete without a confirmation", () => {
     expect(sent[0]?.to).toBe("me@example.com");
     expect(sent[0]?.text).toContain(utc(DELETE_WAIT_S));
     expect(sent[0]?.text).toContain(utc(DELETE_WAIT_S + DELETE_WINDOW_S));
-    await requests.tellDeleted("me@example.com");
+    await requests.tellDeleted("me@example.com", true);
+    await requests.tellDeleted("me@example.com", false);
     expect(sent.map((m) => m.subject)).toEqual([
       "Someone asked to delete your unset account",
       "Your unset account was deleted",
+      "The deletion of your unset account has begun",
     ]);
+    expect(sent[2]?.text).not.toContain("was deleted");
   });
 });
 
@@ -269,7 +282,7 @@ test.each(["failed", "unanswered"] as const)(
     expect(await requests.request(h)).toMatchObject({ ok: true, created: false });
     expect(announced).toHaveLength(1);
     expect(await cancelNow(requests)).toBe("ok");
-    await requests.tellDeleted("me@example.com");
+    await requests.tellDeleted("me@example.com", true);
     expect(sent).toHaveLength(2);
     expect(unsent).toEqual([`requested ${mail}`, `deleted ${mail}`]);
   },
@@ -302,7 +315,7 @@ describe("deleting with a request", () => {
     after(DELETE_WAIT_S + DELETE_WINDOW_S + 1);
     signIn("s2");
     expect(await requests.deleteWith(h, erase)).toEqual({ ok: false, reason: "none" });
-    expect(await requests.current(h)).toBeNull();
+    expect(await waiting(requests)).toBeNull();
     const fresh = await requests.request(h);
     expect(fresh.ok && fresh.created).toBe(true);
   });
@@ -348,7 +361,7 @@ describe("deleting with a request", () => {
       const newer = await requests.request(h);
       if (!newer.ok) throw new Error("refused");
       expect(await requests.cancel(h, first.request.id)).toBe("not_found");
-      expect(await requests.current(h)).toEqual(newer.request);
+      expect(await waiting(requests)).toEqual(newer.request);
       expect(await requests.cancel(h, newer.request.id)).toBe("ok");
     }
   });
@@ -372,7 +385,7 @@ describe("deleting with a request", () => {
     if (!second.ok) throw new Error("refused");
     released.resolve();
     await expect(first).rejects.toThrow("notice store down");
-    expect(await requests.current(h)).toEqual(second.request);
+    expect(await waiting(requests)).toEqual(second.request);
   });
 
   test("a cancelled request deletes nothing", async () => {
@@ -392,26 +405,149 @@ describe("deleting with a request", () => {
     const asked = await requests.request(h);
     after(HOUR_S);
     use(older);
-    expect(await requests.current(h)).toEqual(asked.ok ? asked.request : null);
+    expect(await waiting(requests)).toEqual(asked.ok ? asked.request : null);
     expect(await cancelNow(requests)).toBe("ok");
-    expect(await requests.current(h)).toBeNull();
+    expect(await waiting(requests)).toBeNull();
+  });
+});
+
+/** A member whose deletion began with a request that had waited, and stopped there. */
+async function begunByRequest() {
+  const on = world();
+  const { requests, after, signIn } = on;
+  const asked = await requests.request(h);
+  if (!asked.ok) throw new Error("refused");
+  after(73 * HOUR_S);
+  signIn("s2");
+  const stopped = await requests.deleteWith(h, async (claim) => [
+    claim.begun,
+    await claim.commit(),
+    await claim.commit(),
+  ]);
+  const [begun, first, second] = stopped.ok ? stopped.result : [];
+  expect(begun).toBe(false);
+  expect(first).not.toBeNull();
+  expect(second).toBeNull();
+  return { ...on, id: asked.request.id, value: (first as { request: string }).request };
+}
+const DAY_S = 24 * HOUR_S;
+const again = async (claim: { begun: boolean; request?: string }) => [claim.begun, claim.request];
+
+describe("a deletion that has begun with a request", () => {
+  test("can't be cancelled, and for 30 days takes a fresh sign-in alone", async () => {
+    const { requests, after, signIn, id, value } = await begunByRequest();
+    expect(await requests.cancel(h, id)).toBe("begun");
+    const until = new Date(START.getTime() + (73 * HOUR_S + SIGN_IN_FINISHES_S) * 1000);
+    expect(await requests.current(h)).toMatchObject({ request: null, begun: { signInUntil: until } });
+    after(SIGN_IN_FINISHES_S - 60);
+    expect(await requests.deleteWith(h, again)).toEqual({ ok: false, reason: "sign_in_again" });
+    signIn("s3");
+    expect(await requests.request(h)).toEqual({ ok: false, reason: "not_needed" });
+    expect(await requests.deleteWith(h, again)).toMatchObject({ ok: true, result: [true, value] });
+    after(60);
+    signIn("s4");
+    expect(await requests.deleteWith(h, again)).toEqual({ ok: false, reason: "none" });
+    expect(await requests.current(h)).toMatchObject({ request: null, begun: { signInUntil: null } });
+    expect(await requests.cancel(h, id)).toBe("begun");
   });
 
-  test("one whose deletion has begun is kept past its lapse, cannot be cancelled and is used by the next try", async () => {
-    const { requests, after, signIn } = world();
-    await requests.request(h);
-    after(73 * HOUR_S);
-    signIn("s2");
-    const stopped = await requests.deleteWith(h, async (claim) => [await claim.commit(), await claim.commit()]);
-    const kept = stopped.ok ? stopped.result : [];
-    expect(kept[0]).toMatch(/ begun$/);
-    expect(kept[1]).toBe(kept[0] ?? "");
-    expect(await cancelNow(requests)).toBe("begun");
-    after(DELETE_WINDOW_S * 2);
+  test.each<[string, string[], string?]>([
+    ["a passkey more", ["k0", "k1"]],
+    ["another passkey in place of the one", ["k1"]],
+    ["no passkey", []],
+    ["a security email", ["k0"], "me@example.com"],
+  ])("with %s takes what every deletion takes, and stays begun", async (_what, keys, email) => {
+    const { requests, signIn, ways } = await begunByRequest();
     signIn("s3");
-    expect(await requests.current(h)).toMatchObject({ begun: true });
-    expect(await requests.request(h)).toMatchObject({ ok: true, created: false, request: { begun: true } });
-    expect(await cancelNow(requests)).toBe("begun");
-    expect(await requests.deleteWith(h, async ({ request }) => request)).toMatchObject({ ok: true, result: kept[0] });
+    ways(keys, email);
+    expect(await requests.deleteWith(h, again)).toEqual({ ok: false, reason: "none" });
+    expect(await requests.current(h)).toMatchObject({ begun: { signInUntil: null } });
+    expect(await requests.confirmed(h)).toMatchObject({ begun: true });
+  });
+
+  test("past that, can be asked for again: it waits, a cancel leaves it begun, and used it takes a sign-in again", async () => {
+    const { requests, after, signIn, announced, id } = await begunByRequest();
+    after(40 * DAY_S);
+    signIn("s3");
+    const asked = await requests.request(h);
+    if (!asked.ok) throw new Error("refused");
+    expect([asked.created, asked.request.id === id, announced.length]).toEqual([true, false, 2]);
+    expect(await requests.deleteWith(h, again)).toEqual({ ok: false, reason: "waiting" });
+    expect(await requests.cancel(h, asked.request.id)).toBe("ok");
+    expect(await requests.current(h)).toMatchObject({ request: null, begun: { signInUntil: null } });
+    expect(await requests.deleteWith(h, again)).toEqual({ ok: false, reason: "none" });
+    await requests.request(h);
+    after(4 * DAY_S);
+    signIn("s4");
+    expect(await requests.deleteWith(h, async (claim) => [claim.begun, (await claim.commit()) !== null])).toMatchObject(
+      {
+        result: [true, true],
+      },
+    );
+    signIn("s5");
+    expect(await requests.deleteWith(h, again)).toMatchObject({ ok: true });
+  });
+
+  test("a request for it that lapses is none, and leaves it begun", async () => {
+    const { requests, after, signIn } = await begunByRequest();
+    after(40 * DAY_S);
+    signIn("s3");
+    await requests.request(h);
+    after(DELETE_WAIT_S + DELETE_WINDOW_S);
+    signIn("s4");
+    expect(await requests.deleteWith(h, again)).toEqual({ ok: false, reason: "none" });
+    expect(await requests.current(h)).toMatchObject({ request: null, begun: {} });
+    expect(await requests.request(h)).toMatchObject({ ok: true, created: true });
+  });
+
+  test("a request for it whose notice fails is taken back, and it stays begun", async () => {
+    let fails = false;
+    const on = world({
+      beforeAnnounced: () => (fails ? Promise.reject(new Error("notice store down")) : Promise.resolve()),
+    });
+    const claim = await on.requests.confirmed(h);
+    if (claim === "no_session") throw new Error(claim);
+    await claim.commit();
+    fails = true;
+    await expect(on.requests.request(h)).rejects.toThrow("notice store down");
+    expect(await on.requests.current(h)).toMatchObject({ request: null, begun: {} });
+  });
+});
+
+describe("a deletion that has begun with a confirmation", () => {
+  const begin = async (requests: Requests) => {
+    const claim = await requests.confirmed(h);
+    if (claim === "no_session") throw new Error(claim);
+    expect(await claim.commit()).toEqual({ request: undefined });
+    return claim.begun;
+  };
+
+  test("is kept for good, lets nobody go on by a sign-in, and beginning again changes nothing", async () => {
+    const { requests, after, signIn, kept } = world();
+    expect(await begin(requests)).toBe(false);
+    const row = kept.get(deletionRequestKey("u1"));
+    after(400 * DAY_S);
+    signIn("s2");
+    expect(await requests.current(h)).toEqual({ request: null, begun: { at: START, signInUntil: null } });
+    expect(await requests.deleteWith(h, again)).toEqual({ ok: false, reason: "none" });
+    expect(await begin(requests)).toBe(true);
+    expect(kept.get(deletionRequestKey("u1"))).toEqual(row as NonNullable<typeof row>);
+  });
+
+  test("uses up a request that waits, whose cancel then comes too late", async () => {
+    const { requests } = world();
+    await requests.request(h);
+    const id = await pendingId(requests);
+    await begin(requests);
+    expect(await requests.cancel(h, id)).toBe("begun");
+    expect(await requests.current(h)).toMatchObject({ request: null, begun: { signInUntil: null } });
+  });
+
+  test("leaves one that lapsed behind", async () => {
+    const { requests, after } = world();
+    await requests.request(h);
+    after(DELETE_WAIT_S + DELETE_WINDOW_S + 1);
+    expect(await begin(requests)).toBe(false);
+    expect(await requests.current(h)).toMatchObject({ request: null, begun: { signInUntil: null } });
   });
 });

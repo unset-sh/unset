@@ -1,3 +1,4 @@
+import { confirmedClaim } from "./test-claim.ts";
 import { describe, expect, test } from "bun:test";
 import { type Did, parseDid } from "../../shared/identity/index.ts";
 import { internalApi } from "../../app.ts";
@@ -167,7 +168,11 @@ describe("deleting the caller's account", () => {
               return "ok";
             },
           },
-          deletionRequests: { ...testDeps().deletionRequests, deleteWith: async () => ({ ok: false, reason: "none" }) },
+          deletionRequests: {
+            ...testDeps().deletionRequests,
+            deleteWith: async () => ({ ok: false, reason: "none" }),
+            confirmed: async () => confirmedClaim,
+          },
         }),
       );
       const response = await remove(app, {}, "?records=delete");
@@ -205,25 +210,31 @@ describe("deleting the caller's account", () => {
                 ? {
                     ...taken,
                     result: await work({
+                      begun: false,
                       request: "asked",
                       lost: new AbortController().signal,
-                      commit: async () => "asked",
+                      commit: async () => ({ request: "asked" }),
                     }),
                   }
                 : taken,
-            tellDeleted: async (email) => void told.push(email),
+            tellDeleted: async (email, finished) => void told.push(`${email} ${finished ? "gone" : "going"}`),
           },
         }),
       );
       const response = await remove(app);
       expect([response.status, deleted]).toEqual([status, deletes]);
       if (code !== undefined) expect(((await problemOf(response)) as { code: string }).code).toBe(code);
-      expect(told).toEqual(taken.ok && taken.email !== null ? [taken.email] : []);
+      expect(told).toEqual(taken.ok && taken.email !== null ? [`${taken.email} gone`] : []);
     }
   });
 
-  test("a deletion that began is told, whether or not records had to stay", async () => {
-    for (const outcome of ["ok", "ok_records_left", "unfinished", "unfinished_records_left"] as const) {
+  test("a deletion that began is told, and called over only when it is", async () => {
+    for (const [outcome, as] of [
+      ["ok", "gone"],
+      ["ok_records_left", "gone"],
+      ["unfinished", "going"],
+      ["unfinished_records_left", "going"],
+    ] as const) {
       const told: string[] = [];
       const app = internalApi(
         testDeps({
@@ -237,17 +248,54 @@ describe("deleting the caller's account", () => {
               ok: true,
               email: "me@example.com",
               result: await work({
+                begun: false,
                 request: "asked",
                 lost: new AbortController().signal,
-                commit: async () => "asked",
+                commit: async () => ({ request: "asked" }),
               }),
             }),
-            tellDeleted: async (email) => void told.push(email),
+            tellDeleted: async (email, finished) => void told.push(`${email} ${finished ? "gone" : "going"}`),
           },
         }),
       );
       expect((await remove(app, {}, "?records=delete")).ok).toBe(true);
-      expect(told).toEqual(["me@example.com"]);
+      expect(told).toEqual([`me@example.com ${as}`]);
+    }
+  });
+
+  test("the records go when asked, and when a deletion that has begun goes on without a word on them", async () => {
+    for (const [begun, search, clears] of [
+      [false, "", false],
+      [false, "?records=keep", false],
+      [false, "?records=delete", true],
+      [true, "", true],
+      [true, "?records=delete", true],
+      [true, "?records=keep", false],
+    ] as const) {
+      for (const gate of [null, "passkey_required"] as const) {
+        const given: boolean[] = [];
+        const claim = { ...confirmedClaim, begun };
+        const purposes: unknown[] = [];
+        const app = internalApi(
+          testDeps({
+            sessions: signedIn,
+            authorizer: { may: async () => "allow" },
+            passkeys: {
+              gate: async (_headers, purpose) => (purposes.push(purpose), gate),
+              takeStepUp: async (_headers, purpose) => (purposes.push(purpose), null),
+            },
+            accounts: { delete: async (_headers, clear) => (given.push(clear !== undefined), "ok") },
+            deletionRequests: {
+              ...testDeps().deletionRequests,
+              confirmed: async () => claim,
+              deleteWith: async (_headers, work) => ({ ok: true, email: null, result: await work(claim) }),
+            },
+          }),
+        );
+        expect((await remove(app, {}, search)).status).toBe(204);
+        expect([begun, search, given]).toEqual([begun, search, [clears]]);
+        expect(new Set(purposes)).toEqual(new Set(["account_deletion"]));
+      }
     }
   });
 
@@ -269,9 +317,14 @@ describe("deleting the caller's account", () => {
             deleteWith: async (_headers, work) => ({
               ok: true,
               email: "me@example.com",
-              result: await work({ request: "asked", lost: new AbortController().signal, commit: async () => "asked" }),
+              result: await work({
+                begun: false,
+                request: "asked",
+                lost: new AbortController().signal,
+                commit: async () => ({ request: "asked" }),
+              }),
             }),
-            tellDeleted: async (email) => void told.push(email),
+            tellDeleted: async (email, finished) => void told.push(`${email} ${finished ? "gone" : "going"}`),
           },
         }),
       );
@@ -287,14 +340,12 @@ describe("deleting the caller's account", () => {
       requestedAt: new Date("2026-12-14T23:00:00Z"),
       deletableFrom: new Date("2026-12-17T23:00:00Z"),
       expiresAt: new Date("2026-12-24T23:00:00Z"),
-      begun: false,
     };
     const iso = {
       id: "r1",
       requestedAt: "2026-12-14T23:00:00.000Z",
       deletableFrom: "2026-12-17T23:00:00.000Z",
       expiresAt: "2026-12-24T23:00:00.000Z",
-      begun: false,
     };
     const asked: unknown[] = [];
     let pending: typeof times | null = null;
@@ -309,7 +360,7 @@ describe("deleting the caller's account", () => {
         },
         deletionRequests: {
           ...testDeps().deletionRequests,
-          current: async () => pending,
+          current: async () => ({ request: pending, begun: null }),
           request: async () => {
             const created = pending === null;
             pending = times;

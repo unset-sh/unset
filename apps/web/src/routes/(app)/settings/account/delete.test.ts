@@ -29,8 +29,8 @@ vi.mock("#lib/server/compose.ts", () => ({
     log: { info: () => undefined },
     accounts: {
       profile: async () => profile,
-      deleteAccount: async (token: string, _deadline: AbortSignal, records: boolean) => {
-        calls.push(records ? `delete ${token} with records` : `delete ${token}`);
+      deleteAccount: async (token: string, _deadline: AbortSignal, records?: string) => {
+        calls.push(records === undefined ? `delete ${token}` : `delete ${token} records=${records}`);
         return deleted;
       },
       cancelDeletion: async (token: string, id: string) => {
@@ -47,7 +47,7 @@ vi.mock("#lib/server/runtime.ts", () => ({ config: { UNSET_ENV: "test" } }));
 const { actions } = await import("./+page.server.ts");
 
 /** Runs the delete action with `confirm` typed; answers what it returned or threw, the cookies it dropped and headers. */
-async function run(confirm: string, records?: "delete") {
+async function run(confirm: string, records?: string) {
   const dropped: string[] = [];
   const headers: Record<string, string> = {};
   const event = {
@@ -100,7 +100,13 @@ describe("deleting the account", () => {
 
   test("asked to, it deletes what unset saved on the member's PDS too", async () => {
     expect(isRedirect((await run("alice.example.com", "delete")).outcome)).toBe(true);
-    expect(calls).toEqual([`delete ${TOKEN} with records`]);
+    expect(calls).toEqual([`delete ${TOKEN} records=delete`]);
+  });
+
+  test("it passes on that what is left stays, and nothing it does not know", async () => {
+    await run("alice.example.com", "keep");
+    await run("alice.example.com", "some");
+    expect(calls).toEqual([`delete ${TOKEN} records=keep`, `delete ${TOKEN}`]);
   });
 
   test("anything but the account's own handle deletes nothing", async () => {

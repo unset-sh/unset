@@ -51,10 +51,10 @@
   chatUnread={data.chatUnread}
   chatSetup={data.chatSetup}
 >
-  {#if data.deletionRequest === "unavailable"}
+  {#if data.deletion === "unavailable"}
     <LoadProblem title="We couldn't check whether someone asked to delete your account" class="mb-6" />
-  {:else if data.deletionRequest !== null}
-    <DeletionBanner request={data.deletionRequest} />
+  {:else if data.deletion !== null && (data.deletion.request !== null || data.deletion.begun !== null)}
+    <DeletionBanner {...data.deletion} />
   {/if}
   {@render children()}
 </ShellFrame>

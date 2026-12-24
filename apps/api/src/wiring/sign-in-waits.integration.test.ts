@@ -2,6 +2,7 @@
 // deletion. And what a deletion may still do once it has slept for longer than its turn lasts: nothing to a member who is
 // back. Through the wiring and the pools the API really builds, over real Postgres; the members' data servers stand in.
 // Fails, never skips, without Postgres.
+import { confirmedClaim } from "../modules/account/test-claim.ts";
 import { usedSessions } from "../libs/postgres/test-account.ts";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from "bun:test";
 import { createJweSealer, parseKeyring } from "@unset-sh/seal";
@@ -162,10 +163,14 @@ const SLOW_WORK: [string, (on: Api, did: Did) => Promise<unknown>][] = [
   [
     "delete their account with its records",
     async (on, did) =>
-      on.routes.accounts.delete(bearer(await on.signIn(did)), async () => {
-        await serverOf(did);
-        return "failed";
-      }),
+      on.routes.accounts.delete(
+        bearer(await on.signIn(did)),
+        async () => {
+          await serverOf(did);
+          return "failed";
+        },
+        confirmedClaim,
+      ),
   ],
   [
     "have a deletion of theirs tried again",
@@ -193,7 +198,7 @@ test.each(SLOW_WORK)(
       expect(await on.sessions.acceptLegal(bearer(first), TERMS)).toBe(true);
       expect(await on.sessions.signOut(bearer(first))).toBe("ok");
       expect(await on.hasGrant(ME)).toBe(false);
-      expect(await on.routes.accounts.delete(bearer(await on.signIn(ME)))).toBe("ok");
+      expect(await on.routes.accounts.delete(bearer(await on.signIn(ME)), undefined, confirmedClaim)).toBe("ok");
       return usersOf(ME);
     };
     expect(await Promise.race([mine(), Bun.sleep(4_000).then(() => "held up")])).toBe(0);

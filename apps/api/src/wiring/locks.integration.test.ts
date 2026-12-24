@@ -1,5 +1,6 @@
 // Work that takes one lock while it holds another, through the pools and locks the API really builds: it must always
 // end, however many members do it at once. Fails, never skips, without Postgres.
+import { confirmedClaim } from "../modules/account/test-claim.ts";
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { createJweSealer, parseKeyring } from "@unset-sh/seal";
 import { Secret } from "@unset-sh/server-kit";
@@ -228,7 +229,9 @@ test.each([
       { storedValues: { forget: async () => undefined } } as never,
       undefined,
     );
-    expect(await routes.accounts.delete(new Headers({ authorization: `Bearer ${token}` }))).toBe(outcome);
+    expect(
+      await routes.accounts.delete(new Headers({ authorization: `Bearer ${token}` }), undefined, confirmedClaim),
+    ).toBe(outcome);
     const kept = await postgres.sql(
       name,
       `SELECT (SELECT count(*) FROM auth.account WHERE "accountId" = '${member}'),

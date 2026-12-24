@@ -125,15 +125,15 @@ const DeletionTimes = {
   requestedAt: date,
   deletableFrom: date,
   expiresAt: date,
-  begun: t.Boolean(),
 };
 
-/** A pending deletion request: its id, which a cancel names, its times, and whether its deletion has begun. */
+/** A pending deletion request: its id, which a cancel names, and its times. */
 export const DeletionRequestBody = closed(DeletionTimes);
 
-/** The caller's pending request, if any, how long a new one would wait and stay usable, and what deletion removes. */
+/** The caller's pending request, if any, their deletion that has begun and is not over, how long a new one would wait and stay usable, and what deletion removes. */
 export const DeletionStateBody = closed({
   request: maybe(closed(DeletionTimes)),
+  begun: maybe(closed({ at: date, signInUntil: maybe(date) })),
   waitS: t.Integer({ minimum: 1 }),
   windowS: t.Integer({ minimum: 1 }),
   deleted: t.Array(t.String()),
