@@ -325,7 +325,8 @@ async function world() {
       const images = [{ image: { uri: image.uri, cid: image.cid }, alt: "" }];
       await put(CARD_COLLECTION, KEY, {
         $type: CARD_COLLECTION,
-        content: { $type: "sh.unset.md.defs#document", text: "secret", images },
+        // A reader is shown a picture only where the words have it.
+        content: { $type: "sh.unset.md.defs#document", text: `secret![](${image.uri})`, images },
       });
       await index();
       return blob.ref.toString();
