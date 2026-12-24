@@ -43,30 +43,47 @@ export const BEHIND = "/behind";
  * certain has `@` and the public repo's revision from just before: a card seen being written after it may mean another
  * picture put under the same key, any other still means the one that is gone. One put there before the deletion was
  * over has its record's CID after a second `@`: a card that names that version means the new picture, whenever it is from.
+ * After a third are the CIDs of the records that were deleted, apart by commas.
  */
 const PICTURE = "/picture/";
 export const pictureRow = (file: string): string => `${PICTURE}${file}`;
 export const pictureFile = ({ card }: Pick<Narrowing, "card">): string | undefined =>
   card.startsWith(PICTURE) ? card.slice(PICTURE.length) : undefined;
-/** Up to which revision a key means the deleted picture for certain, but for a card that names version `now`. */
-export type PictureEnd = { readonly rev: string; readonly now?: string | undefined };
-/** The keys of a picture's deletion, each with its end; undefined for one that still holds in any card. */
-export type PictureKeys = ReadonlyMap<string, PictureEnd | undefined>;
+/**
+ * What is known of a key of a deleted picture. `rev`: up to which revision of the public repo it means that picture for
+ * certain, but for a card that names version `now`; left out, it still does in any card. `was`: the versions of the
+ * picture's record that were deleted under it, as far as a store told them.
+ */
+export type PictureEnd = {
+  readonly rev?: string | undefined;
+  readonly now?: string | undefined;
+  readonly was?: readonly string[];
+};
+/** The keys of a picture's deletion, each with its end. */
+export type PictureKeys = ReadonlyMap<string, PictureEnd>;
+/** The deleted versions of both. */
+export const bothVersions = (a: PictureEnd | undefined, b: PictureEnd | undefined): PictureEnd => {
+  const was = [...new Set([...(a?.was ?? []), ...(b?.was ?? [])])];
+  return was.length === 0 ? {} : { was };
+};
 export const pictureKeys = (row: Pick<Narrowing, "card" | "sourceCid"> | undefined): PictureKeys =>
   new Map(
     row === undefined || pictureFile(row) === undefined
       ? []
       : (row.sourceCid ?? "").split(" ").flatMap((each) => {
-          const [key = "", rev, now] = each.split("@");
-          return key === "" ? [] : [[key, rev === undefined ? undefined : { rev, now }] as const];
+          const [key = "", rev = "", now = "", was = ""] = each.split("@");
+          const end = {
+            ...(rev === "" ? {} : { rev }),
+            ...(now === "" ? {} : { now }),
+            ...(was === "" ? {} : { was: was.split(",") }),
+          };
+          return key === "" ? [] : [[key, end] as const];
         }),
   );
-/** `keys` as a row's `sourceCid`, with `more` held at any revision. */
-export const withPictureKeys = (keys: PictureKeys, more: readonly string[] = []): string =>
-  [...new Map([...keys, ...more.map((key) => [key, undefined] as const)])]
-    .map(([key, end]) =>
-      [key, ...(end === undefined ? [] : [end.rev, ...(end.now === undefined ? [] : [end.now])])].join("@"),
-    )
+/** `keys` as a row's `sourceCid`, with `more`, each with its versions, held at any revision. */
+export const withPictureKeys = (keys: PictureKeys, more: ReadonlyMap<string, readonly string[]> = new Map()): string =>
+  [...new Map([...keys, ...[...more].map(([key, was]) => [key, bothVersions(keys.get(key), { was })] as const)])]
+    .map(([key, { rev = "", now = "", was = [] }]) => [key, rev, now, was.join(",")].join("@").replace(/@+$/, ""))
     .join(" ");
 
 /**
@@ -366,7 +383,7 @@ export function isAvatarGone(
   if (row === undefined) return false;
   if (holds(row)) return true;
   const last = [...pictureKeys(row).values()]
-    .flatMap((end) => (end === undefined ? [] : [end.rev]))
+    .flatMap(({ rev }) => (rev === undefined ? [] : [rev]))
     .toSorted()
     .at(-1);
   return last !== undefined && !(had?.live === true && had.since !== null && had.since > last);

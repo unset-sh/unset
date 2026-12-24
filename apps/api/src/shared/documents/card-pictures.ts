@@ -3,7 +3,7 @@
 import { fromJson, sh } from "@unset-sh/lexicons";
 import { markdownImageDestinations, parseDocument, withoutMarkdownImages } from "../records/document.ts";
 import type { Did } from "../identity/index.ts";
-import { type Narrowing, type PictureEnd, pictureKeys } from "./narrowing.ts";
+import { bothVersions, type Narrowing, type PictureEnd, pictureKeys } from "./narrowing.ts";
 import { IMAGE_COLLECTION } from "./page-commit.ts";
 import { CARD_COLLECTION, type Had, type PublicRecordRead } from "./public-page.ts";
 
@@ -152,34 +152,39 @@ export function withoutImages(
   return kept;
 }
 
-/** Library records nobody else is shown in a card, by URI, up to their end or, undefined, in any card. */
-export type GonePictures = ReadonlyMap<string, PictureEnd | undefined>;
+/** Library records nobody else is shown in a card, by URI, up to their end or, without one, in any card. */
+export type GonePictures = ReadonlyMap<string, PictureEnd>;
 
 /** The records of the pictures the member deleted, by the changes on record; of two ends the later one counts. */
 export function gonePictures(did: Did, narrowings: readonly Narrowing[]): GonePictures {
-  const gone = new Map<string, PictureEnd | undefined>();
+  const gone = new Map<string, PictureEnd>();
   for (const [key, end] of narrowings.flatMap((row) => [...pictureKeys(row)])) {
     const uri = imageUri(did, key);
     const known = gone.get(uri);
-    if (!gone.has(uri) || end === undefined || (known !== undefined && known.rev < end.rev)) gone.set(uri, end);
+    const { rev, now } =
+      known === undefined || (known.rev !== undefined && (end.rev === undefined || known.rev < end.rev)) ? end : known;
+    gone.set(uri, { rev, now, ...bothVersions(known, end) });
   }
   return gone;
 }
 
 /**
  * Card `value` as someone else may see it while `gone` are being deleted, and once they are. `had`: of the public repo's
- * card, how the index has it, null when it has not got it; left out for a copy in a space, whose revisions are its own. A
- * key means another picture by now only in a version that was seen being written since the deletion: a repo that was put
+ * card, how the index has it, null when it has not got it; left out for a card in a space, which nobody sees being
+ * written. There a key means another picture only in a card that names a version other than those that were deleted, or
+ * when none of these is known, the version put there since. In the public repo a key means another picture by now only in a version that was seen being written since the deletion: a repo that was put
  * back to an earlier state has the old card at a later revision (narrowing.ts `isCurrent`). Undefined when its text names
  * one in a form not removed here.
  */
 export function withoutGone(value: unknown, gone: GonePictures, had?: Had | null): unknown {
   if (!isObject(value)) return value;
   const named = namedImages(value.content);
-  const means = (uri: string, end: PictureEnd | undefined): boolean => {
-    if (end === undefined) return true;
-    if (had === undefined || (had?.live === true && had.since !== null && had.since > end.rev)) return false;
+  const means = (uri: string, end: PictureEnd): boolean => {
+    if (end.rev === undefined) return true;
+    if (had?.live === true && had.since !== null && had.since > end.rev) return false;
     const uses = named.filter((use) => use.uri === uri);
+    if (had === undefined && uses.length > 0 && end.was !== undefined)
+      return uses.some((use) => end.was?.includes(use.cid));
     return end.now === undefined || uses.length === 0 || uses.some((use) => use.cid !== end.now);
   };
   const uris = new Set([...gone].flatMap(([uri, end]) => (means(uri, end) ? [uri] : [])));

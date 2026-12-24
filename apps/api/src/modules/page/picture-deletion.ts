@@ -46,7 +46,7 @@ export async function holdPicture(
     level: "only-me",
     ownLevel: null,
     withPage: false,
-    sourceCid: withPictureKeys(pictureKeys(before), keys),
+    sourceCid: withPictureKeys(pictureKeys(before), new Map(keys.map((key) => [key, []]))),
     deletes: true,
   });
   return { row, before };
@@ -66,7 +66,9 @@ export async function tryPicture(
   let last: Narrowing | null = row;
   const finished = async ({ rev, others }: PictureGone): Promise<void> => {
     if (last === null) return;
-    const keys = [...pictureKeys(last)].map(([key, end]) => [key, end ?? { rev, now: others.get(key) }] as const);
+    const keys = [...pictureKeys(last)].map(
+      ([key, end]) => [key, end.rev === undefined ? { ...end, rev, now: others.get(key) } : end] as const,
+    );
     await narrowings.update(did, last, { state: "finished", sourceCid: withPictureKeys(new Map(keys)) });
   };
   const left = async (failure: WriteFailure | "unconfirmed" | "card_kept" | "page_gone") => {

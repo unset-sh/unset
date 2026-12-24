@@ -418,10 +418,10 @@ describe("cumulative audience reads", () => {
     };
     const w = world();
     Object.assign(w.deps.privateCards, storeOf(OWNER, { own: value }));
-    const seen = (gonePictures: ReadonlyMap<string, undefined>) =>
+    const seen = (gonePictures: ReadonlyMap<string, object>) =>
       w.visible.seen(OWNER, OWNER, { visibility: "public", cards: [PUBLIC], gonePictures });
     expect(JSON.stringify(await seen(new Map()))).toContain(gone.alt);
-    const without = JSON.stringify(await seen(new Map([[gone.image.uri, undefined]])));
+    const without = JSON.stringify(await seen(new Map([[gone.image.uri, {}]])));
     expect(without).toContain(kept.alt);
     expect(without).not.toContain(gone.alt);
   });
