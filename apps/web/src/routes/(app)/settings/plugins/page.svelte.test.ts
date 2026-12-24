@@ -8,6 +8,7 @@ const plugin = {
   title: "Hello",
   version: "2.1.0",
   description: "Says hello.",
+  author: "did:web:unset.sh",
   ui: "a".repeat(64),
   operations: [
     { id: "sh.unset.plugin.profile.read", consent: "Read your profile" },
@@ -156,7 +157,12 @@ test("a plugin that stored something before asks what happens to it, and keeps w
     props: {
       data: { stored: [], valuesStay: true, plugins: [absent] } as never,
       params: {},
-      form: { pluginError: "Choose.", stepUp: false, keptFor: "hello", ticked: ["sh.unset.plugin.notify"] } as never,
+      form: {
+        pluginError: "Choose.",
+        stepUp: false,
+        keptFor: { name: "hello", author: "did:web:unset.sh" },
+        ticked: ["sh.unset.plugin.notify"],
+      } as never,
     },
   });
   expect(screen.getByRole("button", { name: "Add and give it back" })).toHaveValue("use");
@@ -173,7 +179,12 @@ test("one whose removal did not finish is asked the same when it is added again,
     openable: false,
     installation: { ...plugin.installation, enabled: false },
   };
-  const form = { pluginError: "Choose.", stepUp: false, keptFor: "hello", ticked: [] };
+  const form = {
+    pluginError: "Choose.",
+    stepUp: false,
+    keptFor: { name: "hello", author: "did:web:unset.sh" },
+    ticked: [],
+  };
   render(Page, {
     props: { data: { stored: [], valuesStay: true, plugins: [unfinished] } as never, params: {}, form: form },
   });

@@ -193,6 +193,49 @@ test("permissions saved from a page opened before the removal are refused, and t
   expect(screen.getByRole("button", { name: "Try removing Hello again" })).toBeInTheDocument();
 });
 
+describe("the question what happens to what a plugin stored before", () => {
+  const KEPT = { ok: false, code: "plugins.values_kept" };
+  const box = () => screen.getByRole("checkbox", { name: "Read your profile", hidden: true });
+  /** Asked while adding `offered` with nothing ticked. */
+  const asked = async (offered: object) => {
+    listed([offered]);
+    await open();
+    accounts.installPlugin.mockResolvedValue(KEPT);
+    await fireEvent.click(box());
+    await fireEvent.click(screen.getByRole("button", { name: "Add Hello", hidden: true }));
+    await screen.findByRole("button", { name: "Add and give it back" });
+    expect(box()).not.toBeChecked();
+  };
+
+  test.each([
+    ["absent", hello],
+    ["not all removed", held(false)],
+  ])("is not asked for another author's plugin of that name, nor are the ticks kept: %s", async (_how, offered) => {
+    await asked(offered);
+    listed([{ ...hello, author: "did:web:other.example" }]);
+    await browser.refresh();
+    expect(screen.queryByRole("button", { name: /give it back|Delete it/ })).not.toBeInTheDocument();
+    expect(screen.queryByText(/stored something for you before. It can/)).not.toBeInTheDocument();
+    expect(box()).toBeChecked();
+    expect(screen.getByRole("button", { name: "Add Hello" })).toBeEnabled();
+  });
+
+  test("offers no way to add the plugin once it is switched off for everyone", async () => {
+    await asked(hello);
+    listed([{ ...hello, switchedOff: true }]);
+    await browser.refresh();
+    expect(screen.queryByRole("button", { name: /give it back|Delete it/ })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Add Hello" })).toBeDisabled();
+  });
+
+  test("stays, with the ticks, while the plugin is the one it was asked for", async () => {
+    await asked(hello);
+    await browser.refresh();
+    expect(screen.getByRole("button", { name: "Delete it, then add" })).toBeEnabled();
+    expect(box()).not.toBeChecked();
+  });
+});
+
 describe("permissions that answer unavailable", () => {
   const NOTIFY = "sh.unset.plugin.notify";
   const allowing = (operations: string[]) => ({

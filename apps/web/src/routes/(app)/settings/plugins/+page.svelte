@@ -44,13 +44,12 @@
       : "It is off, but some of what it stored for you may be left.",
   );
   /** The plugin that stored something before, while its member is asked what happens to it, and what they had ticked. */
-  const asking = $derived(
-    form !== null && "keptFor" in form && typeof form.keptFor === "string"
-      ? { name: form.keptFor, ticked: "ticked" in form && Array.isArray(form.ticked) ? form.ticked : [] }
-      : null,
-  );
+  const asking = $derived(form !== null && "keptFor" in form && form.keptFor ? form : null);
+  /** The question is for one author's plugin: not for another's of that name, nor once it can't be added. */
+  const isAsked = (plugin: PageProps["data"]["plugins"][number]) =>
+    asking?.keptFor.name === plugin.name && asking.keptFor.author === plugin.author && !plugin.switchedOff;
   const isTicked = (plugin: PageProps["data"]["plugins"][number], operation: string) =>
-    asking?.name === plugin.name
+    asking !== null && isAsked(plugin)
       ? asking.ticked.includes(operation)
       : (plugin.installation?.operations.includes(operation) ?? true);
   // A second `stepUp` in a row is shown as the refusal it is, never another prompt.
@@ -107,14 +106,14 @@
         </Field.Field>
       {/each}
     </Field.Set>
-    {#if asking?.name === plugin.name}
+    {#if isAsked(plugin)}
       <input type="hidden" name="adding" value="yes" />
       <p class="text-sm">
         {`${plugin.title} stored something for you before. It can have that back, or start with nothing.`}
       </p>
     {/if}
     <div class="flex flex-wrap gap-2">
-      {#if asking?.name === plugin.name}
+      {#if isAsked(plugin)}
         <Button type="submit" name="kept" value="use">Add and give it back</Button>
         <Button type="submit" name="kept" value="delete" variant="destructive">Delete it, then add</Button>
       {:else}
@@ -200,7 +199,7 @@
             <Button type="submit" variant="destructive">Try removing {plugin.title} again</Button>
           </form>
           {#if !plugin.switchedOff}
-            <details open={asking?.name === plugin.name} class="rounded-md border p-4">
+            <details open={isAsked(plugin)} class="rounded-md border p-4">
               <summary class="cursor-pointer text-sm font-medium">Add {plugin.title} again instead</summary>
               <p class="text-muted-foreground my-2 text-sm">
                 {data.valuesStay
