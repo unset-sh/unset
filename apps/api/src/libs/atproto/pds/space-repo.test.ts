@@ -444,6 +444,15 @@ test("a sign-in that may not write the fence saves nothing and is told so, until
   expect(await update(w.repo, await headOf(w.repo), "newest")).toMatchObject({ ok: true });
 });
 
+test("a sign-in that may not end the fence refuses no late batch, and does not say that it did", async () => {
+  const w = pds();
+  await create(w.repo, await headOf(w.repo));
+  w.state.beforeFence = true;
+  expect(await w.repo.refuseLate(DID)).toBe(false);
+  w.state.beforeFence = false;
+  expect(await w.repo.refuseLate(DID)).toBe(true);
+});
+
 describe("a library image in a member's private space", () => {
   // A WebP that carries an XMP chunk naming its author: Unset never writes one, but another app with the member's
   // grant can, and a private card shows the picture to every viewer the member lets in.

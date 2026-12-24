@@ -19,6 +19,7 @@ import { COMING_SPACE_SCOPES, PRIVATE_SPACE, SCOPE } from "./oauth/scopes.ts";
 import { createWebpUpload } from "./pds/blob-upload.ts";
 import { createCardRepo } from "./pds/card-repo.ts";
 import { createPdsCall } from "./pds/pds-call.ts";
+import { askForPrivateSpace } from "./pds/private-space-check.ts";
 import { readPublicBlob, readPublicRecord } from "./pds/public-record.ts";
 import { type PdsCall, saveRecord } from "./pds/repo-record.ts";
 import {
@@ -50,8 +51,8 @@ const memory = <V>() => {
   };
 };
 
-/** A member signed in with a grant for `scope`, and what the log heard. */
-async function signedIn(scope: string) {
+/** A member signed in with a grant for `scope`, of which they left `allowed` in, and what the log heard. */
+async function signedIn(scope: string, allowed?: string) {
   let held: { method: string; reached: () => void; delivery: Promise<void> } | undefined;
   const statuses: number[] = [];
   /** The network under the OAuth client: it keeps the next write of a kind, its token already on it, until `deliver`. */
@@ -102,7 +103,7 @@ async function signedIn(scope: string) {
           identityResolver,
           allowHttp: false,
         });
-  const answer = await agree(account, await client.authorize(did, { scope }));
+  const answer = await agree(account, await client.authorize(did, { scope }), allowed);
   const { session } = await client.callback(answer);
 
   const { pdsCall } = createPdsCall({
@@ -116,6 +117,7 @@ async function signedIn(scope: string) {
   return {
     did,
     pdsCall,
+    session,
     granted: (await session.getTokenInfo(false)).scope,
     logged,
     statuses,
@@ -184,6 +186,38 @@ describe("a sign-in, with our lexicons published nowhere", () => {
       expect(await keysOf(m.space(type), m.did, CARD_COLLECTION)).toEqual([]);
     }
     expect(m.logged).toContain("pds.scope_missing");
+  }, 60_000);
+
+  // `refuseLate` may only say that nothing is on its way once the fence has ended: the copies for others are made then.
+  test("that may write the followers' space but not end the private fence does not say that a late batch is refused", async () => {
+    const own = (each: string) => each.startsWith(`space:${PRIVATE_SPACE}?`);
+    const unfenced = SCOPE.split(" ").map((each) =>
+      own(each) ? each.replace("&collection=sh.unset.fence", "") : each,
+    );
+    // No version of unset asked for this, and leaving permissions out cannot make it; the PDS gives it to whoever asks.
+    const m = await signedIn(unfenced.join(" "));
+    expect(await firstCard(m.space(AUDIENCE_SPACES.followers), m.did)).toMatchObject({ ok: true });
+    expect(await firstCard(m.space(PRIVATE_SPACE), m.did)).toEqual({ ok: false, failure: "scope_missing" });
+    expect(await m.space(PRIVATE_SPACE).refuseLate(m.did)).toBe(false);
+  }, 60_000);
+
+  test("whose member leaves the private space out keeps the others, and is turned away", async () => {
+    const left = SCOPE.split(" ").filter((each) => !each.startsWith(`space:${PRIVATE_SPACE}?`));
+    const m = await signedIn(SCOPE, left.join(" "));
+    expect(m.granted).not.toContain(PRIVATE_SPACE);
+    expect(await firstCard(m.space(AUDIENCE_SPACES.followers), m.did)).toMatchObject({ ok: true });
+    expect(await askForPrivateSpace(m.session, m.did)).toBe("not_allowed");
+    expect(await m.space(PRIVATE_SPACE).refuseLate(m.did)).toBe(false);
+    expect(await m.space(PRIVATE_SPACE).loadPage(m.did)).toEqual({ ok: false, failure: "scope_missing" });
+  }, 60_000);
+
+  test("whose member rewrites a permission instead of leaving it out does not get it", async () => {
+    const rewritten = SCOPE.replace(
+      /(space:sh\.unset\.space\.private\?\S*?)&collection=sh\.unset\.fence/,
+      (_all, before: string) => before,
+    );
+    expect(rewritten).not.toBe(SCOPE);
+    expect((await signedIn(SCOPE, rewritten)).granted).not.toContain(PRIVATE_SPACE);
   }, 60_000);
 });
 

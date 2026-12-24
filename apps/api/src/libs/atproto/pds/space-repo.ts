@@ -196,8 +196,10 @@ export function createSpaceCardRepo(
         },
         { idempotent: false },
       );
-      // A sign-in that may not end a fence writes no copy either: the batch to an audience's space ends that one's.
-      return result.kind === "ok" || failureOf(result) === "scope_missing";
+      // A sign-in that may not end this fence is no exception. No version of unset asked for one that may still write the
+      // copies, and a member can only leave a whole space out, but the PDS gives it to a client that asks
+      // (space-grant.check.ts): then a batch on its way could land after the copies were made.
+      return result.kind === "ok";
     },
     asOne: (reads) => together.run(new Map(), reads),
     async loadPage(did, until) {

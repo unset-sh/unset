@@ -56,6 +56,7 @@ never changes. The other key is a time: when the last batch was made. The space'
 - **A sign-in from before the fence.** Its permission names the space's collections one by one, so it may not write this
   one. The host refuses the batch and writes nothing, and nothing is sent again without the fence, neither a page's
   batch nor a relationship record: the answer is `scope_missing`, and the member is asked to sign in again.
+  Nor are copies made for others from the private page: without its fence ended, a late batch could still change it.
 
   **This ships only after the staging reset** that ends every sign-in there. Until every sign-in from before the fence
   has ended, a release with it stops those members from saving to their spaces, and from
