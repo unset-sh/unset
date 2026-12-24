@@ -102,7 +102,7 @@ function world(
   };
   const requests = createDeletionRequests(auth, {
     alone,
-    aloneWithWays: (_userId, work) => work(),
+    aloneWithWays: (_userId, work) => work(async () => true),
     leaving: async () => false,
     announce: async (userId, sessionId) => {
       await options.beforeAnnounced?.();

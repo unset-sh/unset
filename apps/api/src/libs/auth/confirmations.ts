@@ -32,6 +32,7 @@ import {
   type Auth,
 } from "./better-auth.ts";
 import type { FactorChange, TellOfChange } from "./factor-notices.ts";
+import { LockError } from "../postgres/lock.ts";
 
 const MINUTE_S = 60;
 const DAY_S = 24 * 60 * MINUTE_S;
@@ -79,9 +80,11 @@ type EmailCode = {
 /**
  * Runs `work` alone for the member: no other change to their ways to confirm, and no confirmation with a code, runs at
  * once, in any replica, so two first methods cannot both pass the gate for a member who has none and a method being
- * removed confirms nothing more (libs/postgres/lock.ts). No mail is sent inside it.
+ * removed confirms nothing more (libs/postgres/lock.ts). No mail is sent inside it. The lock goes with its connection
+ * while `work` goes on: `stillHeld` asks. What one of two then writes, it looks at once more afterwards (`takingAway`,
+ * `keepConfirmation`), so that whichever comes last sees the other.
  */
-export type MethodChanges = <T>(userId: string, work: () => Promise<T>) => Promise<T>;
+export type MethodChanges = <T>(userId: string, work: (stillHeld: () => Promise<boolean>) => Promise<T>) => Promise<T>;
 
 /** How a change to the ways to confirm is made: alone for the member, and told to them once it is (factor-notices.ts). */
 export type FactorChanges = { readonly alone: MethodChanges; readonly tell: TellOfChange };
@@ -91,7 +94,7 @@ type Found = NonNullable<Awaited<ReturnType<typeof readSession>>>;
 const twoFactorOf = async (context: Context, userId: string) =>
   context.adapter.findOne<TwoFactorRow>({ model: "twoFactor", where: [{ field: "userId", value: userId }] });
 
-const verifiedEmailOf = (found: Found): string | null => {
+const verifiedEmailOf = (found: Pick<Found, "user">): string | null => {
   const user = found.user as { securityEmail?: string | null; securityEmailVerifiedAt?: Date | null };
   return user.securityEmailVerifiedAt ? (user.securityEmail ?? null) : null;
 };
@@ -206,18 +209,18 @@ export async function aloneFor<T>(
   auth: Auth,
   { alone, tell }: FactorChanges,
   headers: Headers,
-  work: (found: Found, made: Made) => Promise<T>,
+  work: (found: Found, made: Made, stillHeld: () => Promise<boolean>) => Promise<T>,
 ): Promise<T | "no_session"> {
   const asked = await readSession(auth, headers);
   if (asked === null) return "no_session";
   const told: Parameters<TellOfChange>[0][] = [];
   try {
-    return await alone(asked.user.id, async () => {
+    return await alone(asked.user.id, async (stillHeld) => {
       const found = await readSession(auth, headers);
       if (found === null) return "no_session" as const;
-      return work(found, (change) => {
-        told.push({ userId: found.user.id, sessionId: found.session.id, change, email: verifiedEmailOf(found) });
-      });
+      const made: Made = (change) =>
+        void told.push({ userId: found.user.id, sessionId: found.session.id, change, email: verifiedEmailOf(found) });
+      return work(found, made, stillHeld);
     });
   } finally {
     // Also when a later step failed: the change itself was made.
@@ -225,16 +228,18 @@ export async function aloneFor<T>(
   }
 }
 
-/** `factorGate` alone for the member, then `change` when it lets them through. */
+/** `factorGate` alone for the member, then `change` when it lets them through and that still holds. */
 export function gatedChange<T>(
   auth: Auth,
   changes: FactorChanges,
   headers: Headers,
   change: (found: Found, made: Made, by: By) => Promise<T>,
 ): Promise<T | Gate> {
-  return aloneFor<T | Gate>(auth, changes, headers, async (_found, made) => {
+  return aloneFor<T | Gate>(auth, changes, headers, async (_found, made, stillHeld) => {
     const gate = await factorGateOf(auth, headers);
-    return typeof gate === "string" ? gate : change(gate.found, made, gate.by);
+    if (typeof gate === "string") return gate;
+    if (!(await stillHeld())) throw new LockError("lock.unavailable");
+    return change(gate.found, made, gate.by);
   });
 }
 
@@ -242,10 +247,9 @@ export function gatedChange<T>(
  * Ends what `methods` confirmed for the member, in every session: a method that is removed or replaced must not go on
  * opening things for the rest of its five minutes. Which passkey confirmed is not kept, so removing one ends them all.
  * A code mailed to prove a new address was opened by some confirmation, and which one is not kept either, so all of
- * those end too. Only inside a change (`alone`), where such a code is also written, and before the method itself goes: a
- * change that stops in between then costs a new confirmation, and leaves none by a method that is gone.
+ * those end too. Only inside a change (`alone`), where such a code is also written.
  */
-export async function endConfirmations(context: Context, userId: string, methods: readonly ConfirmedWith[]) {
+async function endConfirmations(context: Context, userId: string, methods: readonly ConfirmedWith[]) {
   await context.adapter.deleteMany({
     model: "verification",
     where: [
@@ -279,6 +283,23 @@ export async function endConfirmations(context: Context, userId: string, methods
 }
 
 /**
+ * Runs `change`, which takes `methods` away from the member, and ends what they confirmed. Before it: a change that stops
+ * in between then costs a new confirmation, and leaves none by a method that is gone. And after it, for one kept in
+ * between, which only happens when the member's lock was lost.
+ */
+export async function takingAway<T>(
+  context: Context,
+  userId: string,
+  methods: readonly ConfirmedWith[],
+  change: () => Promise<T>,
+): Promise<T> {
+  await endConfirmations(context, userId, methods);
+  const changed = await change();
+  await endConfirmations(context, userId, methods);
+  return changed;
+}
+
+/**
  * `actionGate` for what a confirmation opens once: which rule holds is decided, and the confirmation used up, alone for
  * the member. So the way it was made with cannot go in between, which would leave neither rule asked. Only a confirmation
  * that counts is used up. Null when the caller may go on.
@@ -300,19 +321,27 @@ export async function takeConfirmation(
 
 /**
  * Keeps a confirmation against the session, by `method`, and, with `chatReset`, for that one chat hop's reset. One made
- * for a `purpose` counts for everything any other does.
+ * for a `purpose` counts for everything any other does. `there` says whether the member still has what they confirmed
+ * with, and is asked once the confirmation is kept: `takingAway` ends what is kept before it is done, and what comes
+ * later finds the way gone here. False when it is, and then nothing stays kept.
  */
 export async function keepConfirmation(
   context: Context,
   found: Found,
   method: ConfirmedWith,
+  there: () => Promise<boolean>,
   { chatReset, purpose }: { readonly chatReset?: string | undefined; readonly purpose?: ConfirmedFor | undefined } = {},
-): Promise<void> {
+): Promise<boolean> {
+  const identifier = stepUpKey(found.session.id);
   await keepVerification(context.internalAdapter, {
-    identifier: stepUpKey(found.session.id),
+    identifier,
     value: confirmedBy(found.user.id, method, purpose),
     expiresAt: new Date(Date.now() + STEP_UP_S * 1000),
   });
+  if (!(await there())) {
+    await context.internalAdapter.consumeVerificationValue(identifier);
+    return false;
+  }
   if (chatReset !== undefined) {
     await keepVerification(context.internalAdapter, {
       identifier: chatResetKey(found.session.id),
@@ -320,6 +349,7 @@ export async function keepConfirmation(
       expiresAt: new Date(Date.now() + CHAT_RESET_S * 1000),
     });
   }
+  return true;
 }
 
 /** Better Auth's refusal by its code, or null for anything else, which is thrown on. */
@@ -502,6 +532,29 @@ export function createConfirmations(
     });
   }
 
+  const backupCodesOf = async (userId: string) =>
+    ((await auth.api.viewBackupCodes({ body: { userId } })) as { backupCodes: string[] }).backupCodes;
+
+  /** Asks later whether what the member confirms with is still theirs, as it is now: `keepConfirmation`. */
+  async function stillThere(found: Found, method: "authenticator" | "backup" | "email") {
+    const ctx = await context;
+    const userId = found.user.id;
+    if (method === "email")
+      return async () => {
+        const user = (await ctx.internalAdapter.findUserById(userId)) as Found["user"] | null;
+        return user !== null && verifiedEmailOf({ user }) === verifiedEmailOf(found);
+      };
+    const app = await twoFactorOf(ctx, userId);
+    const same = async () => {
+      const now = await twoFactorOf(ctx, userId);
+      return now?.verified === true && now.id === app?.id;
+    };
+    if (method === "authenticator") return same;
+    // The code just used is gone from the list. A code that was not on it is from a new list.
+    const codes = await backupCodesOf(userId);
+    return async () => (await same()) && (await backupCodesOf(userId)).every((code) => codes.includes(code));
+  }
+
   const gated = <T>(headers: Headers, change: (found: Found, made: Made, by: By) => Promise<T>) =>
     gatedChange(auth, changes, headers, change);
 
@@ -512,10 +565,7 @@ export function createConfirmations(
       const ctx = await context;
       const row = await twoFactorOf(ctx, found.user.id);
       const authenticator = row?.verified === true;
-      const codes = authenticator
-        ? ((await auth.api.viewBackupCodes({ body: { userId: found.user.id } })) as { backupCodes: string[] })
-            .backupCodes.length
-        : 0;
+      const codes = authenticator ? (await backupCodesOf(found.user.id)).length : 0;
       const passkeys = await ctx.adapter.count({
         model: "passkey",
         where: [{ field: "userId", value: found.user.id }],
@@ -566,10 +616,15 @@ export function createConfirmations(
         if (row === null) return "not_found" as const;
         // One that was started and never proven was no way to confirm.
         const proven = row.verified === true;
-        if (proven) await endConfirmations(ctx, found.user.id, ["authenticator", "backup"]);
         // Not the plugin's `disableTwoFactor`, which swaps the session.
-        await ctx.adapter.deleteMany({ model: "twoFactor", where: [{ field: "userId", value: found.user.id }] });
-        if (proven) made("authenticator_removed");
+        const remove = () =>
+          ctx.adapter.deleteMany({ model: "twoFactor", where: [{ field: "userId", value: found.user.id }] });
+        if (!proven) await remove();
+        else
+          await takingAway(ctx, found.user.id, ["authenticator", "backup"], async () => {
+            await remove();
+            made("authenticator_removed");
+          });
         return "ok" as const;
       });
     },
@@ -577,11 +632,11 @@ export function createConfirmations(
     async newBackupCodes(headers) {
       const result = await gated(headers, async (found, made) => {
         if ((await twoFactorOf(await context, found.user.id))?.verified !== true) return "not_found" as const;
-        await endConfirmations(await context, found.user.id, ["backup"]);
-        const { backupCodes } = await asCaller(auth, headers, () =>
-          auth.api.generateBackupCodes({ headers, body: {} }),
-        );
-        made("backup_codes_replaced");
+        const { backupCodes } = await takingAway(await context, found.user.id, ["backup"], async () => {
+          const replaced = await asCaller(auth, headers, () => auth.api.generateBackupCodes({ headers, body: {} }));
+          made("backup_codes_replaced");
+          return replaced;
+        });
         return backupCodes;
       });
       return Array.isArray(result) ? { ok: true, backupCodes: result } : { ok: false, reason: result };
@@ -590,14 +645,21 @@ export function createConfirmations(
     // The code is kept alone for the member, so that a method removed at the same moment ends it too. It adds no
     // method until verifyEmail, which checks again.
     async startEmail(headers, email) {
-      const kept = await gated(headers, (found, _made, by) => newEmailCode(found, email, "setup", by));
+      const kept = await gated(headers, async (found, _made, by) => {
+        const kept = await newEmailCode(found, email, "setup", by);
+        // Asked once more now that it is kept, as `keepConfirmation` asks: what opened it may have ended meanwhile.
+        const gate = typeof kept === "string" ? null : await factorGate(auth, headers);
+        if (gate === null) return kept;
+        await attempts.clear(emailCodeKey(found.session.id));
+        return gate;
+      });
       return typeof kept === "string" ? kept : kept();
     },
 
     // Proving the address confirms nothing: the change that started it was already gated. A code sent as the member's
     // first way to confirm expires once they have another, and one asked for with a mailed code once they have more.
     async verifyEmail(headers, code) {
-      return aloneFor(auth, changes, headers, async (found, made) => {
+      return aloneFor(auth, changes, headers, async (found, made, stillHeld) => {
         let proven: EmailCode | null = null;
         const result = await counted(found, async () => {
           const checked = await checkEmailCode(found, code, "setup");
@@ -610,13 +672,16 @@ export function createConfirmations(
         const ctx = await context;
         if (first === true ? await hasMethod(ctx, found) : strong !== true && (await hasStrong(ctx, found)))
           return "code_expired";
+        if (!(await stillHeld())) throw new LockError("lock.unavailable");
         const before = verifiedEmailOf(found);
-        if (before !== null && before !== email) await endConfirmations(ctx, found.user.id, ["email"]);
-        await ctx.internalAdapter.updateUser(found.user.id, {
-          securityEmail: email,
-          securityEmailVerifiedAt: new Date(),
-        });
-        if (before !== email) made(before === null ? "email_added" : "email_changed");
+        const prove = async () => {
+          await ctx.internalAdapter.updateUser(found.user.id, {
+            securityEmail: email,
+            securityEmailVerifiedAt: new Date(),
+          });
+          if (before !== email) made(before === null ? "email_added" : "email_changed");
+        };
+        await (before === null || before === email ? prove() : takingAway(ctx, found.user.id, ["email"], prove));
         return "ok";
       });
     },
@@ -625,9 +690,10 @@ export function createConfirmations(
       return gated(headers, async (found, made) => {
         if (verifiedEmailOf(found) === null) return "not_found" as const;
         const ctx = await context;
-        await endConfirmations(ctx, found.user.id, ["email"]);
-        await ctx.internalAdapter.updateUser(found.user.id, { securityEmail: null, securityEmailVerifiedAt: null });
-        made("email_removed");
+        await takingAway(ctx, found.user.id, ["email"], async () => {
+          await ctx.internalAdapter.updateUser(found.user.id, { securityEmail: null, securityEmailVerifiedAt: null });
+          made("email_removed");
+        });
         return "ok" as const;
       });
     },
@@ -648,6 +714,7 @@ export function createConfirmations(
           if (verifiedEmailOf(found) === null) return "method_missing";
         } else if ((await twoFactorOf(ctx, found.user.id))?.verified !== true) return "method_missing";
         else await noSessionSwap(found);
+        const there = await stillThere(found, method);
         const result = await counted(found, async () => {
           if (method === "email") {
             const checked = await checkEmailCode(found, code, "confirm");
@@ -672,8 +739,7 @@ export function createConfirmations(
           }
         });
         if (result !== "ok") return result;
-        await keepConfirmation(ctx, found, method, { chatReset, purpose });
-        return "ok";
+        return (await keepConfirmation(ctx, found, method, there, { chatReset, purpose })) ? "ok" : "code_refused";
       });
     },
   };

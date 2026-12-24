@@ -217,7 +217,8 @@ export function createDeletionRequests(
   /**
    * Lets a deletion that has begun go on after a sign-in alone. While no way to confirm can change, it decides whether
    * that is enough and writes down, as the row's time, that this try goes on: a change made after that comes too
-   * late for this try, one before it is seen. The row as it is then, or why not.
+   * late for this try, one before it is seen. The ways are read once more after that, as the lock may have been lost.
+   * The row as it is then, or why not.
    */
   async function goOn(found: Found, row: Row, { id, begun }: Kept): Promise<Row | "none" | "sign_in_again"> {
     const userId = found.user.id;
@@ -225,7 +226,8 @@ export function createDeletionRequests(
       if (begun === null || begun.ways === null || (await signInUntil(userId, begun)) === null) return "none";
       if (!signedInLately(found)) return "sign_in_again";
       const value = begunValue(`${now().toISOString()} ${id}`, begun.at, begun.ways);
-      return (await replace(userId, row, value)) ? { value, expiresAt: NEVER } : "none";
+      if (!(await replace(userId, row, value)) || begun.ways !== (await waysOf(userId))) return "none";
+      return { value, expiresAt: NEVER };
     });
   }
 

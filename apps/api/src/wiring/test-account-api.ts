@@ -171,7 +171,7 @@ export async function startAccountApi(
     sessions,
     accounts,
     passkeys: createPasskeys(auth, {
-      alone: (_userId, work) => work(),
+      alone: (_userId, work) => work(() => Promise.resolve(true)),
       tell: () => Promise.resolve(),
     }),
     /** Signs `did` in on one more browser; its token, or null when the sign-in is refused. */

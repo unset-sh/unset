@@ -6,6 +6,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:tes
 import { startFakeSmtp } from "../libs/mail/fake-smtp.ts";
 import { LockNamespace, lockNumber } from "../libs/postgres/lock.ts";
 import type { Pool } from "../libs/postgres/pool.ts";
+import { endHolders } from "../libs/postgres/test-locks.ts";
 import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
 import { newMember } from "../wiring/test-factor-api.ts";
 import { browsersOf, forgetFactors, totp } from "../wiring/test-factor-browsers.ts";
@@ -70,6 +71,14 @@ const waiting = async () =>
     await admin(`SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted
       AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`),
   );
+
+/** Waits until `holds`. */
+async function until(what: string, holds: () => Promise<boolean>) {
+  for (const end = Date.now() + 5_000; !(await holds()); await Bun.sleep(5))
+    if (Date.now() > end) throw new Error(`not so in time: ${what}`);
+}
+/** Ends the connection that holds the member's lock while its work goes on. */
+const loseLock = async () => expect(await admin(endHolders(LockNamespace.confirmationMethods, userId))).toBe("1");
 
 /** Runs both while the member's lock is held, `first` asking for it before `second`, then lets them go in that order. */
 async function overlap(first: Work, second: Work): Promise<[Answer | Answer[], Answer | Answer[]]> {
@@ -458,10 +467,6 @@ describe("going on after a sign-in alone with a deletion that began by request, 
       goOn: () => two.outcome(asking, "DELETE", "/me/account"),
     };
   }
-  const until = async (what: string, holds: () => Promise<boolean>) => {
-    for (const end = Date.now() + 5_000; !(await holds()); await Bun.sleep(5))
-      if (Date.now() > end) throw new Error(`not so in time: ${what}`);
-  };
 
   test("a way removed once it is let through comes too late, and waits until that is written down", async () => {
     const { remove, goOn } = await stopped();
@@ -491,5 +496,169 @@ describe("going on after a sign-in alone with a deletion that began by request, 
       expect(await remove()).toBe(204);
     });
     expect(await answer).toEqual(REFUSED);
+  });
+
+  test("a way removed after the lock was lost is seen as well, whatever was written down", async () => {
+    const { remove, goOn } = await stopped();
+    let answer: Promise<Answer> | undefined;
+    await rows.begin(async (tx) => {
+      await tx.unsafe(`SELECT 1 FROM auth.verification WHERE ${REQUEST} FOR UPDATE`);
+      answer = goOn();
+      await until(
+        "it writes down that it goes on",
+        async () =>
+          (await admin(`SELECT count(*) FROM pg_locks WHERE locktype = 'transactionid' AND NOT granted`)) !== "0",
+      );
+      await loseLock();
+      expect(await remove()).toBe(204);
+    });
+    expect(await answer).toEqual(REFUSED);
+  });
+});
+
+// The lock is on a connection of its own, which may go while the work under it does not.
+describe("the member's lock is lost, and the way goes before what was decided under it is kept", () => {
+  const STOP = 7_070_707;
+  beforeAll(() =>
+    admin(`CREATE FUNCTION auth.stop_here() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER AS $$ BEGIN
+        PERFORM pg_advisory_xact_lock(${STOP}); RETURN NEW; END $$;
+      CREATE TRIGGER stop_confirmation BEFORE INSERT ON auth.verification FOR EACH ROW
+        WHEN (NEW.identifier LIKE 'passkey-step-up:%' OR NEW.identifier LIKE 'email-code:%')
+        EXECUTE FUNCTION auth.stop_here()`),
+  );
+  afterAll(() => admin("DROP TRIGGER stop_confirmation ON auth.verification; DROP FUNCTION auth.stop_here()"));
+
+  /** Lets `late` come as far as its write, ends its lock, runs `change` whole, and lets the write go on. */
+  async function overtaken(late: Work, change: Work): Promise<[Answer | Answer[], Answer | Answer[]]> {
+    let answer: Promise<Answer | Answer[]> | undefined;
+    let changed: Answer | Answer[] | undefined;
+    await locks.begin(async (tx) => {
+      await tx`SELECT pg_advisory_xact_lock(${STOP})`;
+      answer = late();
+      await until("it is about to keep what it decided", async () => (await waiting()) === 1);
+      await loseLock();
+      changed = await change();
+    });
+    return [(await answer) as Answer, changed as Answer];
+  }
+
+  test("a confirmation with the app that is removed", async () => {
+    const [own, other] = [await one.signIn(), await two.signIn()];
+    const { uri, backupCodes } = await one.addAuthenticator(own);
+    await withBackupCode(own, backupCodes[0]);
+    const answers = await overtaken(
+      () => two.outcome(other, "POST", "/me/confirmations", { method: "authenticator", code: totp(uri, 1) }),
+      () => one.outcome(own, "DELETE", "/me/authenticator"),
+    );
+    expect(answers).toEqual([[400, "code_refused"], 204]);
+    expect(await confirmed(other)).toBe(false);
+  });
+
+  test("a confirmation with a backup code, when they are replaced", async () => {
+    const [own, other] = [await one.signIn(), await two.signIn()];
+    const { backupCodes } = await one.addAuthenticator(own);
+    await withBackupCode(own, backupCodes[0]);
+    const answers = await overtaken(
+      () => two.outcome(other, "POST", "/me/confirmations", { method: "backup", code: backupCodes[1] }),
+      () => one.outcome(own, "POST", "/me/backup-codes"),
+    );
+    expect(answers).toEqual([[400, "code_refused"], 201]);
+    expect(await confirmed(other)).toBe(false);
+  });
+
+  test("a confirmation with the passkey that is removed, while another one stays", async () => {
+    const [own, other] = [await one.signIn(), await two.signIn()];
+    const passkey = await one.addPasskey(own);
+    const answer = await two.passkeyAnswer(other);
+    await one.confirmByPasskey(own);
+    await one.addPasskey(own);
+    await one.confirmByPasskey(own);
+    const answers = await overtaken(
+      () => two.outcome(other, "POST", "/me/passkey-assertions", answer),
+      () => one.outcome(own, "DELETE", `/me/passkeys/${passkey}`),
+    );
+    expect(answers).toEqual([[400, "passkey_refused"], 204]);
+    expect(await confirmed(other)).toBe(false);
+  });
+
+  test("a confirmation with a code sent to the security email that is removed", async () => {
+    await one.proven(ADDRESS);
+    const [own, other] = [await one.signIn(), await two.signIn()];
+    await one.confirmByEmail(own);
+    expect(await two.outcome(other, "POST", "/me/confirmation-codes")).toBe(204);
+    const code = two.mailedCode();
+    const answers = await overtaken(
+      () => two.outcome(other, "POST", "/me/confirmations", { method: "email", code }),
+      () => one.outcome(own, "DELETE", "/me/security-email"),
+    );
+    expect(answers).toEqual([[400, "code_refused"], 204]);
+    expect(await confirmed(other)).toBe(false);
+  });
+
+  test("a code for a new address, opened by the passkey that is removed", async () => {
+    const [own, other] = [await one.signIn(), await two.signIn(EARLIER)];
+    const passkey = await one.addPasskey(own);
+    await two.confirmByPasskey(other);
+    await one.confirmByPasskey(own);
+    const answers = await overtaken(
+      () => two.outcome(other, "POST", "/me/security-email-registrations", { email: OTHER }),
+      () => one.outcome(own, "DELETE", `/me/passkeys/${passkey}`),
+    );
+    expect(answers).toEqual([[403, "sign_in_again"], 204]);
+    expect(two.mailedCode()).toBe("none");
+    expect(await admin("SELECT count(*) FROM auth.verification WHERE identifier LIKE 'email-code:%'")).toBe("0");
+  });
+});
+
+describe("the lock of a change is lost", () => {
+  /** Stops `change` where it reads the member's authenticator app, and ends its lock there. */
+  async function judgedWithout(change: () => Promise<Answer>): Promise<Answer | undefined> {
+    let answer: Promise<Answer> | undefined;
+    await rows.begin(async (tx) => {
+      await tx`LOCK TABLE auth."twoFactor" IN ACCESS EXCLUSIVE MODE`;
+      answer = change();
+      await until(
+        "it reads the member's ways",
+        async () => (await admin(`SELECT count(*) FROM pg_locks WHERE locktype = 'relation' AND NOT granted`)) === "1",
+      );
+      await loseLock();
+    });
+    return answer;
+  }
+
+  test("while it is judged: new backup codes are not made", async () => {
+    const [own, other] = [await one.signIn(), await two.signIn()];
+    const { backupCodes } = await one.addAuthenticator(own);
+    await withBackupCode(own, backupCodes[0]);
+    expect(await judgedWithout(() => one.outcome(own, "POST", "/me/backup-codes"))).toEqual([500, "failed"]);
+    await withBackupCode(other, backupCodes[1]);
+  });
+
+  test("while it is judged: an address is not proven", async () => {
+    const own = await two.signIn();
+    const code = await askFor(own, OTHER);
+    expect(await judgedWithout(() => two.outcome(own, "PUT", "/me/security-email", { code }))).toEqual([500, "failed"]);
+    expect(await has()).toBe("0 passkeys, 0 apps, none");
+  });
+
+  test("while it is written: what the way confirmed until then ends with it", async () => {
+    await one.proven(ADDRESS);
+    const [own, other] = [await one.signIn(), await two.signIn()];
+    await one.confirmByEmail(own);
+    let answer: Promise<Answer> | undefined;
+    await rows.begin(async (tx) => {
+      await tx`SELECT 1 FROM auth."user" FOR NO KEY UPDATE`;
+      answer = one.outcome(own, "DELETE", "/me/security-email");
+      await until(
+        "it removes the address",
+        async () =>
+          (await admin(`SELECT count(*) FROM pg_locks WHERE locktype = 'transactionid' AND NOT granted`)) !== "0",
+      );
+      await loseLock();
+      await two.confirmByEmail(other);
+      expect(await confirmed(other)).toBe(true);
+    });
+    expect(await answer).toBe(204);
+    expect(await confirmed(other)).toBe(false);
   });
 });

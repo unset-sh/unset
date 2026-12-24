@@ -40,7 +40,7 @@ import { createOAuthSessionStore, oauthSessionExists } from "../libs/postgres/oa
 import { createReplacedGrantStore } from "../libs/postgres/replaced-grants.ts";
 import type { Pool } from "../libs/postgres/pool.ts";
 import { signUp } from "../libs/postgres/test-account.ts";
-import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
+import { asRestored, startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
 import { createJweSealer, parseKeyring } from "@unset-sh/seal";
 import { eraseMember } from "../modules/account/erasure.ts";
 import { exportMember, spacesOf } from "../modules/account/export.ts";
@@ -334,7 +334,7 @@ beforeAll(async () => {
     log,
   });
   const passkeys = createPasskeys(auth, {
-    alone: (_userId, work) => work(),
+    alone: (_userId, work) => work(async () => true),
     tell: async () => undefined,
   });
   // The door's side is its own test (apps/chat-door); here it answers yes, or nothing while `doorDown`.
@@ -354,7 +354,7 @@ beforeAll(async () => {
       sessions: routeSessions(sessions, idleFollowUps(), sessionEnds, log),
       passkeys,
       confirmations: createConfirmations(auth, undefined, createCodeAttempts(authDatabase), {
-        alone: (_userId, work) => work(),
+        alone: (_userId, work) => work(async () => true),
         tell: async () => undefined,
       }),
       accounts: createAccounts(auth, log, signInLock.exclusive),
@@ -372,7 +372,7 @@ beforeAll(async () => {
             () => work(new AbortController().signal),
             { keepAlive: true },
           ),
-        aloneWithWays: (_userId, work) => work(),
+        aloneWithWays: (_userId, work) => work(async () => true),
         leaving: (did) => erasedMembers.leaving(did),
       }),
       clearRecords: async (did, _stop, leaving, starting) => {
@@ -1612,6 +1612,20 @@ describe("deleting the account", () => {
       expect(recordsCleared).toEqual([]);
       await confirmedAs(later, userId);
       expect(await remove(later)).toEqual([204]);
+      expect(recordsCleared).toEqual([DID_C]);
+      expect(await userIdOf(DID_C)).toBe("");
+    });
+
+    test("one in a restored backup is still begun, and takes a confirmation to finish", async () => {
+      const { userId } = await stopped("1 day");
+      await asRestored(database);
+      const token = await signIn(DID_C);
+      const asked = await call("GET", "/me/account/deletion-request", { headers: bearer(token) });
+      expect(await asked.json()).toMatchObject({ request: null, begun: { signInUntil: null } });
+      expect(await remove(token)).toEqual([403, "passkey_required"]);
+      expect(recordsCleared).toEqual([]);
+      await confirmedAs(token, userId);
+      expect(await remove(token)).toEqual([204]);
       expect(recordsCleared).toEqual([DID_C]);
       expect(await userIdOf(DID_C)).toBe("");
     });
