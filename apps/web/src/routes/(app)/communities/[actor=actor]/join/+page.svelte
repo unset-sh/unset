@@ -16,20 +16,26 @@
   const community = $derived(data.moved || form?.moved ? null : data.community);
   const name = $derived(community === null ? "" : (community.about?.displayName ?? community.handle));
   const written = $derived(form?.written ?? []);
-  const asked = $derived(data.form?.questions ?? []);
-  /** What was refused, under the question it answers: the form may ask others since it was opened. */
-  const answerTo = (question: string, index: number) =>
-    (written[index]?.question === question ? written[index] : written.find((each) => each.question === question))
-      ?.answer ?? "";
-  const entries = $derived(
-    written.filter(({ answer }) => answer !== "").map(({ question, answer }) => ({ label: question, text: answer })),
-  );
+  /**
+   * What was refused, each answer once: under the question it answers, the first of equal ones first, or left over when
+   * the form no longer asks that.
+   */
+  const placed = $derived.by(() => {
+    const left = [...written];
+    const answers = (data.form?.questions ?? []).map((question) => {
+      const at = left.findIndex((each) => each.question === question);
+      return at === -1 ? "" : (left.splice(at, 1)[0]?.answer ?? "");
+    });
+    return { answers, left };
+  });
+  const toCopy = (from: typeof written) =>
+    from.filter(({ answer }) => answer !== "").map(({ question, answer }) => ({ label: question, text: answer }));
 </script>
 
 <svelte:head><title>{community === null ? "Nothing was saved" : `Ask to join ${name}`} · unset</title></svelte:head>
 
 {#if community === null || data.moved}
-  <Moved {entries} />
+  <Moved entries={toCopy(written)} />
 {:else}
   <Card.Root class="mx-auto w-full max-w-xl" role="region" aria-labelledby="join-title">
     <Card.Header>
@@ -77,14 +83,14 @@
                   name="answer"
                   required
                   maxlength={250}
-                  value={answerTo(question, index)}
+                  value={placed.answers[index] ?? ""}
                 />
               </Field.Field>
             {/each}
           </Field.Group>
           <p class="-mt-3 text-sm text-muted-foreground">Only you and this community's admins see your answers.</p>
         {/if}
-        <WhatYouWrote entries={entries.filter(({ label }) => !asked.includes(label))} />
+        <WhatYouWrote entries={toCopy(placed.left)} />
         <div class="flex flex-wrap gap-2">
           <Button type="submit">Send request</Button>
           <Button href={resolve("/(app)/communities/[actor=actor]", { actor: community.handle })} variant="ghost"
