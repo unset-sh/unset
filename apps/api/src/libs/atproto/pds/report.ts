@@ -1,27 +1,16 @@
 // A member's report of an account or a record, made with their own grant: their PDS forwards com.atproto.moderation.createReport to
 // the moderation service named in the atproto-proxy header (Ozone, deploy/services/ozone), with service auth.
-import type { StoreFailure } from "../../../shared/store-failure.ts";
 import type { Did } from "../../../shared/identity/index.ts";
 import { fitComment, REASON_TYPE, subjectRef } from "../../../shared/reports/report.ts";
 import type { ReportPort } from "../../../modules/reports/contracts.ts";
-import type { PdsResult } from "./pds-call.ts";
+import { failureOf, operationContext, RECORD_OPERATION_MS } from "./record-store.ts";
 import type { PdsCall } from "./repo-record.ts";
 import type { Logger } from "../../../shared/log/index.ts";
 
-const failureOf = (result: Exclude<PdsResult<unknown>, { kind: "ok" }>): StoreFailure =>
-  result.kind === "transient"
-    ? "pds_unreachable"
-    : result.kind === "auth_dead"
-      ? "session_ended"
-      : result.kind === "scope_missing"
-        ? "scope_missing"
-        : "failed";
-
 export function createAccountReports(pdsCall: PdsCall, moderationDid: Did, log: Logger): NonNullable<ReportPort> {
   return async (did, subject, reason, comment) => {
-    const deadline = AbortSignal.timeout(15_000);
     const result = await pdsCall(
-      { memo: new Map(), deadline, deadlineAt: performance.now() + 15_000 },
+      operationContext(RECORD_OPERATION_MS),
       did,
       (agent) =>
         agent.withProxy("atproto_labeler", moderationDid).com.atproto.moderation.createReport({
