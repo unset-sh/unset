@@ -10,3 +10,8 @@ test("the server draws the frame without a script of its own", () => {
   expect(body).toContain("<iframe");
   expect(body).not.toMatch(/\son\w+=/);
 });
+
+test("without a script a sentence says why the frame stays empty", () => {
+  const props = { title: "Hello", src: "/plugins/hello/wrapper", opened: "", invoke: async () => undefined };
+  expect(render(PluginFrame, { props }).body).toMatch(/<noscript><p[^>]*>Plugins need JavaScript\.<\/p><\/noscript>/);
+});
