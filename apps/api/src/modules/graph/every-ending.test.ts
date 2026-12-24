@@ -10,7 +10,6 @@ type World = ReturnType<typeof world>;
 type Lists = World["ports"]["members"];
 const LISTS = ["followers", "friends", "chosen"] as const;
 const WAITING = { ok: true, value: { waiting: true } } as const;
-const FINISHED = { ok: true, value: { waiting: false } } as const;
 const failing = (failure: Failure) => Promise.resolve({ ok: false as const, failure: failure as "failed" });
 const on = (w: World, owner: Did, other: Did) =>
   LISTS.filter((type) => w.list(owner, `sh.unset.space.${type}`).has(other));
@@ -303,7 +302,7 @@ test("a no is not said while the member's own records do not say whether the two
 
 test("someone blocked while they follow is taken off with the next visit when that failed at once", async () => {
   const w = world();
-  const add = w.ports.members.add.bind(w.ports.members) as Lists["add"];
+  const add: Lists["add"] = w.ports.members.add.bind(w.ports.members);
   w.ports.members.add = async (did, type, dids) => {
     const added = await add(did, type, dids);
     // Another app blocks them just after the follow was let in.
@@ -434,7 +433,7 @@ describe("whose inbox holds a friendship notice stays with the member's own reco
     await visits(w);
     const { left, kept } = keys(w, A, B);
     expect(told(w, A, B)).toContain(kind);
-    expect(kept).toEqual(expect.arrayContaining(left));
+    for (const key of left) expect(kept).toContain(key);
     // It has nothing left to do: a visit sends nothing again, and nothing else is kept with it.
     expect(underWay(w.own, A)).toEqual([]);
     for (const key of kept) {
@@ -446,7 +445,7 @@ describe("whose inbox holds a friendship notice stays with the member's own reco
   test("a yes that was sent, its answer lost, and is taken back", async () => {
     const w = world();
     await w.graph.ask(B, A, "friend");
-    const put = w.ports.foreign.put;
+    const put = w.ports.foreign.put.bind(w.ports.foreign);
     const graph = createGraph({
       ...w.ports,
       foreign: {
