@@ -211,7 +211,12 @@ export function plugin({
             const change = heldFor(unfinished, card.rkey);
             if (change?.state !== "moving" && change?.state !== "conflict") return card;
             if (change.deletes === true) return { ...card, unfinished: change.state, deleting: true as const };
-            if (change.state === "conflict") return { ...card, unfinished: change.state };
+            if (change.state === "conflict")
+              return {
+                ...card,
+                unfinished: change.state,
+                ...(change.putBack === true ? { putBack: true as const } : {}),
+              };
             const { visibility: before, ...rest } = card;
             const chosen = change.ownLevel;
             // The level the caller chose, though the card may still name the one before; a stricter one there stays.
@@ -524,6 +529,7 @@ export function plugin({
             ...(undecided === 0 ? {} : { undecided }),
             ...(result.chosen === undefined ? {} : { chosen: result.chosen }),
             ...(result.unfinished === undefined ? {} : { unfinished: result.unfinished }),
+            ...(result.putBack === undefined ? {} : { putBack: result.putBack }),
           };
         }
         const { reason } = result;

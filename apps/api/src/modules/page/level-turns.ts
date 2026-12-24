@@ -19,12 +19,12 @@ import type { createPageLease } from "../../shared/documents/page-lease.ts";
 import { narrows, type Visibility } from "../../shared/documents/visibility.ts";
 import type { Did } from "../../shared/identity/index.ts";
 
-type RowWrites = Omit<Narrowings, "of" | "sentOn">;
+type RowWrites = Omit<Narrowings, "of" | "sentOn" | "known">;
 
 export type LevelTurnDeps = {
   readonly lease: Pick<ReturnType<typeof createPageLease>, "run">;
   /** The changes on record. */
-  readonly narrowings: Pick<Narrowings, "of" | "sentOn">;
+  readonly narrowings: Pick<Narrowings, "of" | "sentOn" | "known">;
   /** One write to them within a turn, in one transaction with the look at its lease. */
   readonly write: <T>(change: (own: RowWrites) => Promise<T>) => Promise<T>;
   /** Records a choice outside any turn, over version `over` only; null when another took its place, or not `inTime`. */
@@ -116,15 +116,17 @@ export function createLevelTurns(deps: LevelTurnDeps) {
       if (turn !== undefined && row !== null) turn.known = row.version;
       return row;
     },
-    clear: async (did, held, upTo) => {
+    clear: async (did, held, end) => {
       const turn = turnFor(held.card);
       if (turn !== undefined && !owns(turn, held)) return null;
-      const known = await inTurn(turn, (own) => own.clear(did, held, upTo));
+      const known = await inTurn(turn, (own) => own.clear(did, held, end));
       if (turn !== undefined) Object.assign(turn, { known, opened: true });
       return known;
     },
     sending: (did, head) => inTurn(undefined, (own) => own.sending(did, head)),
     sentOn: deps.narrowings.sentOn,
+    known: deps.narrowings.known,
+    behind: (did, rev) => inTurn(undefined, (own) => own.behind(did, rev)),
   };
 
   /** Runs `work` in the page's turn. It stops at its next write once the member chooses again who sees the page. */

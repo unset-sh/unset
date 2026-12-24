@@ -17,7 +17,7 @@ const DOC = didDocument(DID, "https://pds.test");
 const indexOf = (records: Record<string, unknown>, standing: Standing): AppviewIndex => {
   const read: AppviewIndex["read"] = async (_did, collection) =>
     collection in records
-      ? { state: "found", cid: "bafy", rev: "3n3pfgfshrz2d", value: records[collection] }
+      ? { state: "found", seen: true, cid: "bafy", rev: "3n3pfgfshrz2d", value: records[collection] }
       : { state: "missing" };
   return {
     read,
@@ -135,7 +135,7 @@ describe("an account its host does not serve", () => {
       read: async (_did, collection) =>
         collection === "sh.unset.actor.page"
           ? { state: "hidden" }
-          : { state: "found", cid: "bafy", rev: "3n3pfgfshrz2d", value: records["sh.unset.actor.profile"] },
+          : { state: "found", seen: true, cid: "bafy", rev: "3n3pfgfshrz2d", value: records["sh.unset.actor.profile"] },
     };
     const { profiles } = reader(index);
     expect(await profiles.read(DID)).toEqual({ ok: false, reason: "not_found" });
@@ -191,7 +191,7 @@ describe("a page the index has and nobody has confirmed", () => {
       ...indexOf({}, "active"),
       read: async (_did, collection) =>
         collection === "sh.unset.actor.profile"
-          ? { state: "found", cid: "bafy", rev: SINCE, value: { displayName: "Ada" } }
+          ? { state: "found", seen: true, cid: "bafy", rev: SINCE, value: { displayName: "Ada" } }
           : { state: "missing", ...(collection === "sh.unset.actor.page" ? { since: SINCE } : {}) },
     };
     return createPublicProfiles({ fetch, identity: identityOver({ fetch }), index });

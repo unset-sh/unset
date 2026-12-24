@@ -26,10 +26,10 @@ read of Postgres (`libs/postgres/authorizer.ts`):
   `app.page_narrowing` only removes access ([how a level is written and closed](../../../docs/trust-boundaries.md#who-decides-who-may-read-a-page)).
 - **Writing a level:** take the page's lease and ask `readingNow` before reading the page. Fewer people is recorded before
   the page record is written, more people after it.
-- **A PDS in an older state than one known here** (`newestRevision`: the index's latest revision, or that of the account's
-  last delete), as after a restore, only takes away. The page job then lowers the recorded level or keeps it, shows no
-  card or copy to more people and ends no unfinished change. If that state had the page for more people, the job tries
-  again until the PDS has caught up, which the member's next write does. A plugin that asks for another member's profile goes by the recorded level alone.
+- **A PDS in an older state than one known here**, as after a restore, only takes away. The page job then lowers the
+  recorded level or keeps it, shows no card or copy to more people and ends no unfinished change. A later commit does not
+  end that by itself ([a repo put back to an earlier state](#a-repo-put-back-to-an-earlier-state)). A plugin that asks for
+  another member's profile goes by the recorded level alone.
 - **Whatever shows part of a page to someone other than its owner** asks `mayOpen` in `shared/authz/public-page.ts` first,
   a page for followers, friends or chosen people included. It also decides for people without an account here.
 - **Every permission is written out** in `shared/authz/test-permission-cases.ts`, allowed and denied.
@@ -192,23 +192,24 @@ never waits for an opening under way, and that opening stops.
 The record hides the card before the first write that can fail, so a failure delays the clean-up and never the privacy.
 It moves through these states:
 
-| State      | Meaning                                                             | Ends when                                               |
-| ---------- | ------------------------------------------------------------------- | ------------------------------------------------------- |
-| `moving`   | Writes are left at the PDS or in an audience's space                | The page job, or the member asking again, finishes them |
-| `settling` | Every write landed; the public repo is still to be seen without it  | The job has looked                                      |
-| `conflict` | The copies differ, it was opened elsewhere, or a deletion failed    | The member chooses a version or a level, or deletes it  |
-| `finished` | Index versions up to one repo revision stay hidden; later ones show | Never by itself; the next change of that card uses it   |
+| State      | Meaning                                                                                  | Ends when                                               |
+| ---------- | ---------------------------------------------------------------------------------------- | ------------------------------------------------------- |
+| `moving`   | Writes are left at the PDS or in an audience's space                                     | The page job, or the member asking again, finishes them |
+| `settling` | Every write landed; the public repo is still to be seen without it                       | The job has looked                                      |
+| `conflict` | The copies differ, it was opened elsewhere, a deletion failed, or an old version is back | The member chooses a version or a level, or deletes it  |
+| `finished` | Only versions the member opened since are shown                                          | Never by itself; the next change of that card uses it   |
 
 What a row in `app.page_narrowing` means to a reader who is not the owner, by its key (`card`) and state:
 
-| Key                                | State                  | What it does                                                                                       |
-| ---------------------------------- | ---------------------- | -------------------------------------------------------------------------------------------------- |
-| A card, or the whole page (empty)  | All but `finished`     | Holds it to `level`, whatever version is read                                                      |
-| The same                           | `finished`, with `rev` | Hides index versions up to `rev`, and holds nobody. It stays when the card is opened again         |
-| The same                           | `finished`, no `rev`   | Hides every index version. Opening the card gives it a `rev`, or deletes it when there is none     |
-| A deleted picture (`narrowing.ts`) | Any                    | Hides the picture on every card; once `finished`, on versions up to the revision kept with its key |
-| `REOPENED`, `ENDED`                | `finished`             | Its version tells a reader on the way that something opened again, or ended                        |
-| `SENT`                             | `finished`             | Nothing. It names the repo head the last commit was built on, and no reader is given it            |
+| Key                                | State              | What it does                                                                                       |
+| ---------------------------------- | ------------------ | -------------------------------------------------------------------------------------------------- |
+| A card, or the whole page (empty)  | All but `finished` | Holds it to `level`, whatever version is read                                                      |
+| A card                             | `finished`         | Hides every version but the one opened here (`source_cid`) and one Tap saw written after `rev`     |
+| The whole page                     | `finished`         | Holds a page for more people than `level` to it, unless Tap saw that page written after `rev`      |
+| `BEHIND`                           | `finished`         | Nobody by itself. The repo was seen behind revision `rev`, when its page was at `level`            |
+| A deleted picture (`narrowing.ts`) | Any                | Hides the picture on every card; once `finished`, on versions up to the revision kept with its key |
+| `REOPENED`, `ENDED`                | `finished`         | Its version tells a reader on the way that something opened again, or ended                        |
+| `SENT`                             | `finished`         | Nothing. It names the repo head the last commit was built on, and no reader is given it            |
 
 `rev` only goes up. When a change finishes, it is the repo's revision, or the latest one the index knew of that card, page
 or the account's last delete if that is later: a repo that was put back answers with an earlier one.
@@ -222,8 +223,9 @@ save costs no such commit, because its own commit moved the head. When the head 
 is not done and to try again, and nobody else is shown the card meanwhile.
 
 **Three rules together** decide what one pass of the page job may do. It first asks how new the public repo is
-(`operations.ts` `reconcile`). A repo behind what is known here only narrows: nothing opens, nothing is copied or over,
-and its head is not moved, because committing the old page again would make it the newest one. Once the repo is not behind,
+(`put-back.ts` `lookAtRepo`). A repo behind what is known here only narrows: nothing opens and nothing is copied. Its
+head is not moved, because committing the old page again would make it the newest one. What the job still deletes there
+does that too, so what is in doubt is put on record before any commit is sent. Once the repo is not behind,
 the pass ends the personal space's fence before it reads the page to copy it (`refuseLate`), and moves the public head
 before it calls a deletion or a change over (`endLateWrites`). So the two stores are each closed to batches from an
 earlier turn before anything read there is relied on. One test needs all of it: "batches of an earlier turn to the repo
@@ -232,10 +234,42 @@ and the space" in `page-job.integration.test.ts`.
 - A member with neither a page nor a profile in the repo has nothing to commit, so there it stays not done while the head
   is the kept one.
 - A commit sent by an API from before this note has none, so it is not waited for.
-- **A repo put back to an earlier state.** What a finished change hid stays hidden, also when the PDS answers with the old
-  copy. The first save after that is a new commit with a later revision, though. If the old public copy is still in the
-  repo then, others are shown it from its next change on, and Unset does not tell the member. They close or delete the
-  card again. If they open it to everyone instead, that copy is shown at once.
+
+#### A repo put back to an earlier state
+
+A member's PDS can be restored from a backup. What they closed or deleted since is then public in their repo again, and the
+next save, whoever's, gives the repo a later revision than any known here. So a later revision proves nothing.
+`narrowing.ts` `isCurrent` is the one rule, and the visitor's read, the page job and our own saves all ask it:
+
+1. Where something here says that a page or card was closed, narrowed or deleted, or the repo was seen behind what is known
+   here, a public version counts only with proof that it is not an old one. The member opened exactly this version (its CID)
+   in Unset, or Tap saw it being written after that. What nobody closed needs no proof, so an index made anew hides nothing
+   of it.
+2. A repo seen behind the latest revision known (`Narrowings.known`: the index, the last delete and the changes on record)
+   is marked before anything is sent to it (`BEHIND`). A version without proof stays as closed as it was. Once the index
+   shows that it is there for good, its change becomes `conflict` with `putBack`, and the member is asked once, at the
+   card or in Settings › Privacy.
+3. `put-back.ts` is where that is decided: `lookAtRepo` for the page job, `beforeCommit` for every commit.
+
+"Saw it being written" is Tap's own word, its `live` flag, never a guess from the time. It is false for a repo Tap reads as a
+whole, and an event sent again keeps what it said at first (`libs/tap/event.ts` names the source). `appview.record.written_rev`
+holds that revision, and is empty for a version only found there.
+
+A PDS that was only slow costs no question. The mark ends when the repo is at the very revision known here, or once every
+card in it was looked at and none is in doubt.
+
+What this does not do:
+
+- **Whoever reads the member's PDS directly sees what is there.** Another app, or anyone who asks the server, can read the
+  old public copies from the moment it was put back until the member closes or deletes them again. Unset hides them only in
+  Unset. It does not delete them by itself, because it cannot tell whether the member wants them.
+- What only another app closed or deleted cannot be told once the repo has moved past the revision known here before
+  anything here looked at it, if the index has no record of it any more.
+- A new version by another app of something closed here is hidden until Tap reports it, normally some seconds. If Tap
+  only finds it with the whole repo, after a gap or in an index made anew, the member is asked once.
+- If another app writes a restored page or card again, that is a new public version like any other.
+
+#### More about unfinished changes
 
 For example, a member hides a card and the PDS stops answering before the public copy is deleted. The member gets
 `unfinished: "moving"` and sees the card as private. A visitor's next page has no such card, though the public repo
@@ -276,11 +310,11 @@ made once the PDS answers, replaces it as any other. A card's own level follows 
 - Taking someone off the close friends list is not such a change. The list is on the member's PDS and nowhere else, so
   it fails while that PDS is away. The person can read nothing kept there meanwhile, and stays on the list until the
   member removes them again.
-- A finished change keeps the public repo's revision (`rev`), not a CID. The index stores the revision of each record,
-  so an old event delivered again stays hidden whichever version it carries, and content published later shows.
-- A page or card the index has not got, or doubts, is read from the member's server, and only while that server's
-  revision is not behind the index's doubt or the finished change (`public-profile.ts` `recordReader`). From a server that
-  is behind, a card is left out and a page is 503, since an older state may have had it open.
+- A finished change keeps the public repo's revision (`rev`), and the CID of the version opened since. An old event
+  delivered again stays hidden whichever version it carries, and content seen being published later shows.
+- A page or card the index has not got, or doubts, is read from the member's server. While that server is behind the latest
+  revision known here, a card is left out. A page is held to the level it was closed to, or is 503 when none is on record,
+  since an older state may have had it open.
 - A change is finished only when the repo answers that it has no record under that card's own key. A record that breaks
   the lexicon, or that the page no longer names, still counts: it moves with its page, or the change becomes a
   `conflict`. One that cannot be read leaves the change `settling` for the next turn.

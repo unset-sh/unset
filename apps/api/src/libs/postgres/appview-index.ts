@@ -7,17 +7,23 @@ import { createDb } from "@unset-sh/db";
 import { sql } from "drizzle-orm";
 import { SHARED_VISIBILITIES } from "@unset-sh/authz/visibility";
 import type { PersonCandidate } from "../../modules/search/people.ts";
+import { newestOf } from "./page-narrowings.ts";
 import type { Pool } from "./pool.ts";
 
 /** A Lexicon `datetime` (RFC 3339 with a zone); Postgres still checks the date exists before it is read as one. */
 const DATETIME = String.raw`^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$`;
 
 export type IndexRead =
-  | { readonly state: "found"; readonly value: unknown; readonly cid: string; readonly rev: string }
+  | {
+      readonly state: "found";
+      readonly value: unknown;
+      readonly cid: string;
+      readonly rev: string;
+      readonly seen: boolean;
+    }
   /**
    * Not indexed, for an account nothing hides, or indexed and confirmed by nobody. `since`: the latest revision known of
-   * it or of the account's last delete, which may have been its own. A PDS whose repo is at an earlier one does not know
-   * what became of it.
+   * the account's repo. A PDS that is at an earlier one does not know what became of it.
    */
   | { readonly state: "missing"; readonly since?: string }
   /** The account was erased from unset.sh or is being erased, or its host does not serve it. */
@@ -43,23 +49,34 @@ type Row = {
   readonly cid: string;
   readonly rev: string;
   readonly since: string | null;
+  readonly seen: boolean;
 };
-/** What a read gives of `r`, the row of `did` at the asked place if there is one. */
-const columnsOf = (did: string) => sql`r.did IS NOT NULL AND NOT r.unconfirmed AS found, r.value, r.cid, r.rev,
-  CASE WHEN r.did IS NULL OR r.unconfirmed
-    THEN greatest(r.rev, (SELECT d.rev FROM appview.deletion d WHERE d.did = ${did})) END AS since`;
-const readOf = ({ found, value, cid, rev, since }: Row): IndexRead =>
-  found ? { state: "found", value, cid, rev } : { state: "missing", ...(since === null ? {} : { since }) };
+/**
+ * What a read gives of `r`, the row of `did` at the asked place if there is one. Without `since` for the `owner`, who sees
+ * what their PDS has, however old, and also when nobody can tell what is unfinished.
+ */
+const columnsOf = (
+  did: string,
+  owner: boolean,
+) => sql`r.did IS NOT NULL AND NOT r.unconfirmed AS found, r.value, r.cid, r.rev,
+  r.written_rev IS NOT NULL AS seen, CASE WHEN r.did IS NULL OR r.unconfirmed THEN ${owner ? sql`NULL` : newestOf(did)} END AS since`;
+const readOf = ({ found, value, cid, rev, since, seen }: Row): IndexRead =>
+  found ? { state: "found", value, cid, rev, seen } : { state: "missing", ...(since === null ? {} : { since }) };
 
 export function createAppviewIndex(pool: Pool) {
   const db = createDb(pool);
   /** What the index says of each of the DID's records `rkeys` in `collection`, in that order, from one query. */
-  async function readAll(did: string, collection: string, rkeys: readonly string[]): Promise<readonly IndexRead[]> {
+  async function readAll(
+    did: string,
+    collection: string,
+    rkeys: readonly string[],
+    owner = false,
+  ): Promise<readonly IndexRead[]> {
     try {
       const rows = await db.execute<Row & { hidden: boolean }>(sql`
         SELECT EXISTS (SELECT 1 FROM app.account_leaving WHERE did = ${did})
             OR EXISTS (SELECT 1 FROM appview.account WHERE did = ${did} AND NOT active) AS hidden,
-          ${columnsOf(did)}
+          ${columnsOf(did, owner)}
         FROM unnest(${sql.param(rkeys)}::text[]) WITH ORDINALITY AS asked (rkey, place) LEFT JOIN appview.record r
           ON r.did = ${did} AND r.collection = ${collection} AND r.rkey = asked.rkey
         ORDER BY asked.place`);
@@ -85,13 +102,14 @@ export function createAppviewIndex(pool: Pool) {
       did: string,
       rkey: string,
       collections: readonly string[],
+      owner = false,
     ): Promise<{ readonly standing: Standing; readonly records: readonly IndexRead[] }> {
       try {
         const rows = await db.execute<Row & { erased: boolean; active: boolean | null }>(sql`
           SELECT EXISTS (SELECT 1 FROM app.erased_member WHERE did = ${did})
               OR EXISTS (SELECT 1 FROM app.erasure_pending WHERE did = ${did}) AS erased,
             (SELECT active FROM appview.account WHERE did = ${did}) AS active,
-            ${columnsOf(did)}
+            ${columnsOf(did, owner)}
           FROM unnest(${sql.param(collections)}::text[]) WITH ORDINALITY AS asked (collection, place)
             LEFT JOIN appview.record r
               ON r.did = ${did} AND r.collection = asked.collection AND r.rkey = ${rkey}
@@ -109,8 +127,8 @@ export function createAppviewIndex(pool: Pool) {
       }
     },
 
-    async read(did: string, collection: string, rkey: string): Promise<IndexRead> {
-      const [found] = await readAll(did, collection, [rkey]);
+    async read(did: string, collection: string, rkey: string, owner = false): Promise<IndexRead> {
+      const [found] = await readAll(did, collection, [rkey], owner);
       return found ?? { state: "unavailable" };
     },
 

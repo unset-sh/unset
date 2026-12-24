@@ -36,13 +36,13 @@ describe("the AppView index", () => {
     await indexAda();
     expect(await index.read(DID, "sh.unset.actor.profile", "self")).toEqual({
       state: "found",
+      seen: false,
       cid: "bafy",
       rev: "3n3pfgfshrz2d",
       value: { $type: "sh.unset.actor.profile", displayName: "Ada" },
     });
-    expect(await index.read(DID, "sh.unset.actor.page", "self")).toEqual({
-      state: "missing",
-    });
+    // With the latest revision known of the repo: a PDS that is behind it cannot say that there is none.
+    expect(await index.read(DID, "sh.unset.actor.page", "self")).toEqual({ state: "missing", since: "3n3pfgfshrz2d" });
     expect(await index.standing(DID)).toBe("unrecorded");
   });
 
@@ -56,9 +56,9 @@ describe("the AppView index", () => {
            VALUES ('${DID}', '${card}', '${key}', 'cid-${key}', '3n3pfgfshrz2d', '{"text":"${key}"}')`,
       );
     expect(await index.readAll(DID, card, ["a", "gone", "b"])).toEqual([
-      { state: "found", cid: "cid-a", rev: "3n3pfgfshrz2d", value: { text: "a" } },
-      { state: "missing" },
-      { state: "found", cid: "cid-b", rev: "3n3pfgfshrz2d", value: { text: "b" } },
+      { state: "found", seen: false, cid: "cid-a", rev: "3n3pfgfshrz2d", value: { text: "a" } },
+      { state: "missing", since: "3n3pfgfshrz2d" },
+      { state: "found", seen: false, cid: "cid-b", rev: "3n3pfgfshrz2d", value: { text: "b" } },
     ]);
     expect(await index.readAll(DID, profile, ["a", "self"])).toMatchObject([{ state: "missing" }, { state: "found" }]);
     await postgres.sql(
@@ -78,7 +78,11 @@ describe("the AppView index", () => {
            ('${DID}', '${page}', 'other', 'cid-other', '3n3pfgfshrz2d', '{}')`,
     );
     const open = () => index.open(DID, "self", [page, style, profile]);
-    const records = [{ state: "missing" }, { state: "found", cid: "cid-style" }, { state: "found", cid: "bafy" }];
+    const records = [
+      { state: "missing" },
+      { state: "found", seen: false, cid: "cid-style" },
+      { state: "found", seen: false, cid: "bafy" },
+    ];
     expect(await open()).toMatchObject({ standing: "unrecorded", records });
     await postgres.sql(database, `INSERT INTO appview.account (did, active, status) VALUES ('${DID}', true, 'active')`);
     expect(await open()).toMatchObject({ standing: "active", records });
@@ -317,6 +321,7 @@ describe("the AppView index", () => {
     expect(await index.standing(did)).toBe("unrecorded");
     expect(await index.read(did, "sh.unset.actor.profile", "self")).toEqual({
       state: "found",
+      seen: false,
       cid: "bafy",
       rev: "3n3pfgfshrz2d",
       value: {},

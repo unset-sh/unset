@@ -237,7 +237,6 @@ function pageCardsOn(on: Pool, call: ReturnType<typeof callsTo>, levelTimes?: Le
       facts: {
         readingNow: () => createProfileLevels(pool).readingNow(),
         recordProfileVisibility: () => Promise.resolve(),
-        newestRevision: () => Promise.resolve(null),
         ...facts,
       },
       levelTimes,
@@ -910,6 +909,14 @@ async function publicPage(visibility: string | undefined = "public") {
 }
 /** Later than every revision there is. */
 const LATER = "3zzzzzzzzzz2z";
+/** What is known of the repo becomes the revision it is at, as an operator says it (docs/libs.md). */
+const takenAsItIs = async (who: Member) => {
+  const [rev, { did }] = [await who.rev(), who];
+  await sql(`UPDATE appview.deletion SET rev = '${rev}' WHERE did = '${did}' AND rev > '${rev}';
+    UPDATE appview.record SET written_rev = NULL WHERE did = '${did}' AND written_rev > '${rev}';
+    UPDATE appview.record SET rev = '${rev}' WHERE did = '${did}' AND rev > '${rev}';
+    UPDATE app.page_narrowing SET rev = '${rev}' WHERE did = '${did}' AND rev > '${rev}'`);
+};
 
 test.each([
   { from: "public", to: "owner-only", held: "owner-only" },
@@ -1044,8 +1051,8 @@ test.each(["in", "out"])(
       [],
     ]);
     expect(app.logged("page.sync_failed")[0]).toMatchObject({ reason: "cards" });
-    // Its next write is later than all that is known of it.
-    await sql(`UPDATE appview.deletion SET rev = '${KEY}' WHERE did = '${alice.did}'`);
+    // Whoever runs that PDS says that the repo was put back.
+    await takenAsItIs(alice);
     await makeDue();
     await until(async () => !(await queued(alice)));
     expect([await level(alice), await pluginMayRead(alice)]).toEqual(["public true", "allow"]);
@@ -1090,7 +1097,6 @@ test("batches of an earlier turn to the repo and the space, at a PDS that was pu
   const call = callsTo(pds.url, members, log);
   const levels = createProfileLevels(pool);
   const facts = {
-    newestRevision: levels.newestRevision,
     recordProfileVisibility: (...level: Parameters<typeof levels.record>) => levels.record(...level),
     narrowProfileVisibility: (...level: Parameters<typeof levels.narrow>) => levels.narrow(...level),
   };
@@ -1144,7 +1150,7 @@ test("batches of an earlier turn to the repo and the space, at a PDS that was pu
     expect([await level(alice), await deletion(), await alice.rev()]).toEqual(["signed-in true", "moving", before]);
 
     // Caught up: both earlier batches are ended before anything is over or copied.
-    await sql(`UPDATE appview.deletion SET rev = '${KEY}' WHERE did = '${did}'`);
+    await takenAsItIs(alice);
     expect(await pass()).toBe("done");
     expect(await deletion()).toBe("finished");
     for (const { release } of batches) release();
@@ -1182,7 +1188,7 @@ test("an older version of a page publishes nothing to its audiences until the PD
   const app = start("only");
   await until(() => app.logged("page.sync_failed").length > 0);
   expect(await alice.friendsHave()).toEqual([]);
-  await sql(`UPDATE appview.deletion SET rev = '${KEY}' WHERE did = '${alice.did}'`);
+  await takenAsItIs(alice);
   await makeDue();
   await settles(alice, "first");
 }, 60_000);

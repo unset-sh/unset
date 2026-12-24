@@ -146,6 +146,8 @@ export type OwnedCard = OwnedBody & {
   readonly unfinished?: "moving" | "conflict";
   /** That change is a deletion: still tried (`moving`), or refused (`conflict`). */
   readonly deleting?: true;
+  /** The choice is about a version that is back, as the member's server was put back to an earlier state. */
+  readonly putBack?: true;
 };
 
 /** Whether `kind` is one the owner's read may send: a kind the board knows, or "unknown". */

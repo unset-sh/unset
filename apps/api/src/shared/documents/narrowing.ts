@@ -30,6 +30,11 @@ export const LATE_COPIES = "//";
  * (repo-head.ts). No reader is given it: it changes with every save, and holds nobody to anything.
  */
 export const SENT = "/sent";
+/**
+ * The `card` of the row that says the public repo was seen in an older state than one known here, with the latest revision
+ * known then in `rev` and the page's level then in `level` (put-back.ts). It holds nobody by itself.
+ */
+export const BEHIND = "/behind";
 
 /**
  * The `card` of the deletion of a picture is this and the picture's file (its blob CID). Its `sourceCid` holds the keys
@@ -67,7 +72,7 @@ export const withPictureKeys = (keys: PictureKeys, more: readonly string[] = [])
  * `moving`: writes are left. `settling`: every write has landed, and the public repo is still to be seen without it. `conflict`:
  * only the member can end it, since both copies changed, or they asked for more people and that did not finish, or the
  * page it is for is not there.
- * `finished`: only the versions up to `rev` stay hidden, also once everyone may see the card again.
+ * `finished`: every version stays hidden but the ones the member opened since (`opened`).
  */
 export type NarrowingState = "moving" | "settling" | "conflict" | "finished";
 
@@ -82,13 +87,22 @@ export type Narrowing = {
   readonly withPage: boolean;
   readonly version: string;
   readonly state: NarrowingState;
-  /** The public version of the card the change started from, while it is unfinished and there was one. */
+  /**
+   * The public version of the card the change started from, while it is unfinished and there was one. Once it is
+   * `finished`, the version the member opened again here.
+   */
   readonly sourceCid: string | null;
   /**
-   * The public repo's revision when an earlier change, or this one, was seen finished. Every version the index has at
-   * or before it is an old one, whichever it is. It never goes back.
+   * The public repo's revision when an earlier change, or this one, was seen finished. It never goes back.
    */
   readonly rev: string | null;
+  /**
+   * With `finished`: the public versions known to be from after it, by CID. The one the member opened here, and the one the
+   * index has when Tap saw it written at a revision after `rev`.
+   */
+  readonly opened?: readonly string[];
+  /** With `conflict`: a version from before is back, as the repo was put back to an earlier state (put-back.ts). */
+  readonly putBack?: true;
   /**
    * With `settling`: the latest revision the index knew, of the card or page or of the account's last delete, when this was
    * read. The public repo can be behind it: put back to an earlier state, or answered from an old copy.
@@ -140,19 +154,39 @@ export type Narrowings = {
     to: Partial<Pick<Narrowing, "level" | "ownLevel" | "withPage" | "state" | "sourceCid" | "rev">> & {
       readonly deletes?: true | undefined;
       readonly unsent?: undefined;
+      readonly putBack?: true | undefined;
     },
   ) => Promise<Narrowing | null>;
   /**
-   * Ends `held` for good, as everyone may see the card or page again, unless a later ask replaced it. What the index has
-   * from up to its `rev`, or `upTo` if that is later, stays hidden: the row stays for that, `finished`, and its new version
-   * is answered. With neither, or with null for `upTo`, it is forgotten, and the answer is null. The member's REOPENED row
-   * gets a new version.
+   * Ends `held` for good, as everyone may see version `opened` of the card or page, unless a later ask replaced it. With a
+   * `rev`, its own or `upTo` if that is later, the row stays, `finished`, and keeps every other version from before hidden;
+   * its new version is answered. Without one it is forgotten, and the answer is null. The member's REOPENED row gets a new
+   * version.
    */
-  readonly clear: (did: Did, held: Narrowing, upTo?: string | null) => Promise<string | null>;
+  readonly clear: (
+    did: Did,
+    held: Narrowing,
+    end?: { readonly upTo?: string | undefined; readonly opened?: string | undefined },
+  ) => Promise<string | null>;
   /** Records the head a commit to the public repo is built on, before it is sent. */
   readonly sending: (did: Did, head: string) => Promise<void>;
   /** The head of the last commit sent to the public repo; undefined for none. */
   readonly sentOn: (did: Did) => Promise<string | undefined>;
+  /** What is known here of the member's public repo, for put-back.ts. */
+  readonly known: (did: Did) => Promise<PublicKnown>;
+  /** Marks the repo as seen behind `rev`, with its page at `level` then; null ends the mark. */
+  readonly behind: (did: Did, at: { readonly rev: string; readonly level: Visibility } | null) => Promise<void>;
+};
+
+/** A version the index has: its revision, and whether Tap saw it written. */
+export type Indexed = { readonly cid: string; readonly rev: string; readonly seen: boolean };
+export type PublicKnown = {
+  /** The latest revision of it known: of a record or a delete in the index, or of a finished change. Null for none. */
+  readonly newest: string | null;
+  /** The page's level by the index, else the one recorded for the decision; null when none was ever read. */
+  readonly level: Visibility | null;
+  /** The confirmed page, under WHOLE_PAGE, and cards of the index, by record key. */
+  readonly indexed: ReadonlyMap<string, Indexed>;
 };
 
 /** Whether the change still holds outsiders to its level, whatever version they would read. */
@@ -185,7 +219,8 @@ export function changeUnread(
 ): "narrower" | "wider" | "unknown" {
   const most = shown ?? (row !== undefined && holds(row) ? row.level : undefined);
   if (asked === "public" || (most !== undefined && narrows(asked, most))) return "wider";
-  const least = most ?? row?.level;
+  // A page the member opened to everyone says nothing about what another app made of it since.
+  const least = most ?? (row?.level === "public" ? undefined : row?.level);
   return !narrows(asked, "only-me") || (least !== undefined && !narrows(asked, least)) ? "narrower" : "unknown";
 }
 
@@ -212,10 +247,10 @@ export async function holdTo(narrowings: Narrowings, did: Did, known: readonly N
 /** Puts a card back as it was before its hold, once it is certain that nothing changed; a later ask stays. */
 export async function letGo(narrowings: Narrowings, did: Did, { row, before }: Hold): Promise<void> {
   if (before === undefined) return void (await narrowings.clear(did, row));
-  const { level, ownLevel, withPage, state, sourceCid, rev, deletes } = before;
+  const { level, ownLevel, withPage, state, sourceCid, rev, deletes, putBack } = before;
   // Kept by the row when it was so before.
   const unsent = before.unsent === true ? {} : { unsent: undefined };
-  await narrowings.update(did, row, { level, ownLevel, withPage, state, sourceCid, rev, deletes, ...unsent });
+  await narrowings.update(did, row, { level, ownLevel, withPage, state, sourceCid, rev, deletes, putBack, ...unsent });
 }
 
 /** The level each card is still held to, by record key. */
@@ -265,27 +300,54 @@ export function heldPage(did: string, page: unknown, narrowings: readonly Narrow
   };
 }
 
-/** The revision up to which every version of a card, or with WHOLE_PAGE of the page, is an old one; undefined for none. */
-export const oldUpTo = (narrowings: readonly Narrowing[], card: string): string | undefined =>
-  narrowings.find((each) => each.card === card && !holds(each))?.rev ?? undefined;
+/** A version of a page or card, and where it was found: in the index, or in the repo while that was at revision `head`. */
+export type FoundVersion = {
+  readonly cid?: string | null | undefined;
+  readonly indexed?: Pick<Indexed, "rev" | "seen"> | undefined;
+  readonly head?: string | undefined;
+};
+
+/**
+ * The one rule for what counts as the page (`card` WHOLE_PAGE) or a card as it is now, in a repo that can be put back to an
+ * earlier state. Proof is asked for where something here says that it was closed, narrowed or deleted, or where the repo
+ * was seen behind what is known here; a later revision of the repo never is one, whoever wrote the commit.
+ * - Closed or deleted here: only a version the member opened since, here (its CID) or elsewhere (Tap saw it written after).
+ * - Seen behind: only one the index had by then, or that Tap saw written.
+ * - Else any version, but from a repo behind `newest`, the latest revision known, none.
+ */
+export function isCurrent(
+  changes: readonly Narrowing[],
+  card: string,
+  { cid, indexed, head }: FoundVersion,
+  newest?: string | null,
+): boolean {
+  const over = changes.find((each) => each.card === card && !holds(each));
+  if (over !== undefined) return cid != null && over.opened?.includes(cid) === true;
+  const behind = changes.find((each) => each.card === BEHIND)?.rev;
+  if (behind != null) return indexed !== undefined && (indexed.seen || indexed.rev <= behind);
+  return indexed !== undefined || newest == null || (head !== undefined && head >= newest);
+}
+
+/** The level a page that is not current is held to: the one it was closed to, or had when the repo was seen behind. */
+export const pageLimit = (changes: readonly Narrowing[]): Visibility | undefined =>
+  (changes.find((each) => each.card === WHOLE_PAGE) ?? changes.find((each) => each.card === BEHIND))?.level;
 
 type Read = (collection: string, rkey: string) => Promise<PublicRecordRead>;
 
 /**
  * `read` of a member's public records as an outsider may see them. A card with an unfinished change leaves the page
- * before its content is read; a finished one hides only the versions from before it ended.
+ * before its content is read, and one that is not current (`isCurrent`) after. A page that is not is held to the level it
+ * was closed to; with none on record nobody can say who may see it.
  */
 export function outsideRead(did: string, narrowings: readonly Narrowing[], read: Read): Read {
-  if (narrowings.length === 0) return read;
   const levels = heldLevels(narrowings);
-  const old = (card: string, rev: string | undefined) =>
-    rev !== undefined &&
-    narrowings.some((each) => each.card === card && !holds(each) && (each.rev === null || rev <= each.rev));
+  const old = (card: string, found: PublicRecordRead & { readonly ok: true }) =>
+    !isCurrent(narrowings, card, found, found.newest);
   return async (collection, rkey) => {
     if (collection === CARD_COLLECTION) {
       if (levels.has(rkey)) return { ok: false, reason: "not_found" };
       const card = await read(collection, rkey);
-      return card.ok && old(rkey, card.rev) ? { ok: false, reason: "not_found" } : card;
+      return card.ok && old(rkey, card) ? { ok: false, reason: "not_found" } : card;
     }
     const found = await read(collection, rkey);
     if (collection !== PAGE_COLLECTION || rkey !== MAIN_PAGE) return found;
@@ -296,12 +358,14 @@ export function outsideRead(did: string, narrowings: readonly Narrowing[], read:
         : found;
     }
     const page = objectOf(found.value);
-    const capped = whole !== undefined && (holds(whole) || old(WHOLE_PAGE, found.rev));
+    const capped = (whole !== undefined && holds(whole)) || old(WHOLE_PAGE, found);
+    const limit = pageLimit(narrowings);
+    if (capped && limit === undefined) return { ok: false, reason: "unavailable" };
     return {
       ...found,
       value: {
         ...page,
-        ...(capped ? { visibility: stricter(readVisibility(page), whole.level) } : {}),
+        ...(capped && limit !== undefined ? { visibility: stricter(readVisibility(page), limit) } : {}),
         ...(Array.isArray(page.cards)
           ? { cards: (page.cards as unknown[]).filter((entry) => !levels.has(keyOf(did, entry) ?? "")) }
           : {}),

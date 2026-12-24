@@ -86,7 +86,6 @@ function apiOf(placed: readonly Placed[], tokens: ReadonlyMap<Did, string>) {
   const facts = {
     readingNow: () => levels.readingNow(),
     recordProfileVisibility: (...level: Parameters<typeof levels.record>) => levels.record(...level),
-    newestRevision: (did: Did) => levels.newestRevision(did),
     narrowProfileVisibility: (...level: Parameters<typeof levels.narrow>) => levels.narrow(...level),
   };
   const images = { libraryImages: noPicture, privateImages: noPicture };

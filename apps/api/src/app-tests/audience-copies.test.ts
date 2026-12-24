@@ -85,6 +85,7 @@ describe("cumulative audience publication", () => {
       store: {
         latestCommit: () => Promise.reject(new Error("not used")),
         loadPage: async () => ({ ok: true, value: stored }),
+        loadCard: () => Promise.reject(new Error("not used")),
         listRecords: () => Promise.reject(new Error("not used")),
         applyWrites: () => Promise.reject(new Error("not used")),
       },
@@ -95,11 +96,12 @@ describe("cumulative audience publication", () => {
         clear: () => Promise.reject(new Error("not used")),
         sending: () => Promise.resolve(),
         sentOn: () => Promise.resolve(undefined),
+        known: () => Promise.resolve({ newest: null, level: null, indexed: new Map() }),
+        behind: () => Promise.resolve(),
       },
       facts: {
         readingNow: () => Promise.reject(new Error("not used")),
         recordProfileVisibility: async () => undefined,
-        newestRevision: async () => null,
         narrowProfileVisibility: async () => true,
       },
       now: () => "2026-12-02T00:00:00.000Z",

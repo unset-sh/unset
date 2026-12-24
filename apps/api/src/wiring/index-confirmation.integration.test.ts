@@ -256,8 +256,8 @@ test("a card or page the index has nothing of is not shown from a server that is
   expect(await visitorSees()).toEqual(["public", 1]);
 }, 30_000);
 
-test("a page and a card the index never had stay closed by a finished change, from a server that is behind it", async () => {
-  const finished = (card: string): Narrowing => ({
+test("a page and a card the index never had stay closed by a finished change until the member opened them since", async () => {
+  const finished = (card: string, ...opened: string[]): Narrowing => ({
     card,
     level: "only-me",
     ownLevel: null,
@@ -266,14 +266,16 @@ test("a page and a card the index never had stay closed by a finished change, fr
     state: "finished",
     sourceCid: null,
     rev: NEXT,
+    opened,
   });
   [has, page, listed] = [{ [KEPT]: CID }, OTHER, listing(KEPT)];
   revision = NOW;
-  expect(await visitorSees([finished("")])).toBe("unavailable");
+  expect(await visitorSees([finished("")])).toEqual(["only-me", 1]);
   expect(await visitorSees([finished(KEPT)])).toEqual(["public", 0]);
-  // Opened again since.
+  // A later commit, whoever's, says nothing about that.
   revision = AFTER;
-  expect(await visitorSees([finished(""), finished(KEPT)])).toEqual(["public", 1]);
+  expect(await visitorSees([finished(""), finished(KEPT)])).toEqual(["only-me", 0]);
+  expect(await visitorSees([finished("", OTHER), finished(KEPT, CID)])).toEqual(["public", 1]);
 }, 30_000);
 
 test.each([

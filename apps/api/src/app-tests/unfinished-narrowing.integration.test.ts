@@ -246,7 +246,11 @@ function memoryStore(gate: Faults, name: string) {
   const place = name === "open" ? "a write to the repo" : "a write to a space";
   let head = 0;
   /** As a TID does, a later one sorts after an earlier one. */
-  const rev = () => `3n3p${String(head).padStart(9, "0")}`;
+  /** A TID, which counts in letters of its own (https://atproto.com/specs/tid). */
+  const rev = () =>
+    `3n3p${String(head)
+      .padStart(9, "0")
+      .replace(/\d/g, (digit) => "234567abcd".charAt(Number(digit)))}`;
   let keys = 0;
   let down = false;
   let missedPages = 0;
@@ -285,7 +289,7 @@ function memoryStore(gate: Faults, name: string) {
       const change = afterPage;
       afterPage = undefined;
       change?.();
-      return { ok: true, value };
+      return { ok: true, value, ...(value === null ? {} : { cid: await recordCid(value) }) };
     },
     loadCard: async (_did, rkey) => {
       const path = `${CARD_COLLECTION}/${rkey}`;
@@ -717,7 +721,16 @@ async function world(cards: readonly Card[], levels: Levels = memoryLevels()) {
   };
   const cardStores = {
     // As wiring/page-cards.ts makes it; the changes on record are wired below.
-    public: noted(guarded(open.repo), { sending: (...sent) => narrowings.sending(...sent) }),
+    public: noted(guarded(open.repo), {
+      of: (...did) => narrowings.of(...did),
+      begin: (...asked) => narrowings.begin(...asked),
+      update: (...to) => narrowings.update(...to),
+      clear: (...ended) => narrowings.clear(...ended),
+      sending: (...sent) => narrowings.sending(...sent),
+      sentOn: (...did) => narrowings.sentOn(...did),
+      known: (...did) => narrowings.known(...did),
+      behind: (...at) => narrowings.behind(...at),
+    }),
     private: guarded(closed.spaceRepo),
   };
   const audiences = {
@@ -740,17 +753,17 @@ async function world(cards: readonly Card[], levels: Levels = memoryLevels()) {
     displayName: "Owner",
   });
 
-  /** The index as the public repo stands, or as `records` say. */
+  /** The index as the public repo stands, or as `records` say, each seen as it was written. */
   const index = async (records: Events = open.events()) => {
     const rows = await Promise.all(
       [...records].map(async ([path, { value, rev }]) => {
         const [collection, rkey] = path.split("/");
         const cid = await recordCid(value);
-        return `('${owner}', '${collection}', '${rkey}', '${cid}', '${rev}', '${JSON.stringify(value)}')`;
+        return `('${owner}', '${collection}', '${rkey}', '${cid}', '${rev}', '${JSON.stringify(value)}', '${rev}')`;
       }),
     );
     await sql(`DELETE FROM appview.record WHERE did = '${owner}';
-      INSERT INTO appview.record (did, collection, rkey, cid, rev, value) VALUES ${rows.join(", ")}`);
+      INSERT INTO appview.record (did, collection, rkey, cid, rev, value, written_rev) VALUES ${rows.join(", ")}`);
   };
   await sql(`INSERT INTO appview.account (did, handle, active, status, updated_at)
     VALUES ('${owner}', 'owner${members}.test', true, 'active', now())`);
@@ -781,7 +794,6 @@ async function world(cards: readonly Card[], levels: Levels = memoryLevels()) {
     store: cardStores.public,
     facts: {
       readingNow: async () => NOW as ReadAt,
-      newestRevision: async () => null,
       narrowProfileVisibility: async () => true,
       recordProfileVisibility: lease.only((member: Did, level: ProfileVisibility, _readAt: ReadAt) =>
         ours(() => levels.facts.recordProfileVisibility(member, level)),
@@ -860,6 +872,10 @@ async function world(cards: readonly Card[], levels: Levels = memoryLevels()) {
         if (gate.away()) throw new TypeError("connection refused");
         const [collection, rkey] = [url.searchParams.get("collection") ?? "", url.searchParams.get("rkey") ?? ""];
         if (open.outgrown(`${collection}/${rkey}`)) return new Response(new Uint8Array(ATPROTO_RESPONSE_MAX_BYTES + 1));
+        if (url.pathname.endsWith("getLatestCommit")) {
+          const at = await open.repo.latestCommit(owner);
+          return Response.json({ ...at, cid: await recordCid({}) });
+        }
         const found = await open.read(collection, rkey);
         return found.ok
           ? Response.json({
@@ -2855,6 +2871,8 @@ test("the page job opens no card whose member's account stops being active while
   w.open.setDown(false);
   const path = `${PAGE_COLLECTION}/self`;
   w.open.put(path, { ...w.open.records.get(path), visibility: "public" });
+  // Tap saw another app write it, after the page was closed here.
+  await w.index();
   w.during("the picture's file", async () => w.setActive(false));
   await w.finish();
   expect(w.open.records.has(`${CARD_COLLECTION}/${SECRET}`)).toBe(false);
@@ -3981,13 +3999,20 @@ describe("a deletion of a card that never was", () => {
   test("stays hidden when the server is at an earlier state than the index", async () => {
     const w = await world(CARDS);
     const cid = (await cidOf(w)) as string;
-    const later = new Map([...w.open.events()].map(([path, each]) => [path, { ...each, rev: "3n3p999999999" }]));
+    const later = new Map([...w.open.events()].map(([path, each]) => [path, { ...each, rev: "3n3pzzzzzzzzz" }]));
     w.open.records.delete(`${CARD_COLLECTION}/${SECRET}`);
     const page = w.open.records.get(`${PAGE_COLLECTION}/self`) as { cards: unknown[] };
     w.open.put(`${PAGE_COLLECTION}/self`, { ...page, cards: page.cards.slice(1) });
     await w.deliver(later);
     await remove(w, [SECRET], cid);
     for (let pass = 0; pass < 3; pass += 1) await w.finish();
+    expect(await w.everyone()).toEqual(onlyOther);
+    // An earlier state ends nothing, and its head is not moved.
+    expect((await rows(w)).map(([, , state]) => state)).toEqual(["settling"]);
+    // Whoever runs that server says that it was put back (docs/libs.md).
+    await w.index();
+    await sql(`UPDATE app.page_narrowing SET rev = NULL WHERE did = '${w.owner}' AND rev = '3n3pzzzzzzzzz'`);
+    await settle(w);
     expect(await w.everyone()).toEqual(onlyOther);
     expect((await rows(w)).map(([, , state]) => state)).toEqual(["finished"]);
   });

@@ -11,12 +11,13 @@
 import { createDb, type Db, type Pool, type Tx } from "@unset-sh/db";
 import { appviewComparison, appviewPageChange, appviewReaderTurn, appviewRecord } from "@unset-sh/db/schema";
 import { and, eq, gt, inArray, lt, lte, or, sql } from "drizzle-orm";
+import { CARD_COLLECTION } from "../../shared/documents/public-page.ts";
 import { MAIN_PAGE, narrows, PAGE_COLLECTION, readVisibility } from "../../shared/documents/visibility.ts";
 import { revisionTime } from "../atproto/revision.ts";
 import { asIndexed, isMainPage, type TapEvent } from "../tap/event.ts";
 import { PUBLIC_RECORDS } from "../tap/public-records.ts";
 
-type RecordEvent = Omit<Extract<TapEvent, { type: "record" }>, "id" | "type" | "reread">;
+type RecordEvent = Omit<Extract<TapEvent, { type: "record" }>, "id" | "type">;
 
 type RecordKey = Pick<RecordEvent, "collection" | "rkey">;
 
@@ -101,6 +102,7 @@ const beforeReadAnew = (did: string, rev: string) => sql`EXISTS (
 async function writeRecord(db: Tx, event: RecordEvent, limit?: Limit, known = false): Promise<Written> {
   if (limit) await within(limit, db);
   const { did, collection, rkey, rev, write } = event;
+  const seen = known || event.reread === true ? null : rev;
   const [row] =
     write.action === "delete"
       ? await db.execute<{ unconfirmed: boolean }>(sql`
@@ -108,13 +110,14 @@ async function writeRecord(db: Tx, event: RecordEvent, limit?: Limit, known = fa
           WHERE did = ${did} AND collection = ${collection} AND rkey = ${rkey} AND rev <= ${rev}
           RETURNING false AS unconfirmed`)
       : await db.execute<{ unconfirmed: boolean }>(sql`
-          INSERT INTO appview.record AS r (did, collection, rkey, cid, rev, value, indexed_at, unconfirmed)
+          INSERT INTO appview.record AS r (did, collection, rkey, cid, rev, value, indexed_at, unconfirmed, written_rev)
           SELECT ${did}, ${collection}, ${rkey}, ${write.cid}, ${rev}, ${sql.param(write.value)}::jsonb, now(),
-            NOT ${known}::boolean AND (${deletedSince(did, rev)} OR ${beforeReadAnew(did, rev)})
+            NOT ${known}::boolean AND (${deletedSince(did, rev)} OR ${beforeReadAnew(did, rev)}), ${seen}::text
           WHERE app.hold_account(${did}) <> 'gone'
           ON CONFLICT (did, collection, rkey) DO UPDATE
             SET cid = EXCLUDED.cid, rev = EXCLUDED.rev, value = EXCLUDED.value, indexed_at = now(),
-              unconfirmed = EXCLUDED.unconfirmed AND (r.unconfirmed OR r.cid <> EXCLUDED.cid)
+              unconfirmed = EXCLUDED.unconfirmed AND (r.unconfirmed OR r.cid <> EXCLUDED.cid),
+              written_rev = coalesce(EXCLUDED.written_rev, CASE WHEN r.cid = EXCLUDED.cid THEN r.written_rev END)
             WHERE r.rev <= EXCLUDED.rev
           RETURNING r.unconfirmed`);
   if (row === undefined) return "nothing";
@@ -265,6 +268,9 @@ export function createIndexWriter(pool: Pool, { quietMs = QUIET_MS }: { readonly
         const write = isMainPage(event.collection, event.rkey) ? writeMainPage : writeRecord;
         const written = await write(tx, event);
         if (event.write.action === "delete") await noteDeletion(tx, event.did, event.rev);
+        // One that was closed or deleted here may be back: the page job looks (shared/documents/put-back.ts).
+        if (written === "written" && event.reread === true && event.collection === CARD_COLLECTION)
+          await pageChanged(tx, event.did);
         if (written === "unconfirmed") await askComparison(tx, event.did, Math.min(quietMs, MARKED_QUIET_MS));
         // Of a repo read afresh the deletes never come.
         else if (event.reread === true) await askComparison(tx, event.did, quietMs);
@@ -487,6 +493,8 @@ export function createIndexWriter(pool: Pool, { quietMs = QUIET_MS }: { readonly
                 : now === undefined || !PUBLIC_RECORDS.has(collection);
               if (!takesAway) continue;
             }
+            if (row.unconfirmed && now?.cid === cid && collection === CARD_COLLECTION)
+              await pageChanged(tx, did, limit);
             if (now?.cid === cid && PUBLIC_RECORDS.has(collection)) {
               right.push({ collection, rkey });
               continue;

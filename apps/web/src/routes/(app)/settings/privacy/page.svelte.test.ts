@@ -137,3 +137,14 @@ test("each part that failed to load says so with Try again, never an empty list"
   expect(again.filter((link) => link.getAttribute("href") === "/settings/privacy").length).toBeGreaterThanOrEqual(5);
   expect(screen.queryByText("Nobody yet.")).not.toBeInTheDocument();
 });
+
+test.each([
+  [true, "Your server seems to have gone back to an earlier state. Some things you had closed may be there again."],
+  [false, "It was opened to more people outside unset, or a change here didn't finish."],
+])("a page that waits for the member's choice says why, put back: %s", (putBack, why) => {
+  const opened = { ...data, visibility: "only-me", reopened: true, putBack };
+  render(Page, { props: { data: opened, form: null } as unknown as Props });
+  expect(screen.getByRole("status")).toHaveTextContent(
+    `Save who can see your page again ${why} Until you save your choice, unset keeps to the one shown here.`,
+  );
+});

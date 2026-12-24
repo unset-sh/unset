@@ -187,3 +187,15 @@ test("a card made private while a picture of it is still public never says that 
   // The page is read again, so that the notice shows.
   await waitFor(() => expect(navigation.refreshAll).toHaveBeenCalled());
 });
+
+test("a server put back to an earlier state is told once, with the choice at each card", () => {
+  const back: OwnedCard = { ...MINE, visibility: "public", putBack: true };
+  show([back, { ...back, rkey: "other" }], []);
+  expect(screen.getAllByText("Your server seems to have gone back to an earlier state")).toHaveLength(1);
+  expect(
+    screen.getByText("Some things you had closed may be there again. We keep them hidden here until you choose."),
+  ).toBeInTheDocument();
+  const cards = screen.getAllByText(/You had closed or deleted it, and it is on your server again/);
+  expect(cards).toHaveLength(2);
+  expect(screen.queryByText(/another app|outside unset/)).toBeNull();
+});

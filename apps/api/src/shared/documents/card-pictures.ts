@@ -194,7 +194,7 @@ export function withoutPicturesIn(
   return async (collection, rkey) => {
     const found = await read(collection, rkey);
     if (!found.ok || collection !== CARD_COLLECTION) return found;
-    const value = withoutGone(found.value, gone, found.rev);
+    const value = withoutGone(found.value, gone, found.indexed?.rev);
     return value === undefined ? { ok: false, reason: "not_found" } : { ...found, value };
   };
 }

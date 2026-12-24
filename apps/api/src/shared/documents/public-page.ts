@@ -77,7 +77,15 @@ export function uniqueCards(cards: readonly PublicCard[]): PublicCard[] {
 }
 /** `rev`: the repo revision the index has the record at; absent when the PDS itself was read. */
 export type PublicRecordRead =
-  | { readonly ok: true; readonly value: unknown; readonly rev?: string }
+  | {
+      readonly ok: true;
+      readonly value: unknown;
+      /** Which version it is and where it was found, for `isCurrent` (narrowing.ts). */
+      readonly cid?: string | undefined;
+      readonly indexed?: { readonly rev: string; readonly seen: boolean };
+      readonly head?: string | undefined;
+      readonly newest?: string | undefined;
+    }
   | { readonly ok: false; readonly reason: "not_found" | "unavailable" | "failed" };
 
 export type CardRef = {

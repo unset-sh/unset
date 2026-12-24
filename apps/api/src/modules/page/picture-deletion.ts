@@ -24,8 +24,6 @@ export type PictureDeletion = {
   readonly narrowings: Narrowings;
   /** Takes the audiences' copies of the cards away; false when that failed. */
   readonly withdraw: (did: Did) => Promise<boolean>;
-  /** As in `CardMoves`. */
-  readonly behind?: boolean;
   /** Gives the member their generated avatar back when `file` is the avatar they chose (`dropped`). */
   readonly dropAvatar: (did: Did, file: string) => Promise<{ readonly ok: true; readonly dropped: boolean } | Refused>;
 };
@@ -59,7 +57,7 @@ export async function holdPicture(
  * once more. Where that cannot help the row says that the member is asked.
  */
 export async function tryPicture(
-  { stores, narrowings, withdraw, dropAvatar, behind }: PictureDeletion,
+  { stores, narrowings, withdraw, dropAvatar }: PictureDeletion,
   did: Did,
   row: Narrowing,
   by: "member" | "job",
@@ -80,7 +78,7 @@ export async function tryPicture(
   };
   if (!(await withdraw(did))) return left("pds_unreachable");
   // A card on its way to everyone would bring its pictures along, under keys nobody can tell yet.
-  const ended = await endLateWrites(stores.public, narrowings, did, behind);
+  const ended = await endLateWrites(stores.public, narrowings, did);
   // As for the deletion below, the job does not repeat for ever what gets no clear answer.
   if (!ended.ok) return left(ended.reason === "unconfirmed" && by === "job" ? "failed" : ended.reason);
   const avatar = await dropAvatar(did, file);

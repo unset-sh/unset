@@ -17,7 +17,7 @@ export type PagesPort = {
   get(
     did: Did,
   ): Promise<
-    | { ok: true; visibility: Visibility; chosen?: boolean; unfinished?: "moving" | "conflict" }
+    | { ok: true; visibility: Visibility; chosen?: boolean; unfinished?: "moving" | "conflict"; putBack?: true }
     | { ok: false; reason: ReadFailure }
   >;
   set(

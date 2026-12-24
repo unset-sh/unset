@@ -26,6 +26,7 @@ export function wirePages(
     pageLease,
     levelTurns,
     leasedCall,
+    mayWriteOther,
     pageCards,
     pageChanges,
     finishPage,
@@ -90,7 +91,11 @@ export function wirePages(
       profiles: {
         ...profiles,
         edit: async (...args: Parameters<typeof profiles.edit>) => {
-          const edited = await pageLease.within(args[0], () => profiles.edit(...args));
+          const edited = await pageLease.within(args[0], async () =>
+            (await mayWriteOther(args[0]))
+              ? profiles.edit(...args)
+              : ({ ok: false, reason: "pds_unreachable" } as const),
+          );
           if (edited.ok) profileChanged(args[0]);
           return edited;
         },

@@ -5,8 +5,9 @@
 import type { Did } from "../identity/index.ts";
 import { PROFILE_COLLECTION } from "../records/profile.ts";
 import type { StoreFailure } from "../store-failure.ts";
-import type { CardRepo } from "./card-repo.ts";
+import type { ApplyRecords, CardRepo } from "./card-repo.ts";
 import type { Narrowings } from "./narrowing.ts";
+import { beforeCommit, isRepoBehind } from "./put-back.ts";
 import { MAIN_PAGE, PAGE_COLLECTION } from "./visibility.ts";
 
 type Moved =
@@ -48,37 +49,45 @@ export async function moveHead(
   return written.ok ? { ok: true } : { ok: false, reason: written.failure };
 }
 
-/** `repo`, the public one, with the head of each commit on record before the commit is sent. Without that it is not sent. */
-export const noted = (repo: CardRepo, narrowings: Pick<Narrowings, "sending">): CardRepo => ({
+/**
+ * `repo`, the public one, with the head of each commit on record before the commit is sent, and an old state of the repo
+ * too (put-back.ts), which the commit would make the newest there is. Without that it is not sent.
+ */
+export const noted = (repo: CardRepo, narrowings: Narrowings): CardRepo => ({
   ...repo,
   async applyWrites(did, writes, swap) {
+    let kept: (saved: ApplyRecords) => Promise<void>;
     try {
+      const looked = await beforeCommit({ repo, narrowings }, did, writes);
+      if (looked === undefined) return { ok: false, failure: "pds_unreachable" };
+      kept = looked;
       await narrowings.sending(did, swap);
     } catch {
       return { ok: false, failure: "pds_unreachable" };
     }
-    return repo.applyWrites(did, writes, swap);
+    const saved = await repo.applyWrites(did, writes, swap);
+    if (saved.ok) await kept(saved.records);
+    return saved;
   },
 });
 
 /**
  * Makes sure that no commit sent to the repo before now can still land: when the last one was built on the head the repo
  * still has, the head is moved. Not `ok` when that cannot be done, and then nothing may be called over. Caller holds the
- * page's lease, so nobody sends one meanwhile. `behind`: the repo is in an older state than one known here. Its head is
- * not moved then: that would make the old page, perhaps from before it was closed, the newest there is. `unconfirmed`: moving it got no answer that says what became of it.
+ * page's lease, so nobody sends one meanwhile. The head of a repo that is behind what is known here is not moved, as that
+ * would only make an old state the newest one. `unconfirmed`: moving it got no answer that says what became of it.
  */
 export async function endLateWrites(
   repo: CardRepo,
-  narrowings: Pick<Narrowings, "sentOn">,
+  narrowings: Pick<Narrowings, "sentOn" | "known">,
   did: Did,
-  behind = false,
 ): Promise<{ readonly ok: true } | { readonly ok: false; readonly reason: StoreFailure | "unconfirmed" }> {
   const sent = await narrowings.sentOn(did);
   if (sent === undefined) return { ok: true };
   const head = await repo.latestCommit(did);
   if (!head.ok) return { ok: false, reason: head.failure };
   if (head.cid !== sent) return { ok: true };
-  if (behind) return { ok: false, reason: "pds_unreachable" };
+  if (await isRepoBehind(narrowings, did, head.rev)) return { ok: false, reason: "pds_unreachable" };
   const page = await repo.loadPage(did);
   if (!page.ok) return { ok: false, reason: page.failure };
   const moved = await moveHead(repo, did, { head: head.cid, page: page.value });

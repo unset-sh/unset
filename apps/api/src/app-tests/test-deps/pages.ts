@@ -69,6 +69,8 @@ export const pageDefaults = {
     clear: unused("narrowings.clear"),
     sending: unused("narrowings.sending"),
     sentOn: () => Promise.resolve(undefined),
+    known: () => Promise.resolve({ newest: null, level: null, indexed: new Map() }),
+    behind: unused("narrowings.behind"),
   },
   shownLevel: () => Promise.resolve(undefined),
   pageChanges: { enqueue: unused("pageChanges.enqueue") },

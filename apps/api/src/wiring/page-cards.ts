@@ -23,6 +23,7 @@ import { recordedCopies } from "../modules/page/copies.ts";
 import { hasLoosePictures, moveLoosePictures } from "../modules/page/loose-pictures.ts";
 import { createProfileVisibility } from "../modules/profile/operations.ts";
 import { createPageLease } from "../shared/documents/page-lease.ts";
+import { mayCommit } from "../shared/documents/put-back.ts";
 import { noted } from "../shared/documents/repo-head.ts";
 import type { PictureDeletion } from "../modules/page/picture-deletion.ts";
 import { dropAvatarIn } from "../modules/profile/operations.ts";
@@ -125,8 +126,12 @@ export function wirePageCards(
     },
   };
   const profiles = createProfileStore(pdsCall);
+  /** Asked before a write to the public repo that `pageCards` does not make: an old state of it is on record first. */
+  const mayWriteOther = (did: Did) => mayCommit({ repo: pageCards.public, narrowings }, did);
   const dropAvatar: PictureDeletion["dropAvatar"] = async (did, file) =>
-    pageLease.held() ? dropAvatarIn(profiles)(did, file) : { ok: false, reason: "pds_unreachable" };
+    pageLease.held() && (await mayWriteOther(did))
+      ? dropAvatarIn(profiles)(did, file)
+      : { ok: false, reason: "pds_unreachable" };
   const now = () => new Date().toISOString();
   const { active } = createInactiveAccounts(pool);
   const pages = createProfileVisibility({
@@ -192,6 +197,7 @@ export function wirePageCards(
     levelTurns: { run: levels.run, choose: levels.choose, held: pageLease.held },
     /** For the page's other records: a write goes only while the page's lease is held. */
     leasedCall: pdsCall,
+    mayWriteOther,
     pageCards,
     pageChanges: createPageChanges(pool),
     dropAvatar,

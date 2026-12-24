@@ -25,6 +25,8 @@ export const PageBody = closed({
    * when only choosing again ends it.
    */
   unfinished: t.Optional(Unfinished),
+  /** With `conflict`: the caller's server was put back to an earlier state, in which more people could see the page. */
+  putBack: t.Optional(t.Literal(true)),
   /** After a change to more people that is saved: the copies for the audiences are not published yet; the server does it. */
   late: t.Optional(t.Literal(true)),
   picturesPublic: PicturesPublic,

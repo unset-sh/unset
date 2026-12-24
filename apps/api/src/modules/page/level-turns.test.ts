@@ -29,6 +29,7 @@ function world(more: Partial<LevelTurnDeps> = {}) {
         return row === undefined ? [] : [row];
       },
       sentOn: () => Promise.resolve(undefined),
+      known: () => Promise.resolve({ newest: null, level: null, indexed: new Map() }),
     },
     write: async (change) => {
       await Bun.sleep(slow.writeMs);
@@ -37,6 +38,7 @@ function world(more: Partial<LevelTurnDeps> = {}) {
         update: async (_did, held, to) => (row = { ...held, ...to } as Narrowing),
         clear: async () => ((row = undefined), null),
         sending: () => Promise.resolve(),
+        behind: () => Promise.resolve(),
       });
     },
     record: (did, level, _over, inTime) =>

@@ -89,11 +89,11 @@ describe("a recorded change", () => {
     if (done === null) throw new Error("not recorded");
     const lower = await narrowings.update(DID, done, { state: "finished", rev: early });
     expect(lower).toMatchObject({ rev: late });
-    await narrowings.clear(DID, lower ?? done, early);
+    await narrowings.clear(DID, lower ?? done, { upTo: early });
     const card = async () => (await narrowings.of(DID)).find((each) => each.card === row.card);
     const open = await card();
     expect(open).toMatchObject({ state: "finished", rev: late });
-    if (open !== undefined) await narrowings.clear(DID, open, last);
+    if (open !== undefined) await narrowings.clear(DID, open, { upTo: last });
     expect(await card()).toMatchObject({ rev: last });
   });
 

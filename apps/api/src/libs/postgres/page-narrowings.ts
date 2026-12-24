@@ -8,6 +8,8 @@ import { compile, createDb } from "@unset-sh/db";
 import { sql } from "drizzle-orm";
 import { askerOf } from "../../shared/identity/index.ts";
 import {
+  BEHIND,
+  type Indexed,
   type LastLooks,
   levelOf,
   type Narrowing,
@@ -23,6 +25,7 @@ import type { Did } from "../../shared/identity/index.ts";
 import type { Standing } from "../../shared/authz/public-page.ts";
 import { holdingAccounts, isErased } from "./access-ended.ts";
 import { STANDING } from "./authorizer.ts";
+import { readVisibility } from "../../shared/documents/visibility.ts";
 import type { Pool } from "./pool.ts";
 import { untilAbort } from "./until-abort.ts";
 
@@ -36,6 +39,7 @@ type Row = {
   source_cid: string | null;
   rev: string | null;
   known?: string | null;
+  written?: string | null;
 };
 
 /** Another change was recorded meanwhile, so this one was not. */
@@ -59,9 +63,14 @@ const DOUBLINGS = 7;
 const DELETED = "deleted";
 /** The same, while no server was asked to delete it (`Narrowing.unsent`). */
 const DELETED_UNSENT = "deleted-unsent";
+/** The same for one whose old version is back in the repo (`Narrowing.putBack`): the member chooses its level. */
+const PUT_BACK = "put-back";
 const ownLevelOf = (
-  change: Pick<Narrowing, "ownLevel"> & { readonly [K in "deletes" | "unsent"]?: true | undefined },
-) => (change.deletes !== true ? change.ownLevel : change.unsent === true ? DELETED_UNSENT : DELETED);
+  change: Pick<Narrowing, "ownLevel"> & { readonly [K in "deletes" | "unsent" | "putBack"]?: true | undefined },
+) => {
+  if (change.deletes === true) return change.unsent === true ? DELETED_UNSENT : DELETED;
+  return change.putBack === true ? PUT_BACK : change.ownLevel;
+};
 const deletes = (ownLevel: string | null) => ownLevel === DELETED || ownLevel === DELETED_UNSENT;
 
 const narrowingOf = (row: Row): Narrowing => ({
@@ -75,8 +84,22 @@ const narrowingOf = (row: Row): Narrowing => ({
   state: row.state,
   sourceCid: row.source_cid,
   rev: row.rev,
+  ...(row.own_level === PUT_BACK ? { putBack: true as const } : {}),
   ...(row.known == null ? {} : { known: row.known }),
+  ...(row.state === "finished" && !row.card.startsWith("/")
+    ? { opened: [row.source_cid, row.written].filter((cid) => cid != null) }
+    : {}),
 });
+
+/** The latest revision of the public repo of `did` that anything here is known to be of; null for none. */
+export const newestOf = (did: string) => sql`greatest(
+  (SELECT max(k.rev) FROM appview.record k WHERE k.did = ${did}),
+  (SELECT k.rev FROM appview.deletion k WHERE k.did = ${did}),
+  (SELECT max(k.rev) FROM app.page_narrowing k WHERE k.did = ${did}))`;
+/** The row of the index for what a row `n` is about, if it is about the page or a card. */
+const INDEXED = sql`appview.record r ON r.did = n.did
+  AND r.collection = CASE WHEN n.card = ${WHOLE_PAGE} THEN ${PAGE_COLLECTION} ELSE ${CARD_COLLECTION} END
+  AND r.rkey = CASE WHEN n.card = ${WHOLE_PAGE} THEN ${MAIN_PAGE} ELSE n.card END`;
 
 /**
  * The member's choice of who sees their page, recorded outside the page's turn, over version `over` only; null when
@@ -113,13 +136,12 @@ export function createPageNarrowings(pool: Pool): Narrowings &
   return {
     async of(did) {
       const rows = await db.execute<Row>(sql`
-        SELECT card, level, own_level, with_page, version, state, source_cid, rev,
-          CASE WHEN state = 'settling' THEN greatest(
-            (SELECT r.rev FROM appview.record r WHERE r.did = n.did
-               AND r.collection = CASE WHEN n.card = ${WHOLE_PAGE} THEN ${PAGE_COLLECTION} ELSE ${CARD_COLLECTION} END
-               AND r.rkey = CASE WHEN n.card = ${WHOLE_PAGE} THEN ${MAIN_PAGE} ELSE n.card END),
-            (SELECT d.rev FROM appview.deletion d WHERE d.did = n.did)) END AS known
-          FROM app.page_narrowing n WHERE did = ${did} AND card <> ${SENT}`);
+        SELECT n.card, n.level, n.own_level, n.with_page, n.version, n.state, n.source_cid, n.rev,
+          CASE WHEN n.state = 'settling'
+            THEN greatest(r.rev, (SELECT d.rev FROM appview.deletion d WHERE d.did = n.did)) END AS known,
+          CASE WHEN n.state = 'finished' AND r.written_rev > n.rev THEN r.cid END AS written
+          FROM app.page_narrowing n LEFT JOIN ${INDEXED}
+          WHERE n.did = ${did} AND n.card <> ${SENT}`);
       return rows.map(narrowingOf);
     },
     async lastLook(owner, reader) {
@@ -184,14 +206,15 @@ export function createPageNarrowings(pool: Pool): Narrowings &
       return row === undefined ? null : narrowingOf(row);
     },
     // The member's lock first: an erasure that holds it waits for no row this has.
-    async clear(did, held, upTo) {
+    async clear(did, held, { upTo, opened } = {}) {
       const theirs = sql`did = ${did} AND card = ${held.card} AND version = ${held.version}::uuid
         AND page_narrowing.state = ${held.state}`;
-      const last = upTo === null ? sql`NULL::text` : sql`greatest(rev, ${upTo ?? null}::text)`;
+      const last = sql`greatest(rev, ${upTo ?? null}::text)`;
       const [kept] = await db.execute<{ version: string }>(sql`
         WITH account AS MATERIALIZED (SELECT app.hold_account(${did}) AS state),
         kept AS (
-          UPDATE app.page_narrowing SET state = 'finished', own_level = NULL, with_page = false, source_cid = NULL,
+          UPDATE app.page_narrowing SET state = 'finished', own_level = NULL,
+            level = CASE WHEN card = ${WHOLE_PAGE} THEN 'public' ELSE level END, with_page = false, source_cid = ${opened ?? null},
             rev = ${last}, version = pg_catalog.gen_random_uuid()
             FROM account WHERE ${theirs} AND ${last} IS NOT NULL
           RETURNING did, version, account.state),
@@ -219,6 +242,38 @@ export function createPageNarrowings(pool: Pool): Narrowings &
       const [row] = await db.execute<{ head: string }>(sql`
         SELECT source_cid AS head FROM app.page_narrowing WHERE did = ${did} AND card = ${SENT}`);
       return row?.head;
+    },
+    async known(did) {
+      const [row] = await db.execute<{
+        newest: string | null;
+        level: string | null;
+        page: object | null;
+        indexed: Record<string, Indexed>;
+      }>(sql`
+        SELECT ${newestOf(did)} AS newest,
+          (SELECT visibility FROM app.profile_level WHERE did = ${did} AND read_at > '-infinity') AS level,
+          (SELECT jsonb_strip_nulls(jsonb_build_object('visibility', value->'visibility')) FROM appview.record
+            WHERE did = ${did} AND collection = ${PAGE_COLLECTION} AND rkey = ${MAIN_PAGE}) AS page,
+          (SELECT coalesce(jsonb_object_agg(CASE WHEN r.collection = ${PAGE_COLLECTION} THEN ${WHOLE_PAGE} ELSE r.rkey END,
+                    jsonb_build_object('cid', r.cid, 'rev', r.rev, 'seen', r.written_rev IS NOT NULL)), '{}')
+             FROM appview.record r WHERE r.did = ${did} AND NOT r.unconfirmed
+              AND (r.collection = ${CARD_COLLECTION} OR (r.collection = ${PAGE_COLLECTION} AND r.rkey = ${MAIN_PAGE}))
+          ) AS indexed`);
+      if (row === undefined) throw new Error("postgres: nothing known");
+      const recorded = row.level === null ? null : levelOf(row.level);
+      const level = row.page === null ? recorded : readVisibility(row.page);
+      return { newest: row.newest, level, indexed: new Map(Object.entries(row.indexed)) };
+    },
+    async behind(did, at) {
+      if (at === null)
+        return void (await db.execute(sql`DELETE FROM app.page_narrowing WHERE did = ${did} AND card = ${BEHIND}`));
+      const [row] = await db.execute(sql`
+        INSERT INTO app.page_narrowing (did, card, level, state, rev, due_at)
+        SELECT ${did}, ${BEHIND}, ${at.level}, 'finished', ${at.rev}, now()
+         WHERE app.hold_account(${did}, ${askerOf(did)?.userId ?? null}::uuid) = 'here'
+        ON CONFLICT (did, card) DO UPDATE SET rev = EXCLUDED.rev, level = EXCLUDED.level
+        RETURNING did`);
+      if (row === undefined) throw new Error("page narrowing: account gone");
     },
     async wake(limit = 100) {
       await db.execute(sql`

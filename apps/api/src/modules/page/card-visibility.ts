@@ -87,8 +87,6 @@ export type CardMoves = {
   readonly held: () => boolean;
   /** Asked right before a card is written to the public repo; left out, it may be. */
   readonly mayOpen?: () => Promise<boolean>;
-  /** The page job found the public repo in an older state than one known here, so its head is not moved (repo-head.ts). */
-  readonly behind?: boolean;
 };
 
 export type VisibilityChange =
@@ -607,7 +605,6 @@ export async function setCardVisibility(
   const mayLand = asked !== "public" && open.copy === undefined && (await narrowings.sentOn(did)) === open.head;
   if (mayLand && !narrowing) {
     if (held === undefined) await narrowings.update(did, await record({ level: before }), { state: "conflict" });
-    if (moves.behind === true) return { ok: false, reason: "pds_unreachable" };
     const moved = await moveHead(open.repo, did, open);
     if (moved.ok && moved.nothing === true) return { ok: false, reason: "failed" };
     if (!moved.ok && moved.reason !== "conflict") return moved;
@@ -667,18 +664,15 @@ export async function setCardVisibility(
       }
     }
   } else if (narrowing) {
-    if (moves.behind === true) return { ok: false, reason: "pds_unreachable" };
     const moved = await moveHead(open.repo, did, open);
     if (!moved.ok) return moved;
     if (moved.nothing === true && mayLand) return { ok: false, reason: "failed" };
   }
   if (!narrowing && change !== undefined) {
-    // The index may still hold a public version from before; it stays hidden. All of them, when this wrote the card anew.
+    // The index may still hold another public version, or hear of one; that stays hidden.
     if (asked === "public") {
-      // A copy that is there at a revision by which it was seen gone is one of a repo that was put back. It is the one the
-      // member opens, so nothing hides it any more.
-      const putBack = keep !== undefined && change.rev !== null && open.rev !== undefined && open.rev <= change.rev;
-      await narrowings.clear(did, change, putBack ? null : keep === undefined ? open.rev : undefined);
+      const upTo = keep === undefined ? open.rev : undefined;
+      await narrowings.clear(did, change, { upTo, opened: placed.cid ?? undefined });
       change = undefined;
     } else change = await record({ level: asked });
   }
@@ -774,7 +768,7 @@ export async function finishDelete(moves: CardMoves, did: Did, row: Narrowing): 
   const ask = async () => (await narrowings.update(did, row, { state: "conflict" })) !== null;
   const later = (reason: string): Promise<boolean> => (mayPass(reason) ? Promise.resolve(false) : ask());
   // First, or an opening that lands after this looked brings the card back.
-  if (!(await endLateWrites(stores.public, narrowings, did, moves.behind)).ok) return false;
+  if (!(await endLateWrites(stores.public, narrowings, did)).ok) return false;
   const open = await sideOf(stores, "public", did, row.card);
   if (!open.ok) return later(open.reason);
   const closed = await sideOf(stores, "private", did, row.card);

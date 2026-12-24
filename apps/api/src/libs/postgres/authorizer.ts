@@ -209,7 +209,7 @@ export const ERASED = "erased";
 export type HeldLevel = { readonly visibility: ProfileVisibility; readonly from: string };
 
 /** The level each page is held to, and its removal as the member is erased. */
-export function createProfileLevels(pool: Pool): Pick<AuthzFacts, "readingNow" | "newestRevision" | "forgetMember"> & {
+export function createProfileLevels(pool: Pool): Pick<AuthzFacts, "readingNow" | "forgetMember"> & {
   /** Holds the page to `visibility` unless a level read later is held already, or the member is erased. */
   record(did: Did, visibility: ProfileVisibility, readAt: ReadAt): Promise<void>;
   /**
@@ -276,13 +276,6 @@ export function createProfileLevels(pool: Pool): Pick<AuthzFacts, "readingNow" |
       if (row !== undefined) await narrow(did, authzLevel(readVisibility(row.page)));
     },
     narrow,
-    async newestRevision(did) {
-      const [row] = await db.execute<{ rev: string | null }>(sql`
-        SELECT greatest((SELECT max(rev) FROM appview.record WHERE did = ${did}),
-                        (SELECT rev FROM appview.deletion WHERE did = ${did})) AS rev`);
-      if (row === undefined) throw new Error("postgres: no revision");
-      return row.rev;
-    },
     async closeUnread(did) {
       const rows = await db.execute(sql`
         INSERT INTO app.profile_level AS l (did, visibility, verified, read_at)

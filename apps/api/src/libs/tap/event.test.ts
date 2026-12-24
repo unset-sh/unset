@@ -36,6 +36,22 @@ describe("a Tap message", () => {
     });
   });
 
+  test.each([
+    [true, undefined],
+    [false, true],
+    [undefined, true],
+    ["true", true],
+  ])("counts as seen being written only when Tap says so: live %s", (live, reread) => {
+    const read = (card: object) => parseEvent(record({ action: "create", live, record: card, cid: CID }));
+    const small = read(CARD);
+    expect(small.ok && small.event.type === "record" ? small.event.reread : "refused").toBe(reread as true);
+    // One too large to parse says it in its beginning; Tap writes nothing but true and false there.
+    if (typeof live !== "boolean") return;
+    const large = read({ ...CARD, pad: "x".repeat(MAX_MESSAGE_BYTES) });
+    expect(large.ok ? undefined : large.instead).toMatchObject({ type: "record", ...(reread ? { reread } : {}) });
+    expect(large.ok ? undefined : large.instead).not.toHaveProperty(reread ? "nothing" : "reread");
+  });
+
   test("a delete needs no record", () => {
     expect(parseEvent(record({ action: "delete" }))).toMatchObject({
       ok: true,

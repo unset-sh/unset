@@ -5,6 +5,7 @@ import type { AuthzFacts, ReadAt } from "../../shared/authz/index.ts";
 import type { Did } from "../../shared/identity/index.ts";
 import type { DraftPicture, DraftPictures } from "../../shared/documents/own-documents.ts";
 import type { CardRepo } from "../../shared/documents/card-repo.ts";
+import { lookAtRepo } from "../../shared/documents/put-back.ts";
 import { commitProfileAsIs } from "../../shared/documents/repo-head.ts";
 import {
   type ProfileField,
@@ -183,17 +184,14 @@ export function createProfiles(options: ProfilesOptions) {
 export type Profiles = ReturnType<typeof createProfiles>;
 
 /** The member's public repo, as their page's level is read and written there. */
-export type PageStore = Pick<CardRepo, "latestCommit" | "loadPage" | "listRecords" | "applyWrites">;
+export type PageStore = Pick<CardRepo, "latestCommit" | "loadPage" | "loadCard" | "listRecords" | "applyWrites">;
 
 /** Why who sees the profile could not be changed. */
 export type VisibilityFailure = StoreFailure | "conflict" | "authorization_unavailable" | "inactive";
 
 export type VisibilityOptions = {
   readonly store: PageStore;
-  readonly facts: Pick<
-    AuthzFacts,
-    "readingNow" | "recordProfileVisibility" | "newestRevision" | "narrowProfileVisibility"
-  >;
+  readonly facts: Pick<AuthzFacts, "readingNow" | "recordProfileVisibility" | "narrowProfileVisibility">;
   readonly narrowings: Narrowings;
   /** Whether the member's account is active, asked right before the page is opened to more people. */
   readonly active: (did: Did) => Promise<boolean>;
@@ -248,7 +246,11 @@ export function createProfileVisibility(options: VisibilityOptions) {
     return page.ok ? { ok: true as const, value: page.value, head: head.cid } : page;
   };
   /** One commit over what `load` read, even when the level is the same: it moves the head, so an older save cannot land. */
-  const save = async (did: Did, visibility: Visibility, over: { readonly value: unknown; readonly head: string }) => {
+  const save = async (
+    did: Did,
+    visibility: Visibility,
+    over: { readonly value: unknown; readonly head: string },
+  ): Promise<VisibilityFailure | undefined> => {
     const { record } = withVisibility(visibility, over.value, options.now());
     const op = over.value === null ? "create" : "update";
     const write = { op, collection: PAGE_COLLECTION, rkey: MAIN_PAGE, record } as const;
@@ -264,19 +266,16 @@ export function createProfileVisibility(options: VisibilityOptions) {
   async function reconcile(did: Did): Promise<PageReconciled> {
     const readAt = await readingNow();
     if (readAt === null) return "unread";
-    // Known before the PDS is asked, and its revision before the page: the page is then no older than it.
     // Told as a page nobody could read, which the page job reports and tries again.
     // ast-grep-ignore: no-silent-catch
-    const newest = await facts.newestRevision(did).catch(() => undefined);
-    if (newest === undefined) return "unread";
-    const head = newest === null ? undefined : await store.latestCommit(did);
-    const current = newest === null || (head?.ok === true && head.rev !== undefined && head.rev >= newest);
-    const loaded = await store.loadPage(did);
-    if (!loaded.ok) return "unread";
+    const looked = await lookAtRepo({ repo: store, narrowings }, did).catch(() => undefined);
+    if (looked === undefined) return "unread";
     const held = heldFor(await narrowings.of(did), WHOLE_PAGE);
-    const stored = readVisibility(loaded.value);
+    const stored = readVisibility(looked.page);
     const level = held === undefined ? stored : stricter(stored, held.level);
-    if (current) return (await recorded(did, level, readAt)) ? "now" : "unread";
+    // Nobody can say yet whether the member opened it; others are shown it as it was closed (narrowing.ts `outsideRead`).
+    if (looked.state === "unproven") return "kept";
+    if (looked.state === "current") return (await recorded(did, level, readAt)) ? "now" : "unread";
     return facts.narrowProfileVisibility(did, authzLevel(level)).then(
       (narrowed) => (narrowed ? "older" : "kept"),
       () => "unread",
@@ -306,6 +305,7 @@ export function createProfileVisibility(options: VisibilityOptions) {
           chosen: boolean;
           stored: Visibility | null;
           unfinished?: "moving" | "conflict";
+          putBack?: true;
         }
       | { ok: false; reason: StoreFailure }
     > {
@@ -321,6 +321,7 @@ export function createProfileVisibility(options: VisibilityOptions) {
         chosen: chosen || held !== undefined,
         stored: loaded.value === null ? null : stored,
         ...(held?.state === "moving" || held?.state === "conflict" ? { unfinished: held.state } : {}),
+        ...(held?.putBack === true ? { putBack: true } : {}),
       };
     },
 
@@ -388,7 +389,9 @@ export function createProfileVisibility(options: VisibilityOptions) {
       if (!(await recorded(did, visibility, readAt))) return { ok: false, reason: "authorization_unavailable" };
       if (kept === undefined) return { ok: true, visibility };
       if (visibility === "public") {
-        await narrowings.clear(did, kept);
+        // Written over a page that was put back, it was left to the member (put-back.ts), who chose just now.
+        const now = await current();
+        await narrowings.clear(did, now?.version === kept.version ? now : kept);
         return { ok: true, visibility };
       }
       return { ok: true, visibility, narrowing: await narrowings.begin(did, ask) };

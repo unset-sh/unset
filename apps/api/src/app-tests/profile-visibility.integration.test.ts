@@ -66,6 +66,7 @@ function world(
       if (options.rereadFails === true && reads > 1) return { ok: false, failure: "pds_unreachable" };
       return { ok: true, value };
     },
+    loadCard: async () => ({ ok: false, failure: "not_found" }),
     listRecords: async () => ({ ok: true, records: [] }),
     applyWrites: async (_did, [write]) => {
       if (options.saveFails) {
@@ -100,7 +101,6 @@ function world(
         events.push("time asked");
         return NOW as ReadAt;
       },
-      newestRevision: async () => null,
       narrowProfileVisibility: async () => true,
       recordProfileVisibility: async (_did, level) => {
         if (options.factFails?.(level) || factFailures < (options.factFailsTimes ?? 0)) {

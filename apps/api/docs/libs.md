@@ -1152,15 +1152,17 @@ Two more parts are off by default.
   long. Each statement has a limit, the transaction as a whole has none of its own. Watch `index.store_failed` with
   SQLSTATE 55P03 or 57014, and how long transactions of the role `indexer` last.
 - **A repo put back for real.** Its PDS then shows and opens nothing here: what waits stays unseen, and a page stays as closed as
-  it was. The member's next write ends that. Its revision comes from the clock, so it is later than all that is known, and
-  the comparison after it takes the repo as it is. An operator can end it sooner for one account, as `migrator`, once
+  it was. After the member's next write the comparison takes the repo as it is, and what was closed or deleted here stays
+  hidden until its member chooses ([how](domains.md#a-repo-put-back-to-an-earlier-state)). An operator can end it sooner for one account, as `migrator`, once
   whoever runs that PDS has said that the repo was put back. `<rev>` is what `com.atproto.sync.getLatestCommit` answers:
 
   ```sql
   BEGIN;
   SELECT appview.hold_records('<did>');
   UPDATE appview.deletion SET rev = '<rev>' WHERE did = '<did>' AND rev > '<rev>';
+  UPDATE appview.record SET written_rev = NULL WHERE did = '<did>' AND written_rev > '<rev>';
   UPDATE appview.record SET rev = '<rev>' WHERE did = '<did>' AND rev > '<rev>';
+  UPDATE app.page_narrowing SET rev = '<rev>' WHERE did = '<did>' AND rev > '<rev>';
   INSERT INTO appview.comparison_due (did, due_at) VALUES ('<did>', now())
     ON CONFLICT (did) DO UPDATE SET due_at = now(), attempts = 0, version = pg_catalog.gen_random_uuid();
   COMMIT;
@@ -1174,9 +1176,8 @@ Two more parts are off by default.
   limit. An account too large to list costs up to 200 requests for lists at each try, before the 25.
 - **The pass over everyone** has no pace but one account of a server at a time, so a server where many members are may refuse
   some of it for asking too often. Those are compared the next day.
-- **A page read from the PDS** says no revision. For a page the index does not have at all, whoever opens it takes the level
-  the PDS has, also from an old copy. The page job asks for the repo's revision first
-  ([permissions](domains.md)), and one that waits to be confirmed is read only from a PDS that is not behind.
+- **A page read from the PDS** is held to the latest revision known of the repo, as a card is. Of an account the index
+  knows nothing of there is none, so whoever opens such a page takes the level the PDS has, also from an old copy.
 
 ## Chat media bucket (`libs/media-bucket`)
 

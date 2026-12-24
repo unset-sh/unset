@@ -66,7 +66,7 @@ export async function finishPage(
   const level = closed ? "now" : await pages.reconcile(did);
   // Only the page as it is now lets more people in: an older state may be from before the member closed it, or a card.
   const mayOpen = async () => level === "now" && (await active(did));
-  const withdrawn: CardMoves = { ...moves, withdraw: () => Promise.resolve(true), behind: level !== "now" };
+  const withdrawn: CardMoves = { ...moves, withdraw: () => Promise.resolve(true) };
   let left = whole === undefined || closed ? 0 : 1;
   const done: Narrowing[] = [];
   // Before a card is moved, which would copy a picture that is to go.
