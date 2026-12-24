@@ -559,7 +559,10 @@ JPEG is shown as the WebP the worker made, kept in the API's memory, 32 MiB in a
 is shown as it is, without its metadata. One the worker cannot read, an animated one included, is not shown. The
 worker hashes a WebP once: when it was cleared its hashes are kept in Postgres ([below](#the-known-abuse-screen)), from
 the upload for one uploaded here, so few reads need the worker. Avatars that do are converted one at a time: at most 16 are under way in an
-API process, each account has one of them, and one waits at most 5 seconds. The worker's two places are for uploads
+API process, each account has one of them, and one waits at most 5 seconds. The turn goes to the account that used the
+least of the worker's time lately, half of it forgotten every 10 minutes, and a full line sends away the one that used
+the most (`libs/image-worker/worker-line.ts`). So accounts that keep the worker busy wait behind the others, on
+whatever servers they are. It does not help against somebody who uses a new account for every picture. The worker's two places are for uploads
 alone. It converts an avatar only while no upload is there, and stops it for the first that comes
 (apps/image-worker/docs/design.md). Without a turn the read answers 503 and the page shows the generated avatar; nothing
 keeps that answer, so the next view asks again. A file the worker failed on is left alone for a minute. Every read still

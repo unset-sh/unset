@@ -9,6 +9,7 @@ import {
   AppError,
   ERROR_CODES,
   type ErrorCode,
+  isUnanswered,
   messageForString,
   messageOf,
   withErrorParam,
@@ -392,6 +393,10 @@ export const handleError: HandleServerError = (caught) => {
   if (caught.kind === "framework" || caught.kind === "validation")
     return { message: messageOf(caught.error.status === 404 ? "http.not_found" : "http.bad_request"), reqId };
   if (caught.kind === "app") return { ...caught.error, message: messageForString(caught.error.message), reqId };
+  // A page left before it was ready stops what it asks, also marking what it lists as seen. Its log line says 499.
+  const { method, signal } = caught.event.request;
+  if (method === "GET" && signal.aborted && isUnanswered(caught.error))
+    return { status: caught.error.status, message: messageOf(caught.error.code), reqId };
   const { status, code } = failureOf(caught.error);
   return { status, message: messageOf(code), reqId };
 };

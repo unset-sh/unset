@@ -203,6 +203,20 @@
   </span>
 {/snippet}
 
+<!-- A mosaic's "+N": turns the second tile, so every picture it leaves out is in reach. -->
+{#snippet more(tabindex?: 0 | -1)}
+  <button
+    type="button"
+    data-picture
+    data-more
+    {tabindex}
+    aria-label="Show the next picture, {count - 2} more"
+    onclick={() => turn(1)}
+  >
+    <span aria-hidden="true">+{count - 2}</span>
+  </button>
+{/snippet}
+
 {#if editor !== undefined}
   {@const edit = editor}
   {@const turning = show !== "mosaic" && count > 1}
@@ -325,16 +339,7 @@
         {@render tile(0)}
         {@render tile(at)}
         {#if count > 2}
-          <button
-            type="button"
-            data-picture
-            data-more
-            tabindex={edit.active ? 0 : -1}
-            aria-label="Show the next picture, {count - 2} more"
-            onclick={() => turn(1)}
-          >
-            <span aria-hidden="true">+{count - 2}</span>
-          </button>
+          {@render more(edit.active ? 0 : -1)}
         {/if}
       {:else}
         {@render tile(at)}
@@ -365,13 +370,17 @@
     aria-label={label}
   >
     {#if show === "mosaic"}
-      {#each card.images.slice(0, 2) as image, index (index)}
-        <PicturePlaceholder alt={image.alt} src={drawingOf(image, owner)} crop={image.crop} labels={card.labels} />
+      {#each [card.images[0], count > 1 ? card.images[at] : undefined] as image, index (index)}
+        {#if image !== undefined}<PicturePlaceholder
+            alt={image.alt}
+            src={drawingOf(image, owner)}
+            crop={image.crop}
+            labels={card.labels}
+          />{/if}
       {/each}
       {#if count > 2}
-        <p data-picture data-more>
-          <span aria-hidden="true">+{count - 2}</span><span class="sr-only">and {count - 2} more pictures</span>
-        </p>
+        {@render more()}
+        <span class="sr-only" aria-live="polite">Picture {at + 1} of {count}</span>
       {/if}
     {:else if show === "carousel"}
       {@const image = card.images[at]}

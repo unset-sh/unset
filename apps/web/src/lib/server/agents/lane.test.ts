@@ -51,6 +51,25 @@ describe("the agents' lane", () => {
     expect(answer.headers.get("retry-after")).toBe("7");
   });
 
+  test("a space host's notices never spend what agents may ask, nor the other way round", async () => {
+    const asked: string[] = [];
+    const counting: Limiter = {
+      consume: async (policy) => {
+        asked.push(policy);
+        return { ok: true };
+      },
+      sweep: () => undefined,
+    };
+    for (const path of [
+      "/xrpc/com.atproto.space.notifySpaceUpdate",
+      "/xrpc/com.atproto.space.confirmRegistration",
+      "/mcp",
+      "/api/auth/oauth2/token",
+    ])
+      await lane(counting)(call(path, { method: "POST", body: "{}" }), undefined, REQ_ID);
+    expect(asked).toEqual(["spaceNotices", "spaceNotices", "agents", "agentClients"]);
+  });
+
   test("the deadline counts from the address limit, so a limiter that never answers holds no agent", async () => {
     const silent: Limiter = { consume: () => new Promise(() => undefined), sweep: () => undefined };
     const answer = await lane(silent, undefined, 20)(call("/mcp", { method: "POST", body: "{}" }), undefined, REQ_ID);

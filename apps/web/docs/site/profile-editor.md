@@ -27,6 +27,8 @@ pressed, stops it, and **View as**. A visitor's header has their follow, friends
 there instead. Brand's profile header recipe lays the row out. While editing, the header shows your page's public
 address (`/@your-handle`, with a button that copies it).
 
+The follow and the blocks of a signed-in visitor are read from their own data server. When it does not answer within 8 seconds, unset cannot tell whether they blocked the page's owner. The page then says so, sends no cards and leaves out every action that depends on it; sharing and reporting stay. Visitors who are signed out are not affected.
+
 - Your avatar opens the About panel. In edit mode it has **Change picture**, which makes a picture of yours your
   avatar in every frame, round or square, and **Use generated avatar** to go back. Settings › Profile has the same.
 - Each saved card's menu has **Who sees this**: Same as page, Everyone, Followers, Friends, Close friends, or Only me. A card cannot reach a wider audience than its page. If unset cannot read your page's audience, the editor says so, and the menu offers only Same as page and Only me until you reload. Save a card's other changes before changing its audience.
@@ -165,7 +167,7 @@ A pictures card is drawn in the editor as readers see it: one picture, a carouse
 a button: click it, or press Enter or Space, to edit its description or take it off the card with **Remove picture**, or
 right-click it (Shift+F10) to move or remove it. A removed picture stays in your library. A picture with no description says "No description". The pictures the display leaves out stay in reach: a carousel,
 or one picture of several, keeps its count and arrows, and a mosaic's **+N** tile turns its second tile to the next
-picture. A picture you add, move or keep after a removal is turned to, so it shows. While the card is selected, its
+picture. Readers have the same arrows and the same **+N**. A picture you add, move or keep after a removal is turned to, so it shows. While the card is selected, its
 **Add picture** button sits along the bottom with the arrows.
 
 ### Adding pictures

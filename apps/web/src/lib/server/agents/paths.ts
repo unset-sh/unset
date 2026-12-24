@@ -19,6 +19,12 @@ export const AGENT_PATHS: ReadonlyMap<string, readonly string[]> = new Map([
 /** The paths that look up the agent a call names, which have their own limit (http/limits/policies.ts). */
 export const CLIENT_PATHS: ReadonlySet<string> = new Set(["/api/auth/oauth2/token", "/api/auth/oauth2/revoke"]);
 
+/** What a member's space host tells unset (docs/protocol/spaces.md), which has its own limit too. */
+export const NOTICE_PATHS: ReadonlySet<string> = new Set([
+  "/xrpc/com.atproto.space.confirmRegistration",
+  "/xrpc/com.atproto.space.notifySpaceUpdate",
+]);
+
 /** How long that body may take to arrive. */
 export const AGENT_BODY_MS = 10_000;
 

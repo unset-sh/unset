@@ -23,6 +23,7 @@ import { createGraph } from "../modules/graph/graph.ts";
 import { createPageLease } from "../shared/documents/page-lease.ts";
 import { eachInChangeTime, fetchInTime } from "../shared/change-time.ts";
 import { memberTurns } from "./member-turns.ts";
+import { LATER_MS } from "../shared/ingestion/notice-limit.ts";
 import { createSpaceNotify, watchedSpace } from "../shared/ingestion/space-notify.ts";
 import { createPreferences, publishedPreferences } from "../modules/preferences/preferences.ts";
 import { UNNOTIFIED_SWEEP_MS } from "../modules/graph/graph-visit.ts";
@@ -184,6 +185,7 @@ export function wireGraph(deps: GraphDeps, chatBlocks: ChatAccounts["chatBlocks"
     routes: {
       ...(spaceNotify === undefined ? {} : { spaceNotify }),
       graphChanged: changed,
+      graphChangedLater: (did: Did) => graphDue.within(did, LATER_MS),
       settingsChanged: async (did: Did) => {
         const userId = await memberUser(did);
         if (userId !== null) await notificationSettings.changedElsewhere(userId);

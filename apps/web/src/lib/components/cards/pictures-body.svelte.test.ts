@@ -1,7 +1,7 @@
 // pictures-body.svelte rendered: in the editor a pictures card draws the display readers see, each
 // picture a button that opens its form, with every picture in reach (a carousel keeps its count and arrows, a mosaic's
 // "+N" tile is a button). Its controls join the tab order only while the card is selected.
-import { render, screen, within } from "@testing-library/svelte";
+import { fireEvent, render, screen, within } from "@testing-library/svelte";
 import { describe, expect, test } from "vitest";
 import type { PicturesContent } from "#lib/card-board/content.ts";
 import type { ItemEditor } from "./item-editor.ts";
@@ -83,5 +83,32 @@ describe("PicturesBody in the editor", () => {
     expect(add).toHaveAttribute("data-role", "add-item");
     expect(screen.getByText("No pictures yet.").compareDocumentPosition(add)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
     expect(container.querySelector("[data-pictures]")).toBeNull();
+  });
+});
+
+describe("PicturesBody for a reader", () => {
+  const read = (content: PicturesContent) =>
+    render(PicturesBody, { props: { card: content, label: "Pictures", size: { w: 2, h: 2 }, owner: DID } as never });
+  /** What the tiles' pictures are called. */
+  const shown = () =>
+    screen.getAllByRole("img").map((image) => image.getAttribute("aria-label") ?? image.getAttribute("alt"));
+
+  test("a mosaic's +N reaches every picture behind it, and says which one shows", async () => {
+    read(pictures(5, "mosaic"));
+    const more = screen.getByRole("button", { name: "Show the next picture, 3 more" });
+    const seen: string[] = [];
+    for (let turn = 0; turn < 4; turn += 1) {
+      await fireEvent.click(more);
+      expect(shown()[0]).toContain("Picture 1");
+      seen.push(shown()[1] ?? "");
+      expect(screen.getByText(/^Picture \d of 5$/)).toHaveAttribute("aria-live", "polite");
+    }
+    expect(seen.slice(0, 3)).toEqual(["Picture 3", "Picture 4", "Picture 5"]);
+    expect(screen.getByText("Picture 2 of 5")).toBeInTheDocument();
+  });
+
+  test("a mosaic of two shows both and has nothing to turn", () => {
+    read(pictures(2, "mosaic"));
+    expect(screen.queryByRole("button", { name: /next picture/ })).not.toBeInTheDocument();
   });
 });
