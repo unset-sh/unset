@@ -17,6 +17,11 @@ export type Name = { readonly id: string; readonly by?: Asker | "unsaid" };
 export type Asker = "mine" | "theirs";
 /** A name as a page has it and sends it back. */
 export const nameText = ({ id, by }: Required<Name>): string => `${by}:${id}`;
+/**
+ * What a page sends instead of a name where it shows a friendship or a request it could not read one of, such as one just
+ * asked for. Taking access away does not wait for a read, so this ends whichever there is.
+ */
+export const UNREAD_NAME = "unread";
 /** Undefined for a key alone, which does not say which friendship was shown. */
 export function nameIn(text: string): Required<Name> | undefined {
   const by = (["mine", "theirs", "unsaid"] as const).find((each) => text.startsWith(`${each}:`));

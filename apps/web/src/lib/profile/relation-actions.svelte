@@ -19,7 +19,10 @@
     name: string;
     follow: Relation;
     friend: Relation;
-    /** The friendship, or the request that waits: only that one is ended from here, however old the page is. */
+    /**
+     * The friendship, or the request that waits: only that one is ended from here, however old the page is. Undefined
+     * where the page could not read which, as right after asking: it says so then, and whichever there is ends.
+     */
     friendship?: string | undefined;
   };
   let { did, name, follow, friend, friendship }: Props = $props();
@@ -53,7 +56,7 @@
 </script>
 
 {#snippet shown()}
-  {#if friendship !== undefined}<input type="hidden" name="friendship" value={friendship} />{/if}
+  <input type="hidden" name="friendship" value={friendship ?? "unread"} />
 {/snippet}
 
 <div role="status" class="sr-only">{said}</div>

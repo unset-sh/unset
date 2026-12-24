@@ -167,6 +167,11 @@ async function relate({ request, locals, cookies, params }: Parameters<Actions[s
         kind,
       });
   }
+  // An old form that does not say it ends nothing: the page reads again what there is.
+  if (kind === "friend" && !ask && friendship === undefined) {
+    const changed = "graph.friendship_changed";
+    return fail(ERROR_CODES[changed].status, { error: messageOf(changed), kind });
+  }
   const done = await services().accounts.relate(member.token, did, kind, ask, locals.deadline, friendship);
   if (!done.ok) {
     const code = refusalCode(done, cookies);

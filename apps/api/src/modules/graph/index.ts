@@ -3,7 +3,8 @@
 import { Elysia } from "elysia";
 import type { Authorizer } from "../../shared/authz/index.ts";
 import { CHOSEN_LIMIT, type Failure, type Removed } from "./graph.ts";
-import type { Changed } from "./types.ts";
+import { UNREAD_NAME } from "./ended.ts";
+import { CHANGED, type Changed } from "./types.ts";
 import type { Did, HandleNames } from "../../shared/identity/index.ts";
 import { authz } from "../../shared/http/route-guards.ts";
 import { ALWAYS, Problem, problem } from "../../shared/http/problem.ts";
@@ -238,12 +239,16 @@ export function plugin({ sessions, graph, publicProfiles, authorizer, trust }: G
             "An accepted follow or friendship ends with a notice in the other account's inbox. Unfollowing holds from " +
             'now on, as taking someone off "People I choose" does. `friendship`, as the relationship names it, keeps an ' +
             "older page from ending a newer friendship: where the caller has another one with the account by now, " +
-            "nothing is done and the answer is `friendship_changed`. Without it, whichever there is ends.",
+            "nothing is done and the answer is `friendship_changed`, as it is for a friendship without it. " +
+            `\`${UNREAD_NAME}\` is for a page that shows one it could not read the name of: whichever there is ends.`,
           tags: ["graph"],
         },
       },
       async ({ session, params, query, status }) => {
-        const ended = await graph.end(session.did, params.actor as Did, params.kind, query.friendship);
+        const { friendship } = query;
+        if (params.kind === "friend" && friendship === undefined) return refusal(status, CHANGED.failure);
+        const shown = friendship === UNREAD_NAME ? undefined : friendship;
+        const ended = await graph.end(session.did, params.actor as Did, params.kind, shown);
         return ended.ok ? { state: "none" as const, ...waitingOf(ended.value) } : refusal(status, ended.failure);
       },
     )

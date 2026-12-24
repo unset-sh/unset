@@ -27,6 +27,7 @@ vi.mock("$app/paths", () => ({
 
 const event = (fields: Record<string, string> = { on: "0" }) =>
   ({
+    params: { actor: "a" },
     locals: { member: { token: "t" }, deadline: AbortSignal.timeout(5000) },
     cookies: {},
     request: new Request("https://unset.test/@a", {
@@ -54,6 +55,23 @@ test("the friendship the page showed goes along when it is ended, and a changed 
   for (const friendship of ["", "x".repeat(136)])
     expect(await actions.friend?.(event({ friendship }))).toMatchObject({ status: 400 });
   expect(relate).not.toHaveBeenCalled();
+});
+
+test.each([
+  ["to take back a request or end a friendship", {}],
+  ["to bring a paused one back", { again: "confirm" }],
+])("an old form %s that names no friendship ends nothing, and says to look again", async (_what, fields) => {
+  expect(await actions.friend?.(event({ on: "0", ...fields }))).toMatchObject({
+    status: 409,
+    data: { kind: "friend", error: expect.stringContaining("nothing was done") as unknown },
+  });
+  expect(relate).not.toHaveBeenCalled();
+  // An unfollow has no name to send.
+  relate.mockResolvedValue({ ok: true, state: "none" });
+  expect(await actions.follow?.(event())).toMatchObject({ kind: "follow", state: "none" });
+  // A page that could not read the name says so.
+  expect(await actions.friend?.(event({ friendship: "unread" }))).toMatchObject({ kind: "friend", state: "none" });
+  expect(relate).toHaveBeenLastCalledWith("t", expect.any(String), "friend", false, expect.anything(), "unread");
 });
 
 test("asking the same person to be friends too often says how long to wait", async () => {

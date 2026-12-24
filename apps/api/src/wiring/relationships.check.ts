@@ -80,8 +80,15 @@ async function pair(portable = false, send = keptLoopbackFetch) {
     one,
     two,
     portably: () => copy(0, true),
-    set: (me: Did, what: "follow" | "friend" | "block", yes = true, api = one) =>
-      api.send(me, yes ? "PUT" : "DELETE", `/users/${other(me)}/${what}`),
+    set: async (me: Did, what: "follow" | "friend" | "block", yes = true, api = one) => {
+      const at = `/users/${other(me)}`;
+      if (yes || what !== "friend") return api.send(me, yes ? "PUT" : "DELETE", `${at}/${what}`);
+      // As its page does: by the name it shows.
+      const { friendship = "unread" } = (await api.send(me, "GET", `${at}/relationship`)).body as {
+        friendship?: string;
+      };
+      return api.send(me, "DELETE", `${at}/friend?friendship=${encodeURIComponent(friendship)}`);
+    },
     answer: (me: Did, approve: boolean, api = one) =>
       api.send(me, "POST", "/me/inbox/answers", {
         did: other(me),

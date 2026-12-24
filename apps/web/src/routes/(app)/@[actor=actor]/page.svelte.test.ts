@@ -55,6 +55,13 @@ test("a block the member's data server has not heard of says that it holds on un
   );
 });
 
+test("a friend request just made can be taken back though the relationship read does not name it yet", () => {
+  const form = { kind: "friend", state: "pending", actor: "ada.example.com" };
+  render(Page, { props: { data, form } as unknown as Props });
+  const cancel = screen.getByRole("button", { name: "Friend request sent. Cancel it" }).closest("form");
+  expect(Object.fromEntries(new FormData(cancel as HTMLFormElement))).toEqual({ did: DID, friendship: "unread" });
+});
+
 test("a follow just made shows as Following though the relationship read has not caught up", () => {
   const followed = render(Page, {
     props: { data, form: { kind: "follow", state: "accepted", actor: "ada.example.com" } } as unknown as Props,

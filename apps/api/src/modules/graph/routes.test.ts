@@ -83,13 +83,20 @@ describe("graph routes", () => {
     const app = internalApi(testDeps({ sessions: signedIn, authorizer: allowed, graph }));
     const late = await app.handle(send("DELETE", `/users/${OTHER}/friend?friendship=3lzy2ji4nxx2k`));
     expect([late.status, ((await late.json()) as { code: string }).code]).toEqual([409, "friendship_changed"]);
-    await app.handle(send("DELETE", `/users/${OTHER}/friend`));
+    // One that names none does not say what it means. A page that shows one without its name says that, and an unfollow
+    // needs no name.
+    const none = await app.handle(send("DELETE", `/users/${OTHER}/friend`));
+    expect([none.status, ((await none.json()) as { code: string }).code]).toEqual([409, "friendship_changed"]);
+    expect(ended).toHaveLength(1);
+    await app.handle(send("DELETE", `/users/${OTHER}/friend?friendship=unread`));
+    await app.handle(send("DELETE", `/users/${OTHER}/follow`));
     expect(ended).toEqual([
       [ME, OTHER, "friend", "3lzy2ji4nxx2k"],
       [ME, OTHER, "friend", undefined],
+      [ME, OTHER, "follow", undefined],
     ]);
     expect((await app.handle(send("DELETE", `/users/${OTHER}/friend?friendship=`))).status).toBe(422);
-    expect(ended).toHaveLength(2);
+    expect(ended).toHaveLength(3);
   });
 
   test("the inbox marks an asker who is a new member", async () => {

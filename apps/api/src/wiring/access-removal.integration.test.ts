@@ -197,14 +197,14 @@ const ENDINGS: readonly Ending[] = [
       await api.graph.reconcile(OWNER);
       await befriend(api);
     },
-    end: (api) => api.send(OWNER, "DELETE", `/users/${READER}/friend`),
+    end: (api) => api.send(OWNER, "DELETE", `/users/${READER}/friend?friendship=unread`),
   },
   {
     name: "a friendship the reader ends",
     audience: "friends",
     actor: READER,
     letIn: (api) => befriend(api),
-    end: (api) => api.send(READER, "DELETE", `/users/${OWNER}/friend`),
+    end: (api) => api.send(READER, "DELETE", `/users/${OWNER}/friend?friendship=unread`),
   },
   {
     name: "a block by the owner",
