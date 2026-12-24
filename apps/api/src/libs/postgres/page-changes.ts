@@ -118,8 +118,8 @@ export function createPageChanges(pool: Pool) {
         });
     },
     /**
-     * Queues a member's page, unless it is queued: nobody can say what it is now. Signed in or not, since the page is
-     * public and is read without them.
+     * `enqueue` for a member alone: nobody can say what their page or a card of it is now. Signed in or not, since the
+     * page is public and is read without them. A look that is under way may have been too early, so it is not the last.
      */
     doubt: async (did: Did): Promise<void> => {
       await db.execute(sql`
@@ -127,7 +127,7 @@ export function createPageChanges(pool: Pool) {
         SELECT did FROM app.member m
          WHERE did = ${did} AND NOT EXISTS (SELECT 1 FROM app.erased_member e WHERE e.did = m.did)
            AND NOT EXISTS (SELECT 1 FROM app.erasure_pending e WHERE e.did = m.did)
-        ON CONFLICT (did) DO NOTHING`);
+        ON CONFLICT (did) DO UPDATE SET due_at = now(), version = pg_catalog.gen_random_uuid()`);
     },
     /**
      * Queues the pages whose changes nothing else would find. `compared`: the index is compared with every PDS each day

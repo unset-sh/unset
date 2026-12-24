@@ -31,7 +31,7 @@ export const readWithoutGrant = (store: PageStore, { fetch, pdsOf }: PublicRepos
     const pds = await pdsOf(did).catch(() => null);
     if (pds === null) return loaded;
     const read = await readPublicRecord(fetch, pds, did, PAGE_COLLECTION, MAIN_PAGE);
-    if (read.ok) return { ok: true, value: read.value };
+    if (read.ok) return { ok: true, value: read.value, cid: read.cid ?? null };
     return read.reason === "not_found" ? { ok: true, value: null } : loaded;
   },
 });

@@ -217,9 +217,11 @@ function answer(
     state.started.push({ handle: body.handle ?? "", nonce: body.nonce ?? "" });
     return json(200, { url: AUTHORIZE });
   }
-  if (method === "POST" && path === "/reports") return json(201, { reported: true });
+  if (method === "POST" && path === "/reports")
+    return body.reason === "other" ? problem(502, "failed") : json(201, { reported: true });
   if (method === "POST" && path === "/visitor-reports") {
     if (body.subject === OTHER && body.reason === "other") return problem(503, "reports_unavailable");
+    if (body.subject === OTHER && body.reason === "harassment") return problem(502, "failed");
     return json(201, { reported: true });
   }
   if (method === "POST" && path === "/auth/sign-up/atproto") {
@@ -3449,6 +3451,20 @@ describe("chat", () => {
     expect(refused.body).toContain("Send report");
   });
 
+  test("a_refused_report_is_not_offered_again", async () => {
+    state.sessionDid = "did:plc:rrrrrrrrrrrrrrrrrrrrrrrr";
+    const browser = await signedIn();
+    const notTaken = await browser.send(`/@${OTHER}?/report`, {
+      form: new URLSearchParams([
+        ["did", OTHER],
+        ["reason", "other"],
+        ["details", ""],
+      ]),
+    });
+    expect(notTaken.body).toContain("did not accept this report");
+    expect(notTaken.body).not.toContain("Send report");
+  });
+
   test("a_signed_out_visitor_reports_a_page_with_no_script", async () => {
     const visitor = new Browser();
     const at = `/report?subject=${encodeURIComponent(OTHER)}&from=${encodeURIComponent(`/@${OTHER}`)}`;
@@ -3483,6 +3499,9 @@ describe("chat", () => {
     const down = await visitor.call(at, { form: { subject: OTHER, reason: "other", details: "" } });
     expect(down.body).toContain("Send report");
     expect(down.body).toMatch(/role="alert"/);
+    const notTaken = await visitor.call(at, { form: { subject: OTHER, reason: "harassment", details: "" } });
+    expect(notTaken.body).toContain("did not accept this report");
+    expect(notTaken.body).not.toContain("Send report");
   });
 
   test("a_member_reports_a_card_and_its_picture_from_its_menu_with_no_script", async () => {

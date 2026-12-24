@@ -264,6 +264,9 @@ member removes the plugin or their account ends. With it on:
 
 - Each plugin of each author has one personal space, `sh.unset.space.plugin`, whose key is `<name>:<author DID>`. A value
   is a record of `sh.unset.plugin.value` under `k.<key>`; the member's options are under `settings`.
+- Another app the member gave access to can make or open such a space. So the rules of a space are read before each value is
+  stored there ([spaces](protocol/spaces.md#a-spaces-rules-are-read-before-each-write)). In one that others can read
+  nothing is stored, the plugin's write fails, and the member is told. Their values can still be read and deleted.
 - What a plugin may do stays in Postgres alone. Nothing read from a space gives a permission.
 - A write reads the space's fence, asks Postgres whether the plugin still may, and sends the value and the next fence in
   one batch, so a write that a removal or a deletion overtook is refused. Two plugins never share a fence.

@@ -35,14 +35,20 @@ release_complete "$(release_file "$commit")" "$commit" ||
 tree=$(mktemp -d)
 locked=""
 trap 'if [[ -n $locked ]]; then k delete configmap deploy-lock >/dev/null; fi; rm -rf "$tree"' EXIT
-git -C "$root" archive "$commit" deploy packages/lexicons/lexicons | tar -x -C "$tree"
+# tar stops at the archive's end mark. Were nobody to read the padding behind it, git could fail there and stop the run.
+git -C "$root" archive "$commit" deploy packages/lexicons/lexicons | { tar -x -C "$tree" && cat > /dev/null; }
 source=$tree/deploy/environments/k3s-staging
 [[ -d $source ]] || { echo "Nothing was changed: $commit has no K3s environment" >&2; exit 1; }
 
 # The rendered environment: the commit's app/ with this deployment's image digests and ids, and its edge/.
 # It stays in this run's own folder, so another run cannot change what this one applies.
 render() {
-  local outside
+  local outside paused=null
+  # Whether the backups are paused is said here and in no manifest. During a restore they stay so: restore.sh paused them,
+  # and an apply without the field would start one whose field an earlier deployment set. Otherwise nothing is said, so one
+  # that a person paused stays paused, and an earlier commit that says `true` is no conflict
+  # (https://kubernetes.io/docs/reference/using-api/server-side-apply/#field-management).
+  if [[ ${restore_step:-none} != none ]]; then paused=true; fi
   read_kept
   # Whether mail goes to the outside too (secrets.sh, mail/).
   outside=$(k get secret mail-relay --ignore-not-found -o name) || { echo "Could not read whether mail goes out; stopped" >&2; exit 1; }
@@ -68,6 +74,8 @@ render() {
     if [[ -n $(id PG_DATABASE) ]]; then
       echo "  - { name: postgres-client, behavior: merge, literals: [PG_DATABASE=$(id PG_DATABASE)] }"
     fi
+    echo "patches:"
+    echo "  - { target: { kind: CronJob, name: backup-.* }, patch: \"{apiVersion: batch/v1, kind: CronJob, metadata: {name: any}, spec: {suspend: $paused}}\" }"
     echo "images:"
     for name in $release_images; do
       echo "  - { name: unset/$name, newName: localhost:30500/unset/$name, digest: \"$(release_digest "$commit" "$name")\" }"
@@ -121,6 +129,8 @@ stop_other() {
   echo "Stopping the running API: its $what (${live:-unnamed}) differ from this commit's (${next:-unnamed})"
   # In the foreground: it ends once the last pod is gone.
   k delete deployment/api --ignore-not-found --cascade=foreground --wait
+  # The indexer writes the same tables, where one runs beside the API.
+  if [[ $mark == schema ]]; then k delete deployment/indexer --ignore-not-found --cascade=foreground --wait; fi
 }
 # Migrations only go forward, so a commit without the last one of those that the database has had cannot run on it. Each
 # database's is kept under its own name: a next one starts empty.

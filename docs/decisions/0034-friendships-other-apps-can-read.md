@@ -91,12 +91,19 @@ What is found counts for both people in unset at once. The friends list of whoev
 asked for in the same moment and takes a minute or so. Until then the list still lets the other person read through other apps.
 
 **So the longest is about 25 hours**: 24 until the daily look, and up to one more where an earlier visit failed and is waited
-out. That holds while the person whose inbox it is has a working sign-in to unset, both data servers answer, and whoever refused
+out. Word from their data server shortens that wait to a minute, or a little more where many members of one failing data server
+wait. That holds while the person whose inbox it is has a working sign-in to unset, both data servers answer, and whoever refused
 is signed in as well, because the list is changed with their sign-in.
 
 **Without that sign-in there is no limit.** When the other person has signed out of unset, or never used it, unset cannot see the
 refusal, and they stay on the friends list of whoever refused until they sign in again. The app that ends the friendship can
 prevent it: it takes the person off the friends list in the same step. unset puts nobody back whose response it cannot read.
+
+**The same holds for the earlier notice** (`sh.unset.graph.notice`, `friend-ended`), with these records on or off. Found by the
+other person's visit, it ends the friendship for both in unset, and the list of whoever wrote it follows on their own visit.
+Where their sign-in is gone or their data server is away, that stays noted and is done once they are back. A friendship made since
+is another one, and stays. One gap is left: a notice unset had already taken in before it did this (24 December 2026) is not looked
+at again. There, whoever ended it still sees the friend in unset, and ending it there takes them off.
 
 ### How long the records are kept, and who deletes them
 
@@ -124,11 +131,13 @@ in the other person's space.
 To be decided with this record, before the lexicons are published. Each has our recommendation.
 
 1. **Two requests that crossed under the same key.** A response has its request's key, and one person's responses to both
-   requests lie in the same place. Keys are made from the time, so two alike are very unlikely, but another app may choose
-   one. The second response then finds the place taken. An acceptance is not written, so nobody is let in (unset reads the
+   requests lie in the same place. Keys are made from the time, so two alike are very unlikely, but whoever was asked can read the key
+   and choose the same one. The second response then finds the place taken. An acceptance is not written, so nobody is let in (unset reads the
    response that is there with the asker's sign-in, and waits while it cannot); a refusal is
-   written over the other. _Recommendation:_ keep the request's key, and make it a rule that readers compare the address
-   and not only the key, as unset does. A key made from the address would rule it out, but a person looking at the records
+   written over the other, also over a refusal of the first. _Recommendation:_ keep the request's key, and make two rules, as
+   unset does: readers compare the address and not only the key, and a response about the other request of the same key means
+   that it is not known what was said to this one, so nobody is let in by it. Still open is what happens to two who are friends
+   already, where the replaced response had ended it: today they stay friends. A key made from the address would rule it out, but a person looking at the records
    could no longer see which belong together.
 2. **How long a refusal is kept.** The other person may be away for months, and a refusal they never read is a friendship
    that goes on for them. _Recommendation:_ no time limit: it stays until its writer deletes their account. It is one

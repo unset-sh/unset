@@ -101,7 +101,7 @@ tokens, reports and the list of what a repo holds.
 
 The client reads an answer of any size, so it only ever gets a fetch that has already counted the bytes and the depth.
 Its own listing has no bound on pages, so listings stay in `listing.ts`. A file may be larger than 1 MiB; an error in
-place of one may not (`boundFileFetch`). The client never asks twice: `pdsCall` decides that.
+place of one may not (`boundFileFetch`, and `boundMemberFetch` for a member's own session). The client never asks twice: `pdsCall` decides that.
 
 ## Spaces (`libs/atproto/pds/space-client.ts` and `space-reader.ts`)
 
@@ -177,6 +177,27 @@ messages too, before it parses them (`utils/json-depth.ts`), and the text checks
 is deeper. Only the erasure's listings that it reads for the record keys alone take any depth, so such a record is deleted like
 any other. The deliveries and member lists that name the people a member wrote to keep the bound: when one of those
 cannot be read, the erasure deletes none of them and reports that it did not finish.
+
+A picture is the one answer that may be larger: `LARGEST_PICTURE_BYTES` (`packages/server-kit`), 1,500,000 bytes, is the
+most the image worker writes, the lexicons take and any reader accepts, and `PICTURE_READ_BYTES` adds 16 KiB for what a
+server's compression may add on the way. In a member's own session that holds for `com.atproto.space.getBlob` alone,
+both in the guard (`libraryFetch`) and before the client (`boundMemberFetch`); the file itself is held to the exact
+number by `isRecordFile`. An API process reads at most 48 pictures from members' spaces at once, 16 from one server and
+6 of one member's (`modules/image/private-reads.ts`): 73 MB of files on their way, and under 300 MB if every one were
+being copied at the same moment. That is for reading alone: a picture someone else is shown is then screened and sent,
+and is in memory for as long as that takes, without a place. A read waits up to 12 seconds to begin, the look for its
+member's server included, and has 25 seconds in all; then it is unavailable.
+
+One server that does not answer holds 16 places and leaves 32. Three of them together can still hold all 48, and then
+the private pictures of everyone else wait too, up to those 12 seconds, and may be unavailable until the slow reads end:
+a try has 10 seconds. A server is the host the member's grant is for, as that is where the read goes, also while their
+DID document names another. It is asked for again as the read begins, and a read whose member moved meanwhile gives its
+places back and waits once more, for the new one, within the same 12 seconds. So whoever runs three hosts, with three
+members on each, can do that on purpose. It delays private pictures alone; a page, its words and public pictures do not
+use these places. A healthy server is not held up by its 16: measured on one computer with pictures of 300 kB, 100
+members who open six pictures each at the same moment had all 600, half of them within 6 seconds and nearly all within
+11, from a server that takes 100 ms for each of a read's three calls. With 12 places 120 of the 600 were unavailable;
+with 24, two dead servers would hold everything.
 
 A listing takes many answers, so `listing.ts` bounds their sum: 10,000 entries and about 16 MiB once parsed. A page too
 large for one answer is asked for again with 10 entries, then with 1. A listing that passes a bound is unavailable,
@@ -426,6 +447,10 @@ nobody in after a sign-out, which clears the nonce, and none replaces the accoun
 nothing about its browser signs nobody in and ends nothing; `auth.browser_unnamed` in the log then tells that a route of
 web's forgot. Every read of a session for a caller goes through this (`readSession`, `asCaller`).
 
+**The first use comes within the hour that the sign-in is known here** (`KEPT_S`, the browser's row in
+`auth.verification`). Later nobody can say what else the browser did under the same nonce, so the session is refused as
+one for another browser is, and the hourly session pass deletes those that nobody brought.
+
 Two first visits at once are given two nonces, and the browser keeps the one that lands last. Web takes a form only with
 that one, but a sign-in started with the first may be on its way. Its session ends at its first use. So do those of the
 nonce the browser has by then, also when one of them signs in again or reconnects: their cookie has just been replaced.
@@ -447,13 +472,12 @@ end. What a process that dies leaves behind:
 | It dies                    | The member's other browsers | What is left over                                                                       |
 | -------------------------- | --------------------------- | --------------------------------------------------------------------------------------- |
 | before step 7              | work on the old set         | the new set at the server, whose tokens nobody has                                      |
-| between steps 7 and 8      | work on the old set         | the same, and a session whose token no browser got: seven days, see below               |
+| between steps 7 and 8      | work on the old set         | the same, and a session whose token no browser got: up to two hours, see below          |
 | between step 8 and the end | work on the new set         | the old set, alive at the server until the hourly cleanup ends it (`grant.endReplaced`) |
 
-A session left over so lists as a sign-in and counts as a browser still signed in, until it ends seven days later. Its
-`arrived` stays false, so a shorter time for sessions no browser has used could tell it from the others; no pass does that
-yet. A last sign-out meanwhile therefore leaves the member's grant in place; the first hourly pass after the session's end deletes the
-session and ends the grant.
+A session left over so lists as a sign-in and counts as a browser still signed in, until the first hourly pass after its
+hour deletes it (`arrived` is still false) and ends the grant if no other browser is signed in. A last sign-out
+meanwhile therefore leaves the member's grant in place until then.
 
 A failure whose outcome nobody knows, such as a lost answer to the write of step 8, ends neither set: the row in
 `app.replaced_grant` exists exactly when the new one is stored. The cleanup asks a server that is away again every hour,
@@ -496,6 +520,10 @@ renewals out too and uses no connection while a member's server answers. Inside 
 takes its turn once however often the library asks. An `exclusive` scope's lease is renewed for up to five minutes. An account's
 deletion holds an `exclusive` scope too, until its user is gone (`libs/auth/accounts.ts`), and stops before its next step
 when `lost` says the turn went ([decision 0026](../../../docs/decisions/0026-long-work-holds-a-lease.md)).
+
+A process that is killed keeps the account's turn for at most 15 seconds, the length of a lease, as nobody renews it.
+Whoever needs the turn meanwhile waits 10 seconds and then hears "try again" (503), which a page shows with a link to
+do so; the next try gets it.
 
 **The reads of one view of a page take one turn** (`atproto/oauth/view-session.ts`, `atproto/pds/view-reads.ts`): the one
 their session is restored under. Each read then uses the credentials that turn brought, once it has asked Postgres that
@@ -594,8 +622,9 @@ stop allows. If Postgres is away for longer than the table allows, the member si
 
 A sign-out ends its browser's session first. It then ends the grant if no other browser of the account is signed in. If
 it cannot take the lock, count the sessions or end the grant, the member is signed out all the same, and the hourly
-session sweep ends the grant. The sweep takes up to 50 grants a run that no live session names and that were stored more
-than an hour ago, and goes on where the last run stopped.
+session sweep ends the grant. The sweep takes up to 50 grants a run that no live session names: first those whose last
+session it deleted in that run, then those stored more than an hour ago, the longest untried first. Ten of the 50 are
+kept for these, however many sessions ended.
 
 What a sign-in beside the deletion of its account does is under [Account erasure](domains.md#account-erasure).
 
@@ -731,7 +760,8 @@ flowchart TD
   it is tried a day later, then twice as long each time up to 32 days, and is no longer in `pagesStuck` and
   `pagesOldestS`. It never logs `page.stuck`; `page.pictures_public` says how many pictures stay and why, and
   `page.sync_failed` for how long. A save or anything
-  else that asks for the page has it tried at once. The member's pictures page says which picture is still public.
+  else that asks for the page has it tried at once. The member's pictures page says which picture is still public, except
+  one unset cannot read, which it does not list; a picture that no try can move is logged with the reason `stays`.
 - **A member with no session** has nothing done with their grant. Their page's level is read in public, and when nothing
   private is left to do the row goes. A change to fewer people or a publication that is owed waits for their next sign-in,
   logged as `page.sync_waits`. The try notes that in `sign_in_awaited`, and only then are `pagesStuck` and `pagesOldestS`
@@ -765,7 +795,7 @@ flowchart TD
 - **What the index cannot vouch for is looked at once a day** (03:30 UTC) and at each start: a page the index does not
   have, one whose host does not serve the account, and one whose level its own record has not confirmed, which Postgres
   keeps closed to others until it was read. A change to any other page is found by the comparison of the index with each
-  PDS, once a day and whenever Tap was away (`wiring/index-comparison.ts`). When that cannot read a member's
+  PDS, once a day and after Tap's channel opened (`wiring/index-comparison.ts`). When that cannot read a member's
   repo, or finds it at an earlier revision than the page the index has, it queues their page here. An API that reads no Tap has no
   comparison and looks at every signed-in member's page. The same run logs `authz.levels`; its `unindexed` is how many
   members' pages the index does not have.
@@ -863,7 +893,9 @@ is kept out by a row, `modules/graph/removals.ts` finishes it, and `libs/postgre
   id is taken only when it is 1 to 128 printable ASCII characters (`idOf` in `modules/graph/types.ts`), and a date later
   than now, or none, becomes now in the member's own record (`datedBy`).
 - Ending a friendship or a request also ends every approval of the two that is still in the member's journal, under
-  whichever id (`endEvery` in `modules/graph/friendships.ts`).
+  whichever id (`endEvery` in `modules/graph/friendships.ts`). Where only the name is known, because the member's own record
+  is gone or could not be read in two seconds (`named`), it ends that friendship alone, and an approval of a newer request
+  goes on. Such a name never takes the place of an ending that is not finished yet.
 - One ending that throws holds up no other of the same visit.
 - Asking again for an unfollow whose own record is gone keeps the record named before, so the other member's list is still
   seen to. A block or unfollow asked for again also keeps that the other person is still to be told (`TO_TELL` in
@@ -1114,11 +1146,23 @@ Two more parts are off by default.
 - It writes as role `indexer` over a pool of its own, so the login that answers requests still cannot change the index.
   Each copy of the API uses two of that role's sixteen connections, and a third to read.
 - Where it reads, the health answer gains what the indexer process has in its own: `indexReader` (1 for the copy that reads), `indexSilentS`, for how many seconds Tap has not
-  answered it, `indexFailing`, how many events could not be stored, and `indexWaiting`, how many Tap still holds. None makes the API unready: it serves what the
+  answered it, `indexFailing`, how many events could not be stored, `indexWaiting`, how many Tap still holds, and `indexBehindS`, for how many seconds those have not become fewer (`wiring/index-backlog.ts`). None makes the API unready: it serves what the
   index has.
 - A job, `index-compare`, compares the index with members' PDSes (`wiring/index-comparison.ts`), as Tap never reports
   some deletes and cannot know what it lost while it was away. Everyone is compared at start and daily at
-  05:00 UTC, and where the API reads, also when it begins to and once Tap was silent for a minute. Every ten seconds it
+  05:00 UTC, and where the API reads, also after each time Tap's channel opened, however short it was away: Tap restarted
+  before it saved its first cursor never sends what was written meanwhile. Such a pass begins at once, but no sooner than 15 minutes after the last
+  pass ended, nor sooner than that one took, so these fill no more than half the time. One that has to wait is noted
+  in `appview.comparison_pass` and not forgotten, and any number of openings give one pass. So a deletion Tap lost when it went away a second time
+  can stay visible for that wait and the pass itself. `index.pass_done` says how long a pass took (`ms`) and how many
+  records were put right meanwhile (`count`). A pass ends once its last account was read; one whose server was still
+  busy with another account, or that another copy of the API was reading, can come after that.
+- What a pass costs: of a member at least 11 requests to the PDS (two for the revision, one for each of the nine public types, and
+  one more for each further 100 records) and three lookups of the DID that no cache answers, at plc.directory for a
+  `did:plc`. That is 11,000 requests and 3,000 lookups for 1,000 members, and 110,000 and 30,000 for 10,000. Estimated, not
+  measured: about 3 minutes for 1,000 and 27 minutes for 10,000, with two accounts at a time, 21 ms for the requests of
+  a small account at a PDS nearby and 100 ms for each lookup.
+- The job goes on between passes. Every ten seconds it
   takes 20 of the accounts due in `appview.comparison_due`, whichever process reads. One whose PDS does not answer is due again
   after a minute, then after twice as long each time, up to six hours. It removes and corrects rows no
   newer than what it read, and adds none. When the PDS has a record the index should have, Tap is told to read that repo
@@ -1152,31 +1196,17 @@ Two more parts are off by default.
   long. Each statement has a limit, the transaction as a whole has none of its own. Watch `index.store_failed` with
   SQLSTATE 55P03 or 57014, and how long transactions of the role `indexer` last.
 - **A repo put back for real.** Its PDS then shows and opens nothing here: what waits stays unseen, and a page stays as closed as
-  it was. The member's next write ends that. Its revision comes from the clock, so it is later than all that is known, and
-  the comparison after it takes the repo as it is. An operator can end it sooner for one account, as `migrator`, once
-  whoever runs that PDS has said that the repo was put back. `<rev>` is what `com.atproto.sync.getLatestCommit` answers:
-
-  ```sql
-  BEGIN;
-  SELECT appview.hold_records('<did>');
-  UPDATE appview.deletion SET rev = '<rev>' WHERE did = '<did>' AND rev > '<rev>';
-  UPDATE appview.record SET rev = '<rev>' WHERE did = '<did>' AND rev > '<rev>';
-  INSERT INTO appview.comparison_due (did, due_at) VALUES ('<did>', now())
-    ON CONFLICT (did) DO UPDATE SET due_at = now(), attempts = 0, version = pg_catalog.gen_random_uuid();
-  COMMIT;
-  ```
-
-  Without `PG_INDEXER_PASSWORD` that shows what waits and corrects nothing else. An old write Tap still holds from after `<rev>` is no longer
-  known to be old.
+  it was. After the member's next write the comparison takes the repo as it is, and what was closed or deleted here stays
+  hidden until its member chooses ([how](domains.md#a-repo-put-back-to-an-earlier-state)). Nobody can end it sooner:
+  setting revisions back in the database would make what came back look as if it had been there all along.
 
 - **Work that grows with an account or a backlog.** Choosing 25 of the records that wait goes over all of the account's, and
   choosing who is due over everyone who is. The accounts that wait for their server's turn are kept in memory without a
   limit. An account too large to list costs up to 200 requests for lists at each try, before the 25.
 - **The pass over everyone** has no pace but one account of a server at a time, so a server where many members are may refuse
   some of it for asking too often. Those are compared the next day.
-- **A page read from the PDS** says no revision. For a page the index does not have at all, whoever opens it takes the level
-  the PDS has, also from an old copy. The page job asks for the repo's revision first
-  ([permissions](domains.md)), and one that waits to be confirmed is read only from a PDS that is not behind.
+- **A page read from the PDS** is held to the latest revision known of the repo, as a card is. Of an account the index
+  knows nothing of there is none, so whoever opens such a page takes the level the PDS has, also from an old copy.
 
 ## Chat media bucket (`libs/media-bucket`)
 

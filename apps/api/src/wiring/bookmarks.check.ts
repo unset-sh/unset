@@ -6,13 +6,13 @@ import { describe, expect, test } from "bun:test";
 import { agentOf, identity, newAccount, pdsCall } from "../libs/atproto/accounts.check.ts";
 import type { PdsCall } from "../libs/atproto/pds/repo-record.ts";
 import { memberClient } from "../libs/atproto/pds/repo-client.ts";
-import { createPrivateRecords, newRecordKey } from "../libs/atproto/pds/space-repo.ts";
+import { createFencedRecords, createPrivateRecords, newRecordKey } from "../libs/atproto/pds/space-repo.ts";
 import { createSpaceReader } from "../libs/atproto/space-reader.ts";
 import { COMMUNITY_BOOKMARK, createBookmarks } from "../modules/bookmarks/service.ts";
 import { parseTarget, type Target } from "../modules/bookmarks/targets.ts";
 import type { Did } from "../shared/identity/index.ts";
 
-const own = createPrivateRecords(pdsCall);
+const own = createFencedRecords(pdsCall);
 const member = async (): Promise<Did> => (await newAccount()).did;
 
 function target(uri: string): Target {
@@ -26,6 +26,11 @@ const FRIENDS_CARD = target(`at:space/${OWNER}/sh.unset.space.friends/self/${OWN
 const LINK = target("https://example.com/a?b=c#d");
 
 type Ports = Parameters<typeof createBookmarks>[0];
+/** `createFencedRecords`, whose saves end no fence. */
+const unfenced = (calls: PdsCall): Ports["own"] => ({
+  ...createFencedRecords(calls),
+  put: createPrivateRecords(calls).put,
+});
 /** One member's writes one after another, as the bookmark lock has them in every process. */
 function oneByOne(): Ports["serialize"] {
   let last: Promise<unknown> = Promise.resolve();
@@ -74,15 +79,16 @@ test("a bookmark is in the member's private space: not in their public repositor
   expect(read.ok ? "read" : read.reason).toMatch(/^(forbidden|not_found)$/);
 }, 60_000);
 
-describe("a save whose write is still on its way when it is sent again", () => {
-  /** The PDS adapter whose first write is answered as lost, and reaches the PDS only when `land` is called. */
-  function losingTheFirst() {
+describe("a write that is still on its way when a later one is made", () => {
+  /** An API process whose first write is answered as lost, and reaches the PDS only when `land` is called. */
+  function losingTheFirst(records: (calls: PdsCall) => Ports["own"] = createFencedRecords) {
     let held: (() => Promise<Response>) | undefined;
     let lost = false;
     const calls = (async (_context, did, op) => {
       const real = agentOf(did);
       const fetchHandler = async (path: `/${string}`, init: RequestInit) => {
-        if (lost || !path.startsWith("/xrpc/com.atproto.space.putRecord")) return real.fetchHandler(path, init);
+        if (lost || !/^\/xrpc\/com\.atproto\.space\.(applyWrites|putRecord)/.test(path))
+          return real.fetchHandler(path, init);
         lost = true;
         held = () => real.fetchHandler(path, init);
         throw new Error("no answer");
@@ -95,30 +101,53 @@ describe("a save whose write is still on its way when it is sent again", () => {
       }
     }) as PdsCall;
     return {
-      own: createPrivateRecords(calls),
-      land: async () => {
-        const response = await held?.();
-        expect(response?.status).toBe(200);
-      },
+      own: records(calls),
+      land: async () => (await held?.())?.status,
     };
   }
 
   test.each([
-    ["is one record under the key both carry", newRecordKey(), 1],
-    ["would be two without it", undefined, 2],
-  ])(
-    "%s",
-    async (_what, key, kept) => {
+    ["is one record under the key both carry", newRecordKey(), createFencedRecords, 400, 1],
+    ["is one record under two keys as well", undefined, createFencedRecords, 400, 1],
+    ["would be two then without the fence", undefined, unfenced, 200, 2],
+  ] as const)(
+    "a save sent again %s",
+    async (_what, key, keeping, status, kept) => {
       const me = await member();
-      const { own: losing, land } = losingTheFirst();
+      const { own: losing, land } = losingTheFirst(keeping);
       const bookmarks = bookmarksWith({ own: losing });
       expect((await bookmarks.save(me, CARD, key)).ok).toBe(false);
       expect((await bookmarks.save(me, CARD, key)).ok).toBe(true);
-      await land();
+      expect(await land()).toBe(status);
       expect(await records(me)).toHaveLength(kept);
     },
     60_000,
   );
+
+  test("a removal of a process that lost its turn leaves what another saved since", async () => {
+    const me = await member();
+    const [key, there] = [newRecordKey(), bookmarksWith()];
+    const saved = await there.save(me, CARD, key);
+    if (!saved.ok) throw new Error(saved.failure);
+    const { own: losing, land } = losingTheFirst();
+    expect((await bookmarksWith({ own: losing }).unsave(me, saved.value.records)).ok).toBe(false);
+    expect((await there.unsave(me, saved.value.records)).ok).toBe(true);
+    expect((await there.save(me, CARD, key)).ok).toBe(true);
+    expect(await land()).toBe(400);
+    expect((await records(me)).map(({ rkey }) => rkey)).toEqual([key]);
+  }, 60_000);
+
+  test("a save of a process that lost its turn brings back nothing that another removed", async () => {
+    const me = await member();
+    const [key, there] = [newRecordKey(), bookmarksWith()];
+    const { own: losing, land } = losingTheFirst();
+    const saved = await there.save(me, CARD, key);
+    if (!saved.ok) throw new Error(saved.failure);
+    expect((await bookmarksWith({ own: losing }).save(me, LINK)).ok).toBe(false);
+    expect((await there.unsave(me, saved.value.records)).ok).toBe(true);
+    expect(await land()).toBe(400);
+    expect(await records(me)).toEqual([]);
+  }, 60_000);
 });
 
 describe("two saves of one target at the same moment", () => {

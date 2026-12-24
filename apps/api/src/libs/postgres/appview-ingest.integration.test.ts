@@ -112,6 +112,32 @@ describe("the index", () => {
     expect(await held()).toEqual([{ cid: "bafyother", unconfirmed: true }]);
   });
 
+  test("a version is there from the revision it came with, and what nobody confirmed was not there before", async () => {
+    const store = await createIndexWriter(db.indexer).takeTurn(async () => true);
+    const KEPT = "did:plc:nnnnnnnnnnnnnnnnnnnnnnnn";
+    const [first, second, deleted, third, fourth] = [
+      "3n3ntgxp46p2a",
+      "3n3ntgxp46p2b",
+      "3n3ntgxp46p2c",
+      "3n3ntgxp46p2d",
+      "3n3ntgxp46p2e",
+    ] as const;
+    const held = async (rev: string, write: object, reread = false) => {
+      await store.apply({ ...card(rev, ""), did: KEPT, reread, write } as TapEvent);
+      return (await db.owner`SELECT rev, since_rev, seen_live AS live FROM appview.record WHERE did = ${KEPT}`) as unknown[];
+    };
+    const is = (cid: string) => ({ action: "update", cid, value: {} });
+    expect(await held(first, is(CID))).toEqual([{ rev: first, since_rev: first, live: true }]);
+    // Read with the whole repo at a later revision, it is what was there all along.
+    expect(await held(second, is(CID), true)).toEqual([{ rev: second, since_rev: first, live: true }]);
+    expect(await held(deleted, { action: "delete" })).toEqual([]);
+    expect(await held(second, is(CID))).toEqual([{ rev: second, since_rev: null, live: false }]);
+    expect(await held(third, is(CID), true)).toEqual([{ rev: third, since_rev: third, live: false }]);
+    expect(await held(fourth, is("bafyother"), true)).toEqual([{ rev: fourth, since_rev: fourth, live: false }]);
+    // What was in doubt is in the queue the other tests here count.
+    await db.owner`DELETE FROM appview.page_change WHERE did = ${KEPT}`;
+  });
+
   test("a card of an account its host deleted is not shown when Tap repeats it", async () => {
     const CLOSED = "did:plc:kkkkkkkkkkkkkkkkkkkkkkkk";
     const store = await createIndexWriter(db.indexer).takeTurn(async () => true);
@@ -270,6 +296,16 @@ describe("the index", () => {
     expect(await queued()).toBe(0);
     await store.apply(page("3n3ntgxp46p2g", {}, "delete"));
     expect(await queued()).toBe(1);
+    // One that names no level is public, and one that names null is its owner's alone.
+    await store.apply(page("3n3ntgxp46p2h", {}));
+    expect(await queued()).toBe(1);
+    await store.apply(page("3n3ntgxp46p2i", { visibility: null }));
+    expect(await queued()).toBe(1);
+    await store.apply(page("3n3ntgxp46p2j", {}));
+    expect(await queued()).toBe(1);
+    // Both are public, but the member's other cards wait for a page that says so.
+    await store.apply(page("3n3ntgxp46p2k", { visibility: "public" }));
+    expect(await queued()).toBe(1);
   });
 
   test("backend reads the index and cannot add to or change it, only delete an erased member's rows", async () => {
@@ -301,6 +337,8 @@ describe("the index", () => {
     await createIndexWriter(db.indexer).takeTurn(async () => true);
     expect(await handle(raw, first, (event) => logs.push(event))).toBeNull();
     expect(logs).toEqual(["store_failed"]);
+    // A card read with the whole repo has the page job look at its page.
+    expect(await db.owner`DELETE FROM appview.page_change RETURNING did`).toEqual([{ did: DID }]);
   });
 
   test("text Postgres cannot hold is told apart before it is stored: the old copy goes, a page's level applies", async () => {
@@ -561,27 +599,6 @@ describe("the index compared with a member's PDS", () => {
       await db.owner`UPDATE appview.record SET value = ${page("public")} WHERE did = ${OWNER} AND rkey = 'self'`;
       await compare(OWNER, READ, CARDS_AND_PAGE, [edited, self("only-me")]);
       expect((await held()).self).toEqual({ rev: READ, value: page("only-me") });
-    });
-
-    test("is taken as it is once an operator says so (docs/libs.md)", async () => {
-      await apply(at("sh.unset.actor.page", "self", NEWER, page("only-me")));
-      await deletedAt(NEWER);
-      await apply(at("sh.unset.card", KEYS.same, BETWEEN, text("same")));
-      await aDayOn();
-      const now = [listed("sh.unset.card", KEYS.same, text("same")), self("public")];
-      await db.owner.begin(async (tx) => {
-        await tx`SELECT appview.hold_records(${OWNER})`;
-        await tx`UPDATE appview.deletion SET rev = ${READ} WHERE did = ${OWNER} AND rev > ${READ}`;
-        await tx`UPDATE appview.record SET rev = ${READ} WHERE did = ${OWNER} AND rev > ${READ}`;
-        await tx`INSERT INTO appview.comparison_due (did, due_at) VALUES (${OWNER}, now())
-          ON CONFLICT (did) DO UPDATE SET due_at = now(), attempts = 0, version = pg_catalog.gen_random_uuid()`;
-      });
-      await settled(READ, CARDS_AND_PAGE, now);
-      expect(await rows()).toEqual([
-        { rkey: KEYS.same, rev: READ, unconfirmed: false },
-        { rkey: "self", rev: READ, unconfirmed: false },
-      ]);
-      expect((await held()).self?.value).toEqual(page("public"));
     });
   });
 

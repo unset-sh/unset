@@ -1,10 +1,12 @@
 // Compares the index with members' own PDSes: Tap never reports some deletes (indigo #1561), and what it lost while it
-// was away it does not know. Everyone is compared once a day, at start and after Tap was away; one account once whoever
-// reads Tap, this process or another, has noted it in Postgres: Tap read its repo again, sent a record of it that may be
-// deleted since, or sent an event that could not be stored. A PDS that does not answer leaves the rows as they are
-// until the next time, and the page job asks about the member's page.
+// was away it does not know. Everyone is compared once a day, at start and after Tap's channel opened, with a wait
+// before the last of these (libs/postgres/comparison-pass.ts); one account once whoever reads Tap, this process or
+// another, has noted it in Postgres: Tap read its repo again, sent a record of it that may be deleted since, or sent an
+// event that could not be stored. A PDS that does not answer leaves the rows as they are until the next time, and the
+// page job asks about the member's page.
 import type { IndexWriter } from "../libs/postgres/appview-ingest.ts";
 import type { ComparisonDue } from "../libs/postgres/comparison-due.ts";
+import type { ComparisonPass } from "../libs/postgres/comparison-pass.ts";
 import type { LeftRepos } from "../libs/postgres/left-repos.ts";
 import type { PublicRepos } from "../libs/atproto/pds/page-store.ts";
 import { PUBLIC_RECORDS } from "../libs/tap/public-records.ts";
@@ -26,6 +28,8 @@ import type { JobsWiring } from "./jobs.ts";
 
 /** The run that has everyone compared. */
 const EVERYONE = "everyone";
+/** Begins the id of the run that notes a pass is over. It comes behind the pass's last account in the queue. */
+const END = "end ";
 /** Accounts of a run over everyone read at once. */
 const PAGE = 100;
 /** How long noting the last account asked for may take. */
@@ -40,6 +44,7 @@ type ComparisonDeps = {
     "accounts" | "reached" | "reach" | "collectionsOf" | "missing" | "compare" | "pageAfter"
   >;
   readonly due: ComparisonDue;
+  readonly passes: ComparisonPass;
   readonly left: Pick<LeftRepos, "readAgain">;
   readonly publicRepos: PublicRepos;
   /** Whether the account is of a member of ours, all of whose public records the index should have. */
@@ -49,7 +54,7 @@ type ComparisonDeps = {
 };
 
 export function createIndexComparison(deps: ComparisonDeps) {
-  const { log, writer, due, left, publicRepos, isOurs, doubt } = deps;
+  const { log, writer, due, passes, left, publicRepos, isOurs, doubt } = deps;
   /** Whether the index has the account's page as its PDS does now, or has nothing of it at all. */
   async function compared(did: Did, signal: AbortSignal): Promise<boolean> {
     const limit = { signal, until: performance.now() + RUN_MS };
@@ -81,6 +86,8 @@ export function createIndexComparison(deps: ComparisonDeps) {
     }
     const { removed, corrected } = await writer.compare(did, repo.rev, collections, repo.records, limit, version);
     if (removed + corrected > 0) log.info("index.corrected", { count: removed + corrected });
+    const count = removed + corrected + missing;
+    if (count > 0) await passes.putRight(count, limit);
     await due.settle(did, version, limit);
     return !(await writer.pageAfter(did, repo.rev, limit));
   }
@@ -124,12 +131,37 @@ export function wireIndexComparison(
   async function passOver(signal: AbortSignal): Promise<void> {
     const limit = { signal, until: performance.now() + RUN_MS };
     const reached = await deps.writer.reached(limit);
+    const name = await deps.passes.begin(reached !== undefined, limit);
     await askFor(reached ?? "", undefined, limit);
     if (reached !== undefined) await askFor("", reached, limit);
     await deps.writer.reach(undefined, limit);
+    await started?.enqueue(`${END}${name}`);
+  }
+  /** Has the pass that is wanted begun once it may, whichever copy of the API looks first. */
+  async function askIfWanted(limit: Limit): Promise<void> {
+    if (await deps.passes.mayBegin(limit)) await started?.enqueue(EVERYONE);
+  }
+  /** The accounts this copy of the API is reading. */
+  const reading = new Set<Promise<unknown>>();
+  async function read(did: Did, signal: AbortSignal): Promise<void> {
+    const work = inTurn(did, signal, () => compare(did, signal));
+    reading.add(work);
+    try {
+      await work;
+    } finally {
+      reading.delete(work);
+    }
+  }
+  async function noteEnd(name: string, limit: Limit): Promise<void> {
+    // The pass's last ones were taken before this and may not be done.
+    await Promise.allSettled(reading);
+    const done = await deps.passes.end(name, limit);
+    if (done !== undefined) deps.log.info("index.pass_done", done);
   }
   async function askForDue(signal: AbortSignal): Promise<void> {
-    for (const did of await deps.due.claim(LOOK, { signal, until: performance.now() + RUN_MS })) {
+    const limit = { signal, until: performance.now() + RUN_MS };
+    await askIfWanted(limit);
+    for (const did of await deps.due.claim(LOOK, limit)) {
       signal.throwIfAborted();
       await started?.enqueue(did);
     }
@@ -145,16 +177,22 @@ export function wireIndexComparison(
     run: async (id, signal) => {
       signal.throwIfAborted();
       if (id === DUE) return askForDue(signal);
-      if (id !== EVERYONE) {
-        const did = parseDid(id);
-        if (did !== null) await inTurn(did, signal, () => compare(did, signal));
-        return;
-      }
-      await passOver(signal);
+      if (id === EVERYONE) return passOver(signal);
+      if (id.startsWith(END)) return noteEnd(id.slice(END.length), { signal, until: performance.now() + RUN_MS });
+      const did = parseDid(id);
+      if (did !== null) await read(did, signal);
     },
   });
-  // The next daily run finds what the queue did not take.
-  // ast-grep-ignore: no-silent-catch
-  const everyone = () => void started?.enqueue(EVERYONE).catch(() => undefined);
+  /** Everyone is to be compared: at once, or when the wait after the last pass is over. */
+  async function everyone(): Promise<void> {
+    const limit = { signal: new AbortController().signal, until: performance.now() + NOTE_MS };
+    try {
+      await deps.passes.want(limit);
+      await askIfWanted(limit);
+    } catch {
+      // Noted or not, the daily pass comes; once noted, the next look finds it.
+      deps.log.warn("index.compare_failed", { reason: "pass_unasked" });
+    }
+  }
   return { everyone };
 }

@@ -39,7 +39,7 @@ export function createCardRepo(pdsCall: PdsCall): CardRepo {
         rkey: MAIN_PAGE,
       });
       if (result.kind !== "ok") return { ok: false, failure: failureOf(result) };
-      return { ok: true, value: result.value === null ? null : result.value.value };
+      return { ok: true, value: result.value?.value ?? null, cid: result.value?.cid ?? null };
     },
     async loadCard(did, rkey): Promise<CardLoad> {
       const result = await loadRecord(readCall, context(), did, { collection: CARD_COLLECTION, rkey });

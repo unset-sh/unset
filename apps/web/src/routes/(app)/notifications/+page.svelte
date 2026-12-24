@@ -278,7 +278,7 @@
               >
                 <Icon name="tabler:users-plus" size={20} class="mt-0.5 shrink-0" />
                 <span class="min-w-0">
-                  <span class="block truncate font-medium"
+                  <span class="block font-medium [overflow-wrap:anywhere]"
                     ><span dir="auto">{actorName(request)}</span><OfficialBadge did={request.did} /><NewMemberTag
                       show={request.newMember === true}
                     />
@@ -307,7 +307,7 @@
               >
                 <Icon name={entry.icon} size={20} class="mt-0.5 shrink-0" />
                 <span class="min-w-0">
-                  <span class="block truncate {entry.seen ? '' : 'font-medium'}">{entry.title}</span>
+                  <span class="block [overflow-wrap:anywhere] {entry.seen ? '' : 'font-medium'}">{entry.title}</span>
                   <span class="block text-xs text-muted-foreground">
                     {#if !entry.seen}<span class="text-foreground">Unread</span> ·{/if}
                     <time datetime={entry.sentAt} title={timeText(entry.sentAt)}>{agoText(entry.sentAt, now)}</time>
@@ -394,12 +394,15 @@
 {#snippet detail(entry: NotificationView)}
   {@render back()}
   <h2 id="notification-detail-title" class="flex items-center gap-2 text-xl font-medium">
-    <Icon name={entry.icon} size={20} />{entry.title}
+    <Icon name={entry.icon} size={20} class="shrink-0" /><span class="min-w-0 [overflow-wrap:anywhere]"
+      >{entry.title}</span
+    >
   </h2>
-  <time class="text-sm text-muted-foreground" datetime={entry.sentAt} title={timeText(entry.sentAt)}
-    >{agoText(entry.sentAt, now)}</time
-  >
-  <p class="mt-3 text-sm">{entry.body}</p>
+  <p class="text-sm [overflow-wrap:anywhere] text-muted-foreground">
+    {#if entry.handle !== undefined}@{entry.handle} ·{/if}
+    <time datetime={entry.sentAt} title={timeText(entry.sentAt)}>{agoText(entry.sentAt, now)}</time>
+  </p>
+  <p class="mt-3 text-sm [overflow-wrap:anywhere]">{entry.body}</p>
   <div class="mt-4 flex flex-wrap items-center gap-2">
     {#if entry.plugin !== undefined}
       <Button

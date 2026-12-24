@@ -1,13 +1,19 @@
 // Friendships: asking, answering and ending one, and the journal that finishes each step after a failure part way.
+import { isDeepStrictEqual } from "node:util";
 import type { Did } from "../../shared/identity/index.ts";
+import { within } from "../../utils/within.ts";
 import { PREFERENCES_COLLECTION, PREFERENCES_KEY, readPreferences } from "../../shared/records/preferences.ts";
 import type { Context, Watch } from "./context.ts";
 import type { Ended, Seen } from "./contracts.ts";
 import {
   askedBy,
+  hasKey,
+  isAmong,
   isAsSent,
+  isOthers,
   keyOf,
   mineIn,
+  LOOK_PATIENCE_MS,
   type Ref,
   refOf,
   refTo,
@@ -24,6 +30,9 @@ import {
   friendEndedBy,
   friendStands,
   isAnswered,
+  isEndOf,
+  isEnded,
+  nameOnly,
   madeElsewhere,
   madeSince,
   ofAttempt,
@@ -32,7 +41,9 @@ import {
   nameOf,
   isSeen,
 } from "./ended.ts";
+import { MEANT_PATIENCE_MS } from "./removals.ts";
 import { askElsewhere, isOwnPart } from "./own-part.ts";
+import type { Away } from "./place.ts";
 import {
   ANSWER,
   BLOCK,
@@ -63,8 +74,13 @@ import {
   type Read,
   type State,
   isYesTo,
+  CHANGED,
+  type Changed,
+  type Failure,
 } from "./types.ts";
 
+/** What `me` means by the friendship they were shown (`named`), or that there is nothing to record. */
+type Named = NonNullable<Seen> | "over" | "waits";
 const peerOf = (record: unknown) => {
   const peerRequestId = field(record, "peerRequestId");
   return typeof peerRequestId === "string" ? { peerRequestId } : {};
@@ -72,6 +88,10 @@ const peerOf = (record: unknown) => {
 
 const FRIENDS = "sh.unset.space.friends";
 /** How many friendships of the earlier records one visit carries over, and how many responses it leaves again. */
+/** How many friends missing from the list one visit asks about. */
+const MENDED_AT_ONCE = 10;
+/** How long the look under the member's lock waits. */
+const AGAIN_PATIENCE_MS = 1_000;
 const CARRIED_AT_ONCE = 10;
 const REPEATED_AT_ONCE = 3;
 /** A delivery in the member's journal. */
@@ -83,6 +103,11 @@ const turned = <T>(items: readonly T[]): readonly T[] => {
   const from = items.length === 0 ? 0 : Date.now() % items.length;
   return [...items.slice(from), ...items.slice(0, from)];
 };
+
+/** A friend by `record`, the member's own, who is not on their friends list. */
+export type Missing = { readonly other: Did; readonly record: unknown };
+/** Whether that friendship is `over`, by what both sides left. */
+export type Look = Missing & { readonly over: boolean };
 
 /** That `other` accepted `request`, by their own record; `watching` is from before it was read. */
 export type Acceptance = {
@@ -105,6 +130,7 @@ export function createFriendships({
   reader,
   tell,
   untell,
+  takeOff,
   followers: followersOf,
   ended: endings,
   blocked: hasBlocked,
@@ -184,6 +210,22 @@ export function createFriendships({
   }
 
   /**
+   * Takes delivery `key` to `other` out of the journal, and keeps whose inbox its notice went to. It was the only record of
+   * the notice's key, which is needed to delete it with what unset saved, also where another app left something in the same
+   * inbox (../account/erasure.ts). A yes that is given up may have been sent too, its answer lost. An open private space
+   * takes deletes alone: what would let someone in goes all the same.
+   */
+  async function deliveryOver(me: Did, other: Did, key: string, createdAt: string) {
+    const kept = await own.put(me, DELIVERY, key, {
+      $type: DELIVERY,
+      subject: other,
+      kind: "friend-notice",
+      createdAt,
+    });
+    return kept.ok || kept.failure !== "failed" ? kept : own.remove(me, DELIVERY, key);
+  }
+
+  /**
    * Tells `did` what `job` says of the requests it names, in the records other apps read. `notice` when it names none, or
    * those records are off: then a notice says it. `contradicted`: another response of the member's lies in the place of
    * this yes, or `did` withdrew the request. `unknown`: one of the two cannot be read now. It is looked at anew each
@@ -196,7 +238,7 @@ export function createFriendships({
     at: string,
   ): Promise<Outcome<"said" | "notice" | "contradicted" | "unknown">> {
     const [kind, requests] = [field(job, "kind"), requestsOf(job)];
-    const answered = refTo(requests, field(job, "responseTo"));
+    const answered = refTo(requests, did, field(job, "responseTo"));
     const unnamed = kind === "friend-ended" ? requests.length === 0 : answered === undefined;
     if (unnamed || !handshake.portable) return { ok: true, value: "notice" };
     if (kind !== "friend-accepted") {
@@ -235,7 +277,7 @@ export function createFriendships({
     if (!kept.ok) return fail(kept.failure);
     const over = noted === undefined ? OK : await endFriend(me, did, noted);
     if (!over.ok) return over;
-    const removed = await own.remove(me, DELIVERY, key);
+    const removed = await deliveryOver(me, did, key, at);
     return fail(removed.ok ? "failed" : removed.failure);
   }
 
@@ -280,7 +322,7 @@ export function createFriendships({
           !sameAttempt(job.value, requestId)
         )
           continue;
-        const removed = await own.remove(me, DELIVERY, job.rkey);
+        const removed = await deliveryOver(me, did, job.rkey, at);
         if (!removed.ok) return { local: fail(removed.failure), delivered: false };
       }
     }
@@ -295,22 +337,25 @@ export function createFriendships({
         ...resting(...(await restsOn(me, did, current))),
       });
       // Whether or not it was taken: a private space that is open to others takes none.
-      const dropped = await members.remove(me, "sh.unset.space.friends", [did]);
+      const dropped = await takeOff(me, [FRIENDS], [did]);
       if (!ended.ok) return { local: fail(ended.failure), delivered: false };
       if (!dropped.ok) return { local: fail(dropped.failure), delivered: false };
     }
     // Ended since it was accepted: finishing that takes this out of the journal.
     if (kind === "friend-accepted" && (await endedMeanwhile(me, did, requestId, watching)))
       return { local: fail("failed"), delivered: false };
+    let untold = true;
     if (kind === "friend-accepted" || kind === DECLINED) {
       const responseTo = field(value, "responseTo");
+      const asked = typeof responseTo === "string" ? responseTo : requestId;
+      untold = await untell(me, did, requestEvent(me, did, asked), at);
       const answered = await own.put(me, ANSWER, `friend:${did}`, {
         $type: ANSWER,
         subject: did,
         kind: "friend",
         answer: kind === DECLINED ? "denied" : "approved",
         createdAt: at,
-        ...version(typeof responseTo === "string" ? responseTo : requestId),
+        ...version(asked),
       });
       if (!answered.ok) return { local: fail(answered.failure), delivered: false };
     }
@@ -323,7 +368,7 @@ export function createFriendships({
         (field(current, "state") === "ended" && sameAttempt(current, requestId)) ||
         (held.value !== null && !sameAttempt(current, requestId) && field(current, "state") === "accepted")
       ) {
-        const removed = await own.remove(me, DELIVERY, key);
+        const removed = await deliveryOver(me, did, key, at);
         return { local: removed.ok ? OK : fail(removed.failure), delivered: false };
       }
       if (held.value !== null && !sameAttempt(current, requestId)) {
@@ -336,7 +381,7 @@ export function createFriendships({
               : undefined
             : await canonicalPending(me, did, current);
         if (candidate !== requestId) {
-          const removed = await own.remove(me, DELIVERY, key);
+          const removed = await deliveryOver(me, did, key, at);
           return { local: removed.ok ? OK : fail(removed.failure), delivered: false };
         }
       }
@@ -348,7 +393,10 @@ export function createFriendships({
         const responseTo = field(value, "responseTo");
         const answered = typeof responseTo === "string" ? responseTo : requestId;
         const noted = field(current, "state") === "accepted" && sameAttempt(current, requestId) ? current : undefined;
-        return { local: await giveUpAccepting(me, did, key, answered, at, noted), delivered: false };
+        return {
+          local: await giveUpAccepting(me, did, key, answered, at, noted),
+          delivered: false,
+        };
       }
       said = yes.value;
       const accepted = await own.put(me, FRIEND, did, {
@@ -377,7 +425,14 @@ export function createFriendships({
       said = told.value === "notice" ? "notice" : "said";
     }
     if (said === "notice") {
-      const notice = { $type: NOTICE, subject: did, kind, createdAt: at, ...version(requestId), ...peer };
+      const notice = {
+        $type: NOTICE,
+        subject: did,
+        kind,
+        createdAt: at,
+        ...version(requestId),
+        ...peer,
+      };
       const sent = await asking(() => foreign.put(me, spaceOf(did, INBOX), NOTICE, key, notice), UNREACHED);
       if (!sent.ok) return { local: OK, delivered: false };
     }
@@ -385,7 +440,9 @@ export function createFriendships({
       const withdrawn = await asking(() => foreign.remove(me, spaceOf(did, INBOX), FRIEND_REQUEST, "self"), UNREACHED);
       if (!withdrawn.ok && withdrawn.failure !== "failed") return { local: OK, delivered: false };
     }
-    const removed = await own.remove(me, DELIVERY, key);
+    // The journal is all that says that the request's notice is still there.
+    if (!untold) return { local: OK, delivered: false };
+    const removed = await deliveryOver(me, did, key, at);
     if (!removed.ok) return { local: fail(removed.failure), delivered: false };
     if (kind === "friend-accepted") await tell(did, "friend_accepted", me, acceptanceEvent(me, did, requestId));
     return { local: OK, delivered: true };
@@ -438,7 +495,7 @@ export function createFriendships({
     );
     if (!job.ok) {
       // A private space that is open to others takes no record, and that keeps nobody on the list. Tried again either way.
-      await members.remove(me, FRIENDS, [other]);
+      await takeOff(me, [FRIENDS], [other]);
       return job;
     }
     return settle(me, job.key, job.value);
@@ -447,16 +504,17 @@ export function createFriendships({
   /**
    * The same for all there is between the two when the member ends it: `record`, and each approval still in the journal,
    * which may be of a request that crossed the member's own and so have another id. What tells of an earlier end is sent.
+   * `name`: all that is known of what the member meant. Where `record` is over or gone, an approval of another friendship
+   * is not theirs to end. So the approvals go before the record: tried again, it would no longer say that they were meant.
    */
-  async function endEvery(me: Did, other: Did, record: unknown): Promise<Outcome> {
+  async function endEvery(me: Did, other: Did, record: unknown, name?: string): Promise<Outcome> {
     const listed = await own.list(me, DELIVERY);
     if (!listed.ok) return fail(listed.failure);
     const jobs = listed.value.filter(({ value }) => field(value, "subject") === other);
     const of = (kind: string) => jobs.filter(({ value }) => field(value, "kind") === kind);
-    const [approvals, ends] = [of("friend-accepted"), of("friend-ended")];
     const over = record === undefined || field(record, "state") === "ended";
-    const done = await endFriend(me, other, record, jobs);
-    if (!done.ok) return done;
+    const isMeant = ({ value }: Job) => !over || name === undefined || ofAttempt(value, name);
+    const [approvals, ends] = [of("friend-accepted").filter(isMeant), of("friend-ended")];
     const ended = new Set([idOf(over ? (approvals[0]?.value ?? record) : record)]);
     for (const approval of approvals) {
       if (ended.has(idOf(approval.value))) continue;
@@ -464,6 +522,8 @@ export function createFriendships({
       if (!also.ok) return also;
       ended.add(idOf(approval.value));
     }
+    const done = await endFriend(me, other, record, [...approvals, ...ends]);
+    if (!done.ok) return done;
     for (const { rkey, value } of ends) {
       if (ended.has(idOf(value))) continue;
       const sent = await settle(me, rkey, value);
@@ -508,7 +568,10 @@ export function createFriendships({
     const held = await own.get(other, FRIEND, me);
     const at = held.ok ? field(held.value?.value, "createdAt") : undefined;
     if (!held.ok || typeof at !== "string" || !holdsAttempt(held.value?.value, request)) return null;
-    const refs = mineIn(requestsOf(held.value?.value), me, other, request);
+    const noted = requestsOf(held.value?.value);
+    const refs = mineIn(noted, me, other, request);
+    // What they accepted, or were accepted for, is a request of their own under the same key.
+    if (refs.length === 0 && hasKey(noted, request)) return null;
     return { other, request, at, accepted: idOf(held.value?.value), refs, watching };
   }
 
@@ -527,64 +590,130 @@ export function createFriendships({
   }
 
   /**
-   * Compares `me`'s friends list with their own records, which say who belongs on it, and mends either way: a write may
-   * have failed in between. Whoever the member blocked, with another app too, is a friend no more, so lifting that block
-   * brings nobody back. Nobody is put back whose friendship either of the two ended, with any app, nor anyone erased
-   * (`admit`).
+   * Compares `me`'s friends list with their own records, which say who belongs on it: a write may have failed in between.
+   * Whoever is there without a friendship goes. Whoever is `missing` is put back once it is known that neither ended it
+   * (`lookFor`, `putBack`), which takes other people's servers. Whoever the member blocked, with another app too, is a
+   * friend no more, so lifting that block brings nobody back.
    */
-  async function mendFriends(me: Did): Promise<Outcome<boolean>> {
+  async function mendFriends(me: Did): Promise<Outcome<{ moved: boolean; missing: readonly Missing[] }>> {
     const [records, listed] = [await own.list(me, FRIEND), await members.list(me, FRIENDS)];
     if (!records.ok) return fail(records.failure);
     if (!listed.ok) return fail(listed.failure);
-    const friends = new Set(
-      records.value.filter(({ value }) => field(value, "state") === "accepted").map(({ rkey }) => rkey),
+    const friends = new Map(
+      records.value
+        .filter(({ value }) => field(value, "state") === "accepted")
+        .map(({ rkey, value }) => [rkey, value] as const),
     );
     const strays = listed.value.filter((did) => !friends.has(did));
     if (strays.length > 0) {
-      const removed = await members.remove(me, FRIENDS, strays);
+      const removed = await takeOff(me, [FRIENDS], strays);
       if (!removed.ok) return fail(removed.failure);
     }
-    let moved = strays.length > 0;
-    for (const did of friends) {
-      if (listed.value.includes(did)) continue;
-      const mended = await putBack(me, did as Did);
-      if (!mended.ok) return mended;
-      moved ||= mended.value;
-    }
-    return { ok: true, value: moved };
+    const there = new Set(listed.value);
+    const missing = [...friends].flatMap(([did, record]) => (there.has(did) ? [] : [{ other: did as Did, record }]));
+    return { ok: true, value: { moved: strays.length > 0, missing } };
   }
 
-  /** Puts a friend back on the list by `me`'s record as it is now. False when that no longer lets them in. */
-  async function putBack(me: Did, other: Did): Promise<Outcome<boolean>> {
-    const watching = await watch(me, other);
-    const held = await own.get(me, FRIEND, other);
-    if (!held.ok) return fail(held.failure);
-    const record = held.value?.value;
-    if (field(record, "state") !== "accepted" || friendEndedBy(await endings.between(me, other), me, other, record))
-      return { ok: true, value: false };
-    const blocked = await hasBlocked(me, other);
-    if (!blocked.ok) return fail(blocked.failure);
-    if (blocked.value) return { ok: true, value: false };
-    // Another app may have ended it and taken them off the list. While that cannot be read, they stay off.
+  /** Whether either of the two ended the friendship `record`, with any app; undefined while that cannot be read. */
+  async function isOver(me: Did, other: Did, record: unknown, patience: number): Promise<boolean | undefined> {
     const requests = requestsOf(record);
-    const [theirs, mine] = await Promise.all([
+    const looks = Promise.all([
       handshake.isRefused(reader, me, other, requests),
       handshake.isRefused(reader, other, me, requests),
+      handshake.isEndedByNotice(reader, me, other, record),
+      handshake.isEndedByNotice(reader, other, me, record),
+      isOverFor(other, me, record),
     ]);
-    if (theirs === true || mine === true) {
-      const over = await endFriend(me, other, record);
-      return over.ok ? { ok: true, value: true } : over;
+    const found: readonly (boolean | undefined)[] = await within<readonly (boolean | undefined)[]>(looks, patience, [
+      undefined,
+    ]);
+    return found.includes(true) ? true : found.includes(undefined) ? undefined : false;
+  }
+
+  /**
+   * What other people's servers say of some of `missing`, asked at once and without the member's lock. One that does not
+   * answer is asked again on its own time (`away`), so each visit goes on with those after it. `more`: some are left.
+   */
+  async function lookFor(
+    me: Did,
+    missing: readonly Missing[],
+    away: Away,
+  ): Promise<{ readonly looks: readonly Look[]; readonly more: boolean }> {
+    const due = turned(missing.filter(({ other }) => !away.waits(other)));
+    const now = due.slice(0, MENDED_AT_ONCE);
+    const looks = await Promise.all(
+      now.map(async ({ other, record }): Promise<Look | undefined> => {
+        const over = await away.ask(other, async () => {
+          const said = await isOver(me, other, record, LOOK_PATIENCE_MS);
+          return said === undefined ? fail("pds_unreachable") : { ok: true, value: said };
+        });
+        return over.ok ? { other, record, over: over.value } : undefined;
+      }),
+    );
+    const known = looks.filter((look) => look !== undefined);
+    // Where none is known and none could be noted either, the next visit would only ask the same again.
+    const goesOn = known.length > 0 || now.some(({ other }) => away.waits(other));
+    return { looks: known, more: due.length > now.length && goesOn };
+  }
+
+  /**
+   * Whether `owner`'s own record says that the friendship `record` is over; undefined when that cannot be read, or it says
+   * something else than unset writes. That there is none says nothing of an ending.
+   */
+  async function isOverFor(owner: Did, me: Did, record: unknown): Promise<boolean | undefined> {
+    const unread = { ok: false, failure: "pds_unreachable" } as const;
+    const held = await within(own.get(owner, FRIEND, me), LOOK_PATIENCE_MS, unread);
+    if (!held.ok) return undefined;
+    if (held.value === null) return false;
+    const theirs = held.value.value;
+    const state = field(theirs, "state");
+    if (state !== "ended") return state === "accepted" || state === "pending" ? false : undefined;
+    // One without an id may be of this friendship as well.
+    return isEndOf(theirs, record) || (idOf(theirs) === undefined && idOf(record) !== undefined ? undefined : false);
+  }
+
+  /**
+   * Under the member's lock: ends the friendships that `looks` found over, and puts the other friends back on the list.
+   * The looks may be old by now, so all of it is read again before anyone is let in. That has little time: their servers
+   * answered a moment ago. Nor is anyone whose friendship either ends meanwhile, or who is erased (`admit`).
+   */
+  async function putBack(me: Did, looks: readonly Look[]): Promise<Outcome<boolean>> {
+    const again = await Promise.all(
+      looks.map(async (look) => {
+        const watching = await watch(me, look.other);
+        const over = look.over || (await isOver(me, look.other, look.record, AGAIN_PATIENCE_MS));
+        return { ...look, over, watching };
+      }),
+    );
+    let moved = false;
+    for (const { other, record, watching, over } of again) {
+      const held = await own.get(me, FRIEND, other);
+      if (!held.ok) return fail(held.failure);
+      // Another friendship by now, or none: the next visit looks at that one.
+      if (!isDeepStrictEqual(held.value?.value, record)) continue;
+      if (friendEndedBy(await endings.between(me, other), me, other, record)) continue;
+      const blocked = await hasBlocked(me, other);
+      if (!blocked.ok) return fail(blocked.failure);
+      if (blocked.value || over === undefined) continue;
+      if (over) {
+        const done = await endFriend(me, other, record);
+        if (!done.ok) return done;
+        moved = true;
+        continue;
+      }
+      const added = await admit(me, other, FRIENDS, watching);
+      // Refused: one of the two ended something meanwhile, or is erased. The next visit looks again.
+      if (!added.ok && added.failure !== "failed") return fail(added.failure);
+      moved ||= added.ok;
     }
-    if (theirs === undefined || mine === undefined) return { ok: true, value: false };
-    const added = await admit(me, other, FRIENDS, watching);
-    // Refused: one of the two ended something meanwhile, or is erased. The next visit looks again.
-    return added.ok || added.failure === "failed" ? { ok: true, value: added.ok } : fail(added.failure);
+    return { ok: true, value: moved };
   }
 
   /**
    * What a response other apps read says of `me`'s record, as the notice it stands for: an acceptance of the request `me`
    * waits on names the friendship as both do where two requests crossed, and a no to it ends no friendship. Null when it
-   * accepts another version of the request than `me` sent. A no to one counts: it only ever takes access away.
+   * accepts another version of the request than `me` sent, and when it is about one under the same key that is not of this
+   * friendship. A no to any version counts: it only ever takes access away.
    */
   async function noticeOf(
     me: Did,
@@ -597,13 +726,18 @@ export function createFriendships({
     if (!held.ok) return fail(held.failure);
     const current = held.value?.value;
     if (kind === "friend-accepted" && !(await isAsSent(ref, current, me, other))) return { ok: true, value: null };
+    if (kind === "friend-ended" && isOthers(await handshake.restsOn(me, other, current), ref))
+      return { ok: true, value: null };
     const waits = field(current, "state") === "pending" && idOf(current) === id;
     if (!waits) return { ok: true, value: { kind, requestId: id } };
     if (kind === "friend-ended") return { ok: true, value: { kind: DECLINED, requestId: id } };
     // Their record is under the same id only if this knows whether their request crossed.
     const asked = await readRequest(reader, me, other);
     if (!asked.ok && asked.reason === "unavailable") return fail("pds_unreachable");
-    return { ok: true, value: { kind, requestId: (await canonicalPending(me, other, current, asked)) ?? id } };
+    return {
+      ok: true,
+      value: { kind, requestId: (await canonicalPending(me, other, current, asked)) ?? id },
+    };
   }
 
   /**
@@ -639,12 +773,15 @@ export function createFriendships({
     const record = held.value?.value;
     if (field(record, "state") !== "accepted" || !ofAttempt(record, id)) return { ok: true, value: false };
     const requests = requestsOf(record);
-    if (refTo(requests, id) !== undefined || (await endedMeanwhile(me, other, idOf(record))))
-      return { ok: true, value: true };
+    // One under the key of a request noted already is not accepted unasked, whoever's that is.
+    if (hasKey(requests, id) || (await endedMeanwhile(me, other, idOf(record)))) return { ok: true, value: true };
     const said = await handshake.accept(me, other, ref, now());
     // They stay friends by the earlier records, and it is carried over once the member has signed in again.
     if (!said.ok) return said.failure === "scope_missing" ? { ok: true, value: true } : said;
-    const kept = await own.put(me, FRIEND, other, { ...(record as object), ...resting(...requests, ref) });
+    const kept = await own.put(me, FRIEND, other, {
+      ...(record as object),
+      ...resting(...requests, ref),
+    });
     return kept.ok ? { ok: true, value: true } : fail(kept.failure);
   }
 
@@ -753,7 +890,7 @@ export function createFriendships({
     if (open.ok && !open.value) return fail("requests_closed");
     // The portable pending record precedes delivery. Retrying never creates a different attempt.
     if (state === "ended") {
-      const revoked = await members.remove(me, "sh.unset.space.friends", [other]);
+      const revoked = await takeOff(me, [FRIENDS], [other]);
       if (!revoked.ok) return fail(revoked.failure);
       // One they turned down still lies there. While these records are off there is none.
       const old = await handshake.takeBack(me, other, requestsOf(value));
@@ -780,17 +917,14 @@ export function createFriendships({
    * `other` still has it as accepted until they read that, so it stands (`settling`) until their records say the same
    * (`settleEnd`). One another app made since is not ended.
    */
-  async function finishEnd(ended: Ended): Promise<Outcome<Finished>> {
+  async function finishEnd(ended: Ended, offList: () => Promise<Outcome>): Promise<Outcome<Finished>> {
     const { actor: me, other } = ended;
     const declined = ended.record?.declined === true;
+    const off = await offList();
     // As in `finishUnfollow`: an acceptance on its way would otherwise land after this found none.
     const settled = await own.refuseLate(me);
     if (!settled.ok) return fail(settled.failure);
-    // A no to a request takes off only whom a yes let in (`finishNo`).
-    if (!declined || ended.record?.at !== "") {
-      const off = await members.remove(me, FRIENDS, [other]);
-      if (!off.ok) return fail(off.failure);
-    }
+    if (!off.ok) return off;
     const said = declined ? await finishNo(ended) : OK;
     if (!said.ok) return said;
     const held = await own.get(me, FRIEND, other);
@@ -800,17 +934,24 @@ export function createFriendships({
     // A no is to the request, not to what the member has with them besides, such as a request of their own.
     if (declined && ended.record?.at === "" && state !== "ended" && !isSeen(record, ended.record)) return DONE;
     if (state !== "ended" && madeElsewhere(record, ended)) {
+      // The member named the one they ended, unread, and it is not this one: that stays, and the visit lists them again.
+      if (!declined && ended.record?.at === "") return DONE;
       // Its record stays for the member to say, and nobody stays on the list for it: the other person may have written
       // the date or the id in it.
-      const off = await members.remove(me, FRIENDS, [other]);
+      const off = await takeOff(me, [FRIENDS], [other]);
       if (!off.ok) return fail(off.failure);
       await endings.update(ended, { state: "conflict", attempt: null });
       return CONFLICT;
     }
-    const done = await endEvery(me, other, record);
+    const name = nameOnly(ended.record);
+    const done = await endEvery(me, other, record, name);
     if (!done.ok) return done;
-    if (state === "pending") await untell(other, me, requestEvent(other, me, idOf(record)), ended.askedAt);
-    const attempt = idOf(record);
+    // An earlier try may have ended the record and got no further.
+    const asked = state === "pending" || state === "ended";
+    const event = requestEvent(other, me, idOf(record));
+    if (asked && !(await askElsewhere(() => untell(other, me, event, ended.askedAt), true))) return fail("failed");
+    // With the member's own record gone, the other person may still have the friendship.
+    const attempt = record === undefined ? name : idOf(record);
     if (attempt === undefined || !(await ports.isMember(other))) return DONE;
     const theirs = await askElsewhere(() => own.get(other, FRIEND, me), UNREACHED);
     if (theirs.ok && !holdsAttempt(theirs.value?.value, attempt)) return DONE;
@@ -819,6 +960,10 @@ export function createFriendships({
     if (!spent.ok) return spent;
     return (await endings.update(ended, { state: "settling", attempt })) ? STANDS : fail("failed");
   }
+
+  /** Takes `other` off the member's friends. A no to a request takes off only whom a yes let in (`finishNo`). */
+  const unfriend = ({ actor: me, other, record }: Ended): Promise<Outcome> =>
+    record?.declined === true && record.at === "" ? Promise.resolve(OK) : takeOff(me, [FRIENDS], [other]);
 
   /**
    * The no of `ended` (./removals.ts `decline`): the request is answered with it, and a yes from before it is taken back
@@ -834,7 +979,7 @@ export function createFriendships({
     );
     const ends = jobs.filter(({ value }) => field(value, "kind") === "friend-ended");
     if (approvals.length > 0) {
-      const off = await members.remove(me, FRIENDS, [other]);
+      const off = await takeOff(me, [FRIENDS], [other]);
       if (!off.ok) return fail(off.failure);
     }
     const noted = await own.get(me, ANSWER, `friend:${other}`);
@@ -842,12 +987,9 @@ export function createFriendships({
     const last = field(noted.value?.value, "createdAt");
     // One noted since is of this no as well, or of what they asked later.
     if (typeof last !== "string" || madeSince(askedAt, last)) {
-      const answered = await own.put(
-        me,
-        ANSWER,
-        `friend:${other}`,
-        await noToAll(me, other, askedAt, field(approvals[0]?.value, "responseTo")),
-      );
+      const no = await noToAll(me, other, askedAt, field(approvals[0]?.value, "responseTo"));
+      if (!no.ok) return no;
+      const answered = await own.put(me, ANSWER, `friend:${other}`, no.value);
       if (!answered.ok) return fail(answered.failure);
     }
     const held = await own.get(me, FRIEND, other);
@@ -881,31 +1023,38 @@ export function createFriendships({
     if (!job.ok) return job;
     const said = await settle(me, job.key, job.value);
     if (!said.ok) return said;
-    const over = await own.remove(me, DELIVERY, approval.rkey);
+    const over = await deliveryOver(me, other, approval.rkey, now());
     return over.ok ? OK : fail(over.failure);
   }
 
-  /** A no to all `other` asked until `askedAt`, and by name to the one in `me`'s inbox: from before, or `accepted` in vain. */
+  /**
+   * A no to all `other` asked until `askedAt`, and by name to the one in `me`'s inbox: from before, or `accepted` in vain.
+   * What told of that one is taken back before it is answered, as nobody looks for it after.
+   */
   async function noToAll(
     me: Did,
     other: Did,
     askedAt: string,
     accepted: unknown,
-  ): Promise<Readonly<Record<string, unknown>>> {
+  ): Promise<Outcome<Readonly<Record<string, unknown>>>> {
     const left = await readRequest(reader, me, other);
     const lies = left.ok && field(left.value, "subject") === me ? left.value : undefined;
     const meant =
       !madeSince(field(lies, "createdAt"), askedAt) || (accepted !== undefined && nameOf(lies) === accepted);
     const request = meant ? lies : undefined;
-    if (request !== undefined) await untell(me, other, requestEvent(me, other, idOf(request)), askedAt);
+    if (request !== undefined && !(await untell(me, other, requestEvent(me, other, idOf(request)), askedAt)))
+      return fail("failed");
     return {
-      $type: ANSWER,
-      subject: other,
-      kind: "friend",
-      answer: "denied",
-      createdAt: askedAt,
-      until: askedAt,
-      ...version(nameOf(request)),
+      ok: true,
+      value: {
+        $type: ANSWER,
+        subject: other,
+        kind: "friend",
+        answer: "denied",
+        createdAt: askedAt,
+        until: askedAt,
+        ...version(nameOf(request)),
+      },
     };
   }
 
@@ -940,6 +1089,37 @@ export function createFriendships({
     return held.ok ? seenOf(held.value?.value) : undefined;
   };
 
+  /**
+   * What `me` ends by ending `friendship`, which they were shown: "over" when that is done already. Nothing when they have
+   * another one with `other` by now, which they have not seen. While their server is away, or their record is gone, only
+   * the name is known, and `finishEnd` ends nothing else. It says less than an ending that is not finished yet, so it does
+   * not take the place of one: "waits" when that one covers it.
+   */
+  async function named(me: Did, other: Did, friendship: string): Promise<Outcome<Named, Failure | Changed>> {
+    // ast-grep-ignore: no-silent-catch
+    const reading = own.get(me, FRIEND, other).catch(() => undefined);
+    const held = await within(reading, MEANT_PATIENCE_MS, undefined);
+    const record = held?.ok === true ? held.value?.value : undefined;
+    const name = { at: "", id: friendship };
+    if (record !== undefined && !ofAttempt(record, friendship)) return CHANGED;
+    if (record !== undefined && field(record, "state") !== "ended") return { ok: true, value: seenOf(record) ?? name };
+    // ast-grep-ignore: no-silent-catch
+    const rows = await endings.between(me, other).catch(() => undefined);
+    if (rows === undefined) return fail("failed");
+    const before = rows.filter(isEnded).find((each) => each.action === "end_friendship" && each.actor === me);
+    // Settling, `me`'s side is done, and a yes under way by now is to a newer request.
+    if (before === undefined || before.state === "settling")
+      return { ok: true, value: record === undefined ? name : "over" };
+    const meant = before.record;
+    const declined = meant?.declined === true;
+    // The friendship shown is over, and what is left to do is what the earlier press began.
+    if (record !== undefined)
+      return { ok: true, value: (declined || nameOnly(meant) === undefined ? seenOf(record) : meant) ?? name };
+    // A no is to a request, and to no other friendship; nor does one name say anything of another.
+    if ((declined || nameOnly(meant) !== undefined) && meant?.id !== friendship) return UNREACHED;
+    return { ok: true, value: declined ? "waits" : (meant ?? "waits") };
+  }
+
   /** Ends the side of the friend whose friendship someone else ended, for a notice that did not. */
   async function settleEnd({ actor, other: me, attempt, askedAt }: Ended): Promise<Outcome<Finished>> {
     const held = await own.get(me, FRIEND, actor);
@@ -958,9 +1138,13 @@ export function createFriendships({
     return { ok: true, value: friendStands(over, me, other, held.value?.value) };
   }
 
-  /** Takes a request `other` left for one that `me`'s friendship with them has answered, so it is not there again after. */
+  /**
+   * Takes a request `other` left for one that `me`'s friendship with them has answered, so it is not there again after.
+   * What told of it goes first: answered, the request is not looked at again.
+   */
   async function settleRequest(me: Did, other: Did, request: unknown): Promise<Outcome> {
     const at = now();
+    if (!(await untell(me, other, requestEvent(me, other, idOf(request)), at))) return fail("failed");
     const kept = await own.put(me, ANSWER, `friend:${other}`, {
       $type: ANSWER,
       subject: other,
@@ -969,9 +1153,7 @@ export function createFriendships({
       createdAt: at,
       ...version(nameOf(request)),
     });
-    if (!kept.ok) return fail(kept.failure);
-    await untell(me, other, requestEvent(me, other, idOf(request)), at);
-    return OK;
+    return kept.ok ? OK : fail(kept.failure);
   }
 
   /**
@@ -994,7 +1176,8 @@ export function createFriendships({
       // Their yes to the member's own request may have come after the page was drawn: a no is to a request, and ends no
       // friendship. It is said even when their server is away, and the member's own records are not.
       const friends = await befriended(me, other);
-      if (friends.ok && friends.value) return fail("already_friends");
+      if (!friends.ok) return friends;
+      if (friends.value) return fail("already_friends");
     }
     if (!synced.ok) return synced;
     // Before it is read: a request that comes later is not the one answered.
@@ -1030,14 +1213,11 @@ export function createFriendships({
         field(record.value, "kind") === kind &&
         sameAttempt(record.value, approved ? requestId : incomingId),
     );
-    const answeredWith = async (outcome: Outcome): Promise<Outcome> => {
-      if (outcome.ok) await untell(me, other, requestEvent(me, other, incomingId), answeredAt);
-      return outcome;
-    };
     // A yes that is under way has to be taken back first (./removals.ts `decline`).
     if (!approved && jobs.value.some(({ value }) => isYesTo(value, other))) return fail("failed");
-    if (existing) return answeredWith(await settle(me, existing.rkey, existing.value, watching));
-    if (already) return answeredWith(OK);
+    if (existing) return settle(me, existing.rkey, existing.value, watching);
+    if (already)
+      return (await untell(me, other, requestEvent(me, other, incomingId), answeredAt)) ? OK : fail("failed");
     // Journal the user's decision before any access or notification writes; the worker can finish it after a crash.
     const createdAt = now();
     const ref = refOf(incoming.value);
@@ -1062,7 +1242,7 @@ export function createFriendships({
       ...version(incomingId),
     });
     if (!answered.ok) return fail(answered.failure);
-    return answeredWith(await settle(me, job.key, job.value, watching));
+    return settle(me, job.key, job.value, watching);
   }
 
   /**
@@ -1086,27 +1266,38 @@ export function createFriendships({
   }
 
   /**
-   * `from` said no to friendship `id` in the records other apps read. When another app wrote that, unset still has them as
-   * friends on `from`'s side, whose own sign-in may not read what they left in this inbox. So it is recorded as ended by
-   * them (./ended.ts): it holds at once, and their own visit, asked for here, brings their records and list in line.
+   * `from` left word in `me`'s inbox that a friendship is over: `ending`, a refusal or a notice. When another app wrote
+   * that, unset still has them as friends on `from`'s side, whose own sign-in may not read what they left in this inbox,
+   * and whose list lets `me` read elsewhere. So it is recorded as ended by them (./ended.ts): it holds at once, and their
+   * own visit, asked for here, brings their records and list in line. Only for the friendship `ending` is about.
    */
-  async function endTheirs(from: Did, me: Did, id: string, at: string): Promise<void> {
+  async function endTheirs(
+    from: Did,
+    me: Did,
+    ending: {
+      readonly requestId?: string;
+      readonly peerRequestId?: string;
+      readonly createdAt: string;
+    },
+  ): Promise<void> {
     if (!(await ports.isMember(from))) return;
-    const held = await own.get(from, FRIEND, me);
-    const record = held.ok ? held.value?.value : undefined;
-    const rests = field(record, "state") === "accepted" && refTo(requestsOf(record), id) !== undefined;
-    if (held.ok && !rests && !holdsAttempt(record, id)) return;
+    const { requestId: id, createdAt: at } = ending;
     const known = (await endings.between(from, me)).some(
       (each) => each.action === "end_friendship" && each.actor === from && ofAttempt({ requestId: id }, each.attempt),
     );
     if (known) return;
-    const meant = held.ok ? seenOf(record) : { at, id };
+    const held = await within(own.get(from, FRIEND, me), LOOK_PATIENCE_MS, UNREACHED);
+    const record = held.ok ? held.value?.value : undefined;
+    const named = isEndOf(ending, record) || hasKey(requestsOf(record), id);
+    if (held.ok && !(field(record, "state") === "accepted" && named)) return;
+    // Unread, a record without an id is known by its date alone: what they made after `ending` is another one.
+    const unread = id === undefined ? undefined : { at, id };
     await endings.begin({
       actor: from,
       other: me,
       actions: ["end_friendship"],
-      askedAt: now(),
-      records: { end_friendship: meant },
+      askedAt: id === undefined ? at : now(),
+      records: { end_friendship: held.ok ? seenOf(record) : unread },
     });
     // The port logs its own failure, and `begin` asked for a visit as well.
     // ast-grep-ignore: no-silent-catch
@@ -1170,12 +1361,16 @@ export function createFriendships({
     }
     if (kind === "friend-ended" || kind === DECLINED) {
       if (kind === DECLINED && field(current, "state") !== "pending") return { ok: true, value: false };
-      // Before the member's own record says so, as a refusal is applied only once.
-      if (refs.length > 0 && requestId !== undefined && field(current, "state") !== "ended")
-        await endTheirs(from, me, requestId, at);
+      // Before the member's own record says so, as an ending is applied only once.
+      if (field(current, "state") !== "ended")
+        await endTheirs(from, me, {
+          createdAt: at,
+          ...version(requestId),
+          ...(peerRequestId === undefined ? {} : { peerRequestId }),
+        });
       // Of two requests that crossed they may have refused one while the member accepted the other. The no holds for both,
       // so that yes is taken back through the journal: by it they would become friends on their side alone.
-      const yes = requestsOf(current).some((ref) => askedBy(ref, from) && refTo(refs, keyOf(ref)) === undefined);
+      const yes = requestsOf(current).some((ref) => askedBy(ref, from) && !isAmong(refs, ref));
       if (kind === "friend-ended" && refs.length > 0 && field(current, "state") === "accepted" && yes) {
         const over = await endFriend(me, from, current);
         return over.ok ? { ok: true, value: true } : over;
@@ -1190,7 +1385,7 @@ export function createFriendships({
         ...resting(...(await restsOn(me, from, current))),
       });
       // As in `deliver`, whether or not it was taken.
-      const dropped = await members.remove(me, "sh.unset.space.friends", [from]);
+      const dropped = await takeOff(me, [FRIENDS], [from]);
       if (!ended.ok) return fail(ended.failure);
       return dropped.ok ? { ok: true, value: true } : fail(dropped.failure);
     }
@@ -1201,8 +1396,8 @@ export function createFriendships({
     if (blocked.value) return { ok: true, value: false };
     // Read again on each visit. Whoever is missing from the list is put back by `mendFriends`, which looks for a no first.
     const noted = requestsOf(current);
-    const known = noted.length > 0 && refs.every((ref) => refTo(noted, keyOf(ref)) !== undefined);
-    if (handshake.portable && field(current, "state") === "accepted" && known) return { ok: true, value: true };
+    const known = refs.every((ref) => isAmong(noted, ref));
+    if (field(current, "state") === "accepted" && known) return { ok: true, value: true };
     // Either may have said no since with another app: whatever told of this yes, a notice or their own record, may be older.
     // The member's own no lies in the other inbox. While one of the two cannot be read, nobody is let in.
     const requests = [...(await restsOn(me, from, current)), ...refs];
@@ -1242,14 +1437,18 @@ export function createFriendships({
 
   return {
     ask,
+    unfriend,
     finishEnd,
     see,
+    named,
     settleEnd,
     answer,
     applyFriend,
     readAcceptance,
     applyAcceptance,
     mendFriends,
+    lookFor,
+    putBack,
     endBlocked,
     deliver,
     noticeOf,

@@ -76,7 +76,8 @@ export const RECORDS_DONE = "\u00a7last";
 /**
  * The record a relationship is in, by when it was made and its request id; null for none. `declined`: the member said no
  * to a request (./removals.ts `decline`), and the rest names what an earlier end of the same meant. With none, `at` is ""
- * and `id` the friendship a yes under way would have made.
+ * and `id` the friendship a yes under way would have made. `at` is "" as well where only the name of the friendship the
+ * member was shown is known (./friendships.ts `named`).
  */
 export type Seen = { readonly at: string; readonly id?: string; readonly declined?: true } | null;
 

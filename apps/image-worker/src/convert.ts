@@ -1,5 +1,6 @@
 // One uploaded picture to the file a library image holds: one WebP of at most 1,500,000 bytes, upright, sRGB, no
 // metadata. Only JPEG, PNG, WebP and AVIF are read. See docs/design.md.
+import { LARGEST_PICTURE_BYTES } from "@unset-sh/server-kit";
 import sharp, { type Metadata, type OutputInfo } from "sharp";
 import { isAnimated } from "./header.ts";
 import { allowOnly } from "./loaders.ts";
@@ -13,8 +14,6 @@ const MAX_SIDE = 12_000;
 const MAX_AVIF_PIXELS = 25_000_000;
 /** The longest side of the stored file. */
 export const LONGEST_SIDE = 2560;
-/** sh.unset.embed.image `image.maxSize`. */
-export const MAX_WEBP_BYTES = 1_500_000;
 /** Qualities tried in turn until the file fits; a picture that fits at none is refused. */
 const QUALITIES = [85, 80, 75, 70, 65, 60] as const;
 
@@ -69,7 +68,7 @@ export async function convert(bytes: Uint8Array): Promise<Converted> {
     const raw = { width: info.width, height: info.height, channels: info.channels };
     for (const quality of QUALITIES) {
       const webp = await sharp(data, { raw }).webp({ quality }).toBuffer();
-      if (webp.byteLength <= MAX_WEBP_BYTES) {
+      if (webp.byteLength <= LARGEST_PICTURE_BYTES) {
         return { ok: true, webp: new Uint8Array(webp), width: info.width, height: info.height };
       }
     }

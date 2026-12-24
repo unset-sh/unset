@@ -56,6 +56,7 @@ export const ERROR_CODES = {
   "profile.text_refused": { status: 400, public: true },
   "profile.name_reserved": { status: 400, public: true },
   "profile.conflict": { status: 409, public: true },
+  "profile.page_gone": { status: 409, public: true },
   "profile.forbidden": { status: 403, public: true },
   "profile.pds_unavailable": { status: 503, public: true },
   /** The member signed in before the page could ask for pictures, or may not read their private cards (/me/page/documents `scope_missing`). */
@@ -104,6 +105,7 @@ export const ERROR_CODES = {
   "graph.new_member_limit": { status: 429, public: true },
   "graph.chosen_full": { status: 409, public: true },
   "graph.already_friends": { status: 409, public: true },
+  "graph.friendship_changed": { status: 409, public: true },
   "graph.unavailable": { status: 503, public: true },
   // Bookmarks: pages, communities and cards a member saved.
   "bookmarks.full": { status: 409, public: true },
@@ -116,6 +118,7 @@ export const ERROR_CODES = {
   // Reporting an account to unset's moderators.
   "report.sign_in_again": { status: 403, public: true },
   "report.unavailable": { status: 503, public: true },
+  "report.refused": { status: 422, public: true },
   // Founding a community.
   "community.handle_taken": { status: 409, public: true },
   "community.name_reserved": { status: 400, public: true },
@@ -215,6 +218,7 @@ export const ERROR_CODES = {
   "account.not_needed": { status: 403, public: true },
   "account.no_request": { status: 404, public: true },
   "account.deletion_begun": { status: 409, public: true },
+  "account.deletion_changed": { status: 409, public: true },
   "export.sign_in_again": { status: 403, public: true },
   "export.forbidden": { status: 403, public: true },
   "export.passkey_required": { status: 403, public: true },

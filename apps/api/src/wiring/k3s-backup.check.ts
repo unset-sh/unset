@@ -478,7 +478,7 @@ test("what is restored from the store alone is what was saved, and who left sinc
   // The store cannot be read: that is no answer.
   await expect(choose("RESTIC_REPOSITORY=s3:http://rustfs-backup:9000/no-such")).rejects.toThrow();
 
-  // Alice leaves after the backup, and an operator takes the list, as the hourly job does when it is on.
+  // Alice leaves after the backup, and an operator takes the list, as the hourly job does.
   const rightsBefore = await first.rights();
   await eraseRows(before, { did: ALICE as never });
   await first.su("unset", `DELETE FROM auth."user" WHERE name = 'Alice'`);

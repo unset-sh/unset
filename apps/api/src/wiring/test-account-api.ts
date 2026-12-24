@@ -1,6 +1,7 @@
 // Test support for account-leaving.integration.test.ts and sign-in-routes.integration.test.ts: one copy of the API as far as signing in and deleting an
 // account go, over real Postgres. It can stop dead after a step of a deletion, as a killed process does: that step is
 // done, nothing after it runs, and its connections and locks are gone. The systems outside unset stand in and outlive it.
+import { confirmedClaim } from "../modules/account/test-claim.ts";
 import { usedSessions } from "../libs/postgres/test-account.ts";
 import { Secret } from "@unset-sh/server-kit";
 import { createJweSealer, parseKeyring } from "@unset-sh/seal";
@@ -42,8 +43,8 @@ const log = createLogger({
 });
 
 export const AUTH_SECRET = "s".repeat(48);
-/** The browser's nonce. */
-const NONCE = `${"A".repeat(42)}Q`;
+/** A new browser's nonce, which is also its sign-in's state here. */
+const newNonce = () => `${crypto.randomUUID().replaceAll("-", "")}${"A".repeat(10)}Q`;
 
 /** Who each system outside unset still knows. */
 export const outside = {
@@ -94,9 +95,9 @@ export async function startAccountApi(
     client: {} as never,
     // Each sign-in starts as its answer comes.
     abandon: () => Promise.resolve(),
-    pending: async () => {
+    pending: async (nonce) => {
       const [clock] = (await backend`SELECT clock_timestamp()::text AS at`) as { at: string }[];
-      return JSON.stringify({ v: 1, nonce: NONCE, did: null, startedAt: clock?.at });
+      return JSON.stringify({ v: 1, nonce, did: null, startedAt: clock?.at });
     },
     exchange: (query) => {
       const did = parseDid(query.get("sub") ?? "");
@@ -170,12 +171,13 @@ export async function startAccountApi(
     sessions,
     accounts,
     passkeys: createPasskeys(auth, {
-      alone: (_userId, work) => work(),
+      alone: (_userId, work) => work(() => Promise.resolve(true)),
       tell: () => Promise.resolve(),
     }),
     /** Signs `did` in on one more browser; its token, or null when the sign-in is refused. */
     async signIn(did: Did): Promise<string | null> {
-      const result = await sessions.complete(`code=c&state=s&sub=${did}`, NONCE, undefined, undefined);
+      const nonce = newNonce();
+      const result = await sessions.complete(`code=c&state=${nonce}&sub=${did}`, nonce, undefined, undefined);
       if (!result.ok) return null;
       await usedSessions((text) => postgres.sql(database, text));
       return result.sessionToken;
@@ -186,7 +188,7 @@ export async function startAccountApi(
     agree: (token: string) => sessions.acceptLegal(headersOf(token), { terms: "2026-12-01", privacy: "2026-12-01" }),
     signOut: (token: string) => sessions.signOut(headersOf(token)),
     /** Deletes the account of whoever holds `token`. */
-    deleteAccount: (token: string) => accounts.delete(headersOf(token), undefined),
+    deleteAccount: (token: string) => accounts.delete(headersOf(token), undefined, confirmedClaim),
     /** The sweep of sign-ups that never agreed to the terms. */
     sweepSignUps: createSignUpSweep({ database: authDatabase, erased, sweptFrom: new Date(0) }),
     /** The pass over unfinished deletions, as if 16 minutes had passed. */

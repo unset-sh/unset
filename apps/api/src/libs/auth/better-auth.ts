@@ -16,6 +16,7 @@ import { jwt } from "better-auth/plugins/jwt";
 import { twoFactor } from "better-auth/plugins/two-factor";
 import { inArray, like, or } from "drizzle-orm";
 import { CONSENT_SCOPES } from "../../modules/agents/contracts.ts";
+import type { ConfirmedFor } from "../../modules/security/passkey/contracts.ts";
 import { BROWSER_NONCE_HEADER, SESSION_USE } from "../../modules/session/contracts.ts";
 import type { Fetch } from "../egress/index.ts";
 import { type Did, parseDid } from "../../shared/identity/index.ts";
@@ -50,12 +51,18 @@ export const FIRST_PASSKEY_SIGN_IN_S = 10 * 60;
 export const stepUpKey = (sessionId: string) => `passkey-step-up:${sessionId}`;
 /** How a member confirmed: with a passkey, or a code from an authenticator app, a backup list or an email. */
 export type ConfirmedWith = "passkey" | "authenticator" | "backup" | "email";
-/**
- * The value a confirmation is kept with: the user's id, and the method unless it was a mailed code, which opens the
- * least. A value that names none is therefore never taken for more (confirmations.ts `ACCEPTED`).
- */
-export const confirmedBy = (userId: string, method: ConfirmedWith): string =>
-  method === "email" ? userId : `${userId} ${method}`;
+/** One of the member's own ways to confirm: which passkey, app, list of backup codes or address (confirmations.ts). */
+export type Way = { readonly method: ConfirmedWith; readonly id: string };
+/** The value a confirmation is kept with: whose it is, the way that made it, and what for. */
+export const confirmedBy = (userId: string, { method, id }: Way, purpose?: ConfirmedFor): string =>
+  `${userId} ${method} ${id}${purpose === undefined ? "" : ` for ${purpose}`}`;
+/** The way and purpose in such a value of `userId`'s, or null for any other, one that names no way included. */
+export function confirmationIn(userId: string, value: string): { way: Way; purpose: string | undefined } | null {
+  const [, whose, method, id, purpose] =
+    /^(\S+) (passkey|authenticator|backup|email) (\S+)(?: for (\S+))?$/.exec(value) ?? [];
+  if (whose !== userId || method === undefined || id === undefined) return null;
+  return { way: { method: method as ConfirmedWith, id }, purpose };
+}
 
 type VerificationRow = { identifier: string; value: string; expiresAt: Date };
 
@@ -186,7 +193,16 @@ export function createAuth(options: AuthOptions) {
     baseURL: options.webOrigin,
     secret: options.secret?.reveal(),
     secrets: options.secrets?.reveal(),
-    database: drizzleAdapter(options.database.db, { provider: "pg", schema, schemaName: "auth", camelCase: true }),
+    // `transaction`: Better Auth writes the user and their atproto account together, and deletes them together. Without
+    // it each statement stands alone, and a stop between two leaves a user that no sign-in reaches and that keeps its
+    // address from the next one. Its `after` hooks run once the transaction is over, so one may use another connection.
+    database: drizzleAdapter(options.database.db, {
+      provider: "pg",
+      schema,
+      schemaName: "auth",
+      camelCase: true,
+      transaction: true,
+    }),
     trustedOrigins: [options.webOrigin],
     emailAndPassword: { enabled: false },
     // Account deletion is Better Auth's `deleteUser`, with a delete token accounts.ts mints after the route's fresh
@@ -283,7 +299,7 @@ export function createAuth(options: AuthOptions) {
         registration: { extensions: registrationExtensions, supportedAlgorithmIDs: PASSKEY_ALGORITHMS },
         authentication: {
           // Runs once the assertion verified, before the plugin would sign in. The credential must be the caller's
-          // own (the plugin checks only that it exists); then the assertion is kept against the caller's session.
+          // own (the plugin checks only that it exists). passkeys.ts then keeps the confirmation, once.
           afterVerification: async ({ ctx, verification }) => {
             const current = await getSessionFromCtx(ctx);
             if (current === null)
@@ -295,11 +311,6 @@ export function createAuth(options: AuthOptions) {
             if (used?.userId !== current.user.id) {
               throw new APIError("FORBIDDEN", { message: "Not the caller's passkey", code: "PASSKEY_NOT_OWNED" });
             }
-            await keepVerification(ctx.context.internalAdapter, {
-              identifier: stepUpKey(current.session.id),
-              value: confirmedBy(current.user.id, "passkey"),
-              expiresAt: new Date(Date.now() + STEP_UP_S * 1000),
-            });
           },
         },
       }),

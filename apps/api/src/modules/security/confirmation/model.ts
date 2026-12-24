@@ -29,6 +29,8 @@ export const ConfirmAnswer = closed({
   code: Code,
   /** The chat door's one-time value of a "Start setup again" hop this confirmation is made for. */
   chatReset: t.Optional(t.String({ pattern: DOOR_STATE.source })),
+  /** What it is made for, where a confirmation made for something else does not count. */
+  purpose: t.Optional(t.Literal("account_deletion")),
 });
 
 const SHARED = {

@@ -428,7 +428,9 @@ plc.directory, which it reaches through it:
 The API can find both: with `PG_INDEXER_PASSWORD_FILE` it compares the index with the members' data servers at each start
 and daily, and an account at once whose repo Tap read afresh. It removes what was deleted and has Tap read a repo again
 of which something is missing ([libs](../../../apps/api/docs/libs.md)). These Compose files do not set it, so here nothing
-does yet. An older write that Tap sends after a newer delete needs no such setting: the API asks the member's data
+does yet. That includes a Tap that is restarted before it saved its first cursor, as a new or restored one is until the first
+write anyone makes: it reads on from now, so what was written while it was down is missing until that account's next
+write, and what was deleted then stays. An older write that Tap sends after a newer delete needs no such setting: the API asks the member's data
 server, and a card that may be deleted is not shown before that has answered.
 
 Complete these prerequisites:
@@ -563,7 +565,8 @@ and leaves the member's row in `app.notification_choices` behind when it deletes
 `notice-events` tells a member again of what they dismissed or what was taken back, and leaves their rows in
 `app.notification_event` behind in the same way. Do the same when `unset.sh/schema` differs there: it
 is the last migration that an API without it cannot run on, so no old copy may be there when the migrations run, and an
-image from before it is not started again.
+image from before it is not started again. For `20261224084000` that goes for the old indexer as well (`service=indexer`
+below): it would leave the proof that a member wants one version of a card on another.
 Coolify does not stop them for you, as the K3s environment's `deploy.sh` does. The site
 answers with errors in between. Do it after step 1 above:
 
@@ -979,7 +982,10 @@ dc exec postgres psql -U postgres -d unset -c \
 
 The indexer's own answer says how far the index of public records is behind. `indexWaiting` counts the events Tap holds:
 those the index has not taken, and commits kept back of repos Tap is reading. It rises while someone's repo is read and
-falls again; act when it has only grown for 15 minutes, as public pages are then old. `indexFailing` counts events that
+falls again. **`indexBehindS` is the number to act on:** for how many seconds more than a hundred have waited without
+becoming fewer by a tenth, or Tap has not said how many wait. The reader counts once a minute by itself, and a new reader
+starts at 0. Above 900, 15 minutes, public pages are old: look at the indexer's log (the API's where that reads) and at
+Tap's (`dc logs tap`). `indexFailing` counts events that
 could not be stored, which Tap sends again, and `indexSilentS` the seconds since Tap last answered. `indexReader` is 1 in
 the process that reads. `indexWaiting` stays out while another process reads and when Tap does not say within half a
 second. None turns the check unhealthy.
@@ -1032,7 +1038,7 @@ Coolify tells the first failure, then at most one a day while it goes on, so a s
 the next day's message; the task's page lists each run. After more than a day of failures it switches the task off and
 says so: turn it on again once the cause is gone.
 
-Not covered: `indexWaiting`, which has to be compared over 15 minutes; web's certificate and the image worker's, which
+Not covered: web's certificate and the image worker's, which
 only their logs tell of; and the nightly backup, which runs on the VM outside Coolify. For the backup, look at
 `systemctl status unset-backup` until it has a way to reach a person.
 

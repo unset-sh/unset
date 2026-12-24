@@ -61,6 +61,8 @@
         "src/libs/auth/cli-config.ts",
         // scripts/egress-socket-check.sh runs it on Linux in a container.
         "src/libs/egress/test-socket.ts",
+        // Started by apps/web/e2e/built-web/passkeys.e2e.ts.
+        "src/wiring/test-factor-member.ts",
       ],
     },
     "apps/chat": {
@@ -98,6 +100,8 @@
         // Run by staging-rehearsal.yml with the config beside it.
         "e2e/staging-move/move.ts",
         "e2e/staging-move/playwright.config.ts",
+        // Run in a container of its own by e2e/web-and-api/stack.ts.
+        "e2e/web-and-api/edge.ts",
         "src/**/*.test.ts",
         "scripts/**/*.ts",
         // The code block's highlighter and hook came with the component (#251); no page renders highlighted code yet.

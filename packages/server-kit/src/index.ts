@@ -52,6 +52,7 @@ export {
   requestIdOf,
   withRequestId,
 } from "./request-id.ts";
+export { LARGEST_PICTURE_BYTES } from "./picture-size.ts";
 export { onProcessEvents, type ProcessLog, type ProcessOptions, type Stop } from "./process.ts";
 export { scrub } from "./scrub.ts";
 export {

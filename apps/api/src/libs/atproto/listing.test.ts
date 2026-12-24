@@ -786,6 +786,41 @@ describe("erasing what a member wrote", () => {
     expect(kept.get(`${OWN} sh.unset.graph.follow`)).toEqual([other]);
   });
 
+  test("says that it starts once, before the first delete, and deletes nothing when that could not be put on record", async () => {
+    for (const only of [
+      { [`${FOLLOWERS} members`]: PEOPLE.slice(0, 2) },
+      { [`${OWN} sh.unset.graph.follow`]: ["names-nobody"] },
+      { [`${FOLLOWERS} members`]: PEOPLE.slice(0, 20), [`${OWN} sh.unset.graph.mute`]: ["one"], [CARDS]: ["one"] },
+      { [`${OWN} community.lexicon.bookmarks.bookmark`]: ["one"] },
+      { [CARDS]: ["one"] },
+    ]) {
+      const refused = store({}, only, []);
+      const all = refused.left();
+      const starting = () => Promise.reject(new Error("the request is gone"));
+      expect(await createMemberRecordsCleanup(refused.pdsCall)(ME, undefined, undefined, starting)).toBe("failed");
+      expect([refused.left(), refused.world.inboxes]).toEqual([all, []]);
+
+      const { pdsCall, left } = store({}, only, []);
+      const before: number[] = [];
+      const erase = createMemberRecordsCleanup(pdsCall);
+      expect(await erase(ME, undefined, undefined, async () => void before.push(left()))).toBe("ok");
+      expect(before).toEqual([all]);
+    }
+  });
+
+  test("has not started on a server that does not answer, nor where nothing is left to delete", async () => {
+    let started = 0;
+    const starting = async () => void (started += 1);
+    const { world, pdsCall } = store({}, {}, []);
+    world.calls = 1;
+    expect(await createMemberRecordsCleanup(pdsCall)(ME, undefined, undefined, starting)).toBe("failed");
+    world.calls = Number.POSITIVE_INFINITY;
+    const erase = createMemberRecordsCleanup(pdsCall);
+    expect(await erase(ME)).toBe("ok");
+    expect(await erase(ME, undefined, undefined, starting)).toBe("ok");
+    expect(started).toBe(0);
+  });
+
   test("reads the deliveries once, however many inboxes keep something", async () => {
     const reads: number[] = [];
     for (const many of [1, 40]) {

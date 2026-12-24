@@ -55,6 +55,8 @@ export const ERROR_MESSAGES: Record<PublicCode, string> = {
   "profile.too_long": "Part of your page is too long.",
   "profile.text_refused": "This text can't be saved as it is. Remove what you last added to it, then save again.",
   "profile.name_reserved": "That name is kept for unset's own accounts. Choose another.",
+  "profile.page_gone":
+    "Your page isn't there, so this can't be finished: open Settings › Privacy in another tab, choose who can see your page, then try again here.",
   "profile.conflict": "Your page changed somewhere else since you opened it. Reload to see it, then save again.",
   "profile.forbidden": "Your account is not allowed to see or change this page.",
   "profile.pds_unavailable": "Your account provider is not answering. The save may be incomplete. Try again.",
@@ -97,6 +99,8 @@ export const ERROR_MESSAGES: Record<PublicCode, string> = {
     "New members can follow 20 people and ask 10 to be friends each day. Try again tomorrow, or see how to lift this in Settings › Account.",
   "graph.chosen_full": "You've chosen as many people as you can. Take someone off to add another.",
   "graph.already_friends": "You are friends already.",
+  "graph.friendship_changed":
+    "Something about this friendship changed in the meantime, so nothing was done. Look at what you can do now.",
   "graph.unavailable": "That could not be done right now. Try again.",
   "bookmarks.full": "You've saved as many bookmarks as you can. Remove one to save another.",
   "bookmarks.changed": "Another app changed that bookmark just now, so it was kept. Look at it again.",
@@ -106,6 +110,7 @@ export const ERROR_MESSAGES: Record<PublicCode, string> = {
   "link.busy": "Too many pages are being read right now. Fill in the title yourself, or try again in a moment.",
   "report.sign_in_again": "To report, unset needs a fresh sign-in. Sign in again, then report.",
   "report.unavailable": "Your report could not be sent right now. Try again.",
+  "report.refused": "unset's moderation service did not accept this report, so it was not sent.",
   "community.handle_taken": "That address is taken. Choose another.",
   "community.name_reserved": "That name is kept for unset's own accounts. Choose another.",
   "community.not_allowed": "Communities can't be started from your account yet.",
@@ -155,8 +160,7 @@ export const ERROR_MESSAGES: Record<PublicCode, string> = {
   "security.locked": "Too many codes didn't work. Try again in 15 minutes, or tomorrow if it says this again.",
   "security.busy": "That's a lot of security changes in a short time. Wait a minute, then try again.",
   "security.too_soon": "A code was just sent. Check your email, or ask for a new one in a minute.",
-  "security.daily_limit":
-    "This address has had five codes today, so no more are sent until tomorrow. Use the newest code, or another way to confirm.",
+  "security.daily_limit": "No more codes are sent until tomorrow. Use the newest one, or another way to confirm.",
   "security.already_set": "You already have an authenticator app. Remove it first to connect another.",
   "security.method_missing": "That way to confirm isn't set up on your account.",
   "security.mail_unavailable": "unset can't send email right now. Use another way to confirm.",
@@ -211,11 +215,13 @@ export const ERROR_MESSAGES: Record<PublicCode, string> = {
     "To ask for deletion, sign out and sign in again, then come back within ten minutes.",
   "account.not_needed": "You can delete your account now, below. No request is needed.",
   "account.no_request": "That deletion request is no longer pending.",
-  "account.deletion_begun": "Your unset account is already being deleted, so the request can no longer be cancelled.",
+  "account.deletion_begun": "Deleting your unset account has already begun, so the request can no longer be cancelled.",
+  "account.deletion_changed":
+    "Deleting your unset account has gone on since you opened this page, and this page now shows how far. Nothing was deleted just now. Read it again, then confirm if you still want to.",
   "account.records_failed":
-    "Not everything unset saved in your account could be deleted. Your unset account is still here. Try again.",
+    "Not everything unset saved in your account could be deleted. Your unset account is still here, and only you can finish this. Try again.",
   "account.records_refused":
-    "Your account provider does not let unset delete everything it saved there. Your unset account is still here. Sign out and in again, which may give unset the permission it lacks. Or delete your unset account without that option: what unset saved then stays in your account.",
+    "Your account provider does not let unset delete everything it saved there. Your unset account is still here. Sign out and in again, which may give unset the permission it lacks. Or delete your unset account and leave what unset saved: it then stays in your account.",
   "account.delete_failed": "Your account could not be deleted just now. Try again.",
   "export.sign_in_again": "To download your data, sign out and sign in again, then download it straight away.",
   "export.forbidden": "Your account is not allowed to download its data.",

@@ -14,6 +14,8 @@ export function seenOf(record: unknown): Seen {
   const id = idOf(record);
   return { at: dateOf(record), ...(id === undefined ? {} : { id }) };
 }
+/** The friendship an ending is about where nothing but its name was known, as the record could not be read or was gone. */
+export const nameOnly = (seen: Seen | undefined): string | undefined => (seen?.at === "" ? seen.id : undefined);
 /** Whether `record` is the one `seen` names: a friendship by its request, which stays while the rest is brought up to date. */
 export const isSeen = (record: unknown, seen: Seen): boolean =>
   seen !== null &&
@@ -34,11 +36,13 @@ export const besides = (ended: readonly Closing[], settles: Ended | undefined): 
 
 /**
  * What finishing one came to: its records say it too, or the row stands without anything left to try, or it stands
- * because the member has another record by now (`madeElsewhere`): that is not over until they say so.
+ * because the member has another record by now (`madeElsewhere`): that is not over until they say so. `untold`: all of it is
+ * done, but the other person, whose server is away, does not know yet.
  */
-export type Finished = "done" | "stands" | "conflict";
+export type Finished = "done" | "stands" | "conflict" | "untold";
 export const DONE = { ok: true as const, value: "done" as const };
 export const STANDS = { ok: true as const, value: "stands" as const };
+export const UNTOLD = { ok: true as const, value: "untold" as const };
 export const CONFLICT = { ok: true as const, value: "conflict" as const };
 
 /** Whether `at`, a record's `createdAt`, is after `askedAt`. A record that does not say is taken for an older one. */
@@ -105,6 +109,17 @@ export const followEndedBy = (ended: readonly Closing[], me: Did, other: string,
 /** Whether `record` belongs to the friendship `attempt`, by its own request id or by the one the other person sent. */
 export const ofAttempt = (record: unknown, attempt: string | null): boolean =>
   attempt === null || idOf(record) === attempt || field(record, "peerRequestId") === attempt;
+
+/**
+ * Whether `ending`, a notice or the other person's record, is about the friendship `record`. Without ids, which only the
+ * oldest records lack, it is when it is not from before it.
+ */
+export const isEndOf = (ending: unknown, record: unknown): boolean => {
+  const [theirs, ours] = [idOf(ending), idOf(record)];
+  if (theirs === undefined && ours === undefined)
+    return String(field(ending, "createdAt")) >= String(field(record, "createdAt"));
+  return (theirs !== undefined && ofAttempt(record, theirs)) || (ours !== undefined && ofAttempt(ending, ours));
+};
 
 /**
  * Whether `me`'s friendship with `other`, as `record` has it, has ended whatever the record says. Until it is known which

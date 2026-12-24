@@ -7,14 +7,17 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import { Secret } from "@unset-sh/server-kit";
 import { ozoneAt } from "../libs/atproto/ozone.fake.ts";
+import { createAccountReports } from "../libs/atproto/pds/report.ts";
 import { loadServiceIdentity, type ServiceIdentity } from "../libs/atproto/service-identity.ts";
+import { callsTo } from "../libs/atproto/test-pds.ts";
 import { loopbackFetch } from "../libs/egress/test-loopback.ts";
 import { createServiceReports } from "../libs/ozone/service-report.ts";
+import { silent } from "../libs/postgres/test-log.ts";
 import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
 import type { Did } from "../shared/identity/index.ts";
 import { REASON_TYPES } from "../shared/reports/report.ts";
 import { OZONE_DID, startOzone } from "./test-ozone.ts";
-import { startServers } from "./test-real-pds.ts";
+import { startServers, serveContainers } from "./test-real-pds.ts";
 
 let postgres: TestPostgres;
 let ozone: Awaited<ReturnType<typeof startOzone>>;
@@ -96,7 +99,7 @@ test("the stand-in answers each document as Ozone does", async () => {
     "no PDS": ["unavailable", "unavailable"],
     "a PDS of another type": ["unavailable", "unavailable"],
     "no key": ["unavailable", "unavailable"],
-    "another's key": ["refused", "refused"],
+    "another's key": ["unavailable", "unavailable"],
   });
 });
 
@@ -146,3 +149,61 @@ test("our PDS gives nobody unset's DID, or the site's name as a handle", async (
     await servers.stop();
   }
 }, 120_000);
+
+test("a member's report tells what our PDS passes on: refused, or try later", async () => {
+  const servers = await startServers(["reports"]);
+  let answer = () => Response.json({});
+  let asked = 0;
+  const service = await serveContainers(() => {
+    asked += 1;
+    return answer();
+  });
+  try {
+    const [pds] = servers.servers;
+    if (pds === undefined) throw new Error("no PDS");
+    const member = await pds.newMember();
+    const list = async (endpoint: string | undefined) => {
+      const did = someone();
+      await loopbackFetch(`http://127.0.0.1:${servers.directory}/${did}`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          alsoKnownAs: [],
+          verificationMethods: {},
+          services: endpoint === undefined ? {} : { atproto_labeler: { type: "AtprotoLabeler", endpoint } },
+        }),
+      });
+      return did;
+    };
+    const send = async (moderators: Did) => {
+      const report = createAccountReports(callsTo(pds.url, [member], silent), moderators, silent);
+      const sent = await report(member.did, { kind: "account", did: someone() }, "spam", undefined);
+      return sent.ok ? "filed" : sent.failure;
+    };
+    const moderators = await list(`http://host.docker.internal:${service.port}`);
+    const said = async (status: number, error: string) => {
+      answer = () => Response.json({ error, message: "Said by the service" }, { status });
+      return send(moderators);
+    };
+    expect({
+      "400": await said(400, "InvalidRequest"),
+      "403": await said(403, "AccountTakedown"),
+      "401": await said(401, "BadJwt"),
+      "429": await said(429, "RateLimitExceeded"),
+      "500": await said(500, "InternalServerError"),
+    }).toEqual({
+      "400": "failed",
+      "403": "failed",
+      "401": "pds_unreachable",
+      "429": "pds_unreachable",
+      "500": "pds_unreachable",
+    });
+    // Each once: a report is not sent again.
+    expect(asked).toBe(5);
+    expect(await send(await list(undefined))).toBe("pds_unreachable");
+    expect(await send(someone())).toBe("pds_unreachable");
+  } finally {
+    await service.stop();
+    await servers.stop();
+  }
+}, 300_000);

@@ -38,7 +38,9 @@ async function picture(viewer: Did, labels: readonly string[] | "down"): Promise
       guard,
       identity: identityOver({ fetch: plcAnswering(() => undefined) }),
       pdsCall: (async () => ({ kind: "ok", value: { bytes: FILE, pixels: { width: 1, height: 1 } } })) as never,
+      grantServer: async () => undefined,
       valkey: undefined,
+      settledMember: async () => true,
     },
     { list: undefined, reports: undefined, verdicts: undefined, hashes: undefined },
   );
@@ -79,6 +81,125 @@ test("a private card's picture is served to others only once the picture check c
 test("the owner sees their own private picture whatever the check says", async () => {
   expect(await picture(OWNER, ["!takedown"])).toBe(200);
   expect(await picture(OWNER, "down")).toBe(200);
+});
+
+/**
+ * The API's reads of private pictures, whose servers answer only once told to. `serverOf`: where each owner's grant is
+ * for, which is where they are read. Their DID documents each name another server, as while an account moves.
+ */
+function heldReads(serverOf: (did: string) => string | undefined) {
+  const under = new Map<string, number>();
+  const waiting: { readonly did: string; readonly answer: () => void }[] = [];
+  const most = { all: 0, member: 0, server: 0 };
+  const count = (key: string, by: number) => {
+    under.set(key, (under.get(key) ?? 0) + by);
+    return under.get(key) ?? 0;
+  };
+  const pdsCall = async (_context: unknown, did: string) => {
+    const keys = { all: "all", member: did, server: `at ${serverOf(did)}` };
+    for (const each of ["all", "member", "server"] as const) most[each] = Math.max(most[each], count(keys[each], 1));
+    await new Promise<void>((answer) => waiting.push({ did, answer }));
+    for (const key of Object.values(keys)) count(key, -1);
+    return { kind: "ok", value: { bytes: FILE, pixels: { width: 1, height: 1 } } };
+  };
+  const documents = plcAnswering((did) => didDocument(did, `https://${did.slice(8, 12)}.example.com`));
+  const { privateImages } = wireImages(
+    {
+      config: { WEB_ORIGIN: "http://127.0.0.1:8080" } as never,
+      log: createLogger({ service: "api", commit: "test", env: "test", write: () => {} }),
+      guard: {} as NetGuard,
+      identity: identityOver({ fetch: documents }),
+      pdsCall: pdsCall as never,
+      grantServer: async (did) => serverOf(did),
+      valkey: undefined,
+      settledMember: async () => true,
+    },
+    { list: undefined, reports: undefined, verdicts: undefined, hashes: undefined },
+  );
+  return { read: privateImages.read, waiting, most };
+}
+const owner = (letter: string) => `did:plc:${letter.repeat(24)}` as Did;
+
+test.each([
+  ["servers that are known", (did: string) => `https://pds${did.charCodeAt(8) % 4}.example.com`],
+  // Those of the first two are not, and count as one.
+  [
+    "servers of which one is not",
+    (did: string) => ((did[8] ?? "") < "e" ? undefined : `https://${did[8]}.example.com`),
+  ],
+])(
+  "a process reads 48 private pictures at once, 16 of one server's and 6 of one member's, from %s",
+  async (_what, at) => {
+    const { read, waiting, most } = heldReads(at);
+    // The owner's own reads and a viewer's share the places.
+    const reads = [..."abcdefghijkl"].flatMap((letter) =>
+      Array.from({ length: 8 }, (_, each) =>
+        read(owner(letter), RKEY, VERSION, each % 2 === 0 ? owner(letter) : FOLLOWER),
+      ),
+    );
+    let ended = false;
+    const all = Promise.all(reads).finally(() => (ended = true));
+    await Bun.sleep(50);
+    expect(waiting).toHaveLength(48);
+    while (!ended) {
+      waiting.shift()?.answer();
+      await Bun.sleep(1);
+    }
+    expect((await all).every((each) => each.ok)).toBe(true);
+    expect(most).toEqual({ all: 48, member: 6, server: 16 });
+  },
+);
+
+test("two servers that do not answer leave a third one's pictures their places", async () => {
+  const { read, waiting } = heldReads((did) => {
+    const letter = did[8] ?? "";
+    return `https://${letter < "i" ? "slow1" : letter < "q" ? "slow2" : "quick"}.example.com`;
+  });
+  for (const letter of "abcdefghijklmnop")
+    for (let at = 0; at < 6; at += 1) void read(owner(letter), RKEY, VERSION, FOLLOWER);
+  await Bun.sleep(50);
+  expect(waiting).toHaveLength(32);
+  const theirs = read(owner("z"), RKEY, VERSION, owner("z"));
+  await Bun.sleep(50);
+  const asked = waiting.find(({ did }) => did === owner("z"));
+  expect(asked).toBeDefined();
+  asked?.answer();
+  expect(await theirs).toMatchObject({ ok: true });
+});
+
+test("a member who moves to another server while their picture waits is counted at the new one", async () => {
+  const at = new Map([..."abcdef"].map((letter) => [owner(letter) as string, letter < "d" ? "old" : "new"]));
+  const { read, waiting, most } = heldReads((did) => `https://${at.get(did) ?? "old"}.example.com`);
+  const answer = async (whose: string) => {
+    waiting
+      .splice(
+        waiting.findIndex(({ did }) => at.get(did) === whose),
+        1,
+      )[0]
+      ?.answer();
+    await Bun.sleep(20);
+  };
+  const begun = () => waiting.some(({ did }) => did === owner("z"));
+  // Both servers have the 16 reads they may have.
+  for (const [did] of at)
+    for (let each = 0; each < (did === owner("a") || did === owner("d") ? 4 : 6); each += 1)
+      void read(did as Did, RKEY, VERSION, FOLLOWER);
+  await Bun.sleep(20);
+  expect(waiting).toHaveLength(32);
+  const moved = read(owner("z"), RKEY, VERSION, owner("z"));
+  await Bun.sleep(20);
+  at.set(owner("z"), "new");
+  await answer("old");
+  expect(begun()).toBe(false);
+  await answer("new");
+  expect(begun()).toBe(true);
+  // The place it had at the old one is free again.
+  void read(owner("y"), RKEY, VERSION, FOLLOWER);
+  await Bun.sleep(20);
+  expect(waiting.some(({ did }) => did === owner("y"))).toBe(true);
+  expect(most.server).toBe(16);
+  waiting.find(({ did }) => did === owner("z"))?.answer();
+  expect(await moved).toMatchObject({ ok: true });
 });
 
 const LISTED = "a".repeat(32) + "5".repeat(32);
@@ -172,7 +293,9 @@ describe("an avatar from the member's own server", () => {
         guard: network,
         identity: identityOver({ fetch: plcAnswering(() => didDocument(OWNER, "https://pds.test")) }),
         pdsCall: () => Promise.reject(new Error("not used")),
+        grantServer: () => Promise.reject(new Error("not used")),
         valkey: undefined,
+        settledMember: async () => true,
       },
       {
         list: list === null ? undefined : parseHeldList(list),

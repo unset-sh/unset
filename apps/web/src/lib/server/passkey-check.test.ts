@@ -72,6 +72,19 @@ describe("the passkey step", () => {
     ]);
   });
 
+  test("what the page asked to confirm rides along, and only one the API knows", async () => {
+    for (const purpose of ["account_deletion", "other"]) {
+      await checkPasskey(event({ response: '{"id":"a"}', purpose }, "__Host-passkey=ceremony-1").event, false);
+      await checkCode(event({ method: "authenticator", code: "123456", purpose }).event, false);
+    }
+    expect(sent).toEqual([
+      { ceremony: "ceremony-1", response: { id: "a" }, purpose: "account_deletion" },
+      { method: "authenticator", code: "123456", purpose: "account_deletion" },
+      { ceremony: "ceremony-1", response: { id: "a" } },
+      { method: "authenticator", code: "123456" },
+    ]);
+  });
+
   test("no ceremony, an answer that is not an object, or no member is refused before the API is asked", async () => {
     expect(failed(await checkPasskey(event({ response: "{}" }).event, false))).toEqual({
       status: 400,

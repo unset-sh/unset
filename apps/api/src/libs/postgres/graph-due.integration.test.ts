@@ -68,6 +68,27 @@ describe("the graph job's queue", () => {
     }
   });
 
+  test("a visit that is waited out can be brought forward, never put off, and the failures before it still count", async () => {
+    const waits = async () => Number(await sql(`SELECT round(extract(epoch FROM due_at - now())) FROM app.graph_due`));
+    expect(await due.changed(A)).toBe(true);
+    await sql("UPDATE app.graph_due SET tries = 7, attempts = 7");
+    expect(await due.failed(await begin())).toBe(false);
+    expect(await due.changed(A)).toBe(false);
+    expect(await due.within(A, 0)).toBe(false);
+    expect(await due.waiting(10)).toEqual([A]);
+    await due.sooner(A, 60_000);
+    await due.sooner(A, 900_000);
+    expect(await waits()).toBeGreaterThan(55);
+    expect(await waits()).toBeLessThanOrEqual(60);
+    await pass("1 minute");
+    const visit = await begin();
+    expect(visit.tries).toBe(9);
+    // A change meanwhile is said, so that whoever knows the host can decide.
+    expect(await due.changed(A)).toBe(true);
+    expect(await due.failed(visit)).toBe(true);
+    expect(await waits()).toBeGreaterThan(3_500);
+  });
+
   test("a delivery that went out comes back later, or as soon as something changes", async () => {
     await due.changed(A);
     await due.again(await begin(), { tries: 0, delayMs: 60_000 });

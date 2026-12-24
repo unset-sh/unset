@@ -25,7 +25,16 @@
     blocked,
     muted,
     reportError,
-  }: { did: string; name: string; blocked: boolean; muted: boolean; reportError?: string | undefined } = $props();
+    reportRefused = false,
+  }: {
+    did: string;
+    name: string;
+    blocked: boolean;
+    muted: boolean;
+    reportError?: string | undefined;
+    /** The moderation service will not take the report, so sending it again is not offered. */
+    reportRefused?: boolean;
+  } = $props();
 
   const menuId = $props.id();
   let menu = $state<HTMLElement | null>(null);
@@ -128,7 +137,7 @@
         </Card.Header>
         <Card.Content class="flex flex-col gap-4">{@render reportFields("report-inline")}</Card.Content>
         <Card.Footer class="flex flex-wrap gap-2">
-          <Button type="submit">Send report</Button>
+          {#if !reportRefused}<Button type="submit">Send report</Button>{/if}
           <Button href={withoutConfirm(page.url)} variant="outline">Cancel</Button>
         </Card.Footer>
       </form>
@@ -164,7 +173,7 @@
         <Dialog.Close>
           {#snippet child({ props })}<Button {...props} type="button" variant="outline">Cancel</Button>{/snippet}
         </Dialog.Close>
-        <Button type="submit" aria-disabled={sending}>Send report</Button>
+        {#if !reportRefused}<Button type="submit" aria-disabled={sending}>Send report</Button>{/if}
       </Dialog.Footer>
     </form>
   </Dialog.Content>

@@ -41,17 +41,27 @@ export function createAccounts(
         // Another deletion may have had the account before this one's turn came.
         const member = await memberOf();
         if (member?.did !== asked.did) return "no_session";
-        const stop = claim === undefined ? lost : AbortSignal.any([lost, claim.lost]);
-        // What goes from the member's server does not come back, so from here on a cancel is told it is too late.
-        const request =
-          claim === undefined || clearRecords === undefined ? claim?.request : ((await claim.commit()) ?? undefined);
-        if (claim !== undefined && request === undefined) throw new Error("account: the deletion request is gone");
+        // They were told that their records stay, and another deletion, which had the account until now, took some.
+        if (clearRecords === undefined && !claim.begun && (await claim.begunSince())) return "deletion_changed";
+        const stop = claim.lost === undefined ? lost : AbortSignal.any([lost, claim.lost]);
+        const held: { request: string | undefined; gone: boolean } = { request: claim.request, gone: false };
+        // What goes from the member's server does not come back, so that it began is kept first, however it was asked
+        // for: whoever signs in next is told, and a cancel hears that it is too late. A server that could not be reached
+        // deleted nothing, and nothing has begun.
+        const starting = async () => {
+          const begun = await claim.commit();
+          held.gone = begun === null;
+          if (begun === null) throw new Error("account: the deletion request is gone");
+          held.request = begun.request;
+        };
         const { internalAdapter } = await auth.$context;
         const identifier = recordsLeftKey(member.userId);
-        const cleared = await clearRecords?.(member.did, stop, async () => {
+        const leaving = async () => {
           // False when an earlier try has it on record already.
           await internalAdapter.reserveVerificationValue({ identifier, value: "left", expiresAt: NEVER });
-        });
+        };
+        const cleared = await clearRecords?.(member.did, stop, leaving, starting);
+        if (held.gone) throw new Error("account: the deletion request is gone");
         if (cleared === "session_ended") return "session_ended";
         if (stop.aborted) throw new Error("account: a lock is lost");
         if (cleared === "refused") return "records_refused";
@@ -70,7 +80,7 @@ export function createAccounts(
           value: member.userId,
           expiresAt: new Date(Date.now() + DELETE_TOKEN_S * 1000),
         });
-        await deletingWith({ request }, () =>
+        await deletingWith({ request: held.request }, () =>
           asCaller(auth, headers, () => auth.api.deleteUser({ headers, body: { token } })),
         );
         return recordsLeft ? "ok_records_left" : "ok";

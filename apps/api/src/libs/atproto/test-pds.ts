@@ -3,10 +3,11 @@
 // (accounts.check.ts). A gate in front of either cuts, delays or loses answers.
 import { spaceAnswer } from "./test-space-rules.ts";
 import { TokenRefreshError } from "@atproto/oauth-client";
+import { createHash } from "node:crypto";
 import { recordCid } from "@unset-sh/lexicons";
 import type { Did } from "../../shared/identity/index.ts";
 import type { Logger } from "../../shared/log/index.ts";
-import { loopbackFetch } from "../egress/test-loopback.ts";
+import { keptLoopbackFetch, loopbackFetch } from "../egress/test-loopback.ts";
 import { createPdsCall } from "./pds/pds-call.ts";
 import type { PdsCall } from "./pds/repo-record.ts";
 
@@ -18,11 +19,28 @@ type Write = { readonly $type: string; readonly collection: string; readonly rke
 class Shelf {
   readonly records = new Map<string, unknown>();
   head = 0;
+  /** The highest head there was: what follows a repo that was put back is later than that, as a TID is. */
+  most = 0;
+  next() {
+    this.most = Math.max(this.head, this.most) + 1;
+    this.head = this.most;
+  }
   get rev() {
     // A TID has no 0, 1, 8 or 9.
     const digits = String(this.head).padStart(9, "0");
     return `3n3p${digits.replaceAll(/\d/g, (digit) => "234567abcd"[Number(digit)] ?? "")}`;
   }
+}
+
+/** The calls that carry a file, which can be larger than any other. */
+const isFile = (method: string) => method.endsWith(".getBlob") || method === "com.atproto.repo.uploadBlob";
+
+/** The CID a PDS gives a file: CIDv1, raw, SHA-256, in base32 (https://atproto.com/specs/data-model). */
+function fileCid(bytes: Uint8Array): string {
+  const all = [1, 0x55, 0x12, 32, ...createHash("sha256").update(bytes).digest()];
+  const bits = all.map((byte) => byte.toString(2).padStart(8, "0")).join("");
+  const letters = bits.match(/.{1,5}/g) ?? [];
+  return `b${letters.map((five) => "abcdefghijklmnopqrstuvwxyz234567"[Number.parseInt(five.padEnd(5, "0"), 2)]).join("")}`;
 }
 
 const refused = (error: string, status = 400) => Response.json({ error, message: error }, { status });
@@ -32,6 +50,13 @@ let made = 0;
 
 function memoryPds() {
   const shelves = new Map<string, Shelf>();
+  /** Every file sent here. A shelf has those its records name, as the PDS has it. */
+  const files = new Map<string, Uint8Array<ArrayBuffer>>();
+  const fileOn = (on: Shelf | undefined, cid: string) => {
+    const file = files.get(cid);
+    const named = [...(on?.records.values() ?? [])].some((record) => JSON.stringify(record).includes(`"${cid}"`));
+    return file === undefined || !named ? refused("BlobNotFound") : new Response(file);
+  };
   const shelf = (at: string) => {
     const found = shelves.get(at) ?? new Shelf();
     shelves.set(at, found);
@@ -62,7 +87,7 @@ function memoryPds() {
       if ($type.endsWith("#delete")) there.delete(path);
       else there.add(path);
     }
-    on.head += 1;
+    on.next();
     const results: Json[] = [];
     for (const { $type, collection, rkey, value } of writes) {
       const path = `${collection}/${rkey}`;
@@ -85,7 +110,14 @@ function memoryPds() {
       const query = url.searchParams;
       const did =
         request.headers.get("authorization")?.slice("Bearer ".length) || (query.get("repo") ?? query.get("did") ?? "");
-      const body = request.method === "POST" ? ((await request.json()) as Json) : {};
+      const sent = request.method === "POST" ? new Uint8Array(await request.arrayBuffer()) : undefined;
+      if (url.pathname === "/xrpc/com.atproto.repo.uploadBlob" && sent !== undefined) {
+        const cid = fileCid(sent);
+        files.set(cid, sent);
+        const mimeType = request.headers.get("content-type");
+        return Response.json({ blob: { $type: "blob", ref: { $link: cid }, mimeType, size: sent.length } });
+      }
+      const body = sent === undefined ? {} : (JSON.parse(new TextDecoder().decode(sent)) as Json);
       const space = query.get("space") ?? (body.space as string | undefined) ?? "";
       const repo = `at://${did}`;
       switch (url.pathname.slice("/xrpc/".length)) {
@@ -93,6 +125,10 @@ function memoryPds() {
           const { head, rev } = shelf(repo);
           return Response.json({ cid: await recordCid({ head }), rev });
         }
+        case "com.atproto.sync.getBlob":
+          return fileOn(shelves.get(repo), query.get("cid") ?? "");
+        case "com.atproto.space.getBlob":
+          return fileOn(shelves.get(space), query.get("cid") ?? "");
         case "com.atproto.sync.getRepoStatus":
           return Response.json({ did: query.get("did"), active: true });
         case "com.atproto.repo.getRecord":
@@ -103,9 +139,13 @@ function memoryPds() {
           const [on, path] = [shelf(repo), `${String(body.collection)}/${String(body.rkey)}`];
           const stored = on.records.has(path) ? await recordCid(on.records.get(path)) : null;
           if (body.swapRecord !== undefined && body.swapRecord !== stored) return refused("InvalidSwap");
-          on.records.set(path, body.record);
-          on.head += 1;
-          return Response.json({ uri: `${repo}/${path}`, cid: await recordCid(body.record) });
+          const cid = await recordCid(body.record);
+          // As a PDS (@atproto/pds 0.6.0, putRecord.js): the same version again is no commit.
+          if (cid !== stored) {
+            on.records.set(path, body.record);
+            on.next();
+          }
+          return Response.json({ uri: `${repo}/${path}`, cid });
         }
         case "com.atproto.repo.applyWrites":
           if (body.swapCommit !== (await recordCid({ head: shelf(repo).head }))) return refused("InvalidSwap");
@@ -145,12 +185,26 @@ function memoryPds() {
       return Promise.resolve({ did: did as Did, bearer: `Bearer ${did}` });
     },
     stop: () => server.stop(true),
+    /** Remembers the public repo of `did` as it is; the answer puts it back to that. */
+    keep: (did: Did) => {
+      const on = shelf(`at://${did}`);
+      const [records, head] = [new Map(on.records), on.head];
+      return () => {
+        on.records.clear();
+        for (const [path, value] of records) on.records.set(path, value);
+        on.head = head;
+      };
+    },
   };
 }
 
+const notReal = (_did: Did): (() => void) => {
+  throw new Error("a real PDS is not put back here");
+};
+
 async function realPds(url: string) {
   const { newAccount } = await import("./accounts.check.ts");
-  return { url, newMember: async (): Promise<PdsMember> => newAccount(), stop: () => undefined };
+  return { url, newMember: async (): Promise<PdsMember> => newAccount(), stop: () => undefined, keep: notReal };
 }
 
 /** What happens to one request: it waits before it arrives, or its answer does after. */
@@ -167,7 +221,7 @@ export async function startTestPds() {
   const pds = real === undefined ? memoryPds() : await realPds(real);
   let hold: Hold | undefined;
   let down = false;
-  const refusals = new Map<string, () => Response>();
+  const refusals = new Map<string, { readonly of: string; readonly answer: () => Response }>();
   const calls: string[] = [];
   const batches: { readonly type: string; readonly status: number }[] = [];
   const gate = Bun.serve({
@@ -178,18 +232,22 @@ export async function startTestPds() {
     fetch: async (request) => {
       if (down) return refused("InternalServerError", 503);
       const url = new URL(request.url);
-      const body = request.method === "POST" ? await request.text() : undefined;
-      const headers = { "content-type": "application/json", authorization: request.headers.get("authorization") ?? "" };
+      const method = url.pathname.slice("/xrpc/".length);
+      const sent = request.method === "POST" ? await request.bytes() : undefined;
+      const body = sent === undefined || isFile(method) ? undefined : new TextDecoder().decode(sent);
+      const headers = {
+        "content-type": (isFile(method) ? request.headers.get("content-type") : null) ?? "application/json",
+        authorization: request.headers.get("authorization") ?? "",
+      };
       const forward = () =>
-        loopbackFetch(`${pds.url}${url.pathname}${url.search}`, {
+        (isFile(method) ? keptLoopbackFetch : loopbackFetch)(`${pds.url}${url.pathname}${url.search}`, {
           method: request.method,
           headers,
-          ...(body === undefined ? {} : { body }),
+          ...(sent === undefined ? {} : { body: sent }),
         });
-      const method = url.pathname.slice("/xrpc/".length);
       calls.push(method);
       const refusal = refusals.get(method);
-      if (refusal !== undefined) return refusal();
+      if (refusal !== undefined && url.search.includes(refusal.of)) return refusal.answer();
       const isBatch = method.endsWith(".applyWrites");
       const type = /sh\.unset\.space\.\w+/.exec(isBatch ? (body ?? "") : "")?.[0] ?? "repo";
       const here = hold?.what === (isBatch ? type : method) ? hold : undefined;
@@ -211,6 +269,7 @@ export async function startTestPds() {
   return {
     url: `http://127.0.0.1:${gate.port}`,
     newMember: pds.newMember,
+    keep: pds.keep,
     /** Every batch that reached the PDS, and how it was answered. */
     batches,
     setDown: (now: boolean) => {
@@ -218,8 +277,11 @@ export async function startTestPds() {
     },
     /** Every method that was called, in order. */
     calls,
-    /** Refuses each call of `method` with this error before it reaches the PDS, until `allow`. */
-    refuse: (method: string, error: string, status = 400) => void refusals.set(method, () => refused(error, status)),
+    /** Refuses each call of `method` whose query has `of` with this error before it reaches the PDS, until `allow`. */
+    refuse: (method: string, error: string, status = 400, of = "") =>
+      void refusals.set(method, { of, answer: () => refused(error, status) }),
+    /** Answers each call of `method` with what `made` gives, in place of the PDS, until `allow`. */
+    answer: (method: string, made: () => Response) => void refusals.set(method, { of: "", answer: made }),
     allow: (method: string) => void refusals.delete(method),
     /**
      * Holds the next batch to a space, or the next call of a method, that `what` names: before it reaches the PDS, or

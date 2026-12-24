@@ -23,6 +23,7 @@ export const INDEX: Readonly<Record<string, string>> = {
   "appview.account":
     "emptied of active accounts, which Tap reports again; an inactive one stays closed until its PDS says otherwise",
   "appview.comparison": "kept: how far the daily comparison has come",
+  "appview.comparison_pass": "kept: when the last comparison of everyone ended",
   "appview.comparison_due": "kept: accounts whose records wait to be confirmed",
   "appview.deletion": "kept: each repo's last delete, without which a late event brings a deleted record back",
   "appview.left_repo": "kept: whose repo Tap must let go of, or follow again",

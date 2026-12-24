@@ -19,6 +19,7 @@ import {
   WHOLE_PAGE,
 } from "./narrowing.ts";
 import { CARD_COLLECTION, type CardLayout, cardRefs, PAGE_CARDS, parsedCard } from "./public-page.ts";
+import { endLateWrites } from "./repo-head.ts";
 import { type CardBody, ownerCardBody, type Surface, type UnknownCard } from "../records/card-kinds.ts";
 import { createDocument, saveDocument, type SaveDocumentCode, surfaceOf } from "./save-document.ts";
 import { type CardContent, createContent, imageKey, saveContent, type SaveContentCode } from "./save-content.ts";
@@ -114,7 +115,7 @@ export type DraftPicture = ConvertedImage & {
 const NO_DRAFTS: DraftPictures = { draft: () => Promise.resolve(undefined) };
 
 export type DocumentDraft = DocumentEdit | DocumentDelete | DocumentPlace | DocumentRestyle | DocumentContent;
-export type Stopped = "pds_unreachable" | "session_ended" | "scope_missing";
+export type Stopped = "pds_unreachable" | "session_ended" | "scope_missing" | "page_gone";
 
 /** A card as the owner's editor shows it (card-kinds.ts `ownerCardBody`), with its rkey, swap CID and page layout. */
 export type OwnerCard = (CardBody | UnknownCard) & {
@@ -1027,8 +1028,8 @@ export async function saveOwnedPages(
   deletes?: DeleteHolds,
   firstPage = false,
 ): Promise<OwnedSave> {
-  const nothingSaved = (failure: StoreFailure): OwnedSave => {
-    const stopped = stoppedOf(failure);
+  const nothingSaved = (failure: StoreFailure | "page_gone"): OwnedSave => {
+    const stopped = failure === "page_gone" ? failure : stoppedOf(failure);
     return {
       saved: [],
       deleted: [],
@@ -1040,6 +1041,14 @@ export async function saveOwnedPages(
   };
   const held = deletes ?? (await holdDeletes(stores, did, drafts));
   if (held === undefined) return nothingSaved("pds_unreachable");
+  if (held.size > 0) {
+    // Nobody is told that a card is deleted while an earlier commit may still bring it back. It stays held till then.
+    const ended = await endLateWrites(stores.public, stores.narrowings, did);
+    if (!ended.ok)
+      return nothingSaved(
+        ended.reason === "failed" || ended.reason === "unconfirmed" ? "pds_unreachable" : ended.reason,
+      );
+  }
   /** The space's page now and its cards; a grant without the space permission has no space, so nothing of it to save. */
   const readSpace = async () => {
     const read = await pageAt(stores.private, did);

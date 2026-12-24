@@ -1,0 +1,83 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "da9945b8-31f9-466f-b509-6efd559f3c9b",
+  "prevIds": [
+    "6a849873-efee-41e2-93aa-cae4d8ff722a",
+    "a15faac1-2080-40c1-8885-89fc5ebbf2d6",
+    "8fdc009f-73e6-42d6-8bf1-3f4ef90b05d7"
+  ],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "app",
+        "page_unpublished",
+        "unfit"
+      ],
+      "writes": [
+        "s|col|app.page_unpublished.unfit",
+        "n|col|app.page_unpublished.unfit",
+        "e|col|app.page_unpublished.unfit"
+      ],
+      "reads": [
+        "n|tbl|app.page_unpublished",
+        "n|sch|app"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "app",
+        "page_unpublished",
+        "unread"
+      ],
+      "writes": [
+        "s|col|app.page_unpublished.unread",
+        "n|col|app.page_unpublished.unread",
+        "e|col|app.page_unpublished.unread"
+      ],
+      "reads": [
+        "n|tbl|app.page_unpublished",
+        "n|sch|app"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "page_unpublished",
+        "name": "unfit",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 1,
+        "default": "'{}'",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "page_unpublished",
+        "name": "unread",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 1,
+        "default": "'{}'",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    }
+  ]
+}

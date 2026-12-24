@@ -32,13 +32,9 @@ import {
   type MemberRecordsPort,
 } from "./contracts.ts";
 
-/** The outcomes after which the account is gone, or goes without the member. */
-const BEGUN: ReadonlySet<DeleteOutcome> = new Set([
-  "ok",
-  "ok_records_left",
-  "unfinished",
-  "unfinished_records_left",
-] as const);
+/** The outcomes after which the account is gone, and those after which it goes without the member. */
+const GONE: ReadonlySet<DeleteOutcome> = new Set(["ok", "ok_records_left"] as const);
+const GOING: ReadonlySet<DeleteOutcome> = new Set(["unfinished", "unfinished_records_left"] as const);
 
 const iso = (at: Date | null) => (at === null ? null : at.toISOString());
 
@@ -47,7 +43,6 @@ const timesOf = (request: DeletionRequest) => ({
   requestedAt: request.requestedAt.toISOString(),
   deletableFrom: request.deletableFrom.toISOString(),
   expiresAt: request.expiresAt.toISOString(),
-  begun: request.begun,
 });
 
 const exportBody = (held: MemberExport) => ({
@@ -117,7 +112,7 @@ export type AccountDeps = {
   readonly sessions: Pick<SessionsPort, "current">;
   readonly accounts: AccountsPort;
   readonly clearRecords: MemberRecordsPort;
-  readonly passkeys: Pick<PasskeysPort, "gate" | "takeStepUp">;
+  readonly passkeys: Pick<PasskeysPort, "takeStepUp">;
   readonly authorizer: Authorizer;
   readonly exportOf: ExportPort;
   readonly deletionRequests: DeletionRequestsPort;
@@ -161,9 +156,6 @@ export function plugin({
         },
       },
       async ({ request, session, status }) => {
-        const gate = await passkeys.gate(request.headers);
-        if (gate === "no_session") return status(401, problem(401, gate));
-        if (gate !== null) return status(403, problem(403, gate));
         const taken = await passkeys.takeStepUp(request.headers);
         if (taken === "no_session") return status(401, problem(401, taken));
         if (taken !== null) return status(403, problem(403, taken));
@@ -177,13 +169,17 @@ export function plugin({
       "/me/account",
       {
         authz: { resource: "account", action: "delete", whileInactive: "own account" },
-        query: t.Object({ records: t.Optional(t.Literal("delete")) }),
+        query: t.Object({
+          records: t.Optional(t.Union([t.Literal("delete"), t.Literal("keep")])),
+          begun: t.Optional(t.Union([t.Literal("yes"), t.Literal("no")])),
+        }),
         response: {
           200: t.Object({ finished: t.Literal(true), recordsLeft: t.Literal(true) }),
           202: t.Object({ finished: t.Literal(false), recordsLeft: t.Boolean() }),
           204: t.Undefined(),
           401: DeleteRefused[401],
           403: DeleteRefused[403],
+          409: DeleteRefused[409],
           503: DeleteRefused[503],
           ...ALWAYS,
         },
@@ -195,14 +191,20 @@ export function plugin({
             "and retracts what it told the authorizer. Their AT Protocol account and records stay on their sign-in " +
             "server. A member with a way to confirm must have used one in the last five minutes " +
             "(`POST /me/passkey-assertions` or " +
-            "`POST /me/confirmations`), else `passkey_required`; the request uses that confirmation up, so any retry, " +
+            "`POST /me/confirmations`, with `purpose: account_deletion`: one made for something else does not count), " +
+            "else `passkey_required`; the request uses that confirmation up, so any retry, " +
             "after `failed` or `records_failed` too, needs a new one. A member with none must have signed in within ten " +
             "minutes, else `sign_in_again`. A stolen session alone cannot delete the account. A member who cannot use " +
             "their way to confirm may instead use a deletion request (`POST /me/account/deletion-request`) once it has " +
             "waited, from a session signed in within ten minutes; before then, `deletion_waiting`. The request stays " +
-            "until the deletion has begun, so a try that never began can be repeated. With `records=delete` it begins " +
-            "before the first record goes: from then on the request cannot be cancelled and does not lapse, and the " +
-            "next try finishes it. " +
+            "until the deletion has begun, so a try that never began can be repeated. With `records=delete` any " +
+            "deletion begins before the first record goes: from then on it cannot be cancelled, and " +
+            "`GET /me/account/deletion-request` says so until the member finishes it. Going on takes what every deletion " +
+            "takes; for one that began with a request, a session signed in within ten minutes is enough for 30 days, " +
+            "while the ways to confirm stay as they were. The next try deletes the records too unless it says " +
+            "`records=keep`, which leaves those that are still there. `begun` says whether the member was told that a " +
+            "deletion has begun; when that is not so (any more), nothing is deleted: `deletion_changed`, and the member " +
+            "is told how it is and asked again. The same when one began while this waited for its turn. " +
             "With `records=delete`, what Unset wrote on the member's PDS is deleted first, while the grant still " +
             "allows it; when that does not finish, nothing on unset.sh is deleted: `records_failed`, which " +
             "may be tried again, or `records_refused` when the PDS does not let this sign-in delete them, which only " +
@@ -217,10 +219,15 @@ export function plugin({
         },
       },
       async ({ request, query, status }) => {
-        const gate = await passkeys.gate(request.headers);
-        if (gate === "no_session") return status(401, problem(401, "no_session"));
-        const erase = (claim?: DeletionClaim) =>
-          accounts.delete(request.headers, query.records === "delete" ? clearRecords : undefined, claim);
+        const taken = await passkeys.takeStepUp(request.headers, "account_deletion");
+        if (taken === "no_session") return status(401, problem(401, taken));
+        // One that has begun was to delete the records too, and goes on so unless the member now says otherwise.
+        const withRecords = (claim: DeletionClaim) =>
+          query.records === "delete" || (query.records === undefined && claim.begun);
+        const erase = async (claim: DeletionClaim) => {
+          if (query.begun !== undefined && (query.begun === "yes") !== claim.begun) return "deletion_changed";
+          return accounts.delete(request.headers, withRecords(claim) ? clearRecords : undefined, claim);
+        };
         const answer = (outcome: Awaited<ReturnType<typeof erase>>) => {
           switch (outcome) {
             case "ok":
@@ -236,6 +243,8 @@ export function plugin({
               return status(401, problem(401, outcome));
             case "records_refused":
               return status(403, problem(403, outcome));
+            case "deletion_changed":
+              return status(409, problem(409, outcome));
             case "records_failed":
             case "failed":
               return status(503, problem(503, outcome));
@@ -243,21 +252,21 @@ export function plugin({
               return unreachable(outcome);
           }
         };
-        if (gate === "passkey_required") {
+        if (taken === "passkey_required") {
           const waited = await deletionRequests.deleteWith(request.headers, erase);
           if (!waited.ok) {
             if (waited.reason === "no_session") return status(401, problem(401, "no_session"));
             if (waited.reason === "none") return status(403, problem(403, "passkey_required"));
             return status(403, problem(403, waited.reason === "waiting" ? "deletion_waiting" : "sign_in_again"));
           }
-          if (BEGUN.has(waited.result) && waited.email !== null) await deletionRequests.tellDeleted(waited.email);
+          const [gone, going] = [GONE.has(waited.result), GOING.has(waited.result)];
+          if ((gone || going) && waited.email !== null) await deletionRequests.tellDeleted(waited.email, gone);
           return answer(waited.result);
         }
-        if (gate !== null) return status(403, problem(403, gate));
-        const taken = await passkeys.takeStepUp(request.headers);
-        if (taken === "no_session") return status(401, problem(401, taken));
         if (taken !== null) return status(403, problem(403, taken));
-        return answer(await erase());
+        const claim = await deletionRequests.confirmed(request.headers);
+        if (claim === "no_session") return status(401, problem(401, claim));
+        return answer(await erase(claim));
       },
     )
     .get(
@@ -275,8 +284,10 @@ export function plugin({
           summary: "The caller's pending deletion request, and what deletion removes",
           description:
             "`request` is null when none is pending. `waitS` and `windowS`: how long a new request waits before it " +
-            "can be used, and how long it stays usable after. `begun`: a deletion with it started and stopped part-way; " +
-            "it can be finished, not cancelled. `deleted` and `kept`: what deleting the account removes " +
+            "can be used, and how long it stays usable after. `begun`: a deletion that started on the member's records and " +
+            "stopped before the account, which only the member can finish and nobody can cancel; until `signInUntil` a " +
+            "session signed in within ten minutes is enough for that, and when it is null `DELETE /me/account` asks what " +
+            "it asks of every deletion. `deleted` and `kept`: what deleting the account removes " +
             "and what stays with the member's account provider. Readable from any of the member's sessions.",
           tags: ["account"],
         },
@@ -285,7 +296,11 @@ export function plugin({
         const current = await deletionRequests.current(request.headers);
         if (current === "no_session") return status(401, problem(401, current));
         return status(200, {
-          request: current === null ? null : timesOf(current),
+          request: current.request === null ? null : timesOf(current.request),
+          begun:
+            current.begun === null
+              ? null
+              : { at: current.begun.at.toISOString(), signInUntil: iso(current.begun.signInUntil) },
           waitS: DELETE_WAIT_S,
           windowS: DELETE_WINDOW_S,
           deleted: Object.values(DELETION_LIST.deleted),

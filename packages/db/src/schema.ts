@@ -382,7 +382,8 @@ export const erasurePending = app.table(
  * because its page did. `version` changes with each ask. `source_cid` is the public version an unfinished change
  * started from; a `finished` row hides what the index has up to the repo revision `rev`. Two rows hold
  * nobody to anything and only carry a version: `/`, and `/ended` for the last time the member ended something with
- * someone. No card content is kept.
+ * someone. A third, `/sent`, keeps the head the last commit to the public repo was built on in `source_cid`. No card
+ * content is kept.
  */
 export const pageNarrowing = app.table(
   "page_narrowing",
@@ -458,9 +459,19 @@ export const pictureHash = app.table(
 /**
  * A page whose audiences may hold other copies than it says (apps/api modules/page/copies.ts), written before the
  * copies or their source change. `version` changes with each write, and only the publication that wrote it last ends it.
+ * `unfit`: the pictures still in the repo whose files, by blob CID, are none we can keep, as they were last read.
+ * `unread`: those of them the last try could not read.
  */
 export const pageUnpublished = app.table("page_unpublished", {
   did: did().primaryKey(),
+  unfit: text()
+    .array()
+    .notNull()
+    .default(sql`'{}'::text[]`),
+  unread: text()
+    .array()
+    .notNull()
+    .default(sql`'{}'::text[]`),
   version: uuid()
     .notNull()
     .default(sql`pg_catalog.gen_random_uuid()`),
@@ -695,6 +706,14 @@ export const profileLevel = app.table(
 export const member = app
   .view("member", { did: text().notNull() })
   .as(sql`SELECT "accountId" AS did FROM auth.account WHERE "providerId" = 'atproto'`);
+
+/**
+ * The DID of each of those who has not agreed to the terms since they signed in, and so is no reader with a member's
+ * rights yet. It tells the API's role that much of `auth` and not when anybody agreed, or to what.
+ */
+export const awaitingAgreement = app.view("awaiting_agreement", { did: text().notNull() }).as(sql`
+  SELECT a."accountId" AS did FROM auth.account a JOIN auth."user" u ON u.id = a."userId"
+   WHERE a."providerId" = 'atproto' AND u."legalAcceptedAt" IS NULL`);
 
 /**
  * Whose account is erased (`gone`) or being erased (`going`): the one place that reads both tables together. Reads ask
@@ -957,6 +976,13 @@ export const appviewRecord = appview.table(
       .default(sql`now()`),
     /** It may be deleted: Tap sent it after a newer delete (`deletion`), so nobody is shown it before its PDS was asked. */
     unconfirmed: boolean().notNull().default(false),
+    /**
+     * The revision from which on this version is known to have been here without a break. `rev` moves on as its PDS is
+     * asked again; this does not. Null while it is unconfirmed.
+     */
+    sinceRev: text("since_rev"),
+    /** Tap saw it written at `since_rev`. A version only found in the repo can be an old one, as in one that was put back. */
+    seenLive: boolean("seen_live").notNull().default(false),
   },
   (table) => [
     primaryKey({
@@ -1019,6 +1045,18 @@ export const appviewReaderTurn = appview.table("reader_turn", {
 export const appviewComparison = appview.table("comparison", {
   pass: text().primaryKey(),
   did: did().notNull(),
+});
+
+/**
+ * When the last pass over everyone began and ended, what it put right, and since when another is wanted (apps/api
+ * comparison-pass.ts), so that passes keep apart whichever copy of the API does them. No DID.
+ */
+export const appviewComparisonPass = appview.table("comparison_pass", {
+  pass: text().primaryKey(),
+  wantedAt: timestamp("wanted_at", { withTimezone: true, mode: "date" }),
+  beganAt: timestamp("began_at", { withTimezone: true, mode: "date" }),
+  endedAt: timestamp("ended_at", { withTimezone: true, mode: "date" }),
+  corrected: integer().notNull().default(0),
 });
 
 /**

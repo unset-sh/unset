@@ -194,6 +194,17 @@ async function member(start: "private" | "public", level: Visibility = "only-me"
     stores,
     audiences,
     space: () => findSpace(memberClient(agent, did), did),
+    /** Another app deletes the page in the audience's space. */
+    async emptyElsewhere(audience: Audience) {
+      const client = memberClient(agent, did);
+      const space = await findSpace(client, did, AUDIENCE_SPACES[audience]);
+      if (space === undefined) throw new Error("no such space");
+      await applyWrites(client, space, [spaceWrite({ op: "delete", collection: PAGE_COLLECTION, rkey: "self" })]);
+      // What refuses the late batch there is not the fence: it updates the page, and the PDS updates none that is gone.
+      const record = { $type: PAGE_COLLECTION, createdAt: NOW, cards: [] };
+      const update = spaceWrite({ op: "update", collection: PAGE_COLLECTION, rkey: "self", record });
+      expect(await applyWrites(client, space, [update]).catch((error: { status?: number }) => error.status)).toBe(400);
+    },
     erase: () => createMemberRecordsCleanup(pdsCall)(did),
     olderImage: (writes: Writes) =>
       pdsCall(
@@ -391,6 +402,19 @@ describe.each(["followers", "friends", "chosen"] as const)("a publish to %s that
     held.deliver();
     expect(await older).toBe(false);
     expect(await m.copy(level)).toEqual({ text: "newer words", listed: 1 });
+  });
+  rounds("to a space that another app has emptied, where the close finds nothing to take away", async () => {
+    const m = await member("private", level);
+    const held = m.hold(SPACE_BATCH, withCard(level));
+    const publishing = m.publish();
+    await held.sent;
+    // The empty page is there by now. Another app deletes it, and moves no fence.
+    await m.emptyElsewhere(level);
+    expect(await m.close()).toMatchObject({ ok: true });
+    held.deliver();
+    expect(await publishing).toBe(false);
+    expect(m.statuses).toEqual([400]);
+    expect(await m.copy(level)).toEqual(NO_COPY);
   });
   rounds("with the first batch to a space with no page", async () => {
     const m = await member("private", level);

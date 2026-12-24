@@ -3,7 +3,8 @@
   "private": true,
   "type": "module",
   "exports": {
-    ".": "./src/card-types.ts"
+    ".": "./src/card-types.ts",
+    "./arrange": "./src/arrange.ts"
   },
   "scripts": {
     "check": "tsc -p ."

@@ -48,6 +48,11 @@ export async function startMembers() {
         members.set(sessionToken, member);
         return json({ sessionToken, expiresAt: later() });
       }
+      // The page of Ben as anyone reads it.
+      if (/^\/users\/[^/]+\/profile$/.test(path)) {
+        const style = { accent: "default", typography: "default" };
+        return json({ ...BEN, visibility: "public", style, cards: state.cards, search: { indexable: false } });
+      }
       const member = members.get(token ?? "");
       if (member === undefined) return problem(401, "no_session");
       if (path === "/auth/sign-out") {
@@ -69,7 +74,27 @@ export async function startMembers() {
       }
       if (path === "/me/page") return json({ visibility: "public" });
       if (path === "/me/style") return json({ accent: "default", typography: "default" });
-      if (path === "/me/page/documents") return json({ cards: state.cards });
+      if (path === "/me/page/documents") {
+        if (method === "GET") return json({ cards: state.cards });
+        const { documents } = JSON.parse(body.toString("utf8")) as { documents: { rkey: string; cid: string }[] };
+        saves.push({ by: member.handle, body: documents });
+        const saved = documents.map(({ rkey, cid }, index) => ({ rkey, cid, index }));
+        return json({ saved, deleted: [], conflicts: [], refused: [] });
+      }
+      // As the API does it: the card gets a new version, and its entry on the page comes last.
+      const [, rkey] = /^\/me\/page\/cards\/([^/]+)\/visibility$/.exec(path) ?? [];
+      const card = state.cards.find((each) => each.rkey === rkey);
+      if (card !== undefined) {
+        const { visibility: _, ...rest } = card;
+        const level = (JSON.parse(body.toString("utf8")) as { visibility: OwnedCard["visibility"] | null }).visibility;
+        const moved = {
+          ...rest,
+          cid: `${CID.slice(0, -1)}${level === null ? "a" : "e"}`,
+          ...(level ? { visibility: level } : {}),
+        };
+        state.cards = [...state.cards.filter((each) => each !== card), moved];
+        return json({ rkey, cid: moved.cid, ...(level ? { visibility: level } : {}) });
+      }
       // Known only once a test says so: until then a sign-in lands on the setup roadmap.
       if (path === "/me/confirmation-methods" && state.setupDone) {
         return json({ passkeys: 1, authenticator: false, backupCodes: 0, email: null });

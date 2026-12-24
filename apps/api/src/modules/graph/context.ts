@@ -7,8 +7,10 @@ import { blockEnded, lostFollowers } from "./ended.ts";
 import { createHandshake } from "./handshake.ts";
 import {
   BLOCK,
+  every,
   fail,
   FRIEND_REQUEST,
+  type INBOX,
   MUTE,
   NOTICE,
   OK,
@@ -50,9 +52,9 @@ const lexicalReader = (reader: SpaceReading): SpaceReading => ({
   },
   async list(viewer, space, repo, collection, left) {
     const listed = await reader.list(viewer, space, repo, collection, left);
-    return listed.ok
-      ? { ok: true, records: listed.records.filter((record) => lexical(collection, record.value)) }
-      : listed;
+    if (!listed.ok) return listed;
+    const records = listed.records.filter((record) => lexical(collection, record.value));
+    return { ok: true, records, partial: records.length < listed.records.length };
   },
 });
 
@@ -79,7 +81,14 @@ export type Context = {
   readonly ports: Omit<GraphPorts, "members" | "foreign">;
   readonly own: GraphPorts["own"];
   readonly foreign: GraphPorts["foreign"];
-  readonly members: Omit<GraphPorts["members"], "add">;
+  /** `remove` for the inbox alone, which lets someone write there again: `takeOff` is the way off every other list. */
+  readonly members: Omit<GraphPorts["members"], "add" | "remove"> & {
+    readonly remove: (
+      owner: Did,
+      inbox: typeof INBOX,
+      people: readonly Did[],
+    ) => ReturnType<GraphPorts["members"]["remove"]>;
+  };
   readonly ended: GraphPorts["ended"];
   readonly now: () => string;
   readonly reader: SpaceReading;
@@ -94,13 +103,18 @@ export type Context = {
     event: string | undefined,
     how?: { readonly kept: boolean },
   ) => Promise<Told>;
-  /** Takes `about`'s friend request `event` out of `to`'s notification list, which `to` or `about` asked for `at`. */
-  readonly untell: (to: Did, about: Did, event: string | undefined, at: string) => Promise<void>;
+  /** Takes `about`'s friend request `event` out of `to`'s notification list, which `to` or `about` asked for `at`; false when it may be left. */
+  readonly untell: (to: Did, about: Did, event: string | undefined, at: string) => Promise<boolean>;
   /** Takes all that either was told about the other out of their notification lists; false when some may be left. */
   readonly untellBoth: (one: Did, other: Did) => Promise<boolean>;
   /** Whether `me` blocked `other`, from the moment they asked for it. */
   readonly blocked: (me: Did, other: Did) => Promise<Outcome<boolean>>;
   readonly watch: (one: Did, other: Did) => Promise<Watch>;
+  /**
+   * Takes `people` off each of `lists` of `owner`, the only way there is. One that fails does not keep the others from
+   * being tried: whoever loses access loses it wherever that can be done, and what failed is answered after that.
+   */
+  readonly takeOff: (owner: Did, lists: readonly AdmittingList[], people: readonly string[]) => Promise<Outcome>;
   /** The watch from `since` on. */
   readonly watchFrom: (one: Did, other: Did, since: string) => Watch;
   /**
@@ -160,7 +174,7 @@ export function createContext(ports: GraphPorts): Context {
     (await ports.untell?.(to, reason, about, what).catch(() => false)) !== false;
   /** One whose record has no id to name it is known by its time alone, so what came after `at` stays. */
   const untell: Context["untell"] = async (to, about, event, at) =>
-    void (await takeBack(to, "friend_request", about, { event, until: at }));
+    takeBack(to, "friend_request", about, { event, until: at });
   const untellBoth = async (one: Did, other: Did): Promise<boolean> => {
     const taken = await Promise.all(
       TELL_REASONS.flatMap((reason) => [takeBack(one, reason, other, "all"), takeBack(other, reason, one, "all")]),
@@ -174,6 +188,14 @@ export function createContext(ports: GraphPorts): Context {
     const held = await own.get(me, BLOCK, other);
     return held.ok ? { ok: true, value: held.value !== null } : fail(held.failure);
   };
+
+  const takeOff: Context["takeOff"] = (owner, lists, people) =>
+    every(
+      lists.map(async (list) => {
+        const off = await members.remove(owner, list, people);
+        return off.ok ? OK : fail(off.failure);
+      }),
+    );
 
   const watchFrom = (one: Did, other: Did, since: string): Watch => ({
     since,
@@ -202,8 +224,8 @@ export function createContext(ports: GraphPorts): Context {
     if (await admission.stands(settled && made === null))
       // The write has landed, so whoever ends this from here on takes them off the list too.
       return { ok: true, value: () => (settled ? admission.takenOff() : Promise.resolve()) };
-    const off = await members.remove(owner, list, [person]);
-    if (!off.ok) return fail(off.failure);
+    const off = await takeOff(owner, [list], [person]);
+    if (!off.ok) return off;
     if (settled) await admission.takenOff();
     return fail("failed");
   };
@@ -271,6 +293,7 @@ export function createContext(ports: GraphPorts): Context {
     untell,
     untellBoth,
     blocked,
+    takeOff,
     watch,
     watchFrom,
     admit,

@@ -35,7 +35,10 @@ export type CardRepo = {
   loadPage(
     did: Did,
     until?: ReadUntil,
-  ): Promise<{ readonly ok: true; readonly value: unknown } | { readonly ok: false; readonly failure: StoreFailure }>;
+  ): Promise<
+    | { readonly ok: true; readonly value: unknown; readonly cid?: string | null }
+    | { readonly ok: false; readonly failure: StoreFailure }
+  >;
   loadCard(did: Did, rkey: string): Promise<CardLoad>;
   /**
    * Every record of `collection`, or a failure when that is too much to read; none when the store does not exist yet.

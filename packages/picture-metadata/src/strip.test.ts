@@ -3,7 +3,7 @@
 // apps/image-worker/src/stripped.test.ts.
 import { describe, expect, test } from "bun:test";
 import { orientationOf, orientationTiff } from "./exif.ts";
-import { stripMetadata } from "./index.ts";
+import { stripFoundWebp, stripMetadata } from "./index.ts";
 
 const text = (value: string) => Uint8Array.from(value, (char) => char.charCodeAt(0));
 const join = (...parts: (Uint8Array | readonly number[])[]) => {
@@ -187,6 +187,17 @@ describe("WebP", () => {
     expect(orientationOf(bytes.subarray(at + 8))).toBe(3);
     expect(has(bytes, "GPS")).toBe(false);
     expect(new DataView(bytes.buffer).getUint32(4, true)).toBe(bytes.byteLength - 8);
+  });
+
+  test("of somebody else's loses its colour profile too", () => {
+    const result = stripFoundWebp(webp(3));
+    if (!result.ok) throw new Error(result.reason);
+    const { bytes } = result;
+    for (const gone of ["ICCP", "profile", "Cam", "GPS", "Jane"]) expect(has(bytes, gone)).toBe(false);
+    for (const kept of ["VP8X", "VP8L", "pixels", "EXIF"]) expect(has(bytes, kept)).toBe(true);
+    expect(bytes[20]).toBe(0x08);
+    expect(new DataView(bytes.buffer).getUint32(4, true)).toBe(bytes.byteLength - 8);
+    expect(stripFoundWebp(jpeg(1))).toEqual({ ok: false, reason: "unsupported" });
   });
 
   test("refuses a chunk that runs past the file", () => {

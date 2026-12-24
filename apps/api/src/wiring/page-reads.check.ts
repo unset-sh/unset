@@ -26,7 +26,7 @@ import { createCardRepo } from "../libs/atproto/pds/card-repo.ts";
 import {
   createPrivateImages,
   createPrivatePages,
-  createPrivateRecords,
+  createFencedRecords,
   createSpaceCardRepo,
   newRecordKey,
 } from "../libs/atproto/pds/space-repo.ts";
@@ -59,9 +59,15 @@ const RUNS = 15;
 
 const log = createLogger({ service: "backend", commit: "0".repeat(40), env: "test", write: () => undefined });
 const rkeyOf = (at: number) => `3jzfcijpj2z${"234567abcdefghij"[at]}a`;
-const cardOf = (text: string, images: Json[] = []) => ({
+type Use = { readonly image: { readonly uri: string; readonly cid: unknown }; readonly alt: string };
+/** A text card whose words show each of its pictures: one it only lists is served to nobody but the owner. */
+const cardOf = (text: string, images: Use[] = []) => ({
   $type: CARD_COLLECTION,
-  content: { $type: "sh.unset.md.defs#document", text, ...(images.length === 0 ? {} : { images }) },
+  content: {
+    $type: "sh.unset.md.defs#document",
+    text: [text, ...images.map(({ image }) => `![](${image.uri})`)].join(" "),
+    ...(images.length === 0 ? {} : { images }),
+  },
 });
 
 let postgres: TestPostgres;
@@ -316,7 +322,7 @@ async function world() {
           withAdvisoryLock({ pool: lockPool, log }, LockNamespace.graph, did, work, { keepAlive: true }),
       }),
       bookmarks: createBookmarks({
-        own: createPrivateRecords(pdsCall),
+        own: createFencedRecords(pdsCall),
         now: () => NOW,
         newKey: newRecordKey,
         pluginLimit: () => Promise.resolve("within"),
@@ -486,22 +492,22 @@ test("what each page reads", async () => {
   );
   // Today's numbers. A change that reads less lowers them here; one that reads more has to say why.
   expect(rows.map(({ what, pds, host, index, postgres: rest }) => [what, pds, host, index, rest])).toEqual([
-    ["member page, visitor", 0, 0, 5, 2],
-    ["member page, signed-in stranger", 7, 0, 7, 6],
-    ["member page, follower", 13, 0, 7, 6],
+    ["member page, visitor", 0, 0, 6, 1],
+    ["member page, signed-in stranger", 7, 0, 8, 5],
+    ["member page, follower", 13, 0, 8, 5],
     // The owner's cards are read at their server from both places, and the space's revision before and after, so that a
     // card on its way between the two is never missing: as many reads for one card as for a hundred.
     ["member page, its owner", 8, 0, 2, 3],
-    ["the editor's list of cards, its owner", 8, 0, 1, 3],
-    ["public picture, visitor", 2, 0, 6, 1],
-    ["public picture, follower", 2, 0, 6, 3],
-    ["followers' picture, follower", 16, 0, 10, 5],
+    ["the editor's list of cards, its owner", 8, 0, 2, 2],
+    ["public picture, visitor", 2, 0, 7, 0],
+    ["public picture, follower", 2, 0, 7, 2],
+    ["followers' picture, follower", 16, 0, 11, 4],
     ["what web asks beside a member's page, follower", 11, 0, 4, 6],
-    ["member page with no card for followers, stranger", 7, 0, 7, 6],
-    ["member page with no card for followers, follower", 13, 0, 7, 6],
-    ["page for followers, follower", 11, 0, 4, 5],
-    ["member page not in the index, visitor", 13, 0, 5, 2],
-    ["public picture not in the index, visitor", 15, 0, 6, 1],
+    ["member page with no card for followers, stranger", 7, 0, 8, 5],
+    ["member page with no card for followers, follower", 13, 0, 8, 5],
+    ["page for followers, follower", 11, 0, 5, 4],
+    ["member page not in the index, visitor", 13, 0, 6, 1],
+    ["public picture not in the index, visitor", 15, 0, 7, 0],
     ["community page, visitor", 0, 5, 0, 0],
     ["community page, member, Members tab", 4, 9, 2, 6],
     ["community picture on the Members tab, member", 2, 10, 2, 2],

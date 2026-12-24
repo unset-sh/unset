@@ -5,6 +5,7 @@ import type { ComparisonDue } from "../libs/postgres/comparison-due.ts";
 import type { PublicRepos } from "../libs/atproto/pds/page-store.ts";
 import { type PublicRepo, readPublicRepo, readSingly, type RepoFailure } from "../libs/atproto/pds/public-repo.ts";
 import { isMainPage } from "../libs/tap/event.ts";
+import { CARD_COLLECTION } from "../shared/documents/public-page.ts";
 import type { Did } from "../shared/identity/index.ts";
 import type { Logger } from "../shared/log/index.ts";
 
@@ -150,7 +151,8 @@ export async function confirmWaiting(
       const settled = await due.answer(did, version, record, { cid: there.get(keyOf(record)), rev }, limit);
       if (settled === "stale") continue;
       done[settled === "changed" ? "changed" : "settled"] += 1;
-      if (isMainPage(record.collection, record.rkey)) await doubt(did);
+      const card = settled === "shown" && record.collection === CARD_COLLECTION;
+      if (card || isMainPage(record.collection, record.rkey)) await doubt(did);
     }
   }
   const failed = (reason: string) => {

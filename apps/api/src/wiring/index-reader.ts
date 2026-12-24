@@ -9,6 +9,7 @@ import type { Pool } from "../libs/postgres/pool.ts";
 import { type ConsumeLog, consume, type Store } from "../libs/tap/consume.ts";
 import { createTapRepos } from "../libs/tap/repos.ts";
 import { type Logger, warnSparingly } from "../shared/log/index.ts";
+import { createBacklog } from "./index-backlog.ts";
 
 const EVENTS = {
   store_failed: "index.store_failed",
@@ -17,8 +18,6 @@ const EVENTS = {
   channel_silent: "index.channel_silent",
   channel_closed: "index.channel_closed",
 } as const;
-/** What Tap was away this long may have missed for good, so the index is compared once it is back. */
-const AWAY_MS = 60_000;
 /** An account is compared this long after an event of it could not be stored, or after Tap began to read its repo again. */
 const QUIET_MS = 30_000;
 /** How often the wait between two looks at an account whose event keeps failing doubles: from 30 seconds to 8 minutes. */
@@ -31,6 +30,8 @@ const RETURN_WATCHED_MS = 10 * 60_000;
 const RETURN_CHECK_MS = 10_000;
 /** How long Tap has to say how much it holds: less than the second a health answer waits for all its counts. */
 const WAITING_WITHIN_MS = 500;
+/** How often the reader counts what waits by itself, so that how long it has waited depends on nobody asking. */
+const COUNT_EVERY_MS = 60_000;
 /** Repos named to Tap in one request. */
 const LEFT_BATCH = 100;
 
@@ -45,7 +46,10 @@ export type IndexReaderOptions = {
   readonly password: string;
   /** Called while this process reads and Tap answers, and while another one reads. */
   readonly beat?: () => void;
-  /** Tap may have missed something about anyone: it was away, or another process read before this one. */
+  /**
+   * The channel was opened, for the first time or again. Tap may have missed something about anyone, however short it was
+   * away: restarted before it saved its first cursor it goes on from now (indigo 4f47add4 cmd/tap/firehose.go `GetCursor`).
+   */
   readonly onReturn?: () => void;
   /** How long one wait for the lock lasts before the next. */
   readonly waitMs?: number;
@@ -55,6 +59,7 @@ export type IndexReaderOptions = {
   readonly returnWatchedMs?: number;
   readonly returnCheckMs?: number;
   readonly waitingWithinMs?: number;
+  readonly countEveryMs?: number;
 };
 
 export function createIndexReader(options: IndexReaderOptions) {
@@ -68,6 +73,8 @@ export function createIndexReader(options: IndexReaderOptions) {
   let reading = false;
   /** When Tap last answered this process, while it reads. */
   let answered = performance.now();
+  /** Whether what waits becomes fewer, since this process began to read. */
+  let backlog = createBacklog();
   /**
    * Accounts with an event that could not be stored: since when one failed after the last look at them, and how long the
    * next look waits from then. The wait is kept here, since a page found right leaves the page job's queue with its tries.
@@ -152,7 +159,6 @@ export function createIndexReader(options: IndexReaderOptions) {
 
   /** Reads until `signal` or the lock is lost. */
   async function read(held: () => Promise<boolean>, signal: AbortSignal): Promise<void> {
-    let first = true;
     const { apply } = await writer.takeTurn(held);
     log.info("index.reader_on");
     const store: Store = {
@@ -175,10 +181,7 @@ export function createIndexReader(options: IndexReaderOptions) {
       },
     };
     const said: ConsumeLog = (event, fields = {}) => {
-      if (event === "channel_open") {
-        if (first || performance.now() - answered >= AWAY_MS) options.onReturn?.();
-        first = false;
-      }
+      if (event === "channel_open") options.onReturn?.();
       if (event === "channel_open" || event === "channel_closed") log.info(EVENTS[event], fields);
       else warn(EVENTS[event], fields);
     };
@@ -198,6 +201,7 @@ export function createIndexReader(options: IndexReaderOptions) {
         });
       }
     }, quietMs / 4);
+    const counting = setInterval(() => void waiting(), options.countEveryMs ?? COUNT_EVERY_MS);
     const reads = new AbortController();
     const telling = keepTelling(AbortSignal.any([signal, reads.signal]));
     try {
@@ -212,6 +216,7 @@ export function createIndexReader(options: IndexReaderOptions) {
       });
     } finally {
       clearInterval(flush);
+      clearInterval(counting);
       reads.abort();
       await telling;
       // Tap sends the next reader what was not stored.
@@ -231,6 +236,7 @@ export function createIndexReader(options: IndexReaderOptions) {
         async (held) => {
           if (stop.aborted) return;
           answered = performance.now();
+          backlog = createBacklog();
           reading = true;
           try {
             await read(held, AbortSignal.any([stop, lost.signal]));
@@ -253,9 +259,13 @@ export function createIndexReader(options: IndexReaderOptions) {
   /** How many events Tap holds that the index has not, or `undefined` while another process reads or Tap does not say. */
   const waiting = async (): Promise<number | undefined> => {
     if (!reading) return undefined;
-    // The health answer leaves the number out; how long Tap has been silent is told beside it.
+    const within = AbortSignal.timeout(options.waitingWithinMs ?? WAITING_WITHIN_MS);
+    // The health answer leaves the number out; how long Tap has been silent, and what waits has not become fewer, is
+    // told beside it.
     // ast-grep-ignore: no-silent-catch
-    return repos.waiting(AbortSignal.timeout(options.waitingWithinMs ?? WAITING_WITHIN_MS)).catch(() => undefined);
+    const count = await repos.waiting(within).catch(() => undefined);
+    backlog.counted(count);
+    return count;
   };
   /** For how many seconds Tap has not answered this process, or 0 while another reads. */
   const silentS = () => (reading ? Math.floor((performance.now() - answered) / 1000) : 0);
@@ -276,13 +286,17 @@ export function createIndexReader(options: IndexReaderOptions) {
     failing: () => failing.size,
     silentS,
     waiting,
-    /** For the health answer: whether this process reads, how long Tap has been silent, what cannot be stored and what waits. */
+    /**
+     * For the health answer: whether this process reads, how long Tap has been silent, what cannot be stored, what waits
+     * and for how long that has not become fewer.
+     */
     counts: async (): Promise<Record<string, number>> => {
       const behind = await waiting();
       return {
         indexReader: Number(reading),
         indexSilentS: silentS(),
         indexFailing: failing.size,
+        indexBehindS: reading ? backlog.behindS() : 0,
         ...(behind === undefined ? {} : { indexWaiting: behind }),
       };
     },

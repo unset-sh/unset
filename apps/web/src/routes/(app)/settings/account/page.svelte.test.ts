@@ -1,8 +1,35 @@
 import { fireEvent, render, screen, within } from "@testing-library/svelte";
-import { expect, test, vi } from "vitest";
+import { beforeEach, expect, test, vi } from "vitest";
 import Page from "./+page.svelte";
 
 vi.mock("$app/state", () => ({ page: { url: new URL("https://unset.test/settings/account") } }));
+
+/** Every answer of the server's to a form of this page is `answer`; `sent` is what the page sent. */
+const server = vi.hoisted(() => ({
+  sent: [] as FormData[],
+  answer: {},
+  refreshAll: vi.fn<() => Promise<void>>(),
+}));
+vi.mock("$app/navigation", () => ({ refreshAll: server.refreshAll }));
+vi.mock("$app/forms", () => ({
+  enhance: (form: HTMLFormElement, submit: import("$app/forms").SubmitFunction = () => undefined) => {
+    const send = async (event: SubmitEvent) => {
+      event.preventDefault();
+      const formData = new FormData(form);
+      let cancelled = false;
+      const done = await submit({ formData, cancel: () => (cancelled = true), submitter: event.submitter } as never);
+      if (cancelled) return;
+      server.sent.push(formData);
+      await done?.({ result: server.answer, update: () => Promise.resolve() } as never);
+    };
+    const listener = (event: SubmitEvent) => void send(event);
+    form.addEventListener("submit", listener);
+    return { destroy: () => form.removeEventListener("submit", listener) };
+  },
+}));
+beforeEach(() => {
+  server.sent = [];
+});
 
 type Props = Parameters<typeof Page>[1];
 const data = {
@@ -47,6 +74,7 @@ test("the download's confirmation is not asked again once the page is told it wa
 
 const deletion = {
   request: null,
+  begun: null,
   waitS: 72 * 60 * 60,
   windowS: 7 * 24 * 60 * 60,
   deleted: ["Your notifications", "unset's permission to use your account"],
@@ -112,7 +140,6 @@ test("a pending request shows its times and a cancel button", () => {
     requestedAt: "2026-12-10T08:00:00.000Z",
     deletableFrom: "2026-12-13T08:00:00.000Z",
     expiresAt: "2026-12-20T08:00:00.000Z",
-    begun: false,
   };
   render(Page, {
     props: {
@@ -129,23 +156,112 @@ test("a pending request shows its times and a cancel button", () => {
   expect(screen.queryByText("Can't confirm it's you?")).not.toBeInTheDocument();
 });
 
-test("a request whose deletion has begun offers no cancel and says how to finish", () => {
-  const request = {
-    id: "r1",
-    requestedAt: "2026-12-10T08:00:00.000Z",
-    deletableFrom: "2026-12-13T08:00:00.000Z",
-    expiresAt: "9999-12-31T00:00:00.000Z",
-    begun: true,
-  };
+const showBegun = (signInUntil: string | null, request: unknown = null) =>
   render(Page, {
     props: {
-      data: { ...data, account, confirm: methods, deletion: { ...deletion, request } },
+      data: {
+        ...data,
+        account,
+        confirm: methods,
+        deletion: { ...deletion, request, begun: { at: "2026-12-13T08:00:00.000Z", signInUntil } },
+      },
       form: null,
     } as unknown as Props,
   });
-  expect(screen.getByText("Deletion begun")).toBeInTheDocument();
+
+test("a deletion that has begun offers no cancel, says the account is active, and until when a sign-in finishes it", () => {
+  const until = "2027-01-12T08:00:00.000Z";
+  showBegun(until);
+  const begun = screen.getByRole("region", { name: "Deletion begun" });
+  expect(begun).toHaveTextContent("Your unset account itself is still active");
+  expect(begun).toHaveTextContent("only you can");
+  expect(begun).toHaveTextContent("sign out, sign in again and delete your account below within ten minutes");
+  expect(begun).toHaveTextContent(when(until));
+  expect(begun).toHaveTextContent("unset finishes without you");
   expect(screen.queryByRole("button", { name: /Cancel the deletion request/ })).not.toBeInTheDocument();
   expect(screen.queryByText("Can't confirm it's you?")).not.toBeInTheDocument();
+});
+
+test("once a sign-in alone no longer finishes it, it asks to confirm, or to ask for deletion again", () => {
+  showBegun(null);
+  const begun = screen.getByRole("region", { name: "Deletion begun" });
+  expect(begun).toHaveTextContent("delete your account below and confirm it's you");
+  expect(begun).not.toHaveTextContent("sign in again");
+  expect(screen.getByText("Can't confirm it's you?")).toBeInTheDocument();
+});
+
+test("a request made for one that has begun can be cancelled beside it", () => {
+  showBegun(null, {
+    id: "r2",
+    requestedAt: "2026-12-14T08:00:00.000Z",
+    deletableFrom: "2026-12-17T08:00:00.000Z",
+    expiresAt: "2026-12-24T08:00:00.000Z",
+  });
+  expect(screen.getByRole("region", { name: "Deletion begun" })).toBeInTheDocument();
+  const asked = screen.getByRole("region", { name: "Deletion requested" });
+  expect(within(asked).getByRole("button", { name: /Cancel the deletion request/ })).toBeInTheDocument();
+  expect(asked).not.toHaveTextContent("nothing is deleted");
+});
+
+test("one that has begun takes the records too, unless the member chooses to leave the rest", async () => {
+  const { container } = showBegun(null);
+  const sent = () => new FormData(container.querySelector<HTMLFormElement>('form[action^="?/delete"]') ?? undefined);
+  const dialogText = async () => {
+    await fireEvent.click(screen.getByRole("button", { name: "Delete my unset account" }));
+    const dialog = await screen.findByRole("alertdialog");
+    const text = dialog.textContent;
+    await fireEvent.click(within(dialog).getByRole("button", { name: "Keep my account" }));
+    return text;
+  };
+  await fireEvent.input(screen.getByLabelText(/To confirm, type/), { target: { value: account.handle } });
+  const leave = screen.getByRole("checkbox", { name: "Leave the rest of what unset saved in my account" });
+  expect(leave).not.toBeChecked();
+  expect(sent().get("records")).toBeNull();
+  expect(await dialogText()).toContain("so do your page, cards, pictures, follows and friends");
+  await fireEvent.click(leave);
+  expect(sent().get("records")).toBe("keep");
+  expect(await dialogText()).toContain("What isn't deleted yet");
+  expect(screen.getByText(/those not deleted yet stay in your account/)).toBeInTheDocument();
+});
+
+test("a page from before a deletion began says what it knew, is told how it is, and asks again", async () => {
+  const props = (begun: object | null) =>
+    ({
+      data: { ...data, account, confirm: methods, deletion: { ...deletion, begun } },
+      form: null,
+    }) as unknown as Props;
+  const view = render(Page, { props: props(null) });
+  server.answer = { type: "failure", status: 409, data: { changed: true, stepUp: false } };
+  server.refreshAll.mockImplementation(() =>
+    view.rerender(props({ at: "2026-12-14T22:59:00.000Z", signInUntil: null })),
+  );
+  const typed = () => screen.getByLabelText(/To confirm, type/);
+  const button = () => screen.getByRole("button", { name: "Delete my unset account" });
+  await fireEvent.input(typed(), { target: { value: account.handle } });
+  await fireEvent.click(button());
+  const dialog = await screen.findByRole("alertdialog");
+  expect(dialog).toHaveTextContent("Your page, cards and pictures stay with your account provider.");
+  await fireEvent.click(within(dialog).getByRole("button", { name: "Delete for good" }));
+  expect(await screen.findByRole("region", { name: "Deletion begun" })).toBeInTheDocument();
+  expect(server.sent.map((sent) => [...sent.keys(), sent.get("begun")])).toEqual([["begun", "confirm", "no"]]);
+  expect(typed()).toHaveValue("");
+  expect(button()).toBeDisabled();
+  await fireEvent.input(typed(), { target: { value: account.handle } });
+  await fireEvent.click(button());
+  const again = await screen.findByRole("alertdialog");
+  expect(again).toHaveTextContent("so do your page, cards, pictures, follows and friends");
+  await fireEvent.click(within(again).getByRole("button", { name: "Delete for good" }));
+  await vi.waitFor(() => expect(server.sent.map((sent) => sent.get("begun"))).toEqual(["no", "yes"]));
+});
+
+test("a page that could not read whether one has begun claims nothing about it", async () => {
+  const { container } = render(Page, {
+    props: { data: { ...data, account, confirm: methods }, form: null } as unknown as Props,
+  });
+  expect(container.querySelector('input[name="begun"]')).toBeNull();
+  await fireEvent.input(screen.getByLabelText(/To confirm, type/), { target: { value: account.handle } });
+  await fireEvent.click(screen.getByRole("button", { name: "Delete my unset account" }));
+  expect(await screen.findByRole("alertdialog")).toHaveTextContent("unless deleting them has already begun");
 });
 
 test("a member with no way to confirm is not offered a request: they can delete after signing in", () => {

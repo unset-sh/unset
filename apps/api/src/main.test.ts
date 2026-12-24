@@ -464,7 +464,7 @@ describe("boot with its services", () => {
       const health = await fetch(`http://127.0.0.1:${probe}/health`);
       expect({ status: health.status, body: await health.json() }).toEqual({
         status: 200,
-        body: { status: "ok", indexReader: 1, indexSilentS: 0, indexFailing: 0, indexWaiting: 4_000 },
+        body: { status: "ok", indexReader: 1, indexSilentS: 0, indexFailing: 0, indexWaiting: 4_000, indexBehindS: 0 },
       });
     } finally {
       await tap.stop();
@@ -512,6 +512,10 @@ describe("boot with its services", () => {
       const first = api();
       expect(await healthWithin(first.child, 30_000, first.probe)).toBe(200);
       await becomesReader(first);
+      expect(await (await fetch(`http://127.0.0.1:${first.probe}/health`)).json()).toMatchObject({
+        indexWaiting: 0,
+        indexBehindS: 0,
+      });
       const second = api();
       expect(await healthWithin(second.child, 30_000, second.probe)).toBe(200);
       expect(await reads(second)).toBe(0);

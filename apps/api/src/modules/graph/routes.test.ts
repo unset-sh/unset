@@ -75,6 +75,23 @@ describe("graph routes", () => {
     expect(refunded).toEqual(["friend"]);
   });
 
+  test("the friendship a page names reaches the ending, and another one by now is a 409", async () => {
+    const ended: unknown[] = [];
+    const graph = {
+      end: async (...args: unknown[]) => (ended.push(args), { ok: false, failure: "friendship_changed" }),
+    } as never;
+    const app = internalApi(testDeps({ sessions: signedIn, authorizer: allowed, graph }));
+    const late = await app.handle(send("DELETE", `/users/${OTHER}/friend?friendship=3lzy2ji4nxx2k`));
+    expect([late.status, ((await late.json()) as { code: string }).code]).toEqual([409, "friendship_changed"]);
+    await app.handle(send("DELETE", `/users/${OTHER}/friend`));
+    expect(ended).toEqual([
+      [ME, OTHER, "friend", "3lzy2ji4nxx2k"],
+      [ME, OTHER, "friend", undefined],
+    ]);
+    expect((await app.handle(send("DELETE", `/users/${OTHER}/friend?friendship=`))).status).toBe(422);
+    expect(ended).toHaveLength(2);
+  });
+
   test("the inbox marks an asker who is a new member", async () => {
     const app = internalApi(
       testDeps({

@@ -15,7 +15,7 @@ unset is early, and the first layer is where the work is. What the code does now
   description) is public; private parts live in AT Protocol spaces with an audience: followers, friends, people the
   member chooses, or only them. Explore lists members' public pages, and signed-out visitors can browse it.
 - **Pictures:** a private gallery at `/me/pictures`. Metadata is stripped on the device before upload, an isolated
-  worker re-encodes each picture to WebP, and a PDQ hash check against a known-abuse list runs before it is kept. A
+  worker re-encodes each upload to WebP, and a PDQ hash check against a known-abuse list runs before it is kept. A
   picture takes the audience of whatever embeds it.
 - **People:** follow anyone, friend requests the other person accepts, block, mute, a message-request inbox and a
   badge for official accounts.

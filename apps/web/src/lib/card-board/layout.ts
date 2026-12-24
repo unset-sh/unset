@@ -1,16 +1,12 @@
-// Where a page's cards sit on the desktop board (sh.unset.actor.page#gridPlace): five columns, sizes clamped to each
-// type's limits (@unset-sh/card-grid), and a card with no layout or that overlaps an earlier one takes the next free
-// full-width row. The owner's editor and the public page draw what `arrange` returns; a tablet and a phone pack the
-// cards in the desktop's display order instead (packing.ts, placement.ts).
+// Where a page's cards sit on the desktop board (sh.unset.actor.page#gridPlace), and what a move or a new size makes of
+// that. The owner's editor and the public page draw what `arrange` (@unset-sh/card-grid) returns; a tablet and a phone
+// pack the cards in the desktop's display order instead (packing.ts, placement.ts).
 
 import { type CardRules, type CardSize, clampedSize, COLUMNS, MAX_SPAN } from "@unset-sh/card-grid";
-
-/** A card's cell on the page's grid: first column and row from 0, and how many of each it covers. */
-export type CardLayout = { readonly x: number; readonly y: number; readonly w: number; readonly h: number };
+import { byPlace, type CardLayout, Cells, compacted, orderOf } from "@unset-sh/card-grid/arrange";
 
 export { COLUMNS } from "@unset-sh/card-grid";
-
-export type Placed<T> = { readonly item: T; readonly index: number; readonly place: CardLayout };
+export { arrange, type CardLayout, Cells, inDisplayOrder, type Placed } from "@unset-sh/card-grid/arrange";
 
 /** A card as a board shows it at its current width: its place, its position among the `count` cards in display order, and the board's columns. `index` is its place in reading order. */
 export type Shown<T> = {
@@ -24,86 +20,6 @@ export type Shown<T> = {
 
 export const sameLayout = (a: CardLayout | null, b: CardLayout | null): boolean =>
   a === b || (a !== null && b !== null && a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h);
-
-/** The board's taken cells, as "column,row" keys. */
-export class Cells {
-  readonly #taken = new Set<string>();
-  free(place: CardLayout): boolean {
-    for (let row = place.y; row < place.y + place.h; row += 1)
-      for (let column = place.x; column < place.x + place.w; column += 1)
-        if (this.#taken.has(`${column},${row}`)) return false;
-    return true;
-  }
-  take(place: CardLayout): void {
-    for (let row = place.y; row < place.y + place.h; row += 1)
-      for (let column = place.x; column < place.x + place.w; column += 1) this.#taken.add(`${column},${row}`);
-  }
-}
-
-/** The last row a layout may start on, as sh.unset.actor.page#gridPlace bounds it. */
-const LAST_ROW = 999;
-
-/** The layout clamped to the grid and its type's size limits. */
-function clamped(layout: CardLayout, rules: CardRules): CardLayout {
-  const { w, h } = clampedSize(layout, rules, COLUMNS);
-  const x = Math.min(layout.x, COLUMNS - Math.min(rules.min.w, COLUMNS));
-  return { x, y: Math.min(layout.y, LAST_ROW), w: Math.min(w, COLUMNS - x), h };
-}
-
-const byPlace = (a: CardLayout, b: CardLayout) => a.y - b.y || a.x - b.x;
-
-/** The places' indexes in the order the board shows them. */
-const orderOf = (places: readonly CardLayout[]): number[] =>
-  [...places.keys()].sort((a, b) => byPlace(places[a] as CardLayout, places[b] as CardLayout) || a - b);
-
-/** Every card slides straight up until a card above blocks any of its columns, or until one row more would take it past the card before it, so closing a gap never changes the order. */
-function compacted(places: readonly CardLayout[]): CardLayout[] {
-  const cells = new Cells();
-  const next = [...places];
-  let before: CardLayout | undefined;
-  for (const index of orderOf(places)) {
-    const place = places[index] as CardLayout;
-    const top = before === undefined ? 0 : before.x < place.x ? before.y : before.y + 1;
-    let y = place.y;
-    while (y > top && cells.free({ ...place, y: y - 1, h: 1 })) y -= 1;
-    before = { ...place, y };
-    next[index] = before;
-    cells.take(before);
-  }
-  return next;
-}
-
-/** Every item's place on the grid, in reading order; `rulesOf` names each item's type limits. A full-width row is as tall as a new card of its type. */
-export function arrange<T>(
-  items: readonly T[],
-  layoutOf: (item: T) => CardLayout | null,
-  rulesOf: (item: T) => CardRules,
-): Placed<T>[] {
-  const cells = new Cells();
-  const places: CardLayout[] = [];
-  let cursor = 0;
-  for (const item of items) {
-    const rules = rulesOf(item);
-    const stored = layoutOf(item);
-    let place = stored === null ? null : clamped(stored, rules);
-    if (place === null || !cells.free(place)) {
-      const { w, h } = clampedSize({ w: COLUMNS, h: rules.initial.h }, rules, COLUMNS);
-      let row = cursor;
-      while (!cells.free({ x: 0, y: row, w: COLUMNS, h })) row += 1;
-      place = { x: 0, y: row, w, h };
-    }
-    cells.take(place);
-    places.push(place);
-    cursor = place.y;
-  }
-  const shown = compacted(places);
-  return items.map((item, index) => ({ item, index, place: shown[index] as CardLayout }));
-}
-
-/** The placed items top row first, then left to right: the order a wide screen shows them in. */
-export function inDisplayOrder<T>(placed: readonly Placed<T>[]): Placed<T>[] {
-  return [...placed].sort((a, b) => byPlace(a.place, b.place) || a.index - b.index);
-}
 
 /** Where a new card of `size` goes: the first free cell after the card shown last. */
 export function placeAfter(places: readonly CardLayout[], size: CardSize): CardLayout {

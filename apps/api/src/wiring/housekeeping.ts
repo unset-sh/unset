@@ -1,10 +1,11 @@
 // The narrow housekeeping the API runs, each a BullMQ job (libs/valkey/jobs.ts). At startup too, with or without the queue
 // (cleanup.ts), and then hourly: old notifications, expired sessions with their grants and chat devices, grants a newer
-// sign-in replaced, evidence past retention, sign-ups abandoned before the terms, agents' expired tokens and plugin
+// sign-in replaced, evidence past retention, sign-ups abandoned before the terms, users without an account, agents' expired tokens and plugin
 // consents to settle with what is offered; daily, hashes of pictures nobody looked at for a year; every five minutes,
 // erasures that stopped part-way. Only by the queue: expired OAuth state, old leases and what plugins left of erased
 // members, hourly, and community grants still to revoke, every minute. Reads enforce each expiry without them.
 import {
+  createAccountlessSweep,
   createAgentTokenSweep,
   createErasureRetry,
   createSessionSweep,
@@ -116,6 +117,13 @@ export function wireHousekeeping(
       events: { done: "account.signup_abandoned", failed: "account.signup_sweep_failed" },
       job: { jobs, name: "abandoned-sign-ups", cron: HOURLY },
       timeoutMs: 60_000,
+    }),
+    startCleanup({
+      sweep: createAccountlessSweep({ database: authDatabase, erased: erasedMembers }),
+      log,
+      events: { done: "account.accountless_deleted", failed: "account.accountless_sweep_failed" },
+      job: { jobs, name: "accountless-users", cron: HOURLY },
+      timeoutMs: 30_000,
     }),
     startCleanup({
       sweep: (options) => grant.endReplaced(options?.signal ?? AbortSignal.timeout(30_000)),

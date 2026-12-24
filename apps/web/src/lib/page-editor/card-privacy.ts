@@ -4,13 +4,13 @@ import { refreshAll } from "$app/navigation";
 import { resolve } from "$app/paths";
 import { isErrorCode, messageOf } from "#lib/errors/index.ts";
 import { type CardPrivacy, PRIVACY_NAMES } from "#lib/page-editor/card-actions.ts";
-import { PICTURES_PUBLIC } from "./pictures-public.ts";
+import { type PicturesLeft, picturesLeft, type PicturesStay } from "./pictures-public.ts";
 import { CARD_MOVING, notOnlyYet } from "./still-moving.ts";
 import type { Draft } from "./drafts.ts";
 
 /**
  * Sets who sees one saved card at once. The card may move between the member's repo and personal space, changing its
- * CID. `member`: whom the editor was opened by. `keep`: of its two versions, the CID of the one to keep. Answers whether it was done.
+ * CID. `onleft` gets what it left public, for the notice above the board. `member`: whom the editor was opened by. `keep`: of its two versions, the CID of the one to keep. Answers whether it was done.
  */
 export async function setPrivacy(
   member: string | null,
@@ -18,6 +18,7 @@ export async function setPrivacy(
   level: CardPrivacy | null,
   name: string,
   announce: (message: string) => unknown,
+  onleft: (answer: PicturesLeft) => unknown,
   keep?: string,
 ) {
   const body = new FormData();
@@ -37,6 +38,8 @@ export async function setPrivacy(
         unfinished?: "moving";
         late?: true;
         picturesPublic?: true;
+        picturesStay?: PicturesStay;
+        picturesRetried?: true;
       } | null)
     : null;
   if (card !== null) {
@@ -44,16 +47,17 @@ export async function setPrivacy(
     draft.visibility = card.visibility ?? null;
     draft.unfinished = card.unfinished ?? null;
     draft.deleting = false;
-    const left = card.picturesPublic === true;
+    draft.putBack = false;
+    const left = picturesLeft(card);
     const said =
       card.unfinished === "moving"
         ? `${name}: ${notOnlyYet(level)}. ${CARD_MOVING}`
         : level === null
           ? `${name} follows the page. Saved.`
-          : `${name}: ${left ? "set to" : "seen by"} ${label.toLowerCase()}. Saved.`;
-    if (left) {
-      void announce(`${said} ${PICTURES_PUBLIC}`);
-      // The notice above the board comes with the page's own read.
+          : `${name}: ${left !== "" ? "set to" : "seen by"} ${label.toLowerCase()}. Saved.`;
+    if (left !== "") {
+      void announce(`${said} ${left}`);
+      onleft(card);
       await refreshAll();
       return true;
     }

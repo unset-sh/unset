@@ -15,6 +15,7 @@
   import RelationActions from "#lib/profile/relation-actions.svelte";
   import SafetyMenu from "#lib/profile/safety-menu.svelte";
   import ShareButton from "#lib/profile/share-button.svelte";
+  import LoadProblem from "#lib/components/load-problem/load-problem.svelte";
   import CardReportMenu from "#lib/report/card-report-menu.svelte";
   import { reportHref, reportItems } from "#lib/report/subjects.ts";
   import BookmarkButton from "#lib/bookmarks/bookmark-button.svelte";
@@ -46,8 +47,8 @@
   // The relationship read can trail a follow or friend request by a while, so the answer to the one just made wins.
   const relation = (kind: "follow" | "friend", read: "none" | "pending" | "accepted") =>
     form && "state" in form && form.kind === kind ? form.state : read;
-  // A member the viewer blocked is hidden from them: their page shows no cards until they unblock.
-  const placed = $derived(arrange(blocked ? [] : data.cards, (card) => card.layout ?? null, rulesOf));
+  // A member the viewer blocked is hidden from them: the server sends no cards until they unblock.
+  const placed = $derived(arrange(data.cards, (card) => card.layout ?? null, rulesOf));
   // On any profile but their own, private ones too; the API decides who may be messaged.
   const message = $derived(messageHref({ chat: data.shell.chat, viewer: data.ownActor, did: data.profile.did }));
 </script>
@@ -70,9 +71,10 @@
           name={data.name}
           follow={relation("follow", data.relations.follow)}
           friend={relation("friend", data.relations.friend)}
+          friendship={data.relations.friendship}
         />
       {/if}
-      {#if message !== null && !blocked}
+      {#if message !== null && !blocked && !data.relationsUnread}
         <IconButton href={message} variant="ghost" icon="comment" label="Message {data.name}" />
       {/if}
       {#if data.relations !== null}
@@ -82,9 +84,10 @@
           {blocked}
           muted={data.relations.muted}
           reportError={form && "error" in form && form.kind === "report" ? form.error : undefined}
+          reportRefused={form !== null && "refused" in form && form.refused === true}
         />
       {/if}
-      {#if !data.signedIn}
+      {#if !data.signedIn || data.relationsUnread}
         <IconButton
           href={reportHref(data.profile.did, page.url.pathname)}
           variant="ghost"
@@ -93,7 +96,7 @@
         />
       {/if}
       {@const bookmark = data.bookmarks?.[data.pageAddress]}
-      {#if bookmark !== undefined && !blocked}
+      {#if bookmark !== undefined && !blocked && !data.relationsUnread}
         <BookmarkButton subject={data.pageAddress} {bookmark} name={data.name} />
       {/if}
       <!-- The page alone: this visit's address can hold the viewer's bookmark key and a card shared with few. -->
@@ -129,7 +132,14 @@
       can't be read. Another app may have changed or deleted it. Only you see this.
     </p>
   {/if}
-  {#if blocked}
+  {#if data.relationsUnread}
+    {@const title = `We couldn't check whether you follow or blocked ${data.name}, so their cards aren't shown.`}
+    {#if data.relationsProblem}
+      <p role="status" class="text-sm">{title} {data.relationsProblem}</p>
+    {:else}
+      <LoadProblem {title} class="max-w-md" />
+    {/if}
+  {:else if blocked}
     <!-- Nothing more of a blocked member is shown. -->
   {:else if data.unpublished}
     <section role="status" class="bg-card max-w-md rounded-lg border p-5">

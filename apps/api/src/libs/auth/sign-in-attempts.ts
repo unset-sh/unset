@@ -13,11 +13,17 @@ import { browserKey } from "../atproto/oauth/grant.ts";
 import { LockNamespace } from "../postgres/lock.ts";
 import type { AuthDatabase } from "./database.ts";
 
-/** Longer than a started sign-in can still come back (oauth-stores.ts, ten minutes). */
-const KEPT_S = 60 * 60;
+/**
+ * Longer than a started sign-in can still come back (oauth-stores.ts, ten minutes). A new session's first use must come
+ * within it too, as nothing else says what the browser did in between.
+ */
+export const KEPT_S = 60 * 60;
 
-/** `session`: the one this sign-in made or kept. `using`: the one the browser had as it started. */
-type Open = { readonly attempt: string; readonly session?: string; readonly using?: string };
+/**
+ * `attempt`: none for a sign-in that an earlier release started. `session`: the one this sign-in made or kept. `using`:
+ * the one the browser had as it started.
+ */
+type Open = { readonly attempt?: string | undefined; readonly session?: string; readonly using?: string };
 /** A sign-in's name among its browser's, and when it started, by Postgres's clock. */
 export type Started = { readonly attempt: string; readonly startedAt: string };
 /** What a session's first use finds: it is this browser's, it is over, or it was made for another and ends. */
@@ -34,7 +40,8 @@ export type SignInAttempts = {
   begin(nonce: string, held: string | undefined): Promise<Started | undefined>;
   /**
    * The first use of the session `id`, by a browser that sends `nonce` with it; undefined, it has none. Only the browser
-   * the session was made for, whose nonce is still the same, gets it. Any other nonce means that something happened in
+   * the session was made for, whose nonce is still the same, gets it, and only within an hour (`KEPT_S`) and while its
+   * sign-in is known here: later nobody can say what happened since. Any other nonce means that something happened in
    * between: the browser signed out, or another page's answer gave it a new one, under which it may have signed in. So the
    * session ends, and with it those of the present nonce, whose cookie it has just replaced. After its first use nothing
    * looks at the nonce again.
@@ -71,12 +78,12 @@ export function createSignInAttempts({ db }: AuthDatabase): SignInAttempts {
     const [row] = await tx
       .select({ value: verification.value })
       .from(verification)
-      .where(and(eq(verification.identifier, key), gt(verification.expiresAt, sql`now()`)));
+      .where(and(eq(verification.identifier, key), gt(verification.expiresAt, sql`clock_timestamp()`)));
     return row === undefined ? undefined : (JSON.parse(row.value) as Open);
   };
   const write = async (tx: Tx, key: string, open: Open): Promise<void> => {
     await tx.delete(verification).where(eq(verification.identifier, key));
-    const expiresAt = sql`now() + make_interval(secs => ${KEPT_S}::int)`;
+    const expiresAt = sql`clock_timestamp() + make_interval(secs => ${KEPT_S}::int)`;
     await tx.insert(verification).values({ identifier: key, value: JSON.stringify(open), expiresAt });
   };
   const locked = <T>(key: string, work: (tx: Tx) => Promise<T>): Promise<T> =>
@@ -88,18 +95,21 @@ export function createSignInAttempts({ db }: AuthDatabase): SignInAttempts {
   const inUse = async (tx: Tx, id: string): Promise<string | undefined> => {
     // One statement, so a first use at this moment comes before it and is seen, or after it and finds no session.
     await tx.delete(session).where(and(eq(session.id, id), eq(session.arrived, false)));
-    const [live] = await tx
-      .select({ did: session.did })
-      .from(session)
-      .where(and(eq(session.id, id), gt(session.expiresAt, sql`now()`)));
+    const [live] = await tx.select({ did: session.did }).from(session).where(lasting(id));
     return live?.did;
   };
-  const lasting = (id: string) => and(eq(session.id, id), gt(session.expiresAt, sql`now()`));
-  /** Marks the session `id`, made for the browser `key` and not used yet, as used, and says whose it is. */
+  // The clock, not `now()`, which is when the transaction began: it may have waited for the browser's turn since.
+  const lasting = (id: string) => and(eq(session.id, id), gt(session.expiresAt, sql`clock_timestamp()`));
+  /**
+   * Marks the session `id`, made for the browser `key` and not used yet, as used, and says whose it is. The hour it has
+   * for that (`KEPT_S`) counts from its own beginning, as in the hourly pass (session-sweep.ts): what is known of the
+   * browser is kept longer each time it starts or ends something.
+   */
   const markUsed = async (tx: Tx, id: string, key: string): Promise<string | undefined> => {
     // Its time stays: that it arrived is no renewal, and a question that counts as no use can be the first.
     const used = { arrived: true, browser: null, updatedAt: sql`${session.updatedAt}` };
-    const here = and(lasting(id), eq(session.arrived, false), eq(session.browser, key));
+    const inTime = gt(session.createdAt, sql`clock_timestamp() - make_interval(secs => ${KEPT_S}::int)`);
+    const here = and(lasting(id), eq(session.arrived, false), eq(session.browser, key), inTime);
     const [marked] = await tx.update(session).set(used).where(here).returning({ did: session.did });
     return marked?.did;
   };
@@ -116,9 +126,10 @@ export function createSignInAttempts({ db }: AuthDatabase): SignInAttempts {
     if (nonce === undefined) return refuse(db, id);
     const key = browserKey(nonce);
     return locked(key, async (tx) => {
-      // First, as it holds the row: nothing ends for a session that is over, and none ends it while this decides.
-      const did = await markUsed(tx, id, key);
       const before = await read(tx, key);
+      const known = before?.session === id || before?.using === id;
+      // First, as it holds the row: nothing ends for a session that is over, and none ends it while this decides.
+      const did = known ? await markUsed(tx, id, key) : undefined;
       if (did === undefined) {
         const answer = await refuse(tx, id);
         if (answer !== "other_browser") return answer;
@@ -162,8 +173,11 @@ export function createSignInAttempts({ db }: AuthDatabase): SignInAttempts {
       locked(browserKey(nonce), async (tx) => {
         const before = await read(tx, browserKey(nonce));
         await tx.delete(session).where(inArray(session.id, others(before, held)));
-        // Nobody is told the name of the one that is open then.
-        await write(tx, browserKey(nonce), { attempt: crypto.randomUUID() });
+        // Nobody is told the name of the one that is open then. The session signs out next, which can be its first use.
+        await write(tx, browserKey(nonce), {
+          attempt: crypto.randomUUID(),
+          ...(held === undefined ? {} : { using: held }),
+        });
       }),
     isOpen: async (nonce, attempt) => isTheOpenOne(await read(db, browserKey(nonce)), attempt),
     admit: (nonce, attempt, id, from) =>
@@ -177,7 +191,7 @@ export function createSignInAttempts({ db }: AuthDatabase): SignInAttempts {
             .where(and(eq(session.id, from), gt(session.expiresAt, sql`now()`)));
           if (live.length === 0) return "expired";
         }
-        if (attempt !== undefined) await write(tx, browserKey(nonce), { ...open, attempt, session: id });
+        await write(tx, browserKey(nonce), { ...open, attempt, session: id });
         return "ok";
       }),
     overtaken: async (nonce, attempt) => (await read(db, browserKey(nonce)))?.attempt !== attempt,

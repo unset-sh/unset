@@ -35,6 +35,7 @@ const GRAPH = {
   blocked: "graph.blocked",
   chosen_full: "graph.chosen_full",
   already_friends: "graph.already_friends",
+  friendship_changed: "graph.friendship_changed",
   new_member_limit: "graph.new_member_limit",
   trust_unavailable: "graph.unavailable",
   not_found: "http.not_found",
@@ -51,7 +52,7 @@ const REPORT = {
   forbidden: "profile.forbidden",
   invalid_request: "report.unavailable",
   self: "report.unavailable",
-  failed: "report.unavailable",
+  failed: "report.refused",
   pds_unreachable: "report.unavailable",
   authorization_unavailable: "report.unavailable",
   reports_unavailable: "report.unavailable",
@@ -59,7 +60,7 @@ const REPORT = {
 
 const VISITOR_REPORT = {
   invalid_request: "report.unavailable",
-  failed: "report.unavailable",
+  failed: "report.refused",
   reports_unavailable: "report.unavailable",
 } as const satisfies Record<VisitorReportCodes, ErrorCode>;
 
@@ -71,7 +72,13 @@ export function createRelationships(client: BackendClient) {
       answer(
         () => api.users({ actor: did }).relationship.get(as(token, deadline)),
         GRAPH,
-        ({ follow, friend, blocked, muted }) => ({ follow, friend, blocked, muted }),
+        ({ follow, friend, friendship, blocked, muted }) => ({
+          follow,
+          friend,
+          ...(friendship === undefined ? {} : { friendship }),
+          blocked,
+          muted,
+        }),
       ),
 
     /** The accounts the member blocked and muted, named where their profiles read. */
@@ -106,12 +113,23 @@ export function createRelationships(client: BackendClient) {
         (data) => ({ members: data.members }),
       ),
 
-    /** Follows `did` or asks them to be friends (`ask: true`), or withdraws or ends it; `waiting` as in `setChosen`. */
-    relate: (token: string, did: string, kind: "follow" | "friend", ask: boolean, deadline: AbortSignal) =>
+    /**
+     * Follows `did` or asks them to be friends (`ask: true`), or withdraws or ends it; `waiting` as in `setChosen`.
+     * `friendship`: the only one to end, as the page showed it.
+     */
+    relate: (
+      token: string,
+      did: string,
+      kind: "follow" | "friend",
+      ask: boolean,
+      deadline: AbortSignal,
+      friendship?: string,
+    ) =>
       answer(
         () => {
           const at = api.users({ actor: did })({ kind });
-          return ask ? at.put(undefined, as(token, deadline)) : at.delete(undefined, as(token, deadline));
+          const query = friendship === undefined ? {} : { friendship };
+          return ask ? at.put(undefined, as(token, deadline)) : at.delete(undefined, { ...as(token, deadline), query });
         },
         GRAPH,
         ({ state, waiting }) => (waiting ? { state, waiting } : { state }),

@@ -6,7 +6,7 @@ import { spaceAnswer } from "../libs/atproto/test-space-rules.ts";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from "bun:test";
 import type { Connection } from "@unset-sh/server-kit";
 import { createGraph, type Graph } from "../modules/graph/graph.ts";
-import { A, B, C, inboxOf, world } from "../modules/graph/test-world.ts";
+import { A, B, C, inboxOf, underWay, world } from "../modules/graph/test-world.ts";
 import { askerOf, type Did } from "../shared/identity/index.ts";
 import { startTestMembers } from "../libs/auth/test-members.ts";
 import { createPdsCall, underLease } from "../libs/atproto/pds/pds-call.ts";
@@ -71,7 +71,7 @@ beforeEach(async () => {
   graph = createGraph({
     ...hosts.world.ports,
     ended: createAccessEnded(pool),
-    pending: due.changed,
+    pending: async (did) => void (await due.changed(did)),
     ahead: async (did) => {
       const asked = await due.ahead(did);
       return async () => void (asked === null || (await due.finished(asked)));
@@ -383,7 +383,7 @@ test("a visit killed once its notice had landed: the next one tells him nothing 
   expect(endings()).toBe(1);
   start("second");
   await makeDue();
-  const owed = () => [...hosts.world.own.keys()].some((at) => at.startsWith(`${A} sh.unset.graph.delivery `));
+  const owed = () => underWay(hosts.world.own, A).length > 0;
   await until(() => !owed());
   await makeDue();
   await delivered();

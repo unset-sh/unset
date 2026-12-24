@@ -4,8 +4,10 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { did as ann, otherDid as bob, PDS, standInServer } from "../libs/atproto/oauth/test-oauth-server.ts";
 import type { CompleteResult } from "../libs/auth/atproto-plugin.ts";
+import { browserKey } from "../libs/atproto/oauth/grant.ts";
 import { createAuthDatabase, createSessionSweep } from "../libs/auth/index.ts";
 import { createSignInAttempts } from "../libs/auth/sign-in-attempts.ts";
+import { LockNamespace } from "../libs/postgres/lock.ts";
 import type { Pool } from "../libs/postgres/pool.ts";
 import { signUp } from "../libs/postgres/test-account.ts";
 import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
@@ -94,7 +96,9 @@ async function replica(deleting: () => Promise<void> = () => Promise.resolve()) 
     /** As web signs a browser out: its open sign-ins end, then its session. */
     async signsOut(token: string, browser: string) {
       await sessions.endSignIns(browser, token);
-      await sessions.signOut(bearer(token));
+      const headers = bearer(token);
+      headers.set("browser-nonce", browser);
+      await sessions.signOut(headers);
     },
     /** How a call for `account` to its server ends. */
     works: async (account: Did) =>
@@ -398,6 +402,101 @@ describe("two first visits, the second page's answer late, so the browser has ha
       await sql(`DELETE FROM auth."session"; DELETE FROM auth.verification`);
     }
   }, 60_000);
+
+  /** An hour and a minute go by for all that is stored about sign-ins and sessions. */
+  const anHourLater = () =>
+    sql(`UPDATE auth.verification SET "expiresAt" = "expiresAt" - interval '61 minutes';
+      UPDATE auth."session" SET "expiresAt" = "expiresAt" - interval '61 minutes',
+        "createdAt" = "createdAt" - interval '61 minutes', "updatedAt" = "updatedAt" - interval '61 minutes'`);
+
+  // Nothing is known any more then of what else the browser did since.
+  test("an answer that lands after 61 minutes signs nobody in", async () => {
+    const [one, two] = [await replica(), await replica()];
+    const anns = await signInAs(one, ann, FIRST);
+    await anHourLater();
+    expect(await two.whoIs(anns, FIRST)).toBeNull();
+    expect(await signedIn()).toEqual([]);
+    expect(await two.whoIs(await signInAs(two, ann, FIRST), FIRST)).toBe(ann);
+  });
+
+  test.each([
+    // The browser has the late answer's cookie in place of Bob's, so his session ends while it is known here.
+    ["just now", false, []],
+    ["over an hour ago", true, [bob]],
+  ])("nor does it replace somebody who signed in since, with the same nonce, %s", async (_when, forgotten, left) => {
+    const [one, two] = [await replica(), await replica()];
+    const anns = await signInAs(one, ann, FIRST);
+    await anHourLater();
+    const bobs = await signInAs(two, bob, FIRST);
+    expect(await two.whoIs(bobs, FIRST)).toBe(bob);
+    if (forgotten) await anHourLater();
+    expect(await one.whoIs(anns, FIRST)).toBeNull();
+    expect(await signedIn()).toEqual(left);
+  });
+
+  test("a browser that signs out before its first page ends the session and its grant", async () => {
+    const api = await replica();
+    const anns = await signInAs(api, ann, FIRST);
+    await api.signsOut(anns, FIRST);
+    expect(await signedIn()).toEqual([]);
+    expect(await api.works(ann)).toBe("auth_dead");
+  });
+
+  test("the hourly pass ends a session no browser used within its hour, and the grant with it", async () => {
+    const api = await replica();
+    await signInAs(api, ann, FIRST);
+    const bobs = await signInAs(api, bob, LAST);
+    expect(await api.whoIs(bobs, LAST)).toBe(bob);
+    await api.sweep();
+    expect(await signedIn()).toEqual([ann, bob].toSorted());
+    await anHourLater();
+    // Her grant was renewed a moment ago, as the pass over plugins or invitations does.
+    await api.sweep();
+    expect(await signedIn()).toEqual([bob]);
+    expect([await api.works(ann), await api.works(bob)]).toEqual(["auth_dead", "ok"]);
+  });
+
+  test("a member with another browser signed in keeps the grant when that pass ends a session", async () => {
+    const api = await replica();
+    expect(await api.whoIs(await signInAs(api, ann, LAST), LAST)).toBe(ann);
+    await signInAs(api, ann, FIRST);
+    await anHourLater();
+    await api.sweep();
+    expect(await signedIn()).toEqual([ann]);
+    expect(await api.works(ann)).toBe("ok");
+  });
+
+  test("a sign-in started again and again from a session no browser used does not keep that past its hour", async () => {
+    const api = await replica();
+    const anns = await signInAs(api, ann, FIRST);
+    const minutesLater = (minutes: number) =>
+      sql(`UPDATE auth.verification SET "expiresAt" = "expiresAt" - interval '${minutes} minutes';
+        UPDATE auth."session" SET "createdAt" = "createdAt" - interval '${minutes} minutes'`);
+    await minutesLater(40);
+    expect(await api.asks(ann, anns, FIRST)).toBe("started");
+    await minutesLater(40);
+    expect(await api.whoIs(anns, FIRST)).toBeNull();
+    expect(await signedIn()).toEqual([]);
+  });
+
+  test("a first use that waited for its turn until the hour was over comes too late", async () => {
+    const api = await replica();
+    const anns = await signInAs(api, ann, FIRST);
+    const holder = await postgres.connectAs(database, "backend", 1);
+    closing.push(() => holder.close());
+    const waiting = `FROM pg_stat_activity WHERE datname = '${database}' AND wait_event = 'advisory'`;
+    let use: Promise<string | null> | undefined;
+    await holder.begin(async (tx) => {
+      await tx`SELECT pg_advisory_xact_lock(${LockNamespace.signInAttempts}::int4, hashtext(${browserKey(FIRST)}))`;
+      use = api.whoIs(anns, FIRST);
+      for (const end = Date.now() + 5_000; (await sql(`SELECT count(*) ${waiting}`)) !== "1"; await Bun.sleep(5))
+        if (Date.now() > end) throw new Error("it does not wait");
+      // Its hour ends just after its transaction began, so before it has its turn.
+      await sql(`UPDATE auth."session" SET "createdAt" =
+        (SELECT xact_start ${waiting}) - interval '1 hour' + interval '1 millisecond'`);
+    });
+    expect(await use).toBeNull();
+  });
 
   test("a session no browser has used yet is not kept longer by requests that are refused", async () => {
     const one = await replica();

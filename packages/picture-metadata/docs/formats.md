@@ -38,7 +38,10 @@ extended one starts with VP8X, whose flags say whether ICCP, ALPH, EXIF, XMP or 
 
 - Kept, in order: the chunks the specification names as necessary for reconstruction and colour correction of a
   still picture: VP8X, ICCP, ALPH, VP8, VP8L.
-- Dropped: EXIF, XMP, unknown chunks, and anything past the RIFF size.
+- Dropped: EXIF, XMP, unknown chunks, and anything past the RIFF size. `stripFoundWebp`, for a file another app put on a
+  member's server and unset shows without converting it, drops ICCP as well. A picture in sRGB looks the same without it.
+  One in a wider space (Display P3) is drawn a little duller: 4 of 255 on average for skin and landscape colours, and
+  clearly so for a very strong red or green.
 - An animated WebP (ANIM, ANMF or the VP8X animation flag) is refused. Orientation goes back as an EXIF chunk after
   the image data.
 

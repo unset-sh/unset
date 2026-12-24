@@ -418,10 +418,10 @@ describe("cumulative audience reads", () => {
     };
     const w = world();
     Object.assign(w.deps.privateCards, storeOf(OWNER, { own: value }));
-    const seen = (gonePictures: ReadonlyMap<string, undefined>) =>
+    const seen = (gonePictures: ReadonlyMap<string, object>) =>
       w.visible.seen(OWNER, OWNER, { visibility: "public", cards: [PUBLIC], gonePictures });
     expect(JSON.stringify(await seen(new Map()))).toContain(gone.alt);
-    const without = JSON.stringify(await seen(new Map([[gone.image.uri, undefined]])));
+    const without = JSON.stringify(await seen(new Map([[gone.image.uri, {}]])));
     expect(without).toContain(kept.alt);
     expect(without).not.toContain(gone.alt);
   });
@@ -525,6 +525,8 @@ describe("the last look at a page that was read", () => {
     ["there is a change the page was read without", { changes: ["known", "new"], owner, reader }, "yes"],
     ["the owner's page closed", { changes: [], owner: "closed", reader }, "yes"],
     ["the owner's account is inactive", { changes: [], owner: "inactive", reader }, "yes"],
+    ["the reader's account is being erased", { changes: [], owner, reader: "leaving" }, "yes"],
+    ["only the reader's own page is closed", { changes: [], owner, reader: "closed" }, "no"],
     ["the reader's account is inactive", { changes: [], owner, reader: "inactive" }, "yes"],
     ["the owner was not read", { changes: [], owner: undefined, reader }, "unavailable"],
     ["the reader was not read", { changes: [], owner, reader: undefined }, "unavailable"],

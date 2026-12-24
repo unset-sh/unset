@@ -13,11 +13,13 @@ import {
   FIRST_PASSKEY_SIGN_IN_S,
   STEP_UP_S,
   stepUpKey,
+  type Way,
 } from "./better-auth.ts";
 import {
   actionGate,
   confirmationState,
   createConfirmations,
+  type FactorChanges,
   factorGate,
   gatedChange,
   labelled,
@@ -27,12 +29,16 @@ import {
 import type { Mail } from "../../modules/security/confirmation/contracts.ts";
 
 const TOTP = "123456";
+/** When the member's address was proven, and the ways `world` gives them. */
+const PROVEN = new Date("2026-11-01T00:00:00.000Z");
+const PASSKEY: Way = { method: "passkey", id: "p1" };
+const APP: Way = { method: "authenticator", id: "t1" };
 
 /** As libs/postgres/lock.ts for one process: each member's changes run one after another. */
 function oneAtATime(): MethodChanges {
   const tails = new Map<string, Promise<unknown>>();
   return (userId, work) => {
-    const run = (tails.get(userId) ?? Promise.resolve()).then(work, work);
+    const run = (tails.get(userId) ?? Promise.resolve()).then(() => work(async () => true));
     tails.set(
       userId,
       run.catch(() => undefined),
@@ -56,7 +62,7 @@ function world(
 ) {
   const kept = options.kept ?? new Map<string, { value: string; expiresAt: Date }>();
   const user: Record<string, unknown> = { id: "u1" };
-  if (options.email) Object.assign(user, { securityEmail: options.email, securityEmailVerifiedAt: new Date() });
+  if (options.email) Object.assign(user, { securityEmail: options.email, securityEmailVerifiedAt: PROVEN });
   const sent: Mail[] = [];
   const auth = {
     api: {
@@ -106,6 +112,7 @@ function world(
           return row;
         },
         updateUser: (_id: string, fields: Record<string, unknown>) => void Object.assign(user, fields),
+        findUserById: () => ({ ...user }),
       },
     }),
   } as unknown as Auth;
@@ -315,7 +322,7 @@ describe("confirming with an authenticator app", () => {
   test("a proven app's code steps up; a started one's does not", async () => {
     const proven = world({ app: "proven" });
     expect(await proven.confirmations.confirm(h, { method: "authenticator", code: TOTP })).toBe("ok");
-    expect(proven.kept.get(stepUpKey("s1"))?.value).toBe("u1 authenticator");
+    expect(proven.kept.get(stepUpKey("s1"))?.value).toBe("u1 authenticator t1");
     const started = world({ app: "started" });
     expect(await started.confirmations.confirm(h, { method: "authenticator", code: TOTP })).toBe("method_missing");
     expect(started.kept.has(stepUpKey("s1"))).toBe(false);
@@ -453,7 +460,7 @@ describe("an action only a passkey may confirm", () => {
     expect(await only()).toBe("passkey_required");
     // As better-auth.ts afterVerification keeps a passkey assertion.
     kept.set(stepUpKey("s1"), {
-      value: confirmedBy("u1", "passkey"),
+      value: confirmedBy("u1", PASSKEY),
       expiresAt: new Date(Date.now() + STEP_UP_S * 1000),
     });
     expect(await only()).toBe("fresh");
@@ -471,28 +478,52 @@ describe("taking a confirmation for an account deletion", () => {
   const keep = (kept: Map<string, { value: string; expiresAt: Date }>, value: string, inS = STEP_UP_S) =>
     kept.set(stepUpKey("s1"), { value, expiresAt: new Date(Date.now() + inS * 1000) });
 
+  const changes: FactorChanges = { alone: (_member, work) => work(async () => true), tell: () => Promise.resolve() };
+  const take = (auth: Parameters<typeof takeConfirmation>[0], purpose?: "account_deletion") =>
+    takeConfirmation(auth, changes, h, purpose);
+
   test("a deletion confirmation works once", async () => {
     const { auth, kept } = world({ passkeys: 1 });
-    keep(kept, confirmedBy("u1", "passkey"));
-    expect(await takeConfirmation(auth, h)).toBeNull();
-    expect(await takeConfirmation(auth, h)).toBe("passkey_required");
+    keep(kept, confirmedBy("u1", PASSKEY));
+    expect(await take(auth)).toBeNull();
+    expect(await take(auth)).toBe("passkey_required");
   });
 
   test("a code confirmation counts, an expired one or another member's does not", async () => {
     const { auth, kept } = world({ email: "me@example.com" });
-    keep(kept, confirmedBy("u1", "email"));
-    expect(await takeConfirmation(auth, h)).toBeNull();
-    keep(kept, confirmedBy("u1", "passkey"), -1);
-    expect(await takeConfirmation(auth, h)).toBe("passkey_required");
-    keep(kept, confirmedBy("u2", "passkey"));
-    expect(await takeConfirmation(auth, h)).toBe("passkey_required");
-    expect(kept.has(stepUpKey("s1"))).toBe(false);
+    keep(kept, confirmedBy("u1", { method: "email", id: String(PROVEN.getTime()) }));
+    expect(await take(auth)).toBeNull();
+    // Kept for the address as it was proven before, and by a process that named no way.
+    for (const value of [confirmedBy("u1", { method: "email", id: "1" }), "u1", "u1 for account_deletion"]) {
+      keep(kept, value);
+      expect(await take(auth)).toBe("passkey_required");
+    }
+    keep(kept, confirmedBy("u1", PASSKEY), -1);
+    expect(await take(auth)).toBe("passkey_required");
+    keep(kept, confirmedBy("u2", PASSKEY));
+    expect(await take(auth)).toBe("passkey_required");
+    // What does not count is not used up either.
+    expect(kept.has(stepUpKey("s1"))).toBe(true);
   });
 
-  test("a member with no way to confirm has nothing to take, and no session is no_session", async () => {
-    expect(await takeConfirmation(world().auth, h)).toBeNull();
+  test("deleting takes only one made for it, which counts for everything else too", async () => {
+    const { auth, confirmations, kept } = world({ app: "proven" });
+    keep(kept, confirmedBy("u1", APP));
+    expect(await take(auth, "account_deletion")).toBe("passkey_required");
+    expect(await actionGate(auth, h)).toBeNull();
+    expect(await confirmations.confirm(h, { method: "authenticator", code: TOTP, purpose: "account_deletion" })).toBe(
+      "ok",
+    );
+    expect(await actionGate(auth, h)).toBeNull();
+    expect(await take(auth, "account_deletion")).toBeNull();
+    expect(await actionGate(auth, h)).toBe("passkey_required");
+  });
+
+  test("a member with no way to confirm needs a sign-in within ten minutes, and no session is no_session", async () => {
+    expect(await take(world().auth)).toBeNull();
+    expect(await take(world({ signedInS: 3600 }).auth)).toBe("sign_in_again");
     const signedOut = world();
     (signedOut.auth.api as unknown as { getSession: () => null }).getSession = () => null;
-    expect(await takeConfirmation(signedOut.auth, h)).toBe("no_session");
+    expect(await take(signedOut.auth)).toBe("no_session");
   });
 });

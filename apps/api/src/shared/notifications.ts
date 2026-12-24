@@ -133,6 +133,8 @@ export type Entry = {
   readonly topic: string | null;
   /** The member a follow or friend entry is about, whose handle now is its topic; null for every other entry. */
   readonly about: Did | null;
+  /** That member's display name now, beside the handle that is the topic; absent when either cannot be read. */
+  readonly name?: string;
   /** The community an entry is about, whose handle when it was sent is its topic; absent for any other, and for one sent before entries kept it. */
   readonly community?: Did;
   /** A plugin's notice's text; null for every other reason. */

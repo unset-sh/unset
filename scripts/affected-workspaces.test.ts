@@ -339,7 +339,7 @@ describe("script output", () => {
 
   test("a change outside every workspace runs none, and says so", async () => {
     const result = await run([], "docs/testing.md\n");
-    expect(result.stdout).toBe("matrix=[]\nany=false\n");
+    expect(result.stdout).toBe("matrix=[]\nany=false\nstack=false\njourneys=false\n");
   });
 
   test("a bun.lock change, the CI entries, the shared job scripts and --all run every workspace", async () => {
@@ -349,6 +349,67 @@ describe("script output", () => {
     expect(ids((await run([], "scripts/coverage-floor.ts\n")).stdout)).toEqual(every);
     expect(ids((await run([], "scripts/ci-workspaces.ts\n")).stdout)).toEqual(every);
     expect(ids((await run(["--all"], "")).stdout)).toEqual(every);
+  });
+
+  describe("the Docker stack tests", () => {
+    const stack = async (event: string, args: string[], stdin: string) =>
+      (await run(args, stdin, inheritedEnv({ EVENT_NAME: event }))).stdout.split("\n").at(-3);
+
+    test.each([
+      "deploy/services/traefik/compose.yaml",
+      "deploy/test/edge/edge.test.ts",
+      "apps/api/Dockerfile",
+      "apps/image-worker/src/main.ts",
+      "packages/server-kit/src/load.ts",
+      "bun.lock",
+      ".github/workflows/ci.yml",
+    ])("run in a pull request that changes %s", async (file) => {
+      expect(await stack("pull_request", [], `${file}\n`)).toBe("stack=true");
+    });
+
+    test.each(["apps/web/src/app.css", "packages/brand/src/contract.json", "deployment.md"])(
+      "do not run in a pull request that changes %s",
+      async (file) => {
+        expect(await stack("pull_request", [], `${file}\n`)).toBe("stack=false");
+      },
+    );
+
+    test("do not run in the merge queue, whatever its entry changes", async () => {
+      expect(await stack("merge_group", [], "deploy/test/edge/edge.test.ts\n")).toBe("stack=false");
+    });
+
+    test("are not selected by a push, to main or to staging", async () => {
+      expect(await stack("push", ["--all"], "")).toBe("stack=false");
+    });
+  });
+
+  describe("the journeys through web and the API", () => {
+    const journeys = async (event: string, args: string[], stdin: string) =>
+      (await run(args, stdin, inheritedEnv({ EVENT_NAME: event }))).stdout.split("\n").at(-2);
+
+    test.each([
+      "apps/web/src/app.css",
+      "apps/web/e2e/web-and-api/stack.ts",
+      "apps/api/src/main.ts",
+      "packages/authz/src/visibility.ts",
+      "deploy/services/ozone/compose.yaml",
+      "compose.yaml",
+      ".github/workflows/web-and-api.yml",
+    ])("run in a pull request that changes %s", async (file) => {
+      expect(await journeys("pull_request", [], `${file}\n`)).toBe("journeys=true");
+    });
+
+    test.each(["docs/testing.md", "apps/image-worker/src/main.ts", "deploy/test/edge/edge.test.ts"])(
+      "do not run in a pull request that changes %s",
+      async (file) => {
+        expect(await journeys("pull_request", [], `${file}\n`)).toBe("journeys=false");
+      },
+    );
+
+    test("run neither in the merge queue nor by ci.yml on a push", async () => {
+      expect(await journeys("merge_group", [], "apps/web/src/app.css\n")).toBe("journeys=false");
+      expect(await journeys("push", ["--all"], "")).toBe("journeys=false");
+    });
   });
 
   test("each row carries ci-check.yml's inputs, with an empty image for a service the workspace does not start", async () => {
@@ -398,6 +459,10 @@ describe("the ci gate", () => {
       TRAEFIK: "success",
       WORKSPACES: "success",
       WORKSPACES_AFFECTED: "true",
+      STACK: "success",
+      STACK_AFFECTED: "true",
+      JOURNEYS: "success",
+      JOURNEYS_AFFECTED: "true",
     };
     const passed = await run(["--gate"], "", inheritedEnv(values));
     expect(passed.code).toBe(0);
@@ -418,6 +483,24 @@ describe("the ci gate", () => {
     const plugin = await run(["--gate"], "", inheritedEnv({ ...values, TRAEFIK: "failure" }));
     expect(plugin.code).toBe(1);
     expect(plugin.stderr).toContain("traefik failure");
+    const stack = await run(["--gate"], "", inheritedEnv({ ...values, STACK: "skipped" }));
+    expect(stack.code).toBe(1);
+    expect(stack.stderr).toContain("stack-tests skipped");
+    const journeys = await run(["--gate"], "", inheritedEnv({ ...values, JOURNEYS: "failure" }));
+    expect(journeys.code).toBe(1);
+    expect(journeys.stderr).toContain("web-and-api failure");
+    const unselected = await run(
+      ["--gate"],
+      "",
+      inheritedEnv({
+        ...values,
+        STACK: "skipped",
+        STACK_AFFECTED: "false",
+        JOURNEYS: "skipped",
+        JOURNEYS_AFFECTED: "false",
+      }),
+    );
+    expect(unselected.code).toBe(0);
   });
 });
 
@@ -469,10 +552,84 @@ describe("ci.yml", () => {
     for (const input of ["command", "timeout-minutes", "postgres-image", "valkey-image"]) {
       expect(workspaces).toContain(`${input}: \${{ matrix['${input}'] }}`);
     }
-    for (const key of ["CHANGES", "ROOT", "SCAN", "TRAEFIK", "WORKSPACES", "WORKSPACES_AFFECTED"]) {
+    for (const key of [
+      "CHANGES",
+      "ROOT",
+      "SCAN",
+      "TRAEFIK",
+      "WORKSPACES",
+      "WORKSPACES_AFFECTED",
+      "STACK",
+      "STACK_AFFECTED",
+      "JOURNEYS",
+      "JOURNEYS_AFFECTED",
+    ]) {
       expect(jobBlock(yml, "ci")).toContain(`${key}:`);
     }
     for (const workspace of loadWorkspaces(repo)) expect(yml).not.toContain(`\n  ${workspace.id}:\n`);
+  });
+
+  describe("the Docker stack tests", () => {
+    type Step = { run?: string; env?: Record<string, string> };
+    type Job = {
+      if?: string;
+      needs?: string[];
+      permissions: Record<string, string>;
+      strategy?: { "fail-fast": boolean; matrix: { folders: string[] } };
+      steps: Step[];
+    };
+    const { jobs } = Bun.YAML.parse(yml) as { jobs: Record<"stack-tests" | "health-stack" | "ci", Job> };
+    const commands = (job: Job) => job.steps.flatMap(({ run }) => run ?? []).slice(-2);
+
+    test.each(["stack-tests", "health-stack"] as const)(
+      "%s runs each folder of deploy/test that has tests once",
+      (id) => {
+        const { strategy, steps } = jobs[id];
+        const tests = [...new Bun.Glob("deploy/test/**/*.test.ts").scanSync({ cwd: repo })];
+        const folders = [...new Set(tests.map((file) => file.split("/")[2] ?? ""))].sort();
+        expect(strategy?.matrix.folders.flatMap((group) => group.split(" ")).sort()).toEqual(folders);
+        expect(strategy?.["fail-fast"]).toBe(false);
+        expect(steps.at(-1)?.env).toEqual({ FOLDERS: "${{ matrix.folders }}" });
+      },
+    );
+
+    test("a pull request's job builds the API image with no token, and `ci` needs it", () => {
+      const job = jobs["stack-tests"];
+      expect(job.if).toBe("needs.changes.outputs.stack == 'true'");
+      expect(job.permissions).toEqual({ contents: "read" });
+      expect(jobBlock(yml, "stack-tests")).not.toContain("github.token");
+      expect(commands(job)).toEqual([
+        'docker build --tag "$HEALTH_API_IMAGE" --file apps/api/Dockerfile .',
+        'bash .github/scripts/stack-tests.sh "$FOLDERS"',
+      ]);
+      expect(jobs.ci.needs).toContain("stack-tests");
+    });
+
+    test("a staging push's job alone takes the published image, reads only, and `ci` does not wait for it", () => {
+      const job = jobs["health-stack"];
+      expect(job.if).toBe("github.event_name == 'push' && github.ref == 'refs/heads/staging'");
+      expect(new Set(Object.values(job.permissions))).toEqual(new Set(["read"]));
+      expect(commands(job)).toEqual([
+        'bash .github/scripts/staging-published-images.sh "$GITHUB_SHA" "api=$HEALTH_API_IMAGE"',
+        'bash .github/scripts/stack-tests.sh "$FOLDERS"',
+      ]);
+      expect(jobs.ci.needs).not.toContain("health-stack");
+    });
+  });
+
+  test("the journeys are one workflow, which `ci` needs and full-stack.yml calls too", () => {
+    type Called = { uses?: string; if?: string; needs?: string[]; permissions: object };
+    const jobsOf = (file: string) =>
+      (Bun.YAML.parse(readFileSync(join(repo, ".github/workflows", file), "utf8")) as { jobs: Record<string, Called> })
+        .jobs;
+    const [ci, full] = [jobsOf("ci.yml"), jobsOf("full-stack.yml")];
+    for (const jobs of [ci, full])
+      expect(jobs["web-and-api"]).toMatchObject({
+        uses: "./.github/workflows/web-and-api.yml",
+        permissions: { contents: "read" },
+      });
+    expect(ci["web-and-api"]?.if).toBe("needs.changes.outputs.journeys == 'true'");
+    expect(ci["ci"]?.needs).toContain("web-and-api");
   });
 
   test("runs every Go module's tests, offline, in a Go image pinned by digest", () => {

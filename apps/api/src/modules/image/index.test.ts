@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { type Did, parseDid } from "../../shared/identity/index.ts";
+import { pictureRow } from "../../shared/documents/narrowing.ts";
 import { DEFAULT_STYLE } from "../../shared/documents/style.ts";
 import { internalApi } from "../../app.ts";
 import { testDeps } from "../../app-tests/test-deps/index.ts";
@@ -545,6 +546,53 @@ describe("a library image", () => {
     ]);
     expect((await read(app, `/users/alice.example.com/avatar`)).status).toBe(422);
   });
+
+  test.each(["conflict", "finished"] as const)(
+    "a_deleted_picture_is_no_avatar_unless_the_profile_names_it: %s",
+    async (state) => {
+      const [DELETED, NAMED] = ["bafkreideleted", "bafkreinamed"];
+      /** Whether anyone gets the avatar while the server still has `onServer` and the profile names `named`. */
+      const avatar = async (onServer: string, asked?: string, named: string | undefined = NAMED) => {
+        const app = internalApi(
+          testDeps({
+            narrowings: {
+              ...testDeps().narrowings,
+              of: async () => [
+                {
+                  card: pictureRow(DELETED),
+                  level: "only-me",
+                  ownLevel: null,
+                  withPage: false,
+                  version: "1",
+                  state,
+                  sourceCid: "3jzfcijpj2z2c@3jzfcijpj2z2a",
+                  rev: null,
+                  deletes: true,
+                },
+              ],
+            },
+            publicProfiles: {
+              read: async () =>
+                ({ ok: true, profile: { did: DID, avatar: named }, cards: [], visibility: "public" }) as never,
+            },
+            libraryImages: {
+              readAvatar: async (_did, cid) =>
+                cid === undefined || cid === onServer ? { ok: true, bytes: FILE } : { ok: false, reason: "not_found" },
+            },
+          }),
+        );
+        return (await read(app, `/users/${DID}/avatar${asked === undefined ? "" : `?cid=${asked}`}`)).status;
+      };
+      // The index has not heard yet that the profile named the deleted one since.
+      expect(await avatar(DELETED)).toBe(404);
+      expect(await avatar(NAMED)).toBe(200);
+      // Named by the address of an earlier time, it is no more there.
+      expect(await avatar(DELETED, DELETED)).toBe(404);
+      expect(await avatar(NAMED, NAMED)).toBe(200);
+      // Chosen again since, it is the avatar.
+      if (state === "finished") expect(await avatar(DELETED, DELETED, DELETED)).toBe(200);
+    },
+  );
 
   test("an_account_unset_does_not_know_is_not_found_and_nothing_is_fetched", async () => {
     const fetched: string[] = [];

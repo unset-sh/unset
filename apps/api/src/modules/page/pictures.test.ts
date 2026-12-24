@@ -18,8 +18,13 @@ const image = (createdAt: string, file = FILE_A) => ({
 });
 const card = (content: unknown) => ({ $type: "sh.unset.card", content, createdAt: "2026-12-01T00:00:00.000Z" });
 
-/** A store holding `images` and `cards` by rkey; its writes are recorded and swapped on a head that does not move. */
-function store(images: Record<string, unknown>, cards: Record<string, unknown>, extra: Partial<CardRepo> = {}) {
+/** A store holding `images` and `cards` by rkey, and `profile` when given; its writes are recorded and swapped on a head that does not move. */
+function store(
+  images: Record<string, unknown>,
+  cards: Record<string, unknown>,
+  extra: Partial<CardRepo> = {},
+  profile?: unknown,
+) {
   const written: { writes: readonly DocumentWrite[]; swap: string }[] = [];
   const listed = (records: Record<string, unknown>): ListedRecord[] =>
     Object.entries(records).map(([rkey, value]) => ({ rkey, cid: `cid-${rkey}`, value }));
@@ -27,7 +32,15 @@ function store(images: Record<string, unknown>, cards: Record<string, unknown>, 
     latestCommit: async () => ({ ok: true, cid: "head", rev: "rev" }),
     listRecords: async (_did: string, collection: string) => ({
       ok: true,
-      records: listed(collection === "sh.unset.card" ? cards : images),
+      records: listed(
+        collection === "sh.unset.card"
+          ? cards
+          : collection === "sh.unset.actor.profile"
+            ? profile === undefined
+              ? {}
+              : { self: profile }
+            : images,
+      ),
     }),
     applyWrites: async (_did: string, writes: readonly DocumentWrite[], swap: string) => {
       written.push({ writes, swap });
@@ -84,6 +97,51 @@ describe("listPictures", () => {
       ok: false,
       failure: "pds_unreachable",
     });
+  });
+});
+
+describe("a picture in the space alone is called private", () => {
+  const closed = store({ p: image("2026-11-30T00:00:00.000Z") }, {});
+  const calledPrivate = async (open: CardRepo) => {
+    const listed = await listPictures({ public: open, private: closed.repo }, DID);
+    return listed.ok && listed.pictures.find(({ file }) => file === FILE_A)?.private;
+  };
+  const avatar = { $type: "blob", ref: { $link: FILE_A }, mimeType: "image/webp", size: 10 };
+
+  test("when no public record names its file", async () => {
+    const other = { ...avatar, ref: { $link: FILE_B } };
+    expect(await calledPrivate(store({}, {}).repo)).toBe(true);
+    expect(
+      await calledPrivate(store({ b: image("2026-12-01T00:00:00.000Z", FILE_B) }, {}, {}, { avatar: other }).repo),
+    ).toBe(true);
+  });
+
+  test.each([
+    ["it is the avatar too", store({}, {}, {}, { avatar })],
+    ["the profile names it in a field nobody knows", store({}, {}, {}, { banner: avatar })],
+    [
+      "the profile names it in the old form of a blob",
+      store({}, {}, {}, { avatar: { cid: FILE_A, mimeType: "image/webp" } }),
+    ],
+    ["a public picture record that breaks the lexicon names it", store({ a: { image: avatar } }, {})],
+    ["a public card holds the file itself", store({}, { c: card({ $type: "com.example.card", thumb: avatar }) })],
+  ])("not when %s", async (_why, open) => {
+    expect(await calledPrivate(open.repo)).toBeUndefined();
+  });
+
+  test("not while the profile cannot be read, though the picture is listed", async () => {
+    const { repo } = store({}, {});
+    const unread = {
+      ...repo,
+      listRecords: async (did: typeof DID, collection: string) =>
+        collection === "sh.unset.actor.profile"
+          ? { ok: false as const, failure: "pds_unreachable" as const }
+          : repo.listRecords(did, collection),
+    };
+    const listed = await listPictures({ public: unread, private: closed.repo }, DID);
+    expect(listed.ok && listed.pictures.map(({ file, ...rest }) => [file, rest.private])).toEqual([
+      [FILE_A, undefined],
+    ]);
   });
 });
 
