@@ -21,6 +21,8 @@ type Cluster = {
   /** Claims by name, with the volume each has. */
   claims: Record<string, string>;
   jobs: string[];
+  /** The backup's CronJobs that start nothing now. */
+  paused: string[];
   calls: string[];
 };
 /** What goes wrong, or is so, in one run. */
@@ -88,6 +90,14 @@ const KNOWN: [string, (asked: Asked) => Answer][] = [
   ["delete networkpolicy traefik-public", ({ c }) => void (c.publicRule = false)],
   ["apply ", ({ c, line }) => void (c.publicRule ||= line.includes("phase=open"))],
   ["get jobs -o json", () => json({ items: [] })],
+  [
+    "patch cronjob ",
+    ({ c, args, name }) => {
+      const { suspend } = (JSON.parse(args[args.indexOf("-p") + 1] ?? "") as { spec: { suspend: boolean } }).spec;
+      c.paused = [...c.paused.filter((each) => each !== name), ...(suspend ? [name] : [])];
+      return undefined;
+    },
+  ],
   ["create job ", ({ c, name }) => void c.jobs.push(name)],
   ["delete job ", ({ c, name }) => void (c.jobs = c.jobs.filter((each) => each !== name))],
   [
@@ -239,6 +249,7 @@ beforeEach(() => {
       lock: false,
       publicRule: true,
       jobs: [],
+      paused: [],
       calls: [],
     },
     databases: { postgres: ["unset_7"], "plc-db": ["plc"], "ozone-db": ["ozone"] },
@@ -448,6 +459,71 @@ describe("a restore", () => {
     untouched();
     expect(state().databases["plc-db"]?.toSorted()).toEqual(["plc", "plc_r1"]);
     expect(state().restore).toMatchObject({ step: "back" });
+  });
+});
+
+describe("the backup", () => {
+  const BACKUPS = [
+    ...readFileSync(join(root, K3S, "app/backup.yaml"), "utf8").matchAll(
+      /^kind: CronJob\nmetadata:\n {2}name: (\S+)$/gm,
+    ),
+  ]
+    .map(([, name = ""]) => name)
+    .toSorted();
+  const paused = () => state().paused.toSorted();
+
+  test("saves nothing from the first step until the site opens, the hourly list of deleted accounts included", async () => {
+    expect(BACKUPS).toContain("backup-deletions");
+    expect((await restore(["start", "r1"])).code).toBe(0);
+    expect(paused()).toEqual(BACKUPS);
+    expect(at("patch cronjob backup-deletions")).toBeLessThan(at("create job last-list"));
+    // What is not fit to open starts nothing either.
+    expect((await restore(["open"], { due: "1" })).code).not.toBe(0);
+    expect(paused()).toEqual(BACKUPS);
+    expect((await restore(["open"])).code).toBe(0);
+    expect(paused()).toEqual([]);
+  });
+
+  test.each(["patch cronjob backup-rustfs", "patch cronjob backup-deletions", "create job last-list", "made"])(
+    "stays paused when a start that broke off (%s) is started again",
+    async (cutAt) => {
+      const broken = cutAt === "made" ? { failing: ["restore-group-host"] } : { cutAt };
+      expect((await restore(["start", "r1"], broken)).code).not.toBe(0);
+      change((cluster) => (cluster.lock = false));
+      expect((await restore(["start", "r2"])).code).toBe(0);
+      expect(paused()).toEqual(BACKUPS);
+      expect((await restore(["open"])).code).toBe(0);
+      expect(paused()).toEqual([]);
+    },
+  );
+
+  test("stays paused when the switch is run again", async () => {
+    expect((await restore(["start", "r1"], { cutAt: "RENAME TO ozone" })).code).not.toBe(0);
+    change((cluster) => (cluster.lock = false));
+    expect(paused()).toEqual(BACKUPS);
+    expect((await restore(["start", "r1"])).code).toBe(0);
+    expect(paused()).toEqual(BACKUPS);
+  });
+
+  test.each(["delete networkpolicy traefik-public", "patch cronjob backup-pds", "RENAME TO ozone"])(
+    "is paused on the way back too, wherever the start broke off (%s)",
+    async (cutAt) => {
+      expect((await restore(["start", "r1"], { cutAt })).code).not.toBe(0);
+      change((cluster) => (cluster.lock = false));
+      expect((await restore(["back"])).code).toBe(0);
+      expect(paused()).toEqual(BACKUPS);
+      expect((await restore(["open"])).code).toBe(0);
+      expect(paused()).toEqual([]);
+    },
+  );
+
+  test("is started whole by an open that broke off and is run again", async () => {
+    await switched();
+    expect((await restore(["open"], { cutAt: "patch cronjob backup-deletions" })).code).not.toBe(0);
+    change((cluster) => (cluster.lock = false));
+    expect(paused()).toContain("backup-deletions");
+    expect((await restore(["open"])).code).toBe(0);
+    expect(paused()).toEqual([]);
   });
 });
 
