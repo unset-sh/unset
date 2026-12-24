@@ -14,6 +14,8 @@ export function seenOf(record: unknown): Seen {
   const id = idOf(record);
   return { at: dateOf(record), ...(id === undefined ? {} : { id }) };
 }
+/** The friendship an ending is about where nothing but its name was known, as the record could not be read or was gone. */
+export const nameOnly = (seen: Seen | undefined): string | undefined => (seen?.at === "" ? seen.id : undefined);
 /** Whether `record` is the one `seen` names: a friendship by its request, which stays while the rest is brought up to date. */
 export const isSeen = (record: unknown, seen: Seen): boolean =>
   seen !== null &&

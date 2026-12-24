@@ -261,7 +261,8 @@ export function createGraph(ports: GraphPorts) {
       if (kind !== "friend" || friendship === undefined || me === other) return ends[kind](me, other);
       const meant = await friendships.named(me, other, friendship);
       if (!meant.ok) return meant;
-      if (meant.value === "over") return { ok: true, value: { waiting: false } };
+      if (meant.value === "over" || meant.value === "waits")
+        return { ok: true, value: { waiting: meant.value === "waits" } };
       return ends.friend(me, other, { end_friendship: meant.value });
     },
     answer,

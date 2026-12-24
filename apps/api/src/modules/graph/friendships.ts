@@ -31,6 +31,8 @@ import {
   friendStands,
   isAnswered,
   isEndOf,
+  isEnded,
+  nameOnly,
   madeElsewhere,
   madeSince,
   ofAttempt,
@@ -77,6 +79,8 @@ import {
   type Failure,
 } from "./types.ts";
 
+/** What `me` means by the friendship they were shown (`named`), or that there is nothing to record. */
+type Named = NonNullable<Seen> | "over" | "waits";
 const peerOf = (record: unknown) => {
   const peerRequestId = field(record, "peerRequestId");
   return typeof peerRequestId === "string" ? { peerRequestId } : {};
@@ -500,16 +504,17 @@ export function createFriendships({
   /**
    * The same for all there is between the two when the member ends it: `record`, and each approval still in the journal,
    * which may be of a request that crossed the member's own and so have another id. What tells of an earlier end is sent.
+   * `name`: all that is known of what the member meant. Where `record` is over or gone, an approval of another friendship
+   * is not theirs to end. So the approvals go before the record: tried again, it would no longer say that they were meant.
    */
-  async function endEvery(me: Did, other: Did, record: unknown): Promise<Outcome> {
+  async function endEvery(me: Did, other: Did, record: unknown, name?: string): Promise<Outcome> {
     const listed = await own.list(me, DELIVERY);
     if (!listed.ok) return fail(listed.failure);
     const jobs = listed.value.filter(({ value }) => field(value, "subject") === other);
     const of = (kind: string) => jobs.filter(({ value }) => field(value, "kind") === kind);
-    const [approvals, ends] = [of("friend-accepted"), of("friend-ended")];
     const over = record === undefined || field(record, "state") === "ended";
-    const done = await endFriend(me, other, record, jobs);
-    if (!done.ok) return done;
+    const isMeant = ({ value }: Job) => !over || name === undefined || ofAttempt(value, name);
+    const [approvals, ends] = [of("friend-accepted").filter(isMeant), of("friend-ended")];
     const ended = new Set([idOf(over ? (approvals[0]?.value ?? record) : record)]);
     for (const approval of approvals) {
       if (ended.has(idOf(approval.value))) continue;
@@ -517,6 +522,8 @@ export function createFriendships({
       if (!also.ok) return also;
       ended.add(idOf(approval.value));
     }
+    const done = await endFriend(me, other, record, [...approvals, ...ends]);
+    if (!done.ok) return done;
     for (const { rkey, value } of ends) {
       if (ended.has(idOf(value))) continue;
       const sent = await settle(me, rkey, value);
@@ -936,13 +943,15 @@ export function createFriendships({
       await endings.update(ended, { state: "conflict", attempt: null });
       return CONFLICT;
     }
-    const done = await endEvery(me, other, record);
+    const name = nameOnly(ended.record);
+    const done = await endEvery(me, other, record, name);
     if (!done.ok) return done;
     // An earlier try may have ended the record and got no further.
     const asked = state === "pending" || state === "ended";
     const event = requestEvent(other, me, idOf(record));
     if (asked && !(await askElsewhere(() => untell(other, me, event, ended.askedAt), true))) return fail("failed");
-    const attempt = idOf(record);
+    // With the member's own record gone, the other person may still have the friendship.
+    const attempt = record === undefined ? name : idOf(record);
     if (attempt === undefined || !(await ports.isMember(other))) return DONE;
     const theirs = await askElsewhere(() => own.get(other, FRIEND, me), UNREACHED);
     if (theirs.ok && !holdsAttempt(theirs.value?.value, attempt)) return DONE;
@@ -1082,23 +1091,33 @@ export function createFriendships({
 
   /**
    * What `me` ends by ending `friendship`, which they were shown: "over" when that is done already. Nothing when they have
-   * another one with `other` by now, which they have not seen. While their server is away it is taken for the one there is,
-   * and `finishEnd` looks again.
+   * another one with `other` by now, which they have not seen. While their server is away, or their record is gone, only
+   * the name is known, and `finishEnd` ends nothing else. It says less than an ending that is not finished yet, so it does
+   * not take the place of one: "waits" when that one covers it.
    */
-  async function named(me: Did, other: Did, friendship: string): Promise<Outcome<Seen | "over", Failure | Changed>> {
+  async function named(me: Did, other: Did, friendship: string): Promise<Outcome<Named, Failure | Changed>> {
     // ast-grep-ignore: no-silent-catch
     const reading = own.get(me, FRIEND, other).catch(() => undefined);
     const held = await within(reading, MEANT_PATIENCE_MS, undefined);
-    if (held?.ok !== true) return { ok: true, value: { at: "", id: friendship } };
-    const record = held.value?.value;
-    if (record === undefined) return { ok: true, value: null };
-    if (!ofAttempt(record, friendship)) return CHANGED;
-    if (field(record, "state") !== "ended") return { ok: true, value: seenOf(record) };
+    const record = held?.ok === true ? held.value?.value : undefined;
+    const name = { at: "", id: friendship };
+    if (record !== undefined && !ofAttempt(record, friendship)) return CHANGED;
+    if (record !== undefined && field(record, "state") !== "ended") return { ok: true, value: seenOf(record) ?? name };
+    // ast-grep-ignore: no-silent-catch
+    const rows = await endings.between(me, other).catch(() => undefined);
+    if (rows === undefined) return fail("failed");
+    const before = rows.filter(isEnded).find((each) => each.action === "end_friendship" && each.actor === me);
     // Settling, `me`'s side is done, and a yes under way by now is to a newer request.
-    const unfinished = (await endings.between(me, other)).some(
-      (each) => each.action === "end_friendship" && each.actor === me && each.state !== "settling",
-    );
-    return { ok: true, value: unfinished ? seenOf(record) : "over" };
+    if (before === undefined || before.state === "settling")
+      return { ok: true, value: record === undefined ? name : "over" };
+    const meant = before.record;
+    const declined = meant?.declined === true;
+    // The friendship shown is over, and what is left to do is what the earlier press began.
+    if (record !== undefined)
+      return { ok: true, value: (declined || nameOnly(meant) === undefined ? seenOf(record) : meant) ?? name };
+    // A no is to a request, and to no other friendship; nor does one name say anything of another.
+    if ((declined || nameOnly(meant) !== undefined) && meant?.id !== friendship) return UNREACHED;
+    return { ok: true, value: declined ? "waits" : (meant ?? "waits") };
   }
 
   /** Ends the side of the friend whose friendship someone else ended, for a notice that did not. */
