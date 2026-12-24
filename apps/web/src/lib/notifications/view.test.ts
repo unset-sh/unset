@@ -28,6 +28,13 @@ describe("notification view", () => {
     expect(viewOf({ ...follow, topic: null })?.body).toContain("Someone followed you");
   });
 
+  test("a member's display name is the title's, set apart from the words, with their handle beside it", () => {
+    const view = viewOf({ ...entry, reason: "new_follower", topic: "ada.test", name: "Ada $& Co" });
+    expect(view?.title).toBe("\u2068Ada $& Co\u2069 followed you");
+    expect(view?.body).toContain("\u2068Ada $& Co\u2069 followed you.");
+    expect(view?.hint).toBe("@ada.test · They now see what you share with followers.");
+  });
+
   test("a plugin's notice that names its plugin opens the plugin's page, at the place it named", () => {
     const notice = { ...entry, reason: "plugin", topic: "Notes", text: "1 due" };
     expect(viewOf({ ...notice, plugin: "notes", place: "list/7" })?.plugin).toEqual({ name: "notes", at: "list/7" });

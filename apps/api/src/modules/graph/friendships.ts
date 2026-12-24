@@ -382,7 +382,10 @@ export function createFriendships({
         const responseTo = field(value, "responseTo");
         const answered = typeof responseTo === "string" ? responseTo : requestId;
         const noted = field(current, "state") === "accepted" && sameAttempt(current, requestId) ? current : undefined;
-        return { local: await giveUpAccepting(me, did, key, answered, at, noted), delivered: false };
+        return {
+          local: await giveUpAccepting(me, did, key, answered, at, noted),
+          delivered: false,
+        };
       }
       said = yes.value;
       const accepted = await own.put(me, FRIEND, did, {
@@ -411,7 +414,14 @@ export function createFriendships({
       said = told.value === "notice" ? "notice" : "said";
     }
     if (said === "notice") {
-      const notice = { $type: NOTICE, subject: did, kind, createdAt: at, ...version(requestId), ...peer };
+      const notice = {
+        $type: NOTICE,
+        subject: did,
+        kind,
+        createdAt: at,
+        ...version(requestId),
+        ...peer,
+      };
       const sent = await asking(() => foreign.put(me, spaceOf(did, INBOX), NOTICE, key, notice), UNREACHED);
       if (!sent.ok) return { local: OK, delivered: false };
     }
@@ -697,7 +707,10 @@ export function createFriendships({
     // Their record is under the same id only if this knows whether their request crossed.
     const asked = await readRequest(reader, me, other);
     if (!asked.ok && asked.reason === "unavailable") return fail("pds_unreachable");
-    return { ok: true, value: { kind, requestId: (await canonicalPending(me, other, current, asked)) ?? id } };
+    return {
+      ok: true,
+      value: { kind, requestId: (await canonicalPending(me, other, current, asked)) ?? id },
+    };
   }
 
   /**
@@ -738,7 +751,10 @@ export function createFriendships({
     const said = await handshake.accept(me, other, ref, now());
     // They stay friends by the earlier records, and it is carried over once the member has signed in again.
     if (!said.ok) return said.failure === "scope_missing" ? { ok: true, value: true } : said;
-    const kept = await own.put(me, FRIEND, other, { ...(record as object), ...resting(...requests, ref) });
+    const kept = await own.put(me, FRIEND, other, {
+      ...(record as object),
+      ...resting(...requests, ref),
+    });
     return kept.ok ? { ok: true, value: true } : fail(kept.failure);
   }
 
@@ -1188,27 +1204,38 @@ export function createFriendships({
   }
 
   /**
-   * `from` said no to friendship `id` in the records other apps read. When another app wrote that, unset still has them as
-   * friends on `from`'s side, whose own sign-in may not read what they left in this inbox. So it is recorded as ended by
-   * them (./ended.ts): it holds at once, and their own visit, asked for here, brings their records and list in line.
+   * `from` left word in `me`'s inbox that a friendship is over: `ending`, a refusal or a notice. When another app wrote
+   * that, unset still has them as friends on `from`'s side, whose own sign-in may not read what they left in this inbox,
+   * and whose list lets `me` read elsewhere. So it is recorded as ended by them (./ended.ts): it holds at once, and their
+   * own visit, asked for here, brings their records and list in line. Only for the friendship `ending` is about.
    */
-  async function endTheirs(from: Did, me: Did, id: string, at: string): Promise<void> {
+  async function endTheirs(
+    from: Did,
+    me: Did,
+    ending: {
+      readonly requestId?: string;
+      readonly peerRequestId?: string;
+      readonly createdAt: string;
+    },
+  ): Promise<void> {
     if (!(await ports.isMember(from))) return;
-    const held = await own.get(from, FRIEND, me);
-    const record = held.ok ? held.value?.value : undefined;
-    const rests = field(record, "state") === "accepted" && refTo(requestsOf(record), id) !== undefined;
-    if (held.ok && !rests && !holdsAttempt(record, id)) return;
+    const { requestId: id, createdAt: at } = ending;
     const known = (await endings.between(from, me)).some(
       (each) => each.action === "end_friendship" && each.actor === from && ofAttempt({ requestId: id }, each.attempt),
     );
     if (known) return;
-    const meant = held.ok ? seenOf(record) : { at, id };
+    const held = await within(own.get(from, FRIEND, me), LOOK_PATIENCE_MS, UNREACHED);
+    const record = held.ok ? held.value?.value : undefined;
+    const named = isEndOf(ending, record) || (id !== undefined && refTo(requestsOf(record), id) !== undefined);
+    if (held.ok && !(field(record, "state") === "accepted" && named)) return;
+    // Unread, a record without an id is known by its date alone: what they made after `ending` is another one.
+    const unread = id === undefined ? undefined : { at, id };
     await endings.begin({
       actor: from,
       other: me,
       actions: ["end_friendship"],
-      askedAt: now(),
-      records: { end_friendship: meant },
+      askedAt: id === undefined ? at : now(),
+      records: { end_friendship: held.ok ? seenOf(record) : unread },
     });
     // The port logs its own failure, and `begin` asked for a visit as well.
     // ast-grep-ignore: no-silent-catch
@@ -1272,9 +1299,13 @@ export function createFriendships({
     }
     if (kind === "friend-ended" || kind === DECLINED) {
       if (kind === DECLINED && field(current, "state") !== "pending") return { ok: true, value: false };
-      // Before the member's own record says so, as a refusal is applied only once.
-      if (refs.length > 0 && requestId !== undefined && field(current, "state") !== "ended")
-        await endTheirs(from, me, requestId, at);
+      // Before the member's own record says so, as an ending is applied only once.
+      if (field(current, "state") !== "ended")
+        await endTheirs(from, me, {
+          createdAt: at,
+          ...version(requestId),
+          ...(peerRequestId === undefined ? {} : { peerRequestId }),
+        });
       // Of two requests that crossed they may have refused one while the member accepted the other. The no holds for both,
       // so that yes is taken back through the journal: by it they would become friends on their side alone.
       const yes = requestsOf(current).some((ref) => askedBy(ref, from) && refTo(refs, keyOf(ref)) === undefined);

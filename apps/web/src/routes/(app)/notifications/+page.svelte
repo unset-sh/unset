@@ -278,7 +278,7 @@
               >
                 <Icon name="tabler:users-plus" size={20} class="mt-0.5 shrink-0" />
                 <span class="min-w-0">
-                  <span class="block truncate font-medium"
+                  <span class="block font-medium [overflow-wrap:anywhere]"
                     ><span dir="auto">{actorName(request)}</span><OfficialBadge did={request.did} /><NewMemberTag
                       show={request.newMember === true}
                     />
@@ -307,7 +307,7 @@
               >
                 <Icon name={entry.icon} size={20} class="mt-0.5 shrink-0" />
                 <span class="min-w-0">
-                  <span class="block truncate {entry.seen ? '' : 'font-medium'}">{entry.title}</span>
+                  <span class="block [overflow-wrap:anywhere] {entry.seen ? '' : 'font-medium'}">{entry.title}</span>
                   <span class="block text-xs text-muted-foreground">
                     {#if !entry.seen}<span class="text-foreground">Unread</span> ·{/if}
                     <time datetime={entry.sentAt} title={timeText(entry.sentAt)}>{agoText(entry.sentAt, now)}</time>

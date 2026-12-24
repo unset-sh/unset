@@ -5,10 +5,15 @@ import { MAX_REQUEST_BODY_BYTES, untilAbort } from "@unset-sh/server-kit";
 import type { AgentForwarder } from "../backend/agents.ts";
 import type { ClientIp } from "../http/index.ts";
 import type { Limiter } from "../http/limits/shared-limit.ts";
-import { AGENT_PATHS, CLIENT_PATHS, type AgentLane } from "./paths.ts";
+import { AGENT_PATHS, CLIENT_PATHS, NOTICE_PATHS, type AgentLane } from "./paths.ts";
 
 const plain = (status: number, code: string, headers: Record<string, string> = {}): Response =>
   new Response(`${code}\n`, { status, headers: { "content-type": "text/plain; charset=utf-8", ...headers } });
+
+const policyFor = (pathname: string) => {
+  if (NOTICE_PATHS.has(pathname)) return "spaceNotices";
+  return CLIENT_PATHS.has(pathname) ? "agentClients" : "agents";
+};
 
 export function createAgentLane(options: {
   readonly forward: AgentForwarder;
@@ -23,7 +28,7 @@ export function createAgentLane(options: {
     if (!methods.includes(request.method)) return plain(405, "http.method_not_allowed", { allow: methods.join(", ") });
     if (Number(request.headers.get("content-length") ?? 0) > MAX_REQUEST_BODY_BYTES)
       return plain(413, "http.payload_too_large");
-    const policy = CLIENT_PATHS.has(pathname) ? "agentClients" : "agents";
+    const policy = policyFor(pathname);
     const deadline = AbortSignal.any([request.signal, AbortSignal.timeout(options.deadlineMs)]);
     try {
       const counted = options.limiter.consume(policy, { ip: options.clientIp(request.headers, peer) });

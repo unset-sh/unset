@@ -1,9 +1,11 @@
 // Avatars in a format unset does not serve, converted once and kept in memory for the next readers. Only the
 // conversion is kept: every read still asks for the profile, the file and the picture check, so a removed or
-// blocked avatar is gone at once. Files not kept yet are converted one at a time, and each account has one in line.
+// blocked avatar is gone at once. Files not kept yet are converted one at a time, and each account has one in line:
+// the one that used the worker least lately goes first (./worker-line.ts).
 import { createHash } from "node:crypto";
-import { createOneEach, createPlaces, within } from "../../shared/http/places.ts";
+import { createOneEach } from "../../shared/http/places.ts";
 import type { AvatarConverter, ImageConverter } from "../../modules/image/upload.ts";
+import { createWorkerLine } from "./worker-line.ts";
 
 /** About 100 converted avatars of ordinary size, and at least 20 of the largest (LARGEST_PICTURE_BYTES). */
 const KEPT_BYTES = 32 * 1024 * 1024;
@@ -25,16 +27,15 @@ const sizeOf = (result: Converted) => ENTRY_BYTES + (result.ok ? result.image.we
 /**
  * `convert`, answering the same file (by SHA-256, as its CID names it) from memory, the least recently read going
  * first past `most` bytes. Equal files asked for at once share one conversion. `busy` is not kept: the worker had no
- * place, or `waiting` files were under way, or the file waited `waitMs`, or its source has another in line.
+ * place, or `waiting` files of accounts that used it no more were under way, or the file waited `waitMs`, or its source has
+ * another in line.
  */
 export function keepConversions(
   convert: ImageConverter,
   { most = KEPT_BYTES, waiting = WAITING, waitMs = WAIT_MS, now = () => performance.now() } = {},
 ): AvatarConverter {
   const kept = new Map<string, { readonly result: Converted; readonly until: number }>();
-  const [line, turn, oneEach] = [createPlaces(waiting, 0), createPlaces(1, waitMs), createOneEach()];
-  // A read has no signal of its own; its waits end by themselves.
-  const { signal } = new AbortController();
+  const [inLine, oneEach] = [createWorkerLine(waiting, waitMs, now), createOneEach()];
   const running = new Map<string, Promise<Converted>>();
   let held = 0;
 
@@ -56,11 +57,7 @@ export function keepConversions(
   }
 
   async function run(key: string, bytes: Uint8Array, source: string): Promise<Converted> {
-    const taken = await oneEach(source, () =>
-      within(line, signal, () =>
-        within(turn, signal, async () => ({ ok: true as const, value: await convert(bytes) })),
-      ),
-    );
+    const taken = await oneEach(source, () => inLine(source, () => convert(bytes)));
     const result = taken.ok ? taken.value : ({ ok: false, code: "busy" } as const);
     if (result.ok || result.code !== "busy") keep(key, result);
     return result;

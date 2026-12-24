@@ -71,16 +71,18 @@ export function viewOf(entry: NotificationEntry): NotificationView | undefined {
   const screen = reasonScreen(entry.reason);
   if (screen === undefined) return undefined;
   const { topicTitle, topicBody, titles, ...shown } = screen;
-  // A topic is the API's own words (a sign-in's "Firefox on macOS") or a plugin's title, never text a person typed.
+  // A topic is the API's own words (a sign-in's "Firefox on macOS"), a plugin's title or a member's handle, never text a
+  // person typed. A display name is, so it comes with the handle, and in isolates (U+2068, U+2069), which keep a name
+  // written right to left from reordering the words around it: https://www.w3.org/International/questions/qa-bidi-unicode-controls
+  const who = entry.name === undefined ? entry.topic : `\u2068${entry.name}\u2069`;
+  const filled = (words: string, by: string) => words.replace("{topic}", () => by);
   const named =
     titles !== undefined && entry.topic !== null && Object.hasOwn(titles, entry.topic)
       ? (titles[entry.topic] ?? shown.title)
       : shown.title;
-  const title = topicTitle !== undefined && entry.topic !== null ? topicTitle.replace("{topic}", entry.topic) : named;
+  const title = topicTitle !== undefined && who !== null ? filled(topicTitle, who) : named;
   // A plugin's notice says what the plugin wrote; shown as text, never markup.
-  const body =
-    entry.text ??
-    (topicBody !== undefined && entry.topic !== null ? topicBody.replace("{topic}", entry.topic) : shown.body);
+  const body = entry.text ?? (topicBody !== undefined && who !== null ? filled(topicBody, who) : shown.body);
   const plugin =
     entry.plugin === null
       ? {}
@@ -89,7 +91,7 @@ export function viewOf(entry: NotificationEntry): NotificationView | undefined {
     ...shown,
     title,
     body,
-    hint: entry.text ?? shown.hint,
+    hint: entry.text ?? (entry.name === undefined ? shown.hint : `@${entry.topic} · ${shown.hint}`),
     id: entry.id,
     reason: entry.reason,
     topic: entry.topic,

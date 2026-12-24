@@ -143,3 +143,68 @@ test("a file the worker fails on is left alone for a minute, and one it had no p
     expect(given).toHaveLength(calls + 1);
   }
 });
+
+/** A line in front of `holding()`, on a clock of its own: `spend` gives an account's file `ms` of the worker's time. */
+function queue(options: { waiting?: number } = {}) {
+  const held = holding();
+  const clock = { at: 0 };
+  const converted = keepConversions(held.convert, { ...options, now: () => clock.at });
+  let name = 100;
+  const spend = async (source: string, ms: number) => {
+    const mine = (name += 1);
+    const read = converted(file(mine), source);
+    await until(() => held.now.has(mine));
+    clock.at += ms;
+    held.now.get(mine)?.();
+    await read;
+  };
+  const finish = async (mine: number) => {
+    await until(() => held.now.has(mine));
+    held.now.get(mine)?.();
+  };
+  return { ...held, clock, converted, spend, finish };
+}
+
+test("of those who wait, the account that used the worker least goes first", async () => {
+  const { had, converted, spend, finish } = queue();
+  await spend("did:plc:heavy", 4_000);
+  await spend("did:plc:some", 500);
+  const reads = [
+    converted(file(1), "did:plc:first"),
+    converted(file(2), "did:plc:heavy"),
+    converted(file(3), "did:plc:some"),
+    converted(file(4), "did:plc:new"),
+  ];
+  for (const name of [1, 4, 3, 2]) await finish(name);
+  await Promise.all(reads);
+  expect(had.slice(2)).toEqual([1, 4, 3, 2]);
+});
+
+test("a full line sends away its heaviest account for one that used less, and never one that used no more", async () => {
+  const { converted, spend, finish } = queue({ waiting: 3 });
+  await spend("did:plc:heavy", 4_000);
+  await spend("did:plc:some", 500);
+  const running = converted(file(1), "did:plc:heavy2");
+  const some = converted(file(2), "did:plc:some");
+  const heavy = converted(file(3), "did:plc:heavy");
+  const fresh = converted(file(4), "did:plc:new");
+  expect(await heavy).toEqual({ ok: false, code: "busy" });
+  expect(await converted(file(5), "did:plc:heavy")).toEqual({ ok: false, code: "busy" });
+  for (const name of [1, 4, 2]) await finish(name);
+  for (const read of [running, some, fresh]) expect(await read).toEqual({ ok: false, code: "unreadable" });
+});
+
+test("what an account used is forgotten with time", async () => {
+  const { had, clock, converted, spend, finish } = queue();
+  await spend("did:plc:heavy", 4_000);
+  clock.at += 3 * 60 * 60_000;
+  await spend("did:plc:some", 500);
+  const reads = [
+    converted(file(1), "did:plc:first"),
+    converted(file(2), "did:plc:some"),
+    converted(file(3), "did:plc:heavy"),
+  ];
+  for (const name of [1, 3, 2]) await finish(name);
+  await Promise.all(reads);
+  expect(had.slice(2)).toEqual([1, 3, 2]);
+});

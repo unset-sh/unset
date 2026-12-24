@@ -93,8 +93,11 @@ in is read, with that person's sign-in: it is recorded as ended by its writer in
 is finished on the writer's own visit. Before anyone is let in or put back on a friends list, both people's responses are read
 again; a refusal ends the friendship, and one that cannot be read lets nobody in. That goes for the asker
 who learns of an acceptance too, from the response or from the other person's friend record: their own withdrawal would lie in the
-other person's inbox, so without that person's sign-in they stay waiting, and unset looks again within the hour. How long
-access can last is in [0034](../decisions/0034-friendships-other-apps-can-read.md#how-long-an-ended-friendship-can-still-give-access).
+other person's inbox, so without that person's sign-in they stay waiting, and unset looks again within the hour.
+
+The earlier notice that ends a friendship is taken the same way, whoever's app wrote it. It counts for the friendship its writer's
+own record is of: the one with that request id, or, where neither has an id, one that is no newer than the notice. It has to lie
+in the writer's own repository. How long access can last is in [0034](../decisions/0034-friendships-other-apps-can-read.md#how-long-an-ended-friendship-can-still-give-access).
 
 ### Next to the earlier records
 

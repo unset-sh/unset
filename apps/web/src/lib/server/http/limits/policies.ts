@@ -36,6 +36,11 @@ export const policies = definePolicies({
     { capacity: 20, refillPerSec: 20 / 60, scope: "ip" },
     { capacity: 3_000, refillPerSec: 50, scope: "global" },
   ],
+  // What a space host tells of its members' spaces (agents/lane.ts). One address speaks for every member of that host and
+  // sends each change once, so one refused here is not heard of until the daily sweep: 600 at once and 50 a second. Web
+  // cannot tell a host's word from a stranger's, so its own ceiling is as wide as the pages', and the narrow one is in
+  // the API, behind the token (apps/api/src/shared/ingestion/notice-limit.ts).
+  spaceNotices: [{ capacity: 600, refillPerSec: 50, scope: "ip" }, SITE_CEILING],
   login: [{ capacity: 10, refillPerSec: 10 / 60, scope: "ip" }],
   // "Sign in again" (routes/login/again): a signed-in member starts a new authorization at their account's server. The
   // page limits, and 5 at once and 10 an hour for one member; the session names them, so no sign-in key is needed.
