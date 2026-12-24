@@ -299,11 +299,20 @@
         {#if lookNote.error}<Alert.Root variant="destructive" tabindex={-1} {@attach lookNote.loaded && focus}
             ><Alert.Description>
               <p>{lookNote.error}</p>
-              {#if lookNote.noPage && data.ownActor}<p>
-                  <a href={resolve("/(app)/me/@[actor=actor]", { actor: data.ownActor })} target="_blank"
-                    >Add a first card (opens in a new tab)</a
+              <!-- A page that is gone, or whose level was chosen before it was made, takes no card until that is chosen
+                again, and the save cannot tell which it is without another read. So both ways are named. -->
+              {#if lookNote.noPage}
+                {#if data.ownActor}<p>
+                    <a href={resolve("/(app)/me/@[actor=actor]", { actor: data.ownActor })} target="_blank"
+                      >Add a first card (opens in a new tab)</a
+                    >
+                  </p>{/if}
+                <p>
+                  <a href={resolve("/(app)/settings/privacy")} target="_blank"
+                    >Choose who can see your page (opens in a new tab)</a
                   >
-                </p>{/if}
+                </p>
+              {/if}
               {#if lookNote.newer}<p>
                   {`Your page now has the colour ${labelOf(ACCENTS, lookNote.newer.accent)} and the typeface ${labelOf(TYPOGRAPHY, lookNote.newer.typography)}.`}
                 </p>

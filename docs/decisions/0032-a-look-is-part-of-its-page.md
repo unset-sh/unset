@@ -16,9 +16,10 @@ for older versions, and an entry each in the index, the export and the erasure.
 - **The earlier record is read while the page has none.** A page without a `style`, and an account without a page, show
   the look in `sh.unset.actor.style/self`, as before. When the page itself cannot be read, the look is the default,
   never the earlier one, which may have been replaced.
-- **A look needs a page.** A member without one is asked to add a first card, and nothing is written. Creating a page for a
-  colour would publish something they did not ask for, and writing the earlier record would keep the second store alive.
-  Nothing writes the earlier record any more, so sign-in asks only to delete it.
+- **A look needs a page.** A member without one is asked to add a first card, or to choose again who sees a page that is
+  gone, and nothing is written. Creating a page for a colour would publish something they did not ask for, and writing the
+  earlier record would keep the second store alive. Nothing writes the earlier record any more, so sign-in asks only to
+  delete it.
 - **A save writes only the look.** The page's level, cards and unknown fields go back as they were read, in one commit
   swapped on the repo's head, under the page's lease. When the repo moved meanwhile, the save reads again and compares.
 - **A look's version is the CID of the look, not of the page.** Moving a card in another tab is no newer look, and a

@@ -2076,10 +2076,13 @@ describe("the app shell", () => {
       state.styleRefusal = { status: 409, code: "no_page", reads: true };
       const pageless = await browser.send("/settings/appearance", { form: chosen });
       expect(pageless.status).toBe(409);
-      expect(pageless.body).toContain("Add a first card to your page in another tab, then save here again.");
+      expect(pageless.body).toContain("If you never had one, add a first card in another tab.");
+      expect(pageless.body).toContain("choose again who can see it in Settings › Privacy.");
+      expect(pageless.body).toContain("Then save here again. Your choice is still here.");
       expect(pageless.body).toMatch(checked("accent-orange"));
       expect(pageless.body).toMatch(/name="was-accent" value="default"/);
       expect(pageless.body).toContain("Add a first card (opens in a new tab)");
+      expect(pageless.body).toContain("Choose who can see your page (opens in a new tab)");
       expect(pageless.body).not.toContain("Your page shows it now");
       // It changed elsewhere, and the store goes away before the page can read what it has now.
       state.styleRefusal = { status: 409, code: "conflict", reads: "dropped" };

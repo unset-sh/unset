@@ -147,7 +147,7 @@ test("a refused save says why on its own form and keeps what was chosen on both"
   expect(screen.getByRole("radio", { name: "Violet" })).toBeChecked();
 });
 
-test("a member without a page is sent to a new tab for a first card, and the same choice is saved after it", async () => {
+test("a member without a page is shown both ways to one, each in a new tab, and the same choice is saved after it", async () => {
   answered({});
   await choose("Violet");
   await saveLook();
@@ -156,16 +156,20 @@ test("a member without a page is sent to a new tab for a first card, and the sam
     status: 409,
     data: { styleError: "You don't have a page yet.", attempted: { accent: "violet" }, noPage: true },
   });
-  const link = await within(region("Your page's look")).findByRole("link", { name: /Add a first card/ });
-  expect(link).toHaveAttribute("target", "_blank");
-  expect(link).toHaveAttribute("href", "/me/@did:plc:anna");
+  const look = within(region("Your page's look"));
+  const card = await look.findByRole("link", { name: "Add a first card (opens in a new tab)" });
+  expect(card).toHaveAttribute("href", "/me/@did:plc:anna");
+  // A page that has gone, or was never made after its level was chosen, takes no card before that is chosen again.
+  const privacy = look.getByRole("link", { name: "Choose who can see your page (opens in a new tab)" });
+  expect(privacy).toHaveAttribute("href", "/settings/privacy");
+  for (const link of [card, privacy]) expect(link).toHaveAttribute("target", "_blank");
   expect(screen.getByRole("radio", { name: "Violet" })).toBeChecked();
   expect(said()).toEqual([]);
   await saveLook();
   expect(Object.fromEntries(server.sent.at(-1) as FormData)).toMatchObject({ accent: "violet", "was-cid": "opened" });
   server.answer({ type: "success", data: { styleSaved: { accent: "violet", typography: "default", cid: "saved" } } });
   await waitFor(() => expect(said()).toEqual(["Saved. Your page shows it now."]));
-  expect(screen.queryByRole("link", { name: /Add a first card/ })).toBeNull();
+  expect(screen.queryByRole("link", { name: /opens in a new tab/ })).toBeNull();
 });
 
 test("a conflict keeps the choice, names the newer version, and only a second save replaces it", async () => {

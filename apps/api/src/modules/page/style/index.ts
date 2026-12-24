@@ -58,7 +58,8 @@ export function plugin({ sessions, styles, authorizer }: StyleDeps) {
             "Sets the fields given in the main page's `style`, keeps every other field of the look and of the page, and " +
             "writes it back with a compare-and-swap. `cid` is the version the edit was chosen over: a look changed " +
             "since answers `conflict` and writes nothing, unless it already holds the choice. A caller without a page " +
-            "gets `no_page` and nothing is written: a first card makes their page, and the same edit is then saved.",
+            "gets `no_page` and nothing is written. A first card makes their page, or, where `GET /me/page/documents` says " +
+            "`pageGone`, choosing who sees it; the same edit is then saved.",
           tags: ["style"],
         },
       },

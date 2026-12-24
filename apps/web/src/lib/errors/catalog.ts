@@ -92,7 +92,7 @@ export const ERROR_CODES = {
   "privacy.sign_in_again": { status: 403, public: true },
   // The look of a member's pages (GET and PATCH /me/style).
   "style.conflict": { status: 409, public: true },
-  /** The member has no page yet, and a look is saved in it (PATCH /me/style `no_page`). */
+  /** The member has no page now, and a look is saved in it (PATCH /me/style `no_page`). */
   "style.no_page": { status: 409, public: true },
   "style.unavailable": { status: 503, public: true },
   /** The member signed in before unset.sh asked to write their look (PATCH /me/style `scope_missing`). */

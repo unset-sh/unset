@@ -39,7 +39,9 @@ the record for a later save. Sign-in asks for no more on that record than to del
 (`repo:sh.unset.actor.style?action=delete`). The write takes the page's lease and swaps on the repo's head.
 
 A member who has no page is refused with `no_page`, and nothing is written: a look alone would publish a page nobody
-asked for. Appearance then says to add a first card in another tab, and keeps the choice on the form to save after it. An
+asked for. Appearance then names both ways to a page, and keeps the choice on the form to save after it: a first card, or,
+where a page is gone or was never made after its level was chosen, choosing again who can see it. Such a page takes no
+card before that. The save reads only the public repo, so it cannot tell which of the two it is. An
 earlier record they have stays as it is and still shows.
 
 What makes a page is its record, not its cards. Taking the last card off leaves the record with an empty list, so the look

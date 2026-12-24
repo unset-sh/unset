@@ -87,7 +87,7 @@ export const ERROR_MESSAGES: Record<PublicCode, string> = {
   "privacy.unavailable": "Your choice could not be read or saved right now. Reload to see what is set, then try again.",
   "style.conflict": "Your page's look changed somewhere else since you opened this, so nothing was saved.",
   "style.no_page":
-    "Your page's look is saved with your page, and you don't have a page yet. Add a first card to your page in another tab, then save here again. Your choice is still here.",
+    "Your page's look is saved with your page, and there is no page right now. If you never had one, add a first card in another tab. If you had one, or chose who can see it before, choose again who can see it in Settings › Privacy. Then save here again. Your choice is still here.",
   "style.unavailable": "Your page's look could not be read or saved right now. Try again.",
   "style.sign_in_again": "To save your page's look, unset needs a fresh sign-in. Sign in again, then save.",
   // Nothing was saved (server PUT /me/discoverability records the page's level before it saves).
