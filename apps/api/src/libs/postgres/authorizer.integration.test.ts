@@ -236,10 +236,16 @@ describe("a member being erased", () => {
       store: {
         latestCommit: async () => ({ ok: true, cid: "head" }),
         loadPage: async () => ({ ok: true, value: { visibility: "public" } }),
+        listRecords: async () => ({ ok: true, records: [] }),
         applyWrites: async () => ({ ok: true, cid: "next", results: [] }) as never,
       },
       narrowings: createPageNarrowings(pool),
-      facts: { readingNow: () => levels.readingNow(), recordProfileVisibility: (...level) => levels.record(...level) },
+      facts: {
+        readingNow: () => levels.readingNow(),
+        recordProfileVisibility: (...level) => levels.record(...level),
+        newestRevision: (of: Did) => levels.newestRevision(of),
+        narrowProfileVisibility: (...level: Parameters<typeof levels.narrow>) => levels.narrow(...level),
+      },
       now: () => "2026-12-22T12:00:00.000Z",
       pause: async () => undefined,
     });
