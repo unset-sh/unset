@@ -205,17 +205,19 @@ const PICTURES_STAY =
 
 test.each([
   ["listed", "you can delete them in Your pictures."],
-  ["unlisted", "you can delete them with that app."],
-  ["both", "you can delete some of them in Your pictures, and the others with that app."],
+  ["unlisted", "you can delete them with the app that added them."],
+  ["both", "you can delete some of them in Your pictures, and the others with the app that added them."],
 ] as const)("pictures unset cannot make private are said to stay, why, and where to delete them: %s", (where, how) => {
   const { unmount } = show([], [], false, where);
   const says = (text: string) =>
     expect(screen.getByRole("status")).toHaveTextContent(`Some pictures stay public ${PICTURES_STAY} ${text} ${how}`);
   says("If you don't want that,");
   unmount();
-  // What is said of them is older than the last try: waiting comes first.
+  // The last try could not read one of them: only what is known is said, neither why nor who added it.
   show([], [], false, where, true);
-  says("unset couldn't read all of them on its last try, so it keeps trying. If you don't want to wait,");
+  expect(screen.getByRole("status")).toHaveTextContent(
+    `Some pictures are still public Some of your pictures are still public, though unset finds no public card that shows them. The last time unset could read them, it couldn't move them. We'll keep trying. If you don't want to wait, ${how}`,
+  );
 });
 
 test("pictures that stay are told apart from those still being made private", () => {
@@ -232,7 +234,7 @@ test("a card made private whose picture stays public says so at once", async () 
   await fireEvent.click(screen.getByRole("button", { name: "Keep this one" }));
   await waitFor(() =>
     expect(said).toEqual([
-      `Text card: set to only me. Saved. ${PICTURES_STAY} If you don't want that, you can delete them with that app.`,
+      `Text card: set to only me. Saved. ${PICTURES_STAY} If you don't want that, you can delete them with the app that added them.`,
     ]),
   );
   expect(left).toMatchObject([{ picturesStay: "unlisted" }]);

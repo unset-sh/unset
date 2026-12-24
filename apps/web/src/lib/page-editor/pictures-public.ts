@@ -7,19 +7,20 @@ export type PicturesStay = "listed" | "unlisted" | "both";
 
 const TO_DELETE = {
   listed: "you can delete them in Your pictures.",
-  unlisted: "you can delete them with that app.",
-  both: "you can delete some of them in Your pictures, and the others with that app.",
+  unlisted: "you can delete them with the app that added them.",
+  both: "you can delete some of them in Your pictures, and the others with the app that added them.",
 } as const satisfies Record<PicturesStay, string>;
 
 /**
  * What the member is told of those that unset cannot make private: another app stored them, and no later try changes
- * that. `retried`: the last try could not read one of them, so waiting comes before deleting.
+ * that. `retried`: the last try could not read one of them, so only what is known then is said, and waiting comes before
+ * deleting.
  */
 export const picturesStayText = (where: PicturesStay, retried: boolean): string =>
-  `Some pictures that another app added to your account stay public. They are larger than unset can move, or in a form it can't read, so anyone can still open them outside unset, though unset finds no public card that shows them. ${
+  `${
     retried
-      ? "unset couldn't read all of them on its last try, so it keeps trying. If you don't want to wait, "
-      : "If you don't want that, "
+      ? "Some of your pictures are still public, though unset finds no public card that shows them. The last time unset could read them, it couldn't move them. We'll keep trying. If you don't want to wait, "
+      : "Some pictures that another app added to your account stay public. They are larger than unset can move, or in a form it can't read, so anyone can still open them outside unset, though unset finds no public card that shows them. If you don't want that, "
   }${TO_DELETE[where]}`;
 
 /** What an answer about the member's cards says of pictures left public. */

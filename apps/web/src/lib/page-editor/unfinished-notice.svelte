@@ -78,7 +78,7 @@
 {/if}
 {#if picturesStay !== undefined}
   <Alert.Root role="status">
-    <Alert.Title>Some pictures stay public</Alert.Title>
+    <Alert.Title>{picturesRetried ? "Some pictures are still public" : "Some pictures stay public"}</Alert.Title>
     <Alert.Description>{picturesStayText(picturesStay, picturesRetried)}</Alert.Description>
   </Alert.Root>
 {/if}

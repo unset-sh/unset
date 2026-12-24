@@ -136,6 +136,7 @@ test("a picture the last try could not read is said to be tried again, and not t
   state.url = new URL(`https://unset.test/me/pictures?open=${FILE}`);
   const pictures = [{ ...PICTURE, uses: [], stays: "retried" }];
   render(Page, { props: { data: { ...data, pictures }, form: null } as unknown as Props });
-  expect(screen.getByRole("alert")).toHaveTextContent(/^\s*Not private yet .*so it keeps trying\./);
-  expect(screen.getByRole("alert")).not.toHaveTextContent(/delete/);
+  expect(screen.getByRole("alert")).toHaveTextContent(
+    /^\s*Not private yet This picture is still public\. The last time unset could read it, it couldn't move it\. We'll keep trying\.\s*$/,
+  );
 });
