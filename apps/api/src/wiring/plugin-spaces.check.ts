@@ -6,13 +6,14 @@ import { expect, test } from "bun:test";
 import { sh } from "@unset-sh/lexicons";
 import type { Did } from "../shared/identity/index.ts";
 import { asUser } from "../shared/identity/test-user.ts";
-import { createSpaceValues, type PluginDeletions, spaceKeyOf } from "../modules/plugins/space-values.ts";
-import { newAccount, pdsCall } from "../libs/atproto/accounts.check.ts";
+import { createSpaceValues, spaceKeyOf } from "../modules/plugins/space-values.ts";
+import { memoryDeletions } from "../modules/plugins/test-ports.ts";
+import { newAccount, PDS, pdsCall } from "../libs/atproto/accounts.check.ts";
 import { PLUGIN_SPACE } from "../libs/atproto/oauth/scopes.ts";
 import { memberClient } from "../libs/atproto/pds/repo-client.ts";
 import { createPluginSpaces } from "../libs/atproto/pds/plugin-spaces.ts";
-import { context, spaceRecords } from "../libs/atproto/pds/space-client.ts";
-import { createMemberRecordsCleanup } from "../libs/atproto/pds/space-repo.ts";
+import { applyWrites, context, spaceRecords } from "../libs/atproto/pds/space-client.ts";
+import { createMemberRecordsCleanup, ERASED_SPACES } from "../libs/atproto/pds/space-repo.ts";
 
 const NOTES = { author: "did:web:example.com", name: "notes" };
 const FEED = { author: "did:web:example.com", name: "feed" };
@@ -49,15 +50,10 @@ async function interruptedErasure(did: Did) {
   return { ended, deletes };
 }
 
-function valuesOf() {
-  const marked = new Set<string>();
-  const deletions: PluginDeletions = {
-    begin: (_who, key) => Promise.resolve(void marked.add(key)),
-    end: (_did, key) => Promise.resolve(void marked.delete(key)),
-    keys: () => Promise.resolve(new Set(marked)),
-  };
+function valuesOf(ports = spaces) {
+  const { marked, deletions } = memoryDeletions();
   const installations = { list: () => Promise.resolve(new Map()) };
-  return { marked, ...createSpaceValues({ spaces, deletions, installations, countWrite: always }) };
+  return { marked, ...createSpaceValues({ spaces: ports, deletions, installations, countWrite: always }) };
 }
 
 const recordsOf = (did: Did, key: string, collection: string) =>
@@ -168,5 +164,113 @@ test("a member who came back deletes what an interrupted erasure left themselves
   const late = [{ op: "put", rkey: "k.late", value: {}, held: false }] as const;
   expect(await spaces.change(did, keyOf(NOTES), under.fence, late)).toBe("superseded");
   expect(await values.store.write(did, NOTES, "new", { n: 2 }, always)).toBe("ok");
+  expect((await values.kept(did)).kept.map((kept) => kept.values)).toEqual([{ "k.new": { n: 2 } }]);
+}, 60_000);
+
+/** What takes a plugin's values and its fence besides the plugin's own deletion. */
+const OTHER_WAYS = {
+  // As when the account's deletion then stops: the account, and what is on record about it, stays.
+  "an erasure that stopped at a later space": async (did: Did) => {
+    let emptied = false;
+    const cut: typeof pdsCall = (ctx, member, op, options) =>
+      pdsCall(
+        ctx,
+        member,
+        (agent, client) =>
+          op(
+            agent,
+            memberClient(
+              {
+                fetchHandler: (path, init) => {
+                  const listed = path.includes("listSpaces") ? decodeURIComponent(path) : undefined;
+                  if (emptied && listed?.includes(PLUGIN_SPACE) === false) throw new Error("the server is away");
+                  emptied ||= listed?.includes(PLUGIN_SPACE) === true;
+                  return client.agent.fetchHandler(path, init);
+                },
+              },
+              member,
+            ),
+          ),
+        options,
+      );
+    const types: typeof ERASED_SPACES = [PLUGIN_SPACE, ...ERASED_SPACES.filter((type) => type !== PLUGIN_SPACE)];
+    expect(await createMemberRecordsCleanup(cut, undefined, types)(did)).toBe("failed");
+  },
+  "another app that deleted the records": async (did: Did) => {
+    const space = `at:space/${did}/${PLUGIN_SPACE}/${keyOf(NOTES)}`;
+    for (const collection of [sh.unset.fence.$type, sh.unset.plugin.value.$type]) {
+      const found = await recordsOf(did, keyOf(NOTES), collection);
+      const writes = (found.kind === "ok" ? found.value : []).map((rkey) => ({
+        $type: "com.atproto.space.applyWrites#delete",
+        collection,
+        rkey,
+      }));
+      const sent = await pdsCall(context(), did, (_agent, client) => applyWrites(client, space, writes as never), {
+        idempotent: false,
+      });
+      expect(sent.kind).toBe("ok");
+    }
+  },
+  "another app that deleted the space": async (did: Did) => {
+    const { bearer } = tokens.get(did) as { bearer: string };
+    const answer = await fetch(`${PDS}/xrpc/com.atproto.space.deleteSpace`, {
+      method: "POST",
+      headers: { authorization: bearer, "content-type": "application/json" },
+      body: JSON.stringify({ space: `at:space/${did}/${PLUGIN_SPACE}/${keyOf(NOTES)}` }),
+    });
+    expect(answer.status).toBe(200);
+  },
+};
+const tokens = new Map<Did, { readonly bearer: string }>();
+
+test.each(Object.entries(OTHER_WAYS))(
+  "a deletion that stopped is finished by asking again after %s",
+  async (_what, empty) => {
+    const account = await newAccount();
+    const { did } = account;
+    tokens.set(did, account);
+    const values = valuesOf();
+    await values.store.write(did, NOTES, "k", { n: 1 }, always);
+    const under = await spaces.open(did, keyOf(NOTES));
+    const answers = [true, false];
+    const stopped = values.delete(asUser(did), keyOf(NOTES), () => Promise.resolve(answers.shift() === true));
+    await expect(stopped).rejects.toThrow("not deleted in time");
+    await empty(did);
+    expect(await spaces.read(did, keyOf(NOTES))).toBeNull();
+    expect(await values.state(did, NOTES)).toBe("deleting");
+
+    const left = { key: keyOf(NOTES), plugin: NOTES, deleting: true, installed: false, values: {} };
+    expect((await values.kept(did)).kept).toEqual([left]);
+    expect(await values.delete(asUser(did), keyOf(NOTES))).toBe("deleted");
+    expect(values.marked.size).toBe(0);
+    expect((await values.kept(did)).kept).toEqual([]);
+    expect(await values.state(did, NOTES)).toBe("none");
+    const late = [{ op: "put", rkey: "k.late", value: {}, held: false }] as const;
+    expect(await spaces.change(did, keyOf(NOTES), under.fence, late)).toBe("superseded");
+    expect(await values.store.write(did, NOTES, "new", { n: 2 }, always)).toBe("ok");
+    expect((await values.kept(did)).kept.map((kept) => kept.values)).toEqual([{ "k.new": { n: 2 } }]);
+  },
+  60_000,
+);
+
+test("a deletion that a later one overtook leaves what the plugin stored since", async () => {
+  const { did } = await newAccount();
+  let overtake: (() => Promise<void>) | undefined;
+  const values = valuesOf({
+    ...spaces,
+    change: async (...args) => {
+      const first = overtake;
+      overtake = undefined;
+      await first?.();
+      return spaces.change(...args);
+    },
+  });
+  await values.store.write(did, NOTES, "k", { n: 1 }, always);
+  overtake = async () => {
+    expect(await values.delete(asUser(did), keyOf(NOTES))).toBe("deleted");
+    expect(await values.store.write(did, NOTES, "new", { n: 2 }, always)).toBe("ok");
+  };
+  expect(await values.delete(asUser(did), keyOf(NOTES))).toBe("deleted");
+  expect(values.marked.size).toBe(0);
   expect((await values.kept(did)).kept.map((kept) => kept.values)).toEqual([{ "k.new": { n: 2 } }]);
 }, 60_000);

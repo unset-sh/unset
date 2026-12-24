@@ -16,7 +16,8 @@ type Moved =
 
 /**
  * Commits the member's profile as it is, swapped on `head`: a write built on an earlier head is refused from then on.
- * Undefined when there is no profile either, and nothing was written.
+ * Undefined when there is no profile either, and nothing was written. The API's repo leaves out an avatar the member
+ * deleted (modules/profile/operations.ts `leavingOutGoneAvatar`).
  */
 export async function commitProfileAsIs(
   repo: Pick<CardRepo, "listRecords" | "applyWrites">,

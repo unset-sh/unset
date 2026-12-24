@@ -20,8 +20,8 @@ export const ActorText = t.Object({
 });
 export const IdentityBody = closed({ did: Did, ...HandleNames });
 export const KindParams = t.Object({ actor: Did, kind: Kind });
-/** A friendship as the relationship names it: its request's id. */
-const Friendship = t.String({ minLength: 1, maxLength: 128 });
+/** A friendship as the relationship names it (./ended.ts `nameText`): whose request it is, and its id. */
+const Friendship = t.String({ minLength: 1, maxLength: "theirs:".length + 128 });
 export const EndQuery = t.Object({ friendship: t.Optional(Friendship) });
 export const DidParams = t.Object({ did: Did });
 
@@ -40,6 +40,8 @@ export const RelationshipBody = closed({
 const waiting = t.Optional(t.Literal(true));
 export const SafetyBody = closed({ on: t.Boolean(), waiting });
 export const StateBody = closed({ state: State, waiting });
+/** `friendship` as in the relationship, where the answer knows it. */
+export const AskedBody = closed({ state: State, friendship: t.Optional(Friendship) });
 
 const Person = {
   did: Did,

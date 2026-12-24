@@ -39,7 +39,7 @@ const states = async (w: World) => [await state(w, A, B), await state(w, B, A)];
 const FRIENDLY = ["accepted, listed", "accepted, listed"];
 const APART = ["none", "none"];
 const asks = async (w: World, me: Did, other: Did) =>
-  expect(await w.graph.ask(me, other, "friend")).toEqual({ ok: true, value: "pending" });
+  expect(await w.graph.ask(me, other, "friend")).toMatchObject({ ok: true, value: { state: "pending" } });
 /** A asked and B accepted; A has not read it yet. */
 const accepted = async (w: World) => {
   await asks(w, A, B);

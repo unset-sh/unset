@@ -57,8 +57,9 @@ export function createGroupAvatars(options: GroupAvatarOptions): GroupAvatars {
       if (shown.status >= 500) return { ok: false, reason: "unavailable" };
       if (!shown.ok) return { ok: false, reason: "not_found" };
       const { group: view } = (await shown.json().catch(() => ({}))) as {
-        group?: { did?: unknown; avatar?: unknown };
+        group?: { did?: unknown; avatar?: unknown; deactivated?: unknown };
       };
+      if (view?.deactivated === true) return { ok: false, reason: "not_found" };
       const cid = view?.avatar;
       if (view?.did !== group || typeof cid !== "string" || (expected !== undefined && cid !== expected))
         return { ok: false, reason: "not_found" };

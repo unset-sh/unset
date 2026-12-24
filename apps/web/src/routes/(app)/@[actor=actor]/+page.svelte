@@ -45,8 +45,13 @@
   });
   const blocked = $derived(data.relations?.blocked === true);
   // The relationship read can trail a follow or friend request by a while, so the answer to the one just made wins.
-  const relation = (kind: "follow" | "friend", read: "none" | "pending" | "accepted") =>
-    form && "state" in form && form.kind === kind ? form.state : read;
+  const follow = $derived(form && "state" in form && form.kind === "follow" ? form.state : data.relations?.follow);
+  // State and name from the same place: an answer that names no friendship leaves both to the read.
+  const friend = $derived(
+    form && "state" in form && form.kind === "friend" && (form.state === "none" || form.friendship !== undefined)
+      ? { state: form.state, friendship: form.friendship }
+      : { state: data.relations?.friend, friendship: data.relations?.friendship },
+  );
   // A member the viewer blocked is hidden from them: the server sends no cards until they unblock.
   const placed = $derived(arrange(data.cards, (card) => card.layout ?? null, rulesOf));
   // On any profile but their own, private ones too; the API decides who may be messaged.
@@ -69,9 +74,9 @@
         <RelationActions
           did={data.profile.did}
           name={data.name}
-          follow={relation("follow", data.relations.follow)}
-          friend={relation("friend", data.relations.friend)}
-          friendship={data.relations.friendship}
+          follow={follow ?? "none"}
+          friend={friend.state ?? "none"}
+          friendship={friend.friendship}
         />
       {/if}
       {#if message !== null && !blocked && !data.relationsUnread}

@@ -35,6 +35,11 @@ describe("backend relationships characterization", () => {
     expect(asked.seen[0]?.headers.get("authorization")).toBe(`Bearer ${TOKEN}`);
     expect(asked.seen[0]?.headers.has("cookie")).toBe(false);
     expect(asked.seen[0]?.signal).toBe(signal);
+    const request = { state: "pending", friendship: "mine:3lzy2ji4nxx2k" };
+    expect(await over(200, request).accounts.relate(TOKEN, DID, "friend", true, signal)).toEqual({
+      ok: true,
+      ...request,
+    });
     const withdrawn = over(200, { state: "none" });
     expect(await withdrawn.accounts.relate(TOKEN, DID, "friend", false, signal)).toEqual({ ok: true, state: "none" });
     expect(withdrawn.seen[0]).toMatchObject({

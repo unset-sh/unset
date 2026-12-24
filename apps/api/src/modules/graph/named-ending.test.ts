@@ -40,6 +40,12 @@ const named = async (w: World, me: Did): Promise<string> => {
   expect(friendship).toBeString();
   return friendship as string;
 };
+/** The friendship the answer to a request names. */
+const askedName = async (w: World, me: Did): Promise<string> => {
+  const asked = await w.graph.ask(me, other(me), "friend");
+  expect(asked).toMatchObject({ ok: true, value: { state: "pending", friendship: expect.any(String) as unknown } });
+  return asked.ok ? String(asked.value.friendship) : "";
+};
 const notices = (w: World) => [...w.spaces.keys()].filter((key) => key.includes(` ${NOTICE} `)).sort();
 const EITHER = [
   ["who accepted", A],
@@ -202,7 +208,7 @@ test("a yes to the very friendship the page shows is taken back where the record
   await w.graph.answer(A, B, true);
   back();
   expect(underWay(w.own, A)).toHaveLength(1);
-  expect(await w.graph.end(A, B, "friend", id)).toMatchObject({ ok: true });
+  expect(await w.graph.end(A, B, "friend", `theirs:${id}`)).toMatchObject({ ok: true });
   await visits(w);
   expect(await sides(w)).toEqual(NEITHER);
 });
@@ -211,14 +217,15 @@ test("while the request it shows still waits, the yes to one that crossed it goe
   const w = world();
   await w.graph.ask(B, A, "friend");
   await w.graph.ask(A, B, "friend");
-  const id = await named(w, A);
+  const page = await named(w, A);
+  const id = page.split(":").at(-1);
   const unwritten = meanwhile(w, { put: away });
   await w.graph.answer(A, B, true);
   unwritten();
   const [yes = ""] = underWay(w.own, A);
   expect((w.own.get(yes) as { requestId: string }).requestId).not.toBe(id);
   const unread = meanwhile(w, { get: away });
-  await w.graph.end(A, B, "friend", id);
+  await w.graph.end(A, B, "friend", page);
   unread();
   const write = w.ports.own.put.bind(w.ports.own);
   let refused = 0;
@@ -245,6 +252,39 @@ test("the friendship it shows ends for the other person too where the member's o
   await visits(w);
   expect(await sides(w)).toEqual(NEITHER);
   expect(await w.ports.ended.between(A, B)).toEqual([]);
+});
+
+describe("the page right after a request, which shows it from the answer to that press", () => {
+  test("the answer names the request as the relationship does: a new one, asked again, and after an ended one", async () => {
+    const w = world();
+    const names = new Set<string>();
+    for (const again of [false, true, false]) {
+      if (names.size > 0 && !again) await w.graph.end(A, B, "friend");
+      const friendship = await askedName(w, A);
+      expect(friendship).toBe(await named(w, A));
+      expect(friendship).toStartWith("mine:");
+      names.add(friendship);
+    }
+    expect(names.size).toBe(2);
+    await w.graph.answer(B, A, true);
+    await visits(w);
+    expect(await w.graph.ask(A, B, "friend")).toEqual({
+      ok: true,
+      value: { state: "accepted", friendship: await named(w, A) },
+    });
+  });
+
+  test("left open while another tab makes a different friendship, it ends nothing", async () => {
+    const w = world();
+    const old = await askedName(w, A);
+    await w.graph.end(A, B, "friend");
+    await befriend(w);
+    // The key alone, no writer, and what is no name.
+    for (const friendship of [old, old.slice("mine:".length), "unread"])
+      expect(await w.graph.end(A, B, "friend", friendship)).toEqual(CHANGED);
+    await visits(w);
+    expect(await sides(w)).toEqual(BOTH);
+  });
 });
 
 describe("a name alone does not take the place of an ending that is not finished", () => {
@@ -284,7 +324,7 @@ describe("a name alone does not take the place of an ending that is not finished
     await w.graph.end(A, B, "friend", now);
     const back = meanwhile(w, { get: away });
     expect(await w.graph.end(A, B, "friend", old)).toEqual({ ok: true, value: { waiting: true } });
-    expect(await w.ports.ended.between(A, B)).toMatchObject([{ record: { id: now } }]);
+    expect(await w.ports.ended.between(A, B)).toMatchObject([{ record: { id: now.split(":").at(-1) } }]);
     back();
     Object.assign(w.ports.members, { remove });
     await visits(w);
@@ -302,8 +342,8 @@ describe("a name alone does not take the place of an ending that is not finished
     await w.graph.answer(A, B, false);
     const before = await w.ports.ended.between(A, B);
     expect(before).toMatchObject([{ record: { id, declined: true } }]);
-    expect(await w.graph.end(A, B, "friend", "another")).toEqual({ ok: false, failure: "pds_unreachable" });
-    expect(await w.graph.end(A, B, "friend", id)).toEqual({ ok: true, value: { waiting: true } });
+    expect(await w.graph.end(A, B, "friend", "theirs:another")).toEqual({ ok: false, failure: "pds_unreachable" });
+    expect(await w.graph.end(A, B, "friend", `theirs:${id}`)).toEqual({ ok: true, value: { waiting: true } });
     expect(await w.ports.ended.between(A, B)).toEqual(before);
     back();
     await visits(w);
@@ -342,19 +382,60 @@ test("a second press goes on with an ending that is not finished", async () => {
   expect(await w.ports.ended.between(A, B)).toMatchObject([{ state: "settling" }]);
 });
 
-test("of two requests that crossed, either names the friendship", async () => {
-  for (const by of ["requestId", "peerRequestId"] as const) {
+describe("where the records do not say whose request it was", () => {
+  /** Two that crossed, in the records of which neither says which is whose. */
+  const pair = async () => {
     const w = world();
     await w.graph.ask(A, B, "friend");
     await w.graph.ask(B, A, "friend");
     await w.graph.answer(A, B, true);
     await visits(w);
-    const record = w.own.get(`${A} ${FRIEND} ${B}`) as Record<string, unknown>;
-    const id = record[by] ?? record["requestId"];
-    expect(await w.graph.end(A, B, "friend", id as string)).toEqual(NOW);
-    await visits(w);
-    expect(await sides(w)).toEqual(NEITHER);
-  }
+    return w;
+  };
+
+  test("the page says just that, and ends it by either key", async () => {
+    for (const by of ["requestId", "peerRequestId"] as const) {
+      const w = await pair();
+      const record = w.own.get(mine) as Record<string, unknown>;
+      expect(record["peerRequestId"]).not.toBe(record["requestId"]);
+      expect(await named(w, A)).toBe(`unsaid:${String(record["requestId"])}`);
+      expect(await w.graph.end(A, B, "friend", String(record[by]))).toEqual(CHANGED);
+      expect(await w.graph.end(A, B, "friend", `unsaid:${String(record[by])}`)).toEqual(NOW);
+      await visits(w);
+      expect(await sides(w)).toEqual(NEITHER);
+    }
+  });
+
+  test("such a page ends none that says whose it was", async () => {
+    const w = world();
+    await befriend(w);
+    const key = (await named(w, A)).split(":").at(-1);
+    for (const slow of [false, true]) {
+      const back = slow ? meanwhile(w, { get: away }) : () => undefined;
+      const pressed = await w.graph.end(A, B, "friend", `unsaid:${key}`);
+      expect(pressed).toEqual(slow ? { ok: true, value: { waiting: true } } : CHANGED);
+      back();
+      await visits(w);
+      expect(await sides(w)).toEqual(BOTH);
+    }
+  });
+
+  test("a record without an ID is named as one, and that page ends no friendship that has one", async () => {
+    const w = world();
+    await befriend(w);
+    const now = await named(w, A);
+    const whole = w.own.get(mine) as Record<string, unknown>;
+    const { requestId: _id, peerRequestId: _peer, ...oldest } = whole;
+    w.own.set(mine, oldest);
+    const page = await named(w, A);
+    expect(page).toBe("unsaid:");
+    expect(await w.graph.end(A, B, "friend", now)).toEqual(CHANGED);
+    w.own.set(mine, whole);
+    expect(await w.graph.end(A, B, "friend", page)).toEqual(CHANGED);
+    w.own.set(mine, oldest);
+    expect(await w.graph.end(A, B, "friend", page)).toMatchObject({ ok: true });
+    expect((await shown(w, A)).friend).toBe("none");
+  });
 });
 
 test("a page that names none ends what there is, as before, and none is named where there is none", async () => {
@@ -364,4 +445,175 @@ test("a page that names none ends what there is, as before, and none is named wh
   await visits(w);
   expect(await sides(w)).toEqual(NEITHER);
   expect(await shown(w, A)).not.toHaveProperty("friendship");
+});
+
+describe("a later request of theirs under the key of one of the member's own", () => {
+  const FRIEND_REQUEST = "sh.unset.graph.friendRequest";
+  /** B asks A back under `key`, which another app of theirs read in A's request. */
+  const askBack = async (w: World, key: string) => {
+    expect(await w.graph.ask(B, A, "friend")).toMatchObject({ ok: true });
+    const at = `${inboxOf(A)} ${B} ${FRIEND_REQUEST} self`;
+    w.spaces.set(at, { ...(w.spaces.get(at) as object), requestId: key });
+    const own = `${B} ${FRIEND} ${A}`;
+    w.own.set(own, { ...(w.own.get(own) as object), requestId: key });
+  };
+  const keyIn = (w: World) => String((w.own.get(mine) as { requestId: string }).requestId);
+  /** B said no to two requests of A's, and then asks under the key of the first. `old`: what A's page of that one sends. */
+  const reused = async () => {
+    const w = world();
+    await w.graph.ask(A, B, "friend");
+    const [old, key] = [await named(w, A), keyIn(w)];
+    await w.graph.answer(B, A, false);
+    await visits(w);
+    await w.graph.ask(A, B, "friend");
+    await w.graph.answer(B, A, false);
+    await visits(w);
+    await askBack(w, key);
+    return { w, old, key };
+  };
+  const friends = async () => {
+    const made = await reused();
+    expect(await made.w.graph.answer(A, B, true)).toMatchObject({ ok: true });
+    await visits(made.w);
+    expect(await sides(made.w)).toEqual(BOTH);
+    return made;
+  };
+
+  test("an old page that takes back the member's own ends nothing of it", async () => {
+    const { w, old } = await friends();
+    expect(await w.graph.end(A, B, "friend", old)).toEqual(CHANGED);
+    await visits(w);
+    expect(await sides(w)).toEqual(BOTH);
+    const now = await named(w, A);
+    expect(now).not.toBe(old);
+    expect(await w.graph.end(A, B, "friend", now)).toEqual(NOW);
+    await visits(w);
+    expect(await sides(w)).toEqual(NEITHER);
+  });
+
+  test("nor does it once the server it could not ask answers", async () => {
+    const { w, old } = await friends();
+    const back = meanwhile(w, { get: away });
+    expect(await w.graph.end(A, B, "friend", old)).toEqual({ ok: true, value: { waiting: true } });
+    back();
+    await visits(w);
+    await visits(w);
+    expect(await sides(w)).toEqual(BOTH);
+    expect(await w.ports.ended.between(A, B)).toEqual([]);
+  });
+
+  test("nor where the member's own record is gone, for either of them", async () => {
+    const { w, old } = await friends();
+    const theirs = w.own.get(`${B} ${FRIEND} ${A}`);
+    w.own.delete(mine);
+    expect(await w.graph.end(A, B, "friend", old)).toEqual(NOW);
+    await visits(w);
+    expect(w.own.get(`${B} ${FRIEND} ${A}`)).toEqual(theirs);
+  });
+
+  test("nor does it take back a yes to it that is under way, whether the record is there or gone", async () => {
+    for (const gone of [false, true]) {
+      const { w, old } = await reused();
+      const back = meanwhile(w, { put: away });
+      await w.graph.answer(A, B, true);
+      back();
+      expect(underWay(w.own, A)).toHaveLength(1);
+      if (gone) w.own.delete(mine);
+      expect(await w.graph.end(A, B, "friend", old)).toEqual(gone ? NOW : CHANGED);
+      expect(underWay(w.own, A)).toHaveLength(1);
+      await visits(w);
+      expect(await sides(w)).toEqual(BOTH);
+    }
+  });
+
+  test("of the two names, one that waits says nothing of the other", async () => {
+    const { w, old } = await friends();
+    const now = await named(w, A);
+    const back = meanwhile(w, { get: away });
+    await w.graph.end(A, B, "friend", old);
+    expect(await w.graph.end(A, B, "friend", now)).toEqual({ ok: false, failure: "pds_unreachable" });
+    back();
+    await visits(w);
+    expect(await sides(w)).toEqual(BOTH);
+  });
+
+  test("nor is a no to theirs, that waits, one to the member's own", async () => {
+    const { w, old, key } = await reused();
+    const unwritten = meanwhile(w, { put: away });
+    await w.graph.answer(A, B, true);
+    unwritten();
+    const back = meanwhile(w, { get: away });
+    await w.graph.answer(A, B, false);
+    expect(await w.ports.ended.between(A, B)).toMatchObject([{ record: { at: "", id: key, declined: true } }]);
+    expect(await w.graph.end(A, B, "friend", old)).toEqual({ ok: false, failure: "pds_unreachable" });
+    expect(await w.graph.end(A, B, "friend", `theirs:${key}`)).toEqual({ ok: true, value: { waiting: true } });
+    back();
+    await visits(w);
+    expect(await sides(w)).toEqual(NEITHER);
+  });
+
+  test("the key alone, as an old form has it, ends nothing: not at once, not after a retry, and not where the record is gone", async () => {
+    for (const how of ["at once", "slow", "gone"]) {
+      const { w, key } = await friends();
+      const theirs = w.own.get(`${B} ${FRIEND} ${A}`);
+      if (how === "gone") w.own.delete(mine);
+      const back = how === "slow" ? meanwhile(w, { get: away }) : () => undefined;
+      expect(await w.graph.end(A, B, "friend", key)).toEqual(CHANGED);
+      expect(await w.ports.ended.between(A, B)).toEqual([]);
+      back();
+      await visits(w);
+      expect(w.own.get(`${B} ${FRIEND} ${A}`)).toEqual(theirs);
+      if (how !== "gone") expect(await sides(w)).toEqual(BOTH);
+    }
+  });
+});
+
+test("a request that was accepted meanwhile is still the one its page takes back", async () => {
+  for (const portable of [false, true]) {
+    const w = world(true, portable);
+    await w.graph.ask(A, B, "friend");
+    const asked = await named(w, A);
+    await w.graph.answer(B, A, true);
+    await visits(w);
+    expect(await sides(w)).toEqual(BOTH);
+    expect(await w.graph.end(A, B, "friend", asked)).toEqual(NOW);
+    await visits(w);
+    expect(await sides(w)).toEqual(NEITHER);
+  }
+});
+
+test("of two requests that crossed under two keys, the page of either's own ends the friendship where it is known whose they are", async () => {
+  const w = world(true, true);
+  await w.graph.ask(A, B, "friend");
+  await w.graph.ask(B, A, "friend");
+  const pages = [await named(w, A), await named(w, B)] as const;
+  for (const [me, page] of [
+    [A, pages[0]],
+    [B, pages[1]],
+  ] as const) {
+    const each = world(true, true);
+    await each.graph.ask(A, B, "friend");
+    await each.graph.ask(B, A, "friend");
+    await each.graph.answer(A, B, true);
+    await visits(each);
+    expect(await sides(each)).toEqual(BOTH);
+    expect(await each.graph.end(me, other(me), "friend", page)).toEqual(NOW);
+    await visits(each);
+    expect(await sides(each)).toEqual(NEITHER);
+  }
+});
+
+test("where the records do not say which of two that crossed is whose, a page from before the yes ends nothing", async () => {
+  const w = world();
+  await w.graph.ask(A, B, "friend");
+  await w.graph.ask(B, A, "friend");
+  const pages = [await named(w, A), await named(w, B)] as const;
+  await w.graph.answer(A, B, true);
+  await visits(w);
+  expect(await w.graph.end(A, B, "friend", pages[0])).toEqual(CHANGED);
+  expect(await w.graph.end(B, A, "friend", pages[1])).toEqual(CHANGED);
+  expect(await sides(w)).toEqual(BOTH);
+  expect(await w.graph.end(A, B, "friend", await named(w, A))).toEqual(NOW);
+  await visits(w);
+  expect(await sides(w)).toEqual(NEITHER);
 });

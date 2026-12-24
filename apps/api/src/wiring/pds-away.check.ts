@@ -566,3 +566,18 @@ test("a deleted picture that was the avatar stays away when the profile is as be
   expect(await w.editProfile({ displayName: "Alice again" })).toBe(200);
   expect(await w.avatar(file)).toEqual([file, file, true]);
 }, 120_000);
+
+test("a deleted avatar that is there again goes with the next card closed on a page that is gone", async () => {
+  const w = await world();
+  const file = await w.addPicture();
+  expect(await w.editProfile({ avatar: "00000000-0000-4000-8000-000000000000" })).toBe(200);
+  expect((await w.removePicture(file)).status).toBe(204);
+  await w.work();
+  const closed = await w.setCard(await w.cid(), "friends");
+  expect(closed.status).toBe(200);
+  await w.elsewhere("deletes the page");
+  await w.putsAvatarBack(file);
+  expect(await w.avatar(file)).toEqual([undefined, undefined, true]);
+  expect((await w.setCard(String(closed.body.cid), "only-me")).status).toBe(200);
+  expect(await w.avatar(file)).toEqual([undefined, undefined, false]);
+}, 120_000);

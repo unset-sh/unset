@@ -30,7 +30,7 @@ import { holds, isAvatarGone } from "../shared/documents/narrowing.ts";
 import { mayCommit } from "../shared/documents/put-back.ts";
 import { commitProfileAsIs, noted } from "../shared/documents/repo-head.ts";
 import type { PictureDeletion } from "../modules/page/picture-deletion.ts";
-import { dropAvatarIn, withoutGoneAvatar } from "../modules/profile/operations.ts";
+import { dropAvatarIn, leavingOutGoneAvatar, withoutGoneAvatar } from "../modules/profile/operations.ts";
 import { createProfileStore } from "../libs/atproto/pds/profile-store.ts";
 import type { Images } from "./images.ts";
 import type { Stores } from "./stores.ts";
@@ -116,8 +116,9 @@ export function wirePageCards(
   const privateCards = guardedSpace(PRIVATE_SPACE);
   /** The turns whose last batch to the private page has landed: no batch from before it can any more. */
   const settledTurns = new WeakSet<object>();
+  const publicRepo = noted(pageLease.guard(createCardRepo(pdsCall)), narrowings);
   const pageCards = {
-    public: noted(pageLease.guard(createCardRepo(pdsCall)), narrowings),
+    public: leavingOutGoneAvatar(publicRepo, (...asked) => avatarGone(...asked)),
     private: {
       ...privateCards,
       applyWrites: async (...batch: Parameters<typeof privateCards.applyWrites>) => {
@@ -144,17 +145,17 @@ export function wirePageCards(
     const indexed = await index.read(did, PROFILE_COLLECTION, MAIN_PAGE, true);
     if (indexed.state === "found" && indexed.cid === cid) return isAvatarGone(over, file, indexed) ? "yes" : "no";
     // The index has another version: this one is old when it has everything up to it, or the repo is behind.
-    const head = await pageCards.public.latestCommit(did);
+    const head = await publicRepo.latestCommit(did);
     if (!head.ok || head.rev === undefined || indexed.state === "unavailable") return "untold";
     const { repo } = await narrowings.known(did);
     const old = repo !== null && (head.rev < repo.newest || (repo.reached !== null && head.rev <= repo.reached));
     return old ? "yes" : "untold";
   };
-  /** Commits the member's profile as it is, so that it is seen being written. */
+  /** Commits the member's profile as it is, with the avatar they chose again just now, so that it is seen being written. */
   const commitProfile = async (did: Did) => {
-    const head = await pageCards.public.latestCommit(did);
+    const head = await publicRepo.latestCommit(did);
     if (!head.ok) return head;
-    const done = await commitProfileAsIs(pageCards.public, did, head.cid);
+    const done = await commitProfileAsIs(publicRepo, did, head.cid);
     if (done === undefined) return { ok: false, failure: "conflict" } as const;
     if (done.ok) return done;
     return { ok: false, failure: done.failure === "unconfirmed" ? "pds_unreachable" : done.failure } as const;

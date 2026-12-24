@@ -132,7 +132,11 @@ export function createRelationships(client: BackendClient) {
           return ask ? at.put(undefined, as(token, deadline)) : at.delete(undefined, { ...as(token, deadline), query });
         },
         GRAPH,
-        ({ state, waiting }) => (waiting ? { state, waiting } : { state }),
+        (done) => ({
+          state: done.state,
+          ...("waiting" in done && done.waiting ? { waiting: done.waiting } : {}),
+          ...("friendship" in done && done.friendship !== undefined ? { friendship: done.friendship } : {}),
+        }),
       ),
 
     /** Blocks or mutes `did` (`on: true`), or lifts it; `waiting` as in `setChosen`. */
