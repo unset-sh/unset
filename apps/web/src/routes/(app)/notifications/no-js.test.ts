@@ -92,3 +92,13 @@ test("without script, the reloaded page says how the answer went though the requ
   });
   expect(declined.body).toContain("Request declined. They aren't told. We're still telling your data server.");
 });
+
+test("without script, a no to a friend says so once the request has left the list", () => {
+  const form = { answered: { did: DID, approved: false, friends: true } };
+  const { body } = render(Page, {
+    props: { data: { ...data, requests: [], request: null }, form } as unknown as Props,
+  });
+  expect(body).toContain("You are friends already.");
+  expect(body).not.toContain("Request declined");
+  expect(body).toContain(`/@${DID}?confirm=unfriend`);
+});

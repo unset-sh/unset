@@ -19,7 +19,7 @@ Reads go straight to the member's PDS, and that stays the baseline. One pilot, a
 
 ## Spaces and membership
 
-At launch, being a member needs a PDS that supports the space operations Unset uses. Browsing public pages stays open to everyone. There is no public-only membership and no other private store. Setup will confirm support before it publishes a new profile, and tell an unsupported host apart from a missing permission and an outage. A member whose PDS loses support keeps their profile, recovery, export and deletion. Today's setup doesn't check this yet (until N33, [what changes](../current-status.md#rules-that-are-changing)).
+At launch, being a member needs a PDS that supports the space operations Unset uses. Browsing public pages stays open to everyone. There is no public-only membership and no other private store. Every sign-in asks the PDS for the member's private space, and is refused when the PDS doesn't know the call, when the permission is missing or when the PDS gives no answer; the member is told which of the three it was. A first profile is published only once the private space is there. A member whose PDS loses support keeps their profile, but can't sign in again, and so can't export or delete once their last sign-in is too old for it. They should be able to (until N33, [what changes](../current-status.md#rules-that-are-changing)).
 
 ## How the graph job learns of changes
 
@@ -32,12 +32,12 @@ The API's [graph job](../../apps/api/docs/libs.md#graph-work) reads a member's i
 
 ## What lives in spaces
 
-| Space                                             | Policy                                                              | Holds                                                                                                                                           |
-| ------------------------------------------------- | ------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| `sh.unset.space.private`                          | `com.atproto.personalspace.policy`, the owner only                  | Private cards and pages, preferences, relationship records, blocks and mutes, bookmarks, the chat key copy, the fence of the page's writes      |
-| `sh.unset.space.followers`, `.friends`, `.chosen` | `com.atproto.memberspace.policy` with a member list the owner keeps | Cards for that audience, the fence of the page's writes                                                                                         |
-| `sh.unset.space.inbox`                            | `memberspace.policy` with `publicWrite: true`                       | Requests and notices others leave, each in the writer's own repository                                                                          |
-| `sh.unset.space.plugin`                           | `com.atproto.personalspace.policy`, the owner only                  | What one plugin stored for the member, one space for each plugin and author ([plugins](../plugins.md)). Not in use: sign-in does not ask for it |
+| Space                                             | Policy                                                              | Holds                                                                                                                                      |
+| ------------------------------------------------- | ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `sh.unset.space.private`                          | `com.atproto.personalspace.policy`, the owner only                  | Private cards and pages, preferences, relationship records, blocks and mutes, bookmarks, the chat key copy, the fence of the page's writes |
+| `sh.unset.space.followers`, `.friends`, `.chosen` | `com.atproto.memberspace.policy` with a member list the owner keeps | Cards for that audience, the fence of the page's writes                                                                                    |
+| `sh.unset.space.inbox`                            | `memberspace.policy` with `publicWrite: true`                       | Requests and notices others leave, each in the writer's own repository                                                                     |
+| `sh.unset.space.plugin`                           | `com.atproto.personalspace.policy`, the owner only                  | What one plugin stored for the member, one space for each plugin and author ([plugins](../plugins.md)).                                    |
 
 A member has one space of each type, with the key `self`; a plugin's space has the key `<name>:<author DID>`. A private space made before it was given that key has a key of its own and stays the one in use: the API finds a space by its type and makes one only when there is none.
 
@@ -53,7 +53,8 @@ change that cannot safely be ignored comes as a policy of another type (`@atprot
 
 1. If others could read the space or its list, the member gets a security notice (`space_open`). If no such notice is there
    and none can be stored, unset changes nothing and writes nothing.
-2. unset takes back what is wider (`com.atproto.space.updateSpace`), keeps every limit it found, and reads the policy again.
+2. unset reads the policy once more, and leaves it alone if another app changed it since. Otherwise it takes back what is
+   wider (`com.atproto.space.updateSpace`), keeps every limit it found, and reads the policy again.
    The list of people stays when the type does. A policy of another type has no such list, so it starts empty.
 3. Only then does the write go on, and the member is told that the space is closed (`space_closed`). Otherwise the save
    fails, and nothing is stored there.
@@ -63,22 +64,35 @@ nobody may write to. Writes go on. As it may keep out the people the space is fo
 unset itself can't read a space with an `allowedApps` list for anyone, since it does not prove to a space host which app
 it is.
 
-A batch that only deletes is never held up: it leaves less for others to read.
+A save that only takes away is never held up: it leaves less for others to read. That is one of deletes alone, or of deletes
+and the page record when it only loses entries: every entry left is as it was and in the same order, and so is every other
+field (`onlyLosesCards` in `shared/documents/page-commit.ts`). A save that also moves, changes or adds something waits.
+Erasing the account sends only deletes.
 
 **The private space can't be closed by unset today.** The permission set (`sh.unset.authSpaces`) lets unset make it, not
-change it. An open private space takes no more writes until its policy is right again, and the member is told. The host's
+change it. An open private space takes nothing new until its policy is right again, and the member is told. They can still
+delete what is in it. The host's
 account pages (`@atproto/pds` 0.6.0) can remove an app but not change a space, so only an app with that permission, or
 the host, can close it. Nobody is told when they do: unset then finds the space in order and saves again.
+
+**What a member ends holds in an open private space too.** A block, the end of a friendship, a no and an unfollow first
+take the person off the lists (and bar them from the inbox, for a block), which are spaces of their own. The records of it
+come after that. An open private space takes none, so they wait, and the member is told that unset is still updating their
+data server. The visits of the graph job write them once the space is closed, and only then is the other person told.
 
 For members who write nothing, the graph job looks at their spaces on its first visit of each day. It looks at every space
 of these five types. One that unset does not use, that others can read, and that holds a record of the member's other than
 a fence is told of, and never changed: nobody can say whose it is.
 
+**A plugin's space** is the owner's alone, like the private one, so the same holds before a value is stored there, and unset
+can't close it today either. The daily look tells of each that others can read and that holds a value, and changes none.
+
 What stays open:
 
 - From another app's change to the next write or the next daily look. A member whose permission for unset has ended is not
   looked at until they sign in again.
-- Between reading the policy and the write itself: no space write takes a condition on the policy.
+- Between reading the policy and the write itself: no space write takes a condition on the policy. Nor does the update that
+  closes a space, so rules another app sets in the moment between the last look and that update are written over.
 - **Somebody else's inbox.** A host tells a space's policy only to its owner, so a sender can't know whether an inbox can
   be read by others, and a request or an answer may go into one that can. The recipient's own next write there or daily look closes it.
 - A credential the host gave out while a space was open works until it expires. What was read stays read, so what was in
@@ -91,8 +105,7 @@ What stays open:
   It never says what changed.
 - The same notice about the same space comes at most once in 24 hours. One that says the opposite of the last always comes.
 
-A community's spaces are not covered: their policy belongs to its admins ([communities](community.md#saving-a-tab)). Nor are plugins' spaces,
-which are not in use.
+A community's spaces are not covered: their policy belongs to its admins ([communities](community.md#saving-a-tab)).
 
 A picture is given to others only through a card they are shown, and read from the store that card is in: the public repo,
 or the owner's private space ([0030](../decisions/0030-a-card-keeps-the-store-it-came-from.md)). A protected card's picture is never looked for in public.
@@ -137,5 +150,5 @@ Each check creates throwaway accounts and fails, rather than skips, when the PDS
 ## Risks we accept
 
 - **Spaces are pre-1.0.** `@atproto/pds` 0.6 and `@atproto/space` 0.1 can change names or semantics. The check is the early warning. A change that breaks it blocks the PDS update until the adapters follow.
-- **Another PDS may lack spaces.** A member whose PDS has no spaces cannot use private cards, friendships or the inbox. Until N33 their public page still works; after it, membership needs spaces.
+- **Another PDS may lack spaces.** Nobody can sign in with a PDS that has no spaces. If a member's PDS loses them, their public page stays, and private cards, friendships and the inbox stop working.
 - **Moving PDS is unverified.** Nothing here yet shows that a member's spaces survive an account migration to another PDS. Until a check covers it, treat moving as losing the private graph. The roadmap's "move your PDS" depends on this being solved.

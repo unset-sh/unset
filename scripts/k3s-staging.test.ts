@@ -356,6 +356,13 @@ describe("the setting by which the API reads Tap in the indexer's place", () => 
     const items = ["tap_admin_password", "pg_indexer_password"].map((key) => ({ key, path: key }));
     // Kubernetes reads 0440 as octal, and Bun, as YAML 1.2, does not.
     expect(pod.volumes).toContainEqual({ name: "indexer", secret: { secretName: "indexer", defaultMode: 440, items } });
+    // Nobody misses the indexer, and a copy of the API is expected to read in its place.
+    const { jobTemplate } = (await changed(workloads, "CronJob", "attention")) as unknown as {
+      jobTemplate: { spec: Manifest["spec"] };
+    };
+    expect(jobTemplate.spec.template?.spec.containers[0]?.env).toEqual([
+      { name: "ATTENTION_HOSTS", value: `api-probe:reading-api:${String(named(workloads, "api").replicas)}` },
+    ]);
     const to = [{ podSelector: { matchLabels: { app: "tap" } } }];
     expect((await changed(policies, "NetworkPolicy", "api")).egress).toContainEqual({ ports: [{ port: 2480 }], to });
     const from = [{ podSelector: { matchLabels: { app: "api" } } }];
@@ -578,6 +585,13 @@ describe("backup", () => {
       ({ secret }) => secret?.secretName ?? [],
     );
     expect(secrets.toSorted()).toEqual(["backup", "backup-deletions"]);
+  });
+
+  test("what a restore applies names its namespace itself, as no kustomization does it there", async () => {
+    const restore = await read("deploy/environments/k3s-staging/backup/restore.yaml");
+    const elsewhere = restore.filter(({ metadata }) => metadata.namespace !== "unset");
+    expect(restore.length).toBeGreaterThan(0);
+    expect(elsewhere.map(({ metadata }) => metadata.name)).toEqual([]);
   });
 
   test("every backup and restore ends in time", () => {

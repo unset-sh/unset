@@ -68,7 +68,7 @@ describe("draftsAfterSave", () => {
         { kind: "text" as const, rkey: one, cid: "cid-1", text: "One" },
       ],
       local,
-      new Map(toSend(local, []).map((entry) => [entry.id, entry])),
+      new Map(toSend(local).map((entry) => [entry.id, entry])),
     );
     expect(drafts.map((draft) => [draft.id, draft.rkey, draft.cid, draft.opened === draft.text])).toEqual([
       ["draft-1", one, "cid-1", true],
@@ -198,14 +198,14 @@ describe("toSend", () => {
       { ...newDraft("draft-1"), text: "Fresh" },
       newDraft("draft-2"),
     ];
-    expect(toSend(drafts, [])).toEqual([
+    expect(toSend(drafts)).toEqual([
       { id: first.rkey, rkey: first.rkey, cid: first.cid, text: "New words" },
       { id: second.rkey, rkey: second.rkey, cid: second.cid, restyle: true, surface: "outlined" },
       { id: "draft-1", rkey: "", cid: "", key: drafts[3]?.key, text: "Fresh" },
     ]);
   });
 
-  test("a page read out of display order is written in display order, every saved card as a place", () => {
+  test("a page stored in another order than its places sends nothing until its member changes something", () => {
     const top = { ...first, layout: { x: 0, y: 0, w: 2, h: 2 } };
     const right = { ...second, layout: { x: 2, y: 0, w: 2, h: 2 } };
     const below = {
@@ -215,21 +215,24 @@ describe("toSend", () => {
       text: "Below.",
       layout: { x: 0, y: 2, w: 2, h: 2 },
     };
+    // As a change of who sees a card leaves it: that card comes last.
     const read = [below, right, top];
     const drafts = openedDrafts(read);
     expect(drafts.map((draft) => draft.id)).toEqual([top.rkey, right.rkey, below.rkey]);
-    expect(toSend(drafts, [top, right, below])).toEqual([]);
-    expect(toSend(drafts, read).map((entry) => entry.id)).toEqual([top.rkey, right.rkey, below.rkey]);
+    expect(toSend(drafts)).toEqual([]);
     const edited = drafts.map((draft) => (draft.id === top.rkey ? { ...draft, text: "Edited" } : draft));
-    expect(toSend(edited, read)).toEqual([
-      { id: top.rkey, rkey: top.rkey, cid: top.cid, text: "Edited" },
-      { id: right.rkey, rkey: right.rkey, cid: right.cid, place: true },
-      { id: below.rkey, rkey: below.rkey, cid: below.cid, place: true },
-    ]);
+    expect(toSend(edited)).toEqual([{ id: top.rkey, rkey: top.rkey, cid: top.cid, text: "Edited" }]);
+    // A move still names every card, in the order it leaves.
+    const moved = draftsAfterMove(drafts, below.rkey, "earlier") ?? [];
+    expect(toSend(moved).map((entry) => entry.id)).toEqual(moved.map((draft) => draft.id));
+    expect(moved).toHaveLength(3);
+    // The same when the cards moved elsewhere since: the drafts keep the order they opened in.
+    const elsewhere = [{ ...top, layout: below.layout }, right, { ...below, layout: top.layout }];
+    expect(toSend(draftsAfterReload(elsewhere, drafts))).toEqual([]);
   });
 
   test("a deleted card goes as a delete, and a deleted card with edits sends nothing else", () => {
-    expect(toSend([{ ...openedDraft(first), text: "Edited", deleted: true }, openedDraft(second)], [])).toEqual([
+    expect(toSend([{ ...openedDraft(first), text: "Edited", deleted: true }, openedDraft(second)])).toEqual([
       { id: first.rkey, rkey: first.rkey, cid: first.cid, delete: true },
     ]);
   });
@@ -237,7 +240,7 @@ describe("toSend", () => {
   test("once a card moves, every other saved card goes as a place, without its words, in reading order", () => {
     const moved = draftsAfterMove([openedDraft(first), { ...openedDraft(second), text: "Edited" }], second.rkey, "up");
     expect(moved?.map((draft) => draft.id)).toEqual([second.rkey, first.rkey]);
-    expect(toSend(moved ?? [], [])).toEqual([
+    expect(toSend(moved ?? [])).toEqual([
       { id: second.rkey, rkey: second.rkey, cid: second.cid, text: "Edited", layout: full(0), from: [null] },
       { id: first.rkey, rkey: first.rkey, cid: first.cid, place: true, layout: full(2), from: [null] },
     ]);
@@ -245,17 +248,17 @@ describe("toSend", () => {
 
   test("an emptied saved card is deleted by the save, even when it was also moved or restyled", () => {
     const moved = draftsAfterMove([{ ...openedDraft(first), text: "  " }, openedDraft(second)], second.rkey, "up");
-    expect(toSend(moved ?? [], [])).toEqual([
+    expect(toSend(moved ?? [])).toEqual([
       { id: second.rkey, rkey: second.rkey, cid: second.cid, place: true, layout: full(0), from: [null] },
       { id: first.rkey, rkey: first.rkey, cid: first.cid, delete: true },
     ]);
-    expect(toSend([{ ...openedDraft(first), text: "", surface: "plain" }], [])).toEqual([
+    expect(toSend([{ ...openedDraft(first), text: "", surface: "plain" }])).toEqual([
       { id: first.rkey, rkey: first.rkey, cid: first.cid, delete: true },
     ]);
   });
 
   test("a new surface goes with new words in their edit, and alone as a restyle with a changed layout", () => {
-    expect(toSend([{ ...openedDraft(first), text: "New words", surface: "plain" }], [])).toEqual([
+    expect(toSend([{ ...openedDraft(first), text: "New words", surface: "plain" }])).toEqual([
       { id: first.rkey, rkey: first.rkey, cid: first.cid, text: "New words", surface: "plain" },
     ]);
     const moved = draftsAfterMove(
@@ -263,7 +266,7 @@ describe("toSend", () => {
       first.rkey,
       "down",
     );
-    expect(toSend(moved ?? [], [])).toEqual([
+    expect(toSend(moved ?? [])).toEqual([
       { id: second.rkey, rkey: second.rkey, cid: second.cid, place: true, layout: full(0), from: [null] },
       {
         id: first.rkey,
@@ -286,19 +289,14 @@ describe("toSend", () => {
       ["unknown", ""],
       ["text", first.text],
     ]);
-    expect(toSend(opened, [skills, other, first])).toEqual([]);
+    expect(toSend(opened)).toEqual([]);
     const [skillsDraft, otherDraft, firstDraft] = opened as [Draft, Draft, Draft];
-    expect(
-      toSend(
-        [{ ...skillsDraft, surface: "outlined" }, { ...otherDraft, deleted: true }, firstDraft],
-        [skills, other, first],
-      ),
-    ).toEqual([
+    expect(toSend([{ ...skillsDraft, surface: "outlined" }, { ...otherDraft, deleted: true }, firstDraft])).toEqual([
       { id: skills.rkey, rkey: skills.rkey, cid: skills.cid, restyle: true, surface: "outlined" },
       { id: other.rkey, rkey: other.rkey, cid: other.cid, delete: true },
     ]);
     const moved = draftsAfterMove(opened, first.rkey, "up");
-    const placed = toSend(moved ?? [], [skills, other, first]);
+    const placed = toSend(moved ?? []);
     expect(placed.map((entry) => entry.id)).toEqual(moved?.map((draft) => draft.id));
     for (const entry of placed)
       expect(Object.keys(entry).sort()).toEqual(["cid", "from", "id", "layout", "place", "rkey"]);
@@ -311,8 +309,8 @@ describe("addedDraft", () => {
     expect(empty.layout).toEqual({ x: 0, y: 0, w: 2, h: 2 });
     const next = addedDraft([{ ...openedDraft(first), layout: { x: 0, y: 0, w: 2, h: 2 } }], "draft-1");
     expect(next.layout).toEqual({ x: 2, y: 0, w: 2, h: 2 });
-    expect(toSend([next], [])).toEqual([]);
-    expect(toSend([{ ...next, text: "Hello" }], [])).toEqual([
+    expect(toSend([next])).toEqual([]);
+    expect(toSend([{ ...next, text: "Hello" }])).toEqual([
       { id: "draft-1", rkey: "", cid: "", key: next.key, text: "Hello", layout: { x: 2, y: 0, w: 2, h: 2 } },
     ]);
   });
@@ -331,7 +329,7 @@ describe("draftsAfterDelete", () => {
       ["draft-0", false],
     ]);
     expect(shown(result ?? []).map(({ item }) => item.id)).toEqual(["draft-0"]);
-    expect(toSend(result ?? [], [first])).toEqual([{ id: first.rkey, rkey: first.rkey, cid: "cid-a1", delete: true }]);
+    expect(toSend(result ?? [])).toEqual([{ id: first.rkey, rkey: first.rkey, cid: "cid-a1", delete: true }]);
   });
 
   test("a cleared card the save deleted leaves the page, and no blank card takes its place", () => {
@@ -344,7 +342,7 @@ describe("draftsAfterDelete", () => {
     const blank = { ...saved, text: "  \n" };
     expect(cleared(blank)).toBe(true);
     expect(cleared({ ...addedDraft([saved], "draft-0"), text: "" })).toBe(false);
-    expect(toSend([blank], [first])).toEqual([{ id: first.rkey, rkey: first.rkey, cid: "cid-a1", delete: true }]);
+    expect(toSend([blank])).toEqual([{ id: first.rkey, rkey: first.rkey, cid: "cid-a1", delete: true }]);
   });
 
   test("a card never saved just goes, and a card already deleted or missing is null", () => {
@@ -377,21 +375,21 @@ describe("where a moved card was", () => {
   const moved = { ...openedDraft(first), openedLayout: opened, layout: now };
 
   test("goes with its new place, also when it had none", () => {
-    expect(toSend([moved], [first])).toMatchObject([{ layout: now, from: [opened] }]);
-    expect(toSend([{ ...moved, openedLayout: null }], [first])).toMatchObject([{ layout: now, from: [null] }]);
+    expect(toSend([moved])).toMatchObject([{ layout: now, from: [opened] }]);
+    expect(toSend([{ ...moved, openedLayout: null }])).toMatchObject([{ layout: now, from: [null] }]);
   });
 
   test("names the place an unanswered save may have put it at too", () => {
     const out = new Map([
       [first.rkey, { id: first.rkey, rkey: first.rkey, cid: first.cid, place: true as const, layout: now }],
     ]);
-    expect(toSend([{ ...moved, layout: later }], [first], out)).toMatchObject([{ layout: later, from: [opened, now] }]);
+    expect(toSend([{ ...moved, layout: later }], out)).toMatchObject([{ layout: later, from: [opened, now] }]);
   });
 
   test("is not said of a card that is new or stays", () => {
-    const [stays] = toSend([{ ...moved, layout: opened ?? null, text: "New words" }], [first]);
+    const [stays] = toSend([{ ...moved, layout: opened ?? null, text: "New words" }]);
     expect(stays).not.toHaveProperty("from");
-    expect(toSend([{ ...addedDraft([], "draft-0"), text: "Hello" }], [])[0]).not.toHaveProperty("from");
+    expect(toSend([{ ...addedDraft([], "draft-0"), text: "Hello" }])[0]).not.toHaveProperty("from");
   });
 });
 
@@ -452,7 +450,7 @@ describe("draftsAfterSave with deletes, layouts and surfaces", () => {
         surface: "plain",
       },
     ]);
-    expect(toSend(drafts, [])).toEqual([
+    expect(toSend(drafts)).toEqual([
       {
         id: skills.rkey,
         rkey: "",
@@ -526,11 +524,11 @@ describe("draftsAfterSave with changes put back while the save was out", () => {
 
   test("words, a style and a place typed back or undone are edits of what the save wrote", () => {
     const words = put({ text: "Other" }, { ...card, cid: "cid-a2", text: "Other" });
-    expect(toSend(words, [])).toMatchObject([{ cid: "cid-a2", text: card.text }]);
+    expect(toSend(words)).toMatchObject([{ cid: "cid-a2", text: card.text }]);
     const style = put({ restyle: true, surface: "plain" }, { ...card, cid: "cid-a2", surface: "plain" });
-    expect(toSend(style, [])).toMatchObject([{ cid: "cid-a2", restyle: true, surface: "filled" }]);
+    expect(toSend(style)).toMatchObject([{ cid: "cid-a2", restyle: true, surface: "filled" }]);
     const place = put({ place: true, layout: full(3) }, { ...card, layout: full(3) });
-    expect(toSend(place, [])).toMatchObject([{ place: true, layout: full(0) }]);
+    expect(toSend(place)).toMatchObject([{ place: true, layout: full(0) }]);
   });
 
   test("a place put back on a page that had none is the place the board shows", () => {
@@ -554,7 +552,7 @@ describe("draftsAfterSave with changes put back while the save was out", () => {
     for (const cards of [[made], []]) {
       const drafts = draftsAfterSave(cards, [], sent, new Set(), [{ rkey: "3new", cid: "cid-n", index: 0 }]);
       expect(shown(drafts)).toEqual([]);
-      expect(toSend(drafts, cards)).toEqual([{ id: "draft-1", rkey: "3new", cid: "cid-n", delete: true }]);
+      expect(toSend(drafts)).toEqual([{ id: "draft-1", rkey: "3new", cid: "cid-n", delete: true }]);
     }
   });
 });
@@ -596,7 +594,7 @@ describe("draftsAfterResize", () => {
       [first.rkey, { x: 0, y: 0, w: 3, h: 3 }],
       [second.rkey, { x: 3, y: 0, w: 2, h: 2 }],
     ]);
-    expect(toSend(next ?? [], [])).toEqual([
+    expect(toSend(next ?? [])).toEqual([
       {
         id: first.rkey,
         rkey: first.rkey,
@@ -719,24 +717,24 @@ describe("a card's items", () => {
 
   test("changed items go as a content entry, with the layout only when it changed", () => {
     const draft = openedDraft(links);
-    expect(toSend([{ ...draft, content: { ...changed, items: [...links.items] } }], [links])).toEqual([]);
-    expect(toSend([{ ...draft, content: changed }], [links])).toEqual([
+    expect(toSend([{ ...draft, content: { ...changed, items: [...links.items] } }])).toEqual([]);
+    expect(toSend([{ ...draft, content: changed }])).toEqual([
       { id: links.rkey, rkey: links.rkey, cid: links.cid, content: changed },
     ]);
-    expect(toSend([{ ...draft, content: changed, layout: full(0) }], [links])).toEqual([
+    expect(toSend([{ ...draft, content: changed, layout: full(0) }])).toEqual([
       { id: links.rkey, rkey: links.rkey, cid: links.cid, content: changed, layout: full(0), from: [null] },
     ]);
   });
 
   test("a card whose items and surface both changed sends both in one content entry", () => {
     const local = [{ ...openedDraft(links), content: changed, surface: "plain" as const }];
-    const [entry, ...rest] = toSend(local, [links]);
+    const [entry, ...rest] = toSend(local);
     expect(rest).toEqual([]);
     expect(entry).toEqual({ id: links.rkey, rkey: links.rkey, cid: links.cid, content: changed, surface: "plain" });
     const written = { ...links, ...changed, surface: "plain" as const, cid: "cid-l2" };
     const next = draftsAfterSave([written], local, new Map([[links.rkey, entry as Sent]]), new Set());
     expect(next).toEqual([openedDraft(written)]);
-    expect(toSend(next, [written])).toEqual([]);
+    expect(toSend(next)).toEqual([]);
     // The content written but the surface not: the card changed elsewhere, so it keeps the CID it opened.
     const unstyled = { ...links, ...changed, cid: "cid-l3" };
     expect(draftsAfterSave([unstyled], local, new Map([[links.rkey, entry as Sent]]), new Set())).toEqual(local);
@@ -784,7 +782,7 @@ describe("a new card of another kind", () => {
       "filled",
       "filled",
     ]);
-    expect(toSend(drafts, [])).toEqual(
+    expect(toSend(drafts)).toEqual(
       drafts
         .filter((draft) => !emptyPictures(draft))
         .map(({ id, key, content, layout, surface }) => ({ id, rkey: "", cid: "", key, content, layout, surface })),
@@ -795,24 +793,24 @@ describe("a new card of another kind", () => {
     const card = addedDraft([], "draft-p", "pictures");
     expect(emptyPictures(card)).toBe(true);
     expect(edited(card)).toBe(true);
-    expect(toSend([card], [])).toEqual([]);
+    expect(toSend([card])).toEqual([]);
     const image = { image: { uri: "at://did:plc:a/sh.unset.embed.image/3jzfcijpj2z2a", cid: "bafy" }, alt: "" };
     const filled = { ...card, content: { kind: "pictures" as const, images: [image] } };
     expect(emptyPictures(filled)).toBe(false);
-    expect(toSend([filled], []).map((entry) => entry.id)).toEqual(["draft-p"]);
+    expect(toSend([filled]).map((entry) => entry.id)).toEqual(["draft-p"]);
   });
 
   test("an article goes only once its form has given it an address and a title", () => {
     const article = addedDraft([], "draft-a", "article");
     expect(article.content).toEqual({ kind: "article", uri: "", title: "" });
     expect(unfinished(article)).toBe(true);
-    expect(toSend([article], [])).toEqual([]);
+    expect(toSend([article])).toEqual([]);
     const done = {
       ...article,
       content: { kind: "article" as const, uri: "https://a.example/post", title: "On bridges" },
     };
     expect(unfinished(done)).toBe(false);
-    expect(toSend([done], [])).toEqual([
+    expect(toSend([done])).toEqual([
       {
         id: "draft-a",
         rkey: "",
@@ -828,7 +826,7 @@ describe("a new card of another kind", () => {
   test("takes the rkey and CID the answer gives its entry, when that card holds what it sent", () => {
     const one = addedDraft([], "draft-1", "links");
     const two = addedDraft([one], "draft-2", "links");
-    const sent = new Map(toSend([one, two], []).map((entry) => [entry.id, entry]));
+    const sent = new Map(toSend([one, two]).map((entry) => [entry.id, entry]));
     // Both hold an empty list: only the answer tells them apart.
     const cards: OwnedCard[] = [
       { kind: "links", items: [], rkey: "3l1", cid: "cid-1", layout: { x: 0, y: 0, w: 1, h: 2 } },
@@ -843,12 +841,12 @@ describe("a new card of another kind", () => {
       ["draft-1", "3l1", "cid-1"],
       ["draft-2", "3l2", "cid-2"],
     ]);
-    expect(toSend(drafts, cards)).toEqual([]);
+    expect(toSend(drafts)).toEqual([]);
   });
 
   test("an unconfirmed identity is not adopted when its card holds something else", () => {
     const skills = addedDraft([], "draft-1", "skills");
-    const sent = new Map(toSend([skills], []).map((entry) => [entry.id, entry]));
+    const sent = new Map(toSend([skills]).map((entry) => [entry.id, entry]));
     const other: OwnedCard = { kind: "skills", items: ["Rust"], rkey: "3s1", cid: "cid-1" };
     const answer = [{ rkey: "3s1", index: 0 }];
     expect(draftsAfterSave([other], [skills], sent, new Set(), answer)).toEqual([skills, openedDraft(other)]);
@@ -861,7 +859,7 @@ describe("a new card of another kind", () => {
 });
 
 describe("after a save that did not confirm its new cards", () => {
-  const sentOf = (drafts: readonly Draft[]) => new Map(toSend(drafts, []).map((entry) => [entry.id, entry]));
+  const sentOf = (drafts: readonly Draft[]) => new Map(toSend(drafts).map((entry) => [entry.id, entry]));
 
   const skillsHolding = (draft: Draft, cid: string, ...items: string[]): OwnedCard => ({
     kind: "skills",
@@ -876,9 +874,7 @@ describe("after a save that did not confirm its new cards", () => {
     const cards = [skillsHolding(skills, "cid-1", "Go")];
     const drafts = draftsAfterSave(cards, [now], sentOf([skills]), new Set());
     expect(drafts.map(({ id, rkey, cid }) => [id, rkey, cid])).toEqual([["draft-1", skills.key, "cid-1"]]);
-    expect(toSend(drafts, cards)).toMatchObject([
-      { rkey: skills.key, cid: "cid-1", content: { items: ["Go", "Rust"] } },
-    ]);
+    expect(toSend(drafts)).toMatchObject([{ rkey: skills.key, cid: "cid-1", content: { items: ["Go", "Rust"] } }]);
   });
 
   test("a card that only holds the same is another card, however many there are", () => {
@@ -899,7 +895,7 @@ describe("after a save that did not confirm its new cards", () => {
       const drafts = draftsAfterSave([card], [skills], sentOf([skills]), new Set());
       // Sent again as a create, which the API answers as a conflict; a reload leaves it so.
       for (const next of [drafts, draftsAfterReload([card], drafts)]) {
-        expect(toSend(next, [card])).toMatchObject([{ rkey: "", cid: "", key: skills.key }]);
+        expect(toSend(next)).toMatchObject([{ rkey: "", cid: "", key: skills.key }]);
       }
       // Removed here, that card is the page's own: it shows, and is not deleted.
       expect(draftsAfterSave([card], [], sentOf([skills]), new Set())).toEqual([openedDraft(card)]);
@@ -911,7 +907,7 @@ describe("after a save that did not confirm its new cards", () => {
     const card = skillsHolding(skills, "cid-1", "Go");
     const drafts = draftsAfterSave([card], [], sentOf([skills]), new Set());
     expect(shown(drafts)).toEqual([]);
-    expect(toSend(drafts, [card])).toEqual([{ id: "draft-1", rkey: skills.key, cid: "cid-1", delete: true }]);
+    expect(toSend(drafts)).toEqual([{ id: "draft-1", rkey: skills.key, cid: "cid-1", delete: true }]);
     expect(draftsAfterSave([], [], sentOf([skills]), new Set())).toEqual([]);
   });
 
@@ -940,7 +936,7 @@ describe("after a save that did not confirm its new cards", () => {
     ]);
     // Only the refused ones are created again.
     expect(
-      toSend(drafts, cards)
+      toSend(drafts)
         .filter(({ rkey }) => rkey === "")
         .map(({ id }) => id),
     ).toEqual(["draft-2", "draft-4"]);
@@ -950,7 +946,7 @@ describe("after a save that did not confirm its new cards", () => {
     const old = { ...openedDraft({ ...first, layout: full(0) }), deleted: true };
     const links = addedDraft([], "draft-1", "links");
     const local = [old, links];
-    const sent = new Map(toSend(local, [first]).map((entry) => [entry.id, entry]));
+    const sent = new Map(toSend(local).map((entry) => [entry.id, entry]));
     expect(
       [...sent.values()].map((entry) => ("delete" in entry ? "delete" : "content" in entry ? "content" : "")),
     ).toEqual(["delete", "content"]);
@@ -976,14 +972,23 @@ describe("draftsAfterDiscard", () => {
     };
     const links = addedDraft([saved], "draft-1", "links");
     const text = { ...addedDraft([saved, links], "draft-2"), text: "New" };
-    const drafts = draftsAfterDiscard([saved, links, text]);
+    const drafts = draftsAfterDiscard([saved, links, text], []);
     expect(drafts).toEqual([openedDraft({ ...first, layout: full(0) })]);
     expect(drafts.some(edited)).toBe(false);
-    expect(toSend(drafts, [{ ...first, layout: full(0) }])).toEqual([]);
+    expect(toSend(drafts)).toEqual([]);
+  });
+
+  test("puts cards that have no place of their own back in the order they opened in", () => {
+    const opened = openedDrafts([first, second]);
+    const moved = draftsAfterMove(opened, second.rkey, "up") ?? [];
+    expect(moved.map((draft) => draft.id)).toEqual([second.rkey, first.rkey]);
+    const drafts = draftsAfterDiscard(moved, [first, second]);
+    expect(drafts).toEqual(opened);
+    expect(toSend(drafts)).toEqual([]);
   });
 
   test("is empty when no card was saved, so the page starts again from a new text card", () => {
-    expect(draftsAfterDiscard([addedDraft([], "draft-1", "code")])).toEqual([]);
+    expect(draftsAfterDiscard([addedDraft([], "draft-1", "code")], [])).toEqual([]);
   });
 });
 
@@ -1011,9 +1016,7 @@ describe("a picture added as a draft", () => {
 
   test("goes as a content entry naming its draft", () => {
     const local = [{ ...openedDraft(pictures), content: withDraft }];
-    expect(toSend(local, [pictures])).toEqual([
-      { id: pictures.rkey, rkey: pictures.rkey, cid: pictures.cid, content: withDraft },
-    ]);
+    expect(toSend(local)).toEqual([{ id: pictures.rkey, rkey: pictures.rkey, cid: pictures.cid, content: withDraft }]);
   });
 
   test("once saved, names the library image it became, so the next save sends nothing", () => {
@@ -1021,7 +1024,7 @@ describe("a picture added as a draft", () => {
     const written = { ...pictures, cid: "cid-p2", images: [kept, { image: published, alt: "The tide" }] };
     const next = draftsAfterSave([written], local, sentFor(pictures.rkey, pictures.cid, withDraft), new Set());
     expect(next).toEqual([openedDraft(written)]);
-    expect(toSend(next, [written])).toEqual([]);
+    expect(toSend(next)).toEqual([]);
   });
 
   test("described again while the save was out, keeps the new description on the published image", () => {
@@ -1032,7 +1035,7 @@ describe("a picture added as a draft", () => {
     const [next] = draftsAfterSave([written], local, sentFor(pictures.rkey, pictures.cid, withDraft), new Set());
     expect(next?.cid).toBe("cid-p2");
     expect(next?.content).toEqual({ kind: "pictures", images: [kept, { image: published, alt: "Low tide" }] });
-    expect(toSend(next === undefined ? [] : [next], [written])).toEqual([
+    expect(toSend(next === undefined ? [] : [next])).toEqual([
       {
         id: pictures.rkey,
         rkey: pictures.rkey,
@@ -1067,7 +1070,7 @@ describe("a picture added as a draft", () => {
         ],
       },
     };
-    const sent = new Map(toSend([added], []).map((entry) => [entry.id, entry]));
+    const sent = new Map(toSend([added]).map((entry) => [entry.id, entry]));
     const other = { uri: "at://did:plc:me/sh.unset.image/c", cid: "bafy-c" };
     const card: OwnedCard = {
       kind: "pictures",
@@ -1089,7 +1092,7 @@ describe("a picture added as a draft", () => {
         { image: other, alt: "Dunes" },
       ],
     });
-    expect(next === undefined ? [] : toSend([next], [card])).toEqual([]);
+    expect(next === undefined ? [] : toSend([next])).toEqual([]);
   });
 
   test("as a project's picture or an article's cover, becomes its library image once saved", () => {
@@ -1145,19 +1148,19 @@ describe("a picture added as a draft", () => {
 describe("retrying incomplete audience publication", () => {
   test("a confirmed create keeps its identity even when the following reload returns no card", () => {
     const local = [{ ...addedDraft([], "draft-1", "text"), text: "Already committed" }];
-    const sent = new Map(toSend(local, []).map((entry) => [entry.id, entry]));
+    const sent = new Map(toSend(local).map((entry) => [entry.id, entry]));
     const reconciled = draftsAfterSave([], local, sent, new Set(), [{ rkey: "3saved", cid: "cid-saved", index: 0 }]);
     expect(reconciled.map(({ rkey, cid }) => [rkey, cid])).toEqual([["3saved", "cid-saved"]]);
-    expect(toSend(reconciled, []).some((entry) => entry.rkey === "")).toBe(false);
+    expect(toSend(reconciled).some((entry) => entry.rkey === "")).toBe(false);
   });
 
   test("a confirmed create preserves words typed during the request on its saved identity", () => {
     const original = { ...addedDraft([], "draft-1", "text"), text: "Committed" };
-    const sent = new Map(toSend([original], []).map((entry) => [entry.id, entry]));
+    const sent = new Map(toSend([original]).map((entry) => [entry.id, entry]));
     const local = [{ ...original, text: "Committed, then more" }];
     const reconciled = draftsAfterSave([], local, sent, new Set(), [{ rkey: "3saved", cid: "cid-saved", index: 0 }]);
     expect(reconciled[0]).toMatchObject({ rkey: "3saved", cid: "cid-saved", text: "Committed, then more" });
-    const retry = toSend(reconciled, []);
+    const retry = toSend(reconciled);
     expect(retry).toHaveLength(1);
     expect(retry[0]).toMatchObject({ rkey: "3saved", cid: "cid-saved", text: "Committed, then more" });
   });
@@ -1167,7 +1170,7 @@ test("two identical new text cards keep their distinct confirmed IDs after a par
   const one = { ...addedDraft([], "draft-a", "text"), text: "Same words" };
   const two = { ...addedDraft([one], "draft-b", "text"), text: "Same words" };
   const local = [one, two];
-  const sent = new Map(toSend(local, []).map((entry) => [entry.id, entry]));
+  const sent = new Map(toSend(local).map((entry) => [entry.id, entry]));
   const second: OwnedCard = { kind: "text", rkey: "3b", cid: "cid-b", text: "Same words" };
   const result = draftsAfterSave([second], local, sent, new Set(), [
     { rkey: "3a", cid: "cid-a", index: 0 },
@@ -1177,14 +1180,14 @@ test("two identical new text cards keep their distinct confirmed IDs after a par
     ["draft-a", "3a", "cid-a"],
     ["draft-b", "3b", "cid-b"],
   ]);
-  expect(toSend(result, [second]).some((entry) => entry.rkey === "")).toBe(false);
+  expect(toSend(result).some((entry) => entry.rkey === "")).toBe(false);
 });
 
 test("an unconfirmed same-text draft cannot consume another draft's confirmed identity", () => {
   const one = { ...addedDraft([], "draft-a", "text"), text: "Same words" };
   const two = { ...addedDraft([one], "draft-b", "text"), text: "Same words" };
   const local = [two, one];
-  const sent = new Map(toSend(local, []).map((entry) => [entry.id, entry]));
+  const sent = new Map(toSend(local).map((entry) => [entry.id, entry]));
   const confirmedIndex = [...sent.keys()].indexOf("draft-a");
   const first: OwnedCard = { kind: "text", rkey: "3a", cid: "cid-a", text: "Same words" };
   const result = draftsAfterSave([first], local, sent, new Set(), [
@@ -1197,12 +1200,12 @@ test("an unconfirmed same-text draft cannot consume another draft's confirmed id
 
 test("confirmed identity survives a changed reload while the member's edited content stays local", () => {
   const skills = { ...addedDraft([], "draft-1", "skills"), content: { kind: "skills" as const, items: ["Go"] } };
-  const sent = new Map(toSend([skills], []).map((entry) => [entry.id, entry]));
+  const sent = new Map(toSend([skills]).map((entry) => [entry.id, entry]));
   const other: OwnedCard = { kind: "skills", items: ["Rust"], rkey: "3s1", cid: "cid-newer" };
   const result = draftsAfterSave([other], [skills], sent, new Set(), [{ rkey: "3s1", cid: "cid-saved", index: 0 }]);
   expect(result).toHaveLength(1);
   expect(result[0]).toMatchObject({ rkey: "3s1", cid: "cid-saved", content: { kind: "skills", items: ["Go"] } });
-  expect(toSend(result, [other])[0]).toMatchObject({ rkey: "3s1", cid: "cid-saved" });
+  expect(toSend(result)[0]).toMatchObject({ rkey: "3s1", cid: "cid-saved" });
 });
 
 describe("the pictures a text card shows", () => {
@@ -1213,7 +1216,7 @@ describe("the pictures a text card shows", () => {
   };
   const picture = (key: string, cid: string) => ({ uri: uri(key), cid });
   const sentFor = (drafts: readonly Draft[]) =>
-    toSend(drafts, []).map((each) => ("pictures" in each ? each.pictures : null));
+    toSend(drafts).map((each) => ("pictures" in each ? each.pictures : null));
 
   test("go with the words that show them, at the version they had when the card was read, after it lost them too", () => {
     const card = shows("a", "one");
@@ -1224,7 +1227,7 @@ describe("the pictures a text card shows", () => {
     // Saved without it, then put back.
     const without = { ...first, cid: "cid-a2", text: "Only words" };
     const saving = [{ ...opened, text: "Only words" }];
-    const [saved] = after([without], saving, new Map(toSend(saving, [card]).map((each) => [each.id, each])));
+    const [saved] = after([without], saving, new Map(toSend(saving).map((each) => [each.id, each])));
     const [reloaded] = draftsAfterReload([{ ...without, cid: "cid-a3" }], [saved as Draft]);
     for (const draft of [saved, reloaded]) {
       expect(draft?.opened).toBe("Only words");

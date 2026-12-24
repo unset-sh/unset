@@ -4,17 +4,20 @@
 import { expect, test } from "bun:test";
 import { buildAtprotoLoopbackClientMetadata, OAuthClient } from "@atproto/oauth-client";
 import { AUDIENCE_SPACES } from "../../shared/records/audience.ts";
+import { type CardPlace, type CardWrite, documentCommit } from "../../shared/documents/page-commit.ts";
 import type { Did } from "../../shared/identity/index.ts";
 import { identity, newAccount, pdsCall, type TestAccount } from "./accounts.check.ts";
 import { agree, issuer, toPds } from "./browser-sign-in.check.ts";
 import type { Logger } from "../../shared/log/index.ts";
 import { didDocument } from "./identity.fake.ts";
 import { runtimeImplementation } from "./oauth/oauth-client.ts";
-import { PRIVATE_SPACE, SCOPE } from "./oauth/scopes.ts";
+import { PLUGIN_SPACE, PRIVATE_SPACE, SCOPE } from "./oauth/scopes.ts";
 import { createPdsCall } from "./pds/pds-call.ts";
+import { createPluginSpaces } from "./pds/plugin-spaces.ts";
 import {
   createForeignSpaceWrites,
   createMemberLists,
+  createMemberRecordsCleanup,
   createSpaceCardRepo,
   createSpaceCheck,
   type SpaceType,
@@ -150,6 +153,93 @@ test("a private space made open by another app takes nothing, and the member is 
   expect(await strangerReads(owner.did, PRIVATE_SPACE)).toBe(false);
   expect(await unset.rules(PRIVATE_SPACE)).toMatchObject(OPEN);
   expect(unset.told).toEqual([`${PRIVATE_SPACE} open`]);
+}, 60_000);
+
+test("what is in an opened private space can be deleted there, and the account erased", async () => {
+  const owner = await newAccount();
+  const unset = await unsetFor(owner);
+  const repo = createSpaceCardRepo(unset.own, PRIVATE_SPACE);
+  const now = "2026-12-01T00:00:00.000Z";
+  const commit = async (cards: readonly CardWrite[], places: readonly CardPlace[] = []) => {
+    const head = await repo.latestCommit(owner.did);
+    const page = await repo.loadPage(owner.did);
+    if (!head.ok || !page.ok) throw new Error("the space could not be read");
+    const built = documentCommit({ did: owner.did, existingPage: page.value, cards, places, now });
+    if (!built.ok) throw new Error(built.code);
+    return repo.applyWrites(owner.did, built.writes, head.cid);
+  };
+  const cardsThere = async () => {
+    const listed = await repo.listRecords(owner.did, CARD);
+    return listed.ok ? listed.records.map(({ rkey }) => rkey).toSorted() : listed.failure;
+  };
+  const [one, two, three, four] = ["3jzfcijpj2z2a", "3jzfcijpj2z2b", "3jzfcijpj2z2c", "3jzfcijpj2z2d"] as const;
+  const all = [one, two, three, four];
+  const made = await commit(
+    all.map((rkey) => ({ op: "create", rkey, record: card })),
+    all.map((rkey) => ({ rkey })),
+  );
+  expect(made.ok).toBe(true);
+  const other = await appWith(owner, narrow(PRIVATE_SPACE, "update"));
+  const space = at(owner.did, PRIVATE_SPACE);
+  expect((await other.post("com.atproto.space.updateSpace", { space, policy: OPEN })).ok).toBe(true);
+
+  expect(await commit([{ op: "update", rkey: one, record: card }])).toEqual({ ok: false, failure: "failed" });
+  expect((await commit([{ op: "delete", rkey: one }])).ok).toBe(true);
+  expect(await cardsThere()).toEqual([two, three, four]);
+  expect(
+    (
+      await commit([
+        { op: "delete", rkey: two },
+        { op: "delete", rkey: three },
+      ])
+    ).ok,
+  ).toBe(true);
+  expect(await cardsThere()).toEqual([four]);
+  expect(await unset.rules(PRIVATE_SPACE)).toMatchObject(OPEN);
+  expect(await createMemberRecordsCleanup(unset.own)(owner.did)).toBe("ok");
+  expect(await cardsThere()).toEqual([]);
+  expect(await repo.loadPage(owner.did)).toEqual({ ok: true, value: null });
+}, 60_000);
+
+test("a plugin's space that another app made or opened takes no value, and what is in it can be deleted", async () => {
+  const owner = await newAccount();
+  const unset = await unsetFor(owner);
+  const plugins = createPluginSpaces(unset.own);
+  const VALUE = "sh.unset.plugin.value";
+  const [MADE, OPENED] = ["feed:did:web:example.com", "notes:did:web:example.com"] as const;
+  const spaceOf = (key: string) => `at:space/${owner.did}/${PLUGIN_SPACE}/${key}`;
+  const put = (rkey: string) => ({ op: "put", rkey, value: { n: 1 }, held: false }) as const;
+  const strangerSees = async (key: string, rkey: string) =>
+    (await reader.read((await newAccount()).did, spaceOf(key), owner.did, VALUE, rkey)).ok;
+  const store = async (key: string, rkey: string) =>
+    plugins.change(owner.did, key, (await plugins.open(owner.did, key)).fence, [put(rkey)]);
+
+  expect(await store(OPENED, "k.a")).toBe("made");
+  expect(unset.told).toEqual([]);
+  expect(await strangerSees(OPENED, "k.a")).toBe(false);
+  const grant = (manage: string) =>
+    `atproto space:${PLUGIN_SPACE}?skey=*&collection=sh.unset.fence&action=create&manage=${manage}`;
+  const other = await appWith(owner, `${grant("create")}&manage=update`);
+  expect((await other.post("com.atproto.space.updateSpace", { space: spaceOf(OPENED), policy: OPEN })).ok).toBe(true);
+  const made = { spaceType: PLUGIN_SPACE, skey: MADE, policy: OPEN };
+  expect((await other.post("com.atproto.space.createSpace", made)).ok).toBe(true);
+  // It is open: whoever asks reads what was there.
+  expect(await strangerSees(OPENED, "k.a")).toBe(true);
+
+  for (const key of [OPENED, MADE]) {
+    await expect(store(key, "k.late")).rejects.toThrow("plugin space: rejected");
+    expect((await plugins.read(owner.did, key))?.values.has("k.late")).toBe(false);
+  }
+  expect(unset.told).toEqual([`${PLUGIN_SPACE} open`, `${PLUGIN_SPACE} open`]);
+  // The daily look tells of the one with something in it.
+  expect(await unset.check()).toBe(true);
+  expect(unset.told).toHaveLength(3);
+
+  const { fence } = await plugins.open(owner.did, OPENED);
+  expect(await plugins.change(owner.did, OPENED, fence, [{ op: "delete", rkey: "k.a" }])).toBe("made");
+  expect((await plugins.read(owner.did, OPENED))?.values.size).toBe(0);
+  expect(await unset.check()).toBe(true);
+  expect(unset.told).toHaveLength(3);
 }, 60_000);
 
 test("a private space is closed too by a grant that may change it", async () => {

@@ -51,7 +51,7 @@ address that names a narrower copy than the card's own level, as another app may
 A bookmark's `records` are all those of its address, whichever app made each. A removal names the ones the member was
 shown, so one that is sent again or arrives late never takes a bookmark saved since. A record already gone is no failure.
 One that is another version by now is kept, and the answer is 409 `bookmark_changed`. The PDS's delete takes no version,
-so the check comes right before it, and a change in between is not seen. When a removal stops part way, asking again removes the rest.
+so the check comes right before it. A change of unset's own in between has the delete refused; one by another app is not seen. When a removal stops part way, asking again removes the rest.
 
 Share, and "Copy link" in the right-click menu, leave out the bookmark's key and the card it opened.
 
@@ -71,4 +71,6 @@ removed.
 
 Every write to a member's bookmarks holds one lock per member (a Postgres advisory lock), so two saves of one address at
 the same moment make one bookmark. A save or removal that has lost that lock, for example at a database failover, sends
-no more writes and fails.
+no more writes and fails. One already sent is refused by the PDS once a later change was made: each ends the private space's
+[fence](../decisions/0024-a-fence-orders-writes-to-a-members-spaces.md), so it neither brings a removed bookmark back nor
+removes one saved again.

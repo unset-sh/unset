@@ -153,14 +153,14 @@ beforeAll(async () => {
     ...{ IMAGE_WORKER_URL: "https://localhost:8090" },
     ...{ PICTURE_HASH_LIST: "/pki/hash-list", EVIDENCE_PUBLIC_KEY: String(x) },
   };
-  // The members' sessions, made by the API's own test support, which its image leaves out. Their grants are not real, and
+  // The members' sessions, made by the API's own test support, which its image leaves out: this one container has the
+  // checkout's sources in place of the image's, so whatever that support imports is there. Their grants are not real, and
   // whatever tried one would end the session: the jobs that would are due later, and nobody is a new member.
-  const support = "apps/api/src/libs/auth/test-members.ts";
   tokens = JSON.parse(
     run([
       ...["docker", "run", "--rm", "-i", "--network", `container:${name("caller")}`],
-      ...["-v", `${join(ROOT, support)}:/app/${support}:ro`, API_IMAGE, "-e"],
-      `const { startTestMembers } = await import("/app/${support}");
+      ...["-v", `${join(ROOT, "apps/api/src")}:/app/apps/api/src:ro`, API_IMAGE, "-e"],
+      `const { startTestMembers } = await import("/app/apps/api/src/libs/auth/test-members.ts");
       const as = (username) => ({ hostname: "127.0.0.1", port: 5432, database: "postgres", username, password: "${PASSWORD}", tls: false });
       const admin = new Bun.SQL(as("postgres"));
       const postgres = { connectionAs: async (_, role) => as(role), sql: (_, text) => admin.unsafe(text) };

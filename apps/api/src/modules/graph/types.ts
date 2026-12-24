@@ -222,7 +222,8 @@ export type GraphPorts = {
 export type Ahead = (did: Did) => Promise<() => Promise<void>>;
 
 /** `busy`: a turn did not come in time, so nothing was changed; for a block, that chat has yet to follow. */
-export type Failure = StoreFailure | "busy" | "inbox_missing" | "self" | "blocked" | "requests_closed" | "chosen_full";
+export type Failure =
+  StoreFailure | "busy" | "inbox_missing" | "self" | "blocked" | "requests_closed" | "chosen_full" | "already_friends";
 export type Outcome<T = undefined> =
   { readonly ok: true; readonly value: T } | { readonly ok: false; readonly failure: Failure };
 
@@ -245,6 +246,11 @@ export const grantGone = (failure: Failure) => failure === "session_ended" || fa
 /** The caller's answer for a step taken with the other account's grant. */
 export const theirs = (failure: Failure): Failure => (grantGone(failure) ? "inbox_missing" : failure);
 export const OK = { ok: true as const, value: undefined };
+/** What `steps`, which do not need each other, came to once each was tried: the first failure, whatever the others did. */
+export async function every(steps: readonly Promise<Outcome<unknown>>[]): Promise<Outcome> {
+  const done = await Promise.all(steps.map((step) => step.catch(() => fail("failed"))));
+  return done.find((each) => !each.ok) ?? OK;
+}
 
 /** `reconcile`'s answer when every writer was tried and some could not be read, so they are tried again later. */
 export const UNREAD = "unread";
@@ -282,3 +288,10 @@ export const withdrawn = (notices: readonly { readonly value: unknown }[], me: D
   );
 export const sameAttempt = (value: unknown, requestId: string | undefined) => idOf(value) === requestId;
 export const version = (requestId: string | undefined) => (requestId === undefined ? {} : { requestId });
+
+/**
+ * What one writer may leave in one inbox read: far more than two people's requests and notices to each other come to
+ * (a notice is about 300 bytes). Anyone may write there, so each has their own share and none can use up another's; a
+ * writer past it is one whose host does not answer.
+ */
+export const writerShare = (): Allowance => ({ memory: 256 * 1024, records: 200 });

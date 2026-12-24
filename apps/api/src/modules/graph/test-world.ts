@@ -3,6 +3,7 @@ import { recordCid } from "@unset-sh/lexicons";
 import type { Did } from "../../shared/identity/index.ts";
 import { type AccessEnded, type Closing, type Ended, GIVES_UP, type LeftAdmission, TO_TELL } from "./contracts.ts";
 import { createGraph, type GraphPorts, INBOX } from "./graph.ts";
+import { DELIVERY, isUnfinished } from "./types.ts";
 
 export const A = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
 export const B = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb" as Did;
@@ -27,6 +28,7 @@ export function world(chatKeeps = true, portable = PORTABLE.on) {
   const ended = Promise.resolve({ ok: false as const, failure: "session_ended" as const });
   const earlier = new Set<string>(); // members who have not agreed to the records other apps read
   const refused = new Set<string>(); // record keys no data server takes
+  const open = new Set<string>(); // members whose private space another app opened, which takes nothing new then
   const lacks = (did: string, collection: string) =>
     gone.has(did)
       ? ended
@@ -57,7 +59,8 @@ export function world(chatKeeps = true, portable = PORTABLE.on) {
             .filter(([k]) => k.startsWith(`${did} ${c} `))
             .map(([k, value]) => ({ rkey: k.split(" ")[2] as string, value })),
         ),
-      put: (did, c, r, v) => ok(own.set(`${did} ${c} ${r}`, v)),
+      put: (did, c, r, v) =>
+        open.has(did) ? Promise.resolve({ ok: false, failure: "failed" }) : ok(own.set(`${did} ${c} ${r}`, v)),
       remove: (did, c, r) => ok(own.delete(`${did} ${c} ${r}`)),
       refuseLate: (did) => (gone.has(did) ? ended : ok(undefined)),
     },
@@ -175,6 +178,7 @@ export function world(chatKeeps = true, portable = PORTABLE.on) {
     inactive,
     earlier,
     refused,
+    open,
     localMembers,
     discoveryFailures,
     pending,
@@ -290,3 +294,7 @@ export const inPages =
   };
 
 export const inboxOf = (did: Did) => `at:space/${did}/sh.unset.space.inbox/self`;
+
+/** The deliveries of `did`'s that still have something to do: the others only say whose inbox holds a notice. */
+export const underWay = (own: ReadonlyMap<string, unknown>, did: Did): readonly string[] =>
+  [...own].flatMap(([key, value]) => (key.startsWith(`${did} ${DELIVERY} `) && isUnfinished(value) ? [key] : []));

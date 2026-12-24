@@ -34,11 +34,13 @@ export const besides = (ended: readonly Closing[], settles: Ended | undefined): 
 
 /**
  * What finishing one came to: its records say it too, or the row stands without anything left to try, or it stands
- * because the member has another record by now (`madeElsewhere`): that is not over until they say so.
+ * because the member has another record by now (`madeElsewhere`): that is not over until they say so. `untold`: all of it is
+ * done, but the other person, whose server is away, does not know yet.
  */
-export type Finished = "done" | "stands" | "conflict";
+export type Finished = "done" | "stands" | "conflict" | "untold";
 export const DONE = { ok: true as const, value: "done" as const };
 export const STANDS = { ok: true as const, value: "stands" as const };
+export const UNTOLD = { ok: true as const, value: "untold" as const };
 export const CONFLICT = { ok: true as const, value: "conflict" as const };
 
 /** Whether `at`, a record's `createdAt`, is after `askedAt`. A record that does not say is taken for an older one. */
@@ -107,6 +109,17 @@ export const ofAttempt = (record: unknown, attempt: string | null): boolean =>
   attempt === null || idOf(record) === attempt || field(record, "peerRequestId") === attempt;
 
 /**
+ * Whether `ending`, a notice or the other person's record, is about the friendship `record`. Without ids, which only the
+ * oldest records lack, it is when it is not from before it.
+ */
+export const isEndOf = (ending: unknown, record: unknown): boolean => {
+  const [theirs, ours] = [idOf(ending), idOf(record)];
+  if (theirs === undefined && ours === undefined)
+    return String(field(ending, "createdAt")) >= String(field(record, "createdAt"));
+  return (theirs !== undefined && ofAttempt(record, theirs)) || (ours !== undefined && ofAttempt(ending, ours));
+};
+
+/**
  * Whether `me`'s friendship with `other`, as `record` has it, has ended whatever the record says. Until it is known which
  * one was ended, any between them has; after that a new one is not touched. A request `me` waits on is only over when
  * `me` withdrew it.
@@ -119,6 +132,20 @@ export const friendEndedBy = (ended: readonly Closing[], me: Did, other: string,
         (each.actor === other && each.other === me && field(record, "state") === "accepted")) &&
       ofAttempt(record, each.attempt),
   );
+
+/** Whether `record`, `me`'s friendship with `other`, holds: accepted, and ended by neither. */
+export const friendStands = (ended: readonly Closing[], me: Did, other: string, record: unknown): boolean =>
+  field(record, "state") === "accepted" && !friendEndedBy(ended, me, other, record);
+
+/**
+ * Whether the friendship `record` answers `request` too: it is of the same attempt, or from before the two became
+ * friends, as one of two that crossed is. One asked for since is by somebody whose own side no longer has the friendship.
+ */
+export const settledBy = (record: unknown, request: unknown): boolean => {
+  const [id, since] = [idOf(request), field(record, "createdAt")];
+  if (id !== undefined && ofAttempt(record, id)) return true;
+  return typeof since === "string" && !madeSince(field(request, "createdAt"), since);
+};
 
 /** Whether `me` blocked `other` and their records do not say so yet. */
 export const blockEnded = (ended: readonly Closing[], me: Did, other: string): boolean =>

@@ -112,4 +112,5 @@ secrets:
   pg_door_password: { file: "${ATPROTO_SECRETS_DIR}/pg-door-password" }
   pg_indexer_password: { file: "${ATPROTO_SECRETS_DIR}/pg-indexer-password" }
   pg_migrator_password: { file: "${ATPROTO_SECRETS_DIR}/pg-migrator-password" }
+  pg_plugin_operator_password: { file: "${ATPROTO_SECRETS_DIR}/pg-plugin-operator-password" }
   tap_admin_password: { file: "${ATPROTO_SECRETS_DIR}/tap-admin-password" }

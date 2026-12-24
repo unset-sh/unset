@@ -1141,7 +1141,7 @@ them (`?records=delete`); without it they stay, as the member's own.
 ### A space another app opened
 
 Every write to a space of the member's first asks their server who may read it, unless unset made the space in that same
-step or the write only deletes ([spaces](../../../docs/protocol/spaces.md#a-spaces-rules-are-read-before-each-write)).
+step or the write only takes away ([spaces](../../../docs/protocol/spaces.md#a-spaces-rules-are-read-before-each-write)).
 When it lets in more than unset's own rules, `pdsCall` tells the member (`wiring/space-notices.ts`), takes that back, and
 runs the operation once more from its start. When that is not possible the operation is refused with `failed` and
 `pds.space_open` is logged, without an account. The notice comes first: `insertState` says whether it was stored, an equal

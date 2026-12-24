@@ -236,6 +236,8 @@ function pageCardsOn(on: Pool, call: ReturnType<typeof callsTo>, levelTimes?: Le
       pdsCall: call,
       facts: {
         readingNow: () => createProfileLevels(pool).readingNow(),
+        newestRevision: (did: Did) => createProfileLevels(pool).newestRevision(did),
+        narrowProfileVisibility: () => Promise.resolve(true),
         recordProfileVisibility: () => Promise.resolve(),
         ...facts,
       },

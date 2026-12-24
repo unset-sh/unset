@@ -18,6 +18,7 @@ import { createBlocks } from "./blocks.ts";
 import { createChosen } from "./chosen.ts";
 import { createContext, type Watch } from "./context.ts";
 import type { EndedAction } from "./contracts.ts";
+import { DONE } from "./ended.ts";
 import { createFollows } from "./follows.ts";
 import { createFriendships } from "./friendships.ts";
 import { createInbox, endingsIn, type Fetched, PAGE_PATIENCE_MS, SYNC_PATIENCE_MS, type Visit } from "./inbox.ts";
@@ -67,11 +68,35 @@ export function createGraph(ports: GraphPorts) {
   const inbox = createInbox(ctx, friendships, blocks);
   const chosen = createChosen(ctx);
   const removals = createRemovals(ctx, {
-    remove_chosen: { finish: ({ actor, other }) => chosen.takeOff(actor, other) },
-    remove_follower: { finish: follows.finishRemoveFollower, overtaken: follows.followedAgain },
-    unfollow: { finish: follows.finishUnfollow, see: follows.see, settle: inbox.settleUnfollow },
-    end_friendship: { finish: friendships.finishEnd, see: friendships.see, settle: friendships.settleEnd },
-    block: { finish: blocks.finishBlock, last: ({ actor, other }) => blocks.blockInChat(actor, other) },
+    remove_chosen: {
+      off: chosen.unchoose,
+      finish: async (_ended, off) => {
+        const done = await off();
+        return done.ok ? DONE : done;
+      },
+    },
+    remove_follower: {
+      off: ({ actor, other }) => ctx.takeOff(actor, ["sh.unset.space.followers"], [other]),
+      finish: follows.finishRemoveFollower,
+      overtaken: follows.followedAgain,
+    },
+    unfollow: {
+      off: follows.leaveFollowers,
+      finish: follows.finishUnfollow,
+      see: follows.see,
+      settle: inbox.settleUnfollow,
+    },
+    end_friendship: {
+      off: friendships.unfriend,
+      finish: friendships.finishEnd,
+      see: friendships.see,
+      settle: friendships.settleEnd,
+    },
+    block: {
+      off: blocks.shutOut,
+      finish: blocks.finishBlock,
+      last: ({ actor, other }) => blocks.blockInChat(actor, other),
+    },
   });
   const { publish, publishing } = createPublisher(ctx);
 
@@ -315,7 +340,7 @@ export function createGraph(ports: GraphPorts) {
       const accepted = active && fetched.ok ? await inbox.fetchAcceptances(me, sent.value) : [];
       let next = from;
       let againMs: number | null = null;
-      const settle = async (): Promise<Outcome<string | null>> => {
+      const settle = async (repaired: Outcome<boolean>): Promise<Outcome<string | null>> => {
         if (!sent.ok) return sent;
         if (!fetched.ok) {
           // The host may no longer know the cursor, so a failed read starts over.
@@ -325,13 +350,22 @@ export function createGraph(ports: GraphPorts) {
         // Asked again: other people's servers were read meanwhile, and the lock was waited for.
         const still = active && (await ports.active(me));
         const visit = still
-          ? await inbox.settleNext(me, sent.value, fetched.value, accepted, from, away)
-          : await inbox.settleNext(me, { ...sent.value, active: false }, endingsIn(fetched.value), [], from, away);
+          ? await inbox.settleNext(me, sent.value, fetched.value, accepted, repaired, from, away)
+          : await inbox.settleNext(
+              me,
+              { ...sent.value, active: false },
+              endingsIn(fetched.value),
+              [],
+              repaired,
+              from,
+              away,
+            );
         next = visit.stopped;
         return visit;
       };
       const result = await locked(async (): Promise<Outcome<string | null>> => {
-        const visited = await settle();
+        // Whatever else fails, or cannot be read, whom the member blocked is off their lists.
+        const visited = await settle(await inbox.repairLists(me).catch(() => fail("failed")));
         const over = await removals.settleAll(me, away);
         const lists = await inbox.settleAdmissions(me, away);
         const failed = [visited, over, lists].find(({ ok }) => !ok);

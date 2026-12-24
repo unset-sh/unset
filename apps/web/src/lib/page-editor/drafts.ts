@@ -235,10 +235,16 @@ export function edited(draft: Draft): boolean {
   );
 }
 
-/** The drafts once every change is discarded: saved cards as they opened, deleted ones restored, new cards gone. */
-export function draftsAfterDiscard(drafts: readonly Draft[]): Draft[] {
+/**
+ * The drafts once every change is discarded: saved cards as they opened, deleted ones restored, new cards gone. They
+ * stand in the order `cards`, the page as it was read, opens in: one without a place of its own is drawn by it.
+ */
+export function draftsAfterDiscard(drafts: readonly Draft[], cards: readonly OwnedCard[]): Draft[] {
+  const order = new Map(openedDrafts(cards).map(({ rkey }, at) => [rkey, at]));
+  const at = ({ rkey }: Draft) => order.get(rkey) ?? order.size;
   return drafts
     .filter((draft) => draft.rkey !== "")
+    .toSorted((a, b) => at(a) - at(b))
     .map((draft) => ({
       ...draft,
       text: draft.opened,
@@ -267,15 +273,6 @@ export function openedDrafts(cards: readonly OwnedCard[]): Draft[] {
       (card) => rulesOfKind(card.kind),
     ),
   ).map(({ item }) => openedDraft(item));
-}
-
-/** Whether the saved cards among `drafts` stand in another order than in `cards`, the page as it was read. */
-function reordered(drafts: readonly Draft[], cards: readonly OwnedCard[]): boolean {
-  const held = new Set(cards.map((card) => card.rkey));
-  const now = drafts.filter((draft) => !draft.deleted && held.has(draft.rkey)).map((draft) => draft.rkey);
-  const kept = new Set(now);
-  const was = cards.map((card) => card.rkey).filter((rkey) => kept.has(rkey));
-  return now.some((rkey, at) => rkey !== was[at]);
 }
 
 /** Whether a saved text card's words were all cleared: it goes, as a delete would. */
@@ -311,15 +308,11 @@ function knownPlaces(draft: Draft, was: Sent | undefined): readonly (CardLayout 
 /**
  * What a save sends, in reading order, chosen per draft as the "How a save maps to the API" table describes. `out` is
  * what a save with no answer yet sent: it may be written, so each thing it changed goes again as it stands now.
+ * The order the page is stored in is no change of the member's: the board draws by place, and a move changes places.
  */
-export function toSend(
-  drafts: readonly Draft[],
-  cards: readonly OwnedCard[],
-  out: ReadonlyMap<string, Sent> = new Map(),
-): Sent[] {
+export function toSend(drafts: readonly Draft[], out: ReadonlyMap<string, Sent> = new Map()): Sent[] {
   const anyMoved =
     drafts.some((draft) => !draft.deleted && !sameLayout(draft.layout, draft.openedLayout)) ||
-    reordered(drafts, cards) ||
     [...out.values()].some((entry) => "place" in entry || ("layout" in entry && entry.layout !== undefined));
   const places = out.size === 0 ? null : placesOf(drafts);
   const sent: Sent[] = [];

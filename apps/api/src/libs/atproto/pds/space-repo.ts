@@ -10,7 +10,7 @@ import { blobCid, recordCid, sh } from "@unset-sh/lexicons";
 import { community } from "@unset-sh/lexicons/community";
 import { stripMetadata } from "@unset-sh/picture-metadata";
 import { isRecordFile, parseImageRecord } from "../../../shared/records/image.ts";
-import { IMAGE_COLLECTION } from "../../../shared/documents/page-commit.ts";
+import { IMAGE_COLLECTION, onlyLosesCards } from "../../../shared/documents/page-commit.ts";
 import { type GonePictures, withoutPicturesIn } from "../../../shared/documents/card-pictures.ts";
 import {
   type CardLoad,
@@ -77,6 +77,7 @@ import {
 export {
   /** @public Retained at the existing entry point for compatibility. */
   SPACE_POLICIES,
+  type ListedSpaceType,
   type SpaceType,
 } from "./space-client.ts";
 export {
@@ -114,6 +115,22 @@ const headOf = (rev: string, { begun, newest = "" }: Fence): string => [rev, beg
 function readHead(head: string): { readonly rev: string; readonly fence: Fence } {
   const [rev = "none", begun, newest] = head.split(" ");
   return { rev, fence: { begun: begun === "begun", newest: newest === "" ? undefined : newest } };
+}
+
+const isPageUpdate = (write: DocumentWrite) => write.op === "update" && write.collection === PAGE_COLLECTION;
+
+/**
+ * Whether `writes`, deletes and updates of the page, leave nothing in `space` that is not there now. Such a save is never
+ * held up by who may read the space: it leaves less for them. The page is read before the space's rev is compared, so it
+ * is the one the save was built on.
+ */
+async function takesAway(client: Client, space: string, writes: readonly DocumentWrite[]): Promise<boolean> {
+  for (const write of writes) {
+    if (write.op === "delete") continue;
+    const stored = await recordIn(client, space, { collection: write.collection, rkey: write.rkey });
+    if (stored === null || !onlyLosesCards(stored.value, write.record)) return false;
+  }
+  return true;
 }
 
 /** A grant that may not write the fence saves nothing here: `scope_missing`, until the member signs in again. */
@@ -180,8 +197,10 @@ export function createSpaceCardRepo(
         },
         { idempotent: false },
       );
-      // A sign-in that may not end a fence writes no copy either: the batch to an audience's space ends that one's.
-      return result.kind === "ok" || failureOf(result) === "scope_missing";
+      // A sign-in that may not end this fence is no exception. No version of unset asked for one that may still write the
+      // copies, and a member can only leave a whole space out, but the PDS gives it to a client that asks
+      // (space-grant.check.ts): then a batch on its way could land after the copies were made.
+      return result.kind === "ok";
     },
     asOne: (reads) => together.run(new Map(), reads),
     async loadPage(did, until) {
@@ -230,14 +249,13 @@ export function createSpaceCardRepo(
         context(),
         did,
         async (_agent, client) => {
+          const mayTakeAway = writes.every((write) => write.op === "delete" || isPageUpdate(write));
+          const known = mayTakeAway ? await spaceOfMember(client, did) : remembered()?.get(`${type} ${did}`);
           // One an earlier read of this turn found was not asked for its rules.
-          // What only takes away is never held up: it leaves less for others to read.
-          const removes = writes.every((write) => write.op === "delete");
-          const known = removes ? await spaceOfMember(client, did) : remembered()?.get(`${type} ${did}`);
           const space =
             known === undefined
               ? await spaceFor(did, () => ensureSpace(client, did, type))
-              : removes
+              : mayTakeAway && (await takesAway(client, known, writes))
                 ? known
                 : await underOurRules(client, known, type);
           if ((await revOf(client, space)) !== rev) return { kind: "conflict" as const };
@@ -251,8 +269,10 @@ export function createSpaceCardRepo(
       // A refused fence: a later batch landed since the read, so what these writes were built from is gone.
       if (result.kind === "rejected" && REFUSED_FENCE.has(result.xrpcError)) return { ok: false, failure: "conflict" };
       const lost = result.kind === "ok" || (result.kind === "transient" && result.code === "pds_unavailable");
-      if (!lost) return { ok: false, failure: failureOf(result) };
-      if (!(await landed(did, pass.key))) return { ok: false, failure: "unconfirmed" };
+      // Our PDS sends a 429 before it writes; a proxy or another PDS may send one after (pds-errors.ts WROTE_NOTHING).
+      const limited = result.kind === "transient" && result.code === "pds_rate_limited";
+      if (!lost && !limited) return { ok: false, failure: failureOf(result) };
+      if (!(await landed(did, pass.key))) return { ok: false, failure: limited ? failureOf(result) : "unconfirmed" };
       const kept = writes.filter((write) => write.op !== "delete");
       return {
         ok: true,
@@ -647,7 +667,7 @@ export function createSpaceFinder(pdsCall: PdsCall) {
 /**
  * Looks at the rules of each space `did` has, also for a member who writes nothing. One unset uses that others can read is
  * put right, and the member is told of each (pds-call.ts); one it uses that keeps out who it is for is only told of, with
- * `limited`. False when one of them could not be asked now.
+ * `limited`. Plugins' spaces are looked at one by one and only told of. False when one of them could not be asked now.
  */
 export const createSpaceCheck =
   (pdsCall: PdsCall, limited: (did: Did, type: SpaceType) => Promise<void>) =>
@@ -668,6 +688,8 @@ export const createSpaceCheck =
       const others = all.filter((space) => space !== used);
       if (others.length > 0) await look((client) => othersClosed(client, others, type));
     }
+    const plugins = ASKS_FOR_PLUGIN_SPACES ? await look((client) => allSpaces(client, did, PLUGIN_SPACE)) : undefined;
+    for (const space of plugins ?? []) await look((client) => othersClosed(client, [space], PLUGIN_SPACE));
     return asked;
   };
 
@@ -726,26 +748,6 @@ export function createPrivateRecords(pdsCall: PdsCall) {
         },
         { idempotent: true },
       ).then((result) => done(result)),
-    /**
-     * Removes the record if it is still the version `cid`. Space deletes take no version (com.atproto.space.deleteRecord,
-     * @atproto/api 0.34.2), so it is read again just before. shortcut: another app's write landing between that read and
-     * the delete is not seen; upgrade when the space API takes a swap.
-     */
-    removeVersion: (did: Did, collection: string, rkey: string, cid: string) =>
-      pdsCall(
-        context(),
-        did,
-        async (_agent, client) => {
-          const space = await findSpace(client, did);
-          if (space === undefined) return "removed" as const;
-          const current = await recordIn(client, space, { collection, rkey });
-          if (current === null) return "removed" as const;
-          if (current.cid !== cid) return "changed" as const;
-          await deleteRecord(client, space, { collection, rkey });
-          return "removed" as const;
-        },
-        { idempotent: true },
-      ).then((result) => done(result)),
   };
 }
 
@@ -760,20 +762,25 @@ const FENCED_TRIES = 5;
  * writes later than that, and what is still on its way is refused from their first batch on.
  */
 export function createFencedRecords(pdsCall: PdsCall) {
-  /** Ends the fence with `write` in the same batch. Without `write`, and for a delete of what is not there, on its own. */
-  const change = async (did: Did, write?: Upsert | Removal) => {
+  /**
+   * Ends the fence with `write` in the same batch. Without `write`, and for a delete of what is not there, on its own.
+   * `version`: what is removed may only be that; another is left, and answered.
+   */
+  const change = async (did: Did, write?: Upsert | Removal, version?: string) => {
     const result = await pdsCall(
       context(),
       did,
       async (_agent, client) => {
         const space = write?.op === "put" ? await ensureSpace(client, did) : await findSpace(client, did);
-        if (space === undefined) return;
+        if (space === undefined) return undefined;
         for (let tried = 1; ; tried += 1) {
           try {
             const fence = await readFence(client, space);
-            const there = write !== undefined && (await recordIn(client, space, write)) !== null;
-            await applyWrites(client, space, [...stepsOf(write, there), ...passFence(fence).writes].map(spaceWrite));
-            return;
+            const held = write === undefined ? null : await recordIn(client, space, write);
+            if (version !== undefined && held !== null && held.cid !== version) return held.cid;
+            const writes = [...stepsOf(write, held !== null), ...passFence(fence).writes];
+            await applyWrites(client, space, writes.map(spaceWrite));
+            return undefined;
           } catch (error) {
             const failure = opFailure(error);
             const overtaken = failure.kind === "rejected" && REFUSED_FENCE.has(failure.xrpcError);
@@ -784,14 +791,25 @@ export function createFencedRecords(pdsCall: PdsCall) {
       { idempotent: true },
     );
     return result.kind === "ok"
-      ? { ok: true as const, value: undefined }
+      ? { ok: true as const, value: result.value }
       : { ok: false as const, failure: failureOf(result) };
   };
   return {
     ...createPrivateRecords(pdsCall),
-    put: (did: Did, collection: string, rkey: string, record: Readonly<Record<string, unknown>>) =>
-      change(did, { op: "put", collection, rkey, record }),
+    async put(did: Did, collection: string, rkey: string, record: Readonly<Record<string, unknown>>) {
+      const kept = await change(did, { op: "put", collection, rkey, record });
+      return kept.ok ? { ok: true as const, value: await recordCid(record) } : kept;
+    },
     remove: (did: Did, collection: string, rkey: string) => change(did, { op: "delete", collection, rkey }),
+    /**
+     * Removes the record if it is still the version `cid`. shortcut: another app, which ends no fence, may write it
+     * between that look and the delete, and is not seen; upgrade when the space API takes a swap.
+     */
+    async removeVersion(did: Did, collection: string, rkey: string, cid: string) {
+      const left = await change(did, { op: "delete", collection, rkey }, cid);
+      if (!left.ok) return left;
+      return { ok: true as const, value: left.value === undefined ? ("removed" as const) : ("changed" as const) };
+    },
     /** Has every write of an earlier turn that is still on its way refused, so what is read after this stays so. */
     refuseLate: (did: Did) => change(did),
   };
@@ -1183,10 +1201,10 @@ export function createMemberRecordsCleanup(
       { idempotent: true, timeoutMs, stop: deadline },
     );
     if (result.kind === "ok") {
-      const left = result.value + inboxes.size;
-      if (left > 0) return { left };
+      // Over, whatever had to stay: the member may come back, write to the same people and erase again.
       earlier.delete(did);
-      return "ok";
+      const left = result.value + inboxes.size;
+      return left > 0 ? { left } : "ok";
     }
     if (result.kind === "auth_dead") return "session_ended";
     return result.kind === "scope_missing" ? "refused" : "failed";

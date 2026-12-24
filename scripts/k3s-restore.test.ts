@@ -42,85 +42,167 @@ type Faults = {
   cutAt?: string;
 };
 
-const KUBECTL = `#!${process.execPath}
-import { readFileSync, renameSync, writeFileSync } from "node:fs";
-const file = process.env.FAKE_STATE, faults = JSON.parse(process.env.FAKE_FAULTS);
-const c = JSON.parse(readFileSync(file, "utf8"));
-const args = process.argv.slice(2).filter((each, at, all) => !["--kubeconfig", "--context", "-n"].includes(each) && !["--kubeconfig", "--context", "-n"].includes(all[at - 1]));
-const line = args.join(" ").replace(/\\s+/g, " ");
-// Whole or not at all, since the two sides of a pipe run at once.
-const save = () => { writeFileSync(file + process.pid, JSON.stringify(c)); renameSync(file + process.pid, file); };
-const end = (out = "", code = 0) => { save(); if (out) process.stdout.write(out + "\\n"); process.exit(code); };
-const input = () => readFileSync(0, "utf8");
-if (line.includes("get namespace kube-system")) end("uid-ours");
-c.calls.push(line);
-if (faults.cutAt && line.includes(faults.cutAt)) { save(); process.kill(process.ppid, "SIGKILL"); process.exit(1); }
-if (faults.unreadable && line.includes(faults.unreadable)) { process.stderr.write("Unable to connect to the server\\n"); end("", 1); }
-const [verb, kind, name] = args;
-const patch = () => JSON.parse(args[args.indexOf("-p") + 1]);
-if (line.startsWith("create configmap deploy-lock")) { if (c.lock) end("", 1); c.lock = true; end(); }
-if (line.startsWith("delete configmap deploy-lock")) { c.lock = false; end(); }
-if (line.startsWith("get configmap restore")) end(c.restore ? JSON.stringify({ data: c.restore }) : "");
-if (line.startsWith("create configmap restore")) {
-  c.restore = Object.fromEntries(args.filter((each) => each.startsWith("--from-literal=")).map((each) => each.slice(15).split(/=(.*)/s).slice(0, 2)));
-  end();
-}
-if (line.startsWith("patch configmap restore")) { Object.assign(c.restore, patch().data); end(); }
-if (line.startsWith("delete configmap restore")) { c.restore = null; end(); }
-if (line.startsWith("get configmap ids")) end(line.includes("jsonpath") ? c.ids.PG_DATABASE : JSON.stringify({ data: c.ids }));
-if (line.startsWith("patch configmap ids")) { Object.assign(c.ids, patch().data); end(); }
-if (line.startsWith("get networkpolicy traefik ")) end(JSON.stringify({ spec: { ingress: [{ ports: [{ port: faults.oldEdge ? 8443 : 8444 }] }] } }));
-if (line.startsWith("delete networkpolicy traefik-public")) { c.publicRule = false; end(); }
-if (line.startsWith("apply ") && line.includes("phase=open")) { c.publicRule = true; end(); }
-if (line.startsWith("get jobs -o json")) end('{"items":[]}');
-if (line.startsWith("create job ")) { c.jobs.push(name); end(); }
-if (line.startsWith("delete job ")) { c.jobs = c.jobs.filter((each) => each !== name); end(); }
-if (line.startsWith("get job ")) {
-  if (!c.jobs.includes(name)) end("", 1);
-  if (faults.failing?.includes(name)) end(line.includes("conditions") ? "Failed" : "");
-  end("1");
-}
-if (line.startsWith("logs job/last-list")) end(faults.saved ?? "saved deletions ${LIST}");
-if (line.startsWith("wait ") && line.includes("pvc/")) end("", line.includes("pvc/" + faults.pending) ? 1 : 0);
-if (line.startsWith("logs job/restore-choose")) end(faults.chosen ?? "set ${SET}\\ndeletions ${LIST}");
-if (line.startsWith("get cluster.postgresql")) end(name + "-1");
-if (line.startsWith("exec deployment/api ")) end("", faults.closed ? 1 : 0);
-if (verb === "exec") {
-  const on = c.databases[args[2].replace(/-1$/, "")];
-  for (let at = 0; at < args.length; at += 1) {
-    if (args[at] !== "-c" || args[at + 1] === "postgres") continue;
-    const sql = args[at + 1];
-    const made = /CREATE DATABASE (\\w+)/.exec(sql), renamed = /ALTER DATABASE (\\w+) RENAME TO (\\w+)/.exec(sql);
-    if (sql.includes("FROM pg_database")) end(["postgres", ...on].join("\\n"));
-    if (sql.includes("__drizzle_migrations")) end(faults.before ? "0" : "1");
-    if (sql.includes("erasure_pending")) end(faults.due ?? "0");
-    if (sql.includes("auth.session")) end("0");
-    if (made) { if (on.includes(made[1])) end("", 1); on.push(made[1]); }
-    if (renamed) { if (!on.includes(renamed[1]) || on.includes(renamed[2])) end("", 1); on.splice(on.indexOf(renamed[1]), 1, renamed[2]); }
+// Every command of the script starts one of these, so it is bash alone, and this process keeps the cluster and answers.
+const KUBECTL = String.raw`#!/bin/bash
+exec 3<>"/dev/tcp/127.0.0.1/$FAKE_PORT"
+input=""
+if [[ " $* " == *" -f - "* ]]; then IFS= read -r -d '' input || :; fi
+printf '%s\0' "$#" "$@" "$input" >&3
+IFS= read -r -d '' code <&3
+IFS= read -r -d '' answer <&3
+if [[ $code == cut ]]; then kill -9 "$PPID"; exit 1; fi
+if [[ $code == away ]]; then echo "Unable to connect to the server" >&2; exit 1; fi
+if [[ -n $answer ]]; then printf '%s\n' "$answer"; fi
+exit "$code"
+`;
+const NUL = "\0";
+
+type Asked = { c: Cluster; faults: Faults; args: string[]; line: string; name: string; input: string };
+/** What it prints; nothing is an empty answer, and false is the exit code 1. */
+type Answer = string | false | undefined;
+const json = (value: unknown) => JSON.stringify(value);
+const patchOf = (args: string[]) =>
+  (JSON.parse(args[args.indexOf("-p") + 1] ?? "") as { data: Record<string, string> }).data;
+
+/** What the kubectl of these tests knows, by how a command begins. */
+const KNOWN: [string, (asked: Asked) => Answer][] = [
+  ["create configmap deploy-lock", ({ c }) => (c.lock ? false : void (c.lock = true))],
+  ["delete configmap deploy-lock", ({ c }) => void (c.lock = false)],
+  ["get configmap restore", ({ c }) => (c.restore === null ? "" : json({ data: c.restore }))],
+  [
+    "create configmap restore",
+    ({ c, args }) => {
+      const given = args.filter((each) => each.startsWith("--from-literal=")).map((each) => each.slice(15));
+      c.restore = Object.fromEntries(given.map((each) => [each.replace(/=.*/s, ""), each.replace(/^[^=]*=/, "")]));
+      return undefined;
+    },
+  ],
+  ["patch configmap restore", ({ c, args }) => void Object.assign(c.restore ?? {}, patchOf(args))],
+  ["delete configmap restore", ({ c }) => void (c.restore = null)],
+  ["get configmap ids", ({ c, line }) => (line.includes("jsonpath") ? c.ids["PG_DATABASE"] : json({ data: c.ids }))],
+  ["patch configmap ids", ({ c, args }) => void Object.assign(c.ids, patchOf(args))],
+  [
+    "get networkpolicy traefik ",
+    ({ faults }) => json({ spec: { ingress: [{ ports: [{ port: faults.oldEdge === true ? 8443 : 8444 }] }] } }),
+  ],
+  ["delete networkpolicy traefik-public", ({ c }) => void (c.publicRule = false)],
+  ["apply ", ({ c, line }) => void (c.publicRule ||= line.includes("phase=open"))],
+  ["get jobs -o json", () => json({ items: [] })],
+  ["create job ", ({ c, name }) => void c.jobs.push(name)],
+  ["delete job ", ({ c, name }) => void (c.jobs = c.jobs.filter((each) => each !== name))],
+  [
+    "get job ",
+    ({ c, faults, name, line }) => {
+      if (!c.jobs.includes(name)) return false;
+      if (faults.failing?.includes(name) === true) return line.includes("conditions") ? "Failed" : "";
+      return "1";
+    },
+  ],
+  ["logs job/last-list", ({ faults }) => faults.saved ?? `saved deletions ${LIST}`],
+  ["logs job/restore-choose", ({ faults }) => faults.chosen ?? `set ${SET}\ndeletions ${LIST}`],
+  ["wait ", ({ faults, line }) => (line.includes(`pvc/${faults.pending ?? "-"}`) ? false : undefined)],
+  ["get cluster.postgresql", ({ name }) => `${name}-1`],
+  ["exec deployment/api ", ({ faults }) => (faults.closed === true ? false : undefined)],
+  ["exec ", psql],
+  [
+    "get pvc ",
+    ({ c, faults, name, line }) => {
+      const volume = c.claims[name];
+      if (volume === undefined) return line.includes("--ignore-not-found") ? "" : false;
+      if (line.includes("status.phase")) return `${volume} ${name === faults.pending ? "Pending" : "Bound"}`;
+      if (line.includes("volumeName")) return volume;
+      const spec = { accessModes: ["ReadWriteOnce"], storageClassName: "s", resources: {} };
+      return json({ apiVersion: "v1", kind: "PersistentVolumeClaim", metadata: { name }, spec });
+    },
+  ],
+  [
+    "delete pvc ",
+    ({ c, name }) => void (c.claims = Object.fromEntries(Object.entries(c.claims).filter(([each]) => each !== name))),
+  ],
+  [
+    "get pv ",
+    ({ name }) =>
+      json({ metadata: { name }, spec: { accessModes: [], storageClassName: "s", capacity: { storage: "1Gi" } } }),
+  ],
+  ["create -f -", makeAll],
+  [
+    "delete ",
+    ({ c, line, input }) => {
+      if (line.endsWith("-f -") && input.includes("kind: Job"))
+        c.jobs = c.jobs.filter((each) => !each.startsWith("restore-"));
+      return undefined;
+    },
+  ],
+];
+
+function psql({ c, faults, args }: Asked): Answer {
+  const on = c.databases[(args[2] ?? "").replace(/-1$/, "")] ?? [];
+  for (const [at, sql] of args.entries()) {
+    if (args[at - 1] !== "-c" || sql === "postgres") continue;
+    if (sql.includes("FROM pg_database")) return ["postgres", ...on].join("\n");
+    if (sql.includes("__drizzle_migrations")) return faults.before === true ? "0" : "1";
+    if (sql.includes("erasure_pending")) return faults.due ?? "0";
+    if (sql.includes("auth.session")) return "0";
+    const created = /CREATE DATABASE (\w+)/.exec(sql)?.[1];
+    if (created !== undefined) {
+      if (on.includes(created)) return false;
+      on.push(created);
+    }
+    const [, from, to] = /ALTER DATABASE (\w+) RENAME TO (\w+)/.exec(sql) ?? [];
+    if (from !== undefined && to !== undefined) {
+      if (!on.includes(from) || on.includes(to)) return false;
+      on.splice(on.indexOf(from), 1, to);
+    }
   }
-  end();
+  return undefined;
 }
-if (line.startsWith("get pvc ")) {
-  if (!(name in c.claims)) end("", line.includes("--ignore-not-found") ? 0 : 1);
-  end(line.includes("status.phase") ? c.claims[name] + (name === faults.pending ? " Pending" : " Bound") : line.includes("volumeName") ? c.claims[name] : JSON.stringify({ apiVersion: "v1", kind: "PersistentVolumeClaim", metadata: { name }, spec: { accessModes: ["ReadWriteOnce"], storageClassName: "s", resources: {} } }));
-}
-if (line.startsWith("delete pvc ")) { delete c.claims[name]; end(); }
-if (line.startsWith("get pv ")) end(JSON.stringify({ metadata: { name }, spec: { accessModes: [], storageClassName: "s", capacity: { storage: "1Gi" } } }));
-if (line.startsWith("create -f -")) {
-  const text = input();
-  if (text.trimStart().startsWith("{")) {
-    const made = JSON.parse(text);
-    if (made.metadata.name in c.claims) end("", 1);
-    c.claims[made.metadata.name] = made.spec.volumeName ?? "volume-of-" + c.restore.name + "-" + made.metadata.name;
-  } else for (const [, kind, name] of text.matchAll(/kind: (Job|NetworkPolicy)\\nmetadata:\\n {2}name: (\\S+)/g)) {
-    c.calls.push("made " + kind + " " + name);
+
+function makeAll({ c, input }: Asked): Answer {
+  if (input.trimStart().startsWith("{")) {
+    const { metadata, spec } = JSON.parse(input) as { metadata: { name: string }; spec: { volumeName?: string } };
+    if (metadata.name in c.claims) return false;
+    c.claims[metadata.name] = spec.volumeName ?? `volume-of-${c.restore?.["name"] ?? ""}-${metadata.name}`;
+    return undefined;
+  }
+  for (const [, kind = "", name = ""] of input.matchAll(/kind: (Job|NetworkPolicy)\nmetadata:\n {2}name: (\S+)/g)) {
+    c.calls.push(`made ${kind} ${name}`);
     if (kind === "Job") c.jobs.push(name);
   }
-  end();
+  return undefined;
 }
-if (line.startsWith("delete ") && line.endsWith("-f -")) { if (input().includes("kind: Job")) c.jobs = c.jobs.filter((each) => !each.startsWith("restore-")); end(); }
-end();
-`;
+
+let cluster: Cluster;
+let faultsNow: Faults = {};
+/** The exit code and what is printed, for one command and what it was given to read. */
+function answer(given: string[], input: string): [code: string, text: string] {
+  const own = ["--kubeconfig", "--context", "-n"];
+  const args = given.filter((each, at) => !own.includes(each) && !own.includes(given[at - 1] ?? ""));
+  const line = args.join(" ").replace(/\s+/g, " ");
+  if (line.includes("get namespace kube-system")) return ["0", "uid-ours"];
+  cluster.calls.push(line);
+  if (faultsNow.cutAt !== undefined && line.includes(faultsNow.cutAt)) return ["cut", ""];
+  if (faultsNow.unreadable !== undefined && line.includes(faultsNow.unreadable)) return ["away", ""];
+  const [, known] = KNOWN.find(([begins]) => line.startsWith(begins)) ?? [];
+  const said = known?.({ c: cluster, faults: faultsNow, args, line, name: args[2] ?? "", input });
+  return said === false ? ["1", ""] : ["0", said ?? ""];
+}
+const server = Bun.listen<{ heard: string }>({
+  hostname: "127.0.0.1",
+  port: 0,
+  socket: {
+    open: (socket) => void (socket.data = { heard: "" }),
+    data(socket, bytes) {
+      socket.data.heard += bytes.toString("latin1");
+      // How many arguments, each of them, and what it reads: each ends with a NUL.
+      const parts = socket.data.heard.split(NUL);
+      const count = Number(parts[0]);
+      if (parts.length < count + 3) return;
+      const [code, text] = answer(parts.slice(1, count + 1), parts[count + 1] ?? "");
+      socket.end(code + NUL + text + NUL);
+    },
+  },
+});
+afterAll(() => server.stop(true));
 
 const SCHEMA =
   /unset\.sh\/schema: *"?([0-9]+)/.exec(
@@ -129,12 +211,8 @@ const SCHEMA =
 
 const made: string[] = [];
 let repo = "";
-const state = () => JSON.parse(readFileSync(join(repo, "state"), "utf8")) as Cluster;
-const change = (by: (cluster: Cluster) => void) => {
-  const cluster = state();
-  by(cluster);
-  writeFileSync(join(repo, "state"), JSON.stringify(cluster));
-};
+const state = () => structuredClone(cluster);
+const change = (by: (cluster: Cluster) => void) => by(cluster);
 
 beforeEach(() => {
   repo = mkdtempSync(join(tmpdir(), "k3s-restore-"));
@@ -154,7 +232,7 @@ beforeEach(() => {
       `          image: localhost:30500/unset/api@sha256:${"c".repeat(64)}`,
     ].join("\n"),
   );
-  const cluster: Cluster = {
+  cluster = {
     ...{
       restore: null,
       ids: { PG_DATABASE: "unset_7", LEXICONS: "newer" },
@@ -166,20 +244,31 @@ beforeEach(() => {
     databases: { postgres: ["unset_7"], "plc-db": ["plc"], "ozone-db": ["ozone"] },
     claims: Object.fromEntries([...CLAIMS, "data-tap-0"].map((name) => [name, `first-${name}`])),
   };
-  writeFileSync(join(repo, "state"), JSON.stringify(cluster));
 });
 afterAll(() => made.forEach((each) => rmSync(each, { recursive: true, force: true })));
 
 async function restore(args: string[], faults: Faults = {}, env: Record<string, string> = {}) {
+  faultsNow = faults;
   const child = Bun.spawn(["bash", join(repo, K3S, "restore.sh"), ...args], {
     env: {
       ...{ PATH: `${join(repo, "bin")}:${process.env["PATH"]}`, HOME: repo, KUBECONFIG: join(repo, "config") },
-      ...{ FAKE_STATE: join(repo, "state"), FAKE_FAULTS: JSON.stringify(faults), POLL_S: "0", ...env },
+      ...{ FAKE_PORT: String(server.port), POLL_S: "0", ...env },
     },
     ...{ stdin: "ignore", stdout: "pipe", stderr: "pipe" },
   });
   const [out, err] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text()]);
   return { code: await child.exited, out, err };
+}
+/** As `start r1` leaves everything. It runs once for all tests that begin there. */
+let switchedOnce: { cluster: Cluster; jobs: string } | undefined;
+async function switched() {
+  const jobs = () => join(repo, K3S, "local/restore.yaml");
+  if (switchedOnce === undefined) {
+    expect((await restore(["start", "r1"])).code).toBe(0);
+    switchedOnce = { cluster: state(), jobs: readFileSync(jobs(), "utf8") };
+  }
+  cluster = structuredClone(switchedOnce.cluster);
+  writeFileSync(jobs(), switchedOnce.jobs);
 }
 const at = (what: string) => state().calls.findIndex((call) => call.includes(what));
 /** Nothing that members had was touched, and nobody gets in. */
@@ -307,14 +396,14 @@ describe("a restore", () => {
   });
 
   test("has the lexicons published again, as the restored PDS may have older ones", async () => {
-    await restore(["start", "r1"]);
+    await switched();
     expect(state().ids["LEXICONS"] ?? null).toBeNull();
   });
 
   test.each(["start r1", "start-lost r1", "back", "open"])(
     "reads nothing before it has the lock (%s)",
     async (command) => {
-      await restore(["start", "r0"]);
+      await switched();
       change((cluster) => {
         cluster.lock = true;
         cluster.calls = [];
@@ -326,7 +415,7 @@ describe("a restore", () => {
   );
 
   test("goes back only by a clear answer, and says so only then", async () => {
-    await restore(["start", "r1"]);
+    await switched();
     const { code, out } = await restore(["back"], { unreadable: "FROM pg_database" });
     expect(code).not.toBe(0);
     expect(out).not.toContain("as it was before");
@@ -340,7 +429,7 @@ describe("a restore", () => {
   test.each(["delete pvc data-rustfs-0 --wait", "RENAME TO plc_r1", "RENAME TO ozone", "patch configmap ids"])(
     "cut off on the way back (%s), goes on where it was",
     async (cutAt) => {
-      expect((await restore(["start", "r1"])).code).toBe(0);
+      await switched();
       expect((await restore(["back"], { cutAt })).code).not.toBe(0);
       expect(state().restore).toMatchObject({ step: "going-back" });
       change((cluster) => (cluster.lock = false));
@@ -352,7 +441,7 @@ describe("a restore", () => {
   );
 
   test("goes back to exactly what was there", async () => {
-    await restore(["start", "r1"]);
+    await switched();
     const { code, err } = await restore(["back"]);
     expect(err).toBe("");
     expect(code).toBe(0);
@@ -364,7 +453,7 @@ describe("a restore", () => {
 
 describe("the schema of what was restored", () => {
   test("is kept under its new name as it is used, so deploy.sh refuses a release from before it", async () => {
-    await restore(["start", "r1"]);
+    await switched();
     expect(state().ids).toMatchObject({ PG_DATABASE: "unset_r1", "SCHEMA.unset_r1": SCHEMA });
     expect(state().calls.filter((call) => call.startsWith("patch configmap ids"))).toHaveLength(1);
   });
@@ -394,7 +483,7 @@ describe("the edge", () => {
   test.each(["patch configmap restore", "phase=open", "delete configmap restore"])(
     "once it opens can only be opened, wherever that was cut off (%s)",
     async (cutAt) => {
-      await restore(["start", "r1"]);
+      await switched();
       change((cluster) => (cluster.calls = []));
       // The first patch notes from where, the second that it opens.
       expect(
@@ -422,7 +511,7 @@ describe("the edge", () => {
   );
 
   test("stays closed while the API's keys do not open what came back, unless a person said so", async () => {
-    await restore(["start", "r1"]);
+    await switched();
     const { code, err } = await restore(["open"], { closed: true });
     expect(code).not.toBe(0);
     expect(err).toContain("do not open everything");
@@ -438,7 +527,7 @@ describe("the edge", () => {
     ["there is a sign", { failing: ["restore-look"] }, "Something needs somebody"],
     ["a service does not run", { unreadable: "rollout status statefulset/pds" }, "does not run"],
   ] as [string, Faults, string][])("stays closed while %s", async (_, faults, said) => {
-    await restore(["start", "r1"]);
+    await switched();
     const { code, err } = await restore(["open"], faults);
     expect(code).not.toBe(0);
     expect(err).toContain(said);
@@ -446,7 +535,7 @@ describe("the edge", () => {
   });
 
   test("opens last, and what was replaced is named", async () => {
-    await restore(["start", "r1"]);
+    await switched();
     const { code, out } = await restore(["open"]);
     expect(code).toBe(0);
     expect(state()).toMatchObject({ publicRule: true, restore: null, lock: false });

@@ -137,8 +137,8 @@ afterAll(async () => {
 /** A browser of the member's that signed in `agoS` seconds ago: its session's token. */
 async function signIn(agoS = 0): Promise<string> {
   const token = randomUUID();
-  await admin(`INSERT INTO auth."session" ("createdAt", "expiresAt", token, "updatedAt", "userId", did)
-    VALUES (now() - interval '${agoS} seconds', now() + interval '1 day', '${token}', now(), '${userId}', '${DID}')`);
+  await admin(`INSERT INTO auth."session" ("createdAt", "expiresAt", token, "updatedAt", "userId", did, arrived)
+    VALUES (now() - interval '${agoS} seconds', now() + interval '1 day', '${token}', now(), '${userId}', '${DID}', true)`);
   return token;
 }
 async function ask<Body = { code?: string }>(browser: string, method: string, path: string, body?: unknown) {
