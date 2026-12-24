@@ -77,7 +77,7 @@ export type TestPostgres = {
   readonly stop: () => Promise<void>;
 };
 
-const RUNTIME_ROLES = ["backend", "backend_auth", "door", "indexer", "plugin_operator"] as const;
+const RUNTIME_ROLES = ["backend", "backend_auth", "door", "indexer", "plugin_operator", "deletion_reader"] as const;
 export type RuntimeRole = (typeof RUNTIME_ROLES)[number];
 
 /** Connects as the superuser, creates `migrator` when missing, and tracks the databases it makes. */

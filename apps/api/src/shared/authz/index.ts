@@ -59,6 +59,13 @@ export type AuthzFacts = {
    * write. Throws when it did not come to hold: something newer does, or it could not be told. Read the page again.
    */
   recordProfileVisibility(did: Did, visibility: ProfileVisibility, readAt: ReadAt): Promise<void>;
+  /** The latest revision anything here is known to be of in the member's public repo; null when nothing is. */
+  newestRevision(did: Did): Promise<string | null>;
+  /**
+   * Holds the profile to `visibility` when that is for no more people than the recorded level, and answers whether it
+   * was. For a page from an older state of the repo: it can take away and never opens. The level keeps its time.
+   */
+  narrowProfileVisibility(did: Did, visibility: ProfileVisibility): Promise<boolean>;
   /** Drops the level of a member who is erased; repeating is harmless. */
   forgetMember(did: Did): Promise<void>;
 };

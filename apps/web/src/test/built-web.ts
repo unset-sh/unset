@@ -136,7 +136,8 @@ export async function spawnWeb(settings: Record<string, string | undefined> = {}
   const log = { text: "" };
   for (const stream of [child.stdout, child.stderr])
     stream.on("data", (chunk: Buffer) => (log.text += chunk.toString("utf8")));
-  const exited = new Promise<number | null>((done) => child.once("exit", done));
+  // `close`, not `exit`: only then is all it wrote read (nodejs.org/api/child_process.html, event "close").
+  const exited = new Promise<number | null>((done) => child.once("close", done));
   return {
     port,
     log,

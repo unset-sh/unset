@@ -105,7 +105,6 @@ known() {
   else report "WRONG   $namespace: only in the files or only in the cluster: $difference"; fi
 }
 app_rules=(app/network.yaml)
-if [[ -n $(kubectl -n unset get deployment/openfga --ignore-not-found -o name) ]]; then app_rules+=(openfga-leaving.yaml); fi
 if [[ -n $public ]]; then app_rules+=(public-egress.yaml); fi
 if [[ -n $(kubectl -n unset get secret mail-relay --ignore-not-found -o name) ]]; then app_rules+=(mail/network.yaml); fi
 known unset "${app_rules[@]}"

@@ -41,6 +41,7 @@ export const ERROR_CODES = {
   /** The browser started another sign-in after this one, which only that one can finish. */
   "login.replaced": { status: 403, public: true },
   "login.session_ended": { status: 401, public: true },
+  "login.unfinished": { status: 401, public: true },
   /** Signed in here, but the member's own server ended unset's access (routes/login/reconnect). */
   "login.reconnect": { status: 401, public: true },
   "logout.failed": { status: 503, public: true },
@@ -72,8 +73,10 @@ export const ERROR_CODES = {
   "picture.too_many": { status: 429, public: true },
   "picture.new_member_limit": { status: 429, public: true },
   "picture.busy": { status: 503, public: true },
-  /** Web holds as many pictures as it takes at once (images/limits.ts MAX_IN_FLIGHT), none of them this member's. */
+  /** Web holds as many pictures as it takes at once (images/limits.ts MAX_IN_FLIGHT), and none made room in time. */
   "picture.crowded": { status: 503, public: true },
+  /** The picture came too slowly while someone waited for its place (images/upload-places.ts). */
+  "picture.too_slow": { status: 503, public: true },
   "picture.unavailable": { status: 503, public: true },
   // The member's pictures page (/me/pictures).
   "pictures.unavailable": { status: 503, public: true },
@@ -100,6 +103,7 @@ export const ERROR_CODES = {
   "graph.requests_closed": { status: 403, public: true },
   "graph.new_member_limit": { status: 429, public: true },
   "graph.chosen_full": { status: 409, public: true },
+  "graph.already_friends": { status: 409, public: true },
   "graph.unavailable": { status: 503, public: true },
   // Bookmarks: pages, communities and cards a member saved.
   "bookmarks.full": { status: 409, public: true },

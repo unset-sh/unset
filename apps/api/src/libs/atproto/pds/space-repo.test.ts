@@ -1,5 +1,6 @@
 // The private-space CardRepo over a fake PDS that answers com.atproto.space.* as the PDS does: the space is made on the
 // first write, a stale rev is a conflict, and a card that is not there is not_found.
+import { spaceAnswer } from "../test-space-rules.ts";
 import { describe, expect, test } from "bun:test";
 import type { Agent } from "@atproto/api";
 import { recordCid } from "@unset-sh/lexicons";
@@ -20,6 +21,8 @@ import {
   UNSET_RECORD_COLLECTIONS,
 } from "./space-repo.ts";
 import type { CardRepo } from "../../../shared/documents/card-repo.ts";
+import { SpaceRulesError } from "./pds-errors.ts";
+import { type DocumentWrite, documentCommit } from "../../../shared/documents/page-commit.ts";
 import { applyWrites, context } from "./space-client.ts";
 import { createPdsCall, type PdsResult } from "./pds-call.ts";
 import { memberClient } from "./repo-client.ts";
@@ -44,11 +47,15 @@ function pds() {
     arrives: undefined as (() => Promise<void>) | undefined,
     /** Whether the sign-in is older than the fence. */
     beforeFence: false,
-    /** Whether the answer to a batch that landed gets back. */
-    answers: true,
+    /** Whether the answer to a batch that landed gets back; a status is what comes in its place. */
+    answers: true as true | number,
+    /** The status a batch is refused with before it is written. */
+    refuses: undefined as number | undefined,
     /** What it says in place of its usual answer to a method, for each page asked of it. */
     says: new Map<string, (cursor: string | null) => unknown>(),
     puts: 0,
+    /** Whether another app let everyone read the space. */
+    open: false,
   };
   const json = (body: unknown, status = 200) => Response.json(body, { status });
   const fetchHandler = async (path: string, init: RequestInit) => {
@@ -67,6 +74,10 @@ function pds() {
         if (url.searchParams.get("spaceType") !== "sh.unset.space.private" || url.searchParams.get("spaceDid") !== DID)
           return json({ error: "ScopeMissingError", message: "Missing required scope" }, 403);
         return json({ spaces: state.space === null ? [] : [{ space: state.space }] });
+      case "com.atproto.space.getSpace":
+        return state.open
+          ? json({ space: SPACE, policy: { $type: "com.atproto.memberspace.policy", publicRead: true } })
+          : spaceAnswer(url.searchParams.get("space"));
       case "com.atproto.space.createSpace":
         state.created += 1;
         state.space = SPACE;
@@ -89,6 +100,7 @@ function pds() {
       }
       case "com.atproto.space.applyWrites": {
         await state.arrives?.();
+        if (state.refuses !== undefined) return json({ error: "Refused" }, state.refuses);
         // All or nothing, by what is there on arrival (@atproto/pds 0.6.0, actor-store/space).
         const writes = body.writes as { $type: string; collection: string; rkey: string; value?: unknown }[];
         if (state.beforeFence && writes.some((write) => write.collection === "sh.unset.fence"))
@@ -112,7 +124,7 @@ function pds() {
         }
         state.records = next;
         state.rev += 1;
-        return state.answers ? json({ results }) : json({ error: "InternalServerError" }, 503);
+        return state.answers === true ? json({ results }) : json({ error: "Unanswered" }, state.answers);
       }
       default:
         return json({ error: "MethodNotImplemented" }, 501);
@@ -123,8 +135,10 @@ function pds() {
     try {
       return { kind: "ok", value: await op(agent, memberClient(agent, DID)) };
     } catch (error) {
+      if (error instanceof SpaceRulesError) return { kind: "rejected", xrpcError: error.name, status: 403 };
       const { status, error: xrpcError } = error as { status: number; error: string };
       if (xrpcError === "ScopeMissingError") return { kind: "scope_missing" };
+      if (status === 429) return { kind: "transient", code: "pds_rate_limited" };
       return status === 400 ? { kind: "rejected", xrpcError, status } : { kind: "transient", code: "pds_unavailable" };
     }
   }) as PdsCall;
@@ -387,13 +401,25 @@ describe("a batch to the private space that arrives after another one", () => {
 
 test("a batch whose answer is lost is saved when it landed, and unconfirmed when nothing shows that it did", async () => {
   const { state, repo } = pds();
-  state.answers = false;
+  state.answers = 503;
   expect(await create(repo, await headOf(repo))).toEqual({
     ok: true,
     records: [{ rkey: KEY, cid: await recordCid(card) }],
   });
   state.arrives = () => Promise.reject(Object.assign(new Error("timed out"), { status: 503 }));
   expect(await update(repo, await headOf(repo), "newer")).toEqual({ ok: false, failure: "unconfirmed" });
+  expect(await repo.loadCard(DID, KEY)).toMatchObject({ value: card });
+});
+
+test("a batch answered with a 429 is saved when it landed all the same, and otherwise not", async () => {
+  const { state, repo } = pds();
+  state.answers = 429;
+  expect(await create(repo, await headOf(repo))).toEqual({
+    ok: true,
+    records: [{ rkey: KEY, cid: await recordCid(card) }],
+  });
+  state.refuses = 429;
+  expect(await update(repo, await headOf(repo), "newer")).toEqual({ ok: false, failure: "pds_unreachable" });
   expect(await repo.loadCard(DID, KEY)).toMatchObject({ value: card });
 });
 
@@ -570,6 +596,8 @@ describe("a member's chat key copy in their private space", () => {
         }
         case "com.atproto.space.listSpaces":
           return json({ spaces: state.space === null ? [] : [{ space: state.space }] });
+        case "com.atproto.space.getSpace":
+          return spaceAnswer(url.searchParams.get("space"));
         case "com.atproto.space.createSpace":
           if (state.refuseSpace) return json({ error: "InvalidRequest", message: "space-write-day" }, 400);
           state.space = SPACE;
@@ -703,6 +731,7 @@ describe("a member's chat key copy in their private space", () => {
     expect(await copies.save(DID, next, 2, NOW)).toBe(false);
     expect(state.requests).toEqual([
       "com.atproto.space.listSpaces",
+      "com.atproto.space.getSpace",
       "com.atproto.repo.uploadBlob",
       "com.atproto.space.putRecord",
     ]);
@@ -928,6 +957,7 @@ describe("friendship protocol provisioning", () => {
         }
         if (url.pathname.endsWith("listSpaces"))
           return Response.json({ spaces: [{ space: `at:space/${DID}/${url.searchParams.get("spaceType")}/self` }] });
+        if (url.pathname.endsWith("getSpace")) return spaceAnswer(url.searchParams.get("space"));
         const cursor = url.searchParams.get("cursor") ?? "";
         queries.push(cursor);
         return Response.json({
@@ -1024,6 +1054,7 @@ test.each(["add", "remove"] as const)(
         const url = new URL(path, "https://pds.example");
         if (url.pathname.endsWith("listSpaces"))
           return Response.json({ spaces: [{ space: `at:space/${DID}/sh.unset.space.followers/self` }] });
+        if (url.pathname.endsWith("getSpace")) return spaceAnswer(url.searchParams.get("space"));
         const status = statuses.shift() ?? 200;
         return Response.json(status === 200 ? {} : { error: "UpstreamTimeout" }, { status });
       };
@@ -1188,5 +1219,103 @@ describe("several of a member's private records at once", () => {
       throw new Error("no answer");
     });
     expect((await own.getAll(DID, [[BLOCK, "a"]])).ok).toBe(false);
+  });
+});
+
+describe("in a private space another app opened", () => {
+  const [ONE, TWO, THREE] = ["3jzfcijpj2z2a", "3jzfcijpj2z2b", "3jzfcijpj2z2c"] as const;
+  const CARD = "sh.unset.card";
+  const PAGE = "sh.unset.actor.page";
+  const entry = (rkey: string, x = 0) => ({
+    uri: `at://${DID}/${CARD}/${rkey}`,
+    layout: { x, y: 0, w: 1, h: 1 },
+  });
+  const page = {
+    $type: PAGE,
+    visibility: "only-me",
+    title: "Mine",
+    cards: [entry(ONE), entry(TWO, 1), entry(THREE, 2)],
+    createdAt: "2026-12-01T00:00:00.000Z",
+  };
+  const text = (words: string) => ({ $type: CARD, content: { $type: "sh.unset.md.defs#document", text: words } });
+
+  async function opened(stored: unknown = page) {
+    const fake = pds();
+    fake.state.space = SPACE;
+    fake.state.rev = 1;
+    fake.state.records = new Map<string, unknown>([
+      [`${PAGE}/self`, stored],
+      ...[ONE, TWO, THREE].map((rkey) => [`${CARD}/${rkey}`, text(rkey)] as const),
+    ]);
+    fake.state.open = true;
+    const repo = createSpaceCardRepo(fake.pdsCall);
+    const save = async (writes: readonly DocumentWrite[]) => {
+      const head = await repo.latestCommit(DID);
+      if (!head.ok) throw new Error(head.failure);
+      return repo.applyWrites(DID, writes, head.cid);
+    };
+    const cards = () => [...fake.state.records.keys()].filter((key) => key.startsWith(CARD));
+    return { ...fake, save, cards };
+  }
+  /** What the editor's save of these deletes writes. */
+  const deleting = (rkeys: readonly string[], stored: unknown = page): readonly DocumentWrite[] => {
+    const cards = rkeys.map((rkey) => ({ op: "delete", rkey }) as const);
+    const commit = documentCommit({ did: DID, existingPage: stored, cards, places: [], now: page.createdAt });
+    if (!commit.ok) throw new Error(commit.code);
+    return commit.writes;
+  };
+
+  test("a card is deleted, and its entry on the page with it", async () => {
+    const { save, state, cards } = await opened();
+    expect((await save(deleting([TWO]))).ok).toBe(true);
+    expect(cards()).toEqual([`${CARD}/${ONE}`, `${CARD}/${THREE}`]);
+    expect(state.records.get(`${PAGE}/self`)).toEqual({ ...page, cards: [entry(ONE), entry(THREE, 2)] });
+  });
+
+  test("every card is deleted at once, also from a page with no date", async () => {
+    const { createdAt: _date, ...undated } = page;
+    for (const stored of [page, undated]) {
+      const { save, cards } = await opened(stored);
+      expect((await save(deleting([ONE, TWO, THREE], stored))).ok).toBe(true);
+      expect(cards()).toEqual([]);
+    }
+  });
+
+  const gone: DocumentWrite = { op: "delete", collection: CARD, rkey: ONE };
+  const left = [entry(TWO, 1), entry(THREE, 2)];
+  const pageOf = (change: object): DocumentWrite => ({
+    op: "update",
+    collection: PAGE,
+    rkey: "self",
+    record: { ...page, cards: left, ...change },
+  });
+  test.each<[string, readonly DocumentWrite[]]>([
+    ["moves another card", [gone, pageOf({ cards: [entry(TWO, 3), entry(THREE, 2)] })]],
+    ["changes the order", [gone, pageOf({ cards: left.toReversed() })]],
+    ["names a card twice", [gone, pageOf({ cards: [...left, entry(THREE, 2)] })]],
+    ["names another card", [gone, pageOf({ cards: [...left, entry("3jzfcijpj2z2d")] })]],
+    ["changes the page's title", [gone, pageOf({ title: "New" })]],
+    ["changes the page's date", [gone, pageOf({ createdAt: "2026-12-02T00:00:00.000Z" })]],
+    ["adds a field to the page", [gone, pageOf({ style: { accent: "blue" } })]],
+    [
+      "changes another card's text",
+      [gone, pageOf({}), { op: "update", collection: CARD, rkey: TWO, record: text("x") }],
+    ],
+    ["adds a card", [gone, pageOf({}), { op: "create", collection: CARD, rkey: "3jzfcijpj2z2d", record: text("x") }]],
+    ["only changes a card's text", [{ op: "update", collection: CARD, rkey: TWO, record: text("x") }]],
+  ])("a save that %s is not written", async (_what, writes) => {
+    const { save, state } = await opened();
+    const before = new Map(state.records);
+    expect(await save(writes)).toEqual({ ok: false, failure: "failed" });
+    expect(state.records).toEqual(before);
+  });
+
+  test("a delete built on a page that has changed since is a conflict", async () => {
+    const { save, state } = await opened();
+    const repoReads = state.records;
+    state.arrives = () => Promise.reject(new Error("nothing may be sent"));
+    state.says.set("getLatestCommit", () => ({ commit: { rev: revision((state.rev += 1)) } }));
+    expect(await save(deleting([ONE]))).toEqual({ ok: false, failure: "conflict" });
+    expect(state.records).toBe(repoReads);
   });
 });

@@ -61,6 +61,14 @@ const isEmailStatus = (value: unknown): value is EmailStatus => EMAIL_STATUSES.h
 
 export function createSession(client: BackendClient) {
   const { api, as } = client;
+  /**
+   * `as`, for a call that can be the first with a session: it says which browser the session came from, by its nonce, or
+   * that this has none (the API's `BROWSER_NONCE_HEADER`). Every other call comes after the gate's `memberOf`.
+   */
+  const fromBrowser = (token: string, nonce: string | null, deadline: AbortSignal) => {
+    const { headers, fetch } = as(token, deadline);
+    return { headers: { ...headers, "browser-nonce": nonce ?? "none" }, fetch };
+  };
   return {
     /** The authoritative public OAuth registration document, already JSON; no browser credentials are sent. */
     oauthClientMetadata: (deadline: AbortSignal) =>
@@ -83,17 +91,13 @@ export function createSession(client: BackendClient) {
 
     /** The DID of a live session, when it ends unless used again, whether the member's email is confirmed, and the
      * legal versions they last agreed to (null: never), or null for none. Throws an AppError when backend cannot answer.
-     * With `use` false the question is no use of the session, whose end stays (the API's `SESSION_USE`). `nonce`: the
-     * one this browser sent with it, for the session's first use (the API's `BROWSER_NONCE_HEADER`). */
-    memberOf: (token: string, deadline: AbortSignal, use = true, nonce: string | null = null) =>
+     * With `use` false the question is no use of the session, whose end stays (the API's `SESSION_USE`). `nonce`: this
+     * browser's, null when it has none; `unfinished` when the session is new and was made for another. */
+    memberOf: (token: string, nonce: string | null, deadline: AbortSignal, use = true) =>
       call(async () => {
-        const { headers, fetch } = as(token, deadline);
+        const { headers, fetch } = fromBrowser(token, nonce, deadline);
         const result = await api.me.session.get({
-          headers: {
-            ...headers,
-            ...(use ? {} : { "session-use": "none" }),
-            ...(nonce === null ? {} : { "browser-nonce": nonce }),
-          },
+          headers: { ...headers, ...(use ? {} : { "session-use": "none" }) },
           fetch,
         });
         if (!result.error) {
@@ -101,7 +105,8 @@ export function createSession(client: BackendClient) {
           if (!futureExpiry(expiresAt) || !isEmailStatus(email)) throw new AppError("service.unavailable");
           return { did, expiresAt, email, legal };
         }
-        if (result.error.status === 401) return null;
+        if (result.error.status === 401)
+          return new Headers(result.headers).get("sign-in") === "unfinished" ? "unfinished" : null;
         throw new AppError("service.unavailable");
       }),
 
@@ -165,7 +170,7 @@ export function createSession(client: BackendClient) {
             fetch: { signal: deadline },
             headers: {
               ...(userAgent ? { "user-agent": userAgent } : {}),
-              ...(held !== null && isSessionToken(held) ? { authorization: `Bearer ${held}` } : {}),
+              ...(held !== null && isSessionToken(held) ? fromBrowser(held, nonce, deadline).headers : {}),
             },
           },
         );
@@ -183,15 +188,15 @@ export function createSession(client: BackendClient) {
       call(async () => {
         const result = await api.auth["sign-in"].atproto.end.post(
           { nonce },
-          held === undefined ? { fetch: { signal: deadline } } : as(held, deadline),
+          held === undefined ? { fetch: { signal: deadline } } : fromBrowser(held, nonce, deadline),
         );
         if (result.error) throw new AppError("service.unavailable");
       }),
 
     /** Ends this session only; `ended` when there was none to end. */
-    signOut: (token: string, deadline: AbortSignal) =>
+    signOut: (token: string, nonce: string | null, deadline: AbortSignal) =>
       call(async () => {
-        const result = await api.auth["sign-out"].post(undefined, as(token, deadline));
+        const result = await api.auth["sign-out"].post(undefined, fromBrowser(token, nonce, deadline));
         if (!result.error) return "ok";
         if (result.error.status === 401) return "ended";
         // Only the API's own 503 says the session is still there; Eden's 503 for a lost answer has no code, and nobody knows.

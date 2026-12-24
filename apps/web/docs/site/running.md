@@ -156,8 +156,6 @@ Look again when adapter-bun exports a handler or a hook that runs for every resp
   The API stops waiting for a signed-in reader's extra cards on a public page 15 seconds after the request began, also
   when the page changed and is read again, and answers with what a visitor sees. The 15 seconds do not limit the reads a
   visitor waits for too. With every optional read silent the page takes about 23 seconds, so those have about 7.
-- The renewed session cookie, once, on whatever the answer is: a page, a redirect, an error or a refusal. Only a
-  refusal after the route began, as at the deadline, leaves it out: the route may have ended or replaced the session.
 - One log line per response the hook handles, one per response `server.ts` answers itself (a host refusal as
   `/unrouted`, an agent's call by its path), and one for a refusal SvelteKit sends before the hook (its Origin check's
   403, as `/unrouted`). It names the route template, the method, the status, the time until the response's headers
@@ -350,21 +348,30 @@ pull request.
 
 ## Signing in
 
-Web holds no grant and no account data. It keeps three cookies, all `__Host-`, `Secure` and `HttpOnly`:
+Web holds no grant and no account data. Every cookie it sets is `__Host-`, `Secure` and `HttpOnly`
+(`src/lib/server/sign-in/cookies.ts` lists them all). These three carry a sign-in:
 
 - `__Host-sid`: the signed session token backend issued, sent to backend as a bearer header on every call for the member.
-- `__Host-oauth_nonce`: for an hour from the last visit to the form, the random value backend checks at the callback. A
+- `__Host-oauth_nonce`: for a day, the random value backend checks at the callback. The form gives it to a browser that
+  has none, and no answer sets it again: one that came late could bring back a nonce that another had replaced. A
   callback another browser started, or one in a browser without this value, is refused and ends that sign-in: the
   address it came with finishes nothing anywhere. The page says so and offers the form.
 - `__Host-login_target`: for two minutes, where `/login/continue` sends the browser next. It is `SameSite=Strict`,
   so only our own sign-in form leads there.
 
-The callback clears neither of the last two. When its answer lands, the browser may hold those of a sign-in started since,
+Four more help it along: `__Host-login_attempt` for the [limit on tries](#what-every-request-gets), and for ten minutes each
+`__Host-login_next`, the page to come back to, `__Host-agent_request`, an agent's request, and `__Host-chat_return`, the
+chat hop.
+
+The callback clears neither the nonce nor the target. When its answer lands, the browser may hold those of a sign-in started since,
 in another tab, and an old, repeated or broken callback must not cancel that one. They expire by themselves, and backend
 takes each sign-in once.
 
-Two sign-ins whose callbacks are both under way can finish in either order, and the browser keeps the session of the one
-that answers last.
+Two sign-ins whose callbacks are both under way can finish in either order. Backend takes a new session only from the
+browser it was made for: the first call with a session says which nonce the browser has, or `none`
+(`src/lib/server/backend/session.ts` `fromBrowser`). That is the gate's question before a page, and the callback and
+`/logout`, which have no gate; `src/posts.test.ts` sends a new session to every route and checks it. Where the nonce is
+another by then, the page goes to `/login`, which says that the sign-in did not finish in this browser.
 
 `/login` takes a handle and sends the browser to that account's server, which sends it back to `/auth/callback`. Its "Create an account" posts to `/login/create`, which sends the browser to the API's sign-up server (`SIGN_UP_SERVER`, prompt=create) instead, back through the same callback. Sign-up is closed unless the API has that setting: the button is still shown, and pressing it answers "Creating an account here isn't open yet."
 A member whose sign-in predates a permission unset now asks for gets "Sign in again", a form posting to `/login/again`, taken only from that member's own window: it starts the authorization for the member's own DID, keeps this browser's session until the new sign-in is there, and brings them back to the page they were on (`next`).
@@ -377,8 +384,14 @@ only, and the account's other browsers stay signed in.
 The gate asks backend whose a session is, then reuses that answer for page reads by the same token for up to
 `SESSION_FRESH_MS` (10 seconds), so a sign-out in another browser reaches an open tab within that time. A form post
 always asks backend, and the next page read asks again, so signing out, agreeing to the terms or confirming an email
-takes effect at once. `__Host-sid` is sent again when backend moves the session's end, which it does at most once
-a day, with each form post, and with the first page after web has started or let go of what it kept of that session.
+takes effect at once.
+
+`__Host-sid` is set once, by the callback, for 400 days: the longest browsers are to keep a cookie
+([draft-ietf-httpbis-rfc6265bis-20 §5.5](https://datatracker.ietf.org/doc/html/draft-ietf-httpbis-rfc6265bis-20#section-5.5)).
+Backend alone ends the session, six to seven days after its last use: a request that uses it moves the end to seven days
+from then, once a day. A reconnect answers the session the browser has, so it sets no cookie either. No
+page sets the cookie again: its answer could arrive after another tab has signed in, and put the earlier session over that
+one's. So somebody who never stops using unset signs in anew after 400 days.
 
 A session that is over leaves its cookie, which signs nobody in, until the next sign-in replaces it or it expires. An
 answer to say so may arrive after another tab has signed in, and would remove that tab's cookie. Signing out and deleting
@@ -386,12 +399,8 @@ the account remove it, with the nonce and all that waited for a sign-in to finis
 an agent's request, the chat hop). So does a refusal by a call the page makes when the session ends between the gate and
 that call.
 
-A limit: an answer that sends it again and arrives late, after another tab has signed in anew, puts the earlier session
-back. The browser is then signed out when that session has ended, as it does at a new sign-in (`completeSignIn`), and
-signs in again. Only when ending it failed does the browser go on with it, as the member it was for. Leaving the cookie
-out while the end stays would make this rarer, not close it: the browser needs the new end once a day.
-
-One browser has one session, so signing in as another account in one tab changes who every open tab sends its forms as.
+One browser has one session. While it is signed in, a sign-in as another account is refused (`login.other_account`): the
+member signs out first. A tab left open from before then sends its forms as whoever signed in after.
 Every post therefore names the member its page was drawn for (`src/lib/shell/opened-for.ts` `asOpened`). The gate
 compares the two before it counts the request, applies the setup gates or reads the body, and answers a mismatch or a
 missing name with 409 `account.changed`: nothing is sent to backend, and an editor keeps its words. The few posts taken

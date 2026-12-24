@@ -160,6 +160,25 @@ class UncertainWriteError extends Error {
   override readonly name = "UncertainWriteError";
 }
 
+/**
+ * A space of the member's has other rules than unset keeps it under (space-client.ts). Thrown before anything is written
+ * there, and caught by the call it is in (pds-call.ts), which has it put right.
+ */
+export class SpaceRulesError extends Error {
+  override readonly name = "SpaceRulesError";
+  readonly spaceType: string;
+  /** Whether others than unset lets in could read it, or who is on its list. */
+  readonly open: boolean;
+  /** Gives it unset's rules; whether it then says it has them. False when the grant does not cover that. */
+  readonly correct: () => Promise<boolean>;
+  constructor(found: Pick<SpaceRulesError, "spaceType" | "open" | "correct">) {
+    super("The space has other rules than unset gave it");
+    this.spaceType = found.spaceType;
+    this.open = found.open;
+    this.correct = found.correct;
+  }
+}
+
 /** Whether the official client's call got one of the refusals after which nothing was written. */
 export const wroteNothing = (error: unknown): boolean => WROTE_NOTHING.some((refusal) => isRefusal(error, refusal));
 
@@ -174,6 +193,7 @@ export function writeFailure(error: unknown): unknown {
 
 /** How one XRPC attempt failed. */
 export function opFailure(error: unknown): OpFailure {
+  if (error instanceof SpaceRulesError) return { kind: "rejected", xrpcError: error.name, status: 403 };
   const status = statusOf(error);
   if (status === 401) return { kind: "unauthorized" };
   if (status === 429) return { kind: "rate_limited" };

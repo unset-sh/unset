@@ -98,10 +98,13 @@ export type SessionSummary = {
 export const SESSION_USE = "session-use";
 
 /**
- * The request header with the browser's sign-in nonce, which web sends with a question about the session. Only a
- * session's first use looks at it, so that one browser has one account (libs/auth/sign-in-attempts.ts).
+ * The request header with the browser's sign-in nonce, or `NO_BROWSER_NONCE`, which web sends with each call that can be
+ * the first with a session. Only that first use looks at it, so that a session works in the browser it was made for
+ * alone (libs/auth/sign-in-attempts.ts). A first use without the header is no session.
  */
 export const BROWSER_NONCE_HEADER = "browser-nonce";
+/** What the header says for a browser that has no nonce. */
+export const NO_BROWSER_NONCE = "none";
 
 export type SessionsPort = {
   /**

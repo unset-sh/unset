@@ -307,6 +307,7 @@ async function runGraphJob({ pool, identity, pdsCall }: SignedIn) {
       hold: (_who, work) => work(() => Promise.resolve(true)),
       memberUser: () => Promise.resolve(null),
       pdsOf: (who) => identity.pdsOf(who),
+      checkSpaces: async () => true,
     },
     atOnce,
   );

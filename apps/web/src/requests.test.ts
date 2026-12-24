@@ -1,4 +1,4 @@
-// What every request to the built server keeps, whatever kind of answer it gets: the renewed session cookie, the
+// What every request to the built server keeps, whatever kind of answer it gets: the session cookie left as it is, the
 // security headers, redirects to our own paths, one member's data only, deadlines, and other protocols' exact bytes.
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -88,7 +88,7 @@ async function until(ready: () => boolean, what: string): Promise<void> {
   }
 }
 
-describe("the renewed session cookie", () => {
+describe("the session cookie", () => {
   const image = `/images/${didOf("anna")}/3lbxyz2kl5c2a/bafkreictnq2rvyk6l5pd3q33zro6vcvwihtq7qcddieiuhlijlxs5pz6lm`;
   async function* parts() {
     yield Buffer.from("RIFF");
@@ -109,7 +109,8 @@ describe("the renewed session cookie", () => {
       (token) => form(token, "theme=dark"),
     ],
   ];
-  test.each(kinds)("reaches the browser once with %s", async (_kind, status, path, options) => {
+  // Such an answer may arrive after another tab has signed in, and would put this session over that one's.
+  test.each(kinds)("is never set again by %s", async (_kind, status, path, options) => {
     special = (call) =>
       call.path.includes("/images/")
         ? { headers: { "content-type": "application/octet-stream" }, body: parts() }
@@ -118,25 +119,9 @@ describe("the renewed session cookie", () => {
     const to = path.endsWith("?") ? `${path}member=${didOf("anna")}` : path;
     const answer = await web.call(to, options?.(token) ?? { headers: cookieOf(token) });
     expect(answer.status).toBe(status);
-    const [cookie, ...more] = sessionCookies(answer);
-    expect(more).toEqual([]);
-    expect(cookie?.split("; ").toSorted()).toEqual(
-      [
-        `__Host-sid=${token}`,
-        "Path=/",
-        "Secure",
-        "HttpOnly",
-        "SameSite=Lax",
-        `Expires=${new Date(EXPIRES).toUTCString()}`,
-      ].toSorted(),
-    );
-    expect(answer.headers["cache-control"]).toBe("private, no-store");
-  });
-
-  test("is sent again only when the session's end moves", async () => {
-    const headers = cookieOf(tokenOf("anna"));
-    expect(sessionCookies(await web.call("/home", { headers }))).toHaveLength(1);
-    expect(sessionCookies(await web.call("/home", { headers }))).toEqual([]);
+    expect(asked("/me/session")).toHaveLength(1);
+    expect(sessionCookies(answer)).toEqual([]);
+    expect(answer.headers["cache-control"]).toContain("no-store");
   });
 
   // The answer may come after another tab has signed in: no answer can remove only the cookie the request was sent with.
@@ -151,6 +136,30 @@ describe("the renewed session cookie", () => {
       expect(answer.headers.location).toBe("/login?error=login.session_ended");
     }
   });
+});
+
+describe("a session made for another browser, or before this one signed out", () => {
+  test.each(["/setup/continue", "/home", "/"])(
+    "%s says that the sign-in did not finish here, and offers one",
+    async (path) => {
+      let over = false;
+      special = (call) => {
+        if (call.path !== "/me/session") return undefined;
+        const answer = problem(401, "no_session");
+        if (over) return answer;
+        over = true;
+        return { ...answer, headers: { ...answer.headers, "sign-in": "unfinished" } };
+      };
+      const headers = { ...cookieOf(tokenOf("anna")), accept: "text/html" };
+      const answer = await web.call(path, { headers });
+      expect([answer.status, answer.headers.location]).toEqual([303, "/login?error=login.unfinished"]);
+      expect(sessionCookies(answer)).toEqual([]);
+      const form = await web.call("/login?error=login.unfinished", { headers });
+      expect(form.status).toBe(200);
+      expect(form.body).toContain("didn't finish in this browser, so nobody is signed in here. Sign in again.");
+      expect(form.body).toContain('name="handle"');
+    },
+  );
 });
 
 describe("two members at the same time", () => {
@@ -171,7 +180,6 @@ describe("two members at the same time", () => {
       expect(pages[at]?.body).toContain(`Name ${name}`);
       expect(pages[at]?.body).not.toContain(`Name ${other}`);
       expect(pages[at]?.body).not.toContain(didOf(other));
-      expect(sessionCookies(pages[at] as Answer)).toEqual([expect.stringContaining(`__Host-sid=${name}-`)]);
     }
   });
 
@@ -330,9 +338,8 @@ describe("an agent's authorization", () => {
   ])("the browser goes back to the agent at %s, unchanged and in no log", async (location) => {
     const answer = await sentTo(location);
     expect({ status: answer.status, location: answer.headers.location }).toEqual({ status: 302, location });
-    expect(answer.headers["cache-control"]).toBe("private, no-store");
+    expect(answer.headers["cache-control"]).toContain("no-store");
     expect(answer.headers["content-security-policy"]).toBeDefined();
-    expect(sessionCookies(answer)).toHaveLength(1);
   });
 
   test("a member who still has to answer goes to /connect with the whole signed request", async () => {

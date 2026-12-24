@@ -42,22 +42,17 @@ describe("sign-in cookies", () => {
     const written: string[] = [];
     const cookies = { set: (name: string, value: string) => written.push(`${name}=${value}`) } as never;
     putCookie(cookies, "nonce", newNonce());
-    putSessionCookie(cookies, TOKEN, new Date(Date.now() + 86_400_000));
-    expect(() => putSessionCookie(cookies, "a;b", new Date(Date.now() + 86_400_000))).toThrow(RangeError);
+    putSessionCookie(cookies, TOKEN);
+    expect(() => putSessionCookie(cookies, "a;b")).toThrow(RangeError);
     expect(() => putCookie(cookies, "nonce", TOKEN)).toThrow(RangeError);
     expect(written).toHaveLength(2);
   });
 
-  test("the_session_cookie_uses_the_api_expiry_without_a_lifetime_cap", () => {
-    const written: { expires?: Date; maxAge?: number }[] = [];
-    const cookies = {
-      set: (_n: string, _v: string, options: { expires?: Date; maxAge?: number }) => written.push(options),
-    } as never;
-    const expires = new Date(Date.now() + 90 * 86_400_000);
-    putSessionCookie(cookies, TOKEN, expires);
-    expect(written[0]?.expires).toEqual(expires);
-    expect(written[0]?.maxAge).toBeUndefined();
-    expect(() => putSessionCookie(cookies, TOKEN, new Date("not a date"))).toThrow(RangeError);
+  test("the_session_cookie_is_kept_for_the_400_days_browsers_allow", () => {
+    const written: object[] = [];
+    const cookies = { set: (_n: string, _v: string, options: object) => written.push(options) } as never;
+    putSessionCookie(cookies, TOKEN);
+    expect(written).toEqual([{ path: "/", secure: true, httpOnly: true, sameSite: "lax", maxAge: 400 * 24 * 60 * 60 }]);
   });
 
   test("a_nonce_is_32_random_bytes", () => {

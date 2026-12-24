@@ -7,7 +7,9 @@
     "retired": true
   },
   "app.group_grant_end.jwe": {
-    "rowKey": "id"
+    "rowKey": "id",
+    "owner": "sealed_as",
+    "from": "app.group_grant.jwe"
   },
   "app.group_grant_end.sealed": {
     "rowKey": "id",

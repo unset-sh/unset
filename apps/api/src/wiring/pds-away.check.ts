@@ -197,6 +197,8 @@ async function world() {
   const facts = {
     readingNow: () => levels.readingNow(),
     recordProfileVisibility: (...asked: Parameters<typeof levels.record>) => levels.record(...asked),
+    newestRevision: (did: Did) => levels.newestRevision(did),
+    narrowProfileVisibility: (...level: Parameters<typeof levels.narrow>) => levels.narrow(...level),
   };
   const notFound = () => Promise.resolve({ ok: false, reason: "not_found" });
   const noPicture = { read: notFound, readStored: notFound };
@@ -323,7 +325,8 @@ async function world() {
       const images = [{ image: { uri: image.uri, cid: image.cid }, alt: "" }];
       await put(CARD_COLLECTION, KEY, {
         $type: CARD_COLLECTION,
-        content: { $type: "sh.unset.md.defs#document", text: "secret", images },
+        // A reader is shown a picture only where the words have it.
+        content: { $type: "sh.unset.md.defs#document", text: `secret![](${image.uri})`, images },
       });
       await index();
       return blob.ref.toString();

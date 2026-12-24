@@ -107,6 +107,16 @@ test("a friend request is answered; one of any other kind, such as an old follow
   expect(await posted("friend")).toEqual({ answered: { did: "did:plc:bea", approved: true, waiting: true } });
 });
 
+test("a no to somebody who is a friend by now says so, and not that it was declined", async () => {
+  answer.mockResolvedValue({ ok: false, code: "graph.already_friends" });
+  const body = new URLSearchParams({ did: "did:plc:bea", kind: "friend", answer: "deny" });
+  const request = new Request("https://unset.test/notifications?/answer", { method: "POST", body });
+  expect(await actions.answer({ ...event(), request })).toMatchObject({
+    status: 409,
+    data: { answered: { did: "did:plc:bea", approved: false, friends: true } },
+  });
+});
+
 test("a session that ended sends the member to sign in", async () => {
   notifications.mockResolvedValue({ ok: false, code: "login.session_ended", sessionEnded: true });
   await expect(load(event())).rejects.toMatchObject({ status: 303 });

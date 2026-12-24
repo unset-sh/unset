@@ -80,7 +80,7 @@ describe("backend session", () => {
         const session = { did: "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa", expiresAt: EXPIRES_AT, email: "confirmed", legal };
         const { accounts, seen } = over(200, session);
         const signal = deadline();
-        expect(await accounts.memberOf(TOKEN, signal)).toEqual(session);
+        expect(await accounts.memberOf(TOKEN, null, signal)).toEqual(session);
         expect(seen[0]).toMatchObject({
           url: "http://backend.internal:3000/me/session",
           method: "GET",
@@ -111,7 +111,7 @@ describe("backend session", () => {
   test("sign_out_sends_a_bodyless_post_and_a_lost_answer_is_not_called_failed", async () => {
     const { accounts, seen } = over(204);
     const signal = deadline();
-    expect(await accounts.signOut(TOKEN, signal)).toBe("ok");
+    expect(await accounts.signOut(TOKEN, null, signal)).toBe("ok");
     expect(seen[0]).toMatchObject({
       url: "http://backend.internal:3000/auth/sign-out",
       method: "POST",
@@ -121,14 +121,14 @@ describe("backend session", () => {
     expect(seen[0]?.signal).toBe(signal);
     expect(seen[0]?.headers.get("authorization")).toBe(`Bearer ${TOKEN}`);
     expect(seen[0]?.headers.has("cookie")).toBe(false);
-    await expect(over(500, problem(500, "failed")).accounts.signOut(TOKEN, deadline())).rejects.toThrow(
+    await expect(over(500, problem(500, "failed")).accounts.signOut(TOKEN, null, deadline())).rejects.toThrow(
       "service.unavailable",
     );
     const down = respondWith(() => {
       throw unreachable();
     });
-    await expect(down.accounts.signOut(TOKEN, deadline())).rejects.toThrow("service.unavailable");
-    await expect(over(503).accounts.signOut(TOKEN, deadline())).rejects.toThrow("service.unavailable");
+    await expect(down.accounts.signOut(TOKEN, null, deadline())).rejects.toThrow("service.unavailable");
+    await expect(over(503).accounts.signOut(TOKEN, null, deadline())).rejects.toThrow("service.unavailable");
   });
 
   test("start_sign_in_forwards_the_deadline_without_browser_credentials", async () => {

@@ -449,7 +449,13 @@ const call = (method: string, path: string, options: { body?: unknown; headers?:
       ...(options.body === undefined ? {} : { body: JSON.stringify(options.body) }),
     }),
   );
-const bearer = (token: string) => ({ authorization: `Bearer ${token}` });
+/** The browser each session was made in, unless it is NONCE's. */
+const browsers = new Map<string, string>();
+/** As web brings a session, with the browser's nonce. */
+const bearer = (token: string) => ({
+  authorization: `Bearer ${token}`,
+  "browser-nonce": browsers.get(token) ?? NONCE,
+});
 /**
  * A token as stored in `auth.session`, signed the way web receives it: HMAC-SHA-256 under the secret, standard base64
  * written here with node:crypto so the format is checked
@@ -467,6 +473,7 @@ async function signIn(did: Did, userAgent?: string, address?: string): Promise<s
   expect(response.status).toBe(200);
   const { sessionToken } = (await response.json()) as { sessionToken: string };
   tokens.push(sessionToken);
+  browsers.set(sessionToken, nonce);
   return sessionToken;
 }
 
@@ -2426,7 +2433,7 @@ describe("sign-in and session", () => {
         await admin(`SELECT extract(epoch FROM "expiresAt" - now())::int FROM auth.session WHERE token = '${stored}'`),
       );
     expect(Math.abs((await secondsLeft()) - SESSION_EXPIRES_IN_S)).toBeLessThan(60);
-    // The session check answers that end, so web's cookie can end with it.
+    // The session check answers that end, for web's kept answers.
     const info = (await (await call("GET", "/me/session", { headers: bearer(token) })).json()) as { expiresAt: string };
     expect(Math.abs((Date.parse(info.expiresAt) - Date.now()) / 1000 - SESSION_EXPIRES_IN_S)).toBeLessThan(60);
     // Used within a day of its renewal: unchanged.

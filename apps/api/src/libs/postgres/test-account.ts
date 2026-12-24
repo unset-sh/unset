@@ -23,6 +23,12 @@ export async function signUpAs(run: Run, ...users: readonly { did: string; userI
       VALUES ${users.map(({ did, userId }) => `('${did}', 'atproto', '${userId}', now())`).join(", ")}`);
 }
 
+/**
+ * Every session there is has had its first use, as by the browser it was made for (auth/sign-in-attempts.ts `arrive`):
+ * for a test whose sessions are not about browsers.
+ */
+export const usedSessions = (run: Run) => run(`UPDATE auth."session" SET arrived = true, browser = NULL`);
+
 /** A new session of `did`, who is signed up, and what a sign-in that made it shows to store its grant. */
 export async function signedInAs(run: Run, did: string): Promise<Admission> {
   const session = crypto.randomUUID();

@@ -11,9 +11,8 @@ set -euo pipefail
 cd "$(dirname "$0")"
 # shellcheck source=release.sh
 . ./release.sh
-# The one release with OpenFGA that this cluster may go back to: the full hash of the last commit before OpenFGA left
-# (README, Take OpenFGA away). Set here and nowhere else.
-openfga_release=80b6cd7474a7736689294ec94c43225246389993
+# shellcheck source=restore-state.sh
+. ./restore-state.sh
 k() { kubectl -n unset "$@"; }
 # Reads what earlier runs kept. Empty only when the cluster says it has none: a failed read stops the run, because
 # without the names kept there this would deploy on the first database.
@@ -90,7 +89,11 @@ phase() {
 job() {
   k delete job "$1" --ignore-not-found --wait >/dev/null
   phase "$1" >&2
-  until [[ -n $(k get job "$1" -o jsonpath='{.status.succeeded}{.status.conditions[?(@.type=="Failed")].type}') ]]; do sleep 2; done
+  local end=$((SECONDS + 3600))
+  until [[ -n $(k get job "$1" -o jsonpath='{.status.succeeded}{.status.conditions[?(@.type=="Failed")].type}') ]]; do
+    ((SECONDS < end)) || { echo "Job $1 did not end within an hour" >&2; exit 1; }
+    sleep 2
+  done
   if [[ $(k get job "$1" -o jsonpath='{.status.succeeded}') != 1 ]]; then
     k describe job "$1" >&2
     k logs -l "batch.kubernetes.io/job-name=$1" --tail=20 --ignore-errors >&2 || true
@@ -149,54 +152,22 @@ take_lock() {
 
 # Once before anything is applied: a release that does not render, or names another image, changes nothing.
 render
-if grep -q "name: openfga$" "$tree/app.yaml"; then
-  [[ $commit == "$openfga_release" ]] || { echo "Nothing was changed: $commit runs openfga, and the only such release to go back to is ${openfga_release:-not named yet (openfga_release)}" >&2; exit 1; }
-  # OpenFGA has not heard of any change since it left, so it must not decide. Postgres has them all.
-  [[ $(grep '^AUTHZ_MODE=' "$source/app/api.env") == AUTHZ_MODE=postgres ]] || { echo "Nothing was changed: $commit does not let Postgres decide permissions (AUTHZ_MODE)" >&2; exit 1; }
-  # Its own scripts know how to set OpenFGA up. They read Git, so they run from a checkout, with this folder's local/.
-  git -C "$root" -c core.hooksPath=/dev/null worktree add --quiet --detach "$tree/back" "$commit"
-  trap 'if [[ -n $locked ]]; then k delete configmap deploy-lock >/dev/null; fi; git -C "$root" worktree remove --force "$tree/back"; rm -rf "$tree"' EXIT
-  back=$tree/back/deploy/environments/k3s-staging
-  ln -s "$PWD/local" "$back/local"
-  # They stop no API whose locks differ, so that is done here, and nobody may start one until they are done. So this run
-  # holds the lock from before to after, and its copy of their deploy.sh neither takes nor gives back one of its own.
-  # Nor does it ask which plugins are approved, so it gets none to offer (render).
-  # shellcheck disable=SC2016
-  sed -e 's/^k create configmap deploy-lock .* || {$/[[ -n deploy-lock ]] || {/' -e 's/^locked=yes$/locked=/' \
-    -e 's/PLUGIN_PACKAGES=$(id PLUGIN_PACKAGES)/PLUGIN_PACKAGES=/' "$back/deploy.sh" > "$tree/held.sh"
-  [[ $(diff "$back/deploy.sh" "$tree/held.sh" | grep -c '^>') == 3 ]] || { echo "Nothing was changed: the deploy.sh of $commit takes its lock or lists its plugins in a way this one does not know" >&2; exit 1; }
-  cat "$tree/held.sh" > "$back/deploy.sh"
-  take_lock
-  refuse_older
-  stop_other plugin-source plugins
-  stop_other member-locks locks
-  "$back/deploy.sh" "$commit"
-  exit
-fi
-if grep -q "name: plugin-worker$" "$tree/app.yaml"; then
-  echo "Nothing was changed: $commit runs plugin-worker, which only its own scripts set up. Check it out and run its deploy.sh" >&2
-  exit 1
-fi
+for gone in openfga plugin-worker; do
+  if grep -q "name: $gone$" "$tree/app.yaml"; then
+    echo "Nothing was changed: $commit runs $gone, which this script does not set up (README, Roll back)" >&2
+    exit 1
+  fi
+done
 take_lock
 # Under the lock, because another deployment could change what this looks at. A refusal gives the lock back.
+# While a restore is under way nothing starts before it has switched, and the edge stays closed until restore.sh opens it.
+restore_may deploy
+[[ $restore_step == none ]] || grep -q "unset.sh/phase: open" "$tree/edge.yaml" ||
+  { echo "Nothing was changed: the edge of $commit cannot stay closed, and a restore is under way" >&2; exit 1; }
 refuse_older
-# While OpenFGA is still here, so may be API copies that write to it. They must decide from Postgres already: what the
-# new copies change beside them reaches Postgres alone.
-leaving=$(k get deployment/openfga --ignore-not-found -o name)
-if [[ -n $leaving ]]; then
-  [[ $openfga_release =~ ^[0-9a-f]{40}$ ]] || { echo "Nothing was changed: OpenFGA still runs, and openfga_release in deploy.sh does not name the release to go back to" >&2; exit 1; }
-  pods=$(k get pods -l app=api -o json)
-  names=$(jq -r '[.items[].spec.containers[0].envFrom[]?.configMapRef.name // empty] | unique[]' <<< "$pods")
-  for name in $names; do
-    settings=$(k get configmap "$name" -o json)
-    jq -e '.data | (has("OPENFGA_URL") | not) or .AUTHZ_MODE == "postgres"' <<< "$settings" >/dev/null ||
-      { echo "Nothing was changed: an API copy that runs does not let Postgres decide permissions (README, Take OpenFGA away)" >&2; exit 1; }
-  done
-fi
 stop_other plugin-source plugins
 kubectl apply --server-side --field-manager=deploy.sh -f "$source/app/namespace.yaml"
 kubectl create namespace unset-edge --dry-run=client -o yaml | kubectl apply --server-side --field-manager=deploy.sh -f -
-if [[ -n $leaving ]]; then kubectl apply --server-side --field-manager=deploy.sh -f "$source/openfga-leaving.yaml"; fi
 ./secrets.sh
 render
 # Applying a release removes nothing. A release without the graph worker, whose work its API does, must not run beside one.
@@ -216,10 +187,19 @@ else
   k delete service/searxng service/smokescreen networkpolicy/searxng networkpolicy/smokescreen --ignore-not-found
 fi
 if ! grep -q "name: mailpit-outside$" "$tree/app.yaml"; then k delete networkpolicy/mailpit-outside --ignore-not-found; fi
+# First, so that a cluster whose edge had this in its other rule is not closed for a moment.
+if [[ $restore_step == none ]]; then phase open; fi
 phase config
 phase data
 k wait --for=condition=Ready cluster.postgresql.cnpg.io/postgres cluster.postgresql.cnpg.io/plc-db cluster.postgresql.cnpg.io/ozone-db --timeout=900s
 rolled_out deployment/valkey statefulset/valkey-queue statefulset/rustfs deployment/mailpit
+# A release from before the backup leaves it as it is, and has no health answer that `attention` can ask.
+if grep -q "name: rustfs-backup$" "$tree/app.yaml"; then
+  rolled_out statefulset/rustfs-backup
+  job backup-store
+else
+  k delete cronjob/attention --ignore-not-found
+fi
 
 phase identity
 rolled_out deployment/plc statefulset/pds deployment/handle-dns
@@ -256,24 +236,5 @@ phase app
 rolled_out deployment/api deployment/web deployment/image-worker deployment/plugin-runner \
   statefulset/tap deployment/indexer deployment/ozone statefulset/group-host deployment/group-host-console \
   ${search[@]+"${search[@]}"}
-# A copy that is replaced still finishes its requests, which a rollout does not wait for. OpenFGA goes after the last one.
-# Its database, its role and its values in `material` stay (README, Take OpenFGA away).
-if [[ -n $leaving ]]; then
-  for ((tries = 60; ; tries--)); do
-    pods=$(k get pods -l app=api -o json)
-    others=$(jq --arg image "@$(release_digest "$commit" api)" '[.items[] | select(.status.phase | . != "Succeeded" and . != "Failed")
-      | select(.spec.containers[0].image | endswith($image) | not)] | length' <<< "$pods")
-    [[ $others != 0 ]] || break
-    ((tries > 1)) || { echo "API copies of another release still run, so OpenFGA stays. Run this again once they have ended" >&2; exit 1; }
-    sleep "${POLL_S:-5}"
-  done
-fi
-k delete deployment/openfga --ignore-not-found --cascade=foreground --wait
-k delete service/openfga poddisruptionbudget/openfga job/openfga-migrate job/openfga-store job/openfga-model \
-  networkpolicy/openfga networkpolicy/openfga-migrate networkpolicy/openfga-setup \
-  networkpolicy/openfga-leaving-api networkpolicy/openfga-leaving-postgres \
-  secret/openfga secret/openfga-client secret/pg-openfga --ignore-not-found
-# Again, now without what only an earlier API copy reads.
-if [[ -n $leaving ]]; then ./secrets.sh; fi
 cp "$tree/app.yaml" "$tree/edge.yaml" local/ # to read afterwards
 echo "Deployed $commit"

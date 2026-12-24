@@ -1,6 +1,7 @@
 // Test support: members' PDS over HTTP, for processes that share one. In memory, it answers what the page's adapters ask
 // and takes or refuses a batch as a whole, as the PDS does; with SPACES_PDS set, the same tests run against a real one
 // (accounts.check.ts). A gate in front of either cuts, delays or loses answers.
+import { spaceAnswer } from "./test-space-rules.ts";
 import { TokenRefreshError } from "@atproto/oauth-client";
 import { recordCid } from "@unset-sh/lexicons";
 import type { Did } from "../../shared/identity/index.ts";
@@ -119,6 +120,8 @@ function memoryPds() {
           shelf(at);
           return Response.json({ space: at });
         }
+        case "com.atproto.space.getSpace":
+          return spaceAnswer(space);
         case "com.atproto.space.getLatestCommit":
           // A space nobody has written to yet has no repo of its member's.
           return shelf(space).head === 0

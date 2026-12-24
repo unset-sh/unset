@@ -43,6 +43,7 @@ describe("an upload's answer", () => {
       "picture.too_many",
       "picture.busy",
       "picture.crowded",
+      "picture.too_slow",
       "picture.unavailable",
     ] as const) {
       expect(await uploadedOf(plain(400, code), file)).toEqual({

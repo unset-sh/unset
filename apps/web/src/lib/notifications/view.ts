@@ -48,6 +48,9 @@ const SECURITY_REASONS: ReadonlySet<string> = new Set([
   "chat_key_reset",
   "chat_history_deleted",
   "account_deletion_requested",
+  "space_open",
+  "space_closed",
+  "space_limited",
   "security_changed",
 ]);
 /** Where an entry comes from, for the page's source filters: a person, a community, a plugin, or the account's own safety. */

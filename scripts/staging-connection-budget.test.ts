@@ -65,6 +65,8 @@ test("each login admits every pool that uses it, of three APIs mid-restart", asy
     door: setting("chat-door", chatDoorConfig, "PG_POOL_MAX"),
     indexer: setting("indexer", indexerConfig, "PG_POOL_MAX") + 1,
     plugin_operator: 1,
+    // On K3s only: the list of deleted accounts.
+    deletion_reader: 1,
   };
   const limits = await loginLimits();
   expect(Object.keys(limits).sort()).toEqual(Object.keys(most).sort());
@@ -150,8 +152,9 @@ test("on K3s the pools of two APIs and two still stopping fit what their logins 
   // pool.go). On the primary: its metrics login on `postgres` and `unset`, each standby's slot upkeep on `postgres`, and
   // the superuser on both. Replication itself has slots of its own (PostgreSQL 12's release notes, max_wal_senders).
   const OPERATOR = 3;
-  const ordinary = asBackend + asAuth + indexer + MIGRATE + OPERATOR * 2 + OPERATOR * standbys;
-  // This environment has no backup yet; one adds its connections here.
+  // The nightly dump, one database at a time, and the list of deleted accounts, each as `migrator` (backup/dump.sh).
+  const BACKUP = 2;
+  const ordinary = asBackend + asAuth + indexer + MIGRATE + BACKUP + OPERATOR * 2 + OPERATOR * standbys;
   expect(ordinary).toBeLessThanOrEqual(most - RESERVED - SPARE);
   expect(ordinary + OPERATOR * 2).toBeLessThanOrEqual(most - SPARE);
 });

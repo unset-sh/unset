@@ -25,6 +25,12 @@ export const REASONS = [
   "community_accepted",
   // Someone asked to delete the account without a confirmation (libs/auth/deletion-requests.ts).
   "account_deletion_requested",
+  // Others could read a space of the member's that only unset's rules should open (wiring/space-notices.ts); the topic
+  // is what is in it.
+  "space_open",
+  "space_closed",
+  // Another app keeps out of such a space people it is for.
+  "space_limited",
   // A way to confirm was added, removed or replaced (libs/auth/factor-notices.ts): which one is the topic.
   "security_changed",
 ] as const;
@@ -46,6 +52,9 @@ export const SECURITY_REASONS: readonly string[] = [
   "chat_key_reset",
   "chat_history_deleted",
   "account_deletion_requested",
+  "space_open",
+  "space_closed",
+  "space_limited",
   "security_changed",
 ] satisfies readonly Reason[];
 
