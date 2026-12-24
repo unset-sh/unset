@@ -291,7 +291,7 @@ export function spaceWrite(write: DocumentWrite | FenceWrite | RecordUpdate) {
 }
 
 /** Each create's and update's record, in write order, or undefined when the answer does not match the writes. */
-export function recordsOf(results: unknown, writes: readonly (DocumentWrite | FenceWrite | RecordUpdate)[]) {
+export function recordsOf(results: unknown, writes: readonly (DocumentWrite | FenceWrite)[]) {
   if (!Array.isArray(results) || results.length !== writes.length) return undefined;
   const records: { rkey: string; cid: string }[] = [];
   for (const [index, write] of writes.entries()) {
@@ -764,7 +764,7 @@ const FENCED_TRIES = 5;
 export function createFencedRecords(pdsCall: PdsCall) {
   /**
    * Ends the fence with `write` in the same batch. Without `write`, and for a delete of what is not there, on its own.
-   * `version`: what is removed may only be that. Answers what is there after it, by its version.
+   * `version`: what is removed may only be that; another is left, and answered.
    */
   const change = async (did: Did, write?: Upsert | Removal, version?: string) => {
     const result = await pdsCall(
@@ -779,10 +779,8 @@ export function createFencedRecords(pdsCall: PdsCall) {
             const held = write === undefined ? null : await recordIn(client, space, write);
             if (version !== undefined && held !== null && held.cid !== version) return held.cid;
             const writes = [...stepsOf(write, held !== null), ...passFence(fence).writes];
-            const landed = recordsOf(await applyWrites(client, space, writes.map(spaceWrite)), writes);
-            if (write?.op !== "put") return undefined;
-            if (landed?.[0] === undefined) throw new Error("applyWrites answered no version");
-            return landed[0].cid;
+            await applyWrites(client, space, writes.map(spaceWrite));
+            return undefined;
           } catch (error) {
             const failure = opFailure(error);
             const overtaken = failure.kind === "rejected" && REFUSED_FENCE.has(failure.xrpcError);
@@ -800,7 +798,7 @@ export function createFencedRecords(pdsCall: PdsCall) {
     ...createPrivateRecords(pdsCall),
     async put(did: Did, collection: string, rkey: string, record: Readonly<Record<string, unknown>>) {
       const kept = await change(did, { op: "put", collection, rkey, record });
-      return kept.ok ? { ok: true as const, value: String(kept.value) } : kept;
+      return kept.ok ? { ok: true as const, value: await recordCid(record) } : kept;
     },
     remove: (did: Did, collection: string, rkey: string) => change(did, { op: "delete", collection, rkey }),
     /**
