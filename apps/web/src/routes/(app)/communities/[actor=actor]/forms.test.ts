@@ -319,3 +319,31 @@ test("Join is offered only by a community known to be open", () => {
   for (const policy of ["approval", "invite", undefined]) expect(offers(policy), policy).not.toContain("&amp;/join");
   expect(offers()).toContain("can't tell how this community takes new members");
 });
+
+const wrote = (html: string) =>
+  [...html.matchAll(/<dt[^>]*>([\s\S]*?)<\/dt>\s*<dd[^>]*>([\s\S]*?)<\/dd>/g)].map(([, label, text]) => [label, text]);
+test.each([
+  ["two equal questions became one", ["Why?", "Why?"], ["Why?"], ["one"], [["Why?", "two"]]],
+  ["one question is asked twice now", ["Why?", "Where?"], ["Why?", "Why?"], ["one", ""], [["Where?", "two"]]],
+  ["the order changed", ["Why?", "Where?", "Why?"], ["Where?", "Why?", "Why?"], ["two", "one", "three"], []],
+  [
+    "all are others",
+    ["Why?", "Why?"],
+    ["Who?"],
+    [""],
+    [
+      ["Why?", "one"],
+      ["Why?", "two"],
+    ],
+  ],
+])("%s: each answer shows once, under its own question or to copy", async (_, before, after, filled, kept) => {
+  questions[RIDERS] = before;
+  at("/join");
+  const html = await joinPage();
+  questions[RIDERS] = after;
+  app.accounts.askToJoinCommunity = () => Promise.resolve({ ok: false, code: "community.questions_changed" });
+  const typed = ["one", "two", "three"].slice(0, before.length).map((each): [string, string] => ["answer", each]);
+  const shown = await joinPage((await send(joinActions.default, html, "", typed)).data);
+  expect([...shown.matchAll(/<textarea[^>]*>([\s\S]*?)<\/textarea>/g)].map(([, value]) => value)).toEqual(filled);
+  expect(wrote(shown)).toEqual(kept);
+});
