@@ -540,7 +540,7 @@ describe("friends missing from the list whose servers do not answer", () => {
     }
     await w.graph.reconcile(A);
     w.list(A, "sh.unset.space.friends").clear();
-    const { get } = w.ports.own;
+    const get = w.ports.own.get.bind(w.ports.own);
     const silent = Promise.withResolvers<never>();
     let looked = 0;
     w.ports.own.get = (did, ...rest) => {
