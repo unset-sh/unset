@@ -227,7 +227,10 @@ describe("a choice for the whole page, recorded outside its turn", () => {
 
   test("waits for what holds the account, sees what that did, and holds no other account up", async () => {
     const holder = await pool.reserve();
-    const waiting = "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted";
+    // The server shows the locks of every database, and other tests run in theirs meanwhile.
+    const held = `SELECT count(*) FROM pg_locks WHERE locktype = 'advisory'
+      AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`;
+    const waiting = `${held} AND NOT granted`;
     try {
       await holder.unsafe("BEGIN");
       const { sql: text, params } = createDb(pool)
@@ -249,7 +252,7 @@ describe("a choice for the whole page, recorded outside its turn", () => {
     }
     expect(await createPageNarrowings(pool).of(DID)).toEqual([]);
     // Nobody holds the account any more.
-    expect(await postgres.sql(database, "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory'")).toBe("0");
+    expect(await postgres.sql(database, held)).toBe("0");
   });
 });
 
