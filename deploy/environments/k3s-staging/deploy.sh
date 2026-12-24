@@ -35,7 +35,8 @@ release_complete "$(release_file "$commit")" "$commit" ||
 tree=$(mktemp -d)
 locked=""
 trap 'if [[ -n $locked ]]; then k delete configmap deploy-lock >/dev/null; fi; rm -rf "$tree"' EXIT
-git -C "$root" archive "$commit" deploy packages/lexicons/lexicons | tar -x -C "$tree"
+# tar stops at the archive's end mark. Were nobody to read the padding behind it, git could fail there and stop the run.
+git -C "$root" archive "$commit" deploy packages/lexicons/lexicons | { tar -x -C "$tree" && cat > /dev/null; }
 source=$tree/deploy/environments/k3s-staging
 [[ -d $source ]] || { echo "Nothing was changed: $commit has no K3s environment" >&2; exit 1; }
 
