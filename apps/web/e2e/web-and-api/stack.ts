@@ -9,12 +9,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 const ROOT = join(import.meta.dirname, "..", "..", "..", "..");
-const HOST = "unset.test";
+// The API and the PDS refuse what ends in .test, so these end in what no registry has. They exist in this stack alone:
+// whoever asks for another name, or for a TXT record, hears from edge.ts that there is none, and nothing goes out.
+const HOST = "unset.e2e";
 export const ORIGIN = `https://${HOST}`;
-// The API looks up no name under .test, so what it looks up has names of ours. They exist in this stack alone: whatever
-// asks about another one, or for a TXT record, is told by edge.ts that there is none, and nothing goes out.
-export const PDS_HOST = "pds.e2e.unset.name";
-const OZONE_HOST = "ozone.e2e.unset.name";
+export const PDS_HOST = "pds.e2e";
+const OZONE_HOST = "ozone.unset.e2e";
 const OZONE_DID = `did:web:${OZONE_HOST}`;
 const COMMIT = "1".repeat(40);
 
@@ -100,7 +100,7 @@ async function startIn(folder: string, name: (part: string) => string, started: 
     return `/stack/${file}`;
   };
   const password = randomBytes(24).toString("hex");
-  const hosts = [HOST, OZONE_HOST, "plc.test", PDS_HOST, ...[LEXICONS, ...NAMES].map(handleOf)];
+  const hosts = [HOST, OZONE_HOST, "plc.e2e", PDS_HOST, ...[LEXICONS, ...NAMES].map(handleOf)];
   const pin = certificate(folder, hosts);
 
   const container = (part: string, args: readonly string[], env: Record<string, string>, secrets = "") => {
@@ -153,7 +153,7 @@ async function startIn(folder: string, name: (part: string) => string, started: 
       PDS_PORT: "2583",
       PDS_DATA_DIRECTORY: "/home/node",
       PDS_BLOBSTORE_DISK_LOCATION: "/home/node/blocks",
-      PDS_DID_PLC_URL: "https://plc.test",
+      PDS_DID_PLC_URL: "https://plc.e2e",
       // Its guard refuses private addresses, and every name here is one.
       PDS_DISABLE_SSRF_PROTECTION: "true",
       PDS_INVITE_REQUIRED: "false",
@@ -188,6 +188,8 @@ async function startIn(folder: string, name: (part: string) => string, started: 
     ...Object.entries({ ...settings, ...database, PG_USER: "migrator" }).flatMap((each) => ["--env", each.join("=")]),
     ...[bun, "--no-env-file", "/checkout/packages/db/src/migrate-cli.ts"],
   ]);
+  // As on a real site: the API refuses a database whose rights are open.
+  psql(readFileSync(join(ROOT, "deploy/services/postgres/close-public-rights.sql"), "utf8"));
 
   await until("the PDS", () => answers(`${pds}/xrpc/_health`));
   const accounts = await membersOf(pds, name("pds"));
@@ -203,7 +205,7 @@ async function startIn(folder: string, name: (part: string) => string, started: 
       OZONE_SERVER_DID: OZONE_DID,
       OZONE_ADMIN_DIDS: OZONE_DID,
       OZONE_DB_MIGRATE: "1",
-      OZONE_DID_PLC_URL: "https://plc.test",
+      OZONE_DID_PLC_URL: "https://plc.e2e",
       OZONE_PDS_URL: `https://${PDS_HOST}`,
       OZONE_PDS_DID: `did:web:${PDS_HOST}`,
       OZONE_APPVIEW_URL: `https://${PDS_HOST}`,
@@ -216,6 +218,7 @@ async function startIn(folder: string, name: (part: string) => string, started: 
       `OZONE_DB_POSTGRES_URL=postgresql://migrator:${password}@127.0.0.1:5432/ozone`,
     ].join("\n"),
   );
+  const evidence = generateKeyPairSync("x25519");
   const { privateKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });
   const key = { ...privateKey.export({ format: "jwk" }), kid: "k1", alg: "ES256", use: "sig" };
   container("api", [...shared, ...checkout, bun, "--no-env-file", "/checkout/apps/api/src/main.ts"], {
@@ -249,6 +252,8 @@ async function startIn(folder: string, name: (part: string) => string, started: 
     OZONE_URL: "http://127.0.0.1:3000",
     OZONE_DID,
     MODERATION_SERVICE_DID: OZONE_DID,
+    PICTURE_HASH_LIST: "/checkout/deploy/environments/staging/picture-hash-list.txt",
+    EVIDENCE_PUBLIC_KEY: evidence.publicKey.export({ format: "jwk" }).x ?? "",
   });
   container("web", [...shared, ...checkout, "--workdir", "/checkout/apps/web", bun, "--no-env-file", "server.ts"], {
     ...settings,

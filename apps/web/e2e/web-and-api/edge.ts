@@ -7,7 +7,7 @@ import { createServer as createHttp, type IncomingMessage, request, type ServerR
 import { createServer as createHttps } from "node:https";
 import type { Hold } from "./stack.ts";
 
-const HOSTS: Record<string, number> = { "unset.test": 3100, "ozone.e2e.unset.name": 3000, "plc.test": 2582 };
+const HOSTS: Record<string, number> = { "unset.e2e": 3100, "ozone.unset.e2e": 3000, "plc.e2e": 2582 };
 const PDS = 2583;
 
 type Held = Hold & { readonly reached: PromiseWithResolvers<void>; readonly go: PromiseWithResolvers<void> };
