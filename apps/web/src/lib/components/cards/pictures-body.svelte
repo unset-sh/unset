@@ -209,7 +209,7 @@
     type="button"
     data-picture
     data-more
-    class="noscript:hidden!"
+    class="focus-visible:outline-background! focus-visible:-outline-offset-4! noscript:hidden!"
     {tabindex}
     aria-label="Show the next picture, {count - 2} more"
     onclick={() => turn(1)}
