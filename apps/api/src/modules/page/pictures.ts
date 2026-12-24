@@ -3,6 +3,7 @@
 // docs/domains.md.
 import { blobCid } from "@unset-sh/lexicons";
 import { newImageRecord, parseImageRecord } from "../../shared/records/image.ts";
+import { PROFILE_COLLECTION } from "../../shared/records/profile.ts";
 import type { Did } from "../../shared/identity/index.ts";
 import type { CardRepo, ListedRecord } from "../../shared/documents/card-repo.ts";
 import type { DraftPictures } from "../../shared/documents/own-documents.ts";
@@ -29,6 +30,8 @@ export type Picture = {
   readonly createdAt: string;
   readonly records: readonly PictureRecord[];
   readonly uses: readonly PictureUse[];
+  /** Only the space has it: every public record that could name its file was read, and none does. */
+  readonly private?: true;
 };
 
 /** A picture as a card means it: the record's address and version, as another one may have that address in the other store. */
@@ -72,6 +75,24 @@ export function fileOf(record: ListedRecord) {
   return { file: blobCid(image), width: aspectRatio.width, height: aspectRatio.height, createdAt };
 }
 
+/**
+ * Every file the member's public pictures, cards and profile name, in whatever field and also where a record breaks the
+ * lexicon: their server gives each to anyone. Undefined while the profile cannot be read.
+ */
+async function publicFiles(
+  repo: CardRepo,
+  did: Did,
+  { images, cards }: Read,
+): Promise<ReadonlySet<string> | undefined> {
+  const profile = await repo.listRecords(did, PROFILE_COLLECTION);
+  if (!profile.ok) return undefined;
+  // A file is named by its CID alone, in both forms of a blob (https://atproto.com/specs/data-model, "blob").
+  const named = [...images, ...cards, ...profile.records].flatMap(({ value }) =>
+    [...(JSON.stringify(value) ?? "").matchAll(/"(b[a-z2-7]{58})"/g)].map(([, cid]) => cid ?? ""),
+  );
+  return new Set(named);
+}
+
 /** Every valid picture in both stores, newest first, with its records and the cards in either store that use them. */
 export async function listPictures(
   stores: Stores,
@@ -108,7 +129,12 @@ export async function listPictures(
       pictures.set(file.file, picture);
     }
   }
-  return { ok: true, pictures: [...pictures.values()].sort((a, b) => b.createdAt.localeCompare(a.createdAt)) };
+  const open = both.reads.get("public");
+  const named = open === undefined ? undefined : await publicFiles(stores.public, did, open);
+  const listed = [...pictures.values()].map((picture) =>
+    named === undefined || named.has(picture.file) ? picture : { ...picture, private: true as const },
+  );
+  return { ok: true, pictures: listed.sort((a, b) => b.createdAt.localeCompare(a.createdAt)) };
 }
 
 /**

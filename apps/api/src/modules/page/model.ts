@@ -95,6 +95,8 @@ export const PicturesBody = closed({
       createdAt: t.String(),
       records: t.Array(closed({ store: Store, rkey: Rkey, cid: Cid }), { minItems: 1 }),
       uses: t.Array(closed({ store: Store, card: Rkey, kind: t.String({ maxLength: 64 }) })),
+      /** Only the space has it. Absent when a public record names its file too, or when that could not be told. */
+      private: t.Optional(t.Literal(true)),
       /** Deleted, and not gone yet: nobody else sees it. The server tries `again`, or `asks` the member. */
       deleting: t.Optional(t.UnionEnum(["again", "asks"])),
       /**

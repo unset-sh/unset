@@ -32,15 +32,15 @@
       ? ""
       : resolve("/images/[did]/[rkey]/[cid]", { did: data.did, rkey: record.rkey, cid: record.cid });
   };
-  /** Private while no record of it is in the public repo. */
   const isAvatar = (picture: Picture) => data.avatar !== null && picture.file === data.avatar;
   const unused = (picture: Picture) => picture.uses.length === 0 && !isAvatar(picture);
-  const isPrivate = (picture: Picture) => picture.records.every((record) => record.store === "private");
+  /** Whether the API found that nothing public names its file. Without that the page does not call it private. */
+  const isPrivate = (picture: Picture) => picture.private === true;
   /** Nothing public shows it, and it is still in the public repo: the page job tries again, unless the picture `stays`. */
   const leftPublic = (picture: Picture) =>
     picture.deleting === undefined &&
     !isAvatar(picture) &&
-    !isPrivate(picture) &&
+    picture.records.some((record) => record.store === "public") &&
     picture.uses.every((use) => use.store === "private");
   const day = (iso: string) => new Date(iso).toLocaleDateString("en", { dateStyle: "medium", timeZone: "UTC" });
   const KINDS: Record<string, string> = {

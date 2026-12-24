@@ -672,11 +672,12 @@ export function plugin({
         detail: {
           summary: "The caller's pictures",
           description:
-            "The caller's pictures, newest first, read from their PDS: one per file (`file`, its blob CID), with its " +
-            "`sh.unset.embed.image` records in their repo (`public`) and personal space (`private`), and the cards " +
-            "in either store whose content uses one. A record that breaks the lexicon is left out. `stays`: the server cannot make its file private, " +
-            "as the last try `read` it, or as an earlier one did (`retried`). A grant without " +
-            "the space permission lists the repo only.",
+            "The caller's pictures, newest first, read from their PDS: one per file (`file`, its blob CID), with " +
+            "its `sh.unset.embed.image` records in their repo (`public`) and personal space (`private`), and the " +
+            "cards in either store whose content uses one. A record that breaks the lexicon is left out. `private`:" +
+            " none of their public pictures, cards or profile names the file, and all of them were read. `stays`: " +
+            "the server cannot make its file private, as the last try `read` it, or as an earlier one did " +
+            "(`retried`). A grant without the space permission lists the repo only.",
           tags: ["page"],
         },
       },

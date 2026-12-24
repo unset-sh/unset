@@ -101,6 +101,20 @@ test.each([
   expect(screen.queryAllByText(/its file is still public in your account/)).toHaveLength(says ? 1 : 0);
 });
 
+test.each([
+  ["said to be private", { private: true }, true],
+  // Its only library record is private, and the file is public all the same, or nobody could tell.
+  ["not said to be private", {}, false],
+])("a picture the server has %s shows and speaks that", (_what, more, says) => {
+  state.url = new URL(`https://unset.test/me/pictures?open=${FILE}`);
+  const pictures = [{ ...PICTURE, uses: [], records: [{ store: "private", rkey: "pic", cid: "bafyrecord" }], ...more }];
+  render(Page, { props: { data: { ...data, avatar: says ? null : FILE, pictures }, form: null } as unknown as Props });
+  expect(screen.queryAllByText("Private")).toHaveLength(says ? 1 : 0);
+  const tile = screen.getByRole("link", { name: /Picture added/ });
+  if (says) expect(tile).toHaveAccessibleName(/, private$/);
+  else expect(tile).not.toHaveAccessibleName(/private/);
+});
+
 test("the avatar is public anyway, so nothing is said of its picture", () => {
   state.url = new URL(`https://unset.test/me/pictures?open=${FILE}`);
   const pictures = [{ ...PICTURE, uses: [] }];

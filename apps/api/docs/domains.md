@@ -469,6 +469,12 @@ card loses the picture's `![...](at://...)` from its text too, exactly where the
 and no other byte (`document.ts` `withoutMarkdownImages`). A text that shows it in a way that cannot be cut out alone, or has over a thousand places where a picture may start, is
 left as it is, and so is the picture (`card_kept`).
 
+A picture is called private (`private`) only when that was found out: no public picture record, card or profile of the
+member names its file, in any field and also where the record breaks the lexicon, and all of them could be read. So a
+picture that is the avatar too is not, though its library record is in the space alone. Without the word the pictures
+page says nothing of it. Two copies are not looked for: one that another app names in a record of its own type, and one
+on a community's tab, which is in the community's space.
+
 The deletion is recorded in `app.page_narrowing` before the PDS is asked, as a card's is (`picture-deletion.ts`). The
 row's key is the picture's file; it holds the keys of the library records with that file, which the caller sends
 (`records`) because the PDS that knows them may be away. `withoutPicturesIn` takes those records out of each card before

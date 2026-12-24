@@ -267,6 +267,19 @@ async function world(bytes: Uint8Array<ArrayBuffer>, size = bytes.length) {
     /** The member's pictures, as far as each says that it stays public. */
     listed: async () =>
       ((await own("GET", "/me/pictures")) as { data: { stays?: string }[] }).data.map(({ stays }) => ({ stays })),
+    /** Whether the member's pictures call each of them private. */
+    calledPrivate: async () =>
+      ((await own("GET", "/me/pictures")) as { data: { private?: true }[] }).data.map((each) => each.private === true),
+    /** Another app names the picture's file in the member's public profile, whatever the field. */
+    inProfile: async (field: string) => {
+      const record = { $type: "sh.unset.actor.profile", createdAt: NOW, [field]: blob };
+      const put = await fetch(`${pds.url}/xrpc/com.atproto.repo.putRecord`, {
+        method: "POST",
+        headers: { authorization: owner.bearer, "content-type": "application/json" },
+        body: JSON.stringify({ repo: did, collection: record.$type, rkey: "self", validate: false, record }),
+      });
+      if (!put.ok) throw new Error(`the profile: ${put.status} ${await put.text()}`);
+    },
     /** What `viewer` gets for the picture on the member's page: its file, named, or the status. */
     picture: async (viewer: Did | null) => {
       const answer = await ask(viewer, "GET", `/users/${did}/images/${PICTURE}/${version}`);
@@ -296,6 +309,22 @@ test.each([
     expect(await w.fileIsPublic()).toBe(false);
     expect(await w.told()).toEqual(NOTHING);
     if (change === "show") expect(await w.picture(w.owner)).toBe(named(bytes));
+  },
+  60_000,
+);
+
+test.each(["avatar", "banner"])(
+  "a picture that left the public repo is called private, until the public profile names its file as its %s",
+  async (field) => {
+    const w = await world(webp(LARGE));
+    expect(await w.calledPrivate()).toEqual([false]);
+    await w.show("only-me");
+    await w.work();
+    expect(await w.fileIsPublic()).toBe(false);
+    expect(await w.calledPrivate()).toEqual([true]);
+    await w.inProfile(field);
+    expect(await w.fileIsPublic()).toBe(true);
+    expect(await w.calledPrivate()).toEqual([false]);
   },
   60_000,
 );
