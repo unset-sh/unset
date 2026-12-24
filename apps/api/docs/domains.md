@@ -936,7 +936,9 @@ holds the member's PDS sign-in can ask too, so the wait, the notice and the canc
 ### Ways to confirm
 
 A member confirms with a passkey, an authenticator code, a backup code or a code sent to their security email.
-`libs/auth/confirmations.ts` keeps which one it was with the confirmation, for five minutes and for that session.
+`libs/auth/confirmations.ts` keeps with the confirmation which one it was, for five minutes and for that session: the
+passkey, the app, the list of backup codes or the address, by when it was proven. It counts only while the member has that
+very one, which is asked where the confirmation is used.
 Deleting the account cannot be undone, so it takes only a confirmation made for that (`purpose: account_deletion`), where
 the page said so. Such a confirmation counts for everything else too, and one made for something else stays for that.
 Deleting the account and downloading its data use the confirmation up. Which rule holds, a confirmation or a sign-in
@@ -955,13 +957,12 @@ change to the ways takes (`takeConfirmation`).
 A change is judged when it starts and again when it ends, under one advisory lock for each member
 (`LockNamespace.confirmationMethods`), so two changes at once cannot both count as the first. A code sent to a new
 address while the member had no stronger way stops working once they have one. Once a method is removed or replaced,
-what it confirmed ends in all the member's sessions, and so does every code still out to prove a new address, which such
-a confirmation may have opened. All of that ends before the method itself goes, so a change that stops in between costs a
-new confirmation and leaves none by a method that is gone. A passkey is checked under the same lock, and so is the
-confirmation that renaming one needs, so one removed meanwhile confirms nothing. The lock can be
-lost with its connection while the work under it goes on, so none of this rests on it alone: a change asks whether it
-still has the lock right before it is made, what the method confirmed ends once more after it, and a confirmation or a
-code for a new address that was just kept is taken back when what it was made with is gone by then. A member who lost their passkey and has
+nothing it confirmed counts any more, in any session, also a confirmation that is only kept afterwards, by a request that
+lost the lock or a process that was killed. A code for a new address keeps what asking for it was confirmed with, and
+proves nothing once that is gone. Right before the change, every code still out to prove a new address ends too, and so
+does what the member's other passkeys confirmed when one is removed. A passkey is checked under the same lock, and so is
+the confirmation that renaming one needs. The lock can be lost with its connection while the work under it goes on, so a
+change asks whether it still has it right before it is made. A member who lost their passkey and has
 only the security email left cannot change their ways to confirm until recovery
 ([decision 0004](../../../docs/decisions/0004-recovery-proves-identity-inside-unset.md)) is built; they can sign in, use
 their page and ask for deletion.

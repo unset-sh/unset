@@ -51,12 +51,18 @@ export const FIRST_PASSKEY_SIGN_IN_S = 10 * 60;
 export const stepUpKey = (sessionId: string) => `passkey-step-up:${sessionId}`;
 /** How a member confirmed: with a passkey, or a code from an authenticator app, a backup list or an email. */
 export type ConfirmedWith = "passkey" | "authenticator" | "backup" | "email";
-/**
- * The value a confirmation is kept with: the user's id, and the method unless it was a mailed code, which opens the
- * least. A value that names none is therefore never taken for more (confirmations.ts `ACCEPTED`).
- */
-export const confirmedBy = (userId: string, method: ConfirmedWith, purpose?: ConfirmedFor): string =>
-  `${method === "email" ? userId : `${userId} ${method}`}${purpose === undefined ? "" : ` for ${purpose}`}`;
+/** One of the member's own ways to confirm: which passkey, app, list of backup codes or address (confirmations.ts). */
+export type Way = { readonly method: ConfirmedWith; readonly id: string };
+/** The value a confirmation is kept with: whose it is, the way that made it, and what for. */
+export const confirmedBy = (userId: string, { method, id }: Way, purpose?: ConfirmedFor): string =>
+  `${userId} ${method} ${id}${purpose === undefined ? "" : ` for ${purpose}`}`;
+/** The way and purpose in such a value of `userId`'s, or null for any other, one that names no way included. */
+export function confirmationIn(userId: string, value: string): { way: Way; purpose: string | undefined } | null {
+  const [, whose, method, id, purpose] =
+    /^(\S+) (passkey|authenticator|backup|email) (\S+)(?: for (\S+))?$/.exec(value) ?? [];
+  if (whose !== userId || method === undefined || id === undefined) return null;
+  return { way: { method: method as ConfirmedWith, id }, purpose };
+}
 
 type VerificationRow = { identifier: string; value: string; expiresAt: Date };
 

@@ -82,7 +82,8 @@ function world(
       },
     }),
   } as unknown as Auth;
-  if (options.confirmed) kept.set(`passkey-step-up:s1`, { value: "u1", expiresAt: new Date(Date.now() + 60_000) });
+  if (options.confirmed)
+    kept.set(`passkey-step-up:s1`, { value: "u1 passkey k0", expiresAt: new Date(Date.now() + 60_000) });
   const announced: { userId: string; sessionId: string }[] = [];
   let announceFails = options.announceFails ?? false;
   const sent: Mail[] = [];

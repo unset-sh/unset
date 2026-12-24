@@ -247,6 +247,17 @@ describe("a confirmation once its method is gone", () => {
     expect(await Promise.all([own, backup].map(confirmed))).toEqual([true, false]);
   });
 
+  test("a backup code's stays when another code of the same list is used, the last one included", async () => {
+    const [own, other] = [await signIn(), await signIn()];
+    const { backupCodes } = await addAuthenticator(own);
+    const [first, ...rest] = backupCodes;
+    const confirm = (browser: string, code: string | undefined) =>
+      outcome(browser, "POST", "/me/confirmations", { method: "backup", code });
+    expect(await confirm(own, first)).toBe(204);
+    for (const code of rest) expect(await confirm(other, code)).toBe(204);
+    expect(await outcome(own, "DELETE", "/me/authenticator")).toBe(204);
+  });
+
   test("a passkey's ends in every browser when a passkey is removed", async () => {
     const [own, other] = [await signIn(), await signIn()];
     const passkey = await addPasskey(own);
@@ -274,9 +285,9 @@ describe("a confirmation once its method is gone", () => {
     const own = await signIn();
     await addAuthenticator(own);
     await admin(`INSERT INTO auth.verification (identifier, value, "expiresAt")
-      VALUES ('passkey-step-up:other', '${randomUUID()} authenticator', now() + interval '5 minutes')`);
-    await admin(`INSERT INTO auth.verification (identifier, value, "expiresAt") SELECT 'passkey-step-up:' || id,
-      '${userId} authenticator', now() + interval '5 minutes' FROM auth.session`);
+      VALUES ('passkey-step-up:other', '${randomUUID()} authenticator x', now() + interval '5 minutes')`);
+    await admin(`INSERT INTO auth.verification (identifier, value, "expiresAt") SELECT 'passkey-step-up:' || s.id,
+      '${userId} authenticator ' || app.id, now() + interval '5 minutes' FROM auth.session s, auth."twoFactor" app`);
     expect(await outcome(own, "DELETE", "/me/authenticator")).toBe(204);
     expect(await admin("SELECT identifier FROM auth.verification WHERE identifier LIKE 'passkey-step-up:%'")).toBe(
       "passkey-step-up:other",

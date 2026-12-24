@@ -13,16 +13,17 @@ import { APIError } from "better-auth/api";
 import type { PasskeySummary, PasskeysPort } from "../../modules/security/passkey/contracts.ts";
 import { StoreError } from "../../shared/store-error.ts";
 import { bearsNoCertificate } from "./attestation.ts";
-import { asCaller, chatResetKey, readSession, SESSION_FRESH_AGE_S, type Auth } from "./better-auth.ts";
+import { asCaller, readSession, SESSION_FRESH_AGE_S, type Auth } from "./better-auth.ts";
 import {
   actionGate,
   aloneFor,
   confirmationState,
-  takingAway,
   type FactorChanges,
   factorGate,
   gatedChange,
+  endConfirmations,
   keepConfirmation,
+  takeChatReset,
   takeConfirmation,
 } from "./confirmations.ts";
 
@@ -158,9 +159,10 @@ export function createPasskeys(auth: Auth, changes: FactorChanges): PasskeysPort
               { field: "credentialID", value: String(response["id"]) },
               { field: "userId", value: found.user.id },
             ];
-            const there = async () => (await context.adapter.count({ model: "passkey", where })) > 0;
-            const kept = await keepConfirmation(context, found, "passkey", there, { chatReset, purpose });
-            return kept ? "ok" : "refused";
+            const used = await context.adapter.findOne<{ id: string }>({ model: "passkey", where });
+            if (used === null) return "refused";
+            await keepConfirmation(context, found, { method: "passkey", id: used.id }, { chatReset, purpose });
+            return "ok";
           }
           if (code === "SESSION_REQUIRED") return "no_session";
           if (code === "CHALLENGE_NOT_FOUND") return "ceremony_expired";
@@ -174,12 +176,7 @@ export function createPasskeys(auth: Auth, changes: FactorChanges): PasskeysPort
     },
 
     // Consumed whatever it holds, so a wrong state also spends it; Better Auth drops an expired one as none.
-    async takeChatReset(headers, state) {
-      const found = await readSession(auth, headers);
-      if (found === null) return false;
-      const kept = await (await auth.$context).internalAdapter.consumeVerificationValue(chatResetKey(found.session.id));
-      return kept !== null && kept.value === state;
-    },
+    takeChatReset: (headers, state) => takeChatReset(auth, headers, state),
 
     async list(headers) {
       try {
@@ -281,10 +278,9 @@ export function createPasskeys(auth: Auth, changes: FactorChanges): PasskeysPort
         const result = await gatedChange(auth, changes, headers, async ({ user }, made) => {
           const own = (await asCaller(auth, headers, () => auth.api.listPasskeys({ headers }))) as Stored[];
           if (!own.some((passkey) => passkey.id === id.toLowerCase())) return "not_found" as const;
-          await takingAway(await auth.$context, user.id, ["passkey"], async () => {
-            await asCaller(auth, headers, () => auth.api.deletePasskey({ headers, body: { id } }));
-            made("passkey_removed");
-          });
+          await endConfirmations(await auth.$context, user.id, ["passkey"]);
+          await asCaller(auth, headers, () => auth.api.deletePasskey({ headers, body: { id } }));
+          made("passkey_removed");
           return "ok" as const;
         });
         return result === "no_session" ? "not_found" : result;
