@@ -165,6 +165,41 @@ test("two servers that do not answer leave a third one's pictures their places",
   expect(await theirs).toMatchObject({ ok: true });
 });
 
+test("a member who moves to another server while their picture waits is counted at the new one", async () => {
+  const at = new Map([..."abcdef"].map((letter) => [owner(letter) as string, letter < "d" ? "old" : "new"]));
+  const { read, waiting, most } = heldReads((did) => `https://${at.get(did) ?? "old"}.example.com`);
+  const answer = async (whose: string) => {
+    waiting
+      .splice(
+        waiting.findIndex(({ did }) => at.get(did) === whose),
+        1,
+      )[0]
+      ?.answer();
+    await Bun.sleep(20);
+  };
+  const begun = () => waiting.some(({ did }) => did === owner("z"));
+  // Both servers have the 16 reads they may have.
+  for (const [did] of at)
+    for (let each = 0; each < (did === owner("a") || did === owner("d") ? 4 : 6); each += 1)
+      void read(did as Did, RKEY, VERSION, FOLLOWER);
+  await Bun.sleep(20);
+  expect(waiting).toHaveLength(32);
+  const moved = read(owner("z"), RKEY, VERSION, owner("z"));
+  await Bun.sleep(20);
+  at.set(owner("z"), "new");
+  await answer("old");
+  expect(begun()).toBe(false);
+  await answer("new");
+  expect(begun()).toBe(true);
+  // The place it had at the old one is free again.
+  void read(owner("y"), RKEY, VERSION, FOLLOWER);
+  await Bun.sleep(20);
+  expect(waiting.some(({ did }) => did === owner("y"))).toBe(true);
+  expect(most.server).toBe(16);
+  waiting.find(({ did }) => did === owner("z"))?.answer();
+  expect(await moved).toMatchObject({ ok: true });
+});
+
 const LISTED = "a".repeat(32) + "5".repeat(32);
 /** The CID of a file as its bytes give it: CIDv1, raw, SHA-256, in base32 (https://atproto.com/specs/data-model). */
 function cidOf(bytes: Uint8Array): string {

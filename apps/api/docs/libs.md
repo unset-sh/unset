@@ -191,11 +191,13 @@ member's server included, and has 25 seconds in all; then it is unavailable.
 One server that does not answer holds 16 places and leaves 32. Three of them together can still hold all 48, and then
 the private pictures of everyone else wait too, up to those 12 seconds, and may be unavailable until the slow reads end:
 a try has 10 seconds. A server is the host the member's grant is for, as that is where the read goes, also while their
-DID document names another. So whoever runs three hosts, with three members on each, can do that on purpose. It delays
-private pictures alone; a page, its words and public pictures do not use these places. A healthy server is not held up
-by its 16: measured on one computer with pictures of 300 kB, 100 members who open six pictures each at the same moment
-had all 600, half of them within 6 seconds and nearly all within 11, from a server that takes 100 ms for each of a
-read's three calls. With 12 places 120 of the 600 were unavailable; with 24, two dead servers would hold everything.
+DID document names another. It is asked for again as the read begins, and a read whose member moved meanwhile gives its
+places back and waits once more, for the new one, within the same 12 seconds. So whoever runs three hosts, with three
+members on each, can do that on purpose. It delays private pictures alone; a page, its words and public pictures do not
+use these places. A healthy server is not held up by its 16: measured on one computer with pictures of 300 kB, 100
+members who open six pictures each at the same moment had all 600, half of them within 6 seconds and nearly all within
+11, from a server that takes 100 ms for each of a read's three calls. With 12 places 120 of the 600 were unavailable;
+with 24, two dead servers would hold everything.
 
 A listing takes many answers, so `listing.ts` bounds their sum: 10,000 entries and about 16 MiB once parsed. A page too
 large for one answer is asked for again with 10 entries, then with 1. A listing that passes a bound is unavailable,

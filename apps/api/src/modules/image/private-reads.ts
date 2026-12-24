@@ -54,14 +54,26 @@ export function inPlaces(
       ok: true as const,
       value: await read(Math.min(READ_MS, end - performance.now()), did, rkey, cid),
     });
+    // Without its host the read itself says what is wrong.
+    // ast-grep-ignore: no-silent-catch
+    const hostNow = () => untilAbort(serverOf(did), waiting).catch(() => undefined);
+    /** `host`: where the read is counted. The member may have moved while it waited: `moved`, when `asks`. */
+    const readAt = (host: string | undefined, asks: boolean) =>
+      servers(host, (theirs) =>
+        within(theirs, waiting, () =>
+          within(everyone, waiting, async () => {
+            const now = asks ? await hostNow() : undefined;
+            return now === undefined || now === host ? reading() : { ok: false as const, reason: "moved" as const };
+          }),
+        ),
+      );
     // The member's place first, so that one with many pictures asks for their server a few times at once. The common
-    // place last, so that nothing waits while it holds one.
+    // place last, so that nothing waits for another place while it holds one.
     const taken = members(did, (own) =>
       within(own, waiting, async () => {
-        // Without its host the read itself says what is wrong.
-        // ast-grep-ignore: no-silent-catch
-        const server = await untilAbort(serverOf(did), waiting).catch(() => undefined);
-        return servers(server, (theirs) => within(theirs, waiting, () => within(everyone, waiting, reading)));
+        const first = await readAt(await hostNow(), true);
+        // Once: whoever moves again in those seconds is read all the same, counted at the server before.
+        return !first.ok && first.reason === "moved" ? readAt(await hostNow(), false) : first;
       }),
     );
     // A read that goes on past its time keeps its places until it ends: its file is still in memory.
