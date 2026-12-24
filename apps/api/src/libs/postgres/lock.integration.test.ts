@@ -254,6 +254,25 @@ describe("advisory lock", () => {
     expect(await withAdvisoryLock(lock, LockNamespace.oauth, DID, async () => "free")).toBe("free");
   });
 
+  test("a_lock_that_came_in_time_is_not_used_by_a_process_that_sees_it_late", async () => {
+    const [here, elsewhere] = [await replica(1), await replica(1)];
+    const gate = Promise.withResolvers<void>();
+    const first = hold(elsewhere.lock, DID, 0, { gate: gate.promise });
+    await first.started;
+    const next = hold(here.lock, DID, 0, { waitMs: 1_500 });
+    const refused = codeOf(next.done);
+    const asked = Date.now();
+    await sleep(300);
+    gate.resolve();
+    expect(await first.done).toBe("held");
+    // Postgres gives the lock now, and the process is busy until the wait is over.
+    Bun.sleepSync(Math.max(0, asked + 1_700 - Date.now()));
+    expect(await refused).toBe("lock.timeout");
+    expect(next.times.start).toBe(0);
+    // The lock is free again.
+    expect(await hold(elsewhere.lock, DID, 0, { waitMs: 4_000 }).done).toBe("held");
+  }, 20_000);
+
   test("a_connection_passes_to_the_next_waiter_after_a_failure", async () => {
     const { lock } = await replica(1);
     const keys = ["b", "c", "d", "e"].map((name) => `did:plc:${name.repeat(24)}`);
