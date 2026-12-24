@@ -34,6 +34,9 @@ spaces use the same functions.
 - **Relationship records use it too.** A block, follow, friendship and the rest of what `modules/graph` keeps in the private
   space go in such a batch each. Ending something ends the fence before it reads, so an older write cannot arrive later and
   bring back what was not there to end. A refused one is built again, up to five times, while its lock is held.
+- **Copies are made only from a private page that no earlier batch can still change.** The turn that makes them first ends
+  the fence there, unless its own save has just done that. Otherwise a save that outlived its turn could change the
+  private page after it was read, and the audience would keep words the member has replaced.
 - **An audience's space gets an empty page before its first copies,** in a batch of its own. Taking copies away writes
   nothing in a space that holds none, so without that page a first publish on its way would meet no change. Now it
   brings an empty page, which shows nobody anything, or it is refused.

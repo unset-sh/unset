@@ -31,7 +31,7 @@ const reader = createIndexReader({
   beat: pulse.beat,
 });
 const probe = Bun.serve({
-  hostname: "127.0.0.1",
+  hostname: config.PROBE_HOST,
   port: config.PROBE_PORT,
   maxRequestBodySize: NO_BODY_BYTES,
   fetch: probeAnswer(

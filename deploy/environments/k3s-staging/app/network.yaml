@@ -14,6 +14,7 @@
 #   searxng-proxy, smokescreen-egress  searxng to smokescreen:4750, which opens ports 80 and 443 of public addresses
 #   mail         api and pds to mailpit:1025 (../mail/ opens its way to a provider)
 #   egress       none
+# Beside those: the backup's pods to the databases and to its store, and `attention` to the health answers of api and indexer.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -35,6 +36,9 @@ spec:
     - ports: [{ port: 8080 }]
       from:
         - podSelector: { matchLabels: { app: web } }
+    - ports: [{ port: 8081 }]
+      from:
+        - podSelector: { matchLabels: { app: attention } }
   egress:
     - ports: [{ port: 5432 }]
       to: [{ podSelector: { matchLabels: { cnpg.io/cluster: postgres } } }]
@@ -123,6 +127,10 @@ metadata:
 spec:
   podSelector: { matchLabels: { app: indexer } }
   policyTypes: [Ingress, Egress]
+  ingress:
+    - ports: [{ port: 8081 }]
+      from:
+        - podSelector: { matchLabels: { app: attention } }
   egress:
     - ports: [{ port: 5432 }]
       to: [{ podSelector: { matchLabels: { cnpg.io/cluster: postgres } } }]
@@ -291,6 +299,7 @@ spec:
     - ports: [{ port: 5432 }]
       from:
         - podSelector: { matchLabels: { app: ozone } }
+        - podSelector: { matchLabels: { app: backup-databases } }
     - ports: [{ port: 5432 }, { port: 8000 }]
       from:
         - podSelector: { matchLabels: { cnpg.io/cluster: ozone-db } }
@@ -421,6 +430,7 @@ spec:
     - ports: [{ port: 5432 }]
       from:
         - podSelector: { matchLabels: { app: plc } }
+        - podSelector: { matchLabels: { app: backup-databases } }
     - ports: [{ port: 5432 }, { port: 8000 }]
       from:
         - podSelector: { matchLabels: { cnpg.io/cluster: plc-db } }
@@ -506,6 +516,8 @@ spec:
         - podSelector: { matchLabels: { app: api } }
         - podSelector: { matchLabels: { app: indexer } }
         - podSelector: { matchLabels: { app: migrate } }
+        - podSelector: { matchLabels: { app: backup-databases } }
+        - podSelector: { matchLabels: { app: backup-deletions } }
     - ports: [{ port: 5432 }, { port: 8000 }]
       from:
         - podSelector: { matchLabels: { cnpg.io/cluster: postgres } }
@@ -692,3 +704,122 @@ spec:
             podSelector: { matchLabels: { k8s-app: kube-dns } },
           },
         ]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: attention
+  labels: { unset.sh/phase: config }
+spec:
+  podSelector: { matchLabels: { app: attention } }
+  policyTypes: [Ingress, Egress]
+  egress:
+    - ports: [{ port: 8081 }]
+      to: [{ podSelector: { matchLabels: { app: api } } }]
+    - ports: [{ port: 8081 }]
+      to: [{ podSelector: { matchLabels: { app: indexer } } }]
+    - ports: [{ port: 53, protocol: UDP }, { port: 53 }]
+      to:
+        [
+          {
+            namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: kube-system } },
+            podSelector: { matchLabels: { k8s-app: kube-dns } },
+          },
+        ]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: backup
+  labels: { unset.sh/phase: config }
+spec:
+  podSelector:
+    {
+      matchExpressions:
+        [
+          {
+            key: app,
+            operator: In,
+            values: [backup-store, backup-pds, backup-group-host, backup-rustfs, backup-prune],
+          },
+        ],
+    }
+  policyTypes: [Ingress, Egress]
+  egress:
+    - ports: [{ port: 9000 }]
+      to: [{ podSelector: { matchLabels: { app: rustfs-backup } } }]
+    - ports: [{ port: 53, protocol: UDP }, { port: 53 }]
+      to:
+        [
+          {
+            namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: kube-system } },
+            podSelector: { matchLabels: { k8s-app: kube-dns } },
+          },
+        ]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: backup-databases
+  labels: { unset.sh/phase: config }
+spec:
+  podSelector: { matchLabels: { app: backup-databases } }
+  policyTypes: [Ingress, Egress]
+  egress:
+    - ports: [{ port: 5432 }]
+      to: [{ podSelector: { matchLabels: { cnpg.io/cluster: postgres } } }]
+    - ports: [{ port: 5432 }]
+      to: [{ podSelector: { matchLabels: { cnpg.io/cluster: plc-db } } }]
+    - ports: [{ port: 5432 }]
+      to: [{ podSelector: { matchLabels: { cnpg.io/cluster: ozone-db } } }]
+    - ports: [{ port: 9000 }]
+      to: [{ podSelector: { matchLabels: { app: rustfs-backup } } }]
+    - ports: [{ port: 53, protocol: UDP }, { port: 53 }]
+      to:
+        [
+          {
+            namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: kube-system } },
+            podSelector: { matchLabels: { k8s-app: kube-dns } },
+          },
+        ]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: backup-deletions
+  labels: { unset.sh/phase: config }
+spec:
+  podSelector: { matchLabels: { app: backup-deletions } }
+  policyTypes: [Ingress, Egress]
+  egress:
+    - ports: [{ port: 5432 }]
+      to: [{ podSelector: { matchLabels: { cnpg.io/cluster: postgres } } }]
+    - ports: [{ port: 9000 }]
+      to: [{ podSelector: { matchLabels: { app: rustfs-backup } } }]
+    - ports: [{ port: 53, protocol: UDP }, { port: 53 }]
+      to:
+        [
+          {
+            namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: kube-system } },
+            podSelector: { matchLabels: { k8s-app: kube-dns } },
+          },
+        ]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: rustfs-backup
+  labels: { unset.sh/phase: config }
+spec:
+  podSelector: { matchLabels: { app: rustfs-backup } }
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - ports: [{ port: 9000 }]
+      from:
+        - podSelector: { matchLabels: { app: backup-store } }
+        - podSelector: { matchLabels: { app: backup-pds } }
+        - podSelector: { matchLabels: { app: backup-group-host } }
+        - podSelector: { matchLabels: { app: backup-rustfs } }
+        - podSelector: { matchLabels: { app: backup-prune } }
+        - podSelector: { matchLabels: { app: backup-databases } }
+        - podSelector: { matchLabels: { app: backup-deletions } }

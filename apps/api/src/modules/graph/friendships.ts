@@ -845,9 +845,13 @@ export function createFriendships({
         madeElsewhere(record, ended) &&
         sameAttempt(record, idOf(approval.value)) &&
         idOf(record) !== field(approval.value, "responseTo");
-      const over = takesOver
-        ? await turnInto(me, other, approval)
-        : await endFriend(me, other, undefined, [approval, ...ends]);
+      // The notice and the place on the list come after that record, so without it nobody heard of the yes, but for a
+      // response, which the no replaces: it is then a no like any other.
+      const noted = field(record, "state") === "accepted" && sameAttempt(record, idOf(approval.value));
+      const over =
+        takesOver || !noted
+          ? await turnInto(me, other, approval)
+          : await endFriend(me, other, undefined, [approval, ...ends]);
       if (!over.ok) return over;
     }
     return OK;

@@ -158,6 +158,7 @@ async function member(start: "private" | "public", level: Visibility = "only-me"
         narrowings,
         private: stores.private,
         audiences,
+        refuseLate: () => stores.private.refuseLate(did),
         active: () => Promise.resolve(true),
       }),
     /** What is in the audience's space: the text of its card, and how many cards its page names. */
@@ -422,6 +423,42 @@ rounds("a card another app deletes: the save under way is one refused batch, and
   expect(batches).toBe(1);
   expect(await m.close()).toEqual({ ok: false, reason: "not_found" });
   expect(await m.publish()).toBe(true);
+});
+
+describe("a batch with one write that cannot be made changes nothing", () => {
+  const create = (rkey: string) => ({ op: "create", collection: CARD_COLLECTION, rkey, record: card("new") }) as const;
+  const good: Writes = [
+    create(OTHER),
+    { op: "update", collection: CARD_COLLECTION, rkey: KEY, record: card("changed") },
+    { op: "delete", collection: PAGE_COLLECTION, rkey: "self" },
+  ];
+  const bad = {
+    "a delete of a record that is gone": [
+      { op: "delete", collection: CARD_COLLECTION, rkey: "3jzfcijpj2z2z" },
+      "RecordNotFound",
+    ],
+    "a create of a record that is there": [create(KEY), "RecordAlreadyExists"],
+  } as const;
+  const everything = async (m: Member) =>
+    Promise.all(
+      [CARD_COLLECTION, PAGE_COLLECTION, "sh.unset.fence"].map((each) => m.stores.private.listRecords(m.did, each)),
+    );
+  for (const [what, [write, error]] of Object.entries(bad))
+    for (const at of [0, 1, 2, 3])
+      rounds(`${what}, after ${at} that can`, async () => {
+        const m = await member("private");
+        const before = [await everything(m), await m.stores.private.revision(m.did)];
+        const answer = await m.olderImage([...good.slice(0, at), write, ...good.slice(at)]);
+        expect(answer).toMatchObject({ kind: "rejected", xrpcError: error, status: 400 });
+        expect([await everything(m), await m.stores.private.revision(m.did)]).toEqual(before);
+      });
+  rounds("and without it all of them are made", async () => {
+    const m = await member("private");
+    expect(await m.olderImage(good)).toMatchObject({ kind: "ok" });
+    expect(await m.stores.private.loadPage(m.did)).toEqual({ ok: true, value: null });
+    const cards = await m.stores.private.listRecords(m.did, CARD_COLLECTION);
+    expect(cards.ok && cards.records.map(({ rkey }) => rkey).toSorted()).toEqual([KEY, OTHER].toSorted());
+  });
 });
 
 rounds("7. of twenty first batches one lands, and one that comes after later ones is refused", async () => {

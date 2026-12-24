@@ -8,16 +8,19 @@ import type { Connection } from "@unset-sh/server-kit";
 import { internalApi } from "../app.ts";
 import { testDeps } from "../app-tests/test-deps/index.ts";
 import type { CardRepo } from "../shared/documents/card-repo.ts";
+import { holdDeletes } from "../shared/documents/own-documents.ts";
 import { CARD_COLLECTION } from "../shared/documents/public-page.ts";
 import { type Narrowing, WHOLE_PAGE } from "../shared/documents/narrowing.ts";
 import type { LevelTimes } from "../modules/page/level-turns.ts";
 import { PAGE_COLLECTION, readVisibility } from "../shared/documents/visibility.ts";
 import { ownProfile, principalOf } from "../shared/authz/index.ts";
+import type { Did } from "../shared/identity/index.ts";
 import { createPublicPages } from "../shared/authz/public-page.ts";
 import { handle } from "../libs/tap/consume.ts";
 import { createIndexComparison } from "./index-comparison.ts";
 import { AUDIENCE_SPACES } from "../shared/records/audience.ts";
 import { createCardRepo } from "../libs/atproto/pds/card-repo.ts";
+import { PRIVATE_SPACE } from "../libs/atproto/oauth/scopes.ts";
 import { createSpaceCardRepo } from "../libs/atproto/pds/space-repo.ts";
 import { callsTo, type PdsMember, startTestPds, type TestPds } from "../libs/atproto/test-pds.ts";
 import { startTestMembers } from "../libs/auth/test-members.ts";
@@ -269,6 +272,120 @@ test.each([
   },
   30_000,
 );
+
+/** The batch to the private page that each change ends in, after what it records first. */
+const lateSaves = {
+  "new words for": (_did, _cards, _cid, update) =>
+    Promise.resolve([{ op: "update", collection: CARD_COLLECTION, rkey: KEY, record: card("new") }, update("friends")]),
+  "the deletion of": async (did, { narrowings, pageCards }, cid, update) => {
+    await holdDeletes({ ...pageCards, narrowings }, did, [{ rkey: KEY, cid, delete: true }]);
+    return [{ op: "delete", collection: CARD_COLLECTION, rkey: KEY }, update(undefined)];
+  },
+  "a level for fewer people of": async (did, { narrowings }, cid, update) => {
+    await narrowings.begin(did, {
+      card: KEY,
+      level: "only-me",
+      ownLevel: "only-me",
+      withPage: false,
+      sourceCid: cid,
+    });
+    return [update("only-me")];
+  },
+} satisfies Record<
+  string,
+  (
+    did: Did,
+    cards: ReturnType<typeof pageCardsOn>,
+    cid: string,
+    update: (level: string | undefined) => Writes[number],
+  ) => Promise<Writes>
+>;
+
+/** A save whose batch arrives at the PDS after its turn is over and the next one has given the friends their copies. */
+async function savedLate(kind: keyof typeof lateSaves) {
+  const who = await member();
+  const { did } = who;
+  const call = callsTo(pds.url, members, log);
+  const slow = pageCardsOn(pool, call);
+  const next = pageCardsOn(await postgres.connectAs(database, "backend"), call);
+  expect(await next.levelTurns.run(did, () => next.copies.publish(did))).toBe(true);
+  expect(await who.friendsHave()).toEqual(["first"]);
+  const saved = await slow.levelTurns.run(did, async () => {
+    const found = await slow.pageCards.private.loadCard(did, KEY);
+    if (!found.ok || found.cid === null) throw new Error("no card");
+    const writes = await lateSaves[kind](did, slow, found.cid, (level) => ({
+      op: "update",
+      collection: PAGE_COLLECTION,
+      rkey: "self",
+      record: {
+        $type: PAGE_COLLECTION,
+        createdAt: NOW,
+        cards: level === undefined ? [] : [{ uri: `at://${did}/${CARD_COLLECTION}/${KEY}`, visibility: level }],
+      },
+    }));
+    expect(await slow.copies.withdraw(did)).toBe(true);
+    const head = await slow.pageCards.private.latestCommit(did);
+    if (!head.ok) throw new Error(head.failure);
+    const held = pds.holdNext("before", PRIVATE_SPACE);
+    const saving = slow.pageCards.private.applyWrites(did, writes, head.cid);
+    await held.reached;
+    await sql(`UPDATE app.work_lease SET expires_at = now() WHERE key = '${did}'`);
+    expect(await next.levelTurns.run(did, () => next.finishPage(did))).toBe("done");
+    expect(await owed(who)).toBe(false);
+    held.release();
+    return saving;
+  });
+  return { who, saved };
+}
+
+test.each(Object.keys(lateSaves) as (keyof typeof lateSaves)[])(
+  "%s a card that arrives after the next turn gave the friends their copies is refused",
+  async (kind) => {
+    const { who, saved } = await savedLate(kind);
+    expect(saved).toMatchObject({ ok: false });
+    // What the friends have is what the member has, which is nothing once it was taken from them.
+    expect(await who.friendsHave()).toEqual(kind === "new words for" ? await who.privateHas() : []);
+  },
+  30_000,
+);
+
+test("copies made in a turn whose own save has landed end no second fence", async () => {
+  const { did } = await member();
+  const { levelTurns, pageCards, copies } = pageCardsOn(pool, callsTo(pds.url, members, log));
+  const fence = async () => {
+    const listed = await pageCards.private.listRecords(did, "sh.unset.fence");
+    return listed.ok ? listed.records.map(({ rkey }) => rkey) : listed.failure;
+  };
+  const save = async (text: string) => {
+    const head = await pageCards.private.latestCommit(did);
+    if (!head.ok) throw new Error(head.failure);
+    const record = card(text);
+    return pageCards.private.applyWrites(
+      did,
+      [{ op: "update", collection: CARD_COLLECTION, rkey: KEY, record }],
+      head.cid,
+    );
+  };
+  await levelTurns.run(did, async () => {
+    expect(await save("second")).toMatchObject({ ok: true });
+    const ended = await fence();
+    expect(await copies.publish(did)).toBe(true);
+    expect(await fence()).toEqual(ended);
+    // One the PDS refused settles nothing.
+    pds.refuse("com.atproto.space.applyWrites", "InvalidRequest");
+    expect(await save("refused")).toMatchObject({ ok: false });
+    pds.allow("com.atproto.space.applyWrites");
+    expect(await copies.publish(did)).toBe(true);
+    expect(await fence()).not.toEqual(ended);
+    // A later save of the same turn that is still on its way is refused all the same.
+    const held = pds.holdNext("before", PRIVATE_SPACE);
+    const saving = save("late");
+    await held.reached;
+    expect(await copies.publish(did)).toBe(true);
+    held.release();
+    expect(await saving).toMatchObject({ ok: false });
+  });
+}, 30_000);
 
 test.each(["clear", "update"] as const)(
   "a %s of the page's own change that waits for the lease until its time is over changes nothing",
@@ -690,7 +807,9 @@ test.each([
     await makeDue();
     await app.prompt(alice.did);
     await Bun.sleep(6_000);
-    expect(pds.batches.slice(before).map(({ type }) => type)).toEqual([space]);
+    // Before copies are made, the fence of the private page is ended.
+    const already = space === FRIENDS ? [PRIVATE_SPACE] : [];
+    expect(pds.batches.slice(before).map(({ type }) => type)).toEqual([...already, space]);
     expect(await alice.friendsHave()).toEqual([]);
   },
   60_000,

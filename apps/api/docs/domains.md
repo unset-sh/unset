@@ -331,6 +331,8 @@ makes the next (`libs/atproto/pds/space-fence.ts`,
 A delete, an edit or a layout that arrives after a later batch is refused whole, and the caller reads the page again.
 Before a card's other copy goes, the page of the copy that stays is written, which ends the fence every older batch was
 built on.
+Before copies for an audience are made, the turn ends the personal space's fence as well, unless its own save has just
+done so. A save that outlived its turn then cannot change the page after it was read.
 A change to one card that is answered `busy` has begun nothing, so a card the member wanted to close stays as visible as
 it was. Only the whole page's level holds before its turn (`level-turns.ts`). It also stops what has the turn: a save, a
 card being opened or a change to a picture asks before each write whether the member chose again who sees the page, and
@@ -1048,6 +1050,18 @@ them (`?records=delete`); without it they stay, as the member's own.
 | `sh.unset.space.plugin`, one for each plugin                                  | `sh.unset.fence`                                                                                                                                                                                                                                              | Not exported (a count of changes)                                                     | With the records                                                                        |
 | Public repo                                                                   | `sh.unset.actor.page`, `sh.unset.actor.profile`, `sh.unset.actor.style`, `sh.unset.card`, `sh.unset.embed.image`, `sh.unset.gallery`, `sh.unset.graph.declaration`, `sh.unset.graph.follow`, `sh.unset.graph.friend`                                          | Not exported (the repo's own copy has them)                                           | With the records                                                                        |
 | A community's repo                                                            | `sh.unset.community.joinForm`                                                                                                                                                                                                                                 | Not exported (the community's, public)                                                | Not deleted: the community's. One in the member's own repo goes with the records        |
+
+### A space another app opened
+
+Every write to a space of the member's first asks their server who may read it, unless unset made the space in that same
+step or the write only deletes ([spaces](../../../docs/protocol/spaces.md#a-spaces-rules-are-read-before-each-write)).
+When it lets in more than unset's own rules, `pdsCall` tells the member (`wiring/space-notices.ts`), takes that back, and
+runs the operation once more from its start. When that is not possible the operation is refused with `failed` and
+`pds.space_open` is logged, without an account. The notice comes first: `insertState` says whether it was stored, an equal
+one is there, or neither, and in the last case nothing is changed.
+
+The graph job looks at all of a member's spaces on their first visit of a day (`onceADay` in `wiring/graph-job.ts`), in the
+member's turn and remembered in the process: a restart looks again.
 
 ## Data list
 
