@@ -4,7 +4,6 @@
   // Settings › Plugins: what Core offers and the permissions each asks for, as plain forms. Adding one or granting
   // more first asks the member to confirm: on `stepUp` the page runs that step and sends the form once more.
   import { enhance } from "$app/forms";
-  import { refreshAll } from "$app/navigation";
   import type { SubmitFunction } from "$app/forms";
   import ConfirmDialog from "#lib/components/confirm/confirm-dialog.svelte";
   import ConfirmWithoutScript from "#lib/components/confirm/confirm-without-script.svelte";
@@ -62,9 +61,8 @@
     return async ({ result, update }) => {
       if (result.type !== "failure" || result.data?.["stepUp"] !== true || stepping) {
         stepping = false;
-        // Refused, and the plugin is not as this page shows it: its removal was begun.
-        if (result.type === "failure" && result.data?.["changed"] === true) await refreshAll();
-        await update();
+        // Not done, and this page may no longer show how it stands: a removal or a deletion may have begun.
+        await update(result.type === "failure" && result.data?.["changed"] === true ? { refreshAll: true } : {});
         return restore();
       }
       stepping = true;

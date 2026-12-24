@@ -1,6 +1,6 @@
-// Removing a plugin from Settings › Plugins, each form sent to the page's own actions: only what backend answers is made up.
+// Removing a plugin, or what one stored, from Settings › Plugins, each form sent to the page's own actions: only what backend answers is made up.
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/svelte";
-import { beforeEach, expect, test, vi } from "vitest";
+import { beforeEach, describe, expect, test, vi } from "vitest";
 import { messageOf } from "#lib/errors/index.ts";
 import { actions, load } from "./+page.server.ts";
 import Page from "./+page.svelte";
@@ -13,6 +13,7 @@ const { accounts, browser } = vi.hoisted(() => ({
     pluginData: vi.fn(),
     installPlugin: vi.fn(),
     removePlugin: vi.fn(),
+    deletePluginData: vi.fn(),
     confirmMethods: vi.fn(),
   },
   browser: {
@@ -24,7 +25,6 @@ const { accounts, browser } = vi.hoisted(() => ({
 vi.mock("#lib/server/runtime.ts", () => ({ config: {} }));
 vi.mock("#lib/server/compose.ts", () => ({ services: () => ({ accounts }) }));
 vi.mock("$app/server", () => ({ getRequestEvent: () => undefined }));
-vi.mock("$app/navigation", () => ({ refreshAll: () => browser.refresh() }));
 // use:enhance, as SvelteKit runs it: the form's fields and the pressed button go to the action the button or form names.
 vi.mock("$app/forms", () => ({
   enhance: (form: HTMLFormElement, submit: import("$app/forms").SubmitFunction) => {
@@ -35,7 +35,11 @@ vi.mock("$app/forms", () => ({
       const formData = new FormData(form, submitter);
       const done = await submit({ formElement: form, submitter, formData } as never);
       const result = await browser.send(action, formData);
-      await done?.({ result, update: () => browser.apply(result) } as never);
+      const update = async ({ refreshAll = result.type === "success" } = {}) => {
+        if (refreshAll) await browser.refresh();
+        await browser.apply(result);
+      };
+      await done?.({ result, update } as never);
     };
     const listener = (event: SubmitEvent) => void send(event);
     form.addEventListener("submit", listener);
@@ -74,7 +78,7 @@ const open = async () => {
   const view = render(Page, { props: await props() });
   browser.refresh = async () => view.rerender(await props());
   browser.send = async (action, body) => {
-    const name = /\/(install|remove)/.exec(action)?.[1] as "install" | "remove";
+    const name = /\/(install|remove|deleteStored)/.exec(action)?.[1] as "install" | "remove" | "deleteStored";
     const answer = await actions[name](event(body) as never);
     return "status" in answer
       ? { type: "failure", status: answer.status, data: { ...answer.data } }
@@ -82,7 +86,7 @@ const open = async () => {
   };
   browser.apply = async (result) => {
     form = result.data;
-    await view.rerender(result.type === "success" ? await props() : ({ form } as never));
+    await view.rerender({ form } as never);
   };
 };
 const press = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
@@ -207,4 +211,64 @@ test("a plugin no longer offered is removed, or says that did not finish", async
   await press("Try removing notes again");
   await screen.findByText("Removed.");
   expect(screen.queryByRole("button", { name: /notes/ })).not.toBeInTheDocument();
+});
+
+describe("deleting what a plugin stored", () => {
+  const notes = { key: `notes:${AUTHOR}`, name: "notes", author: AUTHOR };
+  const stores = (deleting: boolean) =>
+    accounts.pluginData.mockResolvedValue({ ok: true, stored: [{ ...notes, deleting }], more: false });
+  const UNAVAILABLE = { ok: false, code: "plugins.stored_unavailable" };
+
+  beforeEach(() => {
+    listed([]);
+    stores(false);
+  });
+
+  test("that began and did not finish shows so at once, and offers to delete it again", async () => {
+    await open();
+    accounts.deletePluginData.mockImplementation(() => {
+      stores(true);
+      return Promise.resolve(UNAVAILABLE);
+    });
+    await press("Delete what notes stored");
+    await screen.findByText(messageOf("plugins.stored_unavailable"));
+    expect(screen.getByText("Not all of it is deleted yet.")).toBeInTheDocument();
+    accounts.deletePluginData.mockImplementation(() => {
+      accounts.pluginData.mockResolvedValue({ ok: true, stored: [], more: false });
+      return Promise.resolve({ ok: true });
+    });
+    await press("Delete what notes stored, again");
+    await screen.findByText("Deleted.");
+    expect(accounts.deletePluginData).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole("button", { name: /notes/ })).not.toBeInTheDocument();
+  });
+
+  test("that never began is not shown as begun", async () => {
+    await open();
+    accounts.deletePluginData.mockResolvedValue(UNAVAILABLE);
+    await press("Delete what notes stored");
+    await screen.findByText(messageOf("plugins.stored_unavailable"));
+    expect(accounts.pluginData).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText("Not all of it is deleted yet.")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Delete what notes stored" })).toBeEnabled();
+  });
+
+  test("that fails while the list cannot be read either says both, and never that nothing is stored", async () => {
+    await open();
+    accounts.deletePluginData.mockImplementation(() => {
+      accounts.pluginData.mockResolvedValue(UNAVAILABLE);
+      return Promise.resolve(UNAVAILABLE);
+    });
+    await press("Delete what notes stored");
+    await screen.findByText(messageOf("plugins.stored_unavailable"));
+    expect(screen.getByText(/stored in your own account can't be read right now/)).toBeInTheDocument();
+  });
+
+  test("that was refused leaves the page as it is", async () => {
+    await open();
+    accounts.deletePluginData.mockResolvedValue({ ok: false, code: "plugins.forbidden" });
+    await press("Delete what notes stored");
+    await screen.findByText(messageOf("plugins.forbidden"));
+    expect(accounts.pluginData).toHaveBeenCalledOnce();
+  });
 });

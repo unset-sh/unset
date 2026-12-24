@@ -105,6 +105,8 @@ export const actions = {
       return fail(ERROR_CODES[code].status, {
         pluginError: messageOf(code),
         stepUp: code === "security.passkey_required",
+        // Backend does not say whether the deletion had begun.
+        changed: code === "plugins.stored_unavailable",
       });
     }
     return { done: "Deleted." };
