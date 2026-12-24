@@ -43,11 +43,15 @@ export async function approve(tab: Page, { password }: Account) {
 export const arrived = (tab: Page) =>
   tab.waitForURL((url) => url.origin === ORIGIN && !/^\/(login|auth)/.test(url.pathname));
 
-/** Signs in for the first time and agrees to the terms. */
-export async function join(tab: Page, account: Account) {
+export async function signIn(tab: Page, account: Account) {
   await toOwnServer(tab, account);
   await approve(tab, account);
   await arrived(tab);
+}
+
+/** Signs in for the first time and agrees to the terms. */
+export async function join(tab: Page, account: Account) {
+  await signIn(tab, account);
   await tab.getByRole("button", { name: "Agree and continue" }).click();
   await expect(tab.getByRole("button", { name: "Agree and continue" })).toBeHidden();
 }
